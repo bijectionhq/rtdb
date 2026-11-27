@@ -2178,13 +2178,14 @@ impl ReplicationDriver {
             } else { None };
             Ok(CheckpointOutput { block, loaded, seal })
         };
+        let started = std::time::Instant::now();
         let future: BoxFuture<'static, Result<CheckpointOutput>> = if deferred {
             let job = AbortOnDropHandle::new(tokio::spawn(produce));
             Box::pin(async move { job.await.map_err(join_error)? })
         } else {
             Box::pin(produce)
         };
-        leader.production = Some(Production::Writing(std::time::Instant::now(), future));
+        leader.production = Some(Production::Writing(started, future));
         Ok(())
     }
     async fn production_finished(&mut self, result: ProductionResult) -> Result<()> {
