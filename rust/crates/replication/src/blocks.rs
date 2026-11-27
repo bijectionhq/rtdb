@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::sync::Arc;
@@ -732,13 +733,19 @@ impl BlockStore {
             }
             return Ok(ProducedBlock { catalog, tries: l0_tries(index, &tables)? });
         }
-        let table_catalog = prepared.table_catalog()?;
         let mut publication = match self.store.checkpoint_publication_store().filter(|_| search.is_none()) {
             Some(local) => local.begin_checkpoint_publication().await?,
             None => None,
         };
         let defer_publication = serving_checkpoint.is_none()
             && publication.as_ref().is_some_and(rtdb_storage::LocalPublicationBatch::can_defer_phases);
+        let captured_catalog = prepared.value().table_catalog().as_ref();
+        let table_catalog = if defer_publication && prepared.value().live().tables().keys()
+            .all(|table| captured_catalog.entry(table).is_some()) {
+            Cow::Borrowed(captured_catalog)
+        } else {
+            Cow::Owned(prepared.table_catalog()?)
+        };
         let mut staged_primaries = match publication.as_mut().filter(|_| defer_publication && cfg!(target_os = "macos")) {
             Some(batch) => self.stage_local_primaries(prepared, &table_catalog, batch, cancellation).await?,
             None => BTreeMap::new(),

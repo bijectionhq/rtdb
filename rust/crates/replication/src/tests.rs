@@ -861,6 +861,40 @@ async fn a_checkpoint_manifest_refuses_a_different_tables_valid_metadata() {
 
 #[cfg(target_os = "macos")]
 #[tokio::test]
+async fn local_checkpoint_keeps_recorded_table_identity_and_folds_new_rows() {
+    let location = tempfile::tempdir().unwrap();
+    let store = Arc::new(rtdb_storage::LocalStore::open(location.path()).unwrap());
+    let config = ReplicationConfig {
+        deferred_checkpoints: true, rows_per_block: u64::MAX, assertion_interval: Duration::from_millis(10),
+        idle_heartbeat: false, ..Default::default()
+    };
+    let fixture = fixture_over(config, 1 << 27, None, |replica| replica, Arc::new(MemoryStore::default()), store).await;
+    let writer = tokio::spawn(fixture.driver.run());
+    let mut status = fixture.handle.watch_status();
+    let cancellation = CancellationToken::new();
+
+    tokio::time::timeout(Duration::from_secs(5), async {
+        for (index, id, time) in [(BlockIndex(0), 1, 100), (BlockIndex(1), 2, 200)] {
+            let position = submit_recovery_row(&fixture.handle, &fixture.memory, id, time).await;
+            fixture.handle.await_tx(TxId(position.0), &cancellation).await.unwrap().unwrap();
+            fixture.handle.flush().await.unwrap();
+            status.wait_for(|status| status.adopted_block.as_ref().is_some_and(|block| block.block_index() >= index))
+                .await.unwrap();
+        }
+    }).await.unwrap();
+    fixture.handle.shutdown();
+    writer.await.unwrap().unwrap();
+
+    let table = TableRef::new("public", "docs");
+    let (first, first_tables) = fixture.blocks.load(BlockIndex(0)).await.unwrap();
+    let (second, second_tables) = fixture.blocks.load(BlockIndex(1)).await.unwrap();
+    assert_eq!(first.table_entries().unwrap(), second.table_entries().unwrap());
+    assert_eq!(first_tables[&table].row_count(), 1);
+    assert_eq!(second_tables[&table].row_count(), 2);
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
 async fn local_checkpoint_readback_refuses_a_different_tables_valid_metadata() {
     let location = tempfile::tempdir().unwrap();
     let store = rtdb_storage::LocalStore::open(location.path()).unwrap();
