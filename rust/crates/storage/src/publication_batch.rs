@@ -101,15 +101,46 @@ impl<'a> LocalPublicationBatch<'a> {
         Ok(())
     }
 
+    /// Fills a group of private files and registers it only after the writer succeeds.
+    /// Returns no group when the complete request would exceed the staging descriptor budget.
+    pub async fn stage_files<T: Send + 'static>(
+        &mut self, keys: Vec<ObjectKey>,
+        fill: impl FnOnce(&[&File]) -> rtdb_types::Result<T> + Send + 'static,
+    ) -> rtdb_types::Result<Option<T>> {
+        let occupied = self.pending_files()?.len() + self.preceding_file_count();
+        if keys.len() > self.capacity - occupied {
+            return Ok(None);
+        }
+        if let Some(key) = keys.iter().find(|key| crate::local_catalog::terminal_name(key.as_str())) {
+            return Err(Error::InvalidKey(key.to_string()).into());
+        }
+        let root = Arc::clone(&self.root);
+        let scratch = self.scratch.clone();
+        let (staged, filled) = self.store.io_region().run(move || {
+            let staged = keys.into_iter()
+                .map(|key| Self::allocate_file(&root.path, &scratch, key))
+                .collect::<Result<Vec<_>>>()?;
+            let files = staged.iter().map(|object| object.upload.as_file()).collect::<Vec<_>>();
+            let filled = fill(&files);
+            Ok((staged, filled))
+        }).await?;
+        let filled = filled?;
+        self.pending.as_mut().expect("staged files belong to an open batch").extend(staged);
+        Ok(Some(filled))
+    }
+
     async fn new_staged_file(&mut self, key: ObjectKey) -> Result<StagedObject> {
         if crate::local_catalog::terminal_name(key.as_str()) {
             return Err(Error::InvalidKey(key.to_string()));
         }
         if self.pending_files()?.len() + self.preceding_file_count() == self.capacity { self.flush().await?; }
         let _admission = self.store.io_region().admit()?;
-        let upload = tempfile::NamedTempFile::new_in(&self.scratch)
-            .map_err(|error| Error::io(&self.scratch, error))?;
-        Ok(StagedObject { path: self.root.path.join(key.as_str()), key, upload })
+        Self::allocate_file(&self.root.path, &self.scratch, key)
+    }
+
+    fn allocate_file(root: &Path, scratch: &Path, key: ObjectKey) -> Result<StagedObject> {
+        let upload = tempfile::NamedTempFile::new_in(scratch).map_err(|error| Error::io(scratch, error))?;
+        Ok(StagedObject { path: root.join(key.as_str()), key, upload })
     }
 
     /// Whether closing a phase can retain it for publication with the next phase.

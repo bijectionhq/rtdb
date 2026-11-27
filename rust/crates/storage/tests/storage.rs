@@ -451,6 +451,34 @@ async fn local_checkpoint_publication_batch_keeps_staged_names_private_and_retri
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[tokio::test]
+async fn local_checkpoint_publication_batch_failed_writer_leaves_the_group_private() {
+    use std::io::Write;
+
+    let location = tempfile::tempdir().unwrap();
+    let store = LocalStore::open(location.path()).unwrap();
+    let key = ObjectKey::new("blocks/b00.binpb").unwrap();
+    let mut batch = store.begin_checkpoint_publication().await.unwrap().unwrap();
+    let error = batch.stage_files(vec![key.clone()], |files| {
+        let mut file = files[0];
+        file.write_all(b"partial").unwrap();
+        Err::<(), _>(rtdb_types::Anomaly::fault("test/staging", "writer stopped"))
+    }).await.unwrap_err();
+    assert_eq!(error.code, "test/staging");
+    batch.finish().await.unwrap();
+    assert!(matches!(store.head(&key).await, Err(Error::MissingObject(_))));
+
+    let mut batch = store.begin_checkpoint_publication().await.unwrap().unwrap();
+    batch.stage_files(vec![key.clone()], |files| {
+        let mut file = files[0];
+        file.write_all(b"complete").unwrap();
+        Ok(())
+    }).await.unwrap().unwrap();
+    batch.finish().await.unwrap();
+    assert_eq!(store.get(&key).await.unwrap().as_ref(), b"complete");
+}
+
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+#[tokio::test]
 async fn local_checkpoint_publication_batch_close_drains_the_staging_owner() {
     let root = tempfile::tempdir().unwrap();
     let store = LocalStore::open(root.path()).unwrap();

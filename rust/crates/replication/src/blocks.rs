@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -738,11 +739,20 @@ impl BlockStore {
         };
         let defer_publication = serving_checkpoint.is_none()
             && publication.as_ref().is_some_and(rtdb_storage::LocalPublicationBatch::can_defer_phases);
+        let mut staged_primaries = match publication.as_mut().filter(|_| defer_publication && cfg!(target_os = "macos")) {
+            Some(batch) => self.stage_local_primaries(prepared, &table_catalog, batch, cancellation).await?,
+            None => BTreeMap::new(),
+        };
         let mut tries = BTreeMap::new();
         for (table, live) in prepared.value().live().tables() {
             check_cancelled(cancellation)?;
             if live.row_count() == 0 { continue; }
             let entry = table_catalog.entry(table).ok_or_else(|| invalid("Live table has no recorded storage slug"))?;
+            if let Some(mut staged) = staged_primaries.remove(table) {
+                staged.artefacts = self.staged_table_artefacts(entry, index).await?.unwrap_or_default();
+                tries.insert(table.clone(), vec![staged]);
+                continue;
+            }
             let trie = TrieKey::l0(index)?;
             let mut metadata = MetadataBuilder::new(false, false);
             let mut reservations = Vec::new();
@@ -878,6 +888,75 @@ impl BlockStore {
         }
         Ok(ProducedBlock { catalog, tries })
     }
+
+    async fn stage_local_primaries(
+        &self, prepared: &BlockPreparation, catalog: &TableCatalog,
+        publication: &mut rtdb_storage::LocalPublicationBatch<'_>, cancellation: &CancellationToken,
+    ) -> Result<BTreeMap<rtdb_types::TableRef, CatalogTrie>> {
+        const WORKERS: usize = 4;
+        let trie = TrieKey::l0(prepared.block_index())?;
+        let mut jobs = Vec::new();
+        let mut keys = Vec::new();
+        for (table, live) in prepared.value().live().tables() {
+            check_cancelled(cancellation)?;
+            if live.row_count() == 0 { continue; }
+            let entry = catalog.entry(table).ok_or_else(|| invalid("Live table has no recorded storage slug"))?;
+            let data = ObjectKey::new(entry.slug.data_key(&trie))?;
+            if self.store.releases_receipt_l0() && table.stores_expiring_transaction_metadata()
+                && rtdb_format::keys::is_receipt_l0_file(data.as_str()) {
+                continue;
+            }
+            keys.push(data);
+            keys.push(ObjectKey::new(entry.slug.metadata_key(&trie))?);
+            jobs.push(Arc::clone(live));
+        }
+        if jobs.len() < WORKERS {
+            return Ok(BTreeMap::new());
+        }
+        let memory = Arc::clone(&self.memory);
+        let cancellation = cancellation.clone();
+        let result = publication.stage_files(keys, move |files| {
+            let tables_per_worker = jobs.len().div_ceil(WORKERS);
+            std::thread::scope(|scope| {
+                let mut workers = Vec::new();
+                for (tables, files) in jobs.chunks(tables_per_worker).zip(files.chunks(tables_per_worker * 2)) {
+                    let memory = &memory;
+                    let cancellation = &cancellation;
+                    let worker = std::thread::Builder::new().spawn_scoped(scope, move || {
+                        futures::executor::block_on(async {
+                            let mut notices = Vec::with_capacity(tables.len());
+                            for (live, pair) in tables.iter().zip(files.chunks_exact(2)) {
+                                check_cancelled(cancellation)?;
+                                let (notice, data, bytes) = stage_live_primary_at(live, memory, cancellation, pair[0]).await?;
+                                drop(data);
+                                let mut metadata = pair[1];
+                                metadata.write_all(&bytes).map_err(io_error)?;
+                                notices.push((live.table().clone(), notice));
+                            }
+                            Ok::<_, Anomaly>(notices)
+                        })
+                    }).map_err(io_error)?;
+                    workers.push(worker);
+                }
+                let mut tries = BTreeMap::new();
+                let mut pressure = None;
+                for worker in workers {
+                    match worker.join().map_err(|_| io_error("Checkpoint preparation worker panicked"))? {
+                        Ok(notices) => tries.extend(notices),
+                        Err(error) if error.code == "rtdb/memory-budget-exceeded" => pressure = Some(error),
+                        Err(error) => return Err(error),
+                    }
+                }
+                pressure.map_or(Ok(tries), Err)
+            })
+        }).await;
+        match result {
+            Ok(tries) => Ok(tries.unwrap_or_default()),
+            Err(error) if error.code == "rtdb/memory-budget-exceeded" => Ok(BTreeMap::new()),
+            Err(error) => Err(error),
+        }
+    }
+
     async fn staged_table_artefacts(&self, entry: &rtdb_format::catalog::TableEntry, index: BlockIndex)
         -> Result<Option<Vec<rtdb_format::log::proto::ArtefactRecord>>> {
         let key = ObjectKey::new(entry.slug.block_key(index)?)?;
@@ -930,11 +1009,18 @@ pub async fn stage_live_primary(
     live: &rtdb_index::LiveTable, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
 ) -> Result<(CatalogTrie, std::fs::File, Bytes)> {
     let temporary = tempfile::tempfile().map_err(io_error)?;
+    stage_live_primary_at(live, memory, cancellation, &temporary).await
+}
+
+async fn stage_live_primary_at(
+    live: &rtdb_index::LiveTable, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
+    temporary: &std::fs::File,
+) -> Result<(CatalogTrie, std::fs::File, Bytes)> {
     let mut writer = None;
     let mut metadata = MetadataBuilder::new(false, false);
     let mut retained = Vec::new();
     let pages = live.block_pages(memory)?;
-    write_node(live.trie().root(), &pages, memory, &temporary, &mut writer, &mut metadata, &mut retained, cancellation).await?;
+    write_node(live.trie().root(), &pages, memory, temporary, &mut writer, &mut metadata, &mut retained, cancellation).await?;
     let file = writer.ok_or_else(|| invalid("Nonempty primary produced no pages"))?.finish()?;
     let size = i64::try_from(file.metadata().map_err(io_error)?.len()).map_err(io_error)?;
     let charge = memory.reserve(metadata.serialization_bound()?)?;

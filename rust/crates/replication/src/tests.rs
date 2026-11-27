@@ -877,7 +877,7 @@ async fn check_checkpoint_manifest(objects: Arc<dyn ObjectStore>) {
     let partition = &fixture.driver.partition;
     let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };
     let mut write = TransactionBuffer::new(partition.value().snapshot(), key, Arc::clone(&fixture.memory)).unwrap();
-    for (name, rows) in [("left_table", 1), ("right_table", 2)] {
+    for (name, rows) in [("left_table", 1), ("right_table", 2), ("third_table", 3), ("fourth_table", 4)] {
         for id in 0..rows {
             write.put(TableRef::new("public", name), StructFields::from([("_id".into(), Value::I64(id))]), Interval::ALL).unwrap();
         }
