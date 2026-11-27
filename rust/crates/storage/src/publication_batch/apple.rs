@@ -2,7 +2,51 @@ use std::{fs::File, os::unix::fs::MetadataExt, path::Path};
 
 use crate::{AppleSync, Error, Result, durability::unsupported_full_sync, sync_file};
 
-use super::{Directory, StagedObject};
+use super::{Directory, StagedObject, open_destination_directories};
+
+pub(super) fn publish_phases(
+    root: &Directory,
+    phases: impl Iterator<Item = Vec<StagedObject>>,
+    policy: AppleSync,
+) -> Result<()> {
+    let mut preceding_dirs = Vec::new();
+    for phase in phases.filter(|phase| !phase.is_empty()) {
+        let directories = open_destination_directories(&root.path, &phase)?;
+        sync_phase(root, &preceding_dirs, &phase, policy)?;
+
+        for staged in phase {
+            crate::object_store::install_local_file(staged.upload, &staged.path, &staged.key)?;
+        }
+
+        preceding_dirs = directories;
+    }
+    sync_directories(root, &preceding_dirs, policy)
+}
+
+fn sync_phase(
+    root: &Directory,
+    preceding_dirs: &[Directory],
+    payloads: &[StagedObject],
+    policy: AppleSync,
+) -> Result<()> {
+    if preceding_dirs.is_empty() {
+        return sync_payloads(root, payloads, policy);
+    }
+
+    if let Some((last, preceding)) = payloads.split_last() {
+        let files = preceding_dirs
+            .iter()
+            .map(|dir| (&dir.file, dir.path.as_path()))
+            .chain(preceding.iter().map(staged_contents));
+        // The flush that settles these staged bytes also makes the preceding phase's names durable.
+        if policy == AppleSync::Full && sync_group(root, files, staged_contents(last))? {
+            return Ok(());
+        }
+    }
+
+    sync_directories(root, preceding_dirs, policy)?;
+    sync_payloads(root, payloads, policy)
+}
 
 fn device(file: &File, path: &Path) -> Result<u64> {
     file.metadata()
@@ -34,7 +78,7 @@ fn sync_group<'a>(
         .is_none())
 }
 
-pub(super) fn sync_payloads(
+fn sync_payloads(
     root: &Directory,
     files: &[StagedObject],
     policy: AppleSync,
@@ -62,7 +106,7 @@ fn staged_contents(staged: &StagedObject) -> (&File, &Path) {
     (staged.upload.as_file(), staged.upload.path())
 }
 
-pub(super) fn sync_directories(
+fn sync_directories(
     root: &Directory,
     dirs: &[Directory],
     policy: AppleSync,

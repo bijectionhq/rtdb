@@ -450,3 +450,38 @@ async fn local_checkpoint_publication_batch_close_drains_the_staging_owner() {
     assert!(matches!(batch.finish().await, Err(Error::Closed(_))));
     close.await;
 }
+
+#[cfg(target_vendor = "apple")]
+#[tokio::test]
+async fn local_checkpoint_publication_batch_conflicting_table_never_exposes_root() {
+    let location = tempfile::tempdir().unwrap();
+    let store = LocalStore::open(location.path()).unwrap();
+    let l0 = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
+    let table = ObjectKey::new("tables/public$test/blocks/b00.binpb").unwrap();
+    let root = ObjectKey::new("blocks/b00.binpb").unwrap();
+    let payload = Bytes::from_static(b"checkpoint object");
+
+    store.put(&table, payload.clone()).await.unwrap();
+    let mut batch = store.begin_checkpoint_publication().await.unwrap().unwrap();
+    batch.stage_bytes(l0.clone(), payload.clone()).await.unwrap();
+    batch.finish_phase().await.unwrap();
+    batch.stage_bytes(table.clone(), Bytes::from_static(b"conflict")).await.unwrap();
+    batch.finish_phase().await.unwrap();
+    batch.stage_bytes(root.clone(), payload.clone()).await.unwrap();
+    assert!(matches!(store.head(&l0).await, Err(Error::MissingObject(_))));
+    assert!(matches!(store.head(&root).await, Err(Error::MissingObject(_))));
+
+    assert!(matches!(batch.finish().await, Err(Error::ConflictingObject(_))));
+    assert_eq!(store.get(&l0).await.unwrap(), payload);
+    assert_eq!(store.get(&table).await.unwrap(), payload);
+    assert!(matches!(store.head(&root).await, Err(Error::MissingObject(_))));
+
+    let mut retry = store.begin_checkpoint_publication().await.unwrap().unwrap();
+    retry.stage_bytes(l0, payload.clone()).await.unwrap();
+    retry.finish_phase().await.unwrap();
+    retry.stage_bytes(table, payload.clone()).await.unwrap();
+    retry.finish_phase().await.unwrap();
+    retry.stage_bytes(root.clone(), payload.clone()).await.unwrap();
+    retry.finish().await.unwrap();
+    assert_eq!(store.get(&root).await.unwrap(), payload);
+}

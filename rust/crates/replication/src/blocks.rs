@@ -710,6 +710,8 @@ impl BlockStore {
             Some(local) => local.begin_checkpoint_publication().await?,
             None => None,
         };
+        let defer_publication = serving_checkpoint.is_none()
+            && publication.as_ref().is_some_and(rtdb_storage::LocalPublicationBatch::can_defer_phases);
         let mut tries = BTreeMap::new();
         for (table, live) in prepared.value().live().tables() {
             check_cancelled(cancellation)?;
@@ -796,7 +798,11 @@ impl BlockStore {
         }
         if let Some(batch) = publication.as_mut() {
             check_cancelled(cancellation)?;
-            batch.flush().await?;
+            if defer_publication {
+                batch.finish_phase().await?;
+            } else {
+                batch.flush().await?;
+            }
         }
         let table_blocks = prepared.table_blocks(&tries, boundary.metadata.timestamp)?;
         let mut sha256_by_oid = BTreeMap::new();
@@ -811,7 +817,10 @@ impl BlockStore {
                 None => self.store.put(&key, bytes).await?,
             }
         }
-        if let Some(batch) = publication {
+        if defer_publication {
+            check_cancelled(cancellation)?;
+            publication.as_mut().expect("deferred local publication").finish_phase().await?;
+        } else if let Some(batch) = publication.take() {
             check_cancelled(cancellation)?;
             batch.finish().await?;
         }
@@ -834,7 +843,13 @@ impl BlockStore {
             serving_checkpoint, serving_checkpoint_object,
             relation_oid_order: relation_oid_order_at_boundary(prepared, message)?.wire_value(),
         })?;
-        self.store.put(&key, Bytes::from(catalog.encode_for_publication())).await?;
+        let bytes = Bytes::from(catalog.encode_for_publication());
+        if let Some(mut batch) = publication {
+            batch.stage_bytes(key, bytes).await?;
+            batch.finish().await?;
+        } else {
+            self.store.put(&key, bytes).await?;
+        }
         Ok(ProducedBlock { catalog, tries })
     }
     async fn staged_table_artefacts(&self, entry: &rtdb_format::catalog::TableEntry, index: BlockIndex)

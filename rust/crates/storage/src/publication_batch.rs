@@ -27,6 +27,8 @@ pub struct LocalPublicationBatch<'a> {
     root: Arc<Directory>,
     scratch: PathBuf,
     pending: Option<Vec<StagedObject>>,
+    #[cfg(target_vendor = "apple")]
+    preceding: Vec<Vec<StagedObject>>,
     _admission: crate::io_region::IoAdmission,
     capacity: usize,
 }
@@ -80,6 +82,8 @@ impl<'a> LocalPublicationBatch<'a> {
         }).await?;
         Ok(Some(Self {
             store, root, scratch, capacity, pending: Some(Vec::new()), _admission: admission,
+            #[cfg(target_vendor = "apple")]
+            preceding: Vec::new(),
         }))
     }
 
@@ -101,11 +105,30 @@ impl<'a> LocalPublicationBatch<'a> {
         if crate::local_catalog::terminal_name(key.as_str()) {
             return Err(Error::InvalidKey(key.to_string()));
         }
-        if self.pending_files()?.len() == self.capacity { self.flush().await?; }
+        if self.pending_files()?.len() + self.preceding_file_count() == self.capacity { self.flush().await?; }
         let _admission = self.store.io_region().admit()?;
         let upload = tempfile::NamedTempFile::new_in(&self.scratch)
             .map_err(|error| Error::io(&self.scratch, error))?;
         Ok(StagedObject { path: self.root.path.join(key.as_str()), key, upload })
+    }
+
+    /// Whether closing a phase can retain it for publication with the next phase.
+    pub fn can_defer_phases(&self) -> bool {
+        cfg!(target_vendor = "apple") && self.store.apple_sync() == crate::AppleSync::Full
+    }
+
+    /// Closes the current group while preserving its durability order ahead of future groups.
+    pub async fn finish_phase(&mut self) -> Result<()> {
+        #[cfg(target_vendor = "apple")]
+        if self.can_defer_phases() {
+            self.pending_files()?;
+            let current = self.pending.as_mut().expect("checked that the batch is open");
+            if !current.is_empty() {
+                self.preceding.push(std::mem::take(current));
+            }
+            return Ok(());
+        }
+        self.flush().await
     }
 
     /// Makes the last group durable and releases its staging admission.
@@ -116,32 +139,42 @@ impl<'a> LocalPublicationBatch<'a> {
     /// Makes staged contents durable before exposing their names, then synchronizes those names.
     /// A caller that receives an error must abandon its checkpoint attempt.
     pub async fn flush(&mut self) -> Result<()> {
-        if self.pending_files()?.is_empty() { return Ok(()); }
+        if self.pending_files()?.is_empty() && self.preceding_file_count() == 0 { return Ok(()); }
         let pending = self.pending.take().expect("checked that the batch is open");
         let root = Arc::clone(&self.root);
         let policy = self.store.apple_sync();
+        #[cfg(target_vendor = "apple")]
+        let preceding = std::mem::take(&mut self.preceding);
         self.store.io_region().run(move || {
-            let directories = open_destination_directories(&root.path, &pending)?;
-            #[cfg(target_os = "linux")]
-            linux::sync_payloads(&pending, policy)?;
             #[cfg(target_vendor = "apple")]
-            apple::sync_payloads(&root, &pending, policy)?;
-            #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
-            sync_each_payload(&pending, policy)?;
+            return apple::publish_phases(&root, preceding.into_iter().chain(std::iter::once(pending)), policy);
+            #[cfg(not(target_vendor = "apple"))]
+            {
+                let directories = open_destination_directories(&root.path, &pending)?;
+                #[cfg(target_os = "linux")]
+                linux::sync_payloads(&pending, policy)?;
+                #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+                sync_each_payload(&pending, policy)?;
 
-            for staged in pending {
-                crate::object_store::install_local_file(staged.upload, &staged.path, &staged.key)?;
+                for staged in pending {
+                    crate::object_store::install_local_file(staged.upload, &staged.path, &staged.key)?;
+                }
+
+                #[cfg(target_os = "linux")]
+                return linux::sync_directories(&directories, policy);
+                #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+                sync_each_directory(&directories, policy)
             }
-
-            #[cfg(target_os = "linux")]
-            return linux::sync_directories(&directories, policy);
-            #[cfg(target_vendor = "apple")]
-            return apple::sync_directories(&root, &directories, policy);
-            #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
-            sync_each_directory(&directories, policy)
         }).await?;
         self.pending = Some(Vec::new());
         Ok(())
+    }
+
+    fn preceding_file_count(&self) -> usize {
+        #[cfg(target_vendor = "apple")]
+        return self.preceding.iter().map(Vec::len).sum();
+        #[cfg(not(target_vendor = "apple"))]
+        0
     }
 
     fn pending_files(&self) -> Result<&[StagedObject]> {
