@@ -395,7 +395,7 @@ async fn local_scan_reads_follow_removed_and_republished_objects() {
     assert_eq!(pool.scan_length(&key).await.unwrap(), 37);
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[tokio::test]
 async fn local_checkpoint_publication_batch_keeps_staged_names_private_and_retries() {
     use std::io::Write;
@@ -433,7 +433,7 @@ async fn local_checkpoint_publication_batch_keeps_staged_names_private_and_retri
     assert_eq!(reopened.get(&first).await.unwrap().as_ref(), b"arrow data");
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[tokio::test]
 async fn local_checkpoint_publication_batch_close_drains_the_staging_owner() {
     let root = tempfile::tempdir().unwrap();

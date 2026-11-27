@@ -10,13 +10,15 @@ use bytes::Bytes;
 
 use crate::{Error, LocalStore, ObjectKey, Result};
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
 use crate::{AppleSync, sync_file};
 
+#[cfg(target_vendor = "apple")]
+mod apple;
 #[cfg(target_os = "linux")]
 mod linux;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 const MAX_STAGED_FILES: usize = 128;
 
 /// A checkpoint's private staging files and unfinished publication groups.
@@ -122,7 +124,9 @@ impl<'a> LocalPublicationBatch<'a> {
             let directories = open_destination_directories(&root.path, &pending)?;
             #[cfg(target_os = "linux")]
             linux::sync_payloads(&pending, policy)?;
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(target_vendor = "apple")]
+            apple::sync_payloads(&root, &pending, policy)?;
+            #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
             sync_each_payload(&pending, policy)?;
 
             for staged in pending {
@@ -131,7 +135,9 @@ impl<'a> LocalPublicationBatch<'a> {
 
             #[cfg(target_os = "linux")]
             return linux::sync_directories(&directories, policy);
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(target_vendor = "apple")]
+            return apple::sync_directories(&root, &directories, policy);
+            #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
             sync_each_directory(&directories, policy)
         }).await?;
         self.pending = Some(Vec::new());
@@ -158,7 +164,7 @@ fn open_destination_directories(root: &Path, pending: &[StagedObject]) -> Result
     paths.into_iter().map(|path| Directory::open(path.to_path_buf())).collect()
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
 fn sync_each_payload(pending: &[StagedObject], policy: AppleSync) -> Result<()> {
     for staged in pending {
         sync_file(staged.upload.as_file(), policy).map_err(|error| Error::io(staged.upload.path(), error))?;
@@ -166,7 +172,7 @@ fn sync_each_payload(pending: &[StagedObject], policy: AppleSync) -> Result<()> 
     Ok(())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
 fn sync_each_directory(directories: &[Directory], policy: AppleSync) -> Result<()> {
     for dir in directories {
         sync_file(&dir.file, policy).map_err(|error| Error::io(&dir.path, error))?;
@@ -175,7 +181,7 @@ fn sync_each_directory(directories: &[Directory], policy: AppleSync) -> Result<(
 }
 
 fn staging_capacity() -> Option<usize> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_vendor = "apple"))]
     {
         let mut limits = std::mem::MaybeUninit::<libc::rlimit>::uninit();
         // SAFETY: successful getrlimit writes the two limits to the allocated structure.
@@ -184,6 +190,6 @@ fn staging_capacity() -> Option<usize> {
         let capacity = (soft.saturating_sub(64) / 6).min(MAX_STAGED_FILES as libc::rlim_t) as usize;
         return (capacity >= 8).then_some(capacity);
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
     None
 }
