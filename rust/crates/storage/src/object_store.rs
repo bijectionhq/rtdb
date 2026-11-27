@@ -707,6 +707,32 @@ struct AdmittedFile {
     _admission: crate::io_region::IoAdmission,
 }
 
+/// Reads a checkpoint's immutable files on one admitted blocking worker.
+pub struct LocalCheckpointReader<'a> {
+    root: &'a Path,
+    io: &'a IoRegion,
+    lease: Option<&'a crate::ReadLease>,
+}
+
+impl LocalCheckpointReader<'_> {
+    pub fn read(&self, key: &ObjectKey, memory: &Arc<rtdb_types::MemoryBudget>)
+        -> rtdb_types::Result<RetainedBytes> {
+        let _admission = self.io.admit()?;
+        if let Some(lease) = self.lease { lease.check()?; }
+        let path = self.root.join(key.as_str());
+        let opened = open_object(&path, key);
+        let mut file = match self.lease {
+            Some(lease) => lease.classify(opened)?,
+            None => opened?,
+        };
+        let length = usize::try_from(file.metadata().map_err(|error| Error::io(&path, error))?.len())
+            .map_err(|_| Error::Task(format!("Checkpoint object {key} exceeds addressable memory")))?;
+        let reservation = ReadReservation::funded(length, memory.reserve(length)?, None);
+        let bytes = read_local_exact(&mut file, &path, key, length)?;
+        Ok(reservation.finish(bytes)?)
+    }
+}
+
 impl LocalStore {
     pub fn root(&self) -> &Path { &self.root }
 
@@ -716,6 +742,17 @@ impl LocalStore {
     /// Returns no batch when the platform or descriptor limit precludes staging.
     pub async fn begin_checkpoint_publication(&self) -> Result<Option<crate::LocalPublicationBatch<'_>>> {
         crate::LocalPublicationBatch::open(self).await
+    }
+
+    /// Reads a published local checkpoint under the caller's current recovery view.
+    pub async fn read_checkpoint<T: Send + 'static>(
+        &self, read: impl FnOnce(LocalCheckpointReader<'_>) -> rtdb_types::Result<T> + Send + 'static,
+    ) -> rtdb_types::Result<T> {
+        let io = self.io.clone();
+        let lease = IoRegion::current_read_lease();
+        self.io.read(self.root.clone(), (), move |root, _| {
+            Ok(read(LocalCheckpointReader { root, io: &io, lease: lease.as_deref() }))
+        }).await?
     }
 
     /// Settles the prefixes selected by the verified offline repair anchor.
@@ -856,6 +893,15 @@ fn open_object(path: &Path, key: &ObjectKey) -> Result<File> {
         if error.kind() == std::io::ErrorKind::NotFound { Error::MissingObject(key.to_string()) }
         else { Error::io(path, error) }
     })
+}
+
+fn read_local_exact(file: &mut File, path: &Path, key: &ObjectKey, length: usize) -> Result<Bytes> {
+    let mut bytes = vec![0; length];
+    file.read_exact(&mut bytes).map_err(|error| Error::io(path, error))?;
+    if file.read(&mut [0]).map_err(|error| Error::io(path, error))? != 0 {
+        return Err(wrong_size(key, length));
+    }
+    Ok(Bytes::from(bytes))
 }
 
 fn sync_directory(path: &Path, apple_sync: AppleSync) -> Result<()> {
@@ -1022,12 +1068,7 @@ impl ObjectStore for LocalStore {
             if file.metadata().map_err(|error| Error::io(&path, error))?.len() != length as u64 {
                 return Err(wrong_size(key, length));
             }
-            let mut bytes = vec![0; length];
-            file.read_exact(&mut bytes).map_err(|error| Error::io(&path, error))?;
-            if file.read(&mut [0]).map_err(|error| Error::io(&path, error))? != 0 {
-                return Err(wrong_size(key, length));
-            }
-            Ok(Bytes::from(bytes))
+            read_local_exact(&mut file, &path, key, length)
         }).await
     }
 

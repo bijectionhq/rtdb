@@ -856,10 +856,24 @@ async fn hosted_checkpoint_recovery_can_use_a_later_boundary_after_prefix_collec
 
 #[tokio::test]
 async fn a_checkpoint_manifest_refuses_a_different_tables_valid_metadata() {
+    check_checkpoint_manifest(Arc::new(MemoryStore::default())).await;
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn local_checkpoint_readback_refuses_a_different_tables_valid_metadata() {
+    let location = tempfile::tempdir().unwrap();
+    let store = rtdb_storage::LocalStore::open(location.path()).unwrap();
+    check_checkpoint_manifest(Arc::new(store)).await;
+}
+
+async fn check_checkpoint_manifest(objects: Arc<dyn ObjectStore>) {
     use rtdb_storage::ObjectKey;
     use sha2::{Digest, Sha256};
 
-    let mut fixture = fixture(ReplicationConfig { may_lead: false, ..Default::default() }, 1 << 20).await;
+    let config = ReplicationConfig { may_lead: false, ..Default::default() };
+    let mut fixture = fixture_over(config, 1 << 20, None, |replica| replica,
+        Arc::new(MemoryStore::default()), objects.clone()).await;
     let partition = &fixture.driver.partition;
     let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };
     let mut write = TransactionBuffer::new(partition.value().snapshot(), key, Arc::clone(&fixture.memory)).unwrap();
@@ -877,21 +891,23 @@ async fn a_checkpoint_manifest_refuses_a_different_tables_valid_metadata() {
     let right = entries.iter().find(|entry| entry.table.table == "right_table").unwrap();
     let key_for = |entry: &rtdb_format::catalog::TableEntry| ObjectKey::new(entry.slug.block_key(BlockIndex(0)).unwrap()).unwrap();
     let left_key = key_for(left);
-    let left_bytes = fixture.store.get(&left_key).await.unwrap();
-    let right_bytes = fixture.store.get(&key_for(right)).await.unwrap();
+    let left_bytes = objects.get(&left_key).await.unwrap();
+    let right_bytes = objects.get(&key_for(right)).await.unwrap();
     assert_ne!(left_bytes, right_bytes);
     let expected: [u8; 32] = Sha256::digest(&left_bytes).into();
     assert_eq!(produced.catalog.table_block_digest(left.oid), Some(expected.as_slice()),
         "a newly published root commits to the bytes written for each table OID");
-    fixture.blocks.load(BlockIndex(0)).await.unwrap();
+    fixture.blocks.read_back_produced(BlockIndex(0)).await.unwrap();
 
-    fixture.store.delete(&left_key).await.unwrap();
-    fixture.store.put(&left_key, right_bytes).await.unwrap();
-    let cache = Arc::new(BufferPool::new(fixture.store.clone(), 1 << 20));
-    let reopened = BlockStore::new(fixture.store.clone(), cache, fixture.memory.clone(), 100_000_000).unwrap();
+    objects.delete(&left_key).await.unwrap();
+    objects.put(&left_key, right_bytes).await.unwrap();
+    let readback_error = fixture.blocks.read_back_produced(BlockIndex(0)).await.unwrap_err();
+    let cache = Arc::new(BufferPool::new(objects.clone(), 1 << 20));
+    let reopened = BlockStore::new(objects, cache, fixture.memory.clone(), 100_000_000).unwrap();
     let recovered = reopened.recover(TrieConfig::default(), SourcePosition(-1), Timestamp(1000), BlockDiscovery::List).await;
     let Err(error) = recovered else { panic!("recovery must refuse mismatched table metadata even when it decodes"); };
     assert_eq!(error.code, "rtdb.replication/invalid-block");
+    assert_eq!(readback_error, error);
     assert!(error.message.unwrap().contains("does not match its checkpoint manifest"));
 }
 

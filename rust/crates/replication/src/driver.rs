@@ -2170,7 +2170,7 @@ impl ReplicationDriver {
             }
             let block = blocks.produce_with_search(&prepared, &boundary, databases, &cancellation, search.as_deref(), serving_checkpoint).await?;
             let loaded = if deferred {
-                let loaded = blocks.load(prepared.block_index()).await?;
+                let loaded = blocks.read_back_produced(prepared.block_index()).await?;
                 if checkpoint_digest(&loaded.0)? != checkpoint_digest(&block.catalog)? {
                     return Err(invalid("Deferred checkpoint changed before read-back"));
                 }

@@ -614,6 +614,28 @@ impl BlockStore {
         }).await
     }
 
+    pub(crate) async fn read_back_produced(self: &Arc<Self>, index: BlockIndex)
+        -> Result<(BlockCatalog, BTreeMap<rtdb_types::TableRef, TableBlock>)> {
+        let Some(local) = self.store.checkpoint_publication_store().filter(|_| cfg!(target_os = "macos")) else {
+            return self.load(index).await;
+        };
+        let blocks = Arc::clone(self);
+        IoRegion::reading_recovery(self.store.as_ref(), local.read_checkpoint(move |reader| {
+            let block = {
+                let bytes = reader.read(&ObjectKey::new(block_key(index)?)?, &blocks.memory)?;
+                blocks.decode_catalog(index, bytes.as_slice())?
+            };
+            let mut tables = BTreeMap::new();
+            for entry in block.table_entries()? {
+                let key = ObjectKey::new(entry.slug.block_key(index)?)?;
+                let bytes = reader.read(&key, &blocks.memory)?;
+                let table = blocks.decode_table_block(&block, &entry, bytes.as_slice())?;
+                tables.insert(entry.table, table);
+            }
+            Ok((block, tables))
+        })).await
+    }
+
     async fn load_checkpoint(&self, index: BlockIndex, published: Option<PublishedCheckpoint>, root_sha256: Option<[u8; 32]>) -> Result<(BlockCatalog, BTreeMap<rtdb_types::TableRef, TableBlock>)> {
         let block = self.load_fresh_catalog(index).await?;
         if root_sha256.is_some_and(|expected| !block.matches_checkpoint_root(expected, true)) {
@@ -667,13 +689,17 @@ impl BlockStore {
         for entry in block.table_entries()? {
             if held && entry.table.stores_expiring_transaction_metadata() { continue; }
             let (bytes, _read) = self.read_checkpoint_metadata(&ObjectKey::new(entry.slug.block_key(index)?)?).await?;
-            if !block.matches_table_block(entry.oid, &rtdb_format::catalog::publication_digest(&bytes)) {
-                return Err(invalid(format!("The stored table block for {} does not match its checkpoint manifest", entry.table.schema_and_table())));
-            }
-            let reservation = self.reserve_decode(bytes.len())?;
-            tables.insert(entry.table, TableBlock::decode_reserved(&bytes, reservation)?);
+            let table = self.decode_table_block(block, &entry, &bytes)?;
+            tables.insert(entry.table, table);
         }
         Ok(tables)
+    }
+
+    fn decode_table_block(&self, block: &BlockCatalog, entry: &rtdb_format::catalog::TableEntry, bytes: &[u8]) -> Result<TableBlock> {
+        if !block.matches_table_block(entry.oid, &rtdb_format::catalog::publication_digest(bytes)) {
+            return Err(invalid(format!("The stored table block for {} does not match its checkpoint manifest", entry.table.schema_and_table())));
+        }
+        TableBlock::decode_reserved(bytes, self.reserve_decode(bytes.len())?)
     }
     pub async fn produce(&self, prepared: &BlockPreparation, boundary: &ReplicaRecord, databases: BTreeMap<String, DatabaseConfig>) -> Result<ProducedBlock> {
         self.produce_cancellable(prepared, boundary, databases, &CancellationToken::new()).await

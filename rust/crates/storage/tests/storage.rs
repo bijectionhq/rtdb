@@ -2,6 +2,22 @@ use bytes::Bytes;
 use rtdb_storage::{Error, LocalStore, MemoryStore, ObjectKey, ObjectStore, cache::{BufferPool, CacheBudget}};
 use std::sync::Arc;
 
+#[tokio::test]
+async fn local_checkpoint_read_retains_the_byte_charge_until_the_result_drops() {
+    let location = tempfile::tempdir().unwrap();
+    let store = LocalStore::open(location.path()).unwrap();
+    let key = ObjectKey::new("blocks/b00.binpb").unwrap();
+    store.put(&key, Bytes::from_static(b"catalog")).await.unwrap();
+
+    let memory = rtdb_types::MemoryBudget::new(7);
+    let charge = Arc::clone(&memory);
+    let retained = store.read_checkpoint(move |reader| reader.read(&key, &charge)).await.unwrap();
+    assert_eq!(retained.as_slice(), b"catalog");
+    assert_eq!(memory.used_bytes(), 7);
+    drop(retained);
+    assert_eq!(memory.used_bytes(), 0);
+}
+
 async fn immutable_objects(store: Arc<dyn ObjectStore>) {
     let key = ObjectKey::new("tables/products/data/l00-r00.arrow").unwrap();
     store.put(&key, Bytes::from_static(b"abcdef")).await.unwrap();
