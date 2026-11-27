@@ -497,6 +497,31 @@ async fn local_checkpoint_publication_batch_close_drains_the_staging_owner() {
 
 #[cfg(target_vendor = "apple")]
 #[tokio::test]
+async fn local_checkpoint_publication_batch_prepares_next_phase_during_install() {
+    let location = tempfile::tempdir().unwrap();
+    let store = LocalStore::open(location.path()).unwrap();
+    let key = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
+    let mut batch = store.begin_checkpoint_publication().await.unwrap().unwrap();
+    batch.stage_bytes(key.clone(), Bytes::from_static(b"primary")).await.unwrap();
+    assert!(matches!(store.head(&key).await, Err(Error::MissingObject(_))));
+
+    let prepared = batch.finish_phase(async {
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                match store.head(&key).await {
+                    Ok(_) => break "next phase",
+                    Err(Error::MissingObject(_)) => tokio::task::yield_now().await,
+                    Err(error) => panic!("{error}"),
+                }
+            }
+        }).await.unwrap()
+    }).await.unwrap();
+    assert_eq!(prepared, "next phase");
+    batch.finish().await.unwrap();
+}
+
+#[cfg(target_vendor = "apple")]
+#[tokio::test]
 async fn local_checkpoint_publication_batch_conflicting_table_never_exposes_root() {
     let location = tempfile::tempdir().unwrap();
     let store = LocalStore::open(location.path()).unwrap();
@@ -508,23 +533,20 @@ async fn local_checkpoint_publication_batch_conflicting_table_never_exposes_root
     store.put(&table, payload.clone()).await.unwrap();
     let mut batch = store.begin_checkpoint_publication().await.unwrap().unwrap();
     batch.stage_bytes(l0.clone(), payload.clone()).await.unwrap();
-    batch.finish_phase().await.unwrap();
+    batch.finish_phase(std::future::ready(())).await.unwrap();
     batch.stage_bytes(table.clone(), Bytes::from_static(b"conflict")).await.unwrap();
-    batch.finish_phase().await.unwrap();
-    batch.stage_bytes(root.clone(), payload.clone()).await.unwrap();
-    assert!(matches!(store.head(&l0).await, Err(Error::MissingObject(_))));
-    assert!(matches!(store.head(&root).await, Err(Error::MissingObject(_))));
-
-    assert!(matches!(batch.finish().await, Err(Error::ConflictingObject(_))));
+    assert!(matches!(batch.finish_phase(std::future::ready(())).await, Err(Error::ConflictingObject(_))));
+    assert!(matches!(batch.stage_bytes(root.clone(), payload.clone()).await, Err(Error::Task(_))));
+    assert!(matches!(batch.finish().await, Err(Error::Task(_))));
     assert_eq!(store.get(&l0).await.unwrap(), payload);
     assert_eq!(store.get(&table).await.unwrap(), payload);
     assert!(matches!(store.head(&root).await, Err(Error::MissingObject(_))));
 
     let mut retry = store.begin_checkpoint_publication().await.unwrap().unwrap();
     retry.stage_bytes(l0, payload.clone()).await.unwrap();
-    retry.finish_phase().await.unwrap();
+    retry.finish_phase(std::future::ready(())).await.unwrap();
     retry.stage_bytes(table, payload.clone()).await.unwrap();
-    retry.finish_phase().await.unwrap();
+    retry.finish_phase(std::future::ready(())).await.unwrap();
     retry.stage_bytes(root.clone(), payload.clone()).await.unwrap();
     retry.finish().await.unwrap();
     assert_eq!(store.get(&root).await.unwrap(), payload);

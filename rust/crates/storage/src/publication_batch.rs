@@ -1,6 +1,7 @@
 use std::{
     collections::BTreeSet,
     fs::{self, File},
+    future::Future,
     io::Write,
     path::{Path, PathBuf},
     sync::Arc,
@@ -28,7 +29,7 @@ pub struct LocalPublicationBatch<'a> {
     scratch: PathBuf,
     pending: Option<Vec<StagedObject>>,
     #[cfg(target_vendor = "apple")]
-    preceding: Vec<Vec<StagedObject>>,
+    preceding: Option<apple::InstalledPhase>,
     _admission: crate::io_region::IoAdmission,
     capacity: usize,
 }
@@ -83,7 +84,7 @@ impl<'a> LocalPublicationBatch<'a> {
         Ok(Some(Self {
             store, root, scratch, capacity, pending: Some(Vec::new()), _admission: admission,
             #[cfg(target_vendor = "apple")]
-            preceding: Vec::new(),
+            preceding: None,
         }))
     }
 
@@ -143,23 +144,32 @@ impl<'a> LocalPublicationBatch<'a> {
         Ok(StagedObject { path: root.join(key.as_str()), key, upload })
     }
 
-    /// Whether closing a phase can retain it for publication with the next phase.
+    /// Whether a phase can share a durability barrier with the next phase.
     pub fn can_defer_phases(&self) -> bool {
         cfg!(target_vendor = "apple") && self.store.apple_sync() == crate::AppleSync::Full
     }
 
-    /// Closes the current group while preserving its durability order ahead of future groups.
-    pub async fn finish_phase(&mut self) -> Result<()> {
+    /// Installs the staged names while preparing the next phase's private bytes.
+    /// The next phase must complete the preceding namespace barrier before it installs names.
+    pub async fn finish_phase<T>(&mut self, prepare: impl Future<Output = T>) -> Result<T> {
         #[cfg(target_vendor = "apple")]
         if self.can_defer_phases() {
-            self.pending_files()?;
-            let current = self.pending.as_mut().expect("checked that the batch is open");
-            if !current.is_empty() {
-                self.preceding.push(std::mem::take(current));
+            if self.pending_files()?.is_empty() {
+                return Ok(prepare.await);
             }
-            return Ok(());
+            let files = self.pending.take().expect("checked that the batch is open");
+            let preceding = self.preceding.take();
+            let root = Arc::clone(&self.root);
+            let policy = self.store.apple_sync();
+            let (installed, prepared) = tokio::join!(self.store.io_region().run(move || {
+                apple::install_phase(&root, preceding, files, policy)
+            }), prepare);
+            self.preceding = Some(installed?);
+            self.pending = Some(Vec::new());
+            return Ok(prepared);
         }
-        self.flush().await
+        self.flush().await?;
+        Ok(prepare.await)
     }
 
     /// Makes the last group durable and releases its staging admission.
@@ -175,10 +185,10 @@ impl<'a> LocalPublicationBatch<'a> {
         let root = Arc::clone(&self.root);
         let policy = self.store.apple_sync();
         #[cfg(target_vendor = "apple")]
-        let preceding = std::mem::take(&mut self.preceding);
+        let preceding = self.preceding.take();
         self.store.io_region().run(move || {
             #[cfg(target_vendor = "apple")]
-            return apple::publish_phases(&root, preceding.into_iter().chain(std::iter::once(pending)), policy);
+            return apple::finish(&root, preceding, pending, policy);
             #[cfg(not(target_vendor = "apple"))]
             {
                 let directories = open_destination_directories(&root.path, &pending)?;
@@ -203,7 +213,7 @@ impl<'a> LocalPublicationBatch<'a> {
 
     fn preceding_file_count(&self) -> usize {
         #[cfg(target_vendor = "apple")]
-        return self.preceding.iter().map(Vec::len).sum();
+        return self.preceding.as_ref().map_or(0, |phase| phase.object_count);
         #[cfg(not(target_vendor = "apple"))]
         0
     }

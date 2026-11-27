@@ -4,23 +4,39 @@ use crate::{AppleSync, Error, Result, durability::unsupported_full_sync, sync_fi
 
 use super::{Directory, StagedObject, open_destination_directories};
 
-pub(super) fn publish_phases(
+pub(super) struct InstalledPhase {
+    directories: Vec<Directory>,
+    pub(super) object_count: usize,
+}
+
+pub(super) fn install_phase(
     root: &Directory,
-    phases: impl Iterator<Item = Vec<StagedObject>>,
+    preceding: Option<InstalledPhase>,
+    staged: Vec<StagedObject>,
+    policy: AppleSync,
+) -> Result<InstalledPhase> {
+    let directories = open_destination_directories(&root.path, &staged)?;
+    let preceding_dirs = preceding.as_ref().map_or(&[][..], |phase| phase.directories.as_slice());
+    sync_phase(root, preceding_dirs, &staged, policy)?;
+    drop(preceding);
+    let object_count = staged.len();
+    for object in staged {
+        crate::object_store::install_local_file(object.upload, &object.path, &object.key)?;
+    }
+    Ok(InstalledPhase { directories, object_count })
+}
+
+pub(super) fn finish(
+    root: &Directory,
+    preceding: Option<InstalledPhase>,
+    pending: Vec<StagedObject>,
     policy: AppleSync,
 ) -> Result<()> {
-    let mut preceding_dirs = Vec::new();
-    for phase in phases.filter(|phase| !phase.is_empty()) {
-        let directories = open_destination_directories(&root.path, &phase)?;
-        sync_phase(root, &preceding_dirs, &phase, policy)?;
-
-        for staged in phase {
-            crate::object_store::install_local_file(staged.upload, &staged.path, &staged.key)?;
-        }
-
-        preceding_dirs = directories;
+    let last = if pending.is_empty() { preceding } else { Some(install_phase(root, preceding, pending, policy)?) };
+    match last {
+        Some(phase) => sync_directories(root, &phase.directories, policy),
+        None => Ok(()),
     }
-    sync_directories(root, &preceding_dirs, policy)
 }
 
 fn sync_phase(

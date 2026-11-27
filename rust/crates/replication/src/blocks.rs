@@ -832,15 +832,19 @@ impl BlockStore {
             tries.insert(table.clone(), vec![notification]);
             tokio::task::yield_now().await;
         }
-        if let Some(batch) = publication.as_mut() {
-            check_cancelled(cancellation)?;
-            if defer_publication {
-                batch.finish_phase().await?;
-            } else {
-                batch.flush().await?;
+        let prepare_tables = async { prepared.table_blocks(&tries, boundary.metadata.timestamp) };
+        let table_blocks = match publication.as_mut() {
+            Some(batch) if defer_publication => {
+                check_cancelled(cancellation)?;
+                batch.finish_phase(prepare_tables).await??
             }
-        }
-        let table_blocks = prepared.table_blocks(&tries, boundary.metadata.timestamp)?;
+            Some(batch) => {
+                check_cancelled(cancellation)?;
+                batch.flush().await?;
+                prepare_tables.await?
+            }
+            None => prepare_tables.await?,
+        };
         let mut sha256_by_oid = BTreeMap::new();
         for entry in table_catalog.entries() {
             check_cancelled(cancellation)?;
@@ -853,33 +857,40 @@ impl BlockStore {
                 None => self.store.put(&key, bytes).await?,
             }
         }
-        if defer_publication {
-            check_cancelled(cancellation)?;
-            publication.as_mut().expect("deferred local publication").finish_phase().await?;
-        } else if let Some(batch) = publication.take() {
+        if !defer_publication && let Some(batch) = publication.take() {
             check_cancelled(cancellation)?;
             batch.finish().await?;
         }
-        let tx_key = prepared.value().live().latest_completed_tx();
-        check_cancelled(cancellation)?;
-        let (serving_checkpoint, serving_checkpoint_object) = match serving_checkpoint {
-            Some(checkpoint) => checkpoint.store(self.store.as_ref()).await?,
-            None => (None, None),
+        let prepare_root = async {
+            let tx_key = prepared.value().live().latest_completed_tx();
+            check_cancelled(cancellation)?;
+            let (serving_checkpoint, serving_checkpoint_object) = match serving_checkpoint {
+                Some(checkpoint) => checkpoint.store(self.store.as_ref()).await?,
+                None => (None, None),
+            };
+            check_cancelled(cancellation)?;
+            let mut catalog = BlockCatalog::from_proto(block_pb::Block {
+                block_index: Some(index.0), latest_completed_tx: tx_key.map(|key| block_pb::TxKey { tx_id: Some(key.tx_id.0), system_time: Some(key.system_time.0) }),
+                latest_processed_msg_id: message.latest_processed_msg_id,
+                table_names: table_catalog.entries().map(|entry| entry.table.schema_and_table()).collect(),
+                tables: table_catalog.entries().map(|entry| entry.to_proto()).collect(), secondary_databases: databases,
+                boundary_replica_msg_id: Some(boundary.metadata.position.0), external_source_token: message.external_source_token.clone(),
+                term_id: Some(boundary.envelope.term.0), boundary_term_seq: boundary.envelope.term_sequence.map(|sequence| sequence.0),
+                naming_epoch: Some(i64::try_from(prepared.value().trie_catalog().naming_epoch()).map_err(|_| invalid("Naming epoch exceeds the block format"))?),
+                table_block_manifest: Some(block_pb::TableBlockManifest { sha256_by_oid }),
+                serving_checkpoint, serving_checkpoint_object,
+                relation_oid_order: relation_oid_order_at_boundary(prepared, message)?.wire_value(),
+            })?;
+            let bytes = Bytes::from(catalog.encode_for_publication());
+            Ok::<_, Anomaly>((catalog, bytes))
         };
-        check_cancelled(cancellation)?;
-        let mut catalog = BlockCatalog::from_proto(block_pb::Block {
-            block_index: Some(index.0), latest_completed_tx: tx_key.map(|key| block_pb::TxKey { tx_id: Some(key.tx_id.0), system_time: Some(key.system_time.0) }),
-            latest_processed_msg_id: message.latest_processed_msg_id,
-            table_names: table_catalog.entries().map(|entry| entry.table.schema_and_table()).collect(),
-            tables: table_catalog.entries().map(|entry| entry.to_proto()).collect(), secondary_databases: databases,
-            boundary_replica_msg_id: Some(boundary.metadata.position.0), external_source_token: message.external_source_token.clone(),
-            term_id: Some(boundary.envelope.term.0), boundary_term_seq: boundary.envelope.term_sequence.map(|sequence| sequence.0),
-            naming_epoch: Some(i64::try_from(prepared.value().trie_catalog().naming_epoch()).map_err(|_| invalid("Naming epoch exceeds the block format"))?),
-            table_block_manifest: Some(block_pb::TableBlockManifest { sha256_by_oid }),
-            serving_checkpoint, serving_checkpoint_object,
-            relation_oid_order: relation_oid_order_at_boundary(prepared, message)?.wire_value(),
-        })?;
-        let bytes = Bytes::from(catalog.encode_for_publication());
+        let (catalog, bytes) = match publication.as_mut() {
+            Some(batch) => {
+                check_cancelled(cancellation)?;
+                batch.finish_phase(prepare_root).await??
+            }
+            None => prepare_root.await?,
+        };
         if let Some(mut batch) = publication {
             batch.stage_bytes(key, bytes).await?;
             batch.finish().await?;
