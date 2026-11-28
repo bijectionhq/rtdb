@@ -89,12 +89,9 @@ fn sync_phase(
     }
 
     if let Some((last, preceding)) = payloads.split_last() {
-        let files = preceding_dirs
-            .iter()
-            .map(|dir| (&dir.file, dir.path.as_path()))
-            .chain(preceding.iter().map(staged_contents));
+        let directories = preceding_dirs.iter().map(|dir| (&dir.file, dir.path.as_path()));
         // The flush that settles these staged bytes also makes the preceding phase's names durable.
-        if policy == AppleSync::Full && sync_group(root, files, staged_contents(last))? {
+        if policy == AppleSync::Full && sync_group(root, directories, preceding, staged_contents(last))? {
             return Ok(());
         }
     }
@@ -111,22 +108,24 @@ fn device(file: &File, path: &Path) -> Result<u64> {
 
 fn sync_group<'a>(
     root: &Directory,
-    preceding: impl Iterator<Item = (&'a File, &'a Path)> + Clone,
+    directories: impl Iterator<Item = (&'a File, &'a Path)> + Clone,
+    payloads: &'a [StagedObject],
     barrier: (&File, &Path),
 ) -> Result<bool> {
     let root_device = device(&root.file, &root.path)?;
     if device(barrier.0, barrier.1)? != root_device {
         return Ok(false);
     }
-    for (file, path) in preceding.clone() {
+    for (file, path) in directories.clone().chain(payloads.iter().map(staged_contents)) {
         if device(file, path)? != root_device {
             return Ok(false);
         }
     }
 
-    for (file, path) in preceding {
+    for (file, path) in directories {
         sync_file(file, AppleSync::Fsync).map_err(|error| Error::io(path, error))?;
     }
+    sync_payload_group(payloads)?;
     // F_FULLFSYNC drains the device cache shared by the preceding fsync calls.
     Ok(unsupported_full_sync(barrier.0)
         .map_err(|error| Error::io(barrier.1, error))?
@@ -144,7 +143,8 @@ fn sync_payloads(
     if policy == AppleSync::Full
         && sync_group(
             root,
-            preceding.iter().map(staged_contents),
+            std::iter::empty(),
+            preceding,
             staged_contents(last),
         )?
     {
@@ -161,6 +161,35 @@ fn staged_contents(staged: &StagedObject) -> (&File, &Path) {
     (staged.upload.as_file(), staged.upload.path())
 }
 
+fn sync_payload_group(files: &[StagedObject]) -> Result<()> {
+    const WORKERS: usize = 4;
+    let sync = |files: &[StagedObject]| -> Result<()> {
+        for (file, path) in files.iter().map(staged_contents) {
+            sync_file(file, AppleSync::Fsync).map_err(|error| Error::io(path, error))?;
+        }
+        Ok(())
+    };
+    if files.len() < WORKERS * 4 {
+        return sync(files);
+    }
+    thread::scope(|scope| {
+        let mut chunks = files.chunks(files.len().div_ceil(WORKERS));
+        let first = chunks.next().expect("a populated payload group");
+        let mut workers = Vec::with_capacity(WORKERS - 1);
+        for chunk in chunks {
+            match thread::Builder::new().spawn_scoped(scope, move || sync(chunk)) {
+                Ok(worker) => workers.push(worker),
+                Err(_) => sync(chunk)?,
+            }
+        }
+        sync(first)?;
+        for worker in workers {
+            worker.join().map_err(|_| Error::Task("Checkpoint payload sync worker panicked".into()))??;
+        }
+        Ok(())
+    })
+}
+
 fn sync_directories(
     root: &Directory,
     dirs: &[Directory],
@@ -173,7 +202,7 @@ fn sync_directories(
         .iter()
         .filter(|dir| dir.path != root.path)
         .map(|dir| (&dir.file, dir.path.as_path()));
-    if policy == AppleSync::Full && sync_group(root, descendants, (&root.file, &root.path))? {
+    if policy == AppleSync::Full && sync_group(root, descendants, &[], (&root.file, &root.path))? {
         return Ok(());
     }
     for dir in dirs {
