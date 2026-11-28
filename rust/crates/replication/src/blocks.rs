@@ -747,7 +747,9 @@ impl BlockStore {
             Cow::Owned(prepared.table_catalog()?)
         };
         let mut staged_primaries = match publication.as_mut().filter(|_| defer_publication && cfg!(target_os = "macos")) {
-            Some(batch) => self.stage_local_primaries(prepared, &table_catalog, batch, cancellation).await?,
+            Some(batch) => self.stage_local_primaries(
+                prepared, &table_catalog, batch, cancellation, matches!(&table_catalog, Cow::Borrowed(_)),
+            ).await?,
             None => BTreeMap::new(),
         };
         self.read_staged_primary_artefacts(&table_catalog, index, &mut staged_primaries, cancellation).await?;
@@ -942,6 +944,7 @@ impl BlockStore {
     async fn stage_local_primaries(
         &self, prepared: &BlockPreparation, catalog: &TableCatalog,
         publication: &mut rtdb_storage::LocalPublicationBatch<'_>, cancellation: &CancellationToken,
+        prepare_metadata: bool,
     ) -> Result<BTreeMap<rtdb_types::TableRef, CatalogTrie>> {
         const WORKERS: usize = 8;
         let trie = TrieKey::l0(prepared.block_index())?;
@@ -970,17 +973,20 @@ impl BlockStore {
         }).collect();
         let memory = Arc::clone(&self.memory);
         let cancellation = cancellation.clone();
+        let captured = prepare_metadata.then(|| prepared.clone());
         let notices = publication.stage_parallel_files(groups, move |index, files| {
             let tables = jobs.chunks(tables_per_worker).nth(index).expect("staging groups follow the table groups");
             let attempt = futures::executor::block_on(async {
                 let mut notices = Vec::with_capacity(tables.len());
                 for (live, pair) in tables.iter().zip(files.chunks_exact(2)) {
                     check_cancelled(&cancellation)?;
+                    let metadata = captured.as_ref().map(|prepared| prepared.prepare_table_metadata(live.table()))
+                        .transpose()?.flatten();
                     let (notice, data, bytes) = stage_live_primary_at(live, &memory, &cancellation, pair[0], true).await?;
                     drop(data);
-                    let mut metadata = pair[1];
-                    metadata.write_all(&bytes).map_err(io_error)?;
-                    notices.push((live.table().clone(), notice));
+                    let mut metadata_file = pair[1];
+                    metadata_file.write_all(&bytes).map_err(io_error)?;
+                    notices.push((live.table().clone(), notice, metadata));
                 }
                 Ok::<_, Anomaly>(notices)
             });
@@ -991,7 +997,16 @@ impl BlockStore {
             }
         }).await?;
         let Some(notices) = notices else { return Ok(BTreeMap::new()); };
-        Ok(notices.into_iter().flatten().collect())
+        let mut primaries = BTreeMap::new();
+        let mut metadata = Vec::new();
+        for (table, notice, table_metadata) in notices.into_iter().flatten() {
+            primaries.insert(table, notice);
+            metadata.extend(table_metadata);
+        }
+        if prepare_metadata {
+            prepared.retain_table_metadata(metadata)?;
+        }
+        Ok(primaries)
     }
 
     async fn read_staged_primary_artefacts(

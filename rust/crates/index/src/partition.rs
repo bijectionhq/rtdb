@@ -104,6 +104,14 @@ struct PreparedBlockMetadata {
     hll_reservations: Vec<Arc<rtdb_columnar::MemoryReservation>>,
 }
 
+/// A funded table sketch computed from a particular captured block.
+pub struct PreparedTableMetadata {
+    captured: Arc<PartitionValue>,
+    table: TableRef,
+    metadata: TableMeta,
+    reservation: Option<Arc<rtdb_columnar::MemoryReservation>>,
+}
+
 impl BlockPreparation {
     fn capture(captured: Arc<PartitionValue>) -> Self {
         Self { captured, metadata: Arc::new(Mutex::new(None)) }
@@ -113,13 +121,43 @@ impl BlockPreparation {
     pub fn value(&self) -> &Arc<PartitionValue> { &self.captured }
 
     fn metadata(&self) -> Result<Arc<PreparedBlockMetadata>> {
+        self.metadata_with_tables(std::iter::empty())
+    }
+
+    /// Computes one captured table's metadata alongside its primary-file writer.
+    pub fn prepare_table_metadata(&self, table: &TableRef) -> Result<Option<PreparedTableMetadata>> {
+        if self.metadata.lock().is_some() { return Ok(None); }
+        let live = self.captured.live.tables().get(table).ok_or_else(|| invalid("Table has no captured block data"))?;
+        let (metadata, reservation) = live.block_metadata()?;
+        Ok(Some(PreparedTableMetadata { captured: Arc::clone(&self.captured), table: table.clone(), metadata, reservation }))
+    }
+
+    /// Retains the completed group and computes any remaining tables from the same capture.
+    pub fn retain_table_metadata(&self, prepared: impl IntoIterator<Item = PreparedTableMetadata>) -> Result<()> {
+        self.metadata_with_tables(prepared).map(|_| ())
+    }
+
+    fn metadata_with_tables(
+        &self, prepared: impl IntoIterator<Item = PreparedTableMetadata>,
+    ) -> Result<Arc<PreparedBlockMetadata>> {
         let mut stored = self.metadata.lock();
         if let Some(metadata) = stored.as_ref() { return Ok(Arc::clone(metadata)); }
         let mut metadata = PreparedBlockMetadata::default();
+        for table in prepared {
+            if !Arc::ptr_eq(&self.captured, &table.captured) {
+                return Err(invalid("Table metadata belongs to a different block capture"));
+            }
+            if metadata.tables.insert(table.table, table.metadata).is_some() {
+                return Err(invalid("Checkpoint table metadata was prepared twice"));
+            }
+            metadata.hll_reservations.extend(table.reservation);
+        }
         for (table, live) in self.captured.live.tables() {
-            let (table_metadata, hll_reservation) = live.block_metadata()?;
-            metadata.tables.insert(table.clone(), table_metadata);
-            metadata.hll_reservations.extend(hll_reservation);
+            if let std::collections::btree_map::Entry::Vacant(entry) = metadata.tables.entry(table.clone()) {
+                let (table_metadata, hll_reservation) = live.block_metadata()?;
+                entry.insert(table_metadata);
+                metadata.hll_reservations.extend(hll_reservation);
+            }
         }
         let metadata = Arc::new(metadata);
         *stored = Some(Arc::clone(&metadata));
@@ -469,11 +507,16 @@ impl PartitionState {
         Ok(())
     }
     pub fn prepare_block(&self) -> Result<BlockPreparation> {
-        let captured = self.value();
-        if captured.sealed.is_some() { return Err(invalid("A sealed block is awaiting adoption")); }
-        let prepared = BlockPreparation::capture(captured);
+        let prepared = self.capture_block()?;
         prepared.metadata()?;
         Ok(prepared)
+    }
+
+    /// Captures the current live block and lets its producer prepare the table sketches.
+    pub fn capture_block(&self) -> Result<BlockPreparation> {
+        let captured = self.value();
+        if captured.sealed.is_some() { return Err(invalid("A sealed block is awaiting adoption")); }
+        Ok(BlockPreparation::capture(captured))
     }
 
     pub fn seal_block(&self) -> Result<BlockPreparation> {
@@ -606,6 +649,31 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtd
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checkpoint_table_metadata_matches_serial_and_rejects_a_different_capture() {
+        use rtdb_columnar::MemoryBudget;
+        use rtdb_types::{Interval, StructFields, Value};
+
+        let state = PartitionState::empty(TrieConfig::default()).unwrap();
+        let table = TableRef::new("public", "docs");
+        let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(10) };
+        let mut tx = crate::TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 24)).unwrap();
+        tx.put(table.clone(), StructFields::from([("_id".into(), Value::I64(1))]), Interval::ALL).unwrap();
+        state.apply(&tx.stage().unwrap()).unwrap();
+        let serial = state.prepare_block().unwrap();
+        let prepared = state.capture_block().unwrap();
+        prepared.retain_table_metadata([prepared.prepare_table_metadata(&table).unwrap().unwrap()]).unwrap();
+
+        let serial = serial.table_blocks(&BTreeMap::new(), Timestamp(10)).unwrap();
+        let prepared = prepared.table_blocks(&BTreeMap::new(), Timestamp(10)).unwrap();
+        assert_eq!(prepared[&table].encode(), serial[&table].encode());
+
+        let foreign = PartitionState::empty(TrieConfig::default()).unwrap().capture_block().unwrap();
+        let original = state.capture_block().unwrap();
+        let metadata = original.prepare_table_metadata(&table).unwrap().unwrap();
+        assert!(foreign.retain_table_metadata([metadata]).is_err());
+    }
 
     #[test]
     fn a_reader_of_a_superseded_catalog_never_protects_a_garbage_trie() {

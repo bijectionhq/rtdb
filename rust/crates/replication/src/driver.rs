@@ -1919,6 +1919,12 @@ impl ReplicationDriver {
                     let deferred = message.deferred_checkpoint == Some(true);
                     let prepared = if deferred {
                         self.partition.seal_block()?
+                    } else if cfg!(target_os = "macos") && self.leader.is_some()
+                        && self.serving.is_none() && self.serving_search.is_none() && self.default_erasure.is_none()
+                        && self.blocks.object_store().checkpoint_publication_store().is_some_and(|store|
+                            store.apple_sync() == rtdb_storage::AppleSync::Full)
+                    {
+                        self.partition.capture_block()?
                     } else {
                         self.partition.prepare_block()?
                     };
