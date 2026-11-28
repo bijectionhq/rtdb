@@ -63,6 +63,8 @@ pub(crate) const HOLD_VERSION: &str = "rtdb.store.v1.HoldVersion";
 pub(crate) const HOLD_VERSION_HEADER: &str = "x-rtdb-store-hold-version";
 #[cfg(feature = "multi")]
 pub(crate) const READ_HOLD_HEADER: &str = "x-rtdb-store-read-hold";
+#[cfg(feature = "multi")]
+pub(crate) const RANK_HOLD_HEADER: &str = "x-rtdb-store-rank-hold";
 pub(crate) const ACTIONS: &[&str] = &[
     READ, APPEND, WATCH, RANK, STORAGE_SIZES, PURGE_FLOOR, FENCE_WRITER, CLAIM_WRITER,
     #[cfg(feature = "multi")]
@@ -120,6 +122,7 @@ struct StoreRanges<'a> {
     now: rtdb_types::Timestamp,
     cancellation: &'a tokio_util::sync::CancellationToken,
     oldest: std::sync::Mutex<Option<Basis>>,
+    retained_basis: Option<Basis>,
     #[cfg(feature = "multi")]
     delivery: std::sync::Mutex<Option<rtdb_node::FollowerStoreDelivery>>,
     #[cfg(feature = "multi")]
@@ -130,6 +133,9 @@ impl ::store::source::RangeSource for StoreRanges<'_> {
     fn read(&self, read: ::store::source::RangeRead) -> impl std::future::Future<Output = anyhow::Result<::store::source::RangePages>> + Send {
         async move {
             let at = read.at.map_or(At::Latest, |at| At::Exactly(Basis::new(self.incarnation, at.0)));
+            if self.retained_basis.is_some_and(|basis| at != At::Exactly(basis)) {
+                return Err(error::incorrect("A retained ranked page must read its admitted Version").into());
+            }
             let limit = read.limit.clamp(1, MAX_PAGE_ENTRIES);
             let read_ranges: Vec<_> = read.ranges.into_iter()
                 .map(|range| KeyRange { start: range.start, end: range.end })
@@ -401,14 +407,8 @@ impl Service {
                 let At::Exactly(basis) = at else {
                     return Err(error::incorrect("A retained Store read states its exact Version"));
                 };
-                if self.follower_only() || self.follower().is_some() || call.session.fresh_replica {
-                    return Err(error::unsupported("rtdb.store.v1.Read with exact retention"));
-                }
-                let (reader, receiver) = hold_version::retained_receiver(call, incarnation)?;
-                let key = hold_version::hold_key(incarnation, key)?;
-                let turn = driver.enter_held_store_read(basis, reader, key, receiver, &call.cancellation)
-                    .await.map_err(error::anomaly)?;
-                (Some(turn), Some(hold_version::encode_key(key)))
+                let (turn, key) = self.enter_retained_snapshot(call, driver, basis, key).await?;
+                (Some(turn), Some(key))
             },
             None => (None, None),
         };
@@ -465,6 +465,21 @@ impl Service {
         #[cfg(not(feature = "multi"))]
         self.check_attachment(call, &database)?;
         Ok(reply)
+    }
+
+    #[cfg(feature = "multi")]
+    async fn enter_retained_snapshot(
+        &self, call: &Call, driver: &dyn rtdb_node::serving::ServingDriver, basis: Basis, key: proto::HeldVersionKey,
+    ) -> Result<(rtdb_node::serving::StoreReadTurn, proto::HeldVersionKey), Status> {
+        if self.follower_only() || self.follower().is_some() || call.session.fresh_replica {
+            return Err(error::unsupported("An exact retained Store snapshot requires its writer"));
+        }
+        let incarnation = basis.incarnation();
+        let (reader, receiver) = hold_version::retained_receiver(call, incarnation)?;
+        let key = hold_version::hold_key(incarnation, key)?;
+        let turn = driver.enter_held_store_read(basis, reader, key, receiver, &call.cancellation)
+            .await.map_err(error::anomaly)?;
+        Ok((turn, hold_version::encode_key(key)))
     }
 
     async fn store_append(&self, call: &Call, request: proto::AppendRequest) -> Result<Vec<u8>, Status> {
@@ -748,13 +763,33 @@ impl Service {
         let program = ::store::rank::RankRequest::decode(&request.program).map_err(|refused| error::incorrect(&refused.to_string()))?;
         let (database, incarnation, scope) = self.store_database(call, DatabaseAccess::Read, Some(&request.incarnation)).await?;
         let driver = database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
+        #[cfg(feature = "multi")]
+        let (held, retention, retained_basis) = match request.retention {
+            Some(key) => {
+                let first = program.frames.first().ok_or_else(|| error::incorrect("A retained rank requires a frame"))?;
+                let basis = Basis::new(incarnation, first.version.0);
+                if program.frames.iter().any(|frame| frame.version != first.version) {
+                    return Err(error::incorrect("A retained rank requires one exact Version"));
+                }
+                let (turn, key) = self.enter_retained_snapshot(call, driver, basis, key).await?;
+                (Some(turn), Some(key), Some(basis))
+            },
+            None => (None, None, None),
+        };
+        #[cfg(not(feature = "multi"))]
+        let (retention, retained_basis) = if request.retention.is_some() {
+            return Err(error::unsupported("rtdb.store.v1.Rank with exact retention"));
+        } else {
+            (None, None)
+        };
         let source = StoreRanges {
             service: self, driver, scope, incarnation, now: self.0.node.now(), cancellation: &call.cancellation,
-            oldest: std::sync::Mutex::new(None),
+            oldest: std::sync::Mutex::new(retained_basis),
+            retained_basis,
             #[cfg(feature = "multi")]
             delivery: std::sync::Mutex::new(None),
             #[cfg(feature = "multi")]
-            hold: std::sync::Mutex::new(None),
+            hold: std::sync::Mutex::new(held),
         };
         let reply = ::store::rank::rank(&source, program).await.map_err(|refused| {
             match refused.downcast::<Status>() {
@@ -763,7 +798,7 @@ impl Service {
             }
         })?;
         let reply = reply.encode().map_err(|failed| Status::internal(failed.to_string()))?;
-        let reply = proto::RankReply { incarnation: incarnation.to_vec(), reply }.encode_to_vec();
+        let reply = proto::RankReply { incarnation: incarnation.to_vec(), reply, retention }.encode_to_vec();
         #[cfg(feature = "multi")]
         let delivery = source.delivery.into_inner().map_err(|_| Status::internal("Rank delivery state is unavailable"))?;
         #[cfg(feature = "multi")]

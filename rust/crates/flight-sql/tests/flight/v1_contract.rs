@@ -491,11 +491,13 @@ async fn linked_rank_reads_the_stated_cut_and_refuses_the_old_digest() {
             filters: vec![], probe: vec![1.0], k: 1, valid: None, staged: vec![], project: None,
         })).encode().unwrap()
     };
-    let request = |program| proto::RankRequest { incarnation: incarnation.to_vec(), program }.encode_to_vec().into();
+    let request = |program| proto::RankRequest { incarnation: incarnation.to_vec(), program, retention: None }.encode_to_vec().into();
+    let original_version = original.version;
     let bytes = program(original);
     let replies = client.action("rtdb.store.v1.Rank", request(bytes.clone())).await.unwrap();
     let reply = proto::RankReply::decode(replies[0].body.clone()).unwrap();
     assert_eq!(reply.incarnation, incarnation);
+    assert!(reply.retention.is_none());
     let RankReply::Vector(page) = RankReply::decode(&reply.reply).unwrap() else { panic!("expected a vector window"); };
     assert_eq!(page.hits.len(), 1);
     assert_eq!(page.hits[0].id, fact);
@@ -503,9 +505,16 @@ async fn linked_rank_reads_the_stated_cut_and_refuses_the_old_digest() {
     assert_eq!(page.reads.len(), 1);
     assert_eq!(page.reads[0].len(), 1);
 
-    let foreign = proto::RankRequest { incarnation: vec![0; 16], program: bytes.clone() };
+    let foreign = proto::RankRequest { incarnation: vec![0; 16], program: bytes.clone(), retention: None };
     let status = client.action("rtdb.store.v1.Rank", foreign.encode_to_vec().into()).await.unwrap_err();
     assert_eq!(status.code(), tonic::Code::FailedPrecondition);
+
+    let retained = proto::RankRequest {
+        incarnation: incarnation.to_vec(), program: bytes,
+        retention: Some(proto::HeldVersionKey { hold_id: vec![1; 16], at: Some(original_version) }),
+    };
+    let status = client.action("rtdb.store.v1.Rank", retained.encode_to_vec().into()).await.unwrap_err();
+    assert!(matches!(status.code(), tonic::Code::FailedPrecondition | tonic::Code::Unimplemented));
 
     let status = client.action("rtdb.store.v1.Rank", request(program(deleted))).await.unwrap_err();
     assert_eq!(status.code(), tonic::Code::InvalidArgument);

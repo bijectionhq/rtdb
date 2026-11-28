@@ -347,6 +347,8 @@ message WatchReply {
 message RankRequest {
   bytes incarnation = 1;
   bytes program = 2;
+  // Every frame and consulted page uses this exact held Version.
+  HeldVersionKey retention = 3;
 }
 
 message RankReply {
@@ -354,6 +356,7 @@ message RankReply {
   // `store::rank::RankReply`: the window (or a split read's part) and
   // the ranges each partition consulted.
   bytes reply = 2;
+  HeldVersionKey retention = 3;
 }
 
 message StorageSizesRequest {
