@@ -933,6 +933,14 @@ async fn check_checkpoint_manifest(objects: Arc<dyn ObjectStore>) {
         "a newly published root commits to the bytes written for each table OID");
     fixture.blocks.read_back_produced(BlockIndex(0)).await.unwrap();
 
+    if objects.checkpoint_publication_store().is_some() {
+        let root = ObjectKey::new(rtdb_format::keys::block_key(BlockIndex(0)).unwrap()).unwrap();
+        objects.delete(&root).await.unwrap();
+        let retry = fixture.blocks.produce(&pending.prepared, &pending.boundary, BTreeMap::new()).await.unwrap();
+        assert_eq!(retry.catalog.publication_sha256(), produced.catalog.publication_sha256());
+        assert_eq!(retry.tries, produced.tries);
+    }
+
     objects.delete(&left_key).await.unwrap();
     objects.put(&left_key, right_bytes).await.unwrap();
     let readback_error = fixture.blocks.read_back_produced(BlockIndex(0)).await.unwrap_err();

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use futures::future::BoxFuture;
+use futures::stream::{self, StreamExt, TryStreamExt};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{block::proto as block_pb, catalog::{BlockCatalog, CheckpointContents, RelationOidOrder, TableBlock, legacy_table_ref}, database::proto::DatabaseConfig, envelope::ReplicaBody, ipc::ArrowFileWriter, keys::{block_index_from_key, block_key, TrieKey}, log::proto, metadata::MetadataBuilder};
 use rtdb_index::{BlockPages, BlockPreparation, CatalogTrie, PartitionState, PartitionValue, TableCatalog, TrieCatalog};
@@ -750,13 +751,13 @@ impl BlockStore {
             Some(batch) => self.stage_local_primaries(prepared, &table_catalog, batch, cancellation).await?,
             None => BTreeMap::new(),
         };
+        self.read_staged_primary_artefacts(&table_catalog, index, &mut staged_primaries, cancellation).await?;
         let mut tries = BTreeMap::new();
         for (table, live) in prepared.value().live().tables() {
             check_cancelled(cancellation)?;
             if live.row_count() == 0 { continue; }
             let entry = table_catalog.entry(table).ok_or_else(|| invalid("Live table has no recorded storage slug"))?;
-            if let Some(mut staged) = staged_primaries.remove(table) {
-                staged.artefacts = self.staged_table_artefacts(entry, index).await?.unwrap_or_default();
+            if let Some(staged) = staged_primaries.remove(table) {
                 tries.insert(table.clone(), vec![staged]);
                 continue;
             }
@@ -973,6 +974,20 @@ impl BlockStore {
             Err(error) if error.code == "rtdb/memory-budget-exceeded" => Ok(BTreeMap::new()),
             Err(error) => Err(error),
         }
+    }
+
+    async fn read_staged_primary_artefacts(
+        &self, catalog: &TableCatalog, index: BlockIndex,
+        staged: &mut BTreeMap<rtdb_types::TableRef, CatalogTrie>, cancellation: &CancellationToken,
+    ) -> Result<()> {
+        let mut lookups = stream::iter(staged.iter_mut()).map(|(table, trie)| async move {
+            check_cancelled(cancellation)?;
+            let entry = catalog.entry(table).ok_or_else(|| invalid("Live table has no recorded storage slug"))?;
+            trie.artefacts = self.staged_table_artefacts(entry, index).await?.unwrap_or_default();
+            Ok::<_, Anomaly>(())
+        }).buffered(4);
+        while lookups.try_next().await?.is_some() {}
+        Ok(())
     }
 
     async fn staged_table_artefacts(&self, entry: &rtdb_format::catalog::TableEntry, index: BlockIndex)
