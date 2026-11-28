@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use futures::future::BoxFuture;
-use futures::stream::{FuturesOrdered, TryStreamExt};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{block::proto as block_pb, catalog::{BlockCatalog, CheckpointContents, RelationOidOrder, TableBlock, legacy_table_ref}, database::proto::DatabaseConfig, envelope::ReplicaBody, ipc::ArrowFileWriter, keys::{block_index_from_key, block_key, TrieKey}, log::proto, metadata::MetadataBuilder};
 use rtdb_index::{BlockPages, BlockPreparation, CatalogTrie, PartitionState, PartitionValue, TableCatalog, TrieCatalog};
@@ -1012,19 +1011,33 @@ impl BlockStore {
         &self, catalog: &TableCatalog, index: BlockIndex,
         staged: &mut BTreeMap<rtdb_types::TableRef, CatalogTrie>, cancellation: &CancellationToken,
     ) -> Result<()> {
-        let mut lookups = FuturesOrdered::<BoxFuture<'_, Result<()>>>::new();
-        for (table, trie) in staged {
-            if lookups.len() == 4 {
-                lookups.try_next().await?;
-            }
+        if staged.is_empty() { return Ok(()); }
+        let local = self.store.checkpoint_publication_store().ok_or_else(|| invalid("Staged primaries require local storage"))?;
+        let mut keys = Vec::with_capacity(staged.len());
+        for table in staged.keys() {
             check_cancelled(cancellation)?;
             let entry = catalog.entry(table).ok_or_else(|| invalid("Live table has no recorded storage slug"))?;
-            lookups.push_back(Box::pin(async move {
-                trie.artefacts = self.staged_table_artefacts(entry, index).await?.unwrap_or_default();
-                Ok(())
-            }));
+            keys.push((table.clone(), ObjectKey::new(entry.slug.block_key(index)?)?));
         }
-        while lookups.try_next().await?.is_some() {}
+        let memory = Arc::clone(&self.memory);
+        let cancellation = cancellation.clone();
+        let artefacts = local.read_checkpoint(move |reader| {
+            keys.into_iter().map(|(table, key)| {
+                check_cancelled(&cancellation)?;
+                match reader.read(&key, &memory) {
+                    Ok(bytes) => {
+                        let body = bytes.as_slice();
+                        let reservation = reserve_checkpoint_decode(&memory, body.len())?;
+                        decode_staged_table_artefacts(&table, index, body, reservation)
+                    }
+                    Err(error) if error.is(rtdb_types::AnomalyKind::MissingObject) => Ok(Vec::new()),
+                    Err(error) => Err(error),
+                }
+            }).collect::<Result<Vec<_>>>()
+        }).await?;
+        for (trie, artefacts) in staged.values_mut().zip(artefacts) {
+            trie.artefacts = artefacts;
+        }
         Ok(())
     }
 
@@ -1038,16 +1051,27 @@ impl BlockStore {
         };
         let reservation = self.reserve_decode(size)?;
         let bytes = self.store.get_fresh_exact(&key, size).await?;
-        let table = TableBlock::decode_reserved(&bytes, reservation)?;
-        let mut tries = l0_tries(index, &BTreeMap::from([(entry.table.clone(), table)]))?;
-        let staged = tries.remove(&entry.table).and_then(|mut tries| tries.pop())
-            .ok_or_else(|| invalid("Staged table block has no matching L0 notification"))?;
-        Ok(Some(staged.artefacts))
+        decode_staged_table_artefacts(&entry.table, index, &bytes, reservation).map(Some)
     }
 
     fn reserve_decode(&self, bytes: usize) -> Result<Arc<MemoryReservation>> {
-        self.memory.reserve(bytes.checked_mul(16).and_then(|bytes| bytes.checked_add(65_536)).ok_or_else(|| invalid("Catalog allocation size overflow"))?)
+        reserve_checkpoint_decode(&self.memory, bytes)
     }
+}
+
+fn reserve_checkpoint_decode(memory: &Arc<MemoryBudget>, bytes: usize) -> Result<Arc<MemoryReservation>> {
+    memory.reserve(bytes.checked_mul(16).and_then(|bytes| bytes.checked_add(65_536))
+        .ok_or_else(|| invalid("Catalog allocation size overflow"))?)
+}
+
+fn decode_staged_table_artefacts(
+    table: &rtdb_types::TableRef, index: BlockIndex, bytes: &[u8], reservation: Arc<MemoryReservation>,
+) -> Result<Vec<rtdb_format::log::proto::ArtefactRecord>> {
+    let stored = TableBlock::decode_reserved(bytes, reservation)?;
+    let mut tries = l0_tries(index, &BTreeMap::from([(table.clone(), stored)]))?;
+    let staged = tries.remove(table).and_then(|mut tries| tries.pop())
+        .ok_or_else(|| invalid("Staged table block has no matching L0 notification"))?;
+    Ok(staged.artefacts)
 }
 
 fn write_node<'a>(node: &'a TrieNode, pages: &'a BlockPages<'a>, memory: &'a Arc<MemoryBudget>, temporary: &'a std::fs::File, writer: &'a mut Option<ArrowFileWriter>, metadata: &'a mut MetadataBuilder, retained: &'a mut Vec<Arc<MemoryReservation>>, cancellation: &'a CancellationToken) -> BoxFuture<'a, Result<usize>> {

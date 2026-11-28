@@ -906,7 +906,7 @@ async fn check_checkpoint_manifest(objects: Arc<dyn ObjectStore>) {
     use sha2::{Digest, Sha256};
 
     let config = ReplicationConfig { may_lead: false, ..Default::default() };
-    let mut fixture = fixture_over(config, 1 << 20, None, |replica| replica,
+    let mut fixture = fixture_over(config, 1 << 24, None, |replica| replica,
         Arc::new(MemoryStore::default()), objects.clone()).await;
     let partition = &fixture.driver.partition;
     let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };
@@ -936,6 +936,12 @@ async fn check_checkpoint_manifest(objects: Arc<dyn ObjectStore>) {
     if objects.checkpoint_publication_store().is_some() {
         let root = ObjectKey::new(rtdb_format::keys::block_key(BlockIndex(0)).unwrap()).unwrap();
         objects.delete(&root).await.unwrap();
+        objects.delete(&left_key).await.unwrap();
+        objects.put(&left_key, Bytes::from_static(&[0xff])).await.unwrap();
+        assert!(fixture.blocks.produce(&pending.prepared, &pending.boundary, BTreeMap::new()).await.is_err());
+        assert!(matches!(objects.head_fresh(&root).await, Err(rtdb_storage::Error::MissingObject(_))));
+        objects.delete(&left_key).await.unwrap();
+        objects.put(&left_key, left_bytes).await.unwrap();
         let retry = fixture.blocks.produce(&pending.prepared, &pending.boundary, BTreeMap::new()).await.unwrap();
         assert_eq!(retry.catalog.publication_sha256(), produced.catalog.publication_sha256());
         assert_eq!(retry.tries, produced.tries);
