@@ -322,6 +322,7 @@ fn watch_gap() -> Anomaly {
 #[derive(Clone, Copy)]
 pub(super) enum StoreReadPoint {
     Read(At),
+    ReadWindow(At),
     Watch(Basis),
 }
 
@@ -358,6 +359,9 @@ impl MultiDatabase {
     ) -> Result<StoreReadTurn> {
         let change_history = match point {
             StoreReadPoint::Read(At::Exactly(basis)) if basis == hold.basis => false,
+            StoreReadPoint::ReadWindow(At::Latest) => false,
+            StoreReadPoint::ReadWindow(At::Exactly(basis))
+                if hold.basis.incarnation() == basis.incarnation() && hold.basis.position() <= basis.position() => false,
             StoreReadPoint::Watch(after)
                 if hold.basis.incarnation() == after.incarnation() && hold.basis.position() <= after.position() => true,
             _ => return Err(watch_gap()),
@@ -416,7 +420,7 @@ impl MultiDatabase {
         let expired = || Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired",
             "The requested basis precedes the admitted Store floor");
         let basis = match point {
-            StoreReadPoint::Read(at) => {
+            StoreReadPoint::Read(at) | StoreReadPoint::ReadWindow(at) => {
                 if matches!(at, At::Exactly(basis) if basis.incarnation() == self.incarnation() && basis.position() < floor) {
                     return Err(expired());
                 }
@@ -443,7 +447,9 @@ impl MultiDatabase {
             }
         };
         let retained_from = retained.map_or(basis, |hold| hold.basis);
-        if retained_from.position() < floor {
+        if retained_from.incarnation() != basis.incarnation()
+            || retained_from.position() < floor || retained_from.position() > basis.position()
+        {
             return Err(watch_gap());
         }
         let deadline = retained.map(|hold| -> Result<StoreWatchDeadline> {

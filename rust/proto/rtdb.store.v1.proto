@@ -74,6 +74,9 @@ message ReadRequest {
   // Retains this exact Version through final delivery on the enrolled
   // isolated writer session. Requires a matching same-reader receipt.
   HeldVersionKey retention = 12;
+  // With retention, select one snapshot at or after the held lower bound.
+  // This byte-only mode may select latest and still requires the isolated writer.
+  bool retention_window = 13;
 }
 
 enum Projection {
@@ -99,6 +102,8 @@ message ReadReply {
   // host one clock domain with commit stamps.
   optional int64 clock_micros = 4;
   HeldVersionKey retention = 5;
+  // Echoes a successfully admitted byte-only window read.
+  bool retention_window = 6;
 }
 
 message Write {

@@ -4400,6 +4400,7 @@ actor Gateway {
     -- Reconnecting can reopen or release an exact receipt under the same authenticated issuer, account and physical incarnation. Receipt ownership does not authorize a read.
     -- An exact retained Store Read binds its requested Version to the same-owner receipt and echoes the admitted receipt in the result.
     -- An exact retained Rank admits a single snapshot turn for its complete program and checks every consulted page against that Version and writer.
+    -- A retained Store Read window selects one snapshot at or after its same-owner receipt. It echoes the receipt and the window admission.
     -- The ordered Read turn retains snapshot bytes through receiver drain and carries no change suffix entitlement.
     -- The same enrolled isolated transport and positive original-receiver settlement cover retained Read and Watch reply buffers.
     -- An exact retained Store watch proves its same-owner receipt and opens a read turn under the Multi writer lock. The original receipt basis remains protected until the turn's reply buffer drains, even if release wins after admission.

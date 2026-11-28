@@ -753,17 +753,30 @@ async fn store_version_hold_survives_checkpoint_and_replacement_writer() {
     let wrong = StoreReadPoint::Read(At::Exactly(current));
     assert_eq!(successor.enter_held_store_turn(wrong, reader, hold.key, id, receiver).await.err().unwrap().code,
         "rtdb/cursor-expired");
+    let earlier = Basis::new(old.incarnation(), old.position() - 1);
+    let before_window = StoreReadPoint::ReadWindow(At::Exactly(earlier));
+    assert_eq!(successor.enter_held_store_turn(before_window, reader, hold.key, id, receiver).await.err().unwrap().code,
+        "rtdb/cursor-expired");
+    let window_id = [10; 16];
+    let in_window = StoreReadPoint::ReadWindow(At::Exactly(current));
+    let window = successor.enter_held_store_turn(in_window, reader, hold.key, window_id, receiver).await.unwrap();
+    assert_eq!(window.basis(), current);
     let exact = StoreReadPoint::Read(At::Exactly(old));
     let turn = successor.enter_held_store_turn(exact, reader, hold.key, id, receiver).await.unwrap();
     let release = StoreVersionHoldRequest::Release(hold.key);
     assert_eq!(successor.store_version_hold(reader, release).await.unwrap(), StoreVersionHoldReply::Released(hold.key));
     successor.check_local_store_basis(old, Some(&turn)).await.unwrap();
+    successor.check_local_store_basis(current, Some(&window)).await.unwrap();
+    drop(window);
     drop(turn);
     assert_eq!(successor.enter_held_store_turn(exact, reader, hold.key, id, receiver).await.err().unwrap().code,
         "rtdb/cursor-expired");
     assert_eq!(successor.publish_store_purge_floor(current, current.position(), 0, &[], None).await.unwrap_err().code,
         "rtdb.store/purge-retention");
     successor.finish_held_store_watch(StoreVersionHoldKey { basis: old, id }, reader, receiver).await.unwrap();
+    assert_eq!(successor.publish_store_purge_floor(current, current.position(), 0, &[], None).await.unwrap_err().code,
+        "rtdb.store/purge-retention");
+    successor.finish_held_store_watch(StoreVersionHoldKey { basis: old, id: window_id }, reader, receiver).await.unwrap();
     successor.publish_store_purge_floor(current, current.position(), 0, &[], None).await.unwrap();
     assert_eq!(successor.store_version_hold(reader, retain).await.unwrap_err().code, "rtdb/cursor-expired");
 }

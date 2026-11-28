@@ -1033,12 +1033,12 @@ impl ServingDriver for MultiServing {
     }
 
     async fn enter_held_store_read(
-        &self, basis: Basis, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::journal::StoreWatchReceiver, cancellation: &CancellationToken,
+        &self, at: At, retention_window: bool, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::journal::StoreWatchReceiver, cancellation: &CancellationToken,
     ) -> Result<StoreReadTurn> {
         if self.classic_workload_fence.is_some() {
             return Err(workload::denied());
         }
-        cancellation.run_until_cancelled(self.serve(self.writes.enter_held_store_read(basis, reader, hold, receiver)))
+        cancellation.run_until_cancelled(self.serve(self.writes.enter_held_store_read(at, retention_window, reader, hold, receiver)))
             .await.ok_or_else(interrupted)?
     }
 

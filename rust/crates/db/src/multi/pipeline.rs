@@ -164,9 +164,10 @@ impl WritePipeline {
     }
 
     pub async fn enter_held_store_read(
-        &self, basis: Basis, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: StoreWatchReceiver,
+        &self, at: At, retention_window: bool, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: StoreWatchReceiver,
     ) -> Result<StoreReadTurn> {
-        self.enter_held_store_turn(StoreReadPoint::Read(At::Exactly(basis)), reader, hold, receiver).await
+        let point = if retention_window { StoreReadPoint::ReadWindow(at) } else { StoreReadPoint::Read(at) };
+        self.enter_held_store_turn(point, reader, hold, receiver).await
     }
 
     async fn enter_held_store_turn(

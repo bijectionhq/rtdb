@@ -64,6 +64,8 @@ pub(crate) const HOLD_VERSION_HEADER: &str = "x-rtdb-store-hold-version";
 #[cfg(feature = "multi")]
 pub(crate) const READ_HOLD_HEADER: &str = "x-rtdb-store-read-hold";
 #[cfg(feature = "multi")]
+pub(crate) const READ_WINDOW_HEADER: &str = "x-rtdb-store-read-window";
+#[cfg(feature = "multi")]
 pub(crate) const RANK_HOLD_HEADER: &str = "x-rtdb-store-rank-hold";
 pub(crate) const ACTIONS: &[&str] = &[
     READ, APPEND, WATCH, RANK, STORAGE_SIZES, PURGE_FLOOR, FENCE_WRITER, CLAIM_WRITER,
@@ -402,18 +404,19 @@ impl Service {
         let driver = database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
         let at = request.at.map_or(At::Latest, |at| At::Exactly(Basis::new(incarnation, at)));
         #[cfg(feature = "multi")]
-        let (retained, retention) = match request.retention {
+        let (at, retained, retention) = match request.retention {
             Some(key) => {
-                let At::Exactly(basis) = at else {
+                if !request.retention_window && !matches!(at, At::Exactly(_)) {
                     return Err(error::incorrect("A retained Store read states its exact Version"));
-                };
-                let (turn, key) = self.enter_retained_snapshot(call, driver, basis, key).await?;
-                (Some(turn), Some(key))
+                }
+                let (turn, key) = self.enter_retained_snapshot(call, driver, incarnation, at, request.retention_window, key).await?;
+                (At::Exactly(turn.basis()), Some(turn), Some(key))
             },
-            None => (None, None),
+            None if request.retention_window => return Err(error::incorrect("A Store read window needs its retention receipt")),
+            None => (at, None, None),
         };
         #[cfg(not(feature = "multi"))]
-        let retention = if request.retention.is_some() {
+        let retention = if request.retention.is_some() || request.retention_window {
             return Err(error::unsupported("rtdb.store.v1.Read with exact retention"));
         } else {
             None
@@ -451,6 +454,7 @@ impl Service {
             pages,
             clock_micros: Some(clock.0),
             retention,
+            retention_window: request.retention_window,
         }.encode_to_vec();
         #[cfg(feature = "multi")]
         {
@@ -469,15 +473,15 @@ impl Service {
 
     #[cfg(feature = "multi")]
     async fn enter_retained_snapshot(
-        &self, call: &Call, driver: &dyn rtdb_node::serving::ServingDriver, basis: Basis, key: proto::HeldVersionKey,
+        &self, call: &Call, driver: &dyn rtdb_node::serving::ServingDriver,
+        incarnation: [u8; 16], at: At, retention_window: bool, key: proto::HeldVersionKey,
     ) -> Result<(rtdb_node::serving::StoreReadTurn, proto::HeldVersionKey), Status> {
         if self.follower_only() || self.follower().is_some() || call.session.fresh_replica {
             return Err(error::unsupported("An exact retained Store snapshot requires its writer"));
         }
-        let incarnation = basis.incarnation();
         let (reader, receiver) = hold_version::retained_receiver(call, incarnation)?;
         let key = hold_version::hold_key(incarnation, key)?;
-        let turn = driver.enter_held_store_read(basis, reader, key, receiver, &call.cancellation)
+        let turn = driver.enter_held_store_read(at, retention_window, reader, key, receiver, &call.cancellation)
             .await.map_err(error::anomaly)?;
         Ok((turn, hold_version::encode_key(key)))
     }
@@ -771,7 +775,7 @@ impl Service {
                 if program.frames.iter().any(|frame| frame.version != first.version) {
                     return Err(error::incorrect("A retained rank requires one exact Version"));
                 }
-                let (turn, key) = self.enter_retained_snapshot(call, driver, basis, key).await?;
+                let (turn, key) = self.enter_retained_snapshot(call, driver, basis.incarnation(), At::Exactly(basis), false, key).await?;
                 (Some(turn), Some(key), Some(basis))
             },
             None => (None, None, None),

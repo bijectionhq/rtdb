@@ -796,6 +796,7 @@ impl FlightService for Service {
         if version_hold {
             reply.metadata_mut().insert(crate::v1::store::HOLD_VERSION_HEADER, tonic::metadata::MetadataValue::from_static("5"));
             reply.metadata_mut().insert(crate::v1::store::READ_HOLD_HEADER, tonic::metadata::MetadataValue::from_static("1"));
+            reply.metadata_mut().insert(crate::v1::store::READ_WINDOW_HEADER, tonic::metadata::MetadataValue::from_static("1"));
             reply.metadata_mut().insert(crate::v1::store::RANK_HOLD_HEADER, tonic::metadata::MetadataValue::from_static("1"));
         }
         if let Some(release) = release {
