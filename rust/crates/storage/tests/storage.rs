@@ -458,26 +458,32 @@ async fn local_checkpoint_publication_batch_failed_writer_leaves_the_group_priva
     let store = LocalStore::open(location.path()).unwrap();
     let keys = (0..20).map(|index| ObjectKey::new(format!("blocks/b{index:02x}.binpb")).unwrap())
         .collect::<Vec<_>>();
+    let groups = keys.chunks(5).map(<[_]>::to_vec).collect::<Vec<_>>();
     let mut batch = store.begin_checkpoint_publication().await.unwrap().unwrap();
-    let error = batch.stage_files(keys.clone(), |files| {
+    let error = batch.stage_parallel_files(groups.clone(), |index, files| {
         let mut first = files[0];
-        let mut last = files[files.len() - 1];
         first.write_all(b"partial").unwrap();
-        last.write_all(b"partial").unwrap();
-        Err::<(), _>(rtdb_types::Anomaly::fault("test/staging", "writer stopped"))
+        if index == 1 {
+            return Err(rtdb_types::Anomaly::fault("test/staging", "writer stopped"));
+        }
+        Ok(Some(()))
     }).await.unwrap_err();
     assert_eq!(error.code, "test/staging");
+    let declined = batch.stage_parallel_files(groups.clone(), |index, _| {
+        Ok((index != 1).then_some(()))
+    }).await.unwrap();
+    assert!(declined.is_none());
     batch.finish().await.unwrap();
     for key in &keys {
         assert!(matches!(store.head(key).await, Err(Error::MissingObject(_))));
     }
 
     let mut batch = store.begin_checkpoint_publication().await.unwrap().unwrap();
-    batch.stage_files(keys.clone(), |files| {
+    batch.stage_parallel_files(groups, |group, files| {
         for (index, mut file) in files.iter().copied().enumerate() {
-            file.write_all(&[index as u8]).unwrap();
+            file.write_all(&[(group * 5 + index) as u8]).unwrap();
         }
-        Ok(())
+        Ok(Some(()))
     }).await.unwrap().unwrap();
     batch.finish().await.unwrap();
     for (index, key) in keys.iter().enumerate() {

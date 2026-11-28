@@ -943,7 +943,7 @@ impl BlockStore {
         &self, prepared: &BlockPreparation, catalog: &TableCatalog,
         publication: &mut rtdb_storage::LocalPublicationBatch<'_>, cancellation: &CancellationToken,
     ) -> Result<BTreeMap<rtdb_types::TableRef, CatalogTrie>> {
-        const WORKERS: usize = 4;
+        const WORKERS: usize = 8;
         let trie = TrieKey::l0(prepared.block_index())?;
         let mut jobs = Vec::new();
         let mut keys = Vec::new();
@@ -960,51 +960,38 @@ impl BlockStore {
             keys.push(ObjectKey::new(entry.slug.metadata_key(&trie))?);
             jobs.push(Arc::clone(live));
         }
-        if jobs.len() < WORKERS {
+        if jobs.len() < 4 {
             return Ok(BTreeMap::new());
         }
+        let tables_per_worker = jobs.len().div_ceil(WORKERS);
+        let mut keys = keys.into_iter();
+        let groups = jobs.chunks(tables_per_worker).map(|tables| {
+            keys.by_ref().take(tables.len() * 2).collect()
+        }).collect();
         let memory = Arc::clone(&self.memory);
         let cancellation = cancellation.clone();
-        let result = publication.stage_files(keys, move |files| {
-            let tables_per_worker = jobs.len().div_ceil(WORKERS);
-            std::thread::scope(|scope| {
-                let mut workers = Vec::new();
-                for (tables, files) in jobs.chunks(tables_per_worker).zip(files.chunks(tables_per_worker * 2)) {
-                    let memory = &memory;
-                    let cancellation = &cancellation;
-                    let worker = std::thread::Builder::new().spawn_scoped(scope, move || {
-                        futures::executor::block_on(async {
-                            let mut notices = Vec::with_capacity(tables.len());
-                            for (live, pair) in tables.iter().zip(files.chunks_exact(2)) {
-                                check_cancelled(cancellation)?;
-                                let (notice, data, bytes) = stage_live_primary_at(live, memory, cancellation, pair[0]).await?;
-                                drop(data);
-                                let mut metadata = pair[1];
-                                metadata.write_all(&bytes).map_err(io_error)?;
-                                notices.push((live.table().clone(), notice));
-                            }
-                            Ok::<_, Anomaly>(notices)
-                        })
-                    }).map_err(io_error)?;
-                    workers.push(worker);
+        let notices = publication.stage_parallel_files(groups, move |index, files| {
+            let tables = jobs.chunks(tables_per_worker).nth(index).expect("staging groups follow the table groups");
+            let attempt = futures::executor::block_on(async {
+                let mut notices = Vec::with_capacity(tables.len());
+                for (live, pair) in tables.iter().zip(files.chunks_exact(2)) {
+                    check_cancelled(&cancellation)?;
+                    let (notice, data, bytes) = stage_live_primary_at(live, &memory, &cancellation, pair[0]).await?;
+                    drop(data);
+                    let mut metadata = pair[1];
+                    metadata.write_all(&bytes).map_err(io_error)?;
+                    notices.push((live.table().clone(), notice));
                 }
-                let mut tries = BTreeMap::new();
-                let mut pressure = None;
-                for worker in workers {
-                    match worker.join().map_err(|_| io_error("Checkpoint preparation worker panicked"))? {
-                        Ok(notices) => tries.extend(notices),
-                        Err(error) if error.code == "rtdb/memory-budget-exceeded" => pressure = Some(error),
-                        Err(error) => return Err(error),
-                    }
-                }
-                pressure.map_or(Ok(tries), Err)
-            })
-        }).await;
-        match result {
-            Ok(tries) => Ok(tries.unwrap_or_default()),
-            Err(error) if error.code == "rtdb/memory-budget-exceeded" => Ok(BTreeMap::new()),
-            Err(error) => Err(error),
-        }
+                Ok::<_, Anomaly>(notices)
+            });
+            match attempt {
+                Ok(notices) => Ok(Some(notices)),
+                Err(error) if error.code == "rtdb/memory-budget-exceeded" => Ok(None),
+                Err(error) => Err(error),
+            }
+        }).await?;
+        let Some(notices) = notices else { return Ok(BTreeMap::new()); };
+        Ok(notices.into_iter().flatten().collect())
     }
 
     async fn read_staged_primary_artefacts(

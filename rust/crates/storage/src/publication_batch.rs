@@ -102,13 +102,55 @@ impl<'a> LocalPublicationBatch<'a> {
         Ok(())
     }
 
-    /// Fills a group of private files and registers it only after the writer succeeds.
-    /// Returns no group when the complete request would exceed the staging descriptor budget.
-    pub async fn stage_files<T: Send + 'static>(
-        &mut self, keys: Vec<ObjectKey>,
-        fill: impl FnOnce(&[&File]) -> rtdb_types::Result<T> + Send + 'static,
-    ) -> rtdb_types::Result<Option<T>> {
-        self.stage_file_group(keys, fill, false).await
+    /// Allocates and fills groups on scoped workers, then registers them together.
+    /// A capacity miss or a writer returning no value leaves every group private.
+    pub async fn stage_parallel_files<T: Send + 'static>(
+        &mut self, groups: Vec<Vec<ObjectKey>>,
+        fill: impl Fn(usize, &[&File]) -> rtdb_types::Result<Option<T>> + Send + Sync + 'static,
+    ) -> rtdb_types::Result<Option<Vec<T>>> {
+        const MAX_WORKERS: usize = 8;
+        let count = groups.iter().map(Vec::len).sum();
+        if groups.len() > MAX_WORKERS || !self.can_stage(count, groups.iter().flatten())? {
+            return Ok(None);
+        }
+        let root = Arc::clone(&self.root);
+        let scratch = self.scratch.clone();
+        let groups = self.store.io_region().run(move || {
+            std::thread::scope(|scope| {
+                let mut workers = Vec::with_capacity(groups.len());
+                for (index, keys) in groups.into_iter().enumerate() {
+                    let root = &root;
+                    let scratch = &scratch;
+                    let fill = &fill;
+                    let worker = std::thread::Builder::new().spawn_scoped(scope, move || {
+                        let directory = Self::worker_scratch(scratch, index)?;
+                        let staged = keys.into_iter().map(|key| Self::allocate_file(&root.path, &directory, key))
+                            .collect::<Result<Vec<_>>>()?;
+                        let files = staged.iter().map(|object| object.upload.as_file()).collect::<Vec<_>>();
+                        let filled = fill(index, &files);
+                        Ok((staged, filled))
+                    }).map_err(|error| Error::io(scratch, error))?;
+                    workers.push(worker);
+                }
+                workers.into_iter().map(|worker| {
+                    worker.join().map_err(|_| Error::Task("Checkpoint staging worker panicked".into()))?
+                }).collect::<Result<Vec<_>>>()
+            })
+        }).await?;
+        let mut files = Vec::with_capacity(count);
+        let mut values = Vec::with_capacity(groups.len());
+        let mut complete = true;
+        for (staged, filled) in groups {
+            if let Some(value) = filled? {
+                files.extend(staged);
+                values.push(value);
+            } else {
+                complete = false;
+            }
+        }
+        if !complete { return Ok(None); }
+        self.pending.as_mut().expect("staged files belong to an open batch").extend(files);
+        Ok(Some(values))
     }
 
     /// Fills the next phase's private files while the current phase installs its names.
@@ -117,20 +159,8 @@ impl<'a> LocalPublicationBatch<'a> {
         &mut self, keys: Vec<ObjectKey>,
         fill: impl FnOnce(&[&File]) -> rtdb_types::Result<T> + Send + 'static,
     ) -> rtdb_types::Result<Option<T>> {
-        self.stage_file_group(keys, fill, true).await
-    }
-
-    async fn stage_file_group<T: Send + 'static>(
-        &mut self, keys: Vec<ObjectKey>,
-        fill: impl FnOnce(&[&File]) -> rtdb_types::Result<T> + Send + 'static,
-        advance: bool,
-    ) -> rtdb_types::Result<Option<T>> {
-        let occupied = self.pending_files()?.len() + self.preceding_file_count();
-        if keys.len() > self.capacity - occupied {
+        if !self.can_stage(keys.len(), keys.iter())? {
             return Ok(None);
-        }
-        if let Some(key) = keys.iter().find(|key| crate::local_catalog::terminal_name(key.as_str())) {
-            return Err(Error::InvalidKey(key.to_string()).into());
         }
         let root = Arc::clone(&self.root);
         let scratch = self.scratch.clone();
@@ -143,14 +173,19 @@ impl<'a> LocalPublicationBatch<'a> {
                 Ok((staged, filled))
             }).await
         };
-        let (staged, filled) = if advance {
-            self.finish_phase(fill_group).await??
-        } else {
-            fill_group.await?
-        };
+        let (staged, filled) = self.finish_phase(fill_group).await??;
         let filled = filled?;
         self.pending.as_mut().expect("staged files belong to an open batch").extend(staged);
         Ok(Some(filled))
+    }
+
+    fn can_stage<'key>(&self, count: usize, mut keys: impl Iterator<Item = &'key ObjectKey>) -> Result<bool> {
+        let occupied = self.pending_files()?.len() + self.preceding_file_count();
+        if count > self.capacity - occupied { return Ok(false); }
+        if let Some(key) = keys.find(|key| crate::local_catalog::terminal_name(key.as_str())) {
+            return Err(Error::InvalidKey(key.to_string()));
+        }
+        Ok(true)
     }
 
     async fn new_staged_file(&mut self, key: ObjectKey) -> Result<StagedObject> {
@@ -167,6 +202,12 @@ impl<'a> LocalPublicationBatch<'a> {
         Ok(StagedObject { path: root.join(key.as_str()), key, upload })
     }
 
+    fn worker_scratch(scratch: &Path, index: usize) -> Result<PathBuf> {
+        let directory = scratch.join(format!("checkpoint-staging-{index}"));
+        fs::create_dir_all(&directory).map_err(|error| Error::io(&directory, error))?;
+        Ok(directory)
+    }
+
     fn allocate_files(root: &Path, scratch: &Path, keys: Vec<ObjectKey>) -> Result<Vec<StagedObject>> {
         #[cfg(target_vendor = "apple")]
         if keys.len() >= 16 {
@@ -175,9 +216,8 @@ impl<'a> LocalPublicationBatch<'a> {
                 let mut workers = Vec::with_capacity(WORKERS);
                 let keys_per_worker = keys.len().div_ceil(WORKERS);
                 for (index, keys) in keys.chunks(keys_per_worker).enumerate() {
-                    let directory = scratch.join(format!("checkpoint-staging-{index}"));
                     let worker = std::thread::Builder::new().spawn_scoped(scope, move || {
-                        fs::create_dir_all(&directory).map_err(|error| Error::io(&directory, error))?;
+                        let directory = Self::worker_scratch(scratch, index)?;
                         keys.iter().cloned().map(|key| Self::allocate_file(root, &directory, key))
                             .collect::<Result<Vec<_>>>()
                     }).map_err(|error| Error::io(scratch, error))?;
