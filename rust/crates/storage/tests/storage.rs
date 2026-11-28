@@ -456,25 +456,33 @@ async fn local_checkpoint_publication_batch_failed_writer_leaves_the_group_priva
 
     let location = tempfile::tempdir().unwrap();
     let store = LocalStore::open(location.path()).unwrap();
-    let key = ObjectKey::new("blocks/b00.binpb").unwrap();
+    let keys = (0..20).map(|index| ObjectKey::new(format!("blocks/b{index:02x}.binpb")).unwrap())
+        .collect::<Vec<_>>();
     let mut batch = store.begin_checkpoint_publication().await.unwrap().unwrap();
-    let error = batch.stage_files(vec![key.clone()], |files| {
-        let mut file = files[0];
-        file.write_all(b"partial").unwrap();
+    let error = batch.stage_files(keys.clone(), |files| {
+        let mut first = files[0];
+        let mut last = files[files.len() - 1];
+        first.write_all(b"partial").unwrap();
+        last.write_all(b"partial").unwrap();
         Err::<(), _>(rtdb_types::Anomaly::fault("test/staging", "writer stopped"))
     }).await.unwrap_err();
     assert_eq!(error.code, "test/staging");
     batch.finish().await.unwrap();
-    assert!(matches!(store.head(&key).await, Err(Error::MissingObject(_))));
+    for key in &keys {
+        assert!(matches!(store.head(key).await, Err(Error::MissingObject(_))));
+    }
 
     let mut batch = store.begin_checkpoint_publication().await.unwrap().unwrap();
-    batch.stage_files(vec![key.clone()], |files| {
-        let mut file = files[0];
-        file.write_all(b"complete").unwrap();
+    batch.stage_files(keys.clone(), |files| {
+        for (index, mut file) in files.iter().copied().enumerate() {
+            file.write_all(&[index as u8]).unwrap();
+        }
         Ok(())
     }).await.unwrap().unwrap();
     batch.finish().await.unwrap();
-    assert_eq!(store.get(&key).await.unwrap().as_ref(), b"complete");
+    for (index, key) in keys.iter().enumerate() {
+        assert_eq!(store.get(key).await.unwrap().as_ref(), &[index as u8]);
+    }
 }
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]

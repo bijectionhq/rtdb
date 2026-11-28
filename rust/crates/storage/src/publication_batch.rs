@@ -118,9 +118,7 @@ impl<'a> LocalPublicationBatch<'a> {
         let root = Arc::clone(&self.root);
         let scratch = self.scratch.clone();
         let (staged, filled) = self.store.io_region().run(move || {
-            let staged = keys.into_iter()
-                .map(|key| Self::allocate_file(&root.path, &scratch, key))
-                .collect::<Result<Vec<_>>>()?;
+            let staged = Self::allocate_files(&root.path, &scratch, keys)?;
             let files = staged.iter().map(|object| object.upload.as_file()).collect::<Vec<_>>();
             let filled = fill(&files);
             Ok((staged, filled))
@@ -142,6 +140,33 @@ impl<'a> LocalPublicationBatch<'a> {
     fn allocate_file(root: &Path, scratch: &Path, key: ObjectKey) -> Result<StagedObject> {
         let upload = tempfile::NamedTempFile::new_in(scratch).map_err(|error| Error::io(scratch, error))?;
         Ok(StagedObject { path: root.join(key.as_str()), key, upload })
+    }
+
+    fn allocate_files(root: &Path, scratch: &Path, keys: Vec<ObjectKey>) -> Result<Vec<StagedObject>> {
+        #[cfg(target_vendor = "apple")]
+        if keys.len() >= 16 {
+            const WORKERS: usize = 4;
+            return std::thread::scope(|scope| {
+                let mut workers = Vec::with_capacity(WORKERS);
+                let keys_per_worker = keys.len().div_ceil(WORKERS);
+                for (index, keys) in keys.chunks(keys_per_worker).enumerate() {
+                    let directory = scratch.join(format!("checkpoint-staging-{index}"));
+                    let worker = std::thread::Builder::new().spawn_scoped(scope, move || {
+                        fs::create_dir_all(&directory).map_err(|error| Error::io(&directory, error))?;
+                        keys.iter().cloned().map(|key| Self::allocate_file(root, &directory, key))
+                            .collect::<Result<Vec<_>>>()
+                    }).map_err(|error| Error::io(scratch, error))?;
+                    workers.push(worker);
+                }
+                let mut staged = Vec::with_capacity(keys.len());
+                for worker in workers {
+                    staged.extend(worker.join()
+                        .map_err(|_| Error::Task("Checkpoint staging worker panicked".into()))??);
+                }
+                Ok(staged)
+            });
+        }
+        keys.into_iter().map(|key| Self::allocate_file(root, scratch, key)).collect()
     }
 
     /// Whether a phase can share a durability barrier with the next phase.
