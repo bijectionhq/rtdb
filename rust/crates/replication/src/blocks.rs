@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use futures::future::BoxFuture;
-use futures::stream::{self, StreamExt, TryStreamExt};
+use futures::stream::{FuturesOrdered, TryStreamExt};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{block::proto as block_pb, catalog::{BlockCatalog, CheckpointContents, RelationOidOrder, TableBlock, legacy_table_ref}, database::proto::DatabaseConfig, envelope::ReplicaBody, ipc::ArrowFileWriter, keys::{block_index_from_key, block_key, TrieKey}, log::proto, metadata::MetadataBuilder};
 use rtdb_index::{BlockPages, BlockPreparation, CatalogTrie, PartitionState, PartitionValue, TableCatalog, TrieCatalog};
@@ -980,12 +980,18 @@ impl BlockStore {
         &self, catalog: &TableCatalog, index: BlockIndex,
         staged: &mut BTreeMap<rtdb_types::TableRef, CatalogTrie>, cancellation: &CancellationToken,
     ) -> Result<()> {
-        let mut lookups = stream::iter(staged.iter_mut()).map(|(table, trie)| async move {
+        let mut lookups = FuturesOrdered::<BoxFuture<'_, Result<()>>>::new();
+        for (table, trie) in staged {
+            if lookups.len() == 4 {
+                lookups.try_next().await?;
+            }
             check_cancelled(cancellation)?;
             let entry = catalog.entry(table).ok_or_else(|| invalid("Live table has no recorded storage slug"))?;
-            trie.artefacts = self.staged_table_artefacts(entry, index).await?.unwrap_or_default();
-            Ok::<_, Anomaly>(())
-        }).buffered(4);
+            lookups.push_back(Box::pin(async move {
+                trie.artefacts = self.staged_table_artefacts(entry, index).await?.unwrap_or_default();
+                Ok(())
+            }));
+        }
         while lookups.try_next().await?.is_some() {}
         Ok(())
     }
