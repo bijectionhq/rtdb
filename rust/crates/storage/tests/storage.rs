@@ -522,6 +522,28 @@ async fn local_checkpoint_publication_batch_prepares_next_phase_during_install()
 
 #[cfg(target_vendor = "apple")]
 #[tokio::test]
+async fn local_checkpoint_publication_batch_preserves_first_install_on_same_namespace_conflict() {
+    let location = tempfile::tempdir().unwrap();
+    let store = LocalStore::open(location.path()).unwrap();
+    let conflicting = ObjectKey::new("tables/public$first/blocks/b00.binpb").unwrap();
+    let root = ObjectKey::new("blocks/b00.binpb").unwrap();
+    let first = Bytes::from_static(b"first");
+
+    let mut batch = store.begin_checkpoint_publication().await.unwrap().unwrap();
+    batch.stage_bytes(conflicting.clone(), first.clone()).await.unwrap();
+    for table in 0..20 {
+        let key = ObjectKey::new(format!("tables/public$t{table}/blocks/b00.binpb")).unwrap();
+        batch.stage_bytes(key, first.clone()).await.unwrap();
+    }
+    batch.stage_bytes(conflicting.clone(), Bytes::from_static(b"conflict")).await.unwrap();
+    assert!(matches!(batch.finish_phase(std::future::ready(())).await, Err(Error::ConflictingObject(_))));
+    assert!(matches!(batch.stage_bytes(root.clone(), first.clone()).await, Err(Error::Task(_))));
+    assert!(matches!(store.head(&root).await, Err(Error::MissingObject(_))));
+    assert_eq!(store.get(&conflicting).await.unwrap(), first);
+}
+
+#[cfg(target_vendor = "apple")]
+#[tokio::test]
 async fn local_checkpoint_publication_batch_conflicting_table_never_exposes_root() {
     let location = tempfile::tempdir().unwrap();
     let store = LocalStore::open(location.path()).unwrap();
