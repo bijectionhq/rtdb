@@ -781,7 +781,7 @@ impl BlockStore {
             }.map_err(io_error)?;
             let mut writer = None;
             let pages = live.block_pages(&self.memory)?;
-            write_node(live.trie().root(), &pages, &self.memory, &temporary, &mut writer, &mut metadata, &mut reservations, cancellation).await?;
+            write_node(live.trie().root(), &pages, &self.memory, &temporary, &mut writer, &mut metadata, &mut reservations, cancellation, false).await?;
             let file = writer.ok_or_else(|| invalid("Nonempty live table produced no pages"))?.finish()?;
             let size = i64::try_from(file.metadata().map_err(io_error)?.len()).map_err(io_error)?;
             let data = if let Some(staged) = staged {
@@ -976,7 +976,7 @@ impl BlockStore {
                 let mut notices = Vec::with_capacity(tables.len());
                 for (live, pair) in tables.iter().zip(files.chunks_exact(2)) {
                     check_cancelled(&cancellation)?;
-                    let (notice, data, bytes) = stage_live_primary_at(live, &memory, &cancellation, pair[0]).await?;
+                    let (notice, data, bytes) = stage_live_primary_at(live, &memory, &cancellation, pair[0], true).await?;
                     drop(data);
                     let mut metadata = pair[1];
                     metadata.write_all(&bytes).map_err(io_error)?;
@@ -1061,21 +1061,29 @@ fn decode_staged_table_artefacts(
     Ok(staged.artefacts)
 }
 
-fn write_node<'a>(node: &'a TrieNode, pages: &'a BlockPages<'a>, memory: &'a Arc<MemoryBudget>, temporary: &'a std::fs::File, writer: &'a mut Option<ArrowFileWriter>, metadata: &'a mut MetadataBuilder, retained: &'a mut Vec<Arc<MemoryReservation>>, cancellation: &'a CancellationToken) -> BoxFuture<'a, Result<usize>> {
+fn write_node<'a>(node: &'a TrieNode, pages: &'a BlockPages<'a>, memory: &'a Arc<MemoryBudget>, temporary: &'a std::fs::File, writer: &'a mut Option<ArrowFileWriter>, metadata: &'a mut MetadataBuilder, retained: &'a mut Vec<Arc<MemoryReservation>>, cancellation: &'a CancellationToken, buffered: bool) -> BoxFuture<'a, Result<usize>> {
     Box::pin(async move {
     check_cancelled(cancellation)?;
     match node {
         TrieNode::Branch { children, .. } => {
             let mut offsets = [None; 4];
             for (slot, child) in offsets.iter_mut().zip(children) {
-                if let Some(child) = child { *slot = Some(write_node(child, pages, memory, temporary, writer, metadata, retained, cancellation).await?); }
+                if let Some(child) = child { *slot = Some(write_node(child, pages, memory, temporary, writer, metadata, retained, cancellation, buffered).await?); }
             }
             metadata.write_iid_branch(offsets)
         }
         TrieNode::Leaf(leaf) => {
             let rows = leaf.sorted_rows(pages.live_table())?;
             let batch = pages.copy(&rows)?;
-            if writer.is_none() { *writer = Some(ArrowFileWriter::new_reserved(temporary.try_clone().map_err(io_error)?, batch.batch().schema().as_ref(), memory)?); }
+            if writer.is_none() {
+                let file = temporary.try_clone().map_err(io_error)?;
+                let schema = batch.batch().schema();
+                *writer = Some(if buffered {
+                    ArrowFileWriter::new_buffered_reserved(file, schema.as_ref(), memory)?
+                } else {
+                    ArrowFileWriter::new_reserved(file, schema.as_ref(), memory)?
+                });
+            }
             writer.as_mut().ok_or_else(|| invalid("Missing page writer"))?.write(batch.batch())?;
             let (node, metadata_charge) = metadata.write_leaf_reserved(batch.batch(), memory)?;
             retained.push(metadata_charge);
@@ -1091,18 +1099,18 @@ pub async fn stage_live_primary(
     live: &rtdb_index::LiveTable, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
 ) -> Result<(CatalogTrie, std::fs::File, Bytes)> {
     let temporary = tempfile::tempfile().map_err(io_error)?;
-    stage_live_primary_at(live, memory, cancellation, &temporary).await
+    stage_live_primary_at(live, memory, cancellation, &temporary, false).await
 }
 
 async fn stage_live_primary_at(
     live: &rtdb_index::LiveTable, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
-    temporary: &std::fs::File,
+    temporary: &std::fs::File, buffered: bool,
 ) -> Result<(CatalogTrie, std::fs::File, Bytes)> {
     let mut writer = None;
     let mut metadata = MetadataBuilder::new(false, false);
     let mut retained = Vec::new();
     let pages = live.block_pages(memory)?;
-    write_node(live.trie().root(), &pages, memory, temporary, &mut writer, &mut metadata, &mut retained, cancellation).await?;
+    write_node(live.trie().root(), &pages, memory, temporary, &mut writer, &mut metadata, &mut retained, cancellation, buffered).await?;
     let file = writer.ok_or_else(|| invalid("Nonempty primary produced no pages"))?.finish()?;
     let size = i64::try_from(file.metadata().map_err(io_error)?.len()).map_err(io_error)?;
     let charge = memory.reserve(metadata.serialization_bound()?)?;

@@ -260,6 +260,30 @@ fn incremental_sinks_match_buffered_jvm_end_markers() {
 }
 
 #[test]
+fn buffered_file_writer_flushes_reference_bytes_and_releases_its_reservation() {
+    let small = page();
+    let schema = small.schema();
+    let values = Int64Array::from_iter_values(0..16_384);
+    let large = RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(values)]).unwrap();
+    let expected = write_file(schema.as_ref(), &[small.clone(), large.clone()]).unwrap();
+    let memory = rtdb_columnar::MemoryBudget::new(1 << 22);
+    let file = tempfile::tempfile().unwrap();
+    let observer = file.try_clone().unwrap();
+    let mut writer = ArrowFileWriter::new_buffered_reserved(file, schema.as_ref(), &memory).unwrap();
+    let schema_bound = rtdb_format::ipc::schema_translation_bound(schema.as_ref()).unwrap();
+    assert_eq!(memory.used_bytes(), schema_bound + 64 * 1024);
+    writer.write(&small).unwrap();
+    assert_eq!(observer.metadata().unwrap().len(), 0);
+    writer.write(&large).unwrap();
+    let mut file = writer.finish().unwrap();
+    assert_eq!(memory.used_bytes(), 0);
+    file.seek(SeekFrom::Start(0)).unwrap();
+    let mut actual = Vec::new();
+    file.read_to_end(&mut actual).unwrap();
+    assert_eq!(actual, expected);
+}
+
+#[test]
 fn output_limit_rejects_growth_before_touching_the_file() {
     let batch = page();
     let file = tempfile::tempfile().unwrap();

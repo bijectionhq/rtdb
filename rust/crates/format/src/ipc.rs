@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 use std::fs::File;
-use std::io::{Cursor, Read, Seek, SeekFrom, Write};
+use std::io::{BufWriter, Cursor, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::sync::Arc;
 use std::collections::HashMap;
@@ -1728,7 +1728,8 @@ enum WriterAllocation {
 }
 
 struct LimitedFile {
-    file: File,
+    file: BufWriter<File>,
+    _buffer: Option<Arc<MemoryReservation>>,
     position: u64,
     limit: u64,
     sha256: Option<sha2::Sha256>,
@@ -1763,12 +1764,17 @@ impl ArrowFileWriter {
     /// Rejects a write before the file would exceed `byte_limit`, including its footer.
     /// The caller reserves schema translation, Arrow encoding and footer scratch through `finish`.
     pub fn new_bounded(file: File, schema: &Schema, byte_limit: u64) -> Result<Self> {
-        Self::new_file(file, schema, byte_limit, None)
+        Self::new_file(file, schema, byte_limit, None, None)
     }
 
-    fn new_file(mut file: File, schema: &Schema, limit: u64, sha256: Option<sha2::Sha256>) -> Result<Self> {
+    fn new_file(
+        mut file: File, schema: &Schema, limit: u64, sha256: Option<sha2::Sha256>,
+        buffer: Option<Arc<MemoryReservation>>,
+    ) -> Result<Self> {
         if file.metadata().map_err(invalid)?.len() != 0 || file.stream_position().map_err(invalid)? != 0 { return Err(invalid("Arrow output file must be empty and positioned at zero")); }
-        let writer = JavaFile::new(LimitedFile { file, position: 0, limit, sha256, page_sha256: None }, schema)?;
+        let capacity = buffer.as_ref().map_or(0, |buffer| buffer.bytes());
+        let file = BufWriter::with_capacity(capacity, file);
+        let writer = JavaFile::new(LimitedFile { file, _buffer: buffer, position: 0, limit, sha256, page_sha256: None }, schema)?;
         Ok(Self { writer, allocation: WriterAllocation::CallerReserved })
     }
 
@@ -1778,21 +1784,29 @@ impl ArrowFileWriter {
         Self::new_bounded_reserved(file, schema, u64::MAX, memory)
     }
 
+    /// Buffers small IPC writes under a memory reservation until the file is finished.
+    pub fn new_buffered_reserved(file: File, schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Self::new_funded_file(file, schema, u64::MAX, memory, None, Some(memory.reserve(64 * 1024)?))
+    }
+
     /// Applies both the output-byte limit and the shared schema/footer memory budget.
     /// The file must be empty at offset zero; callers separately reserve each page's encoding scratch.
     pub fn new_bounded_reserved(file: File, schema: &Schema, byte_limit: u64, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Self::new_funded_file(file, schema, byte_limit, memory, None)
+        Self::new_funded_file(file, schema, byte_limit, memory, None, None)
     }
 
     /// Writes the same IPC format while hashing exactly the bytes accepted by the file.
     pub fn new_hashed_bounded_reserved(file: File, schema: &Schema, byte_limit: u64, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Self::new_funded_file(file, schema, byte_limit, memory, Some(sha2::Digest::new()))
+        Self::new_funded_file(file, schema, byte_limit, memory, Some(sha2::Digest::new()), None)
     }
 
-    fn new_funded_file(file: File, schema: &Schema, byte_limit: u64, memory: &Arc<MemoryBudget>, sha256: Option<sha2::Sha256>) -> Result<Self> {
+    fn new_funded_file(
+        file: File, schema: &Schema, byte_limit: u64, memory: &Arc<MemoryBudget>,
+        sha256: Option<sha2::Sha256>, buffer: Option<Arc<MemoryReservation>>,
+    ) -> Result<Self> {
         let reservation = memory.reserve(schema_translation_bound(schema)?)?;
         let block_bound = allocation_mul(allocation_add(dictionary_count(schema)?, 1)?, 512)?;
-        let mut writer = Self::new_file(file, schema, byte_limit, sha256)?;
+        let mut writer = Self::new_file(file, schema, byte_limit, sha256, buffer)?;
         writer.allocation = WriterAllocation::Owned { memory: Arc::clone(memory), _schema: reservation, blocks: Vec::new(), block_bound };
         Ok(writer)
     }
@@ -1851,7 +1865,7 @@ impl ArrowFileWriter {
 
     /// Finishes the JVM-compatible end marker and returns the caller-owned file at its end.
     pub fn finish(self) -> Result<File> {
-        Ok(self.finish_file()?.file)
+        self.finish_file()?.file.into_inner().map_err(invalid)
     }
 
     pub fn finish_hashed(self) -> Result<(u64, [u8; 32])> {
