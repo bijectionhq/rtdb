@@ -840,31 +840,63 @@ impl BlockStore {
             tries.insert(table.clone(), vec![notification]);
             tokio::task::yield_now().await;
         }
-        let prepare_tables = async { prepared.table_blocks(&tries, boundary.metadata.timestamp) };
-        let table_blocks = match publication.as_mut() {
-            Some(batch) if defer_publication => {
-                check_cancelled(cancellation)?;
-                batch.finish_phase(prepare_tables).await??
-            }
-            Some(batch) => {
-                check_cancelled(cancellation)?;
-                batch.flush().await?;
-                prepare_tables.await?
-            }
-            None => prepare_tables.await?,
-        };
-        let mut sha256_by_oid = BTreeMap::new();
-        for entry in table_catalog.entries() {
+        let timestamp = boundary.metadata.timestamp;
+        let staged_tables = if let Some(batch) = publication.as_mut().filter(|_| defer_publication) {
             check_cancelled(cancellation)?;
-            let block = table_blocks.get(&entry.table).ok_or_else(|| invalid("Recorded table has no block metadata"))?;
-            let bytes = Bytes::from(block.encode());
-            sha256_by_oid.insert(entry.oid, Sha256::digest(&bytes).to_vec());
-            let key = ObjectKey::new(entry.slug.block_key(index)?)?;
-            match publication.as_mut() {
-                Some(batch) => batch.stage_bytes(key, bytes).await?,
-                None => self.store.put(&key, bytes).await?,
+            let mut tables = Vec::new();
+            let mut keys = Vec::new();
+            for entry in table_catalog.entries() {
+                keys.push(ObjectKey::new(entry.slug.block_key(index)?)?);
+                tables.push((entry.oid, entry.table.clone()));
             }
-        }
+            let prepared = prepared.clone();
+            let tries = tries.clone();
+            let cancellation = cancellation.clone();
+            batch.stage_next_files(keys, move |files| {
+                let table_blocks = prepared.table_blocks(&tries, timestamp)?;
+                let mut digests = BTreeMap::new();
+                for ((oid, table), mut file) in tables.into_iter().zip(files.iter().copied()) {
+                    check_cancelled(&cancellation)?;
+                    let block = table_blocks.get(&table).ok_or_else(|| invalid("Recorded table has no block metadata"))?;
+                    let bytes = block.encode();
+                    digests.insert(oid, Sha256::digest(&bytes).to_vec());
+                    file.write_all(&bytes).map_err(io_error)?;
+                }
+                Ok(digests)
+            }).await?
+        } else {
+            None
+        };
+        let sha256_by_oid = if let Some(digests) = staged_tables {
+            digests
+        } else {
+            let prepare_tables = async { prepared.table_blocks(&tries, timestamp) };
+            let table_blocks = match publication.as_mut() {
+                Some(batch) if defer_publication => {
+                    check_cancelled(cancellation)?;
+                    batch.finish_phase(prepare_tables).await??
+                }
+                Some(batch) => {
+                    check_cancelled(cancellation)?;
+                    batch.flush().await?;
+                    prepare_tables.await?
+                }
+                None => prepare_tables.await?,
+            };
+            let mut digests = BTreeMap::new();
+            for entry in table_catalog.entries() {
+                check_cancelled(cancellation)?;
+                let block = table_blocks.get(&entry.table).ok_or_else(|| invalid("Recorded table has no block metadata"))?;
+                let bytes = Bytes::from(block.encode());
+                digests.insert(entry.oid, Sha256::digest(&bytes).to_vec());
+                let key = ObjectKey::new(entry.slug.block_key(index)?)?;
+                match publication.as_mut() {
+                    Some(batch) => batch.stage_bytes(key, bytes).await?,
+                    None => self.store.put(&key, bytes).await?,
+                }
+            }
+            digests
+        };
         if !defer_publication && let Some(batch) = publication.take() {
             check_cancelled(cancellation)?;
             batch.finish().await?;

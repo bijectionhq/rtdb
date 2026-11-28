@@ -506,26 +506,30 @@ async fn local_checkpoint_publication_batch_close_drains_the_staging_owner() {
 #[cfg(target_vendor = "apple")]
 #[tokio::test]
 async fn local_checkpoint_publication_batch_prepares_next_phase_during_install() {
+    use std::{io::Write, time::{Duration, Instant}};
+
     let location = tempfile::tempdir().unwrap();
     let store = LocalStore::open(location.path()).unwrap();
     let key = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
+    let table = ObjectKey::new("tables/public$test/blocks/b00.binpb").unwrap();
     let mut batch = store.begin_checkpoint_publication().await.unwrap().unwrap();
     batch.stage_bytes(key.clone(), Bytes::from_static(b"primary")).await.unwrap();
     assert!(matches!(store.head(&key).await, Err(Error::MissingObject(_))));
 
-    let prepared = batch.finish_phase(async {
-        tokio::time::timeout(std::time::Duration::from_secs(2), async {
-            loop {
-                match store.head(&key).await {
-                    Ok(_) => break "next phase",
-                    Err(Error::MissingObject(_)) => tokio::task::yield_now().await,
-                    Err(error) => panic!("{error}"),
-                }
-            }
-        }).await.unwrap()
-    }).await.unwrap();
-    assert_eq!(prepared, "next phase");
+    let previous = location.path().join(key.as_str());
+    batch.stage_next_files(vec![table.clone()], move |files| {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !previous.is_file() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(previous.is_file());
+        let mut file = files[0];
+        file.write_all(b"table").unwrap();
+        Ok(())
+    }).await.unwrap().unwrap();
+    assert!(matches!(store.head(&table).await, Err(Error::MissingObject(_))));
     batch.finish().await.unwrap();
+    assert_eq!(store.get(&table).await.unwrap().as_ref(), b"table");
 }
 
 #[cfg(target_vendor = "apple")]

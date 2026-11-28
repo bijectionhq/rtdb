@@ -108,6 +108,23 @@ impl<'a> LocalPublicationBatch<'a> {
         &mut self, keys: Vec<ObjectKey>,
         fill: impl FnOnce(&[&File]) -> rtdb_types::Result<T> + Send + 'static,
     ) -> rtdb_types::Result<Option<T>> {
+        self.stage_file_group(keys, fill, false).await
+    }
+
+    /// Fills the next phase's private files while the current phase installs its names.
+    /// A capacity miss leaves the current phase open.
+    pub async fn stage_next_files<T: Send + 'static>(
+        &mut self, keys: Vec<ObjectKey>,
+        fill: impl FnOnce(&[&File]) -> rtdb_types::Result<T> + Send + 'static,
+    ) -> rtdb_types::Result<Option<T>> {
+        self.stage_file_group(keys, fill, true).await
+    }
+
+    async fn stage_file_group<T: Send + 'static>(
+        &mut self, keys: Vec<ObjectKey>,
+        fill: impl FnOnce(&[&File]) -> rtdb_types::Result<T> + Send + 'static,
+        advance: bool,
+    ) -> rtdb_types::Result<Option<T>> {
         let occupied = self.pending_files()?.len() + self.preceding_file_count();
         if keys.len() > self.capacity - occupied {
             return Ok(None);
@@ -117,12 +134,20 @@ impl<'a> LocalPublicationBatch<'a> {
         }
         let root = Arc::clone(&self.root);
         let scratch = self.scratch.clone();
-        let (staged, filled) = self.store.io_region().run(move || {
-            let staged = Self::allocate_files(&root.path, &scratch, keys)?;
-            let files = staged.iter().map(|object| object.upload.as_file()).collect::<Vec<_>>();
-            let filled = fill(&files);
-            Ok((staged, filled))
-        }).await?;
+        let io = Arc::clone(self.store.io_region());
+        let fill_group = async move {
+            io.run(move || {
+                let staged = Self::allocate_files(&root.path, &scratch, keys)?;
+                let files = staged.iter().map(|object| object.upload.as_file()).collect::<Vec<_>>();
+                let filled = fill(&files);
+                Ok((staged, filled))
+            }).await
+        };
+        let (staged, filled) = if advance {
+            self.finish_phase(fill_group).await??
+        } else {
+            fill_group.await?
+        };
         let filled = filled?;
         self.pending.as_mut().expect("staged files belong to an open batch").extend(staged);
         Ok(Some(filled))
