@@ -140,8 +140,6 @@ impl BlockPreparation {
     fn metadata_with_tables(
         &self, prepared: impl IntoIterator<Item = PreparedTableMetadata>,
     ) -> Result<Arc<PreparedBlockMetadata>> {
-        let mut stored = self.metadata.lock();
-        if let Some(metadata) = stored.as_ref() { return Ok(Arc::clone(metadata)); }
         let mut metadata = PreparedBlockMetadata::default();
         for table in prepared {
             if !Arc::ptr_eq(&self.captured, &table.captured) {
@@ -152,6 +150,8 @@ impl BlockPreparation {
             }
             metadata.hll_reservations.extend(table.reservation);
         }
+        let mut stored = self.metadata.lock();
+        if let Some(metadata) = stored.as_ref() { return Ok(Arc::clone(metadata)); }
         for (table, live) in self.captured.live.tables() {
             if let std::collections::btree_map::Entry::Vacant(entry) = metadata.tables.entry(table.clone()) {
                 let (table_metadata, hll_reservation) = live.block_metadata()?;
@@ -669,10 +669,12 @@ mod tests {
         let prepared = prepared.table_blocks(&BTreeMap::new(), Timestamp(10)).unwrap();
         assert_eq!(prepared[&table].encode(), serial[&table].encode());
 
-        let foreign = PartitionState::empty(TrieConfig::default()).unwrap().capture_block().unwrap();
         let original = state.capture_block().unwrap();
-        let metadata = original.prepare_table_metadata(&table).unwrap().unwrap();
-        assert!(foreign.retain_table_metadata([metadata]).is_err());
+        let foreign = PartitionState::empty(TrieConfig::default()).unwrap();
+        for other in [foreign.capture_block().unwrap(), foreign.prepare_block().unwrap()] {
+            let metadata = original.prepare_table_metadata(&table).unwrap().unwrap();
+            assert!(other.retain_table_metadata([metadata]).is_err());
+        }
     }
 
     #[test]
