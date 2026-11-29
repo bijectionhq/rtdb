@@ -1,5 +1,5 @@
 //! Column-at-a-time evaluation of scalar expressions over plain scalar cells: calls, arithmetic, negation, numeric
-//! casts, searched CASE and predicates (comparisons, `===`, LIKE, BETWEEN, IS NULL, IS TRUE, NOT, AND and OR), the scalar
+//! casts, searched and simple CASE and predicates (comparisons, `===`, LIKE, BETWEEN, IS NULL, IS TRUE, NOT, AND and OR), the scalar
 //! functions through `rtdb_expr::kernels`, which share their per-value code.
 //! Shape, schema type, comparison compatibility and strict-argument settling are decided at bind/plan time in
 //! `Projection::bind` and `Predicate::bind`, so unsupported expressions go to the row evaluator by plan rather than
@@ -650,6 +650,8 @@ fn lowerable_at(expr: &Expr, bound: bool) -> bool {
             Expr::Unary { op: UnaryOp::Not | UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::IsTrue | UnaryOp::Negate, expr } => lower(expr),
             Expr::Cast { expr, target: CastTarget::Fixed(_) } => lower(expr),
             Expr::Case { branches, otherwise } => branches.iter().all(|(condition, value)| lower(condition) && lower(value)) && lower(otherwise),
+            Expr::SimpleCase { operand, branches, otherwise } => matches!(operand.as_ref(), Expr::Column { .. } | Expr::Parameter { .. })
+                && lower(operand) && branches.iter().all(|(candidate, value)| lower(candidate) && lower(value)) && lower(otherwise),
             Expr::Call { name, args, return_type } => match (Function::resolve(name), args.as_slice()) {
                 (Some(Function::Upper | Function::Lower), [arg]) if bound => {
                     matches!(arg, Expr::Column { .. } | Expr::Parameter { .. } | Expr::Literal(_)) && lower(arg)
@@ -972,7 +974,7 @@ impl Node {
             Expr::Unary { op: op @ (UnaryOp::IsNull | UnaryOp::IsUnknown | UnaryOp::IsNotNull), expr: operand } => {
                 if result_ty != VectorType::Bool { return None; }
                 let operand_declared = operand.data_type();
-                let computed_single = !matches!(operand.as_ref(), Expr::Column { .. } | Expr::Literal(_) | Expr::Parameter { .. } | Expr::Case { .. })
+                let computed_single = !matches!(operand.as_ref(), Expr::Column { .. } | Expr::Literal(_) | Expr::Parameter { .. } | Expr::Case { .. } | Expr::SimpleCase { .. })
                     && operand_declared != LogicalType::Null && operand_declared.legs().len() < 2;
                 let operand_node = if computed_single {
                     let (node, _) = Self::bind_vector(operand, schema, params)?;
@@ -1069,29 +1071,49 @@ impl Node {
                     let (node, ty) = Self::bind_vector(condition, schema, params)?;
                     matches!(ty, VectorType::Bool | VectorType::Null).then_some(node)
                 }).collect::<Option<Vec<_>>>()?;
-                let mut values = Vec::with_capacity(branches.len() + 1);
-                let mut non_null = None;
-                for value in branches.iter().map(|(_, value)| value).chain(std::iter::once(otherwise.as_ref())) {
-                    let (node, ty) = Self::bind_vector(value, schema, params)?;
-                    if ty != VectorType::Null {
-                        if let Some(expected) = &non_null {
-                            if *expected != ty { return None; }
-                        } else {
-                            non_null = Some(ty);
-                        }
-                    }
-                    values.push(node);
-                }
-                let ty = match non_null {
-                    None => { if !declared.nullable() { return None; } VectorType::Null }
-                    Some(ty) if ty == result_ty => ty,
-                    Some(_) => return None,
-                };
-                (Kind::Case { conditions, values }, ty)
+                Self::bind_case(conditions, branches, otherwise, &declared, &result_ty, schema, params)?
+            }
+            // Each candidate is compared to the operand only where it is reached, as the row evaluator compares it with
+            // `=`'s equality and literal coercion; a leaf operand reads without raising, before any candidate.
+            Expr::SimpleCase { operand, branches, otherwise }
+                if matches!(operand.as_ref(), Expr::Column { .. } | Expr::Field { .. } | Expr::Parameter { .. }) =>
+            {
+                let conditions = branches.iter().map(|(candidate, _)| {
+                    let equal = Expr::binary(BinaryOp::Eq, operand.as_ref().clone(), candidate.clone());
+                    let (node, ty) = Self::bind_vector(&equal, schema, params)?;
+                    matches!(ty, VectorType::Bool | VectorType::Null).then_some(node)
+                }).collect::<Option<Vec<_>>>()?;
+                Self::bind_case(conditions, branches, otherwise, &declared, &result_ty, schema, params)?
             }
             _ => return None,
         };
         Some((Self { kind, declared }, ty))
+    }
+
+    /// A CASE of the bound `conditions`, taking the value of the first branch whose condition holds.
+    fn bind_case(
+        conditions: Vec<Node>, branches: &[(Expr, Expr)], otherwise: &Expr, declared: &LogicalType, result_ty: &VectorType,
+        schema: &Schema, params: Option<&[Option<LogicalType>]>,
+    ) -> Option<(Kind, VectorType)> {
+        let mut values = Vec::with_capacity(branches.len() + 1);
+        let mut non_null = None;
+        for value in branches.iter().map(|(_, value)| value).chain(std::iter::once(otherwise)) {
+            let (node, ty) = Self::bind_vector(value, schema, params)?;
+            if ty != VectorType::Null {
+                if let Some(expected) = &non_null {
+                    if *expected != ty { return None; }
+                } else {
+                    non_null = Some(ty);
+                }
+            }
+            values.push(node);
+        }
+        let ty = match non_null {
+            None => { if !declared.nullable() { return None; } VectorType::Null }
+            Some(ty) if ty == *result_ty => ty,
+            Some(_) => return None,
+        };
+        Some((Kind::Case { conditions, values }, ty))
     }
 
     fn bind_round(value: &Expr, scale: Option<i64>, declared: &LogicalType, result_ty: &VectorType,
@@ -3378,5 +3400,52 @@ mod tests {
         assert!(Projection::bind(&prepared_only, &schema).is_none(), "IS NULL leaves the taken division to the row evaluator, which doesn't compute it");
         let values: Vec<Value> = batch.columns.iter().map(|column| column.value(0).unwrap()).collect();
         assert_eq!(rtdb_expr::evaluate(&prepared_only, &schema, &values, &rtdb_expr::EvalContext::default()).unwrap(), Value::Bool(false));
+    }
+
+    #[test]
+    fn simple_case_over_a_leaf_operand_agrees_with_the_evaluator_and_compares_only_reached_candidates() {
+        let memory = MemoryBudget::new(1 << 20);
+        let typed = |id: u32, scalar: ScalarType| Field { id: ColumnId(id), name: format!("s{id}"), data_type: LogicalType::Scalar(scalar).maybe(), ..field(0) };
+        let (schema, batch) = arrow_batch(vec![
+            (typed(0, ScalarType::I64), Arc::new(Int64Array::from(vec![Some(0), Some(2), None, Some(5), Some(10)])) as ArrayRef),
+            (typed(1, ScalarType::F64), Arc::new(Float64Array::from(vec![Some(-0.0), Some(f64::NAN), Some(1.0), None, Some(0.0)]))),
+            (typed(2, ScalarType::Utf8), Arc::new(StringArray::from(vec![Some("a"), Some("b"), None, Some("a"), Some("é")]))),
+        ], &memory);
+        let [x, y, t] = [0, 1, 2].map(|index| schema.fields()[index].expression());
+        let int = |value: i64| Expr::Literal(Value::I64(value));
+        let simple = |operand: &Expr, branches: Vec<(Expr, Expr)>, otherwise: Expr| Expr::SimpleCase {
+            operand: Box::new(operand.clone()), branches, otherwise: Box::new(otherwise),
+        };
+        let tenth = Expr::binary(BinaryOp::Divide, int(10), x.clone());
+        let computed = [
+            simple(&x, vec![(int(2), int(20)), (int(5), int(50))], int(0)),
+            simple(&x, vec![(int(2), int(20))], Expr::Literal(Value::Null)),
+            simple(&x, vec![(Expr::Literal(Value::Null), int(1))], int(2)),
+            simple(&x, vec![(Expr::Literal(Value::F64(5.0)), int(1))], int(2)),
+            simple(&x, vec![(int(0), int(-1))], Expr::binary(BinaryOp::Divide, int(100), x.clone())),
+            simple(&x, vec![(int(0), int(7)), (tenth.clone(), int(2))], int(3)),
+            simple(&y, vec![(int(0), int(1)), (Expr::Literal(Value::F64(f64::NAN)), int(2))], int(3)),
+            simple(&y, vec![(Expr::Literal(Value::F64(1.0)), y.clone())], Expr::Literal(Value::F64(-1.0))),
+            simple(&t, vec![(Expr::Literal(Value::Utf8("a".into())), int(1)), (Expr::Literal(Value::Utf8("é".into())), int(2))], int(3)),
+            Expr::unary(UnaryOp::IsTrue, simple(&x, vec![(int(5), Expr::Literal(Value::Bool(true)))], Expr::Literal(Value::Null))),
+        ];
+        for expr in &computed {
+            assert!(lowerable(expr), "{expr:?} is lowerable");
+            agrees_with_the_evaluator(expr, &schema, &batch, &memory);
+        }
+
+        let reached = simple(&x, vec![(tenth, int(1))], int(0));
+        let values: Vec<Value> = batch.columns.iter().map(|column| column.value(0).unwrap()).collect();
+        let expected = rtdb_expr::evaluate(&reached, &schema, &values, &rtdb_expr::EvalContext::default()).unwrap_err();
+        let raised = project(&reached, &schema, &batch, &memory).err().expect("the first candidate divides by zero");
+        assert_eq!(raised.code, expected.code);
+
+        for expr in [
+            simple(&Expr::binary(BinaryOp::Add, x.clone(), int(1)), vec![(int(1), int(1))], int(0)),
+            simple(&int(1), vec![(int(1), int(1))], int(0)),
+            simple(&t, vec![(int(1), int(1))], int(0)),
+        ] {
+            assert!(Projection::bind(&expr, &schema).is_none(), "{expr:?} stays on the row path");
+        }
     }
 }

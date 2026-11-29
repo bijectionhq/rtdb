@@ -7619,6 +7619,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn simple_case_over_a_column_projects_and_records_through_the_kernel() {
+        let memory = MemoryBudget::new(1 << 20);
+        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::I64), field(2, ScalarType::Utf8)]).unwrap();
+        let [status, n, host] = [0, 1, 2].map(|index| schema.fields()[index].expression());
+        let batch = || computed_child_batch(&schema, vec![
+            Arc::new(Int64Array::from(vec![Some(1), Some(2), None, Some(1)])), Arc::new(Int64Array::from(vec![Some(4), Some(0), Some(0), Some(3)])),
+            Arc::new(StringArray::from(vec![Some("a"), None, Some("c"), Some("d")])),
+        ], &memory);
+        let label = Expr::SimpleCase {
+            operand: Box::new(status),
+            branches: vec![
+                (Expr::Literal(Value::I64(1)), Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(12)), n)),
+                (Expr::Literal(Value::I64(2)), Expr::Literal(Value::I64(-2))),
+            ],
+            otherwise: Box::new(Expr::Literal(Value::Null)),
+        };
+        assert!(projection::shaped(&label));
+        drop(assert_columnar_record(&label, &schema, batch, &memory).await);
+        let record = Expr::Struct(vec![("label".into(), label), ("host".into(), host)]);
+        drop(assert_columnar_record(&record, &schema, batch, &memory).await);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
     async fn multi_field_record_keeps_widening_cast_child_columnar() {
         let memory = MemoryBudget::new(1 << 20);
         let schema = Schema::new(vec![field(0, ScalarType::I32), field(1, ScalarType::Utf8)]).unwrap();
@@ -9681,7 +9705,7 @@ pub(crate) mod projection {
                 Ok(column) => Ok(column),
                 Err(_) => { context.check_cancelled()?; Ok(None) }
             },
-            Expr::Binary { .. } | Expr::Unary { .. } | Expr::Like { .. } | Expr::Between { .. } | Expr::Case { .. } =>
+            Expr::Binary { .. } | Expr::Unary { .. } | Expr::Like { .. } | Expr::Between { .. } | Expr::Case { .. } | Expr::SimpleCase { .. } =>
                 uniform_kernel_input(expr, schema, batch, parameters, memory),
             Expr::Coalesce(_) | Expr::Call { .. } => {
                 let Some((column, owner)) = coalesce_selection(expr, schema, batch, memory)? else {
