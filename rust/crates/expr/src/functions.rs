@@ -695,12 +695,20 @@ impl FloatMath {
         Some(function)
     }
 
+    /// The function of two doubles, in call order, for LOG(base, x) and POWER(base, exponent).
+    pub fn binary(self) -> Option<fn(f64, f64) -> f64> {
+        let function: fn(f64, f64) -> f64 = match self {
+            Self::Log => |base: f64, x: f64| x.log(base),
+            Self::Power => java_pow,
+            _ => return None,
+        };
+        Some(function)
+    }
+
     pub(crate) fn apply(self, x: f64, y: Option<f64>) -> Result<f64> {
         if let Some(function) = self.unary() { return Ok(function(x)); }
-        Ok(match self {
-            Self::Log => y.ok_or_else(|| inapplicable("log", &[]))?.log(x),
-            _ => java_pow(x, y.ok_or_else(|| inapplicable("power", &[]))?),
-        })
+        let Some(function) = self.binary() else { unreachable!("a float function not of one double is of two") };
+        Ok(function(x, y.ok_or_else(|| inapplicable(self.canonical_name(), &[]))?))
     }
 }
 

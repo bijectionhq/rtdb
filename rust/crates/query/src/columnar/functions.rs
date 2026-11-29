@@ -364,6 +364,8 @@ enum Kind {
     Substring { text: Box<Node>, position: Box<Node>, length: Option<Box<Node>> },
     /// A function of one double, reading an integer argument as the double nearest it.
     Double(fn(f64) -> f64, Box<Node>),
+    /// A function of two doubles, reading integer arguments as the doubles nearest them.
+    Double2(fn(f64, f64) -> f64, Box<Node>, Box<Node>),
     /// An I8 or I16 leaf read as I32, or an F32 leaf read as F64, each cell widened exactly.
     Widened(Box<Node>),
     /// `+`, `-`, `*`, `/` or MOD.
@@ -411,7 +413,7 @@ impl Kind {
             Self::Extract { source: argument, .. } | Self::Round { value: argument, .. } | Self::Abs(argument) | Self::TextCase { text: argument, .. }
                 | Self::Negate(argument) | Self::Cast(argument) | Self::Not(argument) => vec![argument.as_ref()],
             Self::Substring { text, position, length } => [Some(text), Some(position), length.as_ref()].into_iter().flatten().map(|argument| argument.as_ref()).collect(),
-            Self::Arithmetic { left, right, .. } => vec![left.as_ref(), right.as_ref()],
+            Self::Arithmetic { left, right, .. } | Self::Double2(_, left, right) => vec![left.as_ref(), right.as_ref()],
         })
     }
 
@@ -910,6 +912,22 @@ impl Node {
                     }).collect::<Option<Vec<_>>>()?;
                     (Kind::Extremum { greatest: function == Function::Greatest, arguments }, result_ty.clone())
                 }
+                (function, [left, right]) if function.double2().is_some() => {
+                    let function = function.double2()?;
+                    let (left, l_ty, _) = Self::bind_arithmetic_operand(left, schema, params)?;
+                    let (right, r_ty, _) = Self::bind_arithmetic_operand(right, schema, params)?;
+                    if !strict_args_settle(&[&left, &right]) { return None; }
+                    let number = |ty: &VectorType| matches!(ty, VectorType::Null | VectorType::I32 | VectorType::I64 | VectorType::F64);
+                    if !number(&l_ty) || !number(&r_ty) { return None; }
+                    let ty = if l_ty == VectorType::Null || r_ty == VectorType::Null {
+                        if !declared.nullable() { return None; }
+                        VectorType::Null
+                    } else {
+                        if result_ty != VectorType::F64 { return None; }
+                        VectorType::F64
+                    };
+                    (Kind::Double2(function, Box::new(left), Box::new(right)), ty)
+                }
                 (function, [value]) => {
                     let function = function.double()?;
                     let (value, kinds) = Self::bind_operand(value, schema, params)?;
@@ -1237,7 +1255,7 @@ impl Node {
                     bytes = add(bytes, position.retained_bytes()?)?;
                     if let Some(length) = length { bytes = add(bytes, length.retained_bytes()?)?; }
                 }
-                Kind::Arithmetic { left, right, .. } | Kind::Compare { left, right, .. }
+                Kind::Arithmetic { left, right, .. } | Kind::Double2(_, left, right) | Kind::Compare { left, right, .. }
                 | Kind::Identical { left, right, .. } | Kind::Logical { left, right, .. } => {
                     bytes = add(bytes, left.retained_bytes()?)?;
                     bytes = add(bytes, right.retained_bytes()?)?;
@@ -1303,7 +1321,8 @@ impl Node {
         stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || match &self.kind {
             Kind::Column(_) | Kind::StructField { .. } | Kind::Literal(_) | Kind::Parameter(_) => true,
             Kind::Not(operand) | Kind::IsNull { operand, .. } | Kind::IsTrue(operand) => operand.infallible(),
-            Kind::Compare { left, right, .. } | Kind::Identical { left, right, .. } | Kind::Logical { left, right, .. } => left.infallible() && right.infallible(),
+            Kind::Compare { left, right, .. } | Kind::Identical { left, right, .. } | Kind::Logical { left, right, .. }
+                | Kind::Double2(_, left, right) => left.infallible() && right.infallible(),
             Kind::Between { operand, low, high } => operand.infallible() && low.infallible() && high.infallible(),
             Kind::Like { input, pattern, compiled, .. } =>
                 input.infallible() && (compiled.is_some() || matches!(&pattern.kind, Kind::Literal(Value::Null))),
@@ -1524,6 +1543,11 @@ impl Evaluation<'_> {
                         _ => None,
                     })?
                 }
+            }
+            Kind::Double2(function, ..) => {
+                let (left, right) = (argument(), argument());
+                let (Some(left), Some(right)) = (self.doubles(&left.vector)?, self.doubles(&right.vector)?) else { return Ok(None) };
+                self.built(Some(Vector::F64(kernels::doubles2(*function, &left.0, &right.0, selection))))?
             }
             Kind::Widened(operand) => {
                 if len == 0 { return null(); }
@@ -3534,6 +3558,37 @@ mod tests {
 
         for expr in [coalesce(vec![a.clone(), c]), coalesce(vec![x, a]), coalesce(vec![])] {
             assert!(Projection::bind(&expr, &schema).is_none(), "{expr:?} stays on the row path");
+        }
+    }
+
+    #[test]
+    fn power_and_two_argument_log_agree_with_the_evaluator_bit_for_bit() {
+        let memory = MemoryBudget::new(1 << 20);
+        let typed = |id: u32, scalar: ScalarType| Field { id: ColumnId(id), name: format!("n{id}"), data_type: LogicalType::Scalar(scalar).maybe(), ..field(0) };
+        let (x, y, a, c) = (typed(0, ScalarType::F64), typed(1, ScalarType::F64), typed(2, ScalarType::I64), typed(3, ScalarType::I32));
+        let (schema, batch) = arrow_batch(vec![
+            (x.clone(), Arc::new(Float64Array::from(vec![Some(-8.0), Some(0.0), Some(2.0), None, Some(1e300), Some(-0.0), Some(f64::NAN), Some(1.0), Some(f64::INFINITY)])) as ArrayRef),
+            (y.clone(), Arc::new(Float64Array::from(vec![Some(0.5), Some(0.0), Some(1024.0), Some(2.0), Some(2.0), Some(-1.0), Some(0.0), Some(f64::INFINITY), None])) as ArrayRef),
+            (a.clone(), Arc::new(Int64Array::from(vec![Some(-3), Some(0), Some(10), Some(4), None, Some(i64::MAX), Some(1), Some(-1), Some(2)])) as ArrayRef),
+            (c.clone(), Arc::new(Int32Array::from(vec![Some(2), Some(0), None, Some(-2), Some(3), Some(i32::MIN), Some(1), Some(8), Some(-1)])) as ArrayRef),
+        ], &memory);
+        let (x, y, a, c) = (x.expression(), y.expression(), a.expression(), c.expression());
+        let literal = |value: Value| Expr::Literal(value);
+        let computed = [
+            call("power", vec![x.clone(), y.clone()]),
+            call("power", vec![y.clone(), x.clone()]),
+            call("power", vec![Expr::binary(BinaryOp::Subtract, a.clone(), literal(Value::I64(10))), literal(Value::I64(2))]),
+            call("power", vec![x.clone(), literal(Value::F64(0.5))]),
+            call("power", vec![c.clone(), a.clone()]),
+            call("power", vec![c.clone(), literal(Value::I32(0))]),
+            call("log", vec![literal(Value::F64(2.0)), x.clone()]),
+            call("log", vec![literal(Value::I64(2)), a.clone()]),
+            call("log", vec![x.clone(), y.clone()]),
+            call("log", vec![c.clone(), x.clone()]),
+        ];
+        for expr in &computed {
+            assert_eq!(plain_scalar(&expr.data_type()), Some(&ScalarType::F64), "{expr:?}");
+            agrees_with_the_evaluator(expr, &schema, &batch, &memory);
         }
     }
 }

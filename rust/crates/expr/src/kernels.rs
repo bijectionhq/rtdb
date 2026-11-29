@@ -134,10 +134,23 @@ impl Function {
                 | Self::Nullif | Self::Greatest | Self::Least => None,
         }
     }
+
+    /// The function of two doubles this is, if it is one: LOG and POWER, taking their arguments in call order.
+    /// Integer arguments reach it as the doubles nearest them.
+    pub fn double2(self) -> Option<fn(f64, f64) -> f64> {
+        match self { Self::Float(math) => math.binary(), _ => None }
+    }
 }
 
 /// `function` of each double.
 pub fn doubles(function: fn(f64) -> f64, values: &Float64Array) -> Float64Array { values.unary(function) }
+
+/// `function` of each pair of doubles, null where either is.
+pub fn doubles2(function: fn(f64, f64) -> f64, left: &Float64Array, right: &Float64Array, selection: Selection<'_>) -> Float64Array {
+    (0..left.len()).map(|row| {
+        (reads(selection, row) && left.is_valid(row) && right.is_valid(row)).then(|| function(left.value(row), right.value(row)))
+    }).collect()
+}
 
 /// ROUND(cell, `scale`) over doubles.
 pub fn round_doubles(values: &Float64Array, scale: i64, selection: Selection<'_>) -> Result<Float64Array> {
