@@ -1040,7 +1040,8 @@ impl Node {
                     (VectorType::Null, _) => { if !declared.nullable() { return None; } VectorType::Null }
                     (a, b) if a == b && !matches!(a, VectorType::Micros(_)) => result_ty.clone(),
                     (VectorType::I32, VectorType::I64 | VectorType::F64)
-                    | (VectorType::I64, VectorType::I32 | VectorType::F64) => result_ty.clone(),
+                    | (VectorType::I64, VectorType::I32 | VectorType::F64)
+                    | (VectorType::F64, VectorType::I32 | VectorType::I64) => result_ty.clone(),
                     _ => return None,
                 };
                 (Kind::Cast(Box::new(operand)), ty)
@@ -1527,6 +1528,8 @@ impl Evaluation<'_> {
                         (Vector::I64(values), ScalarType::I32) => self.built(Some(narrowed(kernels::cast_integers(values, &ScalarType::I32, selection)?, &ScalarType::I32)))?,
                         (Vector::I32(values), ScalarType::F64) => self.built(Some(Vector::F64(values.unary(f64::from))))?,
                         (Vector::I64(values), ScalarType::F64) => self.built(Some(Vector::F64(values.unary(|value| value as f64))))?,
+                        (Vector::F64(values), target @ (ScalarType::I32 | ScalarType::I64)) =>
+                            self.built(Some(narrowed(kernels::cast_doubles(values, target, selection)?, target)))?,
                         _ => None,
                     }
                 }
@@ -3253,6 +3256,53 @@ mod tests {
         for expr in &computed {
             assert!(lowerable(expr), "{expr:?} is lowerable");
             agrees_with_the_evaluator(expr, &schema, &batch, &memory);
+        }
+    }
+
+    #[test]
+    fn double_to_integer_casts_truncate_and_raise_the_evaluators_first_error() {
+        let memory = MemoryBudget::new(1 << 20);
+        let cast = |expr: Expr, target: ScalarType| Expr::Cast { expr: Box::new(expr), target: CastTarget::Fixed(LogicalType::Scalar(target)) };
+        let double = Field { data_type: LogicalType::Scalar(ScalarType::F64).maybe(), ..field(0) };
+        let batch_of = |cells: Vec<Option<f64>>| {
+            arrow_batch(vec![(double.clone(), Arc::new(Float64Array::from(cells)) as ArrayRef)], &memory)
+        };
+        let (schema, fitting) = batch_of(vec![Some(0.5), Some(-0.5), Some(2.9), Some(-2.9), None, Some(-0.0),
+            Some(2_147_483_647.9), Some(-2_147_483_648.9), Some(0.0)]);
+        let x = double.expression();
+        for target in [ScalarType::I32, ScalarType::I64] {
+            agrees_with_the_evaluator(&cast(x.clone(), target.clone()), &schema, &fitting, &memory);
+            let floor = call("floor", vec![Expr::binary(BinaryOp::Divide, x.clone(), Expr::Literal(Value::F64(10.0)))]);
+            agrees_with_the_evaluator(&cast(floor, target), &schema, &fitting, &memory);
+        }
+        let (_, wide) = batch_of(vec![Some(1e18), Some(-9.2e18), None, Some(-9_223_372_036_854_775_808.0)]);
+        agrees_with_the_evaluator(&cast(x.clone(), ScalarType::I64), &schema, &wide, &memory);
+
+        let context = rtdb_expr::EvalContext::default();
+        let failing = [
+            (ScalarType::I32, f64::INFINITY, f64::NAN),
+            (ScalarType::I32, f64::NEG_INFINITY, 1.0),
+            (ScalarType::I32, f64::NAN, f64::INFINITY),
+            (ScalarType::I32, 2_147_483_648.0, 1e40),
+            (ScalarType::I32, -2_147_483_649.0, 0.0),
+            (ScalarType::I64, 9.3e18, f64::NAN),
+            (ScalarType::I64, -9_223_372_036_854_777_856.0, 1.0),
+            (ScalarType::I64, 1e40, 2_147_483_648.0),
+            (ScalarType::I64, f64::NAN, 1.0),
+        ];
+        for (target, first, second) in failing {
+            let expr = cast(x.clone(), target);
+            let (_, batch) = batch_of(vec![Some(1.5), None, Some(first), Some(second)]);
+            assert!(Projection::bind(&expr, &schema).is_some(), "{expr:?} binds at plan time");
+            let expected = rtdb_expr::evaluate(&expr, &schema, &[Value::F64(first)], &context).unwrap_err();
+            let raised = project(&expr, &schema, &batch, &memory).err().expect("an unrepresentable cell raises");
+            assert_eq!((&raised.code, &raised.message), (&expected.code, &expected.message), "{expr:?} over {first}");
+
+            let guarded = Expr::Case {
+                branches: vec![(Expr::binary(BinaryOp::Lt, call("abs", vec![x.clone()]), Expr::Literal(Value::F64(1e6))), expr)],
+                otherwise: Box::new(Expr::Literal(Value::Null)),
+            };
+            agrees_with_the_evaluator(&guarded, &schema, &batch, &memory);
         }
     }
 }

@@ -172,6 +172,18 @@ pub fn cast_integers(values: &Int64Array, target: &ScalarType, selection: Select
     })?.into())
 }
 
+/// CAST of doubles to the integer type `target`, truncating, as an `Int64Array` holding values of that width; a cell
+/// that is not finite or outside it raises the scalar cast's error.
+pub fn cast_doubles(values: &Float64Array, target: &ScalarType, selection: Selection<'_>) -> Result<Int64Array> {
+    Ok(cells(values, selection, |row| {
+        let value = values.value(row);
+        if let Ok(integer) = crate::cast::float_integer(value) && crate::numeric::integer_cell(integer, target).is_ok() { return Ok(integer as i64); }
+        let cast = CastTarget::Fixed(LogicalType::Scalar(target.clone()));
+        let cell = crate::pg_catalog::cast(&Value::F64(value), &cast, &crate::EvalContext::default())?;
+        crate::numeric::integer(&cell).and_then(|value| i64::try_from(value).ok()).ok_or_else(|| crate::numeric::inapplicable("cast", &[&cell]))
+    })?.into())
+}
+
 /// A primitive cell type NULLIF, GREATEST and LEAST compare as the scalar calls compare two cells of it.
 pub trait Comparable: ArrowPrimitiveType {
     /// NULLIF's equality.
