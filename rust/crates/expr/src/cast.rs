@@ -1,5 +1,5 @@
 use crate::numeric::{decimal, decimal_value, floating_value, inapplicable, integer, integer_value, number, number_format, overflow};
-use crate::timezone::zone;
+use crate::timezone::{Zone, zone};
 use num_bigint::BigInt;
 use rtdb_types::{Anomaly, CivilDate, DateUnit, Instant, LogicalType, NumericCell, Result, ScalarType, TimeUnit, Timestamp, Value, jvm_number::Number};
 use std::str::FromStr;
@@ -17,7 +17,10 @@ pub fn rescale_units(value: i64, source: TimeUnit, target: TimeUnit) -> Result<i
 }
 
 fn shift_zone(value: i64, unit: TimeUnit, timezone: &str, to_local: bool) -> Result<i64> {
-    let zone = zone(timezone)?;
+    shift_zone_in(value, unit, &zone(timezone)?, to_local)
+}
+
+fn shift_zone_in(value: i64, unit: TimeUnit, zone: &Zone, to_local: bool) -> Result<i64> {
     let seconds = value.div_euclid(unit.units_per_second());
     let offset = if to_local { zone.offset_at(seconds)? } else { zone.offset_for_local(seconds, None)? };
     let adjustment = i64::from(offset.seconds()).checked_mul(unit.units_per_second()).ok_or_else(overflow)?;
@@ -26,8 +29,12 @@ fn shift_zone(value: i64, unit: TimeUnit, timezone: &str, to_local: bool) -> Res
 
 /// Floors to seconds before shifting, so an instant within an offset of the unit's limit still has a local reading.
 pub(crate) fn local_seconds(value: i64, unit: TimeUnit, timezone: Option<&str>) -> Result<i64> {
+    local_seconds_in(value, unit, timezone.map(zone).transpose()?.as_ref())
+}
+
+pub(crate) fn local_seconds_in(value: i64, unit: TimeUnit, zone: Option<&Zone>) -> Result<i64> {
     let seconds = value.div_euclid(unit.units_per_second());
-    match timezone { None => Ok(seconds), Some(timezone) => shift_zone(seconds, TimeUnit::Second, timezone, true) }
+    match zone { None => Ok(seconds), Some(zone) => shift_zone_in(seconds, TimeUnit::Second, zone, true) }
 }
 
 pub fn timestamp_micros(value: &Value, timezone: &str) -> Result<Timestamp> {
