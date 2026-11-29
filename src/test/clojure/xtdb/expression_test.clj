@@ -2587,6 +2587,43 @@
         (t/is (= "invalid writeObject" (ex-message error)))
         (t/is (= -1000.00M (:obj (ex-data error))))))))
 
+(t/deftest nullif-greatest-and-least-results-copy-from-the-reached-operand
+  (with-open [rel (vr/rel-reader [(tu/open-vec "a" #xt/type [:? :decimal 5 2 32] [-999.99M nil 999.99M 1.00M 5.00M])
+                                  (tu/open-vec "b" #xt/type [:? :decimal 5 2 32] [2.00M 3.00M nil 1.00M -999.99M])
+                                  (tu/open-vec "c" #xt/type [:? :decimal 6 3 32] [1.000M nil 2.000M 3.000M 4.000M])
+                                  (tu/open-vec "i" #xt/type [:? :interval :month-day-nano]
+                                               [#xt/interval "P1M" nil #xt/interval "P-2M" #xt/interval "P3M" nil])
+                                  (tu/open-vec "j" #xt/type [:? :interval :month-day-nano]
+                                               [#xt/interval "P2M" #xt/interval "P1M" nil #xt/interval "P3M" nil])])]
+    (let [^DecimalVector a (.vectorFor rel "a")
+          project (fn [form]
+                    (let [{:keys [res res-type]} (run-projection rel form)]
+                      [(mapv #(cond-> % (decimal? %) str) res) res-type]))]
+      (t/is (= [["2.00" nil nil "1.00" "5.00"] #xt/type [:? :decimal 5 2 32]] (project '(greatest a b))))
+      (t/is (= [["-999.99" nil nil "1.00" "-999.99"] #xt/type [:? :decimal 5 2 32]] (project '(least a b))))
+      (t/is (= [["-999.99" nil "999.99" nil "5.00"] #xt/type [:? :decimal 5 2 32]] (project '(nullif a b))))
+      (t/is (= [["1.000" nil "999.99" "3.000" "5.00"] #xt/type #{[:decimal 5 2 32] [:decimal 6 3 32] :null}]
+               (project '(greatest a c))))
+      (t/is (= [[#xt/interval "P1M" nil #xt/interval "P-2M" nil nil] #xt/type [:? :interval :month-day-nano]]
+               (project '(nullif i j))))
+
+      (t/are [form writes] (= writes (projection-row-writes form (rel-var-types rel)))
+        '(greatest a b) #{'.writeValue0}
+        '(least a b) #{'.writeValue0}
+        '(nullif a b) #{'.writeValue0}
+        '(nullif i j) #{'.writeValue0}
+        '(greatest a c) #{'.writeReader '.writeValue0})
+
+      (.setBigDecimal a 2 -1000.00M)
+      (.setBigDecimal a 4 1000.00M)
+      (t/is (= [["-999.99" nil nil "1.00" "-999.99"] #xt/type [:? :decimal 5 2 32]] (project '(least a b)))
+            "an out-of-precision operand least never chooses")
+      (doseq [[form obj] '[[(nullif a b) -1000.00M] [(greatest a b) 1000.00M] [(greatest a c) 1000.00M]]]
+        (let [error (try (run-projection rel form)
+                         (catch IllegalStateException e e))]
+          (t/is (= "invalid writeObject" (ex-message error)) (pr-str form))
+          (t/is (= obj (:obj (ex-data error))) (pr-str form)))))))
+
 (t/deftest indexing-a-column-of-empty-lists-yields-null-5948
   (with-open [rel (tu/open-rel {:xs [[] []]})]
     (t/are [form] (= [nil nil] (:res (run-projection rel form)))

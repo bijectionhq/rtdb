@@ -584,17 +584,19 @@
                                     :or {extract-vecs-from-rel? true}}]
   (let [return-type (.getUnencoded ^VectorType (or (get var-types variable)
                                                    (throw (AssertionError. (str "unknown variable: " variable)))))
-        var-rdr-sym (gensym (util/symbol->normal-form-symbol variable))]
+        var-rdr-sym (gensym (util/symbol->normal-form-symbol variable))
+        stable-rdr-sym (vary-meta var-rdr-sym assoc ::stable-reader true)]
 
     ;; NOTE: when used from metadata exprs, incoming vectors might not exist
     {:return-type return-type
+     ::stable-reader stable-rdr-sym
      :batch-bindings [(if (and extract-vecs-from-rel? extract-vec-from-rel?)
                         [var-rdr-sym `(.valueReader (.get ~rel ~(str variable)))]
                         [var-rdr-sym `(some-> ~variable (.valueReader))])]
      :continue (fn [f]
                  `(do
                     (.setPos ~var-rdr-sym ~idx)
-                    ~(continue-read f return-type (vary-meta var-rdr-sym assoc ::stable-reader true))))}))
+                    ~(continue-read f return-type stable-rdr-sym)))}))
 
 (defmethod codegen-expr :param [{:keys [param]} {:keys [param-types]}]
   (codegen-expr {:op :variable, :variable param, :rel args-sym, :idx 0}
@@ -639,10 +641,27 @@
           (cond-> (not (and project-branches? (positioned-maybe-result? return-type)))
             (wrap-boxed-poly-return opts))))))
 
-(defmethod codegen-expr :local [{:keys [local]} {:keys [local-types]}]
-  (let [return-type (get local-types local)]
+(defmethod codegen-expr :local [{:keys [local]} {:keys [local-types local-readers]}]
+  (let [return-type (get local-types local)
+        code (cond-> local (contains? local-readers local) (vary-meta merge (get local-readers local)))]
     {:return-type return-type
-     :continue (fn [f] (f return-type local))}))
+     :continue (fn [f] (f return-type code))}))
+
+;; A local bound from a column or parameter is read inside that reader's own continuation,
+;; and nothing else moves that reader, so the local's uses may copy from it.
+(defn- bind-local-reader [opts local {:keys [op]} emitted-expr ^VectorType local-type]
+  (let [reader (when (#{:variable :param} op) (::stable-reader emitted-expr))
+        arrow-type (.getArrowType local-type)
+        reader-meta (when reader
+                      (cond
+                        (instance? ArrowType$Decimal arrow-type) {::decimal-reader reader}
+                        (instance? ArrowType$Interval arrow-type) {::interval-reader reader}))]
+    (-> opts
+        (assoc-in [:local-types local] local-type)
+        (update :local-readers (fn [readers]
+                                 (if reader-meta
+                                   (assoc readers local reader-meta)
+                                   (dissoc readers local)))))))
 
 (defmethod codegen-expr :let [{:keys [local expr body ::projection-root? ::byte-projection-branch?]} opts]
   (let [{^VectorType local-return-type :return-type, continue-expr :continue, :as emitted-expr} (codegen-expr expr opts)
@@ -650,7 +669,7 @@
         body (cond-> body project-branches? (assoc ::byte-projection-branch? true))
         emitted-bodies (->> (for [local-type (.getLegs local-return-type)]
                               (MapEntry/create local-type
-                                               (codegen-expr body (assoc-in opts [:local-types local] local-type))))
+                                               (codegen-expr body (bind-local-reader opts local expr emitted-expr local-type))))
                             (into {}))
         return-type (apply types/merge-types (into [] (map :return-type) (vals emitted-bodies)))]
     (letfn [(continue-let [f out]
@@ -678,7 +697,7 @@
 
         emitted-thens (->> (for [local-type (disj expr-rets #xt/type :null)]
                              (MapEntry/create local-type
-                                              (emit-branch then (assoc-in opts [:local-types local] local-type))))
+                                              (emit-branch then (bind-local-reader opts local expr emitted-expr local-type))))
                            (into {}))
         then-ret-type (apply types/merge-types (into [] (map :return-type) (vals emitted-thens)))
         emitted-else (when (contains? expr-rets #xt/type :null)
