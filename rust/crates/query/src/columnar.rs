@@ -7069,6 +7069,91 @@ mod tests {
         assert_eq!(cursor.next_batch().await.err().unwrap().message.as_deref(), Some("Negative substring length"));
     }
 
+    fn computed_child_batch(schema: &Schema, inputs: Vec<ArrayRef>, memory: &Arc<MemoryBudget>) -> ColumnBatch {
+        let len = inputs[0].len();
+        let columns = schema.fields().iter().zip(inputs).map(|(field, array)| Column::Arrow {
+            array, field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
+            logical: Some(field.data_type.clone()),
+        }).collect();
+        ColumnBatch::settled(columns, len, memory.reserve(0).unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn multi_field_record_keeps_case_and_division_children_beside_peer_columns() {
+        use rtdb_types::StructFields;
+
+        let memory = MemoryBudget::new(1 << 20);
+        let schema = Schema::new(vec![
+            field(0, ScalarType::I64), field(1, ScalarType::Utf8), field(2, ScalarType::I64), field(3, ScalarType::I64),
+        ]).unwrap();
+        let [id, name, total, n] = [0, 1, 2, 3].map(|index| schema.fields()[index].expression());
+        let args = vec![name];
+        let return_type = rtdb_plan::function_type_with_args("upper", &args).unwrap();
+        let expression = Expr::Struct(vec![
+            ("id".into(), id),
+            ("name".into(), Expr::Call { name: "upper".into(), args, return_type }),
+            ("avg".into(), Expr::binary(BinaryOp::Divide, total, n)),
+        ]);
+        let batch = computed_child_batch(&schema, vec![
+            Arc::new(Int64Array::from(vec![1, 2])), Arc::new(StringArray::from(vec!["ab", "Cé"])),
+            Arc::new(Int64Array::from(vec![10, 9])), Arc::new(Int64Array::from(vec![2, 3])),
+        ], &memory);
+        let mut cursor = record_projection_cursor(batch, schema, vec![expression], &memory);
+        cursor.scalar_fallbacks = Some(0);
+        let page = cursor.next_batch().await.unwrap().unwrap();
+        assert_eq!(cursor.scalar_fallbacks, Some(0));
+        let Column::Arrow { array, .. } = &page.columns[0] else { panic!("Expected an Arrow record"); };
+        let record = array.as_any().downcast_ref::<StructArray>().unwrap();
+        assert_eq!(record.fields().iter().map(|field| field.name().as_str()).collect::<Vec<_>>(), ["id", "name", "avg"]);
+        for (row, (id, name, avg)) in [(1, "AB", 5), (2, "CÉ", 3)].into_iter().enumerate() {
+            assert_eq!(page.columns[0].value(row).unwrap(), Value::Struct(StructFields::from([
+                ("id".into(), Value::I64(id)), ("name".into(), Value::Utf8(name.into())), ("avg".into(), Value::I64(avg)),
+            ])));
+        }
+        drop(page);
+        drop(cursor);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn multi_field_record_division_keeps_row_path_nulls_and_errors() {
+        use rtdb_types::StructFields;
+
+        let memory = MemoryBudget::new(1 << 20);
+        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::I64), field(2, ScalarType::Utf8)]).unwrap();
+        let [total, n, host] = [0, 1, 2].map(|index| schema.fields()[index].expression());
+        let avg = Expr::binary(BinaryOp::Divide, total, n);
+        let batch = |divisors: Vec<Option<i64>>| computed_child_batch(&schema, vec![
+            Arc::new(Int64Array::from(vec![10, 9])), Arc::new(Int64Array::from(divisors)), Arc::new(StringArray::from(vec!["a", "b"])),
+        ], &memory);
+
+        let expression = Expr::Struct(vec![("avg".into(), avg.clone()), ("host".into(), host.clone())]);
+        let mut cursor = record_projection_cursor(batch(vec![Some(2), None]), schema.clone(), vec![expression.clone()], &memory);
+        cursor.scalar_fallbacks = Some(0);
+        let page = cursor.next_batch().await.unwrap().unwrap();
+        assert_eq!(cursor.scalar_fallbacks, Some(1), "A mixed null child keeps the row packer's layouts");
+        for (row, (avg, host)) in [(Value::I64(5), "a"), (Value::Null, "b")].into_iter().enumerate() {
+            assert_eq!(page.columns[0].value(row).unwrap(), Value::Struct(StructFields::from([
+                ("avg".into(), avg), ("host".into(), Value::Utf8(host.into())),
+            ])));
+        }
+        drop(page);
+        drop(cursor);
+
+        let mut cursor = record_projection_cursor(batch(vec![Some(1), Some(0)]), schema.clone(), vec![expression], &memory);
+        assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb.expression/division-by-zero");
+        drop(cursor);
+
+        let first_row_error = Expr::Cast {
+            expr: Box::new(Expr::Literal(Value::Utf8("first row fails here".into()))),
+            target: CastTarget::fixed(LogicalType::Scalar(ScalarType::I64)),
+        };
+        let expression = Expr::Struct(vec![("avg".into(), avg), ("host".into(), host), ("bad".into(), first_row_error)]);
+        let mut cursor = record_projection_cursor(batch(vec![Some(1), Some(0)]), schema.clone(), vec![expression], &memory);
+        let error = cursor.next_batch().await.err().unwrap();
+        assert!(error.message.unwrap().contains("first row fails here"));
+    }
+
     #[tokio::test]
     async fn record_projection_computed_struct_keeps_child_backing_and_duplicate_order() {
         let source = MemoryBudget::new(1 << 23);
@@ -8193,6 +8278,12 @@ impl BatchCursor for BatchExpressions {
                 continue;
             }
             if let Some((column, owner)) = projection::computed_record(kernel, &self.schema, &batch, parameters, &self.execution.context)? {
+                let admission = &self.admissions[index];
+                if !admission.admitted() {
+                    let metadata = self.execution.scope()?;
+                    self.execution.prepare_expression(expression, &self.schema, &metadata)?;
+                    admission.admit();
+                }
                 columns.push(column);
                 owners[index] = Some(owner);
                 continue;
@@ -9016,18 +9107,22 @@ pub(crate) mod projection {
         };
         match expr {
             Expr::Struct(fields) => for (name, expr) in fields {
-                let input = if fields.len() == 1 && let Expr::Call { name, args, .. } = expr
+                let funded = if let Expr::Call { name, args, .. } = expr
                     && matches!(name.as_str(), "upper" | "lower") && matches!(args.as_slice(), [Expr::Column { .. }])
                 {
                     let input = super::functions::funded_record_case(expr, schema, batch, parameters, memory);
                     context.check_cancelled()?;
                     input.ok().flatten()
-                } else if fields.len() == 1 && let Expr::Call { name, args, .. } = expr
+                } else if let Expr::Call { name, args, .. } = expr
                     && name.eq_ignore_ascii_case("reverse") && let [source] = args.as_slice()
                 {
                     super::text::record_reverse(source, schema, batch, parameters, context)?
                 } else {
-                    record_input(expr, schema, batch, parameters, context)?
+                    None
+                };
+                let input = match funded {
+                    Some(input) => Some(input),
+                    None => record_input(expr, schema, batch, parameters, context)?,
                 };
                 let Some((column, owner)) = input else { return Ok(None); };
                 if !add(name.as_str(), column, owner) { return Ok(None); }
@@ -9088,12 +9183,28 @@ pub(crate) mod projection {
                 Ok(column) => Ok(column),
                 Err(_) => { context.check_cancelled()?; Ok(None) }
             },
+            Expr::Binary { .. } | Expr::Unary { .. } | Expr::Like { .. } | Expr::Between { .. } =>
+                uniform_kernel_input(expr, schema, batch, parameters, memory),
             Expr::Coalesce(_) | Expr::Call { .. } => {
-                let Some((column, owner)) = coalesce_selection(expr, schema, batch, memory)? else { return Ok(None); };
+                let Some((column, owner)) = coalesce_selection(expr, schema, batch, memory)? else {
+                    return uniform_kernel_input(expr, schema, batch, parameters, memory);
+                };
                 record_vector(&column, &owner, batch.len, memory)
             }
             _ => Ok(None),
         }
+    }
+
+    fn uniform_kernel_input(
+        expr: &Expr, schema: &Schema, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
+        let Some(column) = super::functions::column(expr, schema, batch, parameters, memory).ok().flatten() else { return Ok(None); };
+        // The row packer gives present and null children separate record layouts, so a mixed child stays with it.
+        let Column::Arrow { array, .. } = &column else { return Ok(None); };
+        let nulls = array.logical_null_count();
+        if nulls != 0 && nulls != batch.len { return Ok(None); }
+        let owner = memory.reserve(super::owned_projection_bytes(&column)?)?;
+        Ok(Some((column, owner)))
     }
 
     fn record_vector(
