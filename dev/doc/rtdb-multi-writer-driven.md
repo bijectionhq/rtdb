@@ -35,7 +35,7 @@ References:
 
 **Immutable history.** Every stream is immutable by construction. IDs are created once and never reused, positions are never rewound because no minority recovery exists, committed records never change, and signed leaves outlive trims. `create_immutable` and `require_immutable` are deleted.
 
-**Recovery.** No journal operator recovery exists. If an ensemble loses one keeper, Logkeeper repairs it and RTDB re-takes the writer role once. If it loses quorum, the stream fails closed. Recovery is RTDB's activation recovery (`LossPolicy::AcceptUnknownTail`) from a portable backup, whose `HistoryArchive` verifies against the source journal's anchor, into a fresh successor incarnation. `Recovered`, `recovery_fence`, `acknowledge_recovery*`, `Checkpoint.recovery_epoch` and `holdWritesAfterRecovery` are deleted.
+**Recovery.** No journal operator recovery exists. If an ensemble loses one keeper, Logkeeper repairs it and RTDB re-takes the writer role once. If it loses quorum, the stream fails closed. Recovery is RTDB's activation recovery (`LossPolicy::AcceptUnknownTail`) into a fresh successor incarnation. It prefers **salvage**: a surviving keeper's records up to the majority-certified head it stores (A8). It uses the newest portable backup only when no survivor has a usable certified head. Both paths install a cut verified against the source anchor and fail closed otherwise. `Recovered`, `recovery_fence`, `acknowledge_recovery*`, `Checkpoint.recovery_epoch` and `holdWritesAfterRecovery` are deleted.
 
 **Timed Store.** A timed Store write uses the plain `append_timed_original` under the writer's current seal. The application pin becomes a 16-byte `JournalId` instead of a 32-byte catalog root.
 
@@ -45,10 +45,11 @@ References:
 
 **Signed history.** `rtdb-journal-logkeeper::history` provides `JournalTrustAnchor`, `JournalId`, `AuthenticatedCut`, `HistoryInclusion`, `HistoryArchive` and `VerifiedLeaf`. Every `verify` takes the anchor. RTDB never sees keys, ensembles or signatures.
 
-**One journal everywhere.** The hosted cell (`rtdb-multi`) also moves to the writer-driven journal:
-- Each tenant deployment becomes one stream on the cell's keepers.
-- The cell engine reads and writes it through a new `StreamLog` provider.
-- `ordered` groups, `InstallGroup`, routes and `--installed-*` are deleted.
+**One journal, one engine.** The hosted cell (`rtdb-multi`) stops hosting the default engine over its own log providers. It hosts the same `MultiDatabase`/`MultiServing` engine as server Multi:
+- Each tenant deployment is one stream on the cell's keepers.
+- The cell keeps only its directory, routing, residency, cell moves, reaper and replay broker on top.
+- The only difference between the two hosts is a `WriterAssignment`: rendezvous over live nodes, or the directory's holder.
+- `ordered` groups, `InstallGroup`, routes, `--installed-*` and the cell's duplicated engine duties are deleted.
 - RTDB's in-tree classic log server, `rust/crates/logkeeper` (`rtdb-logkeeper`), is deleted. The cell's keeper role runs Logkeeper's own writer-driven keeper image.
 
 Local development of Multi uses three loopback writer-driven keepers. Everything else develops on the default mode's local log.
@@ -101,6 +102,16 @@ RTDB depends on these properties. Each is stated as a requirement on the endgame
 
   Every stream on a journal with an anchor is authenticated from genesis, so no per-stream probe exists.
 - **A7. Seal identity.** A new proposer at an already-sealed epoch is `Fenced`, including a restarted process. Logkeeper's ensemble repair fences the active writer at most once per move.
+- **A8. Survivor-certified heads (for salvage).**
+  - Every quorum acknowledgement carries keeper signatures.
+  - The writer piggybacks the latest majority-certified head on its next append, and each keeper durably stores the newest certified head it has seen.
+  - A single reachable keeper, with no quorum, serves:
+    - `certified_cut(stream) -> AuthenticatedCut`: its stored head, verifiable offline against the anchor;
+    - `read` through that size;
+    - `archive(stream, size)` from its own leaf ledger through that size.
+  - `StreamJournal` exposes `survivors(stream) -> Vec<(KeeperRef, AuthenticatedCut)>`, so RTDB can pick the highest cut without naming keepers. `KeeperRef` is opaque and is used only to direct those single-keeper reads.
+
+Requirements A1 and A8, and harness requirements H1–H9 (section 4.14), have been passed to the Logkeeper spec.
 
 ## 3. Streams and identities
 
@@ -381,7 +392,7 @@ There is no `install_checkpoint`, `trim`, `preserve_publication` or `Fence` enum
 
 ### 4.8 Recovery
 
-**What no longer exists.** There is no operator minority recovery, `Recovered { head }`, recovery fence, recovery marker, typed recovery entry, or "journal shortened" or "rewritten" path.
+**What no longer exists.** There is no operator minority recovery, `Recovered { head }`, recovery fence, recovery marker, typed recovery entry, or "journal shortened" or "rewritten" path. A stream's positions are never rewound. Every recovery produces a **fresh successor stream** through activation recovery, from a **verifiable cut**.
 
 **Failure ladder.**
 
@@ -389,29 +400,62 @@ There is no `install_checkpoint`, `trim`, `preserve_publication` or `Fence` enum
 | --- | --- | --- |
 | One keeper lost or slow | Logkeeper's repairer moves the stream to a spare. The writer follows. | Fenced once, then a lease takeover. Reads continue. |
 | Writer process lost | — | The lease lapses, then takeover (section 4.2). |
-| Two members of one ensemble lost (quorum loss) | `seal`, `append`, `head` and `trim` return `Unavailable`. A `read` may still serve retained records from the survivor. | Writes fail closed. Followers keep serving their applied cut until grants lapse. **Never** writes on a minority. |
-| Operator declares the source lost | — | Activation recovery, `LossPolicy::AcceptUnknownTail` |
+| Two members of one ensemble lost (quorum loss) | `seal`, `append`, `head` and `trim` return `Unavailable`. A survivor still serves its retained records and its stored certified head (A8). | Writes fail closed. Followers keep serving their applied cut until grants lapse. **Never** writes on a minority. |
+| Operator declares the source lost | — | Activation recovery, `LossPolicy::AcceptUnknownTail`: **salvage** first, the newest backup otherwise |
+
+**What makes salvage provable (A8, requested from Logkeeper).**
+- Every quorum acknowledgement carries keeper signatures.
+- The writer piggybacks the latest majority-certified head on its next append, and each keeper durably stores the newest certified head it has seen.
+- A survivor therefore holds an `AuthenticatedCut` at a size `S` that covers everything up to about the previous commit. It also holds the records and leaves through `S`.
+- The survivor serves three things without a quorum:
+  - `certified_cut(stream)`: its stored cut, verifiable offline against the anchor;
+  - `read`: records through `S`;
+  - `archive(stream, S)`: its leaves through `S`.
+
+**One install path, two sources.** Both sources produce the same `VerifiedBackup` input, a base checkpoint plus a suffix through a cut. They then follow the existing install, attest and publish path (section 4.4).
+
+| | Salvage (preferred) | Backup (fallback) |
+| --- | --- | --- |
+| Cut | the highest `certified_cut` among reachable survivors, `S` | the newest portable backup's cut |
+| Records | the survivor's base checkpoint `B(F)` (found by the section 4.3 rule) and records `(F - 1, S]`, read from that survivor | the backup's checkpoint and suffix |
+| Proof | `archive(stream, S)` from the survivor. `HistoryArchive::verify(&source_anchor)`, and every record's SHA-256 equals its leaf. | `PortableBackup::verify(&source_anchor)` (unchanged) |
+| Built by | `SalvagedBackup::collect(journal, stream)` (new, `db/src/multi/backup/salvage.rs`) | `PortableBackup` (unchanged) |
+
+**Salvage is usable only when all of these hold, and otherwise falls back to the backup:**
+- **R1.** The cut verifies against the source anchor and names the predecessor stream.
+- **R2.** The survivor's floor `F` has a base `B(F)` announced at or below `S`, with a readable manifest.
+- **R3.** The survivor returns every record in `[F, S]` contiguously, each matching its leaf.
+- **R4.** `S` is at or above the published lineage floor (`keeps_lineage_floor`).
+- **R5.** No other reachable keeper reports a different record at a position at or below `S`. A certified prefix makes this impossible, so a mismatch is a fault and fails closed (`rtdb/recovery-source-conflict`).
+
+If neither source satisfies its checks, recovery refuses (`rtdb/recovery-no-verifiable-cut`). It never installs an unverified cut.
 
 **Recovery from quorum loss** (activation recovery, unchanged protocol shape):
 1. `begin_recovery(intent { predecessor, operation, destination_cell, loss_policy: AcceptUnknownTail })`.
-2. The installer creates the successor incarnation's fresh stream (I1). It restores the newest portable backup of the predecessor. That backup carries the checkpoint, the retained suffix and a `HistoryArchive` that verifies against the **source** journal's anchor (`PortableBackup::verify(&anchor)`). The installer then appends `Commissioned`, the restored `Checkpoint { restore: true }` and the custody `Hold`.
-3. Attest (section 4.4), then `record_recovery_installation`.
-4. `publish_recovery`, which binds the successor. `Completed { source_cut, loss_policy }` declares the loss point. Records the predecessor acknowledged after `source_cut` are lost, and the publication says so.
-5. With a reachable source (`Lossless`), the installer instead seals the predecessor (section 4.2) and restores a cut at the sealed head. The lineage floor rule applies (`keeps_lineage_floor`).
+2. The installer picks the source: `--source auto` by default, which tries salvage and then the backup, or `--source salvage` or `--source backup`.
+3. The installer creates the successor's fresh stream (I1). It installs the base and suffix through the cut as a restore checkpoint, then appends `Commissioned`, the restored `Checkpoint { restore: true }` and the custody `Hold`.
+4. Attest (section 4.4), then `record_recovery_installation`. The `Installation` records `source: Salvage | Backup` and the `AuthenticatedCut`.
+5. `publish_recovery`, which binds the successor. `Completed { source_cut, loss_policy }` declares the loss point. Writes the predecessor acknowledged after the cut may be lost: with salvage, at most the commits after the last piggybacked certified head (about one commit window); with a backup, everything after the backup.
+6. With a reachable source quorum (`Lossless`), the installer instead seals the predecessor (section 4.2) and takes a cut at the sealed head.
 
 **Detection.** The journal can never regress. RTDB keeps one fail-closed invariant check: a `head()` below the applied head, or a different record at an applied position, raises `rtdb/journal-regressed` (fault) and withdraws the writer. It replaces the three recovery fault codes and their counters.
 
 | G | Mapping |
 | --- | --- |
-| G1 | Holds through any single-zone loss (two copies in two zones). Beyond that, the loss is explicit, bounded by the backup cut and recorded. |
-| G2 | The successor is a new stream. The predecessor is sealed (`Lossless`) or unreachable, and its grants are closed. |
-| G3 | A successor's state is exactly the backup cut, verified by the archive. |
-| G4 | Operator steps are idempotent per `operation_id` (unchanged). |
-| G5 | The ranked closure and funded settlement verification run against the recovery cut (`verify_settlement`). An authorization after the cut is unsettled and is refused by the successor's state. |
-| G6 | The cut verifies against the source anchor, and the restore is exact. |
-| G7 | Quorum loss stops writes. A missing or unverifiable archive means no installation. |
+| G1 | Lossless through any single-zone loss. With quorum lost, salvage loses at most the uncertified tail (about the last commit window). A backup loses everything after its cut. The loss is always declared. |
+| G2 | The successor is a new stream. The predecessor is sealed (`Lossless`) or has no quorum, and its grants are closed. A minority cannot accept writes, because appends need a quorum. |
+| G3 | The successor's state is exactly the base plus records through a certified cut (R1–R3). |
+| G4 | Operator steps are idempotent per `operation_id`. A retried salvage re-reads the same certified cut or a higher one, and the first recorded installation wins (`same_installation`). |
+| G5 | Funded settlement verifies against the recovery cut (`verify_settlement`). An authorization after the cut is unsettled and is refused by the successor's state. |
+| G6 | Every installed cut verifies against the source anchor. |
+| G7 | R1–R5 or the backup check fails, so there is no installation. Quorum loss stops writes. |
 
-**Failures.** No backup newer than the lineage floor: `rtdb/lineage-floor` (unchanged). Archive under a foreign anchor: refused. Recovery started while the source returns: the operator supersedes with `Lossless` (unchanged `supersedes`).
+**Failures.**
+- Survivor unreachable: backup.
+- Survivor's certified cut below the lineage floor: backup, or `rtdb/lineage-floor` if the backup is also below it.
+- Survivor's floor base above `S`: backup.
+- Forged or foreign certified head: refused.
+- The source returns during recovery: the operator supersedes with `Lossless` (unchanged `supersedes`).
 
 ### 4.9 Timed Store
 
@@ -552,67 +596,82 @@ RTDB never names keepers, ensembles, keys or signatures. Under chained authority
 
 **Failures.** A key rotation: the old signatures stay valid while the anchor's chain admits them (Logkeeper). A half-installed move: certification returns `Unavailable` until it completes. Quorum loss: no new cuts, but existing archives and cuts still verify.
 
-### 4.12 The hosted cell (`rtdb-multi`) on the stream journal
+### 4.12 One Multi engine: server Multi and the hosted cell
 
-**Today.** The hosted cell (`rust/crates/multi`) runs each tenant deployment on the default engine's `rtdb_storage::log::Log` abstraction, over one of two log providers:
-- RTDB's in-tree classic log server, `rtdb-logkeeper` (`open_writer`, `certify_committed_range`, `seal_recover_committed`, run as the `rtdb-multi logkeeper` role);
-- Logkeeper's `ordered` installed journals (`journal.rs`, `journal/**`: `Placement`, `Enrollment`, `Principal`/`Grant`, `Cut`, ordered `Checkpoint`/`Hold`/`Custody`, `ObjectFence`, `daemon::{Manifest, ApplicationRoute}`, `service::Route`, `InstallGroup`).
+**Today there are two engines and three journals.**
+- **Server Multi** hosts `rtdb_db::MultiDatabase` through `rtdb_node::MultiServing`: one journal stream per database, RTDB records, writer lease, checkpoints, activation and timed Store.
+- **The hosted cell** (`rust/crates/multi`, `rtdb-multi`) hosts the default engine (`rtdb_node::Database` over `rtdb_storage::log::Log`) for each tenant deployment. Its log providers are RTDB's in-tree classic log server `rtdb-logkeeper` and Logkeeper's `ordered` installed journals. It re-implements engine duties around them: its own writer lease, checkpoint retention and copy budget, journal custody, prefix retirement, retention decisions and protected read selection.
 
-Both providers are deleted.
+**Target: one engine.** `MultiDatabase`, served by `MultiServing`, is the only journal-backed engine. Server Multi and the cell both host it. The cell keeps **only what is cell-specific**:
+- the directory (deployment registry, assignment, residency and parking);
+- gateways and client routing;
+- the cell map, cell moves and transfers;
+- the controller's compute and memory rebalancing;
+- the reaper (recovery and erasure orchestration);
+- the replay broker for read tiers.
 
-**Target.** There is one provider, `StreamLog`, implementing `Log`, `SharedLog`, `LogTail`, `LogReplayTail`, `LogRange` and `ReplicaReadIndex` over the cell's `StreamJournal`. Every deployment is one stream on the cell's writer-driven keepers.
+The default mode (`rtdb_node::Database` over Kafka or the local log) is untouched. `Log` gains no journal provider, and **`StreamLog` is not built**.
 
-| Concept | Ordered / classic | Writer-driven |
-| --- | --- | --- |
-| Where a deployment's log lives | `Placement` (a group of voters) + published routes | `StreamId(deployment incarnation)` on the cell journal. The cell descriptor names one `journalUrl` + `journalTrustAnchor` for the whole cell. |
-| Creating a deployment's log | `InstallGroup` on voters, route discovery by deployment | `create(stream)` at install (gateway `--install-listen` path) |
-| Routing a request | `service::Route`, `ApplicationRoute`, `PublishedRoute`, `VoterRoute`, `ordered-route` | Gateways route clients to the holder node through the directory, unchanged. Journal routing needs nothing: every node reaches every stream through the cell URL, and Logkeeper's writer follows ensemble moves. |
-| Who may write | `Enrollment`, `Principal`, `Grant`, worker roster commands (`ordered-enroll`, `-withdraw`, `-dispose-*`) | The directory's holder epoch is the writer epoch. The holder calls `seal(epoch)` and replay applies the `Lease`/`WriterRelease` records (section 4.2). The keepers' `writers` list admits the cell's node, custodian and reaper certificate identities. RTDB, not the journal, decides which of them writes, through the directory epoch. |
-| Head identity | ordered `Cut` + `head_identity` | `Lsn`, plus `AuthenticatedCut` where a proof leaves the cell |
-| Checkpoints, custodian checkpoint and trim commands, `TrimResult` | journal-owned | `Checkpoint` record + the trim rule (section 4.4) |
-| Protected read cuts (`ReplicaReadIndex::protect`) | ordered read barrier | `head()` + `read_through` for freshness. A `Hold` covers a long read or a replica's suffix. |
-| Holds, `Custody`, `ObjectFence`, `ObjectWithdrawal`, `ObjectName` | journal-owned | `Hold`/`Unhold` for positions. Object custody stays RTDB's own (`Pin`/`Unpin`, epoch-scoped keys, reachability). |
-| Certified ranges (`certify_committed_range`, `CertifiedRangeReader`, `verify_certified_range`, `certify_committed_prefix`) | classic server proofs | `HistoryArchive`, `HistoryInclusion` and `AuthenticatedCut` under the cell anchor |
-| Recovery seal (`seal_recover_committed`, `bootstrap_committed_page`) | classic | `seal(epoch)`, then `read_through` the sealed head |
-| Placement balance | directory-allocated ensembles, controller `--journal-balance` / `--journal-rebalance`, gateway `--install-independent-journals`, `--journal-medium` | Logkeeper's repairer and spares (section 4.10) |
-| Journal repair tickets (`ordered-reserve-repair`, `-seal-repair`, `-install-repair`) | ordered | deleted. Keeper loss is repaired by Logkeeper. Quorum loss uses the reaper's recovery (section 4.8). |
+**The single seam: who should write.** The two hosts differ in one thing only: how a node learns that it is the preferred writer for a database.
 
-**Records.** `StreamLog` frames each stream record as `CellRecord`, using the same protobuf messages as `rtdb_format::journal`, so one concept has one wire form:
-
-```text
-CellRecord = Payload(bytes)         -- one engine LogRecord (the engine's own encoding)
-           | Checkpoint(Checkpoint) | Hold(Hold) | Unhold(Unhold)
-           | Lease(Lease) | WriterRelease(WriterRelease)
+```rust
+/// Names the node that should hold a database's writer role. The journal
+/// (seal + Lease records, section 4.2) still decides who actually writes.
+pub trait WriterAssignment: Send + Sync {
+    fn preferred(&self, database: Uuid) -> Option<NodeId>;
+}
+pub struct Rendezvous { live_nodes: BTreeSet<NodeId> }  // server Multi: today's `preferred(database, live_nodes)`
+pub struct DirectoryAssignment { directory: Directory } // cell: the directory's holder for the deployment
 ```
 
-Records are sealed with the cell's existing journal keys (`keys/journal.rs`), with context `(deployment, lsn)`. The engine sees only `Payload` records. `LogOffset` is the LSN, and positions taken by control records are offset gaps, as Kafka transaction markers are today. The trim rule, base selection and hold semantics are the shared code from sections 4.3–4.4. The shared module is `rtdb_db::stream`, extracted from `db/src/journal.rs` + `replay.rs`, and both `db::multi` and `StreamLog` call it.
+`MultiServing::tick(&dyn WriterAssignment)` replaces `tick(&live_nodes)`. The directory's holder epoch stops being a writer epoch: the writer epoch is always the sealed journal epoch, and the S07 lease rule governs takeover. A directory reassignment makes the old holder append `WriterRelease` and the new holder seal. That is exactly server Multi's handoff to a newly preferred node.
 
-**Parked deployments and the custodian.** A parked deployment has no holder. Maintenance that must write (checkpoint, trim, hold release, erasure) is done by the custodian or reaper as an ordinary writer:
-1. Allocate a directory holder epoch, exactly as a node activating the deployment would. The directory decides between them.
-2. `seal`.
-3. Do the work.
-4. Append `WriterRelease`.
+**Parked deployments.**
+- Parking is a directory state in which no node is assigned and the last holder has appended `WriterRelease`.
+- Maintenance that must write (checkpoint, trim, hold release, erasure) runs in the custodian or reaper process. It opens the deployment's `MultiServing` with itself as the assigned writer, takes over (the stream is released, so no lease wait), does the work and appends `WriterRelease`.
+- No separate maintenance path exists.
 
-There is no journal-side custodian role.
+**Deployment-to-stream mapping and routing.**
 
-**Deleted with the port.**
-- `rtdb-multi` subcommands: `ordered-journal`, `initialize-ordered-journal`, `ordered-route`, `ordered-enroll`, `ordered-withdraw`, `ordered-dispose-worker`, `ordered-dispose-expired-worker`, `ordered-reserve-repair`, `ordered-seal-repair`, `ordered-install-repair`, `ordered-archive-identity`, `prepare-ordered-deployment`, `logkeeper`.
-- Flags `--installed-journals`, `--installed-cell`, `--journal-balance`, `--journal-rebalance`, `--install-independent-journals`, `--journal-medium`.
-- Code: `ordered_admin.rs`, `journal.rs` and `journal/**` (the ordered adapter, `InstalledCell`, hosted custody over ordered), the classic paths in `logs.rs`, `process/standalone.rs` (moves to the local log), `archive/*` certified-range code and `recovery_holds.rs`, plus `rtdb_directory`'s `installed_journals` set.
-- `tests/ordered_journal.rs`.
-- `dev/doc/rtdb-multi-installed-journal.md`.
-- The `verification/multi` Lean package (`lakefile.lean` requires `logkeeper @ e24e4967`) with its trace checkers.
+| Concept | Ordered / classic cell | One engine |
+| --- | --- | --- |
+| Where a deployment's log lives | `Placement` (a group of voters) + published routes | `StreamId(deployment incarnation)` on the cell journal. The cell descriptor names one `journalUrl` + `journalTrustAnchor` for the cell. |
+| Creating a deployment | `InstallGroup` + route discovery | `MultiDatabase::create` at install (gateway `--install-listen` path): `create(stream)` + commissioning |
+| Routing a client | `service::Route`, `ApplicationRoute`, `PublishedRoute`, `VoterRoute`, `ordered-route` | Gateways route to the directory's assigned node, unchanged. Journal routing needs nothing: every node reaches every stream through the cell URL, and Logkeeper's writer follows ensemble moves. |
+| Who may write | `Enrollment`, `Principal`, `Grant`, `ordered-enroll/-withdraw/-dispose-*` | `WriterAssignment` + seal + lease. The keepers' `writers` list admits the cell's node, custodian and reaper identities. |
+| Checkpoints, retention, trim | cell modules over the log provider | `MultiDatabase` checkpoints + the trim rule (sections 4.3–4.4) |
+| Protected reads, read tiers | ordered read barrier, cell read selection | `MultiServing` follower reads (`assign_follower`, `retained_view`, `check_delivery`) + `read_through`. `Hold` covers long reads. |
+| Object custody | ordered `Custody`, `ObjectFence`, `ObjectWithdrawal` | `Pin`/`Unpin`, epoch-scoped keys, reachability (engine) |
+| Certified ranges | `certify_committed_range` and friends | `HistoryArchive`, `HistoryInclusion`, `AuthenticatedCut` |
+| Journal repair | `ordered-*-repair` tickets, controller `--journal-balance` | Logkeeper repair (section 4.10). Quorum loss goes to the reaper's activation recovery with salvage (section 4.8). |
 
-**Kept.** Directory, holder epochs, gateways, residency, the reaper, the replay broker, cell transfer and the cell map. They never depended on the journal provider's internals.
+**Feature parity.** Some cell features are built on `rtdb_node::Database` and do not yet exist in `MultiServing`. The ones known from the cell's imports:
+- forks (`OwnedForkCut`, `ForkEvents`);
+- owned search and text (`OwnedSearchBatch`, `HeldTextCorpus`, `TextShadows`, `owned_text_column`);
+- the world clock (`WorldClockRequest`);
+- merged changes (`OwnedMergedChanges`, `archived_changes_at_cut`);
+- read fences (`ReadFence`, `TermFence`);
+- recovered partitions.
 
-**G mapping.**
-- G1: quorum-acknowledged appends.
-- G2: directory epoch + `seal` + lease.
-- G3: immutable positions + `head()`.
-- G4: identical-retry `append`.
-- G5: the Store's timed path, section 4.9.
-- G6: archives under the cell anchor.
-- G7: no epoch or no seal means no writes.
+Each moves **into the engine once**, as a `MultiServing` capability in its own module (`node/src/multi_serving/<feature>.rs`). The cell then calls it, and server Multi gains it too.
+
+The journal-native forms:
+- **A fork** is a child incarnation stream. Its first records are `Commissioned` and a restore `Checkpoint` built from the parent's base plus records through the fork cut `(parent stream, Lsn)`. Its proof is the parent's `AuthenticatedCut`. The parent's manifests are pinned until the child's first own checkpoint. This is the same install path as recovery.
+- **Merged and archived changes at a cut** are a `read_through` of the stream up to the cut's LSN.
+- **Read fences** are `head()` bounds.
+- The world clock and text features use the engine's existing record kinds, with no journal change.
+
+Inventory piece M1 completes this list before code moves. A cell feature with no journal-native form is a design gap that M1 reports, and the port does not hide it.
+
+**Deleted with the merge** (section 6 has the full list):
+- the cell's hosting of `rtdb_node::Database` for deployments;
+- its log providers (classic and ordered);
+- the cell modules that duplicate engine duties: its writer lease, checkpoint retention and copy budget, journal and family custody, prefix retirement, retention decisions, owned and selected reads, and log fragments (exact files in M1);
+- all `ordered-*` subcommands, the `logkeeper` role, `--installed-journals`, `--installed-cell`, `--journal-balance`, `--journal-rebalance`, `--install-independent-journals`, `--journal-medium`;
+- `rtdb_directory`'s `installed_journals`, `tests/ordered_journal.rs`, `dev/doc/rtdb-multi-installed-journal.md`;
+- the `verification/multi` Lean package pinned to `logkeeper @ e24e4967`.
+
+**G mapping.** All of G1–G7 come from the single engine's mappings in sections 4.2–4.11. The cell adds only `WriterAssignment`, which picks a candidate. It cannot create a second writer, because seal and lease decide (G2).
 
 ### 4.13 Local development
 
@@ -638,6 +697,7 @@ There are 74 test sites using `consensus::testing::LocalCluster`, plus `rtdb_log
 | H6 | `testing::FaultJournal<J: Journal>`: wraps a journal and injects `Unavailable`, `Fenced`, `Conflict` or a regressing `head()` at chosen calls. It replaces `rtdb_logkeeper::simulation::FaultJournal`. |
 | H7 | `logkeeper dev --keepers 3 --dir DIR`: starts loopback keepers for local development (section 4.13) and writes `url`, `anchor.json` and client credentials into `DIR`. |
 | H8 | The conformance suite (`journal-contract` `conformance`) runs against H1 and H2, so RTDB's adapter test is one call. |
+| H9 | Salvage scenarios: `lose(keepers)` leaving one survivor with its stored certified head (A8). `uncertified_tail(n)` leaves `n` acknowledged commits after the survivor's certified head. `forge_certified_head()` injects a bad head. |
 
 ## 5. Guarantee matrix
 
@@ -678,7 +738,8 @@ There are 74 test sites using `consensus::testing::LocalCluster`, plus `rtdb_log
 | `node/src/serving.rs`, `db/src/lib.rs` | `CatalogRoot` re-exports |
 | `db/src/journal.rs` + server | `JournalBatchAppender`, `ConsensusJournalBatch`, `StreamJournalBatch` (`Stream` holds `Arc<StreamJournal>`) |
 | `rust/crates/logkeeper/**` | **the whole `rtdb-logkeeper` crate** (about 11.2k lines: classic log server, client, simulation, tests) |
-| `rust/crates/multi/**` | the ordered and classic providers and their CLI (section 4.12) |
+| `rust/crates/multi/**` | the cell's hosting of `rtdb_node::Database` for deployments, both log providers (ordered and classic) and their CLI, and the modules duplicating engine duties: writer lease, checkpoint retention and copy budget, journal and family custody, prefix retirement, retention decisions, owned and selected reads, fragments. The exact list comes from M1 (section 4.12). |
+| `node/src/multi_serving.rs` | `tick(&live_nodes)` (becomes `tick(&dyn WriterAssignment)`) |
 | `rust/crates/directory` | `installed_journals` |
 | `rust/crates/simulation` | the `rtdb_logkeeper::simulation` server and check model. The session and router checks on `rtdb-multi` stay. |
 | `rust/crates/db` (dev) | `rtdb-logkeeper` dev-dependency (`FaultJournal` comes from H6) |
@@ -746,7 +807,9 @@ One name per concept:
 | Journal regression | `rtdb/journal-regressed` | `journal-recovered`, `journal-shortened`, `journal-rewritten` |
 | Journal location | `journalUrl` + `journalTrustAnchor` | `logkeeper-consensus://` + `JournalConfig`, `PlacementSource` |
 | A journal handed to another program | journal binding file `{ url, anchor, tls_dir }` (`--…-journal FILE`) | `--authority-url` + `--authority-tls-dir`, `journal.json` |
-| A cell deployment's log | `StreamLog` over `StreamId(incarnation)` | ordered `Placement`/route, classic `open_writer` stream |
+| A cell deployment's engine and log | `MultiServing` over `StreamId(incarnation)` | `rtdb_node::Database` over an ordered `Placement`/route or a classic `open_writer` stream |
+| Which node should write | `WriterAssignment` (`Rendezvous` or `DirectoryAssignment`) | `preferred(database, live_nodes)`, directory holder epoch as writer epoch, `Enrollment` |
+| Recovery from a survivor | salvage: `certified_cut` + `SalvagedBackup` | none (backup only) |
 | Who writes a cell deployment | the directory holder epoch | `Enrollment`, `Principal`, `Grant` |
 | The cell's keeper processes | Logkeeper's keeper image (`logkeeper keeper`) + `logkeeper repair` | `rtdb-multi logkeeper`, ordered voters |
 
@@ -805,32 +868,35 @@ The Bijection change is one commit after RTDB lands piece P9. Bijection Terrafor
 | P7 | Holds in replay and the trim rule T0–T3 | `db/src/replay.rs`, `db/src/multi.rs`, `db/src/multi/hold.rs` (new) | trim refused at or past an active hold. Expiry by lower clock bound. Duplicate or unknown `Unhold` fault. The hold survives a checkpoint (the record stays retained). Model test: random holds and trims never remove a held position. | P6 | D |
 | P8 | Custody by records: the installer writes `Hold`, the attester verifies by read + inclusion, the serving writer releases, the `released` predicate. Delete `journal_custody.rs`. | `server/src/multi/activation/{recovery.rs,operator/attestation.rs}`, `server/src/multi/portable_backup/held_objects.rs`, `db/src/multi/backup.rs` (installation group), delete `activation/journal_custody.rs` | end-to-end recovery: install, attest without writing, publish, release, newer base, released. An attester refuses a missing hold. Abandon deletes the candidate. | P2, P3, P7 | E |
 | P9 | Signed-history wiring: `AuthenticatedCut`, `InstallationAnchor`, `LineageSegment v2`, settlement anchors, timed Store `JournalId` (+ flight wire), re-exports | `lineage/src/{lib.rs,tests.rs}`, `db/src/multi/{backup.rs,timed_store.rs}`, `db/src/lib.rs`, `node/src/serving.rs`, `flight-sql/src/v1/store/timed_append.rs`, `server/src/multi/activation/{recovery.rs,history.rs,operator/settlement.rs}`, `server/src/multi/portable_backup/lineage.rs` | backup verifies against the source anchor. Lineage settlement with independent anchors, refused when dependent. Timed Store refuses a mismatched `JournalId`. Wire round trip. | P2, P8 (recovery.rs) | F |
-| P12 | Extract the shared stream rules (`rtdb_db::stream`: records, `find_base`, trim rule, holds) so the cell can call them | `db/src/stream.rs` (new), `db/src/journal.rs`, `db/src/replay.rs` | the P6 and P7 tests run unchanged through the extracted module | P7 | D' |
-| P13 | `StreamLog` provider for the cell engine (`Log`, `SharedLog`, tails, `ReplicaReadIndex`) over `StreamJournal`, with `CellRecord` framing and cell journal keys | `multi/src/stream_log.rs` (new), `multi/src/keys/journal.rs`, `multi/src/keys/journal_identity.rs`, `multi/Cargo.toml` | the engine log conformance tests (the ones Kafka and local pass) against H2. Offset gaps at control records. Takeover by directory epoch. Trimmed re-base. | P2, P12 | E' |
-| P14 | Cell wiring: install creates the stream, the node, custodian and reaper open `StreamLog`, the descriptor carries `journalUrl` + anchor, parked-deployment maintenance takes a holder epoch | `multi/src/{agent.rs,deployment.rs,install.rs,gateway.rs,control.rs,capability.rs,hosted_recovery.rs,replay_broker/**,store/exact_retirement.rs,main.rs}`, `directory/src/lib.rs` | create, write, park, maintain and reactivate a deployment on H1. Gateway routing unchanged. A repaired keeper fences the holder once and it re-takes. Reaper recovery from a backup. | P13 | F' |
-| P15 | Delete the ordered and classic providers, `rtdb-logkeeper`, the simulation log model, `verification/multi` Lean and the `rtdb-logkeeper` Verus areas | `multi/src/{journal.rs,journal/**,ordered_admin.rs,logs.rs,archive/**,recovery_holds.rs,process/standalone.rs}`, `multi/tests/ordered_journal.rs`, `rust/crates/logkeeper/**`, `simulation/src/{server.rs,check.rs}`, `db/Cargo.toml`, `rust/Cargo.toml`, `verification/multi/**`, `verification/verus/*`, `verification/run.py` | workspace builds with no `ordered_logkeeper` or `rtdb_logkeeper` symbol. `rtdb-multi --help` lists no ordered or `logkeeper` subcommand. | P14 | G' |
+| S1 | Salvage reads: `survivors`, `certified_cut`, single-keeper `archive` and `read` in the history module (A8) | `journal-logkeeper/src/{history.rs,tests.rs}` | Lose two keepers (H9): the survivor's cut verifies. A forged head is refused. A foreign anchor is refused. | P2, Logkeeper A8 | B (parallel with P5) |
+| S2 | `SalvagedBackup::collect`: base `B(F)` + records `[F, S]` + archive, producing the same `VerifiedBackup` input as a portable backup, with R1–R5 | `db/src/multi/backup/salvage.rs` (new), `db/src/multi/backup.rs` (one `mod` line + shared verify) | R1–R5 each fail closed. The record/leaf mismatch is caught. A base above `S` is refused. An uncertified tail is excluded (H9). | S1, P6 | D |
+| S3 | Recovery prefers salvage: `--source auto\|salvage\|backup`, the `Installation.source` field, `rtdb/recovery-no-verifiable-cut` | `server/src/multi/activation/recovery.rs`, `activation/operator.rs` | Quorum loss: salvage installs and publishes, and the loss point equals the survivor's cut. No survivor: backup. Neither verifies: refused. A retry reaches the same installation. | S2, P8 | E (after P8, before P9 on `recovery.rs`) |
+| M1 | Cell parity inventory: every cell use of `rtdb_node::Database` and every cell module duplicating engine duties, mapped to a `MultiServing` capability or deletion. Lands as an appendix to this spec. | `dev/doc/rtdb-multi-writer-driven.md` | review only | — | A |
+| M2 | `WriterAssignment` seam: `MultiServing::tick(&dyn WriterAssignment)`, `Rendezvous` for server Multi | `db/src/multi.rs`, `node/src/multi_serving.rs`, `server/src/multi.rs` (`drive_*` call sites) | Server Multi behaviour is unchanged (the existing writer-preference tests). An assignment change leads to `WriterRelease` and a takeover. | P7 | D (after the `db` track) |
+| M3a–M3f | Engine capabilities moved into `MultiServing`, one per piece: forks (a), owned search/text (b), world clock (c), merged/archived changes at a cut (d), read fences (e), recovered partitions (f) | `node/src/multi_serving/<feature>.rs` (new, one per piece) + one `mod` line each in `node/src/multi_serving.rs`, and `db/src/multi/fork.rs` for (a) | Each feature's existing cell tests, ported to `MultiServing` on H2. Fork: a child verifies against the parent's cut, and parent pins are released after the child's first checkpoint. | M1, M2 | E'. All six are parallel (new files; only the `mod` lines touch a shared file). |
+| M4 | Cell hosts `MultiServing`: `DirectoryAssignment`, install creates and commissions the stream, the descriptor carries `journalUrl` + anchor, parked maintenance as an assigned writer, the reaper's recovery uses S3 | `multi/src/{agent.rs,deployment.rs,install.rs,gateway.rs,control.rs,capability.rs,hosted_recovery.rs,process.rs,replay_broker/**,store/exact_retirement.rs,main.rs}`, `directory/src/lib.rs` | Create, write, park, maintain and reactivate a deployment on H1. Gateway routing unchanged. A repaired keeper fences the holder once. Quorum loss goes to salvage recovery through the reaper. | M3a–f, S3 | F' |
+| M5 | Delete the cell's default-engine hosting, both log providers, the duplicated engine modules (M1 list), `rtdb-logkeeper`, the simulation log model, `verification/multi` Lean and the `rtdb-logkeeper` Verus areas | `multi/src/{journal.rs,journal/**,ordered_admin.rs,logs.rs,lease.rs,checkpoint_retention.rs,checkpoint_copy_budget.rs,family_custody.rs,fragments.rs,archive/**,recovery_holds.rs,…M1}`, `multi/tests/ordered_journal.rs`, `rust/crates/logkeeper/**`, `simulation/src/{server.rs,check.rs}`, `db/Cargo.toml`, `rust/Cargo.toml`, `verification/multi/**`, `verification/verus/*`, `verification/run.py` | Workspace builds with no `ordered_logkeeper` or `rtdb_logkeeper` symbol, and the cell has no `rtdb_node::Database` use. `rtdb-multi --help` lists no ordered or `logkeeper` subcommand. | M4 | G' |
 | P10 | Tests, docs and infrastructure sweep: rewrite the remaining consensus tests on the writer-driven local cluster, delete docs and benches, Terraform | the test files listed in section 6, `dev/doc/*`, `verification/results/*`, `rust/bench/*`, `aws/terraform/rtdb-cluster/*`, `allium/rtdb-multi.allium`, `AGENTS.md`, `rust/DESIGN-DIVERGENCES.md` | `cargo test -p rtdb-db -p rtdb-server -p rtdb-lineage -p rtdb-journal-logkeeper`. `terraform test`. | P3–P9 | G |
-| P11 | Pin the Logkeeper deletion commit (consensus, `ordered` and classic all deleted) and drop `consensus-testing` | `rust/Cargo.toml`, `rust/Cargo.lock`, dev-dependency features | workspace builds with no `consensus`, `ordered_logkeeper` or `rtdb_logkeeper` symbol | P10, P15, Logkeeper deletion | H |
-| B1 | Bijection seams and CLI surface (section 8), including `logkeeper_commit` and the cell Terraform switch to `module.rtdb_logkeeper` keepers + repairer | Bijection files in section 8 | Bijection timed append wire test. Recovery reader binding test. Settlement anchor test. `terraform validate` of the cell runtime. | P9, P14 | after F, F' |
+| P11 | Pin the Logkeeper deletion commit (consensus, `ordered` and classic all deleted) and drop `consensus-testing` | `rust/Cargo.toml`, `rust/Cargo.lock`, dev-dependency features | workspace builds with no `consensus`, `ordered_logkeeper` or `rtdb_logkeeper` symbol | P10, M5, Logkeeper deletion | H |
+| B1 | Bijection seams and CLI surface (section 8), including `logkeeper_commit` and the cell Terraform switch to `module.rtdb_logkeeper` keepers + repairer | Bijection files in section 8 | Bijection timed append wire test. Recovery reader binding test. Settlement anchor test. `terraform validate` of the cell runtime. | P9, M4 | after F, F' |
 
 Within each group:
 - **A**: P1, P2, P3 and P4 are fully parallel.
 - **B, C, D**: sequential, because they share `db/src/journal.rs` and `replay.rs`. They can run beside P2–P4.
 - **E** needs P2, P3 and P7.
 - **F** follows E because it shares `recovery.rs`. Its non-server half (`lineage`, `timed_store.rs`, `flight-sql`) can start after P2 in parallel with B–E if it is split out.
-- **The cell track (D' → E' → F' → G')** is sequential within itself and touches only `rust/crates/multi`, `directory`, `simulation`, `logkeeper` and `verification/multi`. Once P12 lands, it runs in parallel with E, F and G.
+- **The salvage track (S1 → S2 → S3)**: S1 runs beside the `db` track. S2 needs P6. S3 sits between P8 and P9 on `recovery.rs`.
+- **The engine-merge track (M1 → M2 → M3a–f → M4 → M5)**: M1 starts at once. M2 follows the `db` track. **The six M3 pieces run in parallel** with each other and with E, F and G, because they create new files. M4 and M5 touch only `rust/crates/multi`, `directory`, `simulation`, `logkeeper` and `verification`.
 - **P0 needs** the harness (section 4.14) on Logkeeper `main` together with the writer-driven stack.
 
 Per the owner's rule, format only the changed files. Never run workspace `cargo fmt`.
 
 ## 10. Open questions for the owner
 
-The coordinator decided (2026-11-29, one journal everywhere):
-- the hosted cell is ported (section 4.12);
+None remain. The coordinator decided on 2026-11-29:
+- one journal and one engine, with the hosted cell ported onto `MultiServing` (section 4.12);
 - `rtdb-logkeeper` is deleted;
-- the harness is Logkeeper's (section 4.14).
+- the harness is Logkeeper's (section 4.14);
+- salvage is the preferred recovery source, backed by A8 (section 4.8).
 
-Two questions remain:
-
-1. **Two Multi engines.** After this spec, the server's `db::multi` and the cell engine (default engine over `StreamLog`) share the journal, the records and the trim rule, but they are still two engines. Collapsing them is a separate design. Confirm it stays out of scope.
-2. **Salvage after quorum loss.** This spec recovers from the newest portable backup only, which is one path with an authenticated cut. A surviving keeper still holds committed records up to its own head. RTDB could optionally restore a non-lineage database from them with a smaller loss, but no third party could prove that cut. Recommendation: no salvage, with backups taken often enough to bound the loss. Confirm.
+A1, A8 and H1–H9 go to the Logkeeper spec. If the Logkeeper spec cannot deliver A8, recovery falls back to backups only. Nothing else in this design changes.
