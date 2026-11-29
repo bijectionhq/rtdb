@@ -646,7 +646,6 @@ impl MultiDatabase {
             through: through.0,
             key_generation: generation,
             restore: true,
-            recovery_epoch: self.state().checkpoint_recovery_epoch(through),
         }, lease.until, 0).await?;
         Ok(cut)
     }

@@ -1,7 +1,7 @@
 use std::{sync::{Arc, RwLock}, time::Duration};
 
 use bytes::Bytes;
-use legacy_journal::{BoxFuture, CheckpointAnchor, CheckpointInstallation, CheckpointReceipt, Epoch, Journal, JournalError, Lsn, Page, RecoveryEntry, RecoveryFence, StreamId, WriterFence, WriterSessionId};
+use legacy_journal::{BoxFuture, CheckpointAnchor, CheckpointInstallation, CheckpointReceipt, Epoch, Journal, JournalError, Lsn, Page, StreamId, WriterFence, WriterSessionId};
 use rtdb_crypt::{Context, Generation, Kms};
 use rtdb_format::journal::Record;
 use rtdb_tx::transact::TransactionRecord;
@@ -319,10 +319,10 @@ impl Stream {
             let Some((at, bytes)) = page.records.first().filter(|(at, _)| *at == head) else {
                 return Err(journal_error(JournalError::Unavailable));
             };
-            // The journal's recovery entry holds no RTDB record of its own.
-            if page.recovery(*at).is_none() {
-                self.decode_unproven(*at, bytes).await?;
+            if page.recovery(*at).is_some() {
+                return Err(journal_regressed("The journal holds a recovery entry"));
             }
+            self.decode_unproven(*at, bytes).await?;
             return Ok(());
         }
         Err(journal_error(JournalError::Unavailable))
@@ -416,25 +416,6 @@ impl Stream {
         Ok(Some(fence))
     }
 
-    /// Lifts an operator recovery's fence and returns the journal head.
-    pub(crate) async fn acknowledge_recovery(&self) -> legacy_journal::Result<Lsn> {
-        self.authorize_mutation().await?;
-        self.journal.acknowledge_recovery(self.id()).await
-    }
-
-    /// The pending operator recovery's fence, `None` once it is acknowledged.
-    /// A journal without atomic recovery markers returns `Unsupported`.
-    pub(crate) async fn recovery_fence(&self) -> legacy_journal::Result<Option<RecoveryFence>> {
-        self.journal.recovery_fence(self.id()).await
-    }
-
-    /// Appends `marker` right after the recovered head under the recovery's
-    /// epoch and lifts exactly that fence, in one journal decision.
-    pub(crate) async fn acknowledge_recovery_with_marker(&self, fence: RecoveryFence, marker: Bytes) -> legacy_journal::Result<Lsn> {
-        self.authorize_mutation().await?;
-        self.journal.acknowledge_recovery_with_marker(self.id(), fence, marker).await
-    }
-
     pub(crate) async fn read(&self, from: Lsn) -> legacy_journal::Result<Page> {
         self.read_through(from, Lsn(0)).await
     }
@@ -457,8 +438,7 @@ impl Stream {
     pub(crate) async fn wait_after(&self, applied: Lsn, until: tokio::time::Instant) -> Result<()> {
         let tail = &*self.tail;
         let mut found = tail.found.subscribe();
-        // Only a poll that ends after this wait began counts: an older find
-        // may predate a recovery that shortened the journal.
+        // Only a poll that ends after this wait began counts.
         found.mark_unchanged();
         loop {
             let ended = tail.ended.notified();
@@ -485,11 +465,11 @@ impl Stream {
     }
 
     /// Waits up to `wait` for a committed record after `applied`.
-    /// A reader below the retained floor, or behind an operator recovery, also has a record to apply.
+    /// A reader below the retained floor also has a record to apply.
     async fn holds_after(&self, applied: Lsn, wait: Duration) -> Result<bool> {
         match self.page(next(applied)?, applied, 1, wait).await {
             Ok(page) => Ok(!page.records.is_empty()),
-            Err(JournalError::Trimmed { .. } | JournalError::Recovered { .. }) => Ok(true),
+            Err(JournalError::Trimmed { .. }) => Ok(true),
             Err(error) => Err(journal_error(error)),
         }
     }
@@ -628,34 +608,6 @@ impl Stream {
         Ok(entry)
     }
 
-    /// The entry the journal's typed recovery entry at `lsn` records. The
-    /// writer's marker inside it is its `Recovered` record, sealed at `lsn`
-    /// like any entry, and must name the same fence. Without one, as after
-    /// an administrator's acknowledgement, the entry is the journal's alone,
-    /// under the key generation `generation` the history has there.
-    pub(crate) async fn decode_recovery(&self, lsn: Lsn, typed: &RecoveryEntry, generation: u64) -> Result<Entry> {
-        let fence = typed.fence;
-        if typed.at() != lsn {
-            return Err(recovery_entry_invalid("The journal's recovery entry is not right after the recovered head"));
-        }
-        let Some(marker) = &typed.marker else {
-            return Ok(Entry {
-                epoch: fence.epoch,
-                generation,
-                record: Record::Recovered {
-                    head: fence.head.0,
-                    epoch: fence.epoch.0,
-                    time: i64::try_from(typed.time_unix_ms).unwrap_or(i64::MAX / 1_000).saturating_mul(1_000),
-                },
-            });
-        };
-        let entry = self.decode_unproven(lsn, marker).await?;
-        match entry.record {
-            Record::Recovered { head, epoch, .. } if head == fence.head.0 && epoch == fence.epoch.0 && entry.epoch == fence.epoch => Ok(entry),
-            _ => Err(recovery_entry_invalid("The writer's recovery marker does not name the journal's recovery fence")),
-        }
-    }
-
     /// Decodes an entry without proving a funded transaction's timed
     /// original, for comparing it with an entry already applied.
     pub(crate) async fn decode_unproven(&self, lsn: Lsn, bytes: &[u8]) -> Result<Entry> {
@@ -757,10 +709,6 @@ impl Stream {
 
 }
 
-fn recovery_entry_invalid(message: &str) -> Anomaly {
-    Anomaly::fault("rtdb/multi-replay", message)
-}
-
 pub(crate) fn next(lsn: Lsn) -> Result<Lsn> {
     lsn.0
         .checked_add(1)
@@ -768,66 +716,27 @@ pub(crate) fn next(lsn: Lsn) -> Result<Lsn> {
         .ok_or_else(|| Anomaly::fault("rtdb/journal-exhausted", "The journal has no next position"))
 }
 
-/// The recovery faults this process reported, in the order of
-/// `RECOVERY_FAULT_CODES`.
-static RECOVERY_FAULTS: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
-const RECOVERY_FAULT_CODES: [&str; 3] = ["rtdb/journal-recovered", "rtdb/journal-shortened", "rtdb/journal-rewritten"];
-
-fn recovery_fault(kind: usize) {
-    RECOVERY_FAULTS[kind].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+/// The journal moved backwards: its head is below what this process applied,
+/// or a position it applied holds a different record. A journal never
+/// rewinds, so nothing here repairs it: the caller withdraws its writer and
+/// refuses until an operator investigates.
+pub(crate) fn journal_regressed(detail: impl std::fmt::Display) -> Anomaly {
+    Anomaly::fault("rtdb/journal-regressed", format!("The journal regressed: {detail}"))
 }
 
-/// How many journal recovery faults this process reported, by anomaly code:
-/// `rtdb/journal-recovered` when a journal call met an operator recovery that
-/// no writer had acknowledged yet, and `rtdb/journal-shortened` or
-/// `rtdb/journal-rewritten` when a replica or reader found that a recovery
-/// replaced the history it had replayed and rebuilt from the journal.
-pub fn journal_recovery_faults() -> [(&'static str, u64); 3] {
-    std::array::from_fn(|kind| (RECOVERY_FAULT_CODES[kind], RECOVERY_FAULTS[kind].load(std::sync::atomic::Ordering::Relaxed)))
+/// The journal ends at `head`, below the `applied` position this process
+/// already replayed.
+pub(crate) fn journal_head_regressed(head: Lsn, applied: Lsn) -> Anomaly {
+    journal_regressed(format!("it ends at {} but this process applied through {}", head.0, applied.0))
 }
 
-/// The journal head is behind what this process already replayed: the stream
-/// was recovered after losing two of its three voters, and the records after
-/// `head` through `replayed` are lost.
-pub(crate) fn journal_shortened(head: Lsn, replayed: Lsn) -> Anomaly {
-    recovery_fault(1);
-    Anomaly::fault(
-        "rtdb/journal-shortened",
-        format!(
-            "The journal ends at {} but this process replayed through {}; journal records {} through {} were lost in a recovery",
-            head.0,
-            replayed.0,
-            head.0.saturating_add(1),
-            replayed.0
-        ),
-    )
-}
-
-/// The journal record at `at` is not the one this process replayed there, or
-/// the journal announces a recovery after records this process replayed: an
-/// operator recovery replaced the history this process built its state from.
-pub(crate) fn journal_rewritten(at: Lsn) -> Anomaly {
-    recovery_fault(2);
-    Anomaly::fault(
-        "rtdb/journal-rewritten",
-        format!(
-            "The journal no longer holds the history this process replayed through {}; an operator recovery replaced it",
-            at.0
-        ),
-    )
+/// The journal holds a different record at `at` than the one this process
+/// applied there.
+pub(crate) fn journal_record_regressed(at: Lsn) -> Anomaly {
+    journal_regressed(format!("position {} holds a different record than the one this process applied", at.0))
 }
 
 pub(crate) fn journal_error(error: JournalError) -> Anomaly {
-    if let JournalError::Recovered { head } = error {
-        recovery_fault(0);
-        return Anomaly::fault(
-            "rtdb/journal-recovered",
-            format!(
-                "The journal was recovered after losing two of its three voters and ends at {}; commits acknowledged after it may be lost. Writes resume once a writer or an administrator acknowledges the recovery",
-                head.0
-            ),
-        );
-    }
     let (category, code) = match error {
         JournalError::Fenced { .. } => (AnomalyCategory::Unavailable, "rtdb/writer-fenced"),
         JournalError::Conflict { .. } => (AnomalyCategory::Conflict, "rtdb/journal-conflict"),
@@ -842,7 +751,8 @@ pub(crate) fn journal_error(error: JournalError) -> Anomaly {
         JournalError::Unavailable => (AnomalyCategory::Unavailable, "rtdb/journal-unavailable"),
         JournalError::Unsupported => (AnomalyCategory::Unsupported, "rtdb/journal-unsupported"),
         JournalError::Corrupted => (AnomalyCategory::Fault, "rtdb/journal-corrupted"),
-        JournalError::Recovered { .. } => unreachable!("handled above"),
+        // A journal that reports a recovery has rewound.
+        JournalError::Recovered { head } => return journal_regressed(format!("it was recovered back to {}", head.0)),
     };
     let anomaly = Anomaly::new(category, code, error.to_string());
     if matches!(error, JournalError::TooLarge { .. }) { anomaly.with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) } else { anomaly }
@@ -853,19 +763,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn recovered_and_shortened_journals_name_the_loss() {
+    fn a_regressed_journal_is_one_fault() {
         let recovered = journal_error(JournalError::Recovered { head: Lsn(41) });
-        assert_eq!(recovered.code, "rtdb/journal-recovered");
-        assert!(recovered.message.unwrap().contains("ends at 41"));
-        let shortened = journal_shortened(Lsn(41), Lsn(50));
-        assert_eq!(shortened.code, "rtdb/journal-shortened");
-        assert!(shortened.message.unwrap().contains("42 through 50"));
-        let rewritten = journal_rewritten(Lsn(50));
-        assert_eq!(rewritten.code, "rtdb/journal-rewritten");
-        assert!(rewritten.message.unwrap().contains("through 50"));
-        let counted = journal_recovery_faults();
-        assert_eq!(counted.map(|(code, _)| code), ["rtdb/journal-recovered", "rtdb/journal-shortened", "rtdb/journal-rewritten"]);
-        assert!(counted.iter().all(|(_, count)| *count > 0));
+        assert_eq!(recovered.code, "rtdb/journal-regressed");
+        assert!(recovered.message.unwrap().contains("back to 41"));
+        let shortened = journal_head_regressed(Lsn(41), Lsn(50));
+        assert_eq!(shortened.code, "rtdb/journal-regressed");
+        assert!(shortened.message.unwrap().contains("ends at 41"));
+        let rewritten = journal_record_regressed(Lsn(50));
+        assert_eq!(rewritten.code, "rtdb/journal-regressed");
+        assert!(rewritten.message.unwrap().contains("position 50"));
     }
 
     #[test]

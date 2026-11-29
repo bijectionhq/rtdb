@@ -36,8 +36,6 @@ enum Kind {
     DeploymentRetirement(Lease),
     #[prost(message, tag = "12")]
     RankedCatalog(RankedCatalog),
-    #[prost(message, tag = "13")]
-    Recovered(Recovered),
     #[prost(message, tag = "14")]
     Commissioned(Commissioned),
     #[prost(message, tag = "15")]
@@ -89,8 +87,6 @@ struct Checkpoint {
     key_generation: u64,
     #[prost(bool, tag = "4")]
     restore: bool,
-    #[prost(uint64, tag = "5")]
-    recovery_epoch: u64,
 }
 
 #[derive(Message)]
@@ -147,16 +143,6 @@ struct KeyRetirement {
     unreadable_by: Option<i64>,
     #[prost(bool, tag = "5")]
     armed: bool,
-}
-
-#[derive(Message)]
-struct Recovered {
-    #[prost(uint64, tag = "1")]
-    head: u64,
-    #[prost(uint64, tag = "2")]
-    epoch: u64,
-    #[prost(sint64, tag = "3")]
-    time: i64,
 }
 
 #[derive(Message)]
@@ -264,7 +250,6 @@ impl TryFrom<&super::Record> for Record {
                 through: checkpoint.through,
                 key_generation: checkpoint.key_generation,
                 restore: checkpoint.restore,
-                recovery_epoch: checkpoint.recovery_epoch,
             }),
             RankedCatalog(catalog) => Kind::RankedCatalog(self::RankedCatalog {
                 manifest: require_kind(catalog.manifest, ObjectKind::Manifest)?.to_string(),
@@ -294,7 +279,6 @@ impl TryFrom<&super::Record> for Record {
             }
             WriterRelease { lease_until } => Kind::WriterRelease(self::Lease { until: *lease_until }),
             DeploymentRetirement { lease_until } => Kind::DeploymentRetirement(self::Lease { until: *lease_until }),
-            Recovered { head, epoch, time } => Kind::Recovered(self::Recovered { head: *head, epoch: *epoch, time: *time }),
             Commissioned => Kind::Commissioned(self::Commissioned {}),
             StorePurgeFloor { since, keep_from } => Kind::StorePurgeFloor(self::StorePurgeFloor {
                 since: since.to_bytes().to_vec(),
@@ -348,7 +332,6 @@ impl TryFrom<Record> for super::Record {
                     through: checkpoint.through,
                     key_generation: checkpoint.key_generation,
                     restore: checkpoint.restore,
-                    recovery_epoch: checkpoint.recovery_epoch,
                 }),
                 Kind::RankedCatalog(catalog) => Self::RankedCatalog(super::RankedCatalog {
                     manifest: require_kind(catalog.manifest.parse()?, ObjectKind::Manifest)?,
@@ -380,11 +363,6 @@ impl TryFrom<Record> for super::Record {
                 },
                 Kind::WriterRelease(release) => Self::WriterRelease { lease_until: release.until },
                 Kind::DeploymentRetirement(retirement) => Self::DeploymentRetirement { lease_until: retirement.until },
-                Kind::Recovered(recovered) => Self::Recovered {
-                    head: recovered.head,
-                    epoch: recovered.epoch,
-                    time: recovered.time,
-                },
                 Kind::Commissioned(_) => Self::Commissioned,
                 Kind::StorePurgeFloor(floor) => Self::StorePurgeFloor {
                     since: Basis::from_bytes(&floor.since)

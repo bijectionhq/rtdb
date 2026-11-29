@@ -100,11 +100,6 @@ pub struct Checkpoint {
     pub key_generation: u64,
     /// Installs an independently rewritten state into a fresh deployment.
     pub restore: bool,
-    /// The epoch of the last operator recovery the checkpointed state
-    /// includes, or 0. A follower that has not seen that recovery rebuilds
-    /// instead of resuming past a checkpoint that trimmed the recovery's
-    /// record. Older checkpoints decode as 0.
-    pub recovery_epoch: u64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -212,13 +207,6 @@ pub enum Record {
     /// Permanently closes the stream's RTDB admission under its current writer.
     DeploymentRetirement {
         lease_until: i64,
-    },
-    /// The writer of `epoch` resumed at `time` after an operator recovery cut
-    /// the journal back to `head`; records acknowledged after `head` may be lost.
-    Recovered {
-        head: u64,
-        epoch: u64,
-        time: i64,
     },
     /// Establishes the activation scope of a fresh immutable application history.
     Commissioned,

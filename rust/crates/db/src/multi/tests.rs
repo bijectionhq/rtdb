@@ -1,5 +1,5 @@
 use std::{
-    sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering},
+    sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering},
     time::Duration,
 };
 
@@ -115,10 +115,6 @@ impl Journal for TestJournal {
 
     fn delete(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
         self.0.delete(stream)
-    }
-
-    fn acknowledge_recovery(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
-        self.0.acknowledge_recovery(stream)
     }
 }
 
@@ -1718,504 +1714,136 @@ async fn exact_export_pins_the_selected_branch_ancestry_after_trim() {
     assert_eq!(text_at(&mut follower, "report", 1).await, Some(Value::Utf8("parent row".into())));
 }
 
-/// A reference journal that an operator recovery can cut back, as
-/// `logkeeper keeper recover-stream` does to a consensus stream that lost two
-/// of its three voters: the stream keeps its first `head` records under a
-/// recovery fence, and every seal returns `Recovered` until someone
-/// acknowledges the recovery. Keeper-hosted recovery needs two replacement
-/// keepers in distinct failure domains, which the local consensus cluster
-/// does not have.
-#[derive(Default)]
-struct Recoverable {
-    current: std::sync::Mutex<MemoryJournal>,
-    /// The recovered head while the recovery awaits acknowledgement.
-    pending: std::sync::Mutex<Option<Lsn>>,
-    acknowledgements: AtomicUsize,
-    /// Holds each acknowledgement until this many nodes are acknowledging.
-    rendezvous: std::sync::Mutex<Option<Arc<tokio::sync::Barrier>>>,
-    /// Refuses atomic recovery markers, as a journal without them does.
-    without_markers: AtomicBool,
-    /// Appends the marker as an ordinary record and acknowledges without a
-    /// record, as a journal that does not record recoveries itself does.
-    legacy_markers: AtomicBool,
-    /// The typed recovery entries the journal wrote, by position.
-    entries: std::sync::Mutex<std::collections::BTreeMap<Lsn, legacy_journal::RecoveryEntry>>,
+/// A journal that moves backwards, as no journal does: `head()` falls by
+/// `behind` positions, and the record at `rewrite` reads back as other bytes.
+struct Regressing {
+    inner: Arc<dyn Journal>,
+    behind: AtomicU64,
+    rewrite: AtomicU64,
 }
 
-const RECOVERY_IDENTITY: Identity = Identity::from_static("urn:rtdb:test:recovery");
-const RECOVERY_FENCE: Epoch = Epoch(5);
-/// The configuration epoch and time the reference journal's recovery
-/// entries name.
-const RECOVERY_CONFIGURATION: u64 = 2;
-const RECOVERY_TIME_MS: u64 = 1_700;
-const OPERATOR_IDENTITY: Identity = Identity::from_static("urn:rtdb:test:operator");
-
-impl Recoverable {
-    fn handle(self: &Arc<Self>, identity: Identity) -> Arc<dyn Journal> {
-        Arc::new(RecoverableHandle { shared: Arc::clone(self), identity })
-    }
-
-    fn journal(&self, identity: &Identity) -> impl Journal + use<> {
-        self.current.lock().unwrap().handle(identity.clone())
-    }
-
-    /// Replaces the stream with its first `head` records under the recovery
-    /// fence, as the survivor's replica would hold them.
-    async fn recover(&self, stream: StreamId, head: Lsn) {
-        let old = self.journal(&RECOVERY_IDENTITY);
-        let survivor = MemoryJournal::default();
-        let copy = survivor.handle(RECOVERY_IDENTITY);
-        copy.create(stream).await.unwrap();
-        copy.seal(stream, Epoch(RECOVERY_FENCE.0 - 1)).await.unwrap();
-        let mut at = Lsn(1);
-        while at <= head {
-            let page = old.read(stream, at, 128, Duration::ZERO).await.unwrap();
-            for (lsn, payload) in page.records.into_iter().take_while(|(lsn, _)| *lsn <= head) {
-                copy.append(stream, Epoch(RECOVERY_FENCE.0 - 1), lsn, payload).await.unwrap();
-                at = Lsn(lsn.0 + 1);
-            }
-        }
-        survivor.handle(OPERATOR_IDENTITY).seal(stream, RECOVERY_FENCE).await.unwrap();
-        *self.current.lock().unwrap() = survivor;
-        *self.pending.lock().unwrap() = Some(head);
-    }
-
-    fn fence(&self) -> Option<legacy_journal::RecoveryFence> {
-        self.pending.lock().unwrap().map(|head| legacy_journal::RecoveryFence { epoch: RECOVERY_FENCE, head })
-    }
-
-    /// Whether the journal records each recovery in a typed entry, as
-    /// Logkeeper does once its cluster finalized level 10.
-    fn records_recoveries(&self) -> bool {
-        !self.legacy_markers.load(Ordering::SeqCst) && !self.without_markers.load(Ordering::SeqCst)
-    }
-
-    /// Writes the typed recovery entry of `fence` right after its head,
-    /// with `marker` inside it, as the consensus keeper does.
-    async fn write_entry(&self, stream: StreamId, fence: legacy_journal::RecoveryFence, marker: Option<Bytes>) -> legacy_journal::Result<Lsn> {
-        let entry = legacy_journal::RecoveryEntry {
-            fence,
-            configuration_epoch: RECOVERY_CONFIGURATION,
-            loss_point: fence.head,
-            exact: true,
-            source: legacy_journal::RecoverySource::Survivor,
-            time_unix_ms: RECOVERY_TIME_MS,
-            marker,
-        };
-        let at = self.journal(&OPERATOR_IDENTITY).append(stream, RECOVERY_FENCE, entry.at(), entry.encode()).await?;
-        self.entries.lock().unwrap().insert(at, entry);
-        Ok(at)
-    }
-
-    /// `page` with the typed entries among its records.
-    fn typed(&self, mut page: Page) -> Page {
-        let entries = self.entries.lock().unwrap();
-        page.recoveries = page.records.iter().filter_map(|(lsn, _)| entries.get(lsn).map(|entry| (*lsn, entry.clone()))).collect();
-        page
-    }
-
-    /// Appends `marker` right after the recovered head under the recovery
-    /// fence and lifts the fence in one step, as the consensus keeper does.
-    async fn acknowledge_with_marker(&self, stream: StreamId, fence: legacy_journal::RecoveryFence, marker: Bytes) -> legacy_journal::Result<Lsn> {
-        let rendezvous = self.rendezvous.lock().unwrap().clone();
-        if let Some(rendezvous) = rendezvous {
-            rendezvous.wait().await;
-        }
-        self.acknowledgements.fetch_add(1, Ordering::SeqCst);
-        let operator = self.journal(&OPERATOR_IDENTITY);
-        let taken = {
-            let mut pending = self.pending.lock().unwrap();
-            if fence.epoch == RECOVERY_FENCE && *pending == Some(fence.head) { pending.take() } else { None }
-        };
-        if taken.is_none() {
-            return Err(JournalError::Conflict { head: operator.head(stream).await? });
-        }
-        if self.records_recoveries() {
-            return self.write_entry(stream, fence, Some(marker)).await;
-        }
-        operator.append(stream, RECOVERY_FENCE, Lsn(fence.head.0 + 1), marker).await
-    }
-
-    async fn acknowledge(&self, stream: StreamId) -> legacy_journal::Result<Lsn> {
-        let rendezvous = self.rendezvous.lock().unwrap().clone();
-        if let Some(rendezvous) = rendezvous {
-            rendezvous.wait().await;
-        }
-        self.acknowledgements.fetch_add(1, Ordering::SeqCst);
-        let taken = self.pending.lock().unwrap().take();
-        // A journal that records recoveries writes the entry, without a
-        // marker, and answers with the last record kept.
-        if let Some(head) = taken.filter(|_| self.records_recoveries()) {
-            self.write_entry(stream, legacy_journal::RecoveryFence { epoch: RECOVERY_FENCE, head }, None).await?;
-            return Ok(head);
-        }
-        self.journal(&RECOVERY_IDENTITY).head(stream).await
+impl Regressing {
+    fn new(inner: Arc<dyn Journal>) -> Arc<Self> {
+        Arc::new(Self { inner, behind: AtomicU64::new(0), rewrite: AtomicU64::new(0) })
     }
 }
 
-struct RecoverableHandle {
-    shared: Arc<Recoverable>,
-    identity: Identity,
-}
-
-impl Journal for RecoverableHandle {
+impl Journal for Regressing {
     fn create(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
-        let journal = self.shared.journal(&self.identity);
-        Box::pin(async move { journal.create(stream).await })
+        self.inner.create(stream)
     }
 
     fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
-        let pending = *self.shared.pending.lock().unwrap();
-        let journal = self.shared.journal(&self.identity);
-        Box::pin(async move {
-            match pending {
-                Some(head) => Err(JournalError::Recovered { head }),
-                None => journal.seal(stream, epoch).await,
-            }
-        })
+        self.inner.seal(stream, epoch)
     }
 
     fn append(&self, stream: StreamId, epoch: Epoch, at: Lsn, payload: Bytes) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
-        let journal = self.shared.journal(&self.identity);
-        Box::pin(async move { journal.append(stream, epoch, at, payload).await })
+        self.inner.append(stream, epoch, at, payload)
     }
 
     fn read(&self, stream: StreamId, from: Lsn, max: usize, wait: Duration) -> BoxFuture<'_, legacy_journal::Result<Page>> {
-        let journal = self.shared.journal(&self.identity);
-        Box::pin(async move { journal.read(stream, from, max, wait).await.map(|page| self.shared.typed(page)) })
+        Box::pin(async move {
+            let mut page = self.inner.read(stream, from, max, wait).await?;
+            let rewrite = self.rewrite.load(Ordering::SeqCst);
+            for (lsn, bytes) in &mut page.records {
+                if lsn.0 == rewrite {
+                    let mut other = bytes.to_vec();
+                    *other.last_mut().unwrap() ^= 1;
+                    *bytes = other.into();
+                }
+            }
+            Ok(page)
+        })
     }
 
     fn head(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
-        let journal = self.shared.journal(&self.identity);
-        Box::pin(async move { journal.head(stream).await })
+        Box::pin(async move {
+            let head = self.inner.head(stream).await?;
+            Ok(Lsn(head.0.saturating_sub(self.behind.load(Ordering::SeqCst))))
+        })
     }
 
     fn trim(&self, stream: StreamId, epoch: Epoch, through: Lsn) -> BoxFuture<'_, legacy_journal::Result<()>> {
-        let journal = self.shared.journal(&self.identity);
-        Box::pin(async move { journal.trim(stream, epoch, through).await })
+        self.inner.trim(stream, epoch, through)
     }
 
     fn delete(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
-        let journal = self.shared.journal(&self.identity);
-        Box::pin(async move { journal.delete(stream).await })
-    }
-
-    fn acknowledge_recovery(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
-        Box::pin(self.shared.acknowledge(stream))
-    }
-
-    fn recovery_fence(&self, _stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<Option<legacy_journal::RecoveryFence>>> {
-        let fence = (!self.shared.without_markers.load(Ordering::SeqCst)).then(|| self.shared.fence());
-        Box::pin(async move { fence.ok_or(JournalError::Unsupported) })
-    }
-
-    fn acknowledge_recovery_with_marker(&self, stream: StreamId, fence: legacy_journal::RecoveryFence, marker: Bytes) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
-        Box::pin(self.shared.acknowledge_with_marker(stream, fence, marker))
+        self.inner.delete(stream)
     }
 }
 
-/// The recovery records a node's retained journal holds.
-fn recovery_records(node: &MultiDatabase) -> Vec<Record> {
-    node.committed.as_ref().unwrap().records.iter().filter(|record| matches!(record, Record::Recovered { .. })).cloned().collect()
-}
-
-/// A writer that committed `kept` and then two lost commits, a follower that
-/// applied all three, and the journal head after `kept`.
-async fn recoverable_cluster(cluster: &Cluster, journal: &Arc<Recoverable>) -> (MultiDatabase, MultiDatabase, Lsn) {
-    let (writer, follower, _, kept) = recoverable_cluster_with_lagging(cluster, journal).await;
-    (writer, follower, kept)
-}
-
-/// As [`recoverable_cluster`], with a follower that applied only `kept`.
-async fn recoverable_cluster_with_lagging(cluster: &Cluster, journal: &Arc<Recoverable>) -> (MultiDatabase, MultiDatabase, MultiDatabase, Lsn) {
-    let mut writer = cluster.node(1, journal.handle(NODE_1_IDENTITY));
-    let mut follower = cluster.node(2, journal.handle(NODE_2_IDENTITY));
-    let mut lagging = cluster.node(4, journal.handle(Identity::from_static("urn:rtdb:test:4")));
+#[tokio::test]
+async fn multi_driver_refuses_a_journal_whose_head_moves_below_the_applied_head() {
+    let journal = journals().await;
+    let cluster = Cluster::new();
+    let regressing = Regressing::new(Arc::new(journal.handle(NODE_1_IDENTITY)));
+    let mut writer = cluster.node(1, regressing.clone());
     writer.create().await.unwrap();
     assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
     writer.transact(&put(1, 1, "kept")).await.unwrap();
-    let kept = writer.stream.head().await.unwrap();
-    assert_eq!(text_at(&mut lagging, MAIN_BRANCH, 1).await, Some(Value::Utf8("kept".into())));
-    writer.transact(&put(2, 2, "lost")).await.unwrap();
-    let lost = writer.transact(&put(3, 3, "lost")).await.unwrap();
-    cluster.at(lost.system_time.0);
-    assert_eq!(text_at(&mut follower, MAIN_BRANCH, 3).await, Some(Value::Utf8("lost".into())));
-    (writer, follower, lagging, kept)
+
+    regressing.behind.store(1, Ordering::SeqCst);
+    let refused = writer.tick(&live(1)).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb/journal-regressed");
+    assert_eq!(writer.role(), Role::Follower);
+    // Nothing repairs a rewound journal: the fault stays even when the head returns.
+    regressing.behind.store(0, Ordering::SeqCst);
+    assert_eq!(writer.tick(&live(1)).await.unwrap_err().code, "rtdb/journal-regressed");
+    assert_eq!(writer.transact(&put(2, 2, "after")).await.unwrap_err().code, "rtdb/journal-regressed");
 }
 
 #[tokio::test]
-async fn multi_driver_acknowledges_a_journal_recovery_records_it_and_resumes_writing() {
+async fn multi_driver_refuses_a_journal_that_holds_another_record_at_an_applied_position() {
+    let journal = journals().await;
     let cluster = Cluster::new();
-    let journal = Arc::new(Recoverable::default());
-    let (writer, mut follower, kept) = recoverable_cluster(&cluster, &journal).await;
-    let stream = writer.journal_stream();
-    drop(writer);
-    journal.recover(stream, kept).await;
-
-    // The follower outlives the lost writer's lease, notices the recovery when
-    // it seals, acknowledges it, seals above the recovery's fence and records
-    // the loss before it writes.
-    cluster.at(10 + LEASE + DRIFT + 1);
-    assert_eq!(follower.tick(&live(2)).await.unwrap(), Role::Writer(Epoch(RECOVERY_FENCE.0 + 1)));
-    assert_eq!(journal.acknowledgements.load(Ordering::SeqCst), 1);
-    let recovery = follower.journal_recovery().unwrap();
-    // The journal recorded the recovery with the acknowledgement in its typed
-    // entry, right after the recovered head and under the recovery's fence,
-    // with the writer's record inside it.
-    assert_eq!((recovery.at, recovery.head, recovery.epoch, recovery.time), (Lsn(kept.0 + 1), kept, RECOVERY_FENCE, Timestamp(10 + LEASE + DRIFT + 1)));
-    assert_eq!(
-        (recovery.loss_point, recovery.source, recovery.configuration_epoch),
-        (kept, Some(legacy_journal::RecoverySource::Survivor), Some(RECOVERY_CONFIGURATION))
-    );
-    assert_eq!(journal.entries.lock().unwrap().get(&recovery.at).map(|entry| entry.marker.is_some()), Some(true));
-    assert_eq!(recovery_records(&follower).len(), 1);
-    assert_eq!(text_at(&mut follower, MAIN_BRANCH, 1).await, Some(Value::Utf8("kept".into())));
-    assert_eq!(text_at(&mut follower, MAIN_BRANCH, 2).await, None);
-    follower.transact(&put(4, 2, "after recovery")).await.unwrap();
-    assert_eq!(text_at(&mut follower, MAIN_BRANCH, 2).await, Some(Value::Utf8("after recovery".into())));
-
-    // A reader opened after the recovery replays the same history.
-    let mut reader = cluster.node(3, journal.handle(NODE_3_IDENTITY));
-    assert_eq!(text_at(&mut reader, MAIN_BRANCH, 2).await, Some(Value::Utf8("after recovery".into())));
-    assert_eq!(text_at(&mut reader, MAIN_BRANCH, 3).await, None);
-    assert_eq!(reader.journal_recovery(), Some(recovery));
-}
-
-/// On a journal that does not record recoveries itself, the writer's marker
-/// is an ordinary record right after the recovered head: still the one
-/// record of the recovery.
-#[tokio::test]
-async fn multi_driver_records_a_recovery_in_an_older_journals_marker_record() {
-    let cluster = Cluster::new();
-    let journal = Arc::new(Recoverable::default());
-    journal.legacy_markers.store(true, Ordering::SeqCst);
-    let (writer, mut follower, kept) = recoverable_cluster(&cluster, &journal).await;
-    let stream = writer.journal_stream();
-    drop(writer);
-    journal.recover(stream, kept).await;
-    cluster.at(10 + LEASE + DRIFT + 1);
-    assert_eq!(follower.tick(&live(2)).await.unwrap(), Role::Writer(Epoch(RECOVERY_FENCE.0 + 1)));
-    let recovery = follower.journal_recovery().unwrap();
-    assert_eq!((recovery.at, recovery.head, recovery.epoch, recovery.time), (Lsn(kept.0 + 1), kept, RECOVERY_FENCE, Timestamp(10 + LEASE + DRIFT + 1)));
-    assert_eq!((recovery.loss_point, recovery.source, recovery.configuration_epoch), (kept, None, None));
-    assert!(journal.entries.lock().unwrap().is_empty());
-    follower.transact(&put(4, 2, "after recovery")).await.unwrap();
-    let mut reader = cluster.node(3, journal.handle(NODE_3_IDENTITY));
-    assert_eq!(text_at(&mut reader, MAIN_BRANCH, 2).await, Some(Value::Utf8("after recovery".into())));
-    assert_eq!(reader.journal_recovery(), Some(recovery));
-}
-
-#[tokio::test]
-async fn multi_driver_resumes_without_a_record_on_a_journal_without_recovery_markers() {
-    let cluster = Cluster::new();
-    let journal = Arc::new(Recoverable::default());
-    journal.without_markers.store(true, Ordering::SeqCst);
-    let (writer, mut follower, kept) = recoverable_cluster(&cluster, &journal).await;
-    let stream = writer.journal_stream();
-    drop(writer);
-    journal.recover(stream, kept).await;
-
-    // The writer acknowledges and resumes; it never appends a recovery
-    // record of its own, so nothing records the recovery in the journal.
-    cluster.at(10 + LEASE + DRIFT + 1);
-    assert_eq!(follower.tick(&live(2)).await.unwrap(), Role::Writer(Epoch(RECOVERY_FENCE.0 + 1)));
-    assert_eq!(journal.acknowledgements.load(Ordering::SeqCst), 1);
-    assert_eq!(follower.journal_recovery(), None);
-    assert!(recovery_records(&follower).is_empty());
-    assert_eq!(text_at(&mut follower, MAIN_BRANCH, 1).await, Some(Value::Utf8("kept".into())));
-    assert_eq!(text_at(&mut follower, MAIN_BRANCH, 2).await, None);
-}
-
-#[tokio::test]
-async fn multi_driver_holds_writes_after_a_journal_recovery_when_configured() {
-    let cluster = Cluster::new();
-    let journal = Arc::new(Recoverable::default());
-    let (writer, follower, kept) = recoverable_cluster(&cluster, &journal).await;
-    let stream = writer.journal_stream();
-    drop((writer, follower));
-    journal.recover(stream, kept).await;
-
-    let mut held = cluster.node(2, journal.handle(NODE_2_IDENTITY)).with_hold_writes_after_recovery(true);
-    cluster.at(10 + LEASE + DRIFT + 1);
-    let refused = held.tick(&live(2)).await.unwrap_err();
-    assert_eq!(refused.code, "rtdb/journal-recovered");
-    assert!(refused.message.as_deref().unwrap_or("").contains("acknowledges the recovery"));
-    assert_eq!(held.role(), Role::Follower);
-    assert_eq!(journal.acknowledgements.load(Ordering::SeqCst), 0);
-    // An administrator acknowledges it, and the journal records the recovery
-    // in its typed entry without a writer's marker; the held writer then
-    // resumes without recording a recovery of its own.
-    // The entry shows the fence's epoch is the recovery's, held by no
-    // writer, so the held node seals above it at once rather than waiting
-    // out a competing writer's lease.
-    assert_eq!(journal.acknowledge(stream).await, Ok(kept));
-    assert_eq!(held.tick(&live(2)).await.unwrap(), Role::Writer(Epoch(RECOVERY_FENCE.0 + 1)));
-    let recovery = held.journal_recovery().unwrap();
-    assert_eq!(
-        (recovery.at, recovery.head, recovery.epoch, recovery.time, recovery.source),
-        (Lsn(kept.0 + 1), kept, RECOVERY_FENCE, Timestamp(RECOVERY_TIME_MS as i64 * 1_000), Some(legacy_journal::RecoverySource::Survivor))
-    );
-    assert_eq!(recovery_records(&held).len(), 1);
-    assert_eq!(text_at(&mut held, MAIN_BRANCH, 2).await, None);
-    held.transact(&put(4, 2, "after recovery")).await.unwrap();
-}
-
-#[tokio::test]
-async fn multi_followers_rebuild_their_state_across_a_journal_recovery() {
-    let cluster = Cluster::new();
-    let journal = Arc::new(Recoverable::default());
-    let (mut writer, mut ahead, mut behind, kept) = recoverable_cluster_with_lagging(&cluster, &journal).await;
-    let stream = writer.journal_stream();
-    let lost = writer.stream.head().await.unwrap();
-    journal.recover(stream, kept).await;
-
-    // A new writer resumes and commits past the positions the lost commits
-    // held, so the head alone no longer shows that the history changed.
-    let mut successor = cluster.node(3, journal.handle(NODE_3_IDENTITY));
-    cluster.at(10 + LEASE + DRIFT + 1);
-    assert_eq!(successor.tick(&live(3)).await.unwrap(), Role::Writer(Epoch(RECOVERY_FENCE.0 + 1)));
-    for id in 10..16 {
-        let receipt = successor.transact(&put(id as u8, id, "new")).await.unwrap();
-        cluster.at(receipt.system_time.0);
-    }
-    assert!(successor.stream.head().await.unwrap() > lost);
-    let recovery = successor.journal_recovery();
-
-    for node in [&mut ahead, &mut behind, &mut writer] {
-        assert_eq!(text_at(node, MAIN_BRANCH, 1).await, Some(Value::Utf8("kept".into())));
-        assert_eq!(text_at(node, MAIN_BRANCH, 2).await, None);
-        assert_eq!(text_at(node, MAIN_BRANCH, 3).await, None);
-        assert_eq!(text_at(node, MAIN_BRANCH, 15).await, Some(Value::Utf8("new".into())));
-        assert_eq!(node.journal_recovery(), recovery);
-        assert_eq!(node.role(), Role::Follower);
-    }
-    assert_eq!(journal.acknowledgements.load(Ordering::SeqCst), 1);
-}
-
-/// The end-to-end operator recovery on real keepers: five keepers in three
-/// domains plus the catalog keeper. Voter 1 stops after the first commit, the
-/// other two voters acknowledge two more and are then lost, and the operator
-/// runs `recover-stream` on voter 1. The next writer acknowledges the
-/// recovery and records it; the old writer and both followers rebuild; none
-/// of them mixes the lost commits with the commits written after recovery.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn multi_resumes_after_a_real_keeper_recovery_and_followers_rebuild() {
-    use stream_logkeeper::stream::consensus::testing::LocalCluster;
-    const NODE_4_IDENTITY: Identity = Identity::from_static("urn:rtdb:test:4");
-    let principals = [NODE_1_IDENTITY, NODE_2_IDENTITY, NODE_3_IDENTITY, NODE_4_IDENTITY].map(|identity| keeper_principal(&identity));
-    let principals = principals.iter().map(String::as_str).collect::<Vec<_>>();
-    let mut keepers = LocalCluster::start_spared(&principals).await.unwrap();
-    let config = keepers.journal_config(8 << 30, 4 << 20);
-    // Atomic recovery markers need the finalized current cluster version, as
-    // after an upgrade; before it the writer records in two steps.
-    let current = stream_logkeeper::stream::consensus::CLUSTER_VERSION_CURRENT;
-    // Every keeper learns the level before the writes, so the survivor
-    // records its commit index and the recovery keeps exactly the kept prefix.
-    let finalized = keepers.finalize_version(principals[0], current).await.unwrap();
-    assert_eq!(finalized, current);
-    let handle = |keepers: &LocalCluster, identity: Identity| -> Arc<dyn Journal> {
-        Arc::new(keepers.journal(&keeper_principal(&identity), &config).unwrap())
-    };
-    let [survivor, lost_b, lost_c]: [Uuid; 3] = keepers.voters().as_slice().try_into().unwrap();
-
-    let cluster = Cluster::new();
-    let mut writer = cluster.node(1, handle(&keepers, NODE_1_IDENTITY));
-    let mut ahead = cluster.node(2, handle(&keepers, NODE_2_IDENTITY));
-    let mut behind = cluster.node(4, handle(&keepers, NODE_4_IDENTITY));
+    let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
+    let regressing = Regressing::new(Arc::new(journal.handle(NODE_2_IDENTITY)));
+    let mut follower = cluster.node(2, regressing.clone());
     writer.create().await.unwrap();
     assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
     writer.transact(&put(1, 1, "kept")).await.unwrap();
-    let kept = writer.stream.head().await.unwrap();
-    assert_eq!(text_at(&mut behind, MAIN_BRANCH, 1).await, Some(Value::Utf8("kept".into())));
-    let stream = writer.journal_stream();
-    // Voter 1 holds every record through `kept` before it stops: a follower
-    // keeper applies a committed entry within a heartbeat.
-    tokio::time::sleep(Duration::from_secs(1)).await;
-    keepers.stop(survivor).await.unwrap();
+    assert_eq!(text_at(&mut follower, MAIN_BRANCH, 1).await, Some(Value::Utf8("kept".into())));
 
-    // The other two voters acknowledge two more commits, then both are lost.
-    writer.transact(&put(2, 2, "lost")).await.unwrap();
-    let receipt = writer.transact(&put(3, 3, "lost")).await.unwrap();
-    cluster.at(receipt.system_time.0);
-    let lost = writer.stream.head().await.unwrap();
-    assert!(lost > kept);
-    assert_eq!(text_at(&mut ahead, MAIN_BRANCH, 3).await, Some(Value::Utf8("lost".into())));
-    keepers.stop(lost_b).await.unwrap();
-    keepers.stop(lost_c).await.unwrap();
-
-    let report = keepers.recover_stream(survivor, stream, [lost_b, lost_c]).await.unwrap();
-    assert!(report.written);
-    assert_eq!(report.head, kept);
-    // The catalog fenced the stream for both lost voters, and the recovery
-    // waited out their leases (LocalCluster: 4 s plus a 400 ms margin)
-    // before the recovered configuration may serve.
-    let mut fenced = report.fenced.clone();
-    fenced.sort_unstable();
-    let mut expected = vec![lost_b, lost_c];
-    expected.sort_unstable();
-    assert_eq!(fenced, expected);
-    assert!(report.waited >= Duration::from_millis(4_400), "{:?}", report.waited);
-    assert!(report.voters.contains(&survivor) && !report.voters.contains(&lost_b) && !report.voters.contains(&lost_c));
-    keepers.restart(survivor).await.unwrap();
-
-    // A new writer meets the recovery, acknowledges it, seals above its fence
-    // and records the loss before it commits past the lost positions.
-    let recoveries = journal_recoveries_acknowledged();
-    let faults = crate::journal::journal_recovery_faults();
-    cluster.at(10 + LEASE + DRIFT + 1);
-    let restricted = keepers.journal_config(8 << 30, 1);
-    let journal = keepers.journal(&keeper_principal(&NODE_3_IDENTITY), &restricted).unwrap();
-    let mut candidate = cluster.node(3, Arc::new(journal));
-    let error = candidate.tick(&live(3)).await.unwrap_err();
-    assert_eq!(error.code, "rtdb/journal-record-too-large");
-    assert_eq!(journal_recoveries_acknowledged(), recoveries);
-
-    let mut successor = cluster.node(3, handle(&keepers, NODE_3_IDENTITY));
-    let role = successor.tick(&live(3)).await.unwrap();
-    assert_eq!(role, Role::Writer(Epoch(report.epoch.0 + 1)));
-    assert_eq!(journal_recoveries_acknowledged(), recoveries + 1);
-    // The keeper wrote the record with the acknowledgement, right after the
-    // recovered head and under the recovery's fence.
-    let recovery = successor.journal_recovery().unwrap();
-    assert_eq!((recovery.at, recovery.head, recovery.epoch), (Lsn(kept.0 + 1), kept, report.epoch));
-    // It is the keeper's typed entry: the catalog's record of the recovery,
-    // with the writer's record inside it.
-    assert_eq!(
-        (recovery.loss_point, recovery.source, recovery.configuration_epoch),
-        (report.loss_point, Some(legacy_journal::RecoverySource::Survivor), Some(report.revision))
-    );
-    let page = successor.stream.read(recovery.at).await.unwrap();
-    assert!(page.recovery(recovery.at).is_some_and(|entry| entry.marker.is_some() && entry.fence.head == kept));
-    assert_eq!(recovery_records(&successor).len(), 1);
-    for id in 10..16 {
-        let receipt = successor.transact(&put(id as u8, id, "new")).await.unwrap();
-        cluster.at(receipt.system_time.0);
-    }
-    assert!(successor.stream.head().await.unwrap() > lost);
-
-    // The old writer and both followers rebuild from the journal: the kept
-    // commit and the new ones, never the lost ones.
-    for node in [&mut ahead, &mut behind, &mut writer, &mut successor] {
-        assert_eq!(text_at(node, MAIN_BRANCH, 1).await, Some(Value::Utf8("kept".into())));
-        assert_eq!(text_at(node, MAIN_BRANCH, 2).await, None);
-        assert_eq!(text_at(node, MAIN_BRANCH, 3).await, None);
-        assert_eq!(text_at(node, MAIN_BRANCH, 15).await, Some(Value::Utf8("new".into())));
-        assert_eq!(node.journal_recovery(), Some(recovery));
-    }
-    for node in [&ahead, &behind, &writer] {
-        assert_eq!(node.role(), Role::Follower);
-    }
-    let rebuilt = crate::journal::journal_recovery_faults();
-    assert!(rebuilt[1].1 + rebuilt[2].1 > faults[1].1 + faults[2].1, "no follower reported the replaced history");
-
-    // A reader opened after the recovery replays the same history.
-    let mut reader = cluster.node(5, handle(&keepers, NODE_4_IDENTITY));
-    assert_eq!(text_at(&mut reader, MAIN_BRANCH, 2).await, None);
-    assert_eq!(text_at(&mut reader, MAIN_BRANCH, 15).await, Some(Value::Utf8("new".into())));
-    assert_eq!(reader.journal_recovery(), Some(recovery));
-    keepers.shutdown().await.unwrap();
+    let head = writer.stream.head().await.unwrap();
+    regressing.rewrite.store(follower.stream.head().await.unwrap().0, Ordering::SeqCst);
+    writer.transact(&put(2, 2, "next")).await.unwrap();
+    assert!(writer.stream.head().await.unwrap() > head);
+    let refused = follower.refresh().await.unwrap_err();
+    assert_eq!(refused.code, "rtdb/journal-regressed");
 }
 
+#[tokio::test]
+async fn multi_driver_takes_over_a_stream_a_keeper_sealed_through_the_lease_rule() {
+    let journal = journals().await;
+    let cluster = Cluster::new();
+    let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
+    let mut successor = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
+    writer.create().await.unwrap();
+    assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    writer.transact(&put(1, 1, "kept")).await.unwrap();
+
+    // A repairer seals the quiet stream above the writer's epoch: one `Fenced`.
+    let sealed = journal.handle(NODE_3_IDENTITY).seal(writer.journal_stream(), Epoch(5)).await.unwrap();
+    assert!(sealed > Lsn(0));
+    assert_eq!(writer.transact(&put(2, 2, "fenced")).await.unwrap_err().code, "rtdb/writer-fenced");
+    assert_eq!(writer.role(), Role::Follower);
+    assert_eq!(text_at(&mut successor, MAIN_BRANCH, 1).await, Some(Value::Utf8("kept".into())));
+
+    // The successor waits out the sealed epoch's lease, then seals above it.
+    let mut role = Role::Follower;
+    for step in 1..=6 {
+        cluster.at(10 + step * (LEASE + DRIFT + 1));
+        role = successor.tick(&live(2)).await.unwrap();
+        if matches!(role, Role::Writer(_)) {
+            break;
+        }
+    }
+    assert_eq!(role, Role::Writer(Epoch(6)));
+    successor.transact(&put(3, 3, "after")).await.unwrap();
+    assert_eq!(text_at(&mut successor, MAIN_BRANCH, 1).await, Some(Value::Utf8("kept".into())));
+    assert_eq!(text_at(&mut successor, MAIN_BRANCH, 2).await, None);
+    assert_eq!(text_at(&mut successor, MAIN_BRANCH, 3).await, Some(Value::Utf8("after".into())));
+}
 /// A MinIO server on loopback with its own port and data directory, from
 /// `RTDB_MINIO` or the co-design machine's install. `None` skips.
 struct Minio {
@@ -2333,45 +1961,6 @@ async fn multi_followers_rebuild_from_history_offloaded_below_the_keepers_local_
         assert_eq!(node.role(), Role::Follower);
     }
     keepers.shutdown().await.unwrap();
-}
-
-#[tokio::test]
-async fn multi_writers_racing_to_acknowledge_a_journal_recovery_record_it_once() {
-    let cluster = Cluster::new();
-    let journal = Arc::new(Recoverable::default());
-    let (writer, first, kept) = recoverable_cluster(&cluster, &journal).await;
-    let stream = writer.journal_stream();
-    drop(writer);
-    let mut first = first;
-    let mut second = cluster.node(3, journal.handle(NODE_3_IDENTITY));
-    text_at(&mut second, MAIN_BRANCH, 1).await;
-    journal.recover(stream, kept).await;
-
-    // Both nodes take themselves for the preferred writer and see the
-    // recovery before either acknowledges it.
-    *journal.rendezvous.lock().unwrap() = Some(Arc::new(tokio::sync::Barrier::new(2)));
-    cluster.at(10 + LEASE + DRIFT + 1);
-    let (two, three) = (live(2), live(3));
-    let (a, b) = tokio::join!(first.tick(&two), second.tick(&three));
-    *journal.rendezvous.lock().unwrap() = None;
-    assert_eq!(journal.acknowledgements.load(Ordering::SeqCst), 2);
-    let roles = [a.unwrap(), b.unwrap()];
-    assert_eq!(roles.iter().filter(|role| matches!(role, Role::Writer(_))).count(), 1, "{roles:?}");
-    let (mut winner, mut loser) = if matches!(roles[0], Role::Writer(_)) { (first, second) } else { (second, first) };
-    winner.transact(&put(4, 4, "winner")).await.unwrap();
-    assert_eq!(recovery_records(&winner).len(), 1);
-
-    // The loser takes over once the winner releases; the journal already
-    // records the recovery, so it does not record it again.
-    let successor = BTreeSet::from([loser.options.node]);
-    assert_eq!(winner.tick(&successor).await.unwrap(), Role::Follower);
-    cluster.at(10 + 2 * (LEASE + DRIFT + 1));
-    assert!(matches!(loser.tick(&successor).await.unwrap(), Role::Writer(_)));
-    loser.transact(&put(5, 5, "loser")).await.unwrap();
-    assert_eq!(recovery_records(&loser).len(), 1);
-    assert_eq!(loser.journal_recovery().unwrap().head, kept);
-    assert_eq!(text_at(&mut winner, MAIN_BRANCH, 5).await, Some(Value::Utf8("loser".into())));
-    assert_eq!(recovery_records(&winner).len(), 1);
 }
 
 #[tokio::test]
@@ -2826,10 +2415,6 @@ impl Journal for GateJournal {
 
     fn delete(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
         self.inner.delete(stream)
-    }
-
-    fn acknowledge_recovery(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
-        self.inner.acknowledge_recovery(stream)
     }
 }
 
@@ -3627,7 +3212,6 @@ async fn immutable_trim_requires_the_exact_committed_checkpoint() {
         through: through.0,
         key_generation: generation,
         restore: false,
-        recovery_epoch: 0,
     })).await.unwrap();
     let announced = writer.state().head;
     let base = writer.state().checkpoint_at(announced).unwrap();
@@ -4344,10 +3928,6 @@ impl Journal for LongPolls {
 
     fn delete(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
         self.inner.delete(stream)
-    }
-
-    fn acknowledge_recovery(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
-        self.inner.acknowledge_recovery(stream)
     }
 }
 

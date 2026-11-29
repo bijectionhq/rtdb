@@ -113,7 +113,6 @@ impl Reachability {
                 Record::Lease { .. }
                 | Record::WriterRelease { .. }
                 | Record::DeploymentRetirement { .. }
-                | Record::Recovered { .. }
                 | Record::Commissioned
                 | Record::StorePurgeFloor { .. }
                 | Record::StorePurgeReclaim { .. }

@@ -28,7 +28,6 @@ fn record_kinds_round_trip_with_fixed_tags() {
             through: 9,
             key_generation: 2,
             restore: true,
-            recovery_epoch: 7,
         }),
         Record::Lease { until: i64::MIN },
         Record::Pin(pin.clone()),
@@ -54,11 +53,6 @@ fn record_kinds_round_trip_with_fixed_tags() {
             system_time: i64::MIN,
             key_generation: 2,
         }),
-        Record::Recovered {
-            head: u64::MAX,
-            epoch: 3,
-            time: i64::MIN,
-        },
         Record::Commissioned,
         Record::StorePurgeFloor {
             since: Basis::new([0xab; 16], u64::MAX),
@@ -81,7 +75,9 @@ fn record_kinds_round_trip_with_fixed_tags() {
     ];
     for (i, record) in records.into_iter().enumerate() {
         let encoded = record.encode().unwrap();
-        let tag = ((i as u8 + 1) << 3) | 2;
+        // Field 13 belonged to the removed `Recovered` record and stays unused.
+        let field = i as u8 + 1 + u8::from(i >= 12);
+        let tag = (field << 3) | 2;
         if tag >= 128 {
             assert_eq!(&encoded[RECORD_HEADER.len()..][..2], &[tag, 1]);
         } else {
@@ -136,7 +132,6 @@ fn malformed_record_envelopes_are_refused() {
             through: 3,
             key_generation: 1,
             restore: false,
-            recovery_epoch: 0,
         })
         .encode()
         .is_err()

@@ -1328,8 +1328,7 @@ impl MultiDatabase {
             Err(error @ (JournalError::Fenced { .. } | JournalError::Deleted)) => {
                 return Err(self.mutation_failed(error));
             }
-            // An operator recovery ended this writer's epoch. Promotion
-            // acknowledges it and seals a new one.
+            // A journal that reports a recovery has rewound: refuse.
             Err(error @ JournalError::Recovered { .. }) => {
                 self.withdraw_writer();
                 return Err(super::journal_error(error));
@@ -1344,10 +1343,9 @@ impl MultiDatabase {
             return Ok(());
         }
         if head < acknowledged {
-            // The writer acknowledged commits the recovered journal no longer
-            // holds; withdraw with the lost range instead of retrying.
+            // The writer acknowledged commits the journal no longer holds.
             self.withdraw_writer();
-            return Err(crate::journal::journal_shortened(head, acknowledged));
+            return Err(crate::journal::journal_head_regressed(head, acknowledged));
         }
         if state.epoch > lease.epoch || acknowledged.0.saturating_add(1) < state.floor.0 {
             self.withdraw_writer();

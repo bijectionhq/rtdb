@@ -3,7 +3,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use legacy_journal::{Epoch, JournalError, Lsn, Page, RecoveryEntry, RecoverySource};
+use legacy_journal::{Epoch, JournalError, Lsn, Page};
 use rtdb_format::journal::{Checkpoint, ObjectId, ObjectKind, Record, StoreHoldChange};
 use rtdb_index::branches::{BranchCut, BranchEffect, BranchIndex};
 use rtdb_store::{ObjectStore, Reachability, VerifiedManifest, read_manifest};
@@ -12,7 +12,7 @@ use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, Timestamp, rt
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::journal::{Entry, Stream, journal_error, journal_rewritten, journal_shortened, next};
+use crate::journal::{Entry, Stream, journal_error, journal_head_regressed, journal_record_regressed, journal_regressed, next};
 use crate::multi::store_hold::StoreHolds;
 
 const ROTATING_CHECKPOINT: u8 = 1;
@@ -105,12 +105,9 @@ pub(crate) struct RetirementObservation {
 
 /// Why a replay stopped short of the position it was asked to reach.
 pub(crate) enum ReplayError {
-    /// The journal ends at `head`, before the `replayed` position this process
-    /// already applied: a recovery lost the records between them.
-    Shortened { head: Lsn, replayed: Lsn },
-    /// The journal no longer holds the history this process replayed through
-    /// `at`: the record there changed, or a recovery record follows it.
-    Rewritten { at: Lsn },
+    /// The journal moved backwards (`rtdb/journal-regressed`): it ends below
+    /// what this process applied, or holds another record at an applied position.
+    Regressed(Anomaly),
     /// `resume` is the longest prefix replay had fully applied, which a later
     /// replay continues from instead of starting over.
     Failed { error: Anomaly, resume: Option<Box<Committed>> },
@@ -121,14 +118,6 @@ impl ReplayError {
         // A state with no records was never seeded from the journal.
         let resume = resume.filter(|state| !state.records.is_empty()).map(Box::new);
         Self::Failed { error, resume }
-    }
-
-    pub(crate) fn into_anomaly(self) -> Anomaly {
-        match self {
-            Self::Shortened { head, replayed } => journal_shortened(head, replayed),
-            Self::Rewritten { at } => journal_rewritten(at),
-            Self::Failed { error, .. } => error,
-        }
     }
 }
 
@@ -238,39 +227,6 @@ pub(crate) struct ReplayBase {
     pub(crate) checkpoint: Checkpoint,
 }
 
-/// An operator recovery the retained journal records.
-///
-/// On a journal that records recoveries itself (Logkeeper at cluster level
-/// 10), this is its typed recovery entry, the one record of the recovery:
-/// the writer's acknowledgement places RTDB's marker inside it, and an
-/// administrator's leaves it without one. On an older journal the marker is
-/// an ordinary record the writer's acknowledgement appended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct JournalRecovery {
-    /// The position of the record.
-    pub at: Lsn,
-    /// The head the recovery left: the last record it kept.
-    pub head: Lsn,
-    /// The epoch the record was written under: the recovery fence's.
-    pub epoch: Epoch,
-    /// The writer's clock when it acknowledged, or the journal's record of
-    /// the recovery's time when no writer's marker is inside the entry.
-    pub time: Timestamp,
-    /// The journal's loss point: records acknowledged after it may be lost.
-    /// The head on an older journal.
-    pub loss_point: Lsn,
-    /// Where the journal's recovered history came from, when it says.
-    pub source: Option<RecoverySource>,
-    /// The configuration epoch the recovery installed, when the journal
-    /// says.
-    pub configuration_epoch: Option<u64>,
-}
-
-/// The typed recovery entry at `lsn` among a page's entries.
-pub(crate) fn typed_recovery(recoveries: &[(Lsn, RecoveryEntry)], lsn: Lsn) -> Option<&RecoveryEntry> {
-    recoveries.iter().find(|(at, _)| *at == lsn).map(|(_, entry)| entry)
-}
-
 fn store_delivery_expired() -> Anomaly {
     Anomaly::new(rtdb_types::AnomalyCategory::NotFound, "rtdb/cursor-expired",
         "The requested basis precedes the retained store history")
@@ -293,13 +249,6 @@ pub(crate) struct Committed {
     pub(crate) store_purge_floor: u64,
     pub(crate) store_holds: StoreHolds,
     pub(crate) checkpointed_store_history_floor: u64,
-    /// The latest retained recovery record.
-    pub(crate) recovery: Option<JournalRecovery>,
-    /// The epoch of the latest recovery this state includes, from a
-    /// recovery record or an installed checkpoint, or 0.
-    pub(crate) recovery_epoch: u64,
-    /// `recovery_epoch` before the latest recovery record applied.
-    prior_recovery_epoch: u64,
     /// The digest of the journal bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
 }
@@ -323,29 +272,7 @@ impl Committed {
             store_purge_floor: 0,
             store_holds: StoreHolds::default(),
             checkpointed_store_history_floor: 0,
-            recovery: None,
-            recovery_epoch: 0,
-            prior_recovery_epoch: 0,
             tail: None,
-        }
-    }
-
-    /// Completes the recovery just applied from the journal's typed entry
-    /// with what only the journal knows.
-    fn note_typed_recovery(&mut self, typed: &RecoveryEntry) {
-        if let Some(recovery) = self.recovery.as_mut().filter(|recovery| recovery.at == typed.at()) {
-            recovery.loss_point = typed.loss_point;
-            recovery.source = Some(typed.source);
-            recovery.configuration_epoch = Some(typed.configuration_epoch);
-        }
-    }
-
-    /// The recovery epoch a checkpoint through `through` carries: the latest
-    /// recovery whose record is at or before `through`.
-    pub(crate) fn checkpoint_recovery_epoch(&self, through: Lsn) -> u64 {
-        match self.recovery {
-            Some(recovery) if recovery.at > through => self.prior_recovery_epoch,
-            _ => self.recovery_epoch,
         }
     }
 
@@ -382,24 +309,20 @@ impl Committed {
         mut previous: Option<Self>,
     ) -> std::result::Result<Self, ReplayError> {
         if let Some(state) = previous.as_ref().filter(|state| state.head > end) {
-            return Err(ReplayError::Shortened { head: end, replayed: state.head });
+            return Err(ReplayError::Regressed(journal_head_regressed(end, state.head)));
         }
-        // An operator recovery can replace records this state applied while
-        // the head moves past them again, so the first page re-reads the last
-        // applied record and checks that it is still there.
+        // The first page re-reads the last applied record and checks that it
+        // is still there.
         let mut verify = previous.as_ref()
             .filter(|state| !stream.immutable_history() && !state.records.is_empty())
             .map(|state| state.head);
-        // A recovery record after a resumed state means the history before it
-        // may differ from what the state applied.
-        let mut seeded = verify.is_some();
         let mut from = match verify {
             Some(head) => head,
             None => next(previous.as_ref().map_or(Lsn(0), |state| state.head))
                 .map_err(|error| ReplayError::failed(error, previous.take()))?,
         };
         loop {
-            let mut page = match stream.read_through(from, end).await {
+            let page = match stream.read_through(from, end).await {
                 Ok(page) => page,
                 // A trim through the head leaves no record to re-read.
                 Err(JournalError::Trimmed { floor }) if verify.is_some_and(|at| next(at).ok() == Some(floor)) => {
@@ -409,7 +332,7 @@ impl Committed {
                 }
                 Err(JournalError::Trimmed { floor }) if from < floor && floor <= end => {
                     previous = None;
-                    (verify, seeded) = (None, false);
+                    verify = None;
                     from = floor;
                     continue;
                 }
@@ -423,7 +346,7 @@ impl Committed {
                 .is_some_and(|state| state.floor < page.floor)
             {
                 previous = None;
-                (verify, seeded) = (None, false);
+                verify = None;
                 from = page.floor;
                 continue;
             }
@@ -448,45 +371,32 @@ impl Committed {
                     }
                 }
             }
-            let recoveries = std::mem::take(&mut page.recoveries);
+            // A journal never records a recovery; one means it rewound.
+            if !page.recoveries.is_empty() {
+                return Err(ReplayError::Regressed(journal_regressed("The journal holds a recovery entry")));
+            }
             let mut records = page.records.into_iter().take_while(|(lsn, _)| *lsn <= end);
             if let Some(at) = verify.take() {
                 let Some((lsn, bytes)) = records.next().filter(|(lsn, _)| *lsn == at) else {
                     return Err(ReplayError::failed(journal_error(JournalError::Unavailable), Some(state)));
                 };
-                match state.replayed(stream, lsn, &bytes, typed_recovery(&recoveries, lsn)).await {
+                match state.replayed(stream, lsn, &bytes).await {
                     Ok(true) => state.tail = Some(Sha256::digest(&bytes).into()),
-                    Ok(false) => return Err(ReplayError::Rewritten { at }),
+                    Ok(false) => return Err(ReplayError::Regressed(journal_record_regressed(at))),
                     Err(error) => return Err(ReplayError::failed(error, Some(state))),
                 }
             }
             for (lsn, bytes) in records {
-                let typed = typed_recovery(&recoveries, lsn);
-                let decoded = match typed {
-                    Some(typed) => stream.decode_recovery(lsn, typed, state.generation).await,
-                    None => stream.decode(lsn, &bytes).await,
-                };
-                let entry = match decoded {
+                let entry = match stream.decode(lsn, &bytes).await {
                     Ok(entry) => entry,
                     Err(error) => return Err(ReplayError::failed(error, Some(state))),
                 };
-                if (seeded || stream.immutable_history()) && matches!(entry.record, Record::Recovered { .. }) {
-                    return Err(ReplayError::Rewritten { at: state.head });
-                }
-                // A checkpoint can trim a recovery's record; it still names
-                // the recovery, so a state that missed it rebuilds.
-                if seeded && matches!(&entry.record, Record::Checkpoint(checkpoint) if checkpoint.recovery_epoch > state.recovery_epoch) {
-                    return Err(ReplayError::Rewritten { at: state.head });
-                }
                 // A failed entry may have applied part of itself, so the state
                 // is no longer a prefix of the journal.
                 state
                     .apply_entry(stream, store, lsn, entry)
                     .await
                     .map_err(|error| ReplayError::failed(error, None))?;
-                if let Some(typed) = typed {
-                    state.note_typed_recovery(typed);
-                }
                 state.tail = Some(Sha256::digest(&bytes).into());
             }
             if state.head == end {
@@ -528,7 +438,7 @@ impl Committed {
         }
         let end = stream.head().await?;
         if end < self.head {
-            return Err(journal_shortened(end, self.head));
+            return Err(journal_head_regressed(end, self.head));
         }
         let verify_seed = !stream.immutable_history() && !self.records.is_empty();
         if end == self.head && !verify_seed {
@@ -536,28 +446,25 @@ impl Committed {
         }
         let from = if verify_seed { self.head } else { next(self.head)? };
         let page = stream.read_through(from, end).await.map_err(journal_error)?;
+        if !page.recoveries.is_empty() {
+            return Err(journal_regressed("The journal holds a recovery entry"));
+        }
         let mut expected = from;
         for (lsn, bytes) in page.records.into_iter().take_while(|(lsn, _)| *lsn <= end) {
             if lsn != expected {
                 return Err(journal_error(JournalError::Unavailable));
             }
-            let recovery = typed_recovery(&page.recoveries, lsn);
             if verify_seed && lsn == self.head {
-                if !self.replayed(stream, lsn, &bytes, recovery).await? {
-                    return Err(journal_rewritten(self.head));
+                if !self.replayed(stream, lsn, &bytes).await? {
+                    return Err(journal_record_regressed(self.head));
                 }
             } else {
-                if recovery.is_some() {
-                    return Err(journal_rewritten(self.head));
-                }
                 // This scan admits no transaction effects. Timed transaction
                 // sidecars are verified by replay when it applies the prefix.
                 match stream.decode_unproven(lsn, &bytes).await?.record {
                     Record::StorePurgeFloor { keep_from, .. } | Record::StorePurgeReclaim { keep_from, .. }
                         if basis.position() < keep_from => return Err(store_delivery_expired()),
-                    Record::Recovered { .. } => return Err(journal_rewritten(self.head)),
-                    Record::Checkpoint(cut) if cut.restore || cut.recovery_epoch > self.recovery_epoch =>
-                        return Err(journal_rewritten(self.head)),
+                    Record::Checkpoint(cut) if cut.restore => return Err(journal_record_regressed(self.head)),
                     Record::DeploymentRetirement { .. } => return Err(Anomaly::new(
                         rtdb_types::AnomalyCategory::NotFound, "rtdb/deployment-retired",
                         "The deployment has permanently closed admission",
@@ -582,16 +489,13 @@ impl Committed {
 
     /// Whether `bytes` at `lsn`, the head, are the record this state applied
     /// there.
-    async fn replayed(&self, stream: &Stream, lsn: Lsn, bytes: &[u8], typed: Option<&RecoveryEntry>) -> Result<bool> {
+    async fn replayed(&self, stream: &Stream, lsn: Lsn, bytes: &[u8]) -> Result<bool> {
         if let Some(tail) = self.tail {
             return Ok(<[u8; 32]>::from(Sha256::digest(bytes)) == tail);
         }
         // A state that applied its head without the journal bytes compares
         // the record decoded.
-        let entry = match typed {
-            Some(typed) => stream.decode_recovery(lsn, typed, self.generation).await?,
-            None => stream.decode(lsn, bytes).await?,
-        };
+        let entry = stream.decode(lsn, bytes).await?;
         Ok(entry.epoch == self.epoch && entry.generation == self.generation
             && self.records.last() == Some(&entry.record))
     }
@@ -617,9 +521,6 @@ impl Committed {
                 }
                 self.install_checkpoint(stream, store, lsn, entry.epoch, checkpoint).await?;
                 self.generation = checkpoint.key_generation;
-                // The checkpoint stands for the recovery records it trimmed.
-                self.recovery_epoch = self.recovery_epoch.max(checkpoint.recovery_epoch);
-                self.prior_recovery_epoch = self.recovery_epoch;
                 if first {
                     self.base = Some(ReplayBase { announced: lsn, checkpoint: checkpoint.clone() });
                 }
@@ -876,23 +777,6 @@ impl Committed {
                     }
                     rotation.retirement = Some(RetirementObservation { observed_at: *observed_at, unreadable_by: *unreadable_by });
                 }
-                self.generation
-            }
-            Record::Recovered { head, epoch, time } => {
-                if *head >= lsn.0 || *epoch != entry.epoch.0 {
-                    return Err(invalid("The recovery record does not follow the recovered head under its writer"));
-                }
-                self.recovery = Some(JournalRecovery {
-                    at: lsn,
-                    head: Lsn(*head),
-                    epoch: entry.epoch,
-                    time: Timestamp(*time),
-                    loss_point: Lsn(*head),
-                    source: None,
-                    configuration_epoch: None,
-                });
-                self.prior_recovery_epoch = self.recovery_epoch;
-                self.recovery_epoch = self.recovery_epoch.max(*epoch);
                 self.generation
             }
             Record::Pin(_) | Record::Unpin { .. } => self.generation,
@@ -1260,9 +1144,6 @@ impl Committed {
         self.floor = floor;
         self.base = Some(base);
         self.checkpointed_store_history_floor = store_history_floor;
-        if self.recovery.is_some_and(|recovery| recovery.at < floor) {
-            self.recovery = None;
-        }
         if !self.records.iter().any(|record| matches!(record, Record::Lease { .. })) {
             self.lease = Some((epoch, until));
         }
@@ -1416,10 +1297,8 @@ async fn scan_legacy_base(stream: &Stream, first_page: &Page) -> Result<BaseSear
             if *lsn != at {
                 return Err(journal_error(JournalError::Unavailable));
             }
-            // A recovery entry is never a checkpoint.
             if page.recovery(*lsn).is_some() {
-                at = next(*lsn)?;
-                continue;
+                return Err(journal_regressed("The journal holds a recovery entry"));
             }
             if let Entry { epoch, record: Record::Checkpoint(checkpoint), .. } = stream.decode(*lsn, bytes).await?
                 && checkpoint.through.checked_add(1) == Some(floor.0)
@@ -1461,9 +1340,8 @@ async fn find_clean_checkpoint(stream: &Stream, head: Lsn) -> Result<Option<Lsn>
                 ));
             }
             at = next(lsn)?;
-            // A recovery entry neither checkpoints nor rotates keys.
             if page.recovery(lsn).is_some() {
-                continue;
+                return Err(journal_regressed("The journal holds a recovery entry"));
             }
             match stream.decode(lsn, bytes).await {
                 Ok(Entry {

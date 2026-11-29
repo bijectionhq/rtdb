@@ -19,27 +19,10 @@ use uuid::Uuid;
 use crate::{
     journal::{Entry, JournalBatchAppender, Stream, journal_error, next},
     placement::preferred,
-    replay::{ChangeHistory, Committed, JournalCoordinates, JournalRecovery, ReplayBase, ReplayError},
+    replay::{ChangeHistory, Committed, JournalCoordinates, ReplayBase, ReplayError},
 };
 
-static RECOVERIES_ACKNOWLEDGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// Operator journal recoveries acknowledged with an atomic marker by this process's Multi writers.
-pub fn journal_recoveries_acknowledged() -> u64 {
-    RECOVERIES_ACKNOWLEDGED.load(std::sync::atomic::Ordering::Relaxed)
-}
-
 mod backup;
-/// How a writer's acknowledgement of an operator recovery ended.
-enum Acknowledgement {
-    /// This node's marker lifted the fence; the journal head after it.
-    Recorded(Lsn),
-    /// Another node or an administrator lifted the fence first.
-    Elsewhere,
-    /// The journal has no recovery markers.
-    Unsupported,
-}
-
 mod classic_migration;
 mod deferred;
 mod pin;
@@ -159,9 +142,9 @@ pub struct MultiDatabase {
     store_reads: store_hold::StoreReads,
     deferred_checkpoints: bool,
     binary_checkpoints: bool,
-    hold_writes_after_recovery: bool,
-    /// The next catch-up replays from the journal floor instead of resuming.
-    replay_afresh: bool,
+    /// Set once the journal moved backwards (`rtdb/journal-regressed`). Every
+    /// later catch-up refuses with it: nothing rebuilds a rewound journal.
+    regressed: Option<Anomaly>,
 }
 
 impl MultiDatabase {
@@ -203,8 +186,7 @@ impl MultiDatabase {
             store_reads: store_hold::StoreReads::default(),
             deferred_checkpoints: false,
             binary_checkpoints: false,
-            hold_writes_after_recovery: false,
-            replay_afresh: false,
+            regressed: None,
         })
     }
 
@@ -250,20 +232,6 @@ impl MultiDatabase {
     }
 
     pub fn deferred_checkpoints(&self) -> bool { self.deferred_checkpoints }
-
-    /// Refuses the writer role after an operator recovery of the journal
-    /// until someone else acknowledges it. By default the writer
-    /// acknowledges the recovery itself, records it in the journal and
-    /// resumes.
-    pub fn with_hold_writes_after_recovery(mut self, hold: bool) -> Self {
-        self.hold_writes_after_recovery = hold;
-        self
-    }
-
-    /// The latest operator recovery recorded in the retained journal.
-    pub fn journal_recovery(&self) -> Option<JournalRecovery> {
-        self.committed.as_ref().and_then(|state| state.recovery)
-    }
 
     /// Writes checkpoint transaction state in CBOR instead of JSON. Enable
     /// only once every reader of the stream installs binary checkpoints.
@@ -438,113 +406,19 @@ impl MultiDatabase {
         }).await
     }
 
-    /// Seals the attempt's epoch. After an operator recovery the writer
-    /// acknowledges the recovery itself, unless it holds writes, and seals
-    /// above the recovery's fence. Returns `None` when a competing writer
-    /// holds the stream.
-    async fn seal_attempt(&mut self, mut attempt: Lease) -> Result<Option<(Lease, Lsn)>> {
-        let mut acknowledged = None;
-        loop {
-            match self.stream.seal(attempt.epoch).await {
-                Ok(end) => return Ok(Some((attempt, end))),
-                Err(JournalError::Recovered { head }) if !self.stream.immutable_history() && !self.hold_writes_after_recovery && acknowledged.is_none() => {
-                    tracing::error!(
-                        database = %self.options.database, code = "rtdb/journal-recovered", head = head.0,
-                        epoch = attempt.epoch.0,
-                        "An operator recovered the Multi journal after it lost two of its three voters. Commits acknowledged after the recovered head may be lost",
-                    );
-                    // Only the node that lifted the fence seals above it
-                    // at once; a node that lost the race competes as usual.
-                    acknowledged = match self.acknowledge_recovery_with_record(head).await? {
-                        Acknowledgement::Recorded(after) => Some(after),
-                        Acknowledgement::Elsewhere => Some(Lsn(u64::MAX)),
-                        Acknowledgement::Unsupported => {
-                            self.stream.acknowledge_recovery().await.map_err(journal_error)?;
-                            // A journal that records recoveries wrote its
-                            // entry after the recovered head.
-                            Some(self.stream.head().await?)
-                        }
-                    };
-                    self.replay_afresh = true;
-                }
-                Err(JournalError::Fenced { current }) => {
-                    // The recovery's fence stands above the epoch this node
-                    // chose before it saw the recovery. Seal once above it,
-                    // unless a writer already appended after the recovery
-                    // (and after its marker).
-                    if let Some(head) = acknowledged.take()
-                        && self.stream.head().await? == head
-                    {
-                        attempt = Lease { epoch: Epoch(next(Lsn(current.0))?.0), until: attempt.until };
-                        self.candidate = Some(attempt);
-                        continue;
-                    }
-                    self.candidate = None;
-                    self.note_competing_seal(current);
-                    return Ok(None);
-                }
-                Err(error) => return Err(journal_error(error)),
+    /// Seals the attempt's epoch. Returns `None` when a competing writer or
+    /// a keeper's seal holds the stream; the lease rule decides the takeover.
+    async fn seal_attempt(&mut self, attempt: Lease) -> Result<Option<(Lease, Lsn)>> {
+        match self.stream.seal(attempt.epoch).await {
+            Ok(end) => Ok(Some((attempt, end))),
+            Err(JournalError::Fenced { current }) => {
+                self.candidate = None;
+                self.note_competing_seal(current);
+                Ok(None)
             }
-        }
-    }
-
-    /// Acknowledges the operator recovery that left the journal at `head`
-    /// and records it in the same journal decision. The journal writes its
-    /// typed recovery entry right after the recovered head, under the
-    /// recovery's epoch, with this writer's `Recovered` record inside it as
-    /// the consumer's marker, and lifts exactly that fence. That entry is
-    /// the only record of a recovery: the writer never appends one of its
-    /// own, and replay reads the entry (`Stream::decode_recovery`). An older
-    /// journal appends the marker as an ordinary record instead. So
-    /// whichever node acknowledges also records, and a racing node's marker
-    /// is refused rather than written twice. Returns the journal head after
-    /// the acknowledgement, `Elsewhere` when another node or an
-    /// administrator lifted the fence (an administrator's acknowledgement
-    /// still leaves the journal's entry, without a marker), or `Unsupported`
-    /// when the journal has no recovery markers: the caller then only
-    /// acknowledges, and the error event, the counters and the followers'
-    /// rebuilds are what remain of the recovery.
-    async fn acknowledge_recovery_with_record(&mut self, head: Lsn) -> Result<Acknowledgement> {
-        let fence = match self.stream.recovery_fence().await {
-            Ok(Some(fence)) => fence,
-            Ok(None) => {
-                tracing::debug!(database = %self.options.database, head = head.0, "The journal recovery fence is already clear");
-                return Ok(Acknowledgement::Elsewhere);
-            }
-            Err(JournalError::Unsupported) => return Ok(Acknowledgement::Unsupported),
-            Err(error) => return Err(journal_error(error)),
-        };
-        if fence.head != head {
-            return Err(journal_error(JournalError::Recovered { head: fence.head }));
-        }
-        // Rebuild through the recovered head first, so the record is sealed
-        // under the key generation the recovered history ends with.
-        self.replay_afresh = true;
-        self.catch_up(fence.head).await?;
-        let at = next(fence.head)?;
-        let entry = Entry {
-            epoch: fence.epoch,
-            generation: self.state().generation,
-            record: Record::Recovered { head: fence.head.0, epoch: fence.epoch.0, time: (self.clock)().0 },
-        };
-        let marker = self.stream.encode(at, &entry).await?;
-        match self.stream.acknowledge_recovery_with_marker(fence, marker).await {
-            Ok(at) => {
-                RECOVERIES_ACKNOWLEDGED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                Ok(Acknowledgement::Recorded(at))
-            }
-            // Another node lifted this fence first, with its own marker or
-            // an administrator's acknowledgement; that stands.
-            Err(JournalError::Conflict { head: current }) => {
-                tracing::debug!(database = %self.options.database, head = head.0, epoch = fence.epoch.0,
-                    current_head = current.0, "The journal recovery fence changed before the marker was accepted");
-                Ok(Acknowledgement::Elsewhere)
-            }
-            Err(JournalError::Unsupported) => Ok(Acknowledgement::Unsupported),
             Err(error) => Err(journal_error(error)),
         }
     }
-
 
     fn note_competing_seal(&mut self, epoch: Epoch) {
         if self.competing_seal.is_none_or(|lease| epoch > lease.epoch) {
@@ -986,7 +860,6 @@ impl MultiDatabase {
             through: through.0,
             key_generation: generation,
             restore: false,
-            recovery_epoch: self.state().checkpoint_recovery_epoch(through),
         };
         self.install_checkpoint(lease, checkpoint, lease.until, store_history_floor).await?;
         timing.mark("install");
@@ -1339,20 +1212,12 @@ impl MultiDatabase {
 
     async fn catch_up(&mut self, end: Lsn) -> Result<()> {
         Box::pin(async move {
-        let previous = self.committed.take().filter(|_| !std::mem::take(&mut self.replay_afresh));
+        if let Some(regressed) = &self.regressed {
+            return Err(regressed.clone());
+        }
+        let previous = self.committed.take();
         let replayed = match Committed::read_through(&self.stream, self.store.as_ref(), end, previous).await {
             Ok(replayed) => replayed,
-            // Only an operator recovery shortens the journal below what this
-            // process replayed or replaces records it applied. Report the
-            // loss once, then rebuild from the recovered journal.
-            Err(lost @ (ReplayError::Shortened { .. } | ReplayError::Rewritten { .. })) if !self.stream.immutable_history() => {
-                let lost = lost.into_anomaly();
-                tracing::error!(database = %self.options.database, code = %lost.code,
-                    "{}; replaying the recovered journal from its floor", lost.message.as_deref().unwrap_or(""));
-                Committed::read_through(&self.stream, self.store.as_ref(), end, None)
-                    .await
-                    .map_err(|error| self.keep_replayed(error))?
-            }
             Err(error) => return Err(self.keep_replayed(error)),
         };
         self.install_committed(replayed);
@@ -1366,8 +1231,18 @@ impl MultiDatabase {
                 self.committed = resume.map(|resume| *resume);
                 error
             }
-            shortened => shortened.into_anomaly(),
+            ReplayError::Regressed(error) => self.fail_regressed(error),
         }
+    }
+
+    /// Records that the journal moved backwards, withdraws the writer and
+    /// returns the fault. The fault is sticky.
+    fn fail_regressed(&mut self, error: Anomaly) -> Anomaly {
+        tracing::error!(database = %self.options.database, code = %error.code,
+            "{}", error.message.as_deref().unwrap_or(""));
+        self.withdraw_writer();
+        self.regressed = Some(error.clone());
+        error
     }
 
     fn state(&self) -> &Committed {
