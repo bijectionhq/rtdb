@@ -5189,6 +5189,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_shaped_projection_the_kernel_declines_validates_its_batch_before_the_row_evaluator_reads_it() {
+        let memory = MemoryBudget::new(1 << 20);
+        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::Uri)]).unwrap();
+        let halved = Expr::binary(BinaryOp::Divide, schema.fields()[0].expression(), Expr::Literal(Value::I64(2)));
+        assert!(projection::shaped(&halved));
+        let uri = LogicalType::Scalar(ScalarType::Uri);
+        let uris = Column::Arrow {
+            array: Arc::new(StringArray::from(vec!["https://xtdb.com", "not a URI"])),
+            field: Arc::new(rtdb_columnar::to_field("uri", &uri).unwrap()), logical: Some(uri),
+        };
+        let batch = |numbers: Column| ColumnBatch::settled(vec![numbers, uris.duplicate()], 2, memory.reserve(0).unwrap()).unwrap();
+        let expected = uris.validate_readable_cell(1, &memory).unwrap_err();
+
+        let mut cursor = record_projection_cursor(batch(arrow(Arc::new(Int64Array::from(vec![4, 6])), ScalarType::I64)), schema.clone(), vec![halved.clone()], &memory);
+        cursor.scalar_fallbacks = Some(0);
+        let page = cursor.next_batch().await.unwrap().unwrap();
+        assert_eq!(cursor.scalar_fallbacks, Some(0));
+        assert_eq!((0..2).map(|row| page.columns[0].value(row).unwrap()).collect::<Vec<_>>(), [Value::I64(2), Value::I64(3)]);
+        drop((page, cursor));
+
+        let narrow = arrow(Arc::new(Int32Array::from(vec![4, 6])), ScalarType::I32);
+        let mut cursor = record_projection_cursor(batch(narrow), schema, vec![halved], &memory);
+        assert_eq!(cursor.next_batch().await.err().unwrap(), expected);
+    }
+
+    #[tokio::test]
     async fn bounded_text_cases_write_observed_arrow_results_in_branch_order() {
         let memory = MemoryBudget::new(1 << 22);
         let len = 256;
@@ -8818,7 +8844,8 @@ impl BatchCursor for BatchExpressions {
         tokio::task::consume_budget().await;
         let Some(batch) = poll_nested_batch(self.input.as_mut()).await? else { return Ok(None) };
         self.execution.context.check_cancelled()?;
-        if self.validate_input { batch.validate_readable(&self.execution.context)?; }
+        let mut validated = self.validate_input;
+        if validated { batch.validate_readable(&self.execution.context)?; }
         if self.clocked.is_none() { self.clocked = Some(read_clock(&self.expressions, &self.execution).await?); }
         if !self.functions_clocked {
             let clocked = self.clocked.as_deref().unwrap_or_default();
@@ -8975,6 +9002,12 @@ impl BatchCursor for BatchExpressions {
                     columns.push(column);
                     continue;
                 }
+            }
+            // The kernels read only layouts they check per batch, but the paths from here read cells the batch has not
+            // validated, so a shaped projection the kernels decline validates its batch as an unshaped one does.
+            if !validated {
+                batch.validate_readable(&self.execution.context)?;
+                validated = true;
             }
             let metadata = self.execution.scope()?;
             let invocation = self.execution.prepare_expression(expression, &self.schema, &metadata)?;
