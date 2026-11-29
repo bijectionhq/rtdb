@@ -192,6 +192,35 @@ class AggregateTest {
         }
     }
 
+    private fun decimalSum(
+        decimalType: ArrowType.Decimal, values: List<BigDecimal?>, groups: List<Int>, hasZeroRow: Boolean = false,
+    ): List<Any?> =
+        Vector.fromList(allocator, "values", maybe(scalar(decimalType)), values).use { valuesVec ->
+            Vector.fromList(allocator, "group-mapping", I32, groups).use { groupMapping ->
+                val inRel = RelationReader.from(listOf(valuesVec), values.size)
+                Sum("values", "sum", maybe(scalar(decimalType)), hasZeroRow).build(allocator, RelationReader.DUAL).use { agg ->
+                    agg.aggregate(inRel, groupMapping, RowMask.all(inRel.rowCount))
+                    agg.openFinishedVector().use { it.asList }
+                }
+            }
+        }
+
+    @Test
+    fun `decimal Sum of a group with only null values is null`() {
+        val decimalType = ArrowType.Decimal(10, 2, 128)
+
+        assertEquals(
+            listOf(null, BigDecimal("4.25"), null),
+            decimalSum(
+                decimalType,
+                listOf(null, BigDecimal("1.50"), null, null, BigDecimal("2.75"), null),
+                listOf(0, 1, 0, 1, 1, 2)
+            )
+        )
+
+        assertEquals(listOf(null), decimalSum(decimalType, emptyList(), emptyList(), hasZeroRow = true))
+    }
+
     @Test
     fun `Average calculates mean of decimal values`() {
         val decimalType = scalar(ArrowType.Decimal(10, 2, 128))
