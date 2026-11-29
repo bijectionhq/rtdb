@@ -105,10 +105,9 @@ impl Region {
 
     /// Writes `record` and its payload at `offset`, returning the placed record and the offset after it.
     pub fn append(&self, offset: u64, record: Record, payload: &[u8]) -> Result<(Placed, u64)> {
-        let mut bytes = record.encode();
-        let payload_offset = offset + bytes.len() as u64;
-        bytes.extend_from_slice(payload);
-        self.file.write_all_at(&bytes, offset).map_err(|error| Error::io(&self.path, error))?;
+        let header = record.encode();
+        let payload_offset = offset + header.len() as u64;
+        self.file.write_all_at(&header, offset).and_then(|()| self.file.write_all_at(payload, payload_offset)).map_err(|error| Error::io(&self.path, error))?;
         Ok((Placed { record, payload_offset }, payload_offset + payload.len() as u64))
     }
 
@@ -269,6 +268,36 @@ mod tests {
         let second = &regions[0].records[1];
         assert_eq!(regions[0].region.read(second.payload_offset, 20, 10, &second.record.checksums).unwrap(), Some(vec![2; 20]));
         assert_eq!(regions[0].region.read(second.payload_offset, 20, 10, &[0, 0]).unwrap(), None, "a block that fails its checksum reads as nothing");
+    }
+
+    #[test]
+    fn an_appended_record_reads_back_and_reopens_and_one_whose_payload_never_landed_reads_as_nothing() {
+        let directory = tempfile::tempdir().unwrap();
+        let key = ObjectKey::new("db/file").unwrap();
+        let region = Region::create(directory.path(), 1, Log::Probation, 10).unwrap();
+        let (first, second) = ((0..20u8).collect::<Vec<_>>(), (20..40u8).collect::<Vec<_>>());
+        let (placed, end) = region.append(HEADER, record(&key, 1, 0, &first), &first).unwrap();
+        assert_eq!(placed.payload_offset, HEADER + placed.record.header_len());
+        assert_eq!(end, placed.payload_offset + 20);
+        let (torn, torn_end) = region.append(end, record(&key, 2, 2, &second), &second).unwrap();
+        assert_eq!(region.read(placed.payload_offset, 20, 10, &placed.record.checksums).unwrap(), Some(first.clone()));
+        assert_eq!(region.read(torn.payload_offset, 20, 10, &torn.record.checksums).unwrap(), Some(second));
+        drop(region);
+
+        let path = Region::path(directory.path(), 1);
+        let file = OpenOptions::new().write(true).open(&path).unwrap();
+        file.write_all_at(&[0; 20], torn.payload_offset).unwrap();
+        let reopened = Region::reopen_all(directory.path(), 10).unwrap();
+        let records = &reopened[0].records;
+        assert_eq!(records.iter().map(|placed| placed.record.seq).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(reopened[0].region.read(records[0].payload_offset, 20, 10, &records[0].record.checksums).unwrap(), Some(first));
+        assert_eq!(reopened[0].region.read(records[1].payload_offset, 20, 10, &records[1].record.checksums).unwrap(), None,
+            "a header without its payload fails its block checksums");
+        drop(reopened);
+
+        file.set_len(torn_end - 20).unwrap();
+        let reopened = Region::reopen_all(directory.path(), 10).unwrap();
+        assert_eq!(reopened[0].records.iter().map(|placed| placed.record.seq).collect::<Vec<_>>(), [1], "a header past which the file ends is dropped");
     }
 
     #[test]
