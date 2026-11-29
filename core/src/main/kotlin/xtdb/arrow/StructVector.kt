@@ -161,7 +161,10 @@ class StructVector private constructor(
     }
 
     internal fun canCopyObjectValueTo(dest: StructVector, idx: Int): Boolean =
-        nullable == dest.nullable && childFields == dest.childFields &&
+        canCopyObjectValueTo(dest, idx, childFields)
+
+    private fun canCopyObjectValueTo(dest: StructVector, idx: Int, srcChildFields: List<Field>): Boolean =
+        nullable == dest.nullable && srcChildFields == dest.childFields &&
             dest.isAtRowBoundary() && canCopyObjectChildrenTo(dest, idx)
 
     private fun isAtRowBoundary(): Boolean =
@@ -207,9 +210,20 @@ class StructVector private constructor(
         }
         override fun readObject(keyFn: IKeyFn<*>) = getObject(pos, keyFn)
 
+        private val srcChildFields by lazy(LazyThreadSafetyMode.NONE) { this@StructVector.childFields }
+        private var copierDest: StructVector? = null
+        private var cachedCopier: RowCopier? = null
+
         override fun copyIdentityTo(dest: VectorWriter): Boolean {
-            if (dest !is StructVector || !canCopyObjectValueTo(dest, pos)) return false
-            this@StructVector.rowCopier(dest).copyRow(pos)
+            if (dest !is StructVector || !canCopyObjectValueTo(dest, pos, srcChildFields)) return false
+
+            // A copier captures the destination's child vectors and their validity buffers.
+            // Replacing a child, or making one nullable, changes the destination's child fields,
+            // so the check above refuses before a stale copier is reused.
+            val copier = cachedCopier.takeIf { copierDest === dest }
+                ?: this@StructVector.rowCopier(dest).also { copierDest = dest; cachedCopier = it }
+
+            copier.copyRow(pos)
             return true
         }
     }

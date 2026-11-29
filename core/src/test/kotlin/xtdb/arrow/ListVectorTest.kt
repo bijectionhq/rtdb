@@ -8,6 +8,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import xtdb.arrow.VectorType.Companion.listTypeOf
+import xtdb.arrow.VectorType.Companion.maybe
+import xtdb.arrow.VectorType.Companion.structOf
 import xtdb.arrow.VectorType.Companion.ofType
 import xtdb.arrow.VectorType.Companion.fromLegs
 
@@ -38,6 +40,35 @@ class ListVectorTest {
             }
 
             assertEquals(listOf(listOf(1, 2), listOf(3)), listVec.asList, "the vector it was taken from is unchanged")
+        }
+    }
+
+    @Test
+    fun `list of struct elements copies each element across a mid-stream child promotion`() {
+        val type = listTypeOf(structOf("k" to VectorType.I64, "n" to maybe(VectorType.UTF8)))
+        val longRows = listOf(
+            listOf(mapOf("k" to 1L, "n" to "a"), mapOf("k" to 2L)),
+            listOf(mapOf("k" to 3L), mapOf("k" to 4L, "n" to "d")),
+            listOf(mapOf("k" to 5L, "n" to "e"), mapOf("k" to 6L)),
+        )
+        val stringRow = listOf(mapOf("k" to "x"), mapOf("k" to "y", "n" to "z"))
+
+        Vector.open(allocator, "src", type).use { src ->
+            longRows.forEach { src.writeObject(it) }
+
+            Vector.open(allocator, "dst", type).use { dst ->
+                val reader = src.valueReader()
+
+                reader.pos = 0
+                dst.writeValue(reader)
+                reader.pos = 1
+                dst.writeValue(reader)
+                dst.writeObject(stringRow)
+                reader.pos = 2
+                dst.writeValue(reader)
+
+                assertEquals(listOf(longRows[0], longRows[1], stringRow, longRows[2]), dst.asList)
+            }
         }
     }
 

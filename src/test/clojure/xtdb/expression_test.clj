@@ -503,6 +503,22 @@
       (t/is (thrown-with-msg? DecoderException #"Odd number of characters"
                              (run-projection rel form))))))
 
+(t/deftest lists-of-structs-through-case-and-coalesce-copy-every-element
+  (with-open [rel (tu/open-rel [{:p true, :items [{:k 1, :n "a"} {:k 2, :n nil} {:k 3, :n "c"}], :other nil}
+                                {:p true, :items [{:k 4, :n nil} {:k 5, :n "e"}], :other [{:k "x", :n "y"}]}
+                                {:p false, :items nil, :other [{:k "z", :n nil}]}
+                                {:p true, :items [{:k 6, :n "f"}], :other nil}])]
+    (t/is (= [[{:k 1, :n "a"} {:k 2} {:k 3, :n "c"}]
+              [{:k 4} {:k 5, :n "e"}]
+              nil
+              [{:k 6, :n "f"}]]
+             (:res (run-projection rel '(case p true items)))))
+    (t/is (= [[{:k 1, :n "a"} {:k 2} {:k 3, :n "c"}]
+              [{:k 4} {:k 5, :n "e"}]
+              [{:k "z"}]
+              [{:k 6, :n "f"}]]
+             (:res (run-projection rel '(coalesce items other)))))))
+
 (t/deftest coalesce-projection-writer-requires-a-plain-byte-result
   (let [opts {:var-types {'a #xt/type [:? :utf8], 'b #xt/type [:? :utf8]}, :projection? true}
         direct? (fn [form]
