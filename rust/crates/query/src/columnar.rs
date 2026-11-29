@@ -5346,6 +5346,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_text_timestamp_literal_filters_a_zoned_column_without_the_row_evaluator() {
+        let memory = MemoryBudget::new(1 << 22);
+        let zone = Some("UTC".to_owned());
+        let input = field(0, ScalarType::Timestamp { unit: rtdb_types::TimeUnit::Microsecond, timezone: zone.clone() });
+        let schema = Schema::new(vec![input.clone()]).unwrap();
+        let at = 1_578_528_000_000_000_i64;
+        let array = arrow_array::TimestampMicrosecondArray::from(vec![Some(at - 1), Some(at), None, Some(at + 1)]).with_timezone("UTC");
+        let column = Column::Arrow {
+            array: Arc::new(array), field: Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap()),
+            logical: Some(input.data_type.clone()),
+        };
+        let batch = ColumnBatch::settled(vec![column], 4, memory.reserve(4096).unwrap()).unwrap();
+        let predicate = Expr::binary(BinaryOp::GtEq, input.expression(), Expr::Literal(Value::Utf8("2020-01-09T00:00:00Z".into())));
+        let mut filter = BatchFilter::new(Box::new(RecordProjectionInput(Some(batch))), schema, predicate, record_projection_execution(&memory));
+        filter.scalar_fallbacks = Some(0);
+        let page = filter.next_batch().await.unwrap().unwrap();
+        assert_eq!(filter.scalar_fallbacks, Some(0));
+        let timestamp = |value| Value::Timestamp { value, unit: rtdb_types::TimeUnit::Microsecond, timezone: zone.clone() };
+        assert_eq!((0..page.len).map(|row| page.columns[0].value(row).unwrap()).collect::<Vec<_>>(), [timestamp(at), timestamp(at + 1)]);
+    }
+
+    #[tokio::test]
     async fn dynamic_list_subscripts_keep_child_positions_and_check_only_reached_sql_indices() {
         let memory = MemoryBudget::new(1 << 22);
         for (scalar, winner) in [

@@ -693,10 +693,21 @@ fn strict_args_settle(arguments: &[&Node]) -> bool {
     true
 }
 
-/// Whether the row evaluator coerces a UTF-8 string literal against a temporal operand using the session timezone.
-fn literal_temporal_coercion(expr: &Expr, other_kinds: &[predicate::CellKind]) -> bool {
-    matches!(expr, Expr::Literal(Value::Utf8(_)))
-        && other_kinds.iter().any(|kind| matches!(kind, predicate::CellKind::Micros(_)))
+/// The operand bound for `expr`, with a text literal compared with timestamp cells cast as the row evaluator casts it
+/// at each non-null cell: to that cell's type.
+/// A cast to a zoned timestamp reads neither the session zone nor the zone label, so where the other side's cells are
+/// zoned microseconds of one zone the literal is cast once here; `None` leaves any other such literal, and one whose
+/// cast fails, to the row evaluator.
+fn temporal_literal(
+    expr: &Expr, operand: (Node, Vec<predicate::CellKind>), other_kinds: &[predicate::CellKind],
+) -> Option<(Node, Vec<predicate::CellKind>)> {
+    let Expr::Literal(literal @ Value::Utf8(_)) = expr else { return Some(operand) };
+    if !other_kinds.iter().any(|kind| matches!(kind, predicate::CellKind::Micros(_))) { return Some(operand); }
+    let [predicate::CellKind::Micros(Some(zone))] = other_kinds else { return None };
+    let declared = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some(zone.clone()) });
+    let cast = rtdb_expr::cast(literal, &declared, "UTC").ok()?;
+    let kinds = predicate::value_cell_kind(&cast, false)?.into_iter().collect();
+    Some((Node { kind: Kind::Literal(cast), declared }, kinds))
 }
 
 impl Node {
@@ -952,10 +963,11 @@ impl Node {
                 Self::bind_arithmetic(*op, left, right, &declared, &result_ty, schema, params)?,
             Expr::Binary { op: op @ (BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq), left, right } => {
                 let allow_half = half_comparison(left, right);
-                let (left_node, left_kinds) = Self::bind_operand_at(left, schema, params, allow_half)?;
-                let (right_node, right_kinds) = Self::bind_operand_at(right, schema, params, allow_half)?;
+                let left_operand = Self::bind_operand_at(left, schema, params, allow_half)?;
+                let right_operand = Self::bind_operand_at(right, schema, params, allow_half)?;
+                let (left_node, left_kinds) = temporal_literal(left, left_operand, &right_operand.1)?;
+                let (right_node, right_kinds) = temporal_literal(right, right_operand, &left_kinds)?;
                 if !strict_args_settle(&[&left_node, &right_node]) { return None; }
-                if literal_temporal_coercion(left, &right_kinds) || literal_temporal_coercion(right, &left_kinds) { return None; }
                 if !predicate::all_orderable(&left_kinds, &right_kinds) { return None; }
                 let ty = if left_kinds.is_empty() || right_kinds.is_empty() {
                     if !declared.nullable() { return None; }
@@ -1067,9 +1079,8 @@ impl Node {
             }
             Expr::Between { operand, low, high, symmetric: false } => {
                 let (operand_node, operand_kinds) = Self::bind_operand(operand, schema, params)?;
-                let (low_node, low_kinds) = Self::bind_operand(low, schema, params)?;
-                let (high_node, high_kinds) = Self::bind_operand(high, schema, params)?;
-                if literal_temporal_coercion(low, &operand_kinds) || literal_temporal_coercion(high, &operand_kinds) { return None; }
+                let (low_node, low_kinds) = temporal_literal(low, Self::bind_operand(low, schema, params)?, &operand_kinds)?;
+                let (high_node, high_kinds) = temporal_literal(high, Self::bind_operand(high, schema, params)?, &operand_kinds)?;
                 if !predicate::all_orderable(&operand_kinds, &low_kinds) || !predicate::all_orderable(&operand_kinds, &high_kinds) { return None; }
                 let ty = if operand_kinds.is_empty() || (low_kinds.is_empty() && high_kinds.is_empty()) {
                     if !declared.nullable() { return None; }
@@ -3085,7 +3096,8 @@ mod tests {
             Expr::binary(BinaryOp::Eq, date_f.expression(), Expr::Literal(Value::DateDay(0))),
             Expr::binary(BinaryOp::Lt, i64_f.expression(), text_f.expression()),
             Expr::binary(BinaryOp::Lt, utc_f.expression(), local_f.expression()),
-            Expr::binary(BinaryOp::Eq, utc_f.expression(), Expr::Literal(Value::Utf8("2020-01-01T00:00:00Z".into()))),
+            Expr::binary(BinaryOp::Eq, local_f.expression(), Expr::Literal(Value::Utf8("2020-01-01T00:00:00Z".into()))),
+            Expr::binary(BinaryOp::Eq, utc_f.expression(), Expr::Literal(Value::Utf8("2020-01-01T00:00:00".into()))),
             Expr::binary(BinaryOp::Eq, i64_f.expression(), Expr::Parameter { index: 0, data_type: LogicalType::Nothing }),
             Expr::Call { name: "===".into(), args: vec![text_f.expression(), uuid_f.expression()], return_type: LogicalType::Scalar(ScalarType::Bool) },
             Expr::Call { name: "===".into(), args: vec![i64_f.expression(), utc_f.expression()], return_type: LogicalType::Scalar(ScalarType::Bool) },
@@ -3160,6 +3172,66 @@ mod tests {
         let compiled = Predicate::bind(&ree_pred, &ree_schema).expect("RunEndEncoded predicate binds at plan time");
         let actual = compiled.truth(&ree_batch, rtdb_expr::Parameters::Values(&[])).unwrap().expect("RunEndEncoded predicate evaluates in place");
         assert_eq!(actual, evaluated_truths(&ree_pred, &ree_schema, &ree_batch).unwrap());
+    }
+
+    #[test]
+    fn text_literals_compared_with_zoned_timestamps_are_cast_once_and_agree_with_the_evaluator() {
+        let memory = MemoryBudget::new(1 << 20);
+        let at = 1_578_528_000_000_000_i64;
+        let timestamps = |id: u32, zone: Option<&str>| Field {
+            id: ColumnId(id), name: format!("c{id}"), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: zone.map(str::to_owned) }).maybe(),
+        };
+        let (utc, london, local) = (timestamps(0, UTC), timestamps(1, Some("Europe/London")), timestamps(2, None));
+        let cells = vec![Some(at - 1), Some(at), Some(at + 1), None, Some(at + 3_600_000_000), Some(-1)];
+        let (schema, batch) = arrow_batch(vec![
+            (utc.clone(), Arc::new(TimestampMicrosecondArray::from(cells.clone()).with_timezone("UTC")) as ArrayRef),
+            (london.clone(), Arc::new(TimestampMicrosecondArray::from(cells.clone()).with_timezone("Europe/London"))),
+            (local.clone(), Arc::new(TimestampMicrosecondArray::from(cells))),
+        ], &memory);
+        let text = |text: &str| Expr::Literal(Value::Utf8(text.into()));
+        let truths = |expr: &Expr| {
+            let compiled = Predicate::bind(expr, &schema).unwrap_or_else(|| panic!("{expr:?} binds at plan time"));
+            let actual = compiled.truth(&batch, rtdb_expr::Parameters::Values(&[])).unwrap().unwrap_or_else(|| panic!("{expr:?} is a kernel"));
+            assert_eq!(actual, evaluated_truths(expr, &schema, &batch).unwrap(), "{expr:?}");
+            actual
+        };
+
+        let literals = ["2020-01-09T00:00:00Z", "2020-01-09T01:00:00+01:00", "2020-01-09T00:00:00.000000999Z", "1969-12-31T23:59:59.9999995Z", "infinity"];
+        for column in [&utc, &london] {
+            for literal in literals {
+                for op in [BinaryOp::Eq, BinaryOp::NotEq, BinaryOp::Lt, BinaryOp::LtEq, BinaryOp::Gt, BinaryOp::GtEq] {
+                    truths(&Expr::binary(op, column.expression(), text(literal)));
+                    truths(&Expr::binary(op, text(literal), column.expression()));
+                }
+            }
+            let between = Expr::Between {
+                operand: Box::new(column.expression()), low: Box::new(text("2020-01-09T00:00:00Z")),
+                high: Box::new(text("2020-01-09T02:00:00+01:00")), symmetric: false,
+            };
+            assert_eq!(truths(&between), [Some(false), Some(true), Some(true), None, Some(true), Some(false)]);
+            let condition = Expr::Unary { op: UnaryOp::IsTrue, expr: Box::new(Expr::binary(BinaryOp::Lt, column.expression(), text("2020-01-09T00:00:00Z"))) };
+            let case = Expr::Case { branches: vec![(condition, Expr::Literal(Value::I64(1)))], otherwise: Box::new(Expr::Literal(Value::I64(0))) };
+            agrees_with_the_evaluator(&case, &schema, &batch, &memory);
+        }
+        // A literal finer than a microsecond is truncated toward the earlier tick, as the evaluator's cast truncates it.
+        assert_eq!(truths(&Expr::binary(BinaryOp::Eq, utc.expression(), text("2020-01-09T00:00:00.000000999Z"))),
+            [Some(false), Some(true), Some(false), None, Some(false), Some(false)]);
+        assert_eq!(truths(&Expr::binary(BinaryOp::Eq, utc.expression(), text("1969-12-31T23:59:59.9999995Z"))),
+            [Some(false), Some(false), Some(false), None, Some(false), Some(true)]);
+
+        for declined in [
+            Expr::binary(BinaryOp::Eq, utc.expression(), text("not a timestamp")),
+            Expr::binary(BinaryOp::Lt, utc.expression(), text("2020-01-09T00:00:00")),
+            Expr::binary(BinaryOp::Lt, local.expression(), text("2020-01-09T00:00:00Z")),
+            Expr::binary(BinaryOp::Lt, local.expression(), text("2020-01-09T00:00:00")),
+            Expr::Between {
+                operand: Box::new(utc.expression()), low: Box::new(text("2020-01-09T00:00:00Z")), high: Box::new(text("tomorrow")), symmetric: false,
+            },
+        ] {
+            assert!(Predicate::bind(&declined, &schema).is_none(), "{declined:?} stays with the row evaluator");
+        }
+        assert!(evaluated_truths(&Expr::binary(BinaryOp::Eq, utc.expression(), text("not a timestamp")), &schema, &batch).is_err());
     }
 
     /// A batch of nullable Arrow columns, each named and typed as its schema field.
