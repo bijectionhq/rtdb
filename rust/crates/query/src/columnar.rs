@@ -6399,6 +6399,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sql_concat_and_str_render_integer_and_boolean_cells_into_arrow_text() {
+        let memory = MemoryBudget::new(1 << 20);
+        let schema = Schema::new(vec![
+            field(0, ScalarType::Utf8), field(1, ScalarType::I64), field(2, ScalarType::Bool), field(3, ScalarType::I32),
+        ]).unwrap();
+        let columns: [ArrayRef; 4] = [
+            Arc::new(StringArray::from(vec![Some("a"), None, Some(""), Some("é")])),
+            Arc::new(Int64Array::from(vec![Some(i64::MIN), Some(-7), None, Some(42)])),
+            Arc::new(BooleanArray::from(vec![Some(true), Some(false), Some(true), None])),
+            Arc::new(Int32Array::from(vec![Some(i32::MIN), None, Some(0), Some(i32::MAX)])),
+        ];
+        let columns = columns.into_iter().zip(schema.fields()).map(|(array, field)| Column::Arrow {
+            array,
+            field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
+            logical: Some(field.data_type.clone()),
+        }).collect();
+        let batch = ColumnBatch::settled(columns, 4, memory.reserve(4096).unwrap()).unwrap();
+        let [text, int, boolean, narrow] = [0, 1, 2, 3].map(|index| schema.fields()[index].expression());
+        let call = |name: &str, args: Vec<Expr>| Expr::Call {
+            name: name.into(), return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(), args,
+        };
+        let sql_concat_part = |expr| Expr::Coalesce(vec![call("str", vec![expr]), Expr::Literal(Value::Utf8(String::new()))]);
+        let expressions = vec![
+            call("concat", vec![
+                sql_concat_part(Expr::Literal(Value::Utf8("cpu_".into()))), sql_concat_part(int.clone()), sql_concat_part(text.clone()),
+            ]),
+            call("concat", vec![
+                sql_concat_part(text), sql_concat_part(int.clone()), sql_concat_part(boolean.clone()),
+                sql_concat_part(Expr::Literal(Value::Null)), sql_concat_part(narrow),
+                sql_concat_part(Expr::Literal(Value::Bool(false))), sql_concat_part(Expr::Literal(Value::I64(-1))),
+            ]),
+            call("str", vec![int.clone()]),
+            call("str", vec![boolean]),
+            sql_concat_part(int),
+        ];
+        let mut cursor = record_projection_cursor(batch, schema, expressions, &memory);
+        cursor.scalar_fallbacks = Some(0);
+        let page = cursor.next_batch().await.unwrap().unwrap();
+        let min = i64::MIN.to_string();
+        let expected = [
+            [format!("cpu_{min}a"), "cpu_-7".into(), "cpu_".into(), "cpu_42é".into()],
+            [format!("a{min}true{}false-1", i32::MIN), "-7falsefalse-1".into(), "true0false-1".into(), format!("é42{}false-1", i32::MAX)],
+            [min.clone(), "-7".into(), String::new(), "42".into()],
+            ["true".into(), "false".into(), "true".into(), String::new()],
+            [min, "-7".into(), String::new(), "42".into()],
+        ];
+        assert_eq!(page.columns.len(), expected.len());
+        for (column, expected) in page.columns.iter().zip(expected) {
+            let Column::Arrow { array, field, .. } = column else { panic!("Expected packed text"); };
+            let values = array.as_any().downcast_ref::<StringArray>().unwrap();
+            assert_eq!(values.iter().collect::<Vec<_>>(), expected.iter().map(|text| Some(text.as_str())).collect::<Vec<_>>());
+            assert!(!field.is_nullable());
+        }
+        assert_eq!(cursor.scalar_fallbacks, Some(0));
+        drop((page, cursor));
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
     async fn quote_ident_writes_keywords_and_escaped_quotes_from_plain_arrow_text() {
         let memory = MemoryBudget::new(1 << 20);
         let input = field(0, ScalarType::Utf8);

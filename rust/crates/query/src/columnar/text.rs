@@ -1,7 +1,7 @@
 use std::{fmt::Write, mem::size_of, sync::Arc};
 
 use arrow_array::{
-    Array, NullArray, StringArray,
+    Array, BooleanArray, NullArray, StringArray,
     builder::{ArrayBuilder, ListBuilder, StringBuilder},
 };
 use arrow_schema::DataType;
@@ -51,6 +51,101 @@ impl<'a> Input<'a, &'a str> {
     }
 }
 
+/// A `str` operand: text read in place, or an integer or Boolean rendered per row as `render::text` spells it.
+enum TextPart<'a> {
+    Text(TextInput<'a>),
+    Signed(SignedInput<'a>),
+    Bool(Input<'a, bool>),
+}
+
+impl<'a> TextPart<'a> {
+    fn bind(
+        expr: &'a Expr,
+        schema: &Schema,
+        batch: &'a ColumnBatch,
+        execution: &'a Execution,
+    ) -> Option<Self> {
+        if let Some(text) = TextInput::bind_text(expr, schema, batch, execution) {
+            return Some(Self::Text(text));
+        }
+        if let Some(signed) = SignedInput::bind_signed(expr, schema, batch, execution) {
+            return Some(Self::Signed(signed));
+        }
+        Input::bind(
+            expr,
+            schema,
+            batch,
+            execution,
+            |logical| plain_scalar(logical) == Some(&ScalarType::Bool),
+            |expr| match expr {
+                Expr::Literal(Value::Bool(value)) => Some(*value),
+                _ => None,
+            },
+        )
+        .map(Self::Bool)
+    }
+
+    fn part(&self, row: usize) -> Option<Option<Part<'a>>> {
+        Some(match self {
+            Self::Text(input) => input.text(row)?.map(Part::Text),
+            Self::Signed(input) => input
+                .signed(row)?
+                .map(|value| Part::Integer(Digits::new(value))),
+            Self::Bool(input) => input
+                .read(row, |cell| {
+                    let array = cell.array.as_any().downcast_ref::<BooleanArray>()?;
+                    Some(array.is_valid(cell.row).then(|| array.value(cell.row)))
+                })?
+                .map(|value| Part::Text(if value { "true" } else { "false" })),
+        })
+    }
+}
+
+enum Part<'a> {
+    Text(&'a str),
+    Integer(Digits),
+}
+
+impl Part<'_> {
+    fn as_str(&self) -> &str {
+        match self {
+            Self::Text(text) => text,
+            Self::Integer(digits) => digits.as_str(),
+        }
+    }
+}
+
+/// The decimal spelling of an `i64`, byte-identical with its `to_string`.
+struct Digits {
+    bytes: [u8; 20],
+    start: usize,
+}
+
+impl Digits {
+    fn new(value: i64) -> Self {
+        let mut bytes = [0; 20];
+        let mut start = bytes.len();
+        let mut rest = value.unsigned_abs();
+        loop {
+            start -= 1;
+            bytes[start] = b'0' + (rest % 10) as u8;
+            rest /= 10;
+            if rest == 0 {
+                break;
+            }
+        }
+        if value < 0 {
+            start -= 1;
+            bytes[start] = b'-';
+        }
+        Self { bytes, start }
+    }
+
+    fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.bytes[self.start..]).expect("Decimal digits are ASCII")
+    }
+}
+
 enum Spans<'a> {
     Slice(&'a str),
     QuotedIdentifier(&'a str),
@@ -62,7 +157,7 @@ enum Spans<'a> {
     },
     Reverse(&'a str),
     Join {
-        inputs: &'a [TextInput<'a>],
+        inputs: &'a [TextPart<'a>],
         row: usize,
     },
 }
@@ -85,7 +180,7 @@ impl Spans<'_> {
                 replacement,
             } => literal_replace_length(source, target, replacement).ok(),
             Self::Join { inputs, row } => inputs.iter().try_fold(0usize, |len, input| {
-                len.checked_add(input.text(row)?.unwrap_or_default().len())
+                len.checked_add(input.part(row)?.map_or(0, |part| part.as_str().len()))
             }),
         }
     }
@@ -135,7 +230,9 @@ impl Spans<'_> {
             }
             Self::Join { inputs, row } => {
                 for input in inputs {
-                    write(builder, input.text(row)?.unwrap_or_default());
+                    if let Some(part) = input.part(row)? {
+                        write(builder, part.as_str());
+                    }
                 }
             }
         }
@@ -320,13 +417,12 @@ fn concatenate<'a>(
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let bytes = args
         .len()
-        .checked_mul(size_of::<TextInput<'_>>())
+        .checked_mul(size_of::<TextPart<'_>>())
         .ok_or_else(size_error)?;
     let _inputs = execution.context.memory.reserve(bytes)?;
     let mut inputs = Vec::with_capacity(args.len());
     for arg in args {
-        let Some(arg) =
-            input(arg).and_then(|arg| TextInput::bind_text(arg, schema, batch, execution))
+        let Some(arg) = input(arg).and_then(|arg| TextPart::bind(arg, schema, batch, execution))
         else {
             return Ok(None);
         };
