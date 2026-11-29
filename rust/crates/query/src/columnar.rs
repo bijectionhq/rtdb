@@ -7422,6 +7422,12 @@ mod tests {
         let record = array.as_any().downcast_ref::<StructArray>().unwrap();
         let wide = record.column_by_name("wide").unwrap().as_any().downcast_ref::<Int64Array>().unwrap();
         assert_eq!(wide.iter().collect::<Vec<_>>(), [Some(1), None, Some(i64::from(i32::MAX))]);
+
+        let [narrow, host] = [0, 1].map(|index| schema.fields()[index].expression());
+        let computed = Expr::binary(BinaryOp::Subtract, narrow, Expr::Literal(Value::I32(1)));
+        let wide = Expr::Cast { expr: Box::new(computed), target: CastTarget::fixed(LogicalType::Scalar(ScalarType::I64)) };
+        let expression = Expr::Struct(vec![("wide".into(), wide), ("host".into(), host)]);
+        assert_columnar_record(&expression, &schema, batch, &memory).await;
     }
 
     #[tokio::test]
@@ -9431,7 +9437,9 @@ pub(crate) mod projection {
             }
             Expr::Struct(_) => try_record(expr, schema, batch, parameters, context),
             Expr::Cast { expr: inner, target: CastTarget::Fixed(target) } => {
-                if let Some((column, owner)) = record_input(inner, schema, batch, parameters, context)?
+                let leaf = matches!(inner.as_ref(), Expr::Column { .. } | Expr::Field { .. } | Expr::Literal(_));
+                if (leaf || same_scalar(&inner.data_type(), target))
+                    && let Some((column, owner)) = record_input(inner, schema, batch, parameters, context)?
                     && identity_cast(&column, target)
                 {
                     return Ok(Some((column, owner)));
@@ -9785,6 +9793,11 @@ pub(crate) mod projection {
             Expr::RowCopy(fields) => row_copy(fields, schema, batch),
             _ => Ok(None),
         }
+    }
+
+    fn same_scalar(declared: &LogicalType, target: &LogicalType) -> bool {
+        let strip = |ty: &LogicalType| match ty.unencoded() { LogicalType::Maybe(inner) => *inner, ty => ty };
+        strip(declared) == strip(target)
     }
 
     fn identity_cast(column: &Column, target: &LogicalType) -> bool {
