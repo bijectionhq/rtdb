@@ -101,7 +101,7 @@ class DecimalVector private constructor(
     }
 
     internal fun acceptsValue(src: DecimalVector, idx: Int): Boolean =
-        arrowType == src.arrowType && precision >= 1 && fitsPrecision(src, idx)
+        scale == src.scale && bitWidth == src.bitWidth && precision >= 1 && fitsPrecision(src, idx)
 
     internal fun tryCopyValue(src: DecimalVector, idx: Int): Boolean {
         if (!acceptsValue(src, idx)) return false

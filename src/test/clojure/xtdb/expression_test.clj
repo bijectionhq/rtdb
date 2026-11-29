@@ -2513,6 +2513,39 @@
           (t/is (= "invalid writeObject" (ex-message error)) (pr-str form))
           (t/is (= {:target "DecimalVector", :obj -1000.00M} (ex-data error)) (pr-str form)))))))
 
+(t/deftest decimal-cast-that-keeps-its-scale-copies-from-the-reached-reader
+  (with-open [rel (vr/rel-reader [(tu/open-vec "a" #xt/type [:? :decimal 5 2 128] [-99.99M nil 99.99M 1.00M])])]
+    (let [^DecimalVector a (.vectorFor rel "a")
+          project (fn [form]
+                    (let [{:keys [res res-type]} (run-projection rel form)]
+                      [(mapv #(some-> % str) res) res-type]))
+          widened '(cast a #xt/type [:decimal 64 9 256] {:precision 10, :scale 2})
+          narrowed '(cast a #xt/type [:decimal 64 9 256] {:precision 4, :scale 2})
+          rescaled '(cast a #xt/type [:decimal 64 9 256] {:precision 10, :scale 3})
+          wider-layout '(cast a #xt/type [:decimal 64 9 256] {:precision 40, :scale 2})]
+      (t/is (= [["-99.99" nil "99.99" "1.00"] #xt/type [:? :decimal 10 2 128]] (project widened)))
+      (t/is (= [["-99.99" nil "99.99" "1.00"] #xt/type [:? :decimal 4 2 128]] (project narrowed)))
+      (t/is (= [["-99.990" nil "99.990" "1.000"] #xt/type [:? :decimal 10 3 128]] (project rescaled)))
+      (t/is (= [["-99.99" nil "99.99" "1.00"] #xt/type [:? :decimal 40 2 256]] (project wider-layout)))
+
+      (t/are [form writes] (= writes (projection-row-writes form (rel-var-types rel)))
+        widened #{'.writeValue0}
+        narrowed #{'.writeValue0}
+        rescaled #{'.writeObject}
+        wider-layout #{'.writeObject})
+
+      (.setBigDecimal a 0 -100000.00M)
+      (t/is (= [["-100000.00" nil "99.99" "1.00"] #xt/type [:? :decimal 10 2 128]] (project widened))
+            "a coefficient beyond the source precision still fits the target's")
+
+      (.setBigDecimal a 0 -99.99M)
+      (.setBigDecimal a 2 -100.00M)
+      (.setBigDecimal a 3 100.00M)
+      (let [error (try (run-projection rel narrowed)
+                       (catch IllegalStateException e e))]
+        (t/is (= "invalid writeObject" (ex-message error)))
+        (t/is (= {:target "DecimalVector", :obj -100.00M} (ex-data error)))))))
+
 (t/deftest indexing-a-column-of-empty-lists-yields-null-5948
   (with-open [rel (tu/open-rel {:xs [[] []]})]
     (t/are [form] (= [nil nil] (:res (run-projection rel form)))

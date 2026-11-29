@@ -122,6 +122,40 @@ class DecimalVectorTest {
     }
 
     @Test
+    fun `identity copies across precisions check the destination's signed bounds`() {
+        val inRange = listOf(BigDecimal("-99.99"), BigDecimal("99.99"), BigDecimal("0.00"))
+        val outside = listOf(BigDecimal("-100.00"), BigDecimal("100.00"), BigDecimal("1000.00"))
+        DecimalVector(allocator, "src", false, ArrowType.Decimal(5, 2, 32)).use { src ->
+            inRange.forEach(src::writeObject)
+            outside.forEachIndexed { i, v -> src.setBigDecimal(inRange.size + i, v) }
+
+            DecimalVector(allocator, "narrower", false, ArrowType.Decimal(4, 2, 32)).use { dst ->
+                val reader = src.valueReader()
+                repeat(inRange.size) { assertTrue(reader.next().copyIdentityTo(dst)) }
+                for (invalid in outside) {
+                    reader.next()
+                    assertFalse(reader.copyIdentityTo(dst))
+                    assertEquals(invalid, assertThrows<InvalidWriteObjectException> { dst.writeValue(reader) }.obj)
+                }
+                assertEquals(inRange, dst.asList)
+            }
+
+            DecimalVector(allocator, "wider", false, ArrowType.Decimal(9, 2, 32)).use { dst ->
+                val reader = src.valueReader()
+                repeat(src.valueCount) { assertTrue(reader.next().copyIdentityTo(dst)) }
+                assertEquals(inRange + outside, dst.asList)
+            }
+
+            DecimalVector(allocator, "other-width", false, ArrowType.Decimal(5, 2, 64)).use { dst ->
+                val reader = src.valueReader()
+                assertFalse(reader.next().copyIdentityTo(dst))
+                dst.writeValue(reader)
+                assertEquals(listOf(BigDecimal("-99.99")), dst.asList)
+            }
+        }
+    }
+
+    @Test
     fun `decimal identity writes follow selected dense union offsets`() {
         val type = ArrowType.Decimal(5, 2, 32)
         val unionType = VectorType.fromLegs(VectorType.Scalar(type), VectorType.I64)

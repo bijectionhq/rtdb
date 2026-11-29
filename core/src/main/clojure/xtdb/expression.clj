@@ -275,13 +275,18 @@
 ;; We don't apply the default cast (i.e. [:decimal 64 9 256]) to decimals themselves.
 ;; This is to mainly preserve decimal scales passed via pgwire parameters with type annotations.
 (defmethod codegen-cast [:decimal :decimal] [{:keys [^VectorType source-type] {:keys [precision scale]} :cast-opts}]
-  (let [ret-type (when precision
-                   (types/->type [:decimal precision (or scale 0) (precision->bit-width precision)]))]
-    (if (and ret-type (not= ret-type source-type))
-      {:return-type ret-type
-       :->call-code #(do `(.setScale (bigdec ~@%) ~scale RoundingMode/HALF_EVEN))}
-      {:return-type source-type
-       :->call-code first})))
+  (if precision
+    (let [scale (or scale 0)
+          bit-width (precision->bit-width precision)
+          ^ArrowType$Decimal source-arrow-type (.getArrowType source-type)]
+      {:return-type (types/->type [:decimal precision scale bit-width])
+       ;; the output writer still refuses a coefficient beyond the target precision
+       :->call-code (if (and (= scale (.getScale source-arrow-type))
+                             (= bit-width (.getBitWidth source-arrow-type)))
+                      first
+                      #(do `(.setScale (bigdec ~@%) ~scale RoundingMode/HALF_EVEN)))})
+    {:return-type source-type
+     :->call-code first}))
 
 (defmethod codegen-cast [:utf8 :decimal] [{{:keys [precision scale]} :cast-opts}]
   (let [scale (if precision (or scale 0) 9)
