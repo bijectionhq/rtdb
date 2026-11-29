@@ -677,6 +677,8 @@ pub(crate) fn bound_lowerable(expr: &Expr) -> bool {
             Expr::Column { .. } | Expr::Literal(_) => plain_leaf(&expr.data_type()),
             Expr::Binary { op: BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo | BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq
                 | BinaryOp::Gt | BinaryOp::GtEq | BinaryOp::And | BinaryOp::Or, left, right } => lower(left) && lower(right),
+            Expr::Binary { op: BinaryOp::IsNotDistinctFrom | BinaryOp::IsDistinctFrom, left, right } =>
+                leaf_operand(left) && leaf_operand(right) && lower(left) && lower(right),
             Expr::Unary { op: UnaryOp::Not | UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::IsTrue | UnaryOp::Negate, expr } => lower(expr),
             Expr::Cast { expr, target: CastTarget::Fixed(_) } => lower(expr),
             Expr::Case { branches, otherwise } => branches.iter().all(|(condition, value)| lower(condition) && lower(value)) && lower(otherwise),
@@ -717,6 +719,8 @@ fn strict_args_settle(arguments: &[&Node]) -> bool {
     }
     true
 }
+
+fn leaf_operand(expr: &Expr) -> bool { matches!(expr, Expr::Column { .. } | Expr::Literal(_) | Expr::Parameter { .. }) }
 
 /// The operand bound for `expr`, with a text literal compared with date or timestamp cells cast as the row evaluator
 /// casts it at each non-null cell: to that cell's type.
@@ -989,6 +993,22 @@ impl Node {
             },
             Expr::Binary { op: op @ (BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo), left, right } =>
                 Self::bind_arithmetic(*op, left, right, &declared, &result_ty, schema, params)?,
+            // The row evaluator compares two values neither of which is null as `=` does, but without coercing a text
+            // literal to the other side's temporal type.
+            Expr::Binary { op: op @ (BinaryOp::IsNotDistinctFrom | BinaryOp::IsDistinctFrom), left, right }
+                if leaf_operand(left) && leaf_operand(right) && !declared.nullable() =>
+            {
+                let (_, left_kinds) = Self::bind_operand(left, schema, params)?;
+                let (_, right_kinds) = Self::bind_operand(right, schema, params)?;
+                let coerced = |expr: &Expr, other_kinds: &[predicate::CellKind]| matches!(expr, Expr::Literal(Value::Utf8(_)))
+                    && other_kinds.iter().any(|kind| matches!(kind, predicate::CellKind::Micros(_) | predicate::CellKind::Date));
+                if coerced(left.as_ref(), right_kinds.as_slice()) || coerced(right.as_ref(), left_kinds.as_slice()) { return None; }
+                let null = |operand: &Expr| Expr::unary(UnaryOp::IsNull, operand.clone());
+                let same = Expr::binary(BinaryOp::Or, Expr::binary(BinaryOp::And, null(left.as_ref()), null(right.as_ref())),
+                    Expr::unary(UnaryOp::IsTrue, Expr::binary(BinaryOp::Eq, left.as_ref().clone(), right.as_ref().clone())));
+                let rewritten = if *op == BinaryOp::IsDistinctFrom { Expr::unary(UnaryOp::Not, same) } else { same };
+                return Self::bind_vector(&rewritten, schema, params);
+            }
             Expr::Binary { op: op @ (BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq), left, right } => {
                 let allow_half = half_comparison(left, right);
                 let left_operand = Self::bind_operand_at(left, schema, params, allow_half)?;
@@ -2808,6 +2828,38 @@ mod tests {
         let array: ArrayRef = Arc::new(Int64Array::from(values));
         let column = Column::Arrow { field: Arc::new(rtdb_columnar::to_field("c0", &logical).unwrap()), array, logical: Some(logical) };
         (Schema::new(vec![field]).unwrap(), ColumnBatch::settled(vec![column], len, memory.reserve(0).unwrap()).unwrap())
+    }
+
+    #[test]
+    fn is_distinct_from_over_leaf_operands_answers_as_the_row_evaluator_and_never_null() {
+        let memory = MemoryBudget::new(1 << 20);
+        let arrow = |id: u32, array: ArrayRef| {
+            let logical = field(id).data_type;
+            Column::Arrow { field: Arc::new(rtdb_columnar::to_field(&format!("c{id}"), &logical).unwrap()), array, logical: Some(logical) }
+        };
+        let columns = vec![
+            arrow(0, Arc::new(Int64Array::from(vec![Some(1), None, Some(2), None, Some(3), Some(4)]))),
+            arrow(1, Arc::new(Int32Array::from(vec![Some(1), Some(5), None, None, Some(4), Some(4)]))),
+            arrow(2, Arc::new(Float64Array::from(vec![Some(1.0), Some(f64::NAN), None, None, Some(f64::NAN), Some(4.0)]))),
+        ];
+        let batch = ColumnBatch::settled(columns, 6, memory.reserve(0).unwrap()).unwrap();
+        let schema = Schema::new(vec![field(0), field(1), field(2)]).unwrap();
+        let pairs = [
+            (column(0), column(2)), (column(2), column(2)), (column(0), column(1)),
+            (column(2), Expr::Literal(Value::F64(f64::NAN))), (column(1), Expr::Literal(Value::I64(4))), (column(2), Expr::Literal(Value::I64(4))),
+        ];
+        for (left, right) in pairs {
+            for op in [BinaryOp::IsNotDistinctFrom, BinaryOp::IsDistinctFrom] {
+                let predicate = Expr::binary(op, left.clone(), right.clone());
+                assert!(Predicate::bind(&predicate, &schema).is_some(), "{predicate:?}");
+                let expected = evaluated_truths(&predicate, &schema, &batch).unwrap();
+                assert!(expected.iter().all(Option::is_some), "{predicate:?}");
+                assert_eq!(truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&[])).unwrap(), Some(expected), "{predicate:?}");
+            }
+        }
+        let text = Expr::Literal(Value::Utf8("2020-01-01".into()));
+        assert!(Predicate::bind(&Expr::binary(BinaryOp::IsNotDistinctFrom, column(5), text), &Schema::new((0..6).map(field).collect()).unwrap()).is_none(),
+            "a text literal beside a timestamp is compared without the coercion `=` applies, so stays with the row evaluator");
     }
 
     #[test]
