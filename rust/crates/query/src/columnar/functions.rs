@@ -1,6 +1,6 @@
 //! Column-at-a-time evaluation of scalar expressions over plain scalar cells: calls, arithmetic, negation, numeric
-//! casts, searched and simple CASE and predicates (comparisons, `===`, LIKE, BETWEEN, IS NULL, IS TRUE, NOT, AND and OR), the scalar
-//! functions through `rtdb_expr::kernels`, which share their per-value code.
+//! casts, searched and simple CASE, COALESCE and predicates (comparisons, `===`, LIKE, BETWEEN, IS NULL, IS TRUE,
+//! NOT, AND and OR), the scalar functions through `rtdb_expr::kernels`, which share their per-value code.
 //! Shape, schema type, comparison compatibility and strict-argument settling are decided at bind/plan time in
 //! `Projection::bind` and `Predicate::bind`, so unsupported expressions go to the row evaluator by plan rather than
 //! per-batch trial.
@@ -396,6 +396,8 @@ enum Kind {
     /// GREATEST, or LEAST where not `greatest`, of two or more operands of the node's type, each computed only where
     /// every earlier one isn't null.
     Extremum { greatest: bool, arguments: Vec<Node> },
+    /// COALESCE of one or more operands of the node's type or null, each computed only where every earlier one is null.
+    Coalesce(Vec<Node>),
 }
 
 impl Kind {
@@ -403,7 +405,7 @@ impl Kind {
     fn arguments(&self) -> Option<Vec<&Node>> {
         Some(match self {
             Self::Column(_) | Self::StructField { .. } | Self::Literal(_) | Self::Parameter(_) | Self::Case { .. } | Self::Length { .. } | Self::Double(..) | Self::Widened(_)
-                | Self::RoundFloatColumn { .. } | Self::Nullif { .. } | Self::Extremum { .. }
+                | Self::RoundFloatColumn { .. } | Self::Nullif { .. } | Self::Extremum { .. } | Self::Coalesce(_)
                 | Self::Compare { .. } | Self::Identical { .. }
                 | Self::IsNull { .. } | Self::IsTrue(_) | Self::Like { .. } | Self::Between { .. } | Self::Logical { .. } => return None,
             Self::Extract { source: argument, .. } | Self::Round { value: argument, .. } | Self::Abs(argument) | Self::TextCase { text: argument, .. }
@@ -652,6 +654,8 @@ fn lowerable_at(expr: &Expr, bound: bool) -> bool {
             Expr::Case { branches, otherwise } => branches.iter().all(|(condition, value)| lower(condition) && lower(value)) && lower(otherwise),
             Expr::SimpleCase { operand, branches, otherwise } => matches!(operand.as_ref(), Expr::Column { .. } | Expr::Parameter { .. })
                 && lower(operand) && branches.iter().all(|(candidate, value)| lower(candidate) && lower(value)) && lower(otherwise),
+            Expr::Coalesce(args) => !args.is_empty() && args.iter().all(lower),
+            Expr::Call { name, args, .. } if name == "coalesce" => !args.is_empty() && args.iter().all(lower),
             Expr::Call { name, args, return_type } => match (Function::resolve(name), args.as_slice()) {
                 (Some(Function::Upper | Function::Lower), [arg]) if bound => {
                     matches!(arg, Expr::Column { .. } | Expr::Parameter { .. } | Expr::Literal(_)) && lower(arg)
@@ -781,6 +785,8 @@ impl Node {
                 }
                 _ => return None,
             },
+            Expr::Coalesce(args) => Self::bind_coalesce(args, &result_ty, schema, params)?,
+            Expr::Call { name, args, .. } if name == "coalesce" => Self::bind_coalesce(args, &result_ty, schema, params)?,
             Expr::Call { name, args, .. } => match (Function::resolve(name)?, args.as_slice()) {
                 (Function::Extract, [Expr::Literal(Value::Utf8(field)), source]) => {
                     let (source, source_ty) = Self::bind_vector(source, schema, params)?;
@@ -1116,6 +1122,16 @@ impl Node {
         Some((Kind::Case { conditions, values }, ty))
     }
 
+    /// COALESCE where every argument is of the result's type or null: mixed numeric arguments join to a union.
+    fn bind_coalesce(arguments: &[Expr], result_ty: &VectorType, schema: &Schema, params: Option<&[Option<LogicalType>]>) -> Option<(Kind, VectorType)> {
+        if arguments.is_empty() { return None; }
+        let arguments = arguments.iter().map(|argument| {
+            let (node, ty) = Self::bind_vector(argument, schema, params)?;
+            (ty == *result_ty || ty == VectorType::Null).then_some(node)
+        }).collect::<Option<Vec<_>>>()?;
+        Some((Kind::Coalesce(arguments), result_ty.clone()))
+    }
+
     fn bind_round(value: &Expr, scale: Option<i64>, declared: &LogicalType, result_ty: &VectorType,
         schema: &Schema, params: Option<&[Option<LogicalType>]>,
     ) -> Option<(Kind, VectorType)> {
@@ -1246,7 +1262,7 @@ impl Node {
                     bytes = add(bytes, left.retained_bytes()?)?;
                     bytes = add(bytes, right.retained_bytes()?)?;
                 }
-                Kind::Extremum { arguments, .. } => {
+                Kind::Extremum { arguments, .. } | Kind::Coalesce(arguments) => {
                     for child in arguments { bytes = add(bytes, child.retained_bytes()?)?; }
                 }
             }
@@ -1271,7 +1287,7 @@ impl Node {
             Kind::Between { operand, .. } => operand.infallible() && (!self.declared.nullable() || self.infallible()),
             Kind::Case { conditions, values } => conditions.iter().all(Self::infallible) && values.iter().all(Self::settles),
             // The row evaluator computes these whole as it prepares them.
-            Kind::Nullif { .. } | Kind::Extremum { .. } => self.infallible(),
+            Kind::Nullif { .. } | Kind::Extremum { .. } | Kind::Coalesce(_) => self.infallible(),
             kind => kind.arguments().is_some_and(|arguments| arguments.into_iter().all(Self::prepares)),
         })
     }
@@ -1293,7 +1309,7 @@ impl Node {
                 input.infallible() && (compiled.is_some() || matches!(&pattern.kind, Kind::Literal(Value::Null))),
             Kind::Case { conditions, values } => conditions.iter().chain(values).all(Self::infallible),
             Kind::Nullif { left, right } => left.infallible() && right.infallible(),
-            Kind::Extremum { arguments, .. } => arguments.iter().all(Self::infallible),
+            Kind::Extremum { arguments, .. } | Kind::Coalesce(arguments) => arguments.iter().all(Self::infallible),
             _ => false,
         })
     }
@@ -1585,6 +1601,7 @@ impl Evaluation<'_> {
             Kind::Case { conditions, values } => self.case(conditions, values, selection)?,
             Kind::Nullif { left, right } => self.nullif(left, right, selection)?,
             Kind::Extremum { greatest, arguments } => self.extremum(*greatest, arguments, selection)?,
+            Kind::Coalesce(arguments) => self.coalesce(arguments, selection)?,
             Kind::Compare { .. } | Kind::Identical { .. } | Kind::IsNull { .. } | Kind::IsTrue(_) | Kind::Like { .. } | Kind::Between { .. }
                 | Kind::Logical { .. } => unreachable!("predicates are answered as truths"),
         };
@@ -1993,6 +2010,31 @@ impl Evaluation<'_> {
             _ => None,
         };
         self.built(vector)
+    }
+
+    /// COALESCE, computing each argument only over the selected rows every earlier one is null at, where the row
+    /// evaluator reaches it; each row takes the first valid argument, or the last.
+    fn coalesce(&self, arguments: &[Node], selection: Selection<'_>) -> Result<Option<Charged>> {
+        let len = self.len;
+        let _cells = self.memory.reserve(cell_bytes(len)?.checked_add(len).ok_or_else(super::size_error)?)?;
+        let mut open: Vec<bool> = (0..len).map(|row| reads(selection, row)).collect();
+        let last = arguments.len() - 1;
+        let mut chosen = vec![last; len];
+        let mut computed = Vec::with_capacity(arguments.len());
+        for (index, argument) in arguments.iter().enumerate() {
+            let Some(value) = self.vector(argument, Some(open.as_slice()))? else { return Ok(None) };
+            if index < last && let Some(array) = value.vector.array() {
+                for (row, open) in open.iter_mut().enumerate() {
+                    if *open && array.is_valid(row) {
+                        chosen[row] = index;
+                        *open = false;
+                    }
+                }
+            }
+            computed.push(value);
+        }
+        let cells: Vec<(usize, usize)> = chosen.iter().copied().zip(0..len).collect();
+        self.interleaved(&computed, &cells)
     }
 
     /// Each row takes the value of the first branch whose condition holds, as the evaluator's searched CASE does: each
@@ -3451,6 +3493,46 @@ mod tests {
             simple(&int(1), vec![(int(1), int(1))], int(0)),
             simple(&t, vec![(int(1), int(1))], int(0)),
         ] {
+            assert!(Projection::bind(&expr, &schema).is_none(), "{expr:?} stays on the row path");
+        }
+    }
+
+    #[test]
+    fn coalesce_of_computed_arguments_agrees_with_the_evaluator_and_computes_each_only_under_earlier_nulls() {
+        let memory = MemoryBudget::new(1 << 20);
+        let (schema, batch, [a, b, e, c, d, x, y]) = numeric_operands(&memory);
+        let int = |value: i64| Expr::Literal(Value::I64(value));
+        let coalesce = |arguments: Vec<Expr>| Expr::Coalesce(arguments);
+        let difference = Expr::binary(BinaryOp::Subtract, a.clone(), b.clone());
+        // c is zero only where a isn't null.
+        let reciprocal = Expr::binary(BinaryOp::Divide, int(1), c.clone());
+        let computed = [
+            coalesce(vec![difference.clone(), int(0)]),
+            coalesce(vec![difference.clone()]),
+            coalesce(vec![a.clone(), reciprocal.clone(), int(-1)]),
+            coalesce(vec![Expr::Literal(Value::Null), difference.clone(), a.clone()]),
+            call("coalesce", vec![x.clone(), y.clone(), Expr::Literal(Value::F64(-0.0))]),
+            call("coalesce", vec![Expr::binary(BinaryOp::Multiply, x.clone(), y.clone()), y.clone()]),
+            coalesce(vec![c.clone(), d.clone()]),
+            Expr::binary(BinaryOp::Add, coalesce(vec![a.clone(), int(0)]), int(1)),
+            Expr::binary(BinaryOp::Divide, coalesce(vec![b.clone(), int(1)]), int(2)),
+            Expr::Case {
+                branches: vec![(Expr::unary(UnaryOp::IsTrue, Expr::binary(BinaryOp::Gt, coalesce(vec![a.clone(), int(0)]), int(5))), int(1))],
+                otherwise: Box::new(int(0)),
+            },
+        ];
+        for expr in &computed {
+            assert!(lowerable(expr), "{expr:?} is lowerable");
+            agrees_with_the_evaluator(expr, &schema, &batch, &memory);
+        }
+
+        let reached = coalesce(vec![a.clone(), Expr::binary(BinaryOp::Divide, int(1), e)]);
+        let values: Vec<Value> = batch.columns.iter().map(|column| column.value(1).unwrap()).collect();
+        let expected = rtdb_expr::evaluate(&reached, &schema, &values, &rtdb_expr::EvalContext::default()).unwrap_err();
+        let raised = project(&reached, &schema, &batch, &memory).err().expect("the second argument raises under a null first");
+        assert_eq!(raised.code, expected.code);
+
+        for expr in [coalesce(vec![a.clone(), c]), coalesce(vec![x, a]), coalesce(vec![])] {
             assert!(Projection::bind(&expr, &schema).is_none(), "{expr:?} stays on the row path");
         }
     }

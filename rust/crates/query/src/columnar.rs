@@ -7643,6 +7643,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn coalesce_of_a_computed_argument_projects_and_records_through_the_kernel() {
+        let memory = MemoryBudget::new(1 << 20);
+        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::I64), field(2, ScalarType::Utf8)]).unwrap();
+        let [a, b, host] = [0, 1, 2].map(|index| schema.fields()[index].expression());
+        let batch = || computed_child_batch(&schema, vec![
+            Arc::new(Int64Array::from(vec![Some(3), None, Some(5), None])), Arc::new(Int64Array::from(vec![Some(4), Some(2), None, None])),
+            Arc::new(StringArray::from(vec![Some("a"), None, Some("c"), Some("d")])),
+        ], &memory);
+        let product = Expr::Coalesce(vec![Expr::binary(BinaryOp::Multiply, a.clone(), b.clone()), b, Expr::Literal(Value::I64(0))]);
+        let doubled = Expr::binary(BinaryOp::Multiply, Expr::Coalesce(vec![a, Expr::Literal(Value::I64(0))]), Expr::Literal(Value::I64(2)));
+        for expression in [&product, &doubled] {
+            assert!(projection::shaped(expression), "{expression:?}");
+            drop(assert_columnar_record(expression, &schema, batch, &memory).await);
+        }
+        let record = Expr::Struct(vec![("product".into(), product), ("host".into(), host)]);
+        drop(assert_columnar_record(&record, &schema, batch, &memory).await);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
     async fn multi_field_record_keeps_widening_cast_child_columnar() {
         let memory = MemoryBudget::new(1 << 20);
         let schema = Schema::new(vec![field(0, ScalarType::I32), field(1, ScalarType::Utf8)]).unwrap();
