@@ -2481,6 +2481,38 @@
           (t/is (= "invalid writeObject" (ex-message error)) (pr-str form))
           (t/is (= -1000.00M (:obj (ex-data error))) (pr-str form)))))))
 
+(t/deftest decimal-cast-to-its-own-layout-copies-from-the-reached-reader
+  (with-open [rel (vr/rel-reader [(tu/open-vec "flag" #xt/type :bool [true false true true])
+                                  (tu/open-vec "a" #xt/type [:? :decimal 5 2 128] [-999.99M nil 999.99M 1.00M])
+                                  (tu/open-vec "b" #xt/type [:? :decimal 5 2 128] [2.00M 3.00M 4.00M -999.99M])])]
+    (let [^DecimalVector a (.vectorFor rel "a")
+          ^DecimalVector b (.vectorFor rel "b")
+          project (fn [form]
+                    (let [{:keys [res res-type]} (run-projection rel form)]
+                      [(mapv #(some-> % str) res) res-type]))
+          same '(cast a #xt/type [:decimal 64 9 256] {:precision 5, :scale 2})
+          rescaled '(cast a #xt/type [:decimal 64 9 256] {:precision 6, :scale 3})
+          chosen '(cond flag (cast a #xt/type [:decimal 64 9 256] {:precision 5, :scale 2})
+                        true (cast b #xt/type [:decimal 64 9 256] {:precision 5, :scale 2}))]
+      (.setBigDecimal b 0 1000.00M)
+
+      (t/is (= [["-999.99" nil "999.99" "1.00"] #xt/type [:? :decimal 5 2 128]] (project same)))
+      (t/is (= [["-999.990" nil "999.990" "1.000"] #xt/type [:? :decimal 6 3 128]] (project rescaled)))
+      (t/is (= [["-999.99" "3.00" "999.99" "1.00"] #xt/type [:? :decimal 5 2 128]] (project chosen)))
+
+      (t/are [form writes] (= writes (projection-row-writes form (rel-var-types rel)))
+        same #{'.writeValue0}
+        rescaled #{'.writeObject}
+        chosen #{'.writeValue0})
+
+      (.setBigDecimal a 2 -1000.00M)
+      (.setBigDecimal a 3 1000.00M)
+      (doseq [form [same chosen]]
+        (let [error (try (run-projection rel form)
+                         (catch IllegalStateException e e))]
+          (t/is (= "invalid writeObject" (ex-message error)) (pr-str form))
+          (t/is (= {:target "DecimalVector", :obj -1000.00M} (ex-data error)) (pr-str form)))))))
+
 (t/deftest indexing-a-column-of-empty-lists-yields-null-5948
   (with-open [rel (tu/open-rel {:xs [[] []]})]
     (t/are [form] (= [nil nil] (:res (run-projection rel form)))

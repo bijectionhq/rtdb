@@ -275,13 +275,13 @@
 ;; We don't apply the default cast (i.e. [:decimal 64 9 256]) to decimals themselves.
 ;; This is to mainly preserve decimal scales passed via pgwire parameters with type annotations.
 (defmethod codegen-cast [:decimal :decimal] [{:keys [^VectorType source-type] {:keys [precision scale]} :cast-opts}]
-  (if precision
-    (let [ret-col-type [:decimal precision (or scale 0) (precision->bit-width precision)]
-          ret-type (types/->type ret-col-type)]
+  (let [ret-type (when precision
+                   (types/->type [:decimal precision (or scale 0) (precision->bit-width precision)]))]
+    (if (and ret-type (not= ret-type source-type))
       {:return-type ret-type
-       :->call-code #(do `(.setScale (bigdec ~@%) ~scale RoundingMode/HALF_EVEN))})
-    {:return-type source-type
-     :->call-code first}))
+       :->call-code #(do `(.setScale (bigdec ~@%) ~scale RoundingMode/HALF_EVEN))}
+      {:return-type source-type
+       :->call-code first})))
 
 (defmethod codegen-cast [:utf8 :decimal] [{{:keys [precision scale]} :cast-opts}]
   (let [scale (if precision (or scale 0) 9)
@@ -888,7 +888,7 @@
 
 (declare codegen-concat codegen-format)
 
-(defmethod codegen-expr :call [{:keys [f args ::projection-root?] :as expr} opts]
+(defmethod codegen-expr :call [{:keys [f args ::projection-root? ::byte-projection-branch?] :as expr} opts]
   (let [emitted-args (for [arg args]
                        (codegen-expr arg opts))
         expr (assoc expr :emitted-args emitted-args)
@@ -900,9 +900,10 @@
               :format (codegen-format expr)
               (codegen-call* expr))
             (update :children (fnil into []) emitted-args))]
-    (if (and projection-root? (= :get_field (normalise-fn-name f))
-             (instance? VectorType$Maybe return-type)
-             (instance? ArrowType$Decimal (.getArrowType return-type)))
+    (if (or (and (or projection-root? byte-projection-branch?) (positioned-maybe-result? return-type))
+            (and projection-root? (= :get_field (normalise-fn-name f))
+                 (instance? VectorType$Maybe return-type)
+                 (instance? ArrowType$Decimal (.getArrowType return-type))))
       emitted-expr
       (wrap-boxed-poly-return emitted-expr opts))))
 
