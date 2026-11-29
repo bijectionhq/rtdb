@@ -879,8 +879,17 @@ impl Node {
                 (Function::Mod, [left, right]) => Self::bind_arithmetic(BinaryOp::Modulo, left, right, &declared, &result_ty, schema, params)?,
                 (Function::Nullif, [left, right]) => {
                     let (left, l_ty) = Self::bind_vector(left, schema, params)?;
-                    let (right, r_ty) = Self::bind_vector(right, schema, params)?;
-                    if !matches!(l_ty, VectorType::I32 | VectorType::I64 | VectorType::F64) || r_ty != l_ty || result_ty != l_ty { return None; }
+                    if !matches!(l_ty, VectorType::I32 | VectorType::I64 | VectorType::F64) || result_ty != l_ty { return None; }
+                    // The row evaluator compares an integer with a double as `integer as f64`, and integers of any widths
+                    // exactly, so no int4 cell equals a bigint literal outside int4.
+                    let coerced = match (&l_ty, right) {
+                        (VectorType::F64, Expr::Literal(Value::I64(k))) => Some(Value::F64(*k as f64)),
+                        (VectorType::F64, Expr::Literal(Value::I32(k))) => Some(Value::F64(f64::from(*k))),
+                        (VectorType::I32, Expr::Literal(Value::I64(k))) => Some(i32::try_from(*k).map_or(Value::Null, Value::I32)),
+                        _ => None,
+                    }.map(Expr::Literal);
+                    let (right, r_ty) = Self::bind_vector(coerced.as_ref().unwrap_or(right), schema, params)?;
+                    if r_ty != l_ty && !(coerced.is_some() && r_ty == VectorType::Null) { return None; }
                     (Kind::Nullif { left: Box::new(left), right: Box::new(right) }, l_ty)
                 }
                 (function @ (Function::Greatest | Function::Least), arguments) if arguments.len() >= 2 => {
@@ -3203,6 +3212,47 @@ mod tests {
 
         for expr in [call("greatest", vec![a.clone(), c.clone()]), call("least", vec![x.clone(), a]), call("greatest", vec![c])] {
             assert!(Projection::bind(&expr, &schema).is_none(), "{expr:?} stays on the row path");
+        }
+    }
+
+    /// Nullable F64 columns x and w and an I32 column i, as `arrow_batch` lays them out.
+    fn doubles_and_int4(memory: &Arc<MemoryBudget>) -> (Schema, ColumnBatch, [Expr; 3]) {
+        let typed = |id: u32, scalar: ScalarType| Field { id: ColumnId(id), name: format!("n{id}"), data_type: LogicalType::Scalar(scalar).maybe(), ..field(0) };
+        let fields = vec![typed(0, ScalarType::F64), typed(1, ScalarType::F64), typed(2, ScalarType::I32)];
+        let arrays: [ArrayRef; 3] = [
+            Arc::new(Float64Array::from(vec![Some(0.0), Some(-0.0), Some(f64::NAN), None, Some(9_007_199_254_740_992.0), Some(2.0), Some(f64::INFINITY), Some(-1.0)])),
+            Arc::new(Float64Array::from(vec![Some(1.0), Some(-3.0), Some(2.5), Some(4.0), None, Some(-0.0), Some(f64::NAN), Some(6.0)])),
+            Arc::new(Int32Array::from(vec![Some(0), None, Some(i32::MAX), Some(i32::MIN), Some(2), Some(-1), Some(0), Some(7)])),
+        ];
+        let expressions = fields.iter().map(Field::expression).collect::<Vec<_>>().try_into().unwrap();
+        let (schema, batch) = arrow_batch(fields.into_iter().zip(arrays).collect(), memory);
+        (schema, batch, expressions)
+    }
+
+    #[test]
+    fn nullif_against_an_integer_literal_binds_over_doubles_and_int4_as_the_evaluator_compares() {
+        let memory = MemoryBudget::new(1 << 20);
+        let (schema, batch, [x, w, i]) = doubles_and_int4(&memory);
+        let nullif = |left: &Expr, right: Value| call("nullif", vec![left.clone(), Expr::Literal(right)]);
+        let computed = [
+            nullif(&x, Value::I64(0)),
+            nullif(&w, Value::I64(0)),
+            nullif(&x, Value::I64(2)),
+            nullif(&x, Value::I64((1 << 53) + 1)),
+            nullif(&x, Value::I64(i64::MAX)),
+            nullif(&x, Value::I32(-1)),
+            Expr::binary(BinaryOp::Divide, w.clone(), nullif(&x, Value::I64(0))),
+            Expr::binary(BinaryOp::Divide, x.clone(), nullif(&w, Value::I64(0))),
+            nullif(&i, Value::I64(0)),
+            nullif(&i, Value::I64(2)),
+            nullif(&i, Value::I64(i64::from(i32::MAX))),
+            nullif(&i, Value::I64(i64::from(i32::MAX) + 1)),
+            nullif(&i, Value::I64(i64::MIN)),
+            Expr::binary(BinaryOp::Divide, i.clone(), nullif(&i, Value::I64(0))),
+        ];
+        for expr in &computed {
+            assert!(lowerable(expr), "{expr:?} is lowerable");
+            agrees_with_the_evaluator(expr, &schema, &batch, &memory);
         }
     }
 }
