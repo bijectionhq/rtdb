@@ -1772,6 +1772,88 @@ async fn aggregate_input_timestamp_extremum_keeps_units_and_casts_each_reached_v
     assert_eq!(memory.used_bytes(), baseline);
 }
 
+async fn page_extremum(execution: &Execution, function: AggregateFunction, ty: &LogicalType, column: Column, len: usize) -> Result<Value> {
+    let batch = ColumnBatch::settled(vec![column], len, execution.context.memory.reserve(4096).unwrap()).unwrap();
+    let mut cursor = primitive_cursor(execution, function, ty.clone(), ty.clone(), vec![], None);
+    cursor.input = Some(AggregateInput { batches: Box::new(Pages([batch].into())), projected: true });
+    let page = cursor.next_batch().await?.expect("A global extremum emits a page");
+    page.columns[0].value(0)
+}
+
+#[tokio::test]
+async fn temporal_extrema_read_dense_union_ticks_like_the_scalar_path() {
+    use arrow_array::{DurationMillisecondArray, DurationSecondArray, NullArray, TimestampMicrosecondArray, TimestampSecondArray};
+    let execution = execution(8);
+    let baseline = execution.context.memory.used_bytes();
+    let zoned = |unit, zone: &str| LogicalType::Scalar(ScalarType::Timestamp { unit, timezone: Some(zone.into()) });
+    let timestamp = |value, unit, zone: &str| Value::Timestamp { value, unit, timezone: Some(zone.into()) };
+    let timestamps = [zoned(TimeUnit::Microsecond, "Z"), zoned(TimeUnit::Second, "America/New_York"), LogicalType::Null];
+    let timestamp_union = || dense_union_column("c0", &timestamps, vec![
+        Arc::new(TimestampMicrosecondArray::from(vec![10]).with_timezone("Z")),
+        Arc::new(TimestampSecondArray::from(vec![-2, 5]).with_timezone("America/New_York")),
+        Arc::new(NullArray::new(1)),
+    ], vec![0, 1, 2, 1], vec![0, 0, 0, 1]);
+    let timestamp_values = || Column::Values(vec![
+        timestamp(10, TimeUnit::Microsecond, "Z"), timestamp(-2, TimeUnit::Second, "America/New_York"),
+        Value::Null, timestamp(5, TimeUnit::Second, "America/New_York"),
+    ]);
+    let duration = |value, unit| Value::Duration { value, unit };
+    let durations = [
+        LogicalType::Scalar(ScalarType::Duration(TimeUnit::Second)),
+        LogicalType::Scalar(ScalarType::Duration(TimeUnit::Millisecond)), LogicalType::Null,
+    ];
+    let duration_union = || dense_union_column("c0", &durations, vec![
+        Arc::new(DurationSecondArray::from(vec![2])),
+        Arc::new(DurationMillisecondArray::from(vec![2500, -9])),
+        Arc::new(NullArray::new(1)),
+    ], vec![0, 2, 1, 1], vec![0, 0, 0, 1]);
+    let duration_values = || Column::Values(vec![
+        duration(2, TimeUnit::Second), Value::Null, duration(2500, TimeUnit::Millisecond), duration(-9, TimeUnit::Millisecond),
+    ]);
+    let cases: [(&[LogicalType], &dyn Fn() -> Column, &dyn Fn() -> Column, Value, Value); 2] = [
+        (&timestamps, &timestamp_union, &timestamp_values,
+            timestamp(-2_000_000, TimeUnit::Microsecond, "Z"), timestamp(5_000_000, TimeUnit::Microsecond, "Z")),
+        (&durations, &duration_union, &duration_values,
+            duration(-9, TimeUnit::Millisecond), duration(2500, TimeUnit::Millisecond)),
+    ];
+    for (legs, union, values, min, max) in cases {
+        let ty = LogicalType::from_legs(legs.iter().cloned());
+        let output = LogicalType::least_upper_bound(std::slice::from_ref(&ty)).unwrap();
+        let Column::Arrow { field, .. } = union() else { unreachable!() };
+        assert!(admits_dense_temporal(&field, None, &output), "Canonical temporal unions are read as ticks");
+        for (function, expected) in [(AggregateFunction::Min, min), (AggregateFunction::Max, max)] {
+            let ticks = page_extremum(&execution, function.clone(), &ty, union(), 4).await.unwrap();
+            let evaluated = page_extremum(&execution, function, &ty, values(), 4).await.unwrap();
+            assert_eq!(ticks, expected);
+            assert_eq!(evaluated, expected);
+        }
+    }
+    assert_eq!(execution.context.memory.used_bytes(), baseline);
+}
+
+#[tokio::test]
+async fn temporal_union_extrema_raise_the_scalar_cast_overflow() {
+    use arrow_array::{TimestampMicrosecondArray, TimestampSecondArray};
+    let execution = execution(8);
+    let baseline = execution.context.memory.used_bytes();
+    let zoned = |unit, zone: &str| LogicalType::Scalar(ScalarType::Timestamp { unit, timezone: Some(zone.into()) });
+    let legs = [zoned(TimeUnit::Microsecond, "Z"), zoned(TimeUnit::Second, "America/New_York")];
+    let ty = LogicalType::from_legs(legs.clone());
+    let union = dense_union_column("c0", &legs, vec![
+        Arc::new(TimestampMicrosecondArray::from(vec![10]).with_timezone("Z")),
+        Arc::new(TimestampSecondArray::from(vec![i64::MAX]).with_timezone("America/New_York")),
+    ], vec![0, 1], vec![0, 0]);
+    let values = Column::Values(vec![
+        Value::Timestamp { value: 10, unit: TimeUnit::Microsecond, timezone: Some("Z".into()) },
+        Value::Timestamp { value: i64::MAX, unit: TimeUnit::Second, timezone: Some("America/New_York".into()) },
+    ]);
+    for column in [union, values] {
+        let error = page_extremum(&execution, AggregateFunction::Min, &ty, column, 2).await.err().unwrap();
+        assert_eq!(error.code, "xtdb.expression/overflow-error");
+    }
+    assert_eq!(execution.context.memory.used_bytes(), baseline);
+}
+
 #[tokio::test]
 async fn aggregate_input_binary_extrema_compare_unsigned_bytes_across_pages() {
     let execution = execution(8);

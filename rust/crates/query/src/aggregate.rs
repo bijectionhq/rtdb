@@ -1068,6 +1068,20 @@ fn admits_temporal_extremum(ty: &LogicalType, physical: &DataType) -> bool {
         | (LogicalType::Scalar(ScalarType::DateMilli), DataType::Date64))
 }
 
+fn admits_dense_temporal(field: &ArrowField, logical: Option<&LogicalType>, output: &LogicalType) -> bool {
+    let DataType::Union(children, arrow_schema::UnionMode::Dense) = field.data_type() else { return false; };
+    if !field.metadata().is_empty() { return false; }
+    let Ok(actual) = rtdb_columnar::from_field(field) else { return false; };
+    if logical.is_some_and(|ty| *ty != actual) { return false; }
+    children.iter().all(|(_, child)| {
+        if !child.metadata().is_empty() { return false; }
+        if child.data_type() == &DataType::Null { return child.name() == "null" && child.is_nullable(); }
+        // A named leg can override the physical type during scalar reads.
+        admits_temporal_extremum(output, child.data_type()) && rtdb_columnar::from_field(child)
+            .is_ok_and(|leg| rtdb_columnar::leg_name(without_nullability(&leg)).is_ok_and(|name| name == *child.name()))
+    })
+}
+
 fn time_unit(unit: &ArrowTimeUnit) -> TimeUnit {
     match unit {
         ArrowTimeUnit::Second => TimeUnit::Second,
@@ -1986,7 +2000,9 @@ impl ScalarGroups {
                 let date_millis = without_nullability(output) == &LogicalType::Scalar(ScalarType::DateMilli);
                 let column = page.arrow_column(argument);
                 let numeric = column.and_then(|column| NumericColumn::bind(column, Some(output)));
-                let temporal = column.filter(|column| accepts_typed_column(column, |ty| admits_temporal_extremum(output, ty)));
+                let temporal = column.filter(|column| admits_reduction_column(column, |field, logical| {
+                    admits_plain_leaf(field, logical, |ty| admits_temporal_extremum(output, ty)) || admits_dense_temporal(field, logical, output)
+                }));
                 let decimal = column.filter(|column| {
                     let Some((precision, scale, 128)) = decimal_type(output) else { return false; };
                     let expected = rtdb_columnar::DecimalParameters { precision, scale, bit_width: 128 };
