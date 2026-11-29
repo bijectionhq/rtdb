@@ -971,7 +971,7 @@ impl BlockStore {
         let groups = jobs.chunks(tables_per_worker).map(|tables| {
             keys.by_ref().take(tables.len() * 2).collect()
         }).collect();
-        let memory = Arc::clone(&self.memory);
+        let memory = parallel_staging_budget(&self.memory);
         let cancellation = cancellation.clone();
         let captured = prepare_metadata.then(|| prepared.clone());
         let notices = publication.stage_parallel_files(groups, move |index, files| {
@@ -1059,6 +1059,13 @@ impl BlockStore {
     fn reserve_decode(&self, bytes: usize) -> Result<Arc<MemoryReservation>> {
         reserve_checkpoint_decode(&self.memory, bytes)
     }
+}
+
+/// Parallel staging holds every worker's tables at once against the budget that ingest also draws on.
+/// Capping it at half the room left when it starts keeps the rest for concurrent reservations;
+/// a worker that reaches the cap falls back to serial staging.
+fn parallel_staging_budget(memory: &Arc<MemoryBudget>) -> Arc<MemoryBudget> {
+    memory.scope_with_limit(memory.available_bytes() / 2)
 }
 
 fn reserve_checkpoint_decode(memory: &Arc<MemoryBudget>, bytes: usize) -> Result<Arc<MemoryReservation>> {
@@ -1207,6 +1214,21 @@ fn serving_checkpoint_id(key: &str) -> Result<ObjectId> {
 }
 fn io_error(error: impl std::fmt::Display) -> Anomaly { Anomaly::fault("rtdb.replication/block-io", error.to_string()) }
 fn check_cancelled(cancellation: &CancellationToken) -> Result<()> { if cancellation.is_cancelled() { Err(crate::progress::cancelled()) } else { Ok(()) } }
+
+#[cfg(test)]
+mod parallel_staging_budget_tests {
+    use super::*;
+
+    #[test]
+    fn parallel_staging_leaves_half_the_remaining_budget_to_concurrent_reservations() {
+        let memory = MemoryBudget::new(1_000);
+        let _ingest = memory.reserve(200).unwrap();
+        let staging = parallel_staging_budget(&memory);
+        let _staged = staging.reserve(400).unwrap();
+        assert_eq!(staging.reserve(1).unwrap_err().code, "rtdb/memory-budget-exceeded");
+        assert!(memory.reserve(400).is_ok());
+    }
+}
 
 #[cfg(test)]
 mod naming_epoch_tests {
