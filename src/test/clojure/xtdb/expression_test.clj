@@ -2546,6 +2546,47 @@
         (t/is (= "invalid writeObject" (ex-message error)))
         (t/is (= {:target "DecimalVector", :obj -100.00M} (ex-data error)))))))
 
+(t/deftest list-literal-decimal-and-interval-elements-copy-from-the-reached-reader
+  (with-open [rel (vr/rel-reader [(tu/open-vec "a" #xt/type [:? :decimal 5 2 32] [-999.99M nil 999.99M 1.00M])
+                                  (tu/open-vec "b" #xt/type [:? :decimal 5 2 32] [2.00M 3.00M 4.00M -999.99M])
+                                  (tu/open-vec "c" #xt/type [:decimal 6 3 32] [1.000M 2.000M 3.000M 4.000M])
+                                  (tu/open-vec "i" #xt/type [:? :interval :month-day-nano]
+                                               [#xt/interval "P1M" nil #xt/interval "P-2M" nil])
+                                  (tu/open-vec "j" #xt/type [:? :interval :month-day-nano]
+                                               [nil #xt/interval "P3M" #xt/interval "P4M" nil])])]
+    (let [^DecimalVector a (.vectorFor rel "a")
+          ^DecimalVector b (.vectorFor rel "b")
+          project (fn [form]
+                    (let [{:keys [res res-type]} (run-projection rel form)]
+                      [(mapv (fn [els] (mapv #(cond-> % (decimal? %) str) els)) res) res-type]))]
+      (t/is (= [[["-999.99" "2.00"] [nil "3.00"] ["999.99" "4.00"] ["1.00" "-999.99"]]
+                #xt/type [:list [:? :decimal 5 2 32]]]
+               (project '[a b])))
+      (t/is (= [[["-999.99" "1.000"] [nil "2.000"] ["999.99" "3.000"] ["1.00" "4.000"]]
+                #xt/type [:list #{[:decimal 5 2 32] [:decimal 6 3 32] :null}]]
+               (project '[a c])))
+      (t/is (= [[[#xt/interval "P1M" nil] [nil #xt/interval "P3M"]
+                 [#xt/interval "P-2M" #xt/interval "P4M"] [nil nil]]
+                #xt/type [:list [:? :interval :month-day-nano]]]
+               (project '[i j])))
+      (t/is (= [[#{"-999.99" "2.00"} #{nil "3.00"} #{"999.99" "4.00"} #{"1.00" "-999.99"}]
+                #xt/type [:set [:? :decimal 5 2 32]]]
+               (let [[res res-type] (project '#{a b})]
+                 [(mapv set res) res-type])))
+
+      (t/are [form writes] (= writes (projection-row-writes form (rel-var-types rel)))
+        '[a b] #{'.writeObject '.writeReader}
+        '[i j] #{'.writeObject '.writeReader}
+        '#{a b} #{'.writeObject '.writeReader}
+        '[a c] #{'.writeObject})
+
+      (.setBigDecimal a 2 -1000.00M)
+      (.setBigDecimal b 3 1000.00M)
+      (let [error (try (run-projection rel '[a b])
+                       (catch IllegalStateException e e))]
+        (t/is (= "invalid writeObject" (ex-message error)))
+        (t/is (= -1000.00M (:obj (ex-data error))))))))
+
 (t/deftest indexing-a-column-of-empty-lists-yields-null-5948
   (with-open [rel (tu/open-rel {:xs [[] []]})]
     (t/are [form] (= [nil nil] (:res (run-projection rel form)))

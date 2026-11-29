@@ -2504,6 +2504,7 @@ surface QueryAccess {
         -- A nullable CASE projection with one decimal or interval layout writes each row from the position its chosen branch reached, preserving nulls and the first invalid-write diagnostic.
         -- A COALESCE projection, or a union-typed projection, writes each decimal or interval cell read from a column or parameter from the position its operand reached, preserving nulls and the first invalid-write diagnostic.
         -- A struct literal projection writes each decimal or interval field read from a column or parameter from the position its expression reached, after every field has been evaluated, preserving nulls and the first invalid-write diagnostic.
+        -- An array or set literal projection whose elements share one layout writes each decimal or interval element read from a column or parameter from the position its expression reached, preserving nulls and the first invalid-write diagnostic.
         -- A CAST of a decimal that keeps its scale and width writes each row from the position its operand reached, checking the target precision, preserving nulls and the first invalid-write diagnostic.
 
     @guarantee ColumnarScanProjection

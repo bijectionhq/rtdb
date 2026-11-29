@@ -2462,7 +2462,8 @@
                                                   :emitted-el (codegen-expr el opts)}))))
 
         el-type (apply types/merge-types (map (comp :return-type :emitted-el) emitted-els))
-        return-type (types/->type [:list el-type])]
+        return-type (types/->type [:list el-type])
+        mono-el-type? (not (instance? VectorType$Poly el-type))]
 
     {:return-type return-type
      :children (mapv :emitted-el emitted-els)
@@ -2480,9 +2481,12 @@
                           ~@(->> emitted-els
                                  (sequence (comp (map-indexed (fn [idx {:keys [el-box], {:keys [continue]} :emitted-el}]
                                                                 [idx (continue (fn [^VectorType return-type code]
-                                                                                 (let [leg (types/arrow-type->leg (.getArrowType return-type))]
+                                                                                 (let [leg (types/arrow-type->leg (.getArrowType return-type))
+                                                                                       reader (when mono-el-type? (stable-reader code))]
                                                                                    `(do
-                                                                                      ~(write-value-code return-type el-box leg code)
+                                                                                      ~(if reader
+                                                                                         `(.writeReader ~el-box ~leg ~(with-tag reader ValueReader))
+                                                                                         (write-value-code return-type el-box leg code))
                                                                                       ~el-box))))]))
                                                  cat))))))))}))
 
