@@ -4,12 +4,12 @@
 use std::cmp::Ordering;
 
 use arrow_array::{
-    Array, BooleanArray, FixedSizeBinaryArray, Float16Array, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array,
+    Array, BooleanArray, Date32Array, Date64Array, FixedSizeBinaryArray, Float16Array, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array,
     Int64Array, PrimitiveArray, RunArray, StringArray, TimestampMicrosecondArray, UnionArray,
     types::{ArrowPrimitiveType, Int16Type, Int32Type, Int64Type},
 };
 use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowUnit, UnionMode};
-use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value};
+use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value, java_date::MILLIS_PER_DAY};
 
 use super::super::{Column, SelectedRows, plain_scalar};
 use super::{Charged, Vector};
@@ -22,6 +22,7 @@ pub(super) enum CellKind {
     Text,
     Bool,
     Micros(Option<String>),
+    Date,
     Uuid,
 }
 
@@ -34,6 +35,7 @@ impl CellKind {
             ScalarType::Utf8 => Self::Text,
             ScalarType::Bool => Self::Bool,
             ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone } => Self::Micros(timezone.clone()),
+            ScalarType::DateDay | ScalarType::DateMilli => Self::Date,
             ScalarType::Uuid => Self::Uuid,
             _ => return None,
         })
@@ -71,6 +73,7 @@ pub(super) fn value_cell_kind(value: &Value, half: bool) -> Option<Option<CellKi
         Value::Utf8(_) => Some(CellKind::Text),
         Value::Bool(_) => Some(CellKind::Bool),
         Value::Timestamp { unit: TimeUnit::Microsecond, timezone, .. } => Some(CellKind::Micros(timezone.clone())),
+        Value::DateDay(_) | Value::DateMilli(_) | Value::Date(_) => Some(CellKind::Date),
         Value::Uuid(_) => Some(CellKind::Uuid),
         _ => return None,
     })
@@ -82,6 +85,7 @@ pub(super) fn all_orderable(left: &[CellKind], right: &[CellKind]) -> bool {
         (CellKind::Int | CellKind::Float, CellKind::Int | CellKind::Float)
         | (CellKind::Text, CellKind::Text)
         | (CellKind::Bool, CellKind::Bool)
+        | (CellKind::Date, CellKind::Date)
         | (CellKind::Uuid, CellKind::Uuid) => true,
         (CellKind::Micros(a), CellKind::Micros(b)) => a.is_some() == b.is_some(),
         _ => false,
@@ -96,6 +100,7 @@ pub(super) fn all_identical(left: &[CellKind], right: &[CellKind]) -> bool {
             | (CellKind::Text, CellKind::Text)
             | (CellKind::Bool, CellKind::Bool)
             | (CellKind::Uuid, CellKind::Uuid)
+            | (CellKind::Date, CellKind::Date)
             | (CellKind::Micros(_), CellKind::Micros(_))
     )))
 }
@@ -104,6 +109,8 @@ pub(super) fn all_identical(left: &[CellKind], right: &[CellKind]) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
 pub(super) enum Cell<'a> {
     Int(i64), Float(f64), Text(&'a str), Bool(bool), Micros(i64, Option<&'a str>),
+    /// A date as its epoch day; a millisecond date reads as the day containing it, as the row evaluator orders it.
+    Date(i64),
     /// A UUID as the big-endian integer of its bytes, which orders as the bytes do.
     Uuid(u128),
 }
@@ -112,7 +119,7 @@ pub(super) enum Cell<'a> {
 pub(super) enum Cells<'a> {
     Null, Uuid(&'a FixedSizeBinaryArray), Int(&'a Int64Array), Int32(&'a Int32Array), Int16(&'a Int16Array), Int8(&'a Int8Array),
     Float(&'a Float64Array), Float16(&'a Float16Array), Float32(&'a Float32Array), Text(&'a StringArray), Bool(&'a BooleanArray),
-    Micros(&'a TimestampMicrosecondArray, Option<&'a str>), Values(&'a [Value], bool),
+    Micros(&'a TimestampMicrosecondArray, Option<&'a str>), Date32(&'a Date32Array), Date64(&'a Date64Array), Values(&'a [Value], bool),
     /// A dense union whose legs are each a plain cell type, read through the leg each cell's type id names.
     Union { array: &'a UnionArray, legs: Vec<Option<Cells<'a>>> },
     /// A run-end encoded column whose physical values are read as `Cells`.
@@ -152,6 +159,8 @@ impl<'a> Cells<'a> {
             DataType::Float64 if plain(ScalarType::F64) => any.downcast_ref().map(Self::Float),
             DataType::Utf8 if plain(ScalarType::Utf8) => any.downcast_ref().map(Self::Text),
             DataType::Boolean if plain(ScalarType::Bool) => any.downcast_ref().map(Self::Bool),
+            DataType::Date32 if plain(ScalarType::DateDay) => any.downcast_ref().map(Self::Date32),
+            DataType::Date64 if plain(ScalarType::DateMilli) => any.downcast_ref().map(Self::Date64),
             // Sixteen bytes are a UUID only where the column's logical type or Arrow extension metadata says so.
             DataType::FixedSizeBinary(16)
                 if scalar == Some(&ScalarType::Uuid)
@@ -221,6 +230,8 @@ impl<'a> Cells<'a> {
             Self::Text(array) => array.null_count() == 0,
             Self::Bool(array) => array.null_count() == 0,
             Self::Micros(array, _) => array.null_count() == 0,
+            Self::Date32(array) => array.null_count() == 0,
+            Self::Date64(array) => array.null_count() == 0,
             Self::Uuid(array) => array.null_count() == 0,
             Self::RunEnd16 { values, .. } | Self::RunEnd32 { values, .. } | Self::RunEnd64 { values, .. } => values.complete(),
             Self::Null | Self::Values(..) | Self::Union { .. } | Self::Selected { .. } => false,
@@ -249,6 +260,8 @@ impl<'a> Cells<'a> {
             Self::Text(array) => valid(*array, row).then(|| Cell::Text(array.value(row))),
             Self::Bool(array) => valid(*array, row).then(|| Cell::Bool(array.value(row))),
             Self::Micros(array, zone) => valid(*array, row).then(|| Cell::Micros(array.value(row), *zone)),
+            Self::Date32(array) => valid(*array, row).then(|| Cell::Date(i64::from(array.value(row)))),
+            Self::Date64(array) => valid(*array, row).then(|| Cell::Date(array.value(row).div_euclid(MILLIS_PER_DAY))),
             Self::Uuid(array) => match valid(*array, row).then(|| array.value(row).try_into()) {
                 Some(bytes) => Some(Cell::Uuid(u128::from_be_bytes(bytes.map_err(|_| ())?))),
                 None => None,
@@ -293,6 +306,7 @@ pub(super) fn scalar(value: &Value, half: bool) -> Result<Option<Cell<'_>>, ()> 
         Value::Utf8(value) => Some(Cell::Text(value)),
         Value::Bool(value) => Some(Cell::Bool(*value)),
         Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone } => Some(Cell::Micros(*value, timezone.as_deref())),
+        Value::DateDay(_) | Value::DateMilli(_) | Value::Date(_) => Some(Cell::Date(value.date_days().ok_or(())?)),
         Value::Uuid(bytes) => Some(Cell::Uuid(u128::from_be_bytes(*bytes))),
         _ => return Err(()),
     })
@@ -322,6 +336,7 @@ pub(super) fn order(left: Cell<'_>, right: Cell<'_>, equality_only: bool) -> Res
         // XTDB compares UTF-8 buffers as unsigned bytes (`util/compare-nio-buffers-unsigned`), for ASCII and non-ASCII alike.
         (Cell::Text(a), Cell::Text(b)) => Ok(Some(a.as_bytes().cmp(b.as_bytes()))),
         (Cell::Bool(a), Cell::Bool(b)) => Ok(Some(a.cmp(&b))),
+        (Cell::Date(a), Cell::Date(b)) => Ok(Some(a.cmp(&b))),
         (Cell::Uuid(a), Cell::Uuid(b)) => Ok(Some(a.cmp(&b))),
         _ => Err(()),
     }
@@ -340,6 +355,7 @@ pub(super) fn identical(left: Option<Cell<'_>>, right: Option<Cell<'_>>) -> Resu
         (Some(Cell::Text(a)), Some(Cell::Text(b))) => a == b,
         (Some(Cell::Bool(a)), Some(Cell::Bool(b))) => a == b,
         (Some(Cell::Uuid(a)), Some(Cell::Uuid(b))) => a == b,
+        (Some(Cell::Date(a)), Some(Cell::Date(b))) => a == b,
         // Timestamps are equal only under the same zone label.
         (Some(Cell::Micros(a, zone)), Some(Cell::Micros(b, other))) => zone == other && a == b,
         _ => return Err(()),
@@ -368,6 +384,7 @@ impl Operand<'_> {
                 Vector::Text(array) => array.is_valid(row).then(|| Cell::Text(array.value(row))),
                 Vector::Bool(array) => array.is_valid(row).then(|| Cell::Bool(array.value(row))),
                 Vector::Micros(array, zone) => array.is_valid(row).then(|| Cell::Micros(array.value(row), zone.as_deref())),
+                Vector::Date(array) => array.is_valid(row).then(|| Cell::Date(i64::from(array.value(row)))),
             }),
         }
     }

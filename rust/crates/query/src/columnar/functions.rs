@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use arrow_array::{Array, ArrayRef, BooleanArray, Float64Array, Int32Array, Int64Array, NullArray, PrimitiveArray, StringArray, StructArray,
+use arrow_array::{Array, ArrayRef, BooleanArray, Date32Array, Float64Array, Int32Array, Int64Array, NullArray, PrimitiveArray, StringArray, StructArray,
     TimestampMicrosecondArray, make_array, builder::{BooleanBuilder, PrimitiveBuilder}, new_null_array, types::{ArrowPrimitiveType, Float64Type, Int32Type}};
 use arrow_buffer::NullBuffer;
 use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowUnit};
@@ -37,6 +37,7 @@ enum Vector {
     Bool(BooleanArray),
     /// Microsecond timestamps read under their logical type's zone label.
     Micros(TimestampMicrosecondArray, Option<String>),
+    Date(Date32Array),
 }
 
 impl Vector {
@@ -49,6 +50,7 @@ impl Vector {
             Self::Text(_) => ScalarType::Utf8,
             Self::Bool(_) => ScalarType::Bool,
             Self::Micros(_, zone) => ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: zone.clone() },
+            Self::Date(_) => ScalarType::DateDay,
         })
     }
 
@@ -61,6 +63,7 @@ impl Vector {
             Self::Text(array) => Arc::new(array.clone()),
             Self::Bool(array) => Arc::new(array.clone()),
             Self::Micros(array, zone) => Arc::new(array.clone().with_timezone_opt(zone.clone())),
+            Self::Date(array) => Arc::new(array.clone()),
         })
     }
 
@@ -74,6 +77,7 @@ impl Vector {
             ScalarType::Utf8 => Self::Text(any.downcast_ref::<StringArray>()?.clone()),
             ScalarType::Bool => Self::Bool(any.downcast_ref::<BooleanArray>()?.clone()),
             ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone } => Self::Micros(any.downcast_ref::<TimestampMicrosecondArray>()?.clone(), timezone.clone()),
+            ScalarType::DateDay => Self::Date(any.downcast_ref::<Date32Array>()?.clone()),
             _ => return None,
         })
     }
@@ -88,6 +92,7 @@ impl Vector {
             Self::Text(array) => array.get_array_memory_size(),
             Self::Bool(array) => array.get_array_memory_size(),
             Self::Micros(array, _) => array.get_array_memory_size(),
+            Self::Date(array) => array.get_array_memory_size(),
         }
     }
 }
@@ -109,7 +114,7 @@ fn layout(array: &dyn Array, field: &ArrowField, logical: Option<&LogicalType>) 
     let plain = |data_type: &DataType| -> Option<ScalarType> {
         let scalar = match data_type {
             DataType::Int32 => ScalarType::I32, DataType::Int64 => ScalarType::I64, DataType::Float64 => ScalarType::F64,
-            DataType::Utf8 => ScalarType::Utf8, DataType::Boolean => ScalarType::Bool,
+            DataType::Utf8 => ScalarType::Utf8, DataType::Boolean => ScalarType::Bool, DataType::Date32 => ScalarType::DateDay,
             _ => return None,
         };
         match logical {
@@ -261,6 +266,7 @@ fn read_values(values: &[Value], expected: &ScalarType, len: usize) -> Option<Ve
             Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: zone } if zone == timezone => Some(*value),
             _ => None,
         })?.into(), timezone.clone()),
+        ScalarType::DateDay => Vector::Date(cells(values, |value| match value { Value::DateDay(value) => Some(*value), _ => None })?.into()),
         _ => return None,
     })
 }
@@ -275,6 +281,7 @@ fn constant(value: &Value, len: usize) -> Option<Vector> {
         Value::Bool(value) => Vector::Bool(BooleanArray::from(vec![*value; len])),
         Value::Utf8(value) => Vector::Text(StringArray::from_iter_values(std::iter::repeat_n(value.as_str(), len))),
         Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone } => Vector::Micros(TimestampMicrosecondArray::from_value(*value, len), timezone.clone()),
+        Value::DateDay(value) => Vector::Date(Date32Array::from_value(*value, len)),
         _ => return None,
     })
 }
@@ -303,6 +310,7 @@ enum VectorType {
     Text,
     Bool,
     Micros(Option<String>),
+    Date,
 }
 
 impl VectorType {
@@ -315,6 +323,7 @@ impl VectorType {
             ScalarType::Utf8 => Self::Text,
             ScalarType::Bool => Self::Bool,
             ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone } => Self::Micros(timezone.clone()),
+            ScalarType::DateDay => Self::Date,
             _ => return None,
         })
     }
@@ -328,6 +337,7 @@ impl VectorType {
             Value::Utf8(_) => Self::Text,
             Value::Bool(_) => Self::Bool,
             Value::Timestamp { unit: TimeUnit::Microsecond, timezone, .. } => Self::Micros(timezone.clone()),
+            Value::DateDay(_) => Self::Date,
             _ => return None,
         })
     }
@@ -340,6 +350,7 @@ impl VectorType {
             Self::Text => vec![predicate::CellKind::Text],
             Self::Bool => vec![predicate::CellKind::Bool],
             Self::Micros(zone) => vec![predicate::CellKind::Micros(zone)],
+            Self::Date => vec![predicate::CellKind::Date],
         }
     }
 }
@@ -693,18 +704,21 @@ fn strict_args_settle(arguments: &[&Node]) -> bool {
     true
 }
 
-/// The operand bound for `expr`, with a text literal compared with timestamp cells cast as the row evaluator casts it
-/// at each non-null cell: to that cell's type.
-/// A cast to a zoned timestamp reads neither the session zone nor the zone label, so where the other side's cells are
-/// zoned microseconds of one zone the literal is cast once here; `None` leaves any other such literal, and one whose
-/// cast fails, to the row evaluator.
+/// The operand bound for `expr`, with a text literal compared with date or timestamp cells cast as the row evaluator
+/// casts it at each non-null cell: to that cell's type.
+/// A cast to a date or to a zoned timestamp reads neither the session zone nor the zone label, and dates of either
+/// unit compare by their day, so where the other side's cells are all dates, or zoned microseconds of one zone, the
+/// literal is cast once here; `None` leaves any other such literal, and one whose cast fails, to the row evaluator.
 fn temporal_literal(
     expr: &Expr, operand: (Node, Vec<predicate::CellKind>), other_kinds: &[predicate::CellKind],
 ) -> Option<(Node, Vec<predicate::CellKind>)> {
     let Expr::Literal(literal @ Value::Utf8(_)) = expr else { return Some(operand) };
-    if !other_kinds.iter().any(|kind| matches!(kind, predicate::CellKind::Micros(_))) { return Some(operand); }
-    let [predicate::CellKind::Micros(Some(zone))] = other_kinds else { return None };
-    let declared = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some(zone.clone()) });
+    if !other_kinds.iter().any(|kind| matches!(kind, predicate::CellKind::Micros(_) | predicate::CellKind::Date)) { return Some(operand); }
+    let declared = LogicalType::Scalar(match other_kinds {
+        [predicate::CellKind::Micros(Some(zone))] => ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some(zone.clone()) },
+        [predicate::CellKind::Date] => ScalarType::DateDay,
+        _ => return None,
+    });
     let cast = rtdb_expr::cast(literal, &declared, "UTC").ok()?;
     let kinds = predicate::value_cell_kind(&cast, false)?.into_iter().collect();
     Some((Node { kind: Kind::Literal(cast), declared }, kinds))
@@ -1097,7 +1111,7 @@ impl Node {
                 if !strict_args_settle(&[&operand]) { return None; }
                 let ty = match (&o_ty, &result_ty) {
                     (VectorType::Null, _) => { if !declared.nullable() { return None; } VectorType::Null }
-                    (a, b) if a == b && !matches!(a, VectorType::Micros(_)) => result_ty.clone(),
+                    (a, b) if a == b && !matches!(a, VectorType::Micros(_) | VectorType::Date) => result_ty.clone(),
                     (VectorType::I32, VectorType::I64 | VectorType::F64)
                     | (VectorType::I64, VectorType::I32 | VectorType::F64)
                     | (VectorType::F64, VectorType::I32 | VectorType::I64) => result_ty.clone(),
@@ -3093,7 +3107,7 @@ mod tests {
         // Unsupported layouts, types, casts, extract fields, literal coercions and non-settling deferred arguments
         // are rejected at bind/plan time rather than declined per batch.
         let rejected_predicates = [
-            Expr::binary(BinaryOp::Eq, date_f.expression(), Expr::Literal(Value::DateDay(0))),
+            Expr::binary(BinaryOp::Lt, date_f.expression(), utc_f.expression()),
             Expr::binary(BinaryOp::Lt, i64_f.expression(), text_f.expression()),
             Expr::binary(BinaryOp::Lt, utc_f.expression(), local_f.expression()),
             Expr::binary(BinaryOp::Eq, local_f.expression(), Expr::Literal(Value::Utf8("2020-01-01T00:00:00Z".into()))),
@@ -3232,6 +3246,73 @@ mod tests {
             assert!(Predicate::bind(&declined, &schema).is_none(), "{declined:?} stays with the row evaluator");
         }
         assert!(evaluated_truths(&Expr::binary(BinaryOp::Eq, utc.expression(), text("not a timestamp")), &schema, &batch).is_err());
+    }
+
+    #[test]
+    fn dates_compare_and_interleave_in_the_kernel_as_the_evaluator_orders_them() {
+        let memory = MemoryBudget::new(1 << 20);
+        let day = 86_400_000_i64;
+        let dated = |id: u32, scalar: ScalarType| Field {
+            id: ColumnId(id), name: format!("c{id}"), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(scalar).maybe(),
+        };
+        let (days, millis) = (dated(0, ScalarType::DateDay), dated(1, ScalarType::DateMilli));
+        let utc = dated(2, ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: UTC.map(str::to_owned) });
+        let (schema, batch) = arrow_batch(vec![
+            (days.clone(), Arc::new(Date32Array::from(vec![Some(18_000), Some(18_266), None, Some(-1), Some(18_267)])) as ArrayRef),
+            // A millisecond date that isn't a whole day orders as the day containing it.
+            (millis.clone(), Arc::new(arrow_array::Date64Array::from(vec![
+                Some(18_000 * day), Some(18_266 * day + 3_600_000), None, Some(-1), Some(18_266 * day),
+            ]))),
+            (utc.clone(), Arc::new(TimestampMicrosecondArray::from(vec![Some(0); 5]).with_timezone("UTC"))),
+        ], &memory);
+        let date = |days: i32| Expr::Literal(Value::DateDay(days));
+        let text = |text: &str| Expr::Literal(Value::Utf8(text.into()));
+        let truths = |expr: &Expr| {
+            let compiled = Predicate::bind(expr, &schema).unwrap_or_else(|| panic!("{expr:?} binds at plan time"));
+            let actual = compiled.truth(&batch, rtdb_expr::Parameters::Values(&[])).unwrap().unwrap_or_else(|| panic!("{expr:?} is a kernel"));
+            assert_eq!(actual, evaluated_truths(expr, &schema, &batch).unwrap(), "{expr:?}");
+            actual
+        };
+
+        for column in [&days, &millis] {
+            for op in [BinaryOp::Eq, BinaryOp::NotEq, BinaryOp::Lt, BinaryOp::LtEq, BinaryOp::Gt, BinaryOp::GtEq] {
+                for other in [date(18_266), date(-1), text("2020-01-05"), Expr::Literal(Value::Null), days.expression(), millis.expression()] {
+                    truths(&Expr::binary(op, column.expression(), other.clone()));
+                    truths(&Expr::binary(op, other, column.expression()));
+                }
+            }
+            truths(&Expr::Call { name: "===".into(), args: vec![column.expression(), date(18_266)], return_type: LogicalType::Scalar(ScalarType::Bool) });
+            truths(&Expr::Between { operand: Box::new(column.expression()), low: Box::new(text("2019-04-14")), high: Box::new(date(18_266)), symmetric: false });
+        }
+        assert_eq!(truths(&Expr::binary(BinaryOp::Eq, millis.expression(), date(18_266))), [Some(false), Some(true), None, Some(false), Some(true)]);
+        assert_eq!(truths(&Expr::Between { operand: Box::new(days.expression()), low: Box::new(date(18_000)), high: Box::new(date(18_266)), symmetric: false }),
+            [Some(true), Some(true), None, Some(false), Some(false)]);
+
+        let condition = Expr::Unary { op: UnaryOp::IsTrue, expr: Box::new(Expr::binary(BinaryOp::GtEq, days.expression(), date(18_266))) };
+        let null_condition = Expr::Unary { op: UnaryOp::IsNull, expr: Box::new(days.expression()) };
+        for projection in [
+            Expr::Case { branches: vec![(condition.clone(), days.expression())], otherwise: Box::new(date(0)) },
+            Expr::Case { branches: vec![(condition, date(1)), (null_condition, Expr::Literal(Value::Null))], otherwise: Box::new(days.expression()) },
+            Expr::Coalesce(vec![days.expression(), date(0)]),
+            Expr::Coalesce(vec![Expr::Literal(Value::Null), days.expression()]),
+        ] {
+            agrees_with_the_evaluator(&projection, &schema, &batch, &memory);
+        }
+
+        for declined in [
+            Expr::binary(BinaryOp::Lt, days.expression(), utc.expression()),
+            Expr::binary(BinaryOp::Eq, days.expression(), text("not a date")),
+            Expr::Call { name: "===".into(), args: vec![days.expression(), utc.expression()], return_type: LogicalType::Scalar(ScalarType::Bool) },
+        ] {
+            assert!(Predicate::bind(&declined, &schema).is_none(), "{declined:?} stays with the row evaluator");
+        }
+        for declined in [
+            Expr::Case { branches: vec![(Expr::Literal(Value::Bool(true)), millis.expression())], otherwise: Box::new(millis.expression()) },
+            Expr::Cast { expr: Box::new(days.expression()), target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::DateDay)) },
+        ] {
+            assert!(Projection::bind(&declined, &schema).is_none(), "{declined:?} stays with the row evaluator");
+        }
     }
 
     /// A batch of nullable Arrow columns, each named and typed as its schema field.
