@@ -377,7 +377,8 @@ enum Kind {
     StructField { position: usize, name: String },
     Literal(Value),
     Parameter(usize),
-    /// A call reading only the query's clock and zone, which the row evaluator reads alike at every row.
+    /// A call reading only the query's clock and zone, or the planner's cast of CURRENT_TIMESTAMP to the session zone,
+    /// which the row evaluator reads alike at every row.
     Clock(Box<Expr>),
     Extract { field: String, source: Box<Node> },
     /// `scale` is `None` for the one-argument form, which leaves an integer as it is.
@@ -529,6 +530,7 @@ impl Predicate {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn selection(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, memory: &Arc<MemoryBudget>,
         prepare: impl FnOnce() -> Result<()>) -> Result<Option<PredicateSelection>> {
         self.selection_with(batch, parameters, None, memory, prepare)
@@ -822,7 +824,7 @@ fn constant_interval(expr: &Expr) -> Option<(ScalarType, (i32, i32, i64))> {
 
 /// Whether `name` called with `args` reads only the query's clock and zone, as a timestamp or a date.
 fn clock_call(name: &str, args: &[Expr]) -> bool {
-    matches!(args, [] | [Expr::Literal(_)])
+    matches!(args, [] | [Expr::Literal(Value::I32(_) | Value::I64(_))])
         && matches!(name.to_ascii_lowercase().replace('-', "_").as_str(),
             "current_timestamp" | "now" | "current_date" | "local_timestamp" | "localtimestamp" | "local_date" | "localdate")
 }
@@ -925,6 +927,13 @@ impl Node {
             Expr::Call { name, args, .. } if name == "coalesce" => Self::bind_coalesce(args, &result_ty, schema, params)?,
             Expr::Call { name, args, .. } if clock_call(name, args) => {
                 if !matches!(result_ty, VectorType::Micros(_) | VectorType::Date) { return None; }
+                (Kind::Clock(Box::new(expr.clone())), result_ty.clone())
+            }
+            // The planner binds CURRENT_TIMESTAMP's result zone as a cast of the clock, which reads only the session too.
+            Expr::Cast { expr: inner, target: CastTarget::Temporal(_) }
+                if matches!(inner.as_ref(), Expr::Call { name, args, .. } if clock_call(name, args)) =>
+            {
+                if !matches!(result_ty, VectorType::Micros(_)) { return None; }
                 (Kind::Clock(Box::new(expr.clone())), result_ty.clone())
             }
             Expr::Call { name, args, .. } => match (Function::resolve(name)?, args.as_slice()) {
@@ -1628,6 +1637,12 @@ impl Evaluation<'_> {
 
     fn vector_at(&self, node: &Node, selection: Selection<'_>) -> Result<Option<Charged>> {
         if node.kind.answers_truths() { return self.predicate(node, selection); }
+        // A zoned cell's day needs the session zone, which the evaluator fails to read ahead of the cell's source.
+        if let Kind::Cast(source) = &node.kind && matches!(VectorType::of(&source.declared), Some(VectorType::Micros(Some(_))))
+            && plain_scalar(&node.declared) == Some(&ScalarType::DateDay) && self.zone().is_none()
+        {
+            return Ok(None);
+        }
         let len = self.len;
         let null = || -> Result<Option<Charged>> { Ok(Some(Charged::shared(Vector::Null))) };
         // A strict node's arguments are prepared, in order, before any payload is read.
@@ -3444,8 +3459,6 @@ mod tests {
             assert!(Projection::bind(&expr, &schema).is_none(), "expected bind-time rejection for projection {expr:?}");
         }
 
-        // F32 arithmetic that stays F32 and RunEndEncoded columns are rejected for arithmetic vectors, but bind and evaluate
-        // directly in predicates.
         // A date or a timestamp against a timestamp of the other zoning binds without a session; the session's zone is
         // read where it is evaluated.
         for wall_clock in [
@@ -3454,6 +3467,9 @@ mod tests {
         ] {
             assert!(Predicate::bind(&wall_clock, &schema).is_some(), "{wall_clock:?} binds at plan time");
         }
+
+        // F32 arithmetic that stays F32 and RunEndEncoded columns are rejected for arithmetic vectors, but bind and evaluate
+        // directly in predicates.
 
         let f32_pred = Expr::binary(BinaryOp::Lt, f32_f.expression(), Expr::Literal(Value::F32(1.5)));
         assert!(Predicate::bind(&f32_pred, &schema).is_some());
@@ -3805,6 +3821,15 @@ mod tests {
         let new_year = Session { timezone: NEW_YORK, current_time: Instant::from(Timestamp(NEW_YEAR)) };
         assert_eq!(session_truths(&Expr::binary(BinaryOp::GtEq, utc.expression(), now.clone()), &schema, &batch, new_year),
             [Some(true), Some(true), None, Some(true), Some(false), Some(false), Some(false)]);
+
+        // The planner casts CURRENT_TIMESTAMP to the session zone, a label the plan types as UTC; another session's label
+        // is not the bound type, so that clock declines there.
+        let session_zone = rtdb_plan::TemporalCast { kind: rtdb_plan::TemporalKind::TimestampZone(rtdb_plan::CastTimezone::Session), unit: TimeUnit::Microsecond, precision: None };
+        let planned = Expr::Cast { expr: Box::new(current_timestamp), target: CastTarget::Temporal(session_zone) };
+        let since = Expr::binary(BinaryOp::GtEq, utc.expression(), planned);
+        let in_utc = Session { timezone: "UTC", current_time: Instant::from(Timestamp(NEW_YEAR)) };
+        assert_eq!(session_truths(&since, &schema, &batch, in_utc), [Some(true), Some(true), None, Some(true), Some(false), Some(false), Some(false)]);
+        assert_eq!(Predicate::bind(&since, &schema).unwrap().truth_in(&batch, rtdb_expr::Parameters::Values(&[]), new_year).unwrap(), None);
 
         // Without a session there is no clock to read.
         let compiled = Predicate::bind(&Expr::binary(BinaryOp::Gt, utc.expression(), now), &schema).unwrap();
