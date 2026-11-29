@@ -896,6 +896,11 @@ impl Committed {
                 self.generation
             }
             Record::Pin(_) | Record::Unpin { .. } => self.generation,
+            // Replay does not track holds until the trim rule (P7) reads them. Fail
+            // closed rather than let a trim pass a hold this replica cannot see.
+            Record::Hold(_) | Record::Unhold { .. } => {
+                return Err(invalid("Journal holds are not replayed yet"));
+            }
         };
         if generation != entry.generation {
             return Err(invalid(

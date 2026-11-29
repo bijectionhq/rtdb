@@ -6,7 +6,7 @@ use super::{ObjectKind, invalid, require_kind};
 
 #[derive(Message)]
 pub(super) struct Record {
-    #[prost(oneof = "Kind", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17")]
+    #[prost(oneof = "Kind", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19")]
     kind: Option<Kind>,
 }
 
@@ -46,6 +46,26 @@ enum Kind {
     StorePurgeReclaim(StorePurgeReclaim),
     #[prost(message, tag = "17")]
     StoreHold(StoreHold),
+    #[prost(message, tag = "18")]
+    Hold(Hold),
+    #[prost(message, tag = "19")]
+    Unhold(Unhold),
+}
+
+#[derive(Message)]
+struct Hold {
+    #[prost(bytes, tag = "1")]
+    id: Vec<u8>,
+    #[prost(uint64, tag = "2")]
+    from: u64,
+    #[prost(sint64, optional, tag = "3")]
+    until: Option<i64>,
+}
+
+#[derive(Message)]
+struct Unhold {
+    #[prost(bytes, tag = "1")]
+    id: Vec<u8>,
 }
 
 #[derive(Message)]
@@ -289,6 +309,8 @@ impl TryFrom<&super::Record> for Record {
                     census_micros: Some(clock.census_micros), lower_bound_micros: Some(clock.lower_bound_micros),
                 })
             },
+            Hold(hold) => Kind::Hold(self::Hold { id: hold.id.to_vec(), from: hold.from, until: hold.until }),
+            Unhold { id } => Kind::Unhold(self::Unhold { id: id.to_vec() }),
             StoreHold { change, lower_bound_micros } => Kind::StoreHold(self::StoreHold {
                 lower_bound_micros: Some(*lower_bound_micros),
                 change: Some(match change {
@@ -382,6 +404,14 @@ impl TryFrom<Record> for super::Record {
                             .map_err(|_| invalid("The store purge floor has an invalid basis"))?,
                         keep_from: floor.keep_from, clock,
                     }
+                },
+                Kind::Hold(hold) => Self::Hold(super::Hold {
+                    id: hold.id.try_into().map_err(|_| invalid("A journal hold ID has 16 bytes"))?,
+                    from: hold.from,
+                    until: hold.until,
+                }),
+                Kind::Unhold(unhold) => Self::Unhold {
+                    id: unhold.id.try_into().map_err(|_| invalid("A journal hold ID has 16 bytes"))?,
                 },
                 Kind::StoreHold(hold) => Self::StoreHold {
                     lower_bound_micros: hold.lower_bound_micros.ok_or_else(|| invalid("A Store hold records its lower clock bound"))?,

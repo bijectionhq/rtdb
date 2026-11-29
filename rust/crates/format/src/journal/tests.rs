@@ -76,6 +76,8 @@ fn record_kinds_round_trip_with_fixed_tags() {
             }),
             lower_bound_micros: 4,
         },
+        Record::Hold(Hold { id: [6; 16], from: u64::MAX, until: Some(i64::MIN) }),
+        Record::Unhold { id: [6; 16] },
     ];
     for (i, record) in records.into_iter().enumerate() {
         let encoded = record.encode().unwrap();
@@ -87,6 +89,12 @@ fn record_kinds_round_trip_with_fixed_tags() {
         }
         assert_eq!(Record::decode(&encoded).unwrap(), record);
     }
+}
+
+#[test]
+fn an_open_ended_hold_round_trips() {
+    let hold = Record::Hold(Hold { id: [7; 16], from: 1, until: None });
+    assert_eq!(Record::decode(&hold.encode().unwrap()).unwrap(), hold);
 }
 
 #[test]
@@ -111,8 +119,14 @@ fn malformed_record_envelopes_are_refused() {
     assert!(Record::decode(&bytes).is_err());
 
     let mut unknown = RECORD_HEADER.to_vec();
-    unknown.extend_from_slice(&[0x92, 0x01, 0]);
+    unknown.extend_from_slice(&[0xa2, 0x01, 0]);
     assert!(Record::decode(&unknown).is_err());
+    // A hold names its 16-byte ID.
+    for tag in [0x92, 0x9a] {
+        let mut short = RECORD_HEADER.to_vec();
+        short.extend_from_slice(&[tag, 0x01, 3, 0x0a, 1, 7]);
+        assert!(Record::decode(&short).is_err(), "{tag:#x}");
+    }
     let mut missing_floor_basis = RECORD_HEADER.to_vec();
     missing_floor_basis.extend_from_slice(&[0x7a, 0]);
     assert!(Record::decode(&missing_floor_basis).is_err());

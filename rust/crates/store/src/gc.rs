@@ -118,6 +118,8 @@ impl Reachability {
                 | Record::StorePurgeFloor { .. }
                 | Record::StorePurgeReclaim { .. }
                 | Record::StoreHold { .. }
+                | Record::Hold(_)
+                | Record::Unhold { .. }
                 | Record::KeyRotate { .. }
                 | Record::KeyRetirement { .. }
                 | Record::Settle { .. }

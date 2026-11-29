@@ -236,6 +236,23 @@ pub enum Record {
         change: StoreHoldChange,
         lower_bound_micros: i64,
     },
+    /// No trim may reach `from` while the hold is active. It is active from
+    /// this record until an `Unhold` with the same `id`, or, when `until` is
+    /// set, until the writer's lower clock bound reaches it.
+    Hold(Hold),
+    /// Releases the active hold with the same `id`.
+    Unhold {
+        id: [u8; 16],
+    },
+}
+
+/// A promise to keep journal positions from `from` on.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Hold {
+    pub id: [u8; 16],
+    pub from: u64,
+    /// UTC microseconds, exclusive.
+    pub until: Option<i64>,
 }
 
 impl Record {
