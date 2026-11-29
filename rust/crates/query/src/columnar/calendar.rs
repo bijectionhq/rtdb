@@ -560,6 +560,10 @@ fn cast(expr: &Expr, source: &Expr, target: &CastTarget, schema: &Schema, batch:
         }
         _ => return Ok(None),
     }?;
+    evaluator_null_layout(built, batch)
+}
+
+fn evaluator_null_layout(built: Option<(Column, Arc<MemoryReservation>)>, batch: &ColumnBatch) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let Some((column, mut owner)) = built else { return Ok(None); };
     let Column::Arrow { array, .. } = &column else { return Ok(Some((column, owner))); };
     if array.null_count() != batch.len { return Ok(Some((column, owner))); }
@@ -1307,7 +1311,7 @@ mod tests {
 
     fn session(unit: TimeUnit) -> (TemporalKind, TimeUnit) { (TemporalKind::TimestampZone(CastTimezone::Session), unit) }
 
-    async fn assert_cast_parity(timezone: &str, schema: &Schema, batch: impl Fn() -> ColumnBatch, casts: &[Expr]) {
+    async fn assert_projection_parity(timezone: &str, schema: &Schema, batch: impl Fn() -> ColumnBatch, casts: &[Expr]) {
         for cast in casts {
             let input = batch();
             let rows = (0..input.len).map(|row| input.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()).collect::<Vec<_>>();
@@ -1357,7 +1361,7 @@ mod tests {
             date(temporal(local.expression(), session(Second).0, Second, None)),
         ];
         for timezone in ["America/New_York", "Asia/Kolkata", "UTC"] {
-            assert_cast_parity(timezone, &schema, batch, &casts).await;
+            assert_projection_parity(timezone, &schema, batch, &casts).await;
         }
     }
 
@@ -1387,7 +1391,7 @@ mod tests {
         let (kind, unit) = session(Nanosecond);
         casts.push(temporal(temporal(local.expression(), TemporalKind::TimestampLocal, Millisecond, None), kind, unit, None));
         for timezone in ["America/New_York", "America/Sao_Paulo", "Asia/Kolkata"] {
-            assert_cast_parity(timezone, &schema, batch, &casts).await;
+            assert_projection_parity(timezone, &schema, batch, &casts).await;
         }
     }
 
@@ -1410,7 +1414,7 @@ mod tests {
             arrow(TimestampSecondArray::from(vec![None, None]).with_timezone("UTC"), &zoned),
             arrow(Date32Array::from(vec![None, None]), &day),
         ], 2);
-        assert_cast_parity("America/New_York", &schema, nulls, &casts).await;
+        assert_projection_parity("America/New_York", &schema, nulls, &casts).await;
 
         let beyond_i32_days = 3_000_000_000 * 86_400;
         for (seconds, days) in [([i64::MAX, beyond_i32_days], [i32::MAX, i32::MIN]), ([beyond_i32_days, i64::MIN], [i32::MIN, i32::MAX])] {
@@ -1420,7 +1424,7 @@ mod tests {
                 arrow(Date32Array::from(vec![None, Some(0), Some(days[0]), Some(days[1])]), &day),
             ], 4);
             for timezone in ["America/New_York", "Asia/Tokyo"] {
-                assert_cast_parity(timezone, &schema, overflow, &casts).await;
+                assert_projection_parity(timezone, &schema, overflow, &casts).await;
             }
         }
     }
