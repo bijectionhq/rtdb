@@ -701,28 +701,30 @@ pub struct DirectoryAssignment { directory: Directory } // cell: the directory's
 | Certified ranges | `certify_committed_range` and friends | `HistoryArchive`, `HistoryInclusion`, `AuthenticatedCut` |
 | Journal repair | `ordered-*-repair` tickets, controller `--journal-balance` | Logkeeper repair (section 4.10). Quorum loss goes to the reaper's activation recovery with salvage (section 4.8). |
 
-**Feature parity.** Some cell features are built on `rtdb_node::Database` and do not yet exist in `MultiServing`. The ones known from the cell's imports:
-- forks (`OwnedForkCut`, `ForkEvents`);
-- owned search and text (`OwnedSearchBatch`, `HeldTextCorpus`, `TextShadows`, `owned_text_column`);
-- the world clock (`WorldClockRequest`);
-- merged changes (`OwnedMergedChanges`, `archived_changes_at_cut`);
-- read fences (`ReadFence`, `TermFence`);
-- recovered partitions.
+**Feature parity.** The cell serves features that are built on `rtdb_node::Database` and do not yet exist in `MultiServing`. Appendix A (piece M1) is the complete inventory. It corrects the first list (forks, owned search/text, world clock, merged changes, read fences, recovered partitions) in four ways:
+- The six are parts of one larger feature, the **owned surface** (`rtdb.owned` Flight actions through `rtdb_flight_sql::OwnedWorldHost`). It covers owned relations, worlds, world clocks, Proposal settlement, held reads and **assertion families**, and Bijection uses it.
+- **Deployment forks** and **world forks** are different features.
+- **Recovered partitions** are not a capability. `RecoveredPartition` is default-engine replay state, and it is deleted.
+- **Merged and archived changes** come from the index's change history, not from the journal.
 
-Each moves **into the engine once**, as a `MultiServing` capability in its own module (`node/src/multi_serving/<feature>.rs`). The cell then calls it, and server Multi gains it too.
+Each remaining capability moves **into the engine once**, as a `MultiServing` module (`node/src/multi_serving/<feature>.rs`). The cell then calls it, and server Multi gains it too. The owned model maps onto MultiDatabase's existing concepts and adds no second data model:
+- worlds are branches;
+- assertion families are custody groups;
+- held reads are branch views.
 
-The journal-native forms:
-- **A fork** is a child incarnation stream, bound as `Incarnation { child }` in the root stream. Its first records are `Commissioned` and a restore `Checkpoint` built from the parent's base plus records through the fork cut `(parent stream, Lsn)`. Its proof is the parent's `AuthenticatedCut`. The parent's manifests are pinned until the child's first own checkpoint. This is the same install path as recovery.
-- **Merged and archived changes at a cut** are a `read_through` of the stream up to the cut's LSN.
-- **Read fences** are `head()` bounds.
-- The world clock and text features use the engine's existing record kinds, with no journal change.
+The journal-native forms (details in A.2):
+- **A deployment fork** is a child incarnation stream, bound as `Incarnation { child }` in the root stream. Its first records are `Commissioned` and a restore `Checkpoint` built from the parent's base plus the parent records `(base, cut]` through the fork cut `(parent stream, Lsn)`. Its proof is the parent's `AuthenticatedCut`. The parent's base stays pinned under the managed-checkpoint protocol until the child's drain is recorded. This is the same install path as recovery.
+- **A world** is a branch (`Op::Fork`, `Renew`, `Merge`, `DropBranch`) in the deployment's own stream. Its clock and its Proposal checks are the only new transaction fields (gap A.3.1).
+- **Merged and archived changes at a cut** are `MultiServing::changes` over the index view at that cut. A cut behind the retained view reads a pinned checkpoint (`pin_checkpoint_at` + `open_pin`).
+- **Read fences** are `head()` bounds plus the existing delivery checks (`check_delivery`, `check_generation`).
+- **Owned search and text** are ordinary queries (`sql.search`, nearest, ranked IVF) on the branch view. The overlay merge (`HeldTextCorpus`, `TextShadows`) disappears because a branch is one index view.
 
-Inventory piece M1 completes this list before code moves. A cell feature with no journal-native form is a design gap that M1 reports, and the port does not hide it.
+A cell feature with no journal-native form is a design gap. Appendix A.3 lists the gaps with the proposed designs, and the port does not hide them.
 
 **Deleted with the merge** (section 6 has the full list):
 - the cell's hosting of `rtdb_node::Database` for deployments;
 - its log providers (classic and ordered);
-- the cell modules that duplicate engine duties: its writer lease, checkpoint retention and copy budget, journal and family custody, prefix retirement, retention decisions, owned and selected reads, and log fragments (exact files in M1);
+- the cell modules that duplicate engine duties: its writer lease, checkpoint retention and copy budget, journal and family custody, prefix retirement, retention decisions, owned and selected reads, and log fragments (exact files in Appendix A.5);
 - all `ordered-*` subcommands, the `logkeeper` role, `--installed-journals`, `--installed-cell`, `--journal-balance`, `--journal-rebalance`, `--install-independent-journals`, `--journal-medium`;
 - `rtdb_directory`'s `installed_journals`, `tests/ordered_journal.rs`, `dev/doc/rtdb-multi-installed-journal.md`;
 - the `verification/multi` Lean package pinned to `logkeeper @ e24e4967`.
@@ -794,7 +796,7 @@ There are 74 test sites using `consensus::testing::LocalCluster`, plus `rtdb_log
 | `node/src/serving.rs`, `db/src/lib.rs` | `CatalogRoot` re-exports |
 | `db/src/journal.rs` + server | `JournalBatchAppender`, `ConsensusJournalBatch`, `StreamJournalBatch` (`Stream` holds `Arc<StreamJournal>`) |
 | `rust/crates/logkeeper/**` | **the whole `rtdb-logkeeper` crate** (about 11.2k lines: classic log server, client, simulation, tests) |
-| `rust/crates/multi/**` | the cell's hosting of `rtdb_node::Database` for deployments, both log providers (ordered and classic) and their CLI, and the modules duplicating engine duties: writer lease, checkpoint retention and copy budget, journal and family custody, prefix retirement, retention decisions, owned and selected reads, fragments. The exact list comes from M1 (section 4.12). |
+| `rust/crates/multi/**` | the cell's hosting of `rtdb_node::Database` for deployments, both log providers (ordered and classic) and their CLI, and the modules duplicating engine duties: writer lease, checkpoint retention and copy budget, journal and family custody, prefix retirement, retention decisions, owned and selected reads, fragments. The exact list is Appendix A.5. |
 | `node/src/multi_serving.rs` | `tick(&live_nodes)` (becomes `tick(&dyn WriterAssignment)`) |
 | derived stream IDs | `Stream::id()` derivation, `activation_stream_id`, `history_stream` (root-stream bindings replace them) |
 | timed originals | `TimedOriginalProof`, `verify_exact`, `timed_stream::installed_trust` and the timed trust file, `TimedOriginalVerifier` use |
@@ -940,9 +942,9 @@ The Bijection change is one commit after RTDB lands piece P9. Bijection Terrafor
 | S3 | Recovery prefers salvage: `--source auto\|salvage\|backup`, the `Installation.source` field, `rtdb/recovery-no-verifiable-cut` | `server/src/multi/activation/recovery.rs`, `activation/operator.rs` | Quorum loss: salvage installs and publishes, and the loss point equals the survivor's cut. No survivor: backup. Neither verifies: refused. A retry reaches the same installation. | S2, P8 | E (after P8, before P9 on `recovery.rs`) |
 | M1 | Cell parity inventory: every cell use of `rtdb_node::Database` and every cell module duplicating engine duties, mapped to a `MultiServing` capability or deletion. Lands as an appendix to this spec. | `dev/doc/rtdb-multi-writer-driven.md` | review only | — | A |
 | M2 | `WriterAssignment` seam: `MultiServing::tick(&dyn WriterAssignment)`, `Rendezvous` for server Multi | `db/src/multi.rs`, `node/src/multi_serving.rs`, `server/src/multi.rs` (`drive_*` call sites) | Server Multi behaviour is unchanged (the existing writer-preference tests). An assignment change leads to `WriterRelease` and a takeover. | P7 | D (after the `db` track) |
-| M3a–M3f | Engine capabilities moved into `MultiServing`, one per piece: forks (a), owned search/text (b), world clock (c), merged/archived changes at a cut (d), read fences (e), recovered partitions (f) | `node/src/multi_serving/<feature>.rs` (new, one per piece) + one `mod` line each in `node/src/multi_serving.rs`, and `db/src/multi/fork.rs` for (a) | Each feature's existing cell tests, ported to `MultiServing` on H2. Fork: a child verifies against the parent's cut, and parent pins are released after the child's first checkpoint. | M1, M2 | E'. All six are parallel (new files; only the `mod` lines touch a shared file). |
-| M4 | Cell hosts `MultiServing`: `DirectoryAssignment`, install binds and commissions the stream in the cell root stream, the descriptor carries the journal binding, parked maintenance as an assigned writer, the reaper's recovery uses S3 | `multi/src/{agent.rs,deployment.rs,install.rs,gateway.rs,control.rs,capability.rs,hosted_recovery.rs,process.rs,replay_broker/**,store/exact_retirement.rs,main.rs}`, `directory/src/lib.rs` | Create, write, park, maintain and reactivate a deployment on H1. Gateway routing unchanged. A repaired keeper fences the holder once. Quorum loss goes to salvage recovery through the reaper. | M3a–f, S3 | F' |
-| M5 | Delete the cell's default-engine hosting, both log providers, the duplicated engine modules (M1 list), `rtdb-logkeeper`, the simulation log model, `verification/multi` Lean and the `rtdb-logkeeper` Verus areas | `multi/src/{journal.rs,journal/**,ordered_admin.rs,logs.rs,lease.rs,checkpoint_retention.rs,checkpoint_copy_budget.rs,family_custody.rs,fragments.rs,archive/**,recovery_holds.rs,…M1}`, `multi/tests/ordered_journal.rs`, `rust/crates/logkeeper/**`, `simulation/src/{server.rs,check.rs}`, `db/Cargo.toml`, `rust/Cargo.toml`, `verification/multi/**`, `verification/verus/*`, `verification/run.py` | Workspace builds with no `ordered_logkeeper` or `rtdb_logkeeper` symbol, and the cell has no `rtdb_node::Database` use. `rtdb-multi --help` lists no ordered or `logkeeper` subcommand. | M4 | G' |
+| M3a–M3f | Engine capabilities moved into `MultiServing` (Appendix A.2–A.3), one per piece: deployment forks (a), worlds on branches with clock and Proposal checks (b), owned reads, search and text on branch views (c), owned changes at a cut over `changes` (d), read fences (e), assertion families on custody groups (f). Recovered partitions need no piece: they are deleted (A.2). | `node/src/multi_serving/{fork,owned,owned/world,owned/read,owned/changes,read_fence,owned/family}.rs` (new) + `mod` lines in `node/src/multi_serving.rs`; `db/src/multi/fork.rs` for (a); `tx/src/transact.rs` + `db/src/multi/pipeline.rs` (`BranchClock`, `SetClock`, `Merge.checks`) for (b) | Each feature's existing cell tests (A.4), ported to `MultiServing` on H2. Fork: a child verifies against the parent's cut, a fork after the base replays `(base, cut]`, and the parent pin is released after the child's drain. World: a Proposal merge with a stale check is refused, and a clock never moves backwards. Family: a fence closes every member permanently. | M1, M2 | E'. (a) and (c)–(f) are parallel (new files). (b) touches `tx`/`db` transaction files, so it runs after the `db` track (D) and before (c) and (f), which read branch clocks. |
+| M4 | Cell hosts `MultiServing`: `DirectoryAssignment`, install binds and commissions the stream in the cell root stream, the descriptor carries the journal binding, parked maintenance as an assigned writer, the reaper's recovery uses S3 | the A.5 "port" list (`multi/src/{agent.rs,agent/writer_handoff.rs,process.rs,process/standalone.rs,admin.rs,deployment.rs,install.rs,capability.rs,control.rs,gateway.rs,flight_gateway.rs,store.rs,lease.rs,keys.rs,keys/unit.rs,keys/s3.rs,keys/assertion/family/managed.rs,load.rs,receiver_clock.rs,replay_broker.rs,replay_broker/{domain,staging,transfer}.rs,main.rs,lib.rs}`), `directory/src/lib.rs` | Create, write, park, maintain and reactivate a deployment on H1. Gateway routing unchanged. A repaired keeper fences the holder once. Quorum loss goes to salvage recovery through the reaper. | M3a–f, S3 | F' |
+| M5 | Delete the cell's default-engine hosting, both log providers, the duplicated engine modules (M1 list), `rtdb-logkeeper`, the simulation log model, `verification/multi` Lean and the `rtdb-logkeeper` Verus areas | the A.5 deletion list (120 cell source files), `multi/tests/ordered_journal.rs`, the A.4 deleted `tests/cell.rs` and `tests/s3.rs` cases, `rust/crates/logkeeper/**`, `simulation/src/{server.rs,check.rs}`, `db/Cargo.toml`, `rust/Cargo.toml`, `verification/multi/**`, the A.5 Verus areas, `verification/verus/*` (`rtdb-logkeeper` areas), `verification/run.py` | Workspace builds with no `ordered_logkeeper` or `rtdb_logkeeper` symbol, and the cell has no `rtdb_node::Database` use. `rtdb-multi --help` lists no ordered or `logkeeper` subcommand. | M4 | G' |
 | P10 | Tests, docs and infrastructure sweep: rewrite the remaining consensus tests on the writer-driven local cluster, delete docs and benches, Terraform | the test files listed in section 6, `dev/doc/*`, `verification/results/*`, `rust/bench/*`, `aws/terraform/rtdb-cluster/*`, `allium/rtdb-multi.allium`, `AGENTS.md`, `rust/DESIGN-DIVERGENCES.md` | `cargo test -p rtdb-db -p rtdb-server -p rtdb-lineage -p rtdb-journal-logkeeper`. `terraform test`. | P3–P9 | G |
 | P11 | Pin the Logkeeper deletion commit (consensus, `ordered` and classic all deleted) and drop `consensus-testing` | `rust/Cargo.toml`, `rust/Cargo.lock`, dev-dependency features | workspace builds with no `consensus`, `ordered_logkeeper` or `rtdb_logkeeper` symbol | P10, M5, Logkeeper deletion | H |
 | B1 | Bijection seams and CLI surface (section 8), including `logkeeper_commit` and the cell Terraform switch to `module.rtdb_logkeeper` keepers + repairer | Bijection files in section 8 | Bijection timed append wire test. Recovery reader binding test. Settlement anchor test. `terraform validate` of the cell runtime. | P9, M4 | after F, F' |
@@ -967,3 +969,228 @@ None remain. The coordinator decided on 2026-11-29:
 - salvage is the preferred recovery source, backed by A8 (section 4.8).
 
 A1, A8 and H1–H9 go to the Logkeeper spec. If the Logkeeper spec cannot deliver A8, recovery falls back to backups only. Nothing else in this design changes.
+
+## Appendix A. Cell parity inventory (piece M1)
+
+2026-11-29, from RTDB `origin/main` `d05a27ff85`. Scope: every file in `rust/crates/multi/src` (162 files, 85.4k lines) and `rust/crates/multi/tests` (8 files). The appendix covers:
+- every cell use of the default engine (`rtdb_node::Database`/`Node`, `rtdb_replication`, `rtdb_storage::log`) and of the two log providers (`rtdb_logkeeper`, `ordered_logkeeper`);
+- every cell module that duplicates an engine duty.
+
+Each is mapped to one of three outcomes: a `MultiServing` capability, a cell module that stays, or a deletion.
+
+### A.1 Findings that change section 4.12
+
+1. **The six features are one surface.** Forks, owned search/text, world clock, merged changes and read fences are all parts of the **owned surface**: the `rtdb.owned.*` Flight actions, served through `rtdb_flight_sql::OwnedWorldHost` (`flight-sql/src/owned_world.rs`). The cell implements that trait in `process/owned_worlds.rs` (`PlacedWorldHost`) over held checkpoint worlds (`archive/writable_world/**`). The engine half lives in `node/src/node.rs` (`OwnedForkCut` ~3480, `WorldClockRequest` ~3548, `OwnedWorldFork` ~3560, `NativeSession` ~3689), `node/src/node/{owned_changes*,owned_identities,owned_unique,owned_usage,historical_owned_read,hosted_control*,hosted_observation}.rs`, `node/src/ordered_index/**` and `rtdb_search` (`held_corpus.rs`, `accelerate.rs`). Bijection's native world host (`crates/host/src/native/world/**`, `crates/world/src/owned/**`) calls it. Only the cell serves it in production shape (`flight_owned_worlds` in `server/src/runtime.rs` is the cell's hook).
+2. **Assertion families are missing from the list.** They are the private custody of one protected row's original and all its copies, with a fence that closes the family permanently (`dev/doc/rtdb-assertion-families.md`). They are implemented in the cell's `keys/assertion*/**` and `process/owned_worlds/assertion_families/**` over `rtdb_node::{OriginalAssertionFamilyReader, AssertionFenceStatus, CurrentAssertionFamilyRead, RetiredOriginalFamilySource}`. They are part of the owned surface.
+3. **Two different forks exist.** A **deployment fork** (`admin::fork*`, `reference.rs`, `rtdb_replication::ForkEvents`) creates a new deployment from a parent's cut. A **world fork** (`OwnedWorldFork`, `archive/writable_world/fork_pin.rs`) creates a writable world inside one deployment.
+4. **Recovered partitions are not a capability.** `rtdb_replication::RecoveredPartition` (`replication/src/blocks.rs:23`) is the default engine's partition state rebuilt from a block checkpoint plus a replica suffix under a `TermFence`. The cell uses it only to replay captured suffixes (`archive/replica_suffix.rs`, `archive/read_world.rs`, `archive/reader/owned_inventory.rs`). Under one engine the same need is met by `find_base` + replay (follower) or by `open_pin` for a past cut. It has no `MultiServing` form and is deleted.
+5. **Merged and archived changes do not come from the journal.** `MultiServing` already serves changes from the index's change history (`ChangeHistory`, `db/src/replay.rs:34`; `MultiServing::changes`, `changes_scoped`, `changes_workload_root`). The journal is trimmed behind checkpoints, so a `read_through` cannot serve a cut behind the floor. A cut behind the retained view is read from a pinned checkpoint.
+6. **MultiDatabase already has most of the target concepts.** It has:
+   - branches: `Op::Fork { child, from, writable, expires_at }`, `Renew`, `Merge`, `DropBranch` (`tx/src/transact.rs`);
+   - custody groups: `CreateCustodyGroup`, `RevokeCustodyGroup`, `PlaceCustodyRow`, `LandCustodyBranch`, `CustodyRelease`, `AdmitCustodyResponse`, and the `rtdb.v1` original-family landing;
+   - scoped holds, changes, `sql.search`, nearest and ranked IVF;
+   - pins and managed or native checkpoints: `pin_checkpoint_at`, `pin_managed_checkpoint`, `transfer_fork`, `restore_managed_checkpoint`, `claim_native_checkpoint_copy`, `native_dependent_custody*`.
+
+   The port therefore **maps** owned concepts onto these concepts. It does not copy `OwnedForkCut`, `HeldTextCorpus` or the overlay machinery into `MultiServing`.
+7. **The spec's M5 list had two mistakes.** `lease.rs` is the member liveness lease (`RenewLease`/`ExpireLease`), which is cell-specific: it stays, and only `reclaim_logkeeper` goes. `store/exact_retirement.rs` is ordered-provider retirement: it is deleted in M5, not edited in M4.
+
+### A.2 Feature inventory
+
+For each feature: where it lives today, its journal-native form under this spec, the files that move or go, and its tests. `T` is the number of in-file unit tests. Integration tests are in `rust/crates/multi/tests`.
+
+| # | Feature | Lives today | Journal-native form in `MultiServing` | Files moved / deleted | Tests |
+| --- | --- | --- | --- | --- | --- |
+| F1 | **Deployment fork** (latest checkpoint, past block, time after the checkpoint; same-org by reference, cross-org by copy) | cell `admin.rs` (`fork*`, `fork_with_tail`, ~587–950), `reference.rs` + `reference/**`, `archive.rs` (`reference_fork_checkpoint`, `copy_fork_checkpoint`), `replay_broker` (`enroll_fork`, `record_fork_basis`); engine `rtdb_replication::ForkEvents`, `logs::transactions_until`, `rtdb_logkeeper::open_reader/open_writer` | Child incarnation stream bound in the cell root stream. The parent writer runs `pin_managed_checkpoint(base, target = child)`. The child installs a restore `Checkpoint` from `restore_managed_checkpoint`, plus the parent records `(base.through, cut]` read with `read_through` and verified under the parent's `AuthenticatedCut`, then writes its own checkpoint and `record_native_checkpoint_drain`. The parent releases the pin on the drain. Same-org sharing becomes native dependent custody (`native_dependent_custody*`). Cross-org becomes `claim_native_checkpoint_copy`. Only the `(base, cut]` suffix is new (A.3.4). | new `db/src/multi/fork.rs`, `node/src/multi_serving/fork.rs`. Cell `admin.rs` `fork*` is rewritten (M4). Deleted: `reference.rs`, `reference/{custody.rs,custody/admission.rs,manifest_step.rs}`, the fork half of `archive.rs`, `archive/stage.rs` | cell.rs `a_fork_starts_from_its_parents_data_and_diverges_and_a_deletion_leaves_nothing_readable`, `a_fork_at_a_past_block_holds_that_blocks_state_and_diverges_from_it`, `a_fork_at_a_time_after_the_checkpoint_holds_the_tail_up_to_it`, `a_fork_publishes_and_trims_only_after_adopting_a_block_from_its_own_log`, `a_cross_organisation_fork_owns_its_checkpoint_and_survives_erasure_of_its_source`; s3.rs `a_cell_keeps_its_deployments_forks_and_deletions_in_s3`; `reference.rs` T16, `admin.rs` T13 (fork part) |
+| F2 | **World fork** (writable child world over a retained parent cut; retained, overlay, drop, renewal) | cell `archive/writable_world.rs`, `writable_world/fork_pin.rs`, `process/owned_worlds.rs` (`fork_world_checked`, `commit_world_batch`); engine `OwnedWorldFork`, `OwnedForkCut`, `OwnedWorldSection`, `OwnedWorldEffect`, `OwnedRootSection` | A branch in the deployment's own stream. The world is `Op::Fork { child: world, from: (MAIN, cut), writable, expires_at }`. Overlay writes are branch `Put`/`Delete`. Drop is `DropBranch`. Renewal is `Renew`. A retained parent is the branch's base cut, which the index keeps while the branch lives. No overlay merge is needed: a branch is one index view. | new `node/src/multi_serving/owned.rs` (the one `OwnedWorldHost` implementation, used by both hosts) and `owned/world.rs`. Deleted: `archive/writable_world.rs`, `writable_world/fork_pin.rs`, `process/owned_worlds.rs` | `writable_world.rs` T4; ordered_journal.rs `installed_owned_reads_hold_their_cut_and_retry_a_discarded_reply` (behaviour only; the test file is deleted); flight_gateway.rs `applied_owned_read_pins_the_catalog_without_reserving_or_delegating_a_present`. Bijection's `crates/world/src/owned/conformance/{worlds,world_cuts}.rs` is the external conformance suite. |
+| F3 | **World clock** (`Retained`, `Held { start }`, `Proposal`; clock slots; decision clock) | engine `WorldClockRequest`, `rtdb_types::WorldClockMode`, `rtdb_tx::OwnedClockSlot`, `DecisionClock`/`CertifiedDecisionClock`; cell `archive/writable_world{,/held}.rs` (`ClockCut`), `receiver_clock.rs` (directory-published decision clock) | **Gap A.3.1.** A branch has `expires_at` but no clock. Proposed: `BranchClock` on `Op::Fork` and an `Op::SetClock`. The clock source stays the certified decision clock. The cell's directory publisher (`receiver_clock.rs`) is kept as that source. | `tx/src/transact.rs`, `db/src/multi/pipeline.rs` (apply), `node/src/multi_serving/owned/world.rs`. `receiver_clock.rs` is ported (M4). | `archive/writable_world/held.rs` T4 (the `temporal_admission` Verus area covers `held.rs`); Bijection world-cut conformance |
+| F4 | **Proposal settlement** (a world lands into Root under capacity and uniqueness checks and witnesses) | engine `OwnedWorldWitness`, `OwnedWorldObservations`, `OwnedRootSection.checks`, `rtdb_tx::HostedControlWrite`, `WorldConstraintArchive` (implemented by cell `held.rs` `WorldArchive`) | **Gap A.3.1.** `Op::Merge { from, into }` has no read-set checks. Proposed: `Merge { from, into, checks }`, where the checks are the world's witnesses, validated at apply against `into`. Capacity and uniqueness are `Op::Declare` declarations checked at apply. | as F3, plus `owned/world.rs`. Deleted: `held.rs` `WorldArchive` | `held.rs` T4; Bijection `crates/world/src/owned/worlds.rs` |
+| F5 | **Owned reads on a held world** (range, count, measure, identity pages, path columns, versions, shared-column census) | engine `range_owned_cut`, `count_owned_cut`, `measure_owned_cut`, `stable_owned_path_columns`, `path_columns_at_cut`, `OwnedIdentityPageOutput`, `archived_versions_at_cut`, `archived_path_touch_at_cut` (`node/src/ordered_index/**`, `node/src/node/owned_identities.rs`); cell `archive/writable_world/{held,held_overlay_merge,held_shared_columns}.rs` | Queries on the branch's `QueryView` (`retained_view` at the branch cut). A past cut is read through `pin_checkpoint_at` + `open_pin`. The owned ordered-index pages become the branch index's own pages. | new `node/src/multi_serving/owned/read.rs`. Deleted: `held.rs`, `held_overlay_merge.rs`, `held_shared_columns.rs`, `journal/owned_read.rs`, `journal/read_selection.rs` | `held_overlay_merge.rs` T1; ordered_journal.rs installed owned reads; Bijection `ReadHeld*` actions |
+| F6 | **Owned search and text** (ranked search, nearest, held text corpus, text shadows, declared search paths) | engine `rtdb_search::{OwnedSearchBatch, HeldTextCorpus, TextShadows, owned_text_column, owned_search_analyzer, rank_owned_overlay_batch, nearest::{HeldVectorOverlay, owned_nearest_batch}}`; cell `held.rs`, `held_projection.rs` | Queries on the branch view with `MultiServing`'s existing `sql.search`, `sql.nearest-table` and ranked IVF. A search path is an `Op::Declare` declaration. `HeldTextCorpus`, `TextShadows` and `HeldVectorOverlay` are not ported: they merge a parent archive with a world overlay, and a branch view is already merged. The journal is unchanged. | `node/src/multi_serving/owned/read.rs`. Deleted: `held_projection.rs` | `held_projection.rs` T2; cell.rs `a_local_cell_retains_search_history_without_directory_page_release`, `prepared_statements_keep_their_bound_search_path_across_a_move` (search path is pgwire, kept) |
+| F7 | **Merged and archived changes at a cut** (Root plus world relations, after/through edges, reverse) | engine `OwnedMergedChanges`, `OwnedChangeEdge`, `ChangeEdgeOrder`, `archived_changes_at_cut`, `OWNED_MERGED_CHANGE_RELATIONS` (`node/src/node/owned_changes{,/group}.rs`); cell `held.rs`, `process/owned_worlds.rs` | `MultiServing::changes(Changes { branch, tables, after, until, order })` over the index view at the cut (`ChangeHistory`). A cut behind the retained view reads the pinned checkpoint's index. Edges map to `Basis`. The journal is unchanged. **This corrects section 4.12's earlier "`read_through` to the cut".** | new `node/src/multi_serving/owned/changes.rs` (edge mapping only) | `held.rs` T4; Bijection change-feed conformance |
+| F8 | **Read fences** (linearizable read, deposed holder refused, active-call and transaction-custody holds, hosted source receipt, applied read floor) | engine `rtdb_node::ReadFence` (`node.rs:73`: `confirm`, `archive_history`, `hold_active_call`, `hold_transaction_custody`, `confirm_hosted`), `AppliedReadFloor`, `ReplicaReadIndex`/`ProtectedReadIndex` (`resources.rs:19,37`), `rtdb_replication::TermFence`; cell `process.rs` `FenceSlot`, `logs.rs` `LogletReadIndex`/`OrderedReadIndex`, `journal/log.rs` | `confirm` on the writer: after reading, `head()` must equal the writer's own last committed LSN, otherwise `NOT_HELD`. On a follower: wait until `applied >= head()`. `hold_active_call` and `hold_transaction_custody` are `WritePipeline` admission under the seal. `confirm_hosted` returns `(incarnation, applied Basis)`. `AppliedReadFloor` is `check_delivery(basis)`. The `ReplicaReadIndex` protection is `retained_view` + `Hold`. `TermFence` is replaced by seal + `Lease` order and deleted. | new `node/src/multi_serving/read_fence.rs`. Ported: `process.rs`. Deleted: `logs.rs`, `journal/log.rs` | cell.rs `a_deposed_holder_refuses_a_linearizable_read_instead_of_serving_it_stale`, `a_linearizable_subscriber_refuses_to_pin_a_basis_after_its_ensemble_is_sealed`, `a_partitioned_holder_cannot_commit_once_another_member_takes_over`, `the_hosted_source_barrier_refuses_a_missing_directory_checkpoint`, `a_frozen_checkpoint_confirms_only_await_tokens_it_covers` |
+| F9 | **Recovered partitions** | engine `rtdb_replication::RecoveredPartition`; cell `archive/replica_suffix.rs`, `archive/read_world.rs`, `archive/reader/owned_inventory.rs` | **None needed.** Replay is `find_base` + replay (`MultiFollower`, `replay_follower`). A past cut is `open_pin`. A restored cut is `restore_managed_checkpoint` / `install_portable_backup`. | Deleted: `replica_suffix.rs`, `replica_artifact.rs`, `read_world.rs`, `reader.rs`, `reader/owned_inventory.rs`, `table_history.rs` | `replica_suffix.rs` T6, `read_world.rs` T1, `owned_inventory.rs` T1; cell.rs `a_recovering_subscriber_keeps_its_suffix_through_a_concurrent_trim` (rewritten as a follower re-base after trim, P6) |
+| F10 | **Assertion families** (family vault, fences, native and root landings, response release holds, transfer, world-rank transfer, retired-Original reads, assertion deadlines) | engine `node/src/node/hosted_control{,/retired_original}.rs`, `hosted_observation.rs`, `serving/custody_release*`; cell `keys/assertion*/**`, `process/owned_worlds/assertion_families/**`, `family_custody.rs` | **Gap A.3.2.** Families map onto custody groups. A family is one `CustodyGroupId`. Its members are `PlaceCustodyRow` rows. A landing is `LandCustodyBranch` / the `rtdb.v1` original-family landing. A fence is `RevokeCustodyGroup`, which is permanent. A response hold is `CustodyRelease` + `AdmitCustodyResponse`. The vault is `TokenAuthority::custody_vault()`. Retired-Original reads have no form yet. | new `node/src/multi_serving/owned/family.rs`. `keys/assertion/family/managed.rs` (already on `MultiServing`) moves to `src/managed_transfer.rs`. Deleted: every other `keys/assertion*` file, `keys/occurrence.rs`, `keys/s3/{assertion_deadline,assertion_family}.rs`, `process/owned_worlds/assertion_families/**`, `family_custody.rs` | `keys/assertion/family.rs` T5, `world_rank_transfer.rs` T8, `assertion_deadline.rs` T4, `family/{release,transfer}.rs` T2 each, `native_landing.rs`, `root_landing.rs`, `managed.rs`, `issuer.rs`, `assertion.rs` T1 each, `retired_world_rank.rs` T2, `inherited_rank.rs` T1, `family_custody.rs` T2 |
+| F11 | **Checkpoint capture, stage, restore and the archive service** (`capture`, `stage-checkpoint`, `read-checkpoint-stage`, `restore`; `recovery.rs` authenticated archive access) | cell `archive.rs`, `archive/{stage,retirement,inventory_identity,replay_handoff}.rs`, `recovery.rs`, `keys/archive{,/revocations}.rs`, `keys/s3/captures.rs`, `checkpoint_copy_budget.rs` | `portable_backup` / `install_portable_backup` (`rtdb multi-backup`), managed and native checkpoints, `HistoryArchive` for proofs, and salvage (S1–S3) for quorum loss. The reaper uses these. | Deleted (default-engine pack and block-catalog format) | `archive.rs` T18, `retirement.rs` T6, `recovery.rs` T7, `keys/archive.rs` T3, `revocations.rs` T3; cell.rs `a_checkpoint_capture_keeps_its_cut_and_archives_only_sealed_objects`, `parked_checkpoint_keeps_serving_and_recapturing_after_original_packs_go_away`, `restoring_the_current_archive_preserves_the_ordered_tail_and_authority`, `cold_snapshot_refuses_a_mismatched_recovery_manifest`, `a_held_reader_keeps_its_captured_cut_without_registering_it`, `the_local_reaper_retires_an_original_l0_pack_under_verified_archive_custody`, `s3_a_checkpoint_restore_resumes_after_fencing_and_sealing` (rewritten on portable backup) |
+| F12 | **Placed receipts** (exact attempt outcomes through checkpoints, idempotency) | engine `PlacedReceiptCodec`, `AwaitAuthority`, `ClosedEpochRecovery`; cell `logs.rs` `DeploymentReceipts` | MultiDatabase transaction receipts with idempotent retry (G4) and dedup in the checkpoint (G5) | Deleted with `logs.rs` | cell.rs `placed_attempt_outcomes_keep_their_exact_identity_through_a_checkpoint`, `a_transaction_retried_with_its_idempotency_key_commits_once`, `a_lost_commit_reply_replays_on_the_replacement_with_one_effect` (kept, run on `MultiServing`) |
+| F13 | **SQL erasure** (`stage-sql-erasure`, exact-head rotation, drain evidence) | cell `journal/hosted/erasure/**`, `replay_broker` (`project_erasure_origins`, `erasure_subject`, `SqlErasureSource`) | `Op::Erase` + the rotation clean fold (`db/src/multi/rotation.rs`) + `retirement.rs`. M3 must confirm that rotation covers the exact-head and drain guarantees. If it does not, that is a gap to report in M3, not to hide. | Deleted: `journal/hosted/erasure/**`. The `stage-sql-erasure` CLI is dropped. | `erasure/tests.rs` T10; s3.rs `ordered_index_erasure_retires_the_old_hosted_provider_generation` (provider, deleted) |
+| F14 | **Worker compaction relay** | engine `CompactionRelay`; cell `relay.rs` (`AdoptCompactionOutputs`) | None. MultiDatabase maintenance (ranked schedule, checkpoints) runs in the assigned writer, or in the parked-maintenance writer (section 4.12). | Deleted: `relay.rs` | cell.rs `a_compaction_worker_compacts_a_deployment_its_holder_does_not` (deleted) |
+| F15 | **Scan fragments** (`RefineKeyForLargeDeployments`) | cell `fragments.rs` via `NodeOptions.scan_fragmenter` | **Gap A.3.3** (deliberately not ported). Large-deployment reads spread over followers chosen by read width. | Deleted: `fragments.rs` | cell.rs `a_large_deployments_scans_read_as_fragments_on_the_nodes_their_slices_rank_first_on`, `a_fragment_whose_reader_does_not_answer_is_read_by_the_coordinator`, `fragment_requires_the_opened_residence_and_replica_epoch` (deleted) |
+| F16 | **Classic migration** (classic captures projected into branches; classic flight ingress) | cell `archive/reader/classic_migration/**`, `recovery/classic_*`, `classic_flight.rs`; `db/src/multi/classic_migration.rs` on the destination side | None. Once the cell hosts only `MultiServing`, no default-engine cell deployment remains to migrate (hard cutover, section 0). `db/src/multi/classic_migration.rs` serves server Multi's classic import and is out of scope here. | Deleted: the 8 `classic_migration` files, the 5 `recovery/classic_*` files, `classic_flight.rs` | `classic_migration/{application,points,projection,receipt_policy}.rs` T6, `classic_world.rs` T1, `classic_destination.rs` T1 |
+| F17 | **Read replicas and subscriptions** (log-fed replicas, read width) | cell `agent.rs` (subscribe), `read_width.rs`, `deployment.rs` (replica ranking) | `MultiServing::assign_follower`, `MultiFollower`, `retained_view`, `check_delivery` | `agent.rs` ported; `read_width.rs` kept | cell.rs `a_read_only_session_is_served_by_a_log_fed_replica`, `read_only_sessions_spread_across_the_deployments_read_width`, `the_controller_widens_for_read_sessions_and_retires_replicas_when_they_leave`, `idle_holdings_follow_the_shared_feed_without_reconcile_point_reads` |
+| F18 | **Load and trace signals** (largest-tail rebalancing; residence trace) | cell `load.rs` (tail bytes from the log), `residence_trace.rs` (decoded from `ReplicaEnvelope`) | Tail = journal bytes after the replay base (`head - base.through`, a new `MultiServing` accessor). The trace decodes RTDB journal records. | `load.rs` ported. `residence_trace.rs` deleted and re-derived inside `agent.rs` if still wanted. | cell.rs `resource_rebalancing_moves_the_largest_tail_toward_an_eligible_node`, `a_node_over_its_tail_budget_flushes_its_largest_tail_first` |
+
+**Duplicated engine duties.** These are deleted, and the replacement already exists:
+
+| Duty | Cell files | MultiDatabase mechanism |
+| --- | --- | --- |
+| Writer epoch and fencing | `agent.rs` holder-epoch writer, `store.rs` `FencedStore` (directory check per put), `journal.rs` `WriterAdmission`, `keys/journal*.rs` | `seal(epoch)` + `Lease`/`WriterRelease` (section 4.2). `rtdb_store::WriterObjects` names objects per epoch, and only committed records reference objects. |
+| Checkpoint publication, flush and trim | `agent.rs` `flush_and_adopt`, `publish_checkpoint`, `publish_and_trim`, `bound_tails`; `hosted_recovery.rs`; `replica_retention.rs` | `Checkpoint` + `trim` under the trim rule (sections 4.3–4.4) |
+| Checkpoint retention and copy budget | `checkpoint_retention.rs`, `checkpoint_copy_budget.rs`, `archive/retirement.rs`, `catalog_readers.rs`, `catalog_reader_admission.rs` | checkpoints + `Reachability`, `store_floor.rs`, `db/src/multi/retirement.rs`, `claim_native_checkpoint_copy` |
+| Journal and family custody | `journal/custody{,/local,/member_declaration}.rs`, `journal/hosted/custody_work.rs`, `family_custody.rs`, `recovery_holds.rs` | `Hold`/`Unhold`, `Pin`/`Unpin`, native checkpoint and dependent custody |
+| Prefix retirement | `journal/prefix_retirement.rs`, `journal/hosted/prefix_retirement.rs` | epoch-scoped `WriterObjects` + trim |
+| Retention decisions and reclamation | `journal/retention_decision.rs`, `journal/hosted/{retention,reclamation}.rs`, `reclamation_decision.rs`, `store/{exact_retirement{,/tombstones},replay_retirement{,/hosted},publication_retirement}.rs`, `ordered_index_storage.rs` | `store_floor.rs`, `retirement.rs`, `Reachability` |
+| Owned and selected reads | `journal/owned_read.rs`, `journal/read_selection.rs`, `journal/replay_cursor.rs` | `retained_view` + `Pin`/`Hold`, `MultiFollower` |
+| Default-engine storage format | `packing.rs`, `packing/extent.rs`, `logs/units.rs`, `key_enrollment.rs`, `journal/hosted/{storage,storage/snapshot,discovery}.rs` | `rtdb_index::branches` storage, owned by the engine |
+
+### A.3 Gaps and proposed designs
+
+Each gap below is a cell feature with no journal-native form today. The design follows the standard in section 0: map onto an existing MultiDatabase concept, add the fewest new fields, and keep one model.
+
+**A.3.1 World clocks and Proposal checks (F3, F4).** Branches have no clock and `Merge` has no read-set checks.
+
+Proposed transaction changes, in `tx/src/transact.rs` with apply in `db/src/multi/pipeline.rs`:
+
+```rust
+pub enum BranchClock {
+    Retained,                          // the branch reads its base cut; no clock
+    Held { start: Option<Timestamp> }, // clock starts at `start` (or the fork's commit time) and moves only by SetClock
+    Proposal,                          // like Held, and may only end by Merge or DropBranch
+}
+Op::Fork { child, from, writable, expires_at, clock: BranchClock }
+Op::SetClock { branch, at: Timestamp }               // refused if `at` < current clock or the branch is Retained
+Op::Merge { from, into, checks: Vec<BranchCheck> }   // all checks validated against `into` at apply; any failure refuses the whole merge
+pub enum BranchCheck {
+    Absent { table, id, valid_at },                  // OwnedWorldWitness::Point with no revision
+    Unchanged { table, id, revision },               // OwnedWorldWitness::Point with a revision
+    RangeUnchanged { table, range, frontier },       // OwnedWorldWitness::Relation / range witness
+}
+```
+
+The clock value comes from the engine's certified decision clock (`CertifiedDecisionClock`). The cell's `receiver_clock.rs` directory publisher remains the clock source for cell deployments, and server Multi uses its own. Capacity and uniqueness stay `Op::Declare` declarations, checked at apply, as for any table. Every guarantee is checked in the deployment's own ordered apply, so G3 holds without any journal change. M3b owns this change and runs after the `db` track.
+
+**A.3.2 Assertion families on custody groups (F10).** Most of the mapping exists (F10 row). Two pieces are missing.
+- *Assertion deadline.* After the deadline, a fenced family is replaced by a durable denial. Proposed: `CustodyRelease` gains a `deny_after: Timestamp`. Apply records the denial once the decision clock passes it.
+- *Retired-Original reads* (`RetiredOriginalFamilySource`). After an Original deployment retires, its families' copies must stay readable. Proposed: `retire_deployment` (`DeploymentRetirement`, which exists) pins the final checkpoint under a managed pin whose target is the custody vault. Retired family reads open that pin (`open_pin`). Erasure of the retired deployment waits for the family's last copy to settle, through the same native dependent custody roster.
+- The vault stays the engine's `TokenAuthority` custody vault. The cell's separate S3/Dynamo assertion vault records (`keys/s3/assertion_*`) are deleted. The cell keeps only deployment keys.
+
+**A.3.3 Scan fragments (F15).** No `MultiServing` hook exists, and none is proposed. Fragments split a scan by trie prefix across cell readers. That is a default-engine layout optimisation, and branch storage has no trie prefixes. Large deployments scale reads through followers (`assign_follower`, read width). If a benchmark later shows a single-follower scan bound, the design would be a `MultiServing` query option that splits by branch-index key range over followers. That is not part of this plan.
+
+**A.3.4 Deployment fork after the base (F1).** `pin_checkpoint_at` pins only exact checkpoint bases. A fork at a time after the checkpoint needs the parent records `(base.through, cut]`. Proposed `db/src/multi/fork.rs`:
+
+```rust
+pub struct ForkExport { base: PinnedExport, cut: AuthenticatedCut, suffix: Vec<VerifiedLeaf> } // suffix = records (base.through, cut]
+impl MultiDatabase {
+    pub async fn fork_export(&mut self, cut: Lsn, target: ManagedCheckpointTarget) -> Result<ForkExport>;      // parent writer: pin + read_through + inclusion
+    pub async fn restore_fork(&mut self, export: &ForkExport, reservation: ManagedCheckpointReservation) -> Result<BranchCut>; // child: restore base, replay suffix, own checkpoint
+}
+```
+
+The suffix is verified leaf by leaf against the parent's anchor, and replay is the ordinary apply. The parent's pin is released by the existing drain protocol. The tail check that refuses owned schemas in a fork tail (`fork_with_tail`) is no longer needed, because owned relations are ordinary tables on branches. Same-org versus cross-org is the existing native dependent custody versus native copy choice.
+
+**A.3.5 Owned wire surface (owner decision).** The design above serves `rtdb.owned.*` from one `OwnedWorldHost` implementation in `node/src/multi_serving/owned.rs` over `MultiServing`, so both hosts serve it and Bijection is unchanged. The more minimal end state would retire `rtdb.owned.*` in favour of `rtdb.v1` (branches, custody, changes, query), leaving one wire per engine. That changes Bijection's native world host beyond the four seams in section 8, so this plan keeps the `rtdb.owned` wire and leaves retirement to the owner as a follow-up.
+
+**A.3.6 Replay broker re-basing (M4).** The broker stays (section 4.12), but today its payload model is default-engine:
+- `rtdb_storage::log` replica payloads;
+- `ordered_logkeeper::ordered::Placement` in `replay_broker/domain.rs`;
+- `rtdb_logkeeper` certified ranges in `staging.rs` and `transfer.rs`;
+- fork events and erasure origins.
+
+Under one engine, its read-tier replay reads the deployment stream (`read_through` + `HistoryInclusion`). Its fork duties go to F1, and its erasure duties go to F13. M4 rewrites `replay_broker.rs` and `replay_broker/{domain,staging,transfer}.rs` on these terms. `replay_broker/fork_resolution.rs` (Verus) stays.
+
+### A.4 Tests
+
+- `tests/ordered_journal.rs` (12 tests): deleted (provider).
+- `tests/cell.rs` (112 tests): rewritten on H1 (Logkeeper's local writer-driven cluster). The cases that test deleted behaviour are deleted:
+  - logkeeper placement, drain and decommission: `a_drained_logkeeper_is_balanced_off_released_and_decommissioned_while_its_deployment_keeps_serving`, `a_draining_logkeeper_keeps_its_lease_and_its_deployments_leave_it_at_their_next_claim`, `an_evacuated_logkeeper_is_decommissioned_only_once_no_deployment_retains_its_journal`, `a_journal_placement_moves_a_held_deployment_onto_the_named_journals_and_keeps_its_history`, `a_new_holder_moves_a_degraded_stream_to_live_logkeepers`, `deletion_drops_a_recorded_copy_outside_the_current_ensemble`, `acceptance_audit_matches_one_exact_entry_after_quorum_recovery`;
+  - log trim and replacement: `a_stream_is_trimmed_below_its_last_published_block_and_still_recovers`, `journal_replacement_keeps_acknowledged_history_after_interrupted_trim` (covered by P6/P7 tests);
+  - packs, compaction and fragments: `a_small_flush_writes_one_pack_and_its_catalog`, `a_compaction_worker_compacts_a_deployment_its_holder_does_not`, the three fragment tests (F15);
+  - the archive tests in F11, which are rewritten on portable backup where the behaviour survives (restore, cold snapshot mismatch) and deleted where it is pack-specific.
+- `tests/s3.rs` (9 tests): `a_flush_recovers_a_pack_whose_s3_completion_reply_was_lost`, `a_holder_paused_at_a_pack_upload_cannot_replace_its_successors_block`, `the_hosted_reaper_retires_only_the_archived_version_of_an_original_replay_pack`, `the_hosted_reaper_tombstones_an_original_replay_pack_in_an_enrolled_bucket` and `ordered_index_erasure_retires_the_old_hosted_provider_generation` are deleted (pack format or provider). The other four are rewritten.
+- `tests/chaos.rs`, `flight_gateway.rs`, `footprint.rs`, `load.rs`, `common/mod.rs`: rewritten on H1. `common/mod.rs` drops `rtdb_logkeeper::ServerOptions` and `SearchFileFormat`.
+- Unit tests go with their files (A.5). The owned-surface unit tests (F2–F7, F10) are ported into the new `node/src/multi_serving/owned/*` modules on H2.
+
+### A.5 Exact cell file lists
+
+All paths are under `rust/crates/multi/src`. The 162 files split into three lists:
+- **delete**: 120 files, 58.3k lines;
+- **port**: 25 files, 23.3k lines, edited in M4;
+- **keep**: 17 files, 3.8k lines, unchanged.
+
+**Delete (M5, after M3a–f and M4 have replaced what they serve):**
+
+```text
+admin/decommission.rs admin/journals.rs admin/release.rs
+archive.rs archive/inventory_identity.rs archive/read_world.rs archive/reader.rs
+archive/reader/classic_migration.rs archive/reader/classic_migration/application.rs
+archive/reader/classic_migration/application/provider.rs archive/reader/classic_migration/layout.rs
+archive/reader/classic_migration/outcomes.rs archive/reader/classic_migration/points.rs
+archive/reader/classic_migration/projection.rs archive/reader/classic_migration/receipt_policy.rs
+archive/reader/owned_inventory.rs archive/replay_handoff.rs archive/replica_artifact.rs
+archive/replica_suffix.rs archive/retirement.rs archive/stage.rs archive/table_history.rs
+archive/writable_world.rs archive/writable_world/fork_pin.rs archive/writable_world/held.rs
+archive/writable_world/held_overlay_merge.rs archive/writable_world/held_projection.rs
+archive/writable_world/held_shared_columns.rs
+catalog_reader_admission.rs catalog_readers.rs checkpoint_copy_budget.rs checkpoint_retention.rs
+classic_flight.rs directory_bypass.rs family_custody.rs fragments.rs hosted_recovery.rs
+journal.rs journal/adapter_command.rs journal/append_selection.rs journal/cell.rs journal/custody.rs
+journal/custody/local.rs journal/custody/member_declaration.rs journal/hosted.rs
+journal/hosted/custodian.rs journal/hosted/custody_work.rs journal/hosted/discovery.rs
+journal/hosted/erasure.rs journal/hosted/erasure/decision.rs journal/hosted/erasure/drain.rs
+journal/hosted/erasure/evidence.rs journal/hosted/erasure/installed.rs journal/hosted/erasure/tests.rs
+journal/hosted/prefix_retirement.rs journal/hosted/reclamation.rs journal/hosted/retention.rs
+journal/hosted/storage.rs journal/hosted/storage/snapshot.rs journal/log.rs journal/owned_read.rs
+journal/prefix_retirement.rs journal/read_selection.rs journal/replay_cursor.rs journal/retention_decision.rs
+key_enrollment.rs keys/archive.rs keys/archive/revocations.rs
+keys/assertion.rs keys/assertion/family.rs keys/assertion/family/native_landing.rs
+keys/assertion/family/release.rs keys/assertion/family/root_landing.rs keys/assertion/family/transfer.rs
+keys/assertion/family/world_rank_transfer.rs keys/assertion/family/world_rank_transfer/landed.rs
+keys/assertion/family/world_rank_transfer/wire.rs keys/assertion/issuer.rs
+keys/assertion_deadline.rs keys/assertion_deadline/local.rs keys/assertion_deadline/vault.rs
+keys/assertion_deadline/vault/tests.rs keys/journal.rs keys/journal_identity.rs keys/occurrence.rs
+keys/s3/assertion_deadline.rs keys/s3/assertion_family.rs keys/s3/captures.rs
+logs.rs logs/units.rs ordered_admin.rs ordered_index_storage.rs packing.rs packing/extent.rs
+process/owned_worlds.rs process/owned_worlds/assertion_families.rs
+process/owned_worlds/assertion_families/inherited_rank.rs process/owned_worlds/assertion_families/release.rs
+process/owned_worlds/assertion_families/retired.rs process/owned_worlds/assertion_families/retired_world_rank.rs
+reclamation_decision.rs recovery.rs recovery/classic_destination.rs recovery/classic_destination/relay.rs
+recovery/classic_flight.rs recovery/classic_provider.rs recovery/classic_world.rs recovery_holds.rs
+reference.rs reference/custody.rs reference/custody/admission.rs reference/manifest_step.rs
+relay.rs replica_retention.rs residence_trace.rs
+store/exact_retirement.rs store/exact_retirement/tombstones.rs store/publication_retirement.rs
+store/replay_retirement.rs store/replay_retirement/hosted.rs
+```
+
+Also deleted: `rust/crates/multi/tests/ordered_journal.rs`, the A.4 test cases, and these `Cargo.toml` dependencies of `rtdb-multi`: `rtdb-logkeeper`, `ordered-logkeeper`, `rtdb-replication`, `rtdb-maintenance` (used only by `archive/table_history.rs` and `store.rs` pack retirement). `rtdb-storage` stays for object stores and sealing.
+
+**Port (M4, edited in place):**
+
+| File | What changes |
+| --- | --- |
+| `agent.rs` | Inlines `pressure_candidate` from the deleted `directory_bypass.rs`, whose other predicates exist only for installed names. Open, await leadership, subscribe and snapshot go onto `MultiServing` + `DirectoryAssignment`. Deleted: `activate_ordered`, `subscribe_ordered_fresh`, `await_ordered_cut`, `reconcile_ordered`, `flush_and_adopt`, `publish_checkpoint`, `publish_and_trim`, `bound_tails`, `reconcile_compaction`, `pin_suffix_at`, and logkeeper range certification. Kept: claim, park, residency, pressure, activation limits, quarantine and `Handler`. |
+| `agent/writer_handoff.rs` | The audience writer handoff becomes `WriterRelease` by the old holder and `seal` by the new one (section 4.12) |
+| `process.rs` | `start_node` builds `MultiServing` (no `Node`, `FenceSlot`, `HolderRelay` or `LogkeeperLogFactory`) and wires `MultiOwnedWorlds` as `owned_world_host`. Deleted: `start_logkeeper`, `RunningLogkeeper`, `LogkeeperSettings`. |
+| `process/standalone.rs` | Uses the default local log for non-Multi work, or three loopback keepers (section 4.13). No embedded logkeeper. |
+| `admin.rs` | `fork*` on F1. Deleted: `audit`, `audit_acceptance_quorum`, `flush_checkpoint`, and the logkeeper copy/retire calls in disposal and `prepare_cell_move`. |
+| `deployment.rs` | Keeps `CellStorage`, namespaces and replica ranking. `DatabaseConfig` becomes MultiDatabase options. Deleted: `LogkeeperLogConfig`, `select_logkeepers`, `ensemble_servers`, `journal_endpoint`, `write_quorum`. |
+| `install.rs` | Install binds and commissions the stream in the cell root stream. Deleted: the `with_installed_cell` branch. |
+| `capability.rs` | The attachment is the `MultiServing` attachment. Deleted: the ordered placement grant. |
+| `control.rs` | Deleted: the `OrderedActivation`, `OrderedPredecessor`, `EnrollInstalledFork` and `SqlErasureStaged` variants |
+| `gateway.rs` | Deleted: `route_ordered*`, `ordered_placement`, installed routes. Absorbs `GatewayRoutes` lookup from `journal/hosted.rs` if still needed. |
+| `flight_gateway.rs` | Deleted: the ordered enrollment cookie field |
+| `store.rs` | Keeps `GarbageStore`, the reaper and `ScopedWriter`, adapted to `rtdb_store::ObjectStore`. The reaper's pack/block reachability becomes `Reachability`. Deleted: `FencedStore`, `CellStoreFactory`'s `RemoteStorageFactory` impl, `DirectoryPublications` slot sealing. |
+| `lease.rs` | Deleted: `reclaim_logkeeper` (`MemberRole::Logkeeper`). The member lease stays. |
+| `keys.rs`, `keys/unit.rs`, `keys/s3.rs` | Deployment keys stay. Deleted: assertion, journal-payload and capture hooks, and the ordered `Placement` scope. |
+| `keys/assertion/family/managed.rs` | Moves to `src/managed_transfer.rs` (already a `ManagedCheckpointProvider` over `MultiServing`) |
+| `load.rs` | The tail metric comes from the new `MultiServing` tail accessor (F18) |
+| `receiver_clock.rs` | Publishes the certified decision clock that `BranchClock` reads (A.3.1) |
+| `replay_broker.rs`, `replay_broker/{domain,staging,transfer}.rs` | Re-based per A.3.6 |
+| `main.rs`, `lib.rs` | Deleted subcommands: `ordered-journal`, `initialize-ordered-journal`, `ordered-route`, `ordered-reserve-repair`, `ordered-seal-repair`, `ordered-install-repair`, `ordered-enroll`, `ordered-withdraw`, `ordered-dispose-worker`, `ordered-dispose-expired-worker`, `ordered-archive-identity`, `prepare-ordered-deployment`, `logkeeper`, `decommission-logkeeper`, `release-journal-copy`, `place-journals`, `bind-journal-inventory`, `audit-log`, `audit`, `audit-acceptance`, `custodian`, `custody-enroll-installed-fork`, `stage-sql-erasure`, `capture`, `stage-checkpoint`, `read-checkpoint-stage`, `restore`. Deleted flags: `--installed-journals`, `--installed-cell`, `--journal-balance`, `--journals`. `lib.rs` drops the deleted modules. |
+
+**Keep (unchanged):**
+
+```text
+admin/cell_attempts.rs admin/holder.rs admin/holder_handoff.rs agent/writer_handoff_decision.rs
+cell_attempt.rs cells.rs cells/dynamo.rs hold_release.rs keys/delivery.rs keys/dynamo.rs
+keys/s3/units.rs member_probe.rs read_width.rs replay_admission.rs replay_broker/fork_resolution.rs
+replay_deadline.rs session.rs
+```
+
+`session.rs` relies on `rtdb_node::{NOT_HELD, REPLICA_BEHIND, IDEMPOTENCY_KEY_PARAMETER}`, and `MultiServing` must keep their meaning.
+
+**Verus areas that follow the deleted files** (`verification/verus/<area>`, removed in M5 together with their `verification/run.py` entries):
+- `catalog_cut`, `catalog_reader_admission`, `checkpoint_copy_budget`, `checkpoint_metadata`, `erasure_commit`, `exact_reclamation`, `held_world_fork_pin`;
+- `installed_append_binding`, `installed_custodian_retention`, `installed_directory_bypass`, `installed_owned_read`, `installed_read_selection`;
+- `journal_custody`, `key_enrollment`, `ordered_recovery_cursor`, `owned_archive_files`, `pack_extent`;
+- `reference_manifest`, `reference_read_admission`, `replica_trim`, `serving_prefix_retirement`, `serving_replay_handoff`, `survivor_checkpoint`, `temporal_admission`.
+
+`installed_adapter` keeps only `admin/holder_handoff.rs` and drops `journal/adapter_command.rs`. These areas stay: `audience_writer_handoff`, `cell_transfer_attempt`, `fork_custody`, `member_probe`, `receiver_clock`, `replay_admission`, `replay_deadline`. `verification/lean/JournalCustody.lean` models the deleted `admin/{decommission,release}.rs` and goes too. `verification/multi/**` goes as in section 6.
