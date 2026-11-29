@@ -639,7 +639,8 @@ async fn a_local_file_of_a_cached_object_is_pinned_while_held() {
     let store = cache.scope(ObjectKey::new("db").unwrap(), remote).unwrap();
     let local = store.local_file(&key).await.unwrap().expect("a disk-cached store keeps a local file");
     let mut bytes = Vec::new();
-    local.file().try_clone().unwrap().read_to_end(&mut bytes).unwrap();
+    let mut local = local.into_reader();
+    local.read_to_end(&mut bytes).unwrap();
     assert_eq!(bytes, b"123456");
     assert_eq!(cache.stats().pinned_bytes, 6, "held over capacity, as any lease is");
     drop(local);

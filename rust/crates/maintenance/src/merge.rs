@@ -342,19 +342,8 @@ async fn open_metadata(
     Ok(InputMetadata { file: MetadataFile::read_file(file)?, _reservation: reservation })
 }
 
-/// An object already on this node's disk, read in place; the open file keeps its contents through a concurrent delete.
-pub(crate) struct LocalInput(LocalFile);
-
-impl Read for LocalInput {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> { let mut file = self.0.file(); file.read(buf) }
-}
-
-impl Seek for LocalInput {
-    fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> { let mut file = self.0.file(); file.seek(position) }
-}
-
 fn open_local_metadata(local: LocalFile, memory: &Arc<MemoryBudget>) -> Result<InputMetadata> {
-    let mut file = LocalInput(local);
+    let mut file = local.into_reader();
     let layout = inspect_file_reserved(&mut file, |bytes| memory.reserve(bytes))?;
     let reservation = memory.reserve(layout.full_allocation_bound()?)?;
     let file = ArrowFile::from_inspected_reader(file, None, layout)?;
@@ -414,7 +403,7 @@ impl PrimaryData {
         let file = match self {
             Self::File(file) => file,
             Self::Local(local) => {
-                let (reader, opening) = open_input(LocalInput(local), memory)?;
+                let (reader, opening) = open_input(local.into_reader(), memory)?;
                 return consume(PrimaryReader { reader, _opening: opening });
             }
             Self::Retained { bytes, spill } => {

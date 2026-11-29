@@ -884,7 +884,9 @@ impl ObjectStore for DiskCachedStore {
             let key = key.clone();
             return IoRegion::run_admitted(operation, move || {
                 let file = lease.open().map_err(|error| Error::io(lease.path(), error))?;
-                crate::object_store::map_range(crate::LocalFile::new(file, Some(lease)), &key, range, reservation)
+                let path = lease.path().to_path_buf();
+                let local = crate::LocalFile::whole(file, Some(lease)).map_err(|error| Error::io(&path, error))?;
+                crate::object_store::map_range(local, &key, range, reservation)
             }).await;
         }
         if !self.cache.keeps_blocks { return self.cache.read_uncached(self.remote.as_ref(), key, range, reservation).await; }
@@ -916,7 +918,8 @@ impl ObjectStore for DiskCachedStore {
         let operation = self.cache.begin_operation()?.and(scope);
         IoRegion::run_admitted(operation, move || {
             let file = lease.open().map_err(|error| Error::io(lease.path(), error))?;
-            Ok(Some(crate::LocalFile::new(file, Some(lease))))
+            let path = lease.path().to_path_buf();
+            Ok(Some(crate::LocalFile::whole(file, Some(lease)).map_err(|error| Error::io(&path, error))?))
         }).await
     }
     async fn cached_local_file(&self, key: &ObjectKey) -> Result<Option<crate::LocalFile>> {
@@ -925,7 +928,8 @@ impl ObjectStore for DiskCachedStore {
         let Some(lease) = self.cache.cached_file(&self.key(key)?) else { return Ok(None) };
         IoRegion::run_admitted(operation, move || {
             let file = lease.open().map_err(|error| Error::io(lease.path(), error))?;
-            Ok(Some(crate::LocalFile::new(file, Some(lease))))
+            let path = lease.path().to_path_buf();
+            Ok(Some(crate::LocalFile::whole(file, Some(lease)).map_err(|error| Error::io(&path, error))?))
         }).await
     }
     async fn put_with_publication(&self, key: &ObjectKey, bytes: Bytes) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {

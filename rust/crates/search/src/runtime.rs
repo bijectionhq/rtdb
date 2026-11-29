@@ -839,7 +839,7 @@ impl SearchRuntime {
         let local = if ranged.is_some() { storage.object_store().cached_local_file(key).await }
             else { storage.object_store().local_file(key).await };
         if let Some(local) = local.map_err(unavailable)? {
-            let size = usize::try_from(local.file().metadata().map_err(|error| FileError::Unavailable(rtdb_types::Anomaly::fault("rtdb.search/file", error.to_string())))?.len()).unwrap_or(usize::MAX);
+            let size = usize::try_from(local.len()).unwrap_or(usize::MAX);
             let source = crate::Source::mapped(local).map_err(FileError::Corrupt)?;
             let (file, backing) = SearchFile::open_catalog(source, columns, locator, scratch, retained).await.map_err(FileError::from_anomaly)?;
             let file = Arc::new(file);

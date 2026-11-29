@@ -476,8 +476,7 @@ impl From<rtdb_storage::cache::CacheLease> for Source { fn from(lease: rtdb_stor
 impl Source {
     /// Keeps the mapped file and any cache lease alive until the last Arrow buffer closes.
     pub fn mapped(local: rtdb_storage::LocalFile) -> Result<Self> {
-        // SAFETY: published objects are immutable and the local lease keeps this file alive.
-        let map = unsafe { memmap2::Mmap::map(local.file()) }.map_err(fault)?;
+        let map = local.map().map_err(fault)?;
         Ok(Self::Mapped(map, local))
     }
 }

@@ -382,7 +382,7 @@ async fn a_local_objects_file_reads_its_bytes_even_after_a_delete() {
     let local = store.local_file(&key).await.unwrap().expect("a local store's objects are files");
     store.delete(&key).await.unwrap();
     let mut bytes = Vec::new();
-    local.file().try_clone().unwrap().read_to_end(&mut bytes).unwrap();
+    local.into_reader().read_to_end(&mut bytes).unwrap();
     assert_eq!(bytes, b"search file");
     assert!(matches!(store.local_file(&key).await, Err(rtdb_storage::Error::MissingObject(_))));
     assert!(rtdb_storage::MemoryStore::default().local_file(&key).await.unwrap().is_none(), "a memory store has no local file");

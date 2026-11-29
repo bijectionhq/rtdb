@@ -533,23 +533,72 @@ impl ObjectStore for MemoryStore {
 }
 
 /// An object opened from this node's disk, kept there for as long as the value lives.
-pub struct LocalFile { file: std::fs::File, _lease: Option<crate::disk_cache::DiskLease> }
+/// An object's bytes held open on this node's disk: a window of an open file, which keeps its contents through a concurrent delete.
+pub struct LocalFile { file: std::fs::File, window: Range<u64>, _lease: Option<crate::disk_cache::DiskLease> }
 
 impl LocalFile {
-    pub(crate) fn new(file: std::fs::File, lease: Option<crate::disk_cache::DiskLease>) -> Self { Self { file, _lease: lease } }
-    pub fn file(&self) -> &std::fs::File { &self.file }
+    /// The whole of an object file.
+    pub(crate) fn whole(file: std::fs::File, lease: Option<crate::disk_cache::DiskLease>) -> std::io::Result<Self> {
+        let length = file.metadata()?.len();
+        Ok(Self { file, window: 0..length, _lease: lease })
+    }
+
+    pub fn len(&self) -> u64 { self.window.end - self.window.start }
+
+    pub fn is_empty(&self) -> bool { self.window.is_empty() }
+
+    /// Maps the object's bytes.
+    pub fn map(&self) -> std::io::Result<memmap2::Mmap> {
+        // SAFETY: published objects are immutable, and this handle keeps the file alive.
+        unsafe { memmap2::MmapOptions::new().offset(self.window.start).len(self.len() as usize).map(&self.file) }
+    }
+
+    /// Reads the object from its start, with a position of its own.
+    pub fn into_reader(self) -> LocalFileReader { LocalFileReader { local: self, position: 0 } }
+
+    fn read_at(&self, buf: &mut [u8], position: u64) -> std::io::Result<usize> {
+        let remaining = self.len().saturating_sub(position);
+        let count = buf.len().min(usize::try_from(remaining).unwrap_or(usize::MAX));
+        if count == 0 { return Ok(0); }
+        #[cfg(unix)]
+        return std::os::unix::fs::FileExt::read_at(&self.file, &mut buf[..count], self.window.start + position);
+        #[cfg(windows)]
+        return std::os::windows::fs::FileExt::seek_read(&self.file, &mut buf[..count], self.window.start + position);
+    }
+}
+
+/// A local object read through `Read` and `Seek`, relative to the object's own start.
+pub struct LocalFileReader { local: LocalFile, position: u64 }
+
+impl Read for LocalFileReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.local.read_at(buf, self.position)?;
+        self.position += count as u64;
+        Ok(count)
+    }
+}
+
+impl Seek for LocalFileReader {
+    fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
+        let target = match position {
+            SeekFrom::Start(offset) => Some(offset),
+            SeekFrom::End(offset) => self.local.len().checked_add_signed(offset),
+            SeekFrom::Current(offset) => self.position.checked_add_signed(offset),
+        };
+        self.position = target.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "seek before the start of a local object"))?;
+        Ok(self.position)
+    }
 }
 
 pub(crate) fn map_range(file: LocalFile, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
     reservation.check_range(&range)?;
-    let length = file.file().metadata().map_err(|error| Error::io(Path::new(key.as_str()), error))?.len();
-    let range = checked_range(key, range, length)?;
+    let range = checked_range(key, range, file.len())?;
     if range.is_empty() { return reservation.finish(Bytes::new()); }
 
     struct MappedRange { map: memmap2::Mmap, _lease: Option<crate::disk_cache::DiskLease> }
     impl AsRef<[u8]> for MappedRange { fn as_ref(&self) -> &[u8] { &self.map } }
     // SAFETY: object files are published atomically and never modified in place. The mapping retains any disk-cache lease.
-    let map = unsafe { memmap2::MmapOptions::new().offset(range.start as u64).len(range.len()).map(file.file()) }
+    let map = unsafe { memmap2::MmapOptions::new().offset(file.window.start + range.start as u64).len(range.len()).map(&file.file) }
         .map_err(|error| Error::io(Path::new(key.as_str()), error))?;
     reservation.finish(Bytes::from_owner(MappedRange { map, _lease: file._lease }))
 }
@@ -1172,7 +1221,8 @@ impl ObjectStore for LocalStore {
     /// A local object is never rewritten under its key, and an open file outlives a delete, so the file is the object for as long as it is held.
     async fn local_file(&self, key: &ObjectKey) -> Result<Option<LocalFile>> {
         self.io.read(self.root.clone(), key.clone(), |root, key| {
-            Ok(Some(LocalFile::new(open_object(&root.join(key.as_str()), key)?, None)))
+            let path = root.join(key.as_str());
+            Ok(Some(LocalFile::whole(open_object(&path, key)?, None).map_err(|error| Error::io(&path, error))?))
         }).await
     }
 
@@ -1254,6 +1304,25 @@ mod mapping_tests {
         assert_eq!(fsync.get(&key).await.unwrap().as_ref(), b"fsync");
         full.close_and_wait().await;
         fsync.close_and_wait().await;
+    }
+
+    #[tokio::test]
+    async fn a_local_file_reads_and_seeks_relative_to_its_object() {
+        let location = tempfile::tempdir().unwrap();
+        let store = LocalStore::open(location.path()).unwrap();
+        let key = ObjectKey::new("tables/t/data/entry.arrow").unwrap();
+        store.put(&key, Bytes::from_static(b"0123456789")).await.unwrap();
+        let local = store.local_file(&key).await.unwrap().unwrap();
+        assert_eq!(local.len(), 10);
+        assert_eq!(&local.map().unwrap()[..], b"0123456789");
+        let mut reader = local.into_reader();
+        assert_eq!(reader.seek(SeekFrom::End(-3)).unwrap(), 7);
+        let mut tail = Vec::new();
+        reader.read_to_end(&mut tail).unwrap();
+        assert_eq!(tail, b"789");
+        assert_eq!(reader.seek(SeekFrom::Current(-10)).unwrap(), 0);
+        assert!(reader.seek(SeekFrom::Current(-1)).is_err());
+        store.close_and_wait().await;
     }
 
     #[tokio::test]
