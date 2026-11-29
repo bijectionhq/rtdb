@@ -6,6 +6,8 @@ import java.nio.ByteBuffer
 
 private const val NULL_LEG = "null"
 
+private class Positioned(val reader: ValueReader)
+
 class ValueBox : ValueReader {
     override var leg: String? = null
         private set
@@ -24,11 +26,13 @@ class ValueBox : ValueReader {
     override fun readFloat() = readDouble().toFloat()
     override fun readDouble() = longBitsToDouble(prim)
     override fun readBytes(): ByteBuffer = obj as ByteBuffer
-    override fun readObject(): Any? = obj
+    override fun readObject(): Any? = obj.let { if (it is Positioned) it.reader.readObject() else it }
     override fun readList() = obj as ListValueReader
 
     @Suppress("UNCHECKED_CAST")
     override fun readStruct() = obj as Map<String, ValueReader>
+
+    override fun copyIdentityTo(dest: VectorWriter) = (obj as? Positioned)?.reader?.copyIdentityTo(dest) ?: false
 
     fun writeNull() {
         leg = NULL_LEG
@@ -51,6 +55,7 @@ class ValueBox : ValueReader {
     fun writeLong(leg: String? = null, v: Long) {
         this.leg = leg
         this.prim = v
+        this.obj = null
     }
 
     @JvmOverloads
@@ -60,6 +65,7 @@ class ValueBox : ValueReader {
     fun writeDouble(leg: String? = null, v: Double) {
         this.leg = leg
         this.prim = doubleToLongBits(v)
+        this.obj = null
     }
 
     @JvmOverloads
@@ -72,5 +78,14 @@ class ValueBox : ValueReader {
     fun writeObject(leg: String? = null, obj: Any?) {
         this.leg = leg
         this.obj = obj
+    }
+
+    /**
+     * Holds the non-null value at [reader]'s current position until it is next read or copied.
+     * The caller must not reposition [reader] while this box is still read.
+     */
+    fun writeReader(leg: String?, reader: ValueReader) {
+        this.leg = leg
+        this.obj = Positioned(reader)
     }
 }
