@@ -682,7 +682,6 @@ fn kafka_log_epoch(_: &Any) -> Result<i32> {
     Err(invalid("Default Kafka erasure requires the native Kafka provider"))
 }
 
-/// Upstream XTDB's disk-cache namespace (`xtdb.cache.CachePrefix`): `c1/<first 32 lowercase hex chars of sha256(location)>`.
 /// Cached objects belong to the store they came from, so the namespace is the store's identity, never the database's name.
 /// A name re-attached to a different bucket, prefix or storage epoch must not be served the previous store's objects.
 fn cache_namespace(provider_type: &str, store_identity: &[u8], epoch: StorageEpoch) -> Result<ObjectKey> {
