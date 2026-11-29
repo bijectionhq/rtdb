@@ -2,7 +2,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File, OpenOptions},
     io::{self, Write},
-    net::{IpAddr, Ipv4Addr, SocketAddr},
+    net::{IpAddr, Ipv4Addr},
     path::{Path, PathBuf},
     sync::{Arc, RwLock},
     time::Duration,
@@ -29,6 +29,7 @@ use rtdb_node::{
 };
 use rtdb_storage::{IoRegion, LocalStore, ObjectStore};
 use rtdb_stream_journal::{CONSENSUS_SCHEME, ConsensusJournal, Credentials, JournalConfig, LegacyStreamJournal};
+use crate::config::JournalFile;
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, Timestamp,
     rtdb_v1::{Basis, ManagedCheckpointReservation, ManagedCheckpointTarget, PinnedCheckpointIdentity},
 };
@@ -49,6 +50,8 @@ pub(crate) mod dependent_custody;
 #[cfg(all(test, unix))]
 mod funded_qualification;
 mod timed_stream;
+#[cfg(all(test, unix))]
+mod journal_binding_tests;
 pub use classic_migration::ClassicCandidate;
 mod managed_transfer;
 mod native_checkpoint;
@@ -70,36 +73,45 @@ pub const DEVELOPMENT_DATABASE: &str = "xtdb";
 
 type ServingDatabases = Arc<RwLock<BTreeMap<String, Arc<MultiServing>>>>;
 
+/// The journal a Multi development or maintenance process writes to.
 pub struct DevelopmentStreamJournal {
     url: String,
     credentials: Credentials,
+    /// The writer-driven journal's binding. Without one the journal is a
+    /// consensus journal.
+    binding: Option<JournalFile>,
+    /// P0 shim: removed by P3 and P8, whose activation, recovery and custody
+    /// no longer need consensus streams. Whether the streams keep their
+    /// history in the authenticated consensus catalogue.
+    immutable_streams: bool,
 }
 
 impl DevelopmentStreamJournal {
+    /// The writer-driven journal `logkeeper dev` started, from its binding.
+    pub fn bound(binding: JournalFile) -> Self {
+        Self { url: binding.url.clone(), credentials: binding.credentials(), binding: Some(binding), immutable_streams: false }
+    }
+
+    /// P0 shim: removed by P3 and P8. A loopback consensus journal, named by a
+    /// `logkeeper-consensus://` URL.
     pub fn new(url: &str, credentials: Credentials) -> Result<Self> {
-        if let Some(path) = url.strip_prefix(CONSENSUS_SCHEME) {
-            let invalid_config = || invalid("Multi development requires a loopback consensus journal configuration");
-            let path = Path::new(path);
-            let config = if path.is_absolute() { JournalConfig::read(path).map_err(|_| invalid_config())? } else {
-                return Err(invalid_config());
-            };
-            if config.keepers.values().any(|endpoint| {
-                !endpoint.socket_addr().is_some_and(|address| address.ip().is_loopback())
-            }) {
-                return Err(invalid_config());
-            }
-            return Ok(Self { url: url.to_owned(), credentials });
+        let invalid_config = || invalid("Multi development requires a loopback consensus journal configuration");
+        let path = Path::new(url.strip_prefix(CONSENSUS_SCHEME).ok_or_else(invalid_config)?);
+        let config = if path.is_absolute() { JournalConfig::read(path).map_err(|_| invalid_config())? } else {
+            return Err(invalid_config());
+        };
+        if config.keepers.values().any(|endpoint| {
+            !endpoint.socket_addr().is_some_and(|address| address.ip().is_loopback())
+        }) {
+            return Err(invalid_config());
         }
-        let invalid_url = || invalid("Multi development requires exactly three distinct loopback Logkeeper TLS addresses");
-        let addresses = url.strip_prefix("logkeeper+tls://").ok_or_else(invalid_url)?.split(',');
-        let endpoints = addresses.clone().map(str::parse::<SocketAddr>)
-            .collect::<std::result::Result<BTreeSet<_>, _>>().map_err(|_| invalid_url())?;
-        if addresses.count() != 3 || endpoints.len() != 3
-            || endpoints.iter().any(|endpoint| !endpoint.ip().is_loopback() || endpoint.port() == 0)
-        {
-            return Err(invalid_url());
-        }
-        Ok(Self { url: url.to_owned(), credentials })
+        Ok(Self { url: url.to_owned(), credentials, binding: None, immutable_streams: false })
+    }
+
+    /// P0 shim: removed by P3 and P8.
+    pub(crate) fn with_immutable_streams(mut self, immutable_streams: bool) -> Self {
+        self.immutable_streams = immutable_streams;
+        self
     }
 
     async fn open(&self, path: &Path) -> Result<(JournalBackend, Arc<File>)> {
@@ -116,7 +128,10 @@ impl DevelopmentStreamJournal {
             }
             Err(error) => return Err(io_error(error)),
         }
-        let journal = connect_stream_journal(&self.url, &self.credentials).await?;
+        let journal = match &self.binding {
+            Some(binding) => connect_bound(binding).await?,
+            None => connect_consensus_journal(&self.url, &self.credentials)?,
+        };
         Ok((journal, Arc::new(lock)))
     }
 }
@@ -206,7 +221,8 @@ impl MultiRuntime {
         if expected.is_some_and(|id| id.is_nil()) {
             return Err(invalid("Multi development requires a nonzero incarnation"));
         }
-        if (activation.is_some() || offline_scope.is_some()) && !config.multi_journal.immutable_streams {
+        let immutable_streams = stream_journal.as_ref().is_some_and(|stream| stream.immutable_streams);
+        if (activation.is_some() || offline_scope.is_some()) && !immutable_streams {
             return Err(invalid("Activation commissioning requires an immutable consensus journal"));
         }
         fs::create_dir_all(path).map_err(io_error)?;
@@ -219,11 +235,11 @@ impl MultiRuntime {
         }
         let journal_path = path.join("journal");
         let local_journal = stream_journal.is_none();
-        let (journal, batch, writer_lock, placement): (Arc<dyn Journal>, Option<Arc<dyn JournalBatchAppender>>, _, _) =
+        let (journal, batch, writer_lock, authenticated): (Arc<dyn Journal>, Option<Arc<dyn JournalBatchAppender>>, _, _) =
             match stream_journal {
                 Some(stream) => {
                     let (backend, lock) = stream.open(&journal_path).await?;
-                    (backend.journal, Some(backend.batch), Some(lock), backend.placement)
+                    (backend.journal, Some(backend.batch), Some(lock), backend.authenticated)
                 }
                 None => {
                     let journal = FileJournal::open(journal_path, Limits::default()).map_err(io_error)?;
@@ -231,7 +247,7 @@ impl MultiRuntime {
                     (Arc::new(journal.handle(identity)), None, None, None)
                 }
             };
-        if config.multi_journal.immutable_streams && placement.is_none() {
+        if immutable_streams && authenticated.is_none() {
             return Err(invalid("Immutable streams require a Logkeeper consensus journal"));
         }
         let io = IoRegion::new();
@@ -249,14 +265,14 @@ impl MultiRuntime {
         let backends = Backends {
             journal,
             batch,
-            placement,
+            authenticated,
             store,
             io,
             vault,
             node: Ipv4Addr::LOCALHOST.into(),
             peers: None,
             checkpoints: config.multi_checkpoints.with_deferred_default(local_journal),
-            journal_settings: config.multi_journal,
+            immutable_streams,
             activation,
             #[cfg(all(feature = "s3", feature = "backup-object-holds"))]
             ranked_provider: None,
@@ -337,39 +353,15 @@ impl MultiRuntime {
         let databases = serde_json::from_str(&required("RTDB_DATABASES")?)
             .map_err(|_| invalid("RTDB_DATABASES must map database names to UUIDs"))?;
         let vault = PathBuf::from(required("RTDB_KEY_DIRECTORY")?);
-        let slots = required("RTDB_JOURNAL_SLOTS")?
-            .parse::<usize>()
-            .ok()
-            .filter(|slots| (1..=8).contains(slots))
-            .ok_or_else(|| invalid("RTDB_JOURNAL_SLOTS must be between 1 and 8"))?;
-        let (slot, lock) = claim_credential_slot(&vault, slots)?;
+        let binding = config.journal.clone().ok_or_else(|| invalid("Multi requires `journal: FILE`, the journal binding"))?;
+        let lock = claim_journal_identity(&vault)?;
         let bucket = required("RTDB_BUCKET")?;
         let mut s3 = rtdb_s3::S3Config::new(bucket);
         s3.region = Some(required("AWS_REGION")?);
-        let journal_url = required("RTDB_JOURNAL_URL")?;
-        let directory = tempfile::tempdir().map_err(io_error)?;
-        let credentials = Credentials {
-            certificate: credential(
-                directory.path(),
-                "cert.pem",
-                &format!("RTDB_JOURNAL_{slot}_CERTIFICATE"),
-            )?,
-            private_key: credential(
-                directory.path(),
-                "key.pem",
-                &format!("RTDB_JOURNAL_{slot}_PRIVATE_KEY"),
-            )?,
-            ca: credential(
-                directory.path(),
-                "ca.pem",
-                &format!("RTDB_JOURNAL_{slot}_CA_CERTIFICATE"),
-            )?,
-        };
-        let JournalBackend { journal, batch, placement } = connect_stream_journal(&journal_url, &credentials).await?;
-        if config.multi_journal.immutable_streams && placement.is_none() {
-            return Err(invalid("Immutable streams require a Logkeeper consensus journal"));
-        }
-        let activation = activation::installed(&journal_url, config.multi_journal.immutable_streams).await?;
+        let JournalBackend { journal, batch, authenticated: _ } = connect_bound(&binding).await?;
+        // P0 shim: removed by P3, which moves installed activation onto the
+        // writer-driven journal. It still needs consensus streams.
+        let activation = activation::installed(&binding.url, false).await?;
         let io = IoRegion::new();
         let store = s3
             .open_with_read_drain(
@@ -381,7 +373,7 @@ impl MultiRuntime {
             .await?;
         let backends = Backends {
             batch: follower.is_none().then_some(batch),
-            placement,
+            authenticated: None,
             journal,
             store,
             io,
@@ -389,7 +381,7 @@ impl MultiRuntime {
             node,
             peers,
             checkpoints: config.multi_checkpoints,
-            journal_settings: config.multi_journal,
+            immutable_streams: false,
             activation,
             #[cfg(feature = "backup-object-holds")]
             ranked_provider: Some(s3),
@@ -1131,7 +1123,6 @@ impl MultiRuntime {
     async fn drive_maintenance(&self, stop: &CancellationToken) -> Result<()> {
         let mut databases_rx = self.databases_changed.subscribe();
         let mut watches: BTreeMap<Uuid, rtdb_db::AppliedWatch> = BTreeMap::new();
-        let mut placement_due: Option<tokio::time::Instant> = None;
         stop.run_until_cancelled(async {
             loop {
                 let _ = databases_rx.borrow_and_update();
@@ -1155,17 +1146,8 @@ impl MultiRuntime {
                     watch.mark_seen();
                 }
 
-                if !self.backends.journal_settings.immutable_streams
-                    && let Some(placement) = &self.backends.placement
-                {
-                    let now = tokio::time::Instant::now();
-                    if placement_due.is_none_or(|due| now >= due) {
-                        placement_due = Some(now + PLACEMENT_INTERVAL);
-                        reconcile_placement(placement, &databases).await;
-                    }
-                }
                 let mut schedules = BTreeMap::new();
-                let mut next_deadline = placement_due;
+                let mut next_deadline: Option<tokio::time::Instant> = None;
                 for driver in &databases {
                     let mut checkpoint_deferred = false;
                     match driver.maintain_journal_bound().await {
@@ -1474,14 +1456,16 @@ impl MultiRuntime {
 struct Backends {
     journal: Arc<dyn Journal>,
     batch: Option<Arc<dyn JournalBatchAppender>>,
-    placement: Option<PlacementSource>,
+    /// P0 shim: removed by P3 and P8. The consensus journal that keeps
+    /// authenticated (immutable) streams for activation, recovery and custody.
+    authenticated: Option<Arc<ConsensusJournal>>,
     store: Arc<dyn ObjectStore>,
     io: Arc<IoRegion>,
     vault: PathBuf,
     node: IpAddr,
     peers: Option<String>,
     checkpoints: crate::config::MultiCheckpointSettings,
-    journal_settings: crate::config::MultiJournalSettings,
+    immutable_streams: bool,
     activation: Option<Arc<ActivationAuthority>>,
     #[cfg(all(feature = "s3", feature = "backup-object-holds"))]
     ranked_provider: Option<rtdb_s3::S3Config>,
@@ -1595,16 +1579,15 @@ async fn open_database_for_name(
     }
     database = database
         .with_deferred_checkpoints(backends.checkpoints.deferred.unwrap_or_default())
-        .with_binary_checkpoints(backends.checkpoints.binary)
-        .with_hold_writes_after_recovery(backends.journal_settings.hold_writes_after_recovery);
-    if backends.journal_settings.immutable_streams {
+        .with_binary_checkpoints(backends.checkpoints.binary);
+    if backends.immutable_streams {
         database = database.with_immutable_journal();
-        if let Some(placement) = &backends.placement {
+        if let Some(journal) = &backends.authenticated {
             let new_stream = match (application_name, &backends.activation) {
                 (Some(name), Some(authority)) => NewStream::settling_lineage(authority.supports_lineage_for(name).await?),
                 _ => backends.offline_scope.map_or(NewStream::Immutable, |(_, new_stream)| new_stream),
             };
-            database = database.with_authenticated_journal(Arc::clone(&placement.journal), new_stream);
+            database = database.with_authenticated_journal(Arc::clone(journal), new_stream);
         }
     }
     if let Some(name) = application_name {
@@ -1648,28 +1631,6 @@ async fn open_database_for_name(
         Err(error) => return Err(Anomaly::fault("rtdb/multi-open", error.to_string())),
     }
     Ok(database)
-}
-
-/// Re-reads the consensus journal configuration and moves each written
-/// stream one voter toward its placement.
-async fn reconcile_placement(placement: &PlacementSource, databases: &[Arc<MultiServing>]) {
-    match JournalConfig::read(&placement.config).and_then(|config| placement.journal.update_placement(&config)) {
-        Ok(()) => (),
-        Err(error) => {
-            ::tracing::warn!("Multi journal placement deferred: {error}");
-            return;
-        }
-    }
-    for driver in databases {
-        let Some(stream) = driver.written_stream().await.map(StreamId) else { continue };
-        match placement.journal.reconcile_placement(stream).await {
-            Ok(Some(configuration)) => ::tracing::info!(
-                "Multi journal placement moved stream {:032x} to revision {}", stream.0, configuration.revision,
-            ),
-            Ok(None) => (),
-            Err(error) => ::tracing::warn!("Multi journal placement deferred: {error}"),
-        }
-    }
 }
 
 #[derive(Default)]
@@ -1847,66 +1808,42 @@ fn retryable(error: &Anomaly) -> bool {
 struct JournalBackend {
     journal: Arc<dyn Journal>,
     batch: Arc<dyn JournalBatchAppender>,
-    placement: Option<PlacementSource>,
+    /// P0 shim: removed by P3 and P8. The consensus journal itself, for
+    /// authenticated streams.
+    authenticated: Option<Arc<ConsensusJournal>>,
 }
 
-/// A consensus journal whose eligible keepers and draining list come from
-/// its configuration file. The writer re-reads it and moves its streams.
-#[derive(Clone)]
-struct PlacementSource {
-    journal: Arc<ConsensusJournal>,
-    config: PathBuf,
-}
-
-const PLACEMENT_INTERVAL: Duration = Duration::from_secs(5);
-
-/// The Multi journal's operator-recovery counters: the recoveries this
-/// process's writers acknowledged with an atomic marker, and the recovery faults
-/// it reported by code. They are process-wide, like the journal backends.
-const RECOVERIES_ACKNOWLEDGED: &str = "rtdb.multi.journal.recoveries.acknowledged";
-const RECOVERY_FAULTS: &str = "rtdb.multi.journal.recovery.faults";
-
-pub(crate) fn register_journal_metrics(metrics: &rtdb_metrics::Registry) -> Result<rtdb_metrics::MetricRegistration> {
-    use rtdb_metrics::ObservedSeries;
-    let series = std::iter::once(ObservedSeries { name: RECOVERIES_ACKNOWLEDGED, tags: BTreeMap::new() })
-        .chain(rtdb_db::journal_recovery_faults().map(|(code, _)| ObservedSeries {
-            name: RECOVERY_FAULTS,
-            tags: BTreeMap::from([("code".to_owned(), code.to_owned())]),
-        }))
-        .collect();
-    metrics.register_observed_counters(series, Arc::new(|| {
-        std::iter::once(rtdb_db::journal_recoveries_acknowledged())
-            .chain(rtdb_db::journal_recovery_faults().map(|(_, count)| count))
-            .collect()
-    }))
-}
-
-/// Opens the Logkeeper journal named by `url`. A `logkeeper-consensus://`
-/// URL selects keeper-hosted consensus streams. Any other URL opens the
-/// stream Writer.
-async fn connect_stream_journal(url: &str, credentials: &Credentials) -> Result<JournalBackend> {
+/// Opens the writer-driven journal a binding names. Its keepers, spares and
+/// placement are Logkeeper's: the URL is only where to find them.
+async fn connect_bound(binding: &JournalFile) -> Result<JournalBackend> {
     let unavailable = |error: io::Error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-connect", error.to_string());
-    if let Some(journal) = rtdb_stream_journal::connect_consensus(url, credentials) {
-        let mut journal = journal.map_err(unavailable)?;
-        if let Some((trust, maximum_payload_bytes)) = timed_stream::installed_trust().map_err(unavailable)? {
-            journal = journal.with_timed_original(trust, maximum_payload_bytes);
-        }
-        let journal = Arc::new(journal);
-        let config = PathBuf::from(url.strip_prefix(CONSENSUS_SCHEME).expect("consensus URL"));
-        return Ok(JournalBackend {
-            journal: journal.clone(),
-            batch: Arc::new(ConsensusJournalBatch(journal.clone())),
-            placement: Some(PlacementSource { journal, config }),
-        });
-    }
-    let journal = timed_stream::connect(url, credentials, Duration::from_secs(5)).await.map_err(unavailable)?;
+    let journal = rtdb_stream_journal::StreamJournal::connect(
+        &binding.url, &binding.credentials(), binding.anchor.clone(), Duration::from_secs(5),
+    ).await.map_err(unavailable)?;
     // P0 shim: removed by R1. Streams are addressed by RTDB name through the legacy adapter.
     let journal = Arc::new(journal.legacy());
-    Ok(JournalBackend { journal: journal.clone(), batch: Arc::new(StreamJournalBatch(journal)), placement: None })
+    Ok(JournalBackend { journal: journal.clone(), batch: Arc::new(StreamJournalBatch(journal)), authenticated: None })
 }
 
-/// Consensus streams commit groups as keeper batches. With installed keeper
-/// trust they also prove timed originals for funded appends.
+/// P0 shim: removed by P3 and P8. Opens the keeper-hosted consensus streams
+/// of a `logkeeper-consensus://` URL, which activation, recovery and custody
+/// still use.
+fn connect_consensus_journal(url: &str, credentials: &Credentials) -> Result<JournalBackend> {
+    let unavailable = |error: io::Error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-connect", error.to_string());
+    let journal = rtdb_stream_journal::connect_consensus(url, credentials)
+        .ok_or_else(|| invalid("A consensus journal URL is logkeeper-consensus://PATH"))?
+        .map_err(unavailable)?;
+    let journal = Arc::new(journal);
+    Ok(JournalBackend {
+        journal: journal.clone(),
+        batch: Arc::new(ConsensusJournalBatch(journal.clone())),
+        authenticated: Some(journal),
+    })
+}
+
+/// P0 shim: removed by P3 and P8. Consensus streams commit groups as keeper
+/// batches and, on a journal built with keeper trust, prove timed originals
+/// for funded appends.
 struct ConsensusJournalBatch(Arc<ConsensusJournal>);
 
 impl JournalBatchAppender for ConsensusJournalBatch {
@@ -2162,26 +2099,25 @@ fn load_or_create<const N: usize>(
 }
 
 #[cfg(feature = "s3")]
-fn claim_credential_slot(vault: &Path, slots: usize) -> Result<(usize, File)> {
-    for slot in 0..slots {
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(vault.join(format!("node-slot-{slot}.lock")))
-            .map_err(io_error)?;
-        match fs2::FileExt::try_lock_exclusive(&file) {
-            Ok(()) => return Ok((slot, file)),
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => (),
-            Err(error) => return Err(io_error(error)),
-        }
+/// One process per client identity: two writers under the same journal
+/// credentials would fence each other.
+fn claim_journal_identity(vault: &Path) -> Result<File> {
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(vault.join("node-journal.lock"))
+        .map_err(io_error)?;
+    match fs2::FileExt::try_lock_exclusive(&file) {
+        Ok(()) => Ok(file),
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock => Err(Anomaly::new(
+            AnomalyCategory::Busy,
+            "rtdb.multi/journal-identity",
+            "The installed journal identity is in use",
+        )),
+        Err(error) => Err(io_error(error)),
     }
-    Err(Anomaly::new(
-        AnomalyCategory::Busy,
-        "rtdb.multi/credential-slot",
-        "All installed journal identities are in use",
-    ))
 }
 
 #[cfg(feature = "s3")]
@@ -2228,24 +2164,6 @@ fn metadata_error(error: impl std::fmt::Display) -> Anomaly {
 }
 
 #[cfg(feature = "s3")]
-fn credential(path: &Path, file: &str, env: &str) -> Result<PathBuf> {
-    let path = path.join(file);
-    let value = zeroize::Zeroizing::new(required(env)?);
-    let mut options = OpenOptions::new();
-    options.create_new(true).write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options
-        .open(&path)
-        .and_then(|mut file| file.write_all(value.as_bytes()))
-        .map_err(io_error)?;
-    Ok(path)
-}
-
-#[cfg(feature = "s3")]
 fn required(name: &str) -> Result<String> {
     std::env::var(name)
         .ok()
@@ -2279,22 +2197,6 @@ mod tests {
     use rtdb_tx::transact::{Cell, Op, Outcome, Row, Transact};
     use rtdb_types::{EntityId, TableRef, Value};
 
-    #[tokio::test]
-    async fn the_multi_registry_exports_journal_recovery_counters() {
-        use rtdb_plan::CatalogMetrics as _;
-        let memory = MemoryBudget::new(1 << 22);
-        let registry = rtdb_metrics::Registry::new("node", Arc::clone(&memory)).unwrap();
-        let _registration = register_journal_metrics(&registry).unwrap();
-        let rows = registry.sample().await.unwrap();
-        let text = crate::prometheus::render(rows.rows(), &memory).unwrap();
-        let text = std::str::from_utf8(&text).unwrap();
-        assert!(text.contains("# TYPE rtdb_multi_journal_recoveries_acknowledged_total counter"), "{text}");
-        assert!(text.lines().any(|line| line.starts_with("rtdb_multi_journal_recoveries_acknowledged_total")), "{text}");
-        for code in ["rtdb/journal-recovered", "rtdb/journal-shortened", "rtdb/journal-rewritten"] {
-            assert!(text.contains(&format!("rtdb_multi_journal_recovery_faults_total{{code=\"{code}\"")), "{text}");
-        }
-    }
-
     #[test]
     fn managed_workload_oidc_reuses_the_assignment_peer_profile() {
         use rtdb_auth::{ManagedWorkloadOidcConfig, WorkloadGrantConfig, WorkloadIssuerConfig};
@@ -2311,24 +2213,18 @@ mod tests {
     }
 
     #[test]
-    fn development_stream_journal_requires_three_distinct_loopback_tls_endpoints() {
+    fn a_consensus_development_journal_needs_a_consensus_url() {
         let credentials = Credentials {
             certificate: "certificate.pem".into(),
             private_key: "key.pem".into(),
             ca: "ca.pem".into(),
         };
-        let valid = "logkeeper+tls://127.0.0.1:5448,127.0.0.1:5449,127.0.0.1:5450";
-        assert!(DevelopmentStreamJournal::new(valid, credentials.clone()).is_ok());
-        for invalid in [
-            valid.replace("logkeeper+tls", "logkeeper"),
-            valid.replace("127.0.0.1:5450", "192.0.2.1:5450"),
-            valid.replace("127.0.0.1:5450", "localhost:5450"),
-            valid.replace(":5450", ":5449"),
-            valid.replace(":5450", ":0"),
-            valid.replace(",127.0.0.1:5450", ""),
-            format!("{valid},127.0.0.1:5448"),
+        for url in [
+            "logkeeper+tls://127.0.0.1:5448,127.0.0.1:5449,127.0.0.1:5450",
+            "logkeeper-consensus://relative.json",
+            "logkeeper-consensus:///absent/journal.json",
         ] {
-            assert!(DevelopmentStreamJournal::new(&invalid, credentials.clone()).is_err(), "{invalid}");
+            assert!(DevelopmentStreamJournal::new(url, credentials.clone()).is_err(), "{url}");
         }
     }
 
@@ -2343,14 +2239,14 @@ mod tests {
         let backends = Backends {
             journal: Arc::new(journal.handle(Identity::from_static("urn:rtdb:test:follower"))),
             batch: None,
-            placement: None,
+            authenticated: None,
             store: Arc::new(LocalStore::open_in(data.path().join("objects"), io.clone()).unwrap()),
             io,
             vault,
             node: Ipv4Addr::LOCALHOST.into(),
             peers: None,
             checkpoints: crate::config::MultiCheckpointSettings::default(),
-            journal_settings: crate::config::MultiJournalSettings::default(),
+            immutable_streams: false,
             activation: None,
             #[cfg(all(feature = "s3", feature = "backup-object-holds"))]
             ranked_provider: None,
@@ -2641,109 +2537,6 @@ mod tests {
         assert_eq!(application.head(stream).await.unwrap(), at);
         drop(pipeline);
         control_keepers.shutdown().await.unwrap();
-        keepers.shutdown().await.unwrap();
-    }
-
-    #[test]
-    fn multi_dev_moves_its_stream_off_a_draining_keeper() {
-        std::thread::Builder::new()
-            .stack_size(rtdb_node::WORKER_STACK_BYTES)
-            .spawn(|| {
-                tokio::runtime::Builder::new_multi_thread()
-                    .thread_stack_size(rtdb_node::WORKER_STACK_BYTES)
-                    .enable_all()
-                    .build()
-                    .unwrap()
-                    .block_on(draining_development_writer());
-            })
-            .unwrap()
-            .join()
-            .unwrap();
-    }
-
-    /// The development writer places its stream over four keepers, then
-    /// moves it off a keeper that its configuration marks as draining.
-    async fn draining_development_writer() {
-        use stream_logkeeper::stream::consensus::testing::LocalCluster;
-
-        const PRINCIPAL: &str = "urn:logkeeper:client:rtdb-dev";
-        let mut keepers = LocalCluster::start(&[PRINCIPAL]).await.unwrap();
-        let config_file = tempfile::tempdir().unwrap();
-        let path = config_file.path().join("journal.json");
-        let mut placement = keepers.placement_config(8 << 30, 4 << 20);
-        let write = |config: &stream_logkeeper::stream::consensus::JournalConfig| {
-            fs::write(&path, serde_json::to_vec(&serde_json::json!({
-                "keepers": config.keepers,
-                "catalog": config.catalog,
-                "placement": config.placement,
-                "draining": config.draining,
-                "quota_bytes": config.quota_bytes,
-                "max_record_bytes": config.max_record_bytes,
-            })).unwrap()).unwrap();
-        };
-        write(&placement);
-        let url = format!("{CONSENSUS_SCHEME}{}", path.display());
-        let credentials = keepers.credentials(PRINCIPAL).unwrap();
-        let observer = keepers.journal(PRINCIPAL, &placement).unwrap();
-
-        let data = tempfile::tempdir().unwrap();
-        let limit = 256 << 20;
-        let incarnation = Uuid::from_u128(7);
-        let stream = StreamId(incarnation.as_u128());
-        let mut config = NodeConfiguration::from_yaml_with_environment("", &|_| None, false).unwrap();
-        config.flight_sql = None;
-        let memory = MemoryBudget::new(config.node_options(limit).unwrap().execution_memory_bytes);
-        let journal = DevelopmentStreamJournal::new(&url, credentials).unwrap();
-        let runtime = MultiRuntime::development_with_incarnation(
-            data.path(), &mut config, memory.clone(), Some(incarnation), Some(journal),
-        ).await.unwrap();
-        let (handle, driver) = crate::ServerDriver::open_with_multi(config, limit, memory, &runtime).await.unwrap();
-        let server = tokio::spawn(driver.run());
-        let stop = CancellationToken::new();
-        let scenario = async {
-            runtime.await_development_writer(handle.node(), incarnation).await.unwrap();
-
-            let before = observer.client().configuration(stream).await.unwrap();
-            let drained = before.voters[0];
-            placement.draining.insert(drained);
-            write(&placement);
-            let moved = tokio::time::timeout(Duration::from_secs(60), async {
-                loop {
-                    let current = observer.client().configuration(stream).await.unwrap();
-                    if !current.voters.contains(&drained) {
-                        return current;
-                    }
-                    tokio::time::sleep(Duration::from_millis(200)).await;
-                }
-            }).await.expect("the writer moves its stream off the draining keeper");
-            assert!(moved.revision > before.revision);
-            assert_eq!(moved.voters.iter().filter(|voter| before.voters.contains(voter)).count(), 2);
-
-            keepers.stop(drained).await.unwrap();
-            let attachment = handle.node().catalog().database(DEVELOPMENT_DATABASE).unwrap();
-            let serving = attachment.serving_driver().unwrap();
-            let receipt = serving.transact(Transact {
-                custody_request_digest: None,
-                request_memory: None,
-                key: vec![31; 16],
-                require: vec![rtdb_tx::transact::ROW_CUSTODY.into()],
-                window: Default::default(),
-                guards: vec![],
-                requires: vec![],
-                otherwise: vec![],
-                ops: vec![Op::CreateCustodyGroup { group: [37; 16] }],
-            }, &stop).await.unwrap();
-            assert_eq!(receipt.outcome, Outcome::Then);
-            drop(attachment);
-        };
-        tokio::select! {
-            () = scenario => (),
-            result = runtime.drive(handle.node(), &stop) => panic!("Multi stopped during the drain: {result:?}"),
-        }
-        handle.shutdown();
-        server.await.unwrap().unwrap();
-        drop(handle);
-        runtime.close().await;
         keepers.shutdown().await.unwrap();
     }
 
@@ -3088,16 +2881,12 @@ mod tests {
 
     #[cfg(feature = "s3")]
     #[test]
-    fn journal_credential_slots_exclude_other_live_processes() {
+    fn the_journal_identity_excludes_other_live_processes() {
         let directory = tempfile::tempdir().unwrap();
-        let (first, lock) = claim_credential_slot(directory.path(), 2).unwrap();
-        let (second, _other) = claim_credential_slot(directory.path(), 2).unwrap();
-        assert_ne!(first, second);
-        assert!(
-            matches!(claim_credential_slot(directory.path(), 2), Err(error) if error.category == AnomalyCategory::Busy)
-        );
+        let lock = claim_journal_identity(directory.path()).unwrap();
+        assert!(matches!(claim_journal_identity(directory.path()), Err(error) if error.category == AnomalyCategory::Busy));
         drop(lock);
-        assert_eq!(claim_credential_slot(directory.path(), 2).unwrap().0, first);
+        claim_journal_identity(directory.path()).unwrap();
     }
 
     #[test]

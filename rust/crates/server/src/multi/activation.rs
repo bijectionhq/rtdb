@@ -1027,7 +1027,8 @@ mod tests {
             &format!("{}{}", super::super::CONSENSUS_SCHEME, journal_path.display()),
             keepers.credentials(PRINCIPAL).unwrap(),
         )
-        .unwrap();
+        .unwrap()
+        .with_immutable_streams(true);
         let authority =
             ActivationAuthority::open_local(&data.path().join("authority"), Uuid::new_v4())
                 .unwrap();
@@ -1040,7 +1041,6 @@ mod tests {
             crate::config::NodeConfiguration::from_yaml_with_environment("", &|_| None, false)
                 .unwrap();
         config.flight_sql = None;
-        config.multi_journal.immutable_streams = true;
         let memory = MemoryBudget::new(config.node_options(limit).unwrap().execution_memory_bytes);
         let runtime = super::super::MultiRuntime::development_with_activation(
             &data.path().join("source"),
@@ -1381,7 +1381,7 @@ pub(super) async fn installed(
     if !immutable_streams {
         return Err(Anomaly::incorrect(
             "rtdb/activation-config",
-            "Installed activation requires multiJournal.immutableStreams",
+            "Installed activation requires a consensus journal",
         ));
     }
     require_independent_journals(&url, database_url)?;

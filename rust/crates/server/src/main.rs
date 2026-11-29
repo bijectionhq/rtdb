@@ -180,10 +180,7 @@ async fn run() -> Result<()> {
                         options.server_tls().map(|tls| (options.incarnation, tls))
                     }).transpose()?;
                     let expected = qualification.as_ref().map(|(incarnation, _)| *incarnation);
-                    let stream_journal = match &options.multi_tls {
-                        Some(tls) => tls.stream_journal()?,
-                        None => None,
-                    };
+                    let stream_journal = options.stream_journal()?;
                     let activation = rtdb_server::multi::activation::ActivationAuthority::for_development(
                         stream_journal.as_ref(),
                     ).await?;

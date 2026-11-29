@@ -300,7 +300,7 @@ impl LocalBackupOptions {
                 }
                 if self.immutable_streams {
                     let (url, directory) = self.journal.as_ref().ok_or_else(arguments_error)?;
-                    let connection = crate::cli::development_stream_journal(url, directory)?;
+                    let connection = crate::cli::development_stream_journal(url, directory, true)?;
                     return self.export_immutable(connection, apple_sync).await;
                 }
                 (None, None)
@@ -308,9 +308,8 @@ impl LocalBackupOptions {
         };
         let mut configuration = NodeConfiguration::from_yaml_with_environment("", &|_| None, false)?;
         configuration.apple_sync = apple_sync;
-        configuration.multi_journal.immutable_streams = self.immutable_streams;
         let journal = self.journal.as_ref()
-            .map(|(url, directory)| crate::cli::development_stream_journal(url, directory))
+            .map(|(url, directory)| crate::cli::development_stream_journal(url, directory, self.immutable_streams))
             .transpose()?;
         let offline_scope = self.activation_scope.map(|scope| {
             let lineage = backup.as_ref().and_then(|backup| backup.authenticated_cut()).is_some();
@@ -351,8 +350,8 @@ impl LocalBackupOptions {
             return Err(backup_source());
         }
         let keys = Arc::new(FileKms::open(&self.data.join("keys"), || SystemClock.now().0)?);
-        let JournalBackend { journal, batch, placement } =
-            connect_stream_journal(&connection.url, &connection.credentials).await?;
+        let JournalBackend { journal, batch, authenticated } =
+            connect_consensus_journal(&connection.url, &connection.credentials)?;
         let stream = StreamId(incarnation.as_u128());
         if journal.head(stream).await.map_err(|error| match error {
             JournalError::NotFound => backup_source(),
@@ -379,8 +378,8 @@ impl LocalBackupOptions {
             .with_manifest_budget(MemoryBudget::new(PortableBackup::MAX_BYTES));
         if let Some(scope) = self.activation_scope {
             database = database.with_activation_scope(scope)?;
-            if let Some(placement) = placement {
-                database = database.with_authenticated_journal(placement.journal, rtdb_db::NewStream::Immutable);
+            if let Some(journal) = authenticated {
+                database = database.with_authenticated_journal(journal, rtdb_db::NewStream::Immutable);
             }
         }
         let backup = database.portable_backup().await;

@@ -228,7 +228,7 @@ impl Verifier {
         &self, staged: &StagedBackup, store: Arc<dyn ObjectStore>, holds: Option<&dyn ObjectVersionHold>,
     ) -> Result<(BackupObjectReadback, Option<RecoveryKeyHold>)> {
         let credentials = crate::cli::journal_credentials(&self.destination.journal_tls)?;
-        let JournalBackend { journal, batch, .. } = connect_stream_journal(&self.destination.journal_url, &credentials).await?;
+        let JournalBackend { journal, batch, .. } = connect_consensus_journal(&self.destination.journal_url, &credentials)?;
         let keys = Arc::new(FileKms::open(&self.destination.key_vault, || SystemClock.now().0)?);
         let mut database = MultiDatabase::new(
             MultiOptions {

@@ -40,9 +40,9 @@ impl Export {
             ));
         }
         let credentials = crate::cli::journal_credentials(&self.source.journal_tls)?;
-        let JournalBackend { journal, batch, placement } =
-            connect_stream_journal(&self.source.journal_url, &credentials).await?;
-        let placement = placement.ok_or_else(backup_source)?;
+        let JournalBackend { journal, batch, authenticated } =
+            connect_consensus_journal(&self.source.journal_url, &credentials)?;
+        let authenticated = authenticated.ok_or_else(backup_source)?;
         let keys = Arc::new(FileKms::open(&self.source.key_vault, || {
             SystemClock.now().0
         })?);
@@ -67,7 +67,7 @@ impl Export {
                 Arc::new(|| SystemClock.now()),
             )?
             .with_immutable_journal()
-            .with_authenticated_journal(placement.journal, rtdb_db::NewStream::Immutable)
+            .with_authenticated_journal(authenticated, rtdb_db::NewStream::Immutable)
             .with_activation_scope(self.scope)?
             .with_batch_appender(batch)
             .with_manifest_budget(MemoryBudget::new(PortableBackup::MAX_BYTES));

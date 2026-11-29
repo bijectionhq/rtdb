@@ -96,7 +96,6 @@ async fn tls_round_trip() {
     let (config, limit, memory, runtime) = open_runtime(
         data.path(),
         incarnation,
-        &placement,
         application.clone(),
         authority,
     )
@@ -324,17 +323,11 @@ async fn tls_round_trip() {
 async fn open_runtime(
     data: &Path,
     incarnation: Uuid,
-    placement: &JournalConfig,
     application: Arc<ConsensusJournal>,
     authority: Arc<ActivationAuthority>,
 ) -> (NodeConfiguration, usize, Arc<MemoryBudget>, MultiRuntime) {
-    let placement_file = data.join("journal.json");
-    fs::write(&placement_file, json!({
-        "keepers": placement.keepers, "catalog": placement.catalog, "catalog_voters": placement.catalog_voters,
-        "voters": placement.voters, "quota_bytes": placement.quota_bytes, "max_record_bytes": placement.max_record_bytes,
-    }).to_string()).unwrap();
     let mut config = NodeConfiguration::from_yaml_with_environment(
-        "multiJournal: {immutableStreams: true}\nflightSql:\n  kernelTimedStore: true\n  ownedNativeActions: true\n  hostedControls: {owner: xtdb, relations: [bj_installation]}\n",
+        "flightSql:\n  kernelTimedStore: true\n  ownedNativeActions: true\n  hostedControls: {owner: xtdb, relations: [bj_installation]}\n",
         &|name| (name == "XTDB_PASSWORD").then(|| "secret".into()), false,
     ).unwrap();
     config.primary.storage = Some(Storage::LocalStorage(LocalStorage {
@@ -347,17 +340,14 @@ async fn open_runtime(
     let backends = Backends {
         journal: application.clone(),
         batch: Some(Arc::new(ConsensusJournalBatch(application.clone()))),
-        placement: Some(PlacementSource {
-            journal: application,
-            config: placement_file,
-        }),
+        authenticated: Some(application),
         store: Arc::new(rtdb_storage::MemoryStore::default()),
         io,
         vault: data.join("keys"),
         node: Ipv4Addr::LOCALHOST.into(),
         peers: None,
         checkpoints: config.multi_checkpoints,
-        journal_settings: config.multi_journal,
+        immutable_streams: true,
         activation: Some(authority),
         #[cfg(all(feature = "s3", feature = "backup-object-holds"))]
         ranked_provider: None,

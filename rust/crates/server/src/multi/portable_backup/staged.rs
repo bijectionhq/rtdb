@@ -126,9 +126,9 @@ impl Stage {
         let inventory = self.destination.objects.versioned_inventory(&root, &remotes).await?;
         inventory.require_versioned().await?;
         let credentials = crate::cli::journal_credentials(&self.destination.journal_tls)?;
-        let JournalBackend { journal, batch, placement } =
-            connect_stream_journal(&self.destination.journal_url, &credentials).await?;
-        let placement = placement.ok_or_else(stage_source)?;
+        let JournalBackend { journal, batch, authenticated } =
+            connect_consensus_journal(&self.destination.journal_url, &credentials)?;
+        let authenticated = authenticated.ok_or_else(stage_source)?;
         let keys = Arc::new(FileKms::open(&self.destination.key_vault, || SystemClock.now().0)?);
         let mut order = StagingOrder {
             intent: candidate.intent.clone(), key_hold: hold,
@@ -177,7 +177,7 @@ impl Stage {
                 },
                 journal.clone(), store, keys.clone(), Arc::new(|| SystemClock.now()),
             )?.with_immutable_journal()
-                .with_authenticated_journal(placement.journal, rtdb_db::NewStream::settling_lineage(lineage))
+                .with_authenticated_journal(authenticated, rtdb_db::NewStream::settling_lineage(lineage))
                 .with_batch_appender(batch).with_activation_scope(candidate.scope)?
                 .with_manifest_budget(MemoryBudget::new(PortableBackup::MAX_BYTES));
             match journal.head(database.journal_stream()).await {

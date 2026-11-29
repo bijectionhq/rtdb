@@ -575,7 +575,7 @@ impl Options {
                 let authority = ActivationAuthority::connect(
                     &url, crate::cli::journal_credentials(&tls)?, identity, Access::ConsensusOperator,
                 ).await?;
-                let connection = crate::cli::development_stream_journal(&journal_url, &journal_tls)?;
+                let connection = crate::cli::development_stream_journal(&journal_url, &journal_tls, true)?;
                 let path = connection.url.strip_prefix(CONSENSUS_SCHEME).ok_or_else(arguments_error)?;
                 let config = crate::multi::JournalConfig::read(std::path::Path::new(path)).map_err(crate::multi::io_error)?;
                 let journal = rtdb_stream_journal::ConsensusJournal::new(&connection.credentials, &config).map_err(crate::multi::io_error)?;
@@ -1134,10 +1134,10 @@ async fn read_installation(
     }
     let mut configuration = NodeConfiguration::from_yaml_with_environment("", &|_| None, false)?;
     configuration.apple_sync = apple_sync;
-    configuration.multi_journal.immutable_streams = true;
     let journal = crate::cli::development_stream_journal(
         &destination.journal_url,
         &destination.journal_tls_dir,
+        true,
     )?;
     let runtime = MultiRuntime::development_with_access(
         data,
@@ -1316,6 +1316,7 @@ impl StoppedDatabase {
         let connection = crate::cli::development_stream_journal(
             &destination.journal_url,
             &destination.journal_tls_dir,
+            true,
         )?;
         let journal_path = connection.url.strip_prefix(CONSENSUS_SCHEME).ok_or_else(missing_installation)?;
         let journal_config = crate::multi::JournalConfig::read(std::path::Path::new(journal_path)).map_err(io_error)?;
