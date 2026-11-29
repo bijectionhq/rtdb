@@ -184,3 +184,10 @@
           [:select {:predicate (== baz ?bar)}
            [:table {:rows [{:baz 1}]}]]] {})
       "not_foo missing")))
+
+(t/deftest correlated-values-copy-struct-and-decimal-cells
+  (t/is (= [{:m {:at 1}, :d 1.25M, :m2 {:at 1}, :d2 1.25M}
+            {:m {:at 2, :by "b"}, :d -0.50M, :m2 {:at 2, :by "b"}, :d2 -0.50M}]
+           (tu/query-ra '[:apply {:mode :cross-join, :columns {m ?m, d ?d}}
+                          [:table {:rows [{:m {:at 1}, :d 1.25M} {:m {:at 2, :by "b"}, :d -0.50M}]}]
+                          [:table {:rows [{:m2 ?m, :d2 ?d}]}]]))))

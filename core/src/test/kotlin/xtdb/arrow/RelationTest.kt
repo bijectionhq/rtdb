@@ -280,6 +280,48 @@ class RelationTest {
         }
     }
 
+    @OptIn(InternalApi::class)
+    @Test
+    fun `gathered struct and decimal cells check and copy their source rows`() {
+        val structType = VectorType.structOf("at" to VectorType.I64, "by" to VectorType.UTF8)
+        val decimalType = ArrowType.Decimal(32, 0, 128)
+        val types = linkedMapOf("meta" to structType, "amount" to VectorType.Scalar(decimalType))
+
+        Vector.open(allocator, "meta", structType).use { structs ->
+            DecimalVector(allocator, "amount", false, decimalType).use { decimals ->
+                structs["at"].writeLong(1L)
+                structs["by"].writeBytes(byteArrayOf(0xff.toByte()))
+                structs.endStruct()
+                structs.writeObject(mapOf("at" to 2L, "by" to "b"))
+
+                decimals.writeObject(BigDecimal("7"))
+                decimals.writeObject(BigDecimal("8"))
+                decimals.setBigDecimal(0, BigDecimal.TEN.pow(33))
+
+                val gatheredStructs = structs.withName("s").select(intArrayOf(1, 0)).withName("meta")
+                val gatheredDecimals = IndirectVector(decimals.select(intArrayOf(0, 1)), VectorIndirection.selection(intArrayOf(1, 0)))
+
+                Relation(allocator, types).use { dst ->
+                    assertNotNull(dst["meta"].tableCellObjectTarget(gatheredStructs, 0))
+                    assertNull(dst["meta"].tableCellObjectTarget(gatheredStructs, 1))
+                    assertNotNull(dst["amount"].tableCellObjectTarget(gatheredDecimals, 0))
+                    assertNull(dst["amount"].tableCellObjectTarget(gatheredDecimals, 1))
+
+                    dst["meta"].writeTableCell(gatheredStructs, 0)
+                    dst["amount"].writeTableCell(gatheredDecimals, 0)
+                    dst.endRow()
+                    dst["meta"].writeTableCell(gatheredStructs, 1)
+                    dst["amount"].writeTableCell(decimals, 1)
+                    dst.endRow()
+
+                    assertEquals(types, dst.vectors.associate { it.name to it.type })
+                    assertEquals(listOf(mapOf("at" to 2L, "by" to "b"), mapOf("at" to 1L, "by" to "\uFFFD")), dst["meta"].asList)
+                    assertEquals(listOf(BigDecimal("8"), BigDecimal("8")), dst["amount"].asList)
+                }
+            }
+        }
+    }
+
     @Test
     fun `record list preflight leaves mismatched children available for promotion`() {
         val types = linkedMapOf("before" to VectorType.I64, "items" to listTypeOf(VectorType.I64))

@@ -126,6 +126,11 @@ private tailrec fun unwrapCellSource(reader: VectorReader): VectorReader = when 
     else -> source
 }
 
+private tailrec fun cellSourceIndex(reader: VectorReader, idx: Int): Int = when (val source = VectorReader.unwrapRenamed(reader)) {
+    is IndirectVector -> cellSourceIndex(source.inner, source.sourceIndex(idx))
+    else -> idx
+}
+
 private fun VectorWriter.acceptsExactTemporalBinding(src: VectorReader, idx: Int): Boolean {
     if (arrowType != src.arrowType || this::class != unwrapCellSource(src)::class) return false
     return when (this) {
@@ -145,8 +150,11 @@ internal fun VectorWriter.scalarObjectTarget(src: VectorReader, idx: Int): Vecto
         (sourceType is ArrowType.Date && sourceType.unit == DateUnit.MILLISECOND)
     ) return takeIf { acceptsExactTemporalBinding(src, idx) }
     if (sourceType is ArrowType.Decimal) {
-        val source = VectorReader.unwrapRenamed(src) as? DecimalVector ?: return null
-        return takeIf { it is DecimalVector && it.arrowType == sourceType && (src.isNull(idx) || it.acceptsValue(source, idx)) }
+        val source = unwrapCellSource(src) as? DecimalVector ?: return null
+        return takeIf {
+            it is DecimalVector && it.arrowType == sourceType &&
+                (src.isNull(idx) || it.acceptsValue(source, cellSourceIndex(src, idx)))
+        }
     }
 
     val hasIdentity = when (sourceType) {
@@ -174,8 +182,8 @@ internal fun VectorWriter.scalarObjectTarget(src: VectorReader, idx: Int): Vecto
 
 internal fun VectorWriter.tableCellObjectTarget(src: VectorReader, idx: Int): VectorWriter? {
     if (src.arrowType == STRUCT) {
-        val source = VectorReader.unwrapRenamed(src) as? StructVector ?: return null
-        return takeIf { it is StructVector && source.canCopyObjectValueTo(it, idx) }
+        val source = unwrapCellSource(src) as? StructVector ?: return null
+        return takeIf { it is StructVector && source.canCopyObjectValueTo(it, cellSourceIndex(src, idx)) }
     }
     if (src.arrowType != LIST) return scalarObjectTarget(src, idx)
     if (unwrapCellSource(src) !is ListVector) return null
