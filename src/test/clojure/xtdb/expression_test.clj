@@ -2393,6 +2393,60 @@
           (t/is (= "invalid writeObject" (ex-message error)) (pr-str form))
           (t/is (= {:target "DecimalVector", :obj -1000.00M} (ex-data error)) (pr-str form)))))))
 
+;; A copied cell and a materialised one project identically, so the row code shows which path a projection takes.
+(defn- projection-row-writes [form var-types]
+  (let [opts {:var-types var-types, :projection? true}
+        {:keys [return-type continue]} (-> (expr/form->expr form opts) (#'expr/emit-row-expr opts))
+        {:keys [write-value-out!]} (expr/write-value-out-code return-type)]
+    (into #{} (filter #{'.writeObject '.writeReader '.writeValue0}) (flatten (continue write-value-out!)))))
+
+(defn- rel-var-types [^RelationReader rel]
+  (into {} (map (juxt #(symbol (.getName ^VectorReader %)) #(.getType ^VectorReader %))) rel))
+
+(t/deftest decimal-and-interval-coalesce-results-copy-from-the-reached-operand
+  (with-open [rel (vr/rel-reader [(tu/open-vec "a" #xt/type [:? :decimal 5 2 32] [-999.99M nil nil 1.00M nil])
+                                  (tu/open-vec "b" #xt/type [:? :decimal 5 2 32] [3.00M 999.99M nil 4.00M -999.99M])
+                                  (tu/open-vec "c" #xt/type [:? :decimal 6 3 32] [nil 1.000M nil nil 2.500M])
+                                  (tu/open-vec "i" #xt/type [:? :interval :month-day-nano]
+                                               [#xt/interval "P12M" nil nil #xt/interval "P-4M" nil])
+                                  (tu/open-vec "j" #xt/type [:? :interval :month-day-nano]
+                                               [#xt/interval "P1M" #xt/interval "P2M" nil #xt/interval "P3M" nil])
+                                  (tu/open-vec "ym" #xt/type [:? :interval :year-month]
+                                               [nil #xt/interval "P1Y" nil #xt/interval "P2M" #xt/interval "P-3M"])])]
+    (let [^DecimalVector a (.vectorFor rel "a")
+          ^DecimalVector b (.vectorFor rel "b")
+          project (fn [form]
+                    (let [{:keys [res res-type]} (run-projection rel form)]
+                      [(mapv #(cond-> % (decimal? %) str) res) res-type]))]
+      (.setBigDecimal b 3 1000.00M)
+
+      (t/is (= [["-999.99" "999.99" nil "1.00" "-999.99"] #xt/type [:? :decimal 5 2 32]]
+               (project '(coalesce a b))))
+      (t/is (= [["-999.99" "1.000" nil "1.00" "2.500"] #xt/type #{[:decimal 5 2 32] [:decimal 6 3 32] :null}]
+               (project '(coalesce a c))))
+      (t/is (= [["-999.99" 0 0 "1.00" 0] #xt/type #{[:decimal 5 2 32] :i64}]
+               (project '(coalesce a 0))))
+      (t/is (= [[#xt/interval "P12M" #xt/interval "P2M" nil #xt/interval "P-4M" nil] #xt/type [:? :interval :month-day-nano]]
+               (project '(coalesce i j))))
+      (t/is (= [[#xt/interval "P12M" #xt/interval "P1Y" nil #xt/interval "P-4M" #xt/interval "P-3M"]
+                #xt/type #{[:interval :month-day-nano] [:interval :year-month] :null}]
+               (project '(coalesce i ym))))
+
+      (t/are [form writes] (= writes (projection-row-writes form (rel-var-types rel)))
+        '(coalesce a b) #{'.writeValue0}
+        '(coalesce i j) #{'.writeValue0}
+        '(coalesce a c) #{'.writeReader '.writeValue0}
+        '(coalesce a 0) #{'.writeReader '.writeValue0}
+        '(coalesce i ym) #{'.writeReader '.writeValue0})
+
+      (.setBigDecimal a 0 -1000.00M)
+      (.setBigDecimal b 1 1000.00M)
+      (doseq [form '[(coalesce a b) (coalesce a c) (coalesce a 0)]]
+        (let [error (try (run-projection rel form)
+                         (catch IllegalStateException e e))]
+          (t/is (= "invalid writeObject" (ex-message error)) (pr-str form))
+          (t/is (= {:target "DecimalVector", :obj -1000.00M} (ex-data error)) (pr-str form)))))))
+
 (t/deftest indexing-a-column-of-empty-lists-yields-null-5948
   (with-open [rel (tu/open-rel {:xs [[] []]})]
     (t/are [form] (= [nil nil] (:res (run-projection rel form)))

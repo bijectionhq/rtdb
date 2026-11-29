@@ -539,10 +539,20 @@
   (->> expr
        (macro/macroexpand-all)))
 
+;; The decimal or interval reader behind `code`, when a consumer may read it after evaluating siblings.
+;; A `:variable` reader moves only when its own continuation runs, and a ValueBox only when its own expression does;
+;; a shared reader such as a list's element reader is never marked.
+(defn- stable-reader [code]
+  (let [{::keys [decimal-reader interval-reader]} (meta code)
+        reader (or decimal-reader interval-reader)]
+    (when (::stable-reader (meta reader))
+      reader)))
+
 (defn- wrap-boxed-poly-return [{:keys [^VectorType return-type continue] :as emitted-expr} _]
   (let [union-legs (.getLegs return-type)]
     (if (> (count union-legs) 1)
       (let [box-sym (gensym 'box)
+            stable-box-sym (vary-meta box-sym assoc ::stable-reader true)
             legs (->> union-legs
                       (into {} (map (fn [^VectorType$Mono vec-type]
                                       (MapEntry/create vec-type
@@ -552,11 +562,13 @@
             (assoc :continue (fn [f]
                                `(do
                                   ~(continue (fn [return-type code]
-                                               (write-value-code return-type box-sym (get legs return-type) code)))
+                                               (if-let [reader (stable-reader code)]
+                                                 `(.writeReader ~box-sym ~(get legs return-type) ~(with-tag reader ValueReader))
+                                                 (write-value-code return-type box-sym (get legs return-type) code))))
 
                                   (case (.getLeg ~box-sym)
                                     ~@(->> (for [[ret-type leg] legs]
-                                             [leg (f ret-type (read-value-code ret-type box-sym))])
+                                             [leg (f ret-type (read-value-code ret-type stable-box-sym))])
                                            (apply concat))))))))
 
       emitted-expr)))
@@ -577,7 +589,7 @@
      :continue (fn [f]
                  `(do
                     (.setPos ~var-rdr-sym ~idx)
-                    ~(continue-read f return-type var-rdr-sym)))}))
+                    ~(continue-read f return-type (vary-meta var-rdr-sym assoc ::stable-reader true))))}))
 
 (defmethod codegen-expr :param [{:keys [param]} {:keys [param-types]}]
   (codegen-expr {:op :variable, :variable param, :rel args-sym, :idx 0}
@@ -670,11 +682,18 @@
                       (types/merge-types (:return-type emitted-else) then-ret-type)
                       then-ret-type)
         children (cond-> (cons emitted-expr (vals emitted-thens))
-                   emitted-else (conj emitted-else))]
+                   emitted-else (conj emitted-else))
+        then-local? (and (= :local (:op then)) (= local (:local then)))]
     (letfn [(continue-if-some [f out]
               (continue-expr (fn [local-type code]
-                               (if (= local-type #xt/type :null)
+                               (cond
+                                 (= local-type #xt/type :null)
                                  (continue-result emitted-else f out)
+
+                                 (and then-local? (stable-reader code))
+                                 (f local-type code)
+
+                                 :else
                                  `(let [~local ~code]
                                     ~(continue-result (get emitted-thens local-type) f out))))))]
       (-> {:return-type return-type
@@ -683,7 +702,8 @@
            :continue-projection (when (and (plain-byte-result? return-type)
                                            (some :continue-projection children))
                                   continue-if-some)}
-          (wrap-boxed-poly-return opts)))))
+          (cond-> (not (and project-branches? (positioned-maybe-result? return-type)))
+            (wrap-boxed-poly-return opts))))))
 
 (defmulti codegen-call
   "Expects a map containing the expression and:
@@ -2700,7 +2720,11 @@
                               writer-syms)
 
        :write-value-out! (fn [vec-type code]
-                           (write-value-code vec-type (get writer-syms vec-type) code))})
+                           (let [{::keys [interval-reader decimal-reader]} (meta code)
+                                 writer-sym (get writer-syms vec-type)]
+                             (if-let [reader (or interval-reader decimal-reader)]
+                               `(.writeValue0 ~(with-tag writer-sym VectorWriter) ~(with-tag reader ValueReader))
+                               (write-value-code vec-type writer-sym code))))})
 
     (let [struct-type (some #(when (instance? VectorType$Struct %) %) (.getLegs return-type))
           children (when struct-type (.getChildren ^VectorType$Struct struct-type))
