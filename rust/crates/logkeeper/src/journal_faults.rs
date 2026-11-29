@@ -1,7 +1,7 @@
 use std::{collections::VecDeque, sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use journal_contract::{BoxFuture, Epoch, Journal, JournalError, Lsn, Page, Result, StreamId};
+use legacy_journal::{BoxFuture, Epoch, Journal, JournalError, Lsn, Page, Result, StreamId};
 use parking_lot::Mutex;
 
 /// A one-shot fault in the next journal request.

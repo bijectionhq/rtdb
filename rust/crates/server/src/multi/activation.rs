@@ -6,7 +6,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use journal_contract::{
+use legacy_journal::{
     BoxFuture, CheckpointAnchor, CheckpointInstallation, Epoch, Identity, Journal, JournalError,
     Lsn, StreamId, WriterFence, WriterSessionId,
     reference::{FileJournal, Limits},
@@ -830,7 +830,7 @@ impl ActivationAuthority {
         Err(unavailable())
     }
 
-    async fn seal_fence(&self, stream: StreamId, epoch: Epoch) -> journal_contract::Result<(Lsn, Fence)> {
+    async fn seal_fence(&self, stream: StreamId, epoch: Epoch) -> legacy_journal::Result<(Lsn, Fence)> {
         if self.access.is_local() {
             self.journal.seal(stream, epoch).await.map(|head| (head, Fence::Local(epoch)))
         } else {

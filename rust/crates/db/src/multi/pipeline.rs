@@ -6,7 +6,7 @@ use std::{
 
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
-use journal_contract::{Epoch, JournalError, Lsn};
+use legacy_journal::{Epoch, JournalError, Lsn};
 use rtdb_crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::journal::{Record, StoreWatchReceiver};
 use rtdb_tx::transact::{
@@ -1447,7 +1447,7 @@ impl MultiDatabase {
                     .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
                 self.require_authority(lease)?;
                 let tail = Sha256::digest(&record).into();
-                let installation = journal_contract::CheckpointInstallation {
+                let installation = legacy_journal::CheckpointInstallation {
                     operation_id: uuid::Uuid::new_v4().as_u128(),
                     checkpoint_lsn: write.at,
                     covered_through_lsn,

@@ -65,7 +65,7 @@ struct VerifiedReadback {
     #[cfg(unix)]
     intent: Option<Intent>,
     #[cfg(unix)]
-    journal_anchor: Option<journal_contract::CheckpointAnchor>,
+    journal_anchor: Option<legacy_journal::CheckpointAnchor>,
 }
 
 struct StagedBackup {
@@ -299,7 +299,7 @@ impl Attester {
         let checked = self.verifier.verify(ReadSource::ServingNames).await?;
         let (intent, hold) = checked.intent.zip(checked.report.key_hold).ok_or_else(invalid_readback)?;
         let anchor = checked.journal_anchor.ok_or_else(invalid_readback)?;
-        let head = journal_contract::Lsn(checked.report.journal_head);
+        let head = legacy_journal::Lsn(checked.report.journal_head);
         let key = signing_key(&self.signing_key)?;
         let mut proof = Attestation::sign_hosted_installation(
             authority, intent, &checked.installation, hold, checked.report.digest()?, &key,
@@ -391,7 +391,7 @@ mod tests {
         _keeper_files: LocalCluster,
         journal: Arc<rtdb_stream_journal::ConsensusJournal>,
         stream: StreamId,
-        head: journal_contract::Lsn,
+        head: legacy_journal::Lsn,
         keys: Arc<FileKms>,
         export_arguments: Vec<String>,
     }
@@ -833,10 +833,10 @@ mod tests {
         let mut different_record = anchor;
         different_record.record_sha256[0] ^= 1;
         assert!(reader.selected_for_readback(incarnation, head, different_record).await.is_err());
-        assert!(reader.selected_for_readback(incarnation, journal_contract::Lsn(head.0 + 1), anchor).await.is_err());
+        assert!(reader.selected_for_readback(incarnation, legacy_journal::Lsn(head.0 + 1), anchor).await.is_err());
         assert_eq!(
             reader.journal.checkpoint_custody(stream).await.unwrap().unwrap(),
-            journal_contract::CheckpointCustody { hold: retained.hold, released: false },
+            legacy_journal::CheckpointCustody { hold: retained.hold, released: false },
         );
         let verified_readback: Readback = serde_json::from_value(result.clone()).unwrap();
         assert_eq!(proof_json["evidence"]["objects_sha256"], json!(verified_readback.digest().unwrap()));
@@ -973,7 +973,7 @@ mod tests {
         let document = acquire(abandoned, &abandoned_receipt).await.unwrap();
         let plan: Readback = serde_json::from_value(document).unwrap();
         let stage_evidence: staged::StageReceipt = read_receipt(&abandoned_receipt, 4096).unwrap();
-        let journal_stream = journal_contract::StreamId(abandoned.as_u128());
+        let journal_stream = legacy_journal::StreamId(abandoned.as_u128());
         assert!(reader.journal.checkpoint_custody(journal_stream).await.unwrap().is_none());
         assert!(abandon(&abandoned_receipt).await.is_err());
         let version = plan.held_versions.iter().find(|version| version.key == format!("multi/{}", plan.checkpoint)).unwrap();
@@ -993,7 +993,7 @@ mod tests {
         let mut unrelated_namespace = stage_evidence.object_namespace.unwrap();
         unrelated_namespace.bucket = "uncommissioned-staging".into();
         let substituted = crate::multi::activation::operator::authorize_abandoned_acquisition(
-            &socket, stage_evidence.intent, stage_evidence.key_hold, journal_contract::Lsn(plan.journal_head), None, Some(unrelated_namespace),
+            &socket, stage_evidence.intent, stage_evidence.key_hold, legacy_journal::Lsn(plan.journal_head), None, Some(unrelated_namespace),
         ).await.unwrap_err();
         assert_eq!(substituted.code, "rtdb/activation-custody-allocation");
         assert!(reader.journal.checkpoint_custody(journal_stream).await.unwrap().is_none());
@@ -1197,7 +1197,7 @@ mod tests {
         let mismatched = home.path().join("wrong-serving-closure.json");
         fs::write(&mismatched, serde_json::to_vec(&substituted).unwrap()).unwrap();
         assert_eq!(release_journal(&mismatched).await.unwrap_err().code, "rtdb/activation-conflict");
-        assert!(!reader.journal.checkpoint_custody(journal_contract::StreamId(candidate.as_u128()))
+        assert!(!reader.journal.checkpoint_custody(legacy_journal::StreamId(candidate.as_u128()))
             .await.unwrap().unwrap().released);
         release_journal(&serving_proof).await.unwrap();
         assert_eq!(release_pending().await.unwrap_err().code, "rtdb/activation-custody-replacement");

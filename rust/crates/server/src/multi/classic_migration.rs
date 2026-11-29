@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use journal_contract::{JournalError, StreamId};
+use legacy_journal::{JournalError, StreamId};
 use rtdb_db::{ClassicInstallation, Role, discover_nodes};
 use rtdb_tx::transact::TransactState;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TransactionKey, rtdb_v1::Basis};

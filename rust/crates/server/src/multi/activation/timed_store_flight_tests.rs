@@ -4,7 +4,7 @@ use arrow_flight::{
     Action, FlightData, HandshakeRequest, HandshakeResponse,
     flight_service_client::FlightServiceClient,
 };
-use journal_contract::Lsn;
+use legacy_journal::Lsn;
 use prost::Message;
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use rtdb_crypt::receiver_clock::{ReceiverCertificateBinding, VerifiedReceiverCertificate};

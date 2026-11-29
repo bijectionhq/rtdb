@@ -23,7 +23,7 @@ struct HoldPlan {
     intent: Option<attestation::Intent>,
     journal_head: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    journal_anchor: Option<journal_contract::CheckpointAnchor>,
+    journal_anchor: Option<legacy_journal::CheckpointAnchor>,
     checkpoint: String,
     versions: Vec<PhysicalObjectVersion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

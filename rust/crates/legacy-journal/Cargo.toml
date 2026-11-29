@@ -1,0 +1,16 @@
+[package]
+name = "rtdb-legacy-journal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "P0 shim (removed by P11): the consensus-era journal surface RTDB still calls, over the seven-verb journal contract"
+
+[dependencies]
+bytes.workspace = true
+journal-contract.workspace = true
+stream-logkeeper.workspace = true
+
+[lints]
+workspace = true

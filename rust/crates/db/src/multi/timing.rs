@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use journal_contract::Lsn;
+use legacy_journal::Lsn;
 use uuid::Uuid;
 
 const TARGET: &str = "rtdb_db::checkpoint";

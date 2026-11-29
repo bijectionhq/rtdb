@@ -9,7 +9,7 @@ use std::{
 };
 
 use futures::StreamExt;
-use journal_contract::{
+use legacy_journal::{
     Identity, Journal, JournalError, StreamId,
     reference::{FileJournal, Limits},
 };
@@ -28,7 +28,7 @@ use rtdb_node::{
     SystemClock, serving::ServingDriver,
 };
 use rtdb_storage::{IoRegion, LocalStore, ObjectStore};
-use rtdb_stream_journal::{CONSENSUS_SCHEME, ConsensusJournal, Credentials, JournalConfig, StreamJournal};
+use rtdb_stream_journal::{CONSENSUS_SCHEME, ConsensusJournal, Credentials, JournalConfig, LegacyStreamJournal};
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, Timestamp,
     rtdb_v1::{Basis, ManagedCheckpointReservation, ManagedCheckpointTarget, PinnedCheckpointIdentity},
 };
@@ -1899,7 +1899,9 @@ async fn connect_stream_journal(url: &str, credentials: &Credentials) -> Result<
             placement: Some(PlacementSource { journal, config }),
         });
     }
-    let journal = Arc::new(timed_stream::connect(url, credentials, Duration::from_secs(5)).await.map_err(unavailable)?);
+    let journal = timed_stream::connect(url, credentials, Duration::from_secs(5)).await.map_err(unavailable)?;
+    // P0 shim: removed by R1. Streams are addressed by RTDB name through the legacy adapter.
+    let journal = Arc::new(journal.legacy());
     Ok(JournalBackend { journal: journal.clone(), batch: Arc::new(StreamJournalBatch(journal)), placement: None })
 }
 
@@ -1911,9 +1913,9 @@ impl JournalBatchAppender for ConsensusJournalBatch {
     fn append_batch(
         &self,
         stream: StreamId,
-        epoch: journal_contract::Epoch,
-        records: Vec<(journal_contract::Lsn, bytes::Bytes)>,
-    ) -> journal_contract::BoxFuture<'_, journal_contract::Result<journal_contract::Lsn>> {
+        epoch: legacy_journal::Epoch,
+        records: Vec<(legacy_journal::Lsn, bytes::Bytes)>,
+    ) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<legacy_journal::Lsn>> {
         Box::pin(self.0.append_batch(stream, epoch, records))
     }
 
@@ -1923,7 +1925,7 @@ impl JournalBatchAppender for ConsensusJournalBatch {
 
     fn append_timed_original(
         &self, original: rtdb_db::TimedOriginal, payload: bytes::Bytes,
-    ) -> journal_contract::BoxFuture<'_, journal_contract::Result<rtdb_db::TimedOriginalProof>> {
+    ) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<rtdb_db::TimedOriginalProof>> {
         Box::pin(async move {
             let proof = self.0.append_timed_original(timed_stream::request(original), payload).await?;
             timed_stream::proof(original, proof)
@@ -1931,8 +1933,8 @@ impl JournalBatchAppender for ConsensusJournalBatch {
     }
 
     fn append_session_timed_original(
-        &self, fence: journal_contract::WriterFence, original: rtdb_db::TimedOriginal, payload: bytes::Bytes,
-    ) -> journal_contract::BoxFuture<'_, journal_contract::Result<rtdb_db::TimedOriginalProof>> {
+        &self, fence: legacy_journal::WriterFence, original: rtdb_db::TimedOriginal, payload: bytes::Bytes,
+    ) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<rtdb_db::TimedOriginalProof>> {
         Box::pin(async move {
             let proof = self.0.append_session_timed_original(fence, timed_stream::request(original), payload).await?;
             timed_stream::proof(original, proof)
@@ -1941,7 +1943,7 @@ impl JournalBatchAppender for ConsensusJournalBatch {
 
     fn prove_timed_original(
         &self, original: rtdb_db::TimedOriginal,
-    ) -> journal_contract::BoxFuture<'_, journal_contract::Result<rtdb_db::TimedOriginalProof>> {
+    ) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<rtdb_db::TimedOriginalProof>> {
         Box::pin(async move {
             let proof = self.0.prove_timed_original(timed_stream::request(original)).await?;
             timed_stream::proof(original, proof)
@@ -1949,38 +1951,18 @@ impl JournalBatchAppender for ConsensusJournalBatch {
     }
 }
 
-struct StreamJournalBatch(Arc<StreamJournal>);
+/// P0 shim: removed by P2. Groups commit as one batch `append`; writer-driven
+/// timed originals return as history inclusions in P2 and are not offered here.
+struct StreamJournalBatch(Arc<LegacyStreamJournal>);
 
 impl JournalBatchAppender for StreamJournalBatch {
     fn append_batch(
         &self,
         stream: StreamId,
-        epoch: journal_contract::Epoch,
-        records: Vec<(journal_contract::Lsn, bytes::Bytes)>,
-    ) -> journal_contract::BoxFuture<'_, journal_contract::Result<journal_contract::Lsn>> {
-        Box::pin(self.0.append_batch(stream, epoch, records))
-    }
-
-    fn maximum_timed_original_bytes(&self) -> Option<usize> {
-        self.0.maximum_timed_original_bytes()
-    }
-
-    fn append_timed_original(
-        &self, original: rtdb_db::TimedOriginal, payload: bytes::Bytes,
-    ) -> journal_contract::BoxFuture<'_, journal_contract::Result<rtdb_db::TimedOriginalProof>> {
-        Box::pin(async move {
-            let proof = self.0.append_timed_original(timed_stream::request(original), payload).await?;
-            timed_stream::proof(original, proof)
-        })
-    }
-
-    fn prove_timed_original(
-        &self, original: rtdb_db::TimedOriginal,
-    ) -> journal_contract::BoxFuture<'_, journal_contract::Result<rtdb_db::TimedOriginalProof>> {
-        Box::pin(async move {
-            let proof = self.0.prove_timed_original(timed_stream::request(original)).await?;
-            timed_stream::proof(original, proof)
-        })
+        epoch: legacy_journal::Epoch,
+        records: Vec<(legacy_journal::Lsn, bytes::Bytes)>,
+    ) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<legacy_journal::Lsn>> {
+        self.0.append_batch(stream, epoch, records)
     }
 }
 
@@ -2495,13 +2477,13 @@ mod tests {
         assert_eq!(batch.maximum_timed_original_bytes(), Some(2048));
         let stream = StreamId(91);
         journal.create(stream).await.unwrap();
-        journal.seal(stream, journal_contract::Epoch(1)).await.unwrap();
+        journal.seal(stream, legacy_journal::Epoch(1)).await.unwrap();
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() as i64;
         let payload = bytes::Bytes::from_static(b"funded original");
         let original = rtdb_db::TimedOriginal {
             stream,
-            epoch: journal_contract::Epoch(1),
-            at: journal_contract::Lsn(1),
+            epoch: legacy_journal::Epoch(1),
+            at: legacy_journal::Lsn(1),
             payload_sha256: sha2::Sha256::digest(&payload).into(),
             cutoff: rtdb_types::TimedJournalCutoff::new(rtdb_types::Timestamp(now + 60_000_000), [9; 32]).unwrap(),
         };
@@ -2513,8 +2495,8 @@ mod tests {
         assert_eq!(batch.append_timed_original(original, payload.clone()).await.unwrap(), proof);
         assert_eq!(batch.prove_timed_original(original).await.unwrap(), proof);
         // Readers see only the payload.
-        let page = journal.read(stream, journal_contract::Lsn(1), 4, Duration::ZERO).await.unwrap();
-        assert_eq!(page.records, vec![(journal_contract::Lsn(1), payload)]);
+        let page = journal.read(stream, legacy_journal::Lsn(1), 4, Duration::ZERO).await.unwrap();
+        assert_eq!(page.records, vec![(legacy_journal::Lsn(1), payload)]);
         // Without keeper trust a consensus journal has no timed capacity.
         let plain = keepers.journal(PRINCIPAL, &keepers.journal_config(1 << 20, 4096)).unwrap();
         assert_eq!(ConsensusJournalBatch(Arc::new(plain)).maximum_timed_original_bytes(), None);
@@ -2568,7 +2550,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn timed_store_orders_kernel_authorization_before_exact_effect() {
-        use journal_contract::Lsn;
+        use legacy_journal::Lsn;
         use rtdb_db::{ActivationScope, TimedStoreAppend, WritePipeline};
         use rtdb_tx::transact::{StoreAppend, StoreWrite, Window};
         use rtdb_types::{TimedJournalCutoff, Timestamp, rtdb_v1::{At, Layer, MAIN_BRANCH}};

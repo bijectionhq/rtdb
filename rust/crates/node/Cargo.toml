@@ -74,7 +74,7 @@ uuid.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-journal-contract.workspace = true
+legacy-journal.workspace = true
 tantivy.workspace = true
 
 [[example]]

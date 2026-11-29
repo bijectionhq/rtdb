@@ -1,4 +1,5 @@
-//! Installed trust and proof conversion for the native StreamJournal.
+//! Installed trust and proof conversion for timed originals on consensus
+//! streams, and the writer-driven journal connection.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -9,9 +10,9 @@ use std::{
     time::Duration,
 };
 
-use journal_contract::JournalError;
+use legacy_journal::JournalError;
 use ring::signature::{ED25519, UnparsedPublicKey};
-use rtdb_stream_journal::{Credentials, KeeperId, StreamJournal, TimedOriginalVerifier};
+use rtdb_stream_journal::{Anchor, Credentials, KeeperId, StreamJournal, TimedOriginalVerifier};
 use rtdb_types::Timestamp;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -49,11 +50,20 @@ pub(super) async fn connect(
     credentials: &Credentials,
     deadline: Duration,
 ) -> io::Result<StreamJournal> {
-    let Some((trust, maximum_payload_bytes)) = installed_trust()? else {
-        return StreamJournal::connect(url, credentials, deadline).await;
-    };
-    StreamJournal::connect_with_timed_original(url, credentials, deadline, trust, maximum_payload_bytes)
-        .await
+    StreamJournal::connect(url, credentials, installed_anchor()?, deadline).await
+}
+
+/// P0 shim: removed by P4, whose journal binding file carries the anchor.
+/// The writer-driven journal's trust anchor, at `RTDB_JOURNAL_ANCHOR_FILE`.
+fn installed_anchor() -> io::Result<Anchor> {
+    let path = std::env::var_os("RTDB_JOURNAL_ANCHOR_FILE").ok_or_else(|| {
+        io::Error::new(io::ErrorKind::NotFound, "A writer-driven journal requires RTDB_JOURNAL_ANCHOR_FILE")
+    })?;
+    let path = Path::new(&path);
+    if !path.is_absolute() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "RTDB_JOURNAL_ANCHOR_FILE must be absolute"));
+    }
+    Anchor::read(&mut File::open(path)?)
 }
 
 /// The keeper trust in `RTDB_TIMED_ORIGINAL_TRUST_FILE`, shared by the stream
@@ -106,15 +116,15 @@ pub(super) fn request(original: rtdb_db::TimedOriginal) -> rtdb_stream_journal::
         epoch: original.epoch,
         at: original.at,
         payload_sha256: original.payload_sha256,
-        exclusive_journal_cutoff_micros: original.cutoff.before().0,
-        original_receiver_certificate_sha256: original.cutoff.certificate_sha256(),
+        exclusive_cutoff_micros: original.cutoff.before().0,
+        receiver_certificate_sha256: original.cutoff.certificate_sha256(),
     }
 }
 
 pub(super) fn proof(
     original: rtdb_db::TimedOriginal,
     proof: rtdb_stream_journal::TimedOriginalProof,
-) -> journal_contract::Result<rtdb_db::TimedOriginalProof> {
+) -> legacy_journal::Result<rtdb_db::TimedOriginalProof> {
     if proof.original != request(original) {
         return Err(JournalError::Unavailable);
     }

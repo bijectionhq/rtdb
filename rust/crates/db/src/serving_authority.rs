@@ -1,6 +1,6 @@
 use std::{fmt, sync::Arc, time::Duration};
 
-use journal_contract::BoxFuture;
+use legacy_journal::BoxFuture;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 /// The host commissions a database incarnation against its publishing authority.

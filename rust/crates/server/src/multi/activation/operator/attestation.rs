@@ -171,7 +171,7 @@ impl Evidence {
             _ => return Err(invalid()),
         }
         if let Some(source) = self.source_head {
-            if !source.matches(*self.intent.expected.incarnation.as_bytes(), journal_contract::Lsn(self.source_lsn)) {
+            if !source.matches(*self.intent.expected.incarnation.as_bytes(), legacy_journal::Lsn(self.source_lsn)) {
                 return Err(invalid());
             }
             bytes.extend_from_slice(b"source-head\0");
@@ -249,7 +249,7 @@ impl Attestation {
         objects_sha256: [u8; 32],
         signing_key: &Ed25519KeyPair,
     ) -> Result<Self> {
-        use journal_contract::Lsn;
+        use legacy_journal::Lsn;
         use super::super::recovery::{LossPolicy, Operation, Status};
 
         let key = KeyEvidence {

@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeSet, time::Duration};
 
-use journal_contract::BoxFuture;
+use legacy_journal::BoxFuture;
 use rtdb_format::journal::Record;
 use rtdb_index::branches::BranchEffect;
 use rtdb_tx::transact::{Outcome, Receipt, Transact, TransactionRecord};

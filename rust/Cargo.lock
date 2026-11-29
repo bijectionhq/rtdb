@@ -3247,10 +3247,22 @@ dependencies = [
 [[package]]
 name = "journal-contract"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=610885a3a3268d4903ed8e2cb5be6941c870cfc9#610885a3a3268d4903ed8e2cb5be6941c870cfc9"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=407d414994a70c2437916901ffe63411412fa5f6#407d414994a70c2437916901ffe63411412fa5f6"
 dependencies = [
  "bytes",
  "serde",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "journal-history"
+version = "0.1.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=407d414994a70c2437916901ffe63411412fa5f6#407d414994a70c2437916901ffe63411412fa5f6"
+dependencies = [
+ "journal-contract",
+ "ring",
+ "serde",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -3437,7 +3449,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=610885a3a3268d4903ed8e2cb5be6941c870cfc9#610885a3a3268d4903ed8e2cb5be6941c870cfc9"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=407d414994a70c2437916901ffe63411412fa5f6#407d414994a70c2437916901ffe63411412fa5f6"
 dependencies = [
  "bincode",
  "bytes",
@@ -3445,6 +3457,7 @@ dependencies = [
  "fs2",
  "futures",
  "journal-contract",
+ "journal-history",
  "libc",
  "object_store",
  "openraft",
@@ -5132,11 +5145,11 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bytes",
- "journal-contract",
  "logkeeper",
  "rtdb-crypt",
  "rtdb-format",
  "rtdb-index",
+ "rtdb-legacy-journal",
  "rtdb-lineage",
  "rtdb-logkeeper",
  "rtdb-storage",
@@ -5395,7 +5408,9 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "journal-contract",
+ "journal-history",
  "logkeeper",
+ "rtdb-legacy-journal",
  "serde_json",
  "tempfile",
  "tokio",
@@ -5456,6 +5471,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-legacy-journal"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "journal-contract",
+ "logkeeper",
+]
+
+[[package]]
 name = "rtdb-lineage"
 version = "0.1.0"
 dependencies = [
@@ -5481,6 +5505,7 @@ dependencies = [
  "journal-contract",
  "parking_lot",
  "prost",
+ "rtdb-legacy-journal",
  "rtdb-storage",
  "rtdb-types",
  "sha2 0.10.9",
@@ -5617,7 +5642,6 @@ dependencies = [
  "chrono-tz",
  "futures",
  "hex",
- "journal-contract",
  "parking_lot",
  "prost",
  "prost-types",
@@ -5631,6 +5655,7 @@ dependencies = [
  "rtdb-gcs",
  "rtdb-index",
  "rtdb-kafka",
+ "rtdb-legacy-journal",
  "rtdb-maintenance",
  "rtdb-pg-source",
  "rtdb-plan",
@@ -5919,7 +5944,6 @@ dependencies = [
  "http-body-util",
  "hyper 1.12.0",
  "hyper-util",
- "journal-contract",
  "libc",
  "logkeeper",
  "mimalloc",
@@ -5939,6 +5963,7 @@ dependencies = [
  "rtdb-java-date",
  "rtdb-journal-logkeeper",
  "rtdb-kafka",
+ "rtdb-legacy-journal",
  "rtdb-lineage",
  "rtdb-maintenance",
  "rtdb-metrics",

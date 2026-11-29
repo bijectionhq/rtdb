@@ -4,7 +4,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use journal_contract::{
+use legacy_journal::{
     BoxFuture, Identity, Page, StreamId,
     reference::{FileJournal, Limits, MemoryJournal},
 };
@@ -89,35 +89,35 @@ impl Journals {
 }
 
 impl Journal for TestJournal {
-    fn create(&self, stream: StreamId) -> BoxFuture<'_, journal_contract::Result<()>> {
+    fn create(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
         self.0.create(stream)
     }
 
-    fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, journal_contract::Result<Lsn>> {
+    fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
         self.0.seal(stream, epoch)
     }
 
-    fn append(&self, stream: StreamId, epoch: Epoch, at: Lsn, payload: Bytes) -> BoxFuture<'_, journal_contract::Result<Lsn>> {
+    fn append(&self, stream: StreamId, epoch: Epoch, at: Lsn, payload: Bytes) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
         self.0.append(stream, epoch, at, payload)
     }
 
-    fn read(&self, stream: StreamId, from: Lsn, max: usize, wait: Duration) -> BoxFuture<'_, journal_contract::Result<Page>> {
+    fn read(&self, stream: StreamId, from: Lsn, max: usize, wait: Duration) -> BoxFuture<'_, legacy_journal::Result<Page>> {
         self.0.read(stream, from, max, wait)
     }
 
-    fn head(&self, stream: StreamId) -> BoxFuture<'_, journal_contract::Result<Lsn>> {
+    fn head(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
         self.0.head(stream)
     }
 
-    fn trim(&self, stream: StreamId, epoch: Epoch, through: Lsn) -> BoxFuture<'_, journal_contract::Result<()>> {
+    fn trim(&self, stream: StreamId, epoch: Epoch, through: Lsn) -> BoxFuture<'_, legacy_journal::Result<()>> {
         self.0.trim(stream, epoch, through)
     }
 
-    fn delete(&self, stream: StreamId) -> BoxFuture<'_, journal_contract::Result<()>> {
+    fn delete(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
         self.0.delete(stream)
     }
 
-    fn acknowledge_recovery(&self, stream: StreamId) -> BoxFuture<'_, journal_contract::Result<Lsn>> {
+    fn acknowledge_recovery(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
         self.0.acknowledge_recovery(stream)
     }
 }
@@ -1739,7 +1739,7 @@ struct Recoverable {
     /// record, as a journal that does not record recoveries itself does.
     legacy_markers: AtomicBool,
     /// The typed recovery entries the journal wrote, by position.
-    entries: std::sync::Mutex<std::collections::BTreeMap<Lsn, journal_contract::RecoveryEntry>>,
+    entries: std::sync::Mutex<std::collections::BTreeMap<Lsn, legacy_journal::RecoveryEntry>>,
 }
 
 const RECOVERY_IDENTITY: Identity = Identity::from_static("urn:rtdb:test:recovery");
@@ -1780,8 +1780,8 @@ impl Recoverable {
         *self.pending.lock().unwrap() = Some(head);
     }
 
-    fn fence(&self) -> Option<journal_contract::RecoveryFence> {
-        self.pending.lock().unwrap().map(|head| journal_contract::RecoveryFence { epoch: RECOVERY_FENCE, head })
+    fn fence(&self) -> Option<legacy_journal::RecoveryFence> {
+        self.pending.lock().unwrap().map(|head| legacy_journal::RecoveryFence { epoch: RECOVERY_FENCE, head })
     }
 
     /// Whether the journal records each recovery in a typed entry, as
@@ -1792,13 +1792,13 @@ impl Recoverable {
 
     /// Writes the typed recovery entry of `fence` right after its head,
     /// with `marker` inside it, as the consensus keeper does.
-    async fn write_entry(&self, stream: StreamId, fence: journal_contract::RecoveryFence, marker: Option<Bytes>) -> journal_contract::Result<Lsn> {
-        let entry = journal_contract::RecoveryEntry {
+    async fn write_entry(&self, stream: StreamId, fence: legacy_journal::RecoveryFence, marker: Option<Bytes>) -> legacy_journal::Result<Lsn> {
+        let entry = legacy_journal::RecoveryEntry {
             fence,
             configuration_epoch: RECOVERY_CONFIGURATION,
             loss_point: fence.head,
             exact: true,
-            source: journal_contract::RecoverySource::Survivor,
+            source: legacy_journal::RecoverySource::Survivor,
             time_unix_ms: RECOVERY_TIME_MS,
             marker,
         };
@@ -1816,7 +1816,7 @@ impl Recoverable {
 
     /// Appends `marker` right after the recovered head under the recovery
     /// fence and lifts the fence in one step, as the consensus keeper does.
-    async fn acknowledge_with_marker(&self, stream: StreamId, fence: journal_contract::RecoveryFence, marker: Bytes) -> journal_contract::Result<Lsn> {
+    async fn acknowledge_with_marker(&self, stream: StreamId, fence: legacy_journal::RecoveryFence, marker: Bytes) -> legacy_journal::Result<Lsn> {
         let rendezvous = self.rendezvous.lock().unwrap().clone();
         if let Some(rendezvous) = rendezvous {
             rendezvous.wait().await;
@@ -1836,7 +1836,7 @@ impl Recoverable {
         operator.append(stream, RECOVERY_FENCE, Lsn(fence.head.0 + 1), marker).await
     }
 
-    async fn acknowledge(&self, stream: StreamId) -> journal_contract::Result<Lsn> {
+    async fn acknowledge(&self, stream: StreamId) -> legacy_journal::Result<Lsn> {
         let rendezvous = self.rendezvous.lock().unwrap().clone();
         if let Some(rendezvous) = rendezvous {
             rendezvous.wait().await;
@@ -1846,7 +1846,7 @@ impl Recoverable {
         // A journal that records recoveries writes the entry, without a
         // marker, and answers with the last record kept.
         if let Some(head) = taken.filter(|_| self.records_recoveries()) {
-            self.write_entry(stream, journal_contract::RecoveryFence { epoch: RECOVERY_FENCE, head }, None).await?;
+            self.write_entry(stream, legacy_journal::RecoveryFence { epoch: RECOVERY_FENCE, head }, None).await?;
             return Ok(head);
         }
         self.journal(&RECOVERY_IDENTITY).head(stream).await
@@ -1859,12 +1859,12 @@ struct RecoverableHandle {
 }
 
 impl Journal for RecoverableHandle {
-    fn create(&self, stream: StreamId) -> BoxFuture<'_, journal_contract::Result<()>> {
+    fn create(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
         let journal = self.shared.journal(&self.identity);
         Box::pin(async move { journal.create(stream).await })
     }
 
-    fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, journal_contract::Result<Lsn>> {
+    fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
         let pending = *self.shared.pending.lock().unwrap();
         let journal = self.shared.journal(&self.identity);
         Box::pin(async move {
@@ -1875,41 +1875,41 @@ impl Journal for RecoverableHandle {
         })
     }
 
-    fn append(&self, stream: StreamId, epoch: Epoch, at: Lsn, payload: Bytes) -> BoxFuture<'_, journal_contract::Result<Lsn>> {
+    fn append(&self, stream: StreamId, epoch: Epoch, at: Lsn, payload: Bytes) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
         let journal = self.shared.journal(&self.identity);
         Box::pin(async move { journal.append(stream, epoch, at, payload).await })
     }
 
-    fn read(&self, stream: StreamId, from: Lsn, max: usize, wait: Duration) -> BoxFuture<'_, journal_contract::Result<Page>> {
+    fn read(&self, stream: StreamId, from: Lsn, max: usize, wait: Duration) -> BoxFuture<'_, legacy_journal::Result<Page>> {
         let journal = self.shared.journal(&self.identity);
         Box::pin(async move { journal.read(stream, from, max, wait).await.map(|page| self.shared.typed(page)) })
     }
 
-    fn head(&self, stream: StreamId) -> BoxFuture<'_, journal_contract::Result<Lsn>> {
+    fn head(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
         let journal = self.shared.journal(&self.identity);
         Box::pin(async move { journal.head(stream).await })
     }
 
-    fn trim(&self, stream: StreamId, epoch: Epoch, through: Lsn) -> BoxFuture<'_, journal_contract::Result<()>> {
+    fn trim(&self, stream: StreamId, epoch: Epoch, through: Lsn) -> BoxFuture<'_, legacy_journal::Result<()>> {
         let journal = self.shared.journal(&self.identity);
         Box::pin(async move { journal.trim(stream, epoch, through).await })
     }
 
-    fn delete(&self, stream: StreamId) -> BoxFuture<'_, journal_contract::Result<()>> {
+    fn delete(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
         let journal = self.shared.journal(&self.identity);
         Box::pin(async move { journal.delete(stream).await })
     }
 
-    fn acknowledge_recovery(&self, stream: StreamId) -> BoxFuture<'_, journal_contract::Result<Lsn>> {
+    fn acknowledge_recovery(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
         Box::pin(self.shared.acknowledge(stream))
     }
 
-    fn recovery_fence(&self, _stream: StreamId) -> BoxFuture<'_, journal_contract::Result<Option<journal_contract::RecoveryFence>>> {
+    fn recovery_fence(&self, _stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<Option<legacy_journal::RecoveryFence>>> {
         let fence = (!self.shared.without_markers.load(Ordering::SeqCst)).then(|| self.shared.fence());
         Box::pin(async move { fence.ok_or(JournalError::Unsupported) })
     }
 
-    fn acknowledge_recovery_with_marker(&self, stream: StreamId, fence: journal_contract::RecoveryFence, marker: Bytes) -> BoxFuture<'_, journal_contract::Result<Lsn>> {
+    fn acknowledge_recovery_with_marker(&self, stream: StreamId, fence: legacy_journal::RecoveryFence, marker: Bytes) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
         Box::pin(self.shared.acknowledge_with_marker(stream, fence, marker))
     }
 }
@@ -1965,7 +1965,7 @@ async fn multi_driver_acknowledges_a_journal_recovery_records_it_and_resumes_wri
     assert_eq!((recovery.at, recovery.head, recovery.epoch, recovery.time), (Lsn(kept.0 + 1), kept, RECOVERY_FENCE, Timestamp(10 + LEASE + DRIFT + 1)));
     assert_eq!(
         (recovery.loss_point, recovery.source, recovery.configuration_epoch),
-        (kept, Some(journal_contract::RecoverySource::Survivor), Some(RECOVERY_CONFIGURATION))
+        (kept, Some(legacy_journal::RecoverySource::Survivor), Some(RECOVERY_CONFIGURATION))
     );
     assert_eq!(journal.entries.lock().unwrap().get(&recovery.at).map(|entry| entry.marker.is_some()), Some(true));
     assert_eq!(recovery_records(&follower).len(), 1);
@@ -2053,7 +2053,7 @@ async fn multi_driver_holds_writes_after_a_journal_recovery_when_configured() {
     let recovery = held.journal_recovery().unwrap();
     assert_eq!(
         (recovery.at, recovery.head, recovery.epoch, recovery.time, recovery.source),
-        (Lsn(kept.0 + 1), kept, RECOVERY_FENCE, Timestamp(RECOVERY_TIME_MS as i64 * 1_000), Some(journal_contract::RecoverySource::Survivor))
+        (Lsn(kept.0 + 1), kept, RECOVERY_FENCE, Timestamp(RECOVERY_TIME_MS as i64 * 1_000), Some(legacy_journal::RecoverySource::Survivor))
     );
     assert_eq!(recovery_records(&held).len(), 1);
     assert_eq!(text_at(&mut held, MAIN_BRANCH, 2).await, None);
@@ -2182,7 +2182,7 @@ async fn multi_resumes_after_a_real_keeper_recovery_and_followers_rebuild() {
     // with the writer's record inside it.
     assert_eq!(
         (recovery.loss_point, recovery.source, recovery.configuration_epoch),
-        (report.loss_point, Some(journal_contract::RecoverySource::Survivor), Some(report.revision))
+        (report.loss_point, Some(legacy_journal::RecoverySource::Survivor), Some(report.revision))
     );
     let page = successor.stream.read(recovery.at).await.unwrap();
     assert!(page.recovery(recovery.at).is_some_and(|entry| entry.marker.is_some() && entry.fence.head == kept));
@@ -2769,11 +2769,11 @@ impl GateJournal {
 }
 
 impl Journal for GateJournal {
-    fn create(&self, stream: StreamId) -> BoxFuture<'_, journal_contract::Result<()>> {
+    fn create(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
         self.inner.create(stream)
     }
 
-    fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, journal_contract::Result<Lsn>> {
+    fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
         if self.block_seal.load(Ordering::SeqCst) {
             Box::pin(async { Err(JournalError::Unavailable) })
         } else {
@@ -2787,7 +2787,7 @@ impl Journal for GateJournal {
         epoch: Epoch,
         at: Lsn,
         payload: Bytes,
-    ) -> BoxFuture<'_, journal_contract::Result<Lsn>> {
+    ) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
         Box::pin(async move {
             if self.arm.swap(false, Ordering::SeqCst) {
                 self.entered.notify_one();
@@ -2803,11 +2803,11 @@ impl Journal for GateJournal {
         from: Lsn,
         max: usize,
         wait: Duration,
-    ) -> BoxFuture<'_, journal_contract::Result<Page>> {
+    ) -> BoxFuture<'_, legacy_journal::Result<Page>> {
         self.inner.read(stream, from, max, wait)
     }
 
-    fn head(&self, stream: StreamId) -> BoxFuture<'_, journal_contract::Result<Lsn>> {
+    fn head(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
         self.inner.head(stream)
     }
 
@@ -2816,7 +2816,7 @@ impl Journal for GateJournal {
         stream: StreamId,
         epoch: Epoch,
         through: Lsn,
-    ) -> BoxFuture<'_, journal_contract::Result<()>> {
+    ) -> BoxFuture<'_, legacy_journal::Result<()>> {
         if self.block_trim.load(Ordering::SeqCst) {
             Box::pin(async { Err(JournalError::Unavailable) })
         } else {
@@ -2824,11 +2824,11 @@ impl Journal for GateJournal {
         }
     }
 
-    fn delete(&self, stream: StreamId) -> BoxFuture<'_, journal_contract::Result<()>> {
+    fn delete(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
         self.inner.delete(stream)
     }
 
-    fn acknowledge_recovery(&self, stream: StreamId) -> BoxFuture<'_, journal_contract::Result<Lsn>> {
+    fn acknowledge_recovery(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
         self.inner.acknowledge_recovery(stream)
     }
 }
@@ -3129,7 +3129,7 @@ impl JournalBatchAppender for RecordingBatch {
         stream: StreamId,
         epoch: Epoch,
         records: Vec<(Lsn, Bytes)>,
-    ) -> BoxFuture<'_, journal_contract::Result<Lsn>> {
+    ) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
         Box::pin(async move {
             self.groups
                 .lock()
@@ -4315,38 +4315,38 @@ struct LongPolls {
 }
 
 impl Journal for LongPolls {
-    fn create(&self, stream: StreamId) -> BoxFuture<'_, journal_contract::Result<()>> {
+    fn create(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
         self.inner.create(stream)
     }
 
-    fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, journal_contract::Result<Lsn>> {
+    fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
         self.inner.seal(stream, epoch)
     }
 
-    fn append(&self, stream: StreamId, epoch: Epoch, at: Lsn, payload: Bytes) -> BoxFuture<'_, journal_contract::Result<Lsn>> {
+    fn append(&self, stream: StreamId, epoch: Epoch, at: Lsn, payload: Bytes) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
         self.inner.append(stream, epoch, at, payload)
     }
 
-    fn read(&self, stream: StreamId, from: Lsn, max: usize, wait: Duration) -> BoxFuture<'_, journal_contract::Result<Page>> {
+    fn read(&self, stream: StreamId, from: Lsn, max: usize, wait: Duration) -> BoxFuture<'_, legacy_journal::Result<Page>> {
         if !wait.is_zero() {
             self.count.fetch_add(1, Ordering::SeqCst);
         }
         self.inner.read(stream, from, max, wait)
     }
 
-    fn head(&self, stream: StreamId) -> BoxFuture<'_, journal_contract::Result<Lsn>> {
+    fn head(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
         self.inner.head(stream)
     }
 
-    fn trim(&self, stream: StreamId, epoch: Epoch, through: Lsn) -> BoxFuture<'_, journal_contract::Result<()>> {
+    fn trim(&self, stream: StreamId, epoch: Epoch, through: Lsn) -> BoxFuture<'_, legacy_journal::Result<()>> {
         self.inner.trim(stream, epoch, through)
     }
 
-    fn delete(&self, stream: StreamId) -> BoxFuture<'_, journal_contract::Result<()>> {
+    fn delete(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
         self.inner.delete(stream)
     }
 
-    fn acknowledge_recovery(&self, stream: StreamId) -> BoxFuture<'_, journal_contract::Result<Lsn>> {
+    fn acknowledge_recovery(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
         self.inner.acknowledge_recovery(stream)
     }
 }

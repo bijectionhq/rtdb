@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use journal_contract::Lsn;
+use legacy_journal::Lsn;
 use rtdb_crypt::RecoveryKeyHold;
 use rtdb_types::S3ObjectNamespace;
 

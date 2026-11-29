@@ -4,7 +4,7 @@ use super::{
     clock, conflict, journal_custody::RetainedJournal, journal_error, unavailable,
 };
 
-use journal_contract::{Epoch, Journal, JournalError, Lsn, SealReceipt, StreamId, WriterSessionId};
+use legacy_journal::{Epoch, Journal, JournalError, Lsn, SealReceipt, StreamId, WriterSessionId};
 use rtdb_db::{AuthenticatedCut, InstallationAnchor};
 use rtdb_lineage::LineageSegment;
 use rtdb_stream_journal::ConsensusJournal;

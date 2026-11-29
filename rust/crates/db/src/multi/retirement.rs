@@ -1,4 +1,4 @@
-use journal_contract::Lsn;
+use legacy_journal::Lsn;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 

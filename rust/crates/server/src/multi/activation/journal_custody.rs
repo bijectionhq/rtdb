@@ -1,6 +1,6 @@
 use std::{path::Path, sync::Arc, time::Duration};
 
-use journal_contract::{
+use legacy_journal::{
     CheckpointAnchor, CheckpointCustody, CheckpointHold, Journal, JournalError, Lsn, StreamId,
 };
 use ring::signature::{ED25519, UnparsedPublicKey};
@@ -370,7 +370,7 @@ fn replacement_pending() -> rtdb_types::Anomaly {
 mod tests {
     use super::*;
     use bytes::Bytes;
-    use journal_contract::{CheckpointInstallation, Epoch, Lsn, WriterSessionId};
+    use legacy_journal::{CheckpointInstallation, Epoch, Lsn, WriterSessionId};
     use ring::signature::{Ed25519KeyPair, KeyPair};
     use rtdb_crypt::Generation;
     use stream_logkeeper::stream::consensus::{

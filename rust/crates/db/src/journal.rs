@@ -1,7 +1,7 @@
 use std::{sync::{Arc, RwLock}, time::Duration};
 
 use bytes::Bytes;
-use journal_contract::{BoxFuture, CheckpointAnchor, CheckpointInstallation, CheckpointReceipt, Epoch, Journal, JournalError, Lsn, Page, RecoveryEntry, RecoveryFence, StreamId, WriterFence, WriterSessionId};
+use legacy_journal::{BoxFuture, CheckpointAnchor, CheckpointInstallation, CheckpointReceipt, Epoch, Journal, JournalError, Lsn, Page, RecoveryEntry, RecoveryFence, StreamId, WriterFence, WriterSessionId};
 use rtdb_crypt::{Context, Generation, Kms};
 use rtdb_format::journal::Record;
 use rtdb_tx::transact::TransactionRecord;
@@ -48,7 +48,7 @@ pub enum StreamAuthentication {
 }
 
 impl StreamAuthentication {
-    pub async fn of(journal: &ConsensusJournal, stream: StreamId) -> journal_contract::Result<Self> {
+    pub async fn of(journal: &ConsensusJournal, stream: StreamId) -> legacy_journal::Result<Self> {
         match journal.require_authenticated(stream).await {
             Ok(()) => Ok(Self::Authenticated),
             Err(JournalError::NotFound) => Ok(Self::Missing),
@@ -100,7 +100,7 @@ pub trait JournalBatchAppender: Send + Sync {
         stream: StreamId,
         epoch: Epoch,
         records: Vec<(Lsn, Bytes)>,
-    ) -> BoxFuture<'_, journal_contract::Result<Lsn>>;
+    ) -> BoxFuture<'_, legacy_journal::Result<Lsn>>;
 
     fn maximum_timed_original_bytes(&self) -> Option<usize> { None }
 
@@ -109,7 +109,7 @@ pub trait JournalBatchAppender: Send + Sync {
         &self,
         _original: TimedOriginal,
         _payload: Bytes,
-    ) -> BoxFuture<'_, journal_contract::Result<TimedOriginalProof>> {
+    ) -> BoxFuture<'_, legacy_journal::Result<TimedOriginalProof>> {
         Box::pin(async { Err(JournalError::Unavailable) })
     }
 
@@ -118,7 +118,7 @@ pub trait JournalBatchAppender: Send + Sync {
         _fence: WriterFence,
         _original: TimedOriginal,
         _payload: Bytes,
-    ) -> BoxFuture<'_, journal_contract::Result<TimedOriginalProof>> {
+    ) -> BoxFuture<'_, legacy_journal::Result<TimedOriginalProof>> {
         Box::pin(async { Err(JournalError::Unsupported) })
     }
 
@@ -126,7 +126,7 @@ pub trait JournalBatchAppender: Send + Sync {
     fn prove_timed_original(
         &self,
         _original: TimedOriginal,
-    ) -> BoxFuture<'_, journal_contract::Result<TimedOriginalProof>> {
+    ) -> BoxFuture<'_, legacy_journal::Result<TimedOriginalProof>> {
         Box::pin(async { Err(JournalError::Unavailable) })
     }
 }
@@ -279,7 +279,7 @@ impl Stream {
         }
     }
 
-    async fn verify_history(&self) -> journal_contract::Result<()> {
+    async fn verify_history(&self) -> legacy_journal::Result<()> {
         if let Some(session) = &self.session {
             session.verified_history.get_or_try_init(|| self.journal.require_immutable(self.id())).await?;
         }
@@ -364,11 +364,11 @@ impl Stream {
         Ok(())
     }
 
-    async fn authorize_mutation(&self) -> journal_contract::Result<()> {
+    async fn authorize_mutation(&self) -> legacy_journal::Result<()> {
         self.require_serving().await.map_err(|_| JournalError::Unavailable)
     }
 
-    pub(crate) async fn seal(&self, epoch: Epoch) -> journal_contract::Result<Lsn> {
+    pub(crate) async fn seal(&self, epoch: Epoch) -> legacy_journal::Result<Lsn> {
         let Some(session) = &self.session else {
             self.authorize_mutation().await?;
             return self.journal.seal(self.id(), epoch).await;
@@ -391,7 +391,7 @@ impl Stream {
         Ok(receipt.sealed_head_lsn)
     }
 
-    fn session_fence(&self, epoch: Epoch) -> journal_contract::Result<Option<WriterFence>> {
+    fn session_fence(&self, epoch: Epoch) -> legacy_journal::Result<Option<WriterFence>> {
         let Some(session) = &self.session else {
             return Ok(None);
         };
@@ -403,33 +403,33 @@ impl Stream {
     }
 
     /// Lifts an operator recovery's fence and returns the journal head.
-    pub(crate) async fn acknowledge_recovery(&self) -> journal_contract::Result<Lsn> {
+    pub(crate) async fn acknowledge_recovery(&self) -> legacy_journal::Result<Lsn> {
         self.authorize_mutation().await?;
         self.journal.acknowledge_recovery(self.id()).await
     }
 
     /// The pending operator recovery's fence, `None` once it is acknowledged.
     /// A journal without atomic recovery markers returns `Unsupported`.
-    pub(crate) async fn recovery_fence(&self) -> journal_contract::Result<Option<RecoveryFence>> {
+    pub(crate) async fn recovery_fence(&self) -> legacy_journal::Result<Option<RecoveryFence>> {
         self.journal.recovery_fence(self.id()).await
     }
 
     /// Appends `marker` right after the recovered head under the recovery's
     /// epoch and lifts exactly that fence, in one journal decision.
-    pub(crate) async fn acknowledge_recovery_with_marker(&self, fence: RecoveryFence, marker: Bytes) -> journal_contract::Result<Lsn> {
+    pub(crate) async fn acknowledge_recovery_with_marker(&self, fence: RecoveryFence, marker: Bytes) -> legacy_journal::Result<Lsn> {
         self.authorize_mutation().await?;
         self.journal.acknowledge_recovery_with_marker(self.id(), fence, marker).await
     }
 
-    pub(crate) async fn read(&self, from: Lsn) -> journal_contract::Result<Page> {
+    pub(crate) async fn read(&self, from: Lsn) -> legacy_journal::Result<Page> {
         self.read_through(from, Lsn(0)).await
     }
 
-    pub(crate) async fn read_through(&self, from: Lsn, head: Lsn) -> journal_contract::Result<Page> {
+    pub(crate) async fn read_through(&self, from: Lsn, head: Lsn) -> legacy_journal::Result<Page> {
         self.page(from, head, PAGE_SIZE, Duration::ZERO).await
     }
 
-    async fn page(&self, from: Lsn, head: Lsn, limit: usize, wait: Duration) -> journal_contract::Result<Page> {
+    async fn page(&self, from: Lsn, head: Lsn, limit: usize, wait: Duration) -> legacy_journal::Result<Page> {
         if self.immutable_history() {
             self.verify_history().await?;
             self.journal.read_page(self.id(), from, head, limit, wait).await
@@ -531,7 +531,7 @@ impl Stream {
         &self,
         epoch: Epoch,
         checkpoint: CheckpointInstallation,
-    ) -> journal_contract::Result<Option<CheckpointReceipt>> {
+    ) -> legacy_journal::Result<Option<CheckpointReceipt>> {
         let Some(fence) = self.session_fence(epoch)? else {
             return Ok(None);
         };
@@ -557,7 +557,7 @@ impl Stream {
         }
     }
 
-    pub(crate) async fn read_checkpoint_record(&self, at: Lsn) -> journal_contract::Result<Page> {
+    pub(crate) async fn read_checkpoint_record(&self, at: Lsn) -> legacy_journal::Result<Page> {
         self.page(at, at, 1, Duration::ZERO).await
     }
 
@@ -565,7 +565,7 @@ impl Stream {
         &self,
         epoch: Epoch,
         checkpoint: CertifiedCheckpoint,
-    ) -> journal_contract::Result<()> {
+    ) -> legacy_journal::Result<()> {
         if checkpoint.stream_id != self.id()
             || checkpoint.writer_session_id != self.session.as_ref().map(|session| session.id)
         {
@@ -660,7 +660,7 @@ impl Stream {
         epoch: Epoch,
         at: Lsn,
         payload: Bytes,
-    ) -> journal_contract::Result<Lsn> {
+    ) -> legacy_journal::Result<Lsn> {
         self.authorize_mutation().await?;
         match self.session_fence(epoch)? {
             Some(fence) => self.journal.append_session_batch(fence, at, vec![payload]).await,
@@ -672,7 +672,7 @@ impl Stream {
         &self,
         epoch: Epoch,
         mut records: Vec<(Lsn, Bytes)>,
-    ) -> journal_contract::Result<Lsn> {
+    ) -> legacy_journal::Result<Lsn> {
         if let Some(fence) = self.session_fence(epoch)? {
             return self.append_session_group(fence, records).await;
         }
@@ -690,7 +690,7 @@ impl Stream {
         &self,
         fence: WriterFence,
         records: Vec<(Lsn, Bytes)>,
-    ) -> journal_contract::Result<Lsn> {
+    ) -> legacy_journal::Result<Lsn> {
         let first_lsn = records.first().ok_or(JournalError::Unavailable)?.0;
         for (index, (lsn, payload)) in records.iter().enumerate() {
             if first_lsn.0.checked_add(index as u64) != Some(lsn.0) {
@@ -725,7 +725,7 @@ impl Stream {
 
     pub(crate) async fn append_timed_original(
         &self, prepared: PreparedTimedAppend, dispatch_is_open: impl FnOnce() -> bool,
-    ) -> journal_contract::Result<TimedOriginalProof> {
+    ) -> legacy_journal::Result<TimedOriginalProof> {
         let PreparedTimedAppend { original, payload } = prepared;
         if original.stream != self.id() {
             return Err(JournalError::Corrupted);

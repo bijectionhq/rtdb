@@ -110,7 +110,7 @@ impl Abandon {
             let targets = plan.targets(&inventory)?;
             let retired_versions = targets.len();
             let journal = authorize_abandoned_acquisition(
-                &self.authority_socket, intent, hold, journal_contract::Lsn(plan.journal_head), plan.journal_anchor, namespace,
+                &self.authority_socket, intent, hold, legacy_journal::Lsn(plan.journal_head), plan.journal_anchor, namespace,
             ).await?;
             custodian.abandon(candidate, journal).await?;
             for (key, version) in targets {

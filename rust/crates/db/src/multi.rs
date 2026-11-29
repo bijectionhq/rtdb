@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration};
 
-use journal_contract::{Epoch, Journal, JournalError, Lsn};
+use legacy_journal::{Epoch, Journal, JournalError, Lsn};
 use rtdb_crypt::{Generation, Kms, tokens::TokenAuthority};
 use rtdb_format::journal::{Checkpoint, Manifest, ObjectId, ObjectKind, Pin, Record};
 use rtdb_index::branches::{BranchEffect, BranchIndex};
@@ -878,8 +878,8 @@ impl MultiDatabase {
     }
 
     /// The journal stream holding this database.
-    pub fn journal_stream(&self) -> journal_contract::StreamId {
-        journal_contract::StreamId(u128::from_be_bytes(*self.stream.database.as_bytes()))
+    pub fn journal_stream(&self) -> legacy_journal::StreamId {
+        legacy_journal::StreamId(u128::from_be_bytes(*self.stream.database.as_bytes()))
     }
 
     pub fn retained_floor(&self) -> Option<Lsn> {

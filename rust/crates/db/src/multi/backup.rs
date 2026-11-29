@@ -1,6 +1,6 @@
 use std::{ops::AsyncFnOnce, sync::Arc};
 
-use journal_contract::{CheckpointAnchor, JournalError, Lsn, StreamId};
+use legacy_journal::{CheckpointAnchor, JournalError, Lsn, StreamId};
 use rtdb_crypt::{Context, Generation, Kms, RecoveryKeyHold};
 use rtdb_format::journal::{Checkpoint, Manifest, ObjectId, Record};
 use rtdb_index::branches::BranchCut;

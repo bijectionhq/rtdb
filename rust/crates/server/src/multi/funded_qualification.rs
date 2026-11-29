@@ -3,7 +3,7 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-use journal_contract::{
+use legacy_journal::{
     CheckpointAnchor, CheckpointHold, CheckpointInstallation, Epoch, JournalError, Lsn,
     WriterSessionId,
 };

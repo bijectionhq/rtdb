@@ -1,7 +1,7 @@
 #[cfg(not(unix))]
 use super::activation::VerifiedSuccessor;
 use super::activation::{ActivationAuthority, recovery::{Intent, LossPolicy, Operation, Status}};
-use journal_contract::Journal;
+use legacy_journal::Journal;
 use rtdb_crypt::FileKms;
 use rtdb_db::{ActivationScope, MultiDatabase, MultiOptions, PortableBackup, Role};
 use rtdb_node::{Clock, MultiServing, SystemClock, serving::ServingDriver};
@@ -130,7 +130,7 @@ async fn portable_cut_replaces_a_lost_cell_and_fences_its_return() {
     assert!(matches!(source.tick(&live).await.unwrap(), Role::Writer(_)));
     let committed = source.transact_local(transaction(1), None).await.unwrap();
     assert_eq!(committed.outcome, Outcome::Then);
-    let stream = journal_contract::StreamId(predecessor_id.as_u128());
+    let stream = legacy_journal::StreamId(predecessor_id.as_u128());
     let head = source_journal.head(stream).await.unwrap();
     let objects = source_store.list(None).await.unwrap().len();
     assert!(source.maintenance_schedule().await.ranked_due.is_none());
@@ -201,11 +201,11 @@ async fn portable_cut_replaces_a_lost_cell_and_fences_its_return() {
         offline.tx_status(&transaction(1).key, &CancellationToken::new()).await.unwrap_err().code,
         "rtdb/activation-fenced"
     );
-    let destination_stream = journal_contract::StreamId(successor_id.as_u128());
+    let destination_stream = legacy_journal::StreamId(successor_id.as_u128());
     let head = destination_journal.head(destination_stream).await.unwrap();
     assert!(destination_journal.read_page(
-        destination_stream, journal_contract::Lsn(1), head, 1, Duration::ZERO
-    ).await.is_err_and(|error| matches!(error, journal_contract::JournalError::Trimmed { .. })));
+        destination_stream, legacy_journal::Lsn(1), head, 1, Duration::ZERO
+    ).await.is_err_and(|error| matches!(error, legacy_journal::JournalError::Trimmed { .. })));
     let uncommissioned = database(
         successor_id, destination_journal.clone(), destination_store.clone(), destination_keys.clone(),
     );

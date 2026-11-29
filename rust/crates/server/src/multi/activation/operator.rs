@@ -93,8 +93,8 @@ enum Action {
     AuthorizeAbandonedAcquisition {
         intent: Intent,
         hold: rtdb_crypt::RecoveryKeyHold,
-        head: journal_contract::Lsn,
-        anchor: Option<journal_contract::CheckpointAnchor>,
+        head: legacy_journal::Lsn,
+        anchor: Option<legacy_journal::CheckpointAnchor>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         object_namespace: Option<rtdb_types::S3ObjectNamespace>,
     },
@@ -273,7 +273,7 @@ enum Command {
         url: String,
         tls: PathBuf,
         expected: Binding,
-        through: journal_contract::Lsn,
+        through: legacy_journal::Lsn,
         journal_url: String,
         journal_tls: PathBuf,
     },
@@ -414,7 +414,7 @@ impl Options {
         }
         if operation == "lineage-floor" {
             let expected = binding(&mut fields)?;
-            let through = journal_contract::Lsn(take(&mut fields, "--through")?.parse().map_err(|_| arguments_error())?);
+            let through = legacy_journal::Lsn(take(&mut fields, "--through")?.parse().map_err(|_| arguments_error())?);
             let identity = id(take(&mut fields, "--authority-id")?)?;
             let url = take(&mut fields, "--authority-url")?;
             let tls = take(&mut fields, "--authority-tls-dir")?.into();
@@ -895,7 +895,7 @@ pub(in crate::multi) async fn authorize_object_release(
 #[cfg(all(unix, feature = "backup-object-holds"))]
 pub(in crate::multi) async fn authorize_abandoned_acquisition(
     socket: &std::path::Path, intent: Intent, hold: rtdb_crypt::RecoveryKeyHold,
-    head: journal_contract::Lsn, anchor: Option<journal_contract::CheckpointAnchor>,
+    head: legacy_journal::Lsn, anchor: Option<legacy_journal::CheckpointAnchor>,
     object_namespace: Option<rtdb_types::S3ObjectNamespace>,
 ) -> Result<super::journal_custody::RetainedJournal> {
     let response = broker::call(socket, Request {
@@ -989,7 +989,7 @@ async fn seal_source(
     authority: &ActivationAuthority, database: &str, operation: recovery::Operation,
     source: Option<&Source>,
 ) -> Result<recovery::Status> {
-    use journal_contract::{Journal, Lsn, StreamId};
+    use legacy_journal::{Journal, Lsn, StreamId};
 
     let status = authority.recovery_status(database, operation).await?;
     match status {

@@ -3,7 +3,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use journal_contract::{Epoch, JournalError, Lsn, Page, RecoveryEntry, RecoverySource};
+use legacy_journal::{Epoch, JournalError, Lsn, Page, RecoveryEntry, RecoverySource};
 use rtdb_format::journal::{Checkpoint, ObjectId, ObjectKind, Record, StoreHoldChange};
 use rtdb_index::branches::{BranchCut, BranchEffect, BranchIndex};
 use rtdb_store::{ObjectStore, Reachability, VerifiedManifest, read_manifest};

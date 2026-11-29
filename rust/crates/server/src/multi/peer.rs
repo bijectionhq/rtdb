@@ -551,7 +551,7 @@ impl Peer {
                 lease_until,
             }) => Ok(Some(rtdb_db::DeploymentRetirement {
                 incarnation,
-                terminal: journal_contract::Lsn(terminal),
+                terminal: legacy_journal::Lsn(terminal),
                 generation,
                 lease_until,
             })),

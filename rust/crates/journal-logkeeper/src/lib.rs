@@ -1,8 +1,13 @@
-use std::{future::poll_fn, io, sync::Arc, task::Poll, time::Duration};
+use std::{io, sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use journal_contract::{BoxFuture, Epoch, Journal, JournalError, Lsn, Page, Result, StreamId};
-use stream_logkeeper::stream::{transport::TcpTransport, writer::Writer};
+use journal_contract::{BoxFuture, Epoch, Genesis, Identity, Journal, Lsn, Page, Result, StreamId};
+use journal_history::{History, LinkIndex};
+use legacy_journal::ContractAsLegacy;
+use stream_logkeeper::stream::{
+    transport::{self, TcpTransport},
+    writer::Writer,
+};
 
 pub use stream_logkeeper::stream::consensus::{ConsensusJournal, JournalConfig, authenticated};
 pub use stream_logkeeper::stream::transport::Credentials;
@@ -13,7 +18,10 @@ pub const CONSENSUS_SCHEME: &str = "logkeeper-consensus://";
 
 /// Opens the consensus journal named by a `logkeeper-consensus://` URL.
 /// Returns `None` for any other URL.
-pub fn connect_consensus(url: &str, credentials: &Credentials) -> Option<io::Result<ConsensusJournal>> {
+pub fn connect_consensus(
+    url: &str,
+    credentials: &Credentials,
+) -> Option<io::Result<ConsensusJournal>> {
     let path = url.strip_prefix(CONSENSUS_SCHEME)?;
     Some((|| {
         let path = std::path::Path::new(path);
@@ -26,99 +34,63 @@ pub fn connect_consensus(url: &str, credentials: &Credentials) -> Option<io::Res
         ConsensusJournal::new(credentials, &JournalConfig::read(path)?)
     })())
 }
-pub use stream_logkeeper::stream::{
-    timed::{TimedOriginal, TimedOriginalProof, TimedOriginalVerifier},
-    wire::KeeperId,
+// P0 shim: removed by P9. Timed originals on consensus streams; the
+// writer-driven journal proves them by history inclusion (P2).
+pub use journal_history::Anchor;
+pub use stream_logkeeper::stream::consensus::original::{
+    TimedOriginal, TimedOriginalProof, TimedOriginalVerifier,
 };
+pub use stream_logkeeper::stream::wire::KeeperId;
 
+/// The writer-driven journal: the seven-verb contract over a `Writer`.
 #[derive(Clone)]
 pub struct StreamJournal(Writer);
 
 impl StreamJournal {
+    /// Opens a writer on the keepers `url` names, verifying everything it
+    /// acts on against `anchor`.
     pub async fn connect(
         url: &str,
         credentials: &Credentials,
+        anchor: Anchor,
         deadline: Duration,
     ) -> io::Result<Self> {
-        let (transport, ensemble) = TcpTransport::discover(url, credentials, deadline).await?;
-        let writer = Writer::new(Arc::new(transport), ensemble).map_err(io::Error::other)?;
+        let entries = transport::discover(url, credentials, deadline).await?;
+        let keepers = entries
+            .iter()
+            .map(|(keeper, _)| *keeper)
+            .collect::<Vec<_>>();
+        let transport = TcpTransport::new(credentials, entries, deadline)?;
+        let writer = Writer::new(Arc::new(transport), keepers, anchor).map_err(io::Error::other)?;
         Ok(Self(writer))
     }
 
-    pub async fn connect_with_timed_original(
-        url: &str,
-        credentials: &Credentials,
-        deadline: Duration,
-        verifier: Arc<dyn TimedOriginalVerifier>,
-        maximum_payload_bytes: Option<usize>,
-    ) -> io::Result<Self> {
-        let Self(writer) = Self::connect(url, credentials, deadline).await?;
-        Ok(Self(writer.with_timed_original(verifier, maximum_payload_bytes)))
-    }
-
-    pub fn maximum_timed_original_bytes(&self) -> Option<usize> {
-        self.0.maximum_timed_original_bytes()
-    }
-
-    pub async fn append_timed_original(
-        &self,
-        original: TimedOriginal,
-        payload: Bytes,
-    ) -> Result<TimedOriginalProof> {
-        self.0.append_timed_original(original, payload).await
-    }
-
-    pub async fn prove_timed_original(&self, original: TimedOriginal) -> Result<TimedOriginalProof> {
-        self.0.prove_timed_original(original).await
-    }
-
-    /// Submit a contiguous group to the writer's shared stream queue.
-    pub async fn append_batch(
-        &self,
-        stream: StreamId,
-        epoch: Epoch,
-        records: Vec<(Lsn, Bytes)>,
-    ) -> Result<Lsn> {
-        let (head, _) = records.last().ok_or(JournalError::Unavailable)?;
-        let head = *head;
-        if records
-            .windows(2)
-            .any(|pair| pair[0].0.0.checked_add(1) != Some(pair[1].0.0))
-        {
-            return Err(JournalError::Unavailable);
-        }
-        let mut appends = records
-            .into_iter()
-            .map(|(at, payload)| (at, Some(self.append(stream, epoch, at, payload))))
-            .collect::<Vec<_>>();
-        // Writer::append joins the stream queue on its first poll. Stage in
-        // journal order so the writer can collect contiguous pending records.
-        poll_fn(|context| {
-            let mut waiting = false;
-            for (at, append) in &mut appends {
-                let Some(future) = append.as_mut() else {
-                    continue;
-                };
-                match future.as_mut().poll(context) {
-                    Poll::Ready(Ok(committed)) if committed == *at => *append = None,
-                    Poll::Ready(Ok(_)) => return Poll::Ready(Err(JournalError::Unavailable)),
-                    Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                    Poll::Pending => waiting = true,
-                }
-            }
-            if waiting {
-                Poll::Pending
-            } else {
-                Poll::Ready(Ok(head))
-            }
+    /// P0 shim: removed by R1. The consensus-era trait over this journal.
+    /// Each RTDB stream name maps to a fixed genesis on the anchor's
+    /// ensemble; R1 records a fresh genesis in the root stream before `create`.
+    pub fn legacy(&self) -> LegacyStreamJournal {
+        let anchor = History::anchor(&self.0).clone();
+        ContractAsLegacy::new(self.0.clone(), move |name: StreamId| {
+            journal_history::genesis(
+                anchor.journal(),
+                &Identity::from_static(LEGACY_CREATOR),
+                name.0,
+                LinkIndex(0),
+                &anchor.ensemble(),
+            )
         })
-        .await
     }
 }
 
+/// P0 shim: removed by R1.
+pub type LegacyStreamJournal = ContractAsLegacy<Writer>;
+
+/// P0 shim: removed by R1. The creator named in a legacy stream genesis.
+const LEGACY_CREATOR: &str = "urn:rtdb:legacy-stream";
+
 impl Journal for StreamJournal {
-    fn create(&self, stream: StreamId) -> BoxFuture<'_, Result<()>> {
-        self.0.create(stream)
+    fn create(&self, genesis: Genesis) -> BoxFuture<'_, Result<StreamId>> {
+        self.0.create(genesis)
     }
 
     fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, Result<Lsn>> {
@@ -130,9 +102,9 @@ impl Journal for StreamJournal {
         stream: StreamId,
         epoch: Epoch,
         at: Lsn,
-        payload: Bytes,
+        records: Vec<Bytes>,
     ) -> BoxFuture<'_, Result<Lsn>> {
-        self.0.append(stream, epoch, at, payload)
+        self.0.append(stream, epoch, at, records)
     }
 
     fn read(

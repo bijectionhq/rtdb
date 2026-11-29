@@ -88,7 +88,7 @@ enum BackupCommand {
     LineageInclusion {
         archive: PathBuf,
         catalog_root: CatalogRoot,
-        position: journal_contract::Lsn,
+        position: legacy_journal::Lsn,
     },
     #[cfg(feature = "backup-object-holds")]
     HeldLineageInclusion(lineage::HeldInclusion),
@@ -135,7 +135,7 @@ impl MultiBackupOptions {
             return Ok(Self(BackupCommand::LineageInclusion {
                 archive,
                 catalog_root,
-                position: journal_contract::Lsn(position),
+                position: legacy_journal::Lsn(position),
             }));
         }
         if matches!(operation.as_str(), "export-hosted" | "stage" | "verify-object-holds" | "lineage-inclusion-held"
