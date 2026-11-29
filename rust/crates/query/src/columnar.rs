@@ -6572,6 +6572,93 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn concatenation_binds_computed_text_operands_from_their_arrow_writers_as_the_evaluator_does() {
+        let memory = MemoryBudget::new(1 << 20);
+        let schema = Schema::new(vec![field(0, ScalarType::Utf8), field(1, ScalarType::Utf8), field(2, ScalarType::Utf8)]).unwrap();
+        let columns: [ArrayRef; 3] = [
+            Arc::new(StringArray::from(vec![Some("Ab"), None, Some("Q"), Some("x")])),
+            Arc::new(StringArray::from(vec![Some("c"), Some("d"), None, Some("")])),
+            Arc::new(StringArray::from(vec![Some("  p "), Some("q"), None, Some(" ")])),
+        ];
+        let columns = columns.into_iter().zip(schema.fields()).map(|(array, field)| Column::Arrow {
+            array,
+            field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
+            logical: Some(field.data_type.clone()),
+        }).collect();
+        let batch = ColumnBatch::settled(columns, 4, memory.reserve(4096).unwrap()).unwrap();
+        let rows: Vec<Vec<Value>> = (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect()).collect();
+        let [a, b, x] = [0, 1, 2].map(|index| schema.fields()[index].expression());
+        let literal = |text: &str| Expr::Literal(Value::Utf8(text.into()));
+        let concat = |left, right| Expr::binary(BinaryOp::Concat, left, right);
+        let call = |name: &str, args: Vec<Expr>| Expr::Call {
+            name: name.into(), return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(), args,
+        };
+        let sql_concat_part = |expr| Expr::Coalesce(vec![call("str", vec![expr]), literal("")]);
+        let expressions = vec![
+            concat(concat(call("upper", vec![a.clone()]), literal("-")), b.clone()),
+            call("concat", vec![sql_concat_part(call("lower", vec![a.clone()])), sql_concat_part(b.clone())]),
+            concat(call("trim", vec![x.clone()]), literal("y")),
+            call("concat", vec![
+                sql_concat_part(concat(call("upper", vec![a.clone()]), b)), sql_concat_part(call("trim", vec![x])),
+            ]),
+            concat(call("upper", vec![a]), Expr::Literal(Value::Null)),
+        ];
+        let mut cursor = record_projection_cursor(batch, schema.clone(), expressions.clone(), &memory);
+        cursor.scalar_fallbacks = Some(0);
+        let page = cursor.next_batch().await.unwrap().unwrap();
+        assert_eq!(cursor.scalar_fallbacks, Some(0));
+        drop(cursor);
+        let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_types::Instant::from(Timestamp(0)), timezone: "UTC",
+            outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
+        for (index, expression) in expressions.iter().enumerate() {
+            for (row, values) in rows.iter().enumerate() {
+                let expected = rtdb_expr::evaluate_projection(expression, &schema, values, &context).unwrap();
+                assert_eq!(page.columns[index].value(row).unwrap(), expected, "{expression:?} on {values:?}");
+            }
+        }
+        let texts = |index: usize| {
+            let Column::Arrow { array, field, .. } = &page.columns[index] else { panic!("Expected packed text"); };
+            let values = array.as_any().downcast_ref::<StringArray>().expect("Expected Arrow text");
+            (field.is_nullable(), values.iter().map(|text| text.map(str::to_owned)).collect::<Vec<_>>())
+        };
+        let owned = |values: [Option<&str>; 4]| values.map(|text| text.map(str::to_owned)).to_vec();
+        assert_eq!(texts(0), (true, owned([Some("AB-c"), None, None, Some("X-")])));
+        assert_eq!(texts(1), (false, owned([Some("abc"), Some("d"), Some("q"), Some("x")])));
+        assert_eq!(texts(2), (true, owned([Some("py"), Some("qy"), None, Some("y")])));
+        assert_eq!(texts(3), (false, owned([Some("ABcp"), Some("q"), Some(""), Some("X")])));
+        let Column::Arrow { array, field, .. } = &page.columns[4] else { panic!("Expected an Arrow Null page"); };
+        assert_eq!((array.data_type(), field.is_nullable()), (&DataType::Null, true));
+        drop(context);
+        drop((page, rows, scope));
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn concatenation_leaves_a_computed_operand_error_after_a_null_operand_unraised() {
+        let memory = MemoryBudget::new(1 << 20);
+        let schema = Schema::new(vec![field(0, ScalarType::Utf8), field(1, ScalarType::I64)]).unwrap();
+        let columns: [ArrayRef; 2] = [Arc::new(StringArray::from(vec![Some("a"), None])), Arc::new(Int64Array::from(vec![1, 0]))];
+        let columns = columns.into_iter().zip(schema.fields()).map(|(array, field)| Column::Arrow {
+            array,
+            field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
+            logical: Some(field.data_type.clone()),
+        }).collect();
+        let batch = ColumnBatch::settled(columns, 2, memory.reserve(4096).unwrap()).unwrap();
+        let divide = Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), schema.fields()[1].expression());
+        let as_text = Expr::Cast { expr: Box::new(divide), target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::Utf8)) };
+        let upper = Expr::Call {
+            name: "upper".into(), return_type: rtdb_plan::function_type_with_args("upper", std::slice::from_ref(&as_text)).unwrap(), args: vec![as_text],
+        };
+        let expression = Expr::binary(BinaryOp::Concat, schema.fields()[0].expression(), upper);
+        let mut cursor = record_projection_cursor(batch, schema, vec![expression], &memory);
+        let page = cursor.next_batch().await.unwrap().unwrap();
+        assert_eq!([0, 1].map(|row| page.columns[0].value(row).unwrap()), [Value::Utf8("a1".into()), Value::Null]);
+        drop((cursor, page));
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
     async fn text_casts_to_signed_integers_parse_into_arrow_with_observed_nulls() {
         let memory = MemoryBudget::new(1 << 20);
         let input = field(0, ScalarType::Utf8);

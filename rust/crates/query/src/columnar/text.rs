@@ -508,19 +508,27 @@ fn concatenate<'a>(
     batch: &'a ColumnBatch,
     execution: &'a Execution,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
-    let bytes = args
-        .len()
-        .checked_mul(size_of::<TextPart<'_>>())
-        .ok_or_else(size_error)?;
-    let _inputs = execution.context.memory.reserve(bytes)?;
-    let mut inputs = Vec::with_capacity(args.len());
+    let _inputs = reserve_operands(args.len(), execution)?;
+    let mut operands = Vec::with_capacity(args.len());
     for arg in args {
-        let Some(arg) = input(arg).and_then(|arg| TextPart::bind(arg, schema, batch, execution))
-        else {
+        let Some(arg) = input(arg) else {
             return Ok(None);
         };
-        inputs.push(arg);
+        let operand = match computed_operand(arg) {
+            Some(computed) => Operand::Computed(computed),
+            None => match TextPart::bind(arg, schema, batch, execution) {
+                Some(part) => Operand::Bound(part),
+                None => return Ok(None),
+            },
+        };
+        operands.push(operand);
     }
+    let Some(columns) = compute_operands(&operands, schema, batch, execution)? else {
+        return Ok(None);
+    };
+    let Some(inputs) = bind_parts(operands, &columns) else {
+        return Ok(None);
+    };
     project(batch.len, execution, |row| {
         Some(Some(Spans::Join {
             inputs: &inputs,
@@ -537,14 +545,17 @@ fn concat_operator<'a>(
     execution: &'a Execution,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let count = operand_count(expr).ok_or_else(size_error)?;
-    let bytes = count
-        .checked_mul(size_of::<TextPart<'_>>())
-        .ok_or_else(size_error)?;
-    let _inputs = execution.context.memory.reserve(bytes)?;
-    let mut inputs = Vec::with_capacity(count);
-    if !bind_concat_operands(expr, schema, batch, execution, &mut inputs) {
+    let _inputs = reserve_operands(count, execution)?;
+    let mut operands = Vec::with_capacity(count);
+    if !bind_concat_operands(expr, schema, batch, execution, &mut operands) {
         return Ok(None);
     }
+    let Some(columns) = compute_operands(&operands, schema, batch, execution)? else {
+        return Ok(None);
+    };
+    let Some(inputs) = bind_parts(operands, &columns) else {
+        return Ok(None);
+    };
     project(batch.len, execution, |row| {
         for input in &inputs {
             if input.part(row)?.is_none() {
@@ -563,26 +574,137 @@ fn bind_concat_operands<'a>(
     schema: &Schema,
     batch: &'a ColumnBatch,
     execution: &'a Execution,
-    inputs: &mut Vec<TextPart<'a>>,
+    operands: &mut Vec<Operand<'a>>,
 ) -> bool {
     stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
-        let input = match expr {
-            Expr::Binary {
-                op: BinaryOp::Concat,
-                left,
-                right,
-            } => {
-                return bind_concat_operands(left, schema, batch, execution, inputs)
-                    && bind_concat_operands(right, schema, batch, execution, inputs);
-            }
+        if let Expr::Binary {
+            op: BinaryOp::Concat,
+            left,
+            right,
+        } = expr
+        {
+            return bind_concat_operands(left, schema, batch, execution, operands)
+                && bind_concat_operands(right, schema, batch, execution, operands);
+        }
+        if let Some(computed) = computed_operand(expr) {
+            operands.push(Operand::Computed(computed));
+            return true;
+        }
+        let part = match expr {
             Expr::Cast {
                 target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
                 ..
             } => TextPart::bind(expr, schema, batch, execution),
             _ => TextInput::bind_text(expr, schema, batch, execution).map(TextPart::Text),
         };
-        input.map(|input| inputs.push(input)).is_some()
+        part.map(|part| operands.push(Operand::Bound(part)))
+            .is_some()
     })
+}
+
+/// A concatenation operand: one read in place, or one computed into a text column before the parts bind.
+enum Operand<'a> {
+    Bound(TextPart<'a>),
+    Computed(&'a Expr),
+}
+
+fn reserve_operands(count: usize, execution: &Execution) -> Result<Arc<MemoryReservation>> {
+    let bytes = size_of::<Operand<'_>>()
+        .checked_add(size_of::<TextPart<'_>>())
+        .and_then(|bytes| bytes.checked_add(size_of::<(Column, Arc<MemoryReservation>)>()))
+        .and_then(|bytes| bytes.checked_mul(count))
+        .ok_or_else(size_error)?;
+    execution.context.memory.reserve(bytes)
+}
+
+/// The operand beneath its fixed text casts, when that is neither a column, a parameter nor a literal.
+fn computed_operand(expr: &Expr) -> Option<&Expr> {
+    let mut expr = expr;
+    while let Expr::Cast {
+        expr: source,
+        target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
+    } = expr
+    {
+        expr = source;
+    }
+    (!matches!(
+        expr,
+        Expr::Column { .. } | Expr::Parameter { .. } | Expr::Literal(_)
+    ))
+    .then_some(expr)
+}
+
+fn compute_operands(
+    operands: &[Operand<'_>],
+    schema: &Schema,
+    batch: &ColumnBatch,
+    execution: &Execution,
+) -> Result<Option<Vec<(Column, Arc<MemoryReservation>)>>> {
+    let mut columns = Vec::new();
+    for operand in operands {
+        if let Operand::Computed(expr) = operand {
+            let Some(column) = computed_text(expr, schema, batch, execution)? else {
+                return Ok(None);
+            };
+            columns.push(column);
+        }
+    }
+    Ok(Some(columns))
+}
+
+/// A whole-page text column of `expr` from the native text writer or the vector kernel, or `Ok(None)` for the row
+/// evaluator.
+fn computed_text(
+    expr: &Expr,
+    schema: &Schema,
+    batch: &ColumnBatch,
+    execution: &Execution,
+) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
+    let output = expr.data_type();
+    if plain_scalar(&output) != Some(&ScalarType::Utf8) || super::projection::has_clock(expr) {
+        return Ok(None);
+    }
+    let written = stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
+        column(expr, &output, schema, batch, execution)
+    })?;
+    if written.is_some() {
+        return Ok(written);
+    }
+    let memory = &execution.context.memory;
+    match super::functions::column(
+        expr,
+        schema,
+        batch,
+        execution.parameters.evaluator(),
+        memory,
+    ) {
+        Ok(Some(column)) => {
+            let charge = memory.reserve(column.retained_bytes()?)?;
+            Ok(Some((column, charge)))
+        }
+        Ok(None) => Ok(None),
+        // The row evaluator skips an operand after a null one, so whether this error is raised at all is its call.
+        Err(_) => {
+            execution.context.check_cancelled()?;
+            Ok(None)
+        }
+    }
+}
+
+fn bind_parts<'a>(
+    operands: Vec<Operand<'a>>,
+    columns: &'a [(Column, Arc<MemoryReservation>)],
+) -> Option<Vec<TextPart<'a>>> {
+    let mut columns = columns.iter();
+    operands
+        .into_iter()
+        .map(|operand| match operand {
+            Operand::Bound(part) => Some(part),
+            Operand::Computed(_) => columns
+                .next()
+                .map(|(column, _)| TextPart::Text(Input::Column(column))),
+        })
+        .collect()
 }
 
 fn transform(
