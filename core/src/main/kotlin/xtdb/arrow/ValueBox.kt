@@ -6,14 +6,13 @@ import java.nio.ByteBuffer
 
 private const val NULL_LEG = "null"
 
-private class Positioned(val reader: ValueReader)
-
 class ValueBox : ValueReader {
     override var leg: String? = null
         private set
 
     private var prim: Long = 0
     private var obj: Any? = null
+    private var reader: ValueReader? = null
 
     override val isNull: Boolean
         get() = leg === NULL_LEG
@@ -26,17 +25,18 @@ class ValueBox : ValueReader {
     override fun readFloat() = readDouble().toFloat()
     override fun readDouble() = longBitsToDouble(prim)
     override fun readBytes(): ByteBuffer = obj as ByteBuffer
-    override fun readObject(): Any? = obj.let { if (it is Positioned) it.reader.readObject() else it }
+    override fun readObject(): Any? = reader.let { if (it != null) it.readObject() else obj }
     override fun readList() = obj as ListValueReader
 
     @Suppress("UNCHECKED_CAST")
     override fun readStruct() = obj as Map<String, ValueReader>
 
-    override fun copyIdentityTo(dest: VectorWriter) = (obj as? Positioned)?.reader?.copyIdentityTo(dest) ?: false
+    override fun copyIdentityTo(dest: VectorWriter) = reader?.copyIdentityTo(dest) ?: false
 
     fun writeNull() {
         leg = NULL_LEG
         obj = null
+        reader = null
     }
 
     @JvmOverloads
@@ -56,6 +56,7 @@ class ValueBox : ValueReader {
         this.leg = leg
         this.prim = v
         this.obj = null
+        this.reader = null
     }
 
     @JvmOverloads
@@ -66,18 +67,21 @@ class ValueBox : ValueReader {
         this.leg = leg
         this.prim = doubleToLongBits(v)
         this.obj = null
+        this.reader = null
     }
 
     @JvmOverloads
     fun writeBytes(leg: String? = null, v: ByteBuffer) {
         this.leg = leg
         this.obj = v
+        this.reader = null
     }
 
     @JvmOverloads
     fun writeObject(leg: String? = null, obj: Any?) {
         this.leg = leg
         this.obj = obj
+        this.reader = null
     }
 
     /**
@@ -86,6 +90,7 @@ class ValueBox : ValueReader {
      */
     fun writeReader(leg: String?, reader: ValueReader) {
         this.leg = leg
-        this.obj = Positioned(reader)
+        this.obj = null
+        this.reader = reader
     }
 }

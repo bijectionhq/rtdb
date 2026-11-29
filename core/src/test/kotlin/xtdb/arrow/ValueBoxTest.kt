@@ -96,6 +96,22 @@ class ValueBoxTest {
                 box.writeReader(type.toLeg(), reader)
                 box.writeLong("i64", 3)
                 assertFalse(box.copyIdentityTo(dst))
+                assertEquals("i64", box.leg)
+                assertEquals(3L, box.readLong())
+                assertNull(box.readObject())
+
+                box.writeReader(type.toLeg(), reader)
+                box.writeDouble("f64", 4.5)
+                assertFalse(box.copyIdentityTo(dst))
+                assertEquals(4.5, box.readDouble())
+                assertNull(box.readObject())
+
+                box.writeReader(type.toLeg(), reader)
+                assertFalse(box.isNull)
+                assertEquals(BigDecimal("1.00"), box.readObject())
+                box.writeNull()
+                assertTrue(box.isNull)
+                assertFalse(box.copyIdentityTo(dst))
                 assertEquals(0, dst.valueCount)
             }
         }
