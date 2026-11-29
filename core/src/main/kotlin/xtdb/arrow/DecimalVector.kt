@@ -92,7 +92,7 @@ class DecimalVector private constructor(
 
     fun increment(idx: Int, v: BigDecimal) {
         ensureCapacity(idx + 1)
-        setBigDecimal(idx, if (isNull(idx)) v else getDecimal(idx).add(v))
+        setBigDecimal(idx, (if (isNull(idx)) BigDecimal.ZERO.setScale(scale) else getDecimal(idx)).add(v))
     }
 
     /**

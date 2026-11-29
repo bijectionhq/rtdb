@@ -213,4 +213,15 @@ class DecimalVectorTest {
             }
         }
     }
+
+    @Test
+    fun `increment starts a null slot at its own scale`() {
+        DecimalVector(allocator, "sum", true, ArrowType.Decimal(10, 4, 128)).use { sum ->
+            sum.writeNull()
+            sum.increment(0, BigDecimal("1.50"))
+            assertEquals(BigDecimal("1.5000"), sum.getDecimal(0))
+            sum.increment(0, BigDecimal("0.25"))
+            assertEquals(BigDecimal("1.7500"), sum.getDecimal(0))
+        }
+    }
 }
