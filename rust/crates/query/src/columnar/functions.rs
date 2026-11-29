@@ -682,7 +682,7 @@ pub(crate) fn bound_lowerable(expr: &Expr) -> bool {
             Expr::Unary { op: UnaryOp::Not | UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::IsTrue | UnaryOp::Negate, expr } => lower(expr),
             Expr::Cast { expr, target: CastTarget::Fixed(_) } => lower(expr),
             Expr::Case { branches, otherwise } => branches.iter().all(|(condition, value)| lower(condition) && lower(value)) && lower(otherwise),
-            Expr::SimpleCase { operand, branches, otherwise } => matches!(operand.as_ref(), Expr::Column { .. } | Expr::Parameter { .. })
+            Expr::SimpleCase { operand, branches, otherwise } => simple_case_operand(operand, branches)
                 && lower(operand) && branches.iter().all(|(candidate, value)| lower(candidate) && lower(value)) && lower(otherwise),
             Expr::Coalesce(args) => !args.is_empty() && args.iter().all(lower),
             Expr::Call { name, args, .. } if name == "coalesce" => !args.is_empty() && args.iter().all(lower),
@@ -718,6 +718,20 @@ fn strict_args_settle(arguments: &[&Node]) -> bool {
         }
     }
     true
+}
+
+/// Whether a simple CASE over `operand` compares it with `branches`' candidates in the kernels: a leaf operand with any
+/// candidates, or a non-volatile computed one with only literal or parameter candidates, none of them null.
+fn simple_case_operand(operand: &Expr, branches: &[(Expr, Expr)]) -> bool {
+    match operand {
+        Expr::Column { .. } | Expr::Field { .. } | Expr::Parameter { .. } => true,
+        Expr::Literal(_) => false,
+        operand => !operand.is_volatile() && branches.iter().all(|(candidate, _)| match candidate {
+            Expr::Literal(value) => !value.is_null(),
+            Expr::Parameter { .. } => true,
+            _ => false,
+        }),
+    }
 }
 
 fn leaf_operand(expr: &Expr) -> bool { matches!(expr, Expr::Column { .. } | Expr::Literal(_) | Expr::Parameter { .. }) }
@@ -1163,13 +1177,16 @@ impl Node {
                 Self::bind_case(conditions, branches, otherwise, &declared, &result_ty, schema, params)?
             }
             // Each candidate is compared to the operand only where it is reached, as the row evaluator compares it with
-            // `=`'s equality and literal coercion; a leaf operand reads without raising, before any candidate.
-            Expr::SimpleCase { operand, branches, otherwise }
-                if matches!(operand.as_ref(), Expr::Column { .. } | Expr::Field { .. } | Expr::Parameter { .. }) =>
-            {
+            // `=`'s equality and literal coercion. A leaf operand reads without raising, before any candidate. The row
+            // evaluator computes any other operand at every row before the first candidate. So does the first
+            // comparison, provided no candidate may be null (a null one leaves the operand unread), and recomputing a
+            // non-volatile operand over the rows a later candidate reaches raises nothing new.
+            Expr::SimpleCase { operand, branches, otherwise } if simple_case_operand(operand, branches) => {
+                let leaf = matches!(operand.as_ref(), Expr::Column { .. } | Expr::Field { .. } | Expr::Parameter { .. });
                 let conditions = branches.iter().map(|(candidate, _)| {
                     let equal = Expr::binary(BinaryOp::Eq, operand.as_ref().clone(), candidate.clone());
                     let (node, ty) = Self::bind_vector(&equal, schema, params)?;
+                    if !leaf && !matches!(&node.kind, Kind::Compare { right, .. } if !right.declared.nullable()) { return None; }
                     matches!(ty, VectorType::Bool | VectorType::Null).then_some(node)
                 }).collect::<Option<Vec<_>>>()?;
                 Self::bind_case(conditions, branches, otherwise, &declared, &result_ty, schema, params)?
@@ -3752,11 +3769,66 @@ mod tests {
         assert_eq!(raised.code, expected.code);
 
         for expr in [
-            simple(&Expr::binary(BinaryOp::Add, x.clone(), int(1)), vec![(int(1), int(1))], int(0)),
             simple(&int(1), vec![(int(1), int(1))], int(0)),
             simple(&t, vec![(int(1), int(1))], int(0)),
         ] {
             assert!(Projection::bind(&expr, &schema).is_none(), "{expr:?} stays on the row path");
+        }
+    }
+
+    #[test]
+    fn simple_case_over_a_computed_operand_agrees_with_the_evaluator_and_raises_its_operand_error() {
+        let memory = MemoryBudget::new(1 << 20);
+        let typed = |id: u32, scalar: ScalarType| Field { id: ColumnId(id), name: format!("s{id}"), data_type: LogicalType::Scalar(scalar).maybe(), ..field(0) };
+        let zoned = ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: UTC.map(str::to_owned) };
+        let (schema, batch) = arrow_batch(vec![
+            (typed(0, ScalarType::I64), Arc::new(Int64Array::from(vec![Some(503), Some(200), None, Some(404), Some(-500)])) as ArrayRef),
+            (typed(1, ScalarType::Utf8), Arc::new(StringArray::from(vec![Some("WARN"), Some("info"), None, Some("Warn"), Some("ERROR")]))),
+            (typed(2, zoned), Arc::new(TimestampMicrosecondArray::from(vec![
+                Some(1_577_836_800_000_000), None, Some(1_578_096_000_000_000), Some(1_578_182_400_000_000), Some(0),
+            ]).with_timezone("UTC"))),
+            (typed(3, ScalarType::I64), Arc::new(Int64Array::from(vec![Some(100), Some(100), Some(0), Some(0), Some(100)]))),
+        ], &memory);
+        let [code, level, ts, divisor] = [0, 1, 2, 3].map(|index| schema.fields()[index].expression());
+        let int = |value: i64| Expr::Literal(Value::I64(value));
+        let text = |value: &str| Expr::Literal(Value::Utf8(value.into()));
+        let simple = |operand: Expr, branches: Vec<(Expr, Expr)>, otherwise: Expr| Expr::SimpleCase {
+            operand: Box::new(operand), branches, otherwise: Box::new(otherwise),
+        };
+        let lower = call("lower", vec![level.clone()]);
+        let dow = call("extract", vec![text("DOW"), ts]);
+        let class = Expr::binary(BinaryOp::Divide, code.clone(), int(100));
+        let computed = [
+            simple(lower.clone(), vec![(text("warn"), int(1))], int(0)),
+            simple(lower.clone(), vec![(text("warn"), text("w")), (text("error"), text("e"))], Expr::Literal(Value::Null)),
+            simple(dow.clone(), vec![(int(0), text("sun")), (int(6), text("sat")), (int(3), text("wed"))], text("other")),
+            simple(class.clone(), vec![(int(5), int(1)), (int(-5), int(2)), (int(4), int(3))], int(0)),
+            simple(class.clone(), vec![(int(5), Expr::binary(BinaryOp::Divide, int(10), Expr::binary(BinaryOp::Subtract, code.clone(), int(404))))], int(-1)),
+            Expr::unary(UnaryOp::IsNull, simple(class.clone(), vec![(int(2), int(1))], Expr::Literal(Value::Null))),
+        ];
+        for expr in &computed {
+            assert!(lowerable(expr), "{expr:?} is lowerable");
+            agrees_with_the_evaluator(expr, &schema, &batch, &memory);
+        }
+
+        let divided = simple(Expr::binary(BinaryOp::Divide, code.clone(), divisor), vec![(int(5), int(1)), (int(2), int(2))], int(0));
+        assert!(lowerable(&divided));
+        let context = rtdb_expr::EvalContext::default();
+        let expected = (0..batch.len).find_map(|row| {
+            let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
+            rtdb_expr::evaluate(&divided, &schema, &values, &context).err()
+        }).expect("the operand divides by zero where code is 404");
+        let raised = project(&divided, &schema, &batch, &memory).err().expect("the operand divides by zero");
+        assert_eq!(raised.code, expected.code);
+
+        for expr in [
+            simple(lower.clone(), vec![(Expr::Literal(Value::Null), int(1)), (text("warn"), int(2))], int(0)),
+            simple(lower.clone(), vec![(text("warn"), int(1)), (Expr::Literal(Value::Null), int(2))], int(0)),
+            simple(class.clone(), vec![(code.clone(), int(1))], int(0)),
+            simple(Expr::binary(BinaryOp::Add, code.clone(), call("random", vec![])), vec![(int(5), int(1))], int(0)),
+        ] {
+            assert!(Projection::bind(&expr, &schema).is_none(), "{expr:?} stays on the row path");
+            assert!(!bound_lowerable(&expr), "{expr:?} stays on the row path when parameters are bound");
         }
     }
 
