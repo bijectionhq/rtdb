@@ -186,6 +186,100 @@ class RelationTest {
         }
     }
 
+    @OptIn(InternalApi::class)
+    @Test
+    fun `struct cells with null and null-typed children copy into the object route's layout`() {
+        val innerType = VectorType.structOf("x" to VectorType.I64)
+        val structType = VectorType.structOf(
+            "at" to VectorType.I64,
+            "by" to maybe(VectorType.UTF8),
+            "none" to VectorType.Null,
+            "inner" to maybe(innerType),
+        )
+        val types = mapOf("meta" to structType)
+
+        Vector.open(allocator, "meta", structType).use { src ->
+            src.writeObject(mapOf("at" to 1L, "inner" to mapOf("x" to 2L)))
+            src.writeObject(mapOf("at" to 3L, "by" to "b"))
+
+            Relation(allocator, types).use { copied ->
+                Relation(allocator, types).use { viaObject ->
+                    for (idx in 0..1) {
+                        assertNotNull(copied["meta"].tableCellObjectTarget(src, idx))
+                        copied["meta"].writeTableCell(src, idx)
+                        copied.endRow()
+                        viaObject["meta"].writeObject(src.getObject(idx))
+                        viaObject.endRow()
+                    }
+
+                    assertEquals(viaObject["meta"].field, copied["meta"].field)
+                    assertEquals(types["meta"], copied["meta"].type)
+                    assertEquals(
+                        listOf(mapOf("at" to 1L, "inner" to mapOf("x" to 2L)), mapOf("at" to 3L, "by" to "b")),
+                        copied["meta"].asList
+                    )
+                    for (name in listOf("at", "by", "none", "inner")) {
+                        val expected = viaObject["meta"].vectorFor(name)
+                        val actual = copied["meta"].vectorFor(name)
+                        assertEquals(expected.valueCount, actual.valueCount, name)
+                        for (idx in 0..1) assertEquals(expected.isNull(idx), actual.isNull(idx), "$name/$idx")
+                    }
+                    assertEquals(
+                        viaObject["meta"].vectorFor("inner").vectorFor("x").valueCount,
+                        copied["meta"].vectorFor("inner").vectorFor("x").valueCount
+                    )
+                }
+            }
+        }
+    }
+
+    @OptIn(InternalApi::class)
+    @Test
+    fun `struct cells with a union child keep the object path even when it is null`() {
+        val structType = VectorType.structOf(
+            "at" to VectorType.I64,
+            "v" to VectorType.fromLegs(listOf(VectorType.I64, VectorType.UTF8, VectorType.Null)),
+        )
+
+        Vector.open(allocator, "meta", structType).use { src ->
+            src.writeObject(mapOf("at" to 1L, "v" to 2L))
+            src.writeObject(mapOf("at" to 3L))
+
+            Relation(allocator, mapOf("meta" to structType)).use { dst ->
+                for (idx in 0..1) {
+                    assertNull(dst["meta"].tableCellObjectTarget(src, idx))
+                    dst["meta"].writeTableCell(src, idx)
+                    dst.endRow()
+                }
+                assertEquals(listOf(mapOf("at" to 1L, "v" to 2L), mapOf("at" to 3L)), dst["meta"].asList)
+            }
+        }
+    }
+
+    @Test
+    fun `bound records copy nested structs with null grandchildren and skip null top-level children`() {
+        val metaType = VectorType.structOf("at" to VectorType.I64, "by" to maybe(VectorType.UTF8), "none" to VectorType.Null)
+        val types = linkedMapOf("a" to VectorType.I64, "meta" to metaType)
+        val srcType = VectorType.structOf(types + ("absent" to VectorType.Null))
+
+        Vector.open(allocator, "record", srcType).use { src ->
+            src.writeObject(mapOf("a" to 1L, "meta" to mapOf("at" to 2L)))
+
+            Relation(allocator, types).use { copied ->
+                Relation(allocator, types).use { viaObject ->
+                    assertTrue(copied.tryCopyStructRow(src, 0))
+                    viaObject.writeRow(src.getObject(0) as Map<*, *>)
+
+                    assertNull(copied.vectorForOrNull("absent"))
+                    assertNull(viaObject.vectorForOrNull("absent"))
+                    assertEquals(viaObject.vectors.map { it.field }, copied.vectors.map { it.field })
+                    assertEquals(listOf(mapOf("a" to 1L, "meta" to mapOf("at" to 2L))), copied.toMaps(SNAKE_CASE_STRING))
+                    assertTrue(copied["meta"].vectorFor("by").isNull(0))
+                }
+            }
+        }
+    }
+
     @Test
     fun `record list preflight leaves mismatched children available for promotion`() {
         val types = linkedMapOf("before" to VectorType.I64, "items" to listTypeOf(VectorType.I64))
@@ -207,7 +301,7 @@ class RelationTest {
     }
 
     @Test
-    fun `bound rows copy matching nested structs with complete reached children`() {
+    fun `bound rows copy matching nested structs with null or reached children`() {
         val nestedType = VectorType.structOf("text" to maybe(VectorType.UTF8), "flag" to VectorType.BOOL)
         val types = linkedMapOf("number" to VectorType.I64, "nested" to nestedType)
         val complete = linkedMapOf("number" to 3L, "nested" to linkedMapOf("text" to "é😀", "flag" to false))
@@ -224,11 +318,10 @@ class RelationTest {
 
             Relation(allocator, types).use { dst ->
                 assertTrue(dst.tryCopyStructRow(src, 0))
-                assertFalse(dst.tryCopyStructRow(src, 1))
+                assertTrue(dst.tryCopyStructRow(src, 1))
                 assertFalse(dst.tryCopyStructRow(src, 2))
-                assertEquals(1, dst.rowCount)
-                assertEquals(listOf(3L), dst["number"].asList)
-                dst.writeRow(src.getObject(1) as Map<*, *>)
+                assertEquals(2, dst.rowCount)
+                assertEquals(listOf(3L, 4L), dst["number"].asList)
                 dst.writeRow(src.getObject(2) as Map<*, *>)
                 assertEquals(listOf(3L, 4L, 5L), dst["number"].asList)
                 assertEquals(

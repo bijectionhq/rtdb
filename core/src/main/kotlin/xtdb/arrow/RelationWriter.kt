@@ -56,12 +56,13 @@ interface RelationWriter : RelationReader {
 
         val children = src.keyNames?.mapNotNull { name ->
             val child = src.vectorFor(name)
+            if (child.isNull(idx)) return@mapNotNull null
             val out = vectorForOrNull(name) ?: return false
             val target = if (child is StructVector && out is StructVector) {
-                if (!child.isNull(idx) && !child.canCopyObjectValueTo(out, idx)) return false
+                if (!child.canCopyObjectValueTo(out, idx)) return false
                 out
             } else out.tableCellObjectTarget(child, idx) ?: return false
-            if (child.isNull(idx)) null else child to target
+            child to target
         } ?: return false
 
         for ((child, target) in children) {

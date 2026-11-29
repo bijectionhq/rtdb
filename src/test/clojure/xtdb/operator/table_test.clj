@@ -226,6 +226,12 @@
                                         {}]}]
                         {:args {:absent nil, :none nil}}))))
 
+(t/deftest values-and-records-copy-structs-with-null-fields
+  (t/is (= [{:meta {:at 2}} {:a 1, :meta {:at 3}}]
+           (tu/query-ra '[:table {:rows [{:meta ?meta} ?record]}]
+                        {:args {:meta {:at 2, :by nil}
+                                :record {:a 1, :b nil, :meta {:at 3, :by nil}}}}))))
+
 (t/deftest values-decimal-cells-copy-exact-decimal-types
   (t/is (= [{:sum 2.50M, :exact 1.25M, :mixed 1.25M}
             {:sum -0.50M, :exact -0.25M, :mixed -0.25M}

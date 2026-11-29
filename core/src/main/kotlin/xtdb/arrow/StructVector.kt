@@ -172,9 +172,10 @@ class StructVector private constructor(
     private fun canCopyObjectChildrenTo(dest: StructVector, idx: Int): Boolean =
         childWriters.all { (name, child) ->
             val target = dest.vectorForOrNull(name) ?: return@all false
-            child.type.encoding == Encoding.Plain && !child.isNull(idx) && when (child) {
+            child.type.encoding == Encoding.Plain && when (child) {
                 is StructVector -> target is StructVector && child.canCopyObjectChildrenTo(target, idx)
                 is ListVector -> target is ListVector && target.acceptsPrimitiveCell(child, idx)
+                is NullVector -> target is NullVector
                 else -> target.scalarObjectTarget(child, idx) != null
             }
         }
