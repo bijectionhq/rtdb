@@ -1566,11 +1566,7 @@ mod tests {
         let source = Arc::new(Remote::default());
         let key = ObjectKey::new("search/docs").unwrap();
         source.put(&key, bytes.clone().into()).await.unwrap();
-        let cache_dir = tempfile::tempdir().unwrap();
-        // One-byte blocks, so that the provider sees the reader's own ranges rather than the blocks around them.
-        let disk = rtdb_storage::disk_cache::DiskCache::open_with_blocks(cache_dir.path(), 32 << 20, rtdb_columnar::MemoryBudget::new(32 << 20), 1).unwrap();
-        let store = disk.scope(ObjectKey::new("database").unwrap(), source.clone()).unwrap();
-        let pool = Arc::new(BufferPool::new(store, 16 << 20));
+        let pool = Arc::new(BufferPool::new(source.clone(), 16 << 20));
         let runtime = crate::SearchRuntime::new(16 << 20);
         let file = runtime.file_with_locator("db", &pool, &key, &columns, Some(&locator)).await.unwrap();
         let matching = Query::parse("invoice");
@@ -1588,11 +1584,6 @@ mod tests {
             let position = file.reader.page_range(block.page + 1);
             assert!(reads.iter().all(|range| range.start >= position.end as u64 || range.end <= position.start as u64));
         }
-        assert!(pool.object_store().cached_local_file(&key).await.unwrap().is_none());
-        drop(file);
-        drop(runtime);
-        drop(pool);
-        disk.close_and_wait().await;
     }
 
 

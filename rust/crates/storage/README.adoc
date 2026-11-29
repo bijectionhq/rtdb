@@ -40,40 +40,24 @@ An empty entry is removed when its last fetcher fails or is cancelled.
 Pools sharing a payload budget report its retained encoded bytes and in-flight read reservations.
 An evicted payload remains charged until its last lease or slice drops.
 
-A scan maps requested byte ranges on local object files and on existing disk-cache files.
-A scan read of an object the disk cache does not hold whole goes through aligned blocks of the object, one MiB by default and at most half a block region, where a region is a sixteenth of the cache capacity within 64 KiB and 64 MiB.
-A cache too small for four regions keeps whole files only.
-The blocks a read lacks are fetched in contiguous runs, one provider request per run, the last block ending with the object; a block another read is fetching is waited for, not fetched twice.
-Fetched blocks serve reads from memory at once, and a single writer appends them afterwards as checksummed records to region files under `.blocks/`, so a cold read never waits for the disk.
-Closing the cache joins that writer; blocks it cannot fund in its write buffer, an eighth of the node's memory budget, are served and not kept.
-The block index, drawn from the node's memory budget and held to a sixteenth of it, records where each kept block is and the object's size, so a restart serves those blocks and the object's size without asking the provider.
-Block regions share the cache capacity with whole files, the older going first, and are evicted a region at a time under S3-FIFO: a block enters a probation queue, unless it is its object's last block, which holds the footer, or returns soon after probation evicted it unread.
-Probation's oldest region goes first while probation holds more than a tenth of the regions; its blocks read again move to the main queue, and main's blocks read again since they were written are written once more rather than dropped.
-A restart reads region headers and record headers, drops a region cut to another block size and a record whose length is not its block's, and stops a region at its first record that does not parse; a block's checksum is checked on each read, and a block that fails it is dropped and the read goes to the provider.
-Deleting or forgetting an object drops its blocks, including any in flight, and appends a synced tombstone so that a restart does not recover records written before it.
-Caching the whole object takes over its scans from its blocks.
-Range copies kept by an earlier version under `.ranges/` are removed on opening.
-A retained mapping keeps any disk-cache lease alive until the last Arrow buffer referencing it is released.
+A scan maps requested byte ranges on local object files.
 
-`DiskCache` is a shared monitor for immutable remote files, with per-entry load exclusion and passive leases that prevent eviction during reads.
-Downloads publish a complete temporary file atomically and charge each in-flight chunk and retained entry to the supplied allocation budget.
-Classic S3, Azure and GCS fills reserve the bounded transport window before issuing one full GET.
-The cache consumes the response in order and publishes only after a successful end of body at the declared size.
-An interrupted response fails the fill so that a later request starts over with its own response.
-Stores without this capability and fills with insufficient memory for the transport window use reserved ranges or the store's reserved whole-object read.
-Cancelled or failed loads release their temporary files and allow a later reader to retry.
-Concurrent readers share successful loads; cancellation of the loading caller permits a waiting reader to restart that load.
-Pinned files can exceed the disk capacity; releasing their final lease evicts idle files until the capacity is met.
-Existing complete files are reused at startup, with access/modification timestamps supplying their initial eviction order.
-The cache acquires an exclusive directory lock before removing staging files left by a previous process.
-The lock remains held until the final cache owner or lease is released.
-File uploads warm the cache after durable remote publication; remote deletion leaves cached immutable files available until eviction.
-Use `ObjectStore::head_fresh` when a decision depends on the current presence of a shared object.
-The disk cache sends the metadata request to its backing provider and leaves cached files untouched.
-Blocking range reads retain both their disk lease and allocation reservation until the I/O task finishes, including after caller cancellation.
+`DiskCache` keeps immutable remote objects on the node's disk as aligned blocks, the unit of checksums and of disk reads, 64 KiB by default.
+A missing block is fetched in an extent: the missing run of blocks within its aligned window, 1 MiB by default, one provider request per extent, or the whole object at once from a provider without ranged reads.
+An extent is kept as one record in a region file under `regions/`; a region is a sixteenth of the capacity, at most 64 MiB, and holds at least four extents, and a cache too small for a 4 KiB region keeps nothing and reads through.
+An object's size comes with its tail: the first size read of a ranged provider asks for the object's last extent in one suffix request, which also keeps the footer readers fetch next.
+Reads never wait for the disk: a fetched extent serves reads from memory, and one writer thread appends it afterwards; an extent another read is fetching is waited for, not fetched twice.
+The write buffer may hold an eighth of the node's memory budget and the index a sixteenth; an extent neither can fund is served and not kept, and counted as unkept.
+The writer seals a full region with an index of its records, and closing the cache drains the writer and seals its open regions, so reopening reads one footer per region and scans only a region left unsealed, up to its first record that does not parse.
+A region of another block size and a record whose length does not match its blocks are dropped on reopening; every block read from disk is checked against its checksum, and a block that fails sends the read to the provider and drops its extent.
+Regions are evicted whole under S3-FIFO by the writer alone: an extent enters probation unless it holds its object's footer or returns soon after probation evicted it unread.
+Probation's oldest region goes first while probation holds more than a tenth of the cache; its extents read again move to main, and main's extents read again since they were written are written once more rather than dropped.
+Deleting, forgetting or releasing an object drops its extents, including any in flight, and appends a synced tombstone so that a restart does not recover records written before it; the tombstone file keeps only what a remaining region may need.
+File uploads warm the cache from the local source after durable remote publication.
+Use `ObjectStore::head_fresh` when a decision depends on the current presence of a shared object; the cache sends fresh reads to its provider.
 Scoped cache stores admit cache hits and provider requests through their database region.
-Blocking cache reads and cache publication hold both cache and database admissions through work completion and cancelled-result destruction.
-The region owner calls `close_and_wait` to reject new work, cancel downloads, and join admitted operations and blocking reads before shutting down the runtime.
+The cache holds an exclusive lock on its directory, and on opening removes the layouts of earlier versions: whole files under their namespaces and the `.tmp`, `.ranges` and `.blocks` directories.
+The region owner calls `close_and_wait` to reject new work, cancel fetches, join admitted operations and drain the writer before shutting down the runtime.
 The native node closes this shared resource region after its database workers join, and after an ordinary startup failure.
 
 Normal upload failures attempt multipart cleanup.

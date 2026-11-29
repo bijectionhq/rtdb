@@ -3987,18 +3987,32 @@ async fn a_snapshot_and_a_later_holder_reuse_the_same_deployment_disk_cache() {
     drop(first);
 
     let cache = cell.data.path().join("cache-0");
+    // The cache's records carry their keys, each led by the namespace of the store it came from.
     let namespaces = || {
-        files_under(&cache).iter().map(|path| path.strip_prefix(&cache).unwrap().components().next().unwrap().as_os_str().to_owned())
-            .filter(|component| component.to_string_lossy().starts_with("~rtdb-store-")).collect::<std::collections::BTreeSet<_>>()
+        let mut found = std::collections::BTreeSet::new();
+        for path in files_under(&cache) {
+            let bytes = std::fs::read(&path).unwrap_or_default();
+            for (at, _) in bytes.windows(12).enumerate().filter(|(_, window)| *window == b"~rtdb-store-") {
+                if let Some(digest) = bytes.get(at + 12..at + 76).filter(|digest| digest.iter().all(u8::is_ascii_hexdigit)) { found.insert(digest.to_vec()); }
+            }
+        }
+        found
     };
-    let original = namespaces();
+    let written = |expected: Option<std::collections::BTreeSet<Vec<u8>>>| async move {
+        for _ in 0..40 {
+            let found = namespaces();
+            if expected.as_ref().map_or(!found.is_empty(), |expected| &found != expected) { return found; }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        namespaces()
+    };
+    let original = written(None).await;
     assert_eq!(original.len(), 1);
     node.agent.park("shop").await.unwrap();
     assert!(matches!(node.agent.snapshot("shop").await.unwrap(), Response::Subscribed { .. }));
-    assert_eq!(namespaces(), original);
     let next = cell.connect("shop").await;
     assert_eq!(values(&next, "SELECT total FROM orders").await, ["10"]);
-    assert_eq!(namespaces(), original);
+    assert_eq!(written(Some(original.clone())).await, original, "the later holder reads through the same namespace");
     drop(next);
     cell.stop().await;
 }

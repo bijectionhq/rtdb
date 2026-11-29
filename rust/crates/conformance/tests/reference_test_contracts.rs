@@ -151,61 +151,27 @@ async fn cache_inputs() -> (Arc<MemoryStore>, [ObjectKey; 3]) {
     (store, keys)
 }
 
-fn disk_keys<'a>(root: &Path, keys: &'a [ObjectKey]) -> Vec<&'a str> {
-    keys.iter().map(ObjectKey::as_str)
-        .filter(|key| root.join(key).try_exists().unwrap()).collect()
-}
-
 #[tokio::test]
-async fn native_disk_cache_trims_released_files_and_uses_idle_recency() {
+async fn native_disk_cache_serves_kept_objects_without_the_provider_within_its_capacity() {
     let directory = tempfile::tempdir().unwrap();
     let (store, keys) = cache_inputs().await;
-    let [a, b, c] = &keys;
-    let cache = DiskCache::open(directory.path(), 10, MemoryBudget::new(4 << 20)).unwrap();
-    let first = cache.get(a, store.as_ref(), a).await.unwrap();
-    let second = cache.get(b, store.as_ref(), b).await.unwrap();
-    let third = cache.get(c, store.as_ref(), c).await.unwrap();
-    for (lease, body) in [(&first, b"aaaa"), (&second, b"bbbb"), (&third, b"cccc")] {
-        assert_eq!(std::fs::read(lease.path()).unwrap().as_slice(), body);
-    }
-    let mut pinned = vec![cache.stats().pinned_bytes];
-    let admitted = disk_keys(directory.path(), &keys);
-    drop(first);
-    pinned.push(cache.stats().pinned_bytes);
-    let after_first_release = disk_keys(directory.path(), &keys);
-    drop(second);
-    pinned.push(cache.stats().pinned_bytes);
-    drop(third);
-    let final_stats = cache.stats();
-    pinned.push(final_stats.pinned_bytes);
-    let retained = disk_keys(directory.path(), &keys);
-    let evicted: Vec<_> = admitted.iter().copied().filter(|key| !retained.contains(key)).collect();
-
-    let misses = cache.traffic().misses;
-    let hit = cache.get(b, store.as_ref(), b).await.unwrap();
-    let hit_misses = cache.traffic().misses - misses;
-    drop(hit);
-    let reloaded = cache.get(a, store.as_ref(), a).await.unwrap();
-    let reloaded_bytes = std::fs::read(reloaded.path()).unwrap();
-    let reload_misses = cache.traffic().misses - misses - hit_misses;
-    let after_reload = disk_keys(directory.path(), &keys);
-    drop(reloaded);
+    let cache = DiskCache::open(directory.path(), 64 << 10, MemoryBudget::new(4 << 20)).unwrap();
+    let cached = cache.scope(ObjectKey::new("db").unwrap(), store).unwrap();
+    let mut bodies = Vec::new();
+    for key in &keys { bodies.push(cached.get(key).await.unwrap()); }
+    let cold_misses = cache.traffic().misses;
+    for key in &keys { cached.get(key).await.unwrap(); }
+    let warm_misses = cache.traffic().misses - cold_misses;
+    cache.wait_for_writes().await;
+    let stats = cache.stats();
     cache.close_and_wait().await;
 
     record("disk-cache", json!({
-        "admitted": admitted, "pinned_bytes": pinned, "after_first_release": after_first_release,
-        "retained": retained, "evicted": evicted, "idle_bytes": final_stats.evictable_bytes,
-        "after_reload": after_reload, "hit_misses": hit_misses, "reload_misses": reload_misses,
+        "cold_misses": cold_misses, "warm_misses": warm_misses, "used_bytes": stats.used_bytes, "maximum_bytes": stats.maximum_bytes,
     }));
-    assert_eq!(admitted, ["a", "b", "c"]);
-    assert_eq!(pinned, [12, 8, 4, 0]);
-    assert_eq!(after_first_release, ["b", "c"]);
-    assert_eq!(retained, ["b", "c"]);
-    assert_eq!(evicted, ["a"]);
-    assert_eq!(final_stats.evictable_bytes, 8);
-    assert_eq!((hit_misses, reload_misses), (0, 1));
-    assert_eq!(reloaded_bytes.as_slice(), b"aaaa");
-    assert_eq!(after_reload, ["a", "b"]);
+    assert_eq!(bodies.iter().map(|body| body.as_ref()).collect::<Vec<_>>(), [b"aaaa", b"bbbb", b"cccc"]);
+    assert_eq!((cold_misses, warm_misses), (3, 0), "one request per cold object answers its size and bytes, and a warm read needs none");
+    assert!(stats.used_bytes <= stats.maximum_bytes);
 }
 
 #[tokio::test]

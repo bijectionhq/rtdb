@@ -400,6 +400,12 @@ pub trait ObjectStore: Send + Sync {
     async fn get_reserved_object(&self, key: &ObjectKey, reservation: ReadReservation) -> Result<RetainedBytes> {
         self.get_reserved_range(key, 0..reservation.length() as u64, reservation).await
     }
+    /// The object's size and its last `length` bytes, or all of it where it is shorter.
+    /// A provider that can answer both in one request overrides this; the default asks for the size first.
+    async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> {
+        let size = self.head(key).await?.size;
+        Ok((size, self.get_range(key, size.saturating_sub(length)..size).await?))
+    }
     /// Charges any expanded storage window needed for a scan's requested plaintext bytes.
     fn scan_range_allocation(&self, _key: &ObjectKey, length: usize) -> Result<ObjectReadAllocation> {
         Ok(ObjectReadAllocation { retained_bytes: length, scratch_bytes: 0 })
@@ -532,15 +538,14 @@ impl ObjectStore for MemoryStore {
     }
 }
 
-/// An object opened from this node's disk, kept there for as long as the value lives.
 /// An object's bytes held open on this node's disk: a window of an open file, which keeps its contents through a concurrent delete.
-pub struct LocalFile { file: std::fs::File, window: Range<u64>, _lease: Option<crate::disk_cache::DiskLease> }
+pub struct LocalFile { file: std::fs::File, window: Range<u64> }
 
 impl LocalFile {
     /// The whole of an object file.
-    pub(crate) fn whole(file: std::fs::File, lease: Option<crate::disk_cache::DiskLease>) -> std::io::Result<Self> {
+    pub(crate) fn whole(file: std::fs::File) -> std::io::Result<Self> {
         let length = file.metadata()?.len();
-        Ok(Self { file, window: 0..length, _lease: lease })
+        Ok(Self { file, window: 0..length })
     }
 
     pub fn len(&self) -> u64 { self.window.end - self.window.start }
@@ -588,19 +593,6 @@ impl Seek for LocalFileReader {
         self.position = target.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "seek before the start of a local object"))?;
         Ok(self.position)
     }
-}
-
-pub(crate) fn map_range(file: LocalFile, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
-    reservation.check_range(&range)?;
-    let range = checked_range(key, range, file.len())?;
-    if range.is_empty() { return reservation.finish(Bytes::new()); }
-
-    struct MappedRange { map: memmap2::Mmap, _lease: Option<crate::disk_cache::DiskLease> }
-    impl AsRef<[u8]> for MappedRange { fn as_ref(&self) -> &[u8] { &self.map } }
-    // SAFETY: object files are published atomically and never modified in place. The mapping retains any disk-cache lease.
-    let map = unsafe { memmap2::MmapOptions::new().offset(file.window.start + range.start as u64).len(range.len()).map(&file.file) }
-        .map_err(|error| Error::io(Path::new(key.as_str()), error))?;
-    reservation.finish(Bytes::from_owner(MappedRange { map, _lease: file._lease }))
 }
 
 pub struct LocalStore {
@@ -1222,7 +1214,7 @@ impl ObjectStore for LocalStore {
     async fn local_file(&self, key: &ObjectKey) -> Result<Option<LocalFile>> {
         self.io.read(self.root.clone(), key.clone(), |root, key| {
             let path = root.join(key.as_str());
-            Ok(Some(LocalFile::whole(open_object(&path, key)?, None).map_err(|error| Error::io(&path, error))?))
+            Ok(Some(LocalFile::whole(open_object(&path, key)?).map_err(|error| Error::io(&path, error))?))
         }).await
     }
 

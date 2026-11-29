@@ -6,15 +6,15 @@ use rtdb_storage::{cache::CacheBudget, disk_cache::{DiskCache, DiskCacheStats, D
 use rtdb_types::Result;
 use crate::{MetricRegistration, Registry, step::ObservedCounter, wall_time_millis};
 
-/// Upstream's `RemoteBufferPool` counters, in the order `traffic_totals` lists them.
-const TRAFFIC: [&str; 3] = ["disk-cache-misses", "buffer-pool.network.read", "buffer-pool.network.write"];
-fn traffic_totals(traffic: DiskCacheTraffic) -> [u64; 3] { [traffic.misses, traffic.network_read_bytes, traffic.network_write_bytes] }
+/// Upstream's `RemoteBufferPool` counters and the bytes the disk cache fetched without keeping, in the order `traffic_totals` lists them.
+const TRAFFIC: [&str; 4] = ["disk-cache-misses", "buffer-pool.network.read", "buffer-pool.network.write", "disk-cache-unkept-bytes"];
+fn traffic_totals(traffic: DiskCacheTraffic) -> [u64; 4] { [traffic.misses, traffic.network_read_bytes, traffic.network_write_bytes, traffic.unkept_bytes] }
 
 /// Upstream's `LocalStorage` / `RemoteBufferPool` memory-cache counters, in the order `memory_totals` lists them.
 const MEMORY_COUNTERS: [&str; 2] = ["memory-cache-misses", "record-batch-requests"];
 fn memory_totals(cache: &CacheBudget) -> [u64; 2] { [cache.misses(), cache.record_batch_requests()] }
 
-struct DiskCacheMetrics { cache: Weak<DiskCache>, memory: Arc<MemoryBudget>, traffic: Mutex<[ObservedCounter; 3]>, _reservation: Arc<MemoryReservation> }
+struct DiskCacheMetrics { cache: Weak<DiskCache>, memory: Arc<MemoryBudget>, traffic: Mutex<[ObservedCounter; 4]>, _reservation: Arc<MemoryReservation> }
 /// Upstream's `memory-cache-misses` and `record-batch-requests`, counted across every pool sharing the node's cache budget.
 struct MemoryCacheMetrics { cache: Weak<CacheBudget>, memory: Arc<MemoryBudget>, counters: Mutex<[ObservedCounter; 2]>, _reservation: Arc<MemoryReservation> }
 impl Registry {
@@ -23,7 +23,7 @@ impl Registry {
     pub fn register_disk_cache(&self, cache: Arc<DiskCache>) -> Result<MetricRegistration> {
         let reservation = self.memory.reserve(512)?;
         let now = wall_time_millis();
-        self.register_provider(Arc::new(DiskCacheMetrics { cache: Arc::downgrade(&cache), memory: Arc::clone(&self.memory), traffic: Mutex::new([ObservedCounter::new(now); 3]), _reservation: reservation }))
+        self.register_provider(Arc::new(DiskCacheMetrics { cache: Arc::downgrade(&cache), memory: Arc::clone(&self.memory), traffic: Mutex::new([ObservedCounter::new(now); 4]), _reservation: reservation }))
     }
     /// Publishes `memory-cache-misses` and `record-batch-requests` for the pools drawing on `cache`, without extending its lifetime.
     pub fn register_memory_cache(&self, cache: &Arc<CacheBudget>) -> Result<MetricRegistration> {
@@ -85,9 +85,8 @@ impl CatalogMetrics for MemoryCacheMetrics {
     async fn sample_step(&self) -> Result<CatalogRows<CatalogMetric>> { self.rows(true) }
 }
 fn gauges(stats: DiskCacheStats) -> Vec<CatalogMetric> {
-    let free = i128::from(stats.maximum_bytes) - i128::from(stats.pinned_bytes) - i128::from(stats.evictable_bytes);
-    [("disk-cache.pinnedBytes", stats.pinned_bytes as f64), ("disk-cache.evictableBytes", stats.evictable_bytes as f64),
-        ("disk-cache.freeBytes", free as f64), ("disk-cache.maxSizeBytes", stats.maximum_bytes as f64)]
+    let free = i128::from(stats.maximum_bytes) - i128::from(stats.used_bytes);
+    [("disk-cache.usedBytes", stats.used_bytes as f64), ("disk-cache.freeBytes", free as f64), ("disk-cache.maxSizeBytes", stats.maximum_bytes as f64)]
         .into_iter().map(|(name, value)| CatalogMetric::Gauge { name: name.into(), tags: BTreeMap::new(), unit: Some(rtdb_plan::CatalogMetricUnit::Bytes), value }).collect()
 }
 
@@ -95,9 +94,9 @@ fn gauges(stats: DiskCacheStats) -> Vec<CatalogMetric> {
 mod tests {
     use super::*;
     #[test]
-    fn disk_cache_free_space_is_negative_while_pinned_bytes_exceed_capacity() {
-        let metrics = gauges(DiskCacheStats { maximum_bytes: 10, pinned_bytes: 11, evictable_bytes: 2 });
-        assert!(metrics.iter().any(|metric| matches!(metric, CatalogMetric::Gauge { name, value, .. } if name == "disk-cache.freeBytes" && *value == -3.0)));
+    fn disk_cache_free_space_is_what_capacity_leaves_beyond_the_kept_regions() {
+        let metrics = gauges(DiskCacheStats { maximum_bytes: 10, used_bytes: 7 });
+        assert!(metrics.iter().any(|metric| matches!(metric, CatalogMetric::Gauge { name, value, .. } if name == "disk-cache.freeBytes" && *value == 3.0)));
     }
     #[test]
     fn disk_cache_registration_does_not_keep_cache_alive_and_snapshots_retain_values() {
@@ -109,7 +108,7 @@ mod tests {
         let snapshot = registry.metrics().unwrap();
         drop(cache);
         assert!(!registry.metrics().unwrap().rows().iter().any(|row| row.name().starts_with("disk-cache.")));
-        assert_eq!(snapshot.rows().iter().filter(|row| row.name().starts_with("disk-cache.")).count(), 4);
+        assert_eq!(snapshot.rows().iter().filter(|row| row.name().starts_with("disk-cache.")).count(), 3);
         assert!(snapshot.rows().iter().any(|row| matches!(row, CatalogMetric::Counter { name, count, .. } if name == "disk-cache-misses" && *count == 0.0)));
         assert!(snapshot.rows().iter().any(|row| row.name() == "buffer-pool.network.read"));
         drop(registration);

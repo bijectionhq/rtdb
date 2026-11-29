@@ -406,6 +406,9 @@ impl ObjectStore for RemoteStore {
     async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
         self.io.read_async(self.objects.clone(), (key.clone(), range), |objects, (key, range)| async move { objects.get_range(&key, range).await }).await
     }
+    async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> {
+        self.io.read_async(self.objects.clone(), (key.clone(), length), |objects, (key, length)| async move { objects.get_tail(&key, length).await }).await
+    }
     async fn observe_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<ObjectObservation<Bytes>> {
         let Some(namespace) = self.version_namespace.clone() else {
             return Ok(ObjectObservation { value: self.get_range(key, range).await?, version: None });
@@ -761,6 +764,32 @@ impl RemoteObjects {
                 _ => Err(error),
             },
             bytes => bytes,
+        }
+    }
+
+    /// One suffix request answers both the size and the tail; a provider that refuses it is asked for the size first.
+    async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> {
+        let suffix = if length == 0 { None } else {
+            Some(self.with_read(key, async {
+                let response = self.read(key, GetOptions::new().with_range(Some(object_store::GetRange::Suffix(length)))).await?;
+                let size = response.meta.size;
+                let expected = size.saturating_sub(length)..size;
+                if response.range != expected {
+                    return Err(Error::Remote { key: key.to_string(), message: "provider returned a different byte range".into() });
+                }
+                let bytes = collect_exact_body(response, key, (expected.end - expected.start) as usize, || Error::Remote {
+                    key: key.to_string(), message: "provider returned an incomplete byte range".into(),
+                }).await?;
+                Ok((size, bytes))
+            }).await)
+        };
+        match suffix {
+            Some(Ok(tail)) => Ok(tail),
+            Some(Err(Error::MissingObject(missing))) => Err(Error::MissingObject(missing)),
+            _ => {
+                let size = self.head(key).await?.size;
+                Ok((size, self.get_range(key, size.saturating_sub(length)..size).await?))
+            }
         }
     }
 
