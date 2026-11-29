@@ -1,7 +1,7 @@
-use std::{sync::{Arc, RwLock}, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use legacy_journal::{BoxFuture, CheckpointAnchor, CheckpointInstallation, CheckpointReceipt, Epoch, Journal, JournalError, Lsn, Page, StreamId, WriterFence, WriterSessionId};
+use legacy_journal::{BoxFuture, CheckpointAnchor, Epoch, Journal, JournalError, Lsn, Page, StreamId, WriterFence};
 use rtdb_crypt::{Context, Generation, Kms};
 use rtdb_format::journal::Record;
 use rtdb_tx::transact::TransactionRecord;
@@ -12,9 +12,14 @@ use uuid::Uuid;
 
 use crate::{ActivationScope, commissioning};
 
+mod immutable;
+
 const PAGE_SIZE: usize = 128;
-const KEEPER_BATCH_RECORDS: usize = 256;
-const KEEPER_BATCH_BYTES: usize = 4 * 1024 * 1024;
+/// The most records and bytes one `append` carries.
+const APPEND_RECORDS: usize = 4096;
+const APPEND_BYTES: usize = 4 * 1024 * 1024;
+/// How long a commissioner waits for the winner of a commissioning race.
+const COMMISSIONING_WAIT: Duration = Duration::from_millis(25);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimedOriginal {
@@ -92,16 +97,12 @@ impl TimedOriginalProof {
     }
 }
 
-/// Commits a contiguous append group through its returned head.
-/// An error may leave a committed prefix of the group.
+/// Timed originals on a journal that proves them. Group commit is the
+/// journal's own batch `append`.
+///
+/// P0 shim: removed by P9, which returns timed originals as history
+/// inclusions.
 pub trait JournalBatchAppender: Send + Sync {
-    fn append_batch(
-        &self,
-        stream: StreamId,
-        epoch: Epoch,
-        records: Vec<(Lsn, Bytes)>,
-    ) -> BoxFuture<'_, legacy_journal::Result<Lsn>>;
-
     fn maximum_timed_original_bytes(&self) -> Option<usize> { None }
 
     /// Returns verified original quorum evidence for the exact sealed bytes.
@@ -113,6 +114,7 @@ pub trait JournalBatchAppender: Send + Sync {
         Box::pin(async { Err(JournalError::Unavailable) })
     }
 
+    /// P0 shim: removed by P3 and P8, with immutable consensus streams.
     fn append_session_timed_original(
         &self,
         _fence: WriterFence,
@@ -131,20 +133,6 @@ pub trait JournalBatchAppender: Send + Sync {
     }
 }
 
-/// P0 shim: removed by P6. The writer-driven journal commits a group as one
-/// batch `append`. Timed originals return as history inclusions (P9) and are not
-/// offered here.
-impl JournalBatchAppender for legacy_journal::ContractAsLegacy<stream_logkeeper::stream::writer::Writer> {
-    fn append_batch(
-        &self,
-        stream: StreamId,
-        epoch: Epoch,
-        records: Vec<(Lsn, Bytes)>,
-    ) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
-        legacy_journal::ContractAsLegacy::append_batch(self, stream, epoch, records)
-    }
-}
-
 #[derive(Clone)]
 pub(crate) struct Stream {
     pub(crate) database: Uuid,
@@ -160,34 +148,24 @@ pub(crate) struct Stream {
     pub(crate) kms: Arc<dyn Kms>,
     pub(crate) manifests: Arc<crate::replay::ManifestCache>,
     tail: Arc<TailPoll>,
-    session: Option<Arc<WriterSession>>,
+    /// P0 shim: removed by P3 and P8. The writer session of an immutable
+    /// consensus stream, which activation still uses.
+    session: Option<Arc<immutable::WriterSession>>,
 }
 
-struct WriterSession {
-    id: WriterSessionId,
-    fence: RwLock<Option<WriterFence>>,
-    verified_history: tokio::sync::OnceCell<()>,
-}
-
-/// A trim bound to this stream residence and an exact checkpoint announcement.
+/// A trim position that an exact committed checkpoint announcement covers.
 pub(crate) struct CertifiedCheckpoint {
     stream_id: StreamId,
-    writer_session_id: Option<WriterSessionId>,
-    trim: CheckpointTrim,
+    through: Lsn,
+    /// P0 shim: removed by P3 and P8.
+    immutable: Option<immutable::Certification>,
 }
 
 impl CertifiedCheckpoint {
+    /// P0 shim: removed by P8, with the keeper-side anchors.
     pub(crate) fn immutable_anchor(&self) -> Option<CheckpointAnchor> {
-        match self.trim {
-            CheckpointTrim::Immutable(anchor) => Some(anchor),
-            CheckpointTrim::Local(_) => None,
-        }
+        self.immutable.as_ref().map(|certification| certification.anchor)
     }
-}
-
-enum CheckpointTrim {
-    Local(Lsn),
-    Immutable(CheckpointAnchor),
 }
 
 /// One journal long poll shared by every waiter of a stream: the first waiter
@@ -239,24 +217,11 @@ impl Stream {
         }
     }
 
-    pub(crate) fn with_immutable_history(mut self) -> Self {
-        self.session = Some(Arc::new(WriterSession {
-            id: WriterSessionId(Uuid::new_v4().as_u128()),
-            fence: RwLock::new(None),
-            verified_history: tokio::sync::OnceCell::new(),
-        }));
-        self
-    }
-
     pub(crate) fn with_authenticated_journal(mut self, journal: Arc<ConsensusJournal>, new_stream: NewStream) -> Self {
         self.journal = journal.clone();
         self.authenticated_journal = Some(journal);
         self.new_stream = new_stream;
         self
-    }
-
-    pub(crate) fn immutable_history(&self) -> bool {
-        self.session.is_some()
     }
 
     fn timed_original(&self, at: Lsn, epoch: Epoch, payload: &[u8], cutoff: TimedJournalCutoff) -> TimedOriginal {
@@ -270,34 +235,10 @@ impl Stream {
                 number: 1,
             })
             .await?;
-        if let Some(session) = &self.session {
-            if let Some(authenticated) = self.authenticated_journal.as_ref().filter(|_| self.new_stream == NewStream::Authenticated) {
-                match StreamAuthentication::of(authenticated, self.id).await.map_err(journal_error)? {
-                    StreamAuthentication::Authenticated => (),
-                    StreamAuthentication::Missing => authenticated.create_authenticated(self.id).await.map_err(|error| match error {
-                        JournalError::Unsupported => Anomaly::unsupported(
-                            "rtdb/lineage-application-catalog",
-                            "This database settles against its lineage, so its application catalog must support authenticated streams. Finalize level 14 on application catalogs before the control catalog.",
-                        ),
-                        error => journal_error(error),
-                    })?,
-                    StreamAuthentication::Unsupported => return Err(journal_error(JournalError::Unsupported)),
-                }
-            } else {
-                self.journal.create_immutable(self.id).await.map_err(journal_error)?;
-            }
-            let _ = session.verified_history.set(());
-            Ok(())
-        } else {
-            self.journal.create(self.id).await.map_err(journal_error)
+        if self.session.is_some() {
+            return self.create_immutable().await;
         }
-    }
-
-    async fn verify_history(&self) -> legacy_journal::Result<()> {
-        if let Some(session) = &self.session {
-            session.verified_history.get_or_try_init(|| self.journal.require_immutable(self.id)).await?;
-        }
-        Ok(())
+        self.journal.create(self.id).await.map_err(journal_error)
     }
 
     pub(crate) async fn head(&self) -> Result<Lsn> {
@@ -328,40 +269,38 @@ impl Stream {
         Err(journal_error(JournalError::Unavailable))
     }
 
-    /// Commit the scope before a new incarnation can acquire an application writer.
+    /// Commits the scope as LSN 1, under `seal(1)`, before a new incarnation
+    /// can acquire an application writer. Racing commissioners seal epoch 1
+    /// once: the loser is fenced and finds the winner's record.
     pub(crate) async fn commission(&self) -> Result<()> {
         if self.activation_scope.is_none() {
             return Ok(());
         }
-        let session = self.session.as_ref().ok_or_else(commissioning::scope_mismatch)?;
-        let mut expected_writer_epoch = Epoch(0);
+        if self.session.is_some() {
+            return self.commission_immutable().await;
+        }
+        let epoch = Epoch(1);
         for _ in 0..8 {
             let head = self.head().await?;
             if head != Lsn(0) {
                 return self.check_commissioning(head).await;
             }
-            let seal = match self.journal.seal_session(self.id, expected_writer_epoch, session.id).await {
-                Ok(seal) => seal,
-                Err(JournalError::Fenced { current }) => {
-                    expected_writer_epoch = current;
+            match self.journal.seal(self.id, epoch).await {
+                Ok(Lsn(0)) => (),
+                Ok(sealed) => return self.check_commissioning(sealed).await,
+                Err(JournalError::Fenced { .. }) => {
+                    tokio::time::sleep(COMMISSIONING_WAIT).await;
                     continue;
                 }
                 Err(error) => return Err(journal_error(error)),
-            };
-            if seal.sealed_head_lsn != Lsn(0) {
-                return self.check_commissioning(seal.sealed_head_lsn).await;
             }
-            let first_lsn = Lsn(1);
-            let entry = Entry {
-                epoch: seal.fence.writer_epoch,
-                generation: 1,
-                record: Record::Commissioned,
-            };
-            let bytes = self.encode(first_lsn, &entry).await?;
-            match self.journal.append_session_batch(seal.fence, first_lsn, vec![bytes]).await {
-                Ok(at) if at == first_lsn => return Ok(()),
+            let first = Lsn(1);
+            let entry = Entry { epoch, generation: 1, record: Record::Commissioned };
+            let bytes = self.encode(first, &entry).await?;
+            match self.journal.append(self.id, epoch, first, bytes).await {
+                Ok(at) if at == first => return Ok(()),
                 Ok(_) => return Err(journal_error(JournalError::Unavailable)),
-                Err(JournalError::Fenced { current }) => expected_writer_epoch = current,
+                Err(JournalError::Fenced { .. }) => tokio::time::sleep(COMMISSIONING_WAIT).await,
                 Err(JournalError::Conflict { head }) if head != Lsn(0) => {
                     return self.check_commissioning(head).await;
                 }
@@ -382,38 +321,13 @@ impl Stream {
         self.require_serving().await.map_err(|_| JournalError::Unavailable)
     }
 
+    /// Fences every lower epoch and returns the sealed head.
     pub(crate) async fn seal(&self, epoch: Epoch) -> legacy_journal::Result<Lsn> {
-        let Some(session) = &self.session else {
-            self.authorize_mutation().await?;
-            return self.journal.seal(self.id, epoch).await;
-        };
-        self.verify_history().await?;
-        let expected_epoch = epoch.0.checked_sub(1).map(Epoch).ok_or(JournalError::Unavailable)?;
+        if self.session.is_some() {
+            return self.seal_immutable(epoch).await;
+        }
         self.authorize_mutation().await?;
-        let receipt = self.journal.seal_session(self.id, expected_epoch, session.id).await?;
-        let fence = WriterFence { stream: self.id, writer_epoch: epoch, writer_session_id: session.id };
-        if receipt.fence != fence {
-            return Err(JournalError::Unavailable);
-        }
-        let mut current = session.fence.write().expect("writer session");
-        if let Some(previous) = *current
-            && previous.writer_epoch > epoch
-        {
-            return Err(JournalError::Fenced { current: previous.writer_epoch });
-        }
-        *current = Some(fence);
-        Ok(receipt.sealed_head_lsn)
-    }
-
-    fn session_fence(&self, epoch: Epoch) -> legacy_journal::Result<Option<WriterFence>> {
-        let Some(session) = &self.session else {
-            return Ok(None);
-        };
-        let fence = session.fence.read().expect("writer session").ok_or(JournalError::Unavailable)?;
-        if fence.writer_epoch != epoch {
-            return Err(JournalError::Fenced { current: fence.writer_epoch });
-        }
-        Ok(Some(fence))
+        self.journal.seal(self.id, epoch).await
     }
 
     pub(crate) async fn read(&self, from: Lsn) -> legacy_journal::Result<Page> {
@@ -425,12 +339,10 @@ impl Stream {
     }
 
     async fn page(&self, from: Lsn, head: Lsn, limit: usize, wait: Duration) -> legacy_journal::Result<Page> {
-        if self.immutable_history() {
-            self.verify_history().await?;
-            self.journal.read_page(self.id, from, head, limit, wait).await
-        } else {
-            self.journal.read(self.id, from, limit, wait).await
+        if self.session.is_some() {
+            return self.immutable_page(from, head, limit, wait).await;
         }
+        self.journal.read(self.id, from, limit, wait).await
     }
 
     /// Waits until `until` for a committed record after `applied`, sharing one
@@ -474,105 +386,49 @@ impl Stream {
         }
     }
 
+    /// The trim a committed `Checkpoint` record at `base.announced` allows,
+    /// which `minimum_head` covers. A trim names a position only.
     pub(crate) async fn certify_checkpoint(
         &self,
         base: &crate::replay::ReplayBase,
         minimum_head: Lsn,
     ) -> Result<CertifiedCheckpoint> {
         let through = Lsn(base.checkpoint.through);
-        let invalid = || {
-            Anomaly::fault("rtdb/checkpoint-trim-proof", "The trim does not name an exact committed checkpoint")
-        };
         if through >= base.announced
             || base.announced > minimum_head
             || base.checkpoint.manifest.database != self.database
         {
-            return Err(invalid());
+            return Err(Anomaly::fault(
+                "rtdb/checkpoint-trim-proof",
+                "The trim does not name an exact committed checkpoint",
+            ));
         }
-        let trim = if self.immutable_history() {
-            let page = self
-                .page(base.announced, minimum_head, 1, Duration::ZERO)
-                .await
-                .map_err(journal_error)?;
-            let [(announced, bytes)] = page.records.as_slice() else {
-                return Err(invalid());
-            };
-            if *announced != base.announced || page.head < minimum_head || page.floor > *announced {
-                return Err(invalid());
-            }
-            let entry = self.decode_unproven(*announced, bytes).await?;
-            if entry.generation != base.checkpoint.key_generation
-                || !matches!(entry.record, Record::Checkpoint(checkpoint) if checkpoint == base.checkpoint)
-            {
-                return Err(invalid());
-            }
-            CheckpointTrim::Immutable(CheckpointAnchor {
-                announced_at: *announced,
-                covered_through: through,
-                record_sha256: Sha256::digest(bytes).into(),
-            })
+        let immutable = if self.session.is_some() {
+            Some(self.certify_immutable(base, minimum_head).await?)
         } else {
-            CheckpointTrim::Local(through)
+            None
         };
-        Ok(CertifiedCheckpoint {
-            stream_id: self.id,
-            writer_session_id: self.session.as_ref().map(|session| session.id),
-            trim,
-        })
+        Ok(CertifiedCheckpoint { stream_id: self.id, through, immutable })
     }
 
-    pub(crate) async fn install_checkpoint(
-        &self,
-        epoch: Epoch,
-        checkpoint: CheckpointInstallation,
-    ) -> legacy_journal::Result<Option<CheckpointReceipt>> {
-        let Some(fence) = self.session_fence(epoch)? else {
-            return Ok(None);
-        };
-        self.authorize_mutation().await?;
-        match self.journal.install_checkpoint(fence, checkpoint).await {
-            Ok(receipt) => Ok(Some(receipt)),
-            // Before the cluster finalizes atomic installation, publish the
-            // record and select it with the verified compatibility request.
-            Err(JournalError::Unsupported) => Ok(None),
-            Err(error) => Err(error),
-        }
-    }
-
-    pub(crate) async fn selected_checkpoint(&self) -> Result<Option<CheckpointReceipt>> {
-        if !self.immutable_history() {
-            return Ok(None);
-        }
-        self.verify_history().await.map_err(journal_error)?;
-        match self.journal.selected_checkpoint(self.id).await {
-            Ok(receipt) => Ok(receipt),
-            Err(JournalError::Unsupported) => Ok(None),
-            Err(error) => Err(journal_error(error)),
-        }
-    }
-
-    pub(crate) async fn read_checkpoint_record(&self, at: Lsn) -> legacy_journal::Result<Page> {
-        self.page(at, at, 1, Duration::ZERO).await
-    }
-
+    /// Discards records through the certified position. Only the sealed
+    /// epoch may trim.
     pub(crate) async fn trim(
         &self,
         epoch: Epoch,
         checkpoint: CertifiedCheckpoint,
     ) -> legacy_journal::Result<()> {
-        if checkpoint.stream_id != self.id
-            || checkpoint.writer_session_id != self.session.as_ref().map(|session| session.id)
-        {
+        if checkpoint.stream_id != self.id {
+            return Err(JournalError::Unsupported);
+        }
+        if self.session.is_some() {
+            return self.trim_immutable(epoch, checkpoint).await;
+        }
+        if checkpoint.immutable.is_some() {
             return Err(JournalError::Unsupported);
         }
         self.authorize_mutation().await?;
-        match (self.session_fence(epoch)?, checkpoint.trim) {
-            (Some(fence), CheckpointTrim::Immutable(anchor)) => {
-                self.journal.trim_checkpoint(fence, anchor).await
-            }
-            (None, CheckpointTrim::Local(through)) => self.journal.trim(self.id, epoch, through).await,
-            _ => Err(JournalError::Unsupported),
-        }
+        self.journal.trim(self.id, epoch, checkpoint.through).await
     }
 
     pub(crate) async fn encode(&self, lsn: Lsn, entry: &Entry) -> Result<Bytes> {
@@ -621,68 +477,46 @@ impl Stream {
         Ok(Entry { epoch: Epoch(epoch), generation: plaintext.generation.number, record })
     }
 
+    /// The one append path: `append(stream, epoch, at, records)` with `at`
+    /// the position after the acknowledged head. A group is split only at the
+    /// journal's record and byte limits. An error may leave a committed
+    /// prefix: the caller reads the head, then resends the identical
+    /// remainder or withdraws.
     pub(crate) async fn append(
         &self,
         epoch: Epoch,
-        at: Lsn,
-        payload: Bytes,
-    ) -> legacy_journal::Result<Lsn> {
-        self.authorize_mutation().await?;
-        match self.session_fence(epoch)? {
-            Some(fence) => self.journal.append_session_batch(fence, at, vec![payload]).await,
-            None => self.journal.append(self.id, epoch, at, payload).await,
-        }
-    }
-
-    pub(crate) async fn append_group(
-        &self,
-        epoch: Epoch,
-        mut records: Vec<(Lsn, Bytes)>,
-    ) -> legacy_journal::Result<Lsn> {
-        if let Some(fence) = self.session_fence(epoch)? {
-            return self.append_session_group(fence, records).await;
-        }
-        if let Some(batch) = &self.batch {
-            self.authorize_mutation().await?;
-            return batch.append_batch(self.id, epoch, records).await;
-        }
-        if records.len() != 1 {
-            return Err(JournalError::Unavailable);
-        }
-        let (at, payload) = records.pop().expect("one record");
-        self.append(epoch, at, payload).await
-    }
-    async fn append_session_group(
-        &self,
-        fence: WriterFence,
         records: Vec<(Lsn, Bytes)>,
     ) -> legacy_journal::Result<Lsn> {
-        let first_lsn = records.first().ok_or(JournalError::Unavailable)?.0;
+        let fence = self.session_fence(epoch)?;
+        let first = records.first().ok_or(JournalError::Unavailable)?.0;
         for (index, (lsn, payload)) in records.iter().enumerate() {
-            if first_lsn.0.checked_add(index as u64) != Some(lsn.0) {
+            if first.0.checked_add(index as u64) != Some(lsn.0) {
                 return Err(JournalError::Unavailable);
             }
-            if payload.len() > KEEPER_BATCH_BYTES {
-                return Err(JournalError::TooLarge { max: KEEPER_BATCH_BYTES });
+            if payload.len() > APPEND_BYTES {
+                return Err(JournalError::TooLarge { max: APPEND_BYTES });
             }
         }
+        let max_records = if fence.is_some() { immutable::KEEPER_BATCH_RECORDS } else { APPEND_RECORDS };
         let mut records = records.into_iter().peekable();
         let mut head = Lsn(0);
-        while let Some((first, _)) = records.peek() {
-            let first = *first;
+        while let Some(&(at, _)) = records.peek() {
             let mut bytes = 0;
-            let mut batch = Vec::new();
+            let mut group = Vec::new();
             while let Some((_, payload)) = records.peek() {
-                if batch.len() == KEEPER_BATCH_RECORDS || bytes + payload.len() > KEEPER_BATCH_BYTES {
+                if group.len() == max_records || bytes + payload.len() > APPEND_BYTES {
                     break;
                 }
                 bytes += payload.len();
-                batch.push(records.next().expect("peeked record").1);
+                group.push(records.next().expect("peeked record").1);
             }
-            let expected_head = Lsn(first.0 + (batch.len() as u64 - 1));
+            let expected = Lsn(at.0 + (group.len() as u64 - 1));
             self.authorize_mutation().await?;
-            head = self.journal.append_session_batch(fence, first, batch).await?;
-            if head != expected_head {
+            head = match fence {
+                Some(fence) => self.journal.append_session_batch(fence, at, group).await?,
+                None => self.journal.append_records(self.id, epoch, at, group).await?,
+            };
+            if head != expected {
                 return Err(JournalError::Unavailable);
             }
         }
@@ -706,7 +540,6 @@ impl Stream {
             None => batch.append_timed_original(original, payload).await,
         }
     }
-
 }
 
 pub(crate) fn next(lsn: Lsn) -> Result<Lsn> {
@@ -786,5 +619,87 @@ mod tests {
         assert!(proof.verify_exact(TimedOriginal { payload_sha256: [7; 32], ..original }).is_err());
         assert!(proof.verify_exact(TimedOriginal { epoch: Epoch(8), ..original }).is_err());
         assert!(TimedOriginalProof { quorum_sync_at: Timestamp(20), ..proof }.verify_exact(original).is_err());
+    }
+
+    mod append {
+        use legacy_journal::{Identity, StreamId, reference::MemoryJournal};
+        use rtdb_crypt::LocalKms;
+
+        use super::*;
+
+        const DATABASE: Uuid = Uuid::from_u128(0x1234_5678_9abc_def0_1234_5678_9abc_def0);
+        const EPOCH: Epoch = Epoch(1);
+
+        fn stream(journal: &MemoryJournal, node: &'static str) -> Stream {
+            stream_with(journal, node, Arc::new(LocalKms::new(|| 10)))
+        }
+
+        fn stream_with(journal: &MemoryJournal, node: &'static str, kms: Arc<LocalKms>) -> Stream {
+            Stream::new(
+                DATABASE, crate::legacy_stream(DATABASE),
+                Arc::new(journal.handle(Identity::from_static(node))), kms,
+            )
+        }
+
+        async fn record(stream: &Stream, at: u64) -> (Lsn, Bytes) {
+            let entry = Entry { epoch: EPOCH, generation: 1, record: Record::Lease { until: at as i64 } };
+            (Lsn(at), stream.encode(Lsn(at), &entry).await.unwrap())
+        }
+
+        #[tokio::test]
+        async fn an_identical_append_retry_returns_the_same_head() {
+            let journal = MemoryJournal::default();
+            let stream = stream(&journal, "urn:rtdb:test:1");
+            stream.create().await.unwrap();
+            assert_eq!(stream.seal(EPOCH).await, Ok(Lsn(0)));
+            let group = vec![record(&stream, 1).await, record(&stream, 2).await, record(&stream, 3).await];
+            assert_eq!(stream.append(EPOCH, group.clone()).await, Ok(Lsn(3)));
+            // A reply lost to `Unavailable` makes the writer resend the identical remainder.
+            assert_eq!(stream.append(EPOCH, group.clone()).await, Ok(Lsn(3)));
+            assert_eq!(stream.append(EPOCH, group[1..].to_vec()).await, Ok(Lsn(3)));
+            assert_eq!(stream.head().await, Ok(Lsn(3)));
+            // The same positions with other bytes conflict, and commit nothing.
+            let other = vec![(Lsn(3), record(&stream, 3).await.1)];
+            assert_eq!(stream.append(EPOCH, other).await, Err(JournalError::Conflict { head: Lsn(3) }));
+            assert_eq!(stream.head().await, Ok(Lsn(3)));
+        }
+
+        #[tokio::test]
+        async fn an_append_is_one_group_up_to_the_record_limit() {
+            let journal = MemoryJournal::default();
+            let stream = stream(&journal, "urn:rtdb:test:1");
+            stream.create().await.unwrap();
+            assert_eq!(stream.seal(EPOCH).await, Ok(Lsn(0)));
+            let mut group = Vec::new();
+            for at in 1..=(APPEND_RECORDS as u64 + 1) {
+                group.push(record(&stream, at).await);
+            }
+            assert_eq!(stream.append(EPOCH, group).await, Ok(Lsn(APPEND_RECORDS as u64 + 1)));
+            let gap = vec![record(&stream, 5000).await, record(&stream, 5002).await];
+            assert_eq!(stream.append(EPOCH, gap).await, Err(JournalError::Unavailable));
+        }
+
+        #[tokio::test]
+        async fn racing_commissioners_commit_one_scope_at_lsn_one() {
+            let journal = MemoryJournal::default();
+            let scope = ActivationScope::new(Uuid::from_u128(7), "xtdb").unwrap();
+            let kms = Arc::new(LocalKms::new(|| 10));
+            let mut first = stream_with(&journal, "urn:rtdb:test:1", kms.clone());
+            let mut second = stream_with(&journal, "urn:rtdb:test:2", kms);
+            first.activation_scope = Some(scope);
+            second.activation_scope = Some(scope);
+            first.create().await.unwrap();
+            let (left, right) = tokio::join!(first.commission(), second.commission());
+            left.unwrap();
+            right.unwrap();
+            assert_eq!(first.head().await, Ok(Lsn(1)));
+            first.check_commissioning(Lsn(1)).await.unwrap();
+            let entry = first.decode_unproven(Lsn(1), &first.read(Lsn(1)).await.unwrap().records[0].1).await.unwrap();
+            assert_eq!((entry.epoch, entry.record), (Epoch(1), Record::Commissioned));
+            // A later commissioner finds the committed scope.
+            second.commission().await.unwrap();
+            assert_eq!(second.head().await, Ok(Lsn(1)));
+            let _ = StreamId(0);
+        }
     }
 }

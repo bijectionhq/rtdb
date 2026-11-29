@@ -1227,11 +1227,12 @@ impl BaseSearch {
     }
 }
 
-/// A keeper selection identifies the base even when an earlier checkpoint
-/// at the retained floor covers the same cut.
+/// P0 shim: removed by P3 and P8. A keeper selection identifies the base of
+/// an immutable consensus stream even when an earlier checkpoint at the
+/// retained floor covers the same cut. Every other stream has `find_base`.
 async fn find_replay_base(stream: &Stream, first_page: &Page) -> Result<BaseSearch> {
     let Some(receipt) = stream.selected_checkpoint().await? else {
-        return scan_legacy_base(stream, first_page).await;
+        return find_base(stream, first_page).await;
     };
     let floor = first_page.floor;
     if receipt.logical_floor_lsn > floor {
@@ -1276,9 +1277,12 @@ async fn find_replay_base(stream: &Stream, first_page: &Page) -> Result<BaseSear
     Err(invalid("The selected record does not announce the committed checkpoint"))
 }
 
-/// Before the journal retained a checkpoint selection, replay discovered
-/// the base in the retained suffix.
-async fn scan_legacy_base(stream: &Stream, first_page: &Page) -> Result<BaseSearch> {
+/// The base `B(F)` of a retained floor `F > 1`: the first `Checkpoint` record
+/// at or above `F` with `through == F - 1`. It is a function of the committed
+/// history alone, so every reader picks the same base even when several
+/// checkpoints cover one cut. The floor can move during the search
+/// (`BaseSearch::Moved`), and the search restarts from it.
+async fn find_base(stream: &Stream, first_page: &Page) -> Result<BaseSearch> {
     let floor = first_page.floor;
     let mut at = floor;
     let mut fetched = None;
@@ -1418,5 +1422,123 @@ mod tests {
         let mark = cache.mark();
         cache.retain_reached(mark, &BTreeMap::new());
         assert_eq!(budget.used_bytes(), 0);
+    }
+
+    mod base {
+        use std::sync::Arc;
+
+        use legacy_journal::{Identity, Journal, reference::MemoryJournal};
+        use rtdb_crypt::LocalKms;
+
+        use super::*;
+
+        const DATABASE: Uuid = Uuid::from_u128(0x1234_5678_9abc_def0_1234_5678_9abc_def0);
+        const EPOCH: Epoch = Epoch(1);
+
+        struct Fixture {
+            stream: Stream,
+            handle: Arc<dyn Journal>,
+        }
+
+        impl Fixture {
+            async fn new() -> Self {
+                let handle: Arc<dyn Journal> = Arc::new(MemoryJournal::default().handle(Identity::from_static("urn:rtdb:test:1")));
+                let stream = Stream::new(DATABASE, crate::legacy_stream(DATABASE), handle.clone(), Arc::new(LocalKms::new(|| 10)));
+                stream.create().await.unwrap();
+                assert_eq!(stream.seal(EPOCH).await, Ok(Lsn(0)));
+                Self { stream, handle }
+            }
+
+            async fn append(&self, at: u64, record: Record) {
+                let entry = Entry { epoch: EPOCH, generation: 1, record };
+                let bytes = self.stream.encode(Lsn(at), &entry).await.unwrap();
+                assert_eq!(self.stream.append(EPOCH, vec![(Lsn(at), bytes)]).await, Ok(Lsn(at)));
+            }
+
+            async fn trim(&self, through: u64) {
+                self.handle.trim(crate::legacy_stream(DATABASE), EPOCH, Lsn(through)).await.unwrap();
+            }
+        }
+
+        fn checkpoint(seq: u64, through: u64) -> Record {
+            Record::Checkpoint(Checkpoint { manifest: id(seq), through, key_generation: 1, restore: false })
+        }
+
+        fn filler() -> Record {
+            Record::Lease { until: 1 }
+        }
+
+        #[tokio::test]
+        async fn the_base_is_the_first_checkpoint_when_two_cover_one_cut() {
+            let journal = Fixture::new().await;
+            for at in 1..=3 {
+                journal.append(at, filler()).await;
+            }
+            // Two checkpoints cover the cut at 2. The first announces a deferred base.
+            journal.append(4, checkpoint(1, 2)).await;
+            journal.append(5, checkpoint(2, 2)).await;
+            journal.trim(2).await;
+            let page = journal.stream.read(Lsn(3)).await.unwrap();
+            assert_eq!(page.floor, Lsn(3));
+            let BaseSearch::Deferred { announced, checkpoint, .. } = find_base(&journal.stream, &page).await.unwrap() else {
+                panic!("a checkpoint above the floor is a deferred base");
+            };
+            assert_eq!((announced, checkpoint.manifest), (Lsn(4), id(1)));
+        }
+
+        #[tokio::test]
+        async fn a_checkpoint_at_the_floor_is_the_classic_base() {
+            let journal = Fixture::new().await;
+            for at in 1..=2 {
+                journal.append(at, filler()).await;
+            }
+            journal.append(3, checkpoint(1, 2)).await;
+            journal.append(4, checkpoint(2, 2)).await;
+            journal.trim(2).await;
+            let page = journal.stream.read(Lsn(3)).await.unwrap();
+            assert!(matches!(find_base(&journal.stream, &page).await.unwrap(), BaseSearch::AtFloor));
+        }
+
+        #[tokio::test]
+        async fn a_checkpoint_of_another_cut_is_not_the_base() {
+            let journal = Fixture::new().await;
+            for at in 1..=3 {
+                journal.append(at, filler()).await;
+            }
+            journal.append(4, checkpoint(1, 1)).await;
+            journal.append(5, checkpoint(2, 2)).await;
+            journal.trim(2).await;
+            let page = journal.stream.read(Lsn(3)).await.unwrap();
+            let BaseSearch::Deferred { announced, .. } = find_base(&journal.stream, &page).await.unwrap() else {
+                panic!("a checkpoint above the floor is a deferred base");
+            };
+            assert_eq!(announced, Lsn(5));
+        }
+
+        #[tokio::test]
+        async fn a_floor_without_a_checkpoint_fails_replay() {
+            let journal = Fixture::new().await;
+            for at in 1..=5 {
+                journal.append(at, filler()).await;
+            }
+            journal.trim(2).await;
+            let page = journal.stream.read(Lsn(3)).await.unwrap();
+            let error = find_base(&journal.stream, &page).await.err().unwrap();
+            assert_eq!(error.message.as_deref(), Some("The retained floor names no checkpoint"));
+        }
+
+        #[tokio::test]
+        async fn a_floor_that_moves_during_the_search_restarts_it() {
+            let journal = Fixture::new().await;
+            // More than one page without a checkpoint at the floor.
+            for at in 1..=130 {
+                journal.append(at, filler()).await;
+            }
+            let page = journal.stream.read(Lsn(1)).await.unwrap();
+            assert_eq!(page.floor, Lsn(1));
+            // A competing writer trims between the pages.
+            journal.trim(129).await;
+            assert!(matches!(find_base(&journal.stream, &page).await.unwrap(), BaseSearch::Moved(Lsn(130))));
+        }
     }
 }

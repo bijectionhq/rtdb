@@ -239,7 +239,10 @@ impl Verifier {
                 drift_micros: CLOCK_DRIFT_MICROS,
             },
             journal, store, keys.clone(), Arc::new(|| SystemClock.now()),
-        )?.with_immutable_journal().with_batch_appender(batch).with_activation_scope(self.scope)?;
+        )?.with_immutable_journal().with_activation_scope(self.scope)?;
+        if let Some(batch) = batch {
+            database = database.with_batch_appender(batch);
+        }
         let checked = match holds {
             Some(holds) => database.check_installed_backup_object_holds(staged.archive_sha256, holds).await?,
             None => database.observe_installed_backup_object_versions(staged.archive_sha256).await?,

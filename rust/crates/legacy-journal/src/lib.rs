@@ -46,6 +46,25 @@ pub trait Journal: Send + Sync {
         at: Lsn,
         payload: Bytes,
     ) -> BoxFuture<'_, Result<Lsn>>;
+    /// Commits `records` at `at`, `at + 1`, ... as the contract's batch
+    /// `append` does. An error may leave a committed prefix. The default
+    /// appends one record at a time, which has the same prefix guarantee.
+    fn append_records(
+        &self,
+        stream: StreamId,
+        epoch: Epoch,
+        at: Lsn,
+        records: Vec<Bytes>,
+    ) -> BoxFuture<'_, Result<Lsn>> {
+        Box::pin(async move {
+            let mut head = None;
+            for (offset, payload) in records.into_iter().enumerate() {
+                let at = Lsn(at.0.checked_add(offset as u64).ok_or(JournalError::Unavailable)?);
+                head = Some(self.append(stream, epoch, at, payload).await?);
+            }
+            head.ok_or(JournalError::Unavailable)
+        })
+    }
     /// Reads committed records from one snapshot in `[from, from + max)`.
     fn read(
         &self,
@@ -185,6 +204,26 @@ impl Journal for ConsensusJournal {
         payload: Bytes,
     ) -> BoxFuture<'_, Result<Lsn>> {
         ConsensusJournal::append(self, stream, epoch, at, payload)
+    }
+
+    fn append_records(
+        &self,
+        stream: StreamId,
+        epoch: Epoch,
+        at: Lsn,
+        records: Vec<Bytes>,
+    ) -> BoxFuture<'_, Result<Lsn>> {
+        let positioned = records
+            .into_iter()
+            .enumerate()
+            .map(|(offset, payload)| (Lsn(at.0.saturating_add(offset as u64)), payload))
+            .collect::<Vec<_>>();
+        Box::pin(async move {
+            if positioned.is_empty() {
+                return Err(JournalError::Unavailable);
+            }
+            ConsensusJournal::append_batch(self, stream, epoch, positioned).await
+        })
     }
 
     fn read(
@@ -361,35 +400,6 @@ impl<J> ContractAsLegacy<J> {
     }
 }
 
-impl<J: journal_contract::Journal> ContractAsLegacy<J> {
-    /// Commits a contiguous group as one batch `append`. `Unavailable` may
-    /// leave a committed prefix, as `JournalBatchAppender` allows.
-    pub fn append_batch(
-        &self,
-        stream: StreamId,
-        epoch: Epoch,
-        records: Vec<(Lsn, Bytes)>,
-    ) -> BoxFuture<'_, Result<Lsn>> {
-        Box::pin(async move {
-            let Some(&(at, _)) = records.first() else {
-                return Err(JournalError::Unavailable);
-            };
-            if records
-                .iter()
-                .enumerate()
-                .any(|(offset, (lsn, _))| at.0.checked_add(offset as u64) != Some(lsn.0))
-            {
-                return Err(JournalError::Unavailable);
-            }
-            let payloads = records.into_iter().map(|(_, payload)| payload).collect();
-            self.journal
-                .append(self.stream(stream), epoch, at, payloads)
-                .await
-                .map_err(legacy_error)
-        })
-    }
-}
-
 impl<J: journal_contract::Journal> Journal for ContractAsLegacy<J> {
     fn create(&self, stream: StreamId) -> BoxFuture<'_, Result<()>> {
         Box::pin(async move {
@@ -420,6 +430,21 @@ impl<J: journal_contract::Journal> Journal for ContractAsLegacy<J> {
         Box::pin(async move {
             self.journal
                 .append(self.stream(stream), epoch, at, vec![payload])
+                .await
+                .map_err(legacy_error)
+        })
+    }
+
+    fn append_records(
+        &self,
+        stream: StreamId,
+        epoch: Epoch,
+        at: Lsn,
+        records: Vec<Bytes>,
+    ) -> BoxFuture<'_, Result<Lsn>> {
+        Box::pin(async move {
+            self.journal
+                .append(self.stream(stream), epoch, at, records)
                 .await
                 .map_err(legacy_error)
         })

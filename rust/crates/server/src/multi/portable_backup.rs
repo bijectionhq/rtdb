@@ -375,8 +375,10 @@ impl LocalBackupOptions {
             Arc::new(|| SystemClock.now()),
         )?
             .with_immutable_journal()
-            .with_batch_appender(batch)
             .with_manifest_budget(MemoryBudget::new(PortableBackup::MAX_BYTES));
+        if let Some(batch) = batch {
+            database = database.with_batch_appender(batch);
+        }
         if let Some(scope) = self.activation_scope {
             database = database.with_activation_scope(scope)?;
             if let Some(journal) = authenticated {

@@ -101,6 +101,12 @@ impl Journal for TestJournal {
         self.0.append(stream, epoch, at, payload)
     }
 
+    fn append_records(
+        &self, stream: StreamId, epoch: Epoch, at: Lsn, records: Vec<Bytes>,
+    ) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
+        self.0.append_records(stream, epoch, at, records)
+    }
+
     fn read(&self, stream: StreamId, from: Lsn, max: usize, wait: Duration) -> BoxFuture<'_, legacy_journal::Result<Page>> {
         self.0.read(stream, from, max, wait)
     }
@@ -2705,29 +2711,48 @@ async fn exercise_timed_suffix(refuse: bool) {
     }
 }
 
-struct RecordingBatch {
+/// A journal that records the positions of every group `append` it serves.
+struct RecordingJournal {
     journal: Arc<dyn Journal>,
     groups: Mutex<Vec<Vec<Lsn>>>,
 }
 
-impl JournalBatchAppender for RecordingBatch {
-    fn append_batch(
-        &self,
-        stream: StreamId,
-        epoch: Epoch,
-        records: Vec<(Lsn, Bytes)>,
+impl Journal for RecordingJournal {
+    fn create(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
+        self.journal.create(stream)
+    }
+
+    fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
+        self.journal.seal(stream, epoch)
+    }
+
+    fn append(&self, stream: StreamId, epoch: Epoch, at: Lsn, payload: Bytes) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
+        self.journal.append(stream, epoch, at, payload)
+    }
+
+    fn append_records(
+        &self, stream: StreamId, epoch: Epoch, at: Lsn, records: Vec<Bytes>,
     ) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
         Box::pin(async move {
-            self.groups
-                .lock()
-                .await
-                .push(records.iter().map(|(at, _)| *at).collect());
-            let mut head = Lsn(0);
-            for (at, payload) in records {
-                head = self.journal.append(stream, epoch, at, payload).await?;
-            }
-            Ok(head)
+            self.groups.lock().await.push((0..records.len() as u64).map(|offset| Lsn(at.0 + offset)).collect());
+            self.journal.append_records(stream, epoch, at, records).await
         })
+    }
+
+    fn read(&self, stream: StreamId, from: Lsn, max: usize, wait: Duration) -> BoxFuture<'_, legacy_journal::Result<Page>> {
+        self.journal.read(stream, from, max, wait)
+    }
+
+    fn head(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
+        self.journal.head(stream)
+    }
+
+    fn trim(&self, stream: StreamId, epoch: Epoch, through: Lsn) -> BoxFuture<'_, legacy_journal::Result<()>> {
+        self.journal.trim(stream, epoch, through)
+    }
+
+    fn delete(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
+        self.journal.delete(stream)
     }
 }
 
@@ -2736,11 +2761,11 @@ async fn multi_driver_dispatches_the_decided_batch_in_one_journal_request() {
     let journal = journals().await;
     let cluster = Cluster::new();
     let journal: Arc<dyn Journal> = Arc::new(journal.handle(NODE_1_IDENTITY));
-    let batch = Arc::new(RecordingBatch {
-        journal: journal.clone(),
+    let recording = Arc::new(RecordingJournal {
+        journal,
         groups: Mutex::new(Vec::new()),
     });
-    let mut database = cluster.node(1, journal).with_batch_appender(batch.clone());
+    let mut database = cluster.node(1, recording.clone());
     database.create().await.unwrap();
     database.tick(&live(1)).await.unwrap();
     let pipeline = WritePipeline::start(Arc::new(Mutex::new(database)));
@@ -2756,7 +2781,7 @@ async fn multi_driver_dispatches_the_decided_batch_in_one_journal_request() {
         (2, 3)
     );
     assert_eq!(
-        *batch.groups.lock().await,
+        *recording.groups.lock().await,
         vec![vec![Lsn(1)], vec![Lsn(2), Lsn(3)]]
     );
 }
@@ -3695,6 +3720,90 @@ async fn an_announced_deferred_checkpoint_replays_from_the_old_floor_until_the_n
     let mut reopened = cluster.node(3, Arc::new(journal.handle(NODE_3_IDENTITY)));
     assert_eq!(reopened.tick(&live(2)).await.unwrap(), Role::Follower);
     assert_same_replay(&successor, &reopened);
+}
+
+#[tokio::test]
+async fn every_reader_takes_the_first_checkpoint_when_two_cover_one_cut() {
+    let journal = journals().await;
+    let cluster = Cluster::new();
+    let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
+    writer.create().await.unwrap();
+    assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    let captured = put(1, 1, "captured");
+    let receipt = writer.transact(&captured).await.unwrap();
+    writer.checkpoint(Vec::new()).await.unwrap();
+    let first = writer.state().base.as_ref().unwrap().announced;
+    assert_eq!(writer.retained_floor(), Some(first));
+    // The same cut is announced again, and the trim through it repeats.
+    let checkpoint = writer.state().checkpoint_at(first).unwrap().checkpoint;
+    let lease = writer.authority().unwrap();
+    writer.install_checkpoint(lease, checkpoint, lease.until, 0).await.unwrap();
+    assert!(writer.state().head > first);
+    let suffix = put(2, 2, "suffix");
+    let after = writer.transact(&suffix).await.unwrap();
+    assert_eq!(writer.retained_floor(), Some(first));
+
+    for node in [2, 3] {
+        let mut reader = cluster.node(node, Arc::new(journal.handle(NODE_2_IDENTITY)));
+        assert_eq!(reader.tx_status(&captured.key).await.unwrap().basis, receipt.basis);
+        assert_eq!(reader.tx_status(&suffix.key).await.unwrap().basis, after.basis);
+        assert_eq!(reader.state().base.as_ref().unwrap().announced, first);
+        assert_eq!(reader.retained_floor(), Some(first));
+    }
+}
+
+#[tokio::test]
+async fn a_crash_between_the_announcement_and_the_trim_leaves_the_checkpoint_for_the_next_writer() {
+    let journal = journals().await;
+    let cluster = Cluster::new();
+    let gate = Arc::new(GateJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
+    let mut writer = cluster.node(1, gate.clone());
+    writer.create().await.unwrap();
+    assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    commit_range(&mut writer, 1..=3, "before").await;
+    gate.block_trim.store(true, Ordering::SeqCst);
+    assert!(writer.checkpoint(Vec::new()).await.is_err());
+    gate.block_trim.store(false, Ordering::SeqCst);
+    drop(writer);
+
+    // The checkpoint is announced and not installed: the floor stays, and every reader replays it.
+    cluster.at(50);
+    let mut reader = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
+    assert_eq!(reader.tick(&live(1)).await.unwrap(), Role::Follower);
+    assert_eq!(reader.retained_floor(), Some(Lsn(1)));
+    assert!(reader.state().records.iter().any(|record| matches!(record, Record::Checkpoint(_))));
+    assert_texts(&mut reader, &[(1, "before"), (3, "before")]).await;
+
+    // A later writer trims through it once its lease lapses and it takes over.
+    cluster.at(120);
+    let mut successor = cluster.node(3, Arc::new(journal.handle(NODE_3_IDENTITY)));
+    assert_eq!(successor.tick(&live(3)).await.unwrap(), Role::Writer(Epoch(2)));
+    successor.checkpoint(Vec::new()).await.unwrap();
+    assert!(successor.retained_floor().unwrap() > Lsn(1));
+    assert_texts(&mut successor, &[(1, "before"), (3, "before")]).await;
+}
+
+#[tokio::test]
+async fn a_follower_rebases_when_the_writer_trims_past_its_applied_prefix() {
+    let journal = journals().await;
+    let cluster = Cluster::new();
+    let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
+    writer.create().await.unwrap();
+    assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    commit_range(&mut writer, 1..=3, "before the trim").await;
+    let mut follower = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
+    assert_eq!(follower.tick(&live(1)).await.unwrap(), Role::Follower);
+    assert_eq!(follower.retained_floor(), Some(Lsn(1)));
+
+    writer.checkpoint(Vec::new()).await.unwrap();
+    let floor = writer.retained_floor().unwrap();
+    assert!(floor > Lsn(1));
+    commit_range(&mut writer, 4..=4, "after the trim").await;
+    cluster.at(50);
+    // The follower's next read is below the floor: it installs the base and applies the suffix.
+    assert_texts(&mut follower, &[(1, "before the trim"), (3, "before the trim"), (4, "after the trim")]).await;
+    assert_eq!(follower.retained_floor(), Some(floor));
+    assert_same_replay(&writer, &follower);
 }
 
 #[tokio::test]

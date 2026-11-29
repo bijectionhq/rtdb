@@ -398,14 +398,6 @@ impl Authority {
         Timestamp((self.clock)().0.saturating_add(self.drift_micros))
     }
 
-    fn limit(&self) -> usize {
-        if self.stream.batch.is_some() {
-            CAPACITY
-        } else {
-            1
-        }
-    }
-
     /// Returns the clock bound after the append and the digest of the last
     /// record's bytes.
     pub(super) async fn append(
@@ -440,7 +432,7 @@ impl Authority {
         let tail = Sha256::digest(&records.last().expect("nonempty append group").1).into();
         let appended = self
             .stream
-            .append_group(self.lease.epoch, records)
+            .append(self.lease.epoch, records)
             .await
             .map_err(AttemptError::Journal)?;
         let upper = self.upper();
@@ -661,7 +653,7 @@ async fn burst(
         let mut writes = Vec::new();
         let mut waiters = Vec::new();
         let mut position = front.write.at;
-        while writes.len() < authority.limit()
+        while writes.len() < CAPACITY
             && staged.front().is_some_and(|next| next.write.at == position)
         {
             let Staged {
@@ -789,8 +781,7 @@ fn fill(
 }
 
 async fn stage_batch(database: &mut MultiDatabase, staged: &mut VecDeque<Staged>, queued: Vec<Work>) {
-    if database.stream.batch.is_some()
-        && queued.len() > 1
+    if queued.len() > 1
         && queued
             .iter()
             .all(|work| work.scope.is_none() && !work.timed())
@@ -1428,6 +1419,9 @@ impl MultiDatabase {
         }).await
     }
 
+    /// Announces a checkpoint. P0 shim: removed by P3 and P8. An immutable
+    /// consensus stream installs it atomically with the trim; every other
+    /// stream announces it as a record and trims in `finish_checkpoint`.
     pub(super) async fn commit_checkpoint(
         &mut self,
         lease: Lease,

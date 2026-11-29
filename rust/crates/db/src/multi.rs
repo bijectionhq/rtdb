@@ -201,9 +201,6 @@ impl MultiDatabase {
     }
 
     pub fn with_activation_scope(mut self, scope: crate::ActivationScope) -> Result<Self> {
-        if !self.stream.immutable_history() {
-            return Err(crate::commissioning::scope_mismatch());
-        }
         self.stream.activation_scope = Some(scope);
         Ok(self)
     }
@@ -253,6 +250,8 @@ impl MultiDatabase {
         self.token_keys.destroy_retired(self.stream.kms.as_ref(), generation).await
     }
 
+    /// P0 shim: removed by P3 and P8. Opens the database on the writer session
+    /// of an immutable consensus stream, which activation still uses.
     pub fn with_immutable_journal(mut self) -> Self {
         self.stream = self.stream.with_immutable_history();
         self
@@ -1090,7 +1089,7 @@ impl MultiDatabase {
         let bytes = self.stream.encode(at, &entry).await?;
         let tail = Sha256::digest(&bytes).into();
         self.require_authority(lease)?;
-        match self.stream.append(lease.epoch, at, bytes).await {
+        match self.stream.append(lease.epoch, vec![(at, bytes)]).await {
             Ok(lsn) if lsn == at => {}
             Ok(_) => {
                 self.writer = None;

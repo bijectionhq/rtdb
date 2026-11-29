@@ -241,7 +241,7 @@ impl MultiRuntime {
             match stream_journal {
                 Some(stream) => {
                     let (backend, lock) = stream.open(&journal_path).await?;
-                    (backend.journal, Some(backend.batch), Some(lock), backend.authenticated, backend.streams)
+                    (backend.journal, backend.batch, Some(lock), backend.authenticated, backend.streams)
                 }
                 None => {
                     let journal = FileJournal::open(journal_path, Limits::default()).map_err(io_error)?;
@@ -375,7 +375,7 @@ impl MultiRuntime {
             )
             .await?;
         let backends = Backends {
-            batch: follower.is_none().then_some(batch),
+            batch: batch.filter(|_| follower.is_none()),
             authenticated: None,
             streams,
             journal,
@@ -1829,7 +1829,8 @@ fn retryable(error: &Anomaly) -> bool {
 
 struct JournalBackend {
     journal: Arc<dyn Journal>,
-    batch: Arc<dyn JournalBatchAppender>,
+    /// Timed originals. The writer-driven journal has none until P9.
+    batch: Option<Arc<dyn JournalBatchAppender>>,
     /// P0 shim: removed by P3 and P8. The consensus journal itself, for
     /// authenticated streams.
     authenticated: Option<Arc<ConsensusJournal>>,
@@ -1884,62 +1885,12 @@ impl Streams {
 /// find them.
 async fn connect_bound(binding: &JournalFile) -> Result<JournalBackend> {
     let (journal, root) = root_stream::connect_binding(binding).await?;
-    // P0 shim: removed by P6. The database still speaks the consensus-era
-    // trait; its streams are the bound ones, so it only confirms they exist.
-    let journal = Arc::new(BoundJournal(legacy_journal::ContractAsLegacy::bound((*journal).clone())));
-    Ok(JournalBackend { journal: journal.clone(), batch: journal, authenticated: None, streams: Streams::Bound(root) })
-}
-
-/// P0 shim: removed by P6. The writer-driven journal behind the consensus-era
-/// trait, with the batch append a group commit needs. Timed originals return as
-/// history inclusions (P9) and are not offered here.
-struct BoundJournal(legacy_journal::ContractAsLegacy<rtdb_stream_journal::StreamJournal>);
-
-impl Journal for BoundJournal {
-    fn create(&self, stream: StreamId) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<()>> {
-        self.0.create(stream)
-    }
-
-    fn seal(&self, stream: StreamId, epoch: legacy_journal::Epoch) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<legacy_journal::Lsn>> {
-        self.0.seal(stream, epoch)
-    }
-
-    fn append(
-        &self, stream: StreamId, epoch: legacy_journal::Epoch, at: legacy_journal::Lsn, payload: bytes::Bytes,
-    ) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<legacy_journal::Lsn>> {
-        self.0.append(stream, epoch, at, payload)
-    }
-
-    fn read(
-        &self, stream: StreamId, from: legacy_journal::Lsn, max: usize, wait: Duration,
-    ) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<legacy_journal::Page>> {
-        self.0.read(stream, from, max, wait)
-    }
-
-    fn head(&self, stream: StreamId) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<legacy_journal::Lsn>> {
-        self.0.head(stream)
-    }
-
-    fn trim(
-        &self, stream: StreamId, epoch: legacy_journal::Epoch, through: legacy_journal::Lsn,
-    ) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<()>> {
-        self.0.trim(stream, epoch, through)
-    }
-
-    fn delete(&self, stream: StreamId) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<()>> {
-        self.0.delete(stream)
-    }
-}
-
-impl JournalBatchAppender for BoundJournal {
-    fn append_batch(
-        &self,
-        stream: StreamId,
-        epoch: legacy_journal::Epoch,
-        records: Vec<(legacy_journal::Lsn, bytes::Bytes)>,
-    ) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<legacy_journal::Lsn>> {
-        self.0.append_batch(stream, epoch, records)
-    }
+    // P0 shim: removed by P11, with the consensus-era trait. The
+    // database still speaks the consensus-era trait; its streams are the bound
+    // ones, so `create` only confirms they exist. Timed originals return as
+    // history inclusions (P9) and are not offered here.
+    let journal = Arc::new(legacy_journal::ContractAsLegacy::bound((*journal).clone()));
+    Ok(JournalBackend { journal, batch: None, authenticated: None, streams: Streams::Bound(root) })
 }
 
 /// P0 shim: removed by P3 and P8. Opens the keeper-hosted consensus streams
@@ -1953,27 +1904,17 @@ fn connect_consensus_journal(url: &str, credentials: &Credentials) -> Result<Jou
     let journal = Arc::new(journal);
     Ok(JournalBackend {
         journal: journal.clone(),
-        batch: Arc::new(ConsensusJournalBatch(journal.clone())),
+        batch: Some(Arc::new(ConsensusJournalBatch(journal.clone()))),
         authenticated: Some(journal),
         streams: Streams::Named,
     })
 }
 
-/// P0 shim: removed by P3 and P8. Consensus streams commit groups as keeper
-/// batches and, on a journal built with keeper trust, prove timed originals
-/// for funded appends.
+/// P0 shim: removed by P3 and P8. On a consensus journal built with keeper
+/// trust, proves timed originals for funded appends.
 struct ConsensusJournalBatch(Arc<ConsensusJournal>);
 
 impl JournalBatchAppender for ConsensusJournalBatch {
-    fn append_batch(
-        &self,
-        stream: StreamId,
-        epoch: legacy_journal::Epoch,
-        records: Vec<(legacy_journal::Lsn, bytes::Bytes)>,
-    ) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<legacy_journal::Lsn>> {
-        Box::pin(self.0.append_batch(stream, epoch, records))
-    }
-
     fn maximum_timed_original_bytes(&self) -> Option<usize> {
         self.0.maximum_timed_original_bytes()
     }
