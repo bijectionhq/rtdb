@@ -75,6 +75,45 @@ class RelationTest {
         }
     }
 
+    @OptIn(InternalApi::class)
+    @Test
+    fun `bound struct cells copy matching rows and keep null fields omitted`() {
+        val structType = VectorType.structOf("at" to VectorType.I64, "by" to maybe(VectorType.UTF8))
+        val types = mapOf("meta" to maybe(structType))
+
+        Relation(allocator, types).use { dst ->
+            allocator.newChildAllocator("struct-bindings", 0, Long.MAX_VALUE).use { sourceAllocator ->
+                Vector.open(sourceAllocator, "meta", maybe(structType)).use { src ->
+                    src.writeObject(mapOf("at" to -3L, "by" to "é"))
+                    src.writeObject(null)
+                    src.writeObject(mapOf("at" to 4L))
+
+                    for (idx in 0..2) {
+                        dst["meta"].writeTableCell(src, idx)
+                        dst.endRow()
+                    }
+                }
+            }
+
+            assertEquals(types["meta"], dst["meta"].type)
+            assertEquals(listOf(mapOf("at" to -3L, "by" to "é"), null, mapOf("at" to 4L)), dst["meta"].asList)
+        }
+    }
+
+    @OptIn(InternalApi::class)
+    @Test
+    fun `struct cells with different child fields keep the object path`() {
+        Vector.open(allocator, "meta", VectorType.structOf("at" to VectorType.I64)).use { src ->
+            src.writeObject(mapOf("at" to 5L))
+
+            Relation(allocator, mapOf("meta" to VectorType.structOf("at" to VectorType.UTF8))).use { dst ->
+                dst["meta"].writeTableCell(src, 0)
+                dst.endRow()
+                assertEquals(listOf(mapOf("at" to 5L)), dst["meta"].asList)
+            }
+        }
+    }
+
     @Test
     fun `record list preflight leaves mismatched children available for promotion`() {
         val types = linkedMapOf("before" to VectorType.I64, "items" to listTypeOf(VectorType.I64))

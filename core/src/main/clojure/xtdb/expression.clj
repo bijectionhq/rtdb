@@ -2893,6 +2893,7 @@
                           (if (or utf8-output?
                                   (= arrow-type #xt.arrow/type :uuid)
                                   (= arrow-type #xt.arrow/type :list)
+                                  (= arrow-type #xt.arrow/type :struct)
                                   (= arrow-type #xt.arrow/type [:date :day])
                                   (instance? ArrowType$Timestamp arrow-type)
                                   (instance? ArrowType$Duration arrow-type))

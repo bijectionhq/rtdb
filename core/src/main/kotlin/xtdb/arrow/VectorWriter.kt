@@ -169,6 +169,10 @@ internal fun VectorWriter.scalarObjectTarget(src: VectorReader, idx: Int): Vecto
 }
 
 internal fun VectorWriter.tableCellObjectTarget(src: VectorReader, idx: Int): VectorWriter? {
+    if (src.arrowType == STRUCT) {
+        val source = VectorReader.unwrapRenamed(src) as? StructVector ?: return null
+        return takeIf { it is StructVector && source.canCopyObjectValueTo(it, idx) }
+    }
     if (src.arrowType != LIST) return scalarObjectTarget(src, idx)
     if (unwrapCellSource(src) !is ListVector) return null
 

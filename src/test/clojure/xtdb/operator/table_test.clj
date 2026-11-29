@@ -214,6 +214,18 @@
                         {:args {:values [1 nil -2], :n 5, :record {:xs [nil 9]}}
                          :with-types? true}))))
 
+(t/deftest values-struct-cells-copy-matching-rows-and-omit-null-fields
+  (t/is (= [{:meta {:at 6, :by "y"}} {:meta {:at 2, :by "z"}}]
+           (tu/query-ra '[:table {:rows [{:meta {:at (+ ?n 1), :by "y"}}
+                                        {:meta ?meta}]}]
+                        {:args {:n 5, :meta {:at 2, :by "z"}}})))
+
+  (t/is (= [{:meta {:at 4}} {} {}]
+           (tu/query-ra '[:table {:rows [{:meta {:at 4, :by ?absent}}
+                                        {:meta ?none}
+                                        {}]}]
+                        {:args {:absent nil, :none nil}}))))
+
 (t/deftest values-and-records-preserve-bound-uuid-and-date-day-types
   (let [id #uuid "fedcba98-7654-3210-8123-456789abcdef"
         first-day (LocalDate/ofEpochDay Integer/MIN_VALUE)
