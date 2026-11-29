@@ -2020,16 +2020,22 @@ impl Evaluation<'_> {
             let Some(value) = self.vector(value, Some(taken.as_slice()))? else { return Ok(None) };
             computed.push(value);
         }
+        self.interleaved(&computed, &cells)
+    }
+
+    /// The vector each row of which `cells` picks from `computed`, as `(vector, row)`, where every non-null vector is
+    /// of one type.
+    fn interleaved(&self, computed: &[Charged], cells: &[(usize, usize)]) -> Result<Option<Charged>> {
         let mut typed = computed.iter().map(|value| &value.vector).filter(|value| !matches!(value, Vector::Null));
         let Some(first) = typed.next() else { return Ok(Some(Charged::shared(Vector::Null))) };
         let Some(scalar) = first.scalar() else { return Ok(None) };
         if typed.any(|value| value.scalar().as_ref() != Some(&scalar)) { return Ok(None); }
         let Some(template) = first.array() else { return Ok(None) };
-        let nulls = new_null_array(template.data_type(), len);
+        let nulls = new_null_array(template.data_type(), self.len);
         let _nulls = self.memory.reserve(nulls.get_array_memory_size())?;
         let arrays = computed.iter().map(|value| value.vector.array()).collect::<Vec<_>>();
         let sources: Vec<&dyn Array> = arrays.iter().map(|array| array.as_deref().unwrap_or(nulls.as_ref())).collect();
-        let chosen = super::interleave(&sources, &cells)?;
+        let chosen = super::interleave(&sources, cells)?;
         self.built(Vector::of(chosen.as_ref(), &scalar))
     }
 }
