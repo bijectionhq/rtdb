@@ -17,7 +17,7 @@ pub use stream_logkeeper::stream::transport::Credentials;
 pub mod history;
 pub use history::{
     AuthenticatedCut, HistoryArchive, HistoryInclusion, InvalidProof, JournalBinding, JournalId,
-    JournalTrustAnchor, Timing, VerifiedLeaf,
+    JournalTrustAnchor, KeeperRef, Survivor, Timing, VerifiedLeaf,
 };
 
 /// The URL scheme that selects keeper-hosted consensus streams. The rest of

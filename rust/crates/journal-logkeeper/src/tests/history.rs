@@ -34,6 +34,22 @@ async fn stream_with(
     stream
 }
 
+/// Waits until `keepers` keepers serve a stored certified cut at `size`.
+async fn certified(journal: &StreamJournal, stream: StreamId, keepers: usize, size: u64) {
+    for _ in 0..400 {
+        if let Ok(survivors) = journal.survivors(stream).await
+            && survivors.len() >= keepers
+            && survivors
+                .iter()
+                .all(|survivor| survivor.cut.end() == Lsn(size))
+        {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("the keepers never stored a certified head at {size}");
+}
+
 fn anchor_of(cluster: &Cluster) -> JournalTrustAnchor {
     JournalTrustAnchor(cluster.anchor().clone())
 }
@@ -280,6 +296,86 @@ async fn a_timed_original_returns_its_inclusion() {
         leaf
     );
     assert_eq!(inclusion.verify(&foreign_of(&cluster)), Err(InvalidProof));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_survivor_serves_its_certified_cut_after_two_keepers_are_lost() {
+    let mut cluster = cluster(Options::new([APP])).await;
+    let journal = journal(&cluster, APP);
+    let anchor = anchor_of(&cluster);
+    let stream = stream_with(&cluster, &journal, 1, 3).await;
+    certified(&journal, stream, 3, 3).await;
+    assert_eq!(cluster.uncertified_tail(stream, 2).await.unwrap(), Lsn(5));
+    let keepers = cluster.keepers();
+    cluster.lose(&keepers[1..]).await.unwrap();
+
+    let survivors = journal.survivors(stream).await.unwrap();
+    assert_eq!(survivors.len(), 1);
+    let survivor = &survivors[0];
+    assert_eq!(survivor.keeper.keeper(), keepers[0]);
+    survivor.cut.verify(&anchor).unwrap();
+    assert_eq!(survivor.cut.stream(), stream);
+    assert_eq!(
+        survivor.cut.end(),
+        Lsn(3),
+        "the tail after it stayed uncertified"
+    );
+
+    // Salvage never reads past the cut, and its archive verifies offline.
+    let page = journal
+        .salvage_read(stream, survivor.keeper, Lsn(1), 10)
+        .await
+        .unwrap();
+    assert_eq!(page.head, Lsn(3));
+    assert_eq!(
+        page.records,
+        (1..=3).map(|at| (Lsn(at), record(at))).collect::<Vec<_>>()
+    );
+    let archive = journal
+        .salvage_archive(stream, survivor.keeper)
+        .await
+        .unwrap();
+    archive.verify(&anchor).unwrap();
+    assert!(archive.cut().same_prefix(&survivor.cut));
+    for (at, payload) in page.records {
+        let leaf = archive.inclusion(at).unwrap().verify(&anchor).unwrap();
+        assert_eq!(
+            leaf.payload_sha256,
+            <[u8; 32]>::from(Sha256::digest(payload))
+        );
+    }
+
+    // A foreign anchor refuses all of it.
+    let foreign = foreign_of(&cluster);
+    assert_eq!(survivor.cut.verify(&foreign), Err(InvalidProof));
+    assert_eq!(archive.verify(&foreign), Err(InvalidProof));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_forged_certified_head_is_refused() {
+    let mut cluster = cluster(Options::new([APP])).await;
+    let journal = journal(&cluster, APP);
+    let stream = stream_with(&cluster, &journal, 1, 3).await;
+    certified(&journal, stream, 3, 3).await;
+    let keepers = cluster.keepers();
+    cluster.lose(&keepers[1..]).await.unwrap();
+    let survivor = journal.survivors(stream).await.unwrap().remove(0);
+    cluster
+        .forge_certified_head(keepers[0], stream)
+        .await
+        .unwrap();
+
+    assert_eq!(journal.survivors(stream).await.unwrap(), vec![]);
+    assert_eq!(
+        journal.salvage_archive(stream, survivor.keeper).await,
+        Err(JournalError::Corrupted)
+    );
+    assert_eq!(
+        journal
+            .salvage_read(stream, survivor.keeper, Lsn(1), 10)
+            .await,
+        Err(JournalError::Corrupted)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

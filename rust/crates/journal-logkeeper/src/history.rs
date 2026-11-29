@@ -23,7 +23,7 @@ use crate::StreamJournal;
 
 /// A timed original's evidence: the receiver's cutoff and certificate, and the
 /// staging keepers' signed durability bound.
-pub use journal_history::Timing;
+pub use journal_history::{KeeperRef, Timing};
 pub use stream_logkeeper::stream::timed::TimedOriginal;
 
 /// Where a journal is and who it trusts: the RTDB journal binding file.
@@ -190,6 +190,14 @@ impl HistoryArchive {
     }
 }
 
+/// A keeper holding a stream, with the certified head it stored. It needs no
+/// quorum to serve it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Survivor {
+    pub keeper: KeeperRef,
+    pub cut: AuthenticatedCut,
+}
+
 impl StreamJournal {
     /// A verified cut of `stream` at exactly `size`, once some certified head
     /// covers it.
@@ -213,6 +221,44 @@ impl StreamJournal {
     /// A verified archive of every leaf of `stream` through `size`.
     pub async fn archive(&self, stream: StreamId, size: Lsn) -> Result<HistoryArchive> {
         self.writer.archive(stream, size).await.map(HistoryArchive)
+    }
+
+    /// Every keeper holding `stream` with a stored certified head that
+    /// verifies, highest cut first. It needs no quorum.
+    pub async fn survivors(&self, stream: StreamId) -> Result<Vec<Survivor>> {
+        Ok(self
+            .writer
+            .survivors(stream)
+            .await?
+            .into_iter()
+            .map(|survivor| Survivor {
+                keeper: survivor.keeper,
+                cut: AuthenticatedCut(survivor.cut),
+            })
+            .collect())
+    }
+
+    /// Records from one survivor, never past its certified cut.
+    pub async fn salvage_read(
+        &self,
+        stream: StreamId,
+        keeper: KeeperRef,
+        from: Lsn,
+        max: usize,
+    ) -> Result<Page> {
+        self.writer.salvage_read(stream, keeper, from, max).await
+    }
+
+    /// Every leaf through one survivor's certified cut, verifiable offline.
+    pub async fn salvage_archive(
+        &self,
+        stream: StreamId,
+        keeper: KeeperRef,
+    ) -> Result<HistoryArchive> {
+        self.writer
+            .salvage_archive(stream, keeper)
+            .await
+            .map(HistoryArchive)
     }
 
     /// Appends the timed original `original` under the caller's sealed epoch
