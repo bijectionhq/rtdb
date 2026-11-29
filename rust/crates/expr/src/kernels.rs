@@ -8,7 +8,7 @@
 use std::cmp::Ordering;
 
 use arrow_array::{Array, BooleanArray, Float64Array, Int32Array, Int64Array, PrimitiveArray, StringArray, TimestampMicrosecondArray,
-    builder::StringBuilder, types::{ArrowPrimitiveType, Float64Type, Int32Type, Int64Type}};
+    builder::StringBuilder, types::{ArrowPrimitiveType, Float64Type, Int32Type, Int64Type, TimestampMicrosecondType}};
 use rtdb_plan::{BinaryOp, CastTarget};
 use rtdb_types::{LogicalType, Result, ScalarType, Value};
 
@@ -246,6 +246,12 @@ impl Comparable for Int64Type {
     fn order(left: i64, right: i64) -> Ordering { left.cmp(&right) }
 }
 
+/// Microsecond timestamps of one zone label, which the scalar calls compare as their ticks.
+impl Comparable for TimestampMicrosecondType {
+    fn equal(left: i64, right: i64) -> bool { left == right }
+    fn order(left: i64, right: i64) -> Ordering { left.cmp(&right) }
+}
+
 impl Comparable for Float64Type {
     fn equal(left: f64, right: f64) -> bool { left == right }
     fn order(left: f64, right: f64) -> Ordering {
@@ -282,6 +288,37 @@ pub fn extremum<T: Comparable>(arguments: &[&PrimitiveArray<T>], greatest: bool,
         }
         best
     }).collect()
+}
+
+/// NULLIF over text, which the scalar call compares byte for byte; `right` of `None` is null at every row.
+pub fn nullif_texts(left: &StringArray, right: Option<&StringArray>, selection: Selection<'_>) -> StringArray {
+    (0..left.len()).map(|row| {
+        if left.is_null(row) || !reads(selection, row) { return None; }
+        let value = left.value(row);
+        match right {
+            Some(right) if right.is_valid(row) && value.as_bytes() == right.value(row).as_bytes() => None,
+            _ => Some(value),
+        }
+    }).collect()
+}
+
+/// GREATEST, or LEAST where not `greatest`, over text ordered byte for byte, as `extremum` keeps the last of equal
+/// cells; `None` where the result would pass `i32::MAX` bytes.
+pub fn extremum_texts(arguments: &[&StringArray], greatest: bool, selection: Selection<'_>) -> Option<StringArray> {
+    let kept = if greatest { Ordering::Greater } else { Ordering::Less };
+    let len = arguments.first().map_or(0, |values| values.len());
+    let mut texts = TextColumn::new(len);
+    'rows: for row in 0..len {
+        if !reads(selection, row) { texts.null(); continue; }
+        let mut best: Option<&str> = None;
+        for values in arguments {
+            if values.is_null(row) { texts.null(); continue 'rows; }
+            let next = values.value(row);
+            best = Some(match best { Some(best) if best.as_bytes().cmp(next.as_bytes()) == kept => best, _ => next });
+        }
+        match best { Some(best) => texts.push(best)?, None => texts.null() }
+    }
+    Some(texts.finish())
 }
 
 /// UPPER or LOWER over text, under the process default locale's case rules.

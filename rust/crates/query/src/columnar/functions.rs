@@ -645,7 +645,8 @@ pub(crate) fn bound_lowerable(expr: &Expr) -> bool { lowerable_at(expr, true) }
 fn lowerable_at(expr: &Expr, bound: bool) -> bool {
     stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
         let lower = |expr: &Expr| lowerable_at(expr, bound);
-        let numeric = |ty: &LogicalType| matches!(plain_scalar(ty), Some(ScalarType::I32 | ScalarType::I64 | ScalarType::F64));
+        let compared = |ty: &LogicalType| matches!(plain_scalar(ty), Some(ScalarType::I32 | ScalarType::I64 | ScalarType::F64 | ScalarType::Utf8
+            | ScalarType::Timestamp { unit: TimeUnit::Microsecond, .. }));
         match expr {
             Expr::Parameter { .. } if bound => true,
             Expr::Column { .. } | Expr::Parameter { .. } | Expr::Literal(_) => plain_leaf(&expr.data_type()),
@@ -664,13 +665,18 @@ fn lowerable_at(expr: &Expr, bound: bool) -> bool {
                 }
                 (Some(Function::Upper | Function::Lower | Function::Length | Function::Abs), [arg]) => lower(arg),
                 (Some(Function::Mod), [left, right]) => lower(left) && lower(right),
-                (Some(Function::Nullif), [left, right]) if numeric(return_type) => lower(left) && lower(right),
-                (Some(Function::Greatest | Function::Least), arguments) if arguments.len() >= 2 && numeric(return_type) => arguments.iter().all(lower),
+                (Some(Function::Nullif), [left, right]) if compared(return_type) => lower(left) && lower(right),
+                (Some(Function::Greatest | Function::Least), arguments) if arguments.len() >= 2 && compared(return_type) => arguments.iter().all(lower),
                 _ => false,
             },
             _ => false,
         }
     })
+}
+
+/// Whether NULLIF, GREATEST and LEAST compare cells of this type here.
+fn comparable(ty: &VectorType) -> bool {
+    matches!(ty, VectorType::I32 | VectorType::I64 | VectorType::F64 | VectorType::Text | VectorType::Micros(_))
 }
 
 /// Whether a strict node's deferred single-leg arguments all settle before any null or nullable argument, so masking
@@ -891,7 +897,7 @@ impl Node {
                 (Function::Mod, [left, right]) => Self::bind_arithmetic(BinaryOp::Modulo, left, right, &declared, &result_ty, schema, params)?,
                 (Function::Nullif, [left, right]) => {
                     let (left, l_ty) = Self::bind_vector(left, schema, params)?;
-                    if !matches!(l_ty, VectorType::I32 | VectorType::I64 | VectorType::F64) || result_ty != l_ty { return None; }
+                    if !comparable(&l_ty) || result_ty != l_ty { return None; }
                     // The row evaluator compares an integer with a double as `integer as f64`, and integers of any widths
                     // exactly, so no int4 cell equals a bigint literal outside int4.
                     let coerced = match (&l_ty, right) {
@@ -905,7 +911,7 @@ impl Node {
                     (Kind::Nullif { left: Box::new(left), right: Box::new(right) }, l_ty)
                 }
                 (function @ (Function::Greatest | Function::Least), arguments) if arguments.len() >= 2 => {
-                    if !matches!(result_ty, VectorType::I32 | VectorType::I64 | VectorType::F64) { return None; }
+                    if !comparable(&result_ty) { return None; }
                     let arguments = arguments.iter().map(|argument| {
                         let (node, ty) = Self::bind_vector(argument, schema, params)?;
                         (ty == result_ty).then_some(node)
@@ -2001,6 +2007,11 @@ impl Evaluation<'_> {
             (Vector::I64(left), Vector::I64(right)) => Vector::I64(kernels::nullif(left, Some(right), selection)),
             (Vector::F64(left), Vector::Null) => Vector::F64(kernels::nullif(left, None, selection)),
             (Vector::F64(left), Vector::F64(right)) => Vector::F64(kernels::nullif(left, Some(right), selection)),
+            (Vector::Micros(left, zone), Vector::Null) => Vector::Micros(kernels::nullif(left, None, selection), zone.clone()),
+            (Vector::Micros(left, zone), Vector::Micros(right, right_zone)) if zone == right_zone =>
+                Vector::Micros(kernels::nullif(left, Some(right), selection), zone.clone()),
+            (Vector::Text(left), Vector::Null) => Vector::Text(kernels::nullif_texts(left, None, selection)),
+            (Vector::Text(left), Vector::Text(right)) => Vector::Text(kernels::nullif_texts(left, Some(right), selection)),
             _ => return Ok(None),
         };
         self.built(Some(vector))
@@ -2031,6 +2042,15 @@ impl Evaluation<'_> {
                 .map(|arrays| Vector::I64(kernels::extremum(&arrays, greatest, open))),
             Some(Vector::F64(_)) => same(&computed, |vector| match vector { Vector::F64(values) => Some(values), _ => None })
                 .map(|arrays| Vector::F64(kernels::extremum(&arrays, greatest, open))),
+            Some(Vector::Micros(_, zone)) => same(&computed, |vector| match vector { Vector::Micros(values, other) if other == zone => Some(values), _ => None })
+                .map(|arrays| Vector::Micros(kernels::extremum(&arrays, greatest, open), zone.clone())),
+            Some(Vector::Text(_)) => {
+                let arrays: Option<Vec<&StringArray>> = computed.iter().map(|value| match &value.vector { Vector::Text(values) => Some(values), _ => None }).collect();
+                match arrays {
+                    Some(arrays) => kernels::extremum_texts(&arrays, greatest, open).map(Vector::Text),
+                    None => None,
+                }
+            }
             _ => None,
         };
         self.built(vector)
@@ -3298,7 +3318,7 @@ mod tests {
         for expr in [nullif(&a, c.clone()), nullif(&x, a.clone()), nullif(&a, Expr::Literal(Value::Null))] {
             assert!(Projection::bind(&expr, &schema).is_none(), "{expr:?} stays on the row path");
         }
-        assert!(!lowerable(&nullif(&column(3), column(3))), "a text NULLIF keeps its row plan");
+        assert!(lowerable(&nullif(&column(3), column(3))), "a text NULLIF is lowerable");
     }
 
     #[test]
@@ -3589,6 +3609,59 @@ mod tests {
         for expr in &computed {
             assert_eq!(plain_scalar(&expr.data_type()), Some(&ScalarType::F64), "{expr:?}");
             agrees_with_the_evaluator(expr, &schema, &batch, &memory);
+        }
+    }
+
+    #[test]
+    fn text_and_timestamp_nullif_greatest_and_least_agree_with_the_evaluator() {
+        let memory = MemoryBudget::new(1 << 20);
+        let typed = |id: u32, scalar: ScalarType| Field { id: ColumnId(id), name: format!("n{id}"), data_type: LogicalType::Scalar(scalar).maybe(), ..field(0) };
+        let micros = |timezone: Option<&str>| ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: timezone.map(str::to_owned) };
+        let (s, t) = (typed(0, ScalarType::Utf8), typed(1, ScalarType::Utf8));
+        let (p, q, r) = (typed(2, micros(UTC)), typed(3, micros(UTC)), typed(4, micros(None)));
+        let (schema, batch) = arrow_batch(vec![
+            (s.clone(), Arc::new(StringArray::from(vec![Some(""), None, Some("é"), Some("abc"), Some("Z"), Some("ß"), Some(""), Some("😀")])) as ArrayRef),
+            (t.clone(), Arc::new(StringArray::from(vec![Some(""), Some("x"), Some("e"), Some("abd"), Some("a"), Some("ß"), None, Some("\u{FFFD}")])) as ArrayRef),
+            (p.clone(), Arc::new(TimestampMicrosecondArray::from(vec![Some(1_000), None, Some(5), Some(-7), Some(5), Some(0), Some(3), Some(9)]).with_timezone("UTC")) as ArrayRef),
+            (q.clone(), Arc::new(TimestampMicrosecondArray::from(vec![Some(1_000), Some(4), Some(6), Some(-7), None, Some(-1), Some(3), Some(2)]).with_timezone("UTC")) as ArrayRef),
+            (r.clone(), Arc::new(TimestampMicrosecondArray::from(vec![Some(1), Some(2), None, Some(3), Some(4), Some(5), Some(6), Some(7)])) as ArrayRef),
+        ], &memory);
+        let (s, t, p, q, r) = (s.expression(), t.expression(), p.expression(), q.expression(), r.expression());
+        let text = |text: &str| Expr::Literal(Value::Utf8(text.into()));
+        let instant = |value: i64, timezone: Option<&str>| Expr::Literal(Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: timezone.map(str::to_owned) });
+        let texts = [
+            call("nullif", vec![s.clone(), text("")]),
+            call("nullif", vec![s.clone(), t.clone()]),
+            call("nullif", vec![t.clone(), s.clone()]),
+            call("greatest", vec![s.clone(), t.clone()]),
+            call("least", vec![s.clone(), t.clone()]),
+            call("greatest", vec![t.clone(), s.clone(), text("m")]),
+            call("least", vec![s.clone(), t.clone(), text("é")]),
+        ];
+        for expr in &texts {
+            assert!(lowerable(expr), "{expr:?} is lowerable");
+            agrees_with_the_evaluator(expr, &schema, &batch, &memory);
+        }
+        for expr in [
+            call("nullif", vec![p.clone(), q.clone()]),
+            call("nullif", vec![q.clone(), p.clone()]),
+            call("nullif", vec![r.clone(), instant(3, None)]),
+            call("greatest", vec![p.clone(), q.clone()]),
+            call("least", vec![p.clone(), q.clone()]),
+            call("greatest", vec![q.clone(), p.clone(), p.clone()]),
+            call("least", vec![p.clone(), instant(4, UTC)]),
+            call("greatest", vec![r.clone(), instant(3, None)]),
+        ] {
+            agrees_with_the_evaluator(&expr, &schema, &batch, &memory);
+        }
+
+        for expr in [
+            call("nullif", vec![p.clone(), text("1970-01-01T00:00:00Z")]),
+            call("nullif", vec![p.clone(), r.clone()]),
+            call("greatest", vec![p.clone(), r.clone()]),
+            call("least", vec![s.clone(), p]),
+        ] {
+            assert!(Projection::bind(&expr, &schema).is_none(), "{expr:?} stays on the row path");
         }
     }
 }
