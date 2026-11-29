@@ -164,6 +164,7 @@
 -- A native STRUCT with an exact UTF-8 REVERSE child can retain that funded result as its child, including an observed all-null child.
 -- A native STRUCT can keep any child the vector expression evaluator computes without error, nulls included, beside its other Arrow children; any other child returns the whole record to row evaluation, which reports the first error in row-then-field order.
 -- Native STR and SQL CONCAT over plain text, signed integer and Boolean operands can combine borrowed spans and per-row integer spellings into funded Arrow text, contributing empty text for each null argument.
+-- Native text concatenation with `||` can combine the same operands when each non-text operand is a fixed text cast, and is null when any operand is null.
 -- A reached empty REPLACE target uses the scalar UTF-16 rules, and a formatted CONCAT argument uses scalar formatting.
 -- Native Binary NULLIF, LEAST, and GREATEST can compare reached plain Binary operands and write the selected span into a funded result.
 -- A null left operand ends NULLIF before it reads the right operand, and a null right operand selects the left operand.

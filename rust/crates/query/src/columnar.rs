@@ -6505,6 +6505,73 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn concatenation_renders_integer_and_boolean_text_casts_into_arrow_as_the_evaluator_does() {
+        let memory = MemoryBudget::new(1 << 20);
+        let schema = Schema::new(vec![
+            field(0, ScalarType::Utf8), field(1, ScalarType::I64), field(2, ScalarType::Bool), field(3, ScalarType::I32),
+        ]).unwrap();
+        let columns: [ArrayRef; 4] = [
+            Arc::new(StringArray::from(vec![Some("a"), None, Some(""), Some("é")])),
+            Arc::new(Int64Array::from(vec![Some(i64::MIN), Some(-7), None, Some(42)])),
+            Arc::new(BooleanArray::from(vec![Some(true), None, Some(false), Some(true)])),
+            Arc::new(Int32Array::from(vec![Some(i32::MIN), Some(0), Some(5), None])),
+        ];
+        let columns = columns.into_iter().zip(schema.fields()).map(|(array, field)| Column::Arrow {
+            array,
+            field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
+            logical: Some(field.data_type.clone()),
+        }).collect();
+        let batch = ColumnBatch::settled(columns, 4, memory.reserve(4096).unwrap()).unwrap();
+        let rows: Vec<Vec<Value>> = (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect()).collect();
+        let [text, int, boolean, narrow] = [0, 1, 2, 3].map(|index| schema.fields()[index].expression());
+        let literal = |text: &str| Expr::Literal(Value::Utf8(text.into()));
+        let cast = |expr| Expr::Cast { expr: Box::new(expr), target: CastTarget::fixed(LogicalType::Scalar(ScalarType::Utf8)) };
+        let concat = |left, right| Expr::binary(BinaryOp::Concat, left, right);
+        let call = |name: &str, args: Vec<Expr>| Expr::Call {
+            name: name.into(), return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(), args,
+        };
+        let sql_concat_part = |expr| Expr::Coalesce(vec![call("str", vec![expr]), literal("")]);
+        let expressions = vec![
+            concat(literal("cpu_"), cast(int.clone())),
+            concat(concat(concat(cast(int.clone()), literal("-")), text.clone()), cast(boolean.clone())),
+            call("concat", vec![
+                sql_concat_part(literal("a")), sql_concat_part(cast(boolean)), sql_concat_part(cast(narrow)),
+            ]),
+            concat(text.clone(), cast(text)),
+            concat(cast(int), Expr::Literal(Value::Null)),
+        ];
+        let mut cursor = record_projection_cursor(batch, schema.clone(), expressions.clone(), &memory);
+        cursor.scalar_fallbacks = Some(0);
+        let page = cursor.next_batch().await.unwrap().unwrap();
+        assert_eq!(cursor.scalar_fallbacks, Some(0));
+        drop(cursor);
+        let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_types::Instant::from(Timestamp(0)), timezone: "UTC",
+            outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
+        for (index, expression) in expressions.iter().enumerate() {
+            for (row, values) in rows.iter().enumerate() {
+                let expected = rtdb_expr::evaluate_projection(expression, &schema, values, &context).unwrap();
+                assert_eq!(page.columns[index].value(row).unwrap(), expected, "{expression:?} on {values:?}");
+            }
+        }
+        let texts = |index: usize| {
+            let Column::Arrow { array, field, .. } = &page.columns[index] else { panic!("Expected packed text"); };
+            let values = array.as_any().downcast_ref::<StringArray>().expect("Expected Arrow text");
+            (field.is_nullable(), values.iter().map(|text| text.map(str::to_owned)).collect::<Vec<_>>())
+        };
+        let min = i64::MIN.to_string();
+        assert_eq!(texts(0), (true, vec![Some(format!("cpu_{min}")), Some("cpu_-7".into()), None, Some("cpu_42".into())]));
+        assert_eq!(texts(1), (true, vec![Some(format!("{min}-atrue")), None, None, Some("42-étrue".into())]));
+        assert_eq!(texts(2), (false, vec![Some(format!("atrue{}", i32::MIN)), Some("a0".into()), Some("afalse5".into()), Some("atrue".into())]));
+        assert_eq!(texts(3), (true, vec![Some("aa".into()), None, Some(String::new()), Some("éé".into())]));
+        let Column::Arrow { array, field, .. } = &page.columns[4] else { panic!("Expected an Arrow Null page"); };
+        assert_eq!((array.data_type(), field.is_nullable()), (&DataType::Null, true));
+        drop(context);
+        drop((page, rows, scope));
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
     async fn text_casts_to_signed_integers_parse_into_arrow_with_observed_nulls() {
         let memory = MemoryBudget::new(1 << 20);
         let input = field(0, ScalarType::Utf8);

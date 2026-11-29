@@ -166,7 +166,7 @@ impl<'a> TextInput<'a> {
     }
 }
 
-fn operand_count(expr: &Expr) -> Option<usize> {
+pub(super) fn operand_count(expr: &Expr) -> Option<usize> {
     stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || match expr {
         Expr::Binary { op: BinaryOp::Concat, left, right } => operand_count(left)?.checked_add(operand_count(right)?),
         _ => Some(1),

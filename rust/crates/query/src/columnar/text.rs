@@ -11,12 +11,13 @@ use rtdb_expr::kernels::{
     identifier_needs_quotes, literal_replace_length, parse_java_integer, text_overlay_edges,
     text_substring, text_trim,
 };
-use rtdb_plan::{CastTarget, Expr, Schema};
+use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema};
 use rtdb_types::{AnomalyKind, ListKind, LogicalType, Result, ScalarType, Value};
 
 use super::{
     Column, ColumnBatch,
     binary::{Input, SignedInput},
+    concat::operand_count,
     observed_scalar_column, owned_projection_bytes, plain_scalar, size_error,
 };
 use crate::{QueryContext, context::Execution};
@@ -67,6 +68,14 @@ impl<'a> TextPart<'a> {
         batch: &'a ColumnBatch,
         execution: &'a Execution,
     ) -> Option<Self> {
+        let mut expr = expr;
+        while let Expr::Cast {
+            expr: source,
+            target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
+        } = expr
+        {
+            expr = source;
+        }
         if let Some(text) = TextInput::bind_text(expr, schema, batch, execution) {
             return Some(Self::Text(text));
         }
@@ -291,6 +300,10 @@ pub(super) fn column(
         Expr::Call { name, args, .. } if name.eq_ignore_ascii_case("concat") => {
             concatenate(args, sql_concat_input, schema, batch, execution)
         }
+        Expr::Binary {
+            op: BinaryOp::Concat,
+            ..
+        } => concat_operator(expr, schema, batch, execution),
         Expr::Coalesce(_) => match sql_concat_input(expr) {
             Some(input) => concatenate(std::slice::from_ref(input), Some, schema, batch, execution),
             None => Ok(None),
@@ -513,6 +526,62 @@ fn concatenate<'a>(
             inputs: &inputs,
             row,
         }))
+    })
+}
+
+/// `||` is null when any operand is, and coerces none, so a non-text part binds only beneath an explicit text cast.
+fn concat_operator<'a>(
+    expr: &'a Expr,
+    schema: &Schema,
+    batch: &'a ColumnBatch,
+    execution: &'a Execution,
+) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
+    let count = operand_count(expr).ok_or_else(size_error)?;
+    let bytes = count
+        .checked_mul(size_of::<TextPart<'_>>())
+        .ok_or_else(size_error)?;
+    let _inputs = execution.context.memory.reserve(bytes)?;
+    let mut inputs = Vec::with_capacity(count);
+    if !bind_concat_operands(expr, schema, batch, execution, &mut inputs) {
+        return Ok(None);
+    }
+    project(batch.len, execution, |row| {
+        for input in &inputs {
+            if input.part(row)?.is_none() {
+                return Some(None);
+            }
+        }
+        Some(Some(Spans::Join {
+            inputs: &inputs,
+            row,
+        }))
+    })
+}
+
+fn bind_concat_operands<'a>(
+    expr: &'a Expr,
+    schema: &Schema,
+    batch: &'a ColumnBatch,
+    execution: &'a Execution,
+    inputs: &mut Vec<TextPart<'a>>,
+) -> bool {
+    stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
+        let input = match expr {
+            Expr::Binary {
+                op: BinaryOp::Concat,
+                left,
+                right,
+            } => {
+                return bind_concat_operands(left, schema, batch, execution, inputs)
+                    && bind_concat_operands(right, schema, batch, execution, inputs);
+            }
+            Expr::Cast {
+                target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
+                ..
+            } => TextPart::bind(expr, schema, batch, execution),
+            _ => TextInput::bind_text(expr, schema, batch, execution).map(TextPart::Text),
+        };
+        input.map(|input| inputs.push(input)).is_some()
     })
 }
 
