@@ -389,6 +389,11 @@ enum Kind {
     Logical { and: bool, left: Box<Node>, right: Box<Node> },
     /// The conditions of the branches; the values of the branches, then the otherwise value.
     Case { conditions: Vec<Node>, values: Vec<Node> },
+    /// NULLIF of two operands of the node's type; `right` is computed only where `left` isn't null.
+    Nullif { left: Box<Node>, right: Box<Node> },
+    /// GREATEST, or LEAST where not `greatest`, of two or more operands of the node's type, each computed only where
+    /// every earlier one isn't null.
+    Extremum { greatest: bool, arguments: Vec<Node> },
 }
 
 impl Kind {
@@ -396,7 +401,7 @@ impl Kind {
     fn arguments(&self) -> Option<Vec<&Node>> {
         Some(match self {
             Self::Column(_) | Self::StructField { .. } | Self::Literal(_) | Self::Parameter(_) | Self::Case { .. } | Self::Length { .. } | Self::Double(..) | Self::Widened(_)
-                | Self::RoundFloatColumn { .. }
+                | Self::RoundFloatColumn { .. } | Self::Nullif { .. } | Self::Extremum { .. }
                 | Self::Compare { .. } | Self::Identical { .. }
                 | Self::IsNull { .. } | Self::Like { .. } | Self::Between { .. } | Self::Logical { .. } => return None,
             Self::Extract { source: argument, .. } | Self::Round { value: argument, .. } | Self::Abs(argument) | Self::TextCase { text: argument, .. }
@@ -634,6 +639,7 @@ pub(crate) fn bound_lowerable(expr: &Expr) -> bool { lowerable_at(expr, true) }
 fn lowerable_at(expr: &Expr, bound: bool) -> bool {
     stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
         let lower = |expr: &Expr| lowerable_at(expr, bound);
+        let numeric = |ty: &LogicalType| matches!(plain_scalar(ty), Some(ScalarType::I32 | ScalarType::I64 | ScalarType::F64));
         match expr {
             Expr::Parameter { .. } if bound => true,
             Expr::Column { .. } | Expr::Parameter { .. } | Expr::Literal(_) => plain_leaf(&expr.data_type()),
@@ -642,12 +648,14 @@ fn lowerable_at(expr: &Expr, bound: bool) -> bool {
             Expr::Unary { op: UnaryOp::Not | UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::Negate, expr } => lower(expr),
             Expr::Cast { expr, target: CastTarget::Fixed(_) } => lower(expr),
             Expr::Case { branches, otherwise } => branches.iter().all(|(condition, value)| lower(condition) && lower(value)) && lower(otherwise),
-            Expr::Call { name, args, .. } => match (Function::resolve(name), args.as_slice()) {
+            Expr::Call { name, args, return_type } => match (Function::resolve(name), args.as_slice()) {
                 (Some(Function::Upper | Function::Lower), [arg]) if bound => {
                     matches!(arg, Expr::Column { .. } | Expr::Parameter { .. } | Expr::Literal(_)) && lower(arg)
                 }
                 (Some(Function::Upper | Function::Lower | Function::Length | Function::Abs), [arg]) => lower(arg),
                 (Some(Function::Mod), [left, right]) => lower(left) && lower(right),
+                (Some(Function::Nullif), [left, right]) if numeric(return_type) => lower(left) && lower(right),
+                (Some(Function::Greatest | Function::Least), arguments) if arguments.len() >= 2 && numeric(return_type) => arguments.iter().all(lower),
                 _ => false,
             },
             _ => false,
@@ -869,6 +877,20 @@ impl Node {
                     (Kind::Substring { text: Box::new(text), position: Box::new(position), length: Some(Box::new(length)) }, ty)
                 }
                 (Function::Mod, [left, right]) => Self::bind_arithmetic(BinaryOp::Modulo, left, right, &declared, &result_ty, schema, params)?,
+                (Function::Nullif, [left, right]) => {
+                    let (left, l_ty) = Self::bind_vector(left, schema, params)?;
+                    let (right, r_ty) = Self::bind_vector(right, schema, params)?;
+                    if !matches!(l_ty, VectorType::I32 | VectorType::I64 | VectorType::F64) || r_ty != l_ty || result_ty != l_ty { return None; }
+                    (Kind::Nullif { left: Box::new(left), right: Box::new(right) }, l_ty)
+                }
+                (function @ (Function::Greatest | Function::Least), arguments) if arguments.len() >= 2 => {
+                    if !matches!(result_ty, VectorType::I32 | VectorType::I64 | VectorType::F64) { return None; }
+                    let arguments = arguments.iter().map(|argument| {
+                        let (node, ty) = Self::bind_vector(argument, schema, params)?;
+                        (ty == result_ty).then_some(node)
+                    }).collect::<Option<Vec<_>>>()?;
+                    (Kind::Extremum { greatest: function == Function::Greatest, arguments }, result_ty.clone())
+                }
                 (function, [value]) => {
                     let function = function.double()?;
                     let (value, kinds) = Self::bind_operand(value, schema, params)?;
@@ -1170,6 +1192,13 @@ impl Node {
                 Kind::Case { conditions, values } => {
                     for child in conditions.iter().chain(values) { bytes = add(bytes, child.retained_bytes()?)?; }
                 }
+                Kind::Nullif { left, right } => {
+                    bytes = add(bytes, left.retained_bytes()?)?;
+                    bytes = add(bytes, right.retained_bytes()?)?;
+                }
+                Kind::Extremum { arguments, .. } => {
+                    for child in arguments { bytes = add(bytes, child.retained_bytes()?)?; }
+                }
             }
             Ok(bytes)
         })
@@ -1191,6 +1220,8 @@ impl Node {
             Kind::Logical { .. } => !self.declared.nullable() || self.infallible(),
             Kind::Between { operand, .. } => operand.infallible() && (!self.declared.nullable() || self.infallible()),
             Kind::Case { conditions, values } => conditions.iter().all(Self::infallible) && values.iter().all(Self::settles),
+            // The row evaluator computes these whole as it prepares them.
+            Kind::Nullif { .. } | Kind::Extremum { .. } => self.infallible(),
             kind => kind.arguments().is_some_and(|arguments| arguments.into_iter().all(Self::prepares)),
         })
     }
@@ -1211,6 +1242,8 @@ impl Node {
             Kind::Like { input, pattern, compiled, .. } =>
                 input.infallible() && (compiled.is_some() || matches!(&pattern.kind, Kind::Literal(Value::Null))),
             Kind::Case { conditions, values } => conditions.iter().chain(values).all(Self::infallible),
+            Kind::Nullif { left, right } => left.infallible() && right.infallible(),
+            Kind::Extremum { arguments, .. } => arguments.iter().all(Self::infallible),
             _ => false,
         })
     }
@@ -1498,6 +1531,8 @@ impl Evaluation<'_> {
                 }
             }
             Kind::Case { conditions, values } => self.case(conditions, values, selection)?,
+            Kind::Nullif { left, right } => self.nullif(left, right, selection)?,
+            Kind::Extremum { greatest, arguments } => self.extremum(*greatest, arguments, selection)?,
             Kind::Compare { .. } | Kind::Identical { .. } | Kind::IsNull { .. } | Kind::Like { .. } | Kind::Between { .. } | Kind::Logical { .. } =>
                 unreachable!("predicates are answered as truths"),
         };
@@ -1847,6 +1882,56 @@ impl Evaluation<'_> {
         };
         let charge = self.memory.reserve(array.get_array_memory_size())?;
         Ok(Some((array, Some(charge))))
+    }
+
+    /// NULLIF, computing `right` only over the selected rows `left` isn't null at, where the row evaluator reaches it.
+    fn nullif(&self, left: &Node, right: &Node, selection: Selection<'_>) -> Result<Option<Charged>> {
+        let len = self.len;
+        let Some(left) = self.vector(left, selection)? else { return Ok(None) };
+        let Some(array) = left.vector.array() else { return Ok(Some(Charged::shared(Vector::Null))) };
+        let _live = self.memory.reserve(len)?;
+        let live: Vec<bool> = (0..len).map(|row| reads(selection, row) && array.is_valid(row)).collect();
+        let Some(right) = self.vector(right, Some(live.as_slice()))? else { return Ok(None) };
+        let vector = match (&left.vector, &right.vector) {
+            (Vector::I32(left), Vector::Null) => Vector::I32(kernels::nullif(left, None, selection)),
+            (Vector::I32(left), Vector::I32(right)) => Vector::I32(kernels::nullif(left, Some(right), selection)),
+            (Vector::I64(left), Vector::Null) => Vector::I64(kernels::nullif(left, None, selection)),
+            (Vector::I64(left), Vector::I64(right)) => Vector::I64(kernels::nullif(left, Some(right), selection)),
+            (Vector::F64(left), Vector::Null) => Vector::F64(kernels::nullif(left, None, selection)),
+            (Vector::F64(left), Vector::F64(right)) => Vector::F64(kernels::nullif(left, Some(right), selection)),
+            _ => return Ok(None),
+        };
+        self.built(Some(vector))
+    }
+
+    /// GREATEST or LEAST, computing each argument only over the selected rows no earlier one is null at, where the row
+    /// evaluator reaches it.
+    fn extremum(&self, greatest: bool, arguments: &[Node], selection: Selection<'_>) -> Result<Option<Charged>> {
+        let len = self.len;
+        let _open = self.memory.reserve(len)?;
+        let mut open: Vec<bool> = (0..len).map(|row| reads(selection, row)).collect();
+        let mut computed = Vec::with_capacity(arguments.len());
+        for argument in arguments {
+            let Some(value) = self.vector(argument, Some(open.as_slice()))? else { return Ok(None) };
+            let Some(array) = value.vector.array() else { return Ok(Some(Charged::shared(Vector::Null))) };
+            for (row, open) in open.iter_mut().enumerate() { *open = *open && array.is_valid(row); }
+            computed.push(value);
+        }
+        fn same<'v, T: ArrowPrimitiveType>(computed: &'v [Charged], array: impl Fn(&'v Vector) -> Option<&'v PrimitiveArray<T>>)
+            -> Option<Vec<&'v PrimitiveArray<T>>> {
+            computed.iter().map(|value| array(&value.vector)).collect()
+        }
+        let open = Some(open.as_slice());
+        let vector = match computed.first().map(|value| &value.vector) {
+            Some(Vector::I32(_)) => same(&computed, |vector| match vector { Vector::I32(values) => Some(values), _ => None })
+                .map(|arrays| Vector::I32(kernels::extremum(&arrays, greatest, open))),
+            Some(Vector::I64(_)) => same(&computed, |vector| match vector { Vector::I64(values) => Some(values), _ => None })
+                .map(|arrays| Vector::I64(kernels::extremum(&arrays, greatest, open))),
+            Some(Vector::F64(_)) => same(&computed, |vector| match vector { Vector::F64(values) => Some(values), _ => None })
+                .map(|arrays| Vector::F64(kernels::extremum(&arrays, greatest, open))),
+            _ => None,
+        };
+        self.built(vector)
     }
 
     /// Each row takes the value of the first branch whose condition holds, as the evaluator's searched CASE does: each
@@ -3017,5 +3102,107 @@ mod tests {
         let expected = rtdb_expr::evaluate(&overflowing, &schema, &[Value::I16(-3), Value::Null, Value::Null], &context).unwrap_err();
         let raised = project(&overflowing, &schema, &batch, &memory).err().expect("an int4 product of a smallint overflows");
         assert_eq!(raised.code, expected.code);
+    }
+
+    /// Nullable I64 columns a, b and e, I32 columns c and d, and F64 columns x and y, as `arrow_batch` lays them out.
+    fn numeric_operands(memory: &Arc<MemoryBudget>) -> (Schema, ColumnBatch, [Expr; 7]) {
+        let typed = |id: u32, scalar: ScalarType| Field { id: ColumnId(id), name: format!("n{id}"), data_type: LogicalType::Scalar(scalar).maybe(), ..field(0) };
+        let fields = [ScalarType::I64, ScalarType::I64, ScalarType::I64, ScalarType::I32, ScalarType::I32, ScalarType::F64, ScalarType::F64]
+            .into_iter().zip(0..).map(|(scalar, id)| typed(id, scalar)).collect::<Vec<_>>();
+        let arrays: [ArrayRef; 7] = [
+            Arc::new(Int64Array::from(vec![Some(5), None, Some(-3), Some(7), Some(i64::MIN), Some(0)])),
+            Arc::new(Int64Array::from(vec![Some(5), Some(0), Some(4), None, Some(i64::MIN), Some(0)])),
+            // Zero only where a is null.
+            Arc::new(Int64Array::from(vec![Some(1), Some(0), Some(2), Some(3), Some(1), Some(1)])),
+            Arc::new(Int32Array::from(vec![Some(1), None, Some(i32::MAX), Some(-2), Some(0), Some(3)])),
+            Arc::new(Int32Array::from(vec![Some(1), Some(9), None, Some(-2), Some(0), Some(i32::MIN)])),
+            Arc::new(Float64Array::from(vec![Some(f64::NAN), Some(-0.0), Some(0.0), None, Some(1.5), Some(f64::NAN)])),
+            Arc::new(Float64Array::from(vec![Some(f64::NAN), Some(0.0), Some(-0.0), Some(2.0), None, Some(1.0)])),
+        ];
+        let expressions = fields.iter().map(Field::expression).collect::<Vec<_>>().try_into().unwrap();
+        let (schema, batch) = arrow_batch(fields.into_iter().zip(arrays).collect(), memory);
+        (schema, batch, expressions)
+    }
+
+    #[test]
+    fn numeric_nullif_agrees_with_the_evaluator_and_reads_its_right_side_only_under_a_valid_left() {
+        let memory = MemoryBudget::new(1 << 20);
+        let (schema, batch, [a, b, e, c, d, x, y]) = numeric_operands(&memory);
+        let nullif = |left: &Expr, right: Expr| call("nullif", vec![left.clone(), right]);
+        let reciprocal = |operand: &Expr| Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), operand.clone());
+        let computed = [
+            nullif(&a, b.clone()),
+            nullif(&b, a.clone()),
+            nullif(&a, Expr::Literal(Value::I64(0))),
+            Expr::binary(BinaryOp::Divide, a.clone(), nullif(&b, Expr::Literal(Value::I64(0)))),
+            nullif(&a, reciprocal(&e)),
+            nullif(&c, d.clone()),
+            nullif(&d, c.clone()),
+            Expr::binary(BinaryOp::Divide, c.clone(), nullif(&d, Expr::Literal(Value::I32(0)))),
+            nullif(&x, y.clone()),
+            nullif(&y, x.clone()),
+            nullif(&x, Expr::Literal(Value::F64(0.0))),
+            Expr::binary(BinaryOp::Divide, x.clone(), nullif(&y, Expr::Literal(Value::F64(-0.0)))),
+        ];
+        for expr in &computed {
+            assert!(lowerable(expr), "{expr:?} is lowerable");
+            agrees_with_the_evaluator(expr, &schema, &batch, &memory);
+        }
+
+        let context = rtdb_expr::EvalContext::default();
+        let unguarded = Expr::binary(BinaryOp::Divide, a.clone(), b.clone());
+        assert!(Projection::bind(&unguarded, &schema).is_some());
+        let values: Vec<Value> = batch.columns.iter().map(|column| column.value(5).unwrap()).collect();
+        let expected = rtdb_expr::evaluate(&unguarded, &schema, &values, &context).unwrap_err();
+        let raised = project(&unguarded, &schema, &batch, &memory).err().expect("an unguarded zero divisor raises");
+        assert_eq!(raised.code, expected.code);
+        let reached = nullif(&b, reciprocal(&e));
+        let values: Vec<Value> = batch.columns.iter().map(|column| column.value(1).unwrap()).collect();
+        let expected = rtdb_expr::evaluate(&reached, &schema, &values, &context).unwrap_err();
+        let raised = project(&reached, &schema, &batch, &memory).err().expect("the right side raises under a valid left");
+        assert_eq!(raised.code, expected.code);
+
+        for expr in [nullif(&a, c.clone()), nullif(&x, a.clone()), nullif(&a, Expr::Literal(Value::Null))] {
+            assert!(Projection::bind(&expr, &schema).is_none(), "{expr:?} stays on the row path");
+        }
+        assert!(!lowerable(&nullif(&column(3), column(3))), "a text NULLIF keeps its row plan");
+    }
+
+    #[test]
+    fn numeric_greatest_and_least_agree_with_the_evaluator_bit_for_bit_and_stop_at_the_first_null() {
+        let memory = MemoryBudget::new(1 << 20);
+        let (schema, batch, [a, b, e, c, d, x, y]) = numeric_operands(&memory);
+        let reciprocal = Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), e.clone());
+        let mut computed = Vec::new();
+        for name in ["greatest", "least"] {
+            computed.extend([
+                call(name, vec![a.clone(), b.clone()]),
+                call(name, vec![b.clone(), a.clone(), Expr::Literal(Value::I64(1))]),
+                call(name, vec![a.clone(), reciprocal.clone()]),
+                call(name, vec![b.clone(), a.clone(), reciprocal.clone()]),
+                call(name, vec![c.clone(), d.clone()]),
+                call(name, vec![d.clone(), c.clone(), Expr::Literal(Value::I32(0))]),
+                call(name, vec![x.clone(), y.clone()]),
+                call(name, vec![y.clone(), x.clone()]),
+                call(name, vec![x.clone(), y.clone(), Expr::Literal(Value::F64(-0.0))]),
+                call(name, vec![Expr::Literal(Value::F64(0.0)), x.clone()]),
+                call(name, vec![Expr::Literal(Value::F64(f64::NAN)), y.clone()]),
+            ]);
+        }
+        for expr in &computed {
+            assert!(lowerable(expr), "{expr:?} is lowerable");
+            agrees_with_the_evaluator(expr, &schema, &batch, &memory);
+        }
+
+        let context = rtdb_expr::EvalContext::default();
+        let reached = call("greatest", vec![b.clone(), Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), b.clone())]);
+        let values: Vec<Value> = batch.columns.iter().map(|column| column.value(1).unwrap()).collect();
+        let expected = rtdb_expr::evaluate(&reached, &schema, &values, &context).unwrap_err();
+        let raised = project(&reached, &schema, &batch, &memory).err().expect("a later operand raises under valid earlier ones");
+        assert_eq!(raised.code, expected.code);
+
+        for expr in [call("greatest", vec![a.clone(), c.clone()]), call("least", vec![x.clone(), a]), call("greatest", vec![c])] {
+            assert!(Projection::bind(&expr, &schema).is_none(), "{expr:?} stays on the row path");
+        }
     }
 }

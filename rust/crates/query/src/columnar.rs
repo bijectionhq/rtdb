@@ -7101,6 +7101,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn nullif_greatest_and_least_of_fixed_results_write_fixed_columns() {
+        let memory = MemoryBudget::new(1 << 22);
+        let len = 256;
+        let length = Expr::Call {
+            name: "length".into(),
+            args: vec![Expr::Coalesce(vec![Expr::Literal(Value::Null), Expr::Literal(Value::Utf8("é😀".into()))])],
+            return_type: LogicalType::Scalar(ScalarType::I32),
+        };
+        let call = |name: &str, args: Vec<Expr>| Expr::Call {
+            name: name.into(), return_type: rtdb_plan::function_type_with_args(name, &args).unwrap(), args,
+        };
+        let expressions = vec![
+            call("nullif", vec![length.clone(), Expr::Literal(Value::I64(2))]),
+            call("nullif", vec![length, Expr::Literal(Value::I64(3))]),
+            call("greatest", vec![Expr::Literal(Value::I64(4)), Expr::Literal(Value::I64(9))]),
+            call("least", vec![Expr::Literal(Value::F64(0.5)), Expr::Literal(Value::F64(-1.5))]),
+        ];
+        assert!(matches!(ProjectionValues::new(&expressions[0], &expressions[0].data_type(), len, None), ProjectionValues::I32(_)));
+        assert!(matches!(ProjectionValues::new(&expressions[1], &expressions[1].data_type(), len, None), ProjectionValues::I32(_)));
+        assert!(matches!(ProjectionValues::new(&expressions[2], &expressions[2].data_type(), len, None), ProjectionValues::I64(_)));
+        assert!(matches!(ProjectionValues::new(&expressions[3], &expressions[3].data_type(), len, None), ProjectionValues::F64(_)));
+        let batch = ColumnBatch::settled(vec![], len, memory.reserve(0).unwrap()).unwrap();
+        let mut cursor = record_projection_cursor(batch, Schema::default(), expressions, &memory);
+        let page = cursor.next_batch().await.unwrap().unwrap();
+        for (column, expected) in page.columns.iter().zip([Value::Null, Value::I32(2), Value::I64(9), Value::F64(-1.5)]) {
+            assert!((0..len).all(|row| column.value(row).unwrap() == expected), "{expected:?}");
+        }
+    }
+
+    #[tokio::test]
     async fn text_position_distinguishes_character_and_byte_counts_for_reached_cells() {
         let memory = MemoryBudget::new(1 << 22);
         let schema = Schema::new(vec![field(0, ScalarType::Utf8), field(1, ScalarType::Utf8)]).unwrap();
@@ -9001,6 +9031,7 @@ fn text_result_width(expression: &Expr, input: Option<(&rtdb_plan::Schema, &Colu
 }
 
 fn fixed_projection_result(expression: &Expr, scalar: &ScalarType) -> bool {
+    use rtdb_expr::kernels::Function;
     match expression {
         Expr::Case { branches, otherwise } | Expr::SimpleCase { branches, otherwise, .. } => {
             branches.iter().map(|(_, value)| value).chain([otherwise.as_ref()]).all(|value| {
@@ -9009,8 +9040,12 @@ fn fixed_projection_result(expression: &Expr, scalar: &ScalarType) -> bool {
         }
         Expr::Call { name, args, .. } if args.len() == 2 && ["position", "octet_position", "octet-position"]
             .iter().any(|function| name.eq_ignore_ascii_case(function)) => *scalar == ScalarType::I32,
+        Expr::Call { name, args, .. } if args.len() >= 2 && matches!(Function::resolve(name), Some(Function::Nullif | Function::Greatest | Function::Least)) => {
+            // Each gives one of its arguments' values, or null; NULLIF only its first.
+            let results = if Function::resolve(name) == Some(Function::Nullif) { &args[..1] } else { &args[..] };
+            results.iter().all(|value| stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || fixed_projection_result(value, scalar)))
+        }
         Expr::Call { name, args, .. } if args.len() == 1 => {
-            use rtdb_expr::kernels::Function;
             match Function::resolve(name) {
                 Some(Function::Floor | Function::Ceil) => *scalar == ScalarType::F64,
                 Some(Function::Length | Function::OctetLength) => *scalar == ScalarType::I32,

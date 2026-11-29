@@ -5,7 +5,10 @@
 //! branch its row doesn't take.
 //! `Ok(None)` is left only for a result whose layout these columns can't hold: text past `i32::MAX` bytes.
 
-use arrow_array::{Array, BooleanArray, Float64Array, Int32Array, Int64Array, StringArray, TimestampMicrosecondArray, builder::StringBuilder};
+use std::cmp::Ordering;
+
+use arrow_array::{Array, BooleanArray, Float64Array, Int32Array, Int64Array, PrimitiveArray, StringArray, TimestampMicrosecondArray,
+    builder::StringBuilder, types::{ArrowPrimitiveType, Float64Type, Int32Type, Int64Type}};
 use rtdb_plan::{BinaryOp, CastTarget};
 use rtdb_types::{LogicalType, Result, ScalarType, Value};
 
@@ -63,7 +66,7 @@ pub use crate::period::validate_period_bounds;
 
 /// A scalar function with a column-at-a-time form, resolved once from its call's name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Function { Extract, Round, Abs, Upper, Lower, Length, OctetLength, Substring, Floor, Ceil, Mod, Float(FloatMath) }
+pub enum Function { Extract, Round, Abs, Upper, Lower, Length, OctetLength, Substring, Floor, Ceil, Mod, Nullif, Greatest, Least, Float(FloatMath) }
 
 impl Function {
     /// The function a call of `name`, in any case and with hyphens or underscores, runs here.
@@ -81,6 +84,9 @@ impl Function {
             "floor" => Self::Floor,
             "ceil" | "ceiling" => Self::Ceil,
             "mod" => Self::Mod,
+            "nullif" => Self::Nullif,
+            "greatest" => Self::Greatest,
+            "least" => Self::Least,
             name => Self::Float(FloatMath::resolve(name)?),
         })
     }
@@ -93,7 +99,8 @@ impl Function {
             Self::Ceil => Some(f64::ceil),
             Self::Abs => Some(f64::abs),
             Self::Float(math) => math.unary(),
-            Self::Extract | Self::Round | Self::Upper | Self::Lower | Self::Length | Self::OctetLength | Self::Substring | Self::Mod => None,
+            Self::Extract | Self::Round | Self::Upper | Self::Lower | Self::Length | Self::OctetLength | Self::Substring | Self::Mod
+                | Self::Nullif | Self::Greatest | Self::Least => None,
         }
     }
 }
@@ -163,6 +170,62 @@ pub fn cast_integers(values: &Int64Array, target: &ScalarType, selection: Select
         let cell = crate::pg_catalog::cast(&Value::I64(value), &cast, &crate::EvalContext::default())?;
         crate::numeric::integer(&cell).and_then(|value| i64::try_from(value).ok()).ok_or_else(|| crate::numeric::inapplicable("cast", &[&cell]))
     })?.into())
+}
+
+/// A primitive cell type NULLIF, GREATEST and LEAST compare as the scalar calls compare two cells of it.
+pub trait Comparable: ArrowPrimitiveType {
+    /// NULLIF's equality.
+    fn equal(left: Self::Native, right: Self::Native) -> bool;
+    /// GREATEST's and LEAST's ordering, under which a NaN is equal to everything.
+    fn order(left: Self::Native, right: Self::Native) -> Ordering;
+}
+
+impl Comparable for Int32Type {
+    fn equal(left: i32, right: i32) -> bool { left == right }
+    fn order(left: i32, right: i32) -> Ordering { left.cmp(&right) }
+}
+
+impl Comparable for Int64Type {
+    fn equal(left: i64, right: i64) -> bool { left == right }
+    fn order(left: i64, right: i64) -> Ordering { left.cmp(&right) }
+}
+
+impl Comparable for Float64Type {
+    fn equal(left: f64, right: f64) -> bool { left == right }
+    fn order(left: f64, right: f64) -> Ordering {
+        if left.is_nan() || right.is_nan() { Ordering::Equal } else { crate::compare::float_order(left, right) }
+    }
+}
+
+/// NULLIF(left, right): null where `left` is null or equal to `right`, `left` elsewhere; `right` of `None` is null at
+/// every row.
+pub fn nullif<T: Comparable>(left: &PrimitiveArray<T>, right: Option<&PrimitiveArray<T>>, selection: Selection<'_>) -> PrimitiveArray<T> {
+    (0..left.len()).map(|row| {
+        if left.is_null(row) || !reads(selection, row) { return None; }
+        let value = left.value(row);
+        match right {
+            Some(right) if right.is_valid(row) && T::equal(value, right.value(row)) => None,
+            _ => Some(value),
+        }
+    }).collect()
+}
+
+/// GREATEST, or LEAST where not `greatest`, of one or more columns: null where any is null, and otherwise the running
+/// best, which each later cell replaces unless the best orders strictly after it (before it, for LEAST), so the last of
+/// equal cells wins.
+pub fn extremum<T: Comparable>(arguments: &[&PrimitiveArray<T>], greatest: bool, selection: Selection<'_>) -> PrimitiveArray<T> {
+    let kept = if greatest { Ordering::Greater } else { Ordering::Less };
+    let len = arguments.first().map_or(0, |values| values.len());
+    (0..len).map(|row| {
+        if !reads(selection, row) { return None; }
+        let mut best = None;
+        for values in arguments {
+            if values.is_null(row) { return None; }
+            let next = values.value(row);
+            best = Some(match best { Some(best) if T::order(best, next) == kept => best, _ => next });
+        }
+        best
+    }).collect()
 }
 
 /// UPPER or LOWER over text, under the process default locale's case rules.
