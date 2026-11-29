@@ -14,6 +14,7 @@ This document says how RTDB Multi runs on Logkeeper's writer-driven stream journ
 | Design standard | The ideal design, judged on simplicity, speed, minimal surface, modularity and consistent names. Implementation effort does not decide. |
 | Logkeeper surface | Seven verbs (`create`, `seal`, `append`, `read`, `head`, `trim`, `delete`) plus signed history (Logkeeper `verification/target-journal.md`). The journal knows no checkpoints, pins, keys, holds or principals. |
 | Signed history | Chained authority. A head is valid when a majority of the stream's own ensemble at that position signs it. Ensemble changes and writer epochs are in-stream authority records. Verification walks from a genesis trust anchor. RTDB configures one opaque `JournalTrustAnchor` and leaves every signature check to Logkeeper. |
+| One wire protocol (owner, 2026-11-29) | The `rtdb.owned.*` Flight surface folds into `rtdb.v1`, with no compatibility layer and no `OwnedWorldHost` adapter. Worlds are branches, assertion families are custody groups, and world changes are the engine's change history. Branch clocks, merge checks, custody deadlines and deployment forks are ordinary `rtdb.v1` operations open to any client. The owned surface was an opt-in Flight feature (`flightSql.ownedNativeActions`), so deleting it leaves the default mode's engine untouched. Section 4.12 and Appendix A.6 have the mapping. |
 
 References:
 - Logkeeper `verification/target-journal.md`, `writer-driven-authenticated.md` (its RTDB inventory table) and `writer-driven-repair.md`.
@@ -51,6 +52,7 @@ References:
 - The only difference between the two hosts is a `WriterAssignment`: rendezvous over live nodes, or the directory's holder.
 - `ordered` groups, `InstallGroup`, routes, `--installed-*` and the cell's duplicated engine duties are deleted.
 - RTDB's in-tree classic log server, `rust/crates/logkeeper` (`rtdb-logkeeper`), is deleted. The cell's keeper role runs Logkeeper's own writer-driven keeper image.
+- **One wire.** The `rtdb.owned.*` surface folds into `rtdb.v1`. Worlds are branches, families are custody groups, and world reads and changes are `Query` and `Changes` on a branch. No owned adapter exists.
 
 Local development of Multi uses three loopback writer-driven keepers. Everything else develops on the default mode's local log.
 
@@ -59,6 +61,8 @@ Local development of Multi uses three loopback writer-driven keepers. Everything
 - the recovery reader: `--authority-url logkeeper-consensus://…` becomes `--authority-journal FILE`;
 - settlement arguments: hex roots become `--application-anchor FILE --control-anchor FILE`;
 - the deployment evidence field: `ordered_logkeeper_commit` becomes `logkeeper_commit`.
+
+Folding `rtdb.owned` into `rtdb.v1` changes no Bijection code path. Bijection's `origin/main` no longer calls `rtdb.owned`, and only two Terraform descriptor labels name it (section 8).
 
 ## 2. What RTDB uses from Logkeeper
 
@@ -702,24 +706,49 @@ pub struct DirectoryAssignment { directory: Directory } // cell: the directory's
 | Journal repair | `ordered-*-repair` tickets, controller `--journal-balance` | Logkeeper repair (section 4.10). Quorum loss goes to the reaper's activation recovery with salvage (section 4.8). |
 
 **Feature parity.** The cell serves features that are built on `rtdb_node::Database` and do not yet exist in `MultiServing`. Appendix A (piece M1) is the complete inventory. It corrects the first list (forks, owned search/text, world clock, merged changes, read fences, recovered partitions) in four ways:
-- The six are parts of one larger feature, the **owned surface** (`rtdb.owned` Flight actions through `rtdb_flight_sql::OwnedWorldHost`). It covers owned relations, worlds, world clocks, Proposal settlement, held reads and **assertion families**, and Bijection uses it.
+- The six are parts of one larger feature, the **owned surface**: 173 `rtdb.owned.*` Flight actions, served on the cell through `rtdb_flight_sql::OwnedWorldHost`. It covers owned relations, worlds, world clocks, Proposal settlement, held reads and **assertion families**.
 - **Deployment forks** and **world forks** are different features.
 - **Recovered partitions** are not a capability. `RecoveredPartition` is default-engine replay state, and it is deleted.
 - **Merged and archived changes** come from the index's change history, not from the journal.
 
-Each remaining capability moves **into the engine once**, as a `MultiServing` module (`node/src/multi_serving/<feature>.rs`). The cell then calls it, and server Multi gains it too. The owned model maps onto MultiDatabase's existing concepts and adds no second data model:
+**One wire protocol (owner decision, 2026-11-29).** The owned surface is **not** ported as a wire. RTDB keeps one client protocol, `rtdb.v1`, and every owned action becomes an `rtdb.v1` operation or is deleted. No `OwnedWorldHost`, no `node/src/multi_serving/owned.rs` adapter and no `rtdb.owned` dispatch survive. The engine concepts already exist, so the wire maps onto them one to one:
+
+| Owned concept | `rtdb.v1` form |
+| --- | --- |
+| owned relation, path declarations, capacity, unique path | a table and `Op::Declare` (`Schema`, `Index`, `Constraint`, `Ttl`) |
+| held read handle (`OpenRead*`, `CloseRead`) | `OpenExactRead` / `CloseExactRead` on a `Basis`, or `ScopedHold` for a scoped hold |
+| held point, range, count, measure, identity page, versions, valid-time reads | `Query` with `Source { branch, at: Exactly(basis) }` and SQL over the table's valid-time and system-time columns |
+| search, nearest, hybrid, spatial | `Query` with `RTDB_SEARCH`, `RTDB_NEAREST`, `RTDB_HYBRID`, spatial predicates and `ranked_ivf`. Spatial cursors become `Page.after`. |
+| range and point witnesses (`range_witness`, `world_point_witness`) | `QueryTrailer.claim`, checked by `Guard.unchanged`. A point check is `Guard.version`. |
+| owned commit, hosted decision | `Transact` (`Put`, `Delete`, `Erase`, guards, `window`, `decision_clock_offer`) |
+| clock slot, funded mutation clock | `OfferDecisionClock`, `PrepareFundedAppointment`, `ActivateFundedAppointment` |
+| world | a branch: `Op::Fork { .., clock: BranchClock }`, `Renew`, `DropBranch` |
+| world clock | `BranchClock` on `Fork` and `Op::SetClock` (A.3.1) |
+| Proposal settlement | `Op::Merge { from, into, checks: Vec<BranchCheck> }` (A.3.1) |
+| world effective read and overlay read | `Source.layer` = `LAYER_MERGED` or `LAYER_LOCAL` on the branch |
+| world parent read | `Source { branch: parent, at: Exactly(branch base) }` |
+| world and Root changes, touch images | `Changes { branch, tables, after, until, order, images }` |
+| assertion family | a custody group: `CreateCustodyGroup`, `PlaceCustodyRow`, `ReserveCustodyPlacement`, `LandCustodyBranch`, `RevokeCustodyGroup` |
+| family response release and assertion deadline | `rtdb.v1.CustodyRelease` (today `rtdb.custody.v1.Release`) with `deny_after` (A.3.2) |
+| deployment fork | `rtdb.v1.ForkDeployment` (today `rtdb.admin.v1.ForkDeployment`), with a cut after the base (A.3.4) |
+| errors | `rtdb-error-bin` (`rtdb.v1.Error { category, code }`) in place of the owned `xtdb-anomaly-bin` codes |
+
+Appendix A.6 maps every owned action, with request and response shapes and error classes. Where `rtdb.v1` has no clean form today, A.6.4 lists the gap (ten gaps, W1–W10, covering 22 actions and deployment forks) with a proposed design. None stays a special case.
+
+Each remaining engine capability moves **into the engine once**, as engine code behind `rtdb.v1`: transaction ops in `tx`/`db`, and `MultiServing` modules only where serving needs state (`node/src/multi_serving/<feature>.rs`). The cell serves `rtdb.v1` through the same `MultiServing` as server Multi, so server Multi gains every feature too. The owned model maps onto MultiDatabase's existing concepts and adds no second data model:
 - worlds are branches;
 - assertion families are custody groups;
-- held reads are branch views.
+- held reads are exact reads of a branch view;
+- world changes are the engine's change history.
 
 The journal-native forms (details in A.2):
 - **A deployment fork** is a child incarnation stream, bound as `Incarnation { child }` in the root stream. Its first records are `Commissioned` and a restore `Checkpoint` built from the parent's base plus the parent records `(base, cut]` through the fork cut `(parent stream, Lsn)`. Its proof is the parent's `AuthenticatedCut`. The parent's base stays pinned under the managed-checkpoint protocol until the child's drain is recorded. This is the same install path as recovery.
 - **A world** is a branch (`Op::Fork`, `Renew`, `Merge`, `DropBranch`) in the deployment's own stream. Its clock and its Proposal checks are the only new transaction fields (gap A.3.1).
-- **Merged and archived changes at a cut** are `MultiServing::changes` over the index view at that cut. A cut behind the retained view reads a pinned checkpoint (`pin_checkpoint_at` + `open_pin`).
-- **Read fences** are `head()` bounds plus the existing delivery checks (`check_delivery`, `check_generation`).
-- **Owned search and text** are ordinary queries (`sql.search`, nearest, ranked IVF) on the branch view. The overlay merge (`HeldTextCorpus`, `TextShadows`) disappears because a branch is one index view.
+- **Merged and archived changes at a cut** are `rtdb.v1.Changes` over the index view at that cut. A cut behind the retained view reads a pinned checkpoint (`pin_checkpoint_at` + `open_pin`).
+- **Read fences** are `At::Linearizable`, `observe_applied_position` and the existing delivery checks (`check_delivery`, `check_generation`) over `head()` bounds.
+- **Owned search and text** are ordinary queries (`RTDB_SEARCH`, `RTDB_NEAREST`, `RTDB_HYBRID`, ranked IVF) on the branch view. The overlay merge (`HeldTextCorpus`, `TextShadows`) disappears because a branch is one index view.
 
-A cell feature with no journal-native form is a design gap. Appendix A.3 lists the gaps with the proposed designs, and the port does not hide them.
+A cell feature with no journal-native form is a design gap. Appendix A.3 lists the engine gaps and A.6.4 the wire gaps, each with its proposed design. The port does not hide them.
 
 **Deleted with the merge** (section 6 has the full list):
 - the cell's hosting of `rtdb_node::Database` for deployments;
@@ -727,7 +756,8 @@ A cell feature with no journal-native form is a design gap. Appendix A.3 lists t
 - the cell modules that duplicate engine duties: its writer lease, checkpoint retention and copy budget, journal and family custody, prefix retirement, retention decisions, owned and selected reads, and log fragments (exact files in Appendix A.5);
 - all `ordered-*` subcommands, the `logkeeper` role, `--installed-journals`, `--installed-cell`, `--journal-balance`, `--journal-rebalance`, `--install-independent-journals`, `--journal-medium`;
 - `rtdb_directory`'s `installed_journals`, `tests/ordered_journal.rs`, `dev/doc/rtdb-multi-installed-journal.md`;
-- the `verification/multi` Lean package pinned to `logkeeper @ e24e4967`.
+- the `verification/multi` Lean package pinned to `logkeeper @ e24e4967`;
+- the whole `rtdb.owned` wire: `OwnedWorldHost`, the 173 owned actions and their engine half in `rtdb_node`, and the cell's `process/owned_worlds.rs` (section 6 lists the files).
 
 **G mapping.** All of G1–G7 come from the single engine's mappings in sections 4.2–4.11. The cell adds only `WriterAssignment`, which picks a candidate. It cannot create a second writer, because seal and lease decide (G2).
 
@@ -807,6 +837,15 @@ There are 74 test sites using `consensus::testing::LocalCluster`, plus `rtdb_log
 | `rust/Cargo.toml` | workspace deps `ordered-logkeeper`, `rtdb-logkeeper`, and the `consensus-testing` feature of `stream-logkeeper` |
 | `verification/multi` | the Lean package pinned to `logkeeper @ e24e4967` and its trace checkers |
 | `verification/verus`, `verification/run.py` | areas whose proofs target `rtdb-logkeeper`: today `original_sync_audit`, `read_index_evidence`, `framing_decoders`, `guarded_tail_recovery`. Confirm each at deletion. |
+| `flight-sql/src/{owned_world.rs,owned_actions.rs,owned_actions/**,owned_family.rs,owned_landing_wire.rs,actions/owned_batch.rs}` | **the whole `rtdb.owned` wire** (about 11.4k lines): `OwnedWorldHost`, `OwnedWorldRead`, `WorldCall`, `PointCell`, the 173 action constants (A.6), the owned metadata keys (`rtdb.owned.revision_micros` and the rest), the `x-rtdb-owned-*` headers and the owned IPC reply format |
+| `flight-sql/src/{actions.rs,service.rs,config.rs,lib.rs,v1.rs}` | the `rtdb.owned.` dispatch arms, `CallKind::OwnedAction` and `OpenFresh`, the `owned_reads`, `owned_world_reads` and `owned_read_slots` registries, `owned_world_host`, `owned_native_actions`, `hosted_controls`, `OWNED_HOSTED_FEATURE`, `RETIRED_ORIGINAL_FAMILY_FEATURE`, `RETIRED_ORIGINAL_FAMILY_RECOVERY_FEATURE` |
+| `flight-sql/src/v1/custody.rs`, `flight-sql/src/admin.rs` | the names `rtdb.custody.v1.Release` and `rtdb.admin.v1.ForkDeployment`. They become `rtdb.v1.CustodyRelease` and `rtdb.v1.ForkDeployment` (A.6.3). |
+| `node/src/node/{owned_changes.rs,owned_changes/**,owned_identities.rs,owned_unique.rs,owned_usage.rs,historical_owned_read.rs,hosted_control.rs,hosted_control/**,hosted_observation.rs}`, owned types in `node/src/node.rs` | the owned engine half on `rtdb_node::Node` (about 4.1k lines in the listed files): `OwnedForkCut`, `WorldClockRequest`, `OwnedWorldFork`, `OwnedWorldSection`, `OwnedWorldEffect`, `OwnedRootSection`, `OwnedWorldWitness`, `OwnedWorldObservations`, `OwnedMergedChanges`, `OwnedChangeEdge`, and the owned methods of `NativeSession`. The owned-only parts of `node/src/ordered_index/**` (`range_owned_cut`, `count_owned_cut`, `measure_owned_cut`, `stable_owned_path_columns`, `path_columns_at_cut`, `archived_*_at_cut`) go too. Confirm each at deletion. |
+| `tx`, `types` | `TxOp::Owned*` (`OwnedCheckCapacity`, `OwnedFootprintGrant`, `OwnedDeclareFixedRange` and the rest), `OwnedFootprintGrantOp`, `OwnedClockSlot`, `HostedControlWrite`, `WorldConstraintArchive`, `WorldClockMode`, `OwnedRelation`, `OwnedSchema`. Multi's `rtdb_tx::transact::Op` is the only transaction model. |
+| `search` | `OwnedSearchBatch`, `HeldTextCorpus`, `TextShadows`, `owned_text_column`, `owned_search_analyzer`, `rank_owned_overlay_batch`, `nearest::{HeldVectorOverlay, owned_nearest_batch}` |
+| `server/src/runtime.rs`, `server/src/config/mod.rs` | `flight_owned_worlds`, `flightSql.ownedNativeActions`, `flightSql.hostedControls`, `NodeOptions::owned_relations` |
+| `multi/src/process/owned_worlds.rs`, `process/owned_worlds/**` | `PlacedWorldHost`, the cell's only `OwnedWorldHost` (already in the A.5 delete list). No replacement adapter is written. |
+| `verification/verus` | `owned_landing_wire` and `held_worlds_order`, which mount the owned decoder and the hosted control resolver. Confirm each at deletion. |
 
 ### Config and infrastructure
 
@@ -839,6 +878,9 @@ There are 74 test sites using `consensus::testing::LocalCluster`, plus `rtdb_log
 | `allium/rtdb-multi.allium` | replace consensus mentions with this design |
 | `rust/DESIGN-DIVERGENCES.md` | remove the consensus entries |
 | `AGENTS.md` | update the document index |
+| `dev/doc/rtdb-assertion-families.md` | rewrite as the custody-group contract on `rtdb.v1` (A.6.2, families) |
+| `rust/crates/flight-sql/README.adoc` | delete the owned-action sections. Document the `rtdb.v1` additions of A.6.4. |
+| `dev/doc/rtdb-custody-release-handoff.md`, `dev/doc/rtdb-v1.allium` | rename `rtdb.custody.v1.Release` to `rtdb.v1.CustodyRelease` and add `deny_after`, branch clocks, merge checks and `ForkDeployment` to the consumer contract |
 
 ## 7. Names
 
@@ -876,6 +918,19 @@ One name per concept:
 | Recovery from a survivor | salvage: `survivors` + `SalvagedBackup` | none (backup only) |
 | Who writes a cell deployment | the directory holder epoch | `Enrollment`, `Principal`, `Grant` |
 | The cell's keeper processes | Logkeeper's keeper image (`logkeeper keeper`) + `logkeeper repair` | `rtdb-multi logkeeper`, ordered voters |
+| RTDB's client wire | `rtdb.v1` (one protocol; `rtdb.store.v1` stays Bijection's store contract and `rtdb.admin.v1` keeps deployment lifecycle) | `rtdb.owned.*`, `OwnedWorldHost`, `PlacedWorldHost`, `MultiOwnedWorlds` |
+| A world | a branch (`Op::Fork`) | `OwnedWorldFork`, world UUID, held world |
+| A world's clock | `BranchClock` (`Retained`, `Held`, `Proposal`), `Op::SetClock` | `WorldClockRequest`, `WorldClockMode`, world cut |
+| A world's settlement check | `BranchCheck` in `Op::Merge.checks` | `OwnedWorldWitness`, `OwnedRootSection.checks`, `world_point_witness`, `world_range_witness` |
+| A world's effective or overlay view | `Source.layer` = `LAYER_MERGED` / `LAYER_LOCAL` | `ReadHeldWorld*` versus `ReadHeldWorldOverlay*` |
+| Read evidence for a later write | `Claim` (`QueryTrailer.claim`) checked by `Guard.unchanged` | `range_witness`, `SealHostedRanges` tokens, held witness nonces |
+| A held read | `OpenExactRead` scope at a `Basis` | owned held handle (16 bytes), `OpenRead*` |
+| An assertion family | a custody group (`CustodyGroupId`) | `AssertionFamilies`, family UUID, family vault record |
+| A family fence | `RevokeCustodyGroup { group, inventory_sha256 }` | `PlanAssertionFamilyFence`, `bj_fact_assertion_family_fences` claim |
+| An assertion deadline | `CustodyRelease.deny_after` | `SettleAssertionFamily`, assertion-deadline vault |
+| A custody release | `rtdb.v1.CustodyRelease` | `rtdb.custody.v1.Release`, `FamilyResponseRelease.v2` |
+| A deployment fork | `rtdb.v1.ForkDeployment` | `rtdb.admin.v1.ForkDeployment`, cell `admin::fork*` |
+| An `rtdb.v1` error class | `rtdb-error-bin` → `rtdb.v1.Error { category, code }` | `xtdb-anomaly-bin` with `rtdb.owned/*` codes |
 
 ## 8. Bijection impact
 
@@ -913,6 +968,22 @@ These are unaffected:
 - funded-call semantics (G5);
 - the settlement verdicts (`Pending` / settled / refused).
 
+**The owned surface (`rtdb.owned` → `rtdb.v1`).** Checked on Bijection `origin/main` `556d74c462e` (2026-11-29). Bijection's native world host no longer calls `rtdb.owned`:
+- `crates/world/src/owned.rs` and `crates/world/src/owned/**` are Bijection's own implementation of the owned model over `rtdb.store.v1` ("what RTDB's `rtdb.owned.*` actions did"). Bijection stopped calling the owned wire in `17bf8c823a3` ("stop calling rtdb.owned.Commit.v2", 2026-11-26).
+- `crates/host/src/native/world/**` reaches storage only through that model and `crates/rtdb` (`store_v1.rs`, `store_v1/version_hold.rs`), whose only Flight actions are `rtdb.store.v1.{Read, Append, Watch, Rank, StorageSizes, PurgeFloor, FenceWriter, ClaimWriter, HoldVersion}`.
+- No Bijection Rust or Go file sends an `rtdb.owned.*` or `rtdb.v1.*` action type.
+
+So the fold has **zero code call sites** in Bijection. The remaining `rtdb.owned` strings fall into four groups:
+
+| Bijection site | What it is | Change |
+| --- | --- | --- |
+| `external/control/control/infra/runtime/cell/hosting_managed_inbox.tf:63` `funded_mutation.flight_offer = "rtdb.owned.OfferFundedMutationClock.v1"` | a label in the conductor descriptor, hashed into `audience_service_scopes` (`bijection.audience-service-scope.v8`). No code reads it as an action. | `"rtdb.v1.OfferDecisionClock"`, the `rtdb.v1` form of the funded clock offer (A.6.2). The scope digest changes once, which the hard cutover allows. Funded-call semantics are unchanged: the funded path still books one decision-clock reading before one ordered append. |
+| same file, line 66, `strict_receiver_append.action = "rtdb.owned.DecideHosted.v3"` | the same kind of label (an older action version that RTDB no longer serves) | `"rtdb.v1.Transact"` |
+| `rtdb.owned/<code>` error strings in `crates/{world,kernel,store,host,cell,assembly}` (for example `crates/kernel/src/pipeline/store.rs:10888` `UNIQUE_TAKEN`, `crates/world/src/scope.rs:58-65`) | refusal codes that **Bijection's own** owned engine raises and matches. No RTDB reply carries them. | none required. They are Bijection-internal, so renaming them is Bijection's choice and outside B1. |
+| `verification/verus/factstore_landing/{earlier_landing_model.rs:608-615,landing_native.rs:496,marker_read_model.rs:8-12,wire_laws.rs:139,area.json:1334}` | string constants inside Verus models of the earlier owned landing (`DecideHeldWorlds.v3`, `SwitchPreparedProposal.v2`, `revision_micros`, `present_micros`). They are proof inputs, not calls. | none required for RTDB. B1 renames them only if the models are re-pointed at `rtdb.v1`. |
+
+Documentation that names old owned actions (`verification/serving-kernels/managed-acceptance.md`, `verification/declaration-catalog-deployment.md`, `verification/storage-local-execution-study.md`, `llm-wiki/**`) is already stale and needs no change for RTDB.
+
 The Bijection change is one commit after RTDB lands piece P9. Bijection Terraform pushes can trigger infrastructure workflows, so the owner confirms before that push.
 
 ## 9. Implementation plan
@@ -942,12 +1013,12 @@ The Bijection change is one commit after RTDB lands piece P9. Bijection Terrafor
 | S3 | Recovery prefers salvage: `--source auto\|salvage\|backup`, the `Installation.source` field, `rtdb/recovery-no-verifiable-cut` | `server/src/multi/activation/recovery.rs`, `activation/operator.rs` | Quorum loss: salvage installs and publishes, and the loss point equals the survivor's cut. No survivor: backup. Neither verifies: refused. A retry reaches the same installation. | S2, P8 | E (after P8, before P9 on `recovery.rs`) |
 | M1 | Cell parity inventory: every cell use of `rtdb_node::Database` and every cell module duplicating engine duties, mapped to a `MultiServing` capability or deletion. Lands as an appendix to this spec. | `dev/doc/rtdb-multi-writer-driven.md` | review only | — | A |
 | M2 | `WriterAssignment` seam: `MultiServing::tick(&dyn WriterAssignment)`, `Rendezvous` for server Multi | `db/src/multi.rs`, `node/src/multi_serving.rs`, `server/src/multi.rs` (`drive_*` call sites) | Server Multi behaviour is unchanged (the existing writer-preference tests). An assignment change leads to `WriterRelease` and a takeover. | P7 | D (after the `db` track) |
-| M3a–M3f | Engine capabilities moved into `MultiServing` (Appendix A.2–A.3), one per piece: deployment forks (a), worlds on branches with clock and Proposal checks (b), owned reads, search and text on branch views (c), owned changes at a cut over `changes` (d), read fences (e), assertion families on custody groups (f). Recovered partitions need no piece: they are deleted (A.2). | `node/src/multi_serving/{fork,owned,owned/world,owned/read,owned/changes,read_fence,owned/family}.rs` (new) + `mod` lines in `node/src/multi_serving.rs`; `db/src/multi/fork.rs` for (a); `tx/src/transact.rs` + `db/src/multi/pipeline.rs` (`BranchClock`, `SetClock`, `Merge.checks`) for (b) | Each feature's existing cell tests (A.4), ported to `MultiServing` on H2. Fork: a child verifies against the parent's cut, a fork after the base replays `(base, cut]`, and the parent pin is released after the child's drain. World: a Proposal merge with a stale check is refused, and a clock never moves backwards. Family: a fence closes every member permanently. | M1, M2 | E'. (a) and (c)–(f) are parallel (new files). (b) touches `tx`/`db` transaction files, so it runs after the `db` track (D) and before (c) and (f), which read branch clocks. |
-| M4 | Cell hosts `MultiServing`: `DirectoryAssignment`, install binds and commissions the stream in the cell root stream, the descriptor carries the journal binding, parked maintenance as an assigned writer, the reaper's recovery uses S3 | the A.5 "port" list (`multi/src/{agent.rs,agent/writer_handoff.rs,process.rs,process/standalone.rs,admin.rs,deployment.rs,install.rs,capability.rs,control.rs,gateway.rs,flight_gateway.rs,store.rs,lease.rs,keys.rs,keys/unit.rs,keys/s3.rs,keys/assertion/family/managed.rs,load.rs,receiver_clock.rs,replay_broker.rs,replay_broker/{domain,staging,transfer}.rs,main.rs,lib.rs}`), `directory/src/lib.rs` | Create, write, park, maintain and reactivate a deployment on H1. Gateway routing unchanged. A repaired keeper fences the holder once. Quorum loss goes to salvage recovery through the reaper. | M3a–f, S3 | F' |
-| M5 | Delete the cell's default-engine hosting, both log providers, the duplicated engine modules (M1 list), `rtdb-logkeeper`, the simulation log model, `verification/multi` Lean and the `rtdb-logkeeper` Verus areas | the A.5 deletion list (120 cell source files), `multi/tests/ordered_journal.rs`, the A.4 deleted `tests/cell.rs` and `tests/s3.rs` cases, `rust/crates/logkeeper/**`, `simulation/src/{server.rs,check.rs}`, `db/Cargo.toml`, `rust/Cargo.toml`, `verification/multi/**`, the A.5 Verus areas, `verification/verus/*` (`rtdb-logkeeper` areas), `verification/run.py` | Workspace builds with no `ordered_logkeeper` or `rtdb_logkeeper` symbol, and the cell has no `rtdb_node::Database` use. `rtdb-multi --help` lists no ordered or `logkeeper` subcommand. | M4 | G' |
+| M3a–M3f | Engine capabilities behind `rtdb.v1` (Appendix A.2–A.3, A.6), one per piece. No owned adapter is written. (a) deployment forks, including a cut after the base, served as `rtdb.v1.ForkDeployment` (W9). (b) transaction additions: `BranchClock`, `Op::SetClock`, `BranchCheck` in `Merge.checks`, and the wire gaps W1–W4 and W7 (`Put.rows_ipc` and DoPut `Transact`, check-only `Transact`, re-basing a Retained branch, `xt.branches` and `SetClock.proposal`, `Index.valid_at_micros`). (c) owned reads, search and text as `Query` on branch views (`Source.branch`, `Source.layer`, `At::Exactly`), plus `xt.table_usage` (W6). (d) owned changes as `Changes` at a cut, including a cut behind the retained view and `ChangesRequest.valid` (W5). (e) read fences (`At::Linearizable` on writer and follower, `observe_applied_position`). (f) assertion families on custody groups: `CustodyRelease.deny_after`, the rename to `rtdb.v1.CustodyRelease` (W10), and retired-Original readback (W8). Recovered partitions need no piece: they are deleted (A.2). | (a) `db/src/multi/fork.rs`, `node/src/multi_serving/fork.rs`, `flight-sql/src/v1/fork.rs` (new; the verb moves out of `flight-sql/src/admin.rs`). (b) `tx/src/transact.rs`, `db/src/multi/pipeline.rs`, `flight-sql/src/v1/transact.rs`, `query/src/branch_snapshot.rs` (`xt.branches`). (c) `flight-sql/src/v1/query.rs`, `query/src/branch_snapshot.rs` (`xt.table_usage`). (d) `flight-sql/src/v1/changes.rs`, `node/src/multi_serving.rs` (`changes` at a pinned cut). (e) `node/src/multi_serving/read_fence.rs` (new), `flight-sql/src/v1/exact_read.rs`. (f) `index/src/branches/custody_release.rs`, `flight-sql/src/v1/{custody.rs,original_family_readback.rs}`. Every piece adds its messages to `rust/proto/rtdb.v1.proto` and its terms to `dev/doc/rtdb-v1.allium`. | Each feature's existing cell and owned-action tests (A.4), rewritten as `rtdb.v1` conformance tests on `MultiServing` on H2. Fork: a child verifies against the parent's cut, a fork after the base replays `(base, cut]`, and the parent pin is released after the child's drain. World: a `Merge` with a stale `BranchCheck` is refused with `rtdb/requirement-failed`, and `SetClock` never moves a clock backwards (`rtdb/branch-clock`). Family: `RevokeCustodyGroup` closes every member permanently, and a release after `deny_after` is refused with `rtdb/erased-under-view`. | M1, M2 | E'. (b) runs first, after the `db` track (D): it owns the `Transact` wire and the branch apply, and (c), (d) and (f) read branch clocks. (a), (c), (d), (e) and (f) then run in parallel. Their source files are disjoint except for the one-line `mod` additions in `node/src/multi_serving.rs` ((a), (e); (d) edits `changes` there) and separate messages in `rtdb.v1.proto`, so each rebases onto the last landing. |
+| M4 | Cell hosts `MultiServing` and serves only `rtdb.v1`, `rtdb.store.v1` and `rtdb.admin.v1`: `DirectoryAssignment`, install binds and commissions the stream in the cell root stream, the descriptor carries the journal binding, parked maintenance as an assigned writer, the reaper's recovery uses S3. The cell wires no `owned_world_host`. | the A.5 "port" list (`multi/src/{agent.rs,agent/writer_handoff.rs,process.rs,process/standalone.rs,admin.rs,deployment.rs,install.rs,capability.rs,control.rs,gateway.rs,flight_gateway.rs,store.rs,lease.rs,keys.rs,keys/unit.rs,keys/s3.rs,keys/assertion/family/managed.rs,load.rs,receiver_clock.rs,replay_broker.rs,replay_broker/{domain,staging,transfer}.rs,main.rs,lib.rs}`), `directory/src/lib.rs` | Create, write, park, maintain and reactivate a deployment on H1. Gateway routing unchanged. A repaired keeper fences the holder once. Quorum loss goes to salvage recovery through the reaper. A world (branch with a Held clock) forks, publishes, merges with checks and drops through the gateway on `rtdb.v1`. | M3a–f, S3 | F' |
+| M5 | Delete the cell's default-engine hosting, both log providers, the duplicated engine modules (M1 list), `rtdb-logkeeper`, the simulation log model, `verification/multi` Lean and the `rtdb-logkeeper` Verus areas. Delete the whole `rtdb.owned` wire and its engine half (section 6). | the A.5 deletion list (120 cell source files, including `process/owned_worlds.rs` and `process/owned_worlds/**`), `multi/tests/ordered_journal.rs`, the A.4 deleted `tests/cell.rs` and `tests/s3.rs` cases, `rust/crates/logkeeper/**`, `simulation/src/{server.rs,check.rs}`, `db/Cargo.toml`, `rust/Cargo.toml`, `verification/multi/**`, the A.5 Verus areas, `verification/verus/*` (`rtdb-logkeeper` areas, `owned_landing_wire`, `held_worlds_order`), `verification/run.py`; the owned wire: `flight-sql/src/{owned_world.rs,owned_actions.rs,owned_actions/**,owned_family.rs,owned_landing_wire.rs,actions/owned_batch.rs}` and its dispatch in `flight-sql/src/{actions.rs,service.rs,config.rs,lib.rs,v1.rs}`; the owned engine half in `node/src/node/{owned_*,historical_owned_read,hosted_control*,hosted_observation}.rs`, `node/src/node.rs` and `node/src/ordered_index/**`; the owned types in `tx`, `types` and `search`; `server/src/{runtime.rs,config/mod.rs}` owned config | Workspace builds with no `ordered_logkeeper` or `rtdb_logkeeper` symbol, and the cell has no `rtdb_node::Database` use. `rtdb-multi --help` lists no ordered or `logkeeper` subcommand. No source file contains `rtdb.owned.` or `OwnedWorldHost`, and Flight `ListActions` lists only `rtdb.v1.*`, `rtdb.store.v1.*` and `rtdb.admin.v1.*` actions plus the Flight SQL basics. Default-mode tests pass unchanged. | M4 | G' |
 | P10 | Tests, docs and infrastructure sweep: rewrite the remaining consensus tests on the writer-driven local cluster, delete docs and benches, Terraform | the test files listed in section 6, `dev/doc/*`, `verification/results/*`, `rust/bench/*`, `aws/terraform/rtdb-cluster/*`, `allium/rtdb-multi.allium`, `AGENTS.md`, `rust/DESIGN-DIVERGENCES.md` | `cargo test -p rtdb-db -p rtdb-server -p rtdb-lineage -p rtdb-journal-logkeeper`. `terraform test`. | P3–P9 | G |
 | P11 | Pin the Logkeeper deletion commit (consensus, `ordered` and classic all deleted) and drop `consensus-testing` | `rust/Cargo.toml`, `rust/Cargo.lock`, dev-dependency features | workspace builds with no `consensus`, `ordered_logkeeper` or `rtdb_logkeeper` symbol | P10, M5, Logkeeper deletion | H |
-| B1 | Bijection seams and CLI surface (section 8), including `logkeeper_commit` and the cell Terraform switch to `module.rtdb_logkeeper` keepers + repairer | Bijection files in section 8 | Bijection timed append wire test. Recovery reader binding test. Settlement anchor test. `terraform validate` of the cell runtime. | P9, M4 | after F, F' |
+| B1 | Bijection seams and CLI surface (section 8), including `logkeeper_commit`, the cell Terraform switch to `module.rtdb_logkeeper` keepers + repairer, and the two `rtdb.owned` descriptor labels in `hosting_managed_inbox.tf` (lines 63 and 66), which become `rtdb.v1.OfferDecisionClock` and `rtdb.v1.Transact`. Bijection has no `rtdb.owned` code call site, so the wire fold changes no Bijection Rust and no funded-call semantics. | Bijection files in section 8 | Bijection timed append wire test. Recovery reader binding test. Settlement anchor test. `terraform validate` of the cell runtime. | P9, M4 | after F, F' |
 
 Within each group:
 - **A**: P1, P2 and P4 are fully parallel. R1 follows P2, and P3 follows R1. R1 touches only `Stream::id` in `db`, so it runs beside P5.
@@ -955,7 +1026,7 @@ Within each group:
 - **E** needs P2, P3 and P7.
 - **F** follows E because it shares `recovery.rs`. Its non-server half (`lineage`, `timed_store.rs`, `flight-sql`) can start after P2 in parallel with B–E if it is split out.
 - **The salvage track (S1 → S2 → S3)**: S1 runs beside the `db` track. S2 needs P6. S3 sits between P8 and P9 on `recovery.rs`.
-- **The engine-merge track (M1 → M2 → M3a–f → M4 → M5)**: M1 starts at once. M2 follows the `db` track. **The six M3 pieces run in parallel** with each other and with E, F and G, because they create new files. M4 and M5 touch only `rust/crates/multi`, `directory`, `simulation`, `logkeeper` and `verification`.
+- **The engine-merge track (M1 → M2 → M3a–f → M4 → M5)**: M1 starts at once. M2 follows the `db` track. M3b runs first, then **the other five M3 pieces run in parallel** with each other and with E, F and G. M4 touches only `rust/crates/multi` and `directory`. M5 also deletes the owned wire in `flight-sql`, `node`, `tx`, `types`, `search` and `server`. Its only overlap with other pieces is the deletion of whole files and of owned arms in `flight-sql/src/{actions.rs,service.rs}`, so it runs last on the track.
 - **P0 needs** the harness (section 4.14) on Logkeeper `main` together with the writer-driven stack.
 
 Per the owner's rule, format only the changed files. Never run workspace `cargo fmt`.
@@ -967,6 +1038,10 @@ None remain. The coordinator decided on 2026-11-29:
 - `rtdb-logkeeper` is deleted;
 - the harness is Logkeeper's (section 4.14);
 - salvage is the preferred recovery source, backed by A8 (section 4.8).
+
+The owner decided on 2026-11-29 to fold `rtdb.owned` into `rtdb.v1` with no compatibility layer (section 0, A.6). Two readings in this spec follow from it and are recorded for review:
+- **Deployment forks move into `rtdb.v1`** as `rtdb.v1.ForkDeployment` (W9), because the decision names them as `rtdb.v1` operations. `rtdb.admin.v1` keeps the rest of the deployment lifecycle.
+- **The owned engine half on `rtdb_node::Node` is deleted** with the wire (section 6), because nothing else calls it. The default mode's Kafka/XTDB engine, its SQL surface and the `kafka` crate are unchanged.
 
 A1, A8 and H1–H9 go to the Logkeeper spec. If the Logkeeper spec cannot deliver A8, recovery falls back to backups only. Nothing else in this design changes.
 
@@ -980,7 +1055,7 @@ Each is mapped to one of three outcomes: a `MultiServing` capability, a cell mod
 
 ### A.1 Findings that change section 4.12
 
-1. **The six features are one surface.** Forks, owned search/text, world clock, merged changes and read fences are all parts of the **owned surface**: the `rtdb.owned.*` Flight actions, served through `rtdb_flight_sql::OwnedWorldHost` (`flight-sql/src/owned_world.rs`). The cell implements that trait in `process/owned_worlds.rs` (`PlacedWorldHost`) over held checkpoint worlds (`archive/writable_world/**`). The engine half lives in `node/src/node.rs` (`OwnedForkCut` ~3480, `WorldClockRequest` ~3548, `OwnedWorldFork` ~3560, `NativeSession` ~3689), `node/src/node/{owned_changes*,owned_identities,owned_unique,owned_usage,historical_owned_read,hosted_control*,hosted_observation}.rs`, `node/src/ordered_index/**` and `rtdb_search` (`held_corpus.rs`, `accelerate.rs`). Bijection's native world host (`crates/host/src/native/world/**`, `crates/world/src/owned/**`) calls it. Only the cell serves it in production shape (`flight_owned_worlds` in `server/src/runtime.rs` is the cell's hook).
+1. **The six features are one surface.** Forks, owned search/text, world clock, merged changes and read fences are all parts of the **owned surface**: the `rtdb.owned.*` Flight actions, served through `rtdb_flight_sql::OwnedWorldHost` (`flight-sql/src/owned_world.rs`). The cell implements that trait in `process/owned_worlds.rs` (`PlacedWorldHost`) over held checkpoint worlds (`archive/writable_world/**`). The engine half lives in `node/src/node.rs` (`OwnedForkCut` ~3480, `WorldClockRequest` ~3548, `OwnedWorldFork` ~3560, `NativeSession` ~3689), `node/src/node/{owned_changes*,owned_identities,owned_unique,owned_usage,historical_owned_read,hosted_control*,hosted_observation}.rs`, `node/src/ordered_index/**` and `rtdb_search` (`held_corpus.rs`, `accelerate.rs`). Only the cell serves it in production shape (`flight_owned_worlds` in `server/src/runtime.rs` is the cell's hook). *Correction (2026-11-29):* an earlier draft said that Bijection's native world host (`crates/host/src/native/world/**`, `crates/world/src/owned/**`) calls it. On Bijection `origin/main` it does not: Bijection re-implemented the owned model over `rtdb.store.v1` (section 8), so the surface has no external caller.
 2. **Assertion families are missing from the list.** They are the private custody of one protected row's original and all its copies, with a fence that closes the family permanently (`dev/doc/rtdb-assertion-families.md`). They are implemented in the cell's `keys/assertion*/**` and `process/owned_worlds/assertion_families/**` over `rtdb_node::{OriginalAssertionFamilyReader, AssertionFenceStatus, CurrentAssertionFamilyRead, RetiredOriginalFamilySource}`. They are part of the owned surface.
 3. **Two different forks exist.** A **deployment fork** (`admin::fork*`, `reference.rs`, `rtdb_replication::ForkEvents`) creates a new deployment from a parent's cut. A **world fork** (`OwnedWorldFork`, `archive/writable_world/fork_pin.rs`) creates a writable world inside one deployment.
 4. **Recovered partitions are not a capability.** `rtdb_replication::RecoveredPartition` (`replication/src/blocks.rs:23`) is the default engine's partition state rebuilt from a block checkpoint plus a replica suffix under a `TermFence`. The cell uses it only to replay captured suffixes (`archive/replica_suffix.rs`, `archive/read_world.rs`, `archive/reader/owned_inventory.rs`). Under one engine the same need is met by `find_base` + replay (follower) or by `open_pin` for a past cut. It has no `MultiServing` form and is deleted.
@@ -1001,15 +1076,15 @@ For each feature: where it lives today, its journal-native form under this spec,
 | # | Feature | Lives today | Journal-native form in `MultiServing` | Files moved / deleted | Tests |
 | --- | --- | --- | --- | --- | --- |
 | F1 | **Deployment fork** (latest checkpoint, past block, time after the checkpoint; same-org by reference, cross-org by copy) | cell `admin.rs` (`fork*`, `fork_with_tail`, ~587–950), `reference.rs` + `reference/**`, `archive.rs` (`reference_fork_checkpoint`, `copy_fork_checkpoint`), `replay_broker` (`enroll_fork`, `record_fork_basis`); engine `rtdb_replication::ForkEvents`, `logs::transactions_until`, `rtdb_logkeeper::open_reader/open_writer` | Child incarnation stream bound in the cell root stream. The parent writer runs `pin_managed_checkpoint(base, target = child)`. The child installs a restore `Checkpoint` from `restore_managed_checkpoint`, plus the parent records `(base.through, cut]` read with `read_through` and verified under the parent's `AuthenticatedCut`, then writes its own checkpoint and `record_native_checkpoint_drain`. The parent releases the pin on the drain. Same-org sharing becomes native dependent custody (`native_dependent_custody*`). Cross-org becomes `claim_native_checkpoint_copy`. Only the `(base, cut]` suffix is new (A.3.4). | new `db/src/multi/fork.rs`, `node/src/multi_serving/fork.rs`. Cell `admin.rs` `fork*` is rewritten (M4). Deleted: `reference.rs`, `reference/{custody.rs,custody/admission.rs,manifest_step.rs}`, the fork half of `archive.rs`, `archive/stage.rs` | cell.rs `a_fork_starts_from_its_parents_data_and_diverges_and_a_deletion_leaves_nothing_readable`, `a_fork_at_a_past_block_holds_that_blocks_state_and_diverges_from_it`, `a_fork_at_a_time_after_the_checkpoint_holds_the_tail_up_to_it`, `a_fork_publishes_and_trims_only_after_adopting_a_block_from_its_own_log`, `a_cross_organisation_fork_owns_its_checkpoint_and_survives_erasure_of_its_source`; s3.rs `a_cell_keeps_its_deployments_forks_and_deletions_in_s3`; `reference.rs` T16, `admin.rs` T13 (fork part) |
-| F2 | **World fork** (writable child world over a retained parent cut; retained, overlay, drop, renewal) | cell `archive/writable_world.rs`, `writable_world/fork_pin.rs`, `process/owned_worlds.rs` (`fork_world_checked`, `commit_world_batch`); engine `OwnedWorldFork`, `OwnedForkCut`, `OwnedWorldSection`, `OwnedWorldEffect`, `OwnedRootSection` | A branch in the deployment's own stream. The world is `Op::Fork { child: world, from: (MAIN, cut), writable, expires_at }`. Overlay writes are branch `Put`/`Delete`. Drop is `DropBranch`. Renewal is `Renew`. A retained parent is the branch's base cut, which the index keeps while the branch lives. No overlay merge is needed: a branch is one index view. | new `node/src/multi_serving/owned.rs` (the one `OwnedWorldHost` implementation, used by both hosts) and `owned/world.rs`. Deleted: `archive/writable_world.rs`, `writable_world/fork_pin.rs`, `process/owned_worlds.rs` | `writable_world.rs` T4; ordered_journal.rs `installed_owned_reads_hold_their_cut_and_retry_a_discarded_reply` (behaviour only; the test file is deleted); flight_gateway.rs `applied_owned_read_pins_the_catalog_without_reserving_or_delegating_a_present`. Bijection's `crates/world/src/owned/conformance/{worlds,world_cuts}.rs` is the external conformance suite. |
-| F3 | **World clock** (`Retained`, `Held { start }`, `Proposal`; clock slots; decision clock) | engine `WorldClockRequest`, `rtdb_types::WorldClockMode`, `rtdb_tx::OwnedClockSlot`, `DecisionClock`/`CertifiedDecisionClock`; cell `archive/writable_world{,/held}.rs` (`ClockCut`), `receiver_clock.rs` (directory-published decision clock) | **Gap A.3.1.** A branch has `expires_at` but no clock. Proposed: `BranchClock` on `Op::Fork` and an `Op::SetClock`. The clock source stays the certified decision clock. The cell's directory publisher (`receiver_clock.rs`) is kept as that source. | `tx/src/transact.rs`, `db/src/multi/pipeline.rs` (apply), `node/src/multi_serving/owned/world.rs`. `receiver_clock.rs` is ported (M4). | `archive/writable_world/held.rs` T4 (the `temporal_admission` Verus area covers `held.rs`); Bijection world-cut conformance |
-| F4 | **Proposal settlement** (a world lands into Root under capacity and uniqueness checks and witnesses) | engine `OwnedWorldWitness`, `OwnedWorldObservations`, `OwnedRootSection.checks`, `rtdb_tx::HostedControlWrite`, `WorldConstraintArchive` (implemented by cell `held.rs` `WorldArchive`) | **Gap A.3.1.** `Op::Merge { from, into }` has no read-set checks. Proposed: `Merge { from, into, checks }`, where the checks are the world's witnesses, validated at apply against `into`. Capacity and uniqueness are `Op::Declare` declarations checked at apply. | as F3, plus `owned/world.rs`. Deleted: `held.rs` `WorldArchive` | `held.rs` T4; Bijection `crates/world/src/owned/worlds.rs` |
-| F5 | **Owned reads on a held world** (range, count, measure, identity pages, path columns, versions, shared-column census) | engine `range_owned_cut`, `count_owned_cut`, `measure_owned_cut`, `stable_owned_path_columns`, `path_columns_at_cut`, `OwnedIdentityPageOutput`, `archived_versions_at_cut`, `archived_path_touch_at_cut` (`node/src/ordered_index/**`, `node/src/node/owned_identities.rs`); cell `archive/writable_world/{held,held_overlay_merge,held_shared_columns}.rs` | Queries on the branch's `QueryView` (`retained_view` at the branch cut). A past cut is read through `pin_checkpoint_at` + `open_pin`. The owned ordered-index pages become the branch index's own pages. | new `node/src/multi_serving/owned/read.rs`. Deleted: `held.rs`, `held_overlay_merge.rs`, `held_shared_columns.rs`, `journal/owned_read.rs`, `journal/read_selection.rs` | `held_overlay_merge.rs` T1; ordered_journal.rs installed owned reads; Bijection `ReadHeld*` actions |
-| F6 | **Owned search and text** (ranked search, nearest, held text corpus, text shadows, declared search paths) | engine `rtdb_search::{OwnedSearchBatch, HeldTextCorpus, TextShadows, owned_text_column, owned_search_analyzer, rank_owned_overlay_batch, nearest::{HeldVectorOverlay, owned_nearest_batch}}`; cell `held.rs`, `held_projection.rs` | Queries on the branch view with `MultiServing`'s existing `sql.search`, `sql.nearest-table` and ranked IVF. A search path is an `Op::Declare` declaration. `HeldTextCorpus`, `TextShadows` and `HeldVectorOverlay` are not ported: they merge a parent archive with a world overlay, and a branch view is already merged. The journal is unchanged. | `node/src/multi_serving/owned/read.rs`. Deleted: `held_projection.rs` | `held_projection.rs` T2; cell.rs `a_local_cell_retains_search_history_without_directory_page_release`, `prepared_statements_keep_their_bound_search_path_across_a_move` (search path is pgwire, kept) |
-| F7 | **Merged and archived changes at a cut** (Root plus world relations, after/through edges, reverse) | engine `OwnedMergedChanges`, `OwnedChangeEdge`, `ChangeEdgeOrder`, `archived_changes_at_cut`, `OWNED_MERGED_CHANGE_RELATIONS` (`node/src/node/owned_changes{,/group}.rs`); cell `held.rs`, `process/owned_worlds.rs` | `MultiServing::changes(Changes { branch, tables, after, until, order })` over the index view at the cut (`ChangeHistory`). A cut behind the retained view reads the pinned checkpoint's index. Edges map to `Basis`. The journal is unchanged. **This corrects section 4.12's earlier "`read_through` to the cut".** | new `node/src/multi_serving/owned/changes.rs` (edge mapping only) | `held.rs` T4; Bijection change-feed conformance |
+| F2 | **World fork** (writable child world over a retained parent cut; retained, overlay, drop, renewal) | cell `archive/writable_world.rs`, `writable_world/fork_pin.rs`, `process/owned_worlds.rs` (`fork_world_checked`, `commit_world_batch`); engine `OwnedWorldFork`, `OwnedForkCut`, `OwnedWorldSection`, `OwnedWorldEffect`, `OwnedRootSection` | A branch in the deployment's own stream. The world is `Op::Fork { child: world, from: (MAIN, cut), writable, expires_at }`. Overlay writes are branch `Put`/`Delete`. Drop is `DropBranch`. Renewal is `Renew`. A retained parent is the branch's base cut, which the index keeps while the branch lives. No overlay merge is needed: a branch is one index view. | no new serving module: branch ops already apply in `db/src/multi/pipeline.rs`, and the wire is `rtdb.v1` (A.6.2, worlds). Deleted: `archive/writable_world.rs`, `writable_world/fork_pin.rs`, `process/owned_worlds.rs` | `writable_world.rs` T4; ordered_journal.rs `installed_owned_reads_hold_their_cut_and_retry_a_discarded_reply` (behaviour only; the test file is deleted); flight_gateway.rs `applied_owned_read_pins_the_catalog_without_reserving_or_delegating_a_present`. Bijection's `crates/world/src/owned/conformance/{worlds,world_cuts}.rs` is the external conformance suite. |
+| F3 | **World clock** (`Retained`, `Held { start }`, `Proposal`; clock slots; decision clock) | engine `WorldClockRequest`, `rtdb_types::WorldClockMode`, `rtdb_tx::OwnedClockSlot`, `DecisionClock`/`CertifiedDecisionClock`; cell `archive/writable_world{,/held}.rs` (`ClockCut`), `receiver_clock.rs` (directory-published decision clock) | **Gap A.3.1.** A branch has `expires_at` but no clock. Proposed: `BranchClock` on `Op::Fork` and an `Op::SetClock`. The clock source stays the certified decision clock. The cell's directory publisher (`receiver_clock.rs`) is kept as that source. | `tx/src/transact.rs`, `db/src/multi/pipeline.rs` (apply), `flight-sql/src/v1/transact.rs` + `rtdb.v1.proto` (wire). `receiver_clock.rs` is ported (M4). | `archive/writable_world/held.rs` T4 (the `temporal_admission` Verus area covers `held.rs`); Bijection world-cut conformance |
+| F4 | **Proposal settlement** (a world lands into Root under capacity and uniqueness checks and witnesses) | engine `OwnedWorldWitness`, `OwnedWorldObservations`, `OwnedRootSection.checks`, `rtdb_tx::HostedControlWrite`, `WorldConstraintArchive` (implemented by cell `held.rs` `WorldArchive`) | **Gap A.3.1.** `Op::Merge { from, into }` has no read-set checks. Proposed: `Merge { from, into, checks }`, where the checks are the world's witnesses, validated at apply against `into`. Capacity and uniqueness are `Op::Declare` declarations checked at apply. | as F3. Deleted: `held.rs` `WorldArchive` | `held.rs` T4; Bijection `crates/world/src/owned/worlds.rs` |
+| F5 | **Owned reads on a held world** (range, count, measure, identity pages, path columns, versions, shared-column census) | engine `range_owned_cut`, `count_owned_cut`, `measure_owned_cut`, `stable_owned_path_columns`, `path_columns_at_cut`, `OwnedIdentityPageOutput`, `archived_versions_at_cut`, `archived_path_touch_at_cut` (`node/src/ordered_index/**`, `node/src/node/owned_identities.rs`); cell `archive/writable_world/{held,held_overlay_merge,held_shared_columns}.rs` | Queries on the branch's `QueryView` (`retained_view` at the branch cut). A past cut is read through `pin_checkpoint_at` + `open_pin`. The owned ordered-index pages become the branch index's own pages. | `rtdb.v1.Query` on the branch (`flight-sql/src/v1/query.rs`); no new serving module. Deleted: `held.rs`, `held_overlay_merge.rs`, `held_shared_columns.rs`, `journal/owned_read.rs`, `journal/read_selection.rs` | `held_overlay_merge.rs` T1; ordered_journal.rs installed owned reads; Bijection `ReadHeld*` actions |
+| F6 | **Owned search and text** (ranked search, nearest, held text corpus, text shadows, declared search paths) | engine `rtdb_search::{OwnedSearchBatch, HeldTextCorpus, TextShadows, owned_text_column, owned_search_analyzer, rank_owned_overlay_batch, nearest::{HeldVectorOverlay, owned_nearest_batch}}`; cell `held.rs`, `held_projection.rs` | Queries on the branch view with `MultiServing`'s existing `sql.search`, `sql.nearest-table` and ranked IVF. A search path is an `Op::Declare` declaration. `HeldTextCorpus`, `TextShadows` and `HeldVectorOverlay` are not ported: they merge a parent archive with a world overlay, and a branch view is already merged. The journal is unchanged. | `rtdb.v1.Query` (`RTDB_SEARCH`, `RTDB_NEAREST`, `RTDB_HYBRID`, `ranked_ivf`). Deleted: `held_projection.rs` | `held_projection.rs` T2; cell.rs `a_local_cell_retains_search_history_without_directory_page_release`, `prepared_statements_keep_their_bound_search_path_across_a_move` (search path is pgwire, kept) |
+| F7 | **Merged and archived changes at a cut** (Root plus world relations, after/through edges, reverse) | engine `OwnedMergedChanges`, `OwnedChangeEdge`, `ChangeEdgeOrder`, `archived_changes_at_cut`, `OWNED_MERGED_CHANGE_RELATIONS` (`node/src/node/owned_changes{,/group}.rs`); cell `held.rs`, `process/owned_worlds.rs` | `MultiServing::changes(Changes { branch, tables, after, until, order })` over the index view at the cut (`ChangeHistory`). A cut behind the retained view reads the pinned checkpoint's index. Edges map to `Basis`. The journal is unchanged. **This corrects section 4.12's earlier "`read_through` to the cut".** | `rtdb.v1.Changes` (`flight-sql/src/v1/changes.rs`). Edges become `Basis` bounds, so no edge-mapping module exists. | `held.rs` T4; Bijection change-feed conformance |
 | F8 | **Read fences** (linearizable read, deposed holder refused, active-call and transaction-custody holds, hosted source receipt, applied read floor) | engine `rtdb_node::ReadFence` (`node.rs:73`: `confirm`, `archive_history`, `hold_active_call`, `hold_transaction_custody`, `confirm_hosted`), `AppliedReadFloor`, `ReplicaReadIndex`/`ProtectedReadIndex` (`resources.rs:19,37`), `rtdb_replication::TermFence`; cell `process.rs` `FenceSlot`, `logs.rs` `LogletReadIndex`/`OrderedReadIndex`, `journal/log.rs` | `confirm` on the writer: after reading, `head()` must equal the writer's own last committed LSN, otherwise `NOT_HELD`. On a follower: wait until `applied >= head()`. `hold_active_call` and `hold_transaction_custody` are `WritePipeline` admission under the seal. `confirm_hosted` returns `(incarnation, applied Basis)`. `AppliedReadFloor` is `check_delivery(basis)`. The `ReplicaReadIndex` protection is `retained_view` + `Hold`. `TermFence` is replaced by seal + `Lease` order and deleted. | new `node/src/multi_serving/read_fence.rs`. Ported: `process.rs`. Deleted: `logs.rs`, `journal/log.rs` | cell.rs `a_deposed_holder_refuses_a_linearizable_read_instead_of_serving_it_stale`, `a_linearizable_subscriber_refuses_to_pin_a_basis_after_its_ensemble_is_sealed`, `a_partitioned_holder_cannot_commit_once_another_member_takes_over`, `the_hosted_source_barrier_refuses_a_missing_directory_checkpoint`, `a_frozen_checkpoint_confirms_only_await_tokens_it_covers` |
 | F9 | **Recovered partitions** | engine `rtdb_replication::RecoveredPartition`; cell `archive/replica_suffix.rs`, `archive/read_world.rs`, `archive/reader/owned_inventory.rs` | **None needed.** Replay is `find_base` + replay (`MultiFollower`, `replay_follower`). A past cut is `open_pin`. A restored cut is `restore_managed_checkpoint` / `install_portable_backup`. | Deleted: `replica_suffix.rs`, `replica_artifact.rs`, `read_world.rs`, `reader.rs`, `reader/owned_inventory.rs`, `table_history.rs` | `replica_suffix.rs` T6, `read_world.rs` T1, `owned_inventory.rs` T1; cell.rs `a_recovering_subscriber_keeps_its_suffix_through_a_concurrent_trim` (rewritten as a follower re-base after trim, P6) |
-| F10 | **Assertion families** (family vault, fences, native and root landings, response release holds, transfer, world-rank transfer, retired-Original reads, assertion deadlines) | engine `node/src/node/hosted_control{,/retired_original}.rs`, `hosted_observation.rs`, `serving/custody_release*`; cell `keys/assertion*/**`, `process/owned_worlds/assertion_families/**`, `family_custody.rs` | **Gap A.3.2.** Families map onto custody groups. A family is one `CustodyGroupId`. Its members are `PlaceCustodyRow` rows. A landing is `LandCustodyBranch` / the `rtdb.v1` original-family landing. A fence is `RevokeCustodyGroup`, which is permanent. A response hold is `CustodyRelease` + `AdmitCustodyResponse`. The vault is `TokenAuthority::custody_vault()`. Retired-Original reads have no form yet. | new `node/src/multi_serving/owned/family.rs`. `keys/assertion/family/managed.rs` (already on `MultiServing`) moves to `src/managed_transfer.rs`. Deleted: every other `keys/assertion*` file, `keys/occurrence.rs`, `keys/s3/{assertion_deadline,assertion_family}.rs`, `process/owned_worlds/assertion_families/**`, `family_custody.rs` | `keys/assertion/family.rs` T5, `world_rank_transfer.rs` T8, `assertion_deadline.rs` T4, `family/{release,transfer}.rs` T2 each, `native_landing.rs`, `root_landing.rs`, `managed.rs`, `issuer.rs`, `assertion.rs` T1 each, `retired_world_rank.rs` T2, `inherited_rank.rs` T1, `family_custody.rs` T2 |
+| F10 | **Assertion families** (family vault, fences, native and root landings, response release holds, transfer, world-rank transfer, retired-Original reads, assertion deadlines) | engine `node/src/node/hosted_control{,/retired_original}.rs`, `hosted_observation.rs`, `serving/custody_release*`; cell `keys/assertion*/**`, `process/owned_worlds/assertion_families/**`, `family_custody.rs` | **Gap A.3.2.** Families map onto custody groups. A family is one `CustodyGroupId`. Its members are `PlaceCustodyRow` rows. A landing is `LandCustodyBranch` / the `rtdb.v1` original-family landing. A fence is `RevokeCustodyGroup`, which is permanent. A response hold is `CustodyRelease` + `AdmitCustodyResponse`. The vault is `TokenAuthority::custody_vault()`. Retired-Original reads have no form yet. | custody-group ops in `tx`/`db` and `rtdb.v1.CustodyRelease` (`flight-sql/src/v1/custody.rs`); no new serving module. `keys/assertion/family/managed.rs` (already on `MultiServing`) moves to `src/managed_transfer.rs`. Deleted: every other `keys/assertion*` file, `keys/occurrence.rs`, `keys/s3/{assertion_deadline,assertion_family}.rs`, `process/owned_worlds/assertion_families/**`, `family_custody.rs` | `keys/assertion/family.rs` T5, `world_rank_transfer.rs` T8, `assertion_deadline.rs` T4, `family/{release,transfer}.rs` T2 each, `native_landing.rs`, `root_landing.rs`, `managed.rs`, `issuer.rs`, `assertion.rs` T1 each, `retired_world_rank.rs` T2, `inherited_rank.rs` T1, `family_custody.rs` T2 |
 | F11 | **Checkpoint capture, stage, restore and the archive service** (`capture`, `stage-checkpoint`, `read-checkpoint-stage`, `restore`; `recovery.rs` authenticated archive access) | cell `archive.rs`, `archive/{stage,retirement,inventory_identity,replay_handoff}.rs`, `recovery.rs`, `keys/archive{,/revocations}.rs`, `keys/s3/captures.rs`, `checkpoint_copy_budget.rs` | `portable_backup` / `install_portable_backup` (`rtdb multi-backup`), managed and native checkpoints, `HistoryArchive` for proofs, and salvage (S1–S3) for quorum loss. The reaper uses these. | Deleted (default-engine pack and block-catalog format) | `archive.rs` T18, `retirement.rs` T6, `recovery.rs` T7, `keys/archive.rs` T3, `revocations.rs` T3; cell.rs `a_checkpoint_capture_keeps_its_cut_and_archives_only_sealed_objects`, `parked_checkpoint_keeps_serving_and_recapturing_after_original_packs_go_away`, `restoring_the_current_archive_preserves_the_ordered_tail_and_authority`, `cold_snapshot_refuses_a_mismatched_recovery_manifest`, `a_held_reader_keeps_its_captured_cut_without_registering_it`, `the_local_reaper_retires_an_original_l0_pack_under_verified_archive_custody`, `s3_a_checkpoint_restore_resumes_after_fencing_and_sealing` (rewritten on portable backup) |
 | F12 | **Placed receipts** (exact attempt outcomes through checkpoints, idempotency) | engine `PlacedReceiptCodec`, `AwaitAuthority`, `ClosedEpochRecovery`; cell `logs.rs` `DeploymentReceipts` | MultiDatabase transaction receipts with idempotent retry (G4) and dedup in the checkpoint (G5) | Deleted with `logs.rs` | cell.rs `placed_attempt_outcomes_keep_their_exact_identity_through_a_checkpoint`, `a_transaction_retried_with_its_idempotency_key_commits_once`, `a_lost_commit_reply_replays_on_the_replacement_with_one_effect` (kept, run on `MultiServing`) |
 | F13 | **SQL erasure** (`stage-sql-erasure`, exact-head rotation, drain evidence) | cell `journal/hosted/erasure/**`, `replay_broker` (`project_erasure_origins`, `erasure_subject`, `SqlErasureSource`) | `Op::Erase` + the rotation clean fold (`db/src/multi/rotation.rs`) + `retirement.rs`. M3 must confirm that rotation covers the exact-head and drain guarantees. If it does not, that is a gap to report in M3, not to hide. | Deleted: `journal/hosted/erasure/**`. The `stage-sql-erasure` CLI is dropped. | `erasure/tests.rs` T10; s3.rs `ordered_index_erasure_retires_the_old_hosted_provider_generation` (provider, deleted) |
@@ -1047,7 +1122,7 @@ pub enum BranchClock {
     Proposal,                          // like Held, and may only end by Merge or DropBranch
 }
 Op::Fork { child, from, writable, expires_at, clock: BranchClock }
-Op::SetClock { branch, at: Timestamp }               // refused if `at` < current clock or the branch is Retained
+Op::SetClock { branch, at: Timestamp, proposal: bool } // refused if `at` < current clock or the branch is Retained; `proposal` turns Held into Proposal, one way (A.6.4 W4)
 Op::Merge { from, into, checks: Vec<BranchCheck> }   // all checks validated against `into` at apply; any failure refuses the whole merge
 pub enum BranchCheck {
     Absent { table, id, valid_at },                  // OwnedWorldWitness::Point with no revision
@@ -1077,7 +1152,7 @@ impl MultiDatabase {
 
 The suffix is verified leaf by leaf against the parent's anchor, and replay is the ordinary apply. The parent's pin is released by the existing drain protocol. The tail check that refuses owned schemas in a fork tail (`fork_with_tail`) is no longer needed, because owned relations are ordinary tables on branches. Same-org versus cross-org is the existing native dependent custody versus native copy choice.
 
-**A.3.5 Owned wire surface (owner decision).** The design above serves `rtdb.owned.*` from one `OwnedWorldHost` implementation in `node/src/multi_serving/owned.rs` over `MultiServing`, so both hosts serve it and Bijection is unchanged. The more minimal end state would retire `rtdb.owned.*` in favour of `rtdb.v1` (branches, custody, changes, query), leaving one wire per engine. That changes Bijection's native world host beyond the four seams in section 8, so this plan keeps the `rtdb.owned` wire and leaves retirement to the owner as a follow-up.
+**A.3.5 Owned wire surface (decided 2026-11-29).** The owner decided to retire `rtdb.owned.*` and leave RTDB with one client protocol, `rtdb.v1`. No `OwnedWorldHost` implementation is written, `node/src/multi_serving/owned.rs` does not exist, and no compatibility layer is kept. A.6 maps every owned action to its `rtdb.v1` form, and A.6.4 lists the ten wire gaps with designs. Bijection is unaffected, because it no longer calls `rtdb.owned` (section 8).
 
 **A.3.6 Replay broker re-basing (M4).** The broker stays (section 4.12), but today its payload model is default-engine:
 - `rtdb_storage::log` replica payloads;
@@ -1097,7 +1172,7 @@ Under one engine, its read-tier replay reads the deployment stream (`read_throug
   - the archive tests in F11, which are rewritten on portable backup where the behaviour survives (restore, cold snapshot mismatch) and deleted where it is pack-specific.
 - `tests/s3.rs` (9 tests): `a_flush_recovers_a_pack_whose_s3_completion_reply_was_lost`, `a_holder_paused_at_a_pack_upload_cannot_replace_its_successors_block`, `the_hosted_reaper_retires_only_the_archived_version_of_an_original_replay_pack`, `the_hosted_reaper_tombstones_an_original_replay_pack_in_an_enrolled_bucket` and `ordered_index_erasure_retires_the_old_hosted_provider_generation` are deleted (pack format or provider). The other four are rewritten.
 - `tests/chaos.rs`, `flight_gateway.rs`, `footprint.rs`, `load.rs`, `common/mod.rs`: rewritten on H1. `common/mod.rs` drops `rtdb_logkeeper::ServerOptions` and `SearchFileFormat`.
-- Unit tests go with their files (A.5). The owned-surface unit tests (F2–F7, F10) are ported into the new `node/src/multi_serving/owned/*` modules on H2.
+- Unit tests go with their files (A.5). The owned-surface tests (F2–F7, F10, the `flight-sql/src/owned_actions/*_tests.rs` files and the owned case in `tests/flight_gateway.rs`) are deleted with the wire. The behaviours they cover are rewritten as `rtdb.v1` conformance tests in the M3 pieces on H2, one per A.6 row group. Bijection's external owned conformance suite (`crates/world/src/owned/conformance/**`) runs over Bijection's own store and is unaffected.
 
 ### A.5 Exact cell file lists
 
@@ -1158,7 +1233,7 @@ Also deleted: `rust/crates/multi/tests/ordered_journal.rs`, the A.4 test cases, 
 | --- | --- |
 | `agent.rs` | Inlines `pressure_candidate` from the deleted `directory_bypass.rs`, whose other predicates exist only for installed names. Open, await leadership, subscribe and snapshot go onto `MultiServing` + `DirectoryAssignment`. Deleted: `activate_ordered`, `subscribe_ordered_fresh`, `await_ordered_cut`, `reconcile_ordered`, `flush_and_adopt`, `publish_checkpoint`, `publish_and_trim`, `bound_tails`, `reconcile_compaction`, `pin_suffix_at`, and logkeeper range certification. Kept: claim, park, residency, pressure, activation limits, quarantine and `Handler`. |
 | `agent/writer_handoff.rs` | The audience writer handoff becomes `WriterRelease` by the old holder and `seal` by the new one (section 4.12) |
-| `process.rs` | `start_node` builds `MultiServing` (no `Node`, `FenceSlot`, `HolderRelay` or `LogkeeperLogFactory`) and wires `MultiOwnedWorlds` as `owned_world_host`. Deleted: `start_logkeeper`, `RunningLogkeeper`, `LogkeeperSettings`. |
+| `process.rs` | `start_node` builds `MultiServing` (no `Node`, `FenceSlot`, `HolderRelay` or `LogkeeperLogFactory`) and serves `rtdb.v1` through it. No `owned_world_host` is wired. Deleted: `start_logkeeper`, `RunningLogkeeper`, `LogkeeperSettings`. |
 | `process/standalone.rs` | Uses the default local log for non-Multi work, or three loopback keepers (section 4.13). No embedded logkeeper. |
 | `admin.rs` | `fork*` on F1. Deleted: `audit`, `audit_acceptance_quorum`, `flush_checkpoint`, and the logkeeper copy/retire calls in disposal and `prepare_cell_move`. |
 | `deployment.rs` | Keeps `CellStorage`, namespaces and replica ranking. `DatabaseConfig` becomes MultiDatabase options. Deleted: `LogkeeperLogConfig`, `select_logkeepers`, `ensemble_servers`, `journal_endpoint`, `write_quorum`. |
@@ -1194,3 +1269,237 @@ replay_deadline.rs session.rs
 - `reference_manifest`, `reference_read_admission`, `replica_trim`, `serving_prefix_retirement`, `serving_replay_handoff`, `survivor_checkpoint`, `temporal_admission`.
 
 `installed_adapter` keeps only `admin/holder_handoff.rs` and drops `journal/adapter_command.rs`. These areas stay: `audience_writer_handoff`, `cell_transfer_attempt`, `fork_custody`, `member_probe`, `receiver_clock`, `replay_admission`, `replay_deadline`. `verification/lean/JournalCustody.lean` models the deleted `admin/{decommission,release}.rs` and goes too. `verification/multi/**` goes as in section 6.
+
+### A.6 Owned action mapping (`rtdb.owned` → `rtdb.v1`)
+
+2026-11-29, from RTDB `main` `4a170a2c98`, for the owner decision in section 0. Scope:
+- all 173 `rtdb.owned.<Name>.v<N>` action types in `rust/crates/flight-sql/src` (`owned_actions.rs`, `owned_actions/**`, `owned_family.rs`);
+- the 40 `rtdb.owned.<key>` metadata keys that owned replies carry.
+
+Every action either gets an `rtdb.v1` form or is deleted because the engine already does its job. Where a form needs a small `rtdb.v1` addition, A.6.4 lists it as one of ten gaps (W1–W10). None stays a special case.
+
+#### A.6.1 Conventions
+
+**Requests.** An owned request is a hand-framed big-endian body, usually starting with a 16-byte held handle and carrying Arrow IPC groups. An `rtdb.v1` request is a protobuf message from `rust/proto/rtdb.v1.proto`. `Query` and `Changes` are DoGet tickets that return Arrow frames and then a protobuf trailer. Every other verb is DoAction `rtdb.v1.<Verb>`. The consumer contract is `dev/doc/rtdb-v1.allium`.
+
+**Identities.**
+- A held handle becomes a `Basis`. `OpenExactRead` retains that basis while the client reads.
+- A world UUID becomes a branch name. The cell uses `w/<uuid hex>`. The Root is `main`.
+- A held read of a world sets `Source.branch` to the world's branch.
+- A family UUID becomes a 16-byte `CustodyGroupId`.
+
+**Metadata keys become columns or trailer fields.**
+
+| Owned key | `rtdb.v1` |
+| --- | --- |
+| `present_micros` | `QueryTrailer.system_time_micros` |
+| `revision_micros`, `version_micros`, `version_revision` | the row's `_system_from` column. Its `Basis` is a `Guard.version.written` value. |
+| `valid_micros`, `valid_from_micros`, `valid_to_micros` | `_valid_from`, `_valid_to` and the query's valid-time selection |
+| `event_position`, `change_position` | `observe_applied_position` (Query) and `observe_applied_positions` (Changes) |
+| `receipt_tx_id`, `receipt_clock` | `Receipt.basis`, `Receipt.system_time_micros` |
+| `range_witness`, `world_point_witness`, `world_range_witness`, `search_witnesses` | `QueryTrailer.claim`, checked by `Guard.unchanged` or by `BranchCheck` at merge |
+| `identity_more`, `spatial_more` | `QueryTrailer.next` (resume with `Page.after`) |
+| `change_complete`, `change_coverage_micros` | `ChangesTrailer.complete`, `ChangesTrailer.through` |
+| `change_edge_kind`, `change_time_projectable` | dropped. A change's edge is its `Basis` bound, and every change has a system time. |
+| `world_shadowed`, `frozen_world_winner` | a `LAYER_LOCAL` read of the branch: a row there is the overlay winner |
+| `assertion_line`, `assertion_ordinal`, `assertion_ordinals` | the custody occurrence in `xt.custody_placements` |
+| `assertion_held_reading_micros`, `until_micros` | `DecisionClockOffer.reading_micros`, `Window.before_micros` |
+| `search_total`, `search_scope`, `nearest_approximate`, `spatial_exact`, `spatial_next_distance_m`, `spatial_filter` | result columns and arguments of `RTDB_SEARCH`, `RTDB_NEAREST` and spatial SQL (`ORDER BY` distance, `WHERE` filters) |
+| `expiry_candidate_state`, `expiry_candidate_through`, `expiry_diagnostic_cutoff`, `expiry_next_eligible_micros` | `_valid_to` and the table's `Ttl` declaration |
+| `protected_carrier_coverage`, `revealed.v1` | `QueryTrailer.custody_release_inventory` and `rtdb.v1.CustodyRelease` |
+
+**Errors.** Owned refusals travel as `xtdb-anomaly-bin` JSON with `rtdb.owned/*` codes. `rtdb.v1` refusals travel as `rtdb-error-bin`, the protobuf `rtdb.v1.Error { category, code, message, feature, retry_after_millis }`, and the gRPC status follows the category. The **error class** is `Error.category`. RTDB has no `x-rtdb-class` header. The tables give each class as `Category / code`. A code is only promised to clients if it is in the stable list of `flight-sql/src/v1/error.rs::detail`. A.6.3 lists the codes this fold adds to it. Some refusals are common to every row and are not repeated:
+- a malformed body: `Incorrect / rtdb/invalid-request`;
+- a missing credential or grant: `Forbidden / rtdb/forbidden`;
+- a feature that is off: `Unsupported / rtdb/unsupported` with `feature` set;
+- a memory or slot limit: `Busy / rtdb/busy` with `retry_after_millis`;
+- no live writer: `Unavailable / rtdb/no-writer`. This replaces `rtdb.world/unavailable`.
+
+#### A.6.2 Mapping
+
+**Schema and layout (17).**
+
+| Owned actions | `rtdb.v1` form | Request | Response | Error classes |
+| --- | --- | --- | --- | --- |
+| `Create.v1`, `DeclareRelation.v1`, `DeclareRelation.v2`, `DeclarePath.v1` | `Transact { ops: [Declare { table, schema }], [Declare { table, index: ORDERED }] }` | relation name → `table`; the Arrow schema → `Schema.arrow_schema_ipc`; an ordered path → `Index { kind: ORDERED, columns }` | `Receipt { basis, system_time_micros }` (was `tx_id`, `system_time_micros`) | `Conflict / rtdb/index-exists`, `Incorrect / rtdb/schema-type`, `Incorrect / rtdb/invalid-index` |
+| `DeclareSearchPath.v2`, `DeclareVectorPath.v1`, `DeclareSpatialPath.v1`, `DeclareSpatialPath.v2`, `DropSpatialPath.v1`, `DropSpatialPath.v2` | `Transact { ops: [Declare { table, index }] }` | `Index { kind: SEARCH \| VECTOR \| SPATIAL, columns, options }`. A drop is `Declare { table, drop }` on the index's name. | `Receipt` | as above |
+| `DeclareCapacity.v2`, `DeclareUniquePath.v1` | `Transact { ops: [Declare { table, constraint }] }` | capacity → `Constraint.count_range` or `grouped_count { n }`; a unique path → `grouped_count { column, n: 1 }` | `Receipt` | `Conflict / rtdb/constraint-exists`, `Incorrect / rtdb/invalid-constraint` |
+| `DeclareFixedRange.v1` | **gap W7**: `Declare { table, index: ORDERED, valid_at_micros }` | `path`, `column`, `valid_micros` → `Index.columns`, `Index.valid_at_micros` | `Receipt` | as above |
+| `RelationLayout.v1` | `Query` of `SELECT * FROM t LIMIT 0` at the basis. The Arrow schema is the layout. | relation → table | Arrow schema + `QueryTrailer` | `NotFound / rtdb/unknown-table` |
+| `LayoutCapabilities.v1`, `SharedSearchText.v1` | `Capabilities.features`. Today both return constants. | empty | `CapabilitiesResponse` | — |
+| `SpatialPathReadiness.v1` | deleted. An index exists from its `Declare` receipt's basis, so a client reads with `At::AtLeast(receipt.basis)`. | — | — | — |
+
+**Held reads: open and close (7).**
+
+| Owned actions | `rtdb.v1` form | Request | Response | Error classes |
+| --- | --- | --- | --- | --- |
+| `OpenRead.v3`, `OpenAppliedRead.v5` | `OpenExactRead { basis, ttl_millis, track }`. The basis comes from a `Query` at `At::Latest`. An applied read adds `observe_applied_position`. | the held handle is gone | `OpenExactReadResponse { scope, cut: ExactReadCut { basis, system_time_micros, applied_position } }` | `NotFound / rtdb/unknown-basis`, `Busy / rtdb/busy` |
+| `OpenFreshRead.v2` | `Query` with `At::Linearizable`, then `OpenExactRead` on the returned basis | — | as above | `Unavailable / rtdb/no-writer` (a deposed holder refuses instead of serving stale data) |
+| `OpenReadAsOf.v2`, `OpenReadAtPublication.v1` | `Query` with `At::AsOfMicros(t)` or `At::Exactly(basis)`. A publication position is a `Basis`. | requested instant or position → `At` | `QueryTrailer { basis, system_time_micros }` | `NotFound / rtdb/unknown-basis` (behind the retained view) |
+| `OpenOwnedScopedRead.v2` | `rtdb.v1.ScopedHold` and then `Query.scoped_hold` | scope relations → the hold's tables | the scoped hold token | `Forbidden / rtdb/scoped-branch` |
+| `CloseRead.v1` | `CloseExactRead { scope }` | handle → scope | `Empty` | `NotFound / rtdb/cursor-expired` |
+
+**Root reads (33).** Each row is one `Query` with `Source { branch: "main", at: Exactly(basis) }`, the SQL shown and `exact_read_scope`. The reply is Arrow rows plus `QueryTrailer { basis, claim, next }`. Every row shares these classes:
+- `NotFound / rtdb/unknown-table` (was `rtdb.owned/unknown-relation`);
+- `NotFound / rtdb/unknown-basis` (was `history-floor`, `version-floor`, `applied-below-floor`);
+- `NotFound / rtdb/erased-under-view` (was `read-purged`, `purge-history-reset`);
+- `NotFound / rtdb/cursor-expired` (was `read-expired`);
+- `Incorrect / rtdb/invalid-request` (was `path-uncovered`, `historical-uncovered`, `read-size`, `range-bound`, `identity-size`).
+
+| Owned actions | SQL shape |
+| --- | --- |
+| `ReadPoint.v1`, `ReadPoints.v1`, `ReadHeldPoint.v1`, `ReadHeldPoint.v2`, `ReadHeldFixedPoint.v1`, `ReadHeldRootCutPoint.v1` | `SELECT … FROM t FOR VALID_TIME AS OF $v WHERE _id IN (…)` |
+| `ReadHeldAbsentKeys.v1` | the same point query. An absent key returns no row. The later write guards it with `Version { expect: absent }`. |
+| `ReadHeldHistoricalPoint.v1`, `ReadHeldPositionPoint.v1` | the point query with `FOR SYSTEM_TIME AS OF` or at `At::Exactly(position basis)` |
+| `ReadRanges.v1`, `ReadSelection.v1`, `ReadHeldRange.v1`, `ReadHeldRange.v2`, `ReadHeldRange.v3`, `ReadHeldRange.v4` | `SELECT … WHERE k >= $lo AND k < $hi ORDER BY k` with `Page`. v3's fixed valid instant and v4's history time are the `FOR VALID_TIME` and `FOR SYSTEM_TIME` clauses. |
+| `CountHeldRange.v1`, `CountHeldRange.v2` | `SELECT count(*) … WHERE` range |
+| `MeasureHeldRange.v1`, `MeasureHeldRangeAt.v1` | `SELECT sum(c), min(c), max(c) …` over the range, at the basis or at `At::Exactly` |
+| `ReadHeldValidDuring.v2`, `ReadHeldValidRegion.v1`, `ReadHeldPositionValidDuring.v1` | `SELECT _valid_from, _valid_to, … FOR VALID_TIME BETWEEN $a AND $b WHERE _id = $id` |
+| `ReadHeldIdentityPage.v1`, `ReadHeldIdentityPageAllValid.v1` | `SELECT _id … ORDER BY _id` with `Page`. "All valid" is `FOR VALID_TIME ALL`. |
+| `ReadHeldVersions.v2` | `SELECT … FOR SYSTEM_TIME ALL WHERE _id = $id ORDER BY _system_from` |
+| `ReadHeldUnique.v1`, `ReadHeldUniqueWindow.v1` | a point query on the unique column (`WHERE c = $v`), optionally over a valid window. The constraint itself is the `grouped_count { n: 1 }` declaration. |
+| `ReadHeldTablePublicationSequence.v1`, `LookupHeldPublication.v1` | `Changes { tables, progress_only: true, observe_applied_positions: true }` instead of a Query. `ChangesTrailer.through` is the table's latest publication. |
+| `ReadHeldExpiryCandidates.v1` | `SELECT _id, _valid_to … WHERE _valid_to <= $t`. Expiry itself is the table's `Ttl` (next row). |
+| `NominateHeldExpiry.v1`, `ApplyHeldExpiry.v1` | deleted. `Declare { table, ttl }` makes the engine expire rows in its ordered apply, so no client verb exists. |
+| `ReadHeldStorageUsage.v1` | **gap W6**: `SELECT * FROM xt.table_usage WHERE branch = 'main' AND "table" IN (…)` |
+
+**Search, nearest, hybrid and spatial on the Root (14).** Each is a `Query` on `main` at `At::Exactly(basis)`. Reply: Arrow rows plus `QueryTrailer { basis, claim, next, ranked_ivf }`. Classes are the Root read classes, plus `Incorrect / rtdb/invalid-index` for an index that is missing or of the wrong kind.
+
+| Owned actions | `rtdb.v1` form |
+| --- | --- |
+| `SearchHeld.v7` | `SELECT … FROM RTDB_SEARCH('t', 'index', $q) LIMIT $k OFFSET $o`. Staged rows are written to the branch before the read, not sent with it. |
+| `NearestHeld.v4` | `RTDB_NEAREST` in SQL, or `QueryRequest.ranked_ivf` for a proved IVF generation |
+| `HybridHeld.v4` | `RTDB_HYBRID` (reciprocal rank fusion, `k = 60`) |
+| `SpatialHeld.v1`, `SpatialHeld.v2`, `SpatialHeld.v3`, `SpatialProbe.v1` | spatial predicates in `WHERE` on the `SPATIAL` index |
+| `SpatialOpen.v1`, `SpatialGather.v1`, `SpatialNext.v1`, `SpatialClose.v1` | the same Query with `Page`. Open is the first page, Next and Gather resume with `Page.after`, and Close is `CloseExactRead`. |
+| `SpatialRankOpen.v1`, `SpatialRankOpen.v2`, `SpatialRankNext.v1` | `ORDER BY` distance with `Page` (v2's rank window is `LIMIT`) |
+
+**Commits and clocks (8).**
+
+| Owned actions | `rtdb.v1` form | Request | Response | Error classes |
+| --- | --- | --- | --- | --- |
+| `Commit.v1`, `Commit.v3`, `Commit.v4`, `Commit.v7`, `CommitOrdered.v1` | `Transact` | `key` = idempotency key. The deadline goes in `Window.before_micros`. `_op` `create` / `replace` / `delete` / `check` become `Put { if_absent: true }`, `Put`, `Delete { valid }` and a guard. Range witnesses become `Guard.unchanged(claim)`, point checks `Guard.version`, and final counts `Guard.count_at_most { when: AFTER }` (v7). Groups are several ops in one transaction. Grouped Arrow rows use `Put.rows_ipc` (**gap W1**). | `Receipt { key, basis, system_time_micros, outcome, replayed }` | `Conflict / rtdb/requirement-failed` (was `stale-point`, `range-witness`, `count-bound-exceeded`), `Conflict / rtdb/already-present`, `Conflict / rtdb/grouped-count-constraint` (was `unique-taken`), `Conflict / rtdb/count-constraint` (was `capacity-exceeded`), `Conflict / rtdb/window-expired` (was `expired`), `Incorrect / rtdb/idempotency-key` |
+| `OfferClockSlot.v2` | `OfferDecisionClock { transaction, predecessor }`, then `Transact.decision_clock_offer` | the held Root handle → `predecessor` basis | `DecisionClockOffer { booking, predecessor, reading_micros, before_micros }` | `Conflict / rtdb/decision-clock-offer` (was `clock-slot-missed`) |
+| `OfferFundedMutationClock.v1` | `PrepareFundedAppointment` → `ActivateFundedAppointment` → `Transact { funded_appointment, decision_clock_offer }`. Funded-call semantics are unchanged: one booked reading, one ordered append, one receipt. | as today's funded appointment messages | `FundedAppointment`, then `Receipt.funded_appointment` | `Conflict / rtdb/funded-appointment`, `Unavailable / rtdb/funding-kernel-unavailable` (was `funded-mutation-clock`) |
+| `FootprintGrant.v1` | `Transact` on an application table of grants: `Put` plus `Guard.version`. `AcquireOrWait` waits with `Changes { wait_millis }` on that row. The SS8 grant is application state, so the engine keeps no special op. | `OwnedFootprintGrantOp` fields → row cells | `Receipt` | `Conflict / rtdb/requirement-failed` |
+
+**Hosted decisions and controls (12).** A hosted control write is an ordinary write to an allow-listed table. The `flightSql.hostedControls.owner` admission becomes the database's write-scope grant, and a write outside it is refused with `Forbidden / rtdb/write-scope`.
+
+| Owned actions | `rtdb.v1` form | Request | Response | Error classes |
+| --- | --- | --- | --- | --- |
+| `DecideHosted.v4`, `DecideHostedImportPage.v1`, `DecideHostedPacked.v1`, `DecideHostedStream.v1` | `Transact` (Root facts, controls and catalog changes as `Put`, `Delete`, `Erase` and `Declare` in one transaction; refusal groups as `otherwise`). The packed, import-page and streamed bodies become `Put.rows_ipc` sent over DoPut (**gap W1**). | flags byte → `require`; authority proof → the session's write-scope grant; range evidence → `guards`; deadline → `window` | `Receipt` (`then`, `otherwise { failed }` or `refused`) | as Commit, plus `Forbidden / rtdb/write-scope` |
+| `ValidateFreshHosted.v1`, `ObserveHeldHosted.v1` | **gap W2**: a check-only `Transact` (guards, no ops) | positions → `Guard.version.written`; ranges → `Guard.unchanged` | `Receipt { basis: the head checked, outcome }`, with nothing appended | `Conflict / rtdb/requirement-failed` |
+| `SealHostedRanges.v1` | deleted. A `Claim` is already sealed, opaque read evidence. | — | — | — |
+| `ConfirmAppliedHosted.v6`, `ConfirmHostedSource.v1` | `Query` with `At::Linearizable` and `observe_applied_position` (the F8 read fence) | held handle, source and floor → `Source` and `At` | `QueryTrailer { basis, applied_position, follower_progress }` | `Unavailable / rtdb/no-writer`, `NotFound / rtdb/unknown-basis` (was `applied-floor`, `applied-catalog-unretained`) |
+| `ReadHeldHostedControl.v3`, `ReadHeldHostedControlAtPublication.v1`, `ReadHeldRootCatalog.v1` | `Query` of the control table or the catalog (`information_schema.tables`) at `At::Exactly(basis)` | relation and position → table and `At` | Arrow rows + `QueryTrailer` | Root read classes |
+
+**Worlds: lifecycle (15).** World `w` is branch `w/<uuid>`. Its clock and checks are A.3.1's `BranchClock`, `SetClock` and `BranchCheck`.
+
+| Owned actions | `rtdb.v1` form | Request | Response | Error classes |
+| --- | --- | --- | --- | --- |
+| `PrepareHeldWorldOverlay.v5` | `Transact { ops: [Fork { child: w, from: BranchBasis { main, basis }, writable: true, expires_at_micros, clock: Held { start } }] }` | publication key → `from.basis` | `Receipt` | `Conflict / rtdb/already-present`, `NotFound / rtdb/unknown-basis` |
+| `DecideWorldCut.v2` | one `Transact` with `Fork { clock: Retained }` and the Root `Put`s at the same basis | | `Receipt` | as above |
+| `PublishWorldCut.v2` | **gap W3**: `Transact { ops: [DropBranch { w }, Fork { child: w, from: main@new, clock: Retained }] }` (re-basing a Retained branch) | new verified Root cut → `from.basis` | `Receipt` | `Conflict / rtdb/branch-clock` (older cut, or local writes on the branch) |
+| `PublishHeldWorldRetention.v5` | `Transact { ops: [Renew { branch: w, expires_at_micros }] }` | | `Receipt` | `NotFound / rtdb/unknown-branch` |
+| `DecideHeldWorlds.v3` | one `Transact` with up to eight world publications: `Put`s on each branch, `SetClock { branch, at }`, optional Root `Put`s and guards, and `Merge { from: w, into: main, checks }` for a settling Proposal. A Proposal's capacity and uniqueness are the target table's constraints, checked at apply. | world sections → ops per branch; witnesses → `BranchCheck`; offered clock → `decision_clock_offer` | `Receipt` | `Conflict / rtdb/requirement-failed` (a failed `BranchCheck`), `Conflict / rtdb/merge-conflict`, `Conflict / rtdb/branch-clock`, the constraint codes |
+| `SwitchPreparedProposal.v2` | **gap W4**: `Transact { ops: [SetClock { branch: w, at, proposal: true }], decision_clock_offer }` | | `Receipt` | `Conflict / rtdb/branch-clock` |
+| `OpenWorldRead.v6`, `CloseWorldRead.v1` | `OpenExactRead` / `CloseExactRead` on a basis read from branch `w` | world UUID → `Source.branch` on the first Query | `OpenExactReadResponse` | `NotFound / rtdb/unknown-branch`, `NotFound / rtdb/cursor-expired` |
+| `ReadHeldWorldHead.v1`, `PreflightHeldWorldAt.v2`, `SelectHeldWorldAsOf.v2`, `SelectHeldWorldParentAsOf.v1` | **gap W4**: `Query` of `xt.branches WHERE branch = 'w/<uuid>'` at `At::Latest`, `At::Exactly` or `At::AsOfMicros`. The parent variant reads `main` at the branch's base. | instant or position → `At` | Arrow row `{ base, clock_mode, clock_micros, expires_at, writable }` + `QueryTrailer { basis, system_time_micros }` | `NotFound / rtdb/unknown-branch`, `NotFound / rtdb/unknown-basis` |
+| `PrepareReplayParent.v1`, `FinishReplayParents.v1`, `RetainReplayedWorld.v5` | deleted. Branches travel in checkpoints and the journal, so a restore or fork carries every world with no client replay. | — | — | — |
+
+**Worlds: reads (30).** Each is a `Query` with `Source { branch: w, at, layer }`. Reply: Arrow rows plus `QueryTrailer { basis, claim, next }`. Classes: the Root read classes, plus `NotFound / rtdb/unknown-branch` for a world that does not exist (was `ordered-world-unheld`, `world-identities`). The name tells the source:
+- plain `…World…`: `LAYER_MERGED` (effective view) at the branch head;
+- `…Overlay…`: `LAYER_LOCAL`;
+- `…At`: `At::Exactly(basis)`;
+- `…ParentAt`: `Source { branch: parent, at: Exactly(branch base) }`.
+
+| Owned actions | SQL shape (as for the Root rows) |
+| --- | --- |
+| `ReadHeldWorldPoint.v2`, `ReadHeldWorldPointAt.v2`, `ReadHeldWorldParentPointAt.v1` | point |
+| `ReadHeldWorldRange.v1`, `ReadHeldWorldParentRangeAt.v1`, `ReadHeldWorldOverlayRange.v1`, `ReadHeldWorldOverlayRangeAt.v1` | range with `Page` |
+| `CountHeldWorldRange.v1`, `CountHeldWorldParentRangeAt.v1`, `MeasureHeldWorldRange.v1` | count and measure |
+| `ReadHeldWorldIdentityPage.v1`, `ReadHeldWorldIdentityPageAt.v1`, `ReadHeldWorldOverlayIdentityPage.v1`, `ReadHeldWorldOverlayIdentitiesAt.v1`, `ReadHeldWorldParentIdentityPageAt.v1` | identity page |
+| `ReadHeldWorldValidDuring.v2`, `ReadHeldWorldValidDuringAt.v1`, `ReadHeldWorldParentValidDuringAt.v1` | valid-during |
+| `ReadHeldWorldVersion.v2`, `ReadHeldWorldParentVersionsAt.v1` | versions |
+| `ReadHeldWorldSharedColumnCensus.v2` | `SELECT carrier, count(*) … GROUP BY carrier` over the shared-column table joined to `xt.custody_placements` |
+| `SearchHeldWorld.v4`, `SearchHeldWorldAt.v3`, `SearchHeldWorldParentAt.v3` | `RTDB_SEARCH` |
+| `NearestHeldWorld.v3`, `NearestHeldWorldAt.v3`, `NearestHeldWorldParentAt.v3` | `RTDB_NEAREST` |
+| `HybridHeldWorld.v3`, `HybridHeldWorldAt.v3`, `HybridHeldWorldParentAt.v3` | `RTDB_HYBRID` |
+
+**Changes and touches (13).** Each is a `Changes` ticket. Reply: Arrow change rows plus `ChangesTrailer { through, complete }`. Classes: `NotFound / rtdb/unknown-branch`, `NotFound / rtdb/unknown-basis`, `NotFound / rtdb/cursor-expired`, `Incorrect / rtdb/invalid-request` (was `merged-change-relations`, `merged-change-limits`, `change-region`).
+
+| Owned actions | `ChangesRequest` |
+| --- | --- |
+| `ReadHeldChanges.v3`, `ReadHeldMergedChanges.v4`, `ReadHeldMergedChangesDescending.v2` | `{ branch: main, tables, after, until, order }`. A merged Root-plus-world feed is one request per branch, because a branch's history already includes what it merged. |
+| `ReadHeldWorldChanges.v4`, `ReadHeldWorldChangesDescending.v2` | `{ branch: w, … }` |
+| `ReadHeldWorldAncestorChanges.v2`, `ReadHeldWorldParentChangesAt.v2` | `{ branch: parent, until: branch base }` |
+| `ReadHeldWorldRegionChanges.v1` | **gap W5**: `{ branch: w, valid: Interval }` |
+| `ReadHeldPathTouch.v2`, `ReadHeldWorldPathTouch.v1`, `ReadHeldWorldTouchImages.v1`, `ReadHeldWorldParentTouchImagesAt.v1`, `ReadHeldWorldParentTouchKeysAt.v1` | `{ images: IMAGES_KEYS }` for touch keys, or `IMAGES_BEFORE` / `IMAGES_BOTH` for touch images. The `ParentAt` forms use the parent branch up to the base. |
+
+**Protected rows and carriers (4).**
+
+| Owned actions | `rtdb.v1` form | Response | Error classes |
+| --- | --- | --- | --- |
+| `ReadHeldProtectedCarrierCoverage.v2`, `ReadHeldProtectedCarrierPage.v2` | `Query { custody_release_evidence: true }` over the carrier table at `At::Exactly` | Arrow rows + `QueryTrailer.custody_release_inventory` | `Forbidden / rtdb/forbidden`, `NotFound / rtdb/erased-under-view` |
+| `ReadHeldRowCarrierExists.v2` | `SELECT 1 FROM xt.custody_placements WHERE …` over the row's whole valid extent | one row or none | as above |
+| `ReadHeldSealedSearchUnitRows.v2` | `Query` of the sealed search unit table with `Page`. A terminal page carries the `claim`. | rows + `claim` | as above |
+
+**Assertion families on custody groups (20).** Family `F` in the attached deployment is custody group `F`. Deployment scoping comes from the database, so the vault-record hash and the scope reply are no longer needed. Every member write is a `Transact`, and every check is a guard or a `Query` of `xt.custody_groups` / `xt.custody_placements`.
+
+| Owned actions | `rtdb.v1` form | Request | Response | Error classes |
+| --- | --- | --- | --- | --- |
+| `AssertionFamilyScope.v1` | deleted. `Capabilities` and the session's attachment name the deployment and incarnation. | — | — | — |
+| `EnrollAssertionFamily.v1`, `EnrollFamilyWorldRow.v1`, `RegisterAssertionFamily.v1` | `Transact { ops: [CreateCustodyGroup { group }, Put { branch: w, rows: [Row { custody_group, protected_columns }] }] }`. The position is bound by apply (`Receipt.basis`), so there is no separate register step. A rewrite is another `Put` of the same row in the group. | family → `group`; the stage capability is gone, because the engine seals protected columns at commit | `Receipt` | `Conflict / rtdb/custody-placement` (was `assertion-family-mismatch`), `NotFound / rtdb/erased-under-view` (fenced family) |
+| `ReserveFamilyLanding.v1` | `Transact { ops: [ReserveCustodyPlacement \| ReserveReviewedCustodyPlacement] }` | `reservation` → `{ group, original_occurrence_sha256, source_occurrence_sha256, destination, link, target, review_sha256 }` | `Receipt` | `Conflict / rtdb/custody-placement`, `Conflict / rtdb/custody-review` |
+| `ActivateFamilyLanding.v2`, `SealFamilyLandingLink.v2` | `Transact { ops: [PlaceCustodyRow { reservation_sha256, carrier_column, link_column }] }`, or `LandCustodyBranch` for a reviewed branch landing. The link is a protected cell sealed at commit. | `placement` → `PlaceCustodyRow`; `intent` and `review slot` → link cell content | `Receipt` | as above |
+| `SealFamilyLandingPayload.v1`, `OpenFamilyLandingPayload.v1` | `rtdb.v1.OriginalFamilyLanding` and `rtdb.v1.OriginalPrivateReplay` (both exist) | as today's `rtdb.v1` landing messages | as today | `Conflict / rtdb/custody-payload` |
+| `SealWorldOverlayRow.v1`, `OpenWorldOverlayRow.v1` | sealing: `Row.protected_columns` in the `Put`. Opening: `Query { custody_release_evidence }` followed by `rtdb.v1.CustodyRelease` `Check` / `Admit`. | | protected cells released under the custody vault | `NotFound / rtdb/erased-under-view` (fenced, settled or retired) |
+| `ResolveFamilyMember.v1`, `RequireLiveFamilyOccurrence.v1`, `RequireFamilyPositionOpen.v1` | `Query` of `xt.custody_placements` / `xt.custody_groups`. A write that depends on liveness carries `Guard.version` on that row. | family + assertion or occurrence → `WHERE` | the occurrence row, or none | `NotFound / rtdb/erased-under-view` |
+| `RegisterFamilyDerived.v1` | `PlaceCustodyRow { derived_reservation }` in the same `Transact` as the derived row | `derived` entries → `DerivedCustodyReservation` | `Receipt` | `Conflict / rtdb/custody-placement`, `Busy / rtdb/busy` (was `assertion-family-size`) |
+| `PlanAssertionFamilyFence.v1` | `Query` of `xt.custody_groups` for `inventory_sha256`, then `Transact { ops: [RevokeCustodyGroup { group, inventory_sha256 }, Erase …] }` | order and position → the erase ops | the inventory row, then `Receipt` | `Conflict / rtdb/custody-inventory-changed` |
+| `FamilyResponseRelease.v2` | `rtdb.v1.CustodyRelease` (renamed from `rtdb.custody.v1.Release`) `Prepare` / `Stage` / `Promote` / `Check` / `Admit` / `Dispose` | `family_release()` → `CustodyReleaseRegistration`, plus `deny_after_micros` (**gap W10**) | the release phase | `Conflict / rtdb/custody-release`, `NotFound / rtdb/erased-under-view` |
+| `SettleAssertionFamily.v1` | deleted. Apply records the durable denial once the decision clock passes `deny_after` (A.3.2). | — | — | — |
+| `RetiredOriginalFamily.v1`, `RetiredOriginalWorldRank.v1` | **gap W8**: `rtdb.v1.ManagedOriginalFamilyReadback { retired_pin }` and `Query { custody_review, retired_pin }` | | readback projection / ranked rows | `NotFound / rtdb/erased-under-view`, `NotFound / rtdb/unknown-basis` |
+
+Total: 17 + 7 + 33 + 14 + 8 + 12 + 15 + 30 + 13 + 4 + 20 = 173.
+
+#### A.6.3 `rtdb.v1` additions and renames
+
+- **Proto, `rust/proto/rtdb.v1.proto`:**
+  - `BranchClock` (`Retained`, `Held { start }`, `Proposal`) and `Fork.clock`;
+  - `SetClock { branch, at_micros, proposal }` as `Op` 15;
+  - `BranchCheck` and `Merge.checks`;
+  - `Put.rows_ipc`;
+  - `Index.valid_at_micros`;
+  - `ChangesRequest.valid`;
+  - `QueryRequest.retired_pin` and the readback request's `retired_pin`;
+  - `ForkDeploymentRequest`, moved from `rtdb.admin.v1`;
+  - the `CustodyRelease` request with `deny_after_micros` on registration.
+- **Verbs:**
+  - `rtdb.v1.ForkDeployment` (moved; `rtdb.admin.v1` keeps `CreateDeployment`, `DeleteDeployment`, `ExportCheckpoint` and `RestoreDeployment`);
+  - `rtdb.v1.CustodyRelease` (renamed from `rtdb.custody.v1.Release`);
+  - `rtdb.v1.Transact` over DoPut for bodies above the action limit.
+- **System tables:** `xt.branches` and `xt.table_usage`.
+- **Capability features:** `branches.clock`, `branches.merge-checks`, `transact.check-only`, `transact.rows-ipc`, `changes.valid`, `custody.deny-after`, `deployment.fork`. They replace `owned.hosted`, `owned.retired-original-family` and `owned.retired-original-family-recovery`.
+- **Stable error codes** added to `v1/error.rs::detail`:
+  - new: `rtdb/branch-clock`;
+  - now promised to clients: `rtdb/unknown-table`, `rtdb/unknown-basis`, `rtdb/merge-conflict`, `rtdb/write-scope`, `rtdb/decision-clock-offer`, `rtdb/no-writer`, `rtdb/custody-placement`, `rtdb/custody-review`, `rtdb/custody-payload`, `rtdb/custody-release`, `rtdb/custody-inventory-changed`, `rtdb/constraint-exists`, `rtdb/invalid-constraint`, `rtdb/invalid-index`, `rtdb/index-exists`, `rtdb/schema-type`, `rtdb/scoped-branch`.
+
+  The others in the tables are already stable.
+
+#### A.6.4 Gaps and proposed designs
+
+Each gap is an owned capability that has no clean `rtdb.v1` form on `main` today. Each design adds the fewest fields to an existing message, and every one is open to any `rtdb.v1` client.
+
+| # | Owned actions | Gap | Proposed design | Piece |
+| --- | --- | --- | --- | --- |
+| W1 | `DecideHostedImportPage.v1`, `DecideHostedPacked.v1`, `DecideHostedStream.v1`, grouped `Commit.v3/v4/v7`, `CommitOrdered.v1` | `Put.rows` is one protobuf `Cell` per value, too slow for bulk Arrow rows, and a `Transact` must fit one DoAction body | `Put.rows_ipc: bytes` holds one Arrow IPC stream with the table's columns and `_id`, and excludes `rows`. A `Transact` above the action limit goes over DoPut: the descriptor is `rtdb.v1.Transact`, the first message's app metadata carries the `TransactRequest` with empty `rows_ipc` fields, and each following batch fills the next `rows_ipc` in op order. The reply is the same `Receipt`. | M3b |
+| W2 | `ValidateFreshHosted.v1`, `ObserveHeldHosted.v1` | No way to check guards without writing | A `Transact` with empty `ops` and `otherwise` and at least one guard is **check-only**. The sealed writer confirms that `head()` equals its own last committed LSN (the F8 fence), evaluates the guards at that head, appends nothing and records no idempotency key. It returns `Receipt { basis: head, outcome }`. A follower forwards the request to the writer. | M3b |
+| W3 | `PublishWorldCut.v2` | No way to move a Retained branch to a newer base | One `Transact` may `DropBranch { w }` and then `Fork { child: w }` again. Apply admits reusing a name dropped earlier in the same transaction, and only for a branch with clock `Retained` and no local writes. Otherwise it refuses with `rtdb/branch-clock`. No new op is added. | M3b |
+| W4 | `ReadHeldWorldHead.v1`, `PreflightHeldWorldAt.v2`, `SelectHeldWorldAsOf.v2`, `SelectHeldWorldParentAsOf.v1`, `SwitchPreparedProposal.v2` | A.3.1 gives clocks no read path and no Held → Proposal step | `xt.branches` is a system table (`branch`, `parent`, `base`, `writable`, `expires_at`, `clock_mode`, `clock_micros`) that can be read at any `At`. `SetClock` gains `proposal: bool`: `true` turns a Held branch into a Proposal, one way only. It refuses on a Retained branch or a backwards clock with `rtdb/branch-clock`. | M3b |
+| W5 | `ReadHeldWorldRegionChanges.v1` | `Changes` cannot filter by valid time | `ChangesRequest.valid: Interval`. A change is returned when its row's valid interval overlaps `valid`. | M3d |
+| W6 | `ReadHeldStorageUsage.v1` | No storage accounting is readable | `xt.table_usage` (`branch`, `table`, `rows`, `bytes`) at the query's basis, computed from branch-index statistics | M3c |
+| W7 | `DeclareFixedRange.v1` | An ordered index cannot pin a valid instant | `Index.valid_at_micros`. The index orders the rows valid at that instant, as `CountRangeConstraint.valid_at_micros` does for counts. | M3b |
+| W8 | `RetiredOriginalFamily.v1`, `RetiredOriginalWorldRank.v1` | No wire to read a retired Original's families | A.3.2's managed retirement pin (target: the custody vault) is named by an opaque `retired_pin`. `ManagedOriginalFamilyReadback` and `Query` (with `custody_review`) accept it, and the reads open that pin (`open_pin`). | M3f |
+| W9 | deployment forks (cell `admin::fork*`, `rtdb.admin.v1.ForkDeployment`) | The owner wants forks open to any `rtdb.v1` client, and the admin verb takes only checkpoint pins | `rtdb.v1.ForkDeployment` with the existing `ForkDeploymentRequest` fields. `basis` may be after the parent's base (A.3.4). The caller needs read access to the parent at `basis` and create authority for the child name. `rtdb.admin.v1.ForkDeployment` is deleted. | M3a |
+| W10 | `FamilyResponseRelease.v2`, `SettleAssertionFamily.v1` | Custody release is in a second namespace and has no deadline | `rtdb.custody.v1.Release` becomes `rtdb.v1.CustodyRelease`. Its registration gains `deny_after_micros`, which A.3.2 applies as a durable denial. | M3f |
