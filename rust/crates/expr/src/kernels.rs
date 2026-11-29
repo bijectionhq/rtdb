@@ -22,6 +22,11 @@ pub fn truncate_interval(field: rtdb_plan::TemporalField, months: i32, days: i32
     Ok((parts.months, parts.days, parts.nanos))
 }
 
+/// `CAST(text AS target)` for a signed integer `target` from I8 to I64, with the scalar cast's errors.
+pub fn parse_java_integer(text: &str, target: &ScalarType) -> Result<i128> {
+    crate::cast::parse_java_integer(text, target)
+}
+
 /// Casts a physical timestamp cell using scalar cast rules for units and local time.
 pub fn cast_timestamp_ticks(ticks: i64, source: rtdb_types::TimeUnit, source_zoned: bool, unit: rtdb_types::TimeUnit, zoned: bool, timezone: &str) -> Result<i64> {
     crate::cast::timestamp_raw(ticks, source, source_zoned, unit, zoned, timezone)

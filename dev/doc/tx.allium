@@ -144,6 +144,8 @@
 -- Native casts from plain Arrow UTF-8 to Keyword or URI can write funded Arrow extension cells and use nullable Arrow Null when all results are null.
 -- The Keyword cast strips at most one leading colon, and the Keyword constructor retains the input spelling.
 -- The URI cast validates reached strings in row order and keeps their raw spelling.
+-- Native fixed casts from plain Arrow signed integers or Booleans to text write the scalar spelling into funded Arrow text, and fixed casts from plain Arrow text to I8 through I64 parse with the scalar rules into a funded integer result.
+-- A text cell that fails the integer parse returns the page to row evaluation, so that the first failing row raises the scalar error.
 -- Native Binary concatenation and OVERLAY can write reached byte spans directly into a funded Binary result.
 -- Binary TRIM with a Binary token uses its first octet and reports an empty token when both operands are present.
 -- Binary TRIM can read exact plain Arrow signed operands and checks the signed octet range when both operands are present.

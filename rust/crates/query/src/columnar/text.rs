@@ -1,15 +1,17 @@
 use std::{fmt::Write, mem::size_of, sync::Arc};
 
 use arrow_array::{
-    Array, BooleanArray, NullArray, StringArray,
-    builder::{ArrayBuilder, ListBuilder, StringBuilder},
+    Array, ArrowPrimitiveType, BooleanArray, NullArray, StringArray,
+    builder::{ArrayBuilder, ListBuilder, PrimitiveBuilder, StringBuilder},
+    types::{Int8Type, Int16Type, Int32Type, Int64Type},
 };
 use arrow_schema::DataType;
 use rtdb_columnar::MemoryReservation;
 use rtdb_expr::kernels::{
-    identifier_needs_quotes, literal_replace_length, text_overlay_edges, text_substring, text_trim,
+    identifier_needs_quotes, literal_replace_length, parse_java_integer, text_overlay_edges,
+    text_substring, text_trim,
 };
-use rtdb_plan::{Expr, Schema};
+use rtdb_plan::{CastTarget, Expr, Schema};
 use rtdb_types::{AnomalyKind, ListKind, LogicalType, Result, ScalarType, Value};
 
 use super::{
@@ -156,6 +158,7 @@ enum Spans<'a> {
         replacement: &'a str,
     },
     Reverse(&'a str),
+    Part(Part<'a>),
     Join {
         inputs: &'a [TextPart<'a>],
         row: usize,
@@ -166,6 +169,7 @@ impl Spans<'_> {
     fn len(&self) -> Option<usize> {
         match *self {
             Self::Slice(text) | Self::Reverse(text) => Some(text.len()),
+            Self::Part(ref part) => Some(part.as_str().len()),
             Self::QuotedIdentifier(text) => text
                 .len()
                 .checked_add(text.bytes().filter(|byte| *byte == b'"').count())?
@@ -228,6 +232,7 @@ impl Spans<'_> {
                     end = start;
                 }
             }
+            Self::Part(part) => write(builder, part.as_str()),
             Self::Join { inputs, row } => {
                 for input in inputs {
                     if let Some(part) = input.part(row)? {
@@ -259,7 +264,27 @@ pub(super) fn column(
         {
             parse_ident(args, output, schema, batch, execution)
         }
+        Expr::Cast {
+            expr: source,
+            target:
+                CastTarget::Fixed(LogicalType::Scalar(
+                    target @ (ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64),
+                )),
+        } if plain_scalar(output) == Some(target) => {
+            parse_integers(source, target, schema, batch, execution)
+        }
         _ if plain_scalar(output) != Some(&ScalarType::Utf8) => return Ok(None),
+        Expr::Cast {
+            expr: source,
+            target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
+        } => {
+            let Some(source) = TextPart::bind(source, schema, batch, execution) else {
+                return Ok(None);
+            };
+            project(batch.len, execution, |row| {
+                Some(source.part(row)?.map(Spans::Part))
+            })
+        }
         Expr::Call { name, args, .. } if name.eq_ignore_ascii_case("str") => {
             concatenate(args, Some, schema, batch, execution)
         }
@@ -386,6 +411,61 @@ fn append_ascii_lowercase(builder: &mut StringBuilder, part: &str) {
     } else {
         builder.append_value(part);
     }
+}
+
+/// A text cell that fails to parse declines, so that the row evaluator raises the first failing row's error.
+fn parse_integers(
+    source: &Expr,
+    target: &ScalarType,
+    schema: &Schema,
+    batch: &ColumnBatch,
+    execution: &Execution,
+) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
+    let Some(source) = TextInput::bind_text(source, schema, batch, execution) else {
+        return Ok(None);
+    };
+    let context = &execution.context;
+    match target {
+        ScalarType::I8 => parse_into::<Int8Type>(&source, target, batch.len, context),
+        ScalarType::I16 => parse_into::<Int16Type>(&source, target, batch.len, context),
+        ScalarType::I32 => parse_into::<Int32Type>(&source, target, batch.len, context),
+        ScalarType::I64 => parse_into::<Int64Type>(&source, target, batch.len, context),
+        _ => Ok(None),
+    }
+}
+
+fn parse_into<T: ArrowPrimitiveType>(
+    source: &TextInput<'_>,
+    target: &ScalarType,
+    rows: usize,
+    context: &QueryContext,
+) -> Result<Option<(Column, Arc<MemoryReservation>)>>
+where
+    T::Native: TryFrom<i128>,
+{
+    let bound = rows
+        .checked_mul(size_of::<T::Native>())
+        .and_then(|bytes| bytes.checked_add(rows.div_ceil(8) + 1024))
+        .ok_or_else(size_error)?;
+    let charge = context.memory.reserve(bound)?;
+    let mut builder = PrimitiveBuilder::<T>::with_capacity(rows);
+    for row in 0..rows {
+        context.check_cancelled_at(row)?;
+        match source.text(row) {
+            Some(Some(text)) => {
+                let Some(value) = parse_java_integer(text, target)
+                    .ok()
+                    .and_then(|value| T::Native::try_from(value).ok())
+                else {
+                    return Ok(None);
+                };
+                builder.append_value(value);
+            }
+            Some(None) => builder.append_null(),
+            None => return Ok(None),
+        }
+    }
+    finish(observed_scalar_column(builder.finish())?, charge).map(Some)
 }
 
 fn sql_concat_input(expr: &Expr) -> Option<&Expr> {

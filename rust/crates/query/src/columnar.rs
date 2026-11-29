@@ -6458,6 +6458,143 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn integer_and_boolean_casts_to_text_write_the_scalar_spelling_into_arrow() {
+        let memory = MemoryBudget::new(1 << 20);
+        let schema = Schema::new(vec![
+            field(0, ScalarType::I64), field(1, ScalarType::I32), field(2, ScalarType::Bool),
+        ]).unwrap();
+        let columns: [ArrayRef; 3] = [
+            Arc::new(Int64Array::from(vec![Some(i64::MIN), Some(-1), None, Some(i64::MAX), Some(0)])),
+            Arc::new(Int32Array::from(vec![Some(i32::MIN), None, Some(-40), Some(7), Some(i32::MAX)])),
+            Arc::new(BooleanArray::from(vec![Some(true), Some(false), None, Some(true), Some(false)])),
+        ];
+        let columns = columns.into_iter().zip(schema.fields()).map(|(array, field)| Column::Arrow {
+            array,
+            field: Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()),
+            logical: Some(field.data_type.clone()),
+        }).collect();
+        let batch = ColumnBatch::settled(columns, 5, memory.reserve(4096).unwrap()).unwrap();
+        let text = LogicalType::Scalar(ScalarType::Utf8);
+        let expressions = schema.fields().iter().map(|input| Expr::Cast {
+            expr: Box::new(input.expression()),
+            target: CastTarget::fixed(text.clone()),
+        }).collect::<Vec<_>>();
+        let mut cursor = record_projection_cursor(batch, schema, expressions, &memory);
+        cursor.scalar_fallbacks = Some(0);
+        let page = cursor.next_batch().await.unwrap().unwrap();
+        assert_eq!(cursor.scalar_fallbacks, Some(0));
+        drop(cursor);
+        let inputs = [
+            [Value::I64(i64::MIN), Value::I64(-1), Value::Null, Value::I64(i64::MAX), Value::I64(0)],
+            [Value::I32(i32::MIN), Value::Null, Value::I32(-40), Value::I32(7), Value::I32(i32::MAX)],
+            [Value::Bool(true), Value::Bool(false), Value::Null, Value::Bool(true), Value::Bool(false)],
+        ];
+        for (index, inputs) in inputs.into_iter().enumerate() {
+            let column = &page.columns[index];
+            let Column::Arrow { array, field, .. } = column else { panic!("Expected packed text"); };
+            assert_eq!(array.data_type(), &DataType::Utf8);
+            assert!(field.is_nullable());
+            for (row, input) in inputs.iter().enumerate() {
+                assert_eq!(column.value(row).unwrap(), rtdb_expr::cast(input, &text, "UTC").unwrap());
+            }
+            assert!(page.column_reservation(index).bytes() >= array.get_array_memory_size());
+        }
+        assert_eq!(page.columns[0].value(0).unwrap(), Value::Utf8("-9223372036854775808".into()));
+        drop(page);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn text_casts_to_signed_integers_parse_into_arrow_with_observed_nulls() {
+        let memory = MemoryBudget::new(1 << 20);
+        let input = field(0, ScalarType::Utf8);
+        let schema = Schema::new(vec![input.clone()]).unwrap();
+        let batch = |cells: &[Option<&str>]| {
+            ColumnBatch::settled(vec![Column::Arrow {
+                array: Arc::new(StringArray::from_iter(cells.iter().copied())),
+                field: Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap()),
+                logical: Some(input.data_type.clone()),
+            }], cells.len(), memory.reserve(4096).unwrap()).unwrap()
+        };
+        let targets = [ScalarType::I64, ScalarType::I32, ScalarType::I16, ScalarType::I8];
+        let expressions = targets.iter().map(|target| Expr::Cast {
+            expr: Box::new(input.expression()),
+            target: CastTarget::fixed(LogicalType::Scalar(target.clone())),
+        }).collect::<Vec<_>>();
+        let cells = [Some("-128"), None, Some("42"), Some("0"), Some("127")];
+        let mut cursor = record_projection_cursor(batch(&cells), schema.clone(), expressions.clone(), &memory);
+        cursor.scalar_fallbacks = Some(0);
+        let page = cursor.next_batch().await.unwrap().unwrap();
+        assert_eq!(cursor.scalar_fallbacks, Some(0));
+        drop(cursor);
+        for (index, target) in targets.iter().enumerate() {
+            let column = &page.columns[index];
+            let Column::Arrow { array, field, logical } = column else { panic!("Expected a packed integer"); };
+            assert_eq!(field.data_type(), rtdb_columnar::to_field("value", &LogicalType::Scalar(target.clone())).unwrap().data_type());
+            assert_eq!(array.data_type(), field.data_type());
+            assert!(field.is_nullable());
+            assert_eq!(logical.as_ref(), Some(&LogicalType::Scalar(target.clone()).maybe()));
+            let target = LogicalType::Scalar(target.clone());
+            for (row, cell) in cells.iter().enumerate() {
+                let expected = match cell {
+                    Some(text) => rtdb_expr::cast(&Value::Utf8((*text).into()), &target, "UTC").unwrap(),
+                    None => Value::Null,
+                };
+                assert_eq!(column.value(row).unwrap(), expected);
+            }
+            assert!(page.column_reservation(index).bytes() >= array.get_array_memory_size());
+        }
+        drop(page);
+        assert_eq!(memory.used_bytes(), 0);
+
+        let mut cursor = record_projection_cursor(batch(&[None, None]), schema, expressions, &memory);
+        cursor.scalar_fallbacks = Some(0);
+        let page = cursor.next_batch().await.unwrap().unwrap();
+        assert_eq!(cursor.scalar_fallbacks, Some(0));
+        drop(cursor);
+        for column in &page.columns {
+            let Column::Arrow { array, logical, .. } = column else { panic!("Expected an all-null page"); };
+            assert_eq!(array.data_type(), &DataType::Null);
+            assert_eq!(logical.as_ref(), Some(&LogicalType::Null));
+        }
+        drop(page);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn text_casts_to_signed_integers_report_the_first_invalid_or_overflowing_row() {
+        let memory = MemoryBudget::new(1 << 20);
+        let input = field(0, ScalarType::Utf8);
+        let schema = Schema::new(vec![input.clone()]).unwrap();
+        for (target, first, second) in [
+            (ScalarType::I64, "12x", "9223372036854775808"),
+            (ScalarType::I64, "9223372036854775808", ""),
+            (ScalarType::I32, "2147483648", "x"),
+            (ScalarType::I8, "128", "not a number"),
+            (ScalarType::I16, "1.5", "40000"),
+        ] {
+            let cells = [Some("1"), None, Some(first), Some(second)];
+            let column = Column::Arrow {
+                array: Arc::new(StringArray::from_iter(cells)),
+                field: Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap()),
+                logical: Some(input.data_type.clone()),
+            };
+            let batch = ColumnBatch::settled(vec![column], cells.len(), memory.reserve(4096).unwrap()).unwrap();
+            let target = LogicalType::Scalar(target);
+            let cast = Expr::Cast { expr: Box::new(input.expression()), target: CastTarget::fixed(target.clone()) };
+            let mut cursor = record_projection_cursor(batch, schema.clone(), vec![cast], &memory);
+            cursor.scalar_fallbacks = Some(0);
+            let expected = rtdb_expr::cast(&Value::Utf8(first.into()), &target, "UTC").unwrap_err();
+            let error = cursor.next_batch().await.err().unwrap();
+            assert_eq!(error.code, expected.code);
+            assert_eq!(error.message, expected.message);
+            assert_eq!(cursor.scalar_fallbacks, Some(1));
+            drop(cursor);
+            assert_eq!(memory.used_bytes(), 0);
+        }
+    }
+
+    #[tokio::test]
     async fn quote_ident_writes_keywords_and_escaped_quotes_from_plain_arrow_text() {
         let memory = MemoryBudget::new(1 << 20);
         let input = field(0, ScalarType::Utf8);
