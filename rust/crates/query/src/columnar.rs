@@ -4420,7 +4420,7 @@ async fn admitted_predicate_selection_counted(
         }
         Ok(())
     };
-    if let Some(compiled) = compiled && let Some(selection) = compiled.selection(batch, params, memory, prepare_typed)? {
+    if let Some(compiled) = compiled && let Some(selection) = compiled.selection_in(batch, params, functions::Session::of(&execution.context), memory, prepare_typed)? {
         return Ok(selection);
     }
     let metadata = execution.scope()?;
@@ -4480,7 +4480,7 @@ impl<'a> ArrowPredicate<'a> {
             return Ok(Some((values.iter().collect(), reservation)));
         }
         let Some(kernel) = &self.kernel else { return Ok(None); };
-        Ok(kernel.truth(batch, params)?.map(|truths| (truths, reservation)))
+        Ok(kernel.truth_in(batch, params, functions::Session::of(&execution.context))?.map(|truths| (truths, reservation)))
     }
 }
 
@@ -5484,6 +5484,55 @@ mod tests {
         assert_eq!(filter.scalar_fallbacks, Some(0));
         let timestamp = |value| Value::Timestamp { value, unit: rtdb_types::TimeUnit::Microsecond, timezone: zone.clone() };
         assert_eq!((0..page.len).map(|row| page.columns[0].value(row).unwrap()).collect::<Vec<_>>(), [timestamp(at), timestamp(at + 1)]);
+    }
+
+    fn session_execution(memory: &Arc<MemoryBudget>, timezone: &str, at: i64) -> crate::context::Execution {
+        let database = crate::DatabaseSnapshot {
+            partitions: vec![],
+            storage: Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
+        };
+        let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false).unwrap();
+        let context = crate::QueryContext::new(catalog, Arc::clone(memory), Timestamp(at), timezone, Default::default(),
+            &tokio_util::sync::CancellationToken::new()).unwrap();
+        crate::context::Execution {
+            context, parameters: Arc::new(crate::parameters::BoundParameters::infer(Vec::new(), memory).unwrap()),
+            outer: crate::context::OuterRows::empty(memory).unwrap(), bindings: None, analysis: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn session_dependent_temporal_predicates_filter_without_the_row_evaluator() {
+        let memory = MemoryBudget::new(1 << 22);
+        let micros = rtdb_types::TimeUnit::Microsecond;
+        let zone = Some("America/New_York".to_owned());
+        let input = field(0, ScalarType::Timestamp { unit: micros, timezone: zone.clone() });
+        let schema = Schema::new(vec![input.clone()]).unwrap();
+        // 05:30Z and 06:30Z on 2024-11-03 are both 01:30 in New York; the last cell is the microsecond before its 2024.
+        let (fold, before) = ([1_730_611_800_000_000_i64, 1_730_615_400_000_000], 1_704_085_199_999_999_i64);
+        let batch = || {
+            let array = arrow_array::TimestampMicrosecondArray::from(vec![Some(fold[0]), Some(fold[1]), None, Some(before)]).with_timezone("America/New_York");
+            let column = Column::Arrow {
+                array: Arc::new(array), field: Arc::new(rtdb_columnar::to_field(&input.name, &input.data_type).unwrap()),
+                logical: Some(input.data_type.clone()),
+            };
+            ColumnBatch::settled(vec![column], 4, memory.reserve(4096).unwrap()).unwrap()
+        };
+        let now = Expr::Call { name: "now".into(), args: vec![], return_type: LogicalType::Scalar(ScalarType::Timestamp { unit: micros, timezone: Some("UTC".into()) }) };
+        let to_date = Expr::Cast { expr: Box::new(input.expression()), target: rtdb_plan::CastTarget::Fixed(LogicalType::Scalar(ScalarType::DateDay)) };
+        for predicate in [
+            Expr::binary(BinaryOp::Eq, input.expression(), Expr::Literal(Value::Timestamp { value: 1_730_597_400_000_000, unit: micros, timezone: None })),
+            Expr::binary(BinaryOp::GtEq, input.expression(), Expr::Literal(Value::DateDay(20_030))),
+            Expr::binary(BinaryOp::Gt, input.expression(), now),
+            Expr::binary(BinaryOp::Eq, to_date, Expr::Literal(Value::DateDay(20_030))),
+        ] {
+            let execution = session_execution(&memory, "America/New_York", before + 1);
+            let mut filter = BatchFilter::new(Box::new(RecordProjectionInput(Some(batch()))), schema.clone(), predicate.clone(), execution);
+            filter.scalar_fallbacks = Some(0);
+            let page = filter.next_batch().await.unwrap().unwrap();
+            assert_eq!(filter.scalar_fallbacks, Some(0), "{predicate:?}");
+            let timestamp = |value| Value::Timestamp { value, unit: micros, timezone: zone.clone() };
+            assert_eq!((0..page.len).map(|row| page.columns[0].value(row).unwrap()).collect::<Vec<_>>(), [timestamp(fold[0]), timestamp(fold[1])], "{predicate:?}");
+        }
     }
 
     #[tokio::test]
@@ -9141,7 +9190,7 @@ impl BatchCursor for BatchExpressions {
                     self.execution.prepare_expression(expression, &self.schema, &metadata)?;
                     admission.admit();
                 }
-                if let Some(column) = projection.column(&batch, parameters, memory)? {
+                if let Some(column) = projection.column_in(&batch, parameters, functions::Session::of(&self.execution.context), memory)? {
                     let lease = Arc::get_mut(&mut reservation).ok_or_else(|| invalid("column-size", "A column page's charge is shared"))?;
                     lease.grow_to(lease.bytes().checked_add(column.retained_bytes()?).ok_or_else(size_error)?)?;
                     columns.push(column);

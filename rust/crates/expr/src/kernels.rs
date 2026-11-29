@@ -45,6 +45,23 @@ pub fn cast_timestamp_epoch_day(ticks: i64, unit: rtdb_types::TimeUnit, zoned: b
     crate::cast::timestamp_epoch_day(ticks, unit, zoned.then_some(timezone))
 }
 
+/// As `cast_timestamp_epoch_day`, in an already parsed session `zone` for a zoned cell and `None` for a local one.
+pub fn cast_timestamp_epoch_day_in(ticks: i64, unit: rtdb_types::TimeUnit, zone: Option<&rtdb_types::ZoneId>) -> Result<i64> {
+    crate::cast::timestamp_epoch_day_in(ticks, unit, zone)
+}
+
+/// The wall-clock ticks a zoned timestamp cell is ordered by against a local timestamp or a date, in the session
+/// `zone`, with the scalar comparison's errors.
+pub fn local_timestamp_ticks(ticks: i64, unit: rtdb_types::TimeUnit, zone: &rtdb_types::ZoneId) -> Result<i64> {
+    crate::temporal::local_timestamp(ticks, unit, Some(zone))
+}
+
+/// The ticks of an epoch day's midnight, which a date is ordered by against a timestamp, with the scalar comparison's
+/// overflow.
+pub fn date_midnight_ticks(days: i64, unit: rtdb_types::TimeUnit) -> Result<i64> {
+    crate::temporal::date_timestamp(days, unit)
+}
+
 /// Admits an epoch day as a projected DATE, with the scalar cast's calendar error and expression admission's overflow.
 pub fn admit_epoch_day(days: i64) -> Result<i32> {
     let mut date = Value::calendar_date(rtdb_types::CivilDate::from_epoch_day(days)?, rtdb_types::DateUnit::Day);

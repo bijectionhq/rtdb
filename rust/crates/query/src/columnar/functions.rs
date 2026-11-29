@@ -9,16 +9,17 @@
 //! leaves open, so a cell fails only where the row evaluator would evaluate it.
 //! Every vector built along the way is charged to the query's memory budget while it lives.
 
-use std::sync::Arc;
+use std::{cell::OnceCell, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, BooleanArray, Date32Array, Float64Array, Int32Array, Int64Array, NullArray, PrimitiveArray, StringArray, StructArray,
-    TimestampMicrosecondArray, make_array, builder::{BooleanBuilder, PrimitiveBuilder}, new_null_array, types::{ArrowPrimitiveType, Float64Type, Int32Type}};
+    TimestampMicrosecondArray, make_array, builder::{BooleanBuilder, PrimitiveBuilder}, new_null_array,
+    types::{ArrowPrimitiveType, Date32Type, Float64Type, Int32Type}};
 use arrow_buffer::NullBuffer;
 use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowUnit};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_expr::kernels::{self, Function, LikeMatcher, Selection};
 use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema, UnaryOp};
-use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Value};
+use rtdb_types::{Instant, LogicalType, Result, ScalarType, TimeUnit, Value, ZoneId};
 
 use super::{Column, ColumnBatch, PredicateSelection, SelectedColumn, StoredVector, float_vector::nonnull, plain_scalar};
 
@@ -286,6 +287,17 @@ fn constant(value: &Value, len: usize) -> Option<Vector> {
     })
 }
 
+/// What the row evaluator reads beyond a batch's cells and parameters: the session zone and the query's clock.
+/// Bound kernels are shared across executions, so these are read at evaluation, never at bind time.
+#[derive(Clone, Copy)]
+pub(crate) struct Session<'a> { timezone: &'a str, current_time: Instant }
+
+impl<'a> Session<'a> {
+    pub(crate) fn of(context: &'a crate::QueryContext) -> Self {
+        Self { timezone: &context.timezone, current_time: context.current_time }
+    }
+}
+
 /// A projected expression, its calls and schema layout checks resolved once at plan/preparation time.
 #[derive(Clone, Debug)]
 pub(crate) struct Projection(Node);
@@ -365,6 +377,8 @@ enum Kind {
     StructField { position: usize, name: String },
     Literal(Value),
     Parameter(usize),
+    /// A call reading only the query's clock and zone, which the row evaluator reads alike at every row.
+    Clock(Box<Expr>),
     Extract { field: String, source: Box<Node> },
     /// `scale` is `None` for the one-argument form, which leaves an integer as it is.
     Round { value: Box<Node>, scale: Option<i64> },
@@ -385,8 +399,9 @@ enum Kind {
     /// A CAST to the node's declared scalar.
     Cast(Box<Node>),
     Not(Box<Node>),
-    /// `=`, `<>`, `<`, `<=`, `>` or `>=`.
-    Compare { op: BinaryOp, left: Box<Node>, right: Box<Node>, allow_half: bool },
+    /// `=`, `<>`, `<`, `<=`, `>` or `>=`; `wall_clock` where some pair of cells is a date or a timestamp against a
+    /// timestamp of the other zoning, which is read in the session zone and can fail.
+    Compare { op: BinaryOp, left: Box<Node>, right: Box<Node>, allow_half: bool, wall_clock: bool },
     /// `===`, which reads both sides at every row and holds of two nulls.
     Identical { left: Box<Node>, right: Box<Node>, allow_half: bool },
     /// IS NULL or IS UNKNOWN, or IS NOT NULL where `negated`.
@@ -398,8 +413,8 @@ enum Kind {
         input: Box<Node>, pattern: Box<Node>, escape: Option<char>, case_insensitive: bool, negated: bool,
         compiled: Option<Arc<LikeMatcher>>,
     },
-    /// BETWEEN, not symmetric.
-    Between { operand: Box<Node>, low: Box<Node>, high: Box<Node> },
+    /// BETWEEN, not symmetric; `wall_clock` as for `Compare`, against either bound.
+    Between { operand: Box<Node>, low: Box<Node>, high: Box<Node>, wall_clock: bool },
     /// AND, or OR where not `and`.
     Logical { and: bool, left: Box<Node>, right: Box<Node> },
     /// The conditions of the branches; the values of the branches, then the otherwise value.
@@ -417,7 +432,7 @@ impl Kind {
     /// Strict arguments prepared as vectors, in the order the row evaluator prepares them.
     fn arguments(&self) -> Option<Vec<&Node>> {
         Some(match self {
-            Self::Column(_) | Self::StructField { .. } | Self::Literal(_) | Self::Parameter(_) | Self::Case { .. } | Self::Length { .. } | Self::Double(..) | Self::Widened(_)
+            Self::Column(_) | Self::StructField { .. } | Self::Literal(_) | Self::Parameter(_) | Self::Clock(_) | Self::Case { .. } | Self::Length { .. } | Self::Double(..) | Self::Widened(_)
                 | Self::RoundFloatColumn { .. } | Self::Nullif { .. } | Self::Extremum { .. } | Self::Coalesce(_)
                 | Self::Compare { .. } | Self::Identical { .. }
                 | Self::IsNull { .. } | Self::IsTrue(_) | Self::Like { .. } | Self::Between { .. } | Self::Logical { .. } => return None,
@@ -466,7 +481,13 @@ impl Projection {
     /// The column over `batch`, typed as the evaluator's packed results are, or `Ok(None)` where the evaluator must
     /// compute it.
     pub(crate) fn column(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, memory: &Arc<MemoryBudget>) -> Result<Option<Column>> {
-        self.evaluated(&Evaluation { columns: &batch.columns, len: batch.len, parameters: Parameters::Values(parameters), memory })
+        self.evaluated(&Evaluation::new(&batch.columns, batch.len, Parameters::Values(parameters), memory, None))
+    }
+
+    /// As `column`, reading the session's zone and clock where the expression does.
+    pub(crate) fn column_in(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, session: Session<'_>, memory: &Arc<MemoryBudget>)
+        -> Result<Option<Column>> {
+        self.evaluated(&Evaluation::new(&batch.columns, batch.len, Parameters::Values(parameters), memory, Some(session)))
     }
 
     fn evaluated(&self, evaluation: &Evaluation<'_>) -> Result<Option<Column>> {
@@ -507,6 +528,17 @@ impl Predicate {
 
     pub(crate) fn selection(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, memory: &Arc<MemoryBudget>,
         prepare: impl FnOnce() -> Result<()>) -> Result<Option<PredicateSelection>> {
+        self.selection_with(batch, parameters, None, memory, prepare)
+    }
+
+    /// As `selection`, reading the session's zone and clock where the predicate does.
+    pub(crate) fn selection_in(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, session: Session<'_>,
+        memory: &Arc<MemoryBudget>, prepare: impl FnOnce() -> Result<()>) -> Result<Option<PredicateSelection>> {
+        self.selection_with(batch, parameters, Some(session), memory, prepare)
+    }
+
+    fn selection_with(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, session: Option<Session<'_>>,
+        memory: &Arc<MemoryBudget>, prepare: impl FnOnce() -> Result<()>) -> Result<Option<PredicateSelection>> {
         let node = match &self.0 {
             PredicatePlan::Range(range) => {
                 let selection = range.selection(batch, parameters, memory)?;
@@ -515,7 +547,7 @@ impl Predicate {
             }
             PredicatePlan::Vector(node) => node,
         };
-        let evaluation = Evaluation { columns: &batch.columns, len: batch.len, parameters: Parameters::Values(parameters), memory: batch.reservation.budget() };
+        let evaluation = Evaluation::new(&batch.columns, batch.len, Parameters::Values(parameters), batch.reservation.budget(), session);
         let Some(Charged { vector, _charge: charge }) = evaluation.vector(node, None)? else { return Ok(None); };
         if !holds_truths(&vector) { return Ok(None); }
         prepare()?;
@@ -531,11 +563,20 @@ impl Predicate {
 
     /// Each row's three-valued truth over `batch`, keeping unknown (null) apart from false.
     pub(crate) fn truth(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>) -> Result<Option<Vec<Option<bool>>>> {
+        self.truth_with(batch, parameters, None)
+    }
+
+    /// As `truth`, reading the session's zone and clock where the predicate does.
+    pub(crate) fn truth_in(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, session: Session<'_>) -> Result<Option<Vec<Option<bool>>>> {
+        self.truth_with(batch, parameters, Some(session))
+    }
+
+    fn truth_with(&self, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, session: Option<Session<'_>>) -> Result<Option<Vec<Option<bool>>>> {
         let node = match &self.0 {
             PredicatePlan::Range(range) => return range.truth(batch, parameters),
             PredicatePlan::Vector(node) => node,
         };
-        let evaluation = Evaluation { columns: &batch.columns, len: batch.len, parameters: Parameters::Values(parameters), memory: batch.reservation.budget() };
+        let evaluation = Evaluation::new(&batch.columns, batch.len, Parameters::Values(parameters), batch.reservation.budget(), session);
         let Some(charged) = evaluation.vector(node, None)? else { return Ok(None) };
         Ok(match &charged.vector {
             Vector::Null => Some(vec![None; batch.len]),
@@ -579,7 +620,7 @@ pub(super) fn funded_record_case(
         Column::Values(_) => false,
     };
     if !admitted { return Ok(None); }
-    let evaluation = Evaluation { columns: &batch.columns, len: batch.len, parameters: Parameters::Values(parameters), memory };
+    let evaluation = Evaluation::new(&batch.columns, batch.len, Parameters::Values(parameters), memory, None);
     let Some(Charged { vector, _charge: charge }) = evaluation.vector(&projection.0, None)? else { return Ok(None); };
     let Some(column) = Projection::observed(&vector, batch.len)? else { return Ok(None); };
     drop(vector);
@@ -620,7 +661,7 @@ pub(crate) fn bound_column(expr: &Expr, schema: &Schema, columns: &[Column], arg
     if !bound_lowerable(expr) { return Ok(None); }
     let parameter_types: Vec<Option<LogicalType>> = arguments.iter().map(column_logical).collect();
     let Some(projection) = Projection::bind_with_parameters(expr, schema, &parameter_types) else { return Ok(None) };
-    let evaluation = Evaluation { columns, len: 1, parameters: Parameters::Columns(arguments), memory };
+    let evaluation = Evaluation::new(columns, 1, Parameters::Columns(arguments), memory, None);
     let Some(Column::Arrow { array, field, logical }) = projection.evaluated(&evaluation)? else { return Ok(None) };
     // A null result keeps the expression's declared type, as the query's result schema gives it.
     let (array, field, logical) = match (&logical, plain_scalar(&expr.data_type())) {
@@ -756,6 +797,13 @@ fn temporal_literal(
     Some((Node { kind: Kind::Literal(cast), declared }, kinds))
 }
 
+/// Whether `name` called with `args` reads only the query's clock and zone, as a timestamp or a date.
+fn clock_call(name: &str, args: &[Expr]) -> bool {
+    matches!(args, [] | [Expr::Literal(_)])
+        && matches!(name.to_ascii_lowercase().replace('-', "_").as_str(),
+            "current_timestamp" | "now" | "current_date" | "local_timestamp" | "localtimestamp" | "local_date" | "localdate")
+}
+
 impl Node {
     fn bind_root(expr: &Expr, schema: &Schema, params: Option<&[Option<LogicalType>]>) -> Option<(Self, VectorType)> {
         stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || Self::bind_vector_at(expr, schema, params, true))
@@ -852,6 +900,10 @@ impl Node {
             },
             Expr::Coalesce(args) => Self::bind_coalesce(args, &result_ty, schema, params)?,
             Expr::Call { name, args, .. } if name == "coalesce" => Self::bind_coalesce(args, &result_ty, schema, params)?,
+            Expr::Call { name, args, .. } if clock_call(name, args) => {
+                if !matches!(result_ty, VectorType::Micros(_) | VectorType::Date) { return None; }
+                (Kind::Clock(Box::new(expr.clone())), result_ty.clone())
+            }
             Expr::Call { name, args, .. } => match (Function::resolve(name)?, args.as_slice()) {
                 (Function::Extract, [Expr::Literal(Value::Utf8(field)), source]) => {
                     let (source, source_ty) = Self::bind_vector(source, schema, params)?;
@@ -1030,7 +1082,10 @@ impl Node {
                 let (left_node, left_kinds) = temporal_literal(left, left_operand, &right_operand.1)?;
                 let (right_node, right_kinds) = temporal_literal(right, right_operand, &left_kinds)?;
                 if !strict_args_settle(&[&left_node, &right_node]) { return None; }
-                if !predicate::all_orderable(&left_kinds, &right_kinds) { return None; }
+                let wall_clock = predicate::orderable(&left_kinds, &right_kinds)?;
+                // The operands are computed over every row before any cell is read on the wall clock, so a failing
+                // operand would raise ahead of an earlier row's wall-clock error.
+                if wall_clock && !(left_node.infallible() && right_node.infallible()) { return None; }
                 let ty = if left_kinds.is_empty() || right_kinds.is_empty() {
                     if !declared.nullable() { return None; }
                     VectorType::Null
@@ -1038,7 +1093,7 @@ impl Node {
                     if result_ty != VectorType::Bool { return None; }
                     VectorType::Bool
                 };
-                (Kind::Compare { op: *op, left: Box::new(left_node), right: Box::new(right_node), allow_half }, ty)
+                (Kind::Compare { op: *op, left: Box::new(left_node), right: Box::new(right_node), allow_half, wall_clock }, ty)
             }
             Expr::Binary { op: op @ (BinaryOp::And | BinaryOp::Or), left, right } => {
                 let (left_node, left_ty) = Self::bind_vector(left, schema, params)?;
@@ -1143,7 +1198,8 @@ impl Node {
                 let (operand_node, operand_kinds) = Self::bind_operand(operand, schema, params)?;
                 let (low_node, low_kinds) = temporal_literal(low, Self::bind_operand(low, schema, params)?, &operand_kinds)?;
                 let (high_node, high_kinds) = temporal_literal(high, Self::bind_operand(high, schema, params)?, &operand_kinds)?;
-                if !predicate::all_orderable(&operand_kinds, &low_kinds) || !predicate::all_orderable(&operand_kinds, &high_kinds) { return None; }
+                let wall_clock = predicate::orderable(&operand_kinds, &low_kinds)? | predicate::orderable(&operand_kinds, &high_kinds)?;
+                if wall_clock && !(operand_node.infallible() && low_node.infallible() && high_node.infallible()) { return None; }
                 let ty = if operand_kinds.is_empty() || (low_kinds.is_empty() && high_kinds.is_empty()) {
                     if !declared.nullable() { return None; }
                     VectorType::Null
@@ -1151,7 +1207,7 @@ impl Node {
                     if result_ty != VectorType::Bool { return None; }
                     VectorType::Bool
                 };
-                (Kind::Between { operand: Box::new(operand_node), low: Box::new(low_node), high: Box::new(high_node) }, ty)
+                (Kind::Between { operand: Box::new(operand_node), low: Box::new(low_node), high: Box::new(high_node), wall_clock }, ty)
             }
             Expr::Cast { expr: operand, target: CastTarget::Fixed(_) } => {
                 if result_ty == VectorType::Null { return None; }
@@ -1160,6 +1216,7 @@ impl Node {
                 let ty = match (&o_ty, &result_ty) {
                     (VectorType::Null, _) => { if !declared.nullable() { return None; } VectorType::Null }
                     (a, b) if a == b && !matches!(a, VectorType::Micros(_) | VectorType::Date) => result_ty.clone(),
+                    (VectorType::Micros(_), VectorType::Date) => VectorType::Date,
                     (VectorType::I32, VectorType::I64 | VectorType::F64)
                     | (VectorType::I64, VectorType::I32 | VectorType::F64)
                     | (VectorType::F64, VectorType::I32 | VectorType::I64) => result_ty.clone(),
@@ -1321,6 +1378,7 @@ impl Node {
             let mut bytes = add(size_of::<Self>(), self.declared.retained_bytes()?)?;
             match &self.kind {
                 Kind::Column(_) | Kind::Parameter(_) | Kind::RoundFloatColumn { .. } => {}
+                Kind::Clock(call) => bytes = add(bytes, crate::runtime_schema::expression_bound(call)?)?,
                 Kind::StructField { name, .. } => bytes = add(bytes, name.capacity())?,
                 Kind::Literal(value) => bytes = add(bytes, value.retained_bytes()?)?,
                 Kind::Extract { field, source } => {
@@ -1350,7 +1408,7 @@ impl Node {
                         bytes = add(bytes, compiled.retained_bytes())?;
                     }
                 }
-                Kind::Between { operand, low, high } => {
+                Kind::Between { operand, low, high, .. } => {
                     bytes = add(bytes, operand.retained_bytes()?)?;
                     bytes = add(bytes, low.retained_bytes()?)?;
                     bytes = add(bytes, high.retained_bytes()?)?;
@@ -1377,7 +1435,9 @@ impl Node {
     /// predicate that may be null, an argument of several legs) can't fail.
     fn settles(&self) -> bool {
         stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || match &self.kind {
-            Kind::Column(_) | Kind::StructField { .. } | Kind::Literal(_) | Kind::Parameter(_) | Kind::RoundFloatColumn { .. } => true,
+            Kind::Column(_) | Kind::StructField { .. } | Kind::Literal(_) | Kind::Parameter(_) | Kind::Clock(_) | Kind::RoundFloatColumn { .. } => true,
+            // A comparison that may be null is answered as it is prepared, so a wall-clock one may fail there.
+            Kind::Compare { left, right, wall_clock: true, .. } => left.prepares() && right.prepares() && !self.declared.nullable(),
             Kind::Compare { left, right, .. } | Kind::Identical { left, right, .. } => left.prepares() && right.prepares(),
             Kind::Like { input, pattern, .. } => input.prepares() && pattern.prepares(),
             Kind::Length { operand, .. } | Kind::Double(_, operand) | Kind::Widened(operand) => operand.prepares(),
@@ -1401,11 +1461,13 @@ impl Node {
     /// Whether computing this node over any rows raises nothing.
     fn infallible(&self) -> bool {
         stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || match &self.kind {
-            Kind::Column(_) | Kind::StructField { .. } | Kind::Literal(_) | Kind::Parameter(_) => true,
+            // A clock the evaluator can't read declines the batch rather than raising.
+            Kind::Column(_) | Kind::StructField { .. } | Kind::Literal(_) | Kind::Parameter(_) | Kind::Clock(_) => true,
+            Kind::Compare { wall_clock: true, .. } | Kind::Between { wall_clock: true, .. } => false,
             Kind::Not(operand) | Kind::IsNull { operand, .. } | Kind::IsTrue(operand) => operand.infallible(),
             Kind::Compare { left, right, .. } | Kind::Identical { left, right, .. } | Kind::Logical { left, right, .. }
                 | Kind::Double2(_, left, right) => left.infallible() && right.infallible(),
-            Kind::Between { operand, low, high } => operand.infallible() && low.infallible() && high.infallible(),
+            Kind::Between { operand, low, high, .. } => operand.infallible() && low.infallible() && high.infallible(),
             Kind::Like { input, pattern, compiled, .. } =>
                 input.infallible() && (compiled.is_some() || matches!(&pattern.kind, Kind::Literal(Value::Null))),
             Kind::Case { conditions, values } => conditions.iter().chain(values).all(Self::infallible),
@@ -1425,6 +1487,20 @@ struct Evaluation<'a> {
     len: usize,
     parameters: Parameters<'a>,
     memory: &'a Arc<MemoryBudget>,
+    /// `None` outside a query, where whatever reads the session declines the batch.
+    session: Option<Session<'a>>,
+    /// The session zone, parsed on first use; `None` within where there is no session or its zone doesn't parse.
+    zone: OnceCell<Option<ZoneId>>,
+}
+
+impl<'a> Evaluation<'a> {
+    fn new(columns: &'a [Column], len: usize, parameters: Parameters<'a>, memory: &'a Arc<MemoryBudget>, session: Option<Session<'a>>) -> Self {
+        Self { columns, len, parameters, memory, session, zone: OnceCell::new() }
+    }
+
+    fn zone(&self) -> Option<&ZoneId> {
+        self.zone.get_or_init(|| self.session.and_then(|session| ZoneId::parse(session.timezone).ok())).as_ref()
+    }
 }
 
 /// A strict node's arguments once prepared: null at every row, or computed with the rows none is null at, `None` for
@@ -1537,6 +1613,16 @@ impl Evaluation<'_> {
                     Some(argument) => read(argument, &node.declared, len, self.memory)?,
                     None => None,
                 },
+            },
+            Kind::Clock(call) => match self.session {
+                Some(session) => {
+                    let context = rtdb_expr::EvalContext { current_time: session.current_time, timezone: session.timezone, ..rtdb_expr::EvalContext::default() };
+                    match rtdb_expr::evaluate(call, &Schema::default(), &[], &context) {
+                        Ok(value) => self.built(constant(&value, len))?,
+                        Err(_) => None,
+                    }
+                }
+                None => None,
             },
             Kind::Extract { field, .. } => {
                 let source = argument();
@@ -1692,6 +1778,20 @@ impl Evaluation<'_> {
                         (Vector::I64(values), ScalarType::F64) => self.built(Some(Vector::F64(values.unary(|value| value as f64))))?,
                         (Vector::F64(values), target @ (ScalarType::I32 | ScalarType::I64)) =>
                             self.built(Some(narrowed(kernels::cast_doubles(values, target, selection)?, target)))?,
+                        // A zoned cell reads its day in the session zone, a local one as it stands.
+                        (Vector::Micros(values, label), ScalarType::DateDay) => {
+                            let zone = match label {
+                                Some(_) => match self.zone() { Some(zone) => Some(zone), None => return Ok(None) },
+                                None => None,
+                            };
+                            let mut days = PrimitiveBuilder::<Date32Type>::with_capacity(len);
+                            for row in 0..len {
+                                if !reads(selection, row) || values.is_null(row) { days.append_null(); continue; }
+                                let day = kernels::cast_timestamp_epoch_day_in(values.value(row), TimeUnit::Microsecond, zone)?;
+                                days.append_value(kernels::admit_epoch_day(day)?);
+                            }
+                            self.built(Some(Vector::Date(days.finish())))?
+                        }
                         _ => None,
                     }
                 }
@@ -1817,11 +1917,12 @@ impl Evaluation<'_> {
         Ok(Some(Charged { vector: vector(output.finish()), _charge: Some(charge) }))
     }
 
-    fn truth_bits(&self, mut read: impl FnMut(usize) -> std::result::Result<Option<bool>, ()>) -> Result<Option<Truths>> {
+    /// Each row's truth as `read` gives it: `Err(())` declines the batch, and an error `read` raises is the row's.
+    fn truth_bits(&self, mut read: impl FnMut(usize) -> Result<std::result::Result<Option<bool>, ()>>) -> Result<Option<Truths>> {
         let charge = self.memory.reserve(PredicateSelection::bitmap_bound(self.len) * 2)?;
         let mut output = BooleanBuilder::with_capacity(self.len);
         for row in 0..self.len {
-            let Ok(value) = read(row) else { return Ok(None) };
+            let Ok(value) = read(row)? else { return Ok(None) };
             output.append_option(value);
         }
         Ok(Some(Truths::Bits(output.finish(), charge)))
@@ -1830,13 +1931,13 @@ impl Evaluation<'_> {
     /// A predicate's truths over the rows `selection` picks, as a vector of truths of its declared type.
     fn predicate(&self, node: &Node, selection: Selection<'_>) -> Result<Option<Charged>> {
         let truths = match &node.kind {
-            Kind::Compare { op, left, right, allow_half } => self.compare(*op, left, right, selection, *allow_half)?,
+            Kind::Compare { op, left, right, allow_half, wall_clock } => self.compare(*op, left, right, selection, *allow_half, *wall_clock)?,
             Kind::Identical { left, right, allow_half } => self.identical(left, right, selection, *allow_half)?,
             Kind::IsNull { operand, negated } => self.is_null(operand, *negated, selection)?,
             Kind::IsTrue(operand) => self.is_true(operand, selection)?,
             Kind::Like { input, pattern, escape, case_insensitive, negated, compiled } =>
                 self.like(input, pattern, (*escape, *case_insensitive, *negated), compiled.as_deref(), selection)?,
-            Kind::Between { operand, low, high } => self.between(operand, low, high, selection)?,
+            Kind::Between { operand, low, high, wall_clock } => self.between(operand, low, high, *wall_clock, selection)?,
             Kind::Logical { and, left, right } => self.logical(*and, left, right, selection)?,
             _ => unreachable!("only predicates are answered as truths"),
         };
@@ -1855,7 +1956,7 @@ impl Evaluation<'_> {
     }
 
     /// A comparison, strict in both operands.
-    fn compare(&self, op: BinaryOp, left: &Node, right: &Node, selection: Selection<'_>, allow_half: bool) -> Result<Option<Truths>> {
+    fn compare(&self, op: BinaryOp, left: &Node, right: &Node, selection: Selection<'_>, allow_half: bool, wall_clock: bool) -> Result<Option<Truths>> {
         use std::cmp::Ordering::{self, Equal, Greater, Less};
         let (equality_only, accept): (bool, fn(Option<Ordering>) -> bool) = match op {
             BinaryOp::Eq => (true, |ordering| ordering == Some(Equal)),
@@ -1873,17 +1974,19 @@ impl Evaluation<'_> {
         let live = |row: usize| reads(rows.as_deref(), row);
         match (left, right) {
             (Operand::Cells(Cells::Int(array)), Operand::Constant(Some(Cell::Int(constant)))) =>
-                return self.truth_bits(|row| Ok((live(row) && array.is_valid(row)).then(|| accept(Some(array.value(row).cmp(constant)))))),
+                return self.truth_bits(|row| Ok(Ok((live(row) && array.is_valid(row)).then(|| accept(Some(array.value(row).cmp(constant))))))),
             (Operand::Constant(Some(Cell::Int(constant))), Operand::Cells(Cells::Int(array))) =>
-                return self.truth_bits(|row| Ok((live(row) && array.is_valid(row)).then(|| accept(Some(constant.cmp(&array.value(row))))))),
+                return self.truth_bits(|row| Ok(Ok((live(row) && array.is_valid(row)).then(|| accept(Some(constant.cmp(&array.value(row)))))))),
             _ => {}
         }
+        let zone = if wall_clock { self.zone() } else { None };
         self.truth_bits(|row| {
-            if !live(row) { return Ok(None); }
-            match (left.get(row)?, right.get(row)?) {
-                (Some(a), Some(b)) => predicate::order(a, b, equality_only).map(|order| Some(accept(order))),
+            if !live(row) { return Ok(Ok(None)); }
+            let (Ok(a), Ok(b)) = (left.get(row), right.get(row)) else { return Ok(Err(())) };
+            Ok(match (a, b) {
+                (Some(a), Some(b)) => predicate::order_in(a, b, equality_only, zone)?.map(|order| Some(accept(order))),
                 _ => Ok(None),
-            }
+            })
         })
     }
 
@@ -1976,12 +2079,12 @@ impl Evaluation<'_> {
         };
         let _scratch = self.memory.reserve(like.scratch_bytes())?;
         let mut matches = like.matcher();
-        self.truth_bits(|row| read_text(row).map(|text| text.map(&mut matches)))
+        self.truth_bits(|row| Ok(read_text(row).map(|text| text.map(&mut matches))))
     }
 
     /// `operand BETWEEN low AND high`: the operand is demanded first, the low bound only where it is present, and the
     /// high bound only where the low one doesn't already answer false.
-    fn between(&self, operand: &Node, low: &Node, high: &Node, selection: Selection<'_>) -> Result<Option<Truths>> {
+    fn between(&self, operand: &Node, low: &Node, high: &Node, wall_clock: bool, selection: Selection<'_>) -> Result<Option<Truths>> {
         use std::cmp::Ordering::{Equal, Greater, Less};
         let len = self.len;
         let Some(value) = self.operand(operand, selection)? else { return Ok(None) };
@@ -1992,6 +2095,7 @@ impl Evaluation<'_> {
             *present = cell.is_some();
         }
         let _scratch = self.truth_scratch()?;
+        if wall_clock { return self.wall_clock_between(&value, low, high, &present); }
         let Some(lower) = self.bound(&value, low, &present, |ordering| matches!(ordering, Some(Greater | Equal)))? else { return Ok(None) };
         let open: Vec<bool> = (0..len).map(|row| present[row] && lower[row] != Some(false)).collect();
         let Some(upper) = self.bound(&value, high, &open, |ordering| matches!(ordering, Some(Less | Equal)))? else { return Ok(None) };
@@ -1999,6 +2103,35 @@ impl Evaluation<'_> {
             if !present[row] { return None; }
             match (lower[row], upper[row]) { (Some(false), _) | (_, Some(false)) => Some(false), (Some(true), Some(true)) => Some(true), _ => None }
         }).collect())))
+    }
+
+    /// BETWEEN where a bound's cells are read on the wall clock, each row's low and then high bound in row order, as the
+    /// row evaluator raises a failing reading; its bounds raise nothing, so the high one is read wherever the value is.
+    fn wall_clock_between(&self, value: &Operand<'_>, low: &Node, high: &Node, present: &[bool]) -> Result<Option<Truths>> {
+        use std::cmp::Ordering::{Equal, Greater, Less};
+        let Some(lower) = self.operand(low, Some(present))? else { return Ok(None) };
+        let Some(upper) = self.operand(high, Some(present))? else { return Ok(None) };
+        let zone = self.zone();
+        // Whether the row's value is at or above the low bound, or at or below the high one.
+        let side = |row: usize, low: bool| -> Result<std::result::Result<Option<bool>, ()>> {
+            let (Ok(Some(a)), Ok(bound)) = (value.get(row), if low { lower.get(row) } else { upper.get(row) }) else { return Ok(Err(())) };
+            let Some(b) = bound else { return Ok(Ok(None)) };
+            Ok(predicate::order_in(a, b, false, zone)?.map(|ordering| Some(match ordering {
+                Some(Equal) => true,
+                Some(Greater) => low,
+                Some(Less) => !low,
+                None => false,
+            })))
+        };
+        let mut truths = vec![None; self.len];
+        for (row, truth) in truths.iter_mut().enumerate() {
+            if !present[row] { continue; }
+            let Ok(low) = side(row, true)? else { return Ok(None) };
+            if low == Some(false) { *truth = Some(false); continue; }
+            let Ok(high) = side(row, false)? else { return Ok(None) };
+            *truth = match (low, high) { (_, Some(false)) => Some(false), (Some(true), Some(true)) => Some(true), _ => None };
+        }
+        Ok(Some(Truths::Rows(truths)))
     }
 
     /// One bound of BETWEEN against `value` over `rows`: whether each row's value lies on its side, null where the
@@ -2831,10 +2964,13 @@ mod tests {
 
     /// The predicate's truths over `batch`, as the row evaluator gives them.
     fn evaluated_truths(expr: &Expr, schema: &Schema, batch: &ColumnBatch) -> rtdb_types::Result<Vec<Option<bool>>> {
-        let context = rtdb_expr::EvalContext::default();
+        evaluated_truths_in(expr, schema, batch, &rtdb_expr::EvalContext::default())
+    }
+
+    fn evaluated_truths_in(expr: &Expr, schema: &Schema, batch: &ColumnBatch, context: &rtdb_expr::EvalContext<'_>) -> rtdb_types::Result<Vec<Option<bool>>> {
         (0..batch.len).map(|row| {
             let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
-            Ok(match rtdb_expr::evaluate(expr, schema, &values, &context)? { Value::Bool(value) => Some(value), _ => None })
+            Ok(match rtdb_expr::evaluate(expr, schema, &values, context)? { Value::Bool(value) => Some(value), _ => None })
         }).collect()
     }
 
@@ -3190,9 +3326,8 @@ mod tests {
         // Unsupported layouts, types, casts, extract fields, literal coercions and non-settling deferred arguments
         // are rejected at bind/plan time rather than declined per batch.
         let rejected_predicates = [
-            Expr::binary(BinaryOp::Lt, date_f.expression(), utc_f.expression()),
+            Expr::binary(BinaryOp::Lt, date_f.expression(), text_f.expression()),
             Expr::binary(BinaryOp::Lt, i64_f.expression(), text_f.expression()),
-            Expr::binary(BinaryOp::Lt, utc_f.expression(), local_f.expression()),
             Expr::binary(BinaryOp::Eq, local_f.expression(), Expr::Literal(Value::Utf8("2020-01-01T00:00:00Z".into()))),
             Expr::binary(BinaryOp::Eq, utc_f.expression(), Expr::Literal(Value::Utf8("2020-01-01T00:00:00".into()))),
             Expr::binary(BinaryOp::Eq, i64_f.expression(), Expr::Parameter { index: 0, data_type: LogicalType::Nothing }),
@@ -3249,6 +3384,15 @@ mod tests {
 
         // F32 arithmetic that stays F32 and RunEndEncoded columns are rejected for arithmetic vectors, but bind and evaluate
         // directly in predicates.
+        // A date or a timestamp against a timestamp of the other zoning binds without a session; the session's zone is
+        // read where it is evaluated.
+        for wall_clock in [
+            Expr::binary(BinaryOp::Lt, date_f.expression(), utc_f.expression()),
+            Expr::binary(BinaryOp::Lt, utc_f.expression(), local_f.expression()),
+        ] {
+            assert!(Predicate::bind(&wall_clock, &schema).is_some(), "{wall_clock:?} binds at plan time");
+        }
+
         let f32_pred = Expr::binary(BinaryOp::Lt, f32_f.expression(), Expr::Literal(Value::F32(1.5)));
         assert!(Predicate::bind(&f32_pred, &schema).is_some());
 
@@ -3384,7 +3528,7 @@ mod tests {
         }
 
         for declined in [
-            Expr::binary(BinaryOp::Lt, days.expression(), utc.expression()),
+            Expr::binary(BinaryOp::Lt, days.expression(), Expr::Literal(Value::Bool(true))),
             Expr::binary(BinaryOp::Eq, days.expression(), text("not a date")),
             Expr::Call { name: "===".into(), args: vec![days.expression(), utc.expression()], return_type: LogicalType::Scalar(ScalarType::Bool) },
         ] {
@@ -3396,6 +3540,213 @@ mod tests {
         ] {
             assert!(Projection::bind(&declined, &schema).is_none(), "{declined:?} stays with the row evaluator");
         }
+    }
+
+    fn session_context<'a>(session: Session<'a>) -> rtdb_expr::EvalContext<'a> {
+        rtdb_expr::EvalContext { timezone: session.timezone, current_time: session.current_time, ..rtdb_expr::EvalContext::default() }
+    }
+
+    /// The kernel's truths for `expr` over `batch` in `session`, asserted to be the row evaluator's in that session.
+    fn session_truths(expr: &Expr, schema: &Schema, batch: &ColumnBatch, session: Session<'_>) -> Vec<Option<bool>> {
+        let compiled = Predicate::bind(expr, schema).unwrap_or_else(|| panic!("{expr:?} binds at plan time"));
+        let actual = compiled.truth_in(batch, rtdb_expr::Parameters::Values(&[]), session).unwrap()
+            .unwrap_or_else(|| panic!("{expr:?} is a kernel in {}", session.timezone));
+        assert_eq!(actual, evaluated_truths_in(expr, schema, batch, &session_context(session)).unwrap(), "{expr:?} in {}", session.timezone);
+        actual
+    }
+
+    /// The kernel's first error for `expr` over `batch` in `session`, asserted to be the row evaluator's first.
+    fn session_error(expr: &Expr, schema: &Schema, batch: &ColumnBatch, session: Session<'_>) -> rtdb_types::Anomaly {
+        let compiled = Predicate::bind(expr, schema).unwrap_or_else(|| panic!("{expr:?} binds at plan time"));
+        let raised = compiled.truth_in(batch, rtdb_expr::Parameters::Values(&[]), session).err().unwrap_or_else(|| panic!("{expr:?} raises"));
+        let expected = evaluated_truths_in(expr, schema, batch, &session_context(session)).unwrap_err();
+        assert_eq!((&raised.code, &raised.message), (&expected.code, &expected.message), "{expr:?} in {}", session.timezone);
+        raised
+    }
+
+    /// Asserts the kernel's column for `expr` in `session` is the row evaluator's, cell by cell.
+    fn session_agrees(expr: &Expr, schema: &Schema, batch: &ColumnBatch, memory: &Arc<MemoryBudget>, session: Session<'_>) {
+        let projection = Projection::bind(expr, schema).unwrap_or_else(|| panic!("{expr:?} binds at plan time"));
+        let column = projection.column_in(batch, rtdb_expr::Parameters::Values(&[]), session, memory).unwrap()
+            .unwrap_or_else(|| panic!("{expr:?} is a kernel in {}", session.timezone));
+        let context = session_context(session);
+        for row in 0..batch.len {
+            let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
+            let expected = rtdb_expr::evaluate(expr, schema, &values, &context).unwrap();
+            assert_eq!(column.value(row).unwrap(), expected, "{expr:?} at row {row} in {}", session.timezone);
+        }
+    }
+
+    fn micros_type(zone: Option<&str>) -> ScalarType { ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: zone.map(str::to_owned) } }
+
+    fn typed_field(id: u32, scalar: ScalarType) -> Field {
+        Field { id: ColumnId(id), name: format!("c{id}"), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(scalar).maybe() }
+    }
+
+    fn local_timestamp(value: i64) -> Expr { Expr::Literal(Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: None }) }
+
+    const NEW_YORK: &str = "America/New_York";
+    /// 2024-11-03T05:30Z and 06:30Z, both 01:30 on New York's wall clock, either side of the fall-back.
+    const FOLD: [i64; 2] = [1_730_611_800_000_000, 1_730_615_400_000_000];
+    /// 2024-11-03T01:30 as a local timestamp.
+    const FOLD_LOCAL: i64 = 1_730_597_400_000_000;
+    /// 2024-01-01T05:00Z, midnight in New York.
+    const NEW_YEAR: i64 = 1_704_085_200_000_000;
+
+    /// Zoned (New York and UTC), local and date columns over the fold, New York's new-year midnight and the microsecond
+    /// either side of it, a null, and cells either side of the epoch.
+    fn wall_clock_batch(memory: &Arc<MemoryBudget>) -> (Schema, ColumnBatch, [Field; 4]) {
+        let fields = [typed_field(0, micros_type(Some(NEW_YORK))), typed_field(1, micros_type(UTC)), typed_field(2, micros_type(None)), typed_field(3, ScalarType::DateDay)];
+        let instants = vec![Some(FOLD[0]), Some(FOLD[1]), None, Some(NEW_YEAR), Some(NEW_YEAR - 1), Some(-1), Some(18_000_000_000)];
+        let (schema, batch) = arrow_batch(vec![
+            (fields[0].clone(), Arc::new(TimestampMicrosecondArray::from(instants.clone()).with_timezone(NEW_YORK)) as ArrayRef),
+            (fields[1].clone(), Arc::new(TimestampMicrosecondArray::from(instants.clone()).with_timezone("UTC"))),
+            (fields[2].clone(), Arc::new(TimestampMicrosecondArray::from(instants))),
+            (fields[3].clone(), Arc::new(Date32Array::from(vec![Some(20_030), Some(20_029), Some(0), None, Some(19_723), Some(-1), Some(0)]))),
+        ], memory);
+        (schema, batch, fields)
+    }
+
+    #[test]
+    fn wall_clock_comparisons_read_each_cell_in_the_session_zone_as_the_evaluator_does() {
+        let memory = MemoryBudget::new(1 << 20);
+        let (schema, batch, [ny, utc, local, days]) = wall_clock_batch(&memory);
+        let date = |days: i32| Expr::Literal(Value::DateDay(days));
+        let ops = [BinaryOp::Eq, BinaryOp::NotEq, BinaryOp::Lt, BinaryOp::LtEq, BinaryOp::Gt, BinaryOp::GtEq];
+        for timezone in [NEW_YORK, "Europe/London", "UTC", "Asia/Kolkata"] {
+            let session = Session { timezone, current_time: Instant::default() };
+            for op in ops {
+                for zoned in [&ny, &utc] {
+                    for other in [local_timestamp(FOLD_LOCAL), local_timestamp(1_704_067_200_000_000), local_timestamp(-1), date(19_723), date(-1),
+                        local.expression(), days.expression()] {
+                        session_truths(&Expr::binary(op, zoned.expression(), other.clone()), &schema, &batch, session);
+                        session_truths(&Expr::binary(op, other, zoned.expression()), &schema, &batch, session);
+                    }
+                }
+                session_truths(&Expr::binary(op, local.expression(), days.expression()), &schema, &batch, session);
+                session_truths(&Expr::binary(op, days.expression(), local_timestamp(0)), &schema, &batch, session);
+            }
+            for (operand, low, high) in [
+                (ny.expression(), date(19_723), local_timestamp(FOLD_LOCAL)),
+                (local.expression(), utc.expression(), ny.expression()),
+                (days.expression(), ny.expression(), local_timestamp(FOLD_LOCAL)),
+            ] {
+                session_truths(&Expr::Between { operand: Box::new(operand), low: Box::new(low), high: Box::new(high), symmetric: false }, &schema, &batch, session);
+            }
+            let condition = Expr::binary(BinaryOp::GtEq, ny.expression(), local_timestamp(FOLD_LOCAL));
+            let case = Expr::Case { branches: vec![(condition, Expr::Literal(Value::I64(1)))], otherwise: Box::new(Expr::Literal(Value::I64(0))) };
+            session_agrees(&case, &schema, &batch, &memory, session);
+        }
+
+        // Both readings of New York's repeated 01:30 equal the local literal, which no single instant does.
+        let new_york = Session { timezone: NEW_YORK, current_time: Instant::default() };
+        assert_eq!(session_truths(&Expr::binary(BinaryOp::Eq, ny.expression(), local_timestamp(FOLD_LOCAL)), &schema, &batch, new_york),
+            [Some(true), Some(true), None, Some(false), Some(false), Some(false), Some(false)]);
+        assert_eq!(session_truths(&Expr::binary(BinaryOp::GtEq, utc.expression(), date(19_723)), &schema, &batch, new_york),
+            [Some(true), Some(true), None, Some(true), Some(false), Some(false), Some(false)]);
+
+        // A zoned cell's wall-clock reading needs the session's zone; a date against a local timestamp doesn't.
+        let needs_zone = Expr::binary(BinaryOp::Eq, ny.expression(), local_timestamp(FOLD_LOCAL));
+        let compiled = Predicate::bind(&needs_zone, &schema).unwrap();
+        assert_eq!(compiled.truth(&batch, rtdb_expr::Parameters::Values(&[])).unwrap(), None);
+        let unparsed = Session { timezone: "Not/A_Zone", current_time: Instant::default() };
+        assert_eq!(compiled.truth_in(&batch, rtdb_expr::Parameters::Values(&[]), unparsed).unwrap(), None);
+        assert!(evaluated_truths_in(&needs_zone, &schema, &batch, &session_context(unparsed)).is_err());
+        let local_date = Expr::binary(BinaryOp::Lt, days.expression(), local.expression());
+        assert_eq!(Predicate::bind(&local_date, &schema).unwrap().truth(&batch, rtdb_expr::Parameters::Values(&[])).unwrap(),
+            Some(evaluated_truths(&local_date, &schema, &batch).unwrap()));
+
+        // An operand that can fail is computed over every row ahead of the wall-clock readings, so it stays with the row
+        // evaluator.
+        let to_date = Expr::Cast { expr: Box::new(ny.expression()), target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::DateDay)) };
+        assert!(Predicate::bind(&Expr::binary(BinaryOp::Lt, to_date.clone(), local.expression()), &schema).is_none());
+        assert!(Predicate::bind(&Expr::Between { operand: Box::new(local.expression()), low: Box::new(to_date), high: Box::new(ny.expression()), symmetric: false }, &schema).is_none());
+    }
+
+    #[test]
+    fn wall_clock_comparisons_raise_the_evaluators_first_overflow() {
+        let memory = MemoryBudget::new(1 << 20);
+        let (zoned, local, days) = (typed_field(0, micros_type(Some("Asia/Tokyo"))), typed_field(1, micros_type(None)), typed_field(2, ScalarType::DateDay));
+        let (schema, batch) = arrow_batch(vec![
+            (zoned.clone(), Arc::new(TimestampMicrosecondArray::from(vec![Some(0), None, Some(i64::MAX - 1), Some(0)]).with_timezone("Asia/Tokyo")) as ArrayRef),
+            (local.clone(), Arc::new(TimestampMicrosecondArray::from(vec![Some(0), Some(0), Some(0), Some(0)]))),
+            (days.clone(), Arc::new(Date32Array::from(vec![Some(0), Some(i32::MAX), Some(0), Some(i32::MIN)]))),
+        ], &memory);
+        let session = Session { timezone: "Asia/Tokyo", current_time: Instant::default() };
+        // The midnight of the second row's date is past the microsecond range.
+        session_error(&Expr::binary(BinaryOp::Lt, days.expression(), local.expression()), &schema, &batch, session);
+        session_error(&Expr::binary(BinaryOp::Lt, local.expression(), days.expression()), &schema, &batch, session);
+        // The third row's zoned cell has no wall-clock reading nine hours later.
+        session_error(&Expr::binary(BinaryOp::GtEq, zoned.expression(), local.expression()), &schema, &batch, session);
+        session_error(&Expr::Between { operand: Box::new(local.expression()), low: Box::new(local_timestamp(i64::MIN)), high: Box::new(zoned.expression()), symmetric: false },
+            &schema, &batch, session);
+    }
+
+    #[test]
+    fn timestamps_cast_to_dates_in_the_session_zone_as_the_evaluator_casts_them() {
+        let memory = MemoryBudget::new(1 << 20);
+        let (schema, batch, [ny, utc, local, _]) = wall_clock_batch(&memory);
+        let to_date = |field: &Field| Expr::Cast { expr: Box::new(field.expression()), target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::DateDay)) };
+        let date = |days: i32| Expr::Literal(Value::DateDay(days));
+        for timezone in [NEW_YORK, "UTC", "Asia/Kolkata", "Pacific/Kiritimati"] {
+            let session = Session { timezone, current_time: Instant::default() };
+            for field in [&ny, &utc, &local] {
+                session_agrees(&to_date(field), &schema, &batch, &memory, session);
+                for day in [-1, 0, 19_722, 19_723, 20_030] {
+                    session_truths(&Expr::binary(BinaryOp::Eq, to_date(field), date(day)), &schema, &batch, session);
+                    session_truths(&Expr::binary(BinaryOp::Lt, date(day), to_date(field)), &schema, &batch, session);
+                }
+            }
+        }
+        // In New York the microsecond before the epoch falls on the epoch's eve, and 2024-01-01T05:00Z on that day.
+        let new_york = Session { timezone: NEW_YORK, current_time: Instant::default() };
+        assert_eq!(session_truths(&Expr::binary(BinaryOp::Eq, to_date(&ny), date(-1)), &schema, &batch, new_york),
+            [Some(false), Some(false), None, Some(false), Some(false), Some(true), Some(false)]);
+        assert_eq!(session_truths(&Expr::binary(BinaryOp::Eq, to_date(&ny), date(19_723)), &schema, &batch, new_york),
+            [Some(false), Some(false), None, Some(true), Some(false), Some(false), Some(false)]);
+
+        // A local cell's day needs no zone; a zoned one's declines without the session.
+        let local_day = Expr::binary(BinaryOp::Eq, to_date(&local), date(0));
+        assert_eq!(Predicate::bind(&local_day, &schema).unwrap().truth(&batch, rtdb_expr::Parameters::Values(&[])).unwrap(),
+            Some(evaluated_truths(&local_day, &schema, &batch).unwrap()));
+        let zoned_day = Expr::binary(BinaryOp::Eq, to_date(&ny), date(0));
+        assert_eq!(Predicate::bind(&zoned_day, &schema).unwrap().truth(&batch, rtdb_expr::Parameters::Values(&[])).unwrap(), None);
+    }
+
+    fn clock(name: &str, args: Vec<Expr>, return_type: ScalarType) -> Expr {
+        Expr::Call { name: name.into(), args, return_type: LogicalType::Scalar(return_type) }
+    }
+
+    #[test]
+    fn clock_reads_are_the_sessions_instant_at_every_row() {
+        let memory = MemoryBudget::new(1 << 20);
+        let (schema, batch, [ny, utc, local, days]) = wall_clock_batch(&memory);
+        let now = clock("now", vec![], micros_type(UTC));
+        let current_timestamp = clock("current_timestamp", vec![], micros_type(UTC));
+        let current_date = clock("current_date", vec![], ScalarType::DateDay);
+        let local_now = clock("localtimestamp", vec![], micros_type(None));
+        for (timezone, at) in [(NEW_YORK, NEW_YEAR), ("UTC", FOLD[1] + 1), ("Asia/Kolkata", -1)] {
+            let session = Session { timezone, current_time: Instant::from(Timestamp(at)) };
+            for op in [BinaryOp::Eq, BinaryOp::Lt, BinaryOp::GtEq] {
+                for (column, read) in [(&utc, &now), (&ny, &current_timestamp), (&local, &now), (&days, &current_date), (&local, &local_now), (&ny, &local_now)] {
+                    session_truths(&Expr::binary(op, column.expression(), read.clone()), &schema, &batch, session);
+                    session_truths(&Expr::binary(op, read.clone(), column.expression()), &schema, &batch, session);
+                }
+            }
+            let case = Expr::Case {
+                branches: vec![(Expr::binary(BinaryOp::Gt, utc.expression(), now.clone()), Expr::Literal(Value::I64(1)))],
+                otherwise: Box::new(Expr::Literal(Value::I64(0))),
+            };
+            session_agrees(&case, &schema, &batch, &memory, session);
+            session_agrees(&Expr::Coalesce(vec![days.expression(), current_date.clone()]), &schema, &batch, &memory, session);
+        }
+        let new_year = Session { timezone: NEW_YORK, current_time: Instant::from(Timestamp(NEW_YEAR)) };
+        assert_eq!(session_truths(&Expr::binary(BinaryOp::GtEq, utc.expression(), now.clone()), &schema, &batch, new_year),
+            [Some(true), Some(true), None, Some(true), Some(false), Some(false), Some(false)]);
+
+        // Without a session there is no clock to read.
+        let compiled = Predicate::bind(&Expr::binary(BinaryOp::Gt, utc.expression(), now), &schema).unwrap();
+        assert_eq!(compiled.truth(&batch, rtdb_expr::Parameters::Values(&[])).unwrap(), None);
     }
 
     /// A batch of nullable Arrow columns, each named and typed as its schema field.

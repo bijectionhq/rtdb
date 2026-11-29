@@ -180,6 +180,10 @@ pub(crate) fn timestamp_epoch_day(value: i64, unit: TimeUnit, timezone: Option<&
     Ok(local_seconds(value, unit, timezone)?.div_euclid(86_400))
 }
 
+pub(crate) fn timestamp_epoch_day_in(value: i64, unit: TimeUnit, zone: Option<&Zone>) -> Result<i64> {
+    Ok(local_seconds_in(value, unit, zone)?.div_euclid(86_400))
+}
+
 pub(crate) fn date_to_timestamp(days: i64, unit: TimeUnit, zoned: bool, timezone: &str) -> Result<i64> {
     let seconds = if zoned { zone(timezone)?.start_of_day(CivilDate::from_epoch_day(days)?)? }
         else { days.checked_mul(86_400).ok_or_else(overflow)? };

@@ -9,7 +9,8 @@ use arrow_array::{
     types::{ArrowPrimitiveType, Int16Type, Int32Type, Int64Type},
 };
 use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowUnit, UnionMode};
-use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value, java_date::MILLIS_PER_DAY};
+use rtdb_expr::kernels;
+use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value, ZoneId, java_date::MILLIS_PER_DAY};
 
 use super::super::{Column, SelectedRows, plain_scalar};
 use super::{Charged, Vector};
@@ -79,17 +80,25 @@ pub(super) fn value_cell_kind(value: &Value, half: bool) -> Option<Option<CellKi
     })
 }
 
-/// Whether `order` compares every pair of cells from `left` and `right` with the row evaluator's semantics.
-pub(super) fn all_orderable(left: &[CellKind], right: &[CellKind]) -> bool {
-    left.iter().all(|l| right.iter().all(|r| match (l, r) {
-        (CellKind::Int | CellKind::Float, CellKind::Int | CellKind::Float)
-        | (CellKind::Text, CellKind::Text)
-        | (CellKind::Bool, CellKind::Bool)
-        | (CellKind::Date, CellKind::Date)
-        | (CellKind::Uuid, CellKind::Uuid) => true,
-        (CellKind::Micros(a), CellKind::Micros(b)) => a.is_some() == b.is_some(),
-        _ => false,
-    }))
+/// Whether `order_in` compares every pair of cells from `left` and `right` with the row evaluator's semantics, `None`
+/// where some pair is outside these comparisons, and `Some(true)` where some pair is ordered by wall-clock ticks: a
+/// date against a timestamp, or a zoned timestamp against a local one.
+pub(super) fn orderable(left: &[CellKind], right: &[CellKind]) -> Option<bool> {
+    let mut wall_clock = false;
+    for (l, r) in left.iter().flat_map(|l| right.iter().map(move |r| (l, r))) {
+        match (l, r) {
+            (CellKind::Int | CellKind::Float, CellKind::Int | CellKind::Float)
+            | (CellKind::Text, CellKind::Text)
+            | (CellKind::Bool, CellKind::Bool)
+            | (CellKind::Date, CellKind::Date)
+            | (CellKind::Uuid, CellKind::Uuid) => {}
+            (CellKind::Micros(a), CellKind::Micros(b)) if a.is_some() == b.is_some() => {}
+            (CellKind::Micros(_), CellKind::Micros(_)) | (CellKind::Date, CellKind::Micros(_)) | (CellKind::Micros(_), CellKind::Date) =>
+                wall_clock = true,
+            _ => return None,
+        }
+    }
+    Some(wall_clock)
 }
 
 /// Whether `identical` compares every pair of cells from `left` and `right` with the row evaluator's semantics.
@@ -340,6 +349,34 @@ pub(super) fn order(left: Cell<'_>, right: Cell<'_>, equality_only: bool) -> Res
         (Cell::Uuid(a), Cell::Uuid(b)) => Ok(Some(a.cmp(&b))),
         _ => Err(()),
     }
+}
+
+/// Orders two cells as `order` does, and a date or a timestamp against a timestamp of the other zoning as the row
+/// evaluator orders them in the session `zone`: a date by its midnight, and a zoned timestamp by its wall-clock reading
+/// where exactly one side is zoned, each side read with the scalar comparison's errors, the left one first.
+/// `Ok(Err(()))` where such a pair needs a zone and none is known, or the pair is outside these comparisons.
+pub(super) fn order_in(left: Cell<'_>, right: Cell<'_>, equality_only: bool, zone: Option<&ZoneId>) -> rtdb_types::Result<Result<Option<Ordering>, ()>> {
+    let zoned = |cell: Cell<'_>| matches!(cell, Cell::Micros(_, Some(_)));
+    match (left, right) {
+        (Cell::Date(_), Cell::Micros(..)) | (Cell::Micros(..), Cell::Date(_)) => {}
+        (Cell::Micros(..), Cell::Micros(..)) if zoned(left) != zoned(right) => {}
+        _ => return Ok(order(left, right, equality_only)),
+    }
+    let localize = zoned(left) != zoned(right);
+    let wall = |cell: Cell<'_>| -> rtdb_types::Result<Result<i64, ()>> {
+        Ok(Ok(match cell {
+            Cell::Date(days) => kernels::date_midnight_ticks(days, TimeUnit::Microsecond)?,
+            Cell::Micros(ticks, Some(_)) if localize => match zone {
+                Some(zone) => kernels::local_timestamp_ticks(ticks, TimeUnit::Microsecond, zone)?,
+                None => return Ok(Err(())),
+            },
+            Cell::Micros(ticks, _) => ticks,
+            _ => return Ok(Err(())),
+        }))
+    };
+    let Ok(a) = wall(left)? else { return Ok(Err(())) };
+    let Ok(b) = wall(right)? else { return Ok(Err(())) };
+    Ok(Ok(Some(a.cmp(&b))))
 }
 
 /// `===`: nulls are identical to each other, and two values are identical where they are of one category and equal

@@ -1330,7 +1330,7 @@ impl AggregateColumn {
         if let Some(filter) = &aggregate.filter {
             execution.context.check_cancelled()?;
             if let Some(predicate) = crate::columnar::functions::Predicate::bind(filter, schema)
-                && let Some(selection) = predicate.selection(input.batch, execution.parameters.evaluator(), &execution.context.memory, || {
+                && let Some(selection) = predicate.selection_in(input.batch, execution.parameters.evaluator(), crate::columnar::functions::Session::of(&execution.context), &execution.context.memory, || {
                     execution.prepare_expression(filter, schema, &scope).map(|_| ())
                 })?
             {
