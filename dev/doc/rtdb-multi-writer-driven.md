@@ -1,0 +1,836 @@
+# RTDB Multi on the writer-driven journal
+
+2026-11-29. Design spec, branch `writer-driven-spec`, from RTDB `origin/main` `b4375da8d8`.
+Status: proposed. No code changes yet.
+
+This document says how RTDB Multi runs on Logkeeper's writer-driven stream journal. RTDB owns every feature the journal no longer provides.
+
+## 0. Decisions in force
+
+| Decision | Consequence here |
+| --- | --- |
+| Hard cutover. Logkeeper never ran in production. | No migration, compatibility reader, version ladder or second backend. The consensus keeper, `logkeeper-consensus://` and every consensus-only call leave RTDB. |
+| Modes | The default Kafka/XTDB mode and the `kafka` crate are untouched. Only Multi mode changes. |
+| Design standard | The ideal design, judged on simplicity, speed, minimal surface, modularity and consistent names. Implementation effort does not decide. |
+| Logkeeper surface | Seven verbs (`create`, `seal`, `append`, `read`, `head`, `trim`, `delete`) plus signed history (Logkeeper `verification/target-journal.md`). The journal knows no checkpoints, pins, keys, holds or principals. |
+| Signed history | Chained authority. A head is valid when a majority of the stream's own ensemble at that position signs it. Ensemble changes and writer epochs are in-stream authority records. Verification walks from a genesis trust anchor. RTDB configures one opaque `JournalTrustAnchor` and leaves every signature check to Logkeeper. |
+
+References:
+- Logkeeper `verification/target-journal.md`, `writer-driven-authenticated.md` (its RTDB inventory table) and `writer-driven-repair.md`.
+- Logkeeper `writer-driven-endgame.md`, which is being written in parallel. Section 2.2 lists what this spec requires from it.
+
+## 1. Summary
+
+**One idea.** Every concept the consensus keeper held for RTDB becomes either an RTDB record in the database's own stream or a check RTDB makes from that stream's records. The journal sequences bytes, fences writers and signs prefixes. Nothing else.
+
+**Streams.** Each database incarnation keeps one stream, and each activated database has one control stream. Activation's publication-history streams are deleted, because the control stream is never trimmed and keeps its whole history.
+
+**Writers.** A writer seals its epoch with `seal(epoch)`. The Logkeeper `Writer` instance's proposal ID is the session. Takeover stays RTDB's lease rule: the `Lease`, `WriterRelease` and `DeploymentRetirement` records that already exist. `WriterFence`, `WriterSessionId`, `seal_session` and `append_session_batch` are deleted.
+
+**Checkpoints.** A checkpoint is announced by the existing `Checkpoint` record and installed by a plain `trim(epoch, through)`. Every reader uses one deterministic rule to find the base: the first `Checkpoint` at or after the floor whose `through` is `floor - 1`. Keeper-side install, selection and anchors are deleted.
+
+**Holds.** Two new records, `Hold { id, from, until }` and `Unhold { id }`, protect journal positions. They mirror `Pin`/`Unpin`, which protect objects. The stream's sealed writer is the only party that trims, and only under the trim rule in section 4.4. Recovery custody becomes a `Hold` that the installer writes beside the restored checkpoint. The attester verifies it by reading and an inclusion proof, and writes nothing. The separate custodian identity is deleted.
+
+**Activation.** A change is: read the head record, `seal(e)`, require the sealed head to be unchanged, then append the next state at `head + 1`. There is no install, no trim and no history stream. Every stream is authenticated and immutable, so the `supports_lineage` probe and the immutable-mode switches disappear.
+
+**Immutable history.** Every stream is immutable by construction. IDs are created once and never reused, positions are never rewound because no minority recovery exists, committed records never change, and signed leaves outlive trims. `create_immutable` and `require_immutable` are deleted.
+
+**Recovery.** No journal operator recovery exists. If an ensemble loses one keeper, Logkeeper repairs it and RTDB re-takes the writer role once. If it loses quorum, the stream fails closed. Recovery is RTDB's activation recovery (`LossPolicy::AcceptUnknownTail`) from a portable backup, whose `HistoryArchive` verifies against the source journal's anchor, into a fresh successor incarnation. `Recovered`, `recovery_fence`, `acknowledge_recovery*`, `Checkpoint.recovery_epoch` and `holdWritesAfterRecovery` are deleted.
+
+**Timed Store.** A timed Store write uses the plain `append_timed_original` under the writer's current seal. The application pin becomes a 16-byte `JournalId` instead of a 32-byte catalog root.
+
+**Placement.** RTDB has none. It is configured with a `journalUrl` (named entries plus spares) and a `journalTrustAnchor`. Logkeeper's repairer and writer ensemble-following move streams. `PlacementSource` and `reconcile_placement` are deleted.
+
+**Reads.** `read_page(minimum_head)` becomes `Stream::read_through(from, through)`. It is a loop over plain `read` that returns only a page reaching `through`. A position is exact on its own because committed positions are immutable.
+
+**Signed history.** `rtdb-journal-logkeeper::history` provides `JournalTrustAnchor`, `JournalId`, `AuthenticatedCut`, `HistoryInclusion`, `HistoryArchive` and `VerifiedLeaf`. Every `verify` takes the anchor. RTDB never sees keys, ensembles or signatures.
+
+**One journal everywhere.** The hosted cell (`rtdb-multi`) also moves to the writer-driven journal:
+- Each tenant deployment becomes one stream on the cell's keepers.
+- The cell engine reads and writes it through a new `StreamLog` provider.
+- `ordered` groups, `InstallGroup`, routes and `--installed-*` are deleted.
+- RTDB's in-tree classic log server, `rust/crates/logkeeper` (`rtdb-logkeeper`), is deleted. The cell's keeper role runs Logkeeper's own writer-driven keeper image.
+
+Local development of Multi uses three loopback writer-driven keepers. Everything else develops on the default mode's local log.
+
+**Bijection.** The funded-call path keeps its semantics. Bijection talks only to RTDB's cell descriptor and to opaque journal binding and anchor files, never to Logkeeper (seam D). Four seams change:
+- the timed-append pin: the catalog root becomes a `JournalId`;
+- the recovery reader: `--authority-url logkeeper-consensus://…` becomes `--authority-journal FILE`;
+- settlement arguments: hex roots become `--application-anchor FILE --control-anchor FILE`;
+- the deployment evidence field: `ordered_logkeeper_commit` becomes `logkeeper_commit`.
+
+## 2. What RTDB uses from Logkeeper
+
+### 2.1 The contract
+
+| Verb | RTDB use |
+| --- | --- |
+| `create(stream)` | Database incarnation streams and control streams. Created once, never reused after `delete`. |
+| `seal(stream, epoch) -> Lsn` | Writer takeover, activation changes, predecessor seal. `Fenced { current }` teaches RTDB the current epoch. |
+| `append(stream, epoch, at, payload) -> Lsn` | One record at `head + 1`. An identical retry returns `at`. |
+| `append_batch(stream, epoch, records)` | Contiguous group commit. An error may leave a committed prefix. |
+| `read(stream, from, max, wait) -> Page` | Replay, tailing and exact reads. `Page { floor, records, head }`. |
+| `head(stream) -> Lsn` | Linearizable freshness bound. |
+| `trim(stream, epoch, through)` | Checkpoint installation under the trim rule. |
+| `delete(stream)` | Abandoned candidates and retired incarnations. |
+| `append_timed_original` / `prove_timed_original` | Timed Store effects (section 4.9). |
+| `cut`, `inclusion`, `archive` + `JournalTrustAnchor` | Signed history (section 4.11). |
+
+### 2.2 Alignment requirements for `writer-driven-endgame.md`
+
+RTDB depends on these properties. Each is stated as a requirement on the endgame spec, not as a choice RTDB makes.
+
+- **A1. Authority records are not consumer positions.** Ensemble changes and writer epochs are signed in-stream authority records. They must not take consumer LSNs: `append(at)`, `head`, `read` and `trim` count consumer records only, and `read` never returns authority records. RTDB's position arithmetic depends on this:
+  - `at == head + 1`;
+  - `checkpoint.through == floor - 1`;
+  - the control stream's "the head record is the state" rule;
+  - timed originals at `companion + 1`.
+
+  If the endgame spec puts authority records in the LSN space anyway, the page must type them, and RTDB skips them in one place (`Stream::read_through`), as it skips typed recovery entries today. That costs an extra rule in four places, so A1 is strongly preferred.
+- **A2. Read fallback.** A `read` whose `from` is at or below a head obtained from `head()` must not stall on a keeper that has not yet learned that head. The client tries another keeper, as `target-journal.md` already says ("Try another keeper if the first cannot supply the requested records").
+- **A3. Batch append.** `append_batch` is contiguous from `head + 1`. Its result is prefix-committed on error. An identical retained retry returns the last LSN, and a partial overlap returns `Conflict`. RTDB never needs all-or-nothing batches.
+- **A4. Timed originals without sessions.**
+  - `append_timed_original(TimedOriginal { stream, epoch, at, payload_sha256, cutoff })` runs under the calling `Writer`'s sealed epoch.
+  - `prove_timed_original(original)` works from any reader after the writer is replaced and verifies under the trust anchor.
+  - A staged original never becomes visible without its timely evidence.
+- **A5. Create-once.** `create` of a fresh ID creates the stream. `create` of an existing ID returns `Ok` or `Conflict`, and RTDB treats both as "exists". A deleted ID returns `Deleted` forever.
+- **A6. One opaque trust anchor per journal.** A file RTDB loads without parsing. It exposes:
+  - `journal() -> JournalId`, stable across key rotation, keeper repair and ensemble changes;
+  - `independent_of(&other)`, meaning distinct journal IDs and disjoint genesis authority;
+  - `verify` for heads, inclusions and archives.
+
+  Every stream on a journal with an anchor is authenticated from genesis, so no per-stream probe exists.
+- **A7. Seal identity.** A new proposer at an already-sealed epoch is `Fenced`, including a restarted process. Logkeeper's ensemble repair fences the active writer at most once per move.
+
+## 3. Streams and identities
+
+| Stream | ID | Writer | Trimmed |
+| --- | --- | --- | --- |
+| Database incarnation | `StreamId(incarnation UUID)` (unchanged) | The serving node holding the lease. Before activation, the installer. | Yes, under the trim rule |
+| Activation control | `activation_stream_id(authority, name)` (unchanged) | Any activation operator, one change at a time | **Never** |
+| ~~Publication history~~ | ~~`history_stream(name, predecessor)`~~ | — | Deleted: the control stream keeps its history |
+
+Incarnation IDs are derived from `(authority, name, revision, operation[, cell])` (unchanged), so a successor never reuses a predecessor's ID (A5).
+
+## 4. Features
+
+Every database-stream record is encrypted as today (`rtdb_crypt::seal`, `Context::Journal { lsn }`). It carries the writer epoch and the activation scope in its plaintext envelope (`commissioning::encode_entry`). The control stream stays plaintext JSON.
+
+### 4.1 Records
+
+Database stream (`rtdb_format::journal::Record`):
+
+| Record | Status | Fields | Meaning |
+| --- | --- | --- | --- |
+| `Commissioned` | unchanged | — | LSN 1 of a fresh incarnation: binds the activation scope |
+| `Lease` | unchanged | `until` | Idle writer liveness |
+| `WriterRelease` | unchanged | `lease_until` | Planned handoff |
+| `DeploymentRetirement` | unchanged | `lease_until` | Closes admission permanently |
+| `Checkpoint` | **changed** | `manifest, through, key_generation, restore` (`recovery_epoch` removed) | Announces a state covering `[1, through]` |
+| `Hold` | **new** | `id: [u8; 16], from: u64, until: Option<i64>` (UTC µs, exclusive) | No trim may reach `from` while the hold is active |
+| `Unhold` | **new** | `id: [u8; 16]` | Releases the hold with the same `id` |
+| `Pin`/`Unpin`, `StoreHold`, `StorePurge*`, `KeyRotate`, `KeyRetirement`, `Settle`/`Refuse`, `Tx`, `RankedCatalog` | unchanged | | |
+| `Recovered` | **deleted** | | No journal operator recovery exists |
+
+`Hold` and `Unhold` are wire tags appended to `format/src/journal/wire.rs`. A hold is **active** from its record until either an `Unhold { id }` record or, if `until` is set, until the writer's lower clock bound reaches `until`. The writer compares with its lower bound and never its upper bound, which is the same discipline `Pin.until` and `StoreHold` use. A second `Hold` with an active `id` is a replay fault (`rtdb/journal-hold`). So is an `Unhold` of an unknown or inactive `id`, or a `Hold` whose `from` lies above its own position.
+
+Control stream: `ActivationRecord`, the current `StateRecord` JSON, with these changes:
+- `Installation.journal_hold: Option<RetainedJournal>` becomes `Installation.hold: Option<HoldRef>`. `HoldRef { id: Uuid, at: Lsn, checkpoint: CheckpointRef }` and `CheckpointRef { at: Lsn, through: Lsn, record_sha256: [u8; 32] }` (section 4.3).
+- `AuthenticatedCut { head, catalog_root }` becomes the opaque `AuthenticatedCut` (section 4.11).
+- `InstallationAnchor { catalog, catalog_root, position }` becomes `InstallationAnchor { journal: JournalId, position }`.
+- `LineageFloor { source_root, source_head }` becomes `LineageFloor { source: AuthenticatedCut }`.
+- One protocol version (section 4.6).
+
+### 4.2 Writer sessions and fencing
+
+**Mechanism.** One `StreamJournal` (a Logkeeper `Writer`) per process is that process's session: its proposal ID binds every seal it makes. `Stream::seal(epoch)` calls `journal.seal(stream, epoch)` and returns the sealed head. `Stream::append` and `append_group` call `append` and `append_batch` with that epoch. There is no session ID, fence object or expected-epoch argument in RTDB.
+
+**Takeover** (unchanged RTDB policy, S07):
+1. A candidate observes that the lease has lapsed (`Lease.until` plus drift) or that the stream was released (`WriterRelease`).
+2. It reads through `head()`.
+3. It picks `epoch = max(state.epoch, last_allocated, competing_seal) + 1`.
+4. It calls `seal(epoch)`, which returns `end`.
+5. It applies through `end` (catch-up before serving).
+6. It appends `Lease { until }`.
+
+`Fenced { current }` means that a competitor sealed. The node records `competing_seal = current` and stays a follower until that competitor's lease lapses.
+
+**Predecessor seal** (activation recovery, `LossPolicy::Lossless`):
+1. The activation operator closes grants and waits out the drain window. After that no node holds a serving permit, so no RTDB writer can append.
+2. It calls `seal(e)` on the predecessor stream with `e = current + 1`, learning `current` from `Fenced`.
+3. It records `SourceSeal::End(h)`, or `SourceSeal::Cut(cut at h)` for lineage, in the control stream.
+
+A crash retry seals again at a higher epoch and gets the same `h`, because:
+- the first seal published its adopted head to a quorum;
+- no writer can append after the drain;
+- the head never decreases.
+
+The recorded `h` is compared on retry, and a mismatch fails closed (`rtdb/activation-conflict`). The deterministic `WriterSessionId` derived from the operation, used to "reopen the original receipt", is deleted. It existed only because a consensus seal at a new session could adopt a different head, and the writer-driven seal cannot.
+
+**Invariants.**
+- W1. Only an epoch sealed by this process's `Writer` appends or trims, and Logkeeper enforces it.
+- W2. Replay refuses a record whose envelope epoch is below the applied epoch, or that follows a `WriterRelease` of its epoch (unchanged `Committed::apply`).
+- W3. Every mutation passes `authorize_mutation` (a live serving permit) before reaching the journal (unchanged).
+- W4. Within one process, at most one component seals a given stream. The database writer and the activation operator use different streams, and the predecessor seal runs only after the drain.
+
+| G | Mapping |
+| --- | --- |
+| G1 | `seal` covers every acknowledged append. The new writer applies through `end` before serving. |
+| G2 | The Logkeeper fence (W1) plus the RTDB lease and serving permit (W3). A repair that fences the writer leads to a normal takeover. |
+| G3 | Followers apply exactly the committed records in order (W2). |
+| G4 | An identical retry of `append` at a retained position returns `at`. A retry after takeover is answered from the idempotency index, never re-sent. |
+| G5 | See section 4.9: an authorization without its effect is answered by `Refuse` after takeover. |
+| G6 | The sealed head is a committed prefix, and catch-up is exact. |
+| G7 | `Fenced` or `Unavailable` withdraws the writer (`mutation_failed`). Nothing is acknowledged without the journal's acknowledgement. |
+
+**Failures.**
+- Writer crash: its lease lapses and a successor seals.
+- Logkeeper repair fences an active writer: `Fenced` leads to withdrawal, and a normal takeover follows after the lease (about one lease period of write unavailability, `writer-driven-repair.md`).
+- Restarted process at the same epoch: `Fenced`, so it picks a higher epoch (A7).
+- Seal during an ensemble move: `Unavailable` until the move completes.
+
+### 4.3 Checkpoints
+
+**Announce.** The writer uploads and reads back the manifest, then appends `Checkpoint { manifest, through: T, key_generation, restore }` at position `a > T` through the normal append path (`commit_one`). The immutable `commit_checkpoint` branch is deleted.
+
+**Install.** The writer applies the trim rule (section 4.4) and calls `trim(epoch, T)`. There is no atomic install-and-select. The two steps are separate, and a crash between them is harmless: the checkpoint is announced but not installed. Any later writer may trim through it once the trim rule holds.
+
+**Select.** A reader that finds floor `F > 1` uses the base `B(F)`: the **first** `Checkpoint` record at a position at or above `F` with `through == F - 1`. This is today's `scan_legacy_base`, renamed `find_base`. A base announced at `F` is the classic case, and a base announced later is the deferred case. Both are unchanged in `Committed`.
+
+**Records:** `Checkpoint` (section 4.1). No journal anchors, receipts or operation IDs.
+
+**Invariants.**
+- C1. `trim(T)` happens only if a committed `Checkpoint` with `through == T` exists at some `a > T` (trim rule T1). So `B(F)` exists for every floor `F` the journal can show.
+- C2. `B(F)` is a function of the committed history alone. Every reader picks the same base, even when several checkpoints cover the same cut.
+- C3. Every retained `Checkpoint` record's manifest is a reachability root (unchanged `closure`). Its objects survive while it is retained, and a later checkpoint's manifest carries the pins forward.
+- C4. A `restore` checkpoint is valid only over a fresh deployment (unchanged `permits_fresh_restore`).
+
+| G | Mapping |
+| --- | --- |
+| G1 | Trim removes only records covered by a durable, read-back manifest (C1). |
+| G2 | Only the sealed writer trims (W1, T0). |
+| G3 | Every reader installs the same base (C2), then applies the same suffix. |
+| G4 | — |
+| G5 | Checkpoint payloads carry the idempotency and refusal state, so dedup survives trims. |
+| G6 | A rebuild from any floor reaches the same state (C1, C2). |
+| G7 | No `Checkpoint` at `F - 1` at or above the floor fails replay (`rtdb/multi-replay`, "The retained floor names no checkpoint"). A missing manifest fails closed. |
+
+**Failures.**
+- Crash after announce, before trim: nothing to repair.
+- Floor moves during a base search: `BaseSearch::Moved`, and the search restarts (unchanged).
+- A competing writer trims during a reader's replay: `Trimmed { floor }`, and the reader re-bases.
+
+### 4.4 Holds, and who may trim when
+
+**Who.** Only the stream's current sealed writer, through `MultiDatabase::trim_checkpoint`. Followers, readers, attesters, exporters and the activation operator never call `trim`. External parties that need positions kept request a `Hold` from the serving writer, or (the candidate case) have the installer write it.
+
+**The trim rule.** At epoch `e`, a writer may call `trim(e, T)` only when all of the following hold:
+- **T0.** It holds the sealed epoch `e` and a live serving permit.
+- **T1.** A committed `Checkpoint` with `through == T` is retained at some `a > T`, its manifest is read back, and `a <= applied head` (`certify_checkpoint`, now position-only).
+- **T2.** No hold is active with `from <= T`.
+- **T3.** Store watch history is preserved through `T` (unchanged `preserves_store_watch_history`).
+
+T2 also keeps every active `Hold` record itself: its position is at or above its `from`, which is above `T`. So hold state never needs to move into checkpoint manifests.
+
+**Hold uses.**
+
+| Use | `id` | `from` | `until` | Written by | Released by |
+| --- | --- | --- | --- | --- | --- |
+| Recovery custody | recovery `operation_id` | the restored checkpoint's position | none | the installer, right after the restored `Checkpoint` | the serving writer, after the activation authority shows the candidate published (section 4.6) |
+| Journal export or long read | export ID | first position to keep | deadline | the serving writer, at the holder's request | the holder's `Unhold` request, or expiry |
+
+**Recovery custody, end to end** (this replaces `journal_custody.rs`):
+1. **Install.** The installer is the candidate stream's only writer and holds the candidate's KMS generation. It appends `Commissioned` (1), the restored `Checkpoint { restore: true }` at `a`, then `Hold { id: operation, from: a, until: None }` at `a + 1`.
+2. **Attest.** The attester holds only reader credentials. It reads the candidate through `head()`. It checks:
+   - the record at `a` is the restored checkpoint, with `record_sha256` matching the readback anchor;
+   - the record at `a + 1` is the `Hold` for this operation, with `from <= a`;
+   - the floor is at or below `a`.
+
+   It obtains a `HistoryInclusion` for `a` and `a + 1` under a cut at the observed head and verifies both against the destination anchor. It signs `Evidence { …, hold: HoldRef }`. It **writes nothing**.
+3. **Publish.** The activation authority records `Installation.hold`.
+4. **Release.** The serving writer of the published successor appends `Unhold { id }` once its activation state shows the publication. Normal checkpoints and trims follow.
+5. **Abandon.** An unpublished candidate is deleted (`delete`), exactly as `retire_unacquired` does today, without the immutable-mode probe.
+6. **Released?** A custody release is complete when the candidate stream holds `Unhold { id }` **and** its floor is above `hold.from`, which means a newer base replaced the restored one. Anyone verifies it by reading. It replaces `require_replacement` and keyed-custody release checks.
+
+**Trust change.** A distinct custodian identity used to stop a misbehaving candidate writer from trimming the attested checkpoint. In the writer-driven journal, every writer identity may also `delete` a stream, so a custodian principal never protected against a hostile writer there. What the attestation needs survives without retention: signed history keeps the checkpoint's leaf (and so `record_sha256`) provable after any trim. The hold protects the bytes from honest-but-buggy compaction, and RTDB code enforces it. `--journal-custodian-tls-dir` and the custodian role are deleted.
+
+| G | Mapping |
+| --- | --- |
+| G1 | A held record cannot be trimmed (T2). |
+| G2 | Only the sealed writer writes `Hold`/`Unhold` and trims (T0). |
+| G3 | Holds are replayed state, so every replica computes the same active set. |
+| G4 | `Hold` with an already active `id` is refused before append. An identical journal retry returns the original position. |
+| G5 | — |
+| G6 | The restored state stays readable until the successor replaces it. Its proof survives forever (signed leaf). |
+| G7 | A duplicate, unknown `Unhold` or misplaced `Hold` fails replay. If the attester cannot find the hold, there is no attestation and no publication. |
+
+**Failures.**
+- Installer crash before the `Hold`: the candidate has no hold, so the attester refuses and the operator retries or abandons.
+- Writer clock regression with `until`: the lower bound only moves forward, so a hold never ends early.
+- Lost exporter: its hold expires.
+- Lost successor writer: the hold stays until the next writer releases it, which costs only retention.
+
+### 4.5 Reads
+
+`Stream::read_through(from, through) -> Page` returns a contiguous page starting at `from` whose `head >= through`:
+
+```text
+loop (bounded, ATTEMPTS):
+  page = read(stream, from, max, wait = READ_WAIT)
+  page.head >= through and page starts at from  -> return page
+  Trimmed { floor }                            -> return Trimmed (caller re-bases)
+  otherwise                                    -> retry (A2: the client falls back to another keeper)
+after ATTEMPTS                                 -> Unavailable
+```
+
+`read(from)` (follower tailing) is `read_through(from, 0)`. `wait_after` keeps its shared long poll and uses `read(next(applied), 1, wait)`.
+
+**Exactness.** A committed record at position `x` is immutable and its ID is never reused, so any page's record at `x` is the committed record. `through` is only a freshness bound. A caller that needs "the state as of now" calls `head()` once and reads through it. This holds for activation `read_record`, `certify_checkpoint`, commissioning checks and the attester. Signed history adds proof for third parties (section 4.11), and RTDB's own reads never need it.
+
+| G | Mapping |
+| --- | --- |
+| G3 | Immutability plus a linearizable `head()` bound. |
+| G6 | A replay reads through the sealed head. |
+| G7 | A short page past the attempts returns `Unavailable`, and RTDB never acts on a page below `through`. |
+
+**Failures.** A lagging keeper is skipped (A2). A trim races the read: `Trimmed`, then re-base. A deleted stream: `Deleted`, mapped to `rtdb/unknown-database`.
+
+### 4.6 Activation (control stream)
+
+**State.** The head record is the current `ActivationRecord`. All earlier records are the history, and they are never trimmed.
+
+**Read.**
+1. `h = head(stream)`.
+2. `h == 0` means no state.
+3. Otherwise `read_through(stream, h, h)`, then decode the record at `h` and validate it (the unchanged `read_record` checks).
+
+**Change** (`ActivationAuthority::change`):
+
+```text
+loop (ATTEMPTS):
+  (h, state) = read(stream)
+  next = f(state)?;  None -> return state
+  e = epoch_hint(stream) + 1
+  seal(stream, e)             Fenced{current} -> epoch_hint = current; continue
+                              sealed_head != h -> continue
+  append(stream, e, h+1, json(next))
+                              Ok(h+1)            -> epoch_hint = e; return next
+                              Conflict | Fenced  -> continue
+```
+
+There is no `install_checkpoint`, `trim`, `preserve_publication` or `Fence` enum. `epoch_hint` is a per-authority cache, so a warm operator seals at the right epoch on its first try.
+
+**History.**
+- `archived_publication(name, predecessor)` reads backwards from the head for the last record whose `publication.predecessor == predecessor`. Records are small and changes are rare.
+- `lineage_publication_proof` produces `HistoryInclusion` of that record's own position.
+- `publish_lineage_floor` changes the state, then returns the inclusion of the new head record.
+
+`ArchivedControlRecord` and `history_stream` are deleted.
+
+**Lineage is always on.** Every Multi journal has a trust anchor (A6) and every stream is authenticated. So `supports_lineage`, `StreamAuthentication` and `NewStream`, the `Protocol::Plain`/`Lineage` split and the lineage base version all collapse. Every publication carries its `LineageSegment`.
+
+**One protocol version.** No activation record was ever written outside tests. The version ladder (`ABSOLUTE_GRANT_PROTOCOL` … `RANKED_RECOVERY_PROTOCOL`, `unstamp_signed_import`, `upgrade_grants`) collapses to one `ActivationRecord` format, `version: 1`. `close_grants`, intents, installation, seal and publication keep their current rules.
+
+**Bootstrap.**
+1. `create(stream)`, treating `Ok` or `Conflict` as "exists" (A5).
+2. `change(None -> initial)`.
+
+**Records:**
+- `ActivationRecord` (section 4.1), JSON.
+- Size budget: one record at most 64 KiB (the retired set grows by one UUID per publication).
+- Quota: 8 GiB per stream is about 10^5 maximum-size changes, which is far beyond any activation lifetime.
+
+**Invariants.**
+- A1'. The head record is the state. Each change appends exactly one record at `h + 1`, under a seal whose head was `h`.
+- A2'. A change's `f` is evaluated on the record at the sealed head, so concurrent operators serialize: only one append at `h + 1` can commit.
+- A3'. Readers see a prefix of the change sequence, never a torn state.
+
+| G | Mapping |
+| --- | --- |
+| G1 | An acknowledged change is a committed record, and no trim exists. |
+| G2 | One change per position, decided by the seal plus a conditional append (A2'). |
+| G3 | `head()` and `read_through` give the latest state. A grant decision reads the state as of its own `head()`. |
+| G4 | The `already_published` / `same_installation` / intent-equality checks make every operator call idempotent (unchanged). |
+| G5 | `Publication.recovery` carries the funded settlement's ranked closure and the source cut (unchanged). |
+| G6 | The full history means every publication, recovery and lineage floor stays readable and provable. |
+| G7 | An invalid record yields `rtdb/activation-state`. Seal or append failures yield `rtdb/activation-unavailable`, and no grant is issued. |
+
+**Failures.**
+- Two operators race: one append wins, and the other's `Conflict` or `Fenced` sends it back to re-read.
+- Crash between seal and append: the next change seals higher.
+- Control quorum loss: grants cannot renew, so serving stops after `HOLDER_WINDOW` (fail closed). Recovering a control stream is out of scope for databases. It is restored by the authority operator from its own backup, as for any stream.
+
+### 4.7 Immutable history
+
+**Mechanism.** No mode exists, and every stream has these properties:
+- I1. IDs are created once and never reused (A5).
+- I2. Committed records are immutable (contract).
+- I3. Positions are never rewound: no minority or operator recovery exists in the writer-driven journal (`writer-driven-authenticated.md`, "Safety and limits").
+- I4. Every committed record has a signed leaf that outlives trims, so any prefix through a signed head can be proved later (signed history).
+
+`create_immutable`, `require_immutable`, `with_immutable_history`, `with_immutable_journal`, `immutable_history()`, `verify_history`, `multiJournal.immutableStreams` and `--immutable-streams` are deleted.
+
+**Commissioning** (`Stream::commission`):
+1. `create`.
+2. `head == 0` means `seal(Epoch(1))`, and a sealed head of 0 means append `Commissioned` at LSN 1.
+3. `Fenced` (a racing commissioner) or `Conflict` means `check_commissioning(head)`, which requires that the record at `head` decode under this activation scope.
+
+**G mapping.** G1 and G6 follow from I2–I4. G3: a position always names one record. G7: a scope mismatch yields `rtdb/activation-scope`.
+
+**Failures.** A reused ID returns `Deleted` and fails closed. A commissioning race has one winner. The loser verifies the winner's scope.
+
+### 4.8 Recovery
+
+**What no longer exists.** There is no operator minority recovery, `Recovered { head }`, recovery fence, recovery marker, typed recovery entry, or "journal shortened" or "rewritten" path.
+
+**Failure ladder.**
+
+| Event | Journal | RTDB |
+| --- | --- | --- |
+| One keeper lost or slow | Logkeeper's repairer moves the stream to a spare. The writer follows. | Fenced once, then a lease takeover. Reads continue. |
+| Writer process lost | — | The lease lapses, then takeover (section 4.2). |
+| Two members of one ensemble lost (quorum loss) | `seal`, `append`, `head` and `trim` return `Unavailable`. A `read` may still serve retained records from the survivor. | Writes fail closed. Followers keep serving their applied cut until grants lapse. **Never** writes on a minority. |
+| Operator declares the source lost | — | Activation recovery, `LossPolicy::AcceptUnknownTail` |
+
+**Recovery from quorum loss** (activation recovery, unchanged protocol shape):
+1. `begin_recovery(intent { predecessor, operation, destination_cell, loss_policy: AcceptUnknownTail })`.
+2. The installer creates the successor incarnation's fresh stream (I1). It restores the newest portable backup of the predecessor. That backup carries the checkpoint, the retained suffix and a `HistoryArchive` that verifies against the **source** journal's anchor (`PortableBackup::verify(&anchor)`). The installer then appends `Commissioned`, the restored `Checkpoint { restore: true }` and the custody `Hold`.
+3. Attest (section 4.4), then `record_recovery_installation`.
+4. `publish_recovery`, which binds the successor. `Completed { source_cut, loss_policy }` declares the loss point. Records the predecessor acknowledged after `source_cut` are lost, and the publication says so.
+5. With a reachable source (`Lossless`), the installer instead seals the predecessor (section 4.2) and restores a cut at the sealed head. The lineage floor rule applies (`keeps_lineage_floor`).
+
+**Detection.** The journal can never regress. RTDB keeps one fail-closed invariant check: a `head()` below the applied head, or a different record at an applied position, raises `rtdb/journal-regressed` (fault) and withdraws the writer. It replaces the three recovery fault codes and their counters.
+
+| G | Mapping |
+| --- | --- |
+| G1 | Holds through any single-zone loss (two copies in two zones). Beyond that, the loss is explicit, bounded by the backup cut and recorded. |
+| G2 | The successor is a new stream. The predecessor is sealed (`Lossless`) or unreachable, and its grants are closed. |
+| G3 | A successor's state is exactly the backup cut, verified by the archive. |
+| G4 | Operator steps are idempotent per `operation_id` (unchanged). |
+| G5 | The ranked closure and funded settlement verification run against the recovery cut (`verify_settlement`). An authorization after the cut is unsettled and is refused by the successor's state. |
+| G6 | The cut verifies against the source anchor, and the restore is exact. |
+| G7 | Quorum loss stops writes. A missing or unverifiable archive means no installation. |
+
+**Failures.** No backup newer than the lineage floor: `rtdb/lineage-floor` (unchanged). Archive under a foreign anchor: refused. Recovery started while the source returns: the operator supersedes with `Lossless` (unchanged `supersedes`).
+
+### 4.9 Timed Store
+
+**Mechanism.** The flow in `order_timed_store` is unchanged except at the journal seam:
+- `TimedStoreAppend.application_root: CatalogRoot` becomes `application_journal: JournalId`. The writer requires `anchor.journal() == application_journal` before it dispatches, which replaces `catalog_history().verify(root)`.
+- `TimedStoreCommitment { catalog }` becomes `{ journal: JournalId }`.
+- `Stream::append_timed_original` always calls `JournalBatchAppender::append_timed_original(original, payload)` under the writer's sealed epoch (A4). `append_session_timed_original` is deleted.
+- `authenticated_store_history()` reduces to `activation_scope.is_some() && serving_authority.is_some()`. Every stream is authenticated, so `immutable_history()` and the `authenticated_journal` presence check go.
+
+**Order** (unchanged):
+1. The Kernel's authorization companion commits at `c`.
+2. The timed effect is staged at exactly `c + 1` with keeper-signed durability bounds before the cutoff.
+3. It is published as committed.
+4. Replay (`Stream::decode`) re-proves every timed record with `prove_timed_original` and refuses a mismatch.
+
+**G mapping.**
+- G1: the effect is acknowledged only after quorum commit.
+- G2: only the sealed epoch can stage at `c + 1`.
+- G3: the proof re-verifies on every replay.
+- G4: a retry of the same `TimedOriginal` returns the retained proof, and no new sample is taken.
+- **G5:** the effect position is fixed at `c + 1`. If the writer is replaced between `c` and the effect's commit, the staged original never becomes visible without timely evidence, and the next writer's `refuse_pending` writes `Refuse { tx_lsn: c }`. So the call happens at most once and its outcome is recorded.
+- G6: the proof survives writer replacement and trims (signed leaf with `Timing`).
+- G7: an expired cutoff, a mismatched journal identity or a proof failure refuses before dispatch.
+
+**Failures.** A cutoff passes during staging: not visible, then `Refuse`. A keeper loss during staging: `Unavailable`, then `begin_write_recovery`. The proof is unavailable on replay: replay fails closed (`rtdb/timed-original-proof`).
+
+### 4.10 Placement
+
+RTDB does no placement. Configuration:
+- `journalUrl`: `logkeeper+tls://UUID1@a:5448,UUID2@b:5448,UUID3@c:5448,UUID4@c2:5448`. The first three entries are the default ensemble, and the rest are spares the writer can follow (`writer-driven-repair.md`).
+- `journalTrustAnchor`: the path of the journal's anchor file (A6).
+
+`create` uses the URL's default ensemble. Logkeeper's repairer chooses spares, moves streams and writes the authority records. Writers and readers follow moves. RTDB sees at most one `Fenced` per move on an active stream (A7) and handles it by takeover.
+
+`PlacementSource`, `reconcile_placement`, `PLACEMENT_INTERVAL`, the consensus `JournalConfig` file and its EFS projection are deleted. `DevelopmentStreamJournal` accepts named entries and more than three of them.
+
+**G mapping.** G2: a move fences the old epoch, and RTDB re-takes. G1 and G6: a move copies the committed history before switching (Logkeeper). G7: a half-installed move returns `Unavailable` and never splits the stream.
+
+**Failures.** No spare: the stream stays degraded on two members (still durable), and a second loss is quorum loss (section 4.8). The repairer is down: there is no repair, and writes continue on the two members.
+
+### 4.11 Signed history
+
+**RTDB surface** (`rtdb-journal-logkeeper::history`, writer-driven only, adapted from the untracked draft in `rtdb-wd`):
+
+```rust
+pub struct JournalTrustAnchor(/* opaque Logkeeper anchor */);
+impl JournalTrustAnchor {
+    pub fn read(path: &Path) -> io::Result<Self>;
+    pub fn journal(&self) -> JournalId;
+    pub fn independent_of(&self, other: &Self) -> bool;
+}
+pub struct JournalId(pub Uuid);
+
+pub struct AuthenticatedCut(/* signed head + authority chain, opaque */);
+impl AuthenticatedCut {
+    pub fn verify(&self, anchor: &JournalTrustAnchor) -> Result<(), InvalidProof>;
+    pub fn journal(&self) -> JournalId;
+    pub fn stream(&self) -> StreamId;
+    pub fn end(&self) -> Lsn;
+    pub fn root(&self) -> [u8; 32];
+    pub fn same_prefix(&self, other: &Self) -> bool;
+}
+pub struct HistoryInclusion(/* opaque */);
+impl HistoryInclusion { pub fn verify(&self, anchor: &JournalTrustAnchor) -> Result<VerifiedLeaf, InvalidProof>; pub fn cut(&self) -> &AuthenticatedCut; }
+pub struct VerifiedLeaf { pub stream: StreamId, pub at: Lsn, pub writer_epoch: Epoch, pub payload_sha256: [u8; 32], pub timing: Option<Timing> }
+pub struct Timing { pub exclusive_cutoff_micros: i64, pub receiver_certificate_sha256: [u8; 32] }
+pub struct HistoryArchive(/* opaque */);
+impl HistoryArchive {
+    pub fn read_from(bytes: &mut &[u8]) -> io::Result<Self>;
+    pub fn write_to(&self, out: &mut impl Write) -> io::Result<()>;
+    pub fn verify(&self, anchor: &JournalTrustAnchor) -> Result<(), InvalidProof>;
+    pub fn cut(&self) -> &AuthenticatedCut;
+    pub fn inclusion(&self, at: Lsn) -> Result<HistoryInclusion, InvalidProof>;
+}
+
+impl StreamJournal {
+    pub async fn connect(url: &str, credentials: &Credentials, anchor: JournalTrustAnchor, deadline: Duration) -> io::Result<Self>;
+    pub fn anchor(&self) -> &JournalTrustAnchor;
+    pub async fn cut(&self, stream: StreamId, size: Lsn) -> Result<AuthenticatedCut>;          // verified before return
+    pub async fn inclusion(&self, stream: StreamId, at: Lsn, size: Lsn) -> Result<HistoryInclusion>;
+    pub async fn archive(&self, stream: StreamId, size: Lsn) -> Result<HistoryArchive>;
+}
+```
+
+RTDB never names keepers, ensembles, keys or signatures. Under chained authority, Logkeeper defines the anchor's contents (the genesis authority) and the cut's authority proof. If Logkeeper changes them, only the opaque internals change.
+
+**Mapping** (supersedes the table in `writer-driven-authenticated.md` for the chained-authority model):
+
+| RTDB site | Today | Writer-driven |
+| --- | --- | --- |
+| `db::Stream.authenticated_journal: Option<Arc<ConsensusJournal>>` | concrete consensus handle | removed. `Stream.journal: Arc<StreamJournal>` serves history. |
+| `db/journal.rs` `NewStream`, `StreamAuthentication` | probe or create authenticated | deleted (always authenticated) |
+| `backup.rs` `AuthenticatedCut { head, catalog_root }` | consensus head + root | `history::AuthenticatedCut` |
+| `backup.rs` `InstallationAnchor { catalog, catalog_root, position }` | catalog + root | `{ journal: JournalId, position }` |
+| `backup.rs` `archive_cut`, `lineage_archive(bytes, CatalogRoot)` | consensus archive | `HistoryArchive::read_from` and `verify(&anchor)` |
+| `backup.rs` `PortableBackup::verify` | self-consistency | `verify(&source_anchor)` |
+| `backup.rs` `has_authentication` | probe | deleted |
+| `timed_store.rs` `application_root` | `CatalogRoot` | `application_journal: JournalId` |
+| `flight-sql/.../timed_append.rs` `application_root` (32 B) | wire field | `application_journal` (16 B), same tag |
+| `activation/recovery.rs` source cut | `authenticated_head` + `head.verify(root, &history)` | `journal.cut(stream, end)` |
+| `activation/history.rs` `publish_lineage_floor` | `(SignedHead, CatalogHistory)` | `cut` |
+| `lineage` `LineageSegment { source_catalog, source_root, source_head }` | consensus head | `{ source: AuthenticatedCut }`, digest domain `lineage-segment/v2` |
+| `lineage` `PublicationProof.control_inclusion` | consensus `Inclusion` | `HistoryInclusion` |
+| `lineage` `verify_settlement(.., control_root, application_root, ..)` | roots | `(&control_anchor, &application_anchor)`, requiring `control.independent_of(application)` |
+| `operator/settlement.rs` CLI `--application-root HEX --control-root HEX` | hex roots | `--application-anchor FILE --control-anchor FILE` |
+| `db/lib.rs`, `node/serving.rs` re-export `CatalogRoot` | | re-export `JournalTrustAnchor`, `JournalId` |
+
+**The lineage root without `CatalogRoot`.** `CatalogRoot` was the consensus catalog's genesis digest. Under chained authority it has no equivalent, and RTDB needs **no RTDB-level root**:
+- **Trust** is two anchors: the control journal's and the application journal's. They are configured, never carried, and must be `independent_of` each other. Bijection pins them as opaque files.
+- **Each incarnation's prefix** is an `AuthenticatedCut` of its own stream: a per-stream signed head verified from the application anchor's genesis through the stream's own authority chain.
+- **The lineage chain** is the sequence of `LineageSegment { authority, database, predecessor, successor, source: AuthenticatedCut, previous: digest }` already in the code. `previous` links segments by digest, and each segment lives in a control-stream record.
+- **The chain's tip** is proved by a `HistoryInclusion` of that control record under the control anchor (`PublicationProof`). So "lineage root" means *the control anchor plus the authority ID*. A settlement verifier needs exactly `(authority, control anchor, application anchor)`, which is what `verify-settlement` takes.
+- **The application pin** in timed Store (`TimedStoreCommitment.journal`) is the application anchor's `JournalId`. It names which anchor a later settlement verifies under. It replaces the 32-byte catalog root, and the 16-byte catalog UUID merges into it.
+
+**Consensus-only calls in server Multi, and their replacements.**
+
+| Call | Replacement |
+| --- | --- |
+| `catalog_history()` (catalog genesis, root) | `StreamJournal::anchor()` and `anchor.journal()` |
+| `finalize_version(..)`, `CLUSTER_VERSION_*` | dropped. Capability is the pinned Logkeeper SHA, and there are no cluster versions. |
+| `create_authenticated(stream)` / `require_authenticated` | `create(stream)`. Every stream is authenticated (A6). |
+| `update_placement(&config)`, `reconcile_placement(stream)` | dropped (section 4.10) |
+| `ConsensusJournalBatch` | dropped. `JournalBatchAppender` is deleted too: `db::Stream` holds `Arc<StreamJournal>`, which serves `append_batch`, timed originals and history directly. Tests use the harness's in-memory `StreamJournal` (section 4.14), so no second implementation remains. |
+| `authenticated_head`, `inclusion`, `authenticated_archive` | `cut`, `inclusion`, `archive` |
+
+**Invariants.**
+- S1. Every proof RTDB accepts is verified against a configured anchor, never against a value carried in the proof.
+- S2. Control and application journals for settlement are independent (`independent_of`).
+- S3. A cut RTDB records is verified before recording (`StreamJournal::cut` verifies).
+
+| G | Mapping |
+| --- | --- |
+| G1 | A cut is verifiable after trims and repairs (signed leaves). |
+| G3 | A cut names exactly one prefix (root). |
+| G5 | The settlement proof is the funded call's single source of truth for "authorized before cutoff". |
+| G6 | Backups and recovery cuts verify end to end. |
+| G7 | Any `InvalidProof` refuses. A missing anchor means Multi does not start. |
+
+**Failures.** A key rotation: the old signatures stay valid while the anchor's chain admits them (Logkeeper). A half-installed move: certification returns `Unavailable` until it completes. Quorum loss: no new cuts, but existing archives and cuts still verify.
+
+### 4.12 The hosted cell (`rtdb-multi`) on the stream journal
+
+**Today.** The hosted cell (`rust/crates/multi`) runs each tenant deployment on the default engine's `rtdb_storage::log::Log` abstraction, over one of two log providers:
+- RTDB's in-tree classic log server, `rtdb-logkeeper` (`open_writer`, `certify_committed_range`, `seal_recover_committed`, run as the `rtdb-multi logkeeper` role);
+- Logkeeper's `ordered` installed journals (`journal.rs`, `journal/**`: `Placement`, `Enrollment`, `Principal`/`Grant`, `Cut`, ordered `Checkpoint`/`Hold`/`Custody`, `ObjectFence`, `daemon::{Manifest, ApplicationRoute}`, `service::Route`, `InstallGroup`).
+
+Both providers are deleted.
+
+**Target.** There is one provider, `StreamLog`, implementing `Log`, `SharedLog`, `LogTail`, `LogReplayTail`, `LogRange` and `ReplicaReadIndex` over the cell's `StreamJournal`. Every deployment is one stream on the cell's writer-driven keepers.
+
+| Concept | Ordered / classic | Writer-driven |
+| --- | --- | --- |
+| Where a deployment's log lives | `Placement` (a group of voters) + published routes | `StreamId(deployment incarnation)` on the cell journal. The cell descriptor names one `journalUrl` + `journalTrustAnchor` for the whole cell. |
+| Creating a deployment's log | `InstallGroup` on voters, route discovery by deployment | `create(stream)` at install (gateway `--install-listen` path) |
+| Routing a request | `service::Route`, `ApplicationRoute`, `PublishedRoute`, `VoterRoute`, `ordered-route` | Gateways route clients to the holder node through the directory, unchanged. Journal routing needs nothing: every node reaches every stream through the cell URL, and Logkeeper's writer follows ensemble moves. |
+| Who may write | `Enrollment`, `Principal`, `Grant`, worker roster commands (`ordered-enroll`, `-withdraw`, `-dispose-*`) | The directory's holder epoch is the writer epoch. The holder calls `seal(epoch)` and replay applies the `Lease`/`WriterRelease` records (section 4.2). The keepers' `writers` list admits the cell's node, custodian and reaper certificate identities. RTDB, not the journal, decides which of them writes, through the directory epoch. |
+| Head identity | ordered `Cut` + `head_identity` | `Lsn`, plus `AuthenticatedCut` where a proof leaves the cell |
+| Checkpoints, custodian checkpoint and trim commands, `TrimResult` | journal-owned | `Checkpoint` record + the trim rule (section 4.4) |
+| Protected read cuts (`ReplicaReadIndex::protect`) | ordered read barrier | `head()` + `read_through` for freshness. A `Hold` covers a long read or a replica's suffix. |
+| Holds, `Custody`, `ObjectFence`, `ObjectWithdrawal`, `ObjectName` | journal-owned | `Hold`/`Unhold` for positions. Object custody stays RTDB's own (`Pin`/`Unpin`, epoch-scoped keys, reachability). |
+| Certified ranges (`certify_committed_range`, `CertifiedRangeReader`, `verify_certified_range`, `certify_committed_prefix`) | classic server proofs | `HistoryArchive`, `HistoryInclusion` and `AuthenticatedCut` under the cell anchor |
+| Recovery seal (`seal_recover_committed`, `bootstrap_committed_page`) | classic | `seal(epoch)`, then `read_through` the sealed head |
+| Placement balance | directory-allocated ensembles, controller `--journal-balance` / `--journal-rebalance`, gateway `--install-independent-journals`, `--journal-medium` | Logkeeper's repairer and spares (section 4.10) |
+| Journal repair tickets (`ordered-reserve-repair`, `-seal-repair`, `-install-repair`) | ordered | deleted. Keeper loss is repaired by Logkeeper. Quorum loss uses the reaper's recovery (section 4.8). |
+
+**Records.** `StreamLog` frames each stream record as `CellRecord`, using the same protobuf messages as `rtdb_format::journal`, so one concept has one wire form:
+
+```text
+CellRecord = Payload(bytes)         -- one engine LogRecord (the engine's own encoding)
+           | Checkpoint(Checkpoint) | Hold(Hold) | Unhold(Unhold)
+           | Lease(Lease) | WriterRelease(WriterRelease)
+```
+
+Records are sealed with the cell's existing journal keys (`keys/journal.rs`), with context `(deployment, lsn)`. The engine sees only `Payload` records. `LogOffset` is the LSN, and positions taken by control records are offset gaps, as Kafka transaction markers are today. The trim rule, base selection and hold semantics are the shared code from sections 4.3–4.4. The shared module is `rtdb_db::stream`, extracted from `db/src/journal.rs` + `replay.rs`, and both `db::multi` and `StreamLog` call it.
+
+**Parked deployments and the custodian.** A parked deployment has no holder. Maintenance that must write (checkpoint, trim, hold release, erasure) is done by the custodian or reaper as an ordinary writer:
+1. Allocate a directory holder epoch, exactly as a node activating the deployment would. The directory decides between them.
+2. `seal`.
+3. Do the work.
+4. Append `WriterRelease`.
+
+There is no journal-side custodian role.
+
+**Deleted with the port.**
+- `rtdb-multi` subcommands: `ordered-journal`, `initialize-ordered-journal`, `ordered-route`, `ordered-enroll`, `ordered-withdraw`, `ordered-dispose-worker`, `ordered-dispose-expired-worker`, `ordered-reserve-repair`, `ordered-seal-repair`, `ordered-install-repair`, `ordered-archive-identity`, `prepare-ordered-deployment`, `logkeeper`.
+- Flags `--installed-journals`, `--installed-cell`, `--journal-balance`, `--journal-rebalance`, `--install-independent-journals`, `--journal-medium`.
+- Code: `ordered_admin.rs`, `journal.rs` and `journal/**` (the ordered adapter, `InstalledCell`, hosted custody over ordered), the classic paths in `logs.rs`, `process/standalone.rs` (moves to the local log), `archive/*` certified-range code and `recovery_holds.rs`, plus `rtdb_directory`'s `installed_journals` set.
+- `tests/ordered_journal.rs`.
+- `dev/doc/rtdb-multi-installed-journal.md`.
+- The `verification/multi` Lean package (`lakefile.lean` requires `logkeeper @ e24e4967`) with its trace checkers.
+
+**Kept.** Directory, holder epochs, gateways, residency, the reaper, the replay broker, cell transfer and the cell map. They never depended on the journal provider's internals.
+
+**G mapping.**
+- G1: quorum-acknowledged appends.
+- G2: directory epoch + `seal` + lease.
+- G3: immutable positions + `head()`.
+- G4: identical-retry `append`.
+- G5: the Store's timed path, section 4.9.
+- G6: archives under the cell anchor.
+- G7: no epoch or no seal means no writes.
+
+### 4.13 Local development
+
+| What you run | Journal |
+| --- | --- |
+| The default mode (Kafka/XTDB-style), every non-Multi test, the cell's `standalone` | the default mode's **local log**, unchanged |
+| Server Multi mode (`db::multi`, activation, timed Store) | **three loopback writer-driven keepers** started by Logkeeper's development command (section 4.14, H7). It prints the `journalUrl`, the anchor file and the client credentials that `DevelopmentStreamJournal` consumes. |
+| The hosted cell | the same three loopback keepers. There is no in-tree log server. |
+
+No fake or in-process journal is used in development binaries. The in-memory `StreamJournal` is for unit tests only.
+
+### 4.14 What RTDB tests need from Logkeeper's test harness
+
+There are 74 test sites using `consensus::testing::LocalCluster`, plus `rtdb_logkeeper::simulation::FaultJournal`. They move to a public harness that Logkeeper ships as feature `testing` of the `logkeeper` crate on `main`:
+
+| # | Requirement |
+| --- | --- |
+| H1 | `testing::Cluster::start(keepers: 3, spares: n)`: in-process keepers on loopback TLS. Generated CA and identities, with named client identities placed on `writers`/`clients`. Generated signing keys and the genesis `JournalTrustAnchor` file. A named `journal_url`. `cluster.journal(identity) -> StreamJournal`. |
+| H2 | `testing::Cluster::in_memory(..)`: the same API over an in-memory transport, deterministic, with no sockets, for fast unit tests. It replaces `journal_contract::reference::FileJournal`/`MemoryJournal` wherever RTDB needs batch, timed or history calls. |
+| H3 | Fault controls: `stop`, `restart` and `wipe` a keeper; `partition(a, b)`; `slow(keeper)` (for the A2 lagging read); `repair_now(lost)` (one repairer pass); `move_stream` (forces a writer `Fenced` on an active stream). |
+| H4 | Timed originals: a test clock authority, receiver certificate and attestation keys installed, so that `append_timed_original` and `prove_timed_original` work. Plus `late_sample()` to make a stage miss its cutoff. |
+| H5 | Signed history: `foreign_anchor()` (an independent journal's anchor), `tamper(archive)`, and a second independent cluster for control-versus-application independence. |
+| H6 | `testing::FaultJournal<J: Journal>`: wraps a journal and injects `Unavailable`, `Fenced`, `Conflict` or a regressing `head()` at chosen calls. It replaces `rtdb_logkeeper::simulation::FaultJournal`. |
+| H7 | `logkeeper dev --keepers 3 --dir DIR`: starts loopback keepers for local development (section 4.13) and writes `url`, `anchor.json` and client credentials into `DIR`. |
+| H8 | The conformance suite (`journal-contract` `conformance`) runs against H1 and H2, so RTDB's adapter test is one call. |
+
+## 5. Guarantee matrix
+
+| | Writer | Checkpoint | Hold/trim | Reads | Activation | Immutable | Recovery | Timed Store | Placement | Signed history |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| G1 acknowledged writes survive | seal covers acks | trim only behind durable manifest | held never trimmed | — | no trim | I2, I3 | single-zone loss is lossless; beyond that, declared | ack after quorum | move copies history | leaves survive |
+| G2 one writer | fence + lease + permit | writer-only trim | writer-only | — | seal + conditional append | — | new stream | effect only under seal | fence per move | — |
+| G3 exact reads | ordered apply | first-match base | replayed holds | immutable + head | head record | one record per position | exact cut | re-proved | — | root |
+| G4 retry returns original | identical append retry | — | duplicate-id refused | — | idempotent operator calls | — | per operation | retained proof | — | — |
+| G5 funded call at most once | refuse after takeover | dedup in checkpoint | — | — | ranked closure | — | settlement at cut | fixed `c + 1`, `Refuse` | — | settlement proof |
+| G6 exact recovery | sealed prefix | any floor rebuilds | restored state kept | read to sealed head | full history | I4 | archive verifies | proof survives | — | archive |
+| G7 fail closed | withdraw on fence | no base, fault | replay fault | short page fails | invalid state, no grant | scope mismatch | quorum loss stops writes | refuse before dispatch | `Unavailable` mid-move | `InvalidProof` |
+
+## 6. Deletions in RTDB
+
+### Code
+
+| Where | Deleted |
+| --- | --- |
+| `journal-logkeeper/src/lib.rs` | `CONSENSUS_SCHEME`, `connect_consensus`, re-exports of `consensus::{ConsensusJournal, JournalConfig, authenticated}`. `connect_with_timed_original` merges into `connect`. |
+| `db/src/journal.rs` | `NewStream`, `StreamAuthentication`, `WriterSession`, `with_immutable_history`, `with_authenticated_journal`, `immutable_history`, `verify_history`, `session_fence`, `append_session_group`, `KEEPER_BATCH_RECORDS/BYTES`, `CertifiedCheckpoint`'s `Immutable` arm and `immutable_anchor`, `install_checkpoint`, `selected_checkpoint`, `read_checkpoint_record`, `acknowledge_recovery`, `recovery_fence`, `acknowledge_recovery_with_marker`, `decode_recovery`, `journal_shortened`, `journal_rewritten`, the `Recovered` arm of `journal_error`, `RECOVERY_FAULTS`, `journal_recovery_faults`, `JournalBatchAppender::append_session_timed_original` |
+| `db/src/replay.rs` | the keeper-selection half of `find_replay_base`, `JournalRecovery`, `RecoverySource` use, `typed_recovery`, `Committed.recovery`, `recovery_epoch`, `prior_recovery_epoch`, `checkpoint_recovery_epoch` |
+| `db/src/multi.rs` | the `Recovered` arm of `seal_attempt`, `acknowledge_recovery_with_record`, `Acknowledgement`, `hold_writes_after_recovery`, recovery-driven `replay_afresh`, `RECOVERIES_ACKNOWLEDGED`, `journal_recoveries_acknowledged` |
+| `db/src/multi/pipeline.rs` | the immutable branch of `commit_checkpoint` |
+| `db/src/multi/backup.rs` | `has_authentication`, consensus archive handling, `immutable_anchor` use |
+| `format/src/journal.rs` + `wire.rs` | `Record::Recovered`, `Checkpoint.recovery_epoch` |
+| `server/src/multi.rs` | `PlacementSource`, `reconcile_placement`, `PLACEMENT_INTERVAL`, `ConsensusJournalBatch`, the consensus branch of `connect_stream_journal`, the recovery counters in `register_journal_metrics`, the three-loopback-address limit of `DevelopmentStreamJournal` |
+| `server/src/config/multi_journal.rs` | the whole file (`multiJournal`: `holdWritesAfterRecovery`, `immutableStreams`) |
+| `server/src/multi/activation.rs` | `Access::ConsensusOperator`/`ConsensusReader` (become `Operator`/`Reader`), `authenticated_journal`, `Fence`, `seal_fence`'s session path, install and trim in `change`, `require_immutable`, `read_page`, `supports_lineage`, the protocol ladder and `upgrade_grants`, `unstamp_signed_import`, the `immutable_streams` requirement |
+| `server/src/multi/activation/history.rs` | `history_stream`, `preserve_publication`, `ArchivedControlRecord`, `read_publication` |
+| `server/src/multi/activation/journal_custody.rs` | the whole file: `KeeperJournal`, `JournalEvidence`, `RetainedJournal`, `JournalAttestation`, `hold_serde`, `replacement_pending` |
+| `server/src/multi/activation/recovery.rs` | `seal_predecessor`'s session derivation and receipt reopening, `checked_seal`, `journal_hold`, `RECOVERY_JOURNAL_CUSTODY_PROTOCOL` |
+| `server/src/multi/activation/operator/attestation.rs` | `bind_journal`, `held_journal`, `JournalAttestation` (replaced by `HoldRef` evidence) |
+| `server/src/multi/portable_backup/held_objects.rs` | `--journal-custodian-tls-dir`, custodian `KeeperJournal`, `custodian.retain` |
+| `server/src/multi/portable_backup.rs` | `--immutable-streams`, `--journal-custodian-tls-dir` usage lines |
+| `lineage/src/lib.rs` | `CatalogRoot`, consensus `Head`, `Inclusion` |
+| `flight-sql/src/v1/store/timed_append.rs` | `CatalogRoot` (becomes `JournalId`) |
+| `node/src/serving.rs`, `db/src/lib.rs` | `CatalogRoot` re-exports |
+| `db/src/journal.rs` + server | `JournalBatchAppender`, `ConsensusJournalBatch`, `StreamJournalBatch` (`Stream` holds `Arc<StreamJournal>`) |
+| `rust/crates/logkeeper/**` | **the whole `rtdb-logkeeper` crate** (about 11.2k lines: classic log server, client, simulation, tests) |
+| `rust/crates/multi/**` | the ordered and classic providers and their CLI (section 4.12) |
+| `rust/crates/directory` | `installed_journals` |
+| `rust/crates/simulation` | the `rtdb_logkeeper::simulation` server and check model. The session and router checks on `rtdb-multi` stay. |
+| `rust/crates/db` (dev) | `rtdb-logkeeper` dev-dependency (`FaultJournal` comes from H6) |
+| `rust/Cargo.toml` | workspace deps `ordered-logkeeper`, `rtdb-logkeeper`, and the `consensus-testing` feature of `stream-logkeeper` |
+| `verification/multi` | the Lean package pinned to `logkeeper @ e24e4967` and its trace checkers |
+| `verification/verus`, `verification/run.py` | areas whose proofs target `rtdb-logkeeper`: today `original_sync_audit`, `read_index_evidence`, `framing_decoders`, `guarded_tail_recovery`. Confirm each at deletion. |
+
+### Config and infrastructure
+
+- `logkeeper-consensus://` URLs, `InstalledCell` voter-roster files and ordered daemon manifests.
+- The `multiJournal` YAML section.
+- Terraform `aws/terraform/rtdb-cluster`: the `consensus_journal` variable, the EFS projection at `/run/rtdb/journal`, the consensus cases in `tests/modes.tftest.hcl` and the README section.
+- **Added:** a `journal_trust_anchor` secret or file next to `journal_url`.
+
+### Tests
+
+- Every test that starts `LocalCluster::start_replicated_catalog` or finalizes a consensus cluster version: 74 uses across `db/src/multi/tests.rs`, `server/src/multi.rs`, `activation.rs`, `recovery.rs`, `journal_custody.rs`, `held_objects.rs`, `timed_store_flight_tests.rs`, `endgame_tests.rs`, `funded_qualification.rs` and `journal-logkeeper/src/tests.rs`. They are rewritten on Logkeeper's local writer-driven cluster with keys and an anchor, or deleted when they test deleted behaviour:
+  - recovery fences and markers (`seal_attempt` recovery tests, `recovered_and_shortened_journals_name_the_loss`);
+  - keeper checkpoint selection (`db/src/multi/tests.rs` around 3630–3690);
+  - journal custody (`recovery_journal_custody_binds_the_staged_key_and_live_keeper_hold`);
+  - placement;
+  - `selects_immutable_streams_explicitly` and `writers_resume_after_a_recovery_unless_configured_to_hold`.
+
+### Docs
+
+| Document | Action |
+| --- | --- |
+| `dev/doc/rtdb-multi-consensus-keeper.md` | delete |
+| `dev/doc/rtdb-multi-installed-journal.md` | delete |
+| `dev/doc/rtdb-multi-plan.md`, `dev/doc/rtdb-multi-bijection.md` | replace ordered, consensus and in-tree logkeeper material with links to this spec |
+| `rust/bench/v1_*` | delete the consensus and ordered arms. Keep only writer-driven-versus-Kafka comparisons. |
+| `verification/results/2026-11-26-consensus-keeper.adoc` | delete |
+| `rust/bench/v1_consensus_keepers.py` | delete |
+| `rust/bench/v1_journal_comparison.py` | drop its consensus arm |
+| `dev/doc/rtdb-multi-local-qualification.md` | use a writer-driven cluster and an anchor |
+| `allium/rtdb-multi.allium` | replace consensus mentions with this design |
+| `rust/DESIGN-DIVERGENCES.md` | remove the consensus entries |
+| `AGENTS.md` | update the document index |
+
+## 7. Names
+
+One name per concept:
+
+| Concept | Name | Replaces |
+| --- | --- | --- |
+| A process's sealing identity | the Logkeeper `Writer` (`StreamJournal`) | `WriterSessionId`, `WriterSession`, `WriterFence` |
+| Fencing a stream at an epoch | `seal(epoch)` | `seal_session`, `seal_fence`, `SealReceipt` |
+| Committing records | `append` / `append_batch` | `append_session_batch`, `append_session_group` |
+| Announcing a state | `Checkpoint` record | `CheckpointInstallation` |
+| Making a checkpoint the base | `trim(epoch, through)` | `install_checkpoint`, `trim_checkpoint`, `CheckpointAnchor` |
+| Choosing the replay base | `find_base` → `ReplayBase` | `selected_checkpoint`, `CheckpointReceipt`, `scan_legacy_base` |
+| Proving a trim is allowed | `certify_checkpoint` → `CertifiedCheckpoint` (position-only) | `CheckpointTrim` |
+| Keeping journal positions | `Hold` / `Unhold` records | `CheckpointHold`, `retain_checkpoint`, `release_checkpoint`, `CheckpointCustody`, `RetainedJournal` |
+| Keeping objects | `Pin` / `Unpin` (unchanged) | — |
+| A hold in activation evidence | `HoldRef` | `journal_hold`, `JournalEvidence`, `JournalAttestation` |
+| A checkpoint in activation evidence | `CheckpointRef` | `CheckpointAnchor` |
+| A read with a freshness bound | `Stream::read_through(from, through)` | `read_page(.., minimum_head, ..)` |
+| A journal's trust root | `JournalTrustAnchor` | `CatalogRoot`, `KeeperKeys`, `catalog_history` |
+| A journal's stable identity | `JournalId` | catalog UUID, `application_root`, `catalog` |
+| A certified prefix | `AuthenticatedCut` | consensus `Head` + root, `SignedHead` |
+| A record's proof | `HistoryInclusion` → `VerifiedLeaf` | consensus `Inclusion`, `Leaf` |
+| Every leaf through a cut | `HistoryArchive` | consensus `Archive` |
+| Activation state record | `ActivationRecord` | `StateRecord` with protocol ladder |
+| Activation roles | `Access::{Local, Operator, Reader}` | `LocalOperator`, `ConsensusOperator`, `ConsensusReader` |
+| Journal regression | `rtdb/journal-regressed` | `journal-recovered`, `journal-shortened`, `journal-rewritten` |
+| Journal location | `journalUrl` + `journalTrustAnchor` | `logkeeper-consensus://` + `JournalConfig`, `PlacementSource` |
+| A journal handed to another program | journal binding file `{ url, anchor, tls_dir }` (`--…-journal FILE`) | `--authority-url` + `--authority-tls-dir`, `journal.json` |
+| A cell deployment's log | `StreamLog` over `StreamId(incarnation)` | ordered `Placement`/route, classic `open_writer` stream |
+| Who writes a cell deployment | the directory holder epoch | `Enrollment`, `Principal`, `Grant` |
+| The cell's keeper processes | Logkeeper's keeper image (`logkeeper keeper`) + `logkeeper repair` | `rtdb-multi logkeeper`, ordered voters |
+
+## 8. Bijection impact
+
+Bijection (`bijectionhq/bijection` `origin/main` `7313343b9ea`) depends on RTDB through the `rtdb.store.v1` wire and the `rtdb` CLI, not through the journal crates. Its funded-call path touches four seams:
+
+| Bijection site | Today | Change |
+| --- | --- | --- |
+| `crates/rtdb/src/store_v1/timed_append.rs` `TimedAppendPin { catalog: [u8; 16], root: [u8; 32], incarnation }` and `Begin.application_root` (tag 3, 32 B) | pins a consensus catalog root | `TimedAppendPin { journal: [u8; 16], incarnation }`, and `Begin.application_journal` (tag 3, 16 B). The commitment's `catalog` becomes `journal`. |
+| `crates/cell/src/recovery/recovery_source.rs:242` `require_binding` | requires `authority_url` to start `logkeeper-consensus://` + absolute path | requires an absolute `authority_journal` binding file. Bijection checks only that the path is absolute and private. |
+| `crates/cell/src/recovery/recovery_source/reader_installation.rs:60` | writes `journal.json` (`JournalConfig`) and a `logkeeper-consensus://` URL | writes the journal binding file it receives, opaque, from the hosted reader binding |
+| `crates/cell/src/recovery/funded_settlement.rs:224-227` `SettlementRoots { application, control }`, `--application-root/--control-root`, `AuthorizationWire.catalog` | hex `CatalogRoot`s | `SettlementAnchors { application, control }` (opaque files), `--application-anchor/--control-anchor`, `AuthorizationWire.journal`. Independence is checked by RTDB (`verify-settlement` refuses dependent anchors), not by Bijection. |
+| `tools/stack/internal/proofs/external_deployment.go` `ordered_logkeeper_commit` | ordered daemon commit | `logkeeper_commit`: the commit of the Logkeeper keeper image/module actually deployed |
+| `external/control/control/infra/runtime/cell/hosting_rtdb_runtime.tf` 150 | `journal_url` from `module.rtdb_logkeeper` | also passes the module's `journal_trust_anchor` output, opaque, into RTDB's configuration |
+| same file, 213–215 and 632 (`rtdb-keeper-1..3`, role `logkeeper`, `rtdb-multi logkeeper` arguments) | RTDB's in-tree log server | three keepers + one repairer from the Logkeeper module (the same `module.rtdb_logkeeper` Multi clusters already use). The cell's `rtdb-multi` processes receive its outputs through the cell descriptor. `--install-independent-journals`, `--journal-medium` and `--journal-rebalance` are dropped. |
+
+**The new RTDB CLI surface Bijection uses (seam D).** Bijection never parses Logkeeper formats. It passes along files that RTDB's cell descriptor (`rtdb-multi render-config`) names:
+
+```text
+rtdb multi-activation <verb> NAME --authority-id UUID --authority-journal FILE ...
+rtdb multi-activation verify-settlement NAME --authority-id UUID
+     --application-anchor FILE --control-anchor FILE
+     --expected-incarnation UUID --expected-revision N
+     --successor-incarnation UUID --successor-revision N --selected-end LSN --evidence -
+rtdb multi-backup <verb> ... --journal FILE ...
+```
+
+A **journal binding file** is RTDB's JSON `{ "url": "logkeeper+tls://…", "anchor": "<path>", "tls_dir": "<path>" }`. An **anchor file** is the Logkeeper anchor, passed through opaque. `--authority-url`, `--authority-tls-dir`, `--journal-url`, `--tls-dir` and `--journal-custodian-tls-dir` are replaced by the binding file. `rtdb.store.v1` reports the application `JournalId` with the writer fence, so Bijection pins 16 opaque bytes.
+
+These are unaffected:
+- the Store writer fence (`rtdb.store.v1.FenceWriter`, `StoreWriterFence`), which is an RTDB Store concept, not a journal session;
+- funded-call semantics (G5);
+- the settlement verdicts (`Pending` / settled / refused).
+
+The Bijection change is one commit after RTDB lands piece P9. Bijection Terraform pushes can trigger infrastructure workflows, so the owner confirms before that push.
+
+## 9. Implementation plan
+
+**Ordering constraint.** RTDB pins only pushed Logkeeper `main` SHAs.
+- Logkeeper must first land the writer-driven stack with chained authority **while the consensus code still exists**. The `Journal` trait's consensus methods are default methods, so RTDB keeps compiling. RTDB pins that SHA (P0).
+- RTDB pieces P1–P10 then remove every consensus use.
+- P11 pins the Logkeeper commit that deletes consensus, `ordered` and classic.
+
+**Parallel groups.** Pieces in the same group touch disjoint files and can run at once. A later group starts when the pieces it depends on have landed.
+
+| # | Piece | Files | Proving tests | Depends on | Group |
+| --- | --- | --- | --- | --- | --- |
+| P0 | Pin Logkeeper writer-driven + chained-authority `main` SHA | `rust/Cargo.toml`, `rust/Cargo.lock` | workspace builds, `journal-logkeeper` conformance suite | Logkeeper landing | 0 |
+| P1 | `Hold`/`Unhold` records | `format/src/journal.rs`, `format/src/journal/wire.rs` (+ proto) | format round trip. Unknown-tag refusal. | P0 | A |
+| P2 | Signed-history module (`history.rs`), `StreamJournal::connect(.., anchor, ..)`, anchor-mandatory connect | `journal-logkeeper/src/{lib.rs,history.rs,tests.rs}`, `journal-logkeeper/Cargo.toml` | cut, inclusion and archive verify under the local anchor. A foreign anchor is refused. A tampered archive is refused. Inclusion after trim. Proof across a keeper repair. | P0 | A |
+| P3 | Activation control stream: plain seal and append change, no trim, no history streams, `read_through`-style reads, lineage always on, one protocol version | `server/src/multi/activation.rs`, `activation/history.rs`, `activation/ranked.rs` (version constants) | two operators racing `change` produce one append per position. A crash between seal and append re-seals. `archived_publication` reads the control history. Grants close and renew. Bootstrap is idempotent. | P0 | A |
+| P4 | Placement and connection: delete `PlacementSource`, the consensus connect and recovery metrics, named-entry development URL, `journalTrustAnchor` config | `server/src/multi.rs`, `server/src/cli.rs`, `server/src/config/*` (delete `multi_journal.rs`) | config refuses a missing anchor. Development cluster with a spare. The writer follows a repaired stream (ignored integration test on the local cluster). | P0 | A |
+| P5 | Recovery removal in the database stream | `db/src/journal.rs`, `db/src/replay.rs`, `db/src/multi.rs`, `format/src/journal.rs` (`Recovered`, `recovery_epoch`) | `rtdb/journal-regressed` raised on a fake regressing journal (`rtdb-logkeeper::simulation::FaultJournal`). Takeover after `Fenced`. | P1 (format file) | B |
+| P6 | Sessions and checkpoints: one append path, `seal(epoch)`, `find_base`, position-only `certify_checkpoint`, plain trim, `commission` on `seal(1)` | `db/src/journal.rs`, `db/src/replay.rs`, `db/src/multi/pipeline.rs`, `db/src/multi/backup.rs` (anchor call only) | the first-match base with two checkpoints at one cut. A crash between announce and trim. A floor moved mid-search. A commissioning race. An identical append retry. A follower re-bases after trim. | P5 | C |
+| P7 | Holds in replay and the trim rule T0–T3 | `db/src/replay.rs`, `db/src/multi.rs`, `db/src/multi/hold.rs` (new) | trim refused at or past an active hold. Expiry by lower clock bound. Duplicate or unknown `Unhold` fault. The hold survives a checkpoint (the record stays retained). Model test: random holds and trims never remove a held position. | P6 | D |
+| P8 | Custody by records: the installer writes `Hold`, the attester verifies by read + inclusion, the serving writer releases, the `released` predicate. Delete `journal_custody.rs`. | `server/src/multi/activation/{recovery.rs,operator/attestation.rs}`, `server/src/multi/portable_backup/held_objects.rs`, `db/src/multi/backup.rs` (installation group), delete `activation/journal_custody.rs` | end-to-end recovery: install, attest without writing, publish, release, newer base, released. An attester refuses a missing hold. Abandon deletes the candidate. | P2, P3, P7 | E |
+| P9 | Signed-history wiring: `AuthenticatedCut`, `InstallationAnchor`, `LineageSegment v2`, settlement anchors, timed Store `JournalId` (+ flight wire), re-exports | `lineage/src/{lib.rs,tests.rs}`, `db/src/multi/{backup.rs,timed_store.rs}`, `db/src/lib.rs`, `node/src/serving.rs`, `flight-sql/src/v1/store/timed_append.rs`, `server/src/multi/activation/{recovery.rs,history.rs,operator/settlement.rs}`, `server/src/multi/portable_backup/lineage.rs` | backup verifies against the source anchor. Lineage settlement with independent anchors, refused when dependent. Timed Store refuses a mismatched `JournalId`. Wire round trip. | P2, P8 (recovery.rs) | F |
+| P12 | Extract the shared stream rules (`rtdb_db::stream`: records, `find_base`, trim rule, holds) so the cell can call them | `db/src/stream.rs` (new), `db/src/journal.rs`, `db/src/replay.rs` | the P6 and P7 tests run unchanged through the extracted module | P7 | D' |
+| P13 | `StreamLog` provider for the cell engine (`Log`, `SharedLog`, tails, `ReplicaReadIndex`) over `StreamJournal`, with `CellRecord` framing and cell journal keys | `multi/src/stream_log.rs` (new), `multi/src/keys/journal.rs`, `multi/src/keys/journal_identity.rs`, `multi/Cargo.toml` | the engine log conformance tests (the ones Kafka and local pass) against H2. Offset gaps at control records. Takeover by directory epoch. Trimmed re-base. | P2, P12 | E' |
+| P14 | Cell wiring: install creates the stream, the node, custodian and reaper open `StreamLog`, the descriptor carries `journalUrl` + anchor, parked-deployment maintenance takes a holder epoch | `multi/src/{agent.rs,deployment.rs,install.rs,gateway.rs,control.rs,capability.rs,hosted_recovery.rs,replay_broker/**,store/exact_retirement.rs,main.rs}`, `directory/src/lib.rs` | create, write, park, maintain and reactivate a deployment on H1. Gateway routing unchanged. A repaired keeper fences the holder once and it re-takes. Reaper recovery from a backup. | P13 | F' |
+| P15 | Delete the ordered and classic providers, `rtdb-logkeeper`, the simulation log model, `verification/multi` Lean and the `rtdb-logkeeper` Verus areas | `multi/src/{journal.rs,journal/**,ordered_admin.rs,logs.rs,archive/**,recovery_holds.rs,process/standalone.rs}`, `multi/tests/ordered_journal.rs`, `rust/crates/logkeeper/**`, `simulation/src/{server.rs,check.rs}`, `db/Cargo.toml`, `rust/Cargo.toml`, `verification/multi/**`, `verification/verus/*`, `verification/run.py` | workspace builds with no `ordered_logkeeper` or `rtdb_logkeeper` symbol. `rtdb-multi --help` lists no ordered or `logkeeper` subcommand. | P14 | G' |
+| P10 | Tests, docs and infrastructure sweep: rewrite the remaining consensus tests on the writer-driven local cluster, delete docs and benches, Terraform | the test files listed in section 6, `dev/doc/*`, `verification/results/*`, `rust/bench/*`, `aws/terraform/rtdb-cluster/*`, `allium/rtdb-multi.allium`, `AGENTS.md`, `rust/DESIGN-DIVERGENCES.md` | `cargo test -p rtdb-db -p rtdb-server -p rtdb-lineage -p rtdb-journal-logkeeper`. `terraform test`. | P3–P9 | G |
+| P11 | Pin the Logkeeper deletion commit (consensus, `ordered` and classic all deleted) and drop `consensus-testing` | `rust/Cargo.toml`, `rust/Cargo.lock`, dev-dependency features | workspace builds with no `consensus`, `ordered_logkeeper` or `rtdb_logkeeper` symbol | P10, P15, Logkeeper deletion | H |
+| B1 | Bijection seams and CLI surface (section 8), including `logkeeper_commit` and the cell Terraform switch to `module.rtdb_logkeeper` keepers + repairer | Bijection files in section 8 | Bijection timed append wire test. Recovery reader binding test. Settlement anchor test. `terraform validate` of the cell runtime. | P9, P14 | after F, F' |
+
+Within each group:
+- **A**: P1, P2, P3 and P4 are fully parallel.
+- **B, C, D**: sequential, because they share `db/src/journal.rs` and `replay.rs`. They can run beside P2–P4.
+- **E** needs P2, P3 and P7.
+- **F** follows E because it shares `recovery.rs`. Its non-server half (`lineage`, `timed_store.rs`, `flight-sql`) can start after P2 in parallel with B–E if it is split out.
+- **The cell track (D' → E' → F' → G')** is sequential within itself and touches only `rust/crates/multi`, `directory`, `simulation`, `logkeeper` and `verification/multi`. Once P12 lands, it runs in parallel with E, F and G.
+- **P0 needs** the harness (section 4.14) on Logkeeper `main` together with the writer-driven stack.
+
+Per the owner's rule, format only the changed files. Never run workspace `cargo fmt`.
+
+## 10. Open questions for the owner
+
+The coordinator decided (2026-11-29, one journal everywhere):
+- the hosted cell is ported (section 4.12);
+- `rtdb-logkeeper` is deleted;
+- the harness is Logkeeper's (section 4.14).
+
+Two questions remain:
+
+1. **Two Multi engines.** After this spec, the server's `db::multi` and the cell engine (default engine over `StreamLog`) share the journal, the records and the trim rule, but they are still two engines. Collapsing them is a separate design. Confirm it stays out of scope.
+2. **Salvage after quorum loss.** This spec recovers from the newest portable backup only, which is one path with an authenticated cut. A surviving keeper still holds committed records up to its own head. RTDB could optionally restore a non-lineage database from them with a smaller loss, but no third party could prove that cut. Recommendation: no salvage, with backups taken often enough to bound the loss. Confirm.
