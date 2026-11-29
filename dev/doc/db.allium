@@ -2735,6 +2735,7 @@ surface QueryAccess {
         -- A DATE_TRUNC projection with a literal field and compatible date or timestamp input can write Arrow cells in the input unit and retain the timestamp's zone label.
         -- DATE_TRUNC over an exact interval cell preserves its layout and truncates signed month, day and time components toward zero.
         -- DATE_BIN and RANGE_BINS can consume the components of a compatible truncated interval without materializing an intermediate column.
+        -- DATE_BIN and RANGE_BINS can take their stride from a qualified interval literal whose constructor succeeds once per page, with the constructor's interval unit; a failing constructor raises at the first reached row.
         -- Whole-second and coarser truncation of zoned timestamps uses the timestamp's zone rules or the explicit override, preserving the scalar result at gaps and overlaps.
         -- Truncation raises errors in reached row order.
         -- A DATE_BIN projection with a compatible month-day interval stride and two timestamp operands or one timestamp and one date can write Arrow timestamp ticks.

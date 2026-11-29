@@ -199,6 +199,16 @@ impl<'a> IntervalInput<'a> {
                 };
                 Some(Self { source: IntervalSource::Constant(constant), scalar, truncation: None })
             }
+            Expr::Call { name, args, return_type }
+                if matches!(name.as_str(), "single_field_interval" | "single-field-interval" | "multi_field_interval" | "multi-field-interval")
+                    && args.iter().all(|arg| matches!(arg, Expr::Literal(_))) =>
+            {
+                let scalar = interval(return_type)?;
+                // A failing constructor is left to the row evaluator, which raises it at the first reached row.
+                let value = rtdb_expr::evaluate(expr, &Schema::default(), &[], &rtdb_expr::EvalContext::default()).ok()?;
+                let constant = Self::value(&value, &scalar)?;
+                Some(Self { source: IntervalSource::Constant(constant), scalar, truncation: None })
+            }
             _ => None,
         }
     }
@@ -1231,6 +1241,60 @@ mod tests {
             assert_eq!(error.code, code);
             assert_eq!(cursor.scalar_fallbacks, Some(0));
         }
+    }
+
+    fn text(value: &str) -> Expr { Expr::Literal(Value::Utf8(value.into())) }
+
+    fn single_field(value: &str, unit: &str) -> Expr {
+        call("single_field_interval", vec![text(value), text(unit), Expr::Literal(Value::I64(2)), Expr::Literal(Value::I64(6))])
+    }
+
+    fn multi_field(value: &str, start: &str, end: &str, fractional: i64) -> Expr {
+        call("multi_field_interval", vec![text(value), text(start), Expr::Literal(Value::I64(2)), text(end), Expr::Literal(Value::I64(fractional))])
+    }
+
+    #[tokio::test]
+    async fn date_bin_reads_a_qualified_interval_stride_with_its_constructor_unit() {
+        use TimeUnit::{Microsecond, Millisecond, Nanosecond};
+        let ts = field(0, Millisecond, Some("Europe/London"));
+        let schema = Schema::new(vec![ts.clone()]).unwrap();
+        let batch = || dataset(vec![arrow(TimestampMillisecondArray::from(vec![Some(-600_001), Some(599_999), None, Some(1_615_705_200_123)])
+            .with_timezone("Europe/London"), &ts)], 4);
+        let strides = [single_field("10", "MINUTE"), multi_field("1:30", "HOUR", "MINUTE", 6), multi_field("0:00:01.5", "HOUR", "SECOND", 9)];
+        let calls = strides.into_iter().map(|stride| call("date_bin", vec![stride, ts.expression()])).collect::<Vec<_>>();
+        let types = calls.iter().map(|call| plain_scalar(&call.data_type()).unwrap().clone()).collect::<Vec<_>>();
+        assert_eq!(types.iter().map(|ty| match ty { ScalarType::Timestamp { unit, .. } => *unit, _ => panic!("{ty:?}") }).collect::<Vec<_>>(),
+            [Microsecond, Microsecond, Nanosecond]);
+        assert_parity(execution("Asia/Tokyo"), schema, batch(), calls, types).await;
+    }
+
+    #[tokio::test]
+    async fn date_bin_leaves_a_failing_qualified_interval_to_the_row_evaluator() {
+        let ts = field(0, TimeUnit::Microsecond, Some("UTC"));
+        let schema = Schema::new(vec![ts.clone()]).unwrap();
+        let mut failures = 0;
+        for stride in [single_field("1.5", "DAY"), single_field("ten", "MINUTE"), single_field("100", "MINUTE"), multi_field("1:99", "HOUR", "MINUTE", 6)] {
+            let bin = call("date_bin", vec![stride, ts.expression()]);
+            let cells = [None, Some(0)];
+            let expected = cells.iter().map(|cell| {
+                let value = cell.map_or(Value::Null, |ticks| timestamp(ticks, TimeUnit::Microsecond, Some("UTC")));
+                rtdb_expr::evaluate_projection(&bin, &schema, &[value], &rtdb_expr::EvalContext::default())
+            }).collect::<rtdb_types::Result<Vec<_>>>();
+            let batch = dataset(vec![arrow(TimestampMicrosecondArray::from(cells.to_vec()).with_timezone("UTC"), &ts)], 2);
+            let page = cursor(execution("UTC"), schema.clone(), batch, vec![bin.clone()]).next_batch().await;
+            match expected {
+                Err(expected) => {
+                    failures += 1;
+                    let error = page.err().expect("The qualified interval fails on this page");
+                    assert_eq!((error.code, error.message), (expected.code, expected.message), "{bin:?}");
+                }
+                Ok(expected) => {
+                    let page = page.unwrap().unwrap();
+                    for (row, value) in expected.iter().enumerate() { assert_eq!(&page.columns[0].value(row).unwrap(), value, "{bin:?} row {row}"); }
+                }
+            }
+        }
+        assert!(failures >= 2);
     }
 
     fn temporal(source: Expr, kind: TemporalKind, unit: TimeUnit, precision: Option<i64>) -> Expr {

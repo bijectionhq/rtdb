@@ -586,6 +586,27 @@ mod tests {
     }
 
     #[test]
+    fn range_bins_reads_a_qualified_interval_stride() {
+        let ctx = context("UTC");
+        let input = [vec![Value::Null]];
+        let schema = Schema::new(vec![field(0, LogicalType::Null)]).unwrap();
+        let range = Value::TimestampTzRange { lower: -7_200_000_001, upper: 5_400_000_000 };
+        let period = parameter(0, &range);
+        let text = |value: &str| Expr::Literal(Value::Utf8(value.into()));
+        let strides = [
+            call("single_field_interval", vec![text("1"), text("HOUR"), Expr::Literal(Value::I64(2)), Expr::Literal(Value::I64(6))]),
+            call("multi_field_interval", vec![text("0:30"), text("HOUR"), Expr::Literal(Value::I64(2)), text("MINUTE"), Expr::Literal(Value::I64(9))]),
+        ];
+        let params = BoundParameters::infer(vec![range], &ctx.memory).unwrap();
+        let page = batch(&schema, &input, &ctx);
+        for stride in strides {
+            let expr = call("range_bins", vec![stride, call("lower", vec![period.clone()]), call("upper", vec![period.clone()])]);
+            let (output, _) = range_bins(&expr, &schema, &page, &params, &ctx).unwrap().unwrap();
+            assert_eq!(output.value(0).unwrap(), scalar(&expr, &schema, &input, 0, &params, &ctx).unwrap());
+        }
+    }
+
+    #[test]
     fn range_bins_reads_a_constructed_period_and_typed_origin() {
         let ctx = context("America/New_York");
         let micros = TimeUnit::Microsecond;
