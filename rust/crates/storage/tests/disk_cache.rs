@@ -591,7 +591,7 @@ async fn database_scopes_keep_equal_remote_keys_separate_and_return_charged_rang
     drop(first);
     assert_eq!(memory.used_bytes(), retained);
     drop(cloned);
-    assert_eq!(memory.used_bytes(), retained - 3);
+    assert!(memory.used_bytes() <= retained - 3, "the read's charge, and that of any extent it was cut from, is released");
     assert!(matches!(a.get_range(&key, 0..6).await, Err(Error::InvalidRange { .. })));
     assert!(a.get_reserved_range(&key, 0..4, ReadReservation::new(3, ())).await.is_err());
 }
@@ -725,4 +725,50 @@ async fn a_region_cut_or_damaged_anywhere_reopens_to_correct_reads() {
         assert_eq!(scan(&store, &key, 0..4000).await, bytes, "damage at byte {damage} of {length}");
         cache.close_and_wait().await;
     }
+}
+
+async fn charged_scan(store: &Arc<dyn ObjectStore>, memory: &Arc<MemoryBudget>, key: &ObjectKey, range: Range<u64>) -> rtdb_storage::RetainedBytes {
+    let length = (range.end - range.start) as usize;
+    store.get_reserved_scan_range(key, range, ReadReservation::new(length, memory.reserve(length).unwrap())).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_read_within_one_extent_keeps_that_extent_or_its_covering_blocks_and_a_read_across_extents_keeps_only_its_bytes() {
+    let directory = tempfile::tempdir().unwrap();
+    let memory = MemoryBudget::new(8 << 20);
+    let (bytes, key) = fixture();
+    let remote = observed(&[(&key, &bytes)]).await;
+    let cache = open(directory.path(), 8 << 20, &memory);
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    assert_eq!(store.head(&key).await.unwrap().size, 4000);
+
+    let (fetched, small) = (charged_scan(&store, &memory, &key, 10..1000).await, charged_scan(&store, &memory, &key, 1000..1010).await);
+    assert_eq!((fetched.as_slice(), small.as_slice()), (&bytes[10..1000], &bytes[1000..1010]));
+    cache.wait_for_writes().await;
+    let held = memory.used_bytes();
+    drop(small);
+    assert_eq!(held - memory.used_bytes(), 10, "a small share of an extent is copied");
+    let held = memory.used_bytes();
+    drop(fetched);
+    assert_eq!(held - memory.used_bytes(), 990 + 1024, "a read served from most of an extent keeps that extent until it is dropped");
+
+    let before = memory.used_bytes();
+    let (kept, small) = (charged_scan(&store, &memory, &key, 300..500).await, charged_scan(&store, &memory, &key, 600..610).await);
+    assert_eq!((kept.as_slice(), small.as_slice()), (&bytes[300..500], &bytes[600..610]));
+    assert_eq!(memory.used_bytes() - before, 256 + 10, "a disk hit keeps its covering block, the excess funded from the cache, unless it is a small share of it");
+    drop((kept, small));
+    assert_eq!(memory.used_bytes(), before);
+
+    let across = charged_scan(&store, &memory, &key, 1000..1100).await;
+    assert_eq!(across.as_slice(), &bytes[1000..1100]);
+    drop(across);
+    cache.wait_for_writes().await;
+    let before = memory.used_bytes();
+    let assembled = charged_scan(&store, &memory, &key, 1000..1100).await;
+    assert_eq!(assembled.as_slice(), &bytes[1000..1100]);
+    assert_eq!(memory.used_bytes() - before, 100, "a read across two kept extents is assembled into its own bytes");
+    drop(assembled);
+    assert_eq!(memory.used_bytes(), before);
+    assert_eq!(remote.requested(), [0..1024, 1024..2048]);
+    cache.close_and_wait().await;
 }

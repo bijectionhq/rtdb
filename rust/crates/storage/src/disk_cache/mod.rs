@@ -343,25 +343,51 @@ impl DiskCache {
         let assembled = IoRegion::run_admitted(admission, move || {
             let range = span;
             let block_bytes = geometry.block_bytes;
+            let read_disk = |first: u64, end: u64, stored: &Stored| {
+                let blocks = first.max(wanted.start)..end.min(wanted.end);
+                let within = geometry.bytes(blocks.clone(), size);
+                let checksums = &stored.checksums[(blocks.start - first) as usize..(blocks.end - first) as usize];
+                let offset = stored.payload_offset + (blocks.start - first) * block_bytes;
+                match stored.region.read(offset, (within.end - within.start) as usize, block_bytes, checksums) {
+                    Ok(Some(bytes)) => Some((within.start, bytes)),
+                    unreadable => {
+                        let reason = match unreadable { Err(error) => error.to_string(), _ => "a block no longer matches its checksum".into() };
+                        tracing::warn!("Disk cache dropped blocks {first}.. of {key_owned}: {reason}");
+                        shared.index.lock().discard_stored(&key_owned, first, &stored.region);
+                        None
+                    }
+                }
+            };
+            let mut hands = hands;
+            // A slice keeps all of what it is cut from alive for as long as the reader holds it, which a buffer pool may do indefinitely,
+            // so a read that is a small share of its extent or blocks is copied instead.
+            if hands.len() == 1 && let Some((first, hand)) = hands.pop_first() {
+                let within = |start: u64| (range.start - start) as usize..(range.end - start) as usize;
+                let length = reservation.length();
+                let slices = move |kept: usize| 2 * length >= kept;
+                return match hand {
+                    Hand::Memory(bytes) if slices(bytes.len()) => reservation.finish_sharing(bytes.slice(within(first * block_bytes))).map(Ok),
+                    Hand::Memory(bytes) => reservation.finish(Bytes::copy_from_slice(&bytes.as_slice()[within(first * block_bytes)])).map(Ok),
+                    Hand::Disk { end, stored } => {
+                        let Some((start, bytes)) = read_disk(first, end, &stored) else { return Ok(Err(reservation)) };
+                        match slices(bytes.len()).then(|| shared.reserve(bytes.len() - length).ok()).flatten() {
+                            Some(excess) => {
+                                let blocks = ReadReservation::new(bytes.len(), excess).finish(Bytes::from(bytes))?;
+                                reservation.finish_sharing(blocks.slice(within(start))).map(Ok)
+                            }
+                            None => reservation.finish(Bytes::copy_from_slice(&bytes[within(start)])).map(Ok),
+                        }
+                    }
+                };
+            }
             let mut output = vec![0u8; reservation.length()];
             for (first, hand) in hands {
                 let (start, bytes) = match &hand {
                     Hand::Memory(bytes) => (first * block_bytes, std::borrow::Cow::Borrowed(bytes.as_slice())),
-                    Hand::Disk { end, stored } => {
-                        let blocks = first.max(wanted.start)..(*end).min(wanted.end);
-                        let within = geometry.bytes(blocks.clone(), size);
-                        let checksums = &stored.checksums[(blocks.start - first) as usize..(blocks.end - first) as usize];
-                        let offset = stored.payload_offset + (blocks.start - first) * block_bytes;
-                        match stored.region.read(offset, (within.end - within.start) as usize, block_bytes, checksums) {
-                            Ok(Some(bytes)) => (within.start, std::borrow::Cow::Owned(bytes)),
-                            unreadable => {
-                                let reason = match unreadable { Err(error) => error.to_string(), _ => "a block no longer matches its checksum".into() };
-                                tracing::warn!("Disk cache dropped blocks {first}.. of {key_owned}: {reason}");
-                                shared.index.lock().discard_stored(&key_owned, first, &stored.region);
-                                return Ok(Err(reservation));
-                            }
-                        }
-                    }
+                    Hand::Disk { end, stored } => match read_disk(first, *end, stored) {
+                        Some((start, bytes)) => (start, std::borrow::Cow::Owned(bytes)),
+                        None => return Ok(Err(reservation)),
+                    },
                 };
                 let from = range.start.max(start);
                 let to = range.end.min(start + bytes.len() as u64);

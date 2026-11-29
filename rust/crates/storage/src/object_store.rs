@@ -133,6 +133,12 @@ impl ReadReservation {
         if bytes.len() != self.length { return Err(Error::Task("reserved read returned a different byte count".into())); }
         Ok(RetainedBytes { bytes, _retention: self.retention })
     }
+
+    /// Like `finish`, for bytes that hold a charge of their own: the result keeps both.
+    pub(crate) fn finish_sharing(self, bytes: RetainedBytes) -> Result<RetainedBytes> {
+        if bytes.len() != self.length { return Err(Error::Task("reserved read returned a different byte count".into())); }
+        Ok(RetainedBytes { bytes: bytes.bytes, _retention: Arc::new((self.retention, bytes._retention)) })
+    }
 }
 
 pub struct RetainedBytes {
