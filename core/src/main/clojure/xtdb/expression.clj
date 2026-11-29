@@ -18,7 +18,7 @@
            (java.util Arrays Date List Map UUID)
            (java.util.regex Pattern)
            (org.apache.arrow.vector PeriodDuration)
-           (org.apache.arrow.vector.types.pojo ArrowType$Decimal ArrowType$Duration ArrowType$Interval ArrowType$Timestamp)
+           (org.apache.arrow.vector.types.pojo ArrowType$Decimal ArrowType$Interval)
            (org.apache.commons.codec.binary Hex)
            (xtdb.arrow KeywordVector ListValueReader ListVector RelationReader RowMask Utf8Vector ValueBox ValueReader VariableWidthVector Vector VectorReader VectorType VectorType$Listy VectorType$Maybe VectorType$Mono VectorType$Nothing VectorType$Poly VectorType$Struct VectorWriter VectorWriterKt)
            (xtdb.expression PgFormat TextSlices TextTransforms)
@@ -2957,17 +2957,7 @@
                         (with-open [value (Vector/open allocator "_scalar" return-type)]
                           (rethrowing-anomalies
                             (@!projection-fn in-rel schema args value))
-                          (if (or utf8-output?
-                                  (= arrow-type #xt.arrow/type :uuid)
-                                  (= arrow-type #xt.arrow/type :list)
-                                  (= arrow-type #xt.arrow/type :struct)
-                                  (instance? ArrowType$Decimal arrow-type)
-                                  (instance? ArrowType$Interval arrow-type)
-                                  (= arrow-type #xt.arrow/type [:date :day])
-                                  (instance? ArrowType$Timestamp arrow-type)
-                                  (instance? ArrowType$Duration arrow-type))
-                            (VectorWriterKt/writeTableCell out value 0)
-                            (.writeObject out (.getObject value 0)))))))}))
+                          (VectorWriterKt/writeTableCell out value 0)))))}))
 
 (defn ->expression-projection-spec ^ProjectionSpec$Factory [col-name expr {:keys [var-types param-types]}]
   (let [{:keys [return-type emit-batch]} (projection-emitter expr var-types param-types)]

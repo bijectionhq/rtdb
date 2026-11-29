@@ -371,6 +371,25 @@
                                         {:text ?rest}]}]
                         {:args {:label "é😀", :rest "🎈"}, :with-types? true}))))
 
+(t/deftest values-mixed-columns-keep-computed-scalar-cells
+  (let [{:keys [res types]} (tu/query-ra '[:table {:rows [{:n (+ ?n 1), :f (* ?f 2.0), :b (not ?flag),
+                                                          :s (concat ?label "x"),
+                                                          :t (cast ?clock #xt/type [:time-local :nano]),
+                                                          :raw (cast ?raw #xt/type :varbinary)}
+                                                         {:n "seven", :f 7, :b 7, :s 7, :t 7, :raw 7}
+                                                         {:n (+ ?absent 1)}]}]
+                                         {:args {:n 7, :f 1.25, :flag true, :label "é", :clock LocalTime/MAX,
+                                                 :raw (byte-array [1 -2]), :absent nil}
+                                          :with-types? true})]
+    (t/is (= [{:n 8, :f 2.5, :b false, :s "éx", :t LocalTime/MAX, :raw [1 -2]}
+              {:n "seven", :f 7, :b 7, :s 7, :t 7, :raw 7}
+              {}]
+             (mapv #(cond-> % (bytes? (:raw %)) (update :raw vec)) res)))
+    (t/is (= '{n #xt/type #{:i64 :utf8 :null}, f #xt/type #{:f64 :i64 :null}, b #xt/type #{:bool :i64 :null},
+               s #xt/type #{:utf8 :i64 :null}, t #xt/type #{[:time-local :nano] :i64 :null},
+               raw #xt/type #{:varbinary :i64 :null}}
+             types))))
+
 (t/deftest positioned-record-projections-and-patch-preserve-null-ancestors
   (t/is (= [{:patched {:nested {:leaf "left"}, :kept 1}
              :direct {:nested {:leaf "left"}, :kept 1}
