@@ -7354,6 +7354,76 @@ mod tests {
         assert!(error.message.unwrap().contains("first row fails here"));
     }
 
+    fn row_path_projection(expression: &Expr, schema: &Schema, batch: &ColumnBatch, memory: &Arc<MemoryBudget>) -> Vec<Result<Value>> {
+        let scope = rtdb_expr::EvaluationScope::new(memory).unwrap();
+        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_types::Instant::from(Timestamp(0)), timezone: "UTC",
+            outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
+        (0..batch.len).map(|row| {
+            let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
+            rtdb_expr::evaluate_projection(expression, schema, &values, &context)
+        }).collect()
+    }
+
+    async fn assert_columnar_record(expression: &Expr, schema: &Schema, batch: impl Fn() -> ColumnBatch, memory: &Arc<MemoryBudget>) -> ColumnBatch {
+        let expected = row_path_projection(expression, schema, &batch(), memory).into_iter().map(|value| value.unwrap()).collect::<Vec<_>>();
+        let mut cursor = record_projection_cursor(batch(), schema.clone(), vec![expression.clone()], memory);
+        cursor.scalar_fallbacks = Some(0);
+        let page = cursor.next_batch().await.unwrap().unwrap();
+        assert_eq!(cursor.scalar_fallbacks, Some(0), "{expression:?}");
+        assert!(matches!(&page.columns[0], Column::Arrow { .. }), "{expression:?}");
+        assert_eq!((0..page.len).map(|row| page.columns[0].value(row).unwrap()).collect::<Vec<_>>(), expected, "{expression:?}");
+        page
+    }
+
+    #[tokio::test]
+    async fn multi_field_record_keeps_case_child_columnar_and_lazy() {
+        let memory = MemoryBudget::new(1 << 20);
+        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::I64), field(2, ScalarType::Utf8)]).unwrap();
+        let [total, n, host] = [0, 1, 2].map(|index| schema.fields()[index].expression());
+        let divided = Expr::binary(BinaryOp::Divide, total, n.clone());
+        let batch = |divisors: [Option<i64>; 3]| computed_child_batch(&schema, vec![
+            Arc::new(Int64Array::from(vec![10, 9, 8])), Arc::new(Int64Array::from(divisors.to_vec())),
+            Arc::new(StringArray::from(vec![Some("a"), None, Some("c")])),
+        ], &memory);
+        let record = |case: Expr| Expr::Struct(vec![("avg".into(), case), ("host".into(), host.clone())]);
+
+        let positive = Expr::binary(BinaryOp::Gt, n.clone(), Expr::Literal(Value::I64(0)));
+        let without_else = record(Expr::Case { branches: vec![(positive, divided.clone())], otherwise: Box::new(Expr::Literal(Value::Null)) });
+        drop(assert_columnar_record(&without_else, &schema, || batch([Some(2), Some(0), None]), &memory).await);
+
+        let nonzero = Expr::binary(BinaryOp::NotEq, n.clone(), Expr::Literal(Value::I64(0)));
+        let guarded = record(Expr::Case { branches: vec![(nonzero, divided.clone())], otherwise: Box::new(Expr::Literal(Value::I64(-1))) });
+        drop(assert_columnar_record(&guarded, &schema, || batch([Some(0), Some(0), Some(0)]), &memory).await);
+
+        let zero = Expr::binary(BinaryOp::Eq, n, Expr::Literal(Value::I64(0)));
+        let failing = record(Expr::Case { branches: vec![(zero, divided)], otherwise: Box::new(Expr::Literal(Value::I64(1))) });
+        let divisors = [Some(1), Some(0), Some(2)];
+        let expected = row_path_projection(&failing, &schema, &batch(divisors), &memory)
+            .into_iter().find_map(Result::err).expect("the taken branch divides by zero");
+        let mut cursor = record_projection_cursor(batch(divisors), schema.clone(), vec![failing], &memory);
+        let error = cursor.next_batch().await.err().unwrap();
+        assert_eq!((error.code, error.message), (expected.code, expected.message));
+        drop(cursor);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn multi_field_record_keeps_widening_cast_child_columnar() {
+        let memory = MemoryBudget::new(1 << 20);
+        let schema = Schema::new(vec![field(0, ScalarType::I32), field(1, ScalarType::Utf8)]).unwrap();
+        let [narrow, host] = [0, 1].map(|index| schema.fields()[index].expression());
+        let wide = Expr::Cast { expr: Box::new(narrow), target: CastTarget::fixed(LogicalType::Scalar(ScalarType::I64)) };
+        let expression = Expr::Struct(vec![("wide".into(), wide), ("host".into(), host)]);
+        let batch = || computed_child_batch(&schema, vec![
+            Arc::new(Int32Array::from(vec![Some(1), None, Some(i32::MAX)])), Arc::new(StringArray::from(vec!["a", "b", "c"])),
+        ], &memory);
+        let page = assert_columnar_record(&expression, &schema, batch, &memory).await;
+        let Column::Arrow { array, .. } = &page.columns[0] else { unreachable!("The record is Arrow") };
+        let record = array.as_any().downcast_ref::<StructArray>().unwrap();
+        let wide = record.column_by_name("wide").unwrap().as_any().downcast_ref::<Int64Array>().unwrap();
+        assert_eq!(wide.iter().collect::<Vec<_>>(), [Some(1), None, Some(i64::from(i32::MAX))]);
+    }
+
     #[tokio::test]
     async fn record_projection_computed_struct_keeps_child_backing_and_duplicate_order() {
         let source = MemoryBudget::new(1 << 23);
@@ -9360,9 +9430,13 @@ pub(crate) mod projection {
                 }
             }
             Expr::Struct(_) => try_record(expr, schema, batch, parameters, context),
-            Expr::Cast { expr, target: CastTarget::Fixed(target) } => {
-                let Some((column, owner)) = record_input(expr, schema, batch, parameters, context)? else { return Ok(None); };
-                Ok(identity_cast(&column, target).then_some((column, owner)))
+            Expr::Cast { expr: inner, target: CastTarget::Fixed(target) } => {
+                if let Some((column, owner)) = record_input(inner, schema, batch, parameters, context)?
+                    && identity_cast(&column, target)
+                {
+                    return Ok(Some((column, owner)));
+                }
+                uniform_kernel_input(expr, schema, batch, parameters, memory)
             }
             Expr::List(_) | Expr::Literal(_) => {
                 let Some(bytes) = bound(expr, schema, batch)? else { return Ok(None); };
@@ -9383,7 +9457,7 @@ pub(crate) mod projection {
                 Ok(column) => Ok(column),
                 Err(_) => { context.check_cancelled()?; Ok(None) }
             },
-            Expr::Binary { .. } | Expr::Unary { .. } | Expr::Like { .. } | Expr::Between { .. } =>
+            Expr::Binary { .. } | Expr::Unary { .. } | Expr::Like { .. } | Expr::Between { .. } | Expr::Case { .. } =>
                 uniform_kernel_input(expr, schema, batch, parameters, memory),
             Expr::Coalesce(_) | Expr::Call { .. } => {
                 let Some((column, owner)) = coalesce_selection(expr, schema, batch, memory)? else {
