@@ -772,11 +772,8 @@ impl PercentileKey {
 
 fn admits_discrete_winners(ty: &LogicalType, batches: &[ColumnBatch]) -> bool {
     let legs = ty.legs();
-    let accepts = |array: &dyn Array, field: &ArrowField, logical: Option<&LogicalType>| {
-        if array.data_type() != field.data_type() { return false; }
-        let Ok(actual) = rtdb_columnar::from_field(field) else { return false; };
-        if logical.is_some_and(|ty| *ty != actual) { return false; }
-        let scalar = without_nullability(&actual);
+    let leaf = |field: &ArrowField, actual: &LogicalType| {
+        let scalar = without_nullability(actual);
         if *scalar == LogicalType::Null { return field.is_nullable(); }
         if !legs.contains(scalar) || !matches!(scalar, LogicalType::Scalar(
             ScalarType::Bool | ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64
@@ -789,8 +786,23 @@ fn admits_discrete_winners(ty: &LogicalType, batches: &[ColumnBatch]) -> bool {
         )) {
             return false;
         }
-        rtdb_columnar::to_field(field.name(), &actual)
+        rtdb_columnar::to_field(field.name(), actual)
             .is_ok_and(|expected| expected.data_type() == field.data_type() && expected.metadata() == field.metadata())
+    };
+    let accepts = |array: &dyn Array, field: &ArrowField, logical: Option<&LogicalType>| {
+        if array.data_type() != field.data_type() { return false; }
+        let Ok(actual) = rtdb_columnar::from_field(field) else { return false; };
+        if logical.is_some_and(|ty| *ty != actual) { return false; }
+        if let DataType::Union(children, arrow_schema::UnionMode::Dense) = field.data_type() {
+            // A named leg can override the physical type during scalar reads.
+            return field.metadata().is_empty() && children.iter().all(|(_, child)| {
+                rtdb_columnar::from_field(child).is_ok_and(|leg| {
+                    rtdb_columnar::leg_name(without_nullability(&leg)).is_ok_and(|name| name == *child.name())
+                        && leaf(child, &leg)
+                })
+            });
+        }
+        leaf(field, &actual)
     };
     !batches.is_empty() && batches.iter().all(|batch| match &batch.columns[0] {
         Column::Arrow { array, field, logical } => accepts(array.as_ref(), field, logical.as_ref()),

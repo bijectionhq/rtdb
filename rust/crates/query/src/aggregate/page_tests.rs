@@ -784,6 +784,102 @@ async fn discrete_unsigned_percentiles_write_signed_winners_at_their_original_wi
     }
 }
 
+fn dense_union_column(name: &str, legs: &[LogicalType], children: Vec<arrow_array::ArrayRef>, type_ids: Vec<i8>, offsets: Vec<i32>) -> Column {
+    let fields = legs.iter()
+        .map(|leg| rtdb_columnar::to_field(rtdb_columnar::leg_name(leg).unwrap(), leg).unwrap())
+        .collect::<Vec<_>>();
+    let fields = arrow_schema::UnionFields::try_new(0..legs.len() as i8, fields).unwrap();
+    let array = arrow_array::UnionArray::try_new(fields, type_ids.into(), Some(offsets.into()), children).unwrap();
+    let field = Arc::new(ArrowField::new(name, array.data_type().clone(), false));
+    Column::Arrow { array: Arc::new(array), field, logical: None }
+}
+
+async fn grouped_discrete_percentile(execution: &Execution, ty: &LogicalType, keys: Vec<i64>, values: Column, fraction: f64) -> Result<ColumnBatch> {
+    let memory = &execution.context.memory;
+    let int = LogicalType::Scalar(ScalarType::I64);
+    let schema = Schema::new(vec![field(0, int.clone()), field(1, ty.clone())]).unwrap();
+    let group = NamedExpr { field: field(2, int), expr: schema.fields()[0].expression() };
+    let aggregate = AggregateExpr {
+        field: field(3, ty.clone().maybe()),
+        function: AggregateFunction::Percentile {
+            kind: PercentileKind::Discrete, fraction: PercentileFraction::Literal(fraction), descending: false,
+        },
+        argument: Some(schema.fields()[1].expression()), distinct: false, filter: None, order_by: vec![],
+    };
+    let output = Schema::new(vec![group.field.clone(), aggregate.field.clone()]).unwrap();
+    let relation = Arc::new(Relation::new(output, RelationNode::Aggregate {
+        input: Arc::new(Relation::empty(schema.clone())), groups: vec![group.clone()], aggregates: vec![aggregate.clone()],
+    }).unwrap());
+    let runtime = EmittedRelation::emit(relation, &execution.context.catalog, &[], memory, EmissionMode::ArrowFields).unwrap();
+    let len = keys.len();
+    let keys = Column::Arrow {
+        array: Arc::new(arrow_array::Int64Array::from(keys)),
+        field: Arc::new(ArrowField::new("c0", DataType::Int64, false)), logical: None,
+    };
+    let batch = ColumnBatch::settled(vec![keys, values], len, memory.reserve(4096).unwrap()).unwrap();
+    let mut cursor = AggregateCursor::from_batches(Box::new(Batches(Some(batch))), false,
+        schema, vec![group], vec![aggregate], runtime, execution.clone()).unwrap();
+    cursor.next_batch().await.map(|batch| batch.expect("A grouped percentile emits a page"))
+}
+
+fn sorted_rows(batch: &ColumnBatch) -> Vec<Vec<Value>> {
+    let mut rows = (0..batch.len).map(|row| batch_row(batch, row)).collect::<Vec<_>>();
+    rows.sort_by_key(|row| match row[0] { Value::I64(key) => key, _ => panic!("Expected an integer group key") });
+    rows
+}
+
+#[tokio::test]
+async fn discrete_percentile_borrows_dense_union_winners_like_the_scalar_path() {
+    let execution = execution(8);
+    let baseline = execution.context.memory.used_bytes();
+    let legs = [LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::F64), LogicalType::Null];
+    let ty = LogicalType::from_legs(legs.clone());
+    let keys = vec![1, 1, 1, 2, 2, 3];
+    let values = vec![Value::I64(5), Value::F64(2.5), Value::I64(4), Value::F64(7.25), Value::I64(9), Value::Null];
+    let union = dense_union_column("c1", &legs, vec![
+        Arc::new(arrow_array::Int64Array::from(vec![5, 4, 9])),
+        Arc::new(arrow_array::Float64Array::from(vec![2.5, 7.25])),
+        Arc::new(arrow_array::NullArray::new(1)),
+    ], vec![0, 1, 0, 1, 0, 2], vec![0, 0, 1, 1, 2, 0]);
+    let borrowed = grouped_discrete_percentile(&execution, &ty, keys.clone(), union, 0.5).await.unwrap();
+    assert!(matches!(&borrowed.columns[1], Column::Selected(_)), "Union winners are gathered from the input page");
+    let evaluated = grouped_discrete_percentile(&execution, &ty, keys, Column::Values(values), 0.5).await.unwrap();
+    let expected = vec![
+        vec![Value::I64(1), Value::I64(4)],
+        vec![Value::I64(2), Value::F64(7.25)],
+        vec![Value::I64(3), Value::Null],
+    ];
+    assert_eq!(sorted_rows(&borrowed), expected);
+    assert_eq!(sorted_rows(&evaluated), expected);
+    drop((borrowed, evaluated));
+    assert_eq!(execution.context.memory.used_bytes(), baseline);
+}
+
+#[tokio::test]
+async fn discrete_percentile_validates_only_the_selected_decimal_union_winner() {
+    let execution = execution(8);
+    let baseline = execution.context.memory.used_bytes();
+    let decimal = LogicalType::Scalar(ScalarType::Decimal { precision: 2, scale: 0, bit_width: 128 });
+    let legs = [decimal, LogicalType::Scalar(ScalarType::I64)];
+    let ty = LogicalType::from_legs(legs.clone());
+    let union = || dense_union_column("c1", &legs, vec![
+        Arc::new(arrow_array::Decimal128Array::from(vec![100_i128]).with_precision_and_scale(2, 0).unwrap()),
+        Arc::new(arrow_array::Int64Array::from(vec![1])),
+    ], vec![0, 1], vec![0, 0]);
+    let values = || Column::Values(vec![Value::Decimal(decimal128_value(100, 2, 0).unwrap()), Value::I64(1)]);
+    let low = grouped_discrete_percentile(&execution, &ty, vec![1, 1], union(), 0.0).await.unwrap();
+    assert!(matches!(&low.columns[1], Column::Selected(_)));
+    let evaluated = grouped_discrete_percentile(&execution, &ty, vec![1, 1], values(), 0.0).await.unwrap();
+    assert_eq!(batch_row(&low, 0), [Value::I64(1), Value::I64(1)]);
+    assert_eq!(batch_row(&evaluated, 0), batch_row(&low, 0));
+    drop((low, evaluated));
+    for column in [union(), values()] {
+        let error = grouped_discrete_percentile(&execution, &ty, vec![1, 1], column, 1.0).await.err().unwrap();
+        assert_eq!(error.code, "rtdb/decimal-precision");
+    }
+    assert_eq!(execution.context.memory.used_bytes(), baseline);
+}
+
 #[tokio::test]
 async fn typed_percentile_ranks_keep_date_peers_and_reach_mixed_timestamp_overflow() {
     let execution = execution(8);
