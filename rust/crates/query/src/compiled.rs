@@ -202,17 +202,44 @@ pub(crate) struct Predicates {
     pub(crate) stages: Arc<[Expr]>,
     pub(crate) compiled: Arc<[Option<crate::columnar::functions::Predicate>]>,
     pub(crate) admissions: Arc<[Admission]>,
+    /// Whether the stages are one conjunction's, which prepares every stage on each page it reaches, as the conjunction
+    /// would be prepared whole, however early the page's rows are all dropped.
+    pub(crate) conjunction: bool,
 }
 
 impl PartialEq for Predicates {
-    fn eq(&self, other: &Self) -> bool { self.schema == other.schema && self.stages == other.stages }
+    fn eq(&self, other: &Self) -> bool { self.schema == other.schema && self.stages == other.stages && self.conjunction == other.conjunction }
 }
 
 impl Predicates {
     pub(crate) fn new(schema: Arc<Schema>, stages: Arc<[Expr]>) -> Self {
         let compiled = stages.iter().map(|stage| crate::columnar::functions::Predicate::bind(stage, &schema)).collect();
         let admissions = stages.iter().map(Admission::of).collect();
-        Self { schema, stages, compiled, admissions }
+        Self { schema, stages, compiled, admissions, conjunction: false }
+    }
+
+    /// The conjunction of `conjuncts`: one stage where it binds whole, and otherwise one stage for each conjunct, so that
+    /// a conjunct that binds is evaluated over whole columns although another does not.
+    /// The conjunction evaluates a conjunct at every row no earlier conjunct is false at, unknown ones included, so each
+    /// stage but the last drops only the rows its conjunct is false at, and those conjuncts are applied again after the
+    /// last, to rows they have already been evaluated at.
+    pub(crate) fn conjunction(schema: Arc<Schema>, conjuncts: &[Expr]) -> Option<Self> {
+        use rtdb_plan::{BinaryOp, UnaryOp};
+        let whole = conjuncts.iter().cloned().reduce(|left, right| Expr::binary(BinaryOp::And, left, right))?;
+        let single = Self::new(Arc::clone(&schema), vec![whole].into());
+        let Some((last, earlier)) = conjuncts.split_last() else { return Some(single) };
+        if single.compiled[0].is_some() || earlier.is_empty() { return Some(single); }
+        let bound = conjuncts.iter().map(|conjunct| crate::columnar::functions::Predicate::bind(conjunct, &schema).is_some()).collect::<Vec<_>>();
+        if !bound.contains(&true) { return Some(single); }
+        let not = |expr: Expr| Expr::unary(UnaryOp::Not, expr);
+        let (bound_again, unbound_again): (Vec<_>, Vec<_>) = earlier.iter().zip(&bound).partition(|(_, bound)| **bound);
+        let stages = earlier.iter().map(|conjunct| not(Expr::unary(UnaryOp::IsTrue, not(conjunct.clone()))))
+            .chain([last.clone()])
+            .chain(bound_again.into_iter().chain(unbound_again).map(|(conjunct, _)| conjunct.clone()))
+            .collect();
+        let staged = Self { conjunction: true, ..Self::new(schema, stages) };
+        let kept = bound.iter().zip(staged.compiled.iter()).all(|(bound, compiled)| !bound || compiled.is_some());
+        Some(if kept { staged } else { single })
     }
     fn retained_bytes(&self) -> Result<usize> {
         let bytes = schema_bound(&self.schema)?;

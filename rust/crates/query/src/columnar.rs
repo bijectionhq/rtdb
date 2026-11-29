@@ -4298,19 +4298,21 @@ pub(crate) struct BatchFilter {
     admissions: Option<Arc<[crate::compiled::Admission]>>, execution: crate::context::Execution,
     stage_analysis: Vec<Option<Arc<crate::analysis::AnalysisNode>>>,
     scalar_fallbacks: Option<u64>,
+    conjunction: bool,
 }
 impl BatchFilter {
     pub fn new(input: BoxBatchCursor, schema: rtdb_plan::Schema, predicate: rtdb_plan::Expr, execution: crate::context::Execution) -> Self {
         let compiled: Arc<[Option<functions::Predicate>]> = Arc::from([functions::Predicate::bind(&predicate, &schema)]);
         let scalar_fallbacks = operator_evidence_enabled(&execution.context).then_some(0);
-        Self { input, schema: Arc::new(schema), stages: vec![predicate].into(), compiled, admissions: None, execution, stage_analysis: Vec::new(), scalar_fallbacks }
+        Self { input, schema: Arc::new(schema), stages: vec![predicate].into(), compiled, admissions: None, execution, stage_analysis: Vec::new(), scalar_fallbacks, conjunction: false }
     }
     /// Applies a compiled plan's predicates, sharing their plan-time bindings and admissions with every execution of that plan.
     pub(crate) fn admitted(input: BoxBatchCursor, predicates: &crate::compiled::Predicates, execution: crate::context::Execution) -> Self {
         let scalar_fallbacks = operator_evidence_enabled(&execution.context).then_some(0);
         Self { input, schema: Arc::clone(&predicates.schema), stages: Arc::clone(&predicates.stages),
             compiled: Arc::clone(&predicates.compiled),
-            admissions: Some(Arc::clone(&predicates.admissions)), execution, stage_analysis: Vec::new(), scalar_fallbacks }
+            admissions: Some(Arc::clone(&predicates.admissions)), execution, stage_analysis: Vec::new(), scalar_fallbacks,
+            conjunction: predicates.conjunction }
     }
     /// Measures each stage, innermost first, as the filter it was fused from; `None` leaves a stage to its operator's wrapper.
     pub fn observing_stages(mut self, stage_analysis: Vec<Option<Arc<crate::analysis::AnalysisNode>>>) -> Self {
@@ -4322,6 +4324,16 @@ impl BatchFilter {
     fn observe_stages(&self, from: usize, to: usize, started: std::time::Instant, rows: Option<usize>) -> Result<()> {
         let Some(nodes) = self.stage_analysis.get(from..to.min(self.stage_analysis.len())) else { return Ok(()) };
         for node in nodes.iter().flatten() { node.observe_stage(started.elapsed(), rows)?; }
+        Ok(())
+    }
+    fn prepare_unreached(&self, from: usize) -> Result<()> {
+        for (index, stage) in self.stages.iter().enumerate().skip(from) {
+            let admission = self.admissions.as_ref().map(|admissions| &admissions[index]);
+            if admission.is_some_and(crate::compiled::Admission::admitted) { continue; }
+            let metadata = self.execution.scope()?;
+            self.execution.prepare_expression(stage, &self.schema, &metadata)?;
+            if let Some(admission) = admission { admission.admit(); }
+        }
         Ok(())
     }
 }
@@ -4342,6 +4354,7 @@ impl BatchCursor for BatchFilter {
                     self.scalar_fallbacks.as_mut(),
                 ).await?;
                 if selection.count == 0 {
+                    if self.conjunction { self.prepare_unreached(index + 1)?; }
                     self.observe_stages(index, stages, started, None)?;
                     continue 'batches;
                 }

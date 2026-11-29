@@ -568,10 +568,7 @@ fn template_mismatch() -> rtdb_types::Anomaly { invalid("operator-template", "Op
 fn operator_template(runtime: &EmittedRelation) -> Result<OperatorTemplate> {
     let shaped = |expressions: &[NamedExpr]| expressions.iter().all(|named| crate::columnar::projection::shaped(&named.expr));
     Ok(match runtime.relation().node() {
-        RelationNode::Scan(scan) => OperatorTemplate::Scan {
-            filter: scan.predicates.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right))
-                .map(|predicate| Predicates::new(Arc::new(runtime.schema().clone()), vec![predicate].into())),
-        },
+        RelationNode::Scan(scan) => OperatorTemplate::Scan { filter: Predicates::conjunction(Arc::new(runtime.schema().clone()), &scan.predicates) },
         RelationNode::Filter { predicate, .. } => {
             let input = runtime.child(0)?;
             let schema = Arc::new(input.schema().clone());

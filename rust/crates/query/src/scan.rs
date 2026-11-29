@@ -1578,17 +1578,18 @@ impl PartitionScan {
     /// The scan another node asked this one for: its fragment's rows within the bounds that node evaluated.
     pub(crate) fn fragment(snapshot: Snapshot, storage: Arc<BufferPool>, fragment: &ScanFragment, execution: Execution) -> Result<BoxBatchCursor> {
         let mut scan = Self::new(snapshot, storage, fragment.scan.clone(), execution.clone(), fragment.bounds, None, false, Some(fragment.prefix.range()));
-        let Some(predicate) = fragment.scan.predicates.iter().cloned().reduce(|left, right| Expr::binary(BinaryOp::And, left, right)) else {
+        let schema = Arc::new(Schema::new(fragment.scan.columns.clone())?);
+        let Some(predicates) = Predicates::conjunction(Arc::clone(&schema), &fragment.scan.predicates) else {
             return Ok(Box::new(scan));
         };
-        let schema = Schema::new(fragment.scan.columns.clone())?;
         if scan.can_filter_before_gather()
-            && let Some(filter) = ScanFilter::new(&schema, &predicate, false, &execution.context.memory)?
+            && let [predicate] = predicates.stages.as_ref()
+            && let Some(filter) = ScanFilter::new(&schema, predicate, false, &execution.context.memory)?
         {
             scan.filter = Some(FilteredScan { filter: Arc::new(filter), pending: None });
             return Ok(Box::new(scan));
         }
-        Ok(Box::new(BatchFilter::new(Box::new(scan), schema, predicate, execution)))
+        Ok(Box::new(BatchFilter::admitted(Box::new(scan), &predicates, execution)))
     }
 }
 
@@ -1729,14 +1730,15 @@ async fn iid_ordered_input(scan: &Scan, execution: &Execution, limit: usize, off
     // Partitions are read one after another, which orders nothing across them.
     if database.partitions.len() != 1 || !stores_uuid_ids(table, &database.partitions) { return Ok(None); }
     let order = if key.descending { IidOrder::Descending } else { IidOrder::Ascending };
-    let schema = Schema::new(scan.columns.clone())?;
-    let predicate = scan.predicates.iter().chain(&top.residuals).cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right));
+    let schema = Arc::new(Schema::new(scan.columns.clone())?);
+    let conjuncts = scan.predicates.iter().chain(&top.residuals).cloned().collect::<Vec<_>>();
+    let predicates = Predicates::conjunction(schema, &conjuncts);
     let mut unordered = scan.clone();
     unordered.ordered_top_k = None;
     unordered.top_k = None;
     let rows: crate::columnar::BoxBatchCursor = Box::new(ScanCursor::over(unordered, execution.clone(), None, &database.partitions, &database.storage, true, Some(order)).await?);
-    let rows = match predicate {
-        Some(predicate) => Box::new(crate::columnar::BatchFilter::new(rows, schema, predicate, execution.clone())) as crate::columnar::BoxBatchCursor,
+    let rows = match predicates {
+        Some(predicates) => Box::new(crate::columnar::BatchFilter::admitted(rows, &predicates, execution.clone())) as crate::columnar::BoxBatchCursor,
         None => rows,
     };
     let window = Box::new(OrderedWindow { input: Some(rows), counts: None, skip: offset, remaining: limit.saturating_sub(offset), memory: Arc::clone(&execution.context.memory) });

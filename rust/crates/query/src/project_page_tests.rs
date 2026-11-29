@@ -412,6 +412,107 @@ fn raw_build(emit: impl FnOnce(&mut rtdb_plan::RegexFormBuilder<'_>) -> rtdb_typ
 }
 fn raw_literal(value: rtdb_types::Value) -> rtdb_plan::RegexForm { raw_build(|builder| builder.literal(&value)) }
 
+type ConjunctRow<'a> = (Option<i64>, Option<i64>, Option<&'a str>);
+
+fn conjunct_rows(rows: &[ConjunctRow<'_>], memory: &Arc<MemoryBudget>) -> (Schema, ColumnBatch) {
+    use arrow_array::{Int64Array, RecordBatch, StringArray};
+    let integer = LogicalType::Scalar(ScalarType::I64).maybe();
+    let text = LogicalType::Scalar(ScalarType::Utf8).maybe();
+    let schema = Schema::new(vec![field(0, integer.clone()), field(1, integer), field(2, text)]).unwrap();
+    let fields = schema.fields().iter().map(|field| rtdb_columnar::to_field(&field.name, &field.data_type).unwrap()).collect::<Vec<_>>();
+    let record = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(fields)), vec![
+        Arc::new(Int64Array::from_iter(rows.iter().map(|row| row.0))),
+        Arc::new(Int64Array::from_iter(rows.iter().map(|row| row.1))),
+        Arc::new(StringArray::from_iter(rows.iter().map(|row| row.2))),
+    ]).unwrap();
+    (schema, ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::new(record, memory).unwrap()).unwrap())
+}
+
+async fn drained(mut filter: BatchFilter) -> Result<Vec<Vec<Value>>> {
+    let mut rows = Vec::new();
+    while let Some(batch) = filter.next_batch().await? {
+        for row in 0..batch.len { rows.push(batch.columns.iter().map(|column| column.value(row)).collect::<Result<Vec<_>>>()?); }
+    }
+    Ok(rows)
+}
+
+/// The conjunction's staged filter, and the row evaluation of the conjunction whole, over the same rows.
+async fn staged_and_whole(conjuncts: &[Expr], rows: &[ConjunctRow<'_>])
+    -> (crate::compiled::Predicates, Result<Vec<Vec<Value>>>, Result<Vec<Vec<Value>>>) {
+    use crate::columnar::single_batch;
+    let execution = execution();
+    let memory = &execution.context.memory;
+    let (schema, batch) = conjunct_rows(rows, memory);
+    let predicates = crate::compiled::Predicates::conjunction(Arc::new(schema.clone()), conjuncts).unwrap();
+    let staged = drained(BatchFilter::admitted(single_batch(Some(batch), Arc::clone(&execution.context)), &predicates, execution.clone())).await;
+    let whole = conjuncts.iter().cloned().reduce(|left, right| Expr::binary(BinaryOp::And, left, right)).unwrap();
+    let (schema, batch) = conjunct_rows(rows, memory);
+    let row_path = drained(BatchFilter::new(single_batch(Some(batch), Arc::clone(&execution.context)), schema, whole, execution.clone())).await;
+    (predicates, staged, row_path)
+}
+
+fn conjunct_columns() -> [Expr; 3] {
+    let integer = LogicalType::Scalar(ScalarType::I64).maybe();
+    [Expr::column(ColumnId(0), integer.clone()), Expr::column(ColumnId(1), integer), Expr::column(ColumnId(2), LogicalType::Scalar(ScalarType::Utf8).maybe())]
+}
+
+/// `reverse(s) = 'zz' OR 10 / y > 1`, which binds nowhere but the row evaluator, and divides by zero where `s` leaves it open.
+fn unbound_dividing(y: &Expr, s: &Expr) -> Expr {
+    let reversed = Expr::Call { name: "reverse".into(), args: vec![s.clone()], return_type: LogicalType::Scalar(ScalarType::Utf8).maybe() };
+    Expr::binary(BinaryOp::Or,
+        Expr::binary(BinaryOp::Eq, reversed, Expr::Literal(Value::Utf8("zz".into()))),
+        Expr::binary(BinaryOp::Gt, Expr::binary(BinaryOp::Divide, int(10), y.clone()), int(1)))
+}
+
+#[tokio::test]
+async fn a_conjunct_that_binds_is_evaluated_over_columns_beside_one_that_does_not() {
+    let [x, y, s] = conjunct_columns();
+    let bound = Expr::binary(BinaryOp::Eq, x, int(1));
+    let unbound = unbound_dividing(&y, &s);
+    let schema = conjunct_rows(&[], &MemoryBudget::new(1 << 20)).0;
+    assert!(crate::columnar::functions::Predicate::bind(&bound, &schema).is_some());
+    assert!(crate::columnar::functions::Predicate::bind(&unbound, &schema).is_none());
+    let rows = [(Some(1), Some(2), Some("a")), (Some(2), Some(0), Some("a")), (Some(1), Some(20), Some("a")), (None, Some(5), None), (Some(1), Some(0), Some("zz"))];
+    let (predicates, staged, row_path) = staged_and_whole(&[bound, unbound], &rows).await;
+    assert!(predicates.stages.len() > 1, "the conjunction does not bind whole, so its conjuncts are staged");
+    assert!(predicates.compiled[0].is_some(), "the conjunct that binds keeps its binding as a stage");
+    let staged = staged.unwrap();
+    assert_eq!(staged, row_path.unwrap());
+    assert_eq!(staged.len(), 2);
+}
+
+#[tokio::test]
+async fn a_later_conjunct_is_reached_where_an_earlier_one_is_unknown_as_the_conjunction_reaches_it() {
+    let [x, y, s] = conjunct_columns();
+    let bound = Expr::binary(BinaryOp::Eq, x.clone(), int(1));
+    let unbound = unbound_dividing(&y, &s);
+    let rows = [(Some(1), Some(2), Some("a")), (None, Some(0), Some("a"))];
+    let (_, staged, row_path) = staged_and_whole(&[bound.clone(), unbound.clone()], &rows).await;
+    let expected = row_path.expect_err("the conjunction divides by zero where `x` is unknown");
+    assert_eq!(staged.expect_err("so do the stages").code, expected.code);
+
+    let rows = [(Some(2), Some(0), Some("a")), (None, Some(5), None), (Some(1), Some(2), None)];
+    let (_, staged, row_path) = staged_and_whole(&[bound, unbound.clone()], &rows).await;
+    assert_eq!(staged.unwrap(), row_path.unwrap(), "a false conjunct keeps a later one from its row");
+
+    let bound_dividing = Expr::binary(BinaryOp::Gt, Expr::binary(BinaryOp::Divide, int(8), x), int(1));
+    let rows = [(Some(2), Some(2), Some("a")), (Some(0), None, None)];
+    let (predicates, staged, row_path) = staged_and_whole(&[unbound, bound_dividing], &rows).await;
+    assert!(predicates.compiled[1].is_some());
+    let expected = row_path.expect_err("the conjunction divides by zero where the unbound conjunct is unknown");
+    assert_eq!(staged.expect_err("so do the stages").code, expected.code);
+}
+
+#[tokio::test]
+async fn a_conjunct_no_row_reaches_is_still_prepared_as_the_conjunction_is() {
+    let [x, ..] = conjunct_columns();
+    let conjuncts = [Expr::binary(BinaryOp::Eq, x, int(1)), Expr::binary(BinaryOp::Eq, invalid_pattern(), Expr::Literal(Value::Utf8("x".into())))];
+    let (predicates, staged, row_path) = staged_and_whole(&conjuncts, &[(Some(2), None, None)]).await;
+    assert!(predicates.stages.len() > 1);
+    let expected = row_path.expect_err("the conjunction compiles its pattern");
+    assert_eq!(staged.expect_err("so do the stages").code, expected.code);
+}
+
 #[tokio::test]
 async fn arrow_wave4_selected_boolean_projection_and_filter_match_scalar_evaluation() {
     use crate::columnar::{BatchCursor, BatchExpressions, Column, ColumnBatch, SelectedColumn};
