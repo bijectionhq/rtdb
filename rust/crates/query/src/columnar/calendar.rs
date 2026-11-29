@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use arrow_array::{Array, Date32Array, Date64Array, IntervalDayTimeArray, IntervalMonthDayNanoArray, IntervalYearMonthArray, TimestampMicrosecondArray, TimestampMillisecondArray, TimestampNanosecondArray,
-    TimestampSecondArray, builder::PrimitiveBuilder, types::{ArrowPrimitiveType, Date32Type, Date64Type, Int32Type, IntervalDayTime, IntervalDayTimeType, IntervalMonthDayNano,
+    NullArray, TimestampSecondArray, builder::PrimitiveBuilder, types::{ArrowPrimitiveType, Date32Type, Date64Type, Int32Type, IntervalDayTime, IntervalDayTimeType, IntervalMonthDayNano,
         IntervalMonthDayNanoType, IntervalYearMonthType, TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType}};
 use arrow_schema::{DataType, Field as ArrowField, IntervalUnit as ArrowIntervalUnit};
 use rtdb_columnar::MemoryReservation;
-use rtdb_expr::kernels::{AgeOperand, DateBin, DateBinInput, calendar_age, cast_date_timestamp_ticks, cast_timestamp_ticks,
+use rtdb_expr::kernels::{AgeOperand, DateBin, DateBinInput, admit_epoch_day, calendar_age, cast_date_timestamp_ticks, cast_timestamp_epoch_day, cast_timestamp_ticks,
     extract_date, extract_timestamp, timestamp_truncation_zone, truncate_date32, truncate_date64, truncate_interval, truncate_timestamp};
 use rtdb_plan::{CastTarget, CastTimezone, Expr, Schema, TemporalCast, TemporalField, TemporalKind, truncation_zone};
 use rtdb_types::{AnomalyKind, IntervalUnit, LogicalType, Result, ScalarType, TimeUnit, Value, ZoneId, java_date::MILLIS_PER_DAY};
@@ -330,6 +330,11 @@ impl<'a> CalendarOperand<'a> {
         Self { ty: input.ty, input, casts: None }
     }
 
+    fn ticks(&self, row: usize, timezone: &str) -> Result<Option<Option<i64>>> {
+        let Some(cell) = self.prepare(row, timezone)? else { return Ok(None); };
+        cell.map(|cell| cell.demand(timezone)).transpose().map(Some)
+    }
+
     pub(super) fn prepare(&self, row: usize, timezone: &str) -> Result<Option<Option<CalendarCell<'a>>>> {
         let Some(ticks) = self.input.ticks(row) else { return Ok(None); };
         let Some(ticks) = ticks else { return Ok(Some(None)); };
@@ -379,6 +384,7 @@ fn cast_ticks<'a>(expr: &'a Expr, source: CalendarType<'a>, ticks: i64, timezone
 pub(super) fn project(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params: &BoundParameters, context: &QueryContext)
     -> Result<Option<(Column, Arc<MemoryReservation>)>>
 {
+    if let Expr::Cast { expr: source, target } = expr { return cast(expr, source, target, schema, batch, params, context); }
     let Expr::Call { name, args, return_type } = expr else { return Ok(None); };
     if batch.len == 0 { return Ok(None); }
     let Some(result) = plain_scalar(return_type) else { return Ok(None); };
@@ -510,6 +516,50 @@ pub(super) fn project(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params:
         }
         _ => Ok(None),
     }
+}
+
+fn cast(expr: &Expr, source: &Expr, target: &CastTarget, schema: &Schema, batch: &ColumnBatch, params: &BoundParameters, context: &QueryContext)
+    -> Result<Option<(Column, Arc<MemoryReservation>)>>
+{
+    if batch.len == 0 { return Ok(None); }
+    let timezone = &context.timezone;
+    let built = match target {
+        CastTarget::Temporal(_) => {
+            let Some(operand) = CalendarOperand::bind(expr, schema, batch, params, timezone) else { return Ok(None); };
+            let CalendarType::Timestamp(unit, label) = operand.ty else { return Ok(None); };
+            let result = ScalarType::Timestamp { unit, timezone: label.map(str::to_owned) };
+            let cell = |row| operand.ticks(row, timezone);
+            match unit {
+                TimeUnit::Second => build::<TimestampSecondType>(batch, context, &result, cell),
+                TimeUnit::Millisecond => build::<TimestampMillisecondType>(batch, context, &result, cell),
+                TimeUnit::Microsecond => build::<TimestampMicrosecondType>(batch, context, &result, cell),
+                TimeUnit::Nanosecond => build::<TimestampNanosecondType>(batch, context, &result, cell),
+            }
+        }
+        CastTarget::Fixed(LogicalType::Scalar(ScalarType::DateDay)) => {
+            let Some(operand) = CalendarOperand::bind(source, schema, batch, params, timezone) else { return Ok(None); };
+            let ty = operand.ty;
+            if ty == CalendarType::DateDay { return Ok(None); }
+            build::<Date32Type>(batch, context, &ScalarType::DateDay, |row| {
+                let Some(ticks) = operand.ticks(row, timezone)? else { return Ok(None); };
+                ticks.map(|ticks| admit_epoch_day(match ty {
+                    CalendarType::Timestamp(unit, label) => cast_timestamp_epoch_day(ticks, unit, label.is_some(), timezone)?,
+                    _ => ty.epoch_day_or_ticks(ticks),
+                })).transpose().map(Some)
+            })
+        }
+        _ => return Ok(None),
+    }?;
+    let Some((column, mut owner)) = built else { return Ok(None); };
+    let Column::Arrow { array, .. } = &column else { return Ok(Some((column, owner))); };
+    if array.null_count() != batch.len { return Ok(Some((column, owner))); }
+    // The scalar evaluator packs a page of null results as an untyped null column.
+    drop(column);
+    let column = observed_scalar_column(NullArray::new(batch.len))?;
+    let retained = owned_projection_bytes(&column)?;
+    let lease = Arc::get_mut(&mut owner).expect("Calendar projection owns its reservation");
+    if retained <= lease.bytes() { lease.shrink_to(retained)?; } else { lease.grow_to(retained)?; }
+    Ok(Some((column, owner)))
 }
 
 fn build<T: ArrowPrimitiveType>(batch: &ColumnBatch, context: &QueryContext, scalar: &ScalarType,
@@ -1180,6 +1230,134 @@ mod tests {
             let error = cursor.next_batch().await.err().expect("A reached DATE_BIN row fails");
             assert_eq!(error.code, code);
             assert_eq!(cursor.scalar_fallbacks, Some(0));
+        }
+    }
+
+    fn temporal(source: Expr, kind: TemporalKind, unit: TimeUnit, precision: Option<i64>) -> Expr {
+        Expr::Cast { expr: Box::new(source), target: CastTarget::Temporal(TemporalCast { kind, unit, precision }) }
+    }
+
+    fn date(source: Expr) -> Expr {
+        Expr::Cast { expr: Box::new(source), target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::DateDay)) }
+    }
+
+    fn session(unit: TimeUnit) -> (TemporalKind, TimeUnit) { (TemporalKind::TimestampZone(CastTimezone::Session), unit) }
+
+    async fn assert_cast_parity(timezone: &str, schema: &Schema, batch: impl Fn() -> ColumnBatch, casts: &[Expr]) {
+        for cast in casts {
+            let input = batch();
+            let rows = (0..input.len).map(|row| input.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()).collect::<Vec<_>>();
+            let context = rtdb_expr::EvalContext { timezone, ..Default::default() };
+            let expected = rows.iter().map(|values| rtdb_expr::evaluate_projection(cast, schema, values, &context))
+                .collect::<rtdb_types::Result<Vec<_>>>();
+            let execution = execution(timezone);
+            let memory = Arc::clone(&execution.context.memory);
+            let mut cursor = cursor(execution, schema.clone(), input, vec![cast.clone()]);
+            let page = cursor.next_batch().await;
+            assert_eq!(cursor.scalar_fallbacks, Some(0), "{cast:?}");
+            let expected = match expected {
+                Err(expected) => {
+                    let error = page.err().expect("The scalar cast fails on this page");
+                    assert_eq!((error.code, error.message), (expected.code, expected.message), "{cast:?}");
+                    continue;
+                }
+                Ok(expected) => expected,
+            };
+            let page = page.unwrap().unwrap();
+            let (packed, _scratch) = super::super::scalar_result(&expected, &memory).unwrap().unwrap();
+            let (Column::Arrow { array, field, logical }, Column::Arrow { array: packed_array, field: packed_field, logical: packed_logical }) =
+                (&page.columns[0], &packed) else { panic!("Expected Arrow cast output"); };
+            assert_eq!((field, logical, array.data_type()), (packed_field, packed_logical, packed_array.data_type()), "{cast:?}");
+            for (row, value) in expected.iter().enumerate() { assert_eq!(&page.columns[0].value(row).unwrap(), value, "{cast:?} row {row}"); }
+        }
+    }
+
+    #[tokio::test]
+    async fn timestamp_casts_to_dates_floor_in_the_session_zone() {
+        use TimeUnit::{Millisecond, Nanosecond, Second};
+
+        let local = field(0, Second, None);
+        let zoned = field(1, Nanosecond, Some("UTC"));
+        let local_millis = field(2, Millisecond, None);
+        let date_millis = Field { data_type: LogicalType::Scalar(ScalarType::DateMilli).maybe(), ..field(3, Second, None) };
+        let schema = Schema::new(vec![local.clone(), zoned.clone(), local_millis.clone(), date_millis.clone()]).unwrap();
+        let batch = || dataset(vec![
+            arrow(TimestampSecondArray::from(vec![Some(-1), Some(-86_401), Some(0), Some(1_615_689_000), None]), &local),
+            arrow(TimestampNanosecondArray::from(vec![Some(-1), Some(1_615_705_199_000_000_000), Some(1_615_705_200_000_000_000),
+                Some(-2_717_650_000_000_000_000), None]).with_timezone("UTC"), &zoned),
+            arrow(TimestampMillisecondArray::from(vec![Some(-1), Some(86_399_999), None, Some(-86_400_001), Some(0)]), &local_millis),
+            arrow(Date64Array::from(vec![Some(-1), Some(86_400_001), None, Some(-86_400_000), Some(0)]), &date_millis),
+        ], 5);
+        let casts = [
+            date(local.expression()), date(zoned.expression()), date(local_millis.expression()), date(date_millis.expression()),
+            date(temporal(local.expression(), session(Second).0, Second, None)),
+        ];
+        for timezone in ["America/New_York", "Asia/Kolkata", "UTC"] {
+            assert_cast_parity(timezone, &schema, batch, &casts).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn timestamp_casts_retag_units_and_zones_across_dst() {
+        use TimeUnit::{Microsecond, Millisecond, Nanosecond, Second};
+
+        let local = field(0, Second, None);
+        let zoned = field(1, Microsecond, Some("UTC"));
+        let day = Field { data_type: LogicalType::Scalar(ScalarType::DateDay).maybe(), ..field(2, Second, None) };
+        let schema = Schema::new(vec![local.clone(), zoned.clone(), day.clone()]).unwrap();
+        let batch = || dataset(vec![
+            arrow(TimestampSecondArray::from(vec![Some(1_615_689_000), Some(1_636_248_600), Some(-1), Some(-2_717_650_000), None]), &local),
+            arrow(TimestampMicrosecondArray::from(vec![Some(1_615_705_199_000_000), Some(1_615_705_200_000_000), Some(-1), None, Some(1)])
+                .with_timezone("UTC"), &zoned),
+            arrow(Date32Array::from(vec![Some(17_839), Some(-1), Some(0), Some(18_700), None]), &day),
+        ], 5);
+        let london = TemporalKind::TimestampZone(CastTimezone::Explicit("Europe/London".into()));
+        let mut casts = vec![];
+        for source in [&local, &zoned, &day] {
+            let (kind, unit) = session(Microsecond);
+            casts.push(temporal(source.expression(), kind, unit, None));
+            casts.push(temporal(source.expression(), london.clone(), Nanosecond, Some(9)));
+            casts.push(temporal(source.expression(), TemporalKind::TimestampLocal, Millisecond, Some(3)));
+            casts.push(temporal(source.expression(), TemporalKind::TimestampLocal, Second, None));
+        }
+        let (kind, unit) = session(Nanosecond);
+        casts.push(temporal(temporal(local.expression(), TemporalKind::TimestampLocal, Millisecond, None), kind, unit, None));
+        for timezone in ["America/New_York", "America/Sao_Paulo", "Asia/Kolkata"] {
+            assert_cast_parity(timezone, &schema, batch, &casts).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn timestamp_casts_keep_observed_nulls_and_report_the_first_reached_error() {
+        use TimeUnit::{Nanosecond, Second};
+
+        let local = field(0, Second, None);
+        let zoned = field(1, Second, Some("UTC"));
+        let day = Field { data_type: LogicalType::Scalar(ScalarType::DateDay).maybe(), ..field(2, Second, None) };
+        let schema = Schema::new(vec![local.clone(), zoned.clone(), day.clone()]).unwrap();
+        let (kind, unit) = session(Nanosecond);
+        let casts = [
+            date(local.expression()), date(zoned.expression()),
+            temporal(local.expression(), kind.clone(), unit, None), temporal(zoned.expression(), TemporalKind::TimestampLocal, unit, None),
+            temporal(day.expression(), kind, unit, None), temporal(day.expression(), TemporalKind::TimestampLocal, unit, None),
+        ];
+        let nulls = || dataset(vec![
+            arrow(TimestampSecondArray::from(vec![None, None]), &local),
+            arrow(TimestampSecondArray::from(vec![None, None]).with_timezone("UTC"), &zoned),
+            arrow(Date32Array::from(vec![None, None]), &day),
+        ], 2);
+        assert_cast_parity("America/New_York", &schema, nulls, &casts).await;
+
+        let beyond_i32_days = 3_000_000_000 * 86_400;
+        for (seconds, days) in [([i64::MAX, beyond_i32_days], [i32::MAX, i32::MIN]), ([beyond_i32_days, i64::MIN], [i32::MIN, i32::MAX])] {
+            let overflow = || dataset(vec![
+                arrow(TimestampSecondArray::from(vec![None, Some(0), Some(seconds[0]), Some(seconds[1])]), &local),
+                arrow(TimestampSecondArray::from(vec![None, Some(0), Some(seconds[0]), Some(seconds[1])]).with_timezone("UTC"), &zoned),
+                arrow(Date32Array::from(vec![None, Some(0), Some(days[0]), Some(days[1])]), &day),
+            ], 4);
+            for timezone in ["America/New_York", "Asia/Tokyo"] {
+                assert_cast_parity(timezone, &schema, overflow, &casts).await;
+            }
         }
     }
 }

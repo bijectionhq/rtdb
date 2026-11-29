@@ -168,6 +168,11 @@ pub fn cast_bound_timestamp(
     timestamp_raw(raw, source, zone.is_some(), unit, zoned, timezone).map(Some)
 }
 
+/// The calendar day a timestamp reads as, in `timezone` for a zoned timestamp.
+pub(crate) fn timestamp_epoch_day(value: i64, unit: TimeUnit, timezone: Option<&str>) -> Result<i64> {
+    Ok(local_seconds(value, unit, timezone)?.div_euclid(86_400))
+}
+
 pub(crate) fn date_to_timestamp(days: i64, unit: TimeUnit, zoned: bool, timezone: &str) -> Result<i64> {
     let seconds = if zoned { zone(timezone)?.start_of_day(CivilDate::from_epoch_day(days)?)? }
         else { days.checked_mul(86_400).ok_or_else(overflow)? };
@@ -295,7 +300,7 @@ fn cast_from(value: &Value, source: &LogicalType, data_type: &LogicalType, timez
         S::DateDay | S::DateMilli => {
             let days = match value {
                 Value::Utf8(text) => CivilDate::parse_iso(text).map_err(|_| crate::temporal_cast::invalid_temporal_text(text, "date"))?.epoch_day(),
-                Value::Timestamp { value, unit, timezone: source_zone } => local_seconds(*value, *unit, source_zone.as_ref().map(|_| timezone))?.div_euclid(86_400),
+                Value::Timestamp { value, unit, timezone: source_zone } => timestamp_epoch_day(*value, *unit, source_zone.as_ref().map(|_| timezone))?,
                 _ => return Err(inapplicable("date", &[value])),
             };
             Ok(Value::calendar_date(CivilDate::from_epoch_day(days)?, if *target == S::DateDay { DateUnit::Day } else { DateUnit::Millisecond }))

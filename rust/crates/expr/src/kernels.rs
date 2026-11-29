@@ -40,6 +40,19 @@ pub fn cast_date_timestamp_ticks(days: i64, unit: rtdb_types::TimeUnit, zoned: b
     crate::cast::date_to_timestamp(days, unit, zoned, timezone)
 }
 
+/// Floors a physical timestamp cell to the epoch day its scalar DATE cast reads, in `timezone` for a zoned cell.
+pub fn cast_timestamp_epoch_day(ticks: i64, unit: rtdb_types::TimeUnit, zoned: bool, timezone: &str) -> Result<i64> {
+    crate::cast::timestamp_epoch_day(ticks, unit, zoned.then_some(timezone))
+}
+
+/// Admits an epoch day as a projected DATE, with the scalar cast's calendar error and expression admission's overflow.
+pub fn admit_epoch_day(days: i64) -> Result<i32> {
+    let mut date = Value::calendar_date(rtdb_types::CivilDate::from_epoch_day(days)?, rtdb_types::DateUnit::Day);
+    date.admit_expression_dates()?;
+    let Value::DateDay(days) = date else { unreachable!("an admitted day-unit date is a day count") };
+    Ok(days)
+}
+
 pub fn calendar_age(end: AgeOperand<'_>, start: AgeOperand<'_>) -> Result<(i32, i32, i64)> {
     let parts = crate::temporal_functions::calendar_age(end, start)?;
     Ok((parts.months, parts.days, parts.nanos))
