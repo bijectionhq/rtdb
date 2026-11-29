@@ -504,6 +504,37 @@ async fn a_later_conjunct_is_reached_where_an_earlier_one_is_unknown_as_the_conj
 }
 
 #[tokio::test]
+async fn a_folded_same_column_and_keeps_its_bindable_side_bound() {
+    let [x, _, s] = conjunct_columns();
+    let length = Expr::Call { name: "length".into(), args: vec![s.clone()], return_type: rtdb_plan::function_type_with_args("length", &[s.clone()]).unwrap() };
+    let reversed = Expr::Call { name: "reverse".into(), args: vec![s.clone()], return_type: LogicalType::Scalar(ScalarType::Utf8).maybe() };
+    // `reverse(s) = 'zz' OR 10 / length(s) > 1`, which divides by zero at an empty `s` the bound side leaves open.
+    let unbound = Expr::binary(BinaryOp::Or,
+        Expr::binary(BinaryOp::Eq, reversed, Expr::Literal(Value::Utf8("zz".into()))),
+        Expr::binary(BinaryOp::Gt, Expr::binary(BinaryOp::Divide, int(10), length), int(1)));
+    let bound = Expr::binary(BinaryOp::NotEq, s.clone(), Expr::Literal(Value::Utf8("b".into())));
+    let schema = conjunct_rows(&[], &MemoryBudget::new(1 << 20)).0;
+    assert!(crate::columnar::functions::Predicate::bind(&bound, &schema).is_some());
+    assert!(crate::columnar::functions::Predicate::bind(&unbound, &schema).is_none());
+    let folded = Expr::binary(BinaryOp::And, bound.clone(), unbound.clone());
+
+    let rows = [(Some(1), None, Some("a")), (Some(2), None, Some("b")), (Some(3), None, None), (Some(4), None, Some("zz")), (None, None, Some("abcdefghijklmnop"))];
+    let (predicates, staged, row_path) = staged_and_whole(std::slice::from_ref(&folded), &rows).await;
+    assert!(predicates.stages.len() > 1, "the folded AND is staged as its own conjuncts");
+    assert!(predicates.compiled[0].is_some(), "its bindable side keeps its binding as the first stage");
+    let staged = staged.unwrap();
+    assert_eq!(staged, row_path.unwrap());
+    assert_eq!(staged.len(), 2);
+
+    let conjuncts = [folded, Expr::binary(BinaryOp::Gt, x, int(0))];
+    let rows = [(Some(1), None, Some("a")), (Some(-1), None, Some("")), (Some(1), None, Some("b"))];
+    let (predicates, staged, row_path) = staged_and_whole(&conjuncts, &rows).await;
+    assert_eq!(predicates.stages.len(), 5, "the folded AND's two conjuncts and the third, then the two earlier again");
+    let expected = row_path.expect_err("the folded AND divides by zero at the empty `s`");
+    assert_eq!(staged.expect_err("so do the stages").code, expected.code);
+}
+
+#[tokio::test]
 async fn a_conjunct_no_row_reaches_is_still_prepared_as_the_conjunction_is() {
     let [x, ..] = conjunct_columns();
     let conjuncts = [Expr::binary(BinaryOp::Eq, x, int(1)), Expr::binary(BinaryOp::Eq, invalid_pattern(), Expr::Literal(Value::Utf8("x".into())))];

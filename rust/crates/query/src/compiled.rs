@@ -223,12 +223,24 @@ impl Predicates {
     /// The conjunction evaluates a conjunct at every row no earlier conjunct is false at, unknown ones included, so each
     /// stage but the last drops only the rows its conjunct is false at, and those conjuncts are applied again after the
     /// last, to rows they have already been evaluated at.
+    /// A conjunct that is itself an AND is staged as its own conjuncts, in the order it evaluates them, which reach the
+    /// same rows as they do within it.
     pub(crate) fn conjunction(schema: Arc<Schema>, conjuncts: &[Expr]) -> Option<Self> {
         use rtdb_plan::{BinaryOp, UnaryOp};
         let whole = conjuncts.iter().cloned().reduce(|left, right| Expr::binary(BinaryOp::And, left, right))?;
         let single = Self::new(Arc::clone(&schema), vec![whole].into());
+        if single.compiled[0].is_some() { return Some(single); }
+        let mut flattened = Vec::with_capacity(conjuncts.len());
+        let mut pending: Vec<&Expr> = conjuncts.iter().rev().collect();
+        while let Some(conjunct) = pending.pop() {
+            match conjunct {
+                Expr::Binary { op: BinaryOp::And, left, right } => pending.extend([right.as_ref(), left.as_ref()]),
+                conjunct => flattened.push(conjunct.clone()),
+            }
+        }
+        let conjuncts = flattened.as_slice();
         let Some((last, earlier)) = conjuncts.split_last() else { return Some(single) };
-        if single.compiled[0].is_some() || earlier.is_empty() { return Some(single); }
+        if earlier.is_empty() { return Some(single); }
         let bound = conjuncts.iter().map(|conjunct| crate::columnar::functions::Predicate::bind(conjunct, &schema).is_some()).collect::<Vec<_>>();
         if !bound.contains(&true) { return Some(single); }
         let not = |expr: Expr| Expr::unary(UnaryOp::Not, expr);
