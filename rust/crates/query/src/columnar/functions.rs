@@ -364,6 +364,8 @@ enum Kind {
     Substring { text: Box<Node>, position: Box<Node>, length: Option<Box<Node>> },
     /// A function of one double, reading an integer argument as the double nearest it.
     Double(fn(f64) -> f64, Box<Node>),
+    /// An I8 or I16 leaf read as I32, or an F32 leaf read as F64, each cell widened exactly.
+    Widened(Box<Node>),
     /// `+`, `-`, `*`, `/` or MOD.
     Arithmetic { op: BinaryOp, left: Box<Node>, right: Box<Node> },
     Negate(Box<Node>),
@@ -393,7 +395,7 @@ impl Kind {
     /// Strict arguments prepared as vectors, in the order the row evaluator prepares them.
     fn arguments(&self) -> Option<Vec<&Node>> {
         Some(match self {
-            Self::Column(_) | Self::StructField { .. } | Self::Literal(_) | Self::Parameter(_) | Self::Case { .. } | Self::Length { .. } | Self::Double(..)
+            Self::Column(_) | Self::StructField { .. } | Self::Literal(_) | Self::Parameter(_) | Self::Case { .. } | Self::Length { .. } | Self::Double(..) | Self::Widened(_)
                 | Self::RoundFloatColumn { .. }
                 | Self::Compare { .. } | Self::Identical { .. }
                 | Self::IsNull { .. } | Self::Like { .. } | Self::Between { .. } | Self::Logical { .. } => return None,
@@ -796,7 +798,7 @@ impl Node {
                     if !strict_args_settle(&[&value]) { return None; }
                     let ty = match v_ty {
                         VectorType::Null => { if !declared.nullable() { return None; } VectorType::Null }
-                        ty @ (VectorType::F64 | VectorType::I64) if result_ty == ty => ty,
+                        ty @ (VectorType::F64 | VectorType::I64 | VectorType::I32) if result_ty == ty => ty,
                         _ => return None,
                     };
                     (Kind::Abs(Box::new(value)), ty)
@@ -1068,8 +1070,8 @@ impl Node {
         op: BinaryOp, left: &Expr, right: &Expr, declared: &LogicalType, result_ty: &VectorType,
         schema: &Schema, params: Option<&[Option<LogicalType>]>,
     ) -> Option<(Kind, VectorType)> {
-        let (left, l_ty) = Self::bind_vector(left, schema, params)?;
-        let (right, r_ty) = Self::bind_vector(right, schema, params)?;
+        let (left, l_ty, l_narrow) = Self::bind_arithmetic_operand(left, schema, params)?;
+        let (right, r_ty, r_narrow) = Self::bind_arithmetic_operand(right, schema, params)?;
         if !strict_args_settle(&[&left, &right]) { return None; }
         if !matches!(l_ty, VectorType::Null | VectorType::I32 | VectorType::I64 | VectorType::F64)
             || !matches!(r_ty, VectorType::Null | VectorType::I32 | VectorType::I64 | VectorType::F64)
@@ -1089,7 +1091,40 @@ impl Node {
             if *result_ty != VectorType::I32 { return None; }
             VectorType::I32
         };
+        if ty != VectorType::Null && (l_narrow.is_some() || r_narrow.is_some()) {
+            // The row evaluator gives each pair of cells the promotion of their own types.
+            let scalar = |ty: &VectorType, narrow: Option<ScalarType>| narrow.or(match ty {
+                VectorType::I32 => Some(ScalarType::I32),
+                VectorType::I64 => Some(ScalarType::I64),
+                VectorType::F64 => Some(ScalarType::F64),
+                _ => None,
+            });
+            let promoted = scalar(&l_ty, l_narrow)?.promote(&scalar(&r_ty, r_narrow)?)?;
+            if VectorType::of(&LogicalType::Scalar(promoted)).as_ref() != Some(&ty) { return None; }
+        }
         Some((Kind::Arithmetic { op, left: Box::new(left), right: Box::new(right) }, ty))
+    }
+
+    /// An arithmetic operand bound as a vector, or as an I8, I16 or F32 leaf widened, with the leaf's own type.
+    fn bind_arithmetic_operand(expr: &Expr, schema: &Schema, params: Option<&[Option<LogicalType>]>) -> Option<(Self, VectorType, Option<ScalarType>)> {
+        if let Some((node, ty)) = Self::bind_vector(expr, schema, params) { return Some((node, ty, None)); }
+        if let Expr::Column { id, .. } = expr {
+            let source = &schema.fields()[schema.position(*id)?].data_type;
+            if plain_scalar(source) != plain_scalar(&expr.data_type()) { return None; }
+        } else if !matches!(expr, Expr::Literal(_) | Expr::Parameter { .. }) {
+            return None;
+        }
+        let (leaf, kinds) = Self::bind_operand(expr, schema, params)?;
+        let narrow = plain_scalar(&leaf.declared)?.clone();
+        let (widened, kind) = match narrow {
+            ScalarType::I8 | ScalarType::I16 => (ScalarType::I32, predicate::CellKind::Int),
+            ScalarType::F32 => (ScalarType::F64, predicate::CellKind::Float),
+            _ => return None,
+        };
+        if kinds != [kind] { return None; }
+        let declared = if leaf.declared.nullable() { LogicalType::Scalar(widened).maybe() } else { LogicalType::Scalar(widened) };
+        let ty = VectorType::of(&declared)?;
+        Some((Self { kind: Kind::Widened(Box::new(leaf)), declared }, ty, Some(narrow)))
     }
 
     fn retained_bytes(&self) -> Result<usize> {
@@ -1105,7 +1140,7 @@ impl Node {
                     bytes = add(bytes, source.retained_bytes()?)?;
                 }
                 Kind::Round { value: child, .. } | Kind::Abs(child) | Kind::TextCase { text: child, .. }
-                | Kind::Length { operand: child, .. } | Kind::Double(_, child) | Kind::Negate(child) | Kind::Cast(child)
+                | Kind::Length { operand: child, .. } | Kind::Double(_, child) | Kind::Widened(child) | Kind::Negate(child) | Kind::Cast(child)
                 | Kind::Not(child) | Kind::IsNull { operand: child, .. } => {
                     bytes = add(bytes, child.retained_bytes()?)?;
                 }
@@ -1150,7 +1185,7 @@ impl Node {
             Kind::Column(_) | Kind::StructField { .. } | Kind::Literal(_) | Kind::Parameter(_) | Kind::RoundFloatColumn { .. } => true,
             Kind::Compare { left, right, .. } | Kind::Identical { left, right, .. } => left.prepares() && right.prepares(),
             Kind::Like { input, pattern, .. } => input.prepares() && pattern.prepares(),
-            Kind::Length { operand, .. } | Kind::Double(_, operand) => operand.prepares(),
+            Kind::Length { operand, .. } | Kind::Double(_, operand) | Kind::Widened(operand) => operand.prepares(),
             Kind::IsNull { operand, .. } => operand.prepares(),
             // AND and OR answer as they are prepared where they may be null, and are deferred where they can't be.
             Kind::Logical { .. } => !self.declared.nullable() || self.infallible(),
@@ -1337,7 +1372,11 @@ impl Evaluation<'_> {
                 match &argument.vector {
                     Vector::Null => return null(),
                     Vector::F64(values) => self.built(Some(Vector::F64(kernels::doubles(f64::abs, values))))?,
-                    Vector::I64(values) => self.built(Some(Vector::I64(kernels::abs_integers(values, selection)?)))?,
+                    vector @ (Vector::I32(_) | Vector::I64(_)) => {
+                        let result = vector.scalar().expect("an integer vector has a type");
+                        let Some(values) = self.integers(vector)? else { return Ok(None) };
+                        self.built(Some(narrowed(kernels::abs_integers(&values.0, &result, selection)?, &result)))?
+                    }
                     _ => None,
                 }
             }
@@ -1385,6 +1424,21 @@ impl Evaluation<'_> {
                         Cell::Int(value) => Some(Ok(function(value as f64))),
                         _ => None,
                     })?
+                }
+            }
+            Kind::Widened(operand) => {
+                if len == 0 { return null(); }
+                let Some(operand) = self.operand(operand, selection)? else { return Ok(None) };
+                match plain_scalar(&node.declared) {
+                    Some(ScalarType::I32) => self.map_operand::<Int32Type>(&operand, selection, Vector::I32, |cell| match cell {
+                        Cell::Int(value) => i32::try_from(value).ok().map(Ok),
+                        _ => None,
+                    })?,
+                    Some(ScalarType::F64) => self.map_operand::<Float64Type>(&operand, selection, Vector::F64, |cell| match cell {
+                        Cell::Float(value) => Some(Ok(value)),
+                        _ => None,
+                    })?,
+                    _ => None,
                 }
             }
             Kind::Arithmetic { op, .. } => {
@@ -2829,11 +2883,11 @@ mod tests {
         }
 
         let rejected_projections = [
-            Expr::binary(BinaryOp::Add, f32_f.expression(), Expr::Literal(Value::F64(1.0))),
+            Expr::binary(BinaryOp::Add, f32_f.expression(), Expr::Literal(Value::I64(1))),
             Expr::binary(BinaryOp::Add, ree_f.expression(), Expr::Literal(Value::I64(1))),
             Expr::Cast { expr: Box::new(text_f.expression()), target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::I64)) },
             Expr::Cast { expr: Box::new(utc_f.expression()), target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) })) },
-            call("abs", vec![i32_f.expression()]),
+            call("abs", vec![f32_f.expression()]),
             call("round", vec![i32_f.expression(), Expr::Literal(Value::I64(2))]),
             Expr::Call { name: "extract".into(), args: vec![Expr::Literal(Value::Utf8("BOGUS".into())), utc_f.expression()], return_type: LogicalType::Scalar(ScalarType::I32).maybe() },
             Expr::Call { name: "extract".into(), args: vec![Expr::Literal(Value::Utf8("YEAR".into())), bad_tz_f.expression()], return_type: LogicalType::Scalar(ScalarType::I32).maybe() },
@@ -2846,7 +2900,8 @@ mod tests {
             assert!(Projection::bind(&expr, &schema).is_none(), "expected bind-time rejection for projection {expr:?}");
         }
 
-        // F32 and RunEndEncoded columns are rejected for arithmetic vectors, but bind and evaluate directly in predicates.
+        // F32 arithmetic that stays F32 and RunEndEncoded columns are rejected for arithmetic vectors, but bind and evaluate
+        // directly in predicates.
         let f32_pred = Expr::binary(BinaryOp::Lt, f32_f.expression(), Expr::Literal(Value::F32(1.5)));
         assert!(Predicate::bind(&f32_pred, &schema).is_some());
 
@@ -2867,5 +2922,100 @@ mod tests {
         let compiled = Predicate::bind(&ree_pred, &ree_schema).expect("RunEndEncoded predicate binds at plan time");
         let actual = compiled.truth(&ree_batch, rtdb_expr::Parameters::Values(&[])).unwrap().expect("RunEndEncoded predicate evaluates in place");
         assert_eq!(actual, evaluated_truths(&ree_pred, &ree_schema, &ree_batch).unwrap());
+    }
+
+    /// A batch of nullable Arrow columns, each named and typed as its schema field.
+    fn arrow_batch(columns: Vec<(Field, ArrayRef)>, memory: &Arc<MemoryBudget>) -> (Schema, ColumnBatch) {
+        let len = columns.first().map_or(0, |(_, array)| array.len());
+        let schema = Schema::new(columns.iter().map(|(field, _)| field.clone()).collect()).unwrap();
+        let columns = columns.into_iter().map(|(field, array)| {
+            let arrow_field = Arc::new(rtdb_columnar::to_field(&field.name, &field.data_type).unwrap());
+            Column::Arrow { array, field: arrow_field, logical: Some(field.data_type) }
+        }).collect();
+        (schema, ColumnBatch::settled(columns, len, memory.reserve(0).unwrap()).unwrap())
+    }
+
+    fn agrees_with_the_evaluator(expr: &Expr, schema: &Schema, batch: &ColumnBatch, memory: &Arc<MemoryBudget>) {
+        assert!(Projection::bind(expr, schema).is_some(), "{expr:?} binds at plan time");
+        let Some(column) = project(expr, schema, batch, memory).unwrap() else { panic!("{expr:?} is a kernel") };
+        let context = rtdb_expr::EvalContext::default();
+        for row in 0..batch.len {
+            let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
+            let expected = rtdb_expr::evaluate(expr, schema, &values, &context).unwrap();
+            let actual = column.value(row).unwrap();
+            let same = match (&expected, &actual) { (Value::F64(a), Value::F64(b)) => a.to_bits() == b.to_bits(), (a, b) => a == b };
+            assert!(same, "{expr:?} at row {row}: evaluator {expected:?}, kernel {actual:?}");
+        }
+    }
+
+    #[test]
+    fn abs_over_int4_stays_i32_and_raises_the_row_overflow_at_its_minimum() {
+        let memory = MemoryBudget::new(1 << 20);
+        let int4 = Field { data_type: LogicalType::Scalar(ScalarType::I32).maybe(), ..field(0) };
+        let abs = call("abs", vec![int4.expression()]);
+        assert_eq!(abs.data_type(), LogicalType::Scalar(ScalarType::I32).maybe());
+
+        let fine: ArrayRef = Arc::new(Int32Array::from(vec![Some(-7), None, Some(i32::MAX), Some(-i32::MAX), Some(0)]));
+        let (schema, batch) = arrow_batch(vec![(int4.clone(), fine)], &memory);
+        agrees_with_the_evaluator(&abs, &schema, &batch, &memory);
+        let Some(Column::Arrow { array, logical, .. }) = project(&abs, &schema, &batch, &memory).unwrap() else { panic!("ABS over int4 is a kernel") };
+        assert_eq!(logical, Some(LogicalType::Scalar(ScalarType::I32).maybe()));
+        assert!(array.as_any().downcast_ref::<Int32Array>().is_some());
+
+        let minimum: ArrayRef = Arc::new(Int32Array::from(vec![Some(1), None, Some(i32::MIN)]));
+        let (schema, batch) = arrow_batch(vec![(int4.clone(), minimum)], &memory);
+        let context = rtdb_expr::EvalContext::default();
+        let expected = rtdb_expr::evaluate(&abs, &schema, &[Value::I32(i32::MIN)], &context).unwrap_err();
+        let raised = project(&abs, &schema, &batch, &memory).err().expect("ABS of the int4 minimum overflows");
+        assert_eq!(raised.code, expected.code);
+
+        let guarded = Expr::Case {
+            branches: vec![(Expr::binary(BinaryOp::Eq, int4.expression(), Expr::Literal(Value::I32(i32::MIN))), Expr::Literal(Value::I32(0)))],
+            otherwise: Box::new(abs),
+        };
+        agrees_with_the_evaluator(&guarded, &schema, &batch, &memory);
+    }
+
+    #[test]
+    fn narrow_arithmetic_operands_widen_as_the_row_evaluator_promotes_their_cells() {
+        use arrow_array::{Float32Array, Int16Array, Int8Array};
+
+        let memory = MemoryBudget::new(1 << 20);
+        let typed = |id: u32, scalar: ScalarType| Field { id: ColumnId(id), name: format!("n{id}"), data_type: LogicalType::Scalar(scalar).maybe(), ..field(0) };
+        let (small, tiny, real) = (typed(0, ScalarType::I16), typed(1, ScalarType::I8), typed(2, ScalarType::F32));
+        let (schema, batch) = arrow_batch(vec![
+            (small.clone(), Arc::new(Int16Array::from(vec![Some(i16::MIN), Some(-3), None, Some(i16::MAX), Some(0)])) as ArrayRef),
+            (tiny.clone(), Arc::new(Int8Array::from(vec![Some(i8::MAX), None, Some(-1), Some(i8::MIN), Some(5)])) as ArrayRef),
+            (real.clone(), Arc::new(Float32Array::from(vec![Some(0.1), Some(-0.0), None, Some(f32::NAN), Some(f32::MAX)])) as ArrayRef),
+        ], &memory);
+
+        let computed = [
+            (Expr::binary(BinaryOp::Add, small.expression(), Expr::Literal(Value::I64(1))), ScalarType::I64),
+            (Expr::binary(BinaryOp::Multiply, small.expression(), Expr::Literal(Value::I32(3))), ScalarType::I32),
+            (Expr::binary(BinaryOp::Subtract, tiny.expression(), small.expression()), ScalarType::I16),
+            (Expr::binary(BinaryOp::Modulo, Expr::Literal(Value::I64(100)), tiny.expression()), ScalarType::I64),
+            (Expr::binary(BinaryOp::Multiply, real.expression(), Expr::Literal(Value::F64(2.0))), ScalarType::F64),
+            (Expr::binary(BinaryOp::Divide, small.expression(), Expr::Literal(Value::F64(3.0))), ScalarType::F64),
+        ];
+        for (expr, result) in computed {
+            assert_eq!(plain_scalar(&expr.data_type()), Some(&result), "{expr:?}");
+            if result == ScalarType::I16 {
+                assert!(Projection::bind(&expr, &schema).is_none(), "{expr:?} stays on the row path");
+            } else {
+                agrees_with_the_evaluator(&expr, &schema, &batch, &memory);
+            }
+        }
+        for expr in [
+            Expr::binary(BinaryOp::Add, real.expression(), Expr::Literal(Value::I64(1))),
+            Expr::binary(BinaryOp::Add, real.expression(), real.expression()),
+        ] {
+            assert!(Projection::bind(&expr, &schema).is_none(), "{expr:?} stays F32 and on the row path");
+        }
+
+        let context = rtdb_expr::EvalContext::default();
+        let overflowing = Expr::binary(BinaryOp::Multiply, small.expression(), Expr::Literal(Value::I32(i32::MAX)));
+        let expected = rtdb_expr::evaluate(&overflowing, &schema, &[Value::I16(-3), Value::Null, Value::Null], &context).unwrap_err();
+        let raised = project(&overflowing, &schema, &batch, &memory).err().expect("an int4 product of a smallint overflows");
+        assert_eq!(raised.code, expected.code);
     }
 }

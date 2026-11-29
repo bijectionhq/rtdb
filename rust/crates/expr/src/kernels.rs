@@ -105,9 +105,13 @@ pub fn round_double(value: f64, scale: i64) -> Result<f64> {
     crate::functions::round_float(value, scale)
 }
 
-/// ABS over 64-bit integers.
-pub fn abs_integers(values: &Int64Array, selection: Selection<'_>) -> Result<Int64Array> {
-    Ok(cells(values, selection, |row| values.value(row).checked_abs().ok_or_else(crate::numeric::overflow))?.into())
+/// ABS over integers of the type `result`, as an `Int64Array` holding values of that width.
+pub fn abs_integers(values: &Int64Array, result: &ScalarType, selection: Selection<'_>) -> Result<Int64Array> {
+    Ok(cells(values, selection, |row| {
+        let value = i128::from(values.value(row)).abs();
+        crate::numeric::integer_cell(value, result)?;
+        Ok(value as i64)
+    })?.into())
 }
 
 /// `left op right` over integers, for the arithmetic operators and MOD; each result must fit `result`, the integer type
@@ -427,12 +431,12 @@ mod tests {
         let int64s = |cells: &[Option<i64>]| cells.iter().map(|cell| cell.map_or(Value::Null, Value::I64)).collect::<Vec<_>>();
         let fine = [Some(0), Some(-5), None, Some(i64::MAX), Some(i64::MIN + 1)];
         let expected = scalar(&expr, &schema, int64s(&fine).into_iter()).unwrap();
-        same(&expected, abs_integers(&Int64Array::from(fine.to_vec()), None).unwrap().iter().map(|cell| cell.map_or(Value::Null, Value::I64)));
+        same(&expected, abs_integers(&Int64Array::from(fine.to_vec()), &ScalarType::I64, None).unwrap().iter().map(|cell| cell.map_or(Value::Null, Value::I64)));
         let overflowing = [Some(1), Some(i64::MIN)];
         let expected = scalar(&expr, &schema, int64s(&overflowing).into_iter()).unwrap_err();
-        assert_eq!(abs_integers(&Int64Array::from(overflowing.to_vec()), None).unwrap_err().code, expected.code);
+        assert_eq!(abs_integers(&Int64Array::from(overflowing.to_vec()), &ScalarType::I64, None).unwrap_err().code, expected.code);
         // A row the selection leaves out is never read, as an untaken CASE branch isn't.
-        let selected = abs_integers(&Int64Array::from(overflowing.to_vec()), Some(&[true, false][..])).unwrap();
+        let selected = abs_integers(&Int64Array::from(overflowing.to_vec()), &ScalarType::I64, Some(&[true, false][..])).unwrap();
         assert_eq!(selected.iter().collect::<Vec<_>>(), [Some(1), None]);
     }
 
