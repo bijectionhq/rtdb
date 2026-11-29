@@ -46,7 +46,7 @@ The buffered-records summary also publishes native p50, p95 and p99 samples.
 The node provider adds upstream's `memory-cache.pinnedBytes`, `memory-cache.evictableBytes` (always zero, as upstream's `MemoryCache` registers it) and `memory-cache.freeBytes` over the cache budget, and a per-database `compactor.jobs.available` gauge.
 `query.warning` counts the queries opened from a prepared plan that carries warnings, once per open, as upstream's `xtdb.query` does.
 `memory-cache-misses` counts the reads any buffer pool on the node's cache budget sends to its store, and `record-batch-requests` counts every data-page request (cache hits and misses alike) across those pools.
-A disk-cache registration adds upstream's `RemoteBufferPool` counters: `disk-cache-misses`, and `buffer-pool.network.read` / `buffer-pool.network.write` in bytes, which count the objects the disk cache downloads, cold scan ranges read around it, and uploads through it.
+A disk-cache registration adds upstream's `RemoteBufferPool` counters: `disk-cache-misses`, and `buffer-pool.network.read` / `buffer-pool.network.write` in bytes, which count the objects and scan blocks the disk cache downloads, cold scan ranges it reads without keeping them, and uploads through it.
 These counters step by the growth of totals their caches keep, so they follow the step rules below.
 A follower also publishes upstream's `xtdb.replica.process.timer` (tagged `db` and `msg.type`), `xtdb.replica.block.buffer.timer`, and `xtdb.replica.block.buffered.records` from its first applied record.
 

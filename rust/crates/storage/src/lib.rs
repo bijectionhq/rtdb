@@ -2,6 +2,8 @@ pub mod attestation;
 pub mod cow_pages;
 pub mod cache;
 pub mod disk_cache;
+mod block_index;
+mod block_log;
 pub mod error;
 pub mod io_region;
 pub mod log;

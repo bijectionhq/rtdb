@@ -146,6 +146,8 @@ impl RetainedBytes {
     pub fn is_empty(&self) -> bool { self.bytes.is_empty() }
     /// Another handle on the same bytes, which keeps their charge while either lives.
     pub(crate) fn share(&self) -> Self { Self { bytes: self.bytes.clone(), _retention: Arc::clone(&self._retention) } }
+    /// Part of the bytes, keeping the charge of all of them.
+    pub(crate) fn slice(&self, range: Range<usize>) -> Self { Self { bytes: self.bytes.slice(range), _retention: Arc::clone(&self._retention) } }
     pub(crate) fn discard_prefix(mut self, bytes: usize) -> Self {
         self.bytes = self.bytes.slice(bytes..);
         self

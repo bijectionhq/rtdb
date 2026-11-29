@@ -1,49 +1,36 @@
-use std::{collections::BTreeMap, fs::{self, File, OpenOptions}, io::{Read, Seek, SeekFrom, Write}, ops::{Bound, Range}, path::{Path, PathBuf}, sync::{Arc, OnceLock, atomic::{AtomicU64, Ordering}}, time::SystemTime};
+use std::{collections::BTreeMap, fs::{self, File, OpenOptions}, io::{Read, Seek, SeekFrom, Write}, ops::Range, path::{Path, PathBuf}, sync::{Arc, OnceLock, atomic::{AtomicU64, Ordering}}, time::SystemTime};
 use async_trait::async_trait;
 use bytes::Bytes;
 use fs2::FileExt;
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use crate::{Error, IoRegion, ObjectKey, ObjectStore, ReadReservation, Result, RetainedBytes, StoredObject};
+use crate::{Error, IoRegion, ObjectKey, ObjectStore, ReadReservation, Result, RetainedBytes, StoredObject,
+    block_index::{BlockIndex, Hot, Part, Queued, Stored}, block_log::{self, BLOCKS, Region, Tombstones}};
 
-/// The top-level directory of cached byte ranges, each an entry of its own at `.ranges/<cache key>/<start>-<end>`.
-/// Zero-padded offsets order a key's ranges by start, then end.
+/// Where an earlier version kept range copies, removed on opening.
 const RANGES: &str = ".ranges";
-/// Kept ranges are many and small, so the metadata they hold is bounded by a share of the cache's memory budget as well as by disk capacity.
-const RANGE_METADATA_SHARE: usize = 16;
+/// The block index may hold this share of the cache's memory budget in metadata, and its write buffer the larger `BUFFER_SHARE`.
+const INDEX_SHARE: usize = 16;
+const BUFFER_SHARE: usize = 8;
+/// The size of the aligned blocks a scan read is fetched and kept in, unless the cache is too small to hold regions of them.
+pub const DEFAULT_BLOCK_BYTES: u64 = 1 << 20;
+const MINIMUM_REGION_BYTES: u64 = 64 << 10;
+const MAXIMUM_REGION_BYTES: u64 = 64 << 20;
+const WRITE_BATCH: u64 = 4 << 20;
+/// The regions a cache must hold to keep blocks: one open per queue, and room to evict and refill.
+const KEPT_REGIONS: u64 = 4;
+const TOMBSTONE_PRUNE: usize = 4096;
+/// Rounds of waiting for blocks another read is fetching before a read fetches its range without the cache.
+const WAIT_ROUNDS: usize = 4;
 
-fn range_key(cache_key: &ObjectKey, range: &Range<u64>) -> Result<ObjectKey> {
-    ObjectKey::new(format!("{RANGES}/{cache_key}/{:020}-{:020}", range.start, range.end))
+fn is_reserved(key: &ObjectKey) -> bool { matches!(key.as_str().split('/').next(), Some(BLOCKS | RANGES)) }
+
+fn micros(time: SystemTime) -> u64 {
+    time.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_micros().min(u64::MAX as u128) as u64
 }
-
-/// The keys from the first to the last possible range of `cache_key` that starts at or before `start`.
-fn range_bounds(cache_key: &ObjectKey, start: u64) -> Result<(ObjectKey, ObjectKey)> {
-    Ok((ObjectKey::new(format!("{RANGES}/{cache_key}/0"))?, ObjectKey::new(format!("{RANGES}/{cache_key}/{start:020}-~"))?))
-}
-
-/// An entry under the range directory: a kept range of an object, or the object's size, held as an empty file `size-<size>`.
-enum Reserved { Range(Range<u64>), Size(u64) }
-
-fn size_key(cache_key: &ObjectKey, size: u64) -> Result<ObjectKey> { ObjectKey::new(format!("{RANGES}/{cache_key}/size-{size:020}")) }
-
-/// The cache key a range directory entry belongs to, and what it holds.
-fn reserved(key: &ObjectKey) -> Option<(&str, Reserved)> {
-    let rest = key.as_str().strip_prefix(RANGES)?.strip_prefix('/')?;
-    let (owner, name) = rest.rsplit_once('/')?;
-    let offset = |offset: &str| (offset.len() == 20 && offset.bytes().all(|byte| byte.is_ascii_digit())).then(|| offset.parse().ok()).flatten();
-    if let Some(size) = name.strip_prefix("size-") { return Some((owner, Reserved::Size(offset(size)?))); }
-    let (start, end) = name.split_once('-')?;
-    let range = offset(start)?..offset(end)?;
-    (range.start < range.end).then_some((owner, Reserved::Range(range)))
-}
-
-fn cached_range(key: &ObjectKey) -> Option<(&str, Range<u64>)> {
-    match reserved(key)? { (owner, Reserved::Range(range)) => Some((owner, range)), _ => None }
-}
-
-fn is_reserved(key: &ObjectKey) -> bool { key.as_str().split('/').next() == Some(RANGES) }
 
 /// The path moves when a leased file is invalidated; readers hold the lock while they open it.
 struct CachedFile { path: parking_lot::RwLock<PathBuf>, size: u64 }
@@ -61,34 +48,28 @@ impl Drop for Entry {
         if self.retired.load(Ordering::Acquire) { if let Some(file) = self.file.get() { let _ = fs::remove_file(&*file.path.read()); } }
     }
 }
-/// `bytes` and `range_metadata` total the entries with files: their sizes, and the reservations of kept ranges.
-struct State { entries: BTreeMap<ObjectKey, Arc<Entry>>, clock: u64, bytes: u64, range_metadata: usize }
+/// `bytes` totals the sizes of the entries with files; the block log counts its own regions.
+struct State { entries: BTreeMap<ObjectKey, Arc<Entry>>, clock: u64, bytes: u64, blocks: BlockIndex }
 impl State {
     fn counted(&mut self, entry: &Entry, add: bool) {
         let Some(file) = entry.file.get() else { return };
-        let metadata = if is_reserved(&entry.key) { entry._reservation.bytes() } else { 0 };
-        if add {
-            self.bytes = self.bytes.saturating_add(file.size);
-            self.range_metadata = self.range_metadata.saturating_add(metadata);
-        } else {
-            self.bytes = self.bytes.saturating_sub(file.size);
-            self.range_metadata = self.range_metadata.saturating_sub(metadata);
-        }
-    }
-    /// The range directory entries of `cache_key`.
-    fn range_keys(&self, cache_key: &ObjectKey) -> Result<Vec<ObjectKey>> {
-        let first = ObjectKey::new(format!("{RANGES}/{cache_key}/0"))?;
-        let last = ObjectKey::new(format!("{RANGES}/{cache_key}/~"))?;
-        Ok(self.entries.range(first..=last).filter(|(key, _)| reserved(key).is_some_and(|(owner, _)| owner == cache_key.as_str()))
-            .map(|(key, _)| key.clone()).collect())
+        self.bytes = if add { self.bytes.saturating_add(file.size) } else { self.bytes.saturating_sub(file.size) };
     }
 }
 
+/// What the cache evicts next to make room: the least recently used idle whole file, or the region S3-FIFO picks, whichever is older.
+enum Victim { File, Region(u64) }
+
 pub struct DiskCache {
     root: PathBuf,
+    block_directory: PathBuf,
+    /// Whether the capacity holds enough block regions; a smaller cache keeps whole files only.
+    keeps_blocks: bool,
     maximum_bytes: u64,
     memory: Arc<MemoryBudget>,
     state: Mutex<State>,
+    tombstones: Mutex<Tombstones>,
+    written: tokio::sync::Notify,
     operations: Arc<IoRegion>,
     cancellation: CancellationToken,
     _directory_lock: File,
@@ -106,7 +87,6 @@ pub struct DiskCacheTraffic { pub misses: u64, pub network_read_bytes: u64, pub 
 
 /// The entry is taken on drop so that its reference is released under the cache's lock.
 pub struct DiskLease { cache: Arc<DiskCache>, entry: Option<Arc<Entry>> }
-struct RangeClaim { lease: DiskLease, _guard: tokio::sync::OwnedMutexGuard<()> }
 impl DiskLease {
     fn new(cache: &Arc<DiskCache>, entry: Arc<Entry>) -> Self { Self { cache: Arc::clone(cache), entry: Some(entry) } }
     fn entry(&self) -> &Arc<Entry> { self.entry.as_ref().expect("a live disk lease holds its entry") }
@@ -118,12 +98,50 @@ impl Drop for DiskLease {
     fn drop(&mut self) { if let Some(entry) = self.entry.take() { self.cache.release(entry); } }
 }
 
+/// The blocks a read claimed, released if it stops before fetching them so that waiting readers fetch them instead.
+struct Claims<'a> { cache: &'a DiskCache, key: &'a ObjectKey, mine: &'a watch::Receiver<()>, blocks: Vec<u64> }
+impl Drop for Claims<'_> {
+    fn drop(&mut self) { if !self.blocks.is_empty() { self.cache.state.lock().blocks.abandon(self.key, &self.blocks, self.mine); } }
+}
+
+/// A block a read has in hand.
+enum Piece { Memory(RetainedBytes), Disk(Stored) }
+
+/// The contiguous runs of a sorted list of block numbers.
+fn runs(blocks: &[u64]) -> Vec<Range<u64>> {
+    let mut runs: Vec<Range<u64>> = Vec::new();
+    for block in blocks {
+        match runs.last_mut() {
+            Some(run) if run.end == *block => run.end += 1,
+            _ => runs.push(*block..*block + 1),
+        }
+    }
+    runs
+}
+
+fn private_directory(path: &Path) -> Result<()> {
+    match fs::create_dir(path) {
+        Ok(()) => {},
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {},
+        Err(error) => return Err(Error::io(path, error)),
+    }
+    let metadata = fs::symlink_metadata(path).map_err(|error| Error::io(path, error))?;
+    if !metadata.is_dir() || metadata.is_symlink() { return Err(Error::InvalidKey(path.display().to_string())); }
+    Ok(())
+}
+
 impl DiskCache {
-    /// Reuses complete files and evicts the oldest idle entries to fit the configured cache capacity.
-    /// Pinned files may exceed capacity until their final lease is released; metadata and download chunks use `memory`.
+    /// Opens the cache with blocks of [`DEFAULT_BLOCK_BYTES`].
+    pub fn open(root: impl AsRef<Path>, maximum_bytes: u64, memory: Arc<MemoryBudget>) -> Result<Arc<Self>> {
+        Self::open_with_blocks(root, maximum_bytes, memory, DEFAULT_BLOCK_BYTES)
+    }
+
+    /// Reuses complete files and kept blocks, and evicts to fit the configured cache capacity.
+    /// Scan reads are fetched and kept in aligned blocks of `block_bytes`, at most half a region, where a region is a sixteenth of the capacity within fixed bounds.
+    /// Pinned files may exceed capacity until their final lease is released; metadata, download chunks and blocks waiting to be written use `memory`.
     /// Holds an exclusive directory lock until all cache owners and leases are released.
     /// The region owner must call `close_and_wait` before dropping the cache or shutting down its Tokio runtime.
-    pub fn open(root: impl AsRef<Path>, maximum_bytes: u64, memory: Arc<MemoryBudget>) -> Result<Arc<Self>> {
+    pub fn open_with_blocks(root: impl AsRef<Path>, maximum_bytes: u64, memory: Arc<MemoryBudget>, block_bytes: u64) -> Result<Arc<Self>> {
         if maximum_bytes == 0 { return Err(Error::Task("Disk cache capacity must be positive".into())); }
         let operations = IoRegion::new();
         let selected = Arc::new(root.as_ref().to_path_buf());
@@ -131,13 +149,7 @@ impl DiskCache {
         fs::create_dir_all(selected.as_path()).map_err(|error| Error::io(selected.as_path(), error))?;
         let root = fs::canonicalize(selected.as_path()).map_err(|error| Error::io(selected.as_path(), error))?;
         let temporary = root.join(".tmp");
-        match fs::create_dir(&temporary) {
-            Ok(()) => {},
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {},
-            Err(error) => return Err(Error::io(&temporary, error)),
-        }
-        let temporary_metadata = fs::symlink_metadata(&temporary).map_err(|error| Error::io(&temporary, error))?;
-        if !temporary_metadata.is_dir() || temporary_metadata.is_symlink() { return Err(Error::InvalidKey(temporary.display().to_string())); }
+        private_directory(&temporary)?;
         let lock_path = temporary.join(".owner-lock");
         let create_lock = match fs::symlink_metadata(&lock_path) {
             Ok(metadata) if metadata.is_file() && !metadata.is_symlink() => false,
@@ -153,16 +165,44 @@ impl DiskCache {
             let path = item.path();
             if item.file_type().map_err(|error| Error::io(&path, error))?.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) }.map_err(|error| Error::io(&path, error))?;
         }
-        let cache = Arc::new(Self { root, maximum_bytes, memory, state: Mutex::new(State { entries: BTreeMap::new(), clock: 0, bytes: 0, range_metadata: 0 }),
-            operations, cancellation: CancellationToken::new(), _directory_lock: directory_lock, traffic: Traffic::default() });
-        cache.discover(&cache.root, None)?;
-        let ranges = cache.root.join(RANGES);
-        if fs::symlink_metadata(&ranges).is_ok_and(|metadata| metadata.is_dir()) {
-            cache.discover(&ranges, Some(&mut (cache.memory.limit_bytes() / RANGE_METADATA_SHARE)))?;
+        let ranges = root.join(RANGES);
+        if fs::symlink_metadata(&ranges).is_ok() {
+            if fs::symlink_metadata(&ranges).is_ok_and(|metadata| metadata.is_dir() && !metadata.is_symlink()) { fs::remove_dir_all(&ranges) } else { fs::remove_file(&ranges) }
+                .map_err(|error| Error::io(&ranges, error))?;
         }
+        let blocks = root.join(BLOCKS);
+        private_directory(&blocks)?;
+        let tombstones = Tombstones::open(&blocks)?;
+        let region_bytes = (maximum_bytes / 16).clamp(MINIMUM_REGION_BYTES, MAXIMUM_REGION_BYTES);
+        let block_bytes = block_bytes.clamp(1, region_bytes / 2);
+        let charge = Arc::into_inner(memory.reserve(0).map_err(|_| Error::MemoryLimit { requested: 0, limit: memory.limit_bytes(), retained: memory.used_bytes() })?)
+            .ok_or_else(|| Error::Task("Disk cache index charge is shared".into()))?;
+        let index = BlockIndex::new(block_bytes, region_bytes, maximum_bytes, charge, memory.limit_bytes() / INDEX_SHARE, (memory.limit_bytes() / BUFFER_SHARE) as u64);
+        let cache = Arc::new(Self { root, block_directory: blocks, keeps_blocks: KEPT_REGIONS * region_bytes <= maximum_bytes, maximum_bytes, memory, state: Mutex::new(State { entries: BTreeMap::new(), clock: 0, bytes: 0, blocks: index }),
+            tombstones: Mutex::new(tombstones), written: tokio::sync::Notify::new(),
+            operations, cancellation: CancellationToken::new(), _directory_lock: directory_lock, traffic: Traffic::default() });
+        cache.discover(&cache.root)?;
+        cache.recover_blocks()?;
         cache.trim();
         Ok(cache)
     }
+
+    /// Indexes the blocks of reopened regions that no tombstone retired and no whole file supersedes, then drops the tombstones no region needs.
+    fn recover_blocks(&self) -> Result<()> {
+        let tombstones = block_log::read_tombstones(&self.block_directory)?;
+        let block_bytes = self.state.lock().blocks.block_bytes;
+        let regions = block_log::recover_regions(&self.block_directory, block_bytes as u32)?;
+        let oldest = {
+            let mut state = self.state.lock();
+            let State { entries, blocks, clock, .. } = &mut *state;
+            let oldest = blocks.recover(regions, &tombstones, micros, |key| entries.get(key).is_some_and(|entry| entry.file.get().is_some()));
+            *clock = (*clock).max(micros(SystemTime::now()));
+            oldest
+        };
+        self.tombstones.lock().retain_newer_than(oldest)?;
+        Ok(())
+    }
+
     fn begin_operation(&self) -> Result<crate::io_region::IoAdmission> {
         self.operations.admit()
     }
@@ -175,44 +215,45 @@ impl DiskCache {
         self.traffic.read.fetch_add(read_bytes, Ordering::Relaxed);
     }
     fn wrote(&self, bytes: u64) { self.traffic.written.fetch_add(bytes, Ordering::Relaxed); }
-    /// Rejects new cache work, cancels downloads, and joins all admitted work, including blocking reads whose callers were cancelled.
+    /// Rejects new cache work, cancels downloads, and joins all admitted work, including blocking reads whose callers were cancelled
+    /// and the writing of blocks already fetched.
     /// Existing leases remain pinned and keep the directory lock until released.
     pub async fn close_and_wait(&self) {
         self.operations.close();
         self.cancellation.cancel();
         self.operations.wait().await;
+        self.state.lock().blocks.drop_buffered();
+        self.written.notify_waiters();
     }
-    /// Whole files are discovered before kept ranges, which are funded only from `range_budget`, so ranges cannot crowd a whole file out of the memory budget.
-    fn discover(&self, directory: &Path, mut range_budget: Option<&mut usize>) -> Result<()> {
+
+    /// Waits until the blocks fetched so far are written to disk or dropped.
+    pub async fn wait_for_writes(&self) {
+        loop {
+            let written = self.written.notified();
+            let mut written = std::pin::pin!(written);
+            written.as_mut().enable();
+            {
+                let state = self.state.lock();
+                if !state.blocks.flushing && !state.blocks.has_queue() { return; }
+            }
+            written.await;
+        }
+    }
+
+    fn discover(&self, directory: &Path) -> Result<()> {
         for item in fs::read_dir(directory).map_err(|error| Error::io(directory, error))? {
             let item = item.map_err(|error| Error::io(directory, error))?;
             let path = item.path();
             let metadata = fs::symlink_metadata(&path).map_err(|error| Error::io(&path, error))?;
             if metadata.file_type().is_symlink() { continue; }
             if item.file_name() == ".tmp" { continue; }
-            if range_budget.is_none() && directory == self.root && item.file_name() == RANGES { continue; }
-            if metadata.is_dir() { self.discover(&path, range_budget.as_deref_mut())?; continue; }
+            if directory == self.root && (item.file_name() == BLOCKS || item.file_name() == RANGES) { continue; }
+            if metadata.is_dir() { self.discover(&path)?; continue; }
             if !metadata.is_file() { continue; }
             let relative = path.strip_prefix(&self.root).map_err(|error| Error::Task(error.to_string()))?;
             let key = ObjectKey::new(relative.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"))?;
-            let entry = match range_budget.as_deref_mut() {
-                None => self.new_entry(&key)?,
-                Some(budget) => {
-                    let funded = reserved(&key)
-                        .filter(|(owner, held)| match held { Reserved::Range(range) => range.end - range.start, Reserved::Size(_) => 0 } == metadata.len()
-                            && ObjectKey::new(*owner).is_ok_and(|owner| self.cached_size(&owner).is_none()))
-                        .and_then(|_| self.new_entry(&key).ok())
-                        .filter(|entry| entry._reservation.bytes() <= *budget);
-                    let Some(entry) = funded else {
-                        fs::remove_file(&path).map_err(|error| Error::io(&path, error))?;
-                        continue;
-                    };
-                    *budget -= entry._reservation.bytes();
-                    entry
-                }
-            };
-            let accessed = metadata.accessed().unwrap_or(SystemTime::UNIX_EPOCH).max(metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH))
-                .duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_micros().min(u64::MAX as u128) as u64;
+            let entry = self.new_entry(&key)?;
+            let accessed = micros(metadata.accessed().unwrap_or(SystemTime::UNIX_EPOCH).max(metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH)));
             entry.accessed.store(accessed, Ordering::Relaxed);
             let _ = entry.file.set(CachedFile { path: parking_lot::RwLock::new(path), size: metadata.len() });
             let mut state = self.state.lock();
@@ -236,9 +277,10 @@ impl DiskCache {
         entry.accessed.store(state.clock, Ordering::Relaxed);
         Ok(entry)
     }
+    /// Kept blocks count as evictable: a read holding one keeps its region file open, not its place in the cache.
     pub fn stats(&self) -> DiskCacheStats {
         let state = self.state.lock();
-        let mut result = DiskCacheStats { maximum_bytes: self.maximum_bytes, pinned_bytes: 0, evictable_bytes: 0 };
+        let mut result = DiskCacheStats { maximum_bytes: self.maximum_bytes, pinned_bytes: 0, evictable_bytes: state.blocks.disk_bytes() };
         for entry in state.entries.values() {
             let size = entry.file.get().map_or(0, |file| file.size);
             if Arc::strong_count(entry) > 1 { result.pinned_bytes = result.pinned_bytes.saturating_add(size); } else { result.evictable_bytes = result.evictable_bytes.saturating_add(size); }
@@ -257,13 +299,24 @@ impl DiskCache {
         self.trim_locked(&mut state);
     }
     fn trim(&self) { self.trim_locked(&mut self.state.lock()); }
+    /// Evicts without giving blocks another pass, since reading them back would hold the lock through disk reads; the writer's evictions give it.
     fn trim_locked(&self, state: &mut State) {
-        while state.bytes > self.maximum_bytes {
-            if !self.evict_oldest(state, |_| true) { break; }
+        while state.bytes + state.blocks.disk_bytes() > self.maximum_bytes {
+            match self.victim(state) {
+                Some(Victim::File) => if !self.evict_oldest(state) { break },
+                Some(Victim::Region(id)) => if let Some((region, _)) = state.blocks.evict_region(id, false) { region.remove(); },
+                None => break,
+            }
         }
-        let limit = self.memory.limit_bytes() / RANGE_METADATA_SHARE;
-        while state.range_metadata > limit {
-            if !self.evict_oldest(state, is_reserved) { break; }
+    }
+    fn victim(&self, state: &State) -> Option<Victim> {
+        let file = state.entries.values().filter(|entry| entry.file.get().is_some() && Arc::strong_count(entry) == 1)
+            .map(|entry| entry.accessed.load(Ordering::Relaxed)).min();
+        match (file, state.blocks.victim()) {
+            (Some(file), Some((id, created))) => Some(if created < file { Victim::Region(id) } else { Victim::File }),
+            (Some(_), None) => Some(Victim::File),
+            (None, Some((id, _))) => Some(Victim::Region(id)),
+            (None, None) => None,
         }
     }
     fn cached_file(self: &Arc<Self>, key: &ObjectKey) -> Option<DiskLease> {
@@ -273,61 +326,215 @@ impl DiskCache {
         entry.accessed.store(state.clock, Ordering::Relaxed);
         Some(DiskLease::new(self, entry))
     }
-    fn cached_size(&self, key: &ObjectKey) -> Option<u64> { self.state.lock().entries.get(key).and_then(|entry| entry.file.get()).map(|file| file.size) }
 
-    /// The size of a whole cached file, or else the size recorded for the object.
+    /// The size of a whole cached file, or else the size the block index holds for the object.
     fn known_size(&self, cache_key: &ObjectKey) -> Option<u64> {
         let state = self.state.lock();
-        if let Some(file) = state.entries.get(cache_key).and_then(|entry| entry.file.get()) { return Some(file.size); }
-        let first = ObjectKey::new(format!("{RANGES}/{cache_key}/size-0")).ok()?;
-        let last = ObjectKey::new(format!("{RANGES}/{cache_key}/size-~")).ok()?;
-        state.entries.range(first..=last).filter(|(_, entry)| entry.file.get().is_some()).find_map(|(key, _)| match reserved(key)? {
-            (owner, Reserved::Size(size)) if owner == cache_key.as_str() => Some(size),
-            _ => None,
-        })
+        state.entries.get(cache_key).and_then(|entry| entry.file.get()).map(|file| file.size).or_else(|| state.blocks.known_size(cache_key))
     }
 
-    /// Records the size of an immutable object for its range copies, unless another reader is recording it.
-    /// The record is an empty file, published inline as `publish` already is, so a metadata read never waits for a blocking thread.
-    fn keep_size(self: &Arc<Self>, cache_key: &ObjectKey, size: u64) -> Result<()> {
-        let lease = DiskLease::new(self, self.entry(&size_key(cache_key, size)?)?);
-        let Ok(_guard) = lease.entry().loading.try_lock() else { return Ok(()) };
-        if lease.entry().file.get().is_some() { return Ok(()); }
-        let temporary = tempfile::NamedTempFile::new_in(self.root.join(".tmp")).map_err(|error| Error::io(&self.root, error))?;
-        self.publish(&lease.entry().key, lease.entry(), temporary, 0)
+    /// Reads `range` of an object of `size` bytes through the aligned blocks that cover it.
+    /// Kept blocks are read from disk or the write buffer; missing ones are fetched in contiguous runs, one request per run, and buffered for the writer.
+    /// A block another read is fetching is waited for rather than fetched twice.
+    /// Where the blocks cannot be funded, or stay out of reach, the range is read from the provider without the cache.
+    async fn read_blocks(self: &Arc<Self>, remote: &dyn ObjectStore, remote_key: &ObjectKey, cache_key: &ObjectKey, size: u64, range: Range<u64>,
+        reservation: ReadReservation, operation: crate::io_region::IoAdmission) -> Result<RetainedBytes> {
+        let block_bytes = self.state.lock().blocks.block_bytes;
+        let wanted: Vec<u64> = (range.start / block_bytes..=(range.end - 1) / block_bytes).collect();
+        let (sender, mine) = watch::channel(());
+        let mut claims = Claims { cache: self.as_ref(), key: cache_key, mine: &mine, blocks: Vec::new() };
+        let mut held: BTreeMap<u64, Piece> = BTreeMap::new();
+        for _ in 0..WAIT_ROUNDS {
+            let missing: Vec<u64> = wanted.iter().copied().filter(|block| !held.contains_key(block)).collect();
+            let parts = self.state.lock().blocks.plan(cache_key, size, missing, &mine, &mut claims.blocks);
+            let mut fetch = Vec::new();
+            let mut waits = Vec::new();
+            for (block, part) in parts {
+                match part {
+                    Part::Memory(bytes) => { held.insert(block, Piece::Memory(bytes)); }
+                    Part::Disk(stored) => { held.insert(block, Piece::Disk(stored)); }
+                    Part::Wait(other) => waits.push(other),
+                    Part::Fetch => fetch.push(block),
+                }
+            }
+            for run in runs(&fetch) {
+                let (start, end) = (run.start * block_bytes, (run.end * block_bytes).min(size));
+                let length = usize::try_from(end - start).map_err(|error| Error::Task(error.to_string()))?;
+                let funded = remote.scan_range_allocation(remote_key, length)
+                    .and_then(|allocation| crate::cache::reserve_read(length, allocation, |bytes| self.reserve(bytes)));
+                let Ok(funded) = funded else {
+                    drop(claims);
+                    drop(sender);
+                    return self.read_uncached(remote, remote_key, range, reservation).await;
+                };
+                let bytes = self.cancellation.run_until_cancelled(remote.get_reserved_scan_range(remote_key, start..end, funded))
+                    .await.ok_or_else(cache_closed)??;
+                self.missed(length as u64);
+                {
+                    let mut state = self.state.lock();
+                    for block in run {
+                        let from = (block * block_bytes - start) as usize;
+                        let to = (((block + 1) * block_bytes).min(size) - start) as usize;
+                        let piece = bytes.slice(from..to);
+                        state.blocks.complete_fetch(cache_key, block, piece.share(), &mine);
+                        held.insert(block, Piece::Memory(piece));
+                    }
+                }
+            }
+            if !fetch.is_empty() {
+                sender.send_replace(());
+                self.schedule_flush();
+            }
+            if waits.is_empty() { break; }
+            for mut other in waits { self.cancellation.run_until_cancelled(other.changed()).await.ok_or_else(cache_closed)?.ok(); }
+        }
+        drop(claims);
+        drop(sender);
+        if held.len() != wanted.len() { return self.read_uncached(remote, remote_key, range, reservation).await; }
+        let Ok(scratch) = self.reserve(block_bytes as usize) else { return self.read_uncached(remote, remote_key, range, reservation).await };
+        let (cache, key, span) = (Arc::clone(self), cache_key.clone(), range.clone());
+        let assembled = IoRegion::run_admitted(operation, move || {
+            let range = span;
+            let _scratch = scratch;
+            let mut output = vec![0u8; reservation.length()];
+            for (block, piece) in held {
+                let block_start = block * block_bytes;
+                let read;
+                let bytes: &[u8] = match &piece {
+                    Piece::Memory(bytes) => bytes.as_slice(),
+                    Piece::Disk(stored) => match stored.region.read(stored.offset, stored.length, stored.checksum) {
+                        Ok(Some(bytes)) => { read = bytes; &read }
+                        unreadable => {
+                            let reason = match unreadable { Err(error) => error.to_string(), _ => "its bytes no longer match their checksum".into() };
+                            tracing::warn!("Disk cache dropped block {block} of {key}: {reason}");
+                            cache.state.lock().blocks.discard_stored(&key, block, &stored.region);
+                            return Ok(Err(reservation));
+                        }
+                    },
+                };
+                let from = range.start.max(block_start);
+                let to = range.end.min(block_start + bytes.len() as u64);
+                output[(from - range.start) as usize..(to - range.start) as usize].copy_from_slice(&bytes[(from - block_start) as usize..(to - block_start) as usize]);
+            }
+            reservation.finish(Bytes::from(output)).map(Ok)
+        }).await?;
+        match assembled {
+            Ok(bytes) => Ok(bytes),
+            Err(reservation) => self.read_uncached(remote, remote_key, range, reservation).await,
+        }
     }
 
-    /// A cached range of `cache_key` holding all of `range`, with the object offset its file starts at.
-    /// Only the range starting last at or before `range.start` is consulted, so another range that also covers it may be missed.
-    fn cached_range(self: &Arc<Self>, cache_key: &ObjectKey, range: &Range<u64>) -> Option<(DiskLease, u64)> {
-        let (first, last) = range_bounds(cache_key, range.start).ok()?;
-        let mut state = self.state.lock();
-        let (key, entry) = state.entries.range((Bound::Included(first), Bound::Included(last))).next_back()?;
-        let (owner, cached) = cached_range(key)?;
-        if owner != cache_key.as_str() || entry.file.get().is_none() || cached.end < range.end { return None; }
-        let entry = Arc::clone(entry);
-        state.clock = state.clock.saturating_add(1);
-        entry.accessed.store(state.clock, Ordering::Relaxed);
-        Some((DiskLease::new(self, entry), cached.start))
+    async fn read_uncached(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
+        let length = reservation.length() as u64;
+        let bytes = self.cancellation.run_until_cancelled(remote.get_reserved_scan_range(remote_key, range, reservation)).await.ok_or_else(cache_closed)??;
+        self.missed(length);
+        Ok(bytes)
     }
 
-    /// Claims the entry of a range before it is fetched, so that invalidating the object during the fetch retires the copy.
-    /// `None` where another reader is keeping the range, or its entry cannot be funded.
-    fn claim_range(self: &Arc<Self>, cache_key: &ObjectKey, range: &Range<u64>) -> Option<RangeClaim> {
-        let lease = DiskLease::new(self, self.entry(&range_key(cache_key, range).ok()?).ok()?);
-        let guard = Arc::clone(&lease.entry().loading).try_lock_owned().ok()?;
-        lease.entry().file.get().is_none().then_some(RangeClaim { lease, _guard: guard })
-    }
-
-    async fn keep_range(self: &Arc<Self>, claim: RangeClaim, bytes: RetainedBytes, operation: crate::io_region::IoAdmission) -> Result<()> {
+    /// Starts the writer if blocks wait for it and it is not running; the cache's region joins it on close.
+    fn schedule_flush(self: &Arc<Self>) {
+        {
+            let mut state = self.state.lock();
+            if state.blocks.flushing || !state.blocks.has_queue() { return; }
+            state.blocks.flushing = true;
+        }
+        let Ok(operation) = self.begin_operation() else {
+            self.state.lock().blocks.flushing = false;
+            self.written.notify_waiters();
+            return;
+        };
         let cache = Arc::clone(self);
-        IoRegion::run_admitted(operation, move || {
-            let (cache, claim, bytes) = (cache, claim, bytes);
-            let mut temporary = tempfile::NamedTempFile::new_in(cache.root.join(".tmp")).map_err(|error| Error::io(&cache.root, error))?;
-            temporary.write_all(bytes.as_slice()).map_err(|error| Error::io(temporary.path(), error))?;
-            if cache.cancellation.is_cancelled() { return Err(cache_closed()); }
-            cache.publish(&claim.lease.entry().key, claim.lease.entry(), temporary, bytes.len() as u64)
-        }).await
+        tokio::spawn(IoRegion::run_admitted(operation, move || { cache.flush(); Ok(()) }));
+    }
+
+    /// Appends buffered blocks to the open region of their queue until none wait.
+    /// It runs on through cancellation, since what it writes is already in memory and bounded by the write buffer.
+    fn flush(self: &Arc<Self>) {
+        loop {
+            let batch = {
+                let mut state = self.state.lock();
+                let batch = state.blocks.take_batch(WRITE_BATCH);
+                if batch.is_empty() {
+                    state.blocks.flushing = false;
+                    drop(state);
+                    self.written.notify_waiters();
+                    return;
+                }
+                batch
+            };
+            for queued in &batch {
+                if let Err(error) = self.write_block(queued) {
+                    tracing::debug!("Disk cache kept no copy of block {} of {}: {error}", queued.block, queued.key);
+                    self.state.lock().blocks.discard_buffered(queued);
+                }
+            }
+            self.trim();
+            self.prune_tombstones();
+        }
+    }
+
+    fn write_block(self: &Arc<Self>, queued: &Queued) -> Result<()> {
+        let log = queued.buffered.log;
+        let payload = queued.buffered.bytes.as_slice();
+        let length = block_log::record_overhead(&queued.key) + payload.len() as u64;
+        let writable = self.state.lock().blocks.writable(log, length);
+        let (region, offset) = match writable {
+            Some(writable) => writable,
+            None => {
+                let (id, region_bytes, block_bytes, headroom) = {
+                    let mut state = self.state.lock();
+                    state.blocks.seal(log);
+                    (state.blocks.next_region_id(), state.blocks.region_bytes, state.blocks.block_bytes, state.blocks.open_headroom())
+                };
+                if length + block_log::REGION_HEADER > region_bytes || !self.make_room(region_bytes + headroom) {
+                    return Err(Error::Task("Disk cache has no room for another block region".into()));
+                }
+                let region = Region::create(&self.block_directory, id, log, block_bytes as u32)?;
+                let mut state = self.state.lock();
+                let created = state.clock;
+                state.blocks.add_region(region, created)
+            }
+        };
+        let checksum = crc32fast::hash(payload);
+        let record = block_log::Record { seq: queued.buffered.seq, block: queued.block, object_size: queued.object_size, payload_len: payload.len() as u32, payload_crc: checksum };
+        let (payload_offset, end) = region.append(offset, &queued.key, &record, payload)?;
+        self.state.lock().blocks.finish_write(queued, &region, payload_offset, end, checksum);
+        Ok(())
+    }
+
+    /// Evicts until `needed` more bytes fit, reading back the blocks of an evicted region that earned another pass so the writer keeps them in main.
+    fn make_room(&self, needed: u64) -> bool {
+        if needed > self.maximum_bytes { return false; }
+        loop {
+            let evicted = {
+                let mut state = self.state.lock();
+                if state.bytes + state.blocks.disk_bytes() + needed <= self.maximum_bytes { return true; }
+                match self.victim(&state) {
+                    None => return false,
+                    Some(Victim::File) => { if !self.evict_oldest(&mut state) { return false; } continue; }
+                    Some(Victim::Region(id)) => state.blocks.evict_region(id, true),
+                }
+            };
+            let Some((region, hot)) = evicted else { return false };
+            let read: Vec<(Hot, Option<RetainedBytes>)> = hot.into_iter().map(|hot| { let bytes = self.read_back(&hot); (hot, bytes) }).collect();
+            let mut state = self.state.lock();
+            for (hot, bytes) in read { state.blocks.reinsert(hot, bytes); }
+            drop(state);
+            region.remove();
+        }
+    }
+
+    fn read_back(&self, hot: &Hot) -> Option<RetainedBytes> {
+        let reservation = self.reserve(hot.stored.length as usize).ok()?;
+        let bytes = hot.stored.region.read(hot.stored.offset, hot.stored.length, hot.stored.checksum).ok()??;
+        ReadReservation::new(bytes.len(), reservation).finish(Bytes::from(bytes)).ok()
+    }
+
+    fn prune_tombstones(&self) {
+        let mut tombstones = self.tombstones.lock();
+        if tombstones.appended < TOMBSTONE_PRUNE { return; }
+        let oldest = self.state.lock().blocks.oldest_record();
+        if let Err(error) = tombstones.retain_newer_than(oldest) { tracing::warn!("Disk cache kept its block tombstones: {error}"); }
     }
 
     /// Concurrent readers share a load; cancellation discards its temporary file and leaves the next caller able to retry.
@@ -353,7 +560,6 @@ impl DiskCache {
         self.trim();
         Ok(lease)
     }
-
     async fn fill_with_reserved_reads(
         &self, store: &dyn ObjectStore, remote_key: &ObjectKey, temporary: &mut tempfile::NamedTempFile,
     ) -> Result<u64> {
@@ -402,27 +608,22 @@ impl DiskCache {
             .map_err(|_| Error::Task("Disk cache entry published twice".into()))?;
         if current {
             state.counted(entry, true);
-            if !is_reserved(key) {
-                for range in state.range_keys(key)? {
-                    if let Err(error) = self.retire(&mut state, &range) {
-                        tracing::warn!("Disk cache kept a range of {key} after caching the whole object: {error}");
-                    }
-                }
-            }
+            state.blocks.superseded(key);
         }
         Ok(())
     }
 
-    /// Drops the cached copy of a key, so the next read goes to the remote store.
+    /// Drops the cached copy of a key and its kept blocks, so the next read goes to the remote store.
     /// An idle file is removed now. A leased one moves into the staging directory, where its readers keep it until the last lease ends and a restart clears it.
+    /// Where a block record of the key may be on disk, a synced tombstone keeps a restart from recovering it.
     pub fn invalidate(&self, cache_key: &ObjectKey) -> Result<()> {
-        let mut state = self.state.lock();
-        let ranges = state.range_keys(cache_key)?;
-        let mut result = Ok(());
-        for key in std::iter::once(cache_key).chain(&ranges) {
-            if let Err(error) = self.retire(&mut state, key) && result.is_ok() { result = Err(error); }
-        }
-        result
+        let (retired, tombstone) = {
+            let mut state = self.state.lock();
+            let retired = self.retire(&mut state, cache_key);
+            (retired, state.blocks.invalidate(cache_key))
+        };
+        if let Some(seq) = tombstone { self.tombstones.lock().append(cache_key, seq)?; }
+        retired
     }
 
     fn retire(&self, state: &mut State, cache_key: &ObjectKey) -> Result<()> {
@@ -442,20 +643,13 @@ impl DiskCache {
             }
         }
         entry.retired.store(true, Ordering::Release);
-        if let Some(entry) = state.entries.remove(cache_key) {
-            state.counted(&entry, false);
-            self.remove_empty_range_directory(cache_key);
-        }
+        if let Some(entry) = state.entries.remove(cache_key) { state.counted(&entry, false); }
         Ok(())
     }
 
-    fn remove_empty_range_directory(&self, key: &ObjectKey) {
-        if is_reserved(key) && let Some(directory) = self.root.join(key.as_str()).parent() { let _ = fs::remove_dir(directory); }
-    }
-
-    fn evict_oldest(&self, state: &mut State, eligible: impl Fn(&ObjectKey) -> bool) -> bool {
+    fn evict_oldest(&self, state: &mut State) -> bool {
         let Some(key) = state.entries.iter()
-            .filter(|(key, entry)| eligible(key) && entry.file.get().is_some() && Arc::strong_count(entry) == 1)
+            .filter(|(_, entry)| entry.file.get().is_some() && Arc::strong_count(entry) == 1)
             .min_by_key(|(_, entry)| entry.accessed.load(Ordering::Relaxed)).map(|(key, _)| key.clone()) else { return false };
         let Some(entry) = state.entries.remove(&key) else { return false };
         let path = entry.file.get().expect("an evicted entry has a file").path.read().clone();
@@ -467,7 +661,6 @@ impl DiskCache {
             }
             _ => {
                 state.counted(&entry, false);
-                self.remove_empty_range_directory(&key);
                 true
             }
         }
@@ -617,11 +810,7 @@ impl ObjectStore for DiskCachedStore {
         let cache_key = self.key(key)?;
         if let Some(size) = self.cache.known_size(&cache_key) { return Ok(StoredObject { key: key.clone(), size }); }
         let object = self.cache.cancellation.run_until_cancelled(self.remote.head(key)).await.ok_or_else(cache_closed)??;
-        if self.remote.supports_scan_ranges(key)
-            && let Err(error) = self.cache.keep_size(&cache_key, object.size)
-        {
-            tracing::debug!("Disk cache recorded no size for {key}: {error}");
-        }
+        if self.remote.supports_scan_ranges(key) { self.cache.state.lock().blocks.note_size(&cache_key, object.size); }
         Ok(object)
     }
     async fn head_fresh(&self, key: &ObjectKey) -> Result<StoredObject> {
@@ -691,30 +880,26 @@ impl ObjectStore for DiskCachedStore {
         let scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
         let operation = self.cache.begin_operation()?.and(scope);
         let cache_key = self.key(key)?;
-        let (lease, offset) = match self.cache.cached_file(&cache_key) {
-            Some(lease) => (lease, 0),
-            None => match self.cache.cached_range(&cache_key, &range) {
-                Some(cached) => cached,
-                None => {
-                    let claim = self.cache.claim_range(&cache_key, &range);
-                    let length = reservation.length() as u64;
-                    let bytes = self.cache.cancellation.run_until_cancelled(self.remote.get_reserved_scan_range(key, range, reservation))
-                        .await.ok_or_else(cache_closed)??;
-                    self.cache.missed(length);
-                    if let Some(claim) = claim
-                        && let Err(error) = self.cache.keep_range(claim, bytes.share(), operation).await
-                    {
-                        tracing::debug!("Disk cache kept no copy of a range of {key}: {error}");
-                    }
-                    return Ok(bytes);
-                }
-            },
+        if let Some(lease) = self.cache.cached_file(&cache_key) {
+            let key = key.clone();
+            return IoRegion::run_admitted(operation, move || {
+                let file = lease.open().map_err(|error| Error::io(lease.path(), error))?;
+                crate::object_store::map_range(crate::LocalFile::new(file, Some(lease)), &key, range, reservation)
+            }).await;
+        }
+        if !self.cache.keeps_blocks { return self.cache.read_uncached(self.remote.as_ref(), key, range, reservation).await; }
+        reservation.check_range(&range)?;
+        let size = match self.cache.known_size(&cache_key) {
+            Some(size) => size,
+            None => {
+                let object = self.cache.cancellation.run_until_cancelled(self.remote.head(key)).await.ok_or_else(cache_closed)??;
+                self.cache.state.lock().blocks.note_size(&cache_key, object.size);
+                object.size
+            }
         };
-        let key = key.clone();
-        IoRegion::run_admitted(operation, move || {
-            let file = lease.open().map_err(|error| Error::io(lease.path(), error))?;
-            crate::object_store::map_range(crate::LocalFile::new(file, Some(lease)), &key, range.start - offset..range.end - offset, reservation)
-        }).await
+        if range.end > size { return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length: size }); }
+        if range.is_empty() { return reservation.finish(Bytes::new()); }
+        self.cache.read_blocks(self.remote.as_ref(), key, &cache_key, size, range, reservation, operation).await
     }
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
         let _scope = self.io.admit()?;

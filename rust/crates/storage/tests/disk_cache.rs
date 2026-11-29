@@ -10,14 +10,16 @@ struct ObservedStore {
     heads: AtomicUsize,
     fresh_heads: AtomicUsize,
     reads: AtomicUsize,
+    ranges: std::sync::Mutex<Vec<Range<u64>>>,
     fail: AtomicBool,
     hold_first: bool,
     entered: Semaphore,
     release: Semaphore,
 }
 impl ObservedStore {
+    fn requested(&self) -> Vec<Range<u64>> { self.ranges.lock().unwrap().clone() }
     fn new(hold_first: bool) -> Self {
-        Self { inner: MemoryStore::default(), heads: AtomicUsize::new(0), fresh_heads: AtomicUsize::new(0), reads: AtomicUsize::new(0), fail: AtomicBool::new(false), hold_first, entered: Semaphore::new(0), release: Semaphore::new(0) }
+        Self { inner: MemoryStore::default(), heads: AtomicUsize::new(0), fresh_heads: AtomicUsize::new(0), reads: AtomicUsize::new(0), ranges: Default::default(), fail: AtomicBool::new(false), hold_first, entered: Semaphore::new(0), release: Semaphore::new(0) }
     }
 }
 #[async_trait]
@@ -33,6 +35,7 @@ impl ObjectStore for ObservedStore {
     }
     async fn get(&self, key: &ObjectKey) -> Result<Bytes> { self.get_range(key, 0..self.head(key).await?.size).await }
     async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
+        self.ranges.lock().unwrap().push(range.clone());
         if self.reads.fetch_add(1, Ordering::SeqCst) == 0 && self.hold_first {
             self.entered.add_permits(1);
             self.release.acquire().await.unwrap().forget();
@@ -645,7 +648,7 @@ async fn a_local_file_of_a_cached_object_is_pinned_while_held() {
 }
 
 #[tokio::test]
-async fn a_cold_scan_range_keeps_only_its_own_bytes_in_the_disk_cache() {
+async fn a_cold_scan_range_keeps_only_the_block_around_it_in_the_disk_cache() {
     let directory = tempfile::tempdir().unwrap();
     let memory = MemoryBudget::new(8 << 20);
     let cache = DiskCache::open(directory.path(), 8 << 20, Arc::clone(&memory)).unwrap();
@@ -659,8 +662,10 @@ async fn a_cold_scan_range_keeps_only_its_own_bytes_in_the_disk_cache() {
 
     let page = pool.scan_range(&key, 123..127, &memory).await.unwrap();
     assert_eq!(page.as_slice(), b"page");
-    assert_eq!(remote.reads.load(Ordering::SeqCst), 1);
-    assert_eq!(cache.stats().pinned_bytes + cache.stats().evictable_bytes, 4);
+    assert_eq!(remote.requested(), [0..256 << 10], "a cache of 8 MiB keeps blocks of half its 512 KiB regions");
+    cache.wait_for_writes().await;
+    let kept = cache.stats().pinned_bytes + cache.stats().evictable_bytes;
+    assert!((256 << 10..300 << 10).contains(&kept), "kept {kept} bytes");
 
     drop(store.local_file(&key).await.unwrap());
     let previously_read = remote.reads.load(Ordering::SeqCst);
@@ -671,8 +676,14 @@ async fn a_cold_scan_range_keeps_only_its_own_bytes_in_the_disk_cache() {
     assert_eq!(page.as_slice(), b"page");
 }
 
-fn range_fixture() -> (Vec<u8>, ObjectKey) {
-    ((0..=255u8).cycle().take(4096).collect(), ObjectKey::new("tables/docs/data/file.arrow").unwrap())
+const BLOCK: u64 = 1024;
+
+fn block_fixture() -> (Vec<u8>, ObjectKey) {
+    ((0..=255u8).cycle().take(4000).collect(), ObjectKey::new("tables/docs/data/file.arrow").unwrap())
+}
+
+fn open_blocks(directory: &Path, maximum_bytes: u64, memory: &Arc<MemoryBudget>) -> Arc<DiskCache> {
+    DiskCache::open_with_blocks(directory, maximum_bytes, Arc::clone(memory), BLOCK).unwrap()
 }
 
 async fn scan(store: &Arc<dyn ObjectStore>, key: &ObjectKey, range: Range<u64>) -> Vec<u8> {
@@ -681,228 +692,282 @@ async fn scan(store: &Arc<dyn ObjectStore>, key: &ObjectKey, range: Range<u64>) 
 }
 
 #[tokio::test]
-async fn kept_scan_ranges_serve_themselves_and_their_subranges_after_reopen_without_remote_access() {
+async fn scan_reads_fetch_whole_aligned_blocks_and_serve_every_range_inside_them_from_disk_after_reopen() {
     let directory = tempfile::tempdir().unwrap();
     let memory = MemoryBudget::new(8 << 20);
     let remote = Arc::new(ObservedStore::new(false));
-    let (bytes, key) = range_fixture();
+    let (bytes, key) = block_fixture();
     remote.put(&key, bytes.clone().into()).await.unwrap();
     {
-        let cache = DiskCache::open(directory.path(), 8 << 20, Arc::clone(&memory)).unwrap();
+        let cache = open_blocks(directory.path(), 8 << 20, &memory);
         let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+        assert_eq!(store.head(&key).await.unwrap().size, 4000);
         assert_eq!(scan(&store, &key, 100..900).await, bytes[100..900]);
-        assert_eq!(scan(&store, &key, 100..900).await, bytes[100..900]);
-        assert_eq!(remote.reads.load(Ordering::SeqCst), 1);
-        assert_eq!(cache.stats().evictable_bytes, 800);
+        assert_eq!(scan(&store, &key, 0..10).await, bytes[0..10]);
+        assert_eq!(scan(&store, &key, 1000..1024).await, bytes[1000..1024]);
+        assert_eq!(remote.requested(), [0..1024], "one block serves every range inside it, before it is written");
+        assert_eq!(scan(&store, &key, 1000..1100).await, bytes[1000..1100]);
+        assert_eq!(scan(&store, &key, 3990..4000).await, bytes[3990..4000]);
+        assert_eq!(remote.requested(), [0..1024, 1024..2048, 3072..4000], "a read fetches only the blocks it lacks, the last ending with the object");
         cache.close_and_wait().await;
     }
     assert_eq!(memory.used_bytes(), 0);
 
-    let cache = DiskCache::open(directory.path(), 8 << 20, Arc::clone(&memory)).unwrap();
+    let cache = open_blocks(directory.path(), 8 << 20, &memory);
     let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
-    assert_eq!(scan(&store, &key, 100..900).await, bytes[100..900]);
-    assert_eq!(scan(&store, &key, 100..110).await, bytes[100..110]);
-    assert_eq!(scan(&store, &key, 400..900).await, bytes[400..900]);
-    assert_eq!(remote.reads.load(Ordering::SeqCst), 1, "every read lies inside the kept range");
-
-    assert_eq!(scan(&store, &key, 50..150).await, bytes[50..150]);
-    assert_eq!(scan(&store, &key, 850..1000).await, bytes[850..1000]);
-    assert_eq!(remote.reads.load(Ordering::SeqCst), 3, "a range reaching outside every kept range reads the provider");
-    assert_eq!(scan(&store, &key, 850..1000).await, bytes[850..1000]);
-    assert_eq!(remote.reads.load(Ordering::SeqCst), 3);
+    assert_eq!(store.head(&key).await.unwrap().size, 4000);
+    assert_eq!(scan(&store, &key, 0..2048).await, bytes[0..2048]);
+    assert_eq!(scan(&store, &key, 517..1600).await, bytes[517..1600]);
+    assert_eq!(scan(&store, &key, 3072..4000).await, bytes[3072..4000]);
+    assert_eq!((remote.heads.load(Ordering::SeqCst), remote.requested().len()), (1, 3), "the reopened cache needs neither the size nor a byte");
+    assert_eq!(scan(&store, &key, 0..4000).await, bytes);
+    assert_eq!(remote.requested()[3..], [2048..3072], "the missing run between kept blocks is one request");
 }
 
 #[tokio::test]
-async fn deleting_or_forgetting_an_object_drops_its_kept_ranges_and_only_its_own() {
-    let directory = tempfile::tempdir().unwrap();
-    let cache = DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(8 << 20)).unwrap();
-    let remote = Arc::new(ObservedStore::new(false));
-    let (bytes, key) = range_fixture();
-    let sibling = ObjectKey::new("tables/docs/data/file.arrow2").unwrap();
-    remote.put(&key, bytes.clone().into()).await.unwrap();
-    remote.put(&sibling, bytes.clone().into()).await.unwrap();
-    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
-    scan(&store, &key, 0..10).await;
-    scan(&store, &key, 20..30).await;
-    scan(&store, &sibling, 0..10).await;
-
-    store.forget(&key).await.unwrap();
-    assert_eq!(cache.stats().evictable_bytes, 10);
-    scan(&store, &key, 0..10).await;
-    assert_eq!(remote.reads.load(Ordering::SeqCst), 4, "a forgotten range is read again");
-    scan(&store, &sibling, 0..10).await;
-    assert_eq!(remote.reads.load(Ordering::SeqCst), 4, "another object keeps its ranges");
-
-    store.delete(&key).await.unwrap();
-    assert_eq!(cache.stats().evictable_bytes, 10);
-    assert!(store.get_reserved_scan_range(&key, 0..10, ReadReservation::new(10, ())).await.is_err());
-}
-
-#[tokio::test]
-async fn reopening_discards_a_kept_range_whose_file_does_not_match_its_name() {
+async fn closing_the_cache_writes_the_blocks_it_has_fetched() {
     let directory = tempfile::tempdir().unwrap();
     let memory = MemoryBudget::new(8 << 20);
     let remote = Arc::new(ObservedStore::new(false));
-    let (bytes, key) = range_fixture();
+    let (bytes, key) = block_fixture();
     remote.put(&key, bytes.clone().into()).await.unwrap();
     {
-        let cache = DiskCache::open(directory.path(), 8 << 20, Arc::clone(&memory)).unwrap();
+        let cache = open_blocks(directory.path(), 8 << 20, &memory);
         let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
-        scan(&store, &key, 100..200).await;
+        scan(&store, &key, 0..4000).await;
         cache.close_and_wait().await;
     }
-    let ranges = directory.path().join(".ranges/db/tables/docs/data/file.arrow");
-    let kept = std::fs::read_dir(&ranges).unwrap().next().unwrap().unwrap().path();
-    std::fs::write(&kept, &bytes[100..150]).unwrap();
-    std::fs::write(ranges.join("not-a-range"), b"stray").unwrap();
-
-    let cache = DiskCache::open(directory.path(), 8 << 20, memory).unwrap();
-    assert!(!kept.exists());
-    assert!(!ranges.join("not-a-range").exists());
+    let cache = open_blocks(directory.path(), 8 << 20, &memory);
     let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
-    assert_eq!(scan(&store, &key, 100..200).await, bytes[100..200]);
-    assert_eq!(remote.reads.load(Ordering::SeqCst), 2);
+    assert_eq!(scan(&store, &key, 0..4000).await, bytes);
+    assert_eq!(remote.requested().len(), 1);
 }
 
 #[tokio::test]
-async fn kept_ranges_count_against_capacity_and_the_oldest_is_evicted_first() {
+async fn concurrent_reads_of_one_block_share_one_fetch() {
     let directory = tempfile::tempdir().unwrap();
-    let cache = DiskCache::open(directory.path(), 250, MemoryBudget::new(8 << 20)).unwrap();
-    let remote = Arc::new(ObservedStore::new(false));
-    let (bytes, key) = range_fixture();
-    remote.put(&key, bytes.into()).await.unwrap();
-    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
-    scan(&store, &key, 0..100).await;
-    scan(&store, &key, 100..200).await;
-    scan(&store, &key, 0..100).await;
-    scan(&store, &key, 200..300).await;
-    assert_eq!(cache.stats().evictable_bytes, 200);
-    let reads = remote.reads.load(Ordering::SeqCst);
-    scan(&store, &key, 0..100).await;
-    assert_eq!(remote.reads.load(Ordering::SeqCst), reads, "the most recently used range survives");
-    scan(&store, &key, 100..200).await;
-    assert_eq!(remote.reads.load(Ordering::SeqCst), reads + 1, "the least recently used range was evicted");
-}
-
-#[tokio::test]
-async fn kept_ranges_hold_at_most_a_sixteenth_of_the_cache_memory_and_reopen_within_it() {
-    let directory = tempfile::tempdir().unwrap();
-    let memory = MemoryBudget::new(48 << 10);
-    let remote = Arc::new(ObservedStore::new(false));
-    let (bytes, key) = range_fixture();
-    remote.put(&key, bytes.into()).await.unwrap();
-    {
-        let cache = DiskCache::open(directory.path(), 8 << 20, Arc::clone(&memory)).unwrap();
-        let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
-        for start in [0, 100, 200] { scan(&store, &key, start..start + 100).await; }
-        assert_eq!(cache.stats().evictable_bytes, 200);
-        assert!(memory.used_bytes() <= memory.limit_bytes() / 16);
-        scan(&store, &key, 200..300).await;
-        assert_eq!(remote.reads.load(Ordering::SeqCst), 3);
-        scan(&store, &key, 0..100).await;
-        assert_eq!(remote.reads.load(Ordering::SeqCst), 4, "the least recently used range made room");
-        cache.close_and_wait().await;
-    }
-    let cache = DiskCache::open(directory.path(), 8 << 20, Arc::clone(&memory)).unwrap();
-    assert_eq!(cache.stats().evictable_bytes, 200);
-    assert!(memory.used_bytes() <= memory.limit_bytes() / 16);
-}
-
-#[tokio::test]
-async fn forgetting_an_object_while_its_range_is_fetched_keeps_no_copy() {
-    let directory = tempfile::tempdir().unwrap();
-    let cache = DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(8 << 20)).unwrap();
+    let cache = open_blocks(directory.path(), 8 << 20, &MemoryBudget::new(8 << 20));
     let remote = Arc::new(ObservedStore::new(true));
-    let (bytes, key) = range_fixture();
+    let (bytes, key) = block_fixture();
     remote.put(&key, bytes.clone().into()).await.unwrap();
     let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    assert_eq!(store.head(&key).await.unwrap().size, 4000);
+    let mut first = Box::pin(scan(&store, &key, 10..20));
+    assert_pending(first.as_mut()).await;
+    remote.entered.acquire().await.unwrap().forget();
+    let mut second = Box::pin(scan(&store, &key, 500..600));
+    assert_pending(second.as_mut()).await;
+    remote.release.add_permits(1);
+    let (first, second) = tokio::join!(first, second);
+    assert_eq!((first, second), (bytes[10..20].to_vec(), bytes[500..600].to_vec()));
+    assert_eq!(remote.requested(), [0..1024]);
+}
+
+#[tokio::test]
+async fn deleting_or_forgetting_an_object_drops_its_blocks_and_only_its_own_and_a_reopen_does_not_recover_them() {
+    let directory = tempfile::tempdir().unwrap();
+    let memory = MemoryBudget::new(8 << 20);
+    let remote = Arc::new(ObservedStore::new(false));
+    let (bytes, key) = block_fixture();
+    let sibling = ObjectKey::new("tables/docs/data/file.arrow2").unwrap();
+    let deleted = ObjectKey::new("tables/docs/data/deleted.arrow").unwrap();
+    for object in [&key, &sibling, &deleted] { remote.put(object, bytes.clone().into()).await.unwrap(); }
+    {
+        let cache = open_blocks(directory.path(), 8 << 20, &memory);
+        let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+        for object in [&key, &sibling, &deleted] { scan(&store, object, 0..10).await; }
+        cache.wait_for_writes().await;
+        store.forget(&key).await.unwrap();
+        let requests = remote.requested().len();
+        assert_eq!(scan(&store, &key, 0..10).await, bytes[0..10]);
+        assert_eq!(remote.requested().len(), requests + 1, "a forgotten block is read again");
+        store.forget(&key).await.unwrap();
+        store.delete(&deleted).await.unwrap();
+        assert!(store.get_reserved_scan_range(&deleted, 0..10, ReadReservation::new(10, ())).await.is_err());
+        cache.close_and_wait().await;
+    }
+    let cache = open_blocks(directory.path(), 8 << 20, &memory);
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    let requests = remote.requested().len();
+    scan(&store, &sibling, 0..10).await;
+    assert_eq!(remote.requested().len(), requests, "another object keeps its blocks");
+    scan(&store, &key, 0..10).await;
+    assert_eq!(remote.requested().len(), requests + 1, "a tombstone keeps a forgotten object's blocks from being recovered");
+}
+
+fn region_files(directory: &Path) -> Vec<std::path::PathBuf> {
+    let mut regions: Vec<_> = std::fs::read_dir(directory.join(".blocks")).unwrap().map(|item| item.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "region")).collect();
+    regions.sort();
+    regions
+}
+
+#[tokio::test]
+async fn a_block_whose_bytes_changed_on_disk_is_fetched_again_and_a_torn_tail_loses_only_its_last_block() {
+    let directory = tempfile::tempdir().unwrap();
+    let memory = MemoryBudget::new(8 << 20);
+    let remote = Arc::new(ObservedStore::new(false));
+    let (bytes, key) = block_fixture();
+    remote.put(&key, bytes.clone().into()).await.unwrap();
+    {
+        let cache = open_blocks(directory.path(), 8 << 20, &memory);
+        let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+        scan(&store, &key, 0..1024).await;
+        cache.wait_for_writes().await;
+        scan(&store, &key, 1024..2048).await;
+        cache.close_and_wait().await;
+    }
+    let regions = region_files(directory.path());
+    assert_eq!(regions.len(), 1, "both blocks enter probation's one region");
+    let mut region = std::fs::read(&regions[0]).unwrap();
+    let first = region.windows(16).position(|window| window == &bytes[0..16]).unwrap();
+    region[first + 100] ^= 0xff;
+    region.truncate(region.len() - 1);
+    std::fs::write(&regions[0], &region).unwrap();
+
+    let cache = open_blocks(directory.path(), 8 << 20, &memory);
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    assert_eq!(scan(&store, &key, 0..2048).await, bytes[0..2048]);
+    assert_eq!(remote.requested()[2..], [1024..2048, 0..2048], "the torn block is fetched again, and the changed one sends the read to the provider");
+    assert_eq!(scan(&store, &key, 0..2048).await, bytes[0..2048]);
+    assert_eq!(remote.requested()[4..], [0..1024], "the changed block was dropped and is fetched again");
+}
+
+#[tokio::test]
+async fn blocks_count_against_capacity_and_a_block_read_again_outlives_a_stream_of_blocks_read_once() {
+    let directory = tempfile::tempdir().unwrap();
+    let maximum = 6 * (64 << 10);
+    let memory = MemoryBudget::new(8 << 20);
+    let cache = open_blocks(directory.path(), maximum, &memory);
+    let remote = Arc::new(ObservedStore::new(false));
+    let key = ObjectKey::new("tables/docs/data/large.arrow").unwrap();
+    let bytes: Vec<u8> = (0..4u64 << 20).map(|offset| (offset / BLOCK) as u8).collect();
+    remote.put(&key, bytes.clone().into()).await.unwrap();
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    scan(&store, &key, 0..10).await;
+    cache.wait_for_writes().await;
+    scan(&store, &key, 0..10).await;
+    for block in 1..2000 {
+        assert_eq!(scan(&store, &key, block * BLOCK..block * BLOCK + 10).await, bytes[(block * BLOCK) as usize..(block * BLOCK + 10) as usize]);
+        if block % 32 == 0 { cache.wait_for_writes().await; }
+    }
+    cache.wait_for_writes().await;
+    let stats = cache.stats();
+    assert!(stats.pinned_bytes + stats.evictable_bytes <= maximum, "{stats:?}");
+    let requests = remote.requested().len();
+    assert_eq!(scan(&store, &key, 0..10).await, bytes[0..10]);
+    assert_eq!(remote.requested().len(), requests, "the block read twice was kept in main");
+    scan(&store, &key, BLOCK..BLOCK + 10).await;
+    assert_eq!(remote.requested().len(), requests + 1, "an early block read once was evicted");
+}
+
+#[tokio::test]
+async fn kept_blocks_hold_at_most_a_sixteenth_of_the_cache_memory_in_metadata_and_reopen_within_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let memory = MemoryBudget::new(64 << 10);
+    let remote = Arc::new(ObservedStore::new(false));
+    let key = ObjectKey::new("tables/docs/data/large.arrow").unwrap();
+    remote.put(&key, vec![7; 64 << 10].into()).await.unwrap();
+    {
+        let cache = open_blocks(directory.path(), 8 << 20, &memory);
+        let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+        for block in 0..64 {
+            scan(&store, &key, block * BLOCK..block * BLOCK + 1).await;
+            cache.wait_for_writes().await;
+        }
+        cache.wait_for_writes().await;
+        assert!(memory.used_bytes() <= memory.limit_bytes() / 16, "{} bytes of metadata", memory.used_bytes());
+        let requests = remote.requested().len();
+        scan(&store, &key, 0..1).await;
+        assert_eq!(remote.requested().len(), requests, "the first blocks are funded");
+        scan(&store, &key, 63 * BLOCK..63 * BLOCK + 1).await;
+        assert_eq!(remote.requested().len(), requests + 1, "a block past the share is read without being kept");
+        cache.close_and_wait().await;
+    }
+    let cache = open_blocks(directory.path(), 8 << 20, &memory);
+    assert!(memory.used_bytes() <= memory.limit_bytes() / 16 + 4096, "{} bytes of metadata", memory.used_bytes());
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    let requests = remote.requested().len();
+    scan(&store, &key, 0..1).await;
+    assert_eq!(remote.requested().len(), requests);
+}
+
+#[tokio::test]
+async fn forgetting_an_object_while_its_block_is_fetched_keeps_no_copy() {
+    let directory = tempfile::tempdir().unwrap();
+    let cache = open_blocks(directory.path(), 8 << 20, &MemoryBudget::new(8 << 20));
+    let remote = Arc::new(ObservedStore::new(true));
+    let (bytes, key) = block_fixture();
+    remote.put(&key, bytes.clone().into()).await.unwrap();
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    assert_eq!(store.head(&key).await.unwrap().size, 4000);
     let mut read = Box::pin(scan(&store, &key, 0..10));
     assert_pending(read.as_mut()).await;
     remote.entered.acquire().await.unwrap().forget();
     store.forget(&key).await.unwrap();
     remote.release.add_permits(1);
     assert_eq!(read.await, bytes[0..10]);
+    cache.wait_for_writes().await;
     assert_eq!(cache.stats().pinned_bytes + cache.stats().evictable_bytes, 0);
     scan(&store, &key, 0..10).await;
-    assert_eq!(remote.reads.load(Ordering::SeqCst), 2);
+    assert_eq!(remote.requested(), [0..1024, 0..1024]);
 }
 
 #[tokio::test]
-async fn a_cached_whole_file_replaces_its_kept_ranges() {
+async fn a_cached_whole_file_serves_the_scans_its_blocks_served() {
     let directory = tempfile::tempdir().unwrap();
-    let cache = DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(8 << 20)).unwrap();
+    let cache = open_blocks(directory.path(), 8 << 20, &MemoryBudget::new(8 << 20));
     let remote = Arc::new(ObservedStore::new(false));
-    let (bytes, key) = range_fixture();
+    let (bytes, key) = block_fixture();
     remote.put(&key, bytes.clone().into()).await.unwrap();
     let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
     scan(&store, &key, 0..10).await;
-    scan(&store, &key, 20..30).await;
     drop(store.local_file(&key).await.unwrap());
-    assert_eq!(cache.stats().evictable_bytes, 4096);
-    assert!(!directory.path().join(".ranges/db/tables/docs/data/file.arrow").exists());
-    assert_eq!(scan(&store, &key, 0..10).await, bytes[0..10]);
+    let requests = remote.requested().len();
+    assert_eq!(scan(&store, &key, 0..4000).await, bytes);
+    assert_eq!(remote.requested().len(), requests);
 }
 
 #[tokio::test]
-async fn reopening_funds_whole_files_before_kept_ranges() {
-    let directory = tempfile::tempdir().unwrap();
-    let remote = Arc::new(ObservedStore::new(false));
-    let (bytes, key) = range_fixture();
-    let whole = ObjectKey::new("tables/docs/data/whole.arrow").unwrap();
-    remote.put(&key, bytes.clone().into()).await.unwrap();
-    remote.put(&whole, Bytes::from_static(b"whole file")).await.unwrap();
-    {
-        let cache = DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(8 << 20)).unwrap();
-        let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
-        for start in (0..2000).step_by(100) { scan(&store, &key, start..start + 100).await; }
-        drop(store.local_file(&whole).await.unwrap());
-        cache.close_and_wait().await;
-    }
-    let memory = MemoryBudget::new(48 << 10);
-    let cache = DiskCache::open(directory.path(), 8 << 20, Arc::clone(&memory)).unwrap();
-    assert_eq!(cache.stats().evictable_bytes, 10 + 200, "the whole file and the two ranges its share funds");
-    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
-    let reads = remote.reads.load(Ordering::SeqCst);
-    assert_eq!(store.get(&whole).await.unwrap().as_ref(), b"whole file");
-    assert_eq!(remote.reads.load(Ordering::SeqCst), reads);
-}
-
-#[tokio::test]
-async fn an_object_with_kept_ranges_answers_its_size_after_reopen_until_it_is_forgotten() {
+async fn an_object_with_kept_blocks_answers_its_size_after_reopen_until_it_is_forgotten() {
     let directory = tempfile::tempdir().unwrap();
     let memory = MemoryBudget::new(8 << 20);
     let remote = Arc::new(ObservedStore::new(false));
-    let (bytes, key) = range_fixture();
+    let (bytes, key) = block_fixture();
     remote.put(&key, bytes.clone().into()).await.unwrap();
     {
-        let cache = DiskCache::open(directory.path(), 8 << 20, Arc::clone(&memory)).unwrap();
+        let cache = open_blocks(directory.path(), 8 << 20, &memory);
         let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
-        assert_eq!(store.head(&key).await.unwrap().size, 4096);
-        assert_eq!(store.head(&key).await.unwrap().size, 4096);
+        assert_eq!(store.head(&key).await.unwrap().size, 4000);
+        assert_eq!(store.head(&key).await.unwrap().size, 4000);
         assert_eq!(remote.heads.load(Ordering::SeqCst), 1);
-        scan(&store, &key, 4086..4096).await;
+        scan(&store, &key, 3990..4000).await;
         cache.close_and_wait().await;
     }
-    let cache = DiskCache::open(directory.path(), 8 << 20, memory).unwrap();
+    let cache = open_blocks(directory.path(), 8 << 20, &memory);
     let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
-    assert_eq!(store.head(&key).await.unwrap().size, 4096);
-    assert_eq!(scan(&store, &key, 4086..4096).await, bytes[4086..4096]);
-    assert_eq!((remote.heads.load(Ordering::SeqCst), remote.reads.load(Ordering::SeqCst)), (1, 1));
+    assert_eq!(store.head(&key).await.unwrap().size, 4000);
+    assert_eq!(scan(&store, &key, 3990..4000).await, bytes[3990..4000]);
+    assert_eq!((remote.heads.load(Ordering::SeqCst), remote.requested().len()), (1, 1));
 
     store.forget(&key).await.unwrap();
-    assert_eq!(cache.stats().pinned_bytes + cache.stats().evictable_bytes, 0);
-    assert_eq!(store.head(&key).await.unwrap().size, 4096);
+    assert_eq!(store.head(&key).await.unwrap().size, 4000);
     assert_eq!(remote.heads.load(Ordering::SeqCst), 2);
 }
 
 #[tokio::test]
-async fn the_kept_range_directory_is_not_a_cache_namespace() {
+async fn the_block_directory_is_not_a_cache_namespace_and_earlier_range_copies_are_removed() {
     let directory = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(directory.path().join(".ranges/db/tables")).unwrap();
+    std::fs::write(directory.path().join(".ranges/db/tables/00000000000000000000-00000000000000000010"), b"0123456789").unwrap();
     let cache = DiskCache::open(directory.path(), 100, MemoryBudget::new(8 << 20)).unwrap();
+    assert!(!directory.path().join(".ranges").exists());
+    assert_eq!(cache.stats().evictable_bytes, 0);
     let remote = Arc::new(MemoryStore::default());
-    assert!(matches!(cache.scope(ObjectKey::new(".ranges").unwrap(), remote.clone()), Err(Error::InvalidKey(_))));
-    assert!(matches!(cache.scope(ObjectKey::new(".ranges/db").unwrap(), remote.clone()), Err(Error::InvalidKey(_))));
-    let key = ObjectKey::new(".ranges/db/file").unwrap();
+    for reserved in [".blocks", ".blocks/db", ".ranges"] {
+        assert!(matches!(cache.scope(ObjectKey::new(reserved).unwrap(), remote.clone()), Err(Error::InvalidKey(_))));
+    }
+    let key = ObjectKey::new(".blocks/tombstones").unwrap();
     assert!(matches!(cache.get(&key, remote.as_ref(), &key).await, Err(Error::InvalidKey(_))));
 }
 
@@ -932,4 +997,49 @@ async fn traffic_counts_disk_misses_network_reads_and_writes_and_pool_misses() {
     assert_eq!(pool.get(&fetched).await.unwrap().as_slice(), b"twelve bytes");
     assert_eq!(pool.get(&fetched).await.unwrap().as_slice(), b"twelve bytes");
     assert_eq!(budget.misses(), 1, "the second read is served from memory");
+}
+
+#[tokio::test]
+async fn a_reopen_with_another_block_size_reads_no_block_of_the_old_size() {
+    let directory = tempfile::tempdir().unwrap();
+    let memory = MemoryBudget::new(8 << 20);
+    let remote = Arc::new(ObservedStore::new(false));
+    let (bytes, key) = block_fixture();
+    remote.put(&key, bytes.clone().into()).await.unwrap();
+    {
+        let cache = open_blocks(directory.path(), 8 << 20, &memory);
+        let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+        scan(&store, &key, 0..4000).await;
+        cache.close_and_wait().await;
+    }
+    let cache = DiskCache::open_with_blocks(directory.path(), 8 << 20, Arc::clone(&memory), 512).unwrap();
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    assert_eq!(scan(&store, &key, 1500..1600).await, bytes[1500..1600]);
+    assert_eq!(remote.requested()[1..], [1024..2048], "the old regions were dropped, not read as blocks of 512 bytes");
+}
+
+#[tokio::test]
+async fn a_torn_tombstone_file_is_cut_back_so_later_tombstones_are_read() {
+    let directory = tempfile::tempdir().unwrap();
+    let memory = MemoryBudget::new(8 << 20);
+    let remote = Arc::new(ObservedStore::new(false));
+    let (bytes, key) = block_fixture();
+    remote.put(&key, bytes.clone().into()).await.unwrap();
+    {
+        let cache = open_blocks(directory.path(), 8 << 20, &memory);
+        let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+        scan(&store, &key, 0..10).await;
+        cache.close_and_wait().await;
+    }
+    std::fs::write(directory.path().join(".blocks/tombstones"), [1, 2, 3]).unwrap();
+    {
+        let cache = open_blocks(directory.path(), 8 << 20, &memory);
+        let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+        store.forget(&key).await.unwrap();
+        cache.close_and_wait().await;
+    }
+    let cache = open_blocks(directory.path(), 8 << 20, &memory);
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    assert_eq!(scan(&store, &key, 0..10).await, bytes[0..10]);
+    assert_eq!(remote.requested().len(), 2, "the forgotten block was not recovered");
 }

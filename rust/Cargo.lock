@@ -6045,6 +6045,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bytes",
+ "crc32fast",
  "fs2",
  "futures",
  "libc",

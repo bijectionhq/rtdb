@@ -41,14 +41,18 @@ Pools sharing a payload budget report its retained encoded bytes and in-flight r
 An evicted payload remains charged until its last lease or slice drops.
 
 A scan maps requested byte ranges on local object files and on existing disk-cache files.
-A cold remote range read can fetch those bytes directly.
-The disk cache keeps a copy of each fetched scan range as its own entry under `.ranges/<cache key>/<start>-<end>`, so a later read inside that range, including after a restart, is served from disk without fetching the whole object.
-Range copies share the cache capacity and recency order with whole files, and their entry metadata, drawn from the node's memory budget, is held to a sixteenth of it.
-A range entry is claimed before its bytes are fetched, so deleting or forgetting the object during the fetch leaves no copy, and afterwards drops every copy.
-Caching the whole object replaces its range copies.
-A metadata read answered by the provider also records the object's size beside its range copies, as an empty `size-<size>` entry, so that a restart can open the object's footer without asking the provider again.
-A restart funds whole files before range copies, and discards a range file whose name does not parse, whose length differs from its range, whose object is cached whole, or that its share cannot fund.
-Whole-object transforms such as authenticated encryption load the object once before reading its selected pages.
+A scan read of an object the disk cache does not hold whole goes through aligned blocks of the object, one MiB by default and at most half a block region, where a region is a sixteenth of the cache capacity within 64 KiB and 64 MiB.
+A cache too small for four regions keeps whole files only.
+The blocks a read lacks are fetched in contiguous runs, one provider request per run, the last block ending with the object; a block another read is fetching is waited for, not fetched twice.
+Fetched blocks serve reads from memory at once, and a single writer appends them afterwards as checksummed records to region files under `.blocks/`, so a cold read never waits for the disk.
+Closing the cache joins that writer; blocks it cannot fund in its write buffer, an eighth of the node's memory budget, are served and not kept.
+The block index, drawn from the node's memory budget and held to a sixteenth of it, records where each kept block is and the object's size, so a restart serves those blocks and the object's size without asking the provider.
+Block regions share the cache capacity with whole files, the older going first, and are evicted a region at a time under S3-FIFO: a block enters a probation queue, unless it is its object's last block, which holds the footer, or returns soon after probation evicted it unread.
+Probation's oldest region goes first while probation holds more than a tenth of the regions; its blocks read again move to the main queue, and main's blocks read again since they were written are written once more rather than dropped.
+A restart reads region headers and record headers, drops a region cut to another block size and a record whose length is not its block's, and stops a region at its first record that does not parse; a block's checksum is checked on each read, and a block that fails it is dropped and the read goes to the provider.
+Deleting or forgetting an object drops its blocks, including any in flight, and appends a synced tombstone so that a restart does not recover records written before it.
+Caching the whole object takes over its scans from its blocks.
+Range copies kept by an earlier version under `.ranges/` are removed on opening.
 A retained mapping keeps any disk-cache lease alive until the last Arrow buffer referencing it is released.
 
 `DiskCache` is a shared monitor for immutable remote files, with per-entry load exclusion and passive leases that prevent eviction during reads.
