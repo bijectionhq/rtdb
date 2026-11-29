@@ -8,6 +8,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import xtdb.arrow.*
 import xtdb.arrow.VectorType.Companion.F64
 import xtdb.arrow.VectorType.Companion.I32
@@ -219,6 +220,57 @@ class AggregateTest {
         )
 
         assertEquals(listOf(null), decimalSum(decimalType, emptyList(), emptyList(), hasZeroRow = true))
+    }
+
+    private fun decimalSumOfCoefficients(values: List<BigInteger?>, groups: List<Int>): List<BigDecimal?> {
+        val decimalType = ArrowType.Decimal(38, 0, 128)
+        return DecimalVector(allocator, "values", true, decimalType).use { valuesVec ->
+            values.forEachIndexed { idx, v -> if (v == null) valuesVec.setNull(idx) else valuesVec.setBigDecimal(idx, BigDecimal(v)) }
+            Vector.fromList(allocator, "group-mapping", I32, groups).use { groupMapping ->
+                val inRel = RelationReader.from(listOf(valuesVec), values.size)
+                Sum("values", "sum", maybe(scalar(decimalType)), false).build(allocator, RelationReader.DUAL).use { agg ->
+                    agg.aggregate(inRel, groupMapping, RowMask.all(inRel.rowCount))
+                    agg.openFinishedVector().use { result ->
+                        (0 until result.valueCount).map { if (result.isNull(it)) null else result.getObject(it) as BigDecimal }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `decimal Sum adds signed coefficients across the 64-bit word`() {
+        val twoTo64 = BigInteger.ONE.shiftLeft(64)
+        val max = BigInteger.ONE.shiftLeft(127) - BigInteger.ONE
+        val min = BigInteger.ONE.shiftLeft(127).negate()
+
+        val groups = listOf(
+            listOf(twoTo64 - BigInteger.ONE, BigInteger.ONE),
+            listOf(twoTo64.negate(), BigInteger.ONE),
+            listOf(BigInteger.valueOf(-1), twoTo64, null, BigInteger.valueOf(-5)),
+            listOf(twoTo64 - BigInteger.ONE, twoTo64 - BigInteger.ONE, twoTo64.negate()),
+            listOf(max - BigInteger.ONE, BigInteger.ONE),
+            listOf(min + BigInteger.ONE, BigInteger.valueOf(-1)),
+            listOf(max, min),
+            listOf(null, null),
+        )
+
+        val values = groups.flatten()
+        val groupMapping = groups.flatMapIndexed { g, vs -> vs.map { g } }
+
+        assertEquals(
+            groups.map { vs -> vs.filterNotNull().takeIf { it.isNotEmpty() }?.reduce(BigInteger::add)?.let { BigDecimal(it) } },
+            decimalSumOfCoefficients(values, groupMapping)
+        )
+    }
+
+    @Test
+    fun `decimal Sum beyond 128 bits raises the BigDecimal route's error`() {
+        val max = BigInteger.ONE.shiftLeft(127) - BigInteger.ONE
+        val min = BigInteger.ONE.shiftLeft(127).negate()
+
+        assertThrows<UnsupportedOperationException> { decimalSumOfCoefficients(listOf(max, BigInteger.ONE), listOf(0, 0)) }
+        assertThrows<UnsupportedOperationException> { decimalSumOfCoefficients(listOf(min, BigInteger.valueOf(-1)), listOf(0, 0)) }
     }
 
     @Test

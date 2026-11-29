@@ -19,6 +19,10 @@ import java.nio.ByteOrder
 private const val DECIMAL_ERROR_KEY = "xtdb.error/decimal-error"
 private val LITTLE_ENDIAN = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN
 
+// `DecimalUtility` stores a 128-bit coefficient as one native-endian two's-complement integer
+private val LOW_WORD = if (LITTLE_ENDIAN) 0 else 1
+private val HIGH_WORD = 1 - LOW_WORD
+
 class DecimalVector private constructor(
     override val al: BufferAllocator,
     override var name: String, override var valueCount: Int,
@@ -79,6 +83,38 @@ class DecimalVector private constructor(
         setBigDecimal(idx, if (isNull(idx)) v else getDecimal(idx).add(v))
     }
 
+    /**
+     * Adds the 128-bit coefficient at [srcIdx] of [src] to the one at [idx], both at the same scale.
+     */
+    private fun addCoefficient128(idx: Int, src: DecimalVector, srcIdx: Int) {
+        ensureCapacity(idx + 1)
+        val srcLow = src.dataBuffer.getLong(srcIdx * 2 + LOW_WORD)
+        val srcHigh = src.dataBuffer.getLong(srcIdx * 2 + HIGH_WORD)
+
+        val low: Long
+        val high: Long
+        if (isNull(idx)) {
+            low = srcLow
+            high = srcHigh
+        } else {
+            val accLow = dataBuffer.getLong(idx * 2 + LOW_WORD)
+            val accHigh = dataBuffer.getLong(idx * 2 + HIGH_WORD)
+            low = accLow + srcLow
+            high = accHigh + srcHigh + (if (low.toULong() < accLow.toULong()) 1L else 0L)
+
+            // the signed sum overflows 128 bits: the BigDecimal route raises its error for a coefficient that does not fit
+            if (((accHigh xor high) and (srcHigh xor high)) < 0) {
+                increment(idx, src.getDecimal(srcIdx))
+                return
+            }
+        }
+
+        dataBuffer[idx * 2 + LOW_WORD] = low
+        dataBuffer[idx * 2 + HIGH_WORD] = high
+        setNotNull(idx)
+        valueCount = maxOf(valueCount, idx + 1)
+    }
+
     override fun getObject0(idx: Int, keyFn: IKeyFn<*>): BigDecimal = getDecimal(idx)
 
     override fun writeObject0(value: Any) {
@@ -135,6 +171,12 @@ class DecimalVector private constructor(
 
     override fun sumInto(outVec: Vector): VectorSummer {
         if (outVec !is DecimalVector) return super.sumInto(outVec)
+
+        if (byteWidth == 16 && outVec.byteWidth == 16 && outVec.scale == scale)
+            return VectorSummer { idx, groupIdx ->
+                if (!isNull(idx))
+                    outVec.addCoefficient128(groupIdx, this, idx)
+            }
 
         return VectorSummer { idx, groupIdx ->
             if (!isNull(idx))
