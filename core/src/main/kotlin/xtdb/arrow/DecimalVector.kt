@@ -6,7 +6,6 @@ import org.apache.arrow.memory.util.ArrowBufPointer
 import org.apache.arrow.vector.types.pojo.ArrowType
 import org.apache.arrow.vector.types.pojo.ArrowType.Decimal
 import xtdb.api.query.IKeyFn
-import xtdb.api.query.IKeyFn.KeyFn.KEBAB_CASE_KEYWORD
 import xtdb.arrow.agg.VectorSummer
 import xtdb.arrow.metadata.MetadataFlavour
 import xtdb.api.error.Unsupported
@@ -22,6 +21,9 @@ private val LITTLE_ENDIAN = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN
 // `DecimalUtility` stores a 128-bit coefficient as one native-endian two's-complement integer
 private val LOW_WORD = if (LITTLE_ENDIAN) 0 else 1
 private val HIGH_WORD = 1 - LOW_WORD
+
+private val EXACT_DOUBLE_POWERS_OF_TEN = DoubleArray(23) { "1e$it".toDouble() }
+private const val MAX_EXACT_DOUBLE_INT = 1L shl 53
 
 class DecimalVector private constructor(
     override val al: BufferAllocator,
@@ -60,7 +62,17 @@ class DecimalVector private constructor(
     fun getDecimal(idx: Int) = dataBuffer.readBigDecimal(idx, scale, byteWidth)
 
     override fun getAsFloat(idx: Int): Float = getDecimal(idx).toFloat()
-    override fun getAsDouble(idx: Int): Double = getDecimal(idx).toDouble()
+    private val exactScaleDivisor = if (byteWidth == 16 && scale in EXACT_DOUBLE_POWERS_OF_TEN.indices) EXACT_DOUBLE_POWERS_OF_TEN[scale] else 0.0
+
+    override fun getAsDouble(idx: Int): Double {
+        if (exactScaleDivisor != 0.0) {
+            val low = dataBuffer.getLong(idx * 2 + LOW_WORD)
+            // a coefficient and divisor both exact as doubles: one correctly-rounded division, as `BigDecimal.doubleValue` gives
+            if (dataBuffer.getLong(idx * 2 + HIGH_WORD) == low shr 63 && low > -MAX_EXACT_DOUBLE_INT && low < MAX_EXACT_DOUBLE_INT)
+                return low.toDouble() / exactScaleDivisor
+        }
+        return getDecimal(idx).toDouble()
+    }
 
     override fun setBigDecimal(idx: Int, v: BigDecimal) {
         ensureCapacity(idx + 1)
@@ -184,10 +196,10 @@ class DecimalVector private constructor(
         }
     }
 
-    override fun hashCode0(idx: Int, hasher: Hasher) = hasher.hash(getObject0(idx, KEBAB_CASE_KEYWORD).toDouble())
+    override fun hashCode0(idx: Int, hasher: Hasher) = hasher.hash(getAsDouble(idx))
 
     override fun openSlice(al: BufferAllocator) =
         DecimalVector(al, name, valueCount, validityBuffer?.openSlice(al), dataBuffer.openSlice(al), decimalType)
 
-    override fun doublesTo(out: DoubleArrayList, sel: IntArray?) = out.addDoubles(valueCount, sel) { if (isNull(it)) 0.0 else getDecimal(it).toDouble() }
+    override fun doublesTo(out: DoubleArrayList, sel: IntArray?) = out.addDoubles(valueCount, sel) { if (isNull(it)) 0.0 else getAsDouble(it) }
 }

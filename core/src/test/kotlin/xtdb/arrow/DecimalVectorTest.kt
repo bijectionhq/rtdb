@@ -191,5 +191,26 @@ class DecimalVectorTest {
         }
     }
 
+    @Test
+    fun `getAsDouble reads as BigDecimal doubleValue across scales and coefficient sizes`() {
+        val twoTo53 = BigInteger.ONE.shiftLeft(53)
+        val coefficients = listOf(
+            BigInteger.ZERO, BigInteger.ONE, BigInteger.valueOf(-1), BigInteger.valueOf(12345), BigInteger.valueOf(-98765),
+            BigInteger.valueOf(1L shl 52) + BigInteger.ONE,
+            twoTo53 - BigInteger.ONE, (twoTo53 - BigInteger.ONE).negate(), twoTo53, twoTo53.negate(),
+            BigInteger.valueOf(Long.MAX_VALUE), BigInteger.valueOf(Long.MIN_VALUE),
+            BigInteger.ONE.shiftLeft(64) + BigInteger.ONE, BigInteger.ONE.shiftLeft(100).negate(),
+        )
 
+        for (scale in listOf(0, 1, 2, 7, 22, 23, 30)) {
+            DecimalVector(allocator, "dec", true, ArrowType.Decimal(38, scale, 128)).use { dec ->
+                coefficients.forEachIndexed { idx, c -> dec.setBigDecimal(idx, BigDecimal(c, scale)) }
+                dec.setNull(coefficients.size)
+
+                coefficients.forEachIndexed { idx, c ->
+                    assertEquals(BigDecimal(c, scale).toDouble(), dec.getAsDouble(idx), "coefficient $c, scale $scale")
+                }
+            }
+        }
+    }
 }
