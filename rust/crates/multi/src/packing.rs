@@ -19,26 +19,13 @@ use rtdb_storage::{Error, ObjectKey, ObjectObservation, ObjectStore, StoredObjec
 use rtdb_types::{PhysicalObjectPublication, PhysicalObjectVersion};
 use serde::{Deserialize, Serialize};
 
-mod extent;
-use extent::entry_fits;
+use rtdb_storage::pack::entry_fits;
+pub(crate) use rtdb_storage::pack::read_pack_index_with;
+pub use rtdb_storage::pack::{PackEntry, PackIndex, encode_pack};
 
 pub const PACK_DIRECTORY: &str = "~packs";
 /// Held-back bytes beyond which a pack is written without waiting for the catalog.
 const MAXIMUM_HELD_BYTES: usize = 64 * 1024 * 1024;
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PackEntry { pub offset: u64, pub length: u64 }
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PackIndex {
-    pub entries: BTreeMap<String, PackEntry>,
-    /// Every pack its writer knew of when writing this one; set on a block's pack.
-    #[serde(default)]
-    pub previous: Vec<String>,
-    /// When the pack was written, in milliseconds since the epoch: by it a fork at a past block tells which releases came after the block.
-    #[serde(default)]
-    pub written_at_ms: Option<i64>,
-}
 
 /// How a store finds its packs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,20 +62,6 @@ fn is_catalog(key: &str) -> bool { key.starts_with("blocks/b") && key.ends_with(
 
 /// Whether `key` is found only in a pack: what a flush holds back, and the catalog it is packed with.
 pub(crate) fn packed(key: &str) -> bool { held_back(key) || is_catalog(key) }
-
-/// Encodes a pack: the objects back to back, the index as JSON, and the index's length as eight big-endian bytes.
-pub fn encode_pack(objects: &BTreeMap<String, Bytes>, previous: Vec<String>, written_at_ms: i64) -> (Bytes, PackIndex) {
-    let mut bytes = BytesMut::new();
-    let mut index = PackIndex { entries: BTreeMap::new(), previous, written_at_ms: Some(written_at_ms) };
-    for (key, object) in objects {
-        index.entries.insert(key.clone(), PackEntry { offset: bytes.len() as u64, length: object.len() as u64 });
-        bytes.extend_from_slice(object);
-    }
-    let encoded = serde_json::to_vec(&index).expect("an index serializes");
-    bytes.extend_from_slice(&encoded);
-    bytes.put_u64(encoded.len() as u64);
-    (bytes.freeze(), index)
-}
 
 pub(crate) async fn reseal_pack(
     name: &ObjectKey,
@@ -145,29 +118,6 @@ async fn read_pack_index(store: &dyn ObjectStore, pack: &ObjectKey, head: Object
     };
     let value = read_pack_index_with(pack, head.value.size, usize::MAX, read).await?;
     Ok(ObjectObservation { value, version: head.version })
-}
-
-pub(crate) async fn read_pack_index_with<F, E>(
-    pack: &ObjectKey, size: u64, maximum_index_bytes: usize, read: impl Fn(Range<u64>) -> F,
-) -> std::result::Result<PackIndex, E>
-where
-    F: std::future::Future<Output = std::result::Result<Bytes, E>>,
-    E: From<Error>,
-{
-    if size < 8 { return Err(Error::Task(format!("{pack} is too short to be a pack")).into()); }
-    let trailer = read(size - 8..size).await?;
-    let trailer = trailer.as_ref().try_into().map_err(|_| Error::Task(format!("{pack} has an incomplete trailer")))?;
-    let length = u64::from_be_bytes(trailer);
-    let payload_end = (size - 8).checked_sub(length).ok_or_else(|| Error::Task(format!("{pack} has a malformed trailer")))?;
-    if length > maximum_index_bytes as u64 {
-        return Err(Error::MessageTooLarge { size: usize::try_from(length).unwrap_or(usize::MAX), maximum: maximum_index_bytes }.into());
-    }
-    let encoded = read(payload_end..size - 8).await?;
-    let index: PackIndex = serde_json::from_slice(&encoded).map_err(|error| Error::Task(format!("{pack} has a malformed index: {error}")))?;
-    if index.entries.values().any(|entry| !entry_fits(entry.offset, entry.length, payload_end)) {
-        return Err(Error::Task(format!("{pack} has an entry outside its payload")).into());
-    }
-    Ok(index)
 }
 
 fn require_same_version(pack: &ObjectKey, expected: Option<&PhysicalObjectVersion>, observed: Option<&PhysicalObjectVersion>) -> rtdb_storage::Result<()> {
