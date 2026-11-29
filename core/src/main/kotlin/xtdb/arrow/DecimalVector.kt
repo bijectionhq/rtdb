@@ -2,6 +2,7 @@ package xtdb.arrow
 
 import com.carrotsearch.hppc.DoubleArrayList
 import org.apache.arrow.memory.BufferAllocator
+import org.apache.arrow.memory.util.ArrowBufPointer
 import org.apache.arrow.vector.types.pojo.ArrowType
 import org.apache.arrow.vector.types.pojo.ArrowType.Decimal
 import xtdb.api.query.IKeyFn
@@ -61,6 +62,15 @@ class DecimalVector private constructor(
         ensureCapacity(idx + 1)
         setNotNull(idx)
         dataBuffer.setBigDecimal(idx, v, byteWidth)
+        valueCount = maxOf(valueCount, idx + 1)
+    }
+
+    internal fun setCoefficient(idx: Int, src: ArrowBufPointer) {
+        require(src.length == byteWidth.toLong()) { "coefficient of ${src.length} bytes into a $byteWidth-byte decimal" }
+        ensureCapacity(idx + 1)
+        setNotNull(idx)
+        dataBuffer.ensureCapacity((idx + 1).toLong() * byteWidth)
+            .setBytes(idx.toLong() * byteWidth, src.buf!!, src.offset, src.length)
         valueCount = maxOf(valueCount, idx + 1)
     }
 

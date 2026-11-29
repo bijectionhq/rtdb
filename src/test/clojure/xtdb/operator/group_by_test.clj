@@ -411,6 +411,31 @@
                                    MIN(tm) AS mn_tm, MAX(tm) AS mx_tm
                             FROM docs"))))
 
+(t/deftest test-decimal-min-max-compare-signed-coefficients-across-pages
+  (doseq [[a-type [lo-pos hi-pos neg-small lo-neg hi-neg zero mid]]
+          [[#xt/type [:decimal 38 2 128]
+            [184467440737095516.15M 184467440737095516.16M -0.01M
+             -184467440737095516.16M -184467440737095516.15M 0.00M 3.50M]]
+           [#xt/type [:decimal 60 0 256]
+            [340282366920938463463374607431768211455M 340282366920938463463374607431768211456M -1M
+             -340282366920938463463374607431768211456M -340282366920938463463374607431768211455M 0M 3M]]]]
+    (let [out-type (types/->nullable-type a-type)]
+      (t/is (= {:res #{{:g 1, :mn neg-small, :mx hi-pos}
+                       {:g 2, :mn lo-neg, :mx zero}
+                       {:g 3}
+                       {:g 4, :mn mid, :mx mid}}
+                :types {'g #xt/type :i64, 'mn out-type, 'mx out-type}}
+               (-> (tu/query-ra [:group-by {:columns '[g {mn (min a {:filter (> f 0)})} {mx (max a {:filter (> f 0)})}]}
+                                 [::tu/pages {'g #xt/type :i64, 'a out-type, 'f #xt/type :i64}
+                                  [[{:g 1, :a hi-pos, :f 1} {:g 2, :a hi-neg, :f 1} {:g 4, :a mid, :f 1}
+                                    {:g 3, :a nil, :f 1} {:g 1, :a lo-pos, :f 1}]
+                                   [{:g 1, :a neg-small, :f 1} {:g 1, :a nil, :f 1} {:g 2, :a lo-neg, :f 1}
+                                    {:g 2, :a zero, :f 1} {:g 4, :a lo-neg, :f 0} {:g 4, :a hi-pos, :f 0}
+                                    {:g 4, :a mid, :f 1} {:g 3, :a nil, :f 1}]]]]
+                                {:with-types? true})
+                   (update :res set)))
+            (pr-str a-type)))))
+
 (t/deftest test-array-agg
   (with-open [gm0 (tu/open-vec "gm0" #xt/type :i32 (map int [0 1 0]))
               gm1 (tu/open-vec "gm1" #xt/type :i32 (map int [1 2 0]))

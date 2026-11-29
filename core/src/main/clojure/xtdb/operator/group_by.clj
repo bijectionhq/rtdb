@@ -22,7 +22,7 @@
            (org.apache.arrow.vector.types.pojo ArrowType$Date ArrowType$Decimal ArrowType$Duration ArrowType$FixedSizeBinary ArrowType$Time ArrowType$Timestamp)
            (xtdb.api ICursor)
            (xtdb.arrow ArrowTypes IntVector MonoVector RelationReader RowMask RowMask$Builder RowValueReader Vector VectorReader VectorType VectorWriter)
-           (xtdb.arrow.agg AggregateSpec AggregateSpec$Factory Average Count GroupMapper GroupMapper$Mapper GroupMapper$Null RowCount StdDevPop StdDevSamp Sum VarWidthMinMax VariancePop VarianceSamp)
+           (xtdb.arrow.agg AggregateSpec AggregateSpec$Factory Average Count DecimalMinMax GroupMapper GroupMapper$Mapper GroupMapper$Null RowCount StdDevPop StdDevSamp Sum VarWidthMinMax VariancePop VarianceSamp)
            (xtdb.arrow.extensions KeywordType UuidType)
            (xtdb.expression.map IndexHasher RelationMapBuilder)
            xtdb.operator.SelectionSpec
@@ -205,6 +205,17 @@
                                       (pr-str to-col-type))
                               {:unsupported-type to-col-type})))))
 
+(defn- exact-decimal-type
+  "the Decimal that is `from-type`'s only non-null leg, if any"
+  ^ArrowType$Decimal [^VectorType from-type, ^VectorType to-type]
+  (let [arrow-type (.getArrowType to-type)]
+    (when (and (instance? ArrowType$Decimal arrow-type)
+               (every? (fn [^VectorType leg]
+                         (let [leg-arrow-type (.getArrowType leg)]
+                           (or (= arrow-type leg-arrow-type) (= ArrowTypes/NULL_TYPE leg-arrow-type))))
+                       (.getLegs from-type)))
+      arrow-type)))
+
 (defn- min-max-factory
   "compare-kw: update the accumulated value if `(compare-kw el acc)`"
   [compare-kw {:keys [from-name from-type to-name zero-row?] :as agg-opts}]
@@ -217,12 +228,18 @@
                                           {:from-type from-type})))]
     (assert-supported-min-max-type to-type)
 
-    (let [to-col-type-head (types/col-type-head (types/vec-type->col-type to-type))]
-      (if (contains? var-width-comparable-types to-col-type-head)
+    (let [to-col-type-head (types/col-type-head (types/vec-type->col-type to-type))
+          decimal-type (exact-decimal-type from-type to-type)]
+      (cond
+        decimal-type
+        (DecimalMinMax. (str from-name) (str to-name) decimal-type zero-row? (= compare-kw :<))
+
+        (contains? var-width-comparable-types to-col-type-head)
         (VarWidthMinMax. (str from-name) (str to-name)
                          (types/->nullable-type to-type) zero-row?
                          (= compare-kw :<))
 
+        :else
         (reducing-agg-factory (into agg-opts
                                     {:to-type to-type
                                      :val-expr {:op :call, :f :cast, :target-type to-type

@@ -11,9 +11,12 @@ import org.junit.jupiter.api.Test
 import xtdb.arrow.*
 import xtdb.arrow.VectorType.Companion.F64
 import xtdb.arrow.VectorType.Companion.I32
+import xtdb.arrow.VectorType.Companion.UTF8
+import xtdb.arrow.VectorType.Companion.fromLegs
 import xtdb.arrow.VectorType.Companion.maybe
 import xtdb.arrow.VectorType.Companion.scalar
 import java.math.BigDecimal
+import java.math.BigInteger
 import kotlin.use
 
 class AggregateTest {
@@ -245,5 +248,60 @@ class AggregateTest {
                 }
             }
         }
+    }
+
+    private fun decimalMinMax(
+        decimalType: ArrowType.Decimal, values: List<BigDecimal?>, groups: List<Int>, mask: RowMask, isMin: Boolean,
+        valuesType: VectorType = maybe(scalar(decimalType)),
+    ): List<Any?> =
+        Vector.fromList(allocator, "values", valuesType, values).use { valuesVec ->
+            Vector.fromList(allocator, "group-mapping", I32, groups).use { groupMapping ->
+                val inRel = RelationReader.from(listOf(valuesVec), values.size)
+                DecimalMinMax("values", "out", decimalType, false, isMin).build(allocator, RelationReader.DUAL).use { agg ->
+                    agg.aggregate(inRel, groupMapping, mask)
+                    agg.openFinishedVector().use { result ->
+                        assertEquals(maybe(scalar(decimalType)), result.type)
+                        result.asList
+                    }
+                }
+            }
+        }
+
+    @Test
+    fun `DecimalMinMax picks the signed extreme coefficient per group across words`() {
+        for ((decimalType, scale) in listOf(ArrowType.Decimal(38, 2, 128) to 2, ArrowType.Decimal(76, 0, 256) to 0)) {
+            fun dec(unscaled: String) = BigDecimal(BigInteger(unscaled), scale)
+
+            val twoTo64 = "18446744073709551616"
+            val twoTo64Less1 = "18446744073709551615"
+            val values = listOf(
+                dec(twoTo64Less1), dec(twoTo64), dec("-1"), null,
+                dec("-$twoTo64"), dec("-$twoTo64Less1"), dec("0"),
+                null, null,
+                dec("-999"), dec("350"), dec("999"), dec("350"),
+            )
+            val groups = listOf(0, 0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 3, 3)
+            val mask = RowMask.Builder(values.size).apply { (0 until 9).forEach(this::add); add(10); add(12) }.build()
+
+            assertEquals(
+                listOf(dec("-1"), dec("-$twoTo64"), null, dec("350")),
+                decimalMinMax(decimalType, values, groups, mask, isMin = true), "min $decimalType"
+            )
+            assertEquals(
+                listOf(dec(twoTo64), dec("0"), null, dec("350")),
+                decimalMinMax(decimalType, values, groups, mask, isMin = false), "max $decimalType"
+            )
+        }
+    }
+
+    @Test
+    fun `DecimalMinMax compares a union reader through its values`() {
+        val decimalType = ArrowType.Decimal(10, 2, 128)
+        val values = listOf(BigDecimal("3.50"), BigDecimal("-1.25"), BigDecimal("7.10"))
+
+        assertEquals(
+            listOf(BigDecimal("-1.25")),
+            decimalMinMax(decimalType, values, listOf(0, 0, 0), RowMask.all(3), isMin = true, valuesType = fromLegs(scalar(decimalType), UTF8))
+        )
     }
 }
