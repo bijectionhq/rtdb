@@ -7312,7 +7312,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn multi_field_record_division_keeps_row_path_nulls_and_errors() {
+    async fn multi_field_record_division_keeps_mixed_nulls_columnar_and_row_path_errors() {
         use rtdb_types::StructFields;
 
         let memory = MemoryBudget::new(1 << 20);
@@ -7327,7 +7327,11 @@ mod tests {
         let mut cursor = record_projection_cursor(batch(vec![Some(2), None]), schema.clone(), vec![expression.clone()], &memory);
         cursor.scalar_fallbacks = Some(0);
         let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(1), "A mixed null child keeps the row packer's layouts");
+        assert_eq!(cursor.scalar_fallbacks, Some(0));
+        let Column::Arrow { array, .. } = &page.columns[0] else { panic!("Expected an Arrow record"); };
+        let record = array.as_any().downcast_ref::<StructArray>().unwrap();
+        let avg_child = record.column_by_name("avg").unwrap().as_any().downcast_ref::<Int64Array>().unwrap();
+        assert_eq!(avg_child.iter().collect::<Vec<_>>(), [Some(5), None]);
         for (row, (avg, host)) in [(Value::I64(5), "a"), (Value::Null, "b")].into_iter().enumerate() {
             assert_eq!(page.columns[0].value(row).unwrap(), Value::Struct(StructFields::from([
                 ("avg".into(), avg), ("host".into(), Value::Utf8(host.into())),
@@ -9395,10 +9399,6 @@ pub(crate) mod projection {
         expr: &Expr, schema: &Schema, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
         let Some(column) = super::functions::column(expr, schema, batch, parameters, memory).ok().flatten() else { return Ok(None); };
-        // The row packer gives present and null children separate record layouts, so a mixed child stays with it.
-        let Column::Arrow { array, .. } = &column else { return Ok(None); };
-        let nulls = array.logical_null_count();
-        if nulls != 0 && nulls != batch.len { return Ok(None); }
         let owner = memory.reserve(super::owned_projection_bytes(&column)?)?;
         Ok(Some((column, owner)))
     }
