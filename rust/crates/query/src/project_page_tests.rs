@@ -513,6 +513,49 @@ async fn a_conjunct_no_row_reaches_is_still_prepared_as_the_conjunction_is() {
     assert_eq!(staged.expect_err("so do the stages").code, expected.code);
 }
 
+async fn sql_rows(execution: &Execution, query: &crate::PreparedQuery) -> Vec<Vec<Value>> {
+    let mut cursor = query.execute(Arc::clone(&execution.context), vec![]).await.unwrap();
+    let mut rows = Vec::new();
+    while let Some(batch) = cursor.next_batch().await.unwrap() {
+        let batch = batch.batch();
+        for row in 0..batch.num_rows() {
+            rows.push(batch.schema().fields().iter().zip(batch.columns())
+                .map(|(field, array)| rtdb_columnar::read_value(field, array.as_ref(), row).unwrap()).collect());
+        }
+    }
+    rows
+}
+
+#[tokio::test]
+async fn sql_negative_numeric_literals_reach_the_kernels_that_take_literals_and_answer_as_their_negations() {
+    fn bindings(relation: &rtdb_plan::Relation, filters: &mut Vec<bool>, calls: &mut Vec<(String, bool)>) {
+        match relation.node() {
+            RelationNode::Filter { input, predicate } => filters.push(crate::columnar::functions::Predicate::bind(predicate, input.schema()).is_some()),
+            RelationNode::Project { input, expressions } | RelationNode::Extend { input, expressions } => for named in expressions {
+                if let Expr::Call { name, .. } = &named.expr {
+                    calls.push((name.to_ascii_lowercase(), crate::columnar::functions::Projection::bind(&named.expr, input.schema()).is_some()));
+                }
+            },
+            _ => {}
+        }
+        for child in relation.children() { bindings(child, filters, calls); }
+    }
+    let execution = execution();
+    let prepare = |sql: &str| crate::PreparedQuery::from_prepared(
+        rtdb_sql::prepare(sql, &execution.context.catalog, &rtdb_sql::PrepareOptions::default()).unwrap(), &execution.context.memory).unwrap();
+    let rows = "(VALUES (1.5, 1234), (-1.0, 7), (2.5, -5), (149.0, -4)) AS t(f, x)";
+    let literal = prepare(&format!("SELECT NULLIF(f, -1), ROUND(f, -2) FROM {rows} WHERE x > -5"));
+    let computed = prepare(&format!("SELECT NULLIF(f, 0 - 1), ROUND(f, 0 - 2) FROM {rows} WHERE x > 0 - 5"));
+    let (mut filters, mut calls) = (Vec::new(), Vec::new());
+    bindings(literal.relation(), &mut filters, &mut calls);
+    assert_eq!(filters, [true]);
+    calls.sort();
+    assert_eq!(calls, [("nullif".to_owned(), true), ("round".to_owned(), true)]);
+    let expected = sql_rows(&execution, &computed).await;
+    assert_eq!(expected.len(), 3);
+    assert_eq!(sql_rows(&execution, &literal).await, expected);
+}
+
 #[tokio::test]
 async fn arrow_wave4_selected_boolean_projection_and_filter_match_scalar_evaluation() {
     use crate::columnar::{BatchCursor, BatchExpressions, Column, ColumnBatch, SelectedColumn};

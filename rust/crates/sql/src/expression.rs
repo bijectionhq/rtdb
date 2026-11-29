@@ -124,7 +124,7 @@ impl Context<'_> {
             ast::Expr::UnaryOp { op: ast::UnaryOperator::Minus, expr } if matches!(expr.as_ref(), ast::Expr::Value(value) if matches!(&value.value, ast::Value::Number(value, _) if value == "9223372036854775808")) => Expr::Literal(Value::I64(i64::MIN)),
             ast::Expr::UnaryOp { op, expr } => {
                 let expr = self.expr_bound(expr, input, replacements)?;
-                match op { ast::UnaryOperator::Plus => expr, ast::UnaryOperator::Minus => Expr::unary(UnaryOp::Negate, expr), ast::UnaryOperator::Not => Expr::unary(UnaryOp::Not, expr), ast::UnaryOperator::BitwiseNot => Expr::unary(UnaryOp::BitNot, expr), _ => return Err(grammar_rejected(format!("Unary operator {op}"))) }
+                match op { ast::UnaryOperator::Plus => expr, ast::UnaryOperator::Minus => negated(expr), ast::UnaryOperator::Not => Expr::unary(UnaryOp::Not, expr), ast::UnaryOperator::BitwiseNot => Expr::unary(UnaryOp::BitNot, expr), _ => return Err(grammar_rejected(format!("Unary operator {op}"))) }
             }
             ast::Expr::BinaryOp { left, op, right } => {
                 if let Some(access) = crate::json_access::JsonAccess::operator(op) {
@@ -632,6 +632,16 @@ pub(crate) fn call(name: String, args: Vec<Expr>) -> Result<Expr> {
     rtdb_plan::call_analyzer(&name, &args)?;
     let return_type = rtdb_plan::function_type_with_args(&name, &args)?;
     Ok(Expr::Call { name, args, return_type })
+}
+
+/// A numeric literal's negation is the negative literal, which evaluates as the negation does; one that overflows stays
+/// a negation, to raise as it is evaluated.
+fn negated(expr: Expr) -> Expr {
+    match expr {
+        Expr::Literal(Value::I64(value)) if value != i64::MIN => Expr::Literal(Value::I64(-value)),
+        Expr::Literal(Value::F64(value)) => Expr::Literal(Value::F64(-value)),
+        expr => Expr::unary(UnaryOp::Negate, expr),
+    }
 }
 
 fn field_access(expr: Expr, name: String) -> Expr {
