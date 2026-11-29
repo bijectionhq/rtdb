@@ -177,6 +177,7 @@ impl ObjectStore for CachedStore {
     }
     fn supports_scan_ranges(&self, key: &ObjectKey) -> bool { self.remote.supports_scan_ranges(key) }
     fn supports_observed_scan_ranges(&self, key: &ObjectKey) -> bool { self.remote.supports_observed_scan_ranges(key) }
+    fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool { self.cache.keeping.is_some() && self.remote.supports_scan_ranges(key) }
     async fn get_reserved_scan_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
         self.read(key, range, reservation).await
     }

@@ -9,6 +9,8 @@
 -- Native compaction reserves the temporary buffers for each authenticated input range or for a whole-object input before downloading it.
 -- Native compaction spools to the filesystem by default.
 -- With an explicit temporary byte limit, each input pair's admitted lengths count against the job's cumulative temporary input allowance before reading it.
+-- An input too large to retain, from a store that keeps its scan ranges on the node (the disk cache), is read in aligned windows through that store instead of being downloaded.
+-- It writes no temporary file, so its length does not count against the temporary input allowance, and the job holds one window's reservation while it is open.
 -- An input object already on the node's disk is read in place.
 -- The open file keeps the object's contents readable through a concurrent deletion for the rest of the job.
 -- Small uncompressed metadata can be decoded from its original reserved object bytes.

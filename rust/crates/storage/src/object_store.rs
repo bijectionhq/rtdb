@@ -380,6 +380,9 @@ pub trait ObjectStore: Send + Sync {
     fn supports_scan_ranges(&self, _key: &ObjectKey) -> bool { true }
     /// Whether a codec can read bounded, format-aligned ranges through `observe_range`.
     fn supports_observed_scan_ranges(&self, key: &ObjectKey) -> bool { self.supports_scan_ranges(key) }
+    /// Whether this node keeps the scan ranges it reads of `key`, so that reading one again needs no provider request.
+    /// A reader of such an object can read it in windows rather than spilling it to a file of its own.
+    fn keeps_scan_ranges(&self, _key: &ObjectKey) -> bool { false }
     /// Retains the allocation charge during the read and with the returned bytes.
     /// Implementations that offload work beyond this future must move the reservation into that work.
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {

@@ -302,10 +302,11 @@ fn if_memory_available<T>(result: Result<T>) -> Result<Option<T>> {
 }
 
 async fn open_metadata(
-    store: &dyn ObjectStore, key: &ObjectKey, path: &Path, size: u64,
+    shared: &Arc<dyn ObjectStore>, key: &ObjectKey, path: &Path, size: u64,
     memory: &Arc<MemoryBudget>, retained_memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
 ) -> Result<InputMetadata> {
     if cancellation.is_cancelled() { return Err(crate::closed()); }
+    let store = shared.as_ref();
     let ranges = store.supports_scan_ranges(key);
     let (mut file, inspected) = if let Ok(count) = usize::try_from(size)
         && count > 0 && count <= retained_memory.limit_bytes()
@@ -329,6 +330,12 @@ async fn open_metadata(
         let mut file = create_file(path)?;
         file.write_all(bytes.as_slice()).map_err(crate::invalid)?;
         (file, inspected)
+    } else if store.keeps_scan_ranges(key) {
+        let mut ranged = RangedInput::new(shared, key, size, memory, cancellation)?;
+        let layout = inspect_file_reserved(&mut ranged, |bytes| memory.reserve(bytes))?;
+        let reservation = memory.reserve(layout.full_allocation_bound()?)?;
+        let file = ArrowFile::from_inspected_reader(ranged, None, layout)?;
+        return Ok(InputMetadata { file: MetadataFile::read_file(file)?, _reservation: reservation });
     } else {
         (download_sized(store, memory, key, path, size, cancellation).await?, None)
     };
@@ -369,6 +376,74 @@ pub(crate) enum PrimaryData {
     File(File),
     Local(LocalFile),
     Retained { bytes: Bytes, spill: PathBuf },
+    Ranged(RangedInput),
+}
+
+/// The bytes a ranged input reads in one request, matching the disk cache's default extent.
+const INPUT_WINDOW_BYTES: u64 = 1024 * 1024;
+
+/// An object read in aligned windows from a store that keeps its scan ranges, so that the store's cache is the input's spill.
+/// One window's charge is held for the reader's life and reused by every window, so a read never fails for memory.
+/// Windows are fetched synchronously, which compaction affords because the driver runs each job on a blocking thread.
+pub(crate) struct RangedInput {
+    store: Arc<dyn ObjectStore>,
+    key: ObjectKey,
+    size: u64,
+    position: u64,
+    window: Option<(u64, RetainedBytes)>,
+    retained: Arc<MemoryReservation>,
+    scratch: Option<Arc<MemoryReservation>>,
+    cancellation: CancellationToken,
+}
+
+impl RangedInput {
+    fn new(store: &Arc<dyn ObjectStore>, key: &ObjectKey, size: u64, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Self> {
+        let window = usize::try_from(size.min(INPUT_WINDOW_BYTES)).map_err(crate::invalid)?;
+        let allocation = store.scan_range_allocation(key, window)?;
+        let retained = memory.reserve(allocation.retained_bytes.max(window))?;
+        let scratch = (allocation.scratch_bytes > 0).then(|| memory.reserve(allocation.scratch_bytes)).transpose()?;
+        Ok(Self { store: Arc::clone(store), key: key.clone(), size, position: 0, window: None, retained, scratch, cancellation: cancellation.clone() })
+    }
+
+    fn fetch(&self, start: u64) -> std::io::Result<RetainedBytes> {
+        let count = (self.size - start).min(INPUT_WINDOW_BYTES) as usize;
+        let reservation = ReadReservation::funded(count, Arc::clone(&self.retained), self.scratch.clone());
+        futures::executor::block_on(read_input_bytes(self.store.as_ref(), &self.key, start, true, reservation, &self.cancellation))
+            .map_err(|error| std::io::Error::other(error.to_string()))
+    }
+}
+
+impl Read for RangedInput {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        if out.is_empty() || self.position >= self.size { return Ok(0); }
+        let start = self.position / INPUT_WINDOW_BYTES * INPUT_WINDOW_BYTES;
+        if self.window.as_ref().is_none_or(|(at, _)| *at != start) {
+            self.window = None;
+            self.window = Some((start, self.fetch(start)?));
+        }
+        let Some((at, bytes)) = &self.window else { unreachable!("the window was fetched above") };
+        let offset = (self.position - at) as usize;
+        let count = out.len().min(bytes.len() - offset);
+        out[..count].copy_from_slice(&bytes.as_slice()[offset..offset + count]);
+        self.position += count as u64;
+        Ok(count)
+    }
+}
+
+impl Seek for RangedInput {
+    fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
+        self.position = match position {
+            SeekFrom::Start(offset) => Some(offset),
+            SeekFrom::End(offset) => self.size.checked_add_signed(offset),
+            SeekFrom::Current(offset) => self.position.checked_add_signed(offset),
+        }.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "Seek outside a ranged input"))?;
+        Ok(self.position)
+    }
+}
+
+/// Whether reading `key` of `size` bytes may write a temporary file: always, unless `store` keeps its scan ranges and the input is too large to retain.
+fn spills_input(store: &dyn ObjectStore, key: &ObjectKey, size: u64, retained: &Arc<MemoryBudget>) -> bool {
+    !store.keeps_scan_ranges(key) || size <= retained.limit_bytes() as u64
 }
 
 pub(crate) fn primary_data_budget(memory: &Arc<MemoryBudget>) -> Arc<MemoryBudget> {
@@ -381,6 +456,24 @@ impl PrimaryData {
         store: &dyn ObjectStore, key: &ObjectKey, spill: PathBuf, size: u64,
         memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     ) -> Result<Self> {
+        if let Some(input) = Self::retained(store, key, &spill, size, memory, retained, cancellation).await? { return Ok(input); }
+        Ok(Self::File(download_sized(store, memory, key, &spill, size, cancellation).await?))
+    }
+
+    /// Like `stored`, but an input too large to retain is read in windows where `store` keeps its scan ranges, rather than downloaded to `spill`.
+    pub(crate) async fn cached(
+        store: &Arc<dyn ObjectStore>, key: &ObjectKey, spill: PathBuf, size: u64,
+        memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken,
+    ) -> Result<Self> {
+        if let Some(input) = Self::retained(store.as_ref(), key, &spill, size, memory, retained, cancellation).await? { return Ok(input); }
+        if store.keeps_scan_ranges(key) { return Ok(Self::Ranged(RangedInput::new(store, key, size, memory, cancellation)?)); }
+        Ok(Self::File(download_sized(store.as_ref(), memory, key, &spill, size, cancellation).await?))
+    }
+
+    async fn retained(
+        store: &dyn ObjectStore, key: &ObjectKey, spill: &Path, size: u64,
+        memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken,
+    ) -> Result<Option<Self>> {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         if let Ok(count) = usize::try_from(size)
             && count > 0 && count <= retained.limit_bytes()
@@ -388,10 +481,10 @@ impl PrimaryData {
             let ranges = store.supports_scan_ranges(key);
             if let Some(reservation) = try_reserve_input_read(store, key, count, ranges, retained, memory)? {
                 let bytes = read_input_bytes(store, key, 0, ranges, reservation, cancellation).await?;
-                return Ok(Self::Retained { bytes: Bytes::from_owner(InputBytes(bytes)), spill });
+                return Ok(Some(Self::Retained { bytes: Bytes::from_owner(InputBytes(bytes)), spill: spill.to_owned() }));
             }
         }
-        Ok(Self::File(download_sized(store, memory, key, &spill, size, cancellation).await?))
+        Ok(None)
     }
 
     /// A retained read may replay its consumer, so that consumer owns all partial work.
@@ -404,6 +497,10 @@ impl PrimaryData {
             Self::File(file) => file,
             Self::Local(local) => {
                 let (reader, opening) = open_input(local.into_reader(), memory)?;
+                return consume(PrimaryReader { reader, _opening: opening });
+            }
+            Self::Ranged(ranged) => {
+                let (reader, opening) = open_input(ranged, memory)?;
                 return consume(PrimaryReader { reader, _opening: opening });
             }
             Self::Retained { bytes, spill } => {
@@ -643,7 +740,9 @@ impl SegmentCompactor {
             let data_size = if data_local.is_some() { 0 } else { self.store.head(&data_key).await.map_err(crate::invalid)?.size };
             let metadata_size = if metadata_local.is_some() { 0 } else { self.store.head(&meta_key).await.map_err(crate::invalid)?.size };
             if self.config.temporary_byte_limit != u64::MAX {
-                input_bytes = input_bytes.checked_add(data_size).and_then(|bytes| bytes.checked_add(metadata_size))
+                let spilled = |key: &ObjectKey, size: u64, retained: &Arc<MemoryBudget>| if spills_input(self.store.as_ref(), key, size, retained) { size } else { 0 };
+                input_bytes = input_bytes.checked_add(spilled(&data_key, data_size, retained_data))
+                    .and_then(|bytes| bytes.checked_add(spilled(&meta_key, metadata_size, retained_metadata)))
                     .ok_or_else(|| crate::invalid("Input file size overflow"))?;
                 if input_bytes > self.config.temporary_byte_limit {
                     return Err(crate::invalid("Compaction temporary disk budget exceeded"));
@@ -651,12 +750,12 @@ impl SegmentCompactor {
             }
             let data = match data_local {
                 Some(local) => PrimaryData::Local(local),
-                None => PrimaryData::stored(self.store.as_ref(), &data_key, directory.join(format!("input-{index}.arrow")),
+                None => PrimaryData::cached(&self.store, &data_key, directory.join(format!("input-{index}.arrow")),
                     data_size, &self.memory, retained_data, cancellation).await?,
             };
             metadata.push(match metadata_local {
                 Some(local) => open_local_metadata(local, &self.memory)?,
-                None => open_metadata(self.store.as_ref(), &meta_key, &directory.join(format!("meta-{index}.arrow")),
+                None => open_metadata(&self.store, &meta_key, &directory.join(format!("meta-{index}.arrow")),
                     metadata_size, &self.memory, retained_metadata, cancellation).await?,
             });
             let data = data.read(&self.memory, cancellation, Ok)?;
@@ -1047,6 +1146,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_input_too_large_to_retain_is_read_through_a_store_that_keeps_its_scan_ranges_without_a_spill() -> Result<()> {
+        let fields = StructFields::from([("value".into(), LogicalType::Scalar(ScalarType::Utf8))]);
+        let event = StoredEvent {
+            position: None, origin: None, commit_position: 0, iid: Iid([1; 16]), entity_key: None,
+            system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(StructFields::from([("value".into(), Value::Utf8("x".repeat(3 << 20)))])),
+        };
+        let page = build_event_batch(&[event], Some(fields), None)?;
+        let bytes = Bytes::from(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page))?);
+        let key = ObjectKey::new("data.arrow")?;
+        let remote = Arc::new(rtdb_storage::MemoryStore::default());
+        remote.put(&key, bytes.clone()).await.unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let cache = rtdb_storage::disk_cache::DiskCache::open(directory.path().join("cache"), 64 << 20, MemoryBudget::new(64 << 20)).unwrap();
+        let store = cache.scope(ObjectKey::new("db")?, remote).unwrap();
+        assert!(store.keeps_scan_ranges(&key));
+        let memory = MemoryBudget::new(64 << 20);
+        let retained = primary_data_budget(&memory);
+        let cancellation = CancellationToken::new();
+        let spill = directory.path().join("input.arrow");
+
+        let data = PrimaryData::cached(&store, &key, spill.clone(), bytes.len() as u64, &memory, &retained, &cancellation).await?;
+        assert!(matches!(data, PrimaryData::Ranged(_)));
+        let batch = data.read(&memory, &cancellation, |mut input| read_page(&mut input.reader, 0, &memory))?;
+        assert!(!spill.exists());
+        let mut expected = ArrowFile::open(Arc::from(bytes.as_ref()), None)?;
+        assert_eq!(batch.batch(), &expected.read_page(0)?);
+        drop(batch);
+        assert_eq!(memory.used_bytes(), 0);
+
+        assert!(matches!(PrimaryData::cached(&store, &key, spill.clone(), bytes.len() as u64, &memory, &memory.scope_with_limit(bytes.len()), &cancellation).await?,
+            PrimaryData::Retained { .. }), "an input that fits the retained budget is still retained");
+        cache.close_and_wait().await;
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn compaction_metadata_retains_original_bytes_up_to_the_job_limit() -> Result<()> {
         use rtdb_format::metadata::{LeafColumns, MetadataNode};
 
@@ -1054,8 +1190,9 @@ mod tests {
             data_page_index: 3,
             columns: LeafColumns::new(Vec::new()),
         }], false)?;
-        let store = WholeInput(Bytes::from(metadata.write()?));
-        let size = store.0.len();
+        let bytes = Bytes::from(metadata.write()?);
+        let size = bytes.len();
+        let store: Arc<dyn ObjectStore> = Arc::new(WholeInput(bytes.clone()));
         let key = ObjectKey::new("metadata.arrow")?;
         let directory = tempfile::tempdir().unwrap();
         let memory = MemoryBudget::new(8 << 20);
@@ -1068,7 +1205,7 @@ mod tests {
         assert_eq!(retained.used_bytes(), size);
 
         let second = open_metadata(&store, &key, &second_path, size as u64, &memory, &retained, &cancellation).await?;
-        assert_eq!(std::fs::read(second_path).map_err(crate::invalid)?.as_slice(), store.0.as_ref());
+        assert_eq!(std::fs::read(second_path).map_err(crate::invalid)?.as_slice(), bytes.as_ref());
         assert_eq!(retained.used_bytes(), size);
 
         let inputs = [first, second];

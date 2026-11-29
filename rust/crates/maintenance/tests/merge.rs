@@ -121,6 +121,72 @@ async fn receipt_compaction_removes_an_older_payload_and_keeps_its_surviving_pee
 }
 
 #[tokio::test]
+async fn compaction_reads_an_input_larger_than_its_temporary_disk_budget_through_the_disk_cache() {
+    let remote = Arc::new(MemoryStore::default());
+    let table = TableRef::new("xt", "bounded_retry_receipts");
+    let tables = TableCatalog::default().with_seeded_table(table.clone(), ["value".into()]).unwrap();
+    let slug = tables.entry(&table).unwrap().slug.clone();
+    let old = TrieKey::new(1, None, Vec::new(), BlockIndex(0)).unwrap();
+    let input = TrieKey::l0(BlockIndex(1)).unwrap();
+    let put = |iid, value: String| StoredEvent { position: None,
+        origin: None, commit_position: 0, entity_key: None,
+        iid, system_from: Timestamp(10), valid_time: Interval::from_micros(10, 20).unwrap(),
+        operation: StoredOperation::Put(StructFields::from([("value".into(), Value::Utf8(value))])),
+        recency: None,
+    };
+    let expired = put(Iid([1; 16]), "x".repeat(3 << 20));
+    let retained = put(Iid([2; 16]), "kept".into());
+    let erase = StoredEvent { position: None,
+        system_from: Timestamp(20), valid_time: Interval::ALL, operation: StoredOperation::Erase,
+        ..expired.clone()
+    };
+    let fields = StructFields::from([("value".into(), LogicalType::Scalar(ScalarType::Utf8))]);
+    let mut catalog = TrieCatalog::new(1).unwrap();
+    let mut input_bytes = 0;
+    for (key, events) in [(old.clone(), vec![expired, retained.clone()]), (input.clone(), vec![erase])] {
+        let data = build_event_batch(&events, Some(fields.clone()), None).unwrap();
+        let mut metadata = MetadataBuilder::new(false, true);
+        metadata.write_leaf(&data).unwrap();
+        let (metadata, _) = metadata.finish().unwrap();
+        let bytes = write_file(&data.schema(), &[data]).unwrap();
+        let size = bytes.len() as i64;
+        input_bytes = input_bytes.max(bytes.len() as u64);
+        remote.put(&ObjectKey::new(slug.data_key(&key)).unwrap(), bytes.into()).await.unwrap();
+        remote.put(&ObjectKey::new(slug.metadata_key(&key)).unwrap(), metadata.write().unwrap().into()).await.unwrap();
+        let trie = rtdb_index::CatalogTrie::notification(key, size, None).unwrap();
+        catalog = catalog.with_tries(table.clone(), [trie], Timestamp(20)).unwrap();
+    }
+    let jobs = rtdb_maintenance::available_jobs(&catalog).unwrap();
+    let [job] = jobs.as_slice() else { panic!("expected one receipt compaction"); };
+    let compact = |store: Arc<dyn ObjectStore>, temporary_byte_limit: u64| {
+        let (catalog, tables, job) = (catalog.clone(), tables.clone(), job.clone());
+        async move {
+            let temporary = tempfile::tempdir().unwrap();
+            let state = Arc::new(PartitionState::new(PartitionValue::loaded(catalog, tables, TrieConfig::default()).unwrap()));
+            let executor = SegmentCompactor::new(Arc::clone(&store), state, MemoryBudget::new(64 * 1024 * 1024),
+                StorageVersion(6), StorageEpoch(0), MergeConfig { temporary_directory: temporary.path().into(), temporary_byte_limit, ..Default::default() }).unwrap();
+            let notice = executor.execute(&job, &CancellationToken::new()).await;
+            assert_eq!(std::fs::read_dir(temporary.path()).unwrap().count(), 0, "the job's directory is gone");
+            notice.map(|notice| notice.tries[0].data_file_size)
+        }
+    };
+    let limit = input_bytes / 2;
+    let refused = compact(remote.clone() as Arc<dyn ObjectStore>, limit).await.unwrap_err();
+    assert_eq!(refused.message.as_deref(), Some("Compaction temporary disk budget exceeded"), "an input downloaded from the provider counts against the budget");
+    let size = compact(remote.clone() as Arc<dyn ObjectStore>, u64::MAX).await.unwrap();
+    let expected = remote.get(&ObjectKey::new(slug.data_key(&job.output)).unwrap()).await.unwrap();
+    remote.delete(&ObjectKey::new(slug.data_key(&job.output)).unwrap()).await.unwrap();
+    remote.delete(&ObjectKey::new(slug.metadata_key(&job.output)).unwrap()).await.unwrap();
+
+    let directory = tempfile::tempdir().unwrap();
+    let cache = rtdb_storage::disk_cache::DiskCache::open(directory.path(), 64 << 20, MemoryBudget::new(64 << 20)).unwrap();
+    let cached = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    assert_eq!(compact(Arc::clone(&cached), limit).await.unwrap(), size, "an input read through the cache writes no file of its own");
+    assert_eq!(remote.get(&ObjectKey::new(slug.data_key(&job.output)).unwrap()).await.unwrap(), expected);
+    cache.close_and_wait().await;
+}
+
+#[tokio::test]
 async fn mixed_trie_depths_preserve_every_row_in_the_requested_partition() {
     use rtdb_format::data::build_event_batch_with_recency;
 
