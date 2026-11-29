@@ -8041,6 +8041,58 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn row_evaluated_decimals_within_their_precision_pack_to_one_decimal128_column() {
+        use arrow_array::Decimal128Array;
+        use rtdb_types::DecimalValue;
+
+        let memory = MemoryBudget::new(1 << 20);
+        let input = field(0, ScalarType::I64);
+        let schema = Schema::new(vec![input.clone()]).unwrap();
+        let declared = LogicalType::Scalar(ScalarType::Decimal { precision: 12, scale: 2, bit_width: 128 });
+        let cast = Expr::Cast { expr: Box::new(input.expression()), target: CastTarget::Fixed(declared.clone()) };
+        let batch = |cells: Vec<Option<i64>>| {
+            let len = cells.len();
+            ColumnBatch::settled(vec![arrow(Arc::new(Int64Array::from(cells)), ScalarType::I64)], len, memory.reserve(0).unwrap()).unwrap()
+        };
+        let mut cursor = record_projection_cursor(batch(vec![Some(15), None, Some(-3)]), schema.clone(), vec![cast.clone()], &memory);
+        let page = cursor.next_batch().await.unwrap().unwrap();
+        let Column::Arrow { array, field, logical } = &page.columns[0] else { panic!("A decimal page packs to one Arrow column") };
+        let expected = rtdb_columnar::to_field("value", &declared.maybe()).unwrap();
+        assert_eq!(logical.as_ref(), Some(&declared.maybe()));
+        assert_eq!(field.data_type(), expected.data_type());
+        assert_eq!(field.metadata(), expected.metadata());
+        assert!(field.is_nullable());
+        let decimals = array.as_any().downcast_ref::<Decimal128Array>().unwrap();
+        assert_eq!(decimals.iter().collect::<Vec<_>>(), [Some(1500), None, Some(-300)]);
+        let decimal = |coefficient: i128| Value::Decimal(DecimalValue::new(coefficient.to_be_bytes().to_vec(), 12, 2, 128).unwrap());
+        assert_eq!(page.columns[0].value(0).unwrap(), decimal(1500));
+        assert_eq!(page.columns[0].value(1).unwrap(), Value::Null);
+
+        let mut cursor = record_projection_cursor(batch(vec![None, None]), schema, vec![cast], &memory);
+        let page = cursor.next_batch().await.unwrap().unwrap();
+        let Column::Arrow { array, .. } = &page.columns[0] else { panic!("An all-null page packs to one Arrow column") };
+        assert_eq!(array.data_type(), &DataType::Null);
+    }
+
+    #[test]
+    fn a_decimal_beyond_its_declared_precision_stays_out_of_a_scalar_page() {
+        use rtdb_types::DecimalValue;
+
+        let memory = MemoryBudget::new(1 << 20);
+        let decimal = |coefficient: i128| Value::Decimal(DecimalValue::new(coefficient.to_be_bytes().to_vec(), 2, 0, 128).unwrap());
+        let page = vec![decimal(12), Value::Null, decimal(100)];
+        assert!(scalar_result(&page, &memory).unwrap().is_none());
+        let (Column::Arrow { .. }, _charge) = scalar_result(&page[..2], &memory).unwrap().unwrap() else {
+            panic!("A page within its precision packs to one Arrow column")
+        };
+        let (column, _charge) = pack_evaluated_column(&page, &memory).unwrap();
+        let Some(Some((array, field, _, row))) = column.arrow_cell(0) else { panic!("The first cell is packed") };
+        assert!(rtdb_columnar::ArrowCell { array, field, row }.validate_decimal_precision().is_ok());
+        let Some(Some((array, field, _, row))) = column.arrow_cell(2) else { panic!("The last cell is packed") };
+        assert_eq!(rtdb_columnar::ArrowCell { array, field, row }.validate_decimal_precision().unwrap_err().code, "rtdb/decimal-precision");
+    }
+
+    #[tokio::test]
     async fn computed_patch_keeps_each_selected_old_layout_and_missing_row() {
         use rtdb_types::StructFields;
 
@@ -9747,7 +9799,7 @@ fn scalar_result_type<'a>(values: impl Iterator<Item = &'a Value>) -> Option<Log
             | Value::F16(_) | Value::F32(_) | Value::F64(_) | Value::Utf8(_) | Value::Keyword(_) | Value::Binary(_)
             | Value::Uuid(_) | Value::FixedSizeBinary(_) | Value::Timestamp { .. }
             | Value::DateDay(_) | Value::DateMilli(_) | Value::Duration { .. }
-            | Value::Oid(_) | Value::RegClass(_) | Value::RegProc(_) => {
+            | Value::Oid(_) | Value::RegClass(_) | Value::RegProc(_) | Value::Decimal(_) if packable_decimal(value) => {
                 let next = value.logical_type();
                 match &ty {
                     Some(ty) if *ty != next => return None,
@@ -9759,6 +9811,19 @@ fn scalar_result_type<'a>(values: impl Iterator<Item = &'a Value>) -> Option<Log
         }
     }
     Some(ty.map_or(LogicalType::Null, |ty: LogicalType| if nullable { ty.maybe() } else { ty }))
+}
+
+/// A coefficient beyond its declared precision keeps its owned value or per-run layout rather than joining a scalar
+/// page, so its precision error is raised only where that cell is read.
+fn packable_decimal(value: &Value) -> bool {
+    let Value::Decimal(decimal) = value else { return true; };
+    if decimal.bit_width == 128
+        && let Ok(coefficient) = <[u8; 16]>::try_from(decimal.unscaled.as_slice())
+        && let Ok(precision @ 1..=38) = u32::try_from(decimal.precision)
+    {
+        return i128::from_be_bytes(coefficient).unsigned_abs() < 10u128.pow(precision);
+    }
+    false
 }
 
 /// Column-at-a-time projection for input columns, scalar constants, `+ - *` over 64-bit integers and floats, records of
