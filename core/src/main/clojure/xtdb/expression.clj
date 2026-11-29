@@ -18,7 +18,7 @@
            (java.util Arrays Date List Map UUID)
            (java.util.regex Pattern)
            (org.apache.arrow.vector PeriodDuration)
-           (org.apache.arrow.vector.types.pojo ArrowType$Decimal ArrowType$Duration ArrowType$Timestamp)
+           (org.apache.arrow.vector.types.pojo ArrowType$Decimal ArrowType$Duration ArrowType$Interval ArrowType$Timestamp)
            (org.apache.commons.codec.binary Hex)
            (xtdb.arrow KeywordVector ListValueReader ListVector RelationReader RowMask Utf8Vector ValueBox ValueReader VariableWidthVector Vector VectorReader VectorType VectorType$Listy VectorType$Maybe VectorType$Mono VectorType$Nothing VectorType$Poly VectorType$Struct VectorWriter VectorWriterKt)
            (xtdb.expression PgFormat TextSlices TextTransforms)
@@ -438,8 +438,8 @@
 
 (doseq [[k tag] {:interval Interval :decimal BigDecimal}]
   (defmethod read-value-code k [_ & args]
-    (cond-> (with-tag `(.readObject ~@args) tag)
-      (= k :interval) (vary-meta assoc ::interval-reader (first args))))
+    (vary-meta (with-tag `(.readObject ~@args) tag)
+               assoc (case k :interval ::interval-reader, :decimal ::decimal-reader) (first args)))
 
   (defmethod write-value-code k [_ & args] `(.writeObject ~@args)))
 
@@ -588,6 +588,14 @@
        (#{#xt.arrow/type :utf8 #xt.arrow/type :varbinary} (.getArrowType return-type))
        (= return-type (.getUnencoded return-type))))
 
+;; `write-value-out!` copies these from the reader that reached each branch value, which a ValueBox would discard.
+(defn- positioned-maybe-result? [^VectorType return-type]
+  (and (instance? VectorType$Maybe return-type)
+       (= return-type (.getUnencoded return-type))
+       (let [arrow-type (.getArrowType return-type)]
+         (or (instance? ArrowType$Decimal arrow-type)
+             (instance? ArrowType$Interval arrow-type)))))
+
 (defn- continue-result [{:keys [continue continue-projection]} f out]
   (if (and out continue-projection)
     (continue-projection f out)
@@ -611,7 +619,8 @@
            :continue-projection (when (and (plain-byte-result? return-type)
                                            (some :continue-projection [emitted-t emitted-e]))
                                   continue-if)}
-          (wrap-boxed-poly-return opts)))))
+          (cond-> (not (and project-branches? (positioned-maybe-result? return-type)))
+            (wrap-boxed-poly-return opts))))))
 
 (defmethod codegen-expr :local [{:keys [local]} {:keys [local-types]}]
   (let [return-type (get local-types local)]
@@ -620,7 +629,8 @@
 
 (defmethod codegen-expr :let [{:keys [local expr body ::projection-root? ::byte-projection-branch?]} opts]
   (let [{^VectorType local-return-type :return-type, continue-expr :continue, :as emitted-expr} (codegen-expr expr opts)
-        body (cond-> body (or projection-root? byte-projection-branch?) (assoc ::byte-projection-branch? true))
+        project-branches? (or projection-root? byte-projection-branch?)
+        body (cond-> body project-branches? (assoc ::byte-projection-branch? true))
         emitted-bodies (->> (for [local-type (.getLegs local-return-type)]
                               (MapEntry/create local-type
                                                (codegen-expr body (assoc-in opts [:local-types local] local-type))))
@@ -636,7 +646,8 @@
            :continue-projection (when (and (plain-byte-result? return-type)
                                            (some :continue-projection (vals emitted-bodies)))
                                   continue-let)}
-          (wrap-boxed-poly-return opts)))))
+          (cond-> (not (and project-branches? (positioned-maybe-result? return-type)))
+            (wrap-boxed-poly-return opts))))))
 
 (defmethod codegen-expr :if-some [{:keys [local expr then else ::projection-root? ::byte-projection-branch?]} opts]
   (let [{continue-expr :continue, ^VectorType expr-return-type :return-type, :as emitted-expr}

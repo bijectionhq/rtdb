@@ -2360,6 +2360,39 @@
         (t/is (= "invalid writeObject" (ex-message error)))
         (t/is (= {:target "DecimalVector", :obj -1000.00M} (ex-data error)))))))
 
+(t/deftest nullable-decimal-and-interval-case-results-come-from-the-chosen-branch-in-row-order
+  (with-open [rel (vr/rel-reader [(tu/open-vec "flag" #xt/type :bool [true false true true false])
+                                  (tu/open-vec "tag" #xt/type :utf8 ["a" "b" "a" "c" "b"])
+                                  (tu/open-vec "a" #xt/type [:? :decimal 5 2 32] [-999.99M 1.00M nil 999.99M 2.00M])
+                                  (tu/open-vec "b" #xt/type [:? :decimal 5 2 32] [3.00M 999.99M 4.00M 5.00M -999.99M])
+                                  (tu/open-vec "i" #xt/type [:? :interval :month-day-nano]
+                                               [#xt/interval "P12M" #xt/interval "P1M" #xt/interval "P-4M" nil #xt/interval "P2M"])])]
+    (let [^DecimalVector a (.vectorFor rel "a")
+          ^DecimalVector b (.vectorFor rel "b")
+          project (fn [form]
+                    (let [{:keys [res res-type]} (run-projection rel form)]
+                      [(mapv #(cond-> % (decimal? %) str) res) res-type]))]
+      (.setBigDecimal a 1 1000.00M)
+
+      (t/is (= [["-999.99" nil nil "999.99" nil] #xt/type [:? :decimal 5 2 32]]
+               (project '(cond flag a))))
+      (t/is (= [["-999.99" "999.99" nil "999.99" "-999.99"] #xt/type [:? :decimal 5 2 32]]
+               (project '(cond flag a (= tag "b") b))))
+      (t/is (= [["-999.99" "999.99" nil nil "-999.99"] #xt/type [:? :decimal 5 2 32]]
+               (project '(case tag "a" a "b" b))))
+      (t/is (= [[#xt/interval "P12M" nil #xt/interval "P-4M" nil nil] #xt/type [:? :interval :month-day-nano]]
+               (project '(cond flag i))))
+      (t/is (= [[nil #xt/interval "P1M" nil nil #xt/interval "P2M"] #xt/type [:? :interval :month-day-nano]]
+               (project '(case tag "b" i))))
+
+      (.setBigDecimal b 1 -1000.00M)
+      (.setBigDecimal a 3 1000.00M)
+      (doseq [form '[(cond flag a (= tag "b") b) (case tag "a" a "b" b)]]
+        (let [error (try (run-projection rel form)
+                         (catch IllegalStateException e e))]
+          (t/is (= "invalid writeObject" (ex-message error)) (pr-str form))
+          (t/is (= {:target "DecimalVector", :obj -1000.00M} (ex-data error)) (pr-str form)))))))
+
 (t/deftest indexing-a-column-of-empty-lists-yields-null-5948
   (with-open [rel (tu/open-rel {:xs [[] []]})]
     (t/are [form] (= [nil nil] (:res (run-projection rel form)))
