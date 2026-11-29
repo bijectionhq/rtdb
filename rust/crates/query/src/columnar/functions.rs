@@ -13,12 +13,12 @@ use std::{cell::OnceCell, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, BooleanArray, Date32Array, Float64Array, Int32Array, Int64Array, NullArray, PrimitiveArray, StringArray, StructArray,
     TimestampMicrosecondArray, make_array, builder::{BooleanBuilder, PrimitiveBuilder}, new_null_array,
-    types::{ArrowPrimitiveType, Date32Type, Float64Type, Int32Type}};
+    types::{ArrowPrimitiveType, Date32Type, Float64Type, Int32Type, TimestampMicrosecondType}};
 use arrow_buffer::NullBuffer;
 use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowUnit};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_expr::kernels::{self, Function, LikeMatcher, Selection};
-use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema, UnaryOp};
+use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema, UnaryOp, temporal_arithmetic_type};
 use rtdb_types::{Instant, LogicalType, Result, ScalarType, TimeUnit, Value, ZoneId};
 
 use super::{Column, ColumnBatch, PredicateSelection, SelectedColumn, StoredVector, float_vector::nonnull, plain_scalar};
@@ -395,6 +395,9 @@ enum Kind {
     Widened(Box<Node>),
     /// `+`, `-`, `*`, `/` or MOD.
     Arithmetic { op: BinaryOp, left: Box<Node>, right: Box<Node> },
+    /// A microsecond timestamp plus (`sign` 1) or minus (`sign` -1) a constant interval's months, days and nanoseconds,
+    /// moving months and days in the cell's zone label's calendar.
+    Shift { source: Box<Node>, parts: (i32, i32, i64), sign: i64 },
     Negate(Box<Node>),
     /// A CAST to the node's declared scalar.
     Cast(Box<Node>),
@@ -437,7 +440,7 @@ impl Kind {
                 | Self::Compare { .. } | Self::Identical { .. }
                 | Self::IsNull { .. } | Self::IsTrue(_) | Self::Like { .. } | Self::Between { .. } | Self::Logical { .. } => return None,
             Self::Extract { source: argument, .. } | Self::Round { value: argument, .. } | Self::Abs(argument) | Self::TextCase { text: argument, .. }
-                | Self::Negate(argument) | Self::Cast(argument) | Self::Not(argument) => vec![argument.as_ref()],
+                | Self::Negate(argument) | Self::Cast(argument) | Self::Not(argument) | Self::Shift { source: argument, .. } => vec![argument.as_ref()],
             Self::Substring { text, position, length } => [Some(text), Some(position), length.as_ref()].into_iter().flatten().map(|argument| argument.as_ref()).collect(),
             Self::Arithmetic { left, right, .. } | Self::Double2(_, left, right) => vec![left.as_ref(), right.as_ref()],
         })
@@ -797,6 +800,26 @@ fn temporal_literal(
     Some((Node { kind: Kind::Literal(cast), declared }, kinds))
 }
 
+/// The interval a literal or an all-literal qualified-interval constructor gives at every row, as its type and its months,
+/// days and nanoseconds, for the interval types a microsecond timestamp shifts by.
+/// A constructor that fails is left to the row evaluator, which raises it at the first reached row.
+fn constant_interval(expr: &Expr) -> Option<(ScalarType, (i32, i32, i64))> {
+    let value = match expr {
+        Expr::Literal(value) => value.clone(),
+        Expr::Call { name, args, .. }
+            if matches!(name.as_str(), "single_field_interval" | "single-field-interval" | "multi_field_interval" | "multi-field-interval")
+                && args.iter().all(|arg| matches!(arg, Expr::Literal(_))) =>
+            rtdb_expr::evaluate(expr, &Schema::default(), &[], &rtdb_expr::EvalContext::default()).ok()?,
+        _ => return None,
+    };
+    let parts = match &value {
+        Value::IntervalYearMonth(months) => (*months, 0, 0),
+        Value::IntervalMonthDayMicro { months, days, nanoseconds } => (*months, *days, *nanoseconds),
+        _ => return None,
+    };
+    Some((plain_scalar(&value.logical_type())?.clone(), parts))
+}
+
 /// Whether `name` called with `args` reads only the query's clock and zone, as a timestamp or a date.
 fn clock_call(name: &str, args: &[Expr]) -> bool {
     matches!(args, [] | [Expr::Literal(_)])
@@ -1058,7 +1081,10 @@ impl Node {
                 _ => return None,
             },
             Expr::Binary { op: op @ (BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo), left, right } =>
-                Self::bind_arithmetic(*op, left, right, &declared, &result_ty, schema, params)?,
+                match Self::bind_shift(*op, left, right, &result_ty, schema, params) {
+                    Some(shift) => shift,
+                    None => Self::bind_arithmetic(*op, left, right, &declared, &result_ty, schema, params)?,
+                },
             // The row evaluator compares two values neither of which is null as `=` does, but without coercing a text
             // literal to the other side's temporal type.
             Expr::Binary { op: op @ (BinaryOp::IsNotDistinctFrom | BinaryOp::IsDistinctFrom), left, right }
@@ -1311,6 +1337,26 @@ impl Node {
         Some((Kind::Round { value: Box::new(value), scale }, ty))
     }
 
+    /// A microsecond timestamp plus or minus a constant interval, or the interval plus the timestamp, where the row
+    /// evaluator's result stays microseconds.
+    fn bind_shift(
+        op: BinaryOp, left: &Expr, right: &Expr, result_ty: &VectorType, schema: &Schema, params: Option<&[Option<LogicalType>]>,
+    ) -> Option<(Kind, VectorType)> {
+        if !matches!(op, BinaryOp::Add | BinaryOp::Subtract) || !matches!(result_ty, VectorType::Micros(_)) { return None; }
+        let (source, (interval, parts), interval_first) = match constant_interval(right) {
+            Some(interval) => (left, interval, false),
+            None if op == BinaryOp::Add => (right, constant_interval(left)?, true),
+            None => return None,
+        };
+        let (source, VectorType::Micros(label)) = Self::bind_vector(source, schema, params)? else { return None };
+        if !strict_args_settle(&[&source]) { return None; }
+        let timestamp = ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: label };
+        let result = if interval_first { temporal_arithmetic_type(op, &interval, &timestamp) } else { temporal_arithmetic_type(op, &timestamp, &interval) }?;
+        if VectorType::of(&LogicalType::Scalar(result)).as_ref() != Some(result_ty) { return None; }
+        let sign = if op == BinaryOp::Subtract { -1 } else { 1 };
+        Some((Kind::Shift { source: Box::new(source), parts, sign }, result_ty.clone()))
+    }
+
     fn bind_arithmetic(
         op: BinaryOp, left: &Expr, right: &Expr, declared: &LogicalType, result_ty: &VectorType,
         schema: &Schema, params: Option<&[Option<LogicalType>]>,
@@ -1387,7 +1433,7 @@ impl Node {
                 }
                 Kind::Round { value: child, .. } | Kind::Abs(child) | Kind::TextCase { text: child, .. }
                 | Kind::Length { operand: child, .. } | Kind::Double(_, child) | Kind::Widened(child) | Kind::Negate(child) | Kind::Cast(child)
-                | Kind::Not(child) | Kind::IsNull { operand: child, .. } | Kind::IsTrue(child) => {
+                | Kind::Not(child) | Kind::IsNull { operand: child, .. } | Kind::IsTrue(child) | Kind::Shift { source: child, .. } => {
                     bytes = add(bytes, child.retained_bytes()?)?;
                 }
                 Kind::Substring { text, position, length } => {
@@ -1746,6 +1792,22 @@ impl Evaluation<'_> {
                         let (Some(left), Some(right)) = (self.integers(&left.vector)?, self.integers(&right.vector)?) else { return Ok(None) };
                         let values = kernels::integer_arithmetic(*op, &left.0, &right.0, result, selection)?;
                         self.built(Some(narrowed(values, result)))?
+                    }
+                    _ => None,
+                }
+            }
+            Kind::Shift { parts, sign, .. } => {
+                let source = argument();
+                match &source.vector {
+                    Vector::Null => return null(),
+                    Vector::Micros(values, label) => {
+                        let mut shifted = PrimitiveBuilder::<TimestampMicrosecondType>::with_capacity(len);
+                        for row in 0..len {
+                            if !reads(selection, row) || values.is_null(row) { shifted.append_null(); continue; }
+                            shifted.append_value(kernels::timestamp_interval_ticks(values.value(row), TimeUnit::Microsecond, TimeUnit::Microsecond,
+                                label.as_deref(), *parts, *sign)?);
+                        }
+                        self.built(Some(Vector::Micros(shifted.finish(), label.clone())))?
                     }
                     _ => None,
                 }
@@ -3747,6 +3809,100 @@ mod tests {
         // Without a session there is no clock to read.
         let compiled = Predicate::bind(&Expr::binary(BinaryOp::Gt, utc.expression(), now), &schema).unwrap();
         assert_eq!(compiled.truth(&batch, rtdb_expr::Parameters::Values(&[])).unwrap(), None);
+    }
+
+    fn single_field_interval(value: &str, unit: &str) -> Expr {
+        let text = |text: &str| Expr::Literal(Value::Utf8(text.into()));
+        call("single_field_interval", vec![text(value), text(unit), Expr::Literal(Value::I64(2)), Expr::Literal(Value::I64(6))])
+    }
+
+    #[test]
+    fn timestamp_interval_shifts_run_inside_predicates_as_the_evaluator_shifts_each_cell() {
+        let memory = MemoryBudget::new(1 << 20);
+        let (ny, utc, local) = (typed_field(0, micros_type(Some(NEW_YORK))), typed_field(1, micros_type(UTC)), typed_field(2, micros_type(None)));
+        let hour = 3_600_000_000_i64;
+        // 2024-01-31T00:00Z, a month end; the hour before the session's instant and either side of it; the eve of New
+        // York's fall-back; and a pre-epoch cell.
+        let instants = vec![Some(1_706_659_200_000_000), Some(NEW_YEAR - hour - 1), Some(NEW_YEAR - hour), Some(NEW_YEAR - hour + 1), None,
+            Some(FOLD[0] - 24 * hour), Some(-1)];
+        let (schema, batch) = arrow_batch(vec![
+            (ny.clone(), Arc::new(TimestampMicrosecondArray::from(instants.clone()).with_timezone(NEW_YORK)) as ArrayRef),
+            (utc.clone(), Arc::new(TimestampMicrosecondArray::from(instants.clone()).with_timezone("UTC"))),
+            (local.clone(), Arc::new(TimestampMicrosecondArray::from(instants))),
+        ], &memory);
+        let now = clock("now", vec![], micros_type(UTC));
+        let intervals = [
+            single_field_interval("1", "HOUR"), single_field_interval("1", "DAY"), single_field_interval("1", "MONTH"),
+            Expr::Literal(Value::IntervalMonthDayMicro { months: 0, days: -1, nanoseconds: 1_500 }), Expr::Literal(Value::IntervalYearMonth(13)),
+        ];
+        let session = Session { timezone: NEW_YORK, current_time: Instant::from(Timestamp(NEW_YEAR)) };
+        for interval in &intervals {
+            for column in [&ny, &utc, &local] {
+                let minus = Expr::binary(BinaryOp::Subtract, column.expression(), interval.clone());
+                let plus = Expr::binary(BinaryOp::Add, interval.clone(), column.expression());
+                for shifted in [&minus, &plus] {
+                    assert_eq!(plain_scalar(&shifted.data_type()), plain_scalar(&column.data_type), "{shifted:?}");
+                    session_agrees(shifted, &schema, &batch, &memory, session);
+                    for op in [BinaryOp::Lt, BinaryOp::Eq, BinaryOp::GtEq] {
+                        session_truths(&Expr::binary(op, column.expression(), shifted.clone()), &schema, &batch, session);
+                    }
+                }
+                let greatest = call("greatest", vec![column.expression(), minus.clone(), plus.clone()]);
+                session_agrees(&greatest, &schema, &batch, &memory, session);
+            }
+            let since = Expr::binary(BinaryOp::Subtract, now.clone(), interval.clone());
+            for column in [&ny, &utc] {
+                session_truths(&Expr::binary(BinaryOp::Gt, column.expression(), since.clone()), &schema, &batch, session);
+                let case = Expr::Case {
+                    branches: vec![(Expr::binary(BinaryOp::GtEq, column.expression(), since.clone()), Expr::Literal(Value::I64(1)))],
+                    otherwise: Box::new(Expr::Literal(Value::I64(0))),
+                };
+                session_agrees(&case, &schema, &batch, &memory, session);
+            }
+            let instant = Expr::Literal(Value::Timestamp { value: NEW_YEAR, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
+            session_truths(&Expr::binary(BinaryOp::GtEq, utc.expression(), Expr::binary(BinaryOp::Subtract, instant, interval.clone())), &schema, &batch, session);
+        }
+        assert_eq!(session_truths(&Expr::binary(BinaryOp::Gt, utc.expression(), Expr::binary(BinaryOp::Subtract, now.clone(), single_field_interval("1", "HOUR"))),
+            &schema, &batch, session), [Some(true), Some(false), Some(false), Some(true), None, Some(true), Some(false)]);
+
+        // The shift needs no session; the clock it shifts does.
+        let shifted = Expr::binary(BinaryOp::Gt, utc.expression(), Expr::binary(BinaryOp::Subtract, utc.expression(), single_field_interval("1", "DAY")));
+        assert_eq!(Predicate::bind(&shifted, &schema).unwrap().truth(&batch, rtdb_expr::Parameters::Values(&[])).unwrap(),
+            Some(evaluated_truths(&shifted, &schema, &batch).unwrap()));
+        let since = Expr::binary(BinaryOp::Gt, utc.expression(), Expr::binary(BinaryOp::Subtract, now, single_field_interval("1", "HOUR")));
+        assert_eq!(Predicate::bind(&since, &schema).unwrap().truth(&batch, rtdb_expr::Parameters::Values(&[])).unwrap(), None);
+
+        // A shift can fail, so it is not an operand of a wall-clock comparison; nor is a constructor that fails, or an
+        // interval that moves the timestamp to nanoseconds.
+        for declined in [
+            Expr::binary(BinaryOp::Lt, local.expression(), Expr::binary(BinaryOp::Subtract, utc.expression(), single_field_interval("1", "DAY"))),
+            Expr::binary(BinaryOp::Lt, utc.expression(), Expr::binary(BinaryOp::Subtract, utc.expression(), single_field_interval("ten", "DAY"))),
+            Expr::binary(BinaryOp::Lt, utc.expression(), Expr::binary(BinaryOp::Subtract, utc.expression(),
+                Expr::Literal(Value::IntervalMonthDayNano { months: 0, days: 1, nanoseconds: 0 }))),
+        ] {
+            assert!(Predicate::bind(&declined, &schema).is_none(), "{declined:?} stays with the row evaluator");
+        }
+    }
+
+    #[test]
+    fn timestamp_interval_shifts_raise_the_evaluators_first_overflow() {
+        let memory = MemoryBudget::new(1 << 20);
+        let zoned = typed_field(0, micros_type(Some("Europe/London")));
+        let (schema, batch) = arrow_batch(vec![
+            (zoned.clone(), Arc::new(TimestampMicrosecondArray::from(vec![Some(0), None, Some(i64::MAX - 1), Some(i64::MIN)]).with_timezone("Europe/London")) as ArrayRef),
+        ], &memory);
+        let session = Session { timezone: "UTC", current_time: Instant::default() };
+        for interval in [single_field_interval("1", "HOUR"), single_field_interval("1", "DAY"), Expr::Literal(Value::IntervalYearMonth(1))] {
+            let shifted = Expr::binary(BinaryOp::Add, zoned.expression(), interval);
+            session_error(&Expr::binary(BinaryOp::Gt, shifted.clone(), zoned.expression()), &schema, &batch, session);
+            let raised = Projection::bind(&shifted, &schema).unwrap().column_in(&batch, rtdb_expr::Parameters::Values(&[]), session, &memory)
+                .err().unwrap_or_else(|| panic!("{shifted:?} overflows"));
+            let expected = (0..batch.len).find_map(|row| {
+                let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
+                rtdb_expr::evaluate(&shifted, &schema, &values, &session_context(session)).err()
+            }).unwrap();
+            assert_eq!((raised.code, raised.message), (expected.code, expected.message), "{shifted:?}");
+        }
     }
 
     /// A batch of nullable Arrow columns, each named and typed as its schema field.

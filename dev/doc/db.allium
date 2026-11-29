@@ -2766,6 +2766,7 @@ surface QueryAccess {
         -- Eligible comparisons and LIKE write Arrow truth values with validity, preserving the distinction between false and unknown.
         -- Comparisons and BETWEEN of a date or timestamp against a timestamp of the other zoning, timestamp-to-DATE casts and reads of the query clock can run in the vector kernel, reading the session zone and clock at evaluation rather than when the kernel is bound.
         -- Each zoned cell is read on the session zone's wall clock cell by cell, with the scalar comparison's or cast's errors in reached row order; a batch with no session or an unparseable zone is evaluated by rows.
+        -- A microsecond timestamp plus or minus a constant month-day or year-month interval, including one from a qualified interval literal, can be an operand of those kernels, shifting each cell in its zone label's calendar with the scalar arithmetic's errors.
         -- Direct comparisons of columns and literals and the ordered numeric range kernel read compatible half-precision cells in place using the scalar floating-point rules for signed zero and NaN.
         -- Compound predicates outside the numeric range admission evaluate their half-precision comparisons in scalar row order.
         -- A literal LIKE matcher can be reused across batches, and a pattern error is reported when evaluation reaches the pattern.
