@@ -5214,6 +5214,86 @@ mod tests {
         assert_eq!(cursor.next_batch().await.err().unwrap(), expected);
     }
 
+    #[test]
+    fn projections_the_kernels_bind_or_the_calendar_writes_are_shaped() {
+        use rtdb_plan::{CastTimezone, TemporalCast, TemporalKind};
+        use rtdb_types::{StructFields, TimeUnit};
+
+        let instant = ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+        let mut record = field(4, ScalarType::I64);
+        record.data_type = Value::Struct(StructFields::from([("x".into(), Value::I64(1))])).logical_type().maybe();
+        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::F64), field(2, ScalarType::Utf8), field(3, instant.clone()), record]).unwrap();
+        let [n, x, text, at, record] = [0, 1, 2, 3, 4].map(|index| schema.fields()[index].expression());
+        let call = |name: &str, args: Vec<Expr>| {
+            let return_type = rtdb_plan::function_type_with_args(name, &args).unwrap();
+            Expr::Call { name: name.into(), args, return_type }
+        };
+        let utf8 = |text: &str| Expr::Literal(Value::Utf8(text.into()));
+        let member = Expr::Field { expr: Box::new(record), name: "x".into(), data_type: LogicalType::Scalar(ScalarType::I64) };
+        let epoch = call("extract", vec![utf8("EPOCH"), at.clone()]);
+        let bound = [
+            call("floor", vec![Expr::binary(BinaryOp::Divide, epoch, Expr::Literal(Value::I64(600)))]),
+            call("ceil", vec![x.clone()]),
+            call("round", vec![x.clone()]),
+            call("substring", vec![text.clone(), Expr::Literal(Value::I64(2))]),
+            call("octet_length", vec![text.clone()]),
+            Expr::Like { expr: Box::new(text.clone()), pattern: Box::new(utf8("a%")), escape: None, case_insensitive: false, negated: false },
+            Expr::Between { operand: Box::new(n.clone()), low: Box::new(Expr::Literal(Value::I64(1))), high: Box::new(Expr::Literal(Value::I64(5))), symmetric: false },
+            member.clone(),
+            Expr::Call { name: "===".into(), args: vec![n.clone(), Expr::Literal(Value::I64(1))], return_type: LogicalType::Scalar(ScalarType::Bool) },
+            Expr::unary(UnaryOp::IsUnknown, Expr::binary(BinaryOp::Gt, n.clone(), Expr::Literal(Value::I64(1)))),
+            Expr::SimpleCase { operand: Box::new(member), branches: vec![(Expr::Literal(Value::I64(1)), utf8("one"))], otherwise: Box::new(utf8("other")) },
+        ];
+        for expression in &bound {
+            assert!(functions::Projection::bind(expression, &schema).is_some(), "{expression:?} binds");
+            assert!(functions::lowerable(expression), "{expression:?}");
+            assert!(projection::shaped(expression), "{expression:?}");
+        }
+
+        let zoned = TemporalCast { kind: TemporalKind::TimestampZone(CastTimezone::Explicit("Europe/London".into())), unit: TimeUnit::Microsecond, precision: None };
+        let stride = Expr::Literal(Value::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 600_000_000_000 });
+        let written = [
+            call("date_trunc", vec![utf8("HOUR"), at.clone()]),
+            call("date_bin", vec![stride, at.clone()]),
+            Expr::Cast { expr: Box::new(at), target: CastTarget::Temporal(zoned) },
+        ];
+        for expression in &written {
+            assert!(projection::shaped(expression), "{expression:?}");
+        }
+
+        let concatenated = Expr::binary(BinaryOp::Concat, text.clone(), utf8("!"));
+        assert!(functions::Projection::bind(&concatenated, &schema).is_none());
+        assert!(!functions::lowerable(&concatenated) && !projection::shaped(&concatenated));
+    }
+
+    #[tokio::test]
+    async fn computed_group_keys_validate_their_batch_only_where_a_key_is_not_shaped() {
+        let memory = MemoryBudget::new(1 << 20);
+        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::Uri)]).unwrap();
+        let uri = LogicalType::Scalar(ScalarType::Uri);
+        let uris = Column::Arrow {
+            array: Arc::new(StringArray::from(vec!["https://xtdb.com", "not a URI"])),
+            field: Arc::new(rtdb_columnar::to_field("uri", &uri).unwrap()), logical: Some(uri),
+        };
+        let expected = uris.validate_readable_cell(1, &memory).unwrap_err();
+        let input = || -> BoxBatchCursor {
+            let numbers = arrow(Arc::new(Int64Array::from(vec![4, 6])), ScalarType::I64);
+            Box::new(RecordProjectionInput(Some(ColumnBatch::settled(vec![numbers, uris.duplicate()], 2, memory.reserve(0).unwrap()).unwrap())))
+        };
+        let group = |expr: Expr| rtdb_plan::NamedExpr { field: rtdb_plan::Field { data_type: expr.data_type(), ..field(9, ScalarType::I64) }, expr };
+        let execution = record_projection_execution(&memory);
+
+        let halved = group(Expr::binary(BinaryOp::Divide, schema.fields()[0].expression(), Expr::Literal(Value::I64(2))));
+        let (mut keyed, _, _) = crate::aggregate::project_group_keys(input(), schema.clone(), &[halved], &execution).unwrap();
+        let page = keyed.next_batch().await.unwrap().unwrap();
+        assert_eq!((0..2).map(|row| page.columns[2].value(row).unwrap()).collect::<Vec<_>>(), [Value::I64(2), Value::I64(3)]);
+        drop((page, keyed));
+
+        let concatenated = group(Expr::binary(BinaryOp::Concat, Expr::Literal(Value::Utf8("a".into())), Expr::Literal(Value::Utf8("b".into()))));
+        let (mut keyed, _, _) = crate::aggregate::project_group_keys(input(), schema, &[concatenated], &execution).unwrap();
+        assert_eq!(keyed.next_batch().await.err().unwrap(), expected);
+    }
+
     #[tokio::test]
     async fn bounded_text_cases_write_observed_arrow_results_in_branch_order() {
         let memory = MemoryBudget::new(1 << 22);
@@ -9732,6 +9812,7 @@ pub(crate) mod projection {
         match expr {
             Expr::Column { .. } | Expr::Parameter { .. } | Expr::RowCopy(_) => true,
             Expr::Literal(value) => literal(value),
+            calendar if super::calendar::shaped(calendar) => true,
             // Sums and products the native evaluator computes where their operands' layouts allow.
             Expr::Binary { op: rtdb_plan::BinaryOp::Add | rtdb_plan::BinaryOp::Subtract | rtdb_plan::BinaryOp::Multiply, left, right } => shaped(left) && shaped(right),
             Expr::Struct(fields) => fields.iter().all(|(_, field)| shaped(field)),

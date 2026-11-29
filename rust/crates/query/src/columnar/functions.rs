@@ -647,20 +647,34 @@ fn plain_leaf(logical: &LogicalType) -> bool {
     }
 }
 
-/// Whether the shape of `expr` could be computed here; its inputs' layouts decide per batch.
-pub(crate) fn lowerable(expr: &Expr) -> bool { lowerable_at(expr, false) }
+/// Whether the kernels bind `expr` over columns of the types it declares for them; their layouts decide per batch.
+pub(crate) fn lowerable(expr: &Expr) -> bool {
+    match expr {
+        Expr::Column { .. } | Expr::Parameter { .. } | Expr::Literal(_) => plain_leaf(&expr.data_type()),
+        _ => declared_schema(expr).is_some_and(|schema| Projection::bind(expr, &schema).is_some()),
+    }
+}
 
-/// As `lowerable`, for an expression over parameters bound one row at a time.
-pub(crate) fn bound_lowerable(expr: &Expr) -> bool { lowerable_at(expr, true) }
+/// The columns `expr` reads, each of the type its first reference declares.
+fn declared_schema(expr: &Expr) -> Option<Schema> {
+    let mut fields = Vec::<rtdb_plan::Field>::new();
+    expr.visit(&mut |expr| if let Expr::Column { id, data_type } = expr && !fields.iter().any(|field| field.id == *id) {
+        fields.push(rtdb_plan::Field {
+            id: *id, name: String::new(), qualifier: None, qualified_only: false, unnamed: true, data_type: data_type.clone(),
+        });
+    });
+    Schema::new(fields).ok()
+}
 
-fn lowerable_at(expr: &Expr, bound: bool) -> bool {
+/// As `lowerable`, for an expression over parameters bound one row at a time, whose types are not known until then.
+pub(crate) fn bound_lowerable(expr: &Expr) -> bool {
     stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
-        let lower = |expr: &Expr| lowerable_at(expr, bound);
+        let lower = bound_lowerable;
         let compared = |ty: &LogicalType| matches!(plain_scalar(ty), Some(ScalarType::I32 | ScalarType::I64 | ScalarType::F64 | ScalarType::Utf8
             | ScalarType::Timestamp { unit: TimeUnit::Microsecond, .. }));
         match expr {
-            Expr::Parameter { .. } if bound => true,
-            Expr::Column { .. } | Expr::Parameter { .. } | Expr::Literal(_) => plain_leaf(&expr.data_type()),
+            Expr::Parameter { .. } => true,
+            Expr::Column { .. } | Expr::Literal(_) => plain_leaf(&expr.data_type()),
             Expr::Binary { op: BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo | BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq
                 | BinaryOp::Gt | BinaryOp::GtEq | BinaryOp::And | BinaryOp::Or, left, right } => lower(left) && lower(right),
             Expr::Unary { op: UnaryOp::Not | UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::IsTrue | UnaryOp::Negate, expr } => lower(expr),
@@ -671,10 +685,10 @@ fn lowerable_at(expr: &Expr, bound: bool) -> bool {
             Expr::Coalesce(args) => !args.is_empty() && args.iter().all(lower),
             Expr::Call { name, args, .. } if name == "coalesce" => !args.is_empty() && args.iter().all(lower),
             Expr::Call { name, args, return_type } => match (Function::resolve(name), args.as_slice()) {
-                (Some(Function::Upper | Function::Lower), [arg]) if bound => {
+                (Some(Function::Upper | Function::Lower), [arg]) => {
                     matches!(arg, Expr::Column { .. } | Expr::Parameter { .. } | Expr::Literal(_)) && lower(arg)
                 }
-                (Some(Function::Upper | Function::Lower | Function::Length | Function::Abs), [arg]) => lower(arg),
+                (Some(Function::Length | Function::Abs), [arg]) => lower(arg),
                 (Some(Function::Mod), [left, right]) => lower(left) && lower(right),
                 (Some(Function::Nullif), [left, right]) if compared(return_type) => lower(left) && lower(right),
                 (Some(Function::Greatest | Function::Least), arguments) if arguments.len() >= 2 && compared(return_type) => arguments.iter().all(lower),

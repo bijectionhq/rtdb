@@ -392,6 +392,41 @@ fn cast_ticks<'a>(expr: &'a Expr, source: CalendarType<'a>, ticks: i64, timezone
     Ok((source.cast_timestamp(ticks, unit, label.is_some(), timezone)?, ty))
 }
 
+/// Whether `project` has a writer for the shape of `expr`; its operands' types and layouts decide per batch.
+pub(super) fn shaped(expr: &Expr) -> bool {
+    fn leaf(expr: &Expr) -> bool { matches!(expr, Expr::Column { .. } | Expr::Parameter { .. } | Expr::Literal(_)) }
+    fn interval(expr: &Expr) -> bool {
+        leaf(expr) || matches!(expr, Expr::Call { name, args, .. }
+            if matches!(name.as_str(), "single_field_interval" | "single-field-interval" | "multi_field_interval" | "multi-field-interval")
+                && args.iter().all(|arg| matches!(arg, Expr::Literal(_))))
+    }
+    fn operand(mut expr: &Expr) -> bool {
+        while let Expr::Cast { expr: inner, target: CastTarget::Temporal(target) } = expr {
+            if timestamp_cast_type(target, "UTC").is_none() { return false; }
+            expr = inner;
+        }
+        leaf(expr)
+    }
+    match expr {
+        Expr::Cast { target: CastTarget::Temporal(_), .. } => operand(expr),
+        Expr::Binary { op: BinaryOp::Add | BinaryOp::Subtract, left, right } =>
+            matches!(plain_scalar(&expr.data_type()), Some(ScalarType::Timestamp { .. } | ScalarType::Duration(_))) && interval(left) && interval(right),
+        Expr::Call { name, args, return_type } => {
+            let Some(result) = plain_scalar(return_type) else { return false; };
+            match (name.as_str(), args.as_slice()) {
+                ("extract", [Expr::Literal(Value::Utf8(_)), source]) => *result == ScalarType::I32 && leaf(source),
+                ("date_trunc" | "date-trunc", [Expr::Literal(Value::Utf8(_)), source]) => interval(source),
+                ("date_trunc" | "date-trunc", [Expr::Literal(Value::Utf8(_)), source, Expr::Literal(Value::Utf8(_))]) => leaf(source),
+                ("date_bin" | "date-bin", [stride, source]) => interval(stride) && operand(source),
+                ("date_bin" | "date-bin", [stride, source, origin]) => interval(stride) && operand(source) && operand(origin),
+                ("age", [end, start]) => operand(end) && operand(start),
+                _ => false,
+            }
+        }
+        _ => false,
+    }
+}
+
 pub(super) fn project(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params: &BoundParameters, context: &QueryContext)
     -> Result<Option<(Column, Arc<MemoryReservation>)>>
 {

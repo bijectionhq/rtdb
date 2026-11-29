@@ -1825,7 +1825,8 @@ pub(crate) fn project_group_keys(
     for group in &mut groups { project(&mut group.expr)?; }
     if fields.len() == schema.len() { return Ok((input, schema, groups)); }
     let output = Schema::new(fields)?;
-    let input = crate::columnar::BatchExpressions::new(input, schema, expressions, execution.clone()).validating_input(true);
+    let scalar_fallback = !expressions.iter().all(crate::columnar::projection::shaped);
+    let input = crate::columnar::BatchExpressions::new(input, schema, expressions, execution.clone()).validating_input(scalar_fallback);
     Ok((Box::new(input), output, groups))
 }
 
