@@ -12,10 +12,10 @@
 //!   their defaults (`Unsupported`, or `Unavailable` for an acknowledgement).
 //! - `ConsensusJournal` implements it with its inherent methods.
 //! - [`ContractAsLegacy`] serves it over any seven-verb journal: the reference
-//!   journals and the writer-driven `Writer`. RTDB names streams by database
-//!   UUID, so the adapter creates each stream from a genesis derived from
-//!   that name and addresses it by the genesis digest. R1 replaces this with
-//!   record-then-create root-stream bindings.
+//!   journals and the writer-driven `Writer`. The reference journals take
+//!   a name and create the stream from a genesis derived from it. A bound
+//!   journal is addressed by real stream IDs, which the root stream's
+//!   record-then-create bindings created.
 //!
 //! Pieces P1–P10 move every caller to the seven-verb contract and records;
 //! P11 deletes this crate with the consensus keeper.
@@ -319,37 +319,45 @@ type GenesisOf = Arc<dyn Fn(StreamId) -> Genesis + Send + Sync>;
 /// A seven-verb journal behind the consensus-era trait. The consensus-only
 /// methods keep their defaults, as they did for every non-consensus journal.
 ///
-/// RTDB names a stream before creating it, so each name maps to a fixed
-/// genesis and the journal stream is that genesis's digest.
+/// Two ways to address streams:
+/// - by name, for the reference journals: each name maps to a fixed genesis
+///   and the journal stream is that genesis's digest;
+/// - bound: the stream is the journal's own ID, created before RTDB writes to
+///   it by its root-stream binding, so `create` only confirms it exists.
 #[derive(Clone)]
 pub struct ContractAsLegacy<J> {
     journal: J,
-    genesis: GenesisOf,
+    genesis: Option<GenesisOf>,
 }
 
 impl<J> ContractAsLegacy<J> {
-    /// `genesis` must be deterministic: every process maps one name to one stream.
-    pub fn new(journal: J, genesis: impl Fn(StreamId) -> Genesis + Send + Sync + 'static) -> Self {
+    /// For journals that accept any genesis bytes, such as the reference journals.
+    pub fn with_name_genesis(journal: J) -> Self {
         Self {
             journal,
-            genesis: Arc::new(genesis),
+            genesis: Some(Arc::new(|stream: StreamId| {
+                Genesis::new(Bytes::copy_from_slice(&stream.0.to_be_bytes()))
+            })),
         }
     }
 
-    /// For journals that accept any genesis bytes, such as the reference journals.
-    pub fn with_name_genesis(journal: J) -> Self {
-        Self::new(journal, |stream: StreamId| {
-            Genesis::new(Bytes::copy_from_slice(&stream.0.to_be_bytes()))
-        })
+    /// A journal whose streams RTDB reaches through root-stream bindings.
+    pub fn bound(journal: J) -> Self {
+        Self {
+            journal,
+            genesis: None,
+        }
     }
 
     pub fn inner(&self) -> &J {
         &self.journal
     }
 
-    /// The journal stream behind the RTDB stream name.
+    /// The journal stream behind the RTDB stream.
     pub fn stream(&self, name: StreamId) -> StreamId {
-        (self.genesis)(name).stream_id()
+        self.genesis
+            .as_ref()
+            .map_or(name, |genesis| genesis(name).stream_id())
     }
 }
 
@@ -385,11 +393,11 @@ impl<J: journal_contract::Journal> ContractAsLegacy<J> {
 impl<J: journal_contract::Journal> Journal for ContractAsLegacy<J> {
     fn create(&self, stream: StreamId) -> BoxFuture<'_, Result<()>> {
         Box::pin(async move {
-            self.journal
-                .create((self.genesis)(stream))
-                .await
-                .map(|_| ())
-                .map_err(legacy_error)
+            match &self.genesis {
+                Some(genesis) => self.journal.create(genesis(stream)).await.map(|_| ()),
+                None => self.journal.head(stream).await.map(|_| ()),
+            }
+            .map_err(legacy_error)
         })
     }
 

@@ -148,6 +148,9 @@ impl JournalBatchAppender for legacy_journal::ContractAsLegacy<stream_logkeeper:
 #[derive(Clone)]
 pub(crate) struct Stream {
     pub(crate) database: Uuid,
+    /// The journal stream holding the database, as its root-stream binding
+    /// recorded it.
+    pub(crate) id: StreamId,
     journal: Arc<dyn Journal>,
     pub(crate) authenticated_journal: Option<Arc<ConsensusJournal>>,
     new_stream: NewStream,
@@ -219,9 +222,10 @@ pub(crate) struct Entry {
 }
 
 impl Stream {
-    pub(crate) fn new(database: Uuid, journal: Arc<dyn Journal>, kms: Arc<dyn Kms>) -> Self {
+    pub(crate) fn new(database: Uuid, id: StreamId, journal: Arc<dyn Journal>, kms: Arc<dyn Kms>) -> Self {
         Self {
             database,
+            id,
             journal,
             authenticated_journal: None,
             new_stream: NewStream::Immutable,
@@ -255,12 +259,8 @@ impl Stream {
         self.session.is_some()
     }
 
-    fn id(&self) -> StreamId {
-        StreamId(u128::from_be_bytes(*self.database.as_bytes()))
-    }
-
     fn timed_original(&self, at: Lsn, epoch: Epoch, payload: &[u8], cutoff: TimedJournalCutoff) -> TimedOriginal {
-        TimedOriginal { stream: self.id(), epoch, at, payload_sha256: Sha256::digest(payload).into(), cutoff }
+        TimedOriginal { stream: self.id, epoch, at, payload_sha256: Sha256::digest(payload).into(), cutoff }
     }
 
     pub(crate) async fn create(&self) -> Result<()> {
@@ -272,9 +272,9 @@ impl Stream {
             .await?;
         if let Some(session) = &self.session {
             if let Some(authenticated) = self.authenticated_journal.as_ref().filter(|_| self.new_stream == NewStream::Authenticated) {
-                match StreamAuthentication::of(authenticated, self.id()).await.map_err(journal_error)? {
+                match StreamAuthentication::of(authenticated, self.id).await.map_err(journal_error)? {
                     StreamAuthentication::Authenticated => (),
-                    StreamAuthentication::Missing => authenticated.create_authenticated(self.id()).await.map_err(|error| match error {
+                    StreamAuthentication::Missing => authenticated.create_authenticated(self.id).await.map_err(|error| match error {
                         JournalError::Unsupported => Anomaly::unsupported(
                             "rtdb/lineage-application-catalog",
                             "This database settles against its lineage, so its application catalog must support authenticated streams. Finalize level 14 on application catalogs before the control catalog.",
@@ -284,25 +284,25 @@ impl Stream {
                     StreamAuthentication::Unsupported => return Err(journal_error(JournalError::Unsupported)),
                 }
             } else {
-                self.journal.create_immutable(self.id()).await.map_err(journal_error)?;
+                self.journal.create_immutable(self.id).await.map_err(journal_error)?;
             }
             let _ = session.verified_history.set(());
             Ok(())
         } else {
-            self.journal.create(self.id()).await.map_err(journal_error)
+            self.journal.create(self.id).await.map_err(journal_error)
         }
     }
 
     async fn verify_history(&self) -> legacy_journal::Result<()> {
         if let Some(session) = &self.session {
-            session.verified_history.get_or_try_init(|| self.journal.require_immutable(self.id())).await?;
+            session.verified_history.get_or_try_init(|| self.journal.require_immutable(self.id)).await?;
         }
         Ok(())
     }
 
     pub(crate) async fn head(&self) -> Result<Lsn> {
         self.verify_history().await.map_err(journal_error)?;
-        self.journal.head(self.id()).await.map_err(journal_error)
+        self.journal.head(self.id).await.map_err(journal_error)
     }
 
     pub(crate) async fn check_commissioning(&self, head: Lsn) -> Result<()> {
@@ -340,7 +340,7 @@ impl Stream {
             if head != Lsn(0) {
                 return self.check_commissioning(head).await;
             }
-            let seal = match self.journal.seal_session(self.id(), expected_writer_epoch, session.id).await {
+            let seal = match self.journal.seal_session(self.id, expected_writer_epoch, session.id).await {
                 Ok(seal) => seal,
                 Err(JournalError::Fenced { current }) => {
                     expected_writer_epoch = current;
@@ -385,13 +385,13 @@ impl Stream {
     pub(crate) async fn seal(&self, epoch: Epoch) -> legacy_journal::Result<Lsn> {
         let Some(session) = &self.session else {
             self.authorize_mutation().await?;
-            return self.journal.seal(self.id(), epoch).await;
+            return self.journal.seal(self.id, epoch).await;
         };
         self.verify_history().await?;
         let expected_epoch = epoch.0.checked_sub(1).map(Epoch).ok_or(JournalError::Unavailable)?;
         self.authorize_mutation().await?;
-        let receipt = self.journal.seal_session(self.id(), expected_epoch, session.id).await?;
-        let fence = WriterFence { stream: self.id(), writer_epoch: epoch, writer_session_id: session.id };
+        let receipt = self.journal.seal_session(self.id, expected_epoch, session.id).await?;
+        let fence = WriterFence { stream: self.id, writer_epoch: epoch, writer_session_id: session.id };
         if receipt.fence != fence {
             return Err(JournalError::Unavailable);
         }
@@ -427,9 +427,9 @@ impl Stream {
     async fn page(&self, from: Lsn, head: Lsn, limit: usize, wait: Duration) -> legacy_journal::Result<Page> {
         if self.immutable_history() {
             self.verify_history().await?;
-            self.journal.read_page(self.id(), from, head, limit, wait).await
+            self.journal.read_page(self.id, from, head, limit, wait).await
         } else {
-            self.journal.read(self.id(), from, limit, wait).await
+            self.journal.read(self.id, from, limit, wait).await
         }
     }
 
@@ -515,7 +515,7 @@ impl Stream {
             CheckpointTrim::Local(through)
         };
         Ok(CertifiedCheckpoint {
-            stream_id: self.id(),
+            stream_id: self.id,
             writer_session_id: self.session.as_ref().map(|session| session.id),
             trim,
         })
@@ -544,7 +544,7 @@ impl Stream {
             return Ok(None);
         }
         self.verify_history().await.map_err(journal_error)?;
-        match self.journal.selected_checkpoint(self.id()).await {
+        match self.journal.selected_checkpoint(self.id).await {
             Ok(receipt) => Ok(receipt),
             Err(JournalError::Unsupported) => Ok(None),
             Err(error) => Err(journal_error(error)),
@@ -560,7 +560,7 @@ impl Stream {
         epoch: Epoch,
         checkpoint: CertifiedCheckpoint,
     ) -> legacy_journal::Result<()> {
-        if checkpoint.stream_id != self.id()
+        if checkpoint.stream_id != self.id
             || checkpoint.writer_session_id != self.session.as_ref().map(|session| session.id)
         {
             return Err(JournalError::Unsupported);
@@ -570,7 +570,7 @@ impl Stream {
             (Some(fence), CheckpointTrim::Immutable(anchor)) => {
                 self.journal.trim_checkpoint(fence, anchor).await
             }
-            (None, CheckpointTrim::Local(through)) => self.journal.trim(self.id(), epoch, through).await,
+            (None, CheckpointTrim::Local(through)) => self.journal.trim(self.id, epoch, through).await,
             _ => Err(JournalError::Unsupported),
         }
     }
@@ -630,7 +630,7 @@ impl Stream {
         self.authorize_mutation().await?;
         match self.session_fence(epoch)? {
             Some(fence) => self.journal.append_session_batch(fence, at, vec![payload]).await,
-            None => self.journal.append(self.id(), epoch, at, payload).await,
+            None => self.journal.append(self.id, epoch, at, payload).await,
         }
     }
 
@@ -644,7 +644,7 @@ impl Stream {
         }
         if let Some(batch) = &self.batch {
             self.authorize_mutation().await?;
-            return batch.append_batch(self.id(), epoch, records).await;
+            return batch.append_batch(self.id, epoch, records).await;
         }
         if records.len() != 1 {
             return Err(JournalError::Unavailable);
@@ -693,7 +693,7 @@ impl Stream {
         &self, prepared: PreparedTimedAppend, dispatch_is_open: impl FnOnce() -> bool,
     ) -> legacy_journal::Result<TimedOriginalProof> {
         let PreparedTimedAppend { original, payload } = prepared;
-        if original.stream != self.id() {
+        if original.stream != self.id {
             return Err(JournalError::Corrupted);
         }
         self.authorize_mutation().await?;

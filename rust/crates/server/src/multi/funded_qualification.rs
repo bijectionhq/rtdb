@@ -118,6 +118,7 @@ async fn commissioned_funded_dispatch_leaves_the_live_receiver_and_journal_untou
         MultiDatabase::new(
             MultiOptions {
                 database: source,
+                stream: rtdb_db::legacy_stream(source),
                 node,
                 lease_micros: 60_000_000,
                 drift_micros: 0,

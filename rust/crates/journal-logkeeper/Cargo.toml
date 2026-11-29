@@ -10,11 +10,11 @@ publish.workspace = true
 bytes.workspace = true
 journal-contract.workspace = true
 journal-history.workspace = true
-legacy-journal.workspace = true
 stream-logkeeper.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+legacy-journal.workspace = true
 journal-contract = { workspace = true, features = ["conformance"] }
 stream-logkeeper = { workspace = true, features = ["consensus-testing", "testing"] }
 serde_json.workspace = true

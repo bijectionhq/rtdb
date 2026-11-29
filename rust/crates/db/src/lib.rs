@@ -15,5 +15,12 @@ pub use stream_logkeeper::stream::consensus::authenticated::CatalogRoot;
 pub use placement::{discover_nodes, preferred};
 pub use replay::{AppliedEffects, ChangeHistory, CheckpointSource};
 
+/// P0 shim: removed by P3 and P8. The stream a consensus or reference journal
+/// names after a database. A writer-driven journal binds streams in its root
+/// stream instead.
+pub fn legacy_stream(database: uuid::Uuid) -> legacy_journal::StreamId {
+    legacy_journal::StreamId(u128::from_be_bytes(*database.as_bytes()))
+}
+
 mod serving_authority;
 pub use serving_authority::{ServingAuthority, ServingPermit};

@@ -60,9 +60,11 @@ pub use dependent_custody::{InheritedAdmission, InheritedAdmissionRegistration, 
 mod peer;
 mod portable_backup;
 mod provider_http;
+pub mod root_stream;
 pub use portable_backup::{MULTI_BACKUP_HELP, MultiBackupOptions};
 use activation::ActivationAuthority;
 use catalog::{Status, TransferExport};
+use root_stream::{BindingKey, RootStream};
 
 const WRITER_LEASE_MICROS: i64 = 5_000_000;
 const CLOCK_DRIFT_MICROS: i64 = 250_000;
@@ -235,16 +237,16 @@ impl MultiRuntime {
         }
         let journal_path = path.join("journal");
         let local_journal = stream_journal.is_none();
-        let (journal, batch, writer_lock, authenticated): (Arc<dyn Journal>, Option<Arc<dyn JournalBatchAppender>>, _, _) =
+        let (journal, batch, writer_lock, authenticated, streams): (Arc<dyn Journal>, Option<Arc<dyn JournalBatchAppender>>, _, _, _) =
             match stream_journal {
                 Some(stream) => {
                     let (backend, lock) = stream.open(&journal_path).await?;
-                    (backend.journal, Some(backend.batch), Some(lock), backend.authenticated)
+                    (backend.journal, Some(backend.batch), Some(lock), backend.authenticated, backend.streams)
                 }
                 None => {
                     let journal = FileJournal::open(journal_path, Limits::default()).map_err(io_error)?;
                     let identity = Identity::from(format!("urn:rtdb:dev:{}", Uuid::new_v4()));
-                    (Arc::new(journal.handle(identity)), None, None, None)
+                    (Arc::new(journal.handle(identity)), None, None, None, Streams::Named)
                 }
             };
         if immutable_streams && authenticated.is_none() {
@@ -266,6 +268,7 @@ impl MultiRuntime {
             journal,
             batch,
             authenticated,
+            streams,
             store,
             io,
             vault,
@@ -358,7 +361,7 @@ impl MultiRuntime {
         let bucket = required("RTDB_BUCKET")?;
         let mut s3 = rtdb_s3::S3Config::new(bucket);
         s3.region = Some(required("AWS_REGION")?);
-        let JournalBackend { journal, batch, authenticated: _ } = connect_bound(&binding).await?;
+        let JournalBackend { journal, batch, authenticated: _, streams } = connect_bound(&binding).await?;
         // P0 shim: removed by P3, which moves installed activation onto the
         // writer-driven journal. It still needs consensus streams.
         let activation = activation::installed(&binding.url, false).await?;
@@ -374,6 +377,7 @@ impl MultiRuntime {
         let backends = Backends {
             batch: follower.is_none().then_some(batch),
             authenticated: None,
+            streams,
             journal,
             store,
             io,
@@ -971,30 +975,32 @@ impl MultiRuntime {
             ));
         }
         self.kms.destroy(generation).await?;
-        let stream = StreamId(entry.database.as_u128());
-        match self.backends.journal.delete(stream).await {
-            Ok(()) | Err(JournalError::Deleted) | Err(JournalError::Unavailable) => (),
-            Err(error) => {
-                return Err(Anomaly::fault(
-                    "rtdb/deployment-journal-delete",
-                    error.to_string(),
-                ));
+        // An incarnation that was never bound has no stream to delete.
+        if let Some(stream) = self.backends.streams.lookup(entry.database).await? {
+            match self.backends.journal.delete(stream).await {
+                Ok(()) | Err(JournalError::Deleted) | Err(JournalError::Unavailable) => (),
+                Err(error) => {
+                    return Err(Anomaly::fault(
+                        "rtdb/deployment-journal-delete",
+                        error.to_string(),
+                    ));
+                }
             }
-        }
-        match self.backends.journal.head(stream).await {
-            Err(JournalError::Deleted) => (),
-            Ok(_) | Err(JournalError::Unavailable) => {
-                return Err(Anomaly::new(
-                    AnomalyCategory::Unavailable,
-                    "rtdb/deployment-journal-delete",
-                    "The permanent journal deletion has not been observed",
-                ));
-            }
-            Err(error) => {
-                return Err(Anomaly::fault(
-                    "rtdb/deployment-journal-delete",
-                    error.to_string(),
-                ));
+            match self.backends.journal.head(stream).await {
+                Err(JournalError::Deleted) => (),
+                Ok(_) | Err(JournalError::Unavailable) => {
+                    return Err(Anomaly::new(
+                        AnomalyCategory::Unavailable,
+                        "rtdb/deployment-journal-delete",
+                        "The permanent journal deletion has not been observed",
+                    ));
+                }
+                Err(error) => {
+                    return Err(Anomaly::fault(
+                        "rtdb/deployment-journal-delete",
+                        error.to_string(),
+                    ));
+                }
             }
         }
         let confirmed = Timestamp(
@@ -1459,6 +1465,7 @@ struct Backends {
     /// P0 shim: removed by P3 and P8. The consensus journal that keeps
     /// authenticated (immutable) streams for activation, recovery and custody.
     authenticated: Option<Arc<ConsensusJournal>>,
+    streams: Streams,
     store: Arc<dyn ObjectStore>,
     io: Arc<IoRegion>,
     vault: PathBuf,
@@ -1474,6 +1481,15 @@ struct Backends {
 }
 
 impl Backends {
+    /// The head of an incarnation's journal stream: `NotFound` when it has
+    /// none, or its stream was recorded but never created.
+    async fn head(&self, incarnation: Uuid) -> Result<std::result::Result<legacy_journal::Lsn, JournalError>> {
+        Ok(match self.streams.lookup(incarnation).await? {
+            Some(stream) => self.journal.head(stream).await,
+            None => Err(JournalError::NotFound),
+        })
+    }
+
     async fn bound_database(&self, database: MultiDatabase, name: &str, id: Uuid) -> Result<MultiDatabase> {
         match &self.activation {
             Some(activation) => {
@@ -1559,9 +1575,15 @@ async fn open_database_for_name(
     mode: DatabaseOpen,
     application_name: Option<&str>,
 ) -> Result<MultiDatabase> {
+    let stream = if matches!(mode, DatabaseOpen::Prepared) {
+        backends.streams.open(id).await?.ok_or_else(follower_unavailable)?
+    } else {
+        backends.streams.bind(id).await?
+    };
     let mut database = MultiDatabase::new(
         MultiOptions {
             database: id,
+            stream,
             node: backends.node,
             lease_micros: WRITER_LEASE_MICROS,
             drift_micros: CLOCK_DRIFT_MICROS,
@@ -1593,7 +1615,7 @@ async fn open_database_for_name(
     if let Some(name) = application_name {
         database = backends.bound_database(database, name, id).await?;
     }
-    match backends.journal.head(StreamId(id.as_u128())).await {
+    match backends.journal.head(stream).await {
         Ok(head) if head.0 > 0 => {
             if application_name.is_some() {
                 database.check_activation_scope(head).await?;
@@ -1811,18 +1833,113 @@ struct JournalBackend {
     /// P0 shim: removed by P3 and P8. The consensus journal itself, for
     /// authenticated streams.
     authenticated: Option<Arc<ConsensusJournal>>,
+    streams: Streams,
 }
 
-/// Opens the writer-driven journal a binding names. Its keepers, spares and
-/// placement are Logkeeper's: the URL is only where to find them.
+/// Where an incarnation's stream comes from.
+#[derive(Clone)]
+enum Streams {
+    /// P0 shim: removed by P3 and P8. Consensus and reference journals name
+    /// an incarnation's stream after it.
+    Named,
+    /// Writer-driven journal: the root stream binds each incarnation to a
+    /// stream before it exists.
+    Bound(Arc<RootStream>),
+}
+
+impl Streams {
+    fn key(incarnation: Uuid) -> BindingKey {
+        BindingKey::Incarnation { incarnation }
+    }
+
+    /// The incarnation's stream, bound and created if it had none.
+    async fn bind(&self, incarnation: Uuid) -> Result<StreamId> {
+        match self {
+            Self::Named => Ok(rtdb_db::legacy_stream(incarnation)),
+            Self::Bound(root) => root.bind(Self::key(incarnation)).await,
+        }
+    }
+
+    /// The incarnation's stream, created if its binder crashed before
+    /// creating it. `None` when it has no stream.
+    async fn open(&self, incarnation: Uuid) -> Result<Option<StreamId>> {
+        match self {
+            Self::Named => Ok(Some(rtdb_db::legacy_stream(incarnation))),
+            Self::Bound(root) => root.open(&Self::key(incarnation)).await,
+        }
+    }
+
+    /// The incarnation's stream as recorded, without creating it: a retired
+    /// incarnation's stream was deleted and must not be created again.
+    async fn lookup(&self, incarnation: Uuid) -> Result<Option<StreamId>> {
+        match self {
+            Self::Named => Ok(Some(rtdb_db::legacy_stream(incarnation))),
+            Self::Bound(root) => root.lookup(&Self::key(incarnation)).await,
+        }
+    }
+}
+
+/// Opens the writer-driven journal a binding names, and its root stream. Its
+/// keepers, spares and placement are Logkeeper's: the URL is only where to
+/// find them.
 async fn connect_bound(binding: &JournalFile) -> Result<JournalBackend> {
-    let unavailable = |error: io::Error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-connect", error.to_string());
-    let journal = rtdb_stream_journal::StreamJournal::connect_unbound(
-        &binding.url, &binding.credentials(), binding.anchor.clone(), Duration::from_secs(5),
-    ).await.map_err(unavailable)?;
-    // P0 shim: removed by R1. Streams are addressed by RTDB name through the legacy adapter.
-    let journal = Arc::new(journal.legacy());
-    Ok(JournalBackend { journal: journal.clone(), batch: journal, authenticated: None })
+    let (journal, root) = root_stream::connect_binding(binding).await?;
+    // P0 shim: removed by P6. The database still speaks the consensus-era
+    // trait; its streams are the bound ones, so it only confirms they exist.
+    let journal = Arc::new(BoundJournal(legacy_journal::ContractAsLegacy::bound((*journal).clone())));
+    Ok(JournalBackend { journal: journal.clone(), batch: journal, authenticated: None, streams: Streams::Bound(root) })
+}
+
+/// P0 shim: removed by P6. The writer-driven journal behind the consensus-era
+/// trait, with the batch append a group commit needs. Timed originals return as
+/// history inclusions (P9) and are not offered here.
+struct BoundJournal(legacy_journal::ContractAsLegacy<rtdb_stream_journal::StreamJournal>);
+
+impl Journal for BoundJournal {
+    fn create(&self, stream: StreamId) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<()>> {
+        self.0.create(stream)
+    }
+
+    fn seal(&self, stream: StreamId, epoch: legacy_journal::Epoch) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<legacy_journal::Lsn>> {
+        self.0.seal(stream, epoch)
+    }
+
+    fn append(
+        &self, stream: StreamId, epoch: legacy_journal::Epoch, at: legacy_journal::Lsn, payload: bytes::Bytes,
+    ) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<legacy_journal::Lsn>> {
+        self.0.append(stream, epoch, at, payload)
+    }
+
+    fn read(
+        &self, stream: StreamId, from: legacy_journal::Lsn, max: usize, wait: Duration,
+    ) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<legacy_journal::Page>> {
+        self.0.read(stream, from, max, wait)
+    }
+
+    fn head(&self, stream: StreamId) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<legacy_journal::Lsn>> {
+        self.0.head(stream)
+    }
+
+    fn trim(
+        &self, stream: StreamId, epoch: legacy_journal::Epoch, through: legacy_journal::Lsn,
+    ) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<()>> {
+        self.0.trim(stream, epoch, through)
+    }
+
+    fn delete(&self, stream: StreamId) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<()>> {
+        self.0.delete(stream)
+    }
+}
+
+impl JournalBatchAppender for BoundJournal {
+    fn append_batch(
+        &self,
+        stream: StreamId,
+        epoch: legacy_journal::Epoch,
+        records: Vec<(legacy_journal::Lsn, bytes::Bytes)>,
+    ) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<legacy_journal::Lsn>> {
+        self.0.append_batch(stream, epoch, records)
+    }
 }
 
 /// P0 shim: removed by P3 and P8. Opens the keeper-hosted consensus streams
@@ -1838,6 +1955,7 @@ fn connect_consensus_journal(url: &str, credentials: &Credentials) -> Result<Jou
         journal: journal.clone(),
         batch: Arc::new(ConsensusJournalBatch(journal.clone())),
         authenticated: Some(journal),
+        streams: Streams::Named,
     })
 }
 
@@ -2225,6 +2343,7 @@ mod tests {
             journal: Arc::new(journal.handle(Identity::from_static("urn:rtdb:test:follower"))),
             batch: None,
             authenticated: None,
+            streams: Streams::Named,
             store: Arc::new(LocalStore::open_in(data.path().join("objects"), io.clone()).unwrap()),
             io,
             vault,
@@ -2390,7 +2509,7 @@ mod tests {
         activation.bootstrap("xtdb", incarnation).await.unwrap();
         let node = Ipv4Addr::LOCALHOST.into();
         let mut database = MultiDatabase::new(
-            MultiOptions { database: incarnation, node, lease_micros: 60_000_000, drift_micros: 0 },
+            MultiOptions { database: incarnation, stream: rtdb_db::legacy_stream(incarnation), node, lease_micros: 60_000_000, drift_micros: 0 },
             journal.clone(),
             Arc::new(rtdb_storage::MemoryStore::default()),
             Arc::new(rtdb_crypt::LocalKms::new(|| SystemClock.now().0)),
@@ -2465,7 +2584,7 @@ mod tests {
         let store = Arc::new(rtdb_storage::MemoryStore::default());
         let keys = Arc::new(rtdb_crypt::LocalKms::new(|| SystemClock.now().0));
         let residence = || MultiDatabase::new(
-            MultiOptions { database: incarnation, node, lease_micros: 60_000_000, drift_micros: 0 },
+            MultiOptions { database: incarnation, stream: rtdb_db::legacy_stream(incarnation), node, lease_micros: 60_000_000, drift_micros: 0 },
             application.clone(), store.clone(), keys.clone(), Arc::new(|| SystemClock.now()),
         ).unwrap().with_immutable_journal().with_authenticated_journal(application.clone(), NewStream::Authenticated)
             .with_activation_scope(ActivationScope::new(authority.identity(), "xtdb").unwrap()).unwrap()
@@ -2964,6 +3083,7 @@ mod tests {
             MultiDatabase::new(
                 MultiOptions {
                     database: id,
+                    stream: rtdb_db::legacy_stream(id),
                     node: IpAddr::from(ip),
                     lease_micros: WRITER_LEASE_MICROS,
                     drift_micros: CLOCK_DRIFT_MICROS,

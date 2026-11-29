@@ -1333,6 +1333,7 @@ impl StoppedDatabase {
         let database = MultiDatabase::new(
             MultiOptions {
                 database: incarnation,
+                stream: rtdb_db::legacy_stream(incarnation),
                 node: Ipv4Addr::LOCALHOST.into(),
                 lease_micros: WRITER_LEASE_MICROS,
                 drift_micros: CLOCK_DRIFT_MICROS,

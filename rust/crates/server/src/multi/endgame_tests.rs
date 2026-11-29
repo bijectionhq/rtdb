@@ -46,6 +46,7 @@ fn database(
     MultiDatabase::new(
         MultiOptions {
             database: incarnation,
+            stream: rtdb_db::legacy_stream(incarnation),
             node: NODE,
             lease_micros: 60_000_000,
             drift_micros: 0,

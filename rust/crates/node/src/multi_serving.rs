@@ -1574,7 +1574,7 @@ mod tests {
         let kms = Arc::new(LocalKms::new(|| 10));
         let memory = MemoryBudget::new(64 << 20);
         let open = |node, identity| MultiDatabase::new(
-            MultiOptions { database: id, node, lease_micros: 100, drift_micros: 1 },
+            MultiOptions { database: id, stream: rtdb_db::legacy_stream(id), node, lease_micros: 100, drift_micros: 1 },
             Arc::new(journal.handle(identity)), store.clone(), kms.clone(), Arc::new(|| Timestamp(10)),
         ).unwrap();
         let writer_node = IpAddr::from([127, 0, 0, 1]);
@@ -1725,7 +1725,7 @@ mod tests {
         };
         let memory = MemoryBudget::new(64 << 20);
         let open = |node, identity| MultiDatabase::new(
-            MultiOptions { database: id, node, lease_micros: 100, drift_micros: 1 },
+            MultiOptions { database: id, stream: rtdb_db::legacy_stream(id), node, lease_micros: 100, drift_micros: 1 },
             Arc::new(journal.handle(identity)), store.clone(), kms.clone(), node_clock.clone(),
         ).unwrap();
         let writer_node = IpAddr::from([127, 0, 0, 1]);
@@ -1826,7 +1826,7 @@ mod tests {
         let memory = MemoryBudget::new(64 << 20);
         let cancel = CancellationToken::new();
         let open = |id| MultiDatabase::new(
-            MultiOptions { database: Uuid::from_u128(id), node, lease_micros: 100, drift_micros: 1 },
+            MultiOptions { database: Uuid::from_u128(id), stream: rtdb_db::legacy_stream(Uuid::from_u128(id)), node, lease_micros: 100, drift_micros: 1 },
             Arc::new(journal.handle(Identity::from_static("urn:rtdb:test:1"))),
             store.clone(), kms.clone(), Arc::new(|| Timestamp(10)),
         ).unwrap();
@@ -1913,6 +1913,7 @@ mod tests {
         let database = MultiDatabase::new(
             MultiOptions {
                 database: id,
+                stream: rtdb_db::legacy_stream(id),
                 node,
                 lease_micros: 100,
                 drift_micros: 1,
@@ -2042,7 +2043,7 @@ mod tests {
         let journal = MemoryJournal::default();
         let node = IpAddr::from([127, 0, 0, 1]);
         let database = MultiDatabase::new(
-            MultiOptions { database: Uuid::from_u128(1), node, lease_micros: 100, drift_micros: 1 },
+            MultiOptions { database: Uuid::from_u128(1), stream: rtdb_db::legacy_stream(Uuid::from_u128(1)), node, lease_micros: 100, drift_micros: 1 },
             Arc::new(journal.handle(Identity::from_static("urn:rtdb:test:1"))),
             Arc::new(MemoryStore::default()),
             Arc::new(LocalKms::new(|| 10)),
@@ -2080,7 +2081,7 @@ mod tests {
         let id = Uuid::from_u128(1);
         let node = IpAddr::from([127, 0, 0, 1]);
         let database = MultiDatabase::new(
-            MultiOptions { database: id, node, lease_micros: 100, drift_micros: 1 },
+            MultiOptions { database: id, stream: rtdb_db::legacy_stream(id), node, lease_micros: 100, drift_micros: 1 },
             Arc::new(journal.handle(Identity::from_static("urn:rtdb:test:1"))),
             Arc::new(MemoryStore::default()),
             Arc::new(LocalKms::new(|| 10)), Arc::new(|| Timestamp(10)),

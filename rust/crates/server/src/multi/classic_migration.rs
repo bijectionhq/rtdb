@@ -44,12 +44,7 @@ impl MultiRuntime {
                 Err(conflict())
             };
         }
-        match self
-            .backends
-            .journal
-            .head(StreamId(incarnation.as_u128()))
-            .await
-        {
+        match self.backends.head(incarnation).await? {
             Err(JournalError::NotFound) => (),
             Ok(_) => {
                 let existing = self
@@ -234,12 +229,7 @@ impl MultiRuntime {
             } => held.reserved_at,
             _ => selected.written,
         };
-        let installation = match self
-            .backends
-            .journal
-            .head(StreamId(selected.database.as_u128()))
-            .await
-        {
+        let installation = match self.backends.head(selected.database).await? {
             Ok(head) if head.0 > 0 => {
                 let mut database = open_database(
                     &self.backends,

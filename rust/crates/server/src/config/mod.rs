@@ -25,6 +25,8 @@ pub use host_zone::host_timezone_from;
 pub use multi_checkpoints::MultiCheckpointSettings;
 #[cfg(feature = "multi")]
 pub use journal::JournalFile;
+#[cfg(feature = "multi")]
+pub(crate) use journal::JournalSite;
 
 #[derive(Clone, Debug)]
 pub struct PgwireSettings { pub host: String, pub port: i32, pub read_only_port: i32, pub connections: usize, pub ssl: Option<KeyStoreSettings> }

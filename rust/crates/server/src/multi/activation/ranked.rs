@@ -645,6 +645,7 @@ mod tests {
         let node = Ipv4Addr::LOCALHOST.into();
         let database = MultiDatabase::new(MultiOptions {
             database: binding.incarnation,
+            stream: rtdb_db::legacy_stream(binding.incarnation),
             node,
             lease_micros: 10_000_000,
             drift_micros: 1_000,

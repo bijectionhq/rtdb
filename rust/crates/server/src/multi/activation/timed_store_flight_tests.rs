@@ -341,6 +341,7 @@ async fn open_runtime(
         journal: application.clone(),
         batch: Some(Arc::new(ConsensusJournalBatch(application.clone()))),
         authenticated: Some(application),
+        streams: Streams::Named,
         store: Arc::new(rtdb_storage::MemoryStore::default()),
         io,
         vault: data.join("keys"),

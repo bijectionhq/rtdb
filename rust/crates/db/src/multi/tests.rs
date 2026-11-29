@@ -151,6 +151,7 @@ impl Cluster {
         MultiDatabase::new(
             MultiOptions {
                 database,
+                stream: crate::legacy_stream(database),
                 node: ip(n),
                 lease_micros: LEASE,
                 drift_micros: DRIFT,
@@ -1423,6 +1424,7 @@ async fn portable_backup_restores_a_fresh_stream_without_source_data() {
     let destination_keys = Arc::new(FileKms::open(&destination_path, || 10).unwrap());
     let options = |database, node| MultiOptions {
         database,
+        stream: crate::legacy_stream(database),
         node: ip(node),
         lease_micros: LEASE,
         drift_micros: DRIFT,
@@ -1520,7 +1522,7 @@ async fn portable_backup_refuses_pins_and_revoked_keys() {
     FileKms::create_directory(&path).unwrap();
     let keys = Arc::new(FileKms::open(&path, || 10).unwrap());
     let journal = journals().await;
-    let mut writer = MultiDatabase::new(MultiOptions { database: DATABASE, node: ip(1), lease_micros: LEASE, drift_micros: DRIFT },
+    let mut writer = MultiDatabase::new(MultiOptions { database: DATABASE, stream: crate::legacy_stream(DATABASE), node: ip(1), lease_micros: LEASE, drift_micros: DRIFT },
         Arc::new(journal.handle(NODE_1_IDENTITY)), Arc::new(MemoryStore::default()), keys.clone(), Arc::new(|| Timestamp(10))).unwrap();
     writer.create().await.unwrap();
     writer.tick(&live(1)).await.unwrap();
@@ -1532,7 +1534,7 @@ async fn portable_backup_refuses_pins_and_revoked_keys() {
     let verified = crate::PortableBackup::verify(&archive, keys.clone()).await.unwrap();
     let destination = Uuid::from_u128(999);
     let store = Arc::new(MemoryStore::default());
-    let mut successor = MultiDatabase::new(MultiOptions { database: destination, node: ip(2), lease_micros: LEASE, drift_micros: DRIFT },
+    let mut successor = MultiDatabase::new(MultiOptions { database: destination, stream: crate::legacy_stream(destination), node: ip(2), lease_micros: LEASE, drift_micros: DRIFT },
         Arc::new(journal.handle(NODE_2_IDENTITY)), store.clone(), keys.clone(), Arc::new(|| Timestamp(10))).unwrap();
     successor.create().await.unwrap();
     successor.tick(&live(2)).await.unwrap();
@@ -1560,7 +1562,7 @@ async fn portable_backup_relocates_verified_files_without_source_storage() {
     };
     let source_keys = open_vault("source");
     let target_keys = open_vault("target");
-    let cut = |database, node| MultiOptions { database, node: ip(node), lease_micros: LEASE, drift_micros: DRIFT };
+    let cut = |database, node| MultiOptions { database, stream: crate::legacy_stream(database), node: ip(node), lease_micros: LEASE, drift_micros: DRIFT };
     let (archive, first, second, receipt) = {
         let journal = journals().await;
         let store = Arc::new(MemoryStore::default());
@@ -2952,6 +2954,7 @@ async fn multi_driver_releases_a_fork_pin_after_independent_destination_publicat
     let mut child = MultiDatabase::new(
         MultiOptions {
             database: destination_id,
+            stream: crate::legacy_stream(destination_id),
             node: ip(2),
             lease_micros: LEASE,
             drift_micros: DRIFT,
@@ -3162,7 +3165,7 @@ async fn portable_backup_reads_an_immutable_cut_without_acquiring_the_writer() {
     let keys = Arc::new(FileKms::open(&path, || 10).unwrap());
     let store = Arc::new(MemoryStore::default());
     let open = |node| MultiDatabase::new(
-        MultiOptions { database: DATABASE, node: ip(node), lease_micros: LEASE, drift_micros: DRIFT },
+        MultiOptions { database: DATABASE, stream: crate::legacy_stream(DATABASE), node: ip(node), lease_micros: LEASE, drift_micros: DRIFT },
         journal.clone(), store.clone(), keys.clone(), Arc::new(|| Timestamp(10)),
     ).unwrap().with_immutable_journal();
     let mut writer = open(1);

@@ -1175,7 +1175,7 @@ mod tests {
         let node = Ipv4Addr::LOCALHOST.into();
         let binding = authority.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
         let mut database = MultiDatabase::new(
-            MultiOptions { database: binding.incarnation, node, lease_micros: 60_000_000, drift_micros: 0 },
+            MultiOptions { database: binding.incarnation, stream: rtdb_db::legacy_stream(binding.incarnation), node, lease_micros: 60_000_000, drift_micros: 0 },
             source_journal.clone(), Arc::new(MemoryStore::default()), keys, Arc::new(|| SystemClock.now()),
         ).unwrap().with_immutable_journal().with_authenticated_journal(source_journal.clone(), rtdb_db::NewStream::Authenticated)
             .with_activation_scope(ActivationScope::new(identity, NAME).unwrap()).unwrap();
@@ -1237,8 +1237,9 @@ mod tests {
         let vault = directory.path().join("keys");
         FileKms::create_directory(&vault).unwrap();
         let keys = Arc::new(FileKms::open(&vault, || SystemClock.now().0).unwrap());
+        let unbound = Uuid::new_v4();
         let database = MultiDatabase::new(
-            MultiOptions { database: Uuid::new_v4(), node: std::net::Ipv4Addr::LOCALHOST.into(), lease_micros: 60_000_000, drift_micros: 0 },
+            MultiOptions { database: unbound, stream: rtdb_db::legacy_stream(unbound), node: std::net::Ipv4Addr::LOCALHOST.into(), lease_micros: 60_000_000, drift_micros: 0 },
             journal.clone(), Arc::new(MemoryStore::default()), keys, Arc::new(|| SystemClock.now()),
         ).unwrap().with_immutable_journal().with_authenticated_journal(journal, rtdb_db::NewStream::Authenticated);
         assert_eq!(database.create().await.unwrap_err().code, "rtdb/lineage-application-catalog");
@@ -1287,7 +1288,7 @@ mod tests {
         let scope = ActivationScope::new(identity, NAME).unwrap();
         let database = |incarnation, journal: Arc<ConsensusJournal>, keys: Arc<FileKms>| {
             MultiDatabase::new(
-                MultiOptions { database: incarnation, node, lease_micros: 60_000_000, drift_micros: 0 },
+                MultiOptions { database: incarnation, stream: rtdb_db::legacy_stream(incarnation), node, lease_micros: 60_000_000, drift_micros: 0 },
                 journal.clone(), Arc::new(MemoryStore::default()), keys, Arc::new(|| SystemClock.now()),
             ).unwrap().with_immutable_journal().with_authenticated_journal(journal, rtdb_db::NewStream::Authenticated)
                 .with_activation_scope(scope).unwrap()

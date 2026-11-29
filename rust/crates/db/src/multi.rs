@@ -93,6 +93,9 @@ impl AppliedWatch {
 
 pub struct MultiOptions {
     pub database: Uuid,
+    /// The journal stream holding the database: the one its binding in the
+    /// root stream names.
+    pub stream: legacy_journal::StreamId,
     pub node: IpAddr,
     pub lease_micros: i64,
     pub drift_micros: i64,
@@ -168,7 +171,7 @@ impl MultiDatabase {
         ));
         let tokens = TokenAuthority::new(options.database, Arc::clone(&kms), token_keys.clone());
         Ok(Self {
-            stream: Stream::new(options.database, journal, kms),
+            stream: Stream::new(options.database, options.stream, journal, kms),
             options,
             store,
             clock,
@@ -753,7 +756,7 @@ impl MultiDatabase {
 
     /// The journal stream holding this database.
     pub fn journal_stream(&self) -> legacy_journal::StreamId {
-        legacy_journal::StreamId(u128::from_be_bytes(*self.stream.database.as_bytes()))
+        self.stream.id
     }
 
     pub fn retained_floor(&self) -> Option<Lsn> {

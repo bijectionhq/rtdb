@@ -233,6 +233,7 @@ impl Verifier {
         let mut database = MultiDatabase::new(
             MultiOptions {
                 database: self.incarnation,
+                stream: rtdb_db::legacy_stream(self.incarnation),
                 node: Ipv4Addr::LOCALHOST.into(),
                 lease_micros: WRITER_LEASE_MICROS,
                 drift_micros: CLOCK_DRIFT_MICROS,
@@ -436,7 +437,7 @@ mod tests {
         let store = config.open(&root, &BTreeMap::new(), io.clone()).await.unwrap();
         let node = Ipv4Addr::LOCALHOST.into();
         let mut database = MultiDatabase::new(MultiOptions {
-            database: source, node, lease_micros: WRITER_LEASE_MICROS, drift_micros: CLOCK_DRIFT_MICROS,
+            database: source, stream: rtdb_db::legacy_stream(source), node, lease_micros: WRITER_LEASE_MICROS, drift_micros: CLOCK_DRIFT_MICROS,
         }, journal.clone(), store, keys.clone(), Arc::new(|| SystemClock.now())).unwrap()
             .with_immutable_journal()
             .with_activation_scope(authority.scope(DATABASE).unwrap()).unwrap()
@@ -557,7 +558,7 @@ mod tests {
         let mut destination_keepers = RestartedKeepers::with_roles(&mut keepers, READER, Some(CUSTODIAN)).await;
         let reader = KeeperJournal::connect(&journal_url, &crate::cli::journal_credentials(&reader_tls).unwrap()).unwrap();
         let options = |database| MultiOptions {
-            database, node: Ipv4Addr::LOCALHOST.into(), lease_micros: WRITER_LEASE_MICROS,
+            database, stream: rtdb_db::legacy_stream(database), node: Ipv4Addr::LOCALHOST.into(), lease_micros: WRITER_LEASE_MICROS,
             drift_micros: CLOCK_DRIFT_MICROS,
         };
         let live = BTreeSet::from([Ipv4Addr::LOCALHOST.into()]);

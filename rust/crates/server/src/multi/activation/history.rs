@@ -8,6 +8,7 @@ struct ArchivedControlRecord {
 }
 
 impl ActivationAuthority {
+    /// P0 shim: removed by P3, which deletes the publication history streams.
     fn history_stream(&self, name: &str, predecessor: Binding) -> Result<StreamId> {
         let activation = self.stream_id(name)?;
         let mut digest = Sha256::new();

@@ -393,7 +393,6 @@ async fn a_binding_connects_over_tls_and_refuses_a_root_that_is_not_its_genesis(
     let connected = StreamJournal::connect(&binding, Duration::from_secs(5))
         .await
         .unwrap();
-    assert_eq!(connected.root(), binding.root);
     assert_eq!(connected.anchor(), &binding.anchor);
     let stream = connected.create(cluster.genesis(2)).await.unwrap();
     assert_eq!(connected.seal(stream, E1).await, Ok(Lsn(0)));

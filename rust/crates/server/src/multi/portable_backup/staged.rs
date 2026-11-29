@@ -126,7 +126,7 @@ impl Stage {
         let inventory = self.destination.objects.versioned_inventory(&root, &remotes).await?;
         inventory.require_versioned().await?;
         let credentials = crate::cli::journal_credentials(&self.destination.journal_tls)?;
-        let JournalBackend { journal, batch, authenticated } =
+        let JournalBackend { journal, batch, authenticated, .. } =
             connect_consensus_journal(&self.destination.journal_url, &credentials)?;
         let authenticated = authenticated.ok_or_else(stage_source)?;
         let keys = Arc::new(FileKms::open(&self.destination.key_vault, || SystemClock.now().0)?);
@@ -171,6 +171,7 @@ impl Stage {
             let mut database = MultiDatabase::new(
                 MultiOptions {
                     database: candidate.incarnation,
+                    stream: rtdb_db::legacy_stream(candidate.incarnation),
                     node: Ipv4Addr::LOCALHOST.into(),
                     lease_micros: WRITER_LEASE_MICROS,
                     drift_micros: CLOCK_DRIFT_MICROS,

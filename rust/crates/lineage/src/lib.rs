@@ -25,6 +25,10 @@ pub fn validate_deployment_name(name: &str) -> Result<()> {
 }
 
 /// The control stream that orders one database's activation records.
+///
+/// P0 shim: removed by P3. Only consensus journals derive stream IDs; a
+/// writer-driven journal binds the control stream in the root stream
+/// (`BindingKey::Control`).
 pub fn activation_stream_id(authority: Uuid, name: &str) -> Result<StreamId> {
     validate_deployment_name(name)?;
     let mut hash = Sha256::new();

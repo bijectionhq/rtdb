@@ -103,7 +103,7 @@ The contract is aligned with Logkeeper `writer-driven/endgame-spec`, `verificati
 
 **No derived stream IDs.** A `StreamId` is `H(genesis)`, computed client-side before `create(genesis)`. RTDB keeps its own identities (incarnation UUIDs derived as today from `(authority, name, revision, operation[, cell])`, activation names, fork IDs) and maps them to streams in one place.
 
-**The root stream.** Each RTDB deployment has one root stream: server Multi, or a hosted cell. Its `StreamId` is part of the RTDB **journal binding** (`{ url, anchor, root, tls_dir }`) next to the `JournalTrustAnchor`. `rtdb multi-journal init --journal FILE` creates it once by the same record-then-create rule. It builds the genesis, writes `root` and `root_genesis` into the binding file (the record), then calls `create(root_genesis)`. Any later open re-issues that idempotent `create`. Its records are plaintext JSON:
+**The root stream.** Each RTDB deployment has one root stream: server Multi, or a hosted cell. Its `StreamId` is part of the RTDB **journal binding** (`{ url, anchor, root, tls_dir }`) next to the `JournalTrustAnchor`. `rtdb multi-journal init --journal FILE` creates it once by the same record-then-create rule. It builds the genesis, writes `root` and `root_genesis` into the binding file (the record), then calls `create(root_genesis)`. Any later open re-issues that idempotent `create`. Its records are plaintext JSON (a stream ID is 32 lowercase hex digits and a genesis is hex):
 
 ```text
 StreamBinding { key: BindingKey, stream: StreamId }
@@ -918,7 +918,7 @@ rtdb multi-activation verify-settlement NAME --authority-id UUID
 rtdb multi-backup <verb> ... --journal FILE ...
 ```
 
-A **journal binding file** is RTDB's JSON `{ "url": "logkeeper+tls://…", "anchor": "<path>", "root": "<stream id>", "root_genesis": "<base64>", "tls_dir": "<path>" }`. An **anchor file** is the Logkeeper anchor, passed through opaque. `--authority-url`, `--authority-tls-dir`, `--journal-url`, `--tls-dir` and `--journal-custodian-tls-dir` are replaced by the binding file. `rtdb.store.v1` reports the application `JournalId` with the writer fence, so Bijection pins 16 opaque bytes.
+A **journal binding file** is RTDB's JSON `{ "url": "logkeeper+tls://…", "anchor": "<path>", "root": "<32 hex digits>", "root_genesis": "<hex>", "tls_dir": "<path>" }`. An **anchor file** is the Logkeeper anchor, passed through opaque. `--authority-url`, `--authority-tls-dir`, `--journal-url`, `--tls-dir` and `--journal-custodian-tls-dir` are replaced by the binding file. `rtdb.store.v1` reports the application `JournalId` with the writer fence, so Bijection pins 16 opaque bytes.
 
 These are unaffected:
 - the Store writer fence (`rtdb.store.v1.FenceWriter`, `StoreWriterFence`), which is an RTDB Store concept, not a journal session;

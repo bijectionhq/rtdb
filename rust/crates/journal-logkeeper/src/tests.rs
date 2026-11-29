@@ -16,10 +16,8 @@ async fn cluster() -> Cluster {
 }
 
 fn journal(cluster: &Cluster, principal: &str) -> StreamJournal {
-    let anchor = JournalTrustAnchor(cluster.anchor().clone());
     StreamJournal {
-        root: anchor.0.stream(),
-        anchor,
+        anchor: JournalTrustAnchor(cluster.anchor().clone()),
         writer: cluster.journal(principal).unwrap(),
     }
 }
@@ -76,42 +74,6 @@ async fn stream_journal_appends_a_batch_in_order() {
         Ok(Lsn(2))
     );
     assert_committed_batch(&writer, stream).await;
-}
-
-/// P0 shim: removed by R1, with `StreamJournal::legacy`.
-#[tokio::test]
-async fn the_legacy_adapter_names_streams_and_appends_groups() {
-    use legacy_journal::Journal as _;
-
-    let cluster = cluster().await;
-    let writer = journal(&cluster, WRITER).legacy();
-    let successor = journal(&cluster, SUCCESSOR).legacy();
-    let name = StreamId(100);
-    writer.create(name).await.unwrap();
-    // Every process maps one name to one stream.
-    assert_eq!(writer.stream(name), successor.stream(name));
-    successor.create(name).await.unwrap();
-    assert_eq!(writer.seal(name, EPOCH).await, Ok(Lsn(0)));
-    assert_eq!(
-        writer
-            .append_batch(name, EPOCH, positioned(records()))
-            .await,
-        Ok(Lsn(2))
-    );
-    assert_committed_batch(&journal(&cluster, SUCCESSOR), writer.stream(name)).await;
-    assert_eq!(
-        successor
-            .read(name, Lsn(1), 2, Duration::ZERO)
-            .await
-            .unwrap()
-            .records,
-        positioned(records())
-    );
-    // Stream keepers have no operator recovery to acknowledge.
-    assert_eq!(
-        writer.acknowledge_recovery(name).await,
-        Err(legacy_journal::JournalError::Unavailable)
-    );
 }
 
 #[tokio::test]

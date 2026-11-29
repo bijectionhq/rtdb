@@ -350,7 +350,7 @@ impl LocalBackupOptions {
             return Err(backup_source());
         }
         let keys = Arc::new(FileKms::open(&self.data.join("keys"), || SystemClock.now().0)?);
-        let JournalBackend { journal, batch, authenticated } =
+        let JournalBackend { journal, batch, authenticated, .. } =
             connect_consensus_journal(&connection.url, &connection.credentials)?;
         let stream = StreamId(incarnation.as_u128());
         if journal.head(stream).await.map_err(|error| match error {
@@ -364,6 +364,7 @@ impl LocalBackupOptions {
         let mut database = MultiDatabase::new(
             MultiOptions {
                 database: incarnation,
+                stream: rtdb_db::legacy_stream(incarnation),
                 node: Ipv4Addr::LOCALHOST.into(),
                 lease_micros: WRITER_LEASE_MICROS,
                 drift_micros: CLOCK_DRIFT_MICROS,
@@ -513,7 +514,7 @@ mod tests {
         let scope = ActivationScope::for_cell(Uuid::new_v4(), DEVELOPMENT_DATABASE, Some(Uuid::new_v4())).unwrap();
         let database = MultiDatabase::new(
             MultiOptions {
-                database: incarnation, node: Ipv4Addr::LOCALHOST.into(),
+                database: incarnation, stream: rtdb_db::legacy_stream(incarnation), node: Ipv4Addr::LOCALHOST.into(),
                 lease_micros: WRITER_LEASE_MICROS, drift_micros: CLOCK_DRIFT_MICROS,
             },
             journal.clone(), store, keys.clone(), Arc::new(|| SystemClock.now()),

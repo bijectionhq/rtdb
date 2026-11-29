@@ -1,7 +1,7 @@
 //! Multi on a writer-driven development cluster, reached through the journal
 //! binding that `logkeeper dev` writes.
 
-use std::{fs, time::Duration};
+use std::{fs, path::PathBuf, time::Duration};
 
 use bytes::Bytes;
 use legacy_journal::{Epoch, JournalError, Lsn, StreamId};
@@ -12,7 +12,8 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::*;
-use crate::config::JournalFile;
+use crate::config::{JournalFile, JournalSite};
+use rtdb_stream_journal::Journal as _;
 
 const PRINCIPAL: &str = "urn:logkeeper:client:rtdb-dev";
 
@@ -22,15 +23,23 @@ async fn development_cluster() -> Cluster {
 }
 
 /// The binding file `logkeeper dev` leaves next to the cluster's anchor and
-/// client credentials.
-fn binding(cluster: &Cluster) -> JournalFile {
-    let credentials = cluster.credentials(PRINCIPAL).unwrap();
+/// client credentials, without a root stream.
+fn unrooted(cluster: &Cluster) -> PathBuf {
+    cluster.credentials(PRINCIPAL).unwrap();
     let file = cluster.directory().join("journal.json");
     fs::write(&file, json!({
         "url": cluster.url(),
         "anchor": cluster.anchor_file(),
         "tls_dir": cluster.credentials_dir(PRINCIPAL),
     }).to_string()).unwrap();
+    file
+}
+
+/// The same file after `rtdb multi-journal init`.
+async fn binding(cluster: &Cluster) -> JournalFile {
+    let credentials = cluster.credentials(PRINCIPAL).unwrap();
+    let file = unrooted(cluster);
+    root_stream::initialize(&file).await.unwrap();
     let binding = JournalFile::read(&file).unwrap();
     assert_eq!(binding.credentials().certificate, credentials.certificate);
     assert_eq!(binding.credentials().private_key, credentials.private_key);
@@ -59,13 +68,42 @@ fn multi_dev_serves_and_reopens_on_a_cluster_with_a_spare() {
     on_a_large_stack(development_writer());
 }
 
+/// `multi-journal init` records the root before it creates the stream, refuses
+/// a file that is not a binding, and run again finishes or confirms the same
+/// root.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn init_records_the_root_and_is_idempotent() {
+    let mut cluster = development_cluster().await;
+    let file = unrooted(&cluster);
+    let unrooted_error = JournalFile::read(&file).unwrap_err();
+    assert!(unrooted_error.message.as_deref().is_some_and(|message| message.contains("multi-journal init")), "{unrooted_error:?}");
+    let root = root_stream::initialize(&file).await.unwrap();
+    let recorded = JournalFile::read(&file).unwrap();
+    assert_eq!((recorded.root, recorded.root_genesis.stream_id()), (root, root));
+    // The root exists, empty, and a second init confirms the one recorded.
+    let (journal, _root) = root_stream::connect_binding(&recorded).await.unwrap();
+    assert_eq!(journal.head(root).await, Ok(rtdb_stream_journal::Lsn(0)));
+    assert_eq!(root_stream::initialize(&file).await.unwrap(), root);
+    // A crash after the file was written but before `create` is the same state
+    // as a deployment whose root was never created: the next open creates it.
+    let other = cluster.directory().join("other.json");
+    fs::copy(&file, &other).unwrap();
+    let recorded_only = JournalSite::read(&other).unwrap();
+    let genesis = journal.genesis().await.unwrap();
+    recorded_only.record_root(&other, genesis.stream_id(), &genesis).unwrap();
+    assert_eq!(journal.head(genesis.stream_id()).await, Err(rtdb_stream_journal::JournalError::NotFound));
+    assert_eq!(root_stream::initialize(&other).await.unwrap(), genesis.stream_id());
+    assert_eq!(journal.head(genesis.stream_id()).await, Ok(rtdb_stream_journal::Lsn(0)));
+    cluster.shutdown().await.unwrap();
+}
+
 /// Runs the development Multi runtime on the cluster, then reopens it after
 /// every keeper restarts. The spare is a roster member the binding's URL also
 /// lists, so the journal may place a stream on it.
 async fn development_writer() {
     let mut cluster = development_cluster().await;
     assert_eq!((cluster.keepers().len(), cluster.spares().len()), (4, 1));
-    let binding = binding(&cluster);
+    let binding = binding(&cluster).await;
 
     let data = tempfile::tempdir().unwrap();
     let limit = 256 << 20;
@@ -129,9 +167,9 @@ async fn development_writer() {
 #[ignore = "starts a TLS cluster of four keepers and repairs it"]
 async fn the_writer_follows_a_repaired_stream() {
     let mut cluster = development_cluster().await;
-    let backend = connect_bound(&binding(&cluster)).await.unwrap();
+    let backend = connect_bound(&binding(&cluster).await).await.unwrap();
+    let stream = backend.streams.bind(Uuid::from_u128(7)).await.unwrap();
     let journal = backend.journal;
-    let stream = StreamId(7);
     let first = Epoch(1);
     journal.create(stream).await.unwrap();
     assert_eq!(journal.seal(stream, first).await, Ok(Lsn(0)));

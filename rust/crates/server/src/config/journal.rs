@@ -1,10 +1,13 @@
 use std::{
     fs::File,
-    io::Read,
+    io::{Read, Write},
     path::{Path, PathBuf},
 };
 
-use rtdb_stream_journal::{Credentials, JournalTrustAnchor};
+use rtdb_stream_journal::{
+    Credentials, Genesis, JournalBinding, JournalTrustAnchor, StreamId,
+    text::{genesis_from_text, genesis_to_text, stream_from_text, stream_to_text},
+};
 use rtdb_types::{Anomaly, Result};
 use serde::Deserialize;
 
@@ -14,24 +17,35 @@ const MAX_BINDING_BYTES: u64 = 64 * 1024;
 const SCHEME: &str = "logkeeper+tls://";
 
 /// The journal binding file named by `journal: FILE`: where Multi's
-/// Logkeeper journal is and what it trusts. RTDB does no placement, so the
-/// URL only discovers keepers; streams go where Logkeeper's roster puts them.
+/// Logkeeper journal is, what it trusts and which stream is its root. RTDB
+/// does no placement, so the URL only discovers keepers; streams go where
+/// Logkeeper's roster puts them.
 ///
 /// ```json
 /// { "url": "logkeeper+tls://UUID@HOST:PORT,...", "anchor": "anchor",
-///   "root": "<stream id>", "root_genesis": "<base64>", "tls_dir": "clients/rtdb" }
+///   "tls_dir": "clients/rtdb",
+///   "root": "<32 hex digits>", "root_genesis": "<hex>" }
 /// ```
 ///
-/// Relative paths are relative to the file's directory. `root` and
-/// `root_genesis` are written by `rtdb multi-journal init` (R1) and are
-/// absent before it.
+/// Relative paths are relative to the file's directory. `rtdb multi-journal
+/// init` writes `root` and `root_genesis`, the root stream's record, before it
+/// creates the stream; Multi refuses a file without them.
 #[derive(Clone, Debug)]
 pub struct JournalFile {
     pub url: String,
     pub anchor: JournalTrustAnchor,
     pub tls_dir: PathBuf,
-    pub root: Option<String>,
-    pub root_genesis: Option<String>,
+    pub root: StreamId,
+    pub root_genesis: Genesis,
+}
+
+/// A binding file as `logkeeper dev` leaves it, with or without its root.
+#[derive(Clone, Debug)]
+pub(crate) struct JournalSite {
+    pub url: String,
+    pub anchor: JournalTrustAnchor,
+    pub tls_dir: PathBuf,
+    pub root: Option<(StreamId, Genesis)>,
 }
 
 #[derive(Deserialize)]
@@ -44,12 +58,13 @@ struct Raw {
     root_genesis: Option<String>,
 }
 
-impl JournalFile {
+impl JournalSite {
     /// - Errors: an unreadable or oversized file, an unknown or missing key
     ///   (including `anchor`), a URL that is not `logkeeper+tls://`, an anchor
-    ///   file that is missing or is not a Logkeeper anchor, or a `tls_dir`
-    ///   that is not a directory.
-    pub fn read(path: &Path) -> Result<Self> {
+    ///   file that is missing or is not a Logkeeper anchor, a `tls_dir` that is
+    ///   not a directory, or a `root` without its `root_genesis` (or the
+    ///   reverse) or whose stream is not the ID of its genesis.
+    pub(crate) fn read(path: &Path) -> Result<Self> {
         let bytes = read_limited(path)?;
         let raw: Raw = serde_json::from_slice(&bytes).map_err(|error| invalid(format!("Invalid journal binding {}: {error}", path.display())))?;
         let base = path.parent().unwrap_or_else(|| Path::new("."));
@@ -63,7 +78,63 @@ impl JournalFile {
         if !tls_dir.is_dir() {
             return Err(invalid("A journal binding tls_dir is a directory of client credentials"));
         }
-        Ok(Self { url: raw.url, anchor, tls_dir, root: raw.root, root_genesis: raw.root_genesis })
+        let root = match (raw.root, raw.root_genesis) {
+            (None, None) => None,
+            (Some(root), Some(genesis)) => {
+                let (Some(root), Some(genesis)) = (stream_from_text(&root), genesis_from_text(&genesis)) else {
+                    return Err(invalid("A journal binding root is 32 hex digits and its root_genesis is hex"));
+                };
+                if genesis.stream_id() != root {
+                    return Err(invalid("A journal binding root is not the ID of its root_genesis"));
+                }
+                Some((root, genesis))
+            }
+            _ => return Err(invalid("A journal binding records root and root_genesis together")),
+        };
+        Ok(Self { url: raw.url, anchor, tls_dir, root })
+    }
+
+    /// The client credentials in `tls_dir`: `certificate.pem`,
+    /// `private-key.pem` and `ca.pem`.
+    pub(crate) fn credentials(&self) -> Credentials {
+        Credentials {
+            certificate: self.tls_dir.join("certificate.pem"),
+            private_key: self.tls_dir.join("private-key.pem"),
+            ca: self.tls_dir.join("ca.pem"),
+        }
+    }
+
+    /// Adds `root` and `root_genesis` to the file at `path`, durably and
+    /// atomically, keeping its other keys. This is the root stream's record:
+    /// it commits before the stream is created.
+    pub(crate) fn record_root(&self, path: &Path, root: StreamId, genesis: &Genesis) -> Result<()> {
+        let unwritable = |error: std::io::Error| Anomaly::incorrect("rtdb/journal-binding", format!("Write journal binding {}: {error}", path.display()));
+        let mut file: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&read_limited(path)?)
+            .map_err(|error| invalid(format!("Invalid journal binding {}: {error}", path.display())))?;
+        file.insert("root".into(), stream_to_text(root).into());
+        file.insert("root_genesis".into(), genesis_to_text(genesis).into());
+        let mut text = serde_json::to_vec_pretty(&file).map_err(|error| invalid(error.to_string()))?;
+        text.push(b'\n');
+        let temporary = path.with_extension("root.tmp");
+        let mut written = File::create(&temporary).map_err(unwritable)?;
+        written.write_all(&text).and_then(|()| written.sync_all()).map_err(unwritable)?;
+        std::fs::rename(&temporary, path).map_err(unwritable)?;
+        if let Some(directory) = path.parent().filter(|directory| !directory.as_os_str().is_empty()) {
+            File::open(directory).and_then(|directory| directory.sync_all()).map_err(unwritable)?;
+        }
+        Ok(())
+    }
+}
+
+impl JournalFile {
+    /// - Errors: those of the site, and a file that records no root stream:
+    ///   run `rtdb multi-journal init` first.
+    pub fn read(path: &Path) -> Result<Self> {
+        let JournalSite { url, anchor, tls_dir, root } = JournalSite::read(path)?;
+        let (root, root_genesis) = root.ok_or_else(|| {
+            invalid(format!("Journal binding {} has no root stream: run `rtdb multi-journal init --journal FILE`", path.display()))
+        })?;
+        Ok(Self { url, anchor, tls_dir, root, root_genesis })
     }
 
     /// The client credentials in `tls_dir`: `certificate.pem`,
@@ -73,6 +144,17 @@ impl JournalFile {
             certificate: self.tls_dir.join("certificate.pem"),
             private_key: self.tls_dir.join("private-key.pem"),
             ca: self.tls_dir.join("ca.pem"),
+        }
+    }
+
+    /// The binding `StreamJournal::connect` takes.
+    pub fn binding(&self) -> JournalBinding {
+        JournalBinding {
+            url: self.url.clone(),
+            anchor: self.anchor.clone(),
+            root: self.root,
+            root_genesis: self.root_genesis.clone(),
+            tls_dir: self.tls_dir.clone(),
         }
     }
 }
@@ -89,6 +171,8 @@ fn read_limited(path: &Path) -> Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use bytes::Bytes;
+
     use super::*;
 
     /// A binding in a fresh directory whose anchor is `anchor` (None omits the key).
@@ -103,16 +187,16 @@ mod tests {
     #[test]
     fn refuses_a_missing_anchor() {
         let directory = tempfile::tempdir().unwrap();
-        let error = JournalFile::read(&write(directory.path(), None, "")).err().unwrap();
+        let error = JournalSite::read(&write(directory.path(), None, "")).err().unwrap();
         assert!(error.to_string().contains("anchor"), "{error}");
     }
 
     #[test]
     fn refuses_an_anchor_file_that_is_absent_or_not_an_anchor() {
         let directory = tempfile::tempdir().unwrap();
-        assert!(JournalFile::read(&write(directory.path(), Some("anchor"), "")).is_err());
+        assert!(JournalSite::read(&write(directory.path(), Some("anchor"), "")).is_err());
         std::fs::write(directory.path().join("anchor"), b"not an anchor").unwrap();
-        assert!(JournalFile::read(&write(directory.path(), Some("anchor"), "")).is_err());
+        assert!(JournalSite::read(&write(directory.path(), Some("anchor"), "")).is_err());
     }
 
     #[test]
@@ -120,10 +204,42 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         std::fs::write(directory.path().join("anchor"), b"x").unwrap();
         let path = write(directory.path(), Some("anchor"), r#""consensus": true,"#);
-        assert!(JournalFile::read(&path).err().unwrap().to_string().contains("consensus"));
+        assert!(JournalSite::read(&path).err().unwrap().to_string().contains("consensus"));
         std::fs::write(&path, r#"{ "url": "logkeeper-consensus:///journal.json", "anchor": "anchor", "tls_dir": "tls" }"#).unwrap();
-        assert!(JournalFile::read(&path).err().unwrap().to_string().contains("logkeeper+tls"));
+        assert!(JournalSite::read(&path).err().unwrap().to_string().contains("logkeeper+tls"));
         std::fs::write(&path, r#"{ "url": "logkeeper+tls://127.0.0.1:7001", "anchor": "anchor", "tls_dir": "absent" }"#).unwrap();
-        assert!(JournalFile::read(&path).is_err());
+        assert!(JournalSite::read(&path).is_err());
+    }
+
+    #[tokio::test]
+    async fn the_root_is_required_by_multi_and_checked_against_its_genesis() {
+        use stream_logkeeper::stream::testing::{Cluster, Options};
+
+        let directory = tempfile::tempdir().unwrap();
+        let cluster = Cluster::in_memory(Options::new(["urn:logkeeper:client:test"])).await.unwrap();
+        cluster.anchor().write_to(&mut File::create(directory.path().join("anchor")).unwrap()).unwrap();
+        let unrooted = write(directory.path(), Some("anchor"), "");
+        assert!(JournalSite::read(&unrooted).unwrap().root.is_none());
+        let error = JournalFile::read(&unrooted).err().unwrap();
+        assert!(error.to_string().contains("multi-journal init"), "{error}");
+
+        let genesis = Genesis::new(Bytes::from_static(b"root genesis"));
+        let site = JournalSite::read(&unrooted).unwrap();
+        site.record_root(&unrooted, genesis.stream_id(), &genesis).unwrap();
+        let rooted = JournalFile::read(&unrooted).unwrap();
+        assert_eq!((rooted.root, rooted.root_genesis.clone()), (genesis.stream_id(), genesis.clone()));
+        assert_eq!(rooted.binding().root, genesis.stream_id());
+        // The other keys survive the record.
+        assert_eq!(rooted.tls_dir, directory.path().join("tls"));
+
+        let halves = [
+            format!(r#""root": "{}","#, stream_to_text(genesis.stream_id())),
+            format!(r#""root_genesis": "{}","#, genesis_to_text(&genesis)),
+            format!(r#""root": "{}", "root_genesis": "{}","#, stream_to_text(StreamId(1)), genesis_to_text(&genesis)),
+            format!(r#""root": "xyz", "root_genesis": "{}","#, genesis_to_text(&genesis)),
+        ];
+        for extra in halves {
+            assert!(JournalSite::read(&write(directory.path(), Some("anchor"), &extra)).is_err(), "{extra}");
+        }
     }
 }

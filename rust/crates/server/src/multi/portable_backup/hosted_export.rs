@@ -40,7 +40,7 @@ impl Export {
             ));
         }
         let credentials = crate::cli::journal_credentials(&self.source.journal_tls)?;
-        let JournalBackend { journal, batch, authenticated } =
+        let JournalBackend { journal, batch, authenticated, .. } =
             connect_consensus_journal(&self.source.journal_url, &credentials)?;
         let authenticated = authenticated.ok_or_else(backup_source)?;
         let keys = Arc::new(FileKms::open(&self.source.key_vault, || {
@@ -57,6 +57,7 @@ impl Export {
             let mut database = MultiDatabase::new(
                 MultiOptions {
                     database: self.incarnation,
+                    stream: rtdb_db::legacy_stream(self.incarnation),
                     node: Ipv4Addr::LOCALHOST.into(),
                     lease_micros: WRITER_LEASE_MICROS,
                     drift_micros: CLOCK_DRIFT_MICROS,
@@ -115,7 +116,7 @@ mod tests {
         let scope = ActivationScope::for_cell(authority, name, Some(cell)).unwrap();
         let node = Ipv4Addr::LOCALHOST.into();
         let mut database = MultiDatabase::new(MultiOptions {
-            database: incarnation, node, lease_micros: WRITER_LEASE_MICROS, drift_micros: CLOCK_DRIFT_MICROS,
+            database: incarnation, stream: rtdb_db::legacy_stream(incarnation), node, lease_micros: WRITER_LEASE_MICROS, drift_micros: CLOCK_DRIFT_MICROS,
         }, journal.clone(), store, keys.clone(), Arc::new(|| SystemClock.now())).unwrap()
             .with_immutable_journal().with_activation_scope(scope).unwrap();
         database.create().await.unwrap();

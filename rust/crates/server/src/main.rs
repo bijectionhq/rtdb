@@ -73,6 +73,11 @@ async fn run() -> Result<()> {
         #[cfg(feature = "multi")]
         Command::MultiBackupHelp => { print!("{}", rtdb_server::multi::MULTI_BACKUP_HELP); Ok(()) }
         #[cfg(feature = "multi")]
+        Command::MultiJournalInit { file } => {
+            let root = rtdb_server::multi::root_stream::initialize(&file).await?;
+            write_report(std::io::stdout().lock(), |output| writeln!(output, "{}", rtdb_stream_journal::text::stream_to_text(root)))
+        }
+        #[cfg(feature = "multi")]
         Command::MultiBackup(options) => {
             let report = options.run(apple_sync).await?;
             write_report(std::io::stdout().lock(), |output| {
