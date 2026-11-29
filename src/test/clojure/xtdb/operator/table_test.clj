@@ -226,6 +226,15 @@
                                         {}]}]
                         {:args {:absent nil, :none nil}}))))
 
+(t/deftest values-decimal-cells-copy-exact-decimal-types
+  (t/is (= [{:sum 2.50M, :exact 1.25M, :mixed 1.25M}
+            {:sum -0.50M, :exact -0.25M, :mixed -0.25M}
+            {:mixed 7}]
+           (tu/query-ra '[:table {:rows [{:sum (+ ?p ?p), :exact ?p, :mixed ?p}
+                                        {:sum (+ ?q ?q), :exact ?q, :mixed ?q}
+                                        {:mixed 7}]}]
+                        {:args {:p 1.25M, :q -0.25M}}))))
+
 (t/deftest values-and-records-preserve-bound-uuid-and-date-day-types
   (let [id #uuid "fedcba98-7654-3210-8123-456789abcdef"
         first-day (LocalDate/ofEpochDay Integer/MIN_VALUE)

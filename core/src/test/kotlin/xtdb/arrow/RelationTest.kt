@@ -22,6 +22,7 @@ import xtdb.arrow.VectorType.Companion.listTypeOf
 import xtdb.arrow.VectorType.Companion.maybe
 import xtdb.arrow.VectorType.Companion.ofType
 import java.io.ByteArrayOutputStream
+import java.math.BigDecimal
 import java.nio.ByteBuffer
 import java.nio.channels.Channels
 import java.nio.channels.ClosedByInterruptException
@@ -110,6 +111,77 @@ class RelationTest {
                 dst["meta"].writeTableCell(src, 0)
                 dst.endRow()
                 assertEquals(listOf(mapOf("at" to 5L)), dst["meta"].asList)
+            }
+        }
+    }
+
+    @Test
+    fun `exact decimal static params copy into the type their objects infer`() {
+        val type = ArrowType.Decimal(32, 2, 128)
+        val values = listOf(BigDecimal("-12.34"), BigDecimal("9".repeat(30) + ".99"))
+
+        DecimalVector(allocator, "src", false, type).use { src ->
+            values.forEach(src::writeObject)
+
+            Relation(allocator).use { positioned ->
+                Relation(allocator).use { objects ->
+                    for (idx in values.indices) {
+                        val scalar = PositionedScalar.read(src, idx)
+                        assertInstanceOf(PositionedScalar::class.java, scalar)
+                        positioned.writeRow(mapOf("price" to scalar))
+                        objects.writeRow(mapOf("price" to src.getObject(idx)))
+                    }
+
+                    assertEquals(type, positioned["price"].arrowType)
+                    assertEquals(objects["price"].type, positioned["price"].type)
+                    assertEquals(values, positioned["price"].asList)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `wide or overflowing decimal params keep the object read`() {
+        DecimalVector(allocator, "wide", false, ArrowType.Decimal(64, 2, 256)).use { wide ->
+            wide.writeObject(BigDecimal("1.25"))
+            assertEquals(BigDecimal("1.25"), PositionedScalar.read(wide, 0))
+        }
+
+        DecimalVector(allocator, "overflow", false, ArrowType.Decimal(32, 0, 128)).use { overflow ->
+            val big = BigDecimal.TEN.pow(33)
+            overflow.setBigDecimal(0, big)
+            assertEquals(big, PositionedScalar.read(overflow, 0))
+        }
+    }
+
+    @OptIn(InternalApi::class)
+    @Test
+    fun `decimal table cells copy into the exact type and convert otherwise`() {
+        val type = ArrowType.Decimal(32, 2, 128)
+        val wideType = ArrowType.Decimal(64, 2, 256)
+        val types = linkedMapOf(
+            "exact" to maybe(VectorType.Scalar(type)),
+            "selected" to maybe(VectorType.Scalar(type)),
+            "wide" to maybe(VectorType.Scalar(wideType)),
+        )
+
+        DecimalVector(allocator, "src", true, type).use { src ->
+            src.writeObject(BigDecimal("-12.34"))
+            src.writeNull()
+            val selected = src.select(intArrayOf(1, 0))
+
+            Relation(allocator, types).use { dst ->
+                for (idx in 0..1) {
+                    dst["exact"].writeTableCell(src, idx)
+                    dst["selected"].writeTableCell(selected, idx)
+                    dst["wide"].writeTableCell(src, idx)
+                    dst.endRow()
+                }
+
+                assertEquals(types, dst.vectors.associate { it.name to it.type })
+                assertEquals(listOf(BigDecimal("-12.34"), null), dst["exact"].asList)
+                assertEquals(listOf(null, BigDecimal("-12.34")), dst["selected"].asList)
+                assertEquals(listOf(BigDecimal("-12.34"), null), dst["wide"].asList)
             }
         }
     }

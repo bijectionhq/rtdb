@@ -90,10 +90,11 @@ class DecimalVector private constructor(
         } else throw InvalidWriteObjectException(this, value)
     }
 
-    internal fun tryCopyValue(src: DecimalVector, idx: Int): Boolean {
-        if (arrowType != src.arrowType || precision < 1) return false
+    internal fun acceptsValue(src: DecimalVector, idx: Int): Boolean =
+        arrowType == src.arrowType && precision >= 1 && fitsPrecision(src, idx)
 
-        if (!fitsPrecision(src, idx)) return false
+    internal fun tryCopyValue(src: DecimalVector, idx: Int): Boolean {
+        if (!acceptsValue(src, idx)) return false
         copyNonNullValue(src, idx)
         return true
     }

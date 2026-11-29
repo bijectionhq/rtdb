@@ -94,7 +94,7 @@ internal fun ArrowType.hasScalarObjectIdentity() = when (this) {
 @InternalApi
 fun VectorWriter.acceptsScalarProjection(resultType: VectorType, canonicalUuid: Boolean): Boolean =
     this is Vector && arrowType == resultType.arrowType && when (this) {
-        is DateDayVector -> resultType.encoding == Encoding.Plain
+        is DateDayVector, is DecimalVector -> resultType.encoding == Encoding.Plain
         is UuidVector -> resultType.encoding == Encoding.Plain && canonicalUuid && hasCanonicalWidth
         is TimestampLocalVector, is TimestampTzVector, is DurationVector ->
             resultType.encoding == Encoding.Plain && hasCanonicalTemporalLayout()
@@ -144,6 +144,10 @@ internal fun VectorWriter.scalarObjectTarget(src: VectorReader, idx: Int): Vecto
     if ((sourceType is ArrowType.Time && sourceType != VectorType.TIME_NANO.arrowType) ||
         (sourceType is ArrowType.Date && sourceType.unit == DateUnit.MILLISECOND)
     ) return takeIf { acceptsExactTemporalBinding(src, idx) }
+    if (sourceType is ArrowType.Decimal) {
+        val source = VectorReader.unwrapRenamed(src) as? DecimalVector ?: return null
+        return takeIf { it is DecimalVector && it.arrowType == sourceType && (src.isNull(idx) || it.acceptsValue(source, idx)) }
+    }
 
     val hasIdentity = when (sourceType) {
         VectorType.DATE_DAY.arrowType -> unwrapCellSource(src) is DateDayVector

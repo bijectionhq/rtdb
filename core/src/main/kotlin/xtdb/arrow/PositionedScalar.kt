@@ -53,6 +53,11 @@ class PositionedScalar private constructor(private val reader: Vector, private v
                         return reader.getObject(index, SNAKE_CASE_STRING)
                 }
                 is VarBinaryVector -> source.getBytes(index)
+                // static DML infers a BigDecimal's field type from its precision, so only this layout reads back as itself
+                is DecimalVector -> {
+                    if (source.precision != 32 || source.bitWidth != 128 || !source.acceptsValue(source, index))
+                        return reader.getObject(index, SNAKE_CASE_STRING)
+                }
                 is UuidVector -> {
                     if (!source.hasCanonicalWidth) return reader.getObject(index, SNAKE_CASE_STRING)
                     source.getBytes(index)
