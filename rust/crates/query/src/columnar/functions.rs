@@ -1,5 +1,5 @@
 //! Column-at-a-time evaluation of scalar expressions over plain scalar cells: calls, arithmetic, negation, numeric
-//! casts, searched CASE and predicates (comparisons, `===`, LIKE, BETWEEN, IS NULL, NOT, AND and OR), the scalar
+//! casts, searched CASE and predicates (comparisons, `===`, LIKE, BETWEEN, IS NULL, IS TRUE, NOT, AND and OR), the scalar
 //! functions through `rtdb_expr::kernels`, which share their per-value code.
 //! Shape, schema type, comparison compatibility and strict-argument settling are decided at bind/plan time in
 //! `Projection::bind` and `Predicate::bind`, so unsupported expressions go to the row evaluator by plan rather than
@@ -378,6 +378,8 @@ enum Kind {
     Identical { left: Box<Node>, right: Box<Node>, allow_half: bool },
     /// IS NULL or IS UNKNOWN, or IS NOT NULL where `negated`.
     IsNull { operand: Box<Node>, negated: bool },
+    /// IS TRUE of a truth, false where it is null.
+    IsTrue(Box<Node>),
     /// LIKE over a literal or bound pattern.
     Like {
         input: Box<Node>, pattern: Box<Node>, escape: Option<char>, case_insensitive: bool, negated: bool,
@@ -403,7 +405,7 @@ impl Kind {
             Self::Column(_) | Self::StructField { .. } | Self::Literal(_) | Self::Parameter(_) | Self::Case { .. } | Self::Length { .. } | Self::Double(..) | Self::Widened(_)
                 | Self::RoundFloatColumn { .. } | Self::Nullif { .. } | Self::Extremum { .. }
                 | Self::Compare { .. } | Self::Identical { .. }
-                | Self::IsNull { .. } | Self::Like { .. } | Self::Between { .. } | Self::Logical { .. } => return None,
+                | Self::IsNull { .. } | Self::IsTrue(_) | Self::Like { .. } | Self::Between { .. } | Self::Logical { .. } => return None,
             Self::Extract { source: argument, .. } | Self::Round { value: argument, .. } | Self::Abs(argument) | Self::TextCase { text: argument, .. }
                 | Self::Negate(argument) | Self::Cast(argument) | Self::Not(argument) => vec![argument.as_ref()],
             Self::Substring { text, position, length } => [Some(text), Some(position), length.as_ref()].into_iter().flatten().map(|argument| argument.as_ref()).collect(),
@@ -413,7 +415,7 @@ impl Kind {
 
     /// Whether this is a predicate answered as truths rather than through its strict arguments.
     fn answers_truths(&self) -> bool {
-        matches!(self, Self::Compare { .. } | Self::Identical { .. } | Self::IsNull { .. } | Self::Like { .. } | Self::Between { .. } | Self::Logical { .. })
+        matches!(self, Self::Compare { .. } | Self::Identical { .. } | Self::IsNull { .. } | Self::IsTrue(_) | Self::Like { .. } | Self::Between { .. } | Self::Logical { .. })
     }
 }
 
@@ -645,7 +647,7 @@ fn lowerable_at(expr: &Expr, bound: bool) -> bool {
             Expr::Column { .. } | Expr::Parameter { .. } | Expr::Literal(_) => plain_leaf(&expr.data_type()),
             Expr::Binary { op: BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo | BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq
                 | BinaryOp::Gt | BinaryOp::GtEq | BinaryOp::And | BinaryOp::Or, left, right } => lower(left) && lower(right),
-            Expr::Unary { op: UnaryOp::Not | UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::Negate, expr } => lower(expr),
+            Expr::Unary { op: UnaryOp::Not | UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::IsTrue | UnaryOp::Negate, expr } => lower(expr),
             Expr::Cast { expr, target: CastTarget::Fixed(_) } => lower(expr),
             Expr::Case { branches, otherwise } => branches.iter().all(|(condition, value)| lower(condition) && lower(value)) && lower(otherwise),
             Expr::Call { name, args, return_type } => match (Function::resolve(name), args.as_slice()) {
@@ -977,9 +979,23 @@ impl Node {
                     if !node.settles() { return None; }
                     node
                 } else {
-                    Self::bind_operand(operand, schema, params)?.0
+                    let (node, _) = Self::bind_operand(operand, schema, params)?;
+                    // The row evaluator only prepares the value a CASE takes, which leaves a single-typed computed one
+                    // unread; computing it here must raise nothing.
+                    let unread = |value: &Node| !value.leaf() && value.declared != LogicalType::Null && value.declared.legs().len() < 2;
+                    if let Kind::Case { values, .. } = &node.kind && values.iter().any(|value| unread(value) && !value.infallible()) {
+                        return None;
+                    }
+                    node
                 };
                 (Kind::IsNull { operand: Box::new(operand_node), negated: *op == UnaryOp::IsNotNull }, VectorType::Bool)
+            }
+            // The row evaluator answers false for an operand that isn't a truth; that stays with it.
+            Expr::Unary { op: UnaryOp::IsTrue, expr: operand } => {
+                if result_ty != VectorType::Bool { return None; }
+                let (operand, o_ty) = Self::bind_vector(operand, schema, params)?;
+                if !matches!(o_ty, VectorType::Bool | VectorType::Null) { return None; }
+                (Kind::IsTrue(Box::new(operand)), VectorType::Bool)
             }
             Expr::Like { expr: input, pattern, escape, case_insensitive, negated }
                 if matches!(pattern.as_ref(), Expr::Literal(Value::Utf8(_) | Value::Null) | Expr::Parameter { .. }) =>
@@ -1048,6 +1064,8 @@ impl Node {
             }
             Expr::Case { branches, otherwise } => {
                 let conditions = branches.iter().map(|(condition, _)| {
+                    // A branch is taken only where its condition is true, so SQL's IS TRUE around it changes nothing.
+                    let condition = match condition { Expr::Unary { op: UnaryOp::IsTrue, expr } => expr.as_ref(), condition => condition };
                     let (node, ty) = Self::bind_vector(condition, schema, params)?;
                     matches!(ty, VectorType::Bool | VectorType::Null).then_some(node)
                 }).collect::<Option<Vec<_>>>()?;
@@ -1173,7 +1191,7 @@ impl Node {
                 }
                 Kind::Round { value: child, .. } | Kind::Abs(child) | Kind::TextCase { text: child, .. }
                 | Kind::Length { operand: child, .. } | Kind::Double(_, child) | Kind::Widened(child) | Kind::Negate(child) | Kind::Cast(child)
-                | Kind::Not(child) | Kind::IsNull { operand: child, .. } => {
+                | Kind::Not(child) | Kind::IsNull { operand: child, .. } | Kind::IsTrue(child) => {
                     bytes = add(bytes, child.retained_bytes()?)?;
                 }
                 Kind::Substring { text, position, length } => {
@@ -1225,7 +1243,7 @@ impl Node {
             Kind::Compare { left, right, .. } | Kind::Identical { left, right, .. } => left.prepares() && right.prepares(),
             Kind::Like { input, pattern, .. } => input.prepares() && pattern.prepares(),
             Kind::Length { operand, .. } | Kind::Double(_, operand) | Kind::Widened(operand) => operand.prepares(),
-            Kind::IsNull { operand, .. } => operand.prepares(),
+            Kind::IsNull { operand, .. } | Kind::IsTrue(operand) => operand.prepares(),
             // AND and OR answer as they are prepared where they may be null, and are deferred where they can't be.
             Kind::Logical { .. } => !self.declared.nullable() || self.infallible(),
             Kind::Between { operand, .. } => operand.infallible() && (!self.declared.nullable() || self.infallible()),
@@ -1246,7 +1264,7 @@ impl Node {
     fn infallible(&self) -> bool {
         stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || match &self.kind {
             Kind::Column(_) | Kind::StructField { .. } | Kind::Literal(_) | Kind::Parameter(_) => true,
-            Kind::Not(operand) | Kind::IsNull { operand, .. } => operand.infallible(),
+            Kind::Not(operand) | Kind::IsNull { operand, .. } | Kind::IsTrue(operand) => operand.infallible(),
             Kind::Compare { left, right, .. } | Kind::Identical { left, right, .. } | Kind::Logical { left, right, .. } => left.infallible() && right.infallible(),
             Kind::Between { operand, low, high } => operand.infallible() && low.infallible() && high.infallible(),
             Kind::Like { input, pattern, compiled, .. } =>
@@ -1545,8 +1563,8 @@ impl Evaluation<'_> {
             Kind::Case { conditions, values } => self.case(conditions, values, selection)?,
             Kind::Nullif { left, right } => self.nullif(left, right, selection)?,
             Kind::Extremum { greatest, arguments } => self.extremum(*greatest, arguments, selection)?,
-            Kind::Compare { .. } | Kind::Identical { .. } | Kind::IsNull { .. } | Kind::Like { .. } | Kind::Between { .. } | Kind::Logical { .. } =>
-                unreachable!("predicates are answered as truths"),
+            Kind::Compare { .. } | Kind::Identical { .. } | Kind::IsNull { .. } | Kind::IsTrue(_) | Kind::Like { .. } | Kind::Between { .. }
+                | Kind::Logical { .. } => unreachable!("predicates are answered as truths"),
         };
         let Some(charged) = charged else { return Ok(None) };
         // Each node yields its declared type, as the evaluator's cells do.
@@ -1670,6 +1688,7 @@ impl Evaluation<'_> {
             Kind::Compare { op, left, right, allow_half } => self.compare(*op, left, right, selection, *allow_half)?,
             Kind::Identical { left, right, allow_half } => self.identical(left, right, selection, *allow_half)?,
             Kind::IsNull { operand, negated } => self.is_null(operand, *negated, selection)?,
+            Kind::IsTrue(operand) => self.is_true(operand, selection)?,
             Kind::Like { input, pattern, escape, case_insensitive, negated, compiled } =>
                 self.like(input, pattern, (*escape, *case_insensitive, *negated), compiled.as_deref(), selection)?,
             Kind::Between { operand, low, high } => self.between(operand, low, high, selection)?,
@@ -1764,6 +1783,14 @@ impl Evaluation<'_> {
             truths.push(answer(cell.is_none()));
         }
         Ok(Some(Truths::Rows(truths)))
+    }
+
+    /// IS TRUE, false where the operand is null.
+    fn is_true(&self, operand: &Node, selection: Selection<'_>) -> Result<Option<Truths>> {
+        let Some(value) = self.vector(operand, selection)? else { return Ok(None) };
+        if !holds_truths(&value.vector) { return Ok(None); }
+        let _scratch = self.truth_scratch()?;
+        Ok(Some(Truths::Rows((0..self.len).map(|row| reads(selection, row).then(|| truth_at(&value.vector, row) == Some(true))).collect())))
     }
 
     /// LIKE, strict in its input and pattern; an invalid pattern raises the scalar LIKE's error where both are present.
@@ -3304,5 +3331,52 @@ mod tests {
             };
             agrees_with_the_evaluator(&guarded, &schema, &batch, &memory);
         }
+    }
+
+    #[test]
+    fn sql_case_conditions_and_is_true_agree_with_the_evaluator_and_take_only_true_branches() {
+        let memory = MemoryBudget::new(1 << 20);
+        let typed = |id: u32, scalar: ScalarType| Field { id: ColumnId(id), name: format!("t{id}"), data_type: LogicalType::Scalar(scalar).maybe(), ..field(0) };
+        let (schema, batch) = arrow_batch(vec![
+            (typed(0, ScalarType::I64), Arc::new(Int64Array::from(vec![Some(8), Some(9), None, Some(5), Some(6)])) as ArrayRef),
+            (typed(1, ScalarType::I64), Arc::new(Int64Array::from(vec![Some(2), Some(0), Some(3), None, Some(0)]))),
+            (typed(2, ScalarType::Bool), Arc::new(BooleanArray::from(vec![Some(true), None, Some(false), Some(true), None]))),
+        ], &memory);
+        let [total, n, flag] = [0, 1, 2].map(|index| schema.fields()[index].expression());
+        let is_true = |condition: Expr| Expr::unary(UnaryOp::IsTrue, condition);
+        let nonzero = is_true(Expr::binary(BinaryOp::NotEq, n.clone(), Expr::Literal(Value::I64(0))));
+        let divided = Expr::binary(BinaryOp::Divide, total.clone(), n.clone());
+        let computed = [
+            Expr::Case { branches: vec![(nonzero.clone(), divided.clone())], otherwise: Box::new(Expr::Literal(Value::I64(-1))) },
+            Expr::Case { branches: vec![(is_true(flag.clone()), total.clone()), (nonzero.clone(), divided.clone())], otherwise: Box::new(Expr::Literal(Value::Null)) },
+            Expr::Case { branches: vec![(is_true(Expr::Literal(Value::Null)), divided.clone())], otherwise: Box::new(n.clone()) },
+            Expr::binary(BinaryOp::Add, Expr::Case { branches: vec![(nonzero, divided.clone())], otherwise: Box::new(n.clone()) }, Expr::Literal(Value::I64(1))),
+            is_true(flag.clone()),
+            is_true(Expr::binary(BinaryOp::Gt, total.clone(), n.clone())),
+            is_true(Expr::Literal(Value::Null)),
+            Expr::unary(UnaryOp::Not, is_true(flag.clone())),
+            Expr::unary(UnaryOp::IsNull, Expr::Case { branches: vec![(is_true(flag.clone()), total.clone())], otherwise: Box::new(Expr::Literal(Value::Null)) }),
+        ];
+        for expr in &computed {
+            assert!(lowerable(expr), "{expr:?} is lowerable");
+            agrees_with_the_evaluator(expr, &schema, &batch, &memory);
+        }
+
+        let zero = is_true(Expr::binary(BinaryOp::Eq, n.clone(), Expr::Literal(Value::I64(0))));
+        let failing = Expr::Case { branches: vec![(zero, divided)], otherwise: Box::new(Expr::Literal(Value::I64(0))) };
+        let values: Vec<Value> = batch.columns.iter().map(|column| column.value(1).unwrap()).collect();
+        let expected = rtdb_expr::evaluate(&failing, &schema, &values, &rtdb_expr::EvalContext::default()).unwrap_err();
+        let raised = project(&failing, &schema, &batch, &memory).err().expect("the taken branch divides by zero");
+        assert_eq!(raised.code, expected.code);
+
+        let not_a_truth = is_true(total.clone());
+        for expr in [not_a_truth.clone(), Expr::Case { branches: vec![(not_a_truth, n)], otherwise: Box::new(Expr::Literal(Value::Null)) }] {
+            assert!(Projection::bind(&expr, &schema).is_none(), "{expr:?} stays on the row path");
+        }
+        let unread = Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), Expr::Literal(Value::I64(0)));
+        let prepared_only = Expr::unary(UnaryOp::IsNull, Expr::Case { branches: vec![(is_true(flag), unread)], otherwise: Box::new(Expr::Literal(Value::I64(2))) });
+        assert!(Projection::bind(&prepared_only, &schema).is_none(), "IS NULL leaves the taken division to the row evaluator, which doesn't compute it");
+        let values: Vec<Value> = batch.columns.iter().map(|column| column.value(0).unwrap()).collect();
+        assert_eq!(rtdb_expr::evaluate(&prepared_only, &schema, &values, &rtdb_expr::EvalContext::default()).unwrap(), Value::Bool(false));
     }
 }

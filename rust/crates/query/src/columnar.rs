@@ -7571,23 +7571,50 @@ mod tests {
         ], &memory);
         let record = |case: Expr| Expr::Struct(vec![("avg".into(), case), ("host".into(), host.clone())]);
 
-        let positive = Expr::binary(BinaryOp::Gt, n.clone(), Expr::Literal(Value::I64(0)));
-        let without_else = record(Expr::Case { branches: vec![(positive, divided.clone())], otherwise: Box::new(Expr::Literal(Value::Null)) });
-        drop(assert_columnar_record(&without_else, &schema, || batch([Some(2), Some(0), None]), &memory).await);
+        for sql in [false, true] {
+            let condition = |condition: Expr| if sql { Expr::unary(UnaryOp::IsTrue, condition) } else { condition };
+            let positive = condition(Expr::binary(BinaryOp::Gt, n.clone(), Expr::Literal(Value::I64(0))));
+            let without_else = record(Expr::Case { branches: vec![(positive, divided.clone())], otherwise: Box::new(Expr::Literal(Value::Null)) });
+            drop(assert_columnar_record(&without_else, &schema, || batch([Some(2), Some(0), None]), &memory).await);
 
-        let nonzero = Expr::binary(BinaryOp::NotEq, n.clone(), Expr::Literal(Value::I64(0)));
-        let guarded = record(Expr::Case { branches: vec![(nonzero, divided.clone())], otherwise: Box::new(Expr::Literal(Value::I64(-1))) });
-        drop(assert_columnar_record(&guarded, &schema, || batch([Some(0), Some(0), Some(0)]), &memory).await);
+            let nonzero = condition(Expr::binary(BinaryOp::NotEq, n.clone(), Expr::Literal(Value::I64(0))));
+            let guarded = record(Expr::Case { branches: vec![(nonzero, divided.clone())], otherwise: Box::new(Expr::Literal(Value::I64(-1))) });
+            drop(assert_columnar_record(&guarded, &schema, || batch([Some(0), Some(0), Some(0)]), &memory).await);
 
-        let zero = Expr::binary(BinaryOp::Eq, n, Expr::Literal(Value::I64(0)));
-        let failing = record(Expr::Case { branches: vec![(zero, divided)], otherwise: Box::new(Expr::Literal(Value::I64(1))) });
-        let divisors = [Some(1), Some(0), Some(2)];
-        let expected = row_path_projection(&failing, &schema, &batch(divisors), &memory)
-            .into_iter().find_map(Result::err).expect("the taken branch divides by zero");
-        let mut cursor = record_projection_cursor(batch(divisors), schema.clone(), vec![failing], &memory);
-        let error = cursor.next_batch().await.err().unwrap();
-        assert_eq!((error.code, error.message), (expected.code, expected.message));
-        drop(cursor);
+            let zero = condition(Expr::binary(BinaryOp::Eq, n.clone(), Expr::Literal(Value::I64(0))));
+            let failing = record(Expr::Case { branches: vec![(zero, divided.clone())], otherwise: Box::new(Expr::Literal(Value::I64(1))) });
+            let divisors = [Some(1), Some(0), Some(2)];
+            let expected = row_path_projection(&failing, &schema, &batch(divisors), &memory)
+                .into_iter().find_map(Result::err).expect("the taken branch divides by zero");
+            let mut cursor = record_projection_cursor(batch(divisors), schema.clone(), vec![failing], &memory);
+            let error = cursor.next_batch().await.err().unwrap();
+            assert_eq!((error.code, error.message), (expected.code, expected.message));
+            drop(cursor);
+        }
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn sql_searched_case_projects_through_the_kernel_without_reaching_untaken_branches() {
+        let memory = MemoryBudget::new(1 << 20);
+        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::I64), field(2, ScalarType::Bool)]).unwrap();
+        let [total, n, flag] = [0, 1, 2].map(|index| schema.fields()[index].expression());
+        let batch = || computed_child_batch(&schema, vec![
+            Arc::new(Int64Array::from(vec![Some(10), Some(9), None, Some(8)])), Arc::new(Int64Array::from(vec![Some(2), Some(0), Some(3), None])),
+            Arc::new(BooleanArray::from(vec![Some(true), None, Some(false), Some(true)])),
+        ], &memory);
+        let is_true = |condition: Expr| Expr::unary(UnaryOp::IsTrue, condition);
+        let nonzero = is_true(Expr::binary(BinaryOp::NotEq, n.clone(), Expr::Literal(Value::I64(0))));
+        let divided = Expr::binary(BinaryOp::Divide, total.clone(), n.clone());
+        let expressions = [
+            Expr::Case { branches: vec![(nonzero.clone(), divided.clone())], otherwise: Box::new(Expr::Literal(Value::I64(-1))) },
+            Expr::Case { branches: vec![(is_true(flag.clone()), total), (nonzero, divided)], otherwise: Box::new(n) },
+            is_true(flag),
+        ];
+        for expression in &expressions {
+            assert!(projection::shaped(expression), "{expression:?}");
+            drop(assert_columnar_record(expression, &schema, batch, &memory).await);
+        }
         assert_eq!(memory.used_bytes(), 0);
     }
 
