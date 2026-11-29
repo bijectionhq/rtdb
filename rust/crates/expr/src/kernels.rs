@@ -58,6 +58,24 @@ pub fn calendar_age(end: AgeOperand<'_>, start: AgeOperand<'_>) -> Result<(i32, 
     Ok((parts.months, parts.days, parts.nanos))
 }
 
+/// Timestamp ticks plus (`sign` 1) or minus (`sign` -1) an interval in the scalar result's `unit`, moving months and days in
+/// the zone label's local calendar, with the scalar arithmetic's errors.
+pub fn timestamp_interval_ticks(ticks: i64, source: rtdb_types::TimeUnit, unit: rtdb_types::TimeUnit, timezone: Option<&str>,
+    (months, days, nanos): (i32, i32, i64), sign: i64) -> Result<i64>
+{
+    let ticks = crate::temporal::rescale(ticks, source, unit)?;
+    crate::temporal::add_timestamp_interval(ticks, unit, timezone, crate::temporal::IntervalParts { months, days, nanos }, sign)
+}
+
+/// The duration ticks, in `unit`, of the scalar difference of two timestamps that are both zoned or both local.
+pub fn timestamp_difference_ticks(left: i64, left_unit: rtdb_types::TimeUnit, right: i64, right_unit: rtdb_types::TimeUnit,
+    unit: rtdb_types::TimeUnit) -> Result<i64>
+{
+    let left = crate::temporal::rescale(left, left_unit, unit)?;
+    let right = crate::temporal::rescale(right, right_unit, unit)?;
+    left.checked_sub(right).ok_or_else(crate::numeric::overflow)
+}
+
 /// Each row's cell, `None` for a null or unselected row; the first failing cell, in row order, raises.
 fn cells<T>(values: &dyn Array, selection: Selection<'_>, mut cell: impl FnMut(usize) -> Result<T>) -> Result<Vec<Option<T>>> {
     let mut cells = Vec::with_capacity(values.len());

@@ -1,13 +1,14 @@
 use std::sync::Arc;
 
 use arrow_array::{Array, Date32Array, Date64Array, IntervalDayTimeArray, IntervalMonthDayNanoArray, IntervalYearMonthArray, TimestampMicrosecondArray, TimestampMillisecondArray, TimestampNanosecondArray,
-    NullArray, TimestampSecondArray, builder::PrimitiveBuilder, types::{ArrowPrimitiveType, Date32Type, Date64Type, Int32Type, IntervalDayTime, IntervalDayTimeType, IntervalMonthDayNano,
+    NullArray, TimestampSecondArray, builder::PrimitiveBuilder, types::{ArrowPrimitiveType, Date32Type, Date64Type, DurationMicrosecondType, DurationMillisecondType, DurationNanosecondType, DurationSecondType, Int32Type, IntervalDayTime, IntervalDayTimeType, IntervalMonthDayNano,
         IntervalMonthDayNanoType, IntervalYearMonthType, TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType}};
 use arrow_schema::{DataType, Field as ArrowField, IntervalUnit as ArrowIntervalUnit};
 use rtdb_columnar::MemoryReservation;
 use rtdb_expr::kernels::{AgeOperand, DateBin, DateBinInput, admit_epoch_day, calendar_age, cast_date_timestamp_ticks, cast_timestamp_epoch_day, cast_timestamp_ticks,
-    extract_date, extract_timestamp, timestamp_truncation_zone, truncate_date32, truncate_date64, truncate_interval, truncate_timestamp};
-use rtdb_plan::{CastTarget, CastTimezone, Expr, Schema, TemporalCast, TemporalField, TemporalKind, truncation_zone};
+    extract_date, extract_timestamp, timestamp_difference_ticks, timestamp_interval_ticks, timestamp_truncation_zone, truncate_date32, truncate_date64,
+    truncate_interval, truncate_timestamp};
+use rtdb_plan::{BinaryOp, CastTarget, CastTimezone, Expr, Schema, TemporalCast, TemporalField, TemporalKind, temporal_arithmetic_type, truncation_zone};
 use rtdb_types::{AnomalyKind, IntervalUnit, LogicalType, Result, ScalarType, TimeUnit, Value, ZoneId, java_date::MILLIS_PER_DAY};
 
 use super::{Column, ColumnBatch, observed_scalar_column, owned_projection_bytes, plain_scalar, size_error};
@@ -395,6 +396,7 @@ pub(super) fn project(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params:
     -> Result<Option<(Column, Arc<MemoryReservation>)>>
 {
     if let Expr::Cast { expr: source, target } = expr { return cast(expr, source, target, schema, batch, params, context); }
+    if let Expr::Binary { op, left, right } = expr { return arithmetic(*op, left, right, schema, batch, params, context); }
     let Expr::Call { name, args, return_type } = expr else { return Ok(None); };
     if batch.len == 0 { return Ok(None); }
     let Some(result) = plain_scalar(return_type) else { return Ok(None); };
@@ -561,6 +563,64 @@ fn cast(expr: &Expr, source: &Expr, target: &CastTarget, schema: &Schema, batch:
         _ => return Ok(None),
     }?;
     evaluator_null_layout(built, batch)
+}
+
+fn arithmetic(op: BinaryOp, left: &Expr, right: &Expr, schema: &Schema, batch: &ColumnBatch, params: &BoundParameters, context: &QueryContext)
+    -> Result<Option<(Column, Arc<MemoryReservation>)>>
+{
+    if batch.len == 0 || !matches!(op, BinaryOp::Add | BinaryOp::Subtract) { return Ok(None); }
+    let built = if let Some(interval) = IntervalInput::bind(right, schema, batch, params) {
+        let Some(source) = CalendarInput::bind(left, schema, batch, params) else { return Ok(None); };
+        shift(op, &source, &interval, false, batch, context)?
+    } else if op == BinaryOp::Add && let Some(interval) = IntervalInput::bind(left, schema, batch, params) {
+        let Some(source) = CalendarInput::bind(right, schema, batch, params) else { return Ok(None); };
+        shift(op, &source, &interval, true, batch, context)?
+    } else if op == BinaryOp::Subtract {
+        let (Some(left), Some(right)) = (CalendarInput::bind(left, schema, batch, params), CalendarInput::bind(right, schema, batch, params))
+            else { return Ok(None); };
+        let (CalendarType::Timestamp(left_unit, left_zone), CalendarType::Timestamp(right_unit, right_zone)) = (left.ty, right.ty)
+            else { return Ok(None); };
+        // A zoned and a local operand are both localized in the session zone, which these ticks do not model.
+        if left_zone.is_some() != right_zone.is_some() { return Ok(None); }
+        let unit = left_unit.max(right_unit);
+        let cell = |row| {
+            let (Some(left_ticks), Some(right_ticks)) = (left.ticks(row), right.ticks(row)) else { return Ok(None); };
+            let (Some(left_ticks), Some(right_ticks)) = (left_ticks, right_ticks) else { return Ok(Some(None)); };
+            timestamp_difference_ticks(left_ticks, left_unit, right_ticks, right_unit, unit).map(|ticks| Some(Some(ticks)))
+        };
+        let result = ScalarType::Duration(unit);
+        match unit {
+            TimeUnit::Second => build::<DurationSecondType>(batch, context, &result, cell),
+            TimeUnit::Millisecond => build::<DurationMillisecondType>(batch, context, &result, cell),
+            TimeUnit::Microsecond => build::<DurationMicrosecondType>(batch, context, &result, cell),
+            TimeUnit::Nanosecond => build::<DurationNanosecondType>(batch, context, &result, cell),
+        }?
+    } else { return Ok(None); };
+    evaluator_null_layout(built, batch)
+}
+
+fn shift(op: BinaryOp, source: &CalendarInput<'_>, interval: &IntervalInput<'_>, interval_first: bool, batch: &ColumnBatch, context: &QueryContext)
+    -> Result<Option<(Column, Arc<MemoryReservation>)>>
+{
+    let CalendarType::Timestamp(source_unit, label) = source.ty else { return Ok(None); };
+    let source_type = ScalarType::Timestamp { unit: source_unit, timezone: label.map(str::to_owned) };
+    let (left, right) = if interval_first { (&interval.scalar, &source_type) } else { (&source_type, &interval.scalar) };
+    let Some(result) = temporal_arithmetic_type(op, left, right) else { return Ok(None); };
+    let ScalarType::Timestamp { unit, timezone } = &result else { return Ok(None); };
+    let sign = if op == BinaryOp::Subtract { -1 } else { 1 };
+    let cell = |row| {
+        let Some(ticks) = source.ticks(row) else { return Ok(None); };
+        let Some(parts) = interval.parts(row)? else { return Ok(None); };
+        let (Some(ticks), Some(parts)) = (ticks, parts) else { return Ok(Some(None)); };
+        timestamp_interval_ticks(ticks, source_unit, *unit, timezone.as_deref(), (parts.months, parts.days, parts.nanoseconds), sign)
+            .map(|ticks| Some(Some(ticks)))
+    };
+    match unit {
+        TimeUnit::Second => build::<TimestampSecondType>(batch, context, &result, cell),
+        TimeUnit::Millisecond => build::<TimestampMillisecondType>(batch, context, &result, cell),
+        TimeUnit::Microsecond => build::<TimestampMicrosecondType>(batch, context, &result, cell),
+        TimeUnit::Nanosecond => build::<TimestampNanosecondType>(batch, context, &result, cell),
+    }
 }
 
 fn evaluator_null_layout(built: Option<(Column, Arc<MemoryReservation>)>, batch: &ColumnBatch) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
@@ -1426,6 +1486,107 @@ mod tests {
             for timezone in ["America/New_York", "Asia/Tokyo"] {
                 assert_projection_parity(timezone, &schema, overflow, &casts).await;
             }
+        }
+    }
+
+    fn add(left: Expr, right: Expr) -> Expr { Expr::binary(rtdb_plan::BinaryOp::Add, left, right) }
+
+    fn sub(left: Expr, right: Expr) -> Expr { Expr::binary(rtdb_plan::BinaryOp::Subtract, left, right) }
+
+    fn micro(months: i32, days: i32, nanoseconds: i64) -> Expr { Expr::Literal(Value::IntervalMonthDayMicro { months, days, nanoseconds }) }
+
+    #[tokio::test]
+    async fn timestamp_interval_arithmetic_moves_zoned_months_and_days_in_local_time() {
+        use TimeUnit::{Microsecond, Millisecond, Second};
+
+        let zoned = field(0, Microsecond, Some("America/New_York"));
+        let local = field(1, Millisecond, None);
+        let seconds = field(2, Second, Some("Europe/London"));
+        let stride = Field { data_type: LogicalType::Scalar(ScalarType::IntervalMonthDayMicro).maybe(), ..field(3, Second, None) };
+        let schema = Schema::new(vec![zoned.clone(), local.clone(), seconds.clone(), stride.clone()]).unwrap();
+        let instants = [1_615_705_199, 1_615_620_600, 1_612_112_400, 1_633_584_600, 1_580_513_400, 1_636_263_000];
+        let batch = || dataset(vec![
+            arrow(TimestampMicrosecondArray::from(instants.iter().map(|seconds| Some(seconds * 1_000_000 + 17)).chain([None]).collect::<Vec<_>>())
+                .with_timezone("America/New_York"), &zoned),
+            arrow(TimestampMillisecondArray::from(instants.iter().map(|seconds| Some(seconds * 1_000 - 1)).chain([Some(-1)]).collect::<Vec<_>>()), &local),
+            arrow(TimestampSecondArray::from(instants.iter().map(|seconds| Some(*seconds)).chain([None]).collect::<Vec<_>>()).with_timezone("Europe/London"), &seconds),
+            arrow(IntervalMonthDayNanoArray::from(vec![Some(IntervalMonthDayNano::new(1, 0, 0)), Some(IntervalMonthDayNano::new(0, 1, -1_000)), None,
+                Some(IntervalMonthDayNano::new(-1, 1, 3_600_000_000_000)), Some(IntervalMonthDayNano::new(1, 0, 0)),
+                Some(IntervalMonthDayNano::new(0, -1, 0)), Some(IntervalMonthDayNano::new(0, 1, 0))]), &stride),
+        ], 7);
+        let hour = micro(0, 0, 3_600_000_000_000);
+        let (month, day) = (micro(1, 0, 0), micro(0, 1, 0));
+        let year_month = Expr::Literal(Value::IntervalYearMonth(13));
+        let nano = Expr::Literal(Value::IntervalMonthDayNano { months: 1, days: 1, nanoseconds: 1 });
+        let mut exprs = vec![];
+        for source in [&zoned, &local, &seconds] {
+            for interval in [&hour, &month, &day, &year_month, &nano, &stride.expression(), &single_field("1", "DAY"), &multi_field("1-1", "YEAR", "MONTH", 6)] {
+                exprs.push(add(source.expression(), interval.clone()));
+                exprs.push(sub(source.expression(), interval.clone()));
+            }
+            exprs.push(add(month.clone(), source.expression()));
+            exprs.push(add(stride.expression(), source.expression()));
+        }
+        for timezone in ["UTC", "Asia/Kolkata"] {
+            assert_projection_parity(timezone, &schema, batch, &exprs).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn timestamp_differences_write_durations_in_the_finer_unit() {
+        use TimeUnit::{Microsecond, Millisecond, Nanosecond, Second};
+
+        let zoned = field(0, Microsecond, Some("America/New_York"));
+        let zoned_nanos = field(1, Nanosecond, Some("UTC"));
+        let local = field(2, Second, None);
+        let local_millis = field(3, Millisecond, None);
+        let schema = Schema::new(vec![zoned.clone(), zoned_nanos.clone(), local.clone(), local_millis.clone()]).unwrap();
+        let batch = || dataset(vec![
+            arrow(TimestampMicrosecondArray::from(vec![Some(1_615_705_199_000_017), Some(-1), None, Some(0)]).with_timezone("America/New_York"), &zoned),
+            arrow(TimestampNanosecondArray::from(vec![Some(1_615_705_200_000_000_001), Some(1), Some(0), None]).with_timezone("UTC"), &zoned_nanos),
+            arrow(TimestampSecondArray::from(vec![Some(1_615_705_199), Some(-1), None, Some(i64::from(i32::MAX))]), &local),
+            arrow(TimestampMillisecondArray::from(vec![Some(1_615_705_200_001), None, Some(-86_400_001), Some(1)]), &local_millis),
+        ], 4);
+        let exprs = [
+            sub(zoned.expression(), zoned_nanos.expression()), sub(zoned_nanos.expression(), zoned.expression()), sub(zoned.expression(), zoned.expression()),
+            sub(local.expression(), local_millis.expression()), sub(local_millis.expression(), local.expression()),
+            sub(zoned.expression(), Expr::Literal(timestamp(7, Second, Some("Asia/Tokyo")))),
+        ];
+        for timezone in ["America/New_York", "Asia/Kolkata"] {
+            assert_projection_parity(timezone, &schema, batch, &exprs).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn timestamp_arithmetic_keeps_observed_nulls_and_reports_the_first_reached_overflow() {
+        use TimeUnit::{Microsecond, Nanosecond, Second};
+
+        let zoned = field(0, Microsecond, Some("America/New_York"));
+        let local = field(1, Second, None);
+        let local_nanos = field(2, Nanosecond, None);
+        let schema = Schema::new(vec![zoned.clone(), local.clone(), local_nanos.clone()]).unwrap();
+        let exprs = [
+            add(zoned.expression(), micro(0, 0, 3_600_000_000_000)), sub(zoned.expression(), micro(1, 0, 0)), add(zoned.expression(), micro(0, 1, 0)),
+            add(local.expression(), Expr::Literal(Value::IntervalMonthDayNano { months: 0, days: 0, nanoseconds: 1 })),
+            sub(local.expression(), micro(0, -1, 0)), add(local.expression(), Expr::Literal(Value::IntervalYearMonth(i32::MAX))),
+            sub(local_nanos.expression(), local.expression()), sub(local.expression(), local_nanos.expression()),
+        ];
+        let nulls = || dataset(vec![
+            arrow(TimestampMicrosecondArray::from(vec![None, None]).with_timezone("America/New_York"), &zoned),
+            arrow(TimestampSecondArray::from(vec![None, None]), &local),
+            arrow(TimestampNanosecondArray::from(vec![None, None]), &local_nanos),
+        ], 2);
+        assert_projection_parity("UTC", &schema, nulls, &exprs).await;
+
+        for (zoned_ticks, seconds, nanos) in [([i64::MAX, i64::MIN], [i64::MAX / 1_000, i64::MIN], [i64::MIN, 0]),
+            ([i64::MIN + 1, i64::MAX], [-i64::MAX / 86_400, i64::MAX / 1_000_000_000], [0, i64::MAX])]
+        {
+            let overflow = || dataset(vec![
+                arrow(TimestampMicrosecondArray::from(vec![None, Some(0), Some(zoned_ticks[0]), Some(zoned_ticks[1])]).with_timezone("America/New_York"), &zoned),
+                arrow(TimestampSecondArray::from(vec![None, Some(0), Some(seconds[0]), Some(seconds[1])]), &local),
+                arrow(TimestampNanosecondArray::from(vec![None, Some(0), Some(nanos[0]), Some(nanos[1])]), &local_nanos),
+            ], 4);
+            assert_projection_parity("UTC", &schema, overflow, &exprs).await;
         }
     }
 }

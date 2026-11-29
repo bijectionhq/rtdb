@@ -2746,6 +2746,8 @@ surface QueryAccess {
         -- DATE_BIN and AGE can read compatible timestamp casts over date or timestamp cells without building intermediate Arrow columns.
         -- AGE prepares nullable casts in operand order and demands deferred casts only after both operands reach a non-null cell.
         -- A projected timestamp cast or DATE cast over compatible date or timestamp cells can write Arrow ticks using the session zone, the scalar cast's errors in reached row order, and the scalar result's null layout.
+        -- A projected timestamp plus or minus a month-day or year-month interval can write Arrow ticks in the scalar result unit, moving months and days in the zone label's local calendar, with the scalar arithmetic's errors in reached row order and the scalar result's null layout.
+        -- The difference of two timestamps that are both zoned or both local can write Arrow duration ticks in the finer unit under the same error and null rules.
         -- A column table over a compatible Arrow list parameter reads the bound row's child slice as one semantic page.
         -- Its columnar result is split to the transport row limit after the operators have processed the complete page.
         -- Scalar evaluation in columnar projections, filters, aggregate filters, and evaluated UNNEST can borrow the cells demanded by the expression.
