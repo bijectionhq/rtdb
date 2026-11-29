@@ -63,3 +63,55 @@ where
     Ok(index)
 }
 
+
+/// Writes a pack incrementally: each member is copied in as it is appended, and the index follows the last one.
+pub struct PackWriter<W> { writer: W, position: u64, index: PackIndex }
+
+impl<W: std::io::Write> PackWriter<W> {
+    pub fn new(writer: W) -> Self {
+        Self { writer, position: 0, index: PackIndex { entries: BTreeMap::new(), previous: Vec::new(), written_at_ms: None } }
+    }
+
+    /// Copies `member` in under `key`; a key appended twice is refused.
+    pub fn append(&mut self, key: &str, member: &mut impl std::io::Read) -> std::io::Result<()> {
+        if self.index.entries.contains_key(key) {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("{key} is already in the pack")));
+        }
+        let length = std::io::copy(member, &mut self.writer)?;
+        self.index.entries.insert(key.to_owned(), PackEntry { offset: self.position, length });
+        self.position += length;
+        Ok(())
+    }
+
+    /// Writes the index and its length, returning the writer and the index.
+    pub fn finish(mut self) -> std::io::Result<(W, PackIndex)> {
+        let encoded = serde_json::to_vec(&self.index).expect("an index serializes");
+        self.writer.write_all(&encoded)?;
+        self.writer.write_all(&(encoded.len() as u64).to_be_bytes())?;
+        Ok((self.writer, self.index))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_streamed_pack_decodes_like_an_encoded_one() {
+        let objects: BTreeMap<String, Bytes> = [("a", &b"first"[..]), ("b/c", b"second")].into_iter()
+            .map(|(key, bytes)| (key.to_owned(), Bytes::from_static(bytes))).collect();
+        let mut writer = PackWriter::new(Vec::new());
+        for (key, bytes) in &objects { writer.append(key, &mut bytes.as_ref()).unwrap(); }
+        assert!(writer.append("a", &mut &b"again"[..]).is_err());
+        let (streamed, index) = writer.finish().unwrap();
+        let (encoded, _) = encode_pack(&objects, Vec::new(), 0);
+        assert_eq!(&streamed[..streamed.len() - 8 - serde_json::to_vec(&index).unwrap().len()], &encoded[..11]);
+        let name = ObjectKey::new("pack").unwrap();
+        let size = streamed.len() as u64;
+        let read = std::pin::pin!(read_pack_index_with(&name, size, usize::MAX, |range: Range<u64>| {
+            std::future::ready(Ok::<_, Error>(Bytes::copy_from_slice(&streamed[range.start as usize..range.end as usize])))
+        }));
+        let std::task::Poll::Ready(decoded) = std::future::Future::poll(read, &mut std::task::Context::from_waker(std::task::Waker::noop())) else { unreachable!() };
+        assert_eq!(decoded.unwrap().entries, index.entries);
+    }
+}

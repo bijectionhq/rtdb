@@ -618,6 +618,8 @@ pub struct LocalStore {
     io: Arc<IoRegion>,
     catalog: Option<Arc<crate::local_catalog::LocalCatalogLedger>>,
     mapped: Arc<parking_lot::Mutex<MappedObjects>>,
+    segments: Arc<crate::segments::Segments>,
+    checkpoint_segments: bool,
     apple_sync: AppleSync,
 }
 
@@ -762,7 +764,7 @@ fn remember_mapping(mapped: &parking_lot::Mutex<MappedObjects>, path: &Path, ide
 }
 
 struct AdmittedFile {
-    file: File,
+    file: LocalFileReader,
     _admission: crate::io_region::IoAdmission,
 }
 
@@ -770,6 +772,7 @@ struct AdmittedFile {
 pub struct LocalCheckpointReader<'a> {
     root: &'a Path,
     io: &'a IoRegion,
+    segments: &'a crate::segments::Segments,
     lease: Option<&'a crate::ReadLease>,
 }
 
@@ -778,6 +781,16 @@ impl LocalCheckpointReader<'_> {
         -> rtdb_types::Result<RetainedBytes> {
         let _admission = self.io.admit()?;
         if let Some(lease) = self.lease { lease.check()?; }
+        if let Some(member) = self.segments.open(key)? {
+            let length = usize::try_from(member.len())
+                .map_err(|_| Error::Task(format!("Checkpoint object {key} exceeds addressable memory")))?;
+            let reservation = ReadReservation::funded(length, memory.reserve(length)?, None);
+            let bytes = match self.lease {
+                Some(lease) => lease.classify(member.read(key))?,
+                None => member.read(key)?,
+            };
+            return Ok(reservation.finish(bytes)?);
+        }
         let path = self.root.join(key.as_str());
         let opened = open_object(&path, key);
         let mut file = match self.lease {
@@ -808,9 +821,10 @@ impl LocalStore {
         &self, read: impl FnOnce(LocalCheckpointReader<'_>) -> rtdb_types::Result<T> + Send + 'static,
     ) -> rtdb_types::Result<T> {
         let io = self.io.clone();
+        let segments = Arc::clone(&self.segments);
         let lease = IoRegion::current_read_lease();
         self.io.read(self.root.clone(), (), move |root, _| {
-            Ok(read(LocalCheckpointReader { root, io: &io, lease: lease.as_deref() }))
+            Ok(read(LocalCheckpointReader { root, io: &io, segments: &segments, lease: lease.as_deref() }))
         }).await?
     }
 
@@ -832,7 +846,8 @@ impl LocalStore {
         fs::create_dir_all(root).map_err(|err| Error::io(root, err))?;
         let root = fs::canonicalize(root).map_err(|err| Error::io(root, err))?;
         let mapped = root_mappings(&root);
-        Ok(Self { root: Arc::new(root), io, catalog: None, mapped, apple_sync: AppleSync::Full })
+        let segments = crate::segments::root_segments(&root);
+        Ok(Self { root: Arc::new(root), io, catalog: None, mapped, segments, checkpoint_segments: false, apple_sync: AppleSync::Full })
     }
     /// Selects the Apple platform sync policy for this store's durable file and directory flushes.
     pub fn with_apple_sync(mut self, apple_sync: AppleSync) -> Self {
@@ -844,6 +859,14 @@ impl LocalStore {
     }
     /// The durability policy used for local filesystem syncs on Apple platforms.
     pub fn apple_sync(&self) -> AppleSync { self.apple_sync }
+    /// Publishes each checkpoint group as segment files rather than as a file per object.
+    /// A store reads members of existing segments either way.
+    pub fn with_checkpoint_segments(mut self, enabled: bool) -> Self {
+        self.checkpoint_segments = enabled;
+        self
+    }
+    pub(crate) fn checkpoint_segments(&self) -> bool { self.checkpoint_segments }
+    pub(crate) fn segments(&self) -> &Arc<crate::segments::Segments> { &self.segments }
     /// Joins the retirement and erasure ledger on a shared local filesystem.
     pub fn with_catalog_ledger(mut self, replica_epoch: rtdb_types::StorageEpoch) -> Self {
         self.catalog = Some(Arc::new(crate::local_catalog::LocalCatalogLedger::new(self.root.clone(), replica_epoch, self.apple_sync)));
@@ -852,9 +875,13 @@ impl LocalStore {
     /// Synchronizes an existing immutable object and its directory entries through the storage root.
     pub async fn sync_existing(&self, key: &ObjectKey) -> Result<()> {
         let apple_sync = self.apple_sync;
+        let segments = Arc::clone(&self.segments);
         self.io.read(self.root.clone(), key.clone(), move |root, key| {
-            let path = root.join(key.as_str());
-            let file = open_object(&path, key)?;
+            check_key(key)?;
+            let (path, file) = match segments.open(key)? {
+                Some(member) => (member.path, member.file),
+                None => { let path = root.join(key.as_str()); let file = open_object(&path, key)?; (path, file) }
+            };
             crate::sync_file(&file, apple_sync).map_err(|error| Error::io(&path, error))?;
             sync_parents(&path, root, apple_sync)
         }).await
@@ -914,22 +941,67 @@ impl LocalStore {
 
     fn path(&self, key: &ObjectKey) -> PathBuf { self.root.join(key.as_str()) }
 
+    #[cfg(test)]
+    /// Durably writes `objects` as the segment `name` and registers its members.
+    /// A key already stored with different bytes, as a file of its own or in another segment, is a conflict.
+    pub(crate) async fn install_segment(&self, objects: BTreeMap<String, Bytes>) -> Result<()> {
+        let root = Arc::clone(&self.root);
+        let segments = Arc::clone(&self.segments);
+        let apple_sync = self.apple_sync;
+        self.io.run(move || {
+            for (key, bytes) in &objects {
+                let key = ObjectKey::new(key.clone())?;
+                if let Some(member) = segments.open(&key)? { same_member_bytes(&member, &key, bytes)?; continue; }
+                match fs::read(root.join(key.as_str())) {
+                    Ok(existing) if existing != bytes.as_ref() => return Err(Error::ConflictingObject(key.to_string())),
+                    Ok(_) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(Error::io(&root.join(key.as_str()), error)),
+                }
+            }
+            let (encoded, index) = crate::pack::encode_pack(&objects, Vec::new(), 0);
+            let directory = segments.directory();
+            fs::create_dir_all(&directory).map_err(|error| Error::io(&directory, error))?;
+            let temp_dir = root.join(".tmp");
+            fs::create_dir_all(&temp_dir).map_err(|error| Error::io(&temp_dir, error))?;
+            let mut upload = tempfile::NamedTempFile::new_in(&temp_dir).map_err(|error| Error::io(&temp_dir, error))?;
+            upload.write_all(&encoded).map_err(|error| Error::io(upload.path(), error))?;
+            crate::sync_file(upload.as_file(), apple_sync).map_err(|error| Error::io(upload.path(), error))?;
+            let path = crate::segments::SegmentFile::first(&directory);
+            upload.persist_noclobber(&path).map_err(|error| Error::io(&path, error.error))?;
+            sync_publication_parents(&path, &root, apple_sync)?;
+            segments.install(&[(path, index)])
+        }).await
+    }
+
     /// Copies to an explicit destination store, including a different filesystem root.
     /// Publication is immutable and accepts identical retries; both I/O regions retain admitted work through cancellation.
     /// Missing sources return MissingObject, different destination bytes return ConflictingObject, and either closed region returns Closed.
     /// An I/O or synchronization error can occur after the destination has been published.
     pub async fn copy_to(&self, source: &ObjectKey, destination: &LocalStore, key: &ObjectKey) -> Result<()> {
+        check_key(source)?;
         let admission = self.io.admit_read(self.root.clone(), source.clone())?;
-        let file = open_object(&self.path(source), source)?;
-        destination.publish_file(key, AdmittedFile { file, _admission: admission }).await
+        let local = match self.segments.open(source)? {
+            Some(member) => LocalFile { file: member.file, window: member.window },
+            None => {
+                let path = self.path(source);
+                LocalFile::whole(open_object(&path, source)?).map_err(|error| Error::io(&path, error))?
+            }
+        };
+        destination.publish_file(key, AdmittedFile { file: local.into_reader(), _admission: admission }).await
     }
 
     async fn publish_file(&self, key: &ObjectKey, input: AdmittedFile) -> Result<()> {
         let (root, path, key) = (Arc::clone(&self.root), self.path(key), key.clone());
         let catalog = self.catalog.clone();
         let apple_sync = self.apple_sync;
+        let segments = Arc::clone(&self.segments);
         self.io.run(move || {
             let mut input = input;
+            check_key(&key)?;
+            if let Some(member) = segments.open(&key)? {
+                return if member.same_as(&mut input.file)? { Ok(()) } else { Err(Error::ConflictingObject(key.to_string())) };
+            }
             let parent = path.parent().ok_or_else(|| Error::InvalidKey(key.to_string()))?;
             fs::create_dir_all(parent).map_err(|error| Error::io(parent, error))?;
             let temp_dir = root.join(".tmp");
@@ -1011,7 +1083,7 @@ pub(crate) fn install_local_file(upload: tempfile::NamedTempFile, path: &Path, k
     }
 }
 
-fn equal_local_files(left: &Path, right: &Path) -> Result<bool> {
+pub(crate) fn equal_local_files(left: &Path, right: &Path) -> Result<bool> {
     let mut left_file = File::open(left).map_err(|error| Error::io(left, error))?;
     let mut right_file = File::open(right).map_err(|error| Error::io(right, error))?;
     let length = left_file.metadata().map_err(|error| Error::io(left, error))?.len();
@@ -1101,7 +1173,10 @@ impl ObjectStore for LocalStore {
     }
 
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
+        let segments = Arc::clone(&self.segments);
         self.io.read(self.root.clone(), key.clone(), move |root, key| {
+            check_key(key)?;
+            if let Some(size) = segments.with_member(key, |member| Ok(member.len()))? { return Ok(StoredObject { key: key.clone(), size }); }
             let path = root.join(key.as_str());
             let size = fs::metadata(&path).map_err(|error| {
                 if error.kind() == std::io::ErrorKind::NotFound { Error::MissingObject(key.to_string()) } else { Error::io(&path, error) }
@@ -1111,7 +1186,10 @@ impl ObjectStore for LocalStore {
     }
 
     async fn get(&self, key: &ObjectKey) -> Result<Bytes> {
+        let segments = Arc::clone(&self.segments);
         self.io.read(self.root.clone(), key.clone(), move |root, key| {
+            check_key(key)?;
+            if let Some(member) = segments.open(key)? { return member.read(key); }
             let path = root.join(key.as_str());
             let mut file = open_object(&path, key)?;
             let mut bytes = Vec::new();
@@ -1121,7 +1199,13 @@ impl ObjectStore for LocalStore {
     }
 
     async fn get_fresh_exact(&self, key: &ObjectKey, length: usize) -> Result<Bytes> {
+        let segments = Arc::clone(&self.segments);
         self.io.read(self.root.clone(), key.clone(), move |root, key| {
+            check_key(key)?;
+            if let Some(member) = segments.open(key)? {
+                if member.len() != length as u64 { return Err(wrong_size(key, length)); }
+                return member.read(key);
+            }
             let path = root.join(key.as_str());
             let mut file = open_object(&path, key)?;
             if file.metadata().map_err(|error| Error::io(&path, error))?.len() != length as u64 {
@@ -1132,14 +1216,20 @@ impl ObjectStore for LocalStore {
     }
 
     async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
-        self.io.read(self.root.clone(), (key.clone(), range), |root, (key, range)| {
+        let segments = Arc::clone(&self.segments);
+        self.io.read(self.root.clone(), (key.clone(), range), move |root, (key, range)| {
+            check_key(key)?;
+            if let Some(member) = segments.open(key)? { return member.read_range(key, range.clone()); }
             read_local_range(&root.join(key.as_str()), key, range.clone())
         }).await
     }
 
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
         reservation.check_range(&range)?;
+        let segments = Arc::clone(&self.segments);
         self.io.read(self.root.clone(), (key.clone(), range), move |root, (key, range)| {
+            check_key(key)?;
+            if let Some(member) = segments.open(key)? { return reservation.finish(member.read_range(key, range.clone())?); }
             reservation.finish(read_local_range(&root.join(key.as_str()), key, range.clone())?)
         }).await
     }
@@ -1147,9 +1237,22 @@ impl ObjectStore for LocalStore {
     async fn get_reserved_scan_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
         reservation.check_range(&range)?;
         let mapped = Arc::clone(&self.mapped);
+        let segments = Arc::clone(&self.segments);
         self.io.read(self.root.clone(), (key.clone(), range), move |root, (key, range)| {
-            let (map, length) = mapped_object(&mapped, &root.join(key.as_str()), key)?;
-            let range = checked_range(key, range.clone(), length)?;
+            check_key(key)?;
+            let member = segments.with_member(key, |member| {
+                let within = checked_range(key, range.clone(), member.len())?;
+                let (map, _) = mapped_object(&mapped, &member.segment.path, key)?;
+                let start = member.entry.offset as usize;
+                Ok((map, start + within.start..start + within.end))
+            })?;
+            let (map, range) = match member {
+                Some(mapped) => mapped,
+                None => {
+                    let (map, length) = mapped_object(&mapped, &root.join(key.as_str()), key)?;
+                    (map, checked_range(key, range.clone(), length)?)
+                }
+            };
             match map {
                 Some(map) if !range.is_empty() => reservation.finish(Bytes::from_owner(MappedSlice { map, range })),
                 _ => reservation.finish(Bytes::new()),
@@ -1161,7 +1264,10 @@ impl ObjectStore for LocalStore {
         let (root, path, key) = (self.root.clone(), self.path(key), key.clone());
         let catalog = self.catalog.clone();
         let apple_sync = self.apple_sync;
+        let segments = Arc::clone(&self.segments);
         self.io.run(move || {
+            check_key(&key)?;
+            if let Some(member) = segments.open(&key)? { return same_member_bytes(&member, &key, &bytes); }
             let parent = path.parent().ok_or_else(|| Error::InvalidKey(key.to_string()))?;
             fs::create_dir_all(parent).map_err(|error| Error::io(parent, error))?;
             let temp_dir = root.join(".tmp");
@@ -1190,7 +1296,8 @@ impl ObjectStore for LocalStore {
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
         let admission = self.io.admit_read(self.root.clone(), source.to_path_buf())?;
         let file = File::open(source).map_err(|error| Error::io(source, error))?;
-        self.publish_file(key, AdmittedFile { file, _admission: admission }).await
+        let local = LocalFile::whole(file).map_err(|error| Error::io(source, error))?;
+        self.publish_file(key, AdmittedFile { file: local.into_reader(), _admission: admission }).await
     }
 
     async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> {
@@ -1198,7 +1305,9 @@ impl ObjectStore for LocalStore {
     }
 
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
-        self.io.read(self.root.clone(), directory.cloned(), |root, directory| {
+        let segments = Arc::clone(&self.segments);
+        if let Some(directory) = directory { check_key(directory)?; }
+        self.io.read(self.root.clone(), directory.cloned(), move |root, directory| {
             fn visit(root: &Path, path: &Path, result: &mut Vec<StoredObject>) -> Result<()> {
                 let metadata = match fs::symlink_metadata(path) {
                     Ok(metadata) => metadata,
@@ -1215,7 +1324,8 @@ impl ObjectStore for LocalStore {
                 } else if metadata.is_dir() {
                     for entry in fs::read_dir(path).map_err(|error| Error::io(path, error))? {
                         let entry = entry.map_err(|error| Error::io(path, error))?;
-                        if entry.file_name() != ".tmp" { visit(root, &entry.path(), result)?; }
+                        let segments = path == root && entry.file_name() == crate::segments::SEGMENT_DIRECTORY;
+                        if entry.file_name() != ".tmp" && !segments { visit(root, &entry.path(), result)?; }
                     }
                 }
                 Ok(())
@@ -1223,6 +1333,9 @@ impl ObjectStore for LocalStore {
             let start = directory.as_ref().map_or_else(|| root.clone(), |key| root.join(key.as_str()));
             let mut result = Vec::new();
             visit(root, &start, &mut result)?;
+            for (key, size) in segments.list(directory.as_ref())? {
+                result.push(StoredObject { key, size });
+            }
             result.sort_by(|a, b| a.key.cmp(&b.key));
             Ok(result)
         }).await
@@ -1230,21 +1343,29 @@ impl ObjectStore for LocalStore {
 
     /// A local object is never rewritten under its key, and an open file outlives a delete, so the file is the object for as long as it is held.
     async fn local_file(&self, key: &ObjectKey) -> Result<Option<LocalFile>> {
-        self.io.read(self.root.clone(), key.clone(), |root, key| {
+        let segments = Arc::clone(&self.segments);
+        self.io.read(self.root.clone(), key.clone(), move |root, key| {
+            check_key(key)?;
+            if let Some(member) = segments.open(key)? { return Ok(Some(LocalFile { file: member.file, window: member.window })); }
             let path = root.join(key.as_str());
             Ok(Some(LocalFile::whole(open_object(&path, key)?).map_err(|error| Error::io(&path, error))?))
         }).await
     }
 
     async fn delete(&self, key: &ObjectKey) -> Result<()> {
+        check_key(key)?;
         let path = self.path(key);
         let root = self.root.clone();
         let mapped = Arc::clone(&self.mapped);
         let apple_sync = self.apple_sync;
-        self.io.run(move || remove_local_object(&root, &path, &mapped, apple_sync)).await
+        let segments = Arc::clone(&self.segments);
+        let key = key.clone();
+        self.io.run(move || remove_object(&segments, &root, &key, &path, &mapped, apple_sync)).await
     }
 
     async fn forget(&self, key: &ObjectKey) -> Result<()> {
+        check_key(key)?;
+        if self.segments.holds(key)? { return Ok(()); }
         let evicted = self.mapped.lock().evict(&self.path(key));
         drop(evicted);
         Ok(())
@@ -1257,15 +1378,37 @@ impl ObjectStore for LocalStore {
         } else {
             block_index_from_key(key.as_str())?
         };
+        check_key(key)?;
         let path = self.path(key);
         let root = self.root.clone();
         let apple_sync = self.apple_sync;
         let ledger = Arc::new(crate::local_catalog::LocalCatalogLedger::new(root.clone(), rtdb_types::StorageEpoch(0), apple_sync));
         let mapped = Arc::clone(&self.mapped);
-        self.io.read(ledger, ("repair-anchor", key.clone(), block), move |ledger, (_, _, block)| {
-            Ok(ledger.collect_recovery_file(*block, || remove_local_object(&root, &path, &mapped, apple_sync)))
+        let segments = Arc::clone(&self.segments);
+        self.io.read(ledger, ("repair-anchor", key.clone(), block), move |ledger, (_, key, block)| {
+            Ok(ledger.collect_recovery_file(*block, || remove_object(&segments, &root, key, &path, &mapped, apple_sync)))
         }).await?
     }
+}
+
+/// Removes an object, whether a segment member or a file of its own.
+fn remove_object(segments: &crate::segments::Segments, root: &Path, key: &ObjectKey, path: &Path,
+    mapped: &parking_lot::Mutex<MappedObjects>, apple_sync: AppleSync) -> Result<()> {
+    let scratch = root.join(".tmp");
+    if segments.remove(key, &scratch, apple_sync, |segment| remove_local_object(root, segment, mapped, apple_sync))? { return Ok(()); }
+    remove_local_object(root, path, mapped, apple_sync)
+}
+
+/// Refuses a key inside the segment directory, which names segment files rather than objects.
+fn check_key(key: &ObjectKey) -> Result<()> {
+    if crate::segments::reserved(key) { return Err(Error::InvalidKey(key.to_string())); }
+    Ok(())
+}
+
+/// An immutable write to a segment member's key succeeds only with the member's own bytes.
+fn same_member_bytes(member: &crate::segments::OpenedMember, key: &ObjectKey, bytes: &[u8]) -> Result<()> {
+    if member.len() != bytes.len() as u64 || !member.same_as(&mut &bytes[..])? { return Err(Error::ConflictingObject(key.to_string())); }
+    Ok(())
 }
 
 fn remove_local_object(root: &Path, path: &Path, mapped: &parking_lot::Mutex<MappedObjects>, apple_sync: AppleSync) -> Result<()> {
@@ -1332,6 +1475,190 @@ mod mapping_tests {
         assert_eq!(tail, b"789");
         assert_eq!(reader.seek(SeekFrom::Current(-10)).unwrap(), 0);
         assert!(reader.seek(SeekFrom::Current(-1)).is_err());
+        store.close_and_wait().await;
+    }
+
+    fn members(entries: &[(&str, &'static [u8])]) -> BTreeMap<String, Bytes> {
+        entries.iter().map(|(key, bytes)| (key.to_string(), Bytes::from_static(bytes))).collect()
+    }
+
+    #[tokio::test]
+    async fn segment_members_read_like_objects_of_their_own() {
+        let location = tempfile::tempdir().unwrap();
+        let store = LocalStore::open(location.path()).unwrap();
+        let loose = ObjectKey::new("tables/t/data/loose.arrow").unwrap();
+        store.put(&loose, Bytes::from_static(b"loose")).await.unwrap();
+        store.install_segment(members(&[("tables/t/data/l00-b01.arrow", b"0123456789"), ("blocks/b01.binpb", b"root")])).await.unwrap();
+        let data = ObjectKey::new("tables/t/data/l00-b01.arrow").unwrap();
+        let root = ObjectKey::new("blocks/b01.binpb").unwrap();
+
+        assert_eq!(store.head(&data).await.unwrap().size, 10);
+        assert_eq!(store.get(&root).await.unwrap().as_ref(), b"root");
+        assert_eq!(store.get_fresh_exact(&data, 10).await.unwrap().as_ref(), b"0123456789");
+        assert!(store.get_fresh_exact(&data, 9).await.is_err());
+        assert_eq!(store.get_range(&data, 2..5).await.unwrap().as_ref(), b"234");
+        assert!(matches!(store.get_range(&data, 8..11).await, Err(Error::InvalidRange { .. })));
+        let scanned = store.get_reserved_scan_range(&data, 7..10, ReadReservation::new(3, ())).await.unwrap();
+        assert_eq!(scanned.as_slice(), b"789");
+        let mut tail = Vec::new();
+        let mut reader = store.local_file(&data).await.unwrap().unwrap().into_reader();
+        reader.seek(SeekFrom::End(-4)).unwrap();
+        reader.read_to_end(&mut tail).unwrap();
+        assert_eq!(tail, b"6789");
+        let checkpoint = store.read_checkpoint(move |reader| {
+            Ok(reader.read(&root, &rtdb_types::MemoryBudget::new(1 << 10))?.as_slice().to_vec())
+        }).await.unwrap();
+        assert_eq!(checkpoint, b"root");
+
+        let listed: Vec<_> = store.list(None).await.unwrap().into_iter().map(|object| (object.key.to_string(), object.size)).collect();
+        assert_eq!(listed, vec![
+            ("blocks/b01.binpb".to_owned(), 4),
+            ("tables/t/data/l00-b01.arrow".to_owned(), 10),
+            ("tables/t/data/loose.arrow".to_owned(), 5),
+        ]);
+        let tables = store.list(Some(&ObjectKey::new("tables/t").unwrap())).await.unwrap();
+        assert_eq!(tables.len(), 2, "a listing under a directory takes only that directory's members");
+        store.close_and_wait().await;
+    }
+
+    #[tokio::test]
+    async fn a_segment_member_keeps_its_bytes_against_later_writes() {
+        let location = tempfile::tempdir().unwrap();
+        let store = LocalStore::open(location.path()).unwrap();
+        store.install_segment(members(&[("blocks/b01.binpb", b"root")])).await.unwrap();
+        let root = ObjectKey::new("blocks/b01.binpb").unwrap();
+        store.put(&root, Bytes::from_static(b"root")).await.unwrap();
+        assert!(matches!(store.put(&root, Bytes::from_static(b"other")).await, Err(Error::ConflictingObject(_))));
+        assert!(matches!(store.put(&ObjectKey::new("~segments/b02.seg").unwrap(), Bytes::from_static(b"x")).await, Err(Error::InvalidKey(_))));
+        assert!(matches!(store.install_segment(members(&[("blocks/b01.binpb", b"other")])).await, Err(Error::ConflictingObject(_))));
+        let loose = ObjectKey::new("blocks/b03.binpb").unwrap();
+        store.put(&loose, Bytes::from_static(b"loose")).await.unwrap();
+        assert!(matches!(store.install_segment(members(&[("blocks/b03.binpb", b"other")])).await, Err(Error::ConflictingObject(_))));
+        assert_eq!(store.get(&root).await.unwrap().as_ref(), b"root");
+
+        let copy = tempfile::tempdir().unwrap();
+        let destination = LocalStore::open(copy.path()).unwrap();
+        store.copy_to(&root, &destination, &root).await.unwrap();
+        assert_eq!(destination.get(&root).await.unwrap().as_ref(), b"root");
+        store.close_and_wait().await;
+        destination.close_and_wait().await;
+    }
+
+    fn segment_files(root: &Path) -> Vec<PathBuf> {
+        let mut files: Vec<_> = fs::read_dir(root.join("~segments")).map(|entries| entries.map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|extension| extension == "seg")).collect()).unwrap_or_default();
+        files.sort();
+        files
+    }
+
+    #[tokio::test]
+    async fn a_deleted_member_leaves_the_disk_and_stays_deleted() {
+        let location = tempfile::tempdir().unwrap();
+        let (data, root) = (ObjectKey::new("tables/t/data/l00-b01.arrow").unwrap(), ObjectKey::new("blocks/b01.binpb").unwrap());
+        {
+            let store = LocalStore::open(location.path()).unwrap();
+            store.install_segment(members(&[(data.as_str(), b"data-bytes"), (root.as_str(), b"erased-root-bytes")])).await.unwrap();
+            drop(store.get_reserved_scan_range(&data, 0..4, ReadReservation::new(4, ())).await.unwrap());
+            store.delete(&root).await.unwrap();
+            assert!(matches!(store.get(&root).await, Err(Error::MissingObject(_))));
+            assert_eq!(store.get(&data).await.unwrap().as_ref(), b"data-bytes");
+            store.close_and_wait().await;
+        }
+        let files = segment_files(location.path());
+        assert_eq!(files.len(), 1, "the rewrite replaces its segment");
+        assert!(files[0].to_str().unwrap().ends_with("-0000000000000001.seg"));
+        let on_disk = fs::read(&files[0]).unwrap();
+        assert!(!on_disk.windows(17).any(|window| window == b"erased-root-bytes"), "a deleted member's bytes leave the disk");
+
+        let store = LocalStore::open(location.path()).unwrap();
+        assert!(matches!(store.head(&root).await, Err(Error::MissingObject(_))), "a deleted member stays deleted after a restart");
+        assert_eq!(store.get(&data).await.unwrap().as_ref(), b"data-bytes");
+        store.delete(&data).await.unwrap();
+        assert!(segment_files(location.path()).is_empty(), "the last member's removal deletes the segment");
+        assert!(store.mapped.lock().entries.is_empty(), "removed segments release their mappings");
+        assert!(store.list(None).await.unwrap().is_empty());
+        store.close_and_wait().await;
+    }
+
+    fn write_segment(root: &Path, name: &str, objects: &[(&str, &'static [u8])]) {
+        let directory = root.join("~segments");
+        fs::create_dir_all(&directory).unwrap();
+        let (encoded, _) = crate::pack::encode_pack(&members(objects), Vec::new(), 0);
+        fs::write(directory.join(name), encoded).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_restart_keeps_one_holder_for_each_key_and_drops_superseded_segments() {
+        let location = tempfile::tempdir().unwrap();
+        let root = location.path();
+        write_segment(root, "aaaa-0000000000000000.seg", &[("blocks/b01.binpb", b"root"), ("blocks/b02.binpb", b"two")]);
+        write_segment(root, "bbbb-0000000000000000.seg", &[("blocks/b01.binpb", b"root"), ("blocks/b04.binpb", b"four")]);
+        write_segment(root, "cccc-0000000000000000.seg", &[("blocks/b03.binpb", b"stale")]);
+        write_segment(root, "cccc-0000000000000001.seg", &[("blocks/b03.binpb", b"three")]);
+        write_segment(root, "dddd-0000000000000000.seg", &[("blocks/b02.binpb", b"two")]);
+        let store = LocalStore::open(root).unwrap();
+        assert_eq!(store.get(&ObjectKey::new("blocks/b03.binpb").unwrap()).await.unwrap().as_ref(), b"three");
+        assert_eq!(store.list(None).await.unwrap().len(), 4);
+        let names: Vec<_> = segment_files(root).iter().map(|path| path.file_name().unwrap().to_str().unwrap().to_owned()).collect();
+        assert_eq!(names, vec!["aaaa-0000000000000000.seg", "bbbb-0000000000000001.seg", "cccc-0000000000000001.seg"],
+            "a segment sharing keys is rewritten without them or removed, and an earlier generation is removed");
+        store.delete(&ObjectKey::new("blocks/b01.binpb").unwrap()).await.unwrap();
+        assert_eq!(store.get(&ObjectKey::new("blocks/b04.binpb").unwrap()).await.unwrap().as_ref(), b"four");
+        store.close_and_wait().await;
+        drop(store);
+        let reopened = LocalStore::open(root).unwrap();
+        assert!(matches!(reopened.head(&ObjectKey::new("blocks/b01.binpb").unwrap()).await, Err(Error::MissingObject(_))),
+            "a deleted key has no second copy to come back from");
+        reopened.close_and_wait().await;
+    }
+
+    #[tokio::test]
+    async fn segments_holding_different_bytes_for_one_key_are_refused() {
+        let location = tempfile::tempdir().unwrap();
+        write_segment(location.path(), "aaaa-0000000000000000.seg", &[("blocks/b01.binpb", b"root")]);
+        write_segment(location.path(), "bbbb-0000000000000000.seg", &[("blocks/b01.binpb", b"other")]);
+        let store = LocalStore::open(location.path()).unwrap();
+        assert!(matches!(store.get(&ObjectKey::new("blocks/b01.binpb").unwrap()).await, Err(Error::Task(_))));
+        assert_eq!(segment_files(location.path()).len(), 2, "nothing is removed when the copies disagree");
+        store.close_and_wait().await;
+    }
+
+    #[tokio::test]
+    async fn a_rewrite_replaces_a_generation_that_failed_before_registration() {
+        let location = tempfile::tempdir().unwrap();
+        write_segment(location.path(), "aaaa-0000000000000000.seg", &[("blocks/b01.binpb", b"root"), ("blocks/b02.binpb", b"two")]);
+        fs::write(location.path().join("~segments/aaaa-0000000000000001.seg"), b"torn").unwrap();
+        let store = LocalStore::open(location.path()).unwrap();
+        store.delete(&ObjectKey::new("blocks/b01.binpb").unwrap()).await.unwrap();
+        assert_eq!(store.get(&ObjectKey::new("blocks/b02.binpb").unwrap()).await.unwrap().as_ref(), b"two");
+        store.close_and_wait().await;
+    }
+
+    #[tokio::test]
+    async fn segment_files_are_not_objects() {
+        let location = tempfile::tempdir().unwrap();
+        let store = LocalStore::open(location.path()).unwrap();
+        store.install_segment(members(&[("blocks/b01.binpb", b"root")])).await.unwrap();
+        let file = ObjectKey::new(format!("~segments/{}", segment_files(location.path())[0].file_name().unwrap().to_str().unwrap())).unwrap();
+        assert!(matches!(store.get(&file).await, Err(Error::InvalidKey(_))));
+        assert!(matches!(store.head(&file).await, Err(Error::InvalidKey(_))));
+        assert!(matches!(store.delete(&file).await, Err(Error::InvalidKey(_))));
+        assert!(matches!(store.list(Some(&ObjectKey::new("~segments").unwrap())).await, Err(Error::InvalidKey(_))));
+        let nested = ObjectKey::new("tables/t/~segments/kept.arrow").unwrap();
+        store.put(&nested, Bytes::from_static(b"nested")).await.unwrap();
+        assert_eq!(store.list(Some(&ObjectKey::new("tables").unwrap())).await.unwrap().len(), 1, "only the root's segment directory is hidden");
+        store.close_and_wait().await;
+    }
+
+    #[tokio::test]
+    async fn a_segment_that_does_not_decode_holds_no_members() {
+        let location = tempfile::tempdir().unwrap();
+        fs::create_dir_all(location.path().join("~segments")).unwrap();
+        let (encoded, _) = crate::pack::encode_pack(&members(&[("blocks/b01.binpb", b"root")]), Vec::new(), 0);
+        fs::write(location.path().join("~segments/b01-0000000000000000.seg"), &encoded[..encoded.len() - 3]).unwrap();
+        let store = LocalStore::open(location.path()).unwrap();
+        assert!(matches!(store.get(&ObjectKey::new("blocks/b01.binpb").unwrap()).await, Err(Error::MissingObject(_))));
+        assert!(store.list(None).await.unwrap().is_empty());
         store.close_and_wait().await;
     }
 

@@ -1157,6 +1157,13 @@ config {
 --   Native local storage makes each dependency's contents durable before installing its immutable name.
 --   It makes the L0 pairs durable before installing the per-table block names.
 --   It makes every per-table block durable before installing the root name.
+--   Native local storage with checkpoint segments instead holds every staged object until the batch flushes, then writes them as segment files: one for the L0 pairs, and one for the per-table blocks and the block file.
+--   It makes the segments and their names durable before any member is readable, and the members of one flush become readable together.
+--   Where the batch defers its phases, which is Apple full-sync storage without a serving checkpoint, the L0 pairs, the per-table blocks and the block file share one flush.
+--   Otherwise each phase is its own flush, durable before the next one starts, and the block file is stored as a file of its own after the last.
+--   A key that already holds the same bytes is left as it is, and a key holding other bytes fails the flush without exposing any of it.
+--   Removing a member rewrites the members that remain into a new segment before the old one goes, so its bytes leave the disk as a removed file's do.
+--   One process owns a storage root's segments at a time, and only it writes, rewrites or removes them.
 --   A retry accepts an existing dependency only when its contents match.
 --   JVM in-memory storage exposes a trie data or metadata file after its Arrow footer is complete and the storage allocator admits the encoded file's bytes.
 --   A failed or abandoned write leaves any previous file at that key readable.

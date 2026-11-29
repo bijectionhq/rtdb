@@ -18,6 +18,7 @@ use crate::{AppleSync, sync_file};
 mod apple;
 #[cfg(target_os = "linux")]
 mod linux;
+mod segments;
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
 const MAX_STAGED_FILES: usize = 128;
@@ -241,7 +242,12 @@ impl<'a> LocalPublicationBatch<'a> {
 
     /// Installs the staged names while preparing the next phase's private bytes.
     /// The next phase must complete the preceding namespace barrier before it installs names.
+    /// A store that publishes segments keeps the phase staged, to publish with the next.
     pub async fn finish_phase<T>(&mut self, prepare: impl Future<Output = T>) -> Result<T> {
+        if self.store.checkpoint_segments() {
+            self.pending_files()?;
+            return Ok(prepare.await);
+        }
         #[cfg(target_vendor = "apple")]
         if self.can_defer_phases() {
             if self.pending_files()?.is_empty() {
@@ -274,6 +280,12 @@ impl<'a> LocalPublicationBatch<'a> {
         let pending = self.pending.take().expect("checked that the batch is open");
         let root = Arc::clone(&self.root);
         let policy = self.store.apple_sync();
+        if self.store.checkpoint_segments() {
+            let store_segments = Arc::clone(self.store.segments());
+            self.store.io_region().run(move || segments::publish(&root, &store_segments, pending, policy)).await?;
+            self.pending = Some(Vec::new());
+            return Ok(());
+        }
         #[cfg(target_vendor = "apple")]
         let preceding = self.preceding.take();
         self.store.io_region().run(move || {

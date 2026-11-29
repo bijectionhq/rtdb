@@ -578,3 +578,20 @@ fn apple_sync_is_validated_from_the_startup_environment_and_threaded_per_node() 
     assert_eq!(full_resources.apple_sync(), rtdb_storage::AppleSync::Full);
     assert_eq!(fsync_resources.apple_sync(), rtdb_storage::AppleSync::Fsync);
 }
+
+#[test]
+fn checkpoint_segments_are_validated_from_the_startup_environment_and_threaded_per_node() {
+    let setting = |value: &'static str| move |name: &str| (name == rtdb_server::config::CHECKPOINT_SEGMENTS_SETTING).then(|| value.to_owned());
+    assert!(!rtdb_server::config::checkpoint_segments(&|_| None).unwrap());
+    assert!(!rtdb_server::config::checkpoint_segments(&setting("false")).unwrap());
+    assert!(rtdb_server::config::checkpoint_segments(&setting("true")).unwrap());
+    assert_eq!(rtdb_server::config::checkpoint_segments(&setting("yes")).unwrap_err().code, "rtdb.server/checkpoint-segments");
+    assert_eq!(NodeConfiguration::from_yaml_with_environment("{}", &setting("yes"), false).unwrap_err().code, "rtdb.server/checkpoint-segments");
+
+    let config = NodeConfiguration::from_yaml_with_environment("server: null\nflightSql: null", &setting("true"), false).unwrap();
+    assert!(config.checkpoint_segments);
+    let memory = rtdb_columnar::MemoryBudget::new(64 << 20);
+    let metrics = rtdb_metrics::Registry::new("fixture", std::sync::Arc::clone(&memory)).unwrap();
+    let (resources, _, _) = rtdb_server::open_backend_resources(&config, &memory, &metrics).unwrap();
+    assert!(resources.uses_checkpoint_segments());
+}

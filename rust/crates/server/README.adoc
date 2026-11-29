@@ -105,6 +105,9 @@ Enable `deferred` on a remote stream once every writer and follower can replay d
 `binary` defaults to `false`.
 `RTDB_CLASSIC_KEY_VAULT`, `RTDB_V1_TOKEN_KEY_VAULT` and `RTDB_V1_CHECKPOINT_KEY_VAULT` are read with the rest of the startup environment into the node configuration's `key_vaults`, and `retain-repair-base` reads `RTDB_CLASSIC_KEY_VAULT` from its command's environment; backend construction and repair perform no lookup of their own.
 `RTDB_APPLE_SYNC` selects the durable-write policy on Apple platforms for every `rtdb` and `rtdb-multi` command: absent, empty or `full` keeps `F_FULLFSYNC`, `fsync` selects plain `fsync`, and any other value fails startup.
+`RTDB_CHECKPOINT_SEGMENTS=true` makes a Classic Local node publish each checkpoint as segment files under `~segments`, one holding its L0 tries and one holding its per-table blocks and block file, instead of a file per object; absent, empty or `false` keeps a file per object, and any other value fails startup.
+A node reads members of existing segments whatever the setting.
+One process owns a storage root's segments at a time, so offline repair and restore commands run against a stopped node.
 `RTDB_TZDB_FILE` names an OpenJDK `tzdb.dat` that replaces the bundled time-zone rules without a rebuild, as replacing a JDK's `lib/tzdb.dat` does for XTDB; the server installs it at startup and it is loaded on the first region-zone lookup, and a file that cannot be read or decoded fails every region-zone lookup (see link:../types/data/tzdb/README.adoc[timezone data]).
 The binary validates it from startup configuration and threads it explicitly into local stores, logs, vaults and journals; library code performs no process-global lookup, and direct constructors default to `F_FULLFSYNC`.
 `query.spillLimitBytes`, or `RTDB_QUERY_SPILL_LIMIT_BYTES` when the YAML sets none, caps the bytes one query's spill files may hold at once; zero is a limit like any other and refuses the first spilled byte.

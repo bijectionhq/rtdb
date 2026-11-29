@@ -864,6 +864,30 @@ async fn a_checkpoint_manifest_refuses_a_different_tables_valid_metadata() {
 async fn local_checkpoint_keeps_recorded_table_identity_and_folds_new_rows() {
     let location = tempfile::tempdir().unwrap();
     let store = Arc::new(rtdb_storage::LocalStore::open(location.path()).unwrap());
+    check_recorded_table_identity(store).await;
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn segment_checkpoints_adopt_and_recover_from_segments_alone() {
+    let location = tempfile::tempdir().unwrap();
+    let store = Arc::new(rtdb_storage::LocalStore::open(location.path()).unwrap().with_checkpoint_segments(true));
+    check_recorded_table_identity(store).await;
+    assert!(!location.path().join("blocks").exists() && !location.path().join("tables").exists(),
+        "every checkpoint object is a segment member");
+    assert!(std::fs::read_dir(location.path().join("~segments")).unwrap().count() >= 4);
+
+    let reopened: Arc<dyn ObjectStore> = Arc::new(rtdb_storage::LocalStore::open(location.path()).unwrap());
+    let cache = Arc::new(BufferPool::new(Arc::clone(&reopened), 1 << 20));
+    let blocks = BlockStore::new(reopened, cache, rtdb_columnar::MemoryBudget::new(1 << 27), 100_000_000).unwrap();
+    blocks.recover(TrieConfig::default(), SourcePosition(-1), Timestamp(1000), BlockDiscovery::List).await
+        .expect("a restarted node recovers from segment members");
+    let (_, tables) = blocks.load(BlockIndex(1)).await.unwrap();
+    assert_eq!(tables[&TableRef::new("public", "docs")].row_count(), 2);
+}
+
+#[cfg(target_os = "macos")]
+async fn check_recorded_table_identity(store: Arc<rtdb_storage::LocalStore>) {
     let config = ReplicationConfig {
         deferred_checkpoints: true, rows_per_block: u64::MAX, assertion_interval: Duration::from_millis(10),
         idle_heartbeat: false, ..Default::default()
@@ -898,6 +922,14 @@ async fn local_checkpoint_keeps_recorded_table_identity_and_folds_new_rows() {
 async fn local_checkpoint_readback_refuses_a_different_tables_valid_metadata() {
     let location = tempfile::tempdir().unwrap();
     let store = rtdb_storage::LocalStore::open(location.path()).unwrap();
+    check_checkpoint_manifest(Arc::new(store)).await;
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn segment_checkpoint_readback_refuses_a_different_tables_valid_metadata() {
+    let location = tempfile::tempdir().unwrap();
+    let store = rtdb_storage::LocalStore::open(location.path()).unwrap().with_checkpoint_segments(true);
     check_checkpoint_manifest(Arc::new(store)).await;
 }
 

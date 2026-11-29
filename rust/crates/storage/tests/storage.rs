@@ -591,3 +591,75 @@ async fn local_checkpoint_publication_batch_conflicting_table_never_exposes_root
     retry.finish().await.unwrap();
     assert_eq!(store.get(&root).await.unwrap(), payload);
 }
+
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+fn segment_files(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut files: Vec<_> = std::fs::read_dir(root.join("~segments")).map(|entries| entries.map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "seg")).collect()).unwrap_or_default();
+    files.sort();
+    files
+}
+
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+async fn publish_segment_checkpoint(store: &LocalStore, fresh: bool, l0: &[(&ObjectKey, &'static [u8])], tables: &[(&ObjectKey, &'static [u8])], root: (&ObjectKey, &'static [u8]))
+    -> Result<(), Error> {
+    let mut batch = store.begin_checkpoint_publication().await?.unwrap();
+    for (key, bytes) in l0 { batch.stage_bytes((*key).clone(), Bytes::from_static(bytes)).await?; }
+    batch.finish_phase(std::future::ready(())).await?;
+    for (key, bytes) in tables { batch.stage_bytes((*key).clone(), Bytes::from_static(bytes)).await?; }
+    batch.finish_phase(std::future::ready(())).await?;
+    batch.stage_bytes(root.0.clone(), Bytes::from_static(root.1)).await?;
+    if fresh {
+        assert!(matches!(store.head(root.0).await, Err(Error::MissingObject(_))), "nothing is visible before the batch finishes");
+    }
+    batch.finish().await
+}
+
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+#[tokio::test]
+async fn local_checkpoint_segments_publish_a_block_as_two_segments_and_accept_exact_retries() {
+    let location = tempfile::tempdir().unwrap();
+    let store = LocalStore::open(location.path()).unwrap().with_checkpoint_segments(true);
+    let data = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
+    let meta = ObjectKey::new("tables/public$test/meta/l00-rc-b00.arrow").unwrap();
+    let table = ObjectKey::new("tables/public$test/blocks/b00.binpb").unwrap();
+    let root = ObjectKey::new("blocks/b00.binpb").unwrap();
+    for attempt in 0..2 {
+        publish_segment_checkpoint(&store, attempt == 0, &[(&data, b"data"), (&meta, b"meta")], &[(&table, b"table")], (&root, b"root")).await.unwrap();
+    }
+    assert_eq!(segment_files(location.path()).len(), 2, "an exact retry writes no further segment");
+    assert!(!location.path().join("tables").exists() && !location.path().join("blocks").exists(), "no object is a file of its own");
+    store.close_and_wait().await;
+    drop(store);
+
+    let reopened = LocalStore::open(location.path()).unwrap();
+    for (key, bytes) in [(&data, &b"data"[..]), (&meta, b"meta"), (&table, b"table"), (&root, b"root")] {
+        assert_eq!(reopened.get(key).await.unwrap().as_ref(), bytes);
+    }
+    let listed: Vec<_> = reopened.list(None).await.unwrap().into_iter().map(|object| object.key).collect();
+    assert_eq!(listed, vec![root.clone(), table.clone(), data.clone(), meta.clone()]);
+
+    reopened.delete(&table).await.unwrap();
+    reopened.delete(&root).await.unwrap();
+    assert_eq!(segment_files(location.path()).len(), 1, "removing a block's table files and catalog removes their segment");
+    assert_eq!(reopened.get(&data).await.unwrap().as_ref(), b"data");
+    reopened.close_and_wait().await;
+}
+
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+#[tokio::test]
+async fn local_checkpoint_segments_publish_nothing_from_a_conflicting_group() {
+    let location = tempfile::tempdir().unwrap();
+    let store = LocalStore::open(location.path()).unwrap().with_checkpoint_segments(true);
+    let data = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
+    let table = ObjectKey::new("tables/public$test/blocks/b00.binpb").unwrap();
+    let root = ObjectKey::new("blocks/b00.binpb").unwrap();
+    store.put(&table, Bytes::from_static(b"earlier")).await.unwrap();
+    let conflict = publish_segment_checkpoint(&store, true, &[(&data, b"data")], &[(&table, b"table")], (&root, b"root")).await;
+    assert!(matches!(conflict, Err(Error::ConflictingObject(_))));
+    assert!(matches!(store.head(&data).await, Err(Error::MissingObject(_))));
+    assert!(matches!(store.head(&root).await, Err(Error::MissingObject(_))));
+    assert!(segment_files(location.path()).is_empty());
+    assert_eq!(store.get(&table).await.unwrap().as_ref(), b"earlier");
+    store.close_and_wait().await;
+}

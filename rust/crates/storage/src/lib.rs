@@ -21,6 +21,7 @@ pub use local_catalog::LocalRepairAnchor;
 pub use local_erasure::LocalErasureRecovery;
 mod durability;
 mod publication_batch;
+mod segments;
 pub use durability::{AppleSync, sync_directory, sync_file};
 #[cfg(feature = "remote")]
 pub mod remote;
