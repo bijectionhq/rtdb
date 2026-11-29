@@ -10,7 +10,8 @@
            (java.time Duration LocalDate LocalDateTime LocalTime ZonedDateTime)
            (java.util.function Consumer)
            (xtdb.api ICursor)
-           (xtdb.arrow FixedSizeBinaryVector Relation RelationReader UuidVector Vector VectorWriterKt)))
+           (xtdb.arrow FixedSizeBinaryVector Relation RelationReader UuidVector Vector VectorWriterKt)
+           (xtdb.time Interval)))
 
 (t/use-fixtures :each tu/with-allocator tu/with-node)
 
@@ -240,6 +241,18 @@
                                         {:sum (+ ?q ?q), :exact ?q, :mixed ?q}
                                         {:mixed 7}]}]
                         {:args {:p 1.25M, :q -0.25M}}))))
+
+(t/deftest values-interval-cells-copy-exact-interval-types
+  (let [{:keys [res types]} (tu/query-ra '[:table {:rows [{:sum (+ ?p ?p), :exact ?p, :mixed ?p}
+                                                         {:sum (+ ?q ?q), :exact ?q, :mixed ?q}
+                                                         {:mixed 7}]}]
+                                         {:args {:p (Interval. 1 2 3), :q (Interval. 0 -1 -5)}
+                                          :with-types? true})]
+    (t/is (= [{:sum (Interval. 2 4 6), :exact (Interval. 1 2 3), :mixed (Interval. 1 2 3)}
+              {:sum (Interval. 0 -2 -10), :exact (Interval. 0 -1 -5), :mixed (Interval. 0 -1 -5)}
+              {:mixed 7}]
+             res))
+    (t/is (= #xt/type [:? :interval :month-day-nano] (get types 'exact)))))
 
 (t/deftest values-and-records-preserve-bound-uuid-and-date-day-types
   (let [id #uuid "fedcba98-7654-3210-8123-456789abcdef"

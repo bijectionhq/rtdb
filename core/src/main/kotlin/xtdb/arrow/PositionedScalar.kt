@@ -58,6 +58,11 @@ class PositionedScalar private constructor(private val reader: Vector, private v
                     if (source.precision != 32 || source.bitWidth != 128 || !source.acceptsValue(source, index))
                         return reader.getObject(index, SNAKE_CASE_STRING)
                 }
+                // static DML infers an interval's field type from its value, so only cells that read back as their own layout keep their position
+                is IntervalYearMonthVector, is IntervalDayTimeVector, is IntervalMonthDayNanoVector, is IntervalMonthDayMicroVector -> {
+                    val value = source.getObject(index, SNAKE_CASE_STRING)
+                    if (value.toArrowType() != source.arrowType) return value
+                }
                 is UuidVector -> {
                     if (!source.hasCanonicalWidth) return reader.getObject(index, SNAKE_CASE_STRING)
                     source.getBytes(index)

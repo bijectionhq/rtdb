@@ -16,6 +16,7 @@ import org.junit.jupiter.api.assertThrows
 import xtdb.InternalApi
 import xtdb.api.query.IKeyFn.KeyFn.SNAKE_CASE_STRING
 import xtdb.arrow.Relation.Companion.loader
+import xtdb.time.Interval
 import xtdb.kw
 import xtdb.arrow.VectorType.Companion.asUnionFieldOf
 import xtdb.arrow.VectorType.Companion.listTypeOf
@@ -182,6 +183,75 @@ class RelationTest {
                 assertEquals(listOf(BigDecimal("-12.34"), null), dst["exact"].asList)
                 assertEquals(listOf(null, BigDecimal("-12.34")), dst["selected"].asList)
                 assertEquals(listOf(BigDecimal("-12.34"), null), dst["wide"].asList)
+            }
+        }
+    }
+
+    @Test
+    fun `interval static params keep their position only where their objects infer the same layout`() {
+        val positionedCells = listOf(
+            IntervalYearMonthVector(allocator, "year", false) to Interval(14, 0, 0),
+            IntervalMonthDayNanoVector(allocator, "mdn", false) to Interval(1, 2, 3),
+            IntervalMonthDayMicroVector(IntervalMonthDayNanoVector(allocator, "mdm", false)) to Interval(1, 2, 3_000),
+        )
+        val objectCells = listOf(
+            IntervalMonthDayNanoVector(allocator, "mdn-micro", false) to Interval(1, 2, 3_000),
+            IntervalMonthDayNanoVector(allocator, "mdn-months", false) to Interval(14, 0, 0),
+            IntervalDayTimeVector(allocator, "day-time", false) to Interval(0, 2, 3_000_000),
+        )
+
+        try {
+            for ((src, value) in positionedCells) {
+                src.writeObject(value)
+                Relation(allocator).use { positioned ->
+                    Relation(allocator).use { objects ->
+                        val scalar = PositionedScalar.read(src, 0)
+                        assertInstanceOf(PositionedScalar::class.java, scalar, src.name)
+                        positioned.writeRow(mapOf("span" to scalar))
+                        objects.writeRow(mapOf("span" to src.getObject(0)))
+
+                        assertEquals(src.arrowType, positioned["span"].arrowType, src.name)
+                        assertEquals(objects["span"].type, positioned["span"].type, src.name)
+                        assertEquals(listOf(value), positioned["span"].asList, src.name)
+                    }
+                }
+            }
+
+            for ((src, value) in objectCells) {
+                src.writeObject(value)
+                assertEquals(value, PositionedScalar.read(src, 0), src.name)
+            }
+        } finally {
+            (positionedCells + objectCells).forEach { it.first.close() }
+        }
+    }
+
+    @OptIn(InternalApi::class)
+    @Test
+    fun `interval table cells copy into the exact unit and convert otherwise`() {
+        val types = linkedMapOf(
+            "exact" to maybe(VectorType.INTERVAL_MDN),
+            "selected" to maybe(VectorType.INTERVAL_MDN),
+            "micro" to maybe(VectorType.INTERVAL_MDM),
+        )
+
+        IntervalMonthDayNanoVector(allocator, "src", true).use { src ->
+            src.writeObject(Interval(1, 2, 3))
+            src.writeNull()
+            val selected = src.select(intArrayOf(1, 0))
+
+            Relation(allocator, types).use { dst ->
+                for (idx in 0..1) {
+                    dst["exact"].writeTableCell(src, idx)
+                    dst["selected"].writeTableCell(selected, idx)
+                    dst["micro"].writeTableCell(src, idx)
+                    dst.endRow()
+                }
+
+                assertEquals(types, dst.vectors.associate { it.name to it.type })
+                assertEquals(listOf(Interval(1, 2, 3), null), dst["exact"].asList)
+                assertEquals(listOf(null, Interval(1, 2, 3)), dst["selected"].asList)
+                assertEquals(listOf(Interval(1, 2, 3), null), dst["micro"].asList)
             }
         }
     }

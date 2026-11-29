@@ -1296,6 +1296,7 @@ rule ClientSubmitsTransaction {
     -- Their source encoding follows inferred field types, field presence and the row order within each valid-time group.
     -- Canonical microsecond timestamps and durations and in-range nanosecond times of day retain their ticks in matching static document fields.
     -- Decimals of precision 32 and bit width 128 whose coefficient fits that precision retain their coefficient in matching static document fields.
+    -- Intervals whose value infers their own interval unit retain their fields in matching static document fields.
     -- Zoned timestamp fields retain the source zone, and valid-time controls retain their effective-zone interpretation.
     -- JVM static INSERT and PATCH copy compatible scalar cells from gathered bindings in binding order, including repeated source positions.
     -- JVM static expansion reaches bound arguments in row and parameter order before a statement falls through to SQL resolution.

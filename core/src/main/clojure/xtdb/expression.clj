@@ -2906,6 +2906,7 @@
                                   (= arrow-type #xt.arrow/type :list)
                                   (= arrow-type #xt.arrow/type :struct)
                                   (instance? ArrowType$Decimal arrow-type)
+                                  (instance? ArrowType$Interval arrow-type)
                                   (= arrow-type #xt.arrow/type [:date :day])
                                   (instance? ArrowType$Timestamp arrow-type)
                                   (instance? ArrowType$Duration arrow-type))

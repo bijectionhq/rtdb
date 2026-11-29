@@ -10,6 +10,7 @@ import org.apache.arrow.vector.types.TimeUnit.MILLISECOND
 import org.apache.arrow.vector.types.TimeUnit.SECOND
 import org.apache.arrow.vector.types.pojo.ArrowType
 import xtdb.InternalApi
+import xtdb.arrow.extensions.IntervalMDMType
 import xtdb.arrow.extensions.UuidType
 import xtdb.kw
 import xtdb.time.hz
@@ -94,7 +95,9 @@ internal fun ArrowType.hasScalarObjectIdentity() = when (this) {
 @InternalApi
 fun VectorWriter.acceptsScalarProjection(resultType: VectorType, canonicalUuid: Boolean): Boolean =
     this is Vector && arrowType == resultType.arrowType && when (this) {
-        is DateDayVector, is DecimalVector -> resultType.encoding == Encoding.Plain
+        is DateDayVector, is DecimalVector,
+        is IntervalYearMonthVector, is IntervalDayTimeVector, is IntervalMonthDayNanoVector, is IntervalMonthDayMicroVector ->
+            resultType.encoding == Encoding.Plain
         is UuidVector -> resultType.encoding == Encoding.Plain && canonicalUuid && hasCanonicalWidth
         is TimestampLocalVector, is TimestampTzVector, is DurationVector ->
             resultType.encoding == Encoding.Plain && hasCanonicalTemporalLayout()
@@ -120,6 +123,11 @@ internal fun VectorReader.hasCanonicalTemporalLayout() = when (this) {
 }
 
 internal fun Long.isNanoTimeOfDay() = this in 0L..LocalTime.MAX.toNanoOfDay()
+
+private fun Any?.isIntervalVector() = when (this) {
+    is IntervalYearMonthVector, is IntervalDayTimeVector, is IntervalMonthDayNanoVector, is IntervalMonthDayMicroVector -> true
+    else -> false
+}
 
 private tailrec fun unwrapCellSource(reader: VectorReader): VectorReader = when (val source = VectorReader.unwrapRenamed(reader)) {
     is IndirectVector -> unwrapCellSource(source.inner)
@@ -155,6 +163,10 @@ internal fun VectorWriter.scalarObjectTarget(src: VectorReader, idx: Int): Vecto
             it is DecimalVector && it.arrowType == sourceType &&
                 (src.isNull(idx) || it.acceptsValue(source, cellSourceIndex(src, idx)))
         }
+    }
+    if (sourceType is ArrowType.Interval || sourceType == IntervalMDMType) {
+        if (!unwrapCellSource(src).isIntervalVector()) return null
+        return takeIf { it.isIntervalVector() && it.arrowType == sourceType }
     }
 
     val hasIdentity = when (sourceType) {
