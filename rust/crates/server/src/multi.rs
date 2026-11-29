@@ -28,7 +28,7 @@ use rtdb_node::{
     SystemClock, serving::ServingDriver,
 };
 use rtdb_storage::{IoRegion, LocalStore, ObjectStore};
-use rtdb_stream_journal::{CONSENSUS_SCHEME, ConsensusJournal, Credentials, JournalConfig, LegacyStreamJournal};
+use rtdb_stream_journal::{CONSENSUS_SCHEME, ConsensusJournal, Credentials, JournalConfig};
 use crate::config::JournalFile;
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, Timestamp,
     rtdb_v1::{Basis, ManagedCheckpointReservation, ManagedCheckpointTarget, PinnedCheckpointIdentity},
@@ -1817,12 +1817,12 @@ struct JournalBackend {
 /// placement are Logkeeper's: the URL is only where to find them.
 async fn connect_bound(binding: &JournalFile) -> Result<JournalBackend> {
     let unavailable = |error: io::Error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-connect", error.to_string());
-    let journal = rtdb_stream_journal::StreamJournal::connect(
+    let journal = rtdb_stream_journal::StreamJournal::connect_unbound(
         &binding.url, &binding.credentials(), binding.anchor.clone(), Duration::from_secs(5),
     ).await.map_err(unavailable)?;
     // P0 shim: removed by R1. Streams are addressed by RTDB name through the legacy adapter.
     let journal = Arc::new(journal.legacy());
-    Ok(JournalBackend { journal: journal.clone(), batch: Arc::new(StreamJournalBatch(journal)), authenticated: None })
+    Ok(JournalBackend { journal: journal.clone(), batch: journal, authenticated: None })
 }
 
 /// P0 shim: removed by P3 and P8. Opens the keeper-hosted consensus streams
@@ -1885,21 +1885,6 @@ impl JournalBatchAppender for ConsensusJournalBatch {
             let proof = self.0.prove_timed_original(timed_stream::request(original)).await?;
             timed_stream::proof(original, proof)
         })
-    }
-}
-
-/// P0 shim: removed by P2. Groups commit as one batch `append`; writer-driven
-/// timed originals return as history inclusions in P2 and are not offered here.
-struct StreamJournalBatch(Arc<LegacyStreamJournal>);
-
-impl JournalBatchAppender for StreamJournalBatch {
-    fn append_batch(
-        &self,
-        stream: StreamId,
-        epoch: legacy_journal::Epoch,
-        records: Vec<(legacy_journal::Lsn, bytes::Bytes)>,
-    ) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<legacy_journal::Lsn>> {
-        self.0.append_batch(stream, epoch, records)
     }
 }
 

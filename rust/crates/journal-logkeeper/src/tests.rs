@@ -1,7 +1,9 @@
-use journal_contract::{JournalError, conformance};
+use journal_contract::conformance;
 use stream_logkeeper::stream::testing::{Call, Cluster, Fault, FaultJournal, Options};
 
 use super::*;
+
+mod history;
 
 const EPOCH: Epoch = Epoch(1);
 const WRITER: &str = "urn:logkeeper:client:writer";
@@ -14,7 +16,12 @@ async fn cluster() -> Cluster {
 }
 
 fn journal(cluster: &Cluster, principal: &str) -> StreamJournal {
-    StreamJournal(cluster.journal(principal).unwrap())
+    let anchor = JournalTrustAnchor(cluster.anchor().clone());
+    StreamJournal {
+        root: anchor.0.stream(),
+        anchor,
+        writer: cluster.journal(principal).unwrap(),
+    }
 }
 
 #[tokio::test]

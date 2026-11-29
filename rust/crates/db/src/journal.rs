@@ -131,6 +131,20 @@ pub trait JournalBatchAppender: Send + Sync {
     }
 }
 
+/// P0 shim: removed by P6. The writer-driven journal commits a group as one
+/// batch `append`. Timed originals return as history inclusions (P9) and are not
+/// offered here.
+impl JournalBatchAppender for legacy_journal::ContractAsLegacy<stream_logkeeper::stream::writer::Writer> {
+    fn append_batch(
+        &self,
+        stream: StreamId,
+        epoch: Epoch,
+        records: Vec<(Lsn, Bytes)>,
+    ) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
+        legacy_journal::ContractAsLegacy::append_batch(self, stream, epoch, records)
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Stream {
     pub(crate) database: Uuid,

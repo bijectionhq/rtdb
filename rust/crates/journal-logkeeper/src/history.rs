@@ -1,0 +1,241 @@
+//! Signed history over the writer-driven journal.
+//!
+//! These are thin wrappers over Logkeeper's pure `journal-history` crate, so
+//! RTDB crates never name keepers, ensembles, keys or signatures. A stream's
+//! committed prefix is a certified head that a majority of its own ensemble at
+//! that position signed, and verification walks from the journal's genesis
+//! trust anchor. [`JournalTrustAnchor`] is the one RTDB type that holds a trust
+//! root. Every `verify` takes it, so a proof is never checked against a value
+//! it carries (S1).
+
+use std::{
+    fs::File,
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+
+use bytes::Bytes;
+use journal_contract::{Epoch, Genesis, Lsn, Page, Result, StreamId};
+use journal_history::{Anchor, Archive, Cut, History as _, Inclusion, Leaf};
+use uuid::Uuid;
+
+use crate::StreamJournal;
+
+/// A timed original's evidence: the receiver's cutoff and certificate, and the
+/// staging keepers' signed durability bound.
+pub use journal_history::Timing;
+pub use stream_logkeeper::stream::timed::TimedOriginal;
+
+/// Where a journal is and who it trusts: the RTDB journal binding file.
+#[derive(Clone, Debug)]
+pub struct JournalBinding {
+    /// The keepers' `logkeeper+tls://` URL.
+    pub url: String,
+    pub anchor: JournalTrustAnchor,
+    /// The deployment's root stream.
+    pub root: StreamId,
+    /// The root stream's genesis, recorded before the stream is created.
+    pub root_genesis: Genesis,
+    /// The client credentials: `certificate.pem`, `private-key.pem` and `ca.pem`.
+    pub tls_dir: PathBuf,
+}
+
+/// A proof that did not verify against the trust anchor it was checked with.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct InvalidProof;
+
+impl std::fmt::Display for InvalidProof {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("invalid signed history proof")
+    }
+}
+
+impl std::error::Error for InvalidProof {}
+
+/// A journal's stable identity, fixed by its anchor.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct JournalId(pub Uuid);
+
+impl From<journal_history::JournalId> for JournalId {
+    fn from(journal: journal_history::JournalId) -> Self {
+        Self(Uuid::from_u128(journal.0))
+    }
+}
+
+/// The root of trust of one journal's history: its genesis ensemble. It is
+/// configured, never carried by a proof, and opaque, because Logkeeper
+/// verifies every proof through it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct JournalTrustAnchor(pub(crate) Anchor);
+
+impl JournalTrustAnchor {
+    /// Reads an anchor file.
+    pub fn read(path: &Path) -> io::Result<Self> {
+        Anchor::read(&mut File::open(path)?).map(Self)
+    }
+
+    pub fn journal(&self) -> JournalId {
+        self.0.journal().into()
+    }
+
+    /// The journals differ and no key of one genesis appears in the other.
+    pub fn independent_of(&self, other: &Self) -> bool {
+        self.0.independent_of(&other.0)
+    }
+}
+
+/// A committed prefix of one stream: a signed head, the authority chain that
+/// makes it valid, and the root of the prefix.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AuthenticatedCut(pub(crate) Cut);
+
+impl AuthenticatedCut {
+    pub fn verify(&self, anchor: &JournalTrustAnchor) -> std::result::Result<(), InvalidProof> {
+        self.0.verify(&anchor.0).map_err(|_| InvalidProof)
+    }
+
+    pub fn journal(&self) -> JournalId {
+        self.0.journal().into()
+    }
+
+    pub fn stream(&self) -> StreamId {
+        self.0.stream()
+    }
+
+    pub fn end(&self) -> Lsn {
+        self.0.end()
+    }
+
+    pub fn root(&self) -> [u8; 32] {
+        self.0.root()
+    }
+
+    /// Both cuts state the same prefix of the same stream. Their heads and
+    /// authority chains may differ.
+    pub fn same_prefix(&self, other: &Self) -> bool {
+        self.0.same_prefix(&other.0)
+    }
+}
+
+/// A leaf opened by a verified inclusion proof.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct VerifiedLeaf {
+    pub stream: StreamId,
+    pub at: Lsn,
+    pub writer_epoch: Epoch,
+    pub payload_sha256: [u8; 32],
+    pub timing: Option<Timing>,
+}
+
+impl From<&Leaf> for VerifiedLeaf {
+    fn from(leaf: &Leaf) -> Self {
+        Self {
+            stream: leaf.stream,
+            at: leaf.at,
+            writer_epoch: leaf.writer_epoch,
+            payload_sha256: leaf.payload_sha256,
+            timing: leaf.timing,
+        }
+    }
+}
+
+/// The proof that one record is in a cut.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HistoryInclusion(pub(crate) Inclusion);
+
+impl HistoryInclusion {
+    pub fn verify(
+        &self,
+        anchor: &JournalTrustAnchor,
+    ) -> std::result::Result<VerifiedLeaf, InvalidProof> {
+        self.0
+            .verify(&anchor.0)
+            .map(VerifiedLeaf::from)
+            .map_err(|_| InvalidProof)
+    }
+
+    /// The cut this proof opens. Trust it only after `verify`.
+    pub fn cut(&self) -> AuthenticatedCut {
+        AuthenticatedCut(self.0.cut().clone())
+    }
+}
+
+/// Every leaf through a cut: enough to prove any record offline, after the
+/// records are trimmed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HistoryArchive(pub(crate) Archive);
+
+impl HistoryArchive {
+    pub fn read_from(bytes: &mut &[u8]) -> io::Result<Self> {
+        Archive::read_from(bytes).map(Self)
+    }
+
+    pub fn write_to(&self, out: &mut impl Write) -> io::Result<()> {
+        self.0.write_to(out)
+    }
+
+    pub fn verify(&self, anchor: &JournalTrustAnchor) -> std::result::Result<(), InvalidProof> {
+        self.0.verify(&anchor.0).map_err(|_| InvalidProof)
+    }
+
+    pub fn cut(&self) -> AuthenticatedCut {
+        AuthenticatedCut(self.0.cut().clone())
+    }
+
+    pub fn inclusion(&self, at: Lsn) -> std::result::Result<HistoryInclusion, InvalidProof> {
+        self.0
+            .inclusion(at)
+            .map(HistoryInclusion)
+            .map_err(|_| InvalidProof)
+    }
+}
+
+impl StreamJournal {
+    /// A verified cut of `stream` at exactly `size`, once some certified head
+    /// covers it.
+    pub async fn cut(&self, stream: StreamId, size: Lsn) -> Result<AuthenticatedCut> {
+        self.writer.cut(stream, size).await.map(AuthenticatedCut)
+    }
+
+    /// A verified proof of the record at `at` under the cut at `size`.
+    pub async fn inclusion(
+        &self,
+        stream: StreamId,
+        at: Lsn,
+        size: Lsn,
+    ) -> Result<HistoryInclusion> {
+        self.writer
+            .inclusion(stream, at, size)
+            .await
+            .map(HistoryInclusion)
+    }
+
+    /// A verified archive of every leaf of `stream` through `size`.
+    pub async fn archive(&self, stream: StreamId, size: Lsn) -> Result<HistoryArchive> {
+        self.writer.archive(stream, size).await.map(HistoryArchive)
+    }
+
+    /// Appends the timed original `original` under the caller's sealed epoch
+    /// and returns its proof: an inclusion whose leaf carries the timing. A
+    /// timed original is its own journal entry and is never batched. A retry
+    /// of one that committed returns its inclusion.
+    pub async fn append_timed_original(
+        &self,
+        original: TimedOriginal,
+        payload: Bytes,
+    ) -> Result<HistoryInclusion> {
+        self.writer
+            .append_timed_original(original, payload)
+            .await
+            .map(HistoryInclusion)
+    }
+
+    /// The inclusion of a committed timed original. Any reader can prove it,
+    /// after the writer has been replaced too.
+    pub async fn prove_timed_original(&self, original: TimedOriginal) -> Result<HistoryInclusion> {
+        self.writer
+            .prove_timed_original(original)
+            .await
+            .map(HistoryInclusion)
+    }
+}

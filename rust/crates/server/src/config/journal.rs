@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use rtdb_stream_journal::{Anchor, Credentials};
+use rtdb_stream_journal::{Credentials, JournalTrustAnchor};
 use rtdb_types::{Anomaly, Result};
 use serde::Deserialize;
 
@@ -28,7 +28,7 @@ const SCHEME: &str = "logkeeper+tls://";
 #[derive(Clone, Debug)]
 pub struct JournalFile {
     pub url: String,
-    pub anchor: Anchor,
+    pub anchor: JournalTrustAnchor,
     pub tls_dir: PathBuf,
     pub root: Option<String>,
     pub root_genesis: Option<String>,
@@ -57,8 +57,7 @@ impl JournalFile {
             return Err(invalid("A journal binding url is logkeeper+tls://HOST:PORT,..."));
         }
         let anchor_path = base.join(&raw.anchor);
-        let anchor = File::open(&anchor_path)
-            .and_then(|mut file| Anchor::read(&mut file))
+        let anchor = JournalTrustAnchor::read(&anchor_path)
             .map_err(|error| invalid(format!("Invalid journal anchor {}: {error}", anchor_path.display())))?;
         let tls_dir = base.join(&raw.tls_dir);
         if !tls_dir.is_dir() {

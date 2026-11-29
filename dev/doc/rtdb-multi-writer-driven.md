@@ -571,15 +571,15 @@ impl AuthenticatedCut {
     pub fn same_prefix(&self, other: &Self) -> bool;
 }
 pub struct HistoryInclusion(/* opaque */);
-impl HistoryInclusion { pub fn verify(&self, anchor: &JournalTrustAnchor) -> Result<VerifiedLeaf, InvalidProof>; pub fn cut(&self) -> &AuthenticatedCut; }
+impl HistoryInclusion { pub fn verify(&self, anchor: &JournalTrustAnchor) -> Result<VerifiedLeaf, InvalidProof>; pub fn cut(&self) -> AuthenticatedCut; }  // by value: the wrapper holds Logkeeper's own proof
 pub struct VerifiedLeaf { pub stream: StreamId, pub at: Lsn, pub writer_epoch: Epoch, pub payload_sha256: [u8; 32], pub timing: Option<Timing> }
-pub struct Timing { pub exclusive_cutoff_micros: i64, pub receiver_certificate_sha256: [u8; 32] }
+pub struct Timing { pub exclusive_cutoff_micros: i64, pub receiver_certificate_sha256: [u8; 32], pub quorum_sync_upper_micros: i64, pub evidence_sha256: [u8; 32] }  // Logkeeper's `Timing`, re-exported
 pub struct HistoryArchive(/* opaque */);
 impl HistoryArchive {
     pub fn read_from(bytes: &mut &[u8]) -> io::Result<Self>;
     pub fn write_to(&self, out: &mut impl Write) -> io::Result<()>;
     pub fn verify(&self, anchor: &JournalTrustAnchor) -> Result<(), InvalidProof>;
-    pub fn cut(&self) -> &AuthenticatedCut;
+    pub fn cut(&self) -> AuthenticatedCut;
     pub fn inclusion(&self, at: Lsn) -> Result<HistoryInclusion, InvalidProof>;
 }
 
@@ -597,7 +597,7 @@ impl StreamJournal {
     pub async fn append_timed_original(&self, original: TimedOriginal, payload: Bytes) -> Result<HistoryInclusion>;
     pub async fn prove_timed_original(&self, original: TimedOriginal) -> Result<HistoryInclusion>;
 }
-pub struct JournalBinding { pub url: String, pub anchor: JournalTrustAnchor, pub root: StreamId, pub tls_dir: PathBuf } // RTDB JSON file
+pub struct JournalBinding { pub url: String, pub anchor: JournalTrustAnchor, pub root: StreamId, pub root_genesis: Genesis, pub tls_dir: PathBuf } // RTDB JSON file; `connect` refuses a root that is not `root_genesis.stream_id()`
 ```
 
 RTDB never names keepers, ensembles, keys or signatures. Under chained authority, Logkeeper defines the anchor's contents (the genesis authority) and the cut's authority proof. If Logkeeper changes them, only the opaque internals change.
