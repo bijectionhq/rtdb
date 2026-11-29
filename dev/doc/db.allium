@@ -2503,6 +2503,7 @@ surface QueryAccess {
         -- An interval projection with a matching single layout writes the reached value at its position and preserves nulls.
         -- A nullable CASE projection with one decimal or interval layout writes each row from the position its chosen branch reached, preserving nulls and the first invalid-write diagnostic.
         -- A COALESCE projection, or a union-typed projection, writes each decimal or interval cell read from a column or parameter from the position its operand reached, preserving nulls and the first invalid-write diagnostic.
+        -- A struct literal projection writes each decimal or interval field read from a column or parameter from the position its expression reached, after every field has been evaluated, preserving nulls and the first invalid-write diagnostic.
 
     @guarantee ColumnarScanProjection
         -- Native relational operators consume and produce column batches that retain compatible payloads as Arrow arrays and selections.

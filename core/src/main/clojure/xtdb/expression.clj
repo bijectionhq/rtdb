@@ -2174,7 +2174,10 @@
                  `(do
                     ~@(for [{:keys [val-box], {:keys [continue]} :emitted-expr} emitted-vals]
                         (continue (fn [^VectorType val-type code]
-                                    (write-value-code val-type val-box (types/arrow-type->leg (.getArrowType val-type)) code))))
+                                    (let [leg (types/arrow-type->leg (.getArrowType val-type))]
+                                      (if-let [reader (stable-reader code)]
+                                        `(.writeReader ~val-box ~leg ~(with-tag reader ValueReader))
+                                        (write-value-code val-type val-box leg code))))))
 
                     ~(f return-type (vary-meta map-sym assoc ::struct-fields fields))))}))
 

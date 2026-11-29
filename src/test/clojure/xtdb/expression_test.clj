@@ -2447,6 +2447,40 @@
           (t/is (= "invalid writeObject" (ex-message error)) (pr-str form))
           (t/is (= {:target "DecimalVector", :obj -1000.00M} (ex-data error)) (pr-str form)))))))
 
+(t/deftest struct-literal-decimal-and-interval-fields-copy-from-the-reached-reader
+  (with-open [rel (vr/rel-reader [(tu/open-vec "flag" #xt/type :bool [true false true false])
+                                  (tu/open-vec "a" #xt/type [:? :decimal 5 2 32] [-999.99M nil 999.99M 1.00M])
+                                  (tu/open-vec "b" #xt/type [:? :decimal 5 2 32] [2.00M 3.00M 4.00M -999.99M])
+                                  (tu/open-vec "i" #xt/type [:? :interval :month-day-nano]
+                                               [#xt/interval "P1M" nil #xt/interval "P-2M" nil])
+                                  (tu/open-vec "n" #xt/type :i64 [1 2 3 4])])]
+    (let [^DecimalVector a (.vectorFor rel "a")
+          ^DecimalVector b (.vectorFor rel "b")
+          project (fn [form]
+                    (let [{:keys [res res-type]} (run-projection rel form)]
+                      [(mapv #(update-vals % (fn [v] (cond-> v (decimal? v) str))) res) res-type]))]
+      (.setBigDecimal b 0 1000.00M)
+
+      (t/is (= [[{:x "-999.99", :i #xt/interval "P1M", :n 1}
+                 {:n 2}
+                 {:x "999.99", :i #xt/interval "P-2M", :n 3}
+                 {:x "1.00", :n 4}]
+                #xt/type [:struct {"x" [:? :decimal 5 2 32], "i" [:? :interval :month-day-nano], "n" :i64}]]
+               (project '{:x a, :i i, :n n})))
+      (t/is (= [[{:x "-999.99"} {:x "3.00"} {:x "999.99"} {:x "-999.99"}]
+                #xt/type [:struct {"x" [:? :decimal 5 2 32]}]]
+               (project '{:x (cond flag a true b)})))
+
+      (t/is (contains? (projection-row-writes '{:x a, :i i, :n n} (rel-var-types rel)) '.writeReader))
+
+      (.setBigDecimal a 2 -1000.00M)
+      (.setBigDecimal b 3 1000.00M)
+      (doseq [form '[{:x a, :i i, :n n} {:x (cond flag a true b)}]]
+        (let [error (try (run-projection rel form)
+                         (catch IllegalStateException e e))]
+          (t/is (= "invalid writeObject" (ex-message error)) (pr-str form))
+          (t/is (= -1000.00M (:obj (ex-data error))) (pr-str form)))))))
+
 (t/deftest indexing-a-column-of-empty-lists-yields-null-5948
   (with-open [rel (tu/open-rel {:xs [[] []]})]
     (t/are [form] (= [nil nil] (:res (run-projection rel form)))
