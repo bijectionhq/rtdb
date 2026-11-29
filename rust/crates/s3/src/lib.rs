@@ -13,10 +13,10 @@ pub use versions::{CreateAttemptPublication, NeverVersionedObject, NeverVersione
 
 use std::sync::Arc;
 use aws_credential_types::provider::SharedCredentialsProvider;
-use object_store::{RetryConfig, StaticCredentialProvider, aws::{AmazonS3Builder, AmazonS3ConfigKey, AwsCredential, S3ConditionalPut, S3CopyIfNotExists}, client::ReqwestConnector};
+use object_store::{RetryConfig, StaticCredentialProvider, aws::{AmazonS3Builder, AmazonS3ConfigKey, AwsCredential, S3ConditionalPut, S3CopyIfNotExists}};
 use rtdb_format::generated::xtdb::aws::proto as pb;
 use rtdb_format::keys::StorageRoot;
-use rtdb_storage::{IoRegion, ObjectKey, ObjectStore, remote::{RankedAdmission, RankedAdmissionScope, RemoteKeyLayout, RemoteStore, cache_http}};
+use rtdb_storage::{IoRegion, ObjectKey, ObjectStore, remote::{RankedAdmission, RankedAdmissionScope, RemoteKeyLayout, RemoteStore}};
 use rtdb_types::{Anomaly, Result, S3ObjectNamespace};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -109,16 +109,6 @@ impl S3Config {
     pub fn object_prefix(&self, storage_root: &ObjectKey) -> Result<ObjectKey> {
         if let Some(prefix) = self.prefix.as_deref().filter(|prefix| !prefix.is_empty()) { ObjectKey::new(prefix.to_owned()).map_err(Anomaly::from)?; }
         ObjectKey::new(StorageRoot::under_prefix(self.prefix.as_deref(), storage_root.as_str())).map_err(Anomaly::from)
-    }
-
-    /// Upstream XTDB's `ObjectStore.location` URI (`xtdb.aws.S3`), used to key the shared `c1/` disk cache.
-    pub fn storage_location(&self, storage_root: &ObjectKey) -> Result<String> {
-        if self.bucket.is_empty() { return Err(Anomaly::incorrect("xtdb.aws/invalid-config", "S3 bucket is empty")); }
-        let prefix = self.object_prefix(storage_root)?;
-        match self.configured_endpoint()? {
-            Some(endpoint) => Ok(format!("{}://{}{}/{}/{}", endpoint.scheme(), endpoint.authority(), endpoint.path().trim_end_matches('/'), self.bucket, prefix.as_str())),
-            None => Ok(format!("s3://{}/{}", self.bucket, prefix.as_str())),
-        }
     }
 
     pub fn cell_root(&self) -> Result<ObjectKey> {
@@ -297,11 +287,7 @@ impl S3Config {
                 return Err(Anomaly::incorrect("rtdb.s3/classic-key-scope", "The store and inventory resolve to different S3 namespaces"));
             }
             let client = build_client(ordinary.clone())?;
-            let downloads = cache_http::open(ReqwestConnector::default(), |connector, retry| {
-                ordinary.with_http_connector(connector).with_retry(retry).build()
-            }).map_err(|error| Anomaly::incorrect("xtdb.aws/invalid-config", error.to_string()))?;
-            let store = RemoteStore::new_classic_s3(client, prefix, io, layout).with_catalog_ledger()?
-                .with_cache_downloads(downloads);
+            let store = RemoteStore::new_classic_s3(client, prefix, io, layout).with_catalog_ledger()?;
             #[cfg(feature = "versioning")]
             let store = store.with_s3_versioning(namespace)
                 .with_classic_versions(Arc::new(classic_inventory.expect("Classic inventory")));
@@ -488,19 +474,6 @@ mod tests {
         assert!(!config.endpoint_addressing().unwrap().1);
     }
 
-    #[test]
-    fn storage_location_matches_xtdb_s3_uri() {
-        let root = ObjectKey::new("v06").unwrap();
-        let mut config = S3Config::new("bucket");
-        assert_eq!(config.storage_location(&root).unwrap(), "s3://bucket/v06");
-        config.prefix = Some("prefix".into());
-        assert_eq!(config.storage_location(&ObjectKey::new("v06_e1").unwrap()).unwrap(), "s3://bucket/prefix/v06_e1");
-        config.prefix = None;
-        config.endpoint = Some("http://127.0.0.1:9000/".into());
-        assert_eq!(config.storage_location(&root).unwrap(), "http://127.0.0.1:9000/bucket/v06");
-        config.endpoint = Some("https://s3.example.test/custom/".into());
-        assert_eq!(config.storage_location(&root).unwrap(), "https://s3.example.test/custom/bucket/v06");
-    }
     #[cfg(feature = "versioning")]
     #[tokio::test]
     async fn classic_literal_s3_keeps_exact_keys_in_reads_listings_and_grants() {

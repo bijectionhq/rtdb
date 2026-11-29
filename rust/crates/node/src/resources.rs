@@ -135,11 +135,6 @@ pub trait RemoteStorageFactory: Send + Sync {
     fn cache_identity<'a>(&self, configuration: &'a Any) -> Result<Cow<'a, [u8]>> {
         Ok(Cow::Borrowed(&configuration.value))
     }
-    /// Upstream XTDB's `ObjectStore.location` URI for standard remote stores.
-    /// When `Some` and unsealed, the disk cache uses XTDB's `c1/<sha256(uri)[..32]>` namespace.
-    fn storage_location(&self, _configuration: &Any, _storage_root: &ObjectKey) -> Result<Option<String>> {
-        Ok(None)
-    }
     /// How recovery should find the store's latest block; a provider that tracks it spares recovery a listing.
     async fn block_discovery(&self, _configuration: &Any) -> Result<rtdb_replication::BlockDiscovery> { Ok(rtdb_replication::BlockDiscovery::List) }
 }

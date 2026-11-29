@@ -4,7 +4,7 @@ use std::sync::Arc;
 use object_store::gcp::GoogleCloudStorageBuilder;
 use rtdb_format::generated::xtdb::gcp::proto::GcsObjectStoreConfig;
 use rtdb_format::keys::StorageRoot;
-use rtdb_storage::{IoRegion, ObjectKey, ObjectStore, remote::{RemoteStore, cache_http}};
+use rtdb_storage::{IoRegion, ObjectKey, ObjectStore, remote::RemoteStore};
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
@@ -17,13 +17,6 @@ impl GcsConfig {
     pub fn object_prefix(&self, storage_root: &ObjectKey) -> Result<ObjectKey> {
         if let Some(prefix) = self.prefix.as_deref().filter(|prefix| !prefix.is_empty()) { ObjectKey::new(prefix.to_owned()).map_err(Anomaly::from)?; }
         ObjectKey::new(StorageRoot::under_prefix(self.prefix.as_deref(), storage_root.as_str())).map_err(Anomaly::from)
-    }
-
-    /// Upstream XTDB's `ObjectStore.location` URI (`xtdb.gcp.CloudStorage`), used to key the shared `c1/` disk cache.
-    pub fn storage_location(&self, storage_root: &ObjectKey) -> Result<String> {
-        if self.bucket.is_empty() { return Err(Anomaly::incorrect("xtdb.gcp/invalid-config", "GCS requires a project ID and bucket")); }
-        let prefix = self.object_prefix(storage_root)?;
-        Ok(format!("gs://{}/{}", self.bucket, prefix.as_str()))
     }
 
     /// `storage_root` is appended to the configured prefix and must already contain the storage version and epoch.
@@ -39,12 +32,7 @@ impl GcsConfig {
             .with_credentials(Arc::new(bridge.clone()));
         let client = builder.clone().with_http_connector(bridge.clone()).build()
             .map_err(|error| Anomaly::incorrect("xtdb.gcp/invalid-config", error.to_string()))?;
-        let downloads = cache_http::open(bridge, |connector, retry| {
-            builder.with_http_connector(connector).with_retry(retry).build()
-        })
-            .map_err(|error| Anomaly::incorrect("xtdb.gcp/invalid-config", error.to_string()))?;
-        let store = RemoteStore::new_in(Arc::new(client), Some(prefix), io).with_catalog_ledger()?
-            .with_cache_downloads(downloads);
+        let store = RemoteStore::new_in(Arc::new(client), Some(prefix), io).with_catalog_ledger()?;
         Ok(Arc::new(store))
     }
 
@@ -57,16 +45,3 @@ impl GcsConfig {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn storage_location_matches_xtdb_cloud_storage_uri() {
-        let root = ObjectKey::new("v06").unwrap();
-        let mut config = GcsConfig::new("project", "bucket");
-        assert_eq!(config.storage_location(&root).unwrap(), "gs://bucket/v06");
-        config.prefix = Some("team/prod".into());
-        assert_eq!(config.storage_location(&ObjectKey::new("v06_e1").unwrap()).unwrap(), "gs://bucket/team/prod/v06_e1");
-    }
-}

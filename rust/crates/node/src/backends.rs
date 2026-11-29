@@ -53,12 +53,6 @@ struct S3Factory {
 impl RemoteStorageFactory for S3Factory {
     fn uses_classic_custody(&self) -> bool { true }
 
-    fn storage_location(&self, configuration: &Any, storage_root: &ObjectKey) -> Result<Option<String>> {
-        if self.literal { return Ok(None); }
-        let wire = unpack_s3_store(configuration)?;
-        rtdb_s3::S3Config::from_proto(&wire).storage_location(storage_root).map(Some)
-    }
-
     async fn open(&self, configuration: &Any, storage_root: &ObjectKey, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
         let config = rtdb_s3::S3Config::from_proto(&unpack_s3_store(configuration)?);
         if self.literal {
@@ -75,11 +69,6 @@ struct AzureFactory { remotes: Arc<dyn rtdb_azure::AzureCredentialResolver> }
 impl RemoteStorageFactory for AzureFactory {
     fn uses_classic_custody(&self) -> bool { true }
 
-    fn storage_location(&self, configuration: &Any, storage_root: &ObjectKey) -> Result<Option<String>> {
-        let wire = rtdb_format::generated::xtdb::azure::proto::AzureBlobStorageConfig::decode(configuration.value.as_slice()).map_err(invalid)?;
-        rtdb_azure::AzureConfig::from_proto(&wire).storage_location(storage_root, self.remotes.as_ref()).map(Some)
-    }
-
     async fn open(&self, configuration: &Any, storage_root: &ObjectKey, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
         let wire = rtdb_format::generated::xtdb::azure::proto::AzureBlobStorageConfig::decode(configuration.value.as_slice()).map_err(invalid)?;
         rtdb_azure::AzureConfig::from_proto(&wire).open(storage_root, self.remotes.as_ref(), io).await
@@ -92,11 +81,6 @@ struct GcsFactory;
 #[async_trait]
 impl RemoteStorageFactory for GcsFactory {
     fn uses_classic_custody(&self) -> bool { true }
-
-    fn storage_location(&self, configuration: &Any, storage_root: &ObjectKey) -> Result<Option<String>> {
-        let wire = rtdb_format::generated::xtdb::gcp::proto::GcsObjectStoreConfig::decode(configuration.value.as_slice()).map_err(invalid)?;
-        rtdb_gcs::GcsConfig::from_proto(&wire).storage_location(storage_root).map(Some)
-    }
 
     async fn open(&self, configuration: &Any, storage_root: &ObjectKey, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
         let wire = rtdb_format::generated::xtdb::gcp::proto::GcsObjectStoreConfig::decode(configuration.value.as_slice()).map_err(invalid)?;
