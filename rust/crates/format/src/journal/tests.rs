@@ -142,6 +142,10 @@ fn malformed_record_envelopes_are_refused() {
 #[test]
 fn manifest_round_trips_complete_file_and_pin_state() {
     let manifest = Manifest {
+        sql: Some(SqlCheckpointFiles {
+            state: ObjectId { seq: 40, ..object(ObjectKind::File) },
+            runs: ObjectId { seq: 41, ..object(ObjectKind::File) },
+        }),
         files: vec![object(ObjectKind::File)],
         pins: vec![Pin {
             id: Uuid::from_u128(42),

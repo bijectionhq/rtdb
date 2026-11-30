@@ -19,6 +19,7 @@ impl MultiDatabase {
     /// acknowledged prefix.
     pub(super) async fn confirm_linearizable(&mut self) -> Result<Lsn> {
         self.require_active()?;
+        if let Some(head) = self.confirm_cold_sql().await? { return Ok(head); }
         if let Some(writer) = self.writer.as_ref().filter(|writer| !writer.recovering) {
             let lease = writer.lease;
             let acknowledged = writer.acknowledged;

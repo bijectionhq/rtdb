@@ -228,6 +228,7 @@ impl MultiDatabase {
                 self.stream.kms.as_ref(),
                 build.generation,
                 &Manifest {
+                    sql: None,
                     files: members,
                     pins: Vec::new(),
                     store_holds: Vec::new(),

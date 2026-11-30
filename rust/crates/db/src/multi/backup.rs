@@ -756,6 +756,7 @@ impl MultiDatabase {
         };
         coordinates.position(next(next(through)?)?)?;
         let manifest = Manifest {
+            sql: None,
             files,
             pins: Vec::new(),
             store_holds: Vec::new(),

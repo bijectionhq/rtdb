@@ -11,13 +11,13 @@
 use std::sync::Arc;
 
 use rtdb_crypt::Generation;
-use rtdb_format::journal::{Checkpoint, Hold, Manifest, ObjectId, OrderedStoreHold};
+use rtdb_format::journal::{Checkpoint, Hold, Manifest, ObjectId, OrderedStoreHold, SqlCheckpointFiles};
 use rtdb_storage::{IoClass, IoRegion};
-use rtdb_store::{ObjectStore, ReservedManifest};
+use rtdb_store::{ObjectStore, ReservedFile, ReservedManifest};
 use rtdb_tx::transact::TransactState;
-use rtdb_types::{Anomaly, Result};
+use rtdb_types::{Anomaly, AnomalyKind, MemoryBudget, Result};
 
-use super::{Lease, MultiDatabase, backup::portable_attachment_files, no_writer, timing};
+use super::{Lease, MultiDatabase, backup::portable_attachment_files, no_writer, sql_checkpoint::RunPack, timing};
 use crate::{
     journal::Stream,
     replay::{ClosureInputs, Committed, JournalCoordinates},
@@ -37,6 +37,13 @@ pub struct CheckpointCapture {
     transactions: TransactState,
     closure: ClosureInputs,
     slot: ReservedManifest,
+    sql: Option<SqlCapture>,
+}
+
+struct SqlCapture {
+    memory: Arc<MemoryBudget>,
+    runs: ReservedFile,
+    state: ReservedFile,
 }
 
 impl CheckpointCapture {
@@ -91,12 +98,28 @@ impl CheckpointBuilder {
         let (transactions, until, coordinates, store_purge_floor) =
             (capture.transactions, capture.lease.until, capture.coordinates, capture.store_purge_floor);
         let store_history_floor = transactions.index().store_history_floor();
+        let run_pack = match &capture.sql {
+            Some(sql) => match RunPack::build(transactions.index(), until, &sql.memory).await {
+                Err(error) if error.is(AnomalyKind::ResourceExhausted) => None,
+                result => result?,
+            },
+            None => None,
+        };
         let payload = tokio::task::spawn_blocking(move || {
             Committed::checkpoint_payload_in(&transactions, until, false, coordinates, store_purge_floor)
         })
         .await
         .map_err(|error| Anomaly::fault("rtdb/checkpoint-build", error.to_string()))??;
-        let manifest = Manifest { files, pins: closure.pins().cloned().collect(), store_holds: capture.store_holds, journal_holds: capture.journal_holds, payload };
+        let (sql, payload) = if let (Some(pack), Some(sql)) = (run_pack, capture.sql) {
+            let RunPack { metadata, ciphertext, charges: _charges } = pack;
+            let runs = sql.runs.seal_run_pack(ciphertext);
+            let state = sql.state.seal(self.stream.kms.as_ref(), capture.generation, &payload).await?;
+            tokio::try_join!(runs.put(self.store.as_ref()), state.put(self.store.as_ref()))?;
+            (Some(SqlCheckpointFiles { runs: runs.id(), state: state.id() }), metadata)
+        } else {
+            (None, payload)
+        };
+        let manifest = Manifest { sql, files, pins: closure.pins().cloned().collect(), store_holds: capture.store_holds, journal_holds: capture.journal_holds, payload };
         timing.mark("payload");
         let image = capture.slot.seal(self.stream.kms.as_ref(), capture.generation, &manifest).await?;
         timing.mark("seal");
@@ -126,6 +149,11 @@ impl MultiDatabase {
         self
     }
 
+    pub fn with_sql_checkpoints(mut self, memory: Arc<MemoryBudget>) -> Self {
+        self.sql_checkpoint_memory = Some(memory);
+        self
+    }
+
     /// Captures a deferred checkpoint of the current head once the retained
     /// suffix reaches `limit`. Cheap: one journal head read, a clone of the
     /// persistent transaction state and the closure inputs, and a manifest
@@ -133,6 +161,7 @@ impl MultiDatabase {
     /// writer, or an erasure, key rotation or pending transaction must finish
     /// first.
     pub async fn capture_checkpoint(&mut self, limit: u64) -> Result<Option<CheckpointCapture>> {
+        self.hydrate_cold_checkpoint_if_due(limit).await?;
         if self.authority().is_err() || !self.capture_due(limit) {
             return Ok(None);
         }
@@ -150,7 +179,11 @@ impl MultiDatabase {
         let journal_holds = state.holds.checkpoint();
         let closure = state.closure_inputs();
         let transactions = self.durable_transactions().clone();
-        let slot = self.writer.as_mut().ok_or_else(no_writer)?.objects.reserve_manifest()?;
+        let objects = &mut self.writer.as_mut().ok_or_else(no_writer)?.objects;
+        let sql = self.sql_checkpoint_memory.as_ref().filter(|_| coordinates.origin.is_none()).map(|memory| -> Result<_> {
+            Ok(SqlCapture { memory: Arc::clone(memory), runs: objects.reserve_file()?, state: objects.reserve_file()? })
+        }).transpose()?;
+        let slot = objects.reserve_manifest()?;
         timing.mark("capture");
         timing.report_phase("deferred_capture", self.options.database, 0, through);
         Ok(Some(CheckpointCapture {
@@ -164,6 +197,7 @@ impl MultiDatabase {
             transactions,
             closure,
             slot,
+            sql,
         }))
     }
 

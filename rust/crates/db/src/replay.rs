@@ -1024,9 +1024,16 @@ impl Committed {
             ));
         }
         stream.manifests.insert(image.summary());
-        let (header, mut bytes) = image
-            .contents()
-            .payload
+        let state;
+        let payload = if let Some(files) = image.contents().sql {
+            crate::multi::sql_checkpoint::require_checkpoint_files(image.id(), files)?;
+            state = rtdb_store::read_file(store, stream.kms.as_ref(), files.state).await?;
+            if state.generation != image.generation { return Err(invalid("SQL checkpoint state uses a different generation")); }
+            state.bytes.as_slice()
+        } else {
+            image.contents().payload.as_slice()
+        };
+        let (header, mut bytes) = payload
             .split_first_chunk::<25>()
             .ok_or_else(|| invalid("The checkpoint image has no basis"))?;
         let position = u64::from_be_bytes(header[..8].try_into().unwrap());
@@ -1387,6 +1394,41 @@ enum BaseSearch {
     Deferred { announced: Lsn, epoch: Epoch, checkpoint: Checkpoint },
     /// The floor advanced during the search. Replay starts again from it.
     Moved(Lsn),
+}
+
+pub(crate) async fn sql_checkpoint_base(stream: &Stream, head: Lsn) -> Result<Option<(ReplayBase, Page)>> {
+    if head <= Lsn(1) { return Ok(None); }
+    let retained = stream.retained_prefix().await.map_err(journal_error)?;
+    if retained.is_some_and(|prefix| prefix.floor <= Lsn(1)) { return Ok(None); }
+    let at = retained.map_or(Lsn(1), |prefix| prefix.floor);
+    let page = match stream.read(at).await {
+        Ok(page) => page,
+        Err(JournalError::Trimmed { floor }) if retained.is_none() => stream.read(floor).await.map_err(journal_error)?,
+        Err(JournalError::Trimmed { .. }) => return Ok(None),
+        Err(error) => return Err(journal_error(error)),
+    };
+    let floor = page.floor;
+    if floor <= Lsn(1) || floor > head || retained.is_some_and(|prefix| prefix.floor != floor) {
+        return Ok(None);
+    }
+    let base = match retained {
+        Some(prefix) => read_bookmarked_base(stream, &page, floor, prefix.checkpoint).await?,
+        None => find_base(stream, &page).await?,
+    };
+    let (announced, checkpoint) = match base {
+        BaseSearch::Deferred { announced, checkpoint, .. } => (announced, checkpoint),
+        BaseSearch::AtFloor => {
+            let Some((at, bytes)) = page.records.first().filter(|(at, _)| *at == floor) else { return Ok(None); };
+            let Entry { record: Record::Checkpoint(checkpoint), generation, .. } = stream.decode_unproven(*at, bytes).await? else { return Ok(None); };
+            if generation != checkpoint.key_generation { return Err(invalid("Checkpoint generation differs from its announcement")); }
+            (*at, checkpoint)
+        }
+        BaseSearch::Moved(_) => return Ok(None),
+    };
+    if checkpoint.restore || checkpoint.through.checked_add(1) != Some(floor.0) || announced > head {
+        return Ok(None);
+    }
+    Ok(Some((ReplayBase { announced, checkpoint }, page)))
 }
 
 impl BaseSearch {

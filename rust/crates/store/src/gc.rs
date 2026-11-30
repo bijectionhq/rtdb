@@ -11,6 +11,7 @@ pub struct Reachability {
     database: Uuid,
     epoch: u64,
     objects: BTreeSet<ObjectId>,
+    sql_files: BTreeSet<ObjectId>,
     pins: BTreeMap<Uuid, Pin>,
     rewrite_files: bool,
     pinned_files: bool,
@@ -27,6 +28,7 @@ impl Reachability {
             database,
             epoch,
             objects: BTreeSet::new(),
+            sql_files: BTreeSet::new(),
             pins: BTreeMap::new(),
             rewrite_files: false,
             pinned_files: false,
@@ -138,7 +140,7 @@ impl Reachability {
     }
 
     pub fn files(&self) -> impl Iterator<Item = ObjectId> + '_ {
-        self.objects.iter().copied().filter(|id| id.kind == ObjectKind::File)
+        self.objects.iter().copied().filter(|id| id.kind == ObjectKind::File && !self.sql_files.contains(id))
     }
 
     pub fn requires_file_rewrite(&self) -> bool {
@@ -243,6 +245,18 @@ impl Reachability {
             for &file in &manifest.manifest.files {
                 require_kind(file, ObjectKind::File)?;
                 self.include(file)?;
+            }
+            if let Some(files) = manifest.manifest.sql {
+                if files.state == files.runs {
+                    return Err(Anomaly::fault("rtdb.store/checkpoint-dependency", "A SQL checkpoint needs separate recovery and read objects"));
+                }
+                for file in [files.state, files.runs] {
+                    if file.epoch != id.epoch || file.seq >= id.seq {
+                        return Err(Anomaly::fault("rtdb.store/checkpoint-dependency", "A SQL checkpoint dependency must belong to its writer publication"));
+                    }
+                    self.include(file)?;
+                    self.sql_files.insert(file);
+                }
             }
         }
         Ok(manifest)

@@ -186,7 +186,7 @@ contract HostedMulti {
         -- A writer can index a newer committed checkpoint while a hold retains an earlier prefix.
         -- A verified checkpoint carries unsettled journal and Store retention promises at its captured cut.
         -- A cold query or assigned follower can start at the indexed checkpoint and replay its suffix.
-        -- Historical change delivery and writer acquisition recover the complete retained prefix.
+        -- Historical change delivery and recovery of the writer fold use the complete retained prefix.
         -- Replay verifies the selected manifest and applies the retained suffix in order.
         -- An active hold prevents trim from crossing its protected position.
         -- Append admission charges the full group against the retained record and byte budgets.
@@ -204,9 +204,12 @@ contract HostedMulti {
         -- Cached ciphertext remains subject to each application's existing read authority and verification.
 
     @invariant NativeSqlCheckpointReads
-        -- A native SQL read at the current main cut can reuse a local sealed primary view for the retained checkpoint and generation.
-        -- Points and scans share those authenticated runs and merge them with the selected applied suffix.
+        -- An eligible checkpoint announces a read catalog, sealed primary runs and ordered writer recovery state at one cut and generation.
+        -- Each retained checkpoint protects its read and recovery objects.
+        -- A holder can acquire its ordered writer lease and serve the current clear main cut from the authenticated read catalog at the retained floor, selected ranges and eligible journal effects.
+        -- Transactions that require the writer fold load the exact recovery state and replay its retained suffix before resolving any new effects.
         -- A catalog or erasure change after the checkpoint makes the read use the selected branch history.
+        -- Protected reads use their existing custody authority.
         -- Delivery checks the captured generation and the attachment that opened the view.
 
     @invariant RecoveryPublishesApplicationHistory

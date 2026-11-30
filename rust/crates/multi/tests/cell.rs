@@ -490,6 +490,9 @@ async fn signed_regional_holding(handoff: Handoff) {
     let moved = directory.deployment_by_name(DATABASE).await.unwrap().unwrap();
     assert_eq!(moved.holder.as_ref(), Some(destination));
     assert!(moved.epoch > placed.epoch);
+    await_sql_clock(&client, &suffix).await;
+    assert_eq!(query_labels(&client, "SELECT label FROM items WHERE _id = 2").await, ["suffix"]);
+    assert_eq!(query_labels(&client, "SELECT label FROM items WHERE _id = 1").await, ["checkpoint"]);
     let successor = write_item(flight, authority, 3, "successor").await;
     await_sql_clock(&client, &successor).await;
     assert_eq!(query_labels(&client, "SELECT label FROM items ORDER BY _id").await, ["checkpoint", "suffix", "successor"]);

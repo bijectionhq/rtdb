@@ -529,6 +529,25 @@ impl BranchIndex {
             && !self.has_visibility_history()
     }
 
+    pub fn sql_checkpoint_catalog(&self) -> Self {
+        let mut catalog = self.clone();
+        catalog.branches = self.branches.iter().map(|(branch, data)| {
+            (branch.clone(), Arc::new(BranchData { tables: Map::new(), ..(**data).clone() }))
+        }).collect();
+        catalog.times = Map::unit(self.head.basis.position(), self.head.system_time);
+        catalog.classic_iids = Map::new();
+        catalog.store_readings = Map::new();
+        catalog.store_writer_fences = Map::new();
+        catalog.writes = Arc::default();
+        catalog.store_sizes = Default::default();
+        catalog
+    }
+
+    pub fn can_publish_sql_checkpoint(&self) -> bool {
+        self.can_overlay_sql_checkpoint(self.head.basis) && self.inherited_custody.is_none()
+            && self.classic_checkpoint.is_none() && self.classic_iids.is_empty()
+    }
+
     pub fn seal_classic_checkpoint(&mut self) { self.classic_checkpoint = Some(self.head.basis); }
 
     pub fn validate_written_basis(&self, basis: Basis) -> Result<()> {

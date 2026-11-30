@@ -783,6 +783,14 @@ impl ResolvedTransact {
 
     pub fn effects(&self) -> &[BranchEffect] { &self.effects }
 
+    pub fn immediate_clear_cut(&self) -> Option<BranchCut> {
+        (self.before.is_none() && self.timed_store.is_none() && self.receipt.erasure.is_none()
+            && self.receipt.decision_clock.is_none() && self.receipt.store_reading.is_none()
+            && self.receipt_namespace.is_none() && self.workload.is_none()
+            && matches!(self.receipt.outcome, Outcome::Then | Outcome::Otherwise { .. } | Outcome::Refused { .. }))
+            .then_some(BranchCut { basis: self.receipt.basis, system_time: self.receipt.system_time })
+    }
+
     pub fn receipt_namespace(&self) -> Option<[u8; 32]> { self.receipt_namespace }
 
     pub fn funded_guard(&self) -> Result<Option<(Timestamp, Timestamp, rtdb_types::TimedJournalCutoff)>> {

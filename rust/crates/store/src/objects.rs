@@ -49,6 +49,10 @@ impl WriterObjects {
         Ok(ReservedManifest(self.allocate(ObjectKind::Manifest)?))
     }
 
+    pub fn reserve_file(&mut self) -> Result<ReservedFile> {
+        Ok(ReservedFile(self.allocate(ObjectKind::File)?))
+    }
+
     pub(super) fn database(&self) -> Uuid {
         self.database
     }
@@ -84,12 +88,25 @@ impl WriterObjects {
 /// A manifest slot allocated by one writer epoch and not yet sealed.
 pub struct ReservedManifest(ObjectId);
 
+pub struct ReservedFile(ObjectId);
+
+impl ReservedFile {
+    pub async fn seal(self, kms: &dyn Kms, generation: u64, contents: &[u8]) -> Result<PreparedObject> {
+        seal(kms, generation, self.0, contents).await
+    }
+
+    pub fn seal_run_pack(self, ciphertext: Bytes) -> PreparedObject {
+        prepared(self.0, ciphertext)
+    }
+}
+
 impl ReservedManifest {
     pub async fn seal(self, kms: &dyn Kms, generation: u64, manifest: &Manifest) -> Result<PreparedObject> {
         let ObjectId { database, epoch, .. } = self.0;
         if manifest
             .files
             .iter()
+            .chain(manifest.sql.iter().flat_map(|files| [&files.state, &files.runs]))
             .chain(manifest.pins.iter().map(|pin| &pin.manifest))
             .any(|id| id.database != database || id.epoch > epoch)
         {
@@ -102,17 +119,18 @@ impl ReservedManifest {
     }
 }
 
-async fn seal(kms: &dyn Kms, generation: u64, mut id: ObjectId, data: &[u8]) -> Result<PreparedObject> {
+async fn seal(kms: &dyn Kms, generation: u64, id: ObjectId, data: &[u8]) -> Result<PreparedObject> {
     let generation = Generation {
         database: id.database,
         number: generation,
     };
     let bytes = rtdb_crypt::seal(kms, generation, context(id), data).await?;
+    Ok(prepared(id, bytes.into()))
+}
+
+fn prepared(mut id: ObjectId, bytes: Bytes) -> PreparedObject {
     id.digest = Sha256::digest(&bytes).into();
-    Ok(PreparedObject {
-        id,
-        bytes: Bytes::from(bytes),
-    })
+    PreparedObject { id, bytes }
 }
 
 /// An allocation and its immutable bytes, reusable for a retry of the same put.
@@ -173,7 +191,7 @@ impl VerifiedManifest {
     pub fn summary(&self) -> Self {
         Self {
             id: self.id,
-            manifest: Manifest { files: self.manifest.files.clone(), pins: self.manifest.pins.clone(), store_holds: self.manifest.store_holds.clone(), journal_holds: Vec::new(), payload: Vec::new() },
+            manifest: Manifest { files: self.manifest.files.clone(), sql: self.manifest.sql, pins: self.manifest.pins.clone(), store_holds: self.manifest.store_holds.clone(), journal_holds: Vec::new(), payload: Vec::new() },
             generation: self.generation,
         }
     }
@@ -186,7 +204,7 @@ impl PreparedObject {
         require_kind(self.id, ObjectKind::Manifest)?;
         Ok(VerifiedManifest {
             id: self.id,
-            manifest: Manifest { files: manifest.files.clone(), pins: manifest.pins.clone(), store_holds: manifest.store_holds.clone(), journal_holds: Vec::new(), payload: Vec::new() },
+            manifest: Manifest { files: manifest.files.clone(), sql: manifest.sql, pins: manifest.pins.clone(), store_holds: manifest.store_holds.clone(), journal_holds: Vec::new(), payload: Vec::new() },
             generation,
         })
     }

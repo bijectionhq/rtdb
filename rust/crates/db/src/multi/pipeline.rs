@@ -380,6 +380,17 @@ pub(super) struct Appended {
 }
 
 impl Authority {
+    pub(super) fn cold(database: &MultiDatabase, lease: Lease, next: Lsn, retained_records: u64, retained_bytes: u64, lease_established: bool) -> Self {
+        Self {
+            stream: database.stream.clone(),
+            clock: Arc::clone(&database.clock),
+            drift_micros: database.options.drift_micros,
+            lease, next, lease_established,
+            budget: JournalBudget { byte_limit: database.stream.stream_quota_bytes,
+                retained_records, retained_bytes: Some(retained_bytes) },
+        }
+    }
+
     async fn append_funded(
         &self, write: &Append, decision_before: Timestamp, cutoff: rtdb_types::TimedJournalCutoff,
         managed: Option<(&workload::ManagedAppointment, &TransactState)>,
@@ -1072,6 +1083,7 @@ impl MultiDatabase {
         scope: Option<ScopedTransact<'_>>,
         claims: &dyn ClaimVerifier,
     ) -> Result<Planned> {
+        self.hydrate_cold_sql().await?;
         let now = self.sample_ordering_clock(request).await;
         let features = self.write_features();
         let decide = |pipeline: &mut TransactPipeline| match scope {
@@ -1105,6 +1117,7 @@ impl MultiDatabase {
         requests: &[Transact],
         claims: &dyn ClaimVerifier,
     ) -> Result<Vec<Result<Planned>>> {
+        self.hydrate_cold_sql().await?;
         let lease = self.authority()?;
         self.require_armed_rotation()?;
         let generation = self.state().generation;
@@ -1476,10 +1489,15 @@ impl MultiDatabase {
     }
 
     pub(super) fn withdraw_writer(&mut self) {
+        self.cold_sql = None;
         if let Some(mut writer) = self.writer.take() {
             writer.pipeline.withdraw();
         }
     }
+}
+
+impl Appended {
+    pub(super) fn retained_charge(&self) -> u64 { self.charges.iter().sum() }
 }
 
 pub(super) fn plan(decision: Decision, lease: Lease, generation: u64, coordinates: JournalCoordinates) -> Result<Planned> {

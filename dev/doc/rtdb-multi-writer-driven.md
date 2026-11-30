@@ -404,7 +404,7 @@ Set the binding explicitly when any eligible keeper has a smaller quota.
 This policy covers the application stream's active writer.
 
 The writer captures the automatic checkpoint under the database lock and builds it outside the lock.
-Multi manifests store transaction state in the current CBOR format.
+The writer recovery image stores transaction state in CBOR.
 
 Each placed node shares one object I/O budget among hosted deployments.
 Foreground operations, replay and checkpoint builds each reserve request slots and byte credits and compete for the remaining credits by weighted service.
@@ -423,14 +423,16 @@ It verifies that the record is a checkpoint with `through == F - 1` before loadi
 A certified archive derives the same base from the first retained checkpoint covering that cut.
 
 **Native SQL reads.**
-The ordinary pgwire path captures the current applied cut and the retained checkpoint covered by that generation.
-For eligible main-branch reads, the residence stages the checkpoint's primary data into local sealed runs and reuses them at that checkpoint.
-Each query combines those runs with events for the IDs written in the applied suffix.
-The branch view supplies current system relations and declarations.
+An eligible writer publishes a compact authenticated catalog, a sealed pack of primary runs, and a separate writer recovery object.
+The manifest binds all three to the retained checkpoint and key generation.
+A cold holder can acquire and confirm its normal writer lease using the catalog and an eligible retained suffix.
+The eligible suffix carries ordinary clear writes within established main-branch tables and control records that preserve the selected table catalog and key generation.
+Pgwire uses the primary run index to choose data ranges and merges the resulting rows with the applied suffix.
+The catalog authenticates the extent and frame header of each run, so a point read can open selected frames without fetching their header separately.
+The first operation needing the transaction fold authenticates the writer recovery object and applies the retained suffix before resolving new effects.
 A later erasure or catalog change selects the branch-history path until a compatible checkpoint installs.
 Protected views use the custody-aware branch-history reader.
 Delivery checks the selected key generation and current attachment.
-The local runs belong to the residence and can be rebuilt after replay from the authenticated checkpoint.
 
 **Records:** `Checkpoint` (section 4.1). No journal anchors, receipts or operation IDs.
 

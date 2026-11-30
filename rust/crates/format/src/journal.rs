@@ -265,11 +265,18 @@ impl Record {
     }
 }
 
-/// The files are the complete storage closure for this checkpoint image.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SqlCheckpointFiles {
+    pub state: ObjectId,
+    pub runs: ObjectId,
+}
+
+/// The files and SQL checkpoint files are the complete storage closure for this image.
 /// The pins are the active pin state at this checkpoint's replay boundary.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Manifest {
     pub files: Vec<ObjectId>,
+    pub sql: Option<SqlCheckpointFiles>,
     pub pins: Vec<Pin>,
     /// Byte retention promises at the local replay boundary, by hold ID.
     pub store_holds: Vec<OrderedStoreHold>,

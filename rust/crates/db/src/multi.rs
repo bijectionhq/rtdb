@@ -24,6 +24,7 @@ use crate::{
 };
 
 mod backup;
+mod cold_sql;
 mod deferred;
 mod handoff;
 pub(crate) mod hold;
@@ -33,6 +34,7 @@ mod ranked;
 mod read_fence;
 mod rotation;
 mod retirement;
+pub(crate) mod sql_checkpoint;
 mod store_floor;
 pub(crate) mod store_hold;
 mod timed_store;
@@ -46,12 +48,14 @@ use pipeline::{Append, AttemptError, Planned, receipt_for};
 use rotation::ArmedRotation;
 pub use rotation::RotationReceipt;
 pub use retirement::{DeploymentRetirement, RetirementReadback};
+pub use sql_checkpoint::{SqlRunSource, SqlRunView};
 pub use store_hold::{StoreReadTurn, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 pub use timed_store::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 
 pub struct SqlCheckpoint {
     pub cut: BranchCut,
     pub changed: BTreeMap<TableRef, BTreeSet<EntityId>>,
+    pub source: SqlRunSource,
     _memory: Arc<MemoryReservation>,
 }
 
@@ -197,6 +201,8 @@ pub struct MultiDatabase {
     tokens: TokenAuthority,
     row_custody: bool,
     ranked_admission: Option<Arc<dyn RankedAdmissionWriter>>,
+    sql_checkpoint_memory: Option<Arc<MemoryBudget>>,
+    cold_sql: Option<cold_sql::ColdWriter>,
     committed: Option<Committed>,
     applied: tokio::sync::watch::Sender<u64>,
     writer: Option<Writer>,
@@ -246,6 +252,8 @@ impl MultiDatabase {
             last_allocated: Epoch(0),
             competing_seal: None,
             assigned_follower: Weak::new(),
+            sql_checkpoint_memory: None,
+            cold_sql: None,
             store_reads: store_hold::StoreReads::default(),
             regressed: None,
         })
@@ -326,6 +334,9 @@ impl MultiDatabase {
     }
 
     pub fn role(&self) -> Role {
+        if let Some(cold) = self.cold_sql.as_ref().filter(|cold| self.before(cold.lease.until)) {
+            return Role::Writer(cold.lease.epoch);
+        }
         self.writer
             .as_ref()
             .filter(|writer| !writer.recovering && self.before(writer.lease.until))
@@ -339,6 +350,7 @@ impl MultiDatabase {
             return Ok(Role::Follower);
         }
         let selected = assignment.preferred(self.options.database) == Some(self.options.node);
+        if let Some(role) = self.try_activate_cold_sql(selected).await? { return Ok(role); }
         self.recover_writer().await?;
         if let Err(error) = self.refresh().await {
             if selected
@@ -380,26 +392,7 @@ impl MultiDatabase {
         if !self.observed_lapse() {
             return Ok(());
         }
-        let seen = self.state().epoch.max(self.last_allocated);
-        let attempt = match self
-            .candidate
-            .filter(|lease| lease.epoch > seen && self.before(lease.until))
-        {
-            Some(attempt) => attempt,
-            None => {
-                let epoch = match self.competing_seal.filter(|lease| lease.epoch > seen) {
-                    Some(lease) if !self.observed_deadline(lease.until) => return Ok(()),
-                    Some(lease) => lease.epoch,
-                    None => seen,
-                };
-                let attempt = Lease {
-                    epoch: Epoch(next(Lsn(epoch.0))?.0),
-                    until: self.lease_end(),
-                };
-                self.candidate = Some(attempt);
-                attempt
-            }
-        };
+        let Some(attempt) = self.writer_attempt(self.state().epoch)? else { return Ok(()); };
         let (attempt, end) = match self.seal_attempt(attempt).await? {
             Some(sealed) => sealed,
             None => return Ok(()),
@@ -415,19 +408,7 @@ impl MultiDatabase {
             .reachability(&self.stream, self.store.as_ref(), attempt.epoch)
             .await?;
         if self.before(attempt.until) {
-            self.writer = Some(Writer {
-                lease: attempt,
-                pipeline: self.new_pipeline()?,
-                acknowledged: self.state().head,
-                recovering: false,
-                checkpoint_pressure: false,
-                replay_bookmark: None,
-                rotation: None,
-                objects: WriterObjects::new(self.options.database, attempt.epoch.0),
-                uploaded: BTreeSet::new(),
-                reclaimed_store_history_through: None,
-                retired_store_checkpoints: BTreeSet::new(),
-            });
+            self.open_writer(attempt)?;
             if let Err(error) = self.finish_pending_erasure().await {
                 self.withdraw_writer();
                 return Err(error);
@@ -447,6 +428,38 @@ impl MultiDatabase {
         }
         Ok(())
         }).await
+    }
+
+    fn open_writer(&mut self, lease: Lease) -> Result<()> {
+        self.writer = Some(Writer {
+            lease,
+            pipeline: self.new_pipeline()?,
+            acknowledged: self.state().head,
+            recovering: false,
+            checkpoint_pressure: false,
+            replay_bookmark: None,
+            rotation: None,
+            objects: WriterObjects::new(self.options.database, lease.epoch.0),
+            uploaded: BTreeSet::new(),
+            reclaimed_store_history_through: None,
+            retired_store_checkpoints: BTreeSet::new(),
+        });
+        Ok(())
+    }
+
+    fn writer_attempt(&mut self, observed: Epoch) -> Result<Option<Lease>> {
+        let seen = observed.max(self.last_allocated);
+        if let Some(attempt) = self.candidate.filter(|lease| lease.epoch > seen && self.before(lease.until)) {
+            return Ok(Some(attempt));
+        }
+        let epoch = match self.competing_seal.filter(|lease| lease.epoch > seen) {
+            Some(lease) if !self.observed_deadline(lease.until) => return Ok(None),
+            Some(lease) => lease.epoch,
+            None => seen,
+        };
+        let attempt = Lease { epoch: Epoch(next(Lsn(epoch.0))?.0), until: self.lease_end() };
+        self.candidate = Some(attempt);
+        Ok(Some(attempt))
     }
 
     /// Seals the attempt's epoch. Returns `None` when a competing writer or
@@ -655,6 +668,7 @@ impl MultiDatabase {
         let Some(state) = &self.committed else { return Ok(None) };
         let Some(base) = &state.base else { return Ok(None) };
         if base.checkpoint.key_generation != state.generation { return Ok(None); }
+        let source = SqlRunSource::new(base.checkpoint.clone(), Arc::clone(&self.store), Arc::clone(&self.stream.kms));
         let index = self.durable_transactions().index();
         let floor = Basis::new(self.incarnation(), state.coordinates.position(state.floor)?);
         let Some(cut) = index.before(floor)? else { return Ok(None) };
@@ -678,7 +692,7 @@ impl MultiDatabase {
         for (table, id) in writes {
             changed.entry(table.clone()).or_default().insert(id.clone());
         }
-        Ok(Some(SqlCheckpoint { cut, changed, _memory: reservation }))
+        Ok(Some(SqlCheckpoint { cut, changed, source, _memory: reservation }))
     }
 
     pub async fn assign_follower(&mut self, owner: &Arc<()>) -> Result<()> {
@@ -763,7 +777,7 @@ impl MultiDatabase {
     }
 
     pub fn generation(&self) -> Option<u64> {
-        self.committed.as_ref().map(|state| state.generation)
+        self.committed.as_ref().map(|state| state.generation).or_else(|| self.cold_sql.as_ref().map(cold_sql::ColdWriter::generation))
     }
 
     /// Watches the journal position this residence has applied, and the journal past it.
@@ -784,14 +798,12 @@ impl MultiDatabase {
         let mut consider = |at: i64| {
             earliest = Some(earliest.map_or(at, |previous| previous.min(at)));
         };
-        if let Some(writer) = &self.writer {
-            let renew_at = writer
-                .lease
-                .until
+        if let Some(lease) = self.writer.as_ref().map(|writer| writer.lease).or_else(|| self.cold_sql.as_ref().map(|cold| cold.lease)) {
+            let renew_at = lease.until
                 .saturating_sub(self.options.drift_micros)
                 .saturating_sub(self.options.lease_micros / 2);
             consider(renew_at);
-            if let Some(destroy_at) = writer.rotation.and_then(|armed| armed.pending_destruction_at()) {
+            if let Some(destroy_at) = self.writer.as_ref().and_then(|writer| writer.rotation).and_then(|armed| armed.pending_destruction_at()) {
                 consider(destroy_at);
             }
         } else if assignment.preferred(self.options.database) == Some(self.options.node)
@@ -817,6 +829,10 @@ impl MultiDatabase {
 
     /// The next checkpoint wake position for the active writer.
     pub fn next_checkpoint_lsn(&self, limit: u64) -> Option<u64> {
+        if let Some(cold) = &self.cold_sql {
+            return Some(if cold.checkpoint_due(limit, self.stream.stream_quota_bytes) { cold.acknowledged().0 }
+                else { cold.floor().0.saturating_add(limit).saturating_sub(1) });
+        }
         self.authority().ok()?;
         let state = self.committed.as_ref()?;
         if !self.checkpoint_due(limit) {
@@ -893,6 +909,7 @@ impl MultiDatabase {
 
     pub fn retained_floor(&self) -> Option<Lsn> {
         self.committed.as_ref().map(|state| if state.projected { state.journal_floor } else { state.floor })
+            .or_else(|| self.cold_sql.as_ref().map(cold_sql::ColdWriter::floor))
     }
 
     pub async fn write_file(&mut self, data: &[u8]) -> Result<ObjectId> {
@@ -927,6 +944,7 @@ impl MultiDatabase {
     }
 
     async fn retry_checkpoint_trim(&mut self, limit: u64) -> Result<Option<ObjectId>> {
+        self.hydrate_cold_checkpoint_if_due(limit).await?;
         if self.authority().is_err() || !self.checkpoint_due(limit)
             || !self.state().records.iter().any(|record| {
                 matches!(record, Record::Checkpoint(cut) if !cut.restore && cut.through >= self.state().floor.0)
@@ -1000,6 +1018,7 @@ impl MultiDatabase {
         self.validate_files(&closure, &files)?;
         let store_history_floor = self.durable_transactions().index().store_history_floor();
         let manifest = Manifest {
+            sql: None,
             files,
             pins: closure.pins().cloned().collect(),
             store_holds: self.state().store_holds.checkpoint(),
@@ -1328,6 +1347,7 @@ impl MultiDatabase {
 
     async fn shutdown_writer_inner(&mut self, hold: Option<[u8; 16]>) -> Result<Option<ReleasedHolding>> {
         let result = async {
+            self.hydrate_cold_sql().await?;
             let previous = match hold {
                 Some(hold) => self.previous_holding_release(hold).await?,
                 None => None,
@@ -1416,6 +1436,10 @@ impl MultiDatabase {
 
     async fn refresh_with_projection(&mut self, project: bool) -> Result<()> {
         Box::pin(async move {
+        if self.cold_sql.is_some() {
+            self.hydrate_cold_sql().await?;
+            return Ok(());
+        }
         if self
             .writer
             .as_ref()
@@ -1432,6 +1456,23 @@ impl MultiDatabase {
         }
         Ok(())
         }).await
+    }
+
+    async fn hydrate_cold_sql(&mut self) -> Result<()> {
+        let Some(cold) = &self.cold_sql else { return Ok(()); };
+        let lease = cold.lease;
+        let expected = cold.acknowledged();
+        let end = self.stream.head().await?;
+        if end < expected { return Err(self.fail_regressed(crate::journal::journal_head_regressed(end, expected))); }
+        self.catch_up(end).await?;
+        if end == expected && self.before(lease.until) && self.state().lease == Some((lease.epoch, lease.until))
+            && self.state().epoch == lease.epoch && self.state().retired.is_none()
+        {
+            self.confirm_cold_sql().await?;
+            self.open_writer(lease)?;
+        }
+        self.cold_sql = None;
+        Ok(())
     }
 
     async fn catch_up(&mut self, end: Lsn) -> Result<()> {

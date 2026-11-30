@@ -245,6 +245,16 @@ pub(super) struct Manifest {
     store_holds: Vec<OrderedStoreHold>,
     #[prost(message, repeated, tag = "5")]
     journal_holds: Vec<Hold>,
+    #[prost(message, optional, tag = "6")]
+    sql: Option<SqlCheckpointFiles>,
+}
+
+#[derive(Message)]
+struct SqlCheckpointFiles {
+    #[prost(string, tag = "1")]
+    state: String,
+    #[prost(string, tag = "2")]
+    runs: String,
 }
 
 impl TryFrom<&super::Record> for Record {
@@ -516,6 +526,10 @@ impl TryFrom<&super::Manifest> for Manifest {
             store_holds: manifest.store_holds.iter().map(OrderedStoreHold::from).collect(),
             journal_holds: manifest.journal_holds.iter().map(Hold::from).collect(),
             payload: manifest.payload.clone(),
+            sql: manifest.sql.map(|files| -> Result<_> { Ok(SqlCheckpointFiles {
+                state: require_kind(files.state, ObjectKind::File)?.to_string(),
+                runs: require_kind(files.runs, ObjectKind::File)?.to_string(),
+            }) }).transpose()?,
         })
     }
 }
@@ -538,6 +552,10 @@ impl TryFrom<Manifest> for super::Manifest {
             store_holds: manifest.store_holds.into_iter().map(super::OrderedStoreHold::try_from).collect::<Result<_>>()?,
             journal_holds: manifest.journal_holds.into_iter().map(super::Hold::try_from).collect::<Result<_>>()?,
             payload: manifest.payload,
+            sql: manifest.sql.map(|files| -> Result<_> { Ok(super::SqlCheckpointFiles {
+                state: require_kind(files.state.parse()?, ObjectKind::File)?,
+                runs: require_kind(files.runs.parse()?, ObjectKind::File)?,
+            }) }).transpose()?,
         })
     }
 }

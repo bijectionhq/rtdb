@@ -115,6 +115,7 @@ impl MultiDatabase {
                 kms,
                 generation.number,
                 &Manifest {
+                    sql: None,
                     files,
                     pins: Vec::new(),
                     store_holds,

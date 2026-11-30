@@ -1,5 +1,5 @@
 use rtdb_crypt::Generation;
-use rtdb_format::journal::{Checkpoint, Manifest};
+use rtdb_format::journal::{Checkpoint, Manifest, SqlCheckpointFiles};
 
 use super::*;
 use crate::objects::key;
@@ -23,6 +23,7 @@ fn manifest(epoch: u64, seq: u64, files: Vec<ObjectId>, pins: Vec<Pin>) -> Verif
         ..file(epoch, seq)
     };
     let manifest = Manifest {
+        sql: None,
         files,
         pins,
         store_holds: Vec::new(),
@@ -46,6 +47,21 @@ fn checkpoint(manifest: &VerifiedManifest, through: u64) -> Record {
         key_generation: manifest.generation.number,
         restore: false,
     })
+}
+
+#[test]
+fn sql_checkpoint_dependencies_are_collected_with_their_manifest() {
+    let mut image = manifest(1, 3, Vec::new(), Vec::new());
+    let sql = SqlCheckpointFiles { state: file(1, 1), runs: file(1, 2) };
+    image.manifest.sql = Some(sql);
+    let keys = [image.id, sql.state, sql.runs].map(|id| key(id).unwrap());
+    let retained = Reachability::from_records(DATABASE, 2, &[checkpoint(&image, 5)], [&image]).unwrap();
+    assert!(retained.plan_gc(&keys).keys().is_empty());
+    assert!(retained.files().next().is_none());
+    assert!(!retained.requires_file_rewrite());
+
+    let retired = Reachability::from_roots(DATABASE, 2, []).unwrap();
+    assert_eq!(retired.plan_gc(&keys).keys().len(), keys.len());
 }
 
 #[test]

@@ -92,6 +92,7 @@ impl ErasurePlan {
                 kms,
                 self.next.number,
                 &Manifest {
+                    sql: None,
                     files: files.iter().map(PreparedObject::id).collect(),
                     pins,
                     store_holds,
