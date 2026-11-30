@@ -12,13 +12,33 @@ use tonic::Status;
 
 use super::{add, arrow, invalid, mul, status};
 
+#[allow(deprecated)]
+pub(super) fn field(schema: &Schema, id: i64) -> Option<&Field> {
+    fn find(field: &Field, id: i64) -> Option<&Field> {
+        if field.dict_id() == Some(id) { return Some(field); }
+        find_child(field.data_type(), id)
+    }
+
+    fn find_child(data_type: &DataType, id: i64) -> Option<&Field> {
+        match data_type {
+            DataType::Struct(fields) => fields.iter().find_map(|field| find(field, id)),
+            DataType::Union(fields, _) => fields.iter().find_map(|(_, field)| find(field, id)),
+            DataType::List(field) | DataType::LargeList(field) | DataType::ListView(field)
+            | DataType::LargeListView(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _)
+            | DataType::RunEndEncoded(_, field) => find(field, id),
+            DataType::Dictionary(_, values) => find_child(values, id),
+            _ => None,
+        }
+    }
+
+    schema.fields().iter().find_map(|field| find(field, id))
+}
+
 pub(super) fn decode(message: DictionaryBatch<'_>, schema: &Schema, dictionaries: &HashMap<i64, ArrayRef>,
     body: Bytes, version: &MetadataVersion,
 ) -> Result<ArrayRef, Status> {
     let id = message.id();
-    #[allow(deprecated)]
-    let fields = schema.fields_with_dict_id(id);
-    let Some(DataType::Dictionary(_, values)) = fields.first().map(|field| field.data_type()) else {
+    let Some(DataType::Dictionary(_, values)) = field(schema, id).map(Field::data_type) else {
         return Err(invalid(format!("dictionary id {id} not found in schema")));
     };
     let batch = message.data().ok_or_else(|| invalid("Dictionary message has no record batch"))?;

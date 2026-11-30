@@ -289,23 +289,33 @@ fn message_bound(
         Ok(decoded)
     });
 
-    let flat_schema = schema.filter(|schema| {
+    let record_fields = schema.filter(|schema| {
         message.header_type() == arrow_ipc::MessageHeader::RecordBatch
             && schema.fields().iter().all(|field| flat_layout(field.data_type()).is_some())
-    });
-    let descriptor_bound = if let Some(schema) = flat_schema {
-        if nodes.len() != schema.fields().len() || batch.variadicBufferCounts().is_some_and(|counts| !counts.is_empty()) {
+    }).map(Schema::fields);
+    let dictionary_value = schema.zip(message.header_as_dictionary_batch())
+        .filter(|(_, dictionary)| message.version() == arrow_ipc::MetadataVersion::V5 && !dictionary.isDelta())
+        .and_then(|(schema, dictionary)| dictionary::field(schema, dictionary.id()))
+        .and_then(|field| match field.data_type() {
+            DataType::Dictionary(_, values) => flat_layout(values).map(|layout| (layout, field.size())),
+            _ => None,
+        });
+    let flat_columns = record_fields.map(|fields| fields.len()).or_else(|| dictionary_value.as_ref().map(|_| 1));
+    let descriptor_bound = if let Some(columns) = flat_columns {
+        if nodes.len() != columns || batch.variadicBufferCounts().is_some_and(|counts| !counts.is_empty()) {
             return Err(invalid("Arrow flat batch does not match its schema"));
         }
+        let fields = record_fields.into_iter().flat_map(|fields| fields.iter()).map(|field| {
+            (flat_layout(field.data_type()).expect("flat schema checked above"), field.size())
+        }).chain(dictionary_value);
         let mut descriptors = 0;
-        for (field, node) in schema.fields().iter().zip(nodes) {
+        for ((layout, field_size), node) in fields.zip(nodes) {
             let nulls = node.null_count();
             if usize::try_from(node.length()).map_err(arrow)? != rows
                 || nulls != -1 && usize::try_from(nulls).map_or(true, |nulls| nulls > rows)
             {
                 return Err(invalid("Arrow flat field node does not match its batch length"));
             }
-            let layout = flat_layout(field.data_type()).expect("flat schema checked above");
             let bitmap = rows.div_ceil(8);
             if !matches!(layout, FlatLayout::Null) {
                 let validity = require_buffer(&mut lengths, if nulls > 0 { bitmap } else { 0 })?;
@@ -327,7 +337,7 @@ fn message_bound(
                 }
             }
             // Flat arrays and their ownership wrappers allocate descriptors per field.
-            descriptors = add(descriptors, add(4096, mul(field.size(), 8)?)?)?;
+            descriptors = add(descriptors, add(4096, mul(field_size, 8)?)?)?;
         }
         if lengths.len() != 0 { return Err(invalid("Arrow flat batch has extra buffers")); }
         descriptors
@@ -505,11 +515,8 @@ fn parameter_data_bound(bytes: &[u8], mut position: usize, schema: &Schema) -> R
         let message = arrow_ipc::root_as_message(header).map_err(arrow)?;
         let body_end = add(position, usize::try_from(message.bodyLength()).map_err(arrow)?)?;
         let body = bytes.get(position..body_end).ok_or_else(|| invalid("Truncated parameter body"))?;
-        let mut flat_schema = None;
+        let flat_schema = (first_record && message.version() == arrow_ipc::MetadataVersion::V5).then_some(schema);
         if message.header_type() == arrow_ipc::MessageHeader::RecordBatch {
-            if first_record && message.version() == arrow_ipc::MetadataVersion::V5 {
-                flat_schema = Some(schema);
-            }
             first_record = false;
         }
         let (decode_bound, codec) = match message_bound(&message, header.len(), body, flat_schema) {
@@ -1031,6 +1038,34 @@ mod tests {
         assert_eq!(decoded.batch(), &batch);
         assert!(frames.next().is_none());
         drop(decoded);
+        drop(decoder);
+        assert_eq!(memory.used_bytes(), 0);
+
+        let ticket = parameter_ipc(&batch, &encoding).unwrap().unwrap();
+        assert_eq!(parameter_batch(&ticket, &memory).unwrap().batch(), &batch);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn flight_admits_flat_dictionary_values_in_uploads_and_tickets() {
+        use arrow_array::{Array, DictionaryArray, Int32Array, StructArray, types::Int32Type};
+
+        let values = Int64Array::from_iter((0..32_768).map(|row| (row % 17 != 0).then_some(i64::from(row))));
+        let keys = Int32Array::from(vec![Some(32_767), Some(17), None, Some(1)]);
+        let dictionary = Arc::new(DictionaryArray::<Int32Type>::try_new(keys, Arc::new(values)).unwrap());
+        let field = Arc::new(Field::new("value", dictionary.data_type().clone(), true));
+        let record = Arc::new(StructArray::from(vec![(field, dictionary as ArrayRef)]));
+        let batch = RecordBatch::try_from_iter([("record", record as ArrayRef)]).unwrap();
+        let encoding = MemoryBudget::new(8 << 20);
+        let memory = MemoryBudget::new(2 << 20);
+        let mut encoder = Encoder::new(batch.schema_ref(), &encoding).unwrap();
+        let mut decoder = Decoder::new(Arc::clone(&memory));
+        decoder.decode(schema_data(batch.schema_ref(), &encoding).unwrap()).unwrap();
+
+        let mut frames = encoder.batch(&batch, &encoding).unwrap().into_iter();
+        assert!(decoder.decode(frames.next().unwrap()).unwrap().is_none());
+        assert_eq!(decoder.decode(frames.next().unwrap()).unwrap().unwrap().batch(), &batch);
+        assert!(frames.next().is_none());
         drop(decoder);
         assert_eq!(memory.used_bytes(), 0);
 
