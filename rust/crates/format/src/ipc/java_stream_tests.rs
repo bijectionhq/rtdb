@@ -692,6 +692,55 @@ fn plain_stream_adds_a_distinct_null_leg_to_dictionary_unions_with_only_undefine
 }
 
 #[test]
+fn plain_stream_pads_inactive_union_children_for_missing_sparse_dictionary_keys() {
+    use arrow_array::{DictionaryArray, Int8Array, Int64Array, NullArray, UnionArray, cast::AsArray, types::{Int8Type, Int64Type}};
+
+    let inner_fields = UnionFields::try_new([9, 12], [
+        Field::new("first", DataType::Int64, false),
+        Field::new("second", DataType::Int64, false),
+    ]).unwrap();
+    for mode in [UnionMode::Dense, UnionMode::Sparse] {
+        let (offsets, first, second) = match mode {
+            UnionMode::Dense => (Some(vec![0, 0].into()), vec![42], vec![93]),
+            UnionMode::Sparse => (None, vec![42, 11], vec![22, 93]),
+        };
+        let nested = UnionArray::try_new(inner_fields.clone(), vec![9, 12].into(), offsets, vec![
+            Arc::new(Int64Array::from(first)), Arc::new(Int64Array::from(second)),
+        ]).unwrap();
+        let outer_fields = UnionFields::try_new([7, 5], [
+            Field::new("nested", nested.data_type().clone(), false),
+            Field::new("null", DataType::Null, true),
+        ]).unwrap();
+        let values = UnionArray::try_new(outer_fields, vec![7, 7].into(), None,
+            vec![Arc::new(nested), Arc::new(NullArray::new(2))]).unwrap();
+        let mixed_keys = Int8Array::new(vec![1, -1, 0].into(), Some(NullBuffer::from(vec![true, false, true])));
+        let mixed = DictionaryArray::<Int8Type>::try_new(mixed_keys, Arc::new(values.clone())).unwrap();
+        let absent_keys = Int8Array::new(vec![-1; 3].into(), Some(NullBuffer::new_null(3)));
+        let empty_values = values.slice(0, 0);
+        let absent = DictionaryArray::<Int8Type>::try_new(absent_keys, Arc::new(empty_values)).unwrap();
+        let page = RecordBatch::try_from_iter([("mixed", Arc::new(mixed) as ArrayRef), ("absent", Arc::new(absent) as ArrayRef)]).unwrap();
+
+        let bytes = write_stream_to(page.schema_ref(), [&page], Vec::new()).unwrap();
+        let (_, decoded) = crate::ipc::read_stream(bytes.into()).unwrap();
+        let mixed = decoded[0].column(0).as_union();
+        let absent = decoded[0].column(1).as_union();
+        assert_eq!(mixed.type_ids().as_ref(), &[7, 5, 7]);
+        assert_eq!(mixed.logical_null_count(), 1);
+        assert_eq!(absent.type_ids().as_ref(), &[5; 3]);
+        assert_eq!(absent.logical_null_count(), 3);
+        let expected = DataType::Union(inner_fields.clone(), mode);
+        let mixed_nested = mixed.child(7).as_union();
+        assert_eq!(mixed_nested.data_type(), &expected);
+        assert_eq!(mixed_nested.type_ids().as_ref(), &[12, 9, 9]);
+        assert_eq!(mixed_nested.value(0).as_primitive::<Int64Type>().value(0), 93);
+        assert_eq!(mixed_nested.value(2).as_primitive::<Int64Type>().value(0), 42);
+        let absent_nested = absent.child(7).as_union();
+        assert_eq!(absent_nested.data_type(), &expected);
+        assert_eq!(absent_nested.type_ids().as_ref(), &[9; 3]);
+    }
+}
+
+#[test]
 fn plain_stream_refuses_missing_dictionary_keys_when_no_union_tag_can_represent_null() {
     use arrow_array::{DictionaryArray, Int8Array, NullArray, UnionArray, cast::AsArray, types::Int8Type};
 
@@ -709,6 +758,55 @@ fn plain_stream_refuses_missing_dictionary_keys_when_no_union_tag_can_represent_
 
     let error = write_stream_to(pages[1].schema_ref(), [&pages[1]], Vec::new()).unwrap_err();
     assert!(error.to_string().contains("no nullable child or free type ID"));
+}
+
+#[test]
+fn plain_stream_skips_a_nested_dictionary_without_a_null_representation() {
+    use arrow_array::{DictionaryArray, Int8Array, Int64Array, NullArray, UnionArray, cast::AsArray, types::{Int8Type, Int64Type}};
+
+    for nested_nullable_null in [false, true] {
+        let ids = 0..=i8::MAX;
+        let nested_fields = UnionFields::try_new(ids.clone(), ids.clone().map(|id| {
+            Field::new(id.to_string(), DataType::Null, nested_nullable_null && id == 0)
+        })).unwrap();
+        let nested_children = ids.map(|id| Arc::new(NullArray::new(usize::from(id == i8::MAX))) as ArrayRef).collect();
+        let nested_values = Arc::new(UnionArray::try_new(nested_fields, vec![i8::MAX].into(), Some(vec![0].into()), nested_children).unwrap());
+        let nested = Arc::new(DictionaryArray::<Int8Type>::try_new(Int8Array::from(vec![0]), nested_values).unwrap());
+        let fields = UnionFields::try_new([9, 10], [
+            Field::new("nested", nested.data_type().clone(), false),
+            Field::new("number", DataType::Int64, false),
+        ]).unwrap();
+        let values = Arc::new(UnionArray::try_new(fields, vec![9, 10].into(), Some(vec![0, 0].into()), vec![
+            nested, Arc::new(Int64Array::from(vec![42])),
+        ]).unwrap()) as ArrayRef;
+        let schema = Arc::new(Schema::new(vec![Field::new("value", DataType::Dictionary(
+            Box::new(DataType::Int8), Box::new(values.data_type().clone()),
+        ), true)]));
+        let pages = [Some(0), None].map(|key| {
+            let keys = Int8Array::from(vec![key, Some(1)]);
+            let dictionary = DictionaryArray::<Int8Type>::try_new(keys, Arc::clone(&values)).unwrap();
+            RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(dictionary)]).unwrap()
+        });
+        let bytes = write_stream_to(&schema, pages.iter(), Vec::new()).unwrap();
+        let schema = crate::ipc::read_schema_message(&bytes).unwrap();
+        let (_, decoded) = crate::ipc::read_stream(bytes.into()).unwrap();
+        let DataType::Union(fields, _) = schema.field(0).data_type() else { unreachable!() };
+        assert_eq!(fields[0].1.is_nullable(), nested_nullable_null);
+        assert_ne!(fields[1].1.is_nullable(), nested_nullable_null);
+
+        let present = decoded[0].column(0).as_union();
+        assert_eq!(present.type_ids().as_ref(), &[9, 10]);
+        assert_eq!(present.value(0).as_union().type_id(0), i8::MAX);
+        let absent = decoded[1].column(0).as_union();
+        if nested_nullable_null {
+            assert_eq!(absent.type_ids().as_ref(), &[9, 10]);
+            assert_eq!(absent.value(0).as_union().type_id(0), 0);
+        } else {
+            assert_eq!(absent.type_ids().as_ref(), &[10, 10]);
+            assert!(absent.value(0).is_null(0));
+        }
+        assert_eq!(absent.value(1).as_primitive::<Int64Type>().value(0), 42);
+    }
 }
 
 #[test]

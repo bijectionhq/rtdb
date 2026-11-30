@@ -97,12 +97,30 @@ fn plain_dictionary_type(values: &DataType) -> DataType {
 
 fn nullable_union_leg(fields: &UnionFields) -> Option<(i8, &FieldRef)> {
     fields.iter().find(|(_, field)| field.data_type() == &DataType::Null && field.is_nullable())
-        .or_else(|| fields.iter().find(|(_, field)| field.is_nullable() && layout(field.data_type()).can_contain_null_mask))
+        .or_else(|| fields.iter().find(|(_, field)| field.is_nullable() && typed_union_leg_can_hold_null(field.data_type())))
+}
+
+fn typed_union_leg_can_hold_null(data_type: &DataType) -> bool {
+    match data_type {
+        DataType::Dictionary(_, values) => dictionary_values_can_hold_null(values),
+        _ => layout(data_type).can_contain_null_mask,
+    }
+}
+
+fn dictionary_values_can_hold_null(data_type: &DataType) -> bool {
+    match data_type {
+        DataType::Dictionary(_, values) => dictionary_values_can_hold_null(values),
+        DataType::RunEndEncoded(_, values) => dictionary_values_can_hold_null(values.data_type()),
+        DataType::Union(fields, _) => fields.len() <= i8::MAX as usize || fields.iter().any(|(_, field)| {
+            (field.data_type() == &DataType::Null && field.is_nullable()) || typed_union_leg_can_hold_null(field.data_type())
+        }),
+        _ => true,
+    }
 }
 
 fn dictionary_union_fields(fields: &UnionFields) -> UnionFields {
     if nullable_union_leg(fields).is_some() { return fields.clone(); }
-    if let Some((nullable_id, _)) = fields.iter().find(|(_, field)| layout(field.data_type()).can_contain_null_mask) {
+    if let Some((nullable_id, _)) = fields.iter().find(|(_, field)| typed_union_leg_can_hold_null(field.data_type())) {
         return fields.iter().map(|(id, field)| {
             let field = if id == nullable_id { Arc::new(field.as_ref().clone().with_nullable(true)) } else { Arc::clone(field) };
             (id, field)
@@ -181,12 +199,21 @@ fn take_dictionary_values(values: &ArrayRef, keys: &dyn Array) -> Result<ArrayRe
 }
 
 fn take_plain_values(values: &ArrayRef, keys: &dyn Array) -> Result<ArrayRef> {
+    take_with_padding(values, keys, false)
+}
+
+fn take_with_padding(values: &ArrayRef, keys: &dyn Array, inactive: bool) -> Result<ArrayRef> {
     if keys.null_count() > 0
         && let DataType::Union(legs, mode) = values.data_type()
-        && let Some((null_tag, null_leg)) = nullable_union_leg(legs)
     {
+        let nullable_leg = nullable_union_leg(legs);
+        let (null_tag, null_leg) = match nullable_leg {
+            Some(leg) => leg,
+            None if inactive => legs.iter().next().ok_or_else(|| invalid("An inactive Arrow union row needs a declared child"))?,
+            None => return take(values.as_ref(), keys, None).map_err(invalid),
+        };
         return arrow_array::downcast_integer_array!(keys => match mode {
-            UnionMode::Dense if null_leg.data_type() == &DataType::Null => {
+            UnionMode::Dense if nullable_leg.is_none() || null_leg.data_type() == &DataType::Null => {
                 let cells = keys.iter().map(|key| key.map(|row| (0, row.as_usize()))).collect::<Vec<_>>();
                 copy_nullable_cells(&[values.as_ref()], &cells)
             }
@@ -202,7 +229,8 @@ fn take_plain_values(values: &ArrayRef, keys: &dyn Array) -> Result<ArrayRef> {
             UnionMode::Sparse => {
                 let values = values.as_union();
                 let tags = keys.iter().map(|key| key.map_or(null_tag, |row| values.type_id(row.as_usize()))).collect();
-                let children = legs.iter().map(|(tag, _)| take_plain_values(values.child(tag), keys)).collect::<Result<Vec<_>>>()?;
+                let children = legs.iter().map(|(tag, _)| take_with_padding(values.child(tag), keys, inactive || tag != null_tag))
+                    .collect::<Result<Vec<_>>>()?;
                 UnionArray::try_new(legs.clone(), tags, None, children).map(|array| Arc::new(array) as ArrayRef).map_err(invalid)
             }
         }, other => Err(invalid(format!("Unsupported dictionary key type {other}"))));
