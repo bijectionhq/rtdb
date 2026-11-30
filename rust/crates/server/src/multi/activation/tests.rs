@@ -3,11 +3,15 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use rtdb_stream_journal::Journal as _;
+use rtdb_stream_journal::{
+    HistoryInclusion, Journal, JournalTrustAnchor, Page, StreamJournal,
+    testing::{Call, Fault, FaultJournal},
+};
 use rtdb_types::Timestamp;
 use tokio::sync::Notify;
 
 use super::{
+    super::root_stream::Minting,
     recovery::{Intent, LossPolicy, Operation, Status},
     testing::{self, Control, OPERATOR, PEER},
     *,
@@ -31,7 +35,7 @@ async fn a_retirement_fence_is_terminal_for_its_exact_binding() {
     let mut operator = control.authority(identity).await;
     Arc::get_mut(&mut operator).unwrap().serving_cell = Some(cell);
     let binding = operator.bootstrap_bound_cell(NAME, Uuid::new_v4()).await.unwrap();
-    assert!(operator.grant(NAME, binding.incarnation, Some(cell)).await.is_ok());
+    assert!(operator.serving_authority(NAME, binding.incarnation).unwrap().acquire().await.is_ok());
     let epoch = NonZeroU64::new(7).unwrap();
     let wrong = Binding { revision: binding.revision + 1, ..binding };
     assert!(operator.schedule_retirement(NAME, wrong, epoch).await.is_err());
@@ -56,7 +60,7 @@ async fn a_retirement_fence_is_terminal_for_its_exact_binding() {
         loss_policy: LossPolicy::AcceptUnknownTail,
     };
     assert_eq!(operator.begin_recovery(NAME, intent(binding), None).await.unwrap_err().code, "rtdb/activation-conflict");
-    assert_eq!(operator.grant(NAME, binding.incarnation, Some(cell)).await.unwrap_err().code, "rtdb/activation-fenced");
+    assert_eq!(operator.serving_authority(NAME, binding.incarnation).unwrap().acquire().await.unwrap_err().code, "rtdb/activation-fenced");
 
     let recovering = operator.bootstrap_bound_cell("recovering", Uuid::new_v4()).await.unwrap();
     operator.begin_recovery("recovering", intent(recovering), None).await.unwrap();
@@ -500,6 +504,239 @@ async fn grants_renew_until_closed_and_a_reader_cannot_change_them() {
     );
 }
 
+struct MeasuredJournal {
+    journal: FaultJournal<StreamJournal>,
+    payload_bytes: AtomicU64,
+}
+
+impl Journal for MeasuredJournal {
+    fn create(&self, genesis: Genesis) -> BoxFuture<'_, rtdb_stream_journal::Result<StreamId>> {
+        self.journal.create(genesis)
+    }
+
+    fn seal(
+        &self,
+        stream: StreamId,
+        epoch: Epoch,
+    ) -> BoxFuture<'_, rtdb_stream_journal::Result<Lsn>> {
+        self.journal.seal(stream, epoch)
+    }
+
+    fn append(
+        &self,
+        stream: StreamId,
+        epoch: Epoch,
+        at: Lsn,
+        records: Vec<Bytes>,
+    ) -> BoxFuture<'_, rtdb_stream_journal::Result<Lsn>> {
+        self.journal.append(stream, epoch, at, records)
+    }
+
+    fn read(
+        &self,
+        stream: StreamId,
+        from: Lsn,
+        max: usize,
+        wait: Duration,
+    ) -> BoxFuture<'_, rtdb_stream_journal::Result<Page>> {
+        Box::pin(async move {
+            let page = self.journal.read(stream, from, max, wait).await?;
+            let bytes = page
+                .records
+                .iter()
+                .map(|(_, record)| record.len() as u64)
+                .sum();
+            self.payload_bytes.fetch_add(bytes, Ordering::Relaxed);
+            Ok(page)
+        })
+    }
+
+    fn head(&self, stream: StreamId) -> BoxFuture<'_, rtdb_stream_journal::Result<Lsn>> {
+        self.journal.head(stream)
+    }
+
+    fn trim(
+        &self,
+        stream: StreamId,
+        epoch: Epoch,
+        through: Lsn,
+    ) -> BoxFuture<'_, rtdb_stream_journal::Result<()>> {
+        self.journal.trim(stream, epoch, through)
+    }
+
+    fn delete(&self, stream: StreamId) -> BoxFuture<'_, rtdb_stream_journal::Result<()>> {
+        self.journal.delete(stream)
+    }
+}
+
+impl Minting for MeasuredJournal {
+    fn mint(&self) -> BoxFuture<'_, rtdb_stream_journal::Result<Genesis>> {
+        self.journal.inner().mint()
+    }
+
+    fn verify_root_record(
+        &self,
+        root: StreamId,
+        at: Lsn,
+        hash: [u8; 32],
+    ) -> BoxFuture<'_, rtdb_stream_journal::Result<()>> {
+        self.journal.inner().verify_root_record(root, at, hash)
+    }
+}
+
+impl ControlJournal for MeasuredJournal {
+    fn inclusion(
+        &self,
+        stream: StreamId,
+        at: Lsn,
+        size: Lsn,
+    ) -> BoxFuture<'_, rtdb_stream_journal::Result<Option<HistoryInclusion>>> {
+        ControlJournal::inclusion(self.journal.inner().as_ref(), stream, at, size)
+    }
+
+    fn anchor(&self) -> Option<&JournalTrustAnchor> {
+        Some(self.journal.inner().anchor())
+    }
+}
+
+#[tokio::test]
+async fn activation_renewal_reuses_payload_only_after_fresh_head_and_retention_reads() {
+    let control = Control::start().await;
+    let identity = Uuid::new_v4();
+    let operator = control.authority(identity).await;
+    let incarnation = Uuid::new_v4();
+    operator.bootstrap(NAME, incarnation).await.unwrap();
+    let journal = Arc::new(MeasuredJournal {
+        journal: FaultJournal::new(control.journal(PEER)),
+        payload_bytes: AtomicU64::new(0),
+    });
+    let root = control.root();
+    let mut reader = ActivationAuthority::with_access(
+        journal.clone(),
+        root.stream_id(),
+        root,
+        identity,
+        Access::Reader,
+    )
+    .await
+    .unwrap();
+    let micros = Arc::new(AtomicU64::new(0));
+    Arc::get_mut(&mut reader).unwrap().clock =
+        manual_clock(micros.clone(), Arc::new(Notify::new()));
+    assert!(reader.stream_of(NAME).await.unwrap().is_some());
+    let heads = journal.journal.calls(Call::Head);
+    let reads = journal.journal.calls(Call::Read);
+    let bytes = journal.payload_bytes.load(Ordering::Relaxed);
+
+    let serving = reader.serving_authority(NAME, incarnation).unwrap();
+    let old_permit = serving.acquire().await.unwrap();
+    let cold_bytes = journal.payload_bytes.load(Ordering::Relaxed);
+    assert!(cold_bytes > bytes);
+    assert_eq!(journal.journal.calls(Call::Head), heads + 1);
+    assert_eq!(journal.journal.calls(Call::Read), reads + 1);
+
+    micros.store(
+        (HOLDER_WINDOW - RENEW_AHEAD).as_micros() as u64,
+        Ordering::SeqCst,
+    );
+    let renewed = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let permit = serving.acquire().await.unwrap();
+            if permit.remaining().unwrap() == HOLDER_WINDOW {
+                break permit;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(old_permit.remaining().unwrap(), RENEW_AHEAD);
+    assert_eq!(journal.journal.calls(Call::Head), heads + 2);
+    assert_eq!(journal.journal.calls(Call::Read), reads + 2);
+    assert_eq!(journal.payload_bytes.load(Ordering::Relaxed), cold_bytes);
+
+    micros.fetch_add(HOLDER_WINDOW.as_micros() as u64, Ordering::SeqCst);
+    assert!(renewed.check().is_err());
+    journal.journal.inject(Call::Head, Fault::Unavailable);
+    assert_eq!(
+        serving.acquire().await.unwrap_err().code,
+        "rtdb/activation-unavailable"
+    );
+    assert_eq!(journal.journal.calls(Call::Read), reads + 2);
+    journal.journal.inject(Call::Read, Fault::Unavailable);
+    assert_eq!(
+        serving.acquire().await.unwrap_err().code,
+        "rtdb/activation-unavailable"
+    );
+}
+
+#[tokio::test]
+async fn activation_renewal_rechecks_closed_grants_and_a_successor_revision() {
+    let control = Control::start().await;
+    let identity = Uuid::new_v4();
+    let operator = testing::fast(control.authority(identity).await);
+    let mut reader = control.reader(identity).await;
+    let micros = Arc::new(AtomicU64::new(0));
+    Arc::get_mut(&mut reader).unwrap().clock =
+        manual_clock(micros.clone(), Arc::new(Notify::new()));
+
+    let initial = operator.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
+    let serving = reader.serving_authority(NAME, initial.incarnation).unwrap();
+    let old_permit = serving.acquire().await.unwrap();
+    let other_residence = reader.serving_authority(NAME, initial.incarnation).unwrap();
+    other_residence.acquire().await.unwrap();
+    operator.close_grants(NAME, initial).await.unwrap();
+    assert_eq!(operator.binding(NAME).await.unwrap(), initial);
+    old_permit.check().unwrap();
+    micros.store(HOLDER_WINDOW.as_micros() as u64, Ordering::SeqCst);
+    assert!(old_permit.check().is_err());
+    assert_eq!(
+        serving.acquire().await.unwrap_err().code,
+        "rtdb/activation-fenced"
+    );
+
+    let successor = testing::recover(&operator, NAME, initial, 3).await;
+    assert_eq!(successor.revision, initial.revision + 1);
+    assert_eq!(
+        other_residence.acquire().await.unwrap_err().code,
+        "rtdb/activation-fenced"
+    );
+    reader
+        .serving_authority(NAME, successor.incarnation)
+        .unwrap()
+        .acquire()
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn activation_renewal_refuses_a_trimmed_head_at_the_same_position() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut operator =
+        ActivationAuthority::open_local(&directory.path().join("activation"), Uuid::new_v4())
+            .await
+            .unwrap();
+    let micros = Arc::new(AtomicU64::new(0));
+    Arc::get_mut(&mut operator).unwrap().clock =
+        manual_clock(micros.clone(), Arc::new(Notify::new()));
+    let initial = operator.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
+    let serving = operator
+        .serving_authority(NAME, initial.incarnation)
+        .unwrap();
+    serving.acquire().await.unwrap();
+
+    let stream = operator.stream_of(NAME).await.unwrap().unwrap();
+    let epoch = operator.epoch_hint(stream);
+    let head = operator.control.head(stream).await.unwrap();
+    operator.control.trim(stream, epoch, head).await.unwrap();
+    assert_eq!(operator.control.head(stream).await.unwrap(), head);
+    micros.store(HOLDER_WINDOW.as_micros() as u64, Ordering::SeqCst);
+    assert_eq!(
+        serving.acquire().await.unwrap_err().code,
+        "rtdb/activation-state"
+    );
+}
+
 #[test]
 fn a_record_has_one_version() {
     let state = State::initial(Uuid::new_v4(), None);
@@ -706,7 +943,9 @@ async fn a_delayed_renewal_cannot_refresh_its_request_timestamp() {
     });
     assert_eq!(
         authority
-            .grant(NAME, incarnation, None)
+            .serving_authority(NAME, incarnation)
+            .unwrap()
+            .acquire()
             .await
             .unwrap_err()
             .code,

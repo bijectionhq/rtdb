@@ -260,6 +260,14 @@ impl State {
             .map_or(self.initial_cell, |publication| publication.destination_cell)
     }
 
+    fn status(&self) -> ActivationStatus {
+        ActivationStatus {
+            binding: self.binding,
+            destination_cell: self.destination_cell(),
+            grants_closed: self.grants_closed,
+        }
+    }
+
     fn require(&self, expected: Binding) -> Result<()> {
         if self.binding != expected {
             return Err(conflict());
@@ -506,12 +514,7 @@ impl ActivationAuthority {
 
     pub async fn status(&self, name: &str) -> Result<ActivationStatus> {
         let (_, state) = self.read(name).await?;
-        let state = state.ok_or_else(unavailable)?;
-        Ok(ActivationStatus {
-            binding: state.binding,
-            destination_cell: state.destination_cell(),
-            grants_closed: state.grants_closed,
-        })
+        Ok(state.ok_or_else(unavailable)?.status())
     }
 
     fn require_cell_binding(&self, state: &State, expected: Binding) -> Result<()> {
@@ -602,26 +605,8 @@ impl ActivationAuthority {
             incarnation,
             cell,
             grant: RwLock::new(None),
-            renewal: Arc::new(Mutex::new(())),
+            renewal: Arc::new(Mutex::new(None)),
         }))))
-    }
-
-    async fn grant(
-        &self,
-        name: &str,
-        incarnation: Uuid,
-        cell: Option<Uuid>,
-    ) -> Result<ServingPermit> {
-        let requested_at = (self.clock)().ok_or_else(clock::unavailable)?;
-        let (_, state) = self.read(name).await?;
-        let state = state.ok_or_else(unavailable)?;
-        if state.grants_closed
-            || state.binding.incarnation != incarnation
-            || state.destination_cell() != cell
-        {
-            return Err(not_active());
-        }
-        ServingPermit::bounded(requested_at, HOLDER_WINDOW, self.clock.clone())
     }
 
     /// The head and the state it holds. A database with no control stream, or
@@ -769,7 +754,13 @@ struct BoundAuthority {
     incarnation: Uuid,
     cell: Option<Uuid>,
     grant: RwLock<Option<ServingPermit>>,
-    renewal: Arc<Mutex<()>>,
+    renewal: Arc<Mutex<Option<VerifiedGrantState>>>,
+}
+
+struct VerifiedGrantState {
+    stream: StreamId,
+    head: Lsn,
+    status: ActivationStatus,
 }
 
 impl BoundAuthority {
@@ -779,11 +770,65 @@ impl BoundAuthority {
         Some((permit.clone(), permit.remaining().ok()?))
     }
 
-    async fn renew(&self) -> Result<ServingPermit> {
-        let permit = self
-            .authority
-            .grant(&self.name, self.incarnation, self.cell)
-            .await?;
+    async fn grant_state(
+        &self,
+        verified: &mut Option<VerifiedGrantState>,
+    ) -> Result<ActivationStatus> {
+        let authority = &self.authority;
+        let stream = authority
+            .stream_of(&self.name)
+            .await?
+            .ok_or_else(unavailable)?;
+        let head = authority
+            .control
+            .head(stream)
+            .await
+            .map_err(journal_error)?;
+        if head == Lsn(0) {
+            return Err(unavailable());
+        }
+
+        if let Some(prior) = verified.as_ref().filter(|prior| prior.stream == stream) {
+            if head < prior.head {
+                return Err(unavailable());
+            }
+            if head == prior.head {
+                // Trimming can remove the head record without advancing the head.
+                let page = authority
+                    .control
+                    .read(stream, head, 0, Duration::ZERO)
+                    .await
+                    .map_err(journal_error)?;
+                if page.floor > head {
+                    return Err(corrupt());
+                }
+                if page.head >= head {
+                    return Ok(prior.status);
+                }
+            }
+        }
+
+        let (state, _) = authority.record_at(&self.name, stream, head, head).await?;
+        let status = state.status();
+        *verified = Some(VerifiedGrantState {
+            stream,
+            head,
+            status,
+        });
+        Ok(status)
+    }
+
+    async fn renew(&self, verified: &mut Option<VerifiedGrantState>) -> Result<ServingPermit> {
+        let clock = &self.authority.clock;
+        let requested_at = clock().ok_or_else(clock::unavailable)?;
+        let status = self.grant_state(verified).await?;
+        if status.grants_closed
+            || status.binding.incarnation != self.incarnation
+            || status.destination_cell != self.cell
+        {
+            return Err(not_active());
+        }
+        let permit = ServingPermit::bounded(requested_at, HOLDER_WINDOW, clock.clone())?;
         *self.grant.write().unwrap() = Some(permit.clone());
         Ok(permit)
     }
@@ -797,21 +842,20 @@ impl ServingAuthority for ServingBinding {
             let binding = &self.0;
             if let Some((permit, remaining)) = binding.cached() {
                 if remaining <= RENEW_AHEAD
-                    && let Ok(renewing) = binding.renewal.clone().try_lock_owned()
+                    && let Ok(mut renewing) = binding.renewal.clone().try_lock_owned()
                 {
                     let binding = binding.clone();
                     tokio::spawn(async move {
-                        let _renewing = renewing;
-                        let _ = binding.renew().await;
+                        let _ = binding.renew(&mut renewing).await;
                     });
                 }
                 return Ok(permit);
             }
-            let _renewing = binding.renewal.lock().await;
+            let mut renewing = binding.renewal.lock().await;
             if let Some((permit, _)) = binding.cached() {
                 return Ok(permit);
             }
-            binding.renew().await
+            binding.renew(&mut renewing).await
         })
     }
 }

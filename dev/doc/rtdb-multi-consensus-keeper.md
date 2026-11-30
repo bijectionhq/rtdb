@@ -117,9 +117,10 @@ The key custodian uses its separate `release-recovery-key` action.
 ## Independent database activation
 
 A Multi runtime can bind a stable name and its exact database incarnation to a separately commissioned immutable activation journal.
-A serving grant is derived from a fresh quorum-confirmed read of the active binding.
+A serving grant requires a fresh quorum-confirmed head of the name's control stream and the validated binding at that position.
 Renewal uses a reader identity and leaves the activation journal unchanged.
-The holder measures its grant from before issuing that read, so a delayed reply cannot prolong its authority.
+A residence can reuse its validated state when a metadata-only page covers the same control head and reports the position as retained at its source.
+The holder measures its grant from before reading the head, so a delayed reply cannot prolong its authority.
 A successor publication compares the original activation revision, requires closed grant issuance, and waits a full conservative grant window after reading the committed freeze.
 A restarted publication observes the freeze and waits again.
 It rejects a retired incarnation as a successor.
