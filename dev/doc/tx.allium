@@ -138,6 +138,7 @@
 -- Opt-in query tracing times reached text parsing, SQL binding and plan construction separately from query execution.
 -- A rebind span distinguishes schema inference from execution, and statement reuse, shared reuse, shared planning and local planning.
 -- Compatible list and struct parameters stay in Arrow through that projection.
+-- A direct prepared Arrow projection can evaluate supported timestamp-to-DATE casts and clock expressions using the execution's session zone and clock.
 -- Arithmetic on compatible integer and floating-point parameter columns uses the Arrow projection kernel.
 -- Supported comparisons, casts, and string functions can consume bound Arrow columns in the vector expression evaluator.
 -- Native NAMESPACE and LOCAL_NAME over canonical Arrow Keyword cells write the components at the first slash, preserving empty strings and returning null for an unqualified namespace.

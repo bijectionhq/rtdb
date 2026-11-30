@@ -296,6 +296,45 @@ async fn prepared_vector_projection_never_reads_a_masked_utf8_span() {
 }
 
 #[tokio::test]
+async fn prepared_projection_uses_the_execution_clock_and_zone_for_arrow_dates() {
+    use arrow_array::{RecordBatch, TimestampMicrosecondArray};
+    use arrow_schema::Schema;
+    use rtdb_columnar::{OwnedBatch, to_field};
+    use rtdb_types::TimeUnit;
+
+    let memory = MemoryBudget::new(1 << 24);
+    let initial = context(None, &memory);
+    let query = PreparedSql::prepare(
+        "SELECT CAST($1 AS DATE) AS input_day, CURRENT_DATE AS today, CURRENT_TIMESTAMP AS session_ts",
+        &initial, PrepareOptions::default(), ResultSignaturePolicy::Dynamic,
+    ).unwrap();
+    let ty = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }).maybe();
+    let schema = Arc::new(Schema::new(vec![to_field("input", &ty).unwrap()]));
+
+    for (timezone, clock, input_day, today) in [("UTC", -1, 0, -1), ("America/New_York", 18_000_000_000, -1, 0)] {
+        let reached = QueryContext::new(initial.catalog.clone(), Arc::clone(&memory), Timestamp(clock), timezone,
+            QueryOptions::default(), &CancellationToken::new()).unwrap();
+        for (value, date) in [(Some(0), Value::DateDay(input_day)), (None, Value::Null)] {
+            let input = TimestampMicrosecondArray::from(vec![value, Some(86_400_000_000)]).with_timezone("UTC");
+            let batch = RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(input)]).unwrap();
+            let bound = OwnedBatch::new(batch, &memory).unwrap();
+            let mut cursor = query.try_open_parameter_projection(Arc::clone(&reached), &bound, std::slice::from_ref(&ty)).await.unwrap().unwrap();
+            let page = cursor.next_batch().await.unwrap().unwrap();
+            let batch = page.batch();
+            let expected = [date, Value::DateDay(today), Value::Timestamp {
+                value: clock, unit: TimeUnit::Microsecond, timezone: Some(timezone.into()),
+            }];
+            assert_eq!(batch.num_rows(), 1);
+            assert_eq!(batch.column(0).is_null(0), value.is_none());
+            for (index, value) in expected.into_iter().enumerate() {
+                assert_eq!(read_value(batch.schema_ref().field(index), batch.column(index).as_ref(), 0).unwrap(), value);
+            }
+            assert!(cursor.next_batch().await.unwrap().is_none());
+        }
+    }
+}
+
+#[tokio::test]
 async fn prepared_parameter_projection_copies_only_the_first_fixed_size_list() {
     use arrow_array::{RecordBatch, cast::AsArray};
     use arrow_schema::Schema;

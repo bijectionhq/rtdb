@@ -275,7 +275,7 @@ impl PreparedQuery {
                 .checked_add(rtdb_format::ipc::schema_translation_bound(batch.schema_ref())?)
                 .ok_or_else(parameter_projection_size)?;
             let scratch = memory.reserve(bytes)?;
-            let Some(columns) = project_bound_columns(&self.relation, arguments, memory)? else { return Ok(None); };
+            let Some(columns) = project_bound_columns(&self.relation, arguments, &operator)? else { return Ok(None); };
             Some((columns, scratch))
         } else { None };
         let arrow = ResultArrowSchema::new(logical, 0..logical.len(), &|_| false, memory)?;
@@ -604,7 +604,7 @@ fn projection_has_computation(mut relation: &Relation) -> bool {
 }
 
 fn project_bound_columns(
-    relation: &Relation, arguments: &OwnedBatch, memory: &Arc<MemoryBudget>,
+    relation: &Relation, arguments: &OwnedBatch, context: &QueryContext,
 ) -> Result<Option<Vec<crate::columnar::Column>>> {
     use crate::columnar::{Column, ColumnBatch};
 
@@ -612,7 +612,7 @@ fn project_bound_columns(
     // A shape the native evaluator doesn't take declines the projection; any error it raises is the query's.
     let bound_column = |expr: &Expr, schema: &Schema, input: &[Column]| -> Result<Option<Column>> {
         if let Some(column) = crate::columnar::projection::bound_column(expr, schema, input, &parameters.columns) { return Ok(Some(column)); }
-        crate::columnar::functions::bound_column(expr, schema, input, &parameters.columns, memory)
+        crate::columnar::functions::bound_column(expr, schema, input, &parameters.columns, context)
     };
     let mut layers = Vec::new();
     let mut relation = relation;
@@ -653,7 +653,8 @@ fn direct_parameter_type(ty: &LogicalType) -> bool {
         LogicalType::List { kind: ListKind::List | ListKind::FixedSizeList(_), element } => direct_parameter_type(element),
         LogicalType::Union(legs) => legs.iter().all(direct_parameter_type),
         LogicalType::Null | LogicalType::Scalar(ScalarType::Bool | ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64 |
-            ScalarType::F32 | ScalarType::F64 | ScalarType::Utf8 | ScalarType::Binary | ScalarType::FixedSizeBinary(_) | ScalarType::Uuid) => true,
+            ScalarType::F32 | ScalarType::F64 | ScalarType::Utf8 | ScalarType::Binary | ScalarType::FixedSizeBinary(_) | ScalarType::Uuid
+            | ScalarType::DateDay | ScalarType::Timestamp { unit: rtdb_types::TimeUnit::Microsecond, .. }) => true,
         _ => false,
     })
 }

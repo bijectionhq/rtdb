@@ -660,13 +660,13 @@ fn column_logical(column: &Column) -> Option<LogicalType> {
     }
 }
 
-/// The one-row column of `expr` over `columns`, reading its parameters from the one-row `arguments`, charged to
-/// `memory` for as long as it lives.
-pub(crate) fn bound_column(expr: &Expr, schema: &Schema, columns: &[Column], arguments: &[Column], memory: &Arc<MemoryBudget>) -> Result<Option<Column>> {
+/// The one-row column of `expr` over `columns` and the one-row `arguments`, with the query's session and memory budget.
+pub(crate) fn bound_column(expr: &Expr, schema: &Schema, columns: &[Column], arguments: &[Column], context: &crate::QueryContext) -> Result<Option<Column>> {
     if !bound_lowerable(expr) { return Ok(None); }
+    let memory = &context.memory;
     let parameter_types: Vec<Option<LogicalType>> = arguments.iter().map(column_logical).collect();
     let Some(projection) = Projection::bind_with_parameters(expr, schema, &parameter_types) else { return Ok(None) };
-    let evaluation = Evaluation::new(columns, 1, Parameters::Columns(arguments), memory, None);
+    let evaluation = Evaluation::new(columns, 1, Parameters::Columns(arguments), memory, Some(Session::of(context)));
     let Some(Column::Arrow { array, field, logical }) = projection.evaluated(&evaluation)? else { return Ok(None) };
     // A null result keeps the expression's declared type, as the query's result schema gives it.
     let (array, field, logical) = match (&logical, plain_scalar(&expr.data_type())) {
@@ -720,18 +720,24 @@ pub(crate) fn bound_lowerable(expr: &Expr) -> bool {
             | ScalarType::Timestamp { unit: TimeUnit::Microsecond, .. }));
         match expr {
             Expr::Parameter { .. } => true,
-            Expr::Column { .. } | Expr::Literal(_) => plain_leaf(&expr.data_type()),
+            Expr::Column { .. } | Expr::Literal(_) => {
+                let ty = expr.data_type();
+                plain_leaf(&ty) || matches!(plain_scalar(&ty), Some(ScalarType::DateDay | ScalarType::Timestamp { unit: TimeUnit::Microsecond, .. }))
+            }
             Expr::Binary { op: BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo | BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq
                 | BinaryOp::Gt | BinaryOp::GtEq | BinaryOp::And | BinaryOp::Or, left, right } => lower(left) && lower(right),
             Expr::Binary { op: BinaryOp::IsNotDistinctFrom | BinaryOp::IsDistinctFrom, left, right } =>
                 leaf_operand(left) && leaf_operand(right) && lower(left) && lower(right),
             Expr::Unary { op: UnaryOp::Not | UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::IsTrue | UnaryOp::Negate, expr } => lower(expr),
             Expr::Cast { expr, target: CastTarget::Fixed(_) } => lower(expr),
+            Expr::Cast { expr, target: CastTarget::Temporal(_) } =>
+                matches!(expr.as_ref(), Expr::Call { name, args, .. } if clock_call(name, args)),
             Expr::Case { branches, otherwise } => branches.iter().all(|(condition, value)| lower(condition) && lower(value)) && lower(otherwise),
             Expr::SimpleCase { operand, branches, otherwise } => simple_case_operand(operand, branches)
                 && lower(operand) && branches.iter().all(|(candidate, value)| lower(candidate) && lower(value)) && lower(otherwise),
             Expr::Coalesce(args) => !args.is_empty() && args.iter().all(lower),
             Expr::Call { name, args, .. } if name == "coalesce" => !args.is_empty() && args.iter().all(lower),
+            Expr::Call { name, args, .. } if clock_call(name, args) => true,
             Expr::Call { name, args, return_type } => match (Function::resolve(name), args.as_slice()) {
                 (Some(Function::Upper | Function::Lower), [arg]) => {
                     matches!(arg, Expr::Column { .. } | Expr::Parameter { .. } | Expr::Literal(_)) && lower(arg)
