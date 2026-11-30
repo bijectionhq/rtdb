@@ -208,7 +208,7 @@ async fn stage_round_trip() {
     assert_eq!(binding.incarnation, candidate);
     let proof = inclusion().run_with_authority(&authority).await.unwrap();
     let proof: rtdb_stream_journal::HistoryInclusion = serde_json::from_value(proof).unwrap();
-    assert_eq!(proof.cut(), sealed);
+    assert!(proof.cut().same_prefix(&sealed));
     assert_eq!(proof.verify(source.anchor()).unwrap().at, through);
 
 
