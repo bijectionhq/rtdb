@@ -277,7 +277,7 @@ impl TrieCollection {
     pub fn eligible_search_tombstones(&self, table: &TableRef) -> impl Iterator<Item = &rtdb_format::log::proto::RetiredSearchRun> {
         self.current.trie_catalog().retired_search_runs(table).filter(move |retired| {
             if !retired.abandoned() || !retired.released() { return false; }
-            let Some(settled_at) = retired.settled_at_replica_msg_id else { return true; };
+            let Some(settled_at) = retired.settled_at_replica_msg_id else { return false; };
             let Some(id) = retired.run.as_ref().and_then(|run| run.identity().ok()) else { return false; };
             self.current.trie_catalog().search_tombstone_settled_at(table, &id) == Some(settled_at)
         })

@@ -476,19 +476,18 @@ impl TrieCollector {
         for retired in collection.eligible_search_tombstones(&entry.table) {
             if cancellation.is_cancelled() { return Err(crate::closed()); }
             let Some(run) = retired.run.as_ref().filter(|run| run.allocation.is_some()) else { continue; };
-            if let Some(settled_at) = retired.settled_at_replica_msg_id {
-                let Some((block, checkpoint)) = *oldest_checkpoint.get_or_try_init(|| self.oldest_search_checkpoint(latest, cut)).await?
-                    else { continue; };
-                if checkpoint.through.0 <= settled_at { continue; }
-                if let Some(local) = local && recovery_gate.is_none() {
-                    let Some(gate) = local.try_lock_recovery_deletion().await? else { break; };
-                    recovery_gate = Some(gate);
-                }
-                let first_in_journal = ReplicaPosition::from_epoch_offset(checkpoint.replica_epoch, 0)?;
-                let floor = CatalogCut { through: ReplicaPosition(settled_at + 1).max(first_in_journal), ..checkpoint };
-                let key = ObjectKey::new(run.object_key(&entry.slug)?)?;
-                if !self.store.permits_search_tombstone_prune(&key, run.publication.as_ref(), block, floor).await? { continue; }
+            let Some(settled_at) = retired.settled_at_replica_msg_id else { continue; };
+            let Some((block, checkpoint)) = *oldest_checkpoint.get_or_try_init(|| self.oldest_search_checkpoint(latest, cut)).await?
+                else { continue; };
+            if checkpoint.through.0 <= settled_at { continue; }
+            if let Some(local) = local && recovery_gate.is_none() {
+                let Some(gate) = local.try_lock_recovery_deletion().await? else { break; };
+                recovery_gate = Some(gate);
             }
+            let first_in_journal = ReplicaPosition::from_epoch_offset(checkpoint.replica_epoch, 0)?;
+            let floor = CatalogCut { through: ReplicaPosition(settled_at + 1).max(first_in_journal), ..checkpoint };
+            let key = ObjectKey::new(run.object_key(&entry.slug)?)?;
+            if !self.store.permits_search_tombstone_prune(&key, run.publication.as_ref(), block, floor).await? { continue; }
             let intent = ObjectKey::new(run.pending_key(&entry.slug)?)?;
             match self.store.head_fresh(&intent).await {
                 Err(rtdb_storage::Error::MissingObject(_)) => (),
@@ -497,7 +496,7 @@ impl TrieCollector {
             }
             let trie_key = TrieKey::l0(BlockIndex(run.blocks[0]))?.to_string();
             let record = SearchRunChange { run: Some(run.clone()), retire_only: Some(true),
-                prune_settled_at: retired.settled_at_replica_msg_id, ..Default::default() }.to_artefact()?;
+                prune_settled_at: Some(settled_at), ..Default::default() }.to_artefact()?;
             entries.push(ArtefactEntry { trie_key: Some(trie_key), record: Some(record) });
             if entries.len() >= self.config.chunk_size { break; }
         }

@@ -24,6 +24,14 @@ impl SearchManifest {
         for retired in retired {
             let run = retired.run.as_ref().ok_or_else(|| invalid("Retired search object has no receipt"))?;
             run.validate()?;
+            if retired.superseded_at.is_none() {
+                return Err(invalid("Retired search object has no recorded supersession time"));
+            }
+            match retired.settled_at_replica_msg_id {
+                Some(position) if position >= 0 && retired.abandoned() && retired.released() => (),
+                None if !retired.released() => (),
+                _ => return Err(invalid("Released search abandonment requires its settlement position")),
+            }
             let id = run.identity()?;
             if manifest.active.contains_key(&id) || manifest.retired.insert(id, retired.clone()).is_some() {
                 return Err(invalid("Checkpoint repeats a retired search object"));
@@ -53,7 +61,10 @@ impl SearchManifest {
 
     /// A recorded root that no longer matches its generation is retired at `loaded_at`, so the collector still
     /// releases its pages; the next table block records that time.
-    pub fn load_term_directories(&mut self, roots: &[TermDirectoryRoot], retired: &[RetiredTermDirectory], loaded_at: Timestamp) {
+    pub fn load_term_directories(&mut self, roots: &[TermDirectoryRoot], retired: &[RetiredTermDirectory], loaded_at: Timestamp) -> Result<()> {
+        if retired.iter().any(|root| root.superseded_at.is_none()) {
+            return Err(invalid("Retired term directory has no recorded supersession time"));
+        }
         self.retired_term_directories = retired.iter()
             .filter(|retired| retired.root.as_ref().is_some_and(|root| root.page_root().is_ok_and(|pages| pages.is_some())))
             .cloned().collect();
@@ -69,6 +80,7 @@ impl SearchManifest {
                 self.retire_term_directory(root.clone(), loaded_at);
             }
         }
+        Ok(())
     }
 
     /// Records a replaced root whose pages the collector must release; a root without pages needs no record.
@@ -111,9 +123,9 @@ impl SearchManifest {
                 self.retired.remove(&id);
             }
         } else if retired.abandoned() {
-            retired.released = Some(true);
-            if retired.settled_at_replica_msg_id.is_none() {
-                retired.settled_at_replica_msg_id = position.map(|position| position.0);
+            if !retired.released() && let Some(position) = position.filter(|position| position.0 >= 0) {
+                retired.released = Some(true);
+                retired.settled_at_replica_msg_id = Some(position.0);
             }
         } else {
             self.retired.remove(&id);
@@ -293,7 +305,7 @@ mod tests {
         assert_eq!(before_merge.term_directory("searchf16", 20), Some(&empty_root(2)));
         let retired: Vec<_> = search.retired().cloned().collect();
         let mut reopened = SearchManifest::load(&[merged], &retired).unwrap();
-        reopened.load_term_directories(&[empty_root(1)], &[], Timestamp(5));
+        reopened.load_term_directories(&[empty_root(1)], &[], Timestamp(5)).unwrap();
         assert_eq!(reopened.term_directory("searchf16", 20), Some(&empty_root(1)));
         assert!(reopened.publish(SearchRunChange { run: Some(run(4, &[2])), ..Default::default() }, Timestamp(5)));
         assert!(reopened.term_directory("searchf16", 20).is_none());
@@ -317,13 +329,15 @@ mod tests {
         assert_eq!(retired, [RetiredTermDirectory { root: Some(paged(7, 1)), superseded_at: Some(20) }]);
 
         let mut reopened = SearchManifest::load(&search.active().cloned().collect::<Vec<_>>(), &[]).unwrap();
-        reopened.load_term_directories(&[paged(8, 2)], &retired, Timestamp(30));
+        let missing_time = RetiredTermDirectory { superseded_at: None, ..retired[0].clone() };
+        assert!(reopened.load_term_directories(&[paged(8, 2)], &[missing_time], Timestamp(30)).is_err());
+        reopened.load_term_directories(&[paged(8, 2)], &retired, Timestamp(30)).unwrap();
         assert_eq!(reopened.retired_term_directories().cloned().collect::<Vec<_>>(), retired);
         reopened.forget_term_directory(&retired[0]);
         assert_eq!(reopened.retired_term_directories().count(), 0);
 
         let mut stale = SearchManifest::load(&[a], &[]).unwrap();
-        stale.load_term_directories(&[paged(8, 2)], &[], Timestamp(30));
+        stale.load_term_directories(&[paged(8, 2)], &[], Timestamp(30)).unwrap();
         assert!(stale.term_directory("searchf16", 20).is_none());
         assert_eq!(stale.retired_term_directories().cloned().collect::<Vec<_>>(),
             [RetiredTermDirectory { root: Some(paged(8, 2)), superseded_at: Some(30) }]);
@@ -366,6 +380,8 @@ mod tests {
         let mut manifest = SearchManifest::default();
         assert!(manifest.publish(abandon.clone(), Timestamp(42)));
         assert!(!manifest.publish(change.clone(), Timestamp(43)));
+        manifest.forget(&orphan, None, None);
+        assert!(!manifest.retired().next().unwrap().released());
         manifest.forget(&orphan, None, Some(ReplicaPosition(5)));
         manifest.forget(&orphan, None, Some(ReplicaPosition(6)));
         let retired = manifest.retired().cloned().collect::<Vec<_>>();
@@ -378,12 +394,8 @@ mod tests {
         reopened.forget(&orphan, Some(5), Some(ReplicaPosition(8)));
         assert_eq!(reopened.retired().count(), 0);
 
-        let legacy = RetiredSearchRun { settled_at_replica_msg_id: None, ..retired[0].clone() };
-        let mut reopened = SearchManifest::load(&[], &[legacy]).unwrap();
-        reopened.forget(&orphan, Some(5), Some(ReplicaPosition(8)));
-        assert_eq!(reopened.retired().count(), 1);
-        reopened.forget(&orphan, None, Some(ReplicaPosition(9)));
-        assert_eq!(reopened.retired().next().unwrap().settled_at_replica_msg_id, Some(9));
+        let missing_position = RetiredSearchRun { settled_at_replica_msg_id: None, ..retired[0].clone() };
+        assert!(SearchManifest::load(&[], &[missing_position]).is_err());
 
         let mut published = SearchManifest::default();
         assert!(published.publish(change, Timestamp(41)));

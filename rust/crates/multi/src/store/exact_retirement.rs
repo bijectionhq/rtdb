@@ -46,7 +46,7 @@ impl ReleaseWitness {
     }
 
     fn permits(&self, owner: &DeploymentRecord, store: &str) -> bool {
-        permits_release(owner, store, &self.record) && recovery_covers_release(owner, &self.record)
+        permits_release(owner, store, &self.record, true) && recovery_covers_release(owner, &self.record)
             && super::oversized_payload_collectable(owner, &self.record.key, rtdb_directory::now_ms())
     }
 }
@@ -98,6 +98,7 @@ pub(super) async fn withdraw_inherited_release(
                     .filter(|current| current.storage_prefix() == candidate.storage_prefix()
                         && current.lineage == candidate.lineage && current.org == candidate.org && can_reap(current))
                     else { return Ok(false); };
+                if !permits_release(&current, &root, &witness.record, true) { return Ok(false); }
                 let Some((sequence, still_selected)) = Base::load_snapshot(bucket, &root).await? else { return Ok(false); };
                 if still_selected.objects.get(name) != Some(source_root) || still_selected.publications.get(name) != Some(original) {
                     return Ok(false);

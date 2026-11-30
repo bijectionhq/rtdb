@@ -1479,10 +1479,10 @@ fn is_collected_trie_file(key: &str) -> bool {
         || rtdb_format::term_directory::page_digest(key).is_some()
 }
 
-fn permits_release(record: &DeploymentRecord, store: &str, release: &GarbageRecord) -> bool {
+fn permits_release(record: &DeploymentRecord, store: &str, release: &GarbageRecord, coordinated: bool) -> bool {
     if release.key.starts_with("oversized/") { return false; }
     let Some(required) = &release.trie_floor else {
-        return record.storage_namespaces.is_none() || !is_collected_trie_file(&release.key);
+        return !coordinated || !is_collected_trie_file(&release.key);
     };
     let cut = required.cut;
     let Ok(root) = StorageRoot::new(cut.storage_version, cut.storage_epoch) else { return false; };
@@ -1820,7 +1820,8 @@ async fn reap_path_releases(bucket: &dyn ObjectStore, record: &DeploymentRecord,
                 StoredRelease::Path(record) => record,
             };
             if ordered_index_storage::page_generation(&released.key).is_some()
-                || !permits_release(record, &store, &released) || !recovery_covers_release(record, &released)
+                || !permits_release(record, &store, &released, local.is_none() || record.storage_namespaces.is_some())
+                || !recovery_covers_release(record, &released)
                 || !oversized_payload_collectable(record, &released.key, now_ms)
                 || released.released_at_ms > threshold || checkpoint_metadata_block(&released.key)
                 .is_some_and(|block| !checkpoint_metadata_collectable(block, published, oldest))
@@ -2987,6 +2988,19 @@ mod tests {
         assert_eq!(reap_as_of(bucket.as_ref(), &record, 1, Duration::ZERO, &refs).await.unwrap().erased, 0);
         assert_eq!(store.get(&payload).await.unwrap(), Bytes::from_static(b"retained replica payload"));
         assert!(store.list(Some(&key("oversized"))).await.unwrap().iter().any(|object| object.key == payload));
+    }
+
+    #[test]
+    fn hosted_catalog_release_requires_a_floor_even_without_storage_namespaces() {
+        let owner = DeploymentRecord::new("shop", "acme", vec![], 0);
+        let release = GarbageRecord {
+            key: "tables/orders/data/l01-rc-b00.arrow".into(),
+            released_at_ms: 0,
+            trie_floor: None,
+        };
+        assert!(is_collected_trie_file(&release.key));
+        assert!(!permits_release(&owner, "store", &release, true));
+        assert!(permits_release(&owner, "store", &release, false));
     }
 
     #[tokio::test]

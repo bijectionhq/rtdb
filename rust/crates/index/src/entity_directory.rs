@@ -11,21 +11,21 @@ pub(crate) struct DirectoryManifest {
 }
 
 impl DirectoryManifest {
-    /// A retired root recorded before roots carried their supersession time counts as superseded at `loaded_at`;
-    /// the next table block records that time, so the wait is not restarted by later loads.
     pub fn load(
         active: Option<EntityDirectoryRoot>,
-        mut retired: Vec<EntityDirectoryRoot>,
-        loaded_at: Timestamp,
+        retired: Vec<EntityDirectoryRoot>,
     ) -> Result<Self> {
         if let Some(root) = &active {
             root.reference()?;
         }
-        for root in &mut retired {
-            root.superseded_at.get_or_insert(loaded_at.0);
-        }
         for root in &retired {
             root.reference()?;
+            if root.superseded_at.is_none() {
+                return Err(Anomaly::fault(
+                    "rtdb.index/entity-directory",
+                    "Retired directory has no recorded supersession time",
+                ));
+            }
             if active
                 .as_ref()
                 .is_none_or(|active| active.through_block() <= root.through_block())
@@ -240,7 +240,7 @@ mod tests {
     }
 
     #[test]
-    fn a_replaced_root_records_when_it_was_superseded_and_a_legacy_one_takes_its_load_time() {
+    fn a_replaced_root_requires_its_recorded_supersession_time_on_recovery() {
         let key = |block| TrieKey::l0(BlockIndex(block)).unwrap();
         let receipt = |block: i64| EntityDirectoryRoot {
             root: Some(RootRef { digest: PageDigest([block as u8 + 1; 32]), length: 512, height: 0, summary: Vec::new() }.encode()),
@@ -252,7 +252,8 @@ mod tests {
         manifest.install(&key(1), EntityDirectoryChange { root: Some(receipt(1)), replaces_root: receipt(0).root }, Timestamp(9));
         assert_eq!(manifest.retired().map(|root| root.superseded_at).collect::<Vec<_>>(), [Some(9)]);
 
-        let legacy = DirectoryManifest::load(Some(receipt(2)), vec![receipt(1), manifest.retired().next().unwrap().clone()], Timestamp(40)).unwrap();
-        assert_eq!(legacy.retired().map(|root| root.superseded_at).collect::<Vec<_>>(), [Some(40), Some(9)]);
+        assert!(DirectoryManifest::load(Some(receipt(2)), vec![receipt(1)]).is_err());
+        let reopened = DirectoryManifest::load(Some(receipt(2)), manifest.retired().cloned().collect()).unwrap();
+        assert_eq!(reopened.retired().map(|root| root.superseded_at).collect::<Vec<_>>(), [Some(9)]);
     }
 }

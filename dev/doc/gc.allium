@@ -353,6 +353,7 @@ rule GarbageCollectTries {
     -- Hosted release binds the provider publication to a catalog floor before acknowledgement.
     -- Entity- and term-directory collection marks all pages reachable from the current roots, retained checkpoints, and retired roots superseded after the garbage-as-of horizon; a captured reader marks nothing.
     -- A retired root superseded at or before the horizon releases its unmarked pages, and the collector then publishes its removal from the catalog.
+    -- A recorded retired directory carries its supersession time from the writer's ordered replacement.
     -- Hosted fork and archive holds continue to protect the pages in their checkpoint closures.
     -- A replay checkpoint holds every page reached by each active entity directory.
     -- A replaced term directory with pages is retired in the table block with its supersession time; a recorded root that no longer matches its generation at load is retired at the load time.
@@ -454,7 +455,6 @@ rule DeleteAndCommitChunkRule {
     -- The collector releases the gate before waiting for ordered application.
     -- Directory-page collection precedes search tombstone pruning within a table's sweep.
     -- Hosted collection checks the catalog admission floor, authenticated recovery coverage, and fork and archive holds before pruning.
-    -- A released abandonment from an older checkpoint format gains a settlement position through a repeated ordered release once its staging intent is absent.
     -- Replay checkpoint copies and archives include every authenticated page reached by the recorded term directory roots.
     -- A serving receipt over a complete semantic entity directory omits the covered obsolete L0 pairs, logical posting runs, and term directory pages.
     -- The lane rebuilds the search files from the entity directory and the surviving primary payloads.

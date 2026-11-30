@@ -344,9 +344,9 @@ impl TrieCatalog {
             .with_retired_term_directories(self.retired_term_directories(table).cloned().collect())
     }
 
-    fn load_term_directories(state: &mut TableTries, block: &TableBlock, as_of: Timestamp) {
+    fn load_term_directories(state: &mut TableTries, block: &TableBlock, as_of: Timestamp) -> Result<()> {
         let wire = block.as_proto();
-        std::sync::Arc::make_mut(&mut state.search).load_term_directories(&wire.term_directories, &wire.retired_term_directories, as_of);
+        std::sync::Arc::make_mut(&mut state.search).load_term_directories(&wire.term_directories, &wire.retired_term_directories, as_of)
     }
 
     pub fn accepts_search_run(&self, table: &TableRef, record: &log_pb::ArtefactRecord) -> bool {
@@ -581,10 +581,10 @@ impl TrieCatalog {
                 return Err(invalid("Search history receipt belongs to another table"));
             }
             state.directory = std::sync::Arc::new(crate::entity_directory::DirectoryManifest::load(
-                wire.entity_directory.clone(), wire.retired_entity_directories.clone(), as_of)?);
+                wire.entity_directory.clone(), wire.retired_entity_directories.clone())?);
             state.search = std::sync::Arc::new(crate::search_manifest::SearchManifest::load(&wire.search_runs, &wire.retired_search_runs)?);
             state.retired = wire.retired_as_of_micros.map(Timestamp);
-            Self::load_term_directories(&mut state, &blocks[&table], as_of);
+            Self::load_term_directories(&mut state, &blocks[&table], as_of)?;
             for partition in partitions {
                 let shard = decode_shard(&partition)?;
                 let mut value = ShardValue::default();
