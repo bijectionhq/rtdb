@@ -661,7 +661,7 @@ contract Directory {
         -- Maintenance claims the exact directory placement that was probed and obtains its writer role for the observed application incarnation.
 
     @invariant ApplicationRetirementDiscoveryIsBounded
-        -- A hosted disposal request marks its exact directory installation for discovery before scheduling retirement in the activation journal.
+        -- The authenticated gateway disposal request marks its exact directory installation for discovery before scheduling retirement in the activation journal.
         -- Each retirement pass takes a bounded batch of due requests in the reaper's storage namespace.
         -- A missed request becomes due again until disposal is settled.
         -- A discovered request requires the matching signed retirement to begin disposal.
@@ -3118,7 +3118,7 @@ rule JournalReferenceRequiresCurrentEligibility {
 }
 
 rule JournalCopyLeavesCustodyOnlyByRelease {
-    -- `rtdb-multi release-journal-copy` releases one copy, and the controller's journal balance pass releases copies on draining journals that deployments have moved off.
+    -- `rtdb-multi release-journal-copy` releases one copy from retained Classic custody.
     -- The release retires the deployment's stream on the journal at the current writer epoch, so the copy holds no payload a later disposal or erasure would have to reach.
     -- It then drops every endpoint naming the journal from replica_journals, appending the release certificate in the same conditional write.
     -- A release that loses that write reads the record again and repeats every check.

@@ -52,8 +52,6 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi pin-engine --directory DIR --name NAME (--version VERSION | --clear)\n\
        rtdb-multi read-width --directory DIR --name NAME --width N\n\
        rtdb-multi unquarantine --directory DIR --name NAME\n\
-       rtdb-multi delete --directory DIR --storage-root PATH --keys PATH (--name NAME | --id UUID)\n\
-       rtdb-multi schedule-disposal --directory DIR --id UUID\n\
        rtdb-multi disposal --directory DIR --id UUID\n\
        rtdb-multi schedule-recovery-disposal --directory DIR --id UUID\n\
        rtdb-multi recovery-disposal --directory DIR --id UUID\n\
@@ -689,21 +687,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let directory = directory(arguments.required("directory")?).await?;
             admin::unquarantine(directory.as_ref(), arguments.required("name")?).await.map(|_| ())
         }
-        "delete" => {
-            let directory = directory(arguments.required("directory")?).await?;
-            let storage = CellStorage::parse(arguments.required("storage-root")?)?;
-            let keys = key_service(arguments.required("keys")?).await?;
-            let deletion = match (arguments.optional("name"), arguments.optional("id")) {
-                (Some(name), None) => serde_json::to_value(admin::delete_deployment(directory.as_ref(), &storage, keys.as_ref(), name, 4 << 20).await?),
-                (None, Some(_)) => {
-                    let id = installation_id(&arguments)?;
-                    serde_json::to_value(admin::delete_installation(directory.as_ref(), &storage, keys.as_ref(), &id.to_string(), 4 << 20).await?)
-                }
-                _ => return Err(usage("delete requires exactly one of --name or --id".into())),
-            }.expect("a deletion receipt serializes");
-            println!("{}", serde_json::to_string_pretty(&deletion).expect("a record serializes"));
-            Ok(())
-        }
         "deletion-key" => {
             println!("{}", key_service(arguments.required("keys")?).await?.deletion_verification_key().await?);
             Ok(())
@@ -720,18 +703,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let id = installation_id(&arguments)?;
             let receipt = directory.deployment(&id.to_string()).await?.and_then(|record| record.disposal);
             println!("{}", serde_json::to_string_pretty(&receipt).expect("a receipt serializes"));
-            Ok(())
-        }
-        "schedule-disposal" => {
-            let directory = directory(arguments.required("directory")?).await?;
-            let id = installation_id(&arguments)?;
-            let scheduled = admin::begin_disposal(directory.as_ref(), &id.to_string()).await?;
-            println!("{}", serde_json::json!({
-                "deployment": scheduled.id,
-                "incarnation": scheduled.incarnation,
-                "epoch": scheduled.epoch,
-                "lifecycle": scheduled.lifecycle,
-            }));
             Ok(())
         }
         "schedule-recovery-disposal" => {

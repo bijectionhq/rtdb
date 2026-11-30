@@ -900,7 +900,7 @@ The reaper advances a matching frozen recovery, acquires exact object custody an
 A restart resumes the durable operation, including publication when the control journal already records the installation.
 The operator declares loss before freezing the recovery.
 
-A gateway with a disposal token accepts authenticated `schedule_disposal` and `inspect_disposal` for its original native installation and provider namespaces.
+Use the gateway's authenticated `schedule_disposal` and `inspect_disposal` operations with its disposal token for the exact native installation and provider namespaces.
 Disposal requires the original activation binding without recovery custody.
 The activation authority durably closes serving grants and rejects recovery of the fenced installation.
 The directory retains the recorded holder until it closes its I/O region and parks.

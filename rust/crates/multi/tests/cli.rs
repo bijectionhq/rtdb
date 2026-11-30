@@ -60,6 +60,17 @@ fn classic_cell_provisioning_and_keeper_commands_are_retired() {
 }
 
 #[test]
+fn classic_disposal_commands_are_retired() {
+    let binary = env!("CARGO_BIN_EXE_rtdb-multi");
+    for command in ["delete", "schedule-disposal"] {
+        let output = Command::new(binary).arg(command).output().unwrap();
+        assert!(!output.status.success());
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains(&format!("Unknown command {command}")), "{stderr}");
+    }
+}
+
+#[test]
 fn application_reaper_refuses_a_classic_recovery_listener() {
     let output = Command::new(env!("CARGO_BIN_EXE_rtdb-multi"))
         .args(["reaper", "--recovery-listen", "127.0.0.1:0"])
