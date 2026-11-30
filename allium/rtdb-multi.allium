@@ -195,6 +195,7 @@ contract HostedMulti {
         -- Historical delivery, archival custody and reclamation recover the retained prefix when they use it.
         -- Replay verifies the selected manifest and applies the retained suffix in order.
         -- An active hold prevents trim from crossing its protected position.
+        -- A settled replay can forget expired journal holds below the certified physical floor.
         -- Append admission charges the full group against the retained record and byte budgets.
         -- The record budget counts every position still retained by the journal, including positions below a clean replay base.
         -- Settlement, checkpoint publication and writer lease establishment each have reserved journal space.
@@ -316,7 +317,7 @@ rule MaintainParkedApplication {
         ClaimExactParkedMaintenance(installation)
         PublishCheckpointUnderWriterLease(installation)
         ReleaseMaintenanceWriter(installation)
-        SettleExactDirectoryWork(installation)
+        SettleExactDirectoryWorkWhenReplayBoundIsMet(installation)
 }
 
 rule PublishCheckpoint {

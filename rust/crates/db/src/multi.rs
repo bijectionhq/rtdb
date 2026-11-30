@@ -863,13 +863,29 @@ impl MultiDatabase {
         next(state.head).ok().map(|head| head.0)
     }
 
-    /// Whether this residence applied an ordered writer release below both checkpoint thresholds.
-    pub fn released_journal_within_checkpoint_bounds(&self, limit: u64) -> bool {
+    /// A parked residence can skip a maintenance wake when its next replay is bounded.
+    pub async fn released_journal_within_checkpoint_bounds(&self, limit: u64) -> bool {
         let Some(state) = self.committed.as_ref() else { return false; };
         if state.released != Some(state.epoch) { return false; }
-        state.retained_records() < limit && self.stream.stream_quota_bytes.is_none_or(|quota| {
-            state.retained_bytes().is_some_and(|bytes| bytes < quota.div_ceil(2))
-        })
+        let fits = |records, bytes: Option<u64>| records < limit && self.stream.stream_quota_bytes.is_none_or(|quota| {
+            bytes.is_some_and(|bytes| bytes < quota.div_ceil(2))
+        });
+        if fits(state.retained_records(), state.retained_bytes()) {
+            return true;
+        }
+        let Ok(Some(prefix)) = self.stream.retained_prefix().await else { return false; };
+        let Some(mark) = prefix.replay else { return false; };
+        if prefix.head != state.head || prefix.floor != state.journal_floor
+            || !state.checkpoint_at(mark.at).is_ok_and(|base| {
+                base.checkpoint.through == mark.through.0
+                    && base.checkpoint.key_generation == state.generation
+                    && !base.checkpoint.restore
+            })
+            || !self.trim_refusal(mark.through).is_ok_and(|refusal| refusal.is_some())
+        {
+            return false;
+        }
+        state.replay_charge_after(mark.through).is_some_and(|(records, bytes)| fits(records, Some(bytes)))
     }
 
     fn checkpoint_due(&self, limit: u64) -> bool {

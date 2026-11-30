@@ -535,6 +535,9 @@ impl Committed {
                 state.tail = Some(Sha256::digest(&bytes).into());
             }
             if state.head == end {
+                if page.head == end {
+                    state.holds.discard_trimmed(state.journal_floor);
+                }
                 return Ok(state);
             }
             let following = match next(state.head) {
@@ -559,6 +562,14 @@ impl Committed {
 
     pub(crate) fn retained_bytes(&self) -> Option<u64> {
         self.retained_bytes_complete.then_some(self.retained_bytes)
+    }
+
+    pub(crate) fn replay_charge_after(&self, through: Lsn) -> Option<(u64, u64)> {
+        let start = through.0.checked_add(1)?.checked_sub(self.floor.0)?;
+        let records = self.head.0.checked_sub(through.0)?;
+        let start = usize::try_from(start).ok()?;
+        let charges = self.record_charges.iter().skip(start);
+        Some((records, charges.sum()))
     }
 
     pub(crate) fn retained_records(&self) -> u64 {
@@ -1346,6 +1357,7 @@ impl Committed {
         }
         self.floor = floor;
         self.journal_floor = floor;
+        self.holds.discard_trimmed(floor);
         self.base = Some(base);
         self.checkpointed_store_history_floor = store_history_floor;
         if !self.records.iter().any(|record| matches!(record, Record::Lease { .. })) {

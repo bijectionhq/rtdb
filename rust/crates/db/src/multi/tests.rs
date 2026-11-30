@@ -4151,8 +4151,10 @@ async fn a_trim_at_or_past_an_active_hold_is_refused_until_it_is_released_or_exp
     cluster.at(46);
     writer.checkpoint(Vec::new()).await.unwrap();
     assert!(writer.retained_floor().unwrap() > from);
-    // An expired hold stays tracked until its Unhold.
-    writer.unhold_journal([2; 16]).await.unwrap();
+    assert!(!writer.release_journal_hold([2; 16]).await.unwrap());
+    let mut follower = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
+    follower.fresh_index().await.unwrap();
+    assert!(follower.journal_holds().is_empty());
 }
 
 #[tokio::test]
@@ -4228,6 +4230,11 @@ async fn cold_residences_replay_a_later_checkpoint_while_holds_preserve_the_old_
     follower.assign_follower(&owner).await.unwrap();
     assert_eq!(follower.state().floor, next(through).unwrap());
     assert_eq!(follower.retained_floor(), Some(Lsn(1)));
+    writer.shutdown_writer().await.unwrap();
+    let retained = writer.state().retained_records();
+    assert!(writer.released_journal_within_checkpoint_bounds(retained).await);
+    assert!(!writer.released_journal_within_checkpoint_bounds(1).await);
+
     assert_eq!(follower.journal_holds(), vec![[7; 16]]);
     assert_eq!(follower.follower_view(&owner).unwrap().0.head().basis, later);
 

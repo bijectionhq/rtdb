@@ -67,6 +67,10 @@ impl Holds {
         self.0.contains_key(&id)
     }
 
+    pub(crate) fn discard_trimmed(&mut self, floor: Lsn) {
+        self.0.retain(|_, hold| hold.from >= floor.0 || hold.until.is_none());
+    }
+
     pub(crate) fn checkpoint(&self) -> Vec<Hold> {
         self.0.values().copied().collect()
     }
