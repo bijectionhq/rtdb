@@ -240,18 +240,19 @@ sealed class VariableWidthVector : MonoVector() {
 
         val validityBuf = buffers.removeFirstOrNull() ?: error("missing validity buffer")
         validityBuffer?.loadBuffer(validityBuf, valueCount)
-        offsetBuffer.loadBuffer(buffers.removeFirstOrNull() ?: error("missing offset buffer"))
+        lastOffset = offsetBuffer.loadOffsets(buffers.removeFirstOrNull() ?: error("missing offset buffer"), valueCount)
         dataBuffer.loadBuffer(buffers.removeFirstOrNull() ?: error("missing data buffer"))
+        dataBuffer.writerIndex = lastOffset.toLong()
     }
 
     override fun loadFromArrow(vec: ValueVector) {
         require(vec is BaseVariableWidthVector)
 
-        validityBuffer?.loadBuffer(vec.validityBuffer, vec.valueCount)
-        offsetBuffer.loadBuffer(vec.offsetBuffer)
-        dataBuffer.loadBuffer(vec.dataBuffer)
-
         valueCount = vec.valueCount
+        validityBuffer?.loadBuffer(vec.validityBuffer, valueCount)
+        lastOffset = offsetBuffer.loadOffsets(vec.offsetBuffer, valueCount)
+        dataBuffer.loadBuffer(vec.dataBuffer)
+        dataBuffer.writerIndex = lastOffset.toLong()
     }
 
     override fun clear() {

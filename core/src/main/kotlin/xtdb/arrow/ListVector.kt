@@ -221,7 +221,7 @@ class ListVector private constructor(
 
         val validityBuf = buffers.removeFirstOrNull() ?: error("missing validity buffer")
         validityBuffer?.loadBuffer(validityBuf, valueCount)
-        offsetBuffer.loadBuffer(buffers.removeFirstOrNull() ?: error("missing offset buffer"))
+        lastOffset = offsetBuffer.loadOffsets(buffers.removeFirstOrNull() ?: error("missing offset buffer"), valueCount)
 
         elVector.loadPage(nodes, buffers)
     }
@@ -229,11 +229,10 @@ class ListVector private constructor(
     override fun loadFromArrow(vec: ValueVector) {
         require(vec is ArrowListVector)
 
-        validityBuffer?.loadBuffer(vec.validityBuffer, vec.valueCount)
-        offsetBuffer.loadBuffer(vec.offsetBuffer)
-        elVector.loadFromArrow(vec.dataVector)
-
         valueCount = vec.valueCount
+        validityBuffer?.loadBuffer(vec.validityBuffer, valueCount)
+        lastOffset = offsetBuffer.loadOffsets(vec.offsetBuffer, valueCount)
+        elVector.loadFromArrow(vec.dataVector)
     }
 
     override fun openSlice(al: BufferAllocator) =
