@@ -1356,36 +1356,6 @@ pub(in crate::multi) mod testing {
 
     use super::*;
 
-    #[cfg(feature = "backup-object-holds")]
-    pub(in crate::multi) async fn record_hosted_installation(
-        authority: &ActivationAuthority,
-        proof: Attestation,
-        manifest: [u8; 32],
-        attestor: [u8; 32],
-        journal_binding: PathBuf,
-    ) -> Result<Value> {
-        let (intent, _) = proof.held_key()?;
-        let cell = intent.cell.ok_or_else(super::super::configuration)?;
-        let database = intent.database.clone();
-        let operation = recovery::Operation { predecessor: intent.expected, operation_id: intent.operation_id };
-        let request = Request {
-            database,
-            action: Action::Recovery {
-                operation,
-                action: RecoveryAction::RecordInstall {
-                    installation: Some(RemoteInstallation { cell, manifest_sha256: manifest, attestation: proof }),
-                },
-            },
-        };
-        let attestors = Attestors::from([(cell, attestor)]);
-        let journals = JournalReaders::from([(cell, JournalReader {
-            journal_binding,
-            require_object_custody: true,
-            object_namespace: None,
-        })]);
-        broker::call_test_peer(authority, &attestors, &journals, &request).await
-    }
-
     pub(in crate::multi) struct Installation {
         request: Request,
         attestors: Attestors,
