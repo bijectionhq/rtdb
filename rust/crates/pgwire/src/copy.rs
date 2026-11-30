@@ -536,7 +536,18 @@ fn message_allocation(
     let batch = message.header_as_record_batch().or_else(|| message.header_as_dictionary_batch().and_then(|dictionary| dictionary.data()));
     let mut bound = add(length.checked_mul(64).ok_or_else(|| protocol("IPC metadata allocation overflow"))?, usize::try_from(body_length).map_err(io_error)?.checked_mul(4).ok_or_else(|| protocol("IPC body allocation overflow"))?)?;
     if let Some(batch) = batch {
-        if let Some(nodes) = batch.nodes() { for node in nodes { let rows = usize::try_from(node.length()).map_err(io_error)?; bound = add(bound, rows.checked_add(1).and_then(|n| n.checked_mul(4096)).ok_or_else(|| protocol("IPC node allocation overflow"))?)?; } }
+        if !dictionary && batch.compression().is_none()
+            && let Ok(descriptors) = rtdb_format::ipc::record_batch_descriptor_bound(batch)
+        {
+            bound = add(bound, descriptors)?;
+        } else if let Some(nodes) = batch.nodes() {
+            for node in nodes {
+                let rows = usize::try_from(node.length()).map_err(io_error)?;
+                let descriptors = rows.checked_add(1).and_then(|n| n.checked_mul(4096))
+                    .ok_or_else(|| protocol("IPC node allocation overflow"))?;
+                bound = add(bound, descriptors)?;
+            }
+        }
         if let Some(buffers) = batch.buffers() { for buffer in buffers {
             let start = u64::try_from(buffer.offset()).map_err(io_error)?; let size = u64::try_from(buffer.length()).map_err(io_error)?;
             if start.checked_add(size).is_none_or(|end| end > body_length) { return Err(protocol("Arrow buffer exceeds IPC body")); }
@@ -635,6 +646,39 @@ mod tests {
                     else { rtdb_format::ipc::ArrowStream::from_reader(headers.replay(input), None).unwrap().next().unwrap().unwrap() };
                 assert_eq!(rtdb_columnar::read_value(page.schema().field(0), page.column(0).as_ref(), 0).unwrap(), value);
                 drop(page); drop(reservation); assert_eq!(memory.used_bytes(), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn copy_admits_uncompressed_arrow_records_by_buffer_size() {
+        use arrow_array::{ArrayRef, Int64Array};
+        use arrow_ipc::writer::{FileWriter, StreamWriter};
+
+        let values = Int64Array::from_iter((0..16_384).map(|row| (row % 7 != 0).then_some(i64::from(row))));
+        let batch = RecordBatch::try_from_iter([("value", Arc::new(values) as ArrayRef)]).unwrap();
+        let stream = {
+            let mut writer = StreamWriter::try_new(Vec::new(), batch.schema_ref()).unwrap();
+            writer.write(&batch).unwrap();
+            writer.into_inner().unwrap()
+        };
+        let file = {
+            let mut writer = FileWriter::try_new(Vec::new(), batch.schema_ref()).unwrap();
+            writer.write(&batch).unwrap();
+            writer.into_inner().unwrap()
+        };
+        for (format, bytes) in [(CopyFormat::ArrowStream, stream), (CopyFormat::ArrowFile, file)] {
+            for autocommit in [true, false] {
+                let memory = MemoryBudget::new(4 << 20);
+                let table = vec![Identifier { text: "docs".into(), quoted: false }];
+                let mut copy = CopyInput::new(table, Some(format), &memory, bytes.len() as u64, autocommit).unwrap();
+                append(&mut copy, &bytes).unwrap();
+                let mut input = copy.arrow_reader(&memory, autocommit).unwrap();
+
+                assert_eq!(input.batches.next().unwrap().unwrap(), batch);
+                assert!(input.batches.next().is_none());
+                drop(input);
+                assert_eq!(memory.used_bytes(), 0);
             }
         }
     }

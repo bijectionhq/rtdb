@@ -668,6 +668,7 @@
 --      Simple COPY reports ReadyForQuery after the error.
 --      Extended COPY reports ReadyForQuery at the next Sync.
 --      The connection completes Arrow framing and allocation preflight before submitting the first batch.
+--      Uncompressed Arrow record batches reserve field descriptors, validity scratch and message bytes during COPY preflight.
 --      COPY can retain the first admitted Arrow input frame and create a spool only when it needs disk storage.
 --      Autocommit can decode compatible record buffers from retained input or bounded immutable ranges of the completed spool.
 --      Compatible aligned Arrow file records retain that backing through legacy null-count repair.

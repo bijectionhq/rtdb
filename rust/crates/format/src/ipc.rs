@@ -1138,7 +1138,7 @@ impl<'a> StreamAdmission<'a> {
         }
         if let Some(batch) = stream_batch_header(message) {
             let workspace = codec_workspace(batch)?;
-            storage = record_field_bound(storage, batch, arrow_descriptors)?;
+            storage = allocation_add(storage, record_batch_descriptor_bound(batch)?)?;
             scratch = allocation_add(scratch, allocation_add(storage, workspace)?)?;
             visit_decoded_buffer_lengths(batch, body.len(), |start| compressed_buffer_length(body, start), |decoded| {
                 storage = allocation_add(storage, allocation_add(decoded, 512)?)?;
@@ -1531,6 +1531,12 @@ fn record_field_bound(mut bound: usize, batch: arrow_ipc::RecordBatch<'_>, field
         for node in nodes { bound = allocation_add(bound, field_bound(usize::try_from(node.length()).map_err(invalid)?)?)?; }
     }
     Ok(bound)
+}
+
+/// Bounds field descriptors and validity bitmap scratch for record decoding.
+/// The caller also reserves IPC buffer storage and any compression workspace.
+pub fn record_batch_descriptor_bound(batch: arrow_ipc::RecordBatch<'_>) -> Result<usize> {
+    record_field_bound(0, batch, arrow_descriptors)
 }
 
 fn visit_decoded_buffer_lengths(batch: arrow_ipc::RecordBatch<'_>, body_length: usize,
