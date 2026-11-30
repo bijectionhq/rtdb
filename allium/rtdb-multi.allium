@@ -123,6 +123,12 @@ contract HostedMulti {
         -- The exact successor confirms the authenticated source cut under its new live writer epoch and the next directory placement.
         -- The move does not itself settle other holdings or authorize removal of either member.
 
+    @invariant OwnedWriterQuiescence
+        -- The exact closing recipient stops admitting client and ordinary placement work and waits for work already admitted.
+        -- It retains one complete census of its Directory holdings before any certified handoff uses that census.
+        -- Matching retries return the same census, even after moving a holding.
+        -- Internal lease maintenance and authenticating the original operation's releases remain possible throughout closure.
+
     @invariant OrderedDurability
         -- The writer acknowledges a transaction after its effects commit to a quorum.
         -- An ambiguous append may leave a committed prefix, which the writer reconciles before resuming.

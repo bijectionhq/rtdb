@@ -15,6 +15,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 
 use crate::application::{ApplicationResidence, CellApplication, DirectoryAssignment, HoldingPlacement};
+use crate::writer_quiescence::{OwnedWriterClose, QuiescedWriter};
 use crate::control::{ACTIVATION_RATE_LIMITED, CLAIM_CONTENDED, Handler, MoveTicket, NODE_UNDER_PRESSURE, ParkedApplication, NOT_CLAIMABLE, Request, Response};
 use crate::deployment::CellStorage;
 use crate::lease::MemberLease;
@@ -75,6 +76,7 @@ struct HoldingCall {
     agent: Weak<NodeAgent>,
     name: String,
     attachment: Weak<Database>,
+    _admission: Option<tokio::sync::OwnedRwLockReadGuard<()>>,
 }
 
 impl Drop for HoldingCall {
@@ -165,6 +167,8 @@ pub struct NodeAgent {
     activations: Mutex<ActivationWindow>,
     resident_deadlines: Mutex<BTreeSet<ResidentDeadline>>,
     memory_relief: tokio::sync::Mutex<()>,
+    work_gate: Option<Arc<rtdb_node::WriterWorkGate>>,
+    writer_census: tokio::sync::Mutex<Option<QuiescedWriter>>,
 }
 
 impl NodeAgent {
@@ -173,15 +177,25 @@ impl NodeAgent {
         flight_endpoint: Option<String>, options: AgentOptions, storage_namespaces: rtdb_directory::StorageNamespaces,
         secret: Option<Arc<crate::capability::CellSecret>>, application: Arc<CellApplication>,
     ) -> Arc<Self> {
+        let work_gate = lease.record().assigned_writer.is_some().then(|| Arc::new(rtdb_node::WriterWorkGate::default()));
         Arc::new(Self {
             directory, node, lease, address, flight_endpoint, options, application, storage_namespaces, secret,
             holdings: Default::default(), turns: Default::default(), activations: Default::default(),
-            resident_deadlines: Default::default(), memory_relief: Default::default(),
+            resident_deadlines: Default::default(), memory_relief: Default::default(), work_gate,
+            writer_census: Default::default(),
         })
     }
 
     pub fn member(&self) -> MemberId { self.lease.id() }
     pub fn held(&self) -> BTreeMap<String, u64> { self.holdings.lock().iter().map(|(name, holding)| (name.clone(), holding.epoch)).collect() }
+
+    fn work_permit(&self) -> Result<Option<tokio::sync::OwnedRwLockReadGuard<()>>> {
+        self.work_gate.as_ref().map(|gate| gate.enter()).transpose()
+    }
+
+    fn writer_is_closing(&self) -> bool {
+        self.work_gate.as_ref().is_some_and(|gate| gate.is_closed())
+    }
 
     fn holding_loads(&self, measure_query_cpu: bool) -> Vec<crate::load::HoldingLoad> {
         self.holdings.lock().iter().filter_map(|(name, holding)| {
@@ -223,6 +237,7 @@ impl NodeAgent {
     pub async fn activate(&self, name: &str) -> Result<Response> { self.activate_holding(name, None).await }
 
     async fn activate_holding(&self, name: &str, moving: Option<&MoveTicket>) -> Result<Response> {
+        let _admitted = self.work_permit()?;
         let turn = self.turn(name);
         let me = self.member();
         let mut attempted_relief = false;
@@ -331,7 +346,7 @@ impl NodeAgent {
     }
 
     async fn open_application(&self, record: &DeploymentRecord, permit: PlacedOpenPermit) -> Result<Response> {
-        let residence = Arc::new(self.application.open(record, self.node.memory().clone()).await?);
+        let residence = Arc::new(self.application.open(record, self.node.memory().clone(), self.work_gate.clone()).await?);
         let ready = async {
             self.await_application_writer(&residence).await?;
             self.application_assignment(&residence).await?;
@@ -394,6 +409,7 @@ impl NodeAgent {
     }
 
     async fn confirm_application(&self, residence: &ApplicationResidence) -> Result<()> {
+        let _admitted = self.work_permit()?;
         self.application_assignment(residence).await?;
         residence.driver.confirm_linearizable().await?;
         if !residence.driver.is_writer().await { return Err(crate::application::not_held()); }
@@ -437,6 +453,7 @@ impl NodeAgent {
     }
 
     async fn maintain_application(&self, name: &str, parked: Option<ParkedApplication>) -> Result<Response> {
+        let _admitted = self.work_permit()?;
         let application = self.application.as_ref();
         let turn = self.turn(name);
         let _turn = turn.lock().await;
@@ -465,7 +482,7 @@ impl NodeAgent {
         let claimed = claim(&record, &member, &members, now_ms()).ok_or_else(crate::application::not_held)?;
         let held = self.claim_application(claimed).await.into_applied()?
             .ok_or_else(crate::application::not_held)?;
-        let residence = match application.open(&held, self.node.memory().clone()).await {
+        let residence = match application.open(&held, self.node.memory().clone(), self.work_gate.clone()).await {
             Ok(residence) => residence,
             Err(error) => {
                 self.release_failed_holding(&held.id, held.epoch).await;
@@ -521,11 +538,67 @@ impl NodeAgent {
     }
 
     async fn park_with_turn(&self, name: &str, moving: Option<(u64, &MoveTicket)>) -> Result<Response> {
+        let _admitted = self.work_permit()?;
         self.release_holding(name, moving, None).await
+    }
+
+    async fn quiesce_owned_writer(&self, request: OwnedWriterClose, challenge: uuid::Uuid) -> Result<Response> {
+        use crate::writer_quiescence::refused;
+        let secret = self.secret.as_ref().ok_or_else(refused)?;
+        let gate = self.work_gate.as_ref().ok_or_else(refused)?;
+        if challenge.is_nil() || request.assignment.member() != self.member() { return Err(refused()); }
+        let member = request.closing_member(self.directory.as_ref()).await?;
+        request.require_successor(self.directory.as_ref(), &member).await?;
+        let mut saved = self.writer_census.lock().await;
+        if saved.is_none() {
+            gate.close();
+            gate.wait_drained().await;
+            let records = self.directory.deployments().await?;
+            let member = request.closing_member(self.directory.as_ref()).await?;
+            let observed_at_ms = now_ms();
+            if !request.matches(&member, observed_at_ms) { return Err(refused()); }
+            let mut holdings = Vec::new();
+            for record in records.into_iter().filter(|record| record.holder.as_ref() == Some(&member.id)) {
+                let authority = uuid::Uuid::parse_str(&record.id).map_err(|_| refused())?;
+                if authority.is_nil() || record.incarnation == 0 || record.epoch == 0 || record.version == 0
+                    || record.storage_namespaces != Some(self.storage_namespaces)
+                {
+                    return Err(refused());
+                }
+                holdings.push(crate::admin::HolderObservation {
+                    authority, incarnation: record.incarnation, epoch: record.epoch, holder: member.id.clone(),
+                    engine_version: member.engine_version.clone(), directory_version: record.version, member_version: member.version,
+                    observed_at_ms, lease_expires_at_ms: member.lease_expires_at_ms,
+                });
+            }
+            let covered: BTreeMap<_, _> = holdings.iter().map(|holding| (holding.authority.to_string(), holding.epoch)).collect();
+            if self.holdings.lock().values().any(|holding| covered.get(&holding.id) != Some(&holding.epoch)) {
+                return Err(refused());
+            }
+            holdings.sort_by_key(|holding| holding.authority);
+            *saved = Some(QuiescedWriter { request: request.clone(), holdings });
+        }
+        let census = saved.as_ref().filter(|census| census.request == request).ok_or_else(refused)?.clone();
+        request.closing_member(self.directory.as_ref()).await?;
+        let proof = secret.sign_route(&census.confirmation_message(challenge));
+        Ok(Response::OwnedWriterQuiesced { census, proof })
     }
 
     async fn park_for_holding_handoff(&self, name: &str, holding: &crate::holder_handoff_evidence::HoldingMove) -> Result<Response> {
         use crate::holder_handoff_evidence::conflict;
+        let _admitted = match self.work_permit() {
+            Ok(admitted) => admitted,
+            Err(_) => {
+                let census = self.writer_census.lock().await;
+                if !census.as_ref().is_some_and(|census| census.request.operation == holding.operation
+                    && census.request.successor == holding.target && census.holdings.iter().any(|entry| entry.authority == holding.installation
+                        && entry.incarnation == holding.incarnation && entry.epoch == holding.source_epoch))
+                {
+                    return Err(conflict());
+                }
+                None
+            }
+        };
         let turn = self.turn(name);
         let _turn = turn.lock().await;
         if self.secret.is_none() || holding.source != self.member() || self.lease.record().assigned_writer.is_none()
@@ -626,6 +699,7 @@ impl NodeAgent {
     }
 
     async fn park_due_residents(&self) {
+        let Ok(_admitted) = self.work_permit() else { return };
         let mut due = Vec::new();
         {
             let now = now_ms();
@@ -663,6 +737,7 @@ impl NodeAgent {
     }
 
     async fn park_if_resident(&self, expected: &DeploymentRecord) -> Result<Response> {
+        let _admitted = self.work_permit()?;
         let turn = self.turn(&expected.name);
         let _turn = turn.lock().await;
         self.park_resident(&expected.name, None, Some((&expected.id, expected.epoch))).await
@@ -689,6 +764,7 @@ impl NodeAgent {
     }
 
     async fn suspend_if_idle(&self, name: &str, expected: &DeploymentRecord, last_touch: Instant, residence: &ApplicationResidence) -> Result<()> {
+        let _admitted = self.work_permit()?;
         let member = self.member();
         let now = now_ms();
         let last_activity = now.saturating_sub(last_touch.elapsed().as_millis().min(i64::MAX as u128) as i64);
@@ -761,11 +837,12 @@ impl NodeAgent {
     }
 
     pub(crate) fn hold_active_call(self: &Arc<Self>, database: &Database) -> Option<Box<dyn Send + Sync>> {
+        let admission = self.work_permit().ok()?;
         let mut holdings = self.holdings.lock();
         let holding = holdings.get_mut(database.name()).filter(|holding| std::ptr::eq(holding.database.as_ptr(), database))?;
         holding.active_calls += 1;
         holding.last_touch = Instant::now();
-        Some(Box::new(HoldingCall { agent: Arc::downgrade(self), name: database.name().into(), attachment: holding.database.clone() }))
+        Some(Box::new(HoldingCall { agent: Arc::downgrade(self), name: database.name().into(), attachment: holding.database.clone(), _admission: admission }))
     }
 
     pub fn touch(&self, name: &str) {
@@ -776,7 +853,12 @@ impl NodeAgent {
     pub async fn reconcile(&self) {
         self.relieve_execution_memory(None).await;
         let local_member = self.lease.record();
-        let draining = local_member.state == MemberState::Draining;
+        if let Some(gate) = &self.work_gate
+            && local_member.assigned_writer.as_ref().is_some_and(|writer| matches!(writer.admission, rtdb_directory::WriterAdmission::Closing { .. }))
+        {
+            gate.close();
+        }
+        let draining = local_member.state == MemberState::Draining && !self.writer_is_closing();
         let target_engine = local_member.drain_target_engine.as_deref();
         let me = self.member();
         let destinations = if draining { self.members().await.ok() } else { None };
@@ -809,6 +891,7 @@ impl NodeAgent {
                 Ok(assignment) => matches!(application.driver.tick(&assignment).await, Ok(rtdb_db::Role::Writer(_))),
                 Err(_) => false,
             };
+            let Ok(_admitted) = self.work_permit() else { continue };
             if !active {
                 self.stop_running(&name).await;
                 self.release_failed_holding(&id, epoch).await;
@@ -867,6 +950,7 @@ impl NodeAgent {
             let control = &control;
             let source = &me;
             futures::stream::iter(handoffs.into_iter().map(|(name, epoch, target)| async move {
+                let Ok(_admitted) = self.work_permit() else { return };
                 let _ = crate::admin::move_from_holding(self.directory.as_ref(), &name, &target, Some((source, epoch)), control).await;
             })).buffer_unordered(DRAIN_CONCURRENT_HANDOFFS).for_each(|()| async {}).await;
         }
@@ -918,6 +1002,7 @@ impl Handler for NodeAgent {
             Request::ActivateForMove { name, ticket } => self.activate_holding(&name, Some(&ticket)).await,
             Request::Park { name } => self.park(&name).await,
             Request::ParkForMove { name, epoch, ticket } => self.park_holding(&name, Some((epoch, &ticket))).await,
+            Request::QuiesceOwnedWriter { request, challenge } => self.quiesce_owned_writer(request, challenge).await,
             Request::ParkForHoldingHandoff { name, holding } => self.park_for_holding_handoff(&name, &holding).await,
             Request::ConfirmHoldingHandoff { name, holding, challenge } => self.confirm_holding_handoff(&name, &holding, challenge).await,
             Request::Touch { name } => { self.touch(&name); Ok(Response::Done) }

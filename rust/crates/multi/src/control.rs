@@ -52,6 +52,7 @@ pub enum Request {
     Park { name: String },
     ParkForMove { name: String, epoch: u64, ticket: MoveTicket },
     ParkForHoldingHandoff { name: String, holding: crate::holder_handoff_evidence::HoldingMove },
+    QuiesceOwnedWriter { request: crate::writer_quiescence::OwnedWriterClose, challenge: uuid::Uuid },
     ConfirmHoldingHandoff { name: String, holding: crate::holder_handoff_evidence::HoldingMove, challenge: uuid::Uuid },
     /// Answers Done while the agent is serving: the controller's liveness probe.
     Ping,
@@ -107,6 +108,7 @@ pub enum Response {
     Done,
     HoldingReleased { release: rtdb_db::ReleasedHolding },
     HoldingConfirmed { release: rtdb_db::ReleasedHolding, proof: [u8; 32] },
+    OwnedWriterQuiesced { census: crate::writer_quiescence::QuiescedWriter, proof: [u8; 32] },
     ApplicationMaintained { manifest: Option<String> },
     Refused { code: String, message: String },
 }

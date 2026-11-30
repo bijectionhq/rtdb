@@ -9,7 +9,7 @@ use openssl::{
     asn1::Asn1Time, hash::MessageDigest, pkcs12::Pkcs12, pkey::PKey, rsa::Rsa,
     x509::{X509, X509NameBuilder, extension::SubjectAlternativeName},
 };
-use rtdb_directory::{Directory, MemberRole, MemoryDirectory, WriterAssignment};
+use rtdb_directory::{Directory, MemberRole, MemoryDirectory, MemberState, WriterAdmission, WriterAssignment};
 use prost::Message as _;
 use rtdb_flight_sql::rtdb::v1;
 use rtdb_multi::{admin, control::{self, ControlKey, Request, Response}, flight_gateway, gateway};
@@ -193,15 +193,20 @@ async fn write_item(address: std::net::SocketAddr, installation: Uuid, id: i64, 
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn signed_regional_route_serves_and_survives_native_writer_handoff() {
-    signed_regional_holding(false).await;
+    signed_regional_holding(false, false).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn signed_owned_holding_handoff_checks_the_retained_cut_and_successor() {
-    signed_regional_holding(true).await;
+    signed_regional_holding(true, false).await;
 }
 
-async fn signed_regional_holding(owned: bool) {
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn owned_writer_close_preserves_its_original_census_while_holding_moves() {
+    signed_regional_holding(true, true).await;
+}
+
+async fn signed_regional_holding(owned: bool, close_writer: bool) {
     let root = tempfile::tempdir().unwrap();
     let directory = MemoryDirectory::new();
     let stop = CancellationToken::new();
@@ -324,9 +329,38 @@ async fn signed_regional_holding(owned: bool) {
     let suffix = write_item(flight, authority, 2, "suffix").await;
     let destination = &members.iter().find(|member| member.id != source).unwrap().id;
     if owned {
-        let original = admin::observe_holder(directory.as_ref(), authority, 1).await.unwrap();
+        let operation = Uuid::new_v4();
+        let mut original = admin::observe_holder(directory.as_ref(), authority, 1).await.unwrap();
+        let mut saved_census = None;
+        if close_writer {
+            use rtdb_multi::writer_quiescence::{OwnedWriterClose, quiesce_owned_writer};
+            let mut member = directory.member(&source).await.unwrap().unwrap();
+            let writer = member.assigned_writer.as_mut().unwrap();
+            assert_eq!(writer.admission, WriterAdmission::Used);
+            let close = OwnedWriterClose {
+                assignment: writer.assignment.clone(), operation, reservation: Uuid::new_v4(),
+                membership_revision: 3, successor: destination.clone(),
+            };
+            writer.admission = WriterAdmission::Closing { operation, reservation: close.reservation, membership_revision: close.membership_revision };
+            member.state = MemberState::Draining;
+            let revision = member.version;
+            assert!(directory.replace_member(member, revision).await.unwrap().applied().is_some());
+            let census = quiesce_owned_writer(directory.as_ref(), &close, &control_key).await.unwrap();
+            assert_eq!(census.holdings.len(), 1);
+            assert_eq!(census.holdings[0].authority, authority);
+            assert_eq!(census.holdings[0].epoch, original.epoch);
+            assert_eq!(census.holdings[0].holder, source);
+            for call in [Request::Activate { name: DATABASE.into() }, Request::Park { name: DATABASE.into() }] {
+                let reply = control::call(source_control, &call, Duration::from_secs(5), &control_key).await.unwrap();
+                assert!(matches!(reply, Response::Refused { code, .. } if code == "rtdb.multi/owned-writer-closing"));
+            }
+            let reply = tokio::time::timeout(Duration::from_secs(5), client.simple_query("SELECT 1")).await.unwrap();
+            assert!(reply.is_err(), "an existing client session kept serving after its writer closed");
+            original = census.holdings[0].clone();
+            saved_census = Some(census);
+        }
         let mut request = rtdb_multi::holder_handoff_evidence::HoldingHandoffRequest {
-            original, operation: Uuid::new_v4(), target: destination.clone(),
+            original, operation, target: destination.clone(),
         };
         let settled = admin::move_owned_holding(directory.as_ref(), &request, &control_key).await.unwrap();
         let reader = StreamJournal::for_cluster(&application, PRINCIPAL).unwrap();
@@ -336,6 +370,10 @@ async fn signed_regional_holding(owned: bool) {
         let replayed = admin::move_owned_holding(directory.as_ref(), &request, &control_key).await.unwrap();
         assert_eq!(replayed.release, settled.release);
         assert_eq!(replayed.successor.epoch, settled.successor.epoch);
+        if let Some(census) = saved_census {
+            let reopened = rtdb_multi::writer_quiescence::quiesce_owned_writer(directory.as_ref(), &census.request, &control_key).await.unwrap();
+            assert_eq!(census, reopened);
+        }
         request.operation = Uuid::new_v4();
         assert!(admin::move_owned_holding(directory.as_ref(), &request, &control_key).await.is_err());
     } else {

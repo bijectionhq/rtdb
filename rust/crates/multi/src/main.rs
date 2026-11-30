@@ -36,6 +36,7 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi observe-holder --directory DIR --id UUID --incarnation N\n\
        rtdb-multi move-observed-holder --directory DIR --observation FILE --to MEMBER [--cell-secret FILE]\n\
        rtdb-multi move-owned-holding --directory DIR --request FILE --cell-secret FILE\n\
+       rtdb-multi quiesce-owned-writer --directory DIR --request FILE --cell-secret FILE\n\
        rtdb-multi move --directory DIR --name NAME --to MEMBER [--cell-secret FILE]\n\
        rtdb-multi pin-engine --directory DIR --name NAME (--version VERSION | --clear)\n\
        rtdb-multi unquarantine --directory DIR --name NAME\n\
@@ -403,6 +404,14 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         "drain" => {
             let directory = directory(arguments.required("directory")?).await?;
             admin::drain(directory.as_ref(), &rtdb_directory::MemberId(arguments.required("member")?.into())).await?;
+            Ok(())
+        }
+        "quiesce-owned-writer" => {
+            let request = read_writer_input(arguments.required("request")?)?;
+            let directory = directory(arguments.required("directory")?).await?;
+            let key = rtdb_multi::control::ControlKey(cell_secret(&arguments)?);
+            let census = rtdb_multi::writer_quiescence::quiesce_owned_writer(directory.as_ref(), &request, &key).await?;
+            println!("{}", serde_json::to_string(&census).expect("the owned writer census serializes"));
             Ok(())
         }
         "move-owned-holding" => {

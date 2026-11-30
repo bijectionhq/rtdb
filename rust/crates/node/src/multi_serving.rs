@@ -30,7 +30,9 @@ use crate::{Database, DatabaseCatalog};
 
 mod ranked;
 mod read_fence;
+mod work_gate;
 pub use ranked::MaintenanceSchedule;
+pub use work_gate::WriterWorkGate;
 
 pub(crate) struct MultiSqlDelivery {
     pub(crate) catalog: Arc<DatabaseCatalog>,
@@ -73,6 +75,7 @@ pub struct MultiServing {
     memory: Arc<MemoryBudget>,
     route: Option<Arc<dyn MultiWriteRoute>>,
     ranked_schedule: Mutex<Option<Instant>>,
+    work_gate: Option<Arc<WriterWorkGate>>,
 }
 
 pub struct MultiFollower {
@@ -350,6 +353,11 @@ impl MultiServing {
     }
 
     async fn serve<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {
+        let _admitted = self.work_gate.as_ref().map(|gate| gate.enter()).transpose()?;
+        self.serve_owned(operation).await
+    }
+
+    async fn serve_owned<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {
         let permit = match &self.access {
             ServingAccess::Activated(authority) => Some(authority.acquire().await?),
             ServingAccess::Unscoped => None,
@@ -585,7 +593,13 @@ impl MultiServing {
             memory,
             route: None,
             ranked_schedule: Mutex::new(None),
+            work_gate: None,
         }
+    }
+
+    pub fn with_writer_work_gate(mut self, gate: Option<Arc<WriterWorkGate>>) -> Self {
+        self.work_gate = gate;
+        self
     }
 
     pub fn with_write_route(mut self, route: Arc<dyn MultiWriteRoute>) -> Self {
@@ -665,7 +679,7 @@ impl MultiServing {
 
     pub async fn tick(&self, assignment: &dyn rtdb_db::WriterAssignment) -> Result<Role> {
         let database = uuid::Uuid::from_bytes(self.incarnation);
-        self.serve(self.writes.tick(rtdb_db::Assigned::resolve(assignment, database))).await
+        self.serve_owned(self.writes.tick(rtdb_db::Assigned::resolve(assignment, database))).await
     }
 
     pub async fn shutdown_writer(&self) -> Result<()> {

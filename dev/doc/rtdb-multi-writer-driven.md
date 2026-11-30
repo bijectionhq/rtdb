@@ -956,6 +956,14 @@ A retry independently verifies the same retained cut on the same live target.
 The operation retains the source hold until its authority can settle custody.
 A per-holding proof covers that placement and does not authorize removal of a writer process.
 
+**Occupied writer admission fence.**
+After the authority orders a Closing marker on the exact member, `rtdb-multi quiesce-owned-writer --directory DIR --request FILE --cell-secret FILE` contacts the actual recipient.
+The recipient closes one gate shared by client and ordinary placement work, waits for admitted operations, and reads all exact Directory holders after quiescence.
+The same operation receives the original census on retries, even after an individual holding moves.
+The authority retains the census before it orders scoped handoffs.
+Internal lease turns and certified releases for that operation can finish while fresh client work and autonomous departures remain closed.
+A lost original recipient or a holding without a certifiable continuation keeps retirement unresolved.
+
 **Hosted serving configuration.**
 Start each node and gateway with a `--config` document that declares its signed application binding as `journal: FILE`.
 The private TLS installation listener on the gateway commissions deployment streams in that binding.

@@ -219,7 +219,7 @@ impl CellApplication {
         Ok(())
     }
 
-    pub(crate) async fn open(&self, placement: &DeploymentRecord, memory: Arc<MemoryBudget>) -> Result<ApplicationResidence> {
+    pub(crate) async fn open(&self, placement: &DeploymentRecord, memory: Arc<MemoryBudget>, work_gate: Option<Arc<rtdb_node::WriterWorkGate>>) -> Result<ApplicationResidence> {
         let name = &placement.name;
         let selected = self.serving_application(name).await?.ok_or_else(not_held)?;
         let namespaces = placement.storage_namespaces.ok_or_else(not_held)?;
@@ -234,7 +234,7 @@ impl CellApplication {
         let opened = IoRegion::in_class(IoClass::Replay, async {
             let database = self.database(name, selected.binding, stream, scope, self.objects(io.clone()).await?)?;
             database.check_activation_scope(head).await?;
-            Ok(Arc::new(MultiServing::new(database, memory)))
+            Ok(Arc::new(MultiServing::new(database, memory).with_writer_work_gate(work_gate)))
         }).await;
         match opened {
             Ok(driver) => Ok(ApplicationResidence {
