@@ -58,11 +58,13 @@ RUN . /etc/os-release && test "$VERSION_CODENAME" = bookworm \
 ARG RTDB_REVISION
 ARG RTDB_VERSION
 ARG RTDB_VARIANT
+ARG RTDB_LOGKEEPER_REVISION
 LABEL org.opencontainers.image.source=https://github.com/bijectionhq/rtdb \
       org.opencontainers.image.licenses=MPL-2.0 \
       org.opencontainers.image.revision=${RTDB_REVISION} \
       org.opencontainers.image.version=${RTDB_VERSION} \
       io.rtdb.variant=${RTDB_VARIANT} \
+      io.rtdb.logkeeper-revision=${RTDB_LOGKEEPER_REVISION} \
       io.rtdb.source-dirty=false \
       io.rtdb.test-hooks=false
 

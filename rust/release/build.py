@@ -113,6 +113,25 @@ def native_executables(variant):
     return ("rtdb-multi",) if variant == "multi" else ("rtdb", "rtdb-config")
 
 
+def locked_logkeeper_revision(lockfile):
+    packages = tomllib.loads(lockfile.read_text())["package"]
+    revisions = set()
+    for name in ("journal-contract", "journal-history", "logkeeper"):
+        sources = [package.get("source", "") for package in packages if package["name"] == name]
+        if len(sources) != 1:
+            raise ValueError(f"release Cargo.lock must select exactly one {name} package")
+        source = re.fullmatch(
+            r"git\+https://github\.com/bijectionhq/logkeeper\.git\?rev=([0-9a-f]{40})#\1",
+            sources[0],
+        )
+        if source is None or source[1] == "0" * 40:
+            raise ValueError(f"release Cargo.lock must pin {name} to its exact Logkeeper commit")
+        revisions.add(source[1])
+    if len(revisions) != 1:
+        raise ValueError("release Cargo.lock must use one revision for all Logkeeper packages")
+    return revisions.pop()
+
+
 def verify_hosted_protocol(image, compiled):
     protocol = compiled.get("hosted_protocol")
     labels = image.get("Config", {}).get("Labels", {})
@@ -290,6 +309,7 @@ def build(args):
                         "source_date_epoch": int(epoch), "test_hooks": False}
             if args.engine == "rust":
                 metadata["tzdb"] = retain_tzdb(source_directory, getattr(args, "tzdb", None))
+                metadata["logkeeper_revision"] = locked_logkeeper_revision(source_directory / "rust/Cargo.lock")
             if jvm is not None:
                 metadata.update(capabilities=jvm["capabilities"], gradle_task=jvm["gradle_task"], docker_variant=jvm["docker_variant"])
             write_json(source_directory / "release-input.json", metadata)
@@ -306,7 +326,8 @@ def build(args):
                             "--build-arg", "DEBIAN_SNAPSHOT=" + args.debian_snapshot,
                             "--build-arg", "RTDB_FEATURES=" + ",".join(features),
                             "--build-arg", "RTDB_REVISION=" + revision, "--build-arg", "RTDB_VERSION=" + version,
-                            "--build-arg", "RTDB_VARIANT=" + args.variant]
+                            "--build-arg", "RTDB_VARIANT=" + args.variant,
+                            "--build-arg", "RTDB_LOGKEEPER_REVISION=" + metadata["logkeeper_revision"]]
                 if build_jobs is not None:
                     command += ["--build-arg", "CARGO_BUILD_JOBS=" + build_jobs]
                 if args.variant == "multi":
@@ -336,8 +357,11 @@ def build(args):
             expected_arch = args.platform.split("/")[1]
             if image["Os"] != "linux" or image["Architecture"] != expected_arch:
                 raise ValueError("packaged image architecture differs from requested platform")
-            if image.get("Config", {}).get("Labels", {}).get("org.opencontainers.image.revision") != revision:
+            labels = image.get("Config", {}).get("Labels", {})
+            if labels.get("org.opencontainers.image.revision") != revision:
                 raise ValueError("packaged image revision label differs from build source")
+            if args.engine == "rust" and labels.get("io.rtdb.logkeeper-revision") != metadata["logkeeper_revision"]:
+                raise ValueError("packaged image Logkeeper revision differs from release Cargo.lock")
             artifacts = extract_artifacts(commands, image, args.engine, output, args.variant)
             compiled = None
             if args.engine == "rust":

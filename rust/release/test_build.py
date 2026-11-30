@@ -63,6 +63,29 @@ class ExtractionCommands:
 
 
 class ReleaseSelectionTests(unittest.TestCase):
+    def test_logkeeper_revision_requires_every_package_at_the_same_commit(self):
+        names = ("journal-contract", "journal-history", "logkeeper")
+        revision = "a" * 40
+        url = "git+https://github.com/bijectionhq/logkeeper.git"
+
+        def lock_entry(name, selected=revision, resolved=revision):
+            return f'[[package]]\nname = "{name}"\nsource = "{url}?rev={selected}#{resolved}"\n'
+
+        with tempfile.TemporaryDirectory() as directory:
+            lockfile = Path(directory) / "Cargo.lock"
+            locked = "".join(lock_entry(name) for name in names)
+            lockfile.write_text(locked)
+            self.assertEqual(release.locked_logkeeper_revision(lockfile), revision)
+            for invalid in (
+                locked + lock_entry("logkeeper"),
+                locked.removesuffix(lock_entry("logkeeper")),
+                locked.replace(lock_entry("logkeeper"), lock_entry("logkeeper", revision, "b" * 40)),
+                locked.replace(lock_entry("logkeeper"), lock_entry("logkeeper", "b" * 40, "b" * 40)),
+            ):
+                lockfile.write_text(invalid)
+                with self.assertRaisesRegex(ValueError, "Cargo.lock"):
+                    release.locked_logkeeper_revision(lockfile)
+
     def test_native_git_secret_uses_the_environment_name(self):
         with mock.patch.dict(release.os.environ, {}, clear=True):
             with self.assertRaisesRegex(ValueError, "RTDB_RELEASE_GITHUB_TOKEN"):
