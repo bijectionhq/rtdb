@@ -453,6 +453,7 @@ mod tests {
             disposal: Some(Token::new(&token).unwrap()),
             org: "cell".into(),
             replicas: 3,
+            application: None,
             installed: None,
         };
         let installed = Uuid::new_v4();
@@ -478,6 +479,7 @@ mod tests {
             disposal: Some(Token::new(&disposal).unwrap()),
             org: "cell".into(),
             replicas: 3,
+            application: None,
             installed: None,
         };
         let authority = Uuid::new_v4();

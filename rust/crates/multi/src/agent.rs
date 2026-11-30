@@ -1899,7 +1899,7 @@ impl NodeAgent {
                         {
                             let _ = self.park_with_turn(&name, None, self.options.activation_timeout).await;
                         } else if handoffs.len() < DRAIN_HANDOFFS_PER_PASS && let Some(target) = choose_drain_target(record) {
-                            handoffs.push((name, epoch, target));
+                            handoffs.push((name.clone(), epoch, target));
                         }
                     }
                     continue;
