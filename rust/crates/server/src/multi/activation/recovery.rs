@@ -224,15 +224,13 @@ impl State {
         if self.custody < Custody::Intent {
             return self.recovery.is_none()
                 && self.recovery_genesis.is_none()
-                && self.superseded_recoveries.is_empty()
+                && self.superseded_recovery.is_none()
+                && self.recovery_history.is_empty()
                 && self.publication.is_none();
         }
         let pending_valid = self.recovery.is_some_and(|pending| {
             pending.intent.operation.predecessor == self.binding
                 && !pending.intent.operation.operation_id.is_nil()
-                && !self
-                    .superseded_recoveries
-                    .contains(&pending.intent.operation.operation_id)
                 && pending
                     .intent
                     .destination_cell
@@ -289,7 +287,10 @@ impl State {
             && self.publication.as_ref().is_none_or(|publication| self.hosted.is_none()
                 || Uuid::from_u128(publication.recovery.signed_anchor.stream.0) == self.binding.incarnation)
             && (self.recovery.is_none() || pending_valid)
-            && (self.recovery.is_some() || self.superseded_recoveries.is_empty())
+            && self.superseded_recovery.is_none_or(|operation| {
+                operation.predecessor == self.binding && !operation.operation_id.is_nil()
+                    && self.recovery.is_some_and(|pending| pending.intent.operation != operation)
+            })
             && (self.publication.is_none() || publication_valid)
             && (pending_valid || publication_valid)
     }
@@ -419,6 +420,7 @@ impl ActivationAuthority {
         let state = self
             .change_with_preparation(
                 name,
+                Some(operation),
                 |state| recovery_intent_update(state.ok_or_else(unavailable)?, intent, supersedes),
                 |next| Ok(next.grants_closed.then_some((intent, RecoveryPreparation::Begin { supersedes }))),
             )
@@ -532,8 +534,8 @@ impl ActivationAuthority {
             return Err(conflict());
         }
         let selected_revision = operation.predecessor.revision.checked_add(1).ok_or_else(conflict)?;
-        let superseded = state.binding == operation.predecessor
-            && state.superseded_recoveries.contains(&operation.operation_id);
+        let superseded = state.binding == operation.predecessor && !state.recovery_history.is_empty()
+            && self.recovery_was_superseded(name, operation, head).await?;
         let publication = match state.binding.revision.cmp(&selected_revision) {
             std::cmp::Ordering::Greater => self.archived_publication(name, operation.predecessor).await?,
             std::cmp::Ordering::Equal => state.publication.filter(|publication| publication.predecessor == operation.predecessor),
@@ -603,6 +605,7 @@ impl ActivationAuthority {
         let state = self
             .change_with_preparation(
                 name,
+                None,
                 |state| {
                     let state = state.ok_or_else(unavailable)?;
                     if state.publication_status(operation)?.is_some() {
@@ -932,7 +935,7 @@ pub(super) fn recovery_intent_update(
         return Ok(None);
     }
     state.require(operation.predecessor)?;
-    if state.retirement.is_some() || state.placement_is_unassigned() || state.superseded_recoveries.contains(&operation.operation_id) {
+    if state.retirement.is_some() || state.placement_is_unassigned() {
         return Err(conflict());
     }
     if state.hosted.is_some() && intent.destination_cell.is_none() { return Err(conflict()); }
@@ -951,7 +954,6 @@ pub(super) fn recovery_intent_update(
         {
             return Err(conflict());
         }
-        next.superseded_recoveries.insert(pending.intent.operation.operation_id);
         if intent.loss_policy == LossPolicy::Lossless {
             seal = pending.seal;
         }

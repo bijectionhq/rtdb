@@ -144,7 +144,7 @@ impl ActivationAuthority {
         }
         let mut items = Vec::with_capacity(positions.len());
         for (key, position) in positions {
-            let work = reader.record(position).await?.work.clone().ok_or_else(corrupt)?;
+            let work = reader.record(position).await?.0.work.clone().ok_or_else(corrupt)?;
             if !work.valid_for(route) || self.shard_number(&work.database).ok() != Some(index) || work.key()? != key {
                 return Err(corrupt());
             }
@@ -160,9 +160,9 @@ impl ActivationAuthority {
         if !self.has_recovery_work(route, work).await? {
             return Ok(RecoveryWorkStatus::Finished);
         }
-        let (_, state) = self.read(&work.database).await?;
+        let (head, state) = self.read(&work.database).await?;
         let state = state.ok_or_else(unavailable)?;
-        match work.decision(route, &state)? {
+        match self.recovery_work_decision(route, work, head, &state).await? {
             WorkDecision::Begin { supersedes } => {
                 self.begin_recovery(&work.database, work.intent, supersedes).await?;
                 Ok(RecoveryWorkStatus::Pending)
@@ -183,9 +183,9 @@ impl ActivationAuthority {
         if !self.has_recovery_work(route, work).await? {
             return Ok(());
         }
-        let (_, state) = self.read(&work.database).await?;
+        let (head, state) = self.read(&work.database).await?;
         let state = state.ok_or_else(unavailable)?;
-        match work.decision(route, &state)? {
+        match self.recovery_work_decision(route, work, head, &state).await? {
             WorkDecision::Published { binding: observed } if observed == binding => (),
             WorkDecision::Retire => (),
             _ => return Err(conflict()),
@@ -201,8 +201,18 @@ impl ActivationAuthority {
         let head = queue_head(shard, stream).await?;
         let mut reader = index::Reader::<WorkRecord>::open(shard.journal.as_ref(), stream, head).await?;
         let Some(position) = reader.get(work.key()?).await? else { return Ok(false); };
-        if reader.record(position).await?.work.as_ref() != Some(work) { return Err(corrupt()); }
+        if reader.record(position).await?.0.work.as_ref() != Some(work) { return Err(corrupt()); }
         Ok(true)
+    }
+
+    async fn recovery_work_decision(&self, route: RecoveryRoute, work: &RecoveryWork, head: Lsn, state: &State) -> Result<WorkDecision> {
+        let decision = work.decision(route, state)?;
+        if matches!(decision, WorkDecision::Begin { .. }) && !state.recovery_history.is_empty()
+            && self.recovery_was_superseded(&work.database, work.operation(), head).await?
+        {
+            return Ok(WorkDecision::Retire);
+        }
+        Ok(decision)
     }
 
     async fn remove_recovery_work(&self, route: RecoveryRoute, work: &RecoveryWork) -> Result<()> {

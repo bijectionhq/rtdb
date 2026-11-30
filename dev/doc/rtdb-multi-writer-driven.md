@@ -528,6 +528,8 @@ There is no `install_checkpoint`, `trim`, `preserve_publication` or `Fence` enum
 - `lineage-proof` exports that proof under `publication` alongside the root-bound `control_stream`, encoded as 32 lowercase hexadecimal digits.
 - Published `recovery-status` and `verify-settlement` with verified publication evidence report the same `publication_sha256` of the original committed control record.
 - An operation-scoped status or publication retry returns its retained publication after subsequent incarnations publish.
+- Selection and supersession update the operation receipt index in the same control record.
+- The head carries the latest index root, and a point lookup retrieves the original record for an exact operation.
 - `publish_lineage_floor` changes the state, then returns the inclusion of the new head record.
 
 `ArchivedControlRecord` and `history_stream` are deleted.

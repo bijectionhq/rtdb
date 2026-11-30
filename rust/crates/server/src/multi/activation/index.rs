@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use bytes::Bytes;
 use rtdb_stream_journal::{Journal, JournalError, Lsn, StreamId};
 use rtdb_types::Result;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -75,7 +76,7 @@ pub(super) struct Reader<'a, R> {
     head: Lsn,
     journal_floor: Lsn,
     root: Option<Link>,
-    records: BTreeMap<Lsn, R>,
+    records: BTreeMap<Lsn, (R, Bytes)>,
 }
 
 #[derive(Default)]
@@ -88,12 +89,12 @@ impl<'a, R: Indexed> Reader<'a, R> {
     pub(super) async fn open(journal: &'a dyn Journal, stream: StreamId, head: Lsn) -> Result<Self> {
         let mut reader = Self { journal, stream, head, journal_floor: Lsn(1), root: None, records: BTreeMap::new() };
         if head.0 != 0 {
-            reader.root = reader.record(head).await?.index().root;
+            reader.root = reader.record(head).await?.0.index().root;
         }
         Ok(reader)
     }
 
-    pub(super) async fn record(&mut self, position: Lsn) -> Result<&R> {
+    pub(super) async fn record(&mut self, position: Lsn) -> Result<&(R, Bytes)> {
         if position.0 == 0 || position > self.head { return Err(corrupt()); }
         if !self.records.contains_key(&position) {
             let page = control::read_through(self.journal, self.stream, position, 1, self.head, ATTEMPTS)
@@ -105,13 +106,13 @@ impl<'a, R: Indexed> Reader<'a, R> {
             if *at != position { return Err(corrupt()); }
             self.journal_floor = self.journal_floor.max(page.floor);
             let record = serde_json::from_slice(bytes).map_err(|_| corrupt())?;
-            self.records.insert(position, record);
+            self.records.insert(position, (record, bytes.clone()));
         }
         Ok(&self.records[&position])
     }
 
     async fn node(&mut self, link: Link, prior_bit: Option<u8>) -> Result<Node> {
-        let nodes = &self.record(link.position).await?.index().nodes;
+        let nodes = &self.record(link.position).await?.0.index().nodes;
         let node = *nodes.get(usize::from(link.slot)).ok_or_else(corrupt)?;
         if link.floor.0 == 0 || link.floor > link.position || link.floor != node.floor() {
             return Err(corrupt());
@@ -209,6 +210,10 @@ impl<'a, R: Indexed> Reader<'a, R> {
 }
 
 impl Index {
+    pub(super) fn is_empty(&self) -> bool { self.root.is_none() }
+
+    pub(super) fn carry(&self) -> Self { Self { root: self.root, nodes: Vec::new() } }
+
     fn push(&mut self, position: Lsn, node: Node) -> Result<Link> {
         let slot = self.nodes.len().try_into().map_err(|_| corrupt())?;
         self.nodes.push(node);

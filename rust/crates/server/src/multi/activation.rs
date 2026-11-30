@@ -185,7 +185,8 @@ struct State {
     publication: Option<Publication>,
     recovery: Option<recovery::Pending>,
     recovery_genesis: Option<HostedGenesis>,
-    superseded_recoveries: BTreeSet<Uuid>,
+    superseded_recovery: Option<recovery::Operation>,
+    recovery_history: index::Index,
     floor: Option<rtdb_lineage::SignedLineageFloor>,
 }
 
@@ -218,8 +219,10 @@ struct StateRecord {
     recovery: Option<recovery::Pending>,
     #[serde(skip_serializing_if = "Option::is_none")]
     recovery_genesis: Option<HostedGenesis>,
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    superseded_recoveries: BTreeSet<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    superseded_recovery: Option<recovery::Operation>,
+    #[serde(default, skip_serializing_if = "index::Index::is_empty")]
+    recovery_history: index::Index,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     signed_floor: Option<rtdb_lineage::SignedLineageFloor>,
 }
@@ -253,7 +256,8 @@ impl TryFrom<StateRecord> for State {
             publication: record.publication,
             recovery: record.recovery,
             recovery_genesis: record.recovery_genesis,
-            superseded_recoveries: record.superseded_recoveries,
+            superseded_recovery: record.superseded_recovery,
+            recovery_history: record.recovery_history,
             floor: record.signed_floor,
         })
     }
@@ -277,7 +281,8 @@ impl From<State> for StateRecord {
             publication: state.publication,
             recovery: state.recovery,
             recovery_genesis: state.recovery_genesis,
-            superseded_recoveries: state.superseded_recoveries,
+            superseded_recovery: state.superseded_recovery,
+            recovery_history: state.recovery_history,
             signed_floor: state.floor,
         }
     }
@@ -301,7 +306,8 @@ impl State {
             publication: None,
             recovery: None,
             recovery_genesis: None,
-            superseded_recoveries: BTreeSet::new(),
+            superseded_recovery: None,
+            recovery_history: index::Index::default(),
             floor: None,
         }
     }
@@ -636,7 +642,7 @@ impl ActivationAuthority {
         next.publication = Some(publication.clone());
         next.recovery = None;
         next.recovery_genesis = None;
-        next.superseded_recoveries.clear();
+        next.superseded_recovery = None;
         next.floor = None;
         if let Some(ranked) = &mut next.ranked {
             ranked.provider = None;
@@ -763,12 +769,13 @@ impl ActivationAuthority {
         name: &str,
         next: impl FnMut(Option<&State>) -> Result<Option<State>>,
     ) -> Result<State> {
-        self.change_with_preparation(name, next, |_| Ok(None)).await
+        self.change_with_preparation(name, None, next, |_| Ok(None)).await
     }
 
     async fn change_with_preparation(
         &self,
         name: &str,
+        beginning: Option<recovery::Operation>,
         mut next: impl FnMut(Option<&State>) -> Result<Option<State>>,
         mut prepare: impl FnMut(&State) -> Result<Option<(recovery::Intent, recovery_work::RecoveryPreparation)>>,
     ) -> Result<State> {
@@ -782,12 +789,20 @@ impl ActivationAuthority {
                 tokio::time::sleep(CONTENTION_BACKOFF * (attempt as u32 + jitter)).await;
             }
             let (head, observed) = self.read_record(name).await?;
-            let Some(state) = next(observed.as_ref().map(|(state, _)| state))? else {
+            let prior = observed.as_ref().map(|(state, _)| state);
+            if let Some(operation) = beginning
+                && prior.is_some_and(|state| state.binding == operation.predecessor && !state.recovery_history.is_empty())
+                && self.recovery_was_superseded(name, operation, head).await?
+            {
+                return Err(conflict());
+            }
+            let Some(mut state) = next(prior)? else {
                 return observed.map(|(state, _)| state).ok_or_else(corrupt);
             };
             if let Some((intent, preparation)) = prepare(&state)? {
                 self.reserve_hosted_recovery(name, &state, intent, preparation).await?;
             }
+            self.index_recovery_history(shard, stream, head, prior, &mut state).await?;
             let bytes = serde_json::to_vec(&state)
                 .map(Bytes::from)
                 .map_err(|_| corrupt())?;

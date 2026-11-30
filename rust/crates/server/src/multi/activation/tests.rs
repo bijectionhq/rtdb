@@ -234,10 +234,14 @@ async fn hosted_recovery_selects_one_genesis_and_retains_it_after_supersession()
 
     let replacement = Operation { predecessor, operation_id: Uuid::new_v4() };
     left.begin_recovery(NAME, Intent { operation: replacement, ..intent }, Some(operation.operation_id)).await.unwrap();
+    let newer = Operation { predecessor, operation_id: Uuid::new_v4() };
+    left.begin_recovery(NAME, Intent { operation: newer, ..intent }, Some(replacement.operation_id)).await.unwrap();
     assert!(left.prepare_hosted_destination(NAME, operation, &destination).await.is_err());
-    let settlement = left.require_custody_release(NAME, operation, Some(cell), incarnation).await.unwrap();
+    let reopened = control.authority(identity).await;
+    assert_eq!(reopened.begin_recovery(NAME, intent, Some(newer.operation_id)).await.unwrap_err().code, "rtdb/activation-conflict");
+    let settlement = reopened.require_custody_release(NAME, operation, Some(cell), incarnation).await.unwrap();
     assert!(matches!(settlement, recovery::CustodySettlement::Abandoned(Some(genesis)) if genesis == selected));
-    assert!(left.require_custody_release(NAME, operation, Some(cell), Uuid::new_v4()).await.is_err());
+    assert!(reopened.require_custody_release(NAME, operation, Some(cell), Uuid::new_v4()).await.is_err());
 }
 
 fn manual_clock(micros: Arc<AtomicU64>, sampled: Arc<Notify>) -> Arc<ElapsedClock> {
