@@ -137,7 +137,9 @@ async fn put_batch(store: &dyn ObjectStore, directory: &str, file: &str, batch: 
 async fn put_tx_ops(store: &dyn ObjectStore, directory: &str, stream: &Bytes, memory: &Arc<MemoryBudget>) -> Result<()> {
     let encoded = {
         let _decoded = memory.reserve(rtdb_format::ipc::stream_allocation_bound(stream)?.saturating_mul(2))?;
-        let (schema, pages) = rtdb_format::ipc::read_stream(Arc::from(stream.as_ref()))?;
+        let reader = rtdb_format::ipc::ArrowStream::from_bytes(stream.clone(), None)?;
+        let schema = reader.schema();
+        let pages = reader.collect::<Result<Vec<_>>>()?;
         let projection = |failure: &dyn std::fmt::Display| Anomaly::fault("rtdb.crash-log/tx-ops", failure.to_string());
         match schema.index_of("tx-ops") {
             Ok(column) if schema.fields().len() > 1 => {
