@@ -178,7 +178,7 @@ impl VersionedInventory {
         F: std::future::Future<Output = Result<T>> + Send + 'static,
     {
         self.reads.read_async(Arc::new(self.clone()), selection, move |owner, target| async move {
-            Ok(inspect(owner, target).await)
+            Ok(Box::pin(inspect(owner, target)).await)
         }).await?
     }
 
