@@ -26,8 +26,6 @@ impl NodeConfiguration {
         };
         options.read_only = self.read_only_databases;
         options.default_v1_serving = self.default_v1_serving;
-        options.ordered_index_arrow_references = self.ordered_index_arrow_references;
-        options.ordered_index_arrow_references_on_private_storage = self.ordered_index_arrow_references_on_private_storage;
         options.default_timezone = self.node_timezone().to_owned();
         options.query.join_build_rows = self.join_build_rows;
         if let Some(limit) = self.query_spill_limit_bytes { options.query.spill_limit_bytes = limit; }

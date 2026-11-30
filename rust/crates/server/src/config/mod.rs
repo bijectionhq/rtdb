@@ -133,8 +133,6 @@ pub struct NodeConfiguration {
     pub default_v1_serving: bool,
     pub default_erasure: DefaultErasureSettings,
     pub key_vaults: KeyVaultSettings,
-    pub ordered_index_arrow_references: bool,
-    pub ordered_index_arrow_references_on_private_storage: bool,
     pub skipped_databases: BTreeSet<String>,
     pub node_id: String,
     pub local_log_uses_clock: bool,
@@ -208,9 +206,6 @@ impl NodeConfiguration {
             local: erasure_flag(&mut fields, "defaultLocalErasure", "RTDB_DEFAULT_LOCAL_ERASURE", environment)?,
             kafka: erasure_flag(&mut fields, "defaultKafkaErasure", "RTDB_DEFAULT_KAFKA_ERASURE", environment)?,
         };
-        let references = fields.boolean("orderedIndexArrowReferences")?;
-        let ordered_index_arrow_references = references.unwrap_or(false);
-        let ordered_index_arrow_references_on_private_storage = references.is_none();
         let multi_checkpoints = MultiCheckpointSettings::decode(fields.take("multiCheckpoints"), environment)?;
         #[cfg(feature = "multi")]
         let journal = fields.string("journal")?.map(|path| JournalFile::read(std::path::Path::new(&path))).transpose()?;
@@ -228,7 +223,7 @@ impl NodeConfiguration {
                 default_checkpoint_restore_directory: None,
                 health, remotes, primary, fixed_databases: Some(fixed_databases), memory_cache, disk_cache,
                 default_timezone: None, host_timezone, indexer, compactor: compactor(None, environment)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
-                tracing: tracing(None)?, modules: Vec::new(), read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, ordered_index_arrow_references, ordered_index_arrow_references_on_private_storage, skipped_databases: BTreeSet::new(), node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, object_sort: Default::default(), apple_sync, checkpoint_segments, multi_checkpoints,
+                tracing: tracing(None)?, modules: Vec::new(), read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, object_sort: Default::default(), apple_sync, checkpoint_segments, multi_checkpoints,
                 #[cfg(feature = "multi")]
                 journal }
         } else {
@@ -267,7 +262,7 @@ impl NodeConfiguration {
                 deployment_admin,
                 #[cfg(feature = "multi")]
                 default_checkpoint_restore_directory,
-                health, remotes, primary, fixed_databases: None, memory_cache, disk_cache, default_timezone, host_timezone, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, ordered_index_arrow_references, ordered_index_arrow_references_on_private_storage, skipped_databases, node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, object_sort: Default::default(), apple_sync, checkpoint_segments, multi_checkpoints,
+                health, remotes, primary, fixed_databases: None, memory_cache, disk_cache, default_timezone, host_timezone, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, object_sort: Default::default(), apple_sync, checkpoint_segments, multi_checkpoints,
                 #[cfg(feature = "multi")]
                 journal }
         };

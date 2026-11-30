@@ -12,7 +12,6 @@ use arrow_schema::{DataType, Field, Schema};
 use rtdb_columnar::{MemoryBudget, MemoryReservation, retain_buffer_with_owner};
 use rtdb_storage::{Error, IoRegion, ObjectKey, cache::BufferPool};
 use rtdb_types::Result;
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
@@ -27,70 +26,12 @@ use super::{
 
 const MANIFESTS: &str = "manifests/scoped";
 
-#[derive(Serialize, Deserialize)]
 pub(super) struct Checkpoint {
     pub through: i64,
     pub scope: u64,
     pub source_rows: i64,
     revisions: Option<Arc<Pointer>>,
-    #[serde(skip)]
     manifest_bytes: u64,
-}
-
-#[derive(Deserialize)]
-struct Manifest<'a> {
-    checksum: String,
-    #[serde(borrow)]
-    layout: &'a serde_json::value::RawValue,
-}
-
-fn encode_legacy_manifest(checkpoint: &Checkpoint) -> Result<Vec<u8>> {
-    const PREFIX: &[u8] = br#"{"checksum":""#;
-    const SEPARATOR: &[u8] = br#"","layout":"#;
-    const CHECKSUM_BYTES: usize = 64;
-    let end_checksum = PREFIX.len() + CHECKSUM_BYTES;
-    let mut bytes = PREFIX.to_vec();
-    bytes.resize(end_checksum, b'0');
-    bytes.extend_from_slice(SEPARATOR);
-    let layout = bytes.len();
-    serde_json::to_writer(&mut bytes, checkpoint).map_err(format_error)?;
-    let checksum = format!("{:x}", Sha256::digest(&bytes[layout..]));
-    bytes[PREFIX.len()..end_checksum].copy_from_slice(checksum.as_bytes());
-    bytes.push(b'}');
-    Ok(bytes)
-}
-
-fn decode_legacy_manifest(bytes: &[u8]) -> Result<Checkpoint> {
-    let Manifest { checksum, layout } = serde_json::from_slice(bytes).map_err(format_error)?;
-    let checkpoint = match serde_json::from_str(layout.get()) {
-        Ok(checkpoint) => checkpoint,
-        Err(_) => {
-            #[derive(Deserialize)]
-            struct ParsedManifest {
-                #[serde(rename = "checksum")]
-                _checksum: String,
-                layout: Checkpoint,
-            }
-            serde_json::from_slice::<ParsedManifest>(bytes).map_err(format_error)?.layout
-        }
-    };
-    if checksum != format!("{:x}", Sha256::digest(layout.get().as_bytes())) {
-        // Legacy verification also accepted whitespace or field-order changes to the envelope's layout.
-        struct HashWriter(Sha256);
-        impl std::io::Write for HashWriter {
-            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-                self.0.update(bytes);
-                Ok(bytes.len())
-            }
-            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
-        }
-        let mut digest = HashWriter(Sha256::new());
-        serde_json::to_writer(&mut digest, &checkpoint).map_err(format_error)?;
-        if checksum != format!("{:x}", digest.0.finalize()) {
-            return Err(format_error("Invalid ordered index checkpoint checksum"));
-        }
-    }
-    Ok(checkpoint)
 }
 
 impl Checkpoint {
@@ -211,16 +152,6 @@ impl Checkpoint {
                     tree.storage.invalidate(&object.key).await?;
                 }
             }
-            let legacy = key(&tree.directory, "pages")?;
-            for object in store.list(Some(&legacy)).await? {
-                if cancellation.is_cancelled() {
-                    return Err(cancelled());
-                }
-                if page_block(&object.key, &legacy).is_some_and(|block| block <= self.through) {
-                    store.delete(&object.key).await?;
-                    tree.storage.invalidate(&object.key).await?;
-                }
-            }
         }
         for debt in pending {
             if cancellation.is_cancelled() {
@@ -333,20 +264,12 @@ pub(super) async fn latest(
     if observed.version.is_some() && observed.version != read.version {
         return Err(format_error("Ordered index manifest version changed"));
     }
-    let mut checkpoint = if read.value.starts_with(&ipc::CONTINUATION) {
-        // A pointer can keep an Arrow fence slice after the manifest is decoded.
-        let backing = retain_buffer_with_owner(&Buffer::from(read.value), retained);
-        decode_manifest(ipc::decode_buffer(backing.clone(), 1)?, &backing, &mut opening)?
-    } else if store.ordered_index_arrow_only() {
-        return Err(format_error("The installed ordered index checkpoint requires Arrow IPC"));
-    } else {
-        let mut checkpoint = decode_legacy_manifest(&read.value)?;
-        if let Some(root) = &mut checkpoint.revisions {
-            let root = Arc::get_mut(root).expect("decoded manifest root is unpublished");
-            root._memory = Some(opening.split_off(root.owned_backing_bytes())?);
-        }
-        checkpoint
-    };
+    if !read.value.starts_with(&ipc::CONTINUATION) {
+        return Err(format_error("An ordered index checkpoint requires Arrow IPC"));
+    }
+    // A pointer can keep an Arrow fence slice after the manifest is decoded.
+    let backing = retain_buffer_with_owner(&Buffer::from(read.value), retained);
+    let mut checkpoint = decode_manifest(ipc::decode_buffer(backing.clone(), 1)?, &backing, &mut opening)?;
     checkpoint.validate(&object.key)?;
     checkpoint.manifest_bytes = object.size;
     Ok(Some(checkpoint))
@@ -417,13 +340,8 @@ pub(super) async fn publish(
         revisions,
         manifest_bytes: 0,
     };
-    let arrow = tree.writes_arrow_references();
-    let scratch = tree.memory.reserve(if arrow { 32 << 10 } else { 4096 })?;
-    let encoded = if arrow {
-        ipc::encode(&encode_manifest(&checkpoint)?)?
-    } else {
-        encode_legacy_manifest(&checkpoint)?
-    };
+    let scratch = tree.memory.reserve(32 << 10)?;
+    let encoded = ipc::encode(&encode_manifest(&checkpoint)?)?;
     if cancellation.is_cancelled() {
         return Err(cancelled());
     }
@@ -572,7 +490,7 @@ mod tests {
 
     use super::*;
 
-    struct InstalledStore(Arc<MemoryStore>, Option<Arc<ManifestEvidence>>);
+    struct InstalledStore(Arc<MemoryStore>, Arc<ManifestEvidence>);
 
     #[derive(Default)]
     struct ManifestEvidence {
@@ -590,25 +508,20 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ObjectStore for InstalledStore {
-        fn ordered_index_arrow_only(&self) -> bool {
-            true
-        }
         async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> {
             self.0.head(key).await
         }
         async fn observe_head(&self, key: &ObjectKey) -> rtdb_storage::Result<ObjectObservation<StoredObject>> {
-            Ok(ObjectObservation { value: self.0.head(key).await?, version: self.1.as_ref().map(|_| version(key, "original")) })
+            Ok(ObjectObservation { value: self.0.head(key).await?, version: Some(version(key, "original")) })
         }
         async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> {
             self.0.get(key).await
         }
         async fn observe_fresh_exact(&self, key: &ObjectKey, length: usize) -> rtdb_storage::Result<ObjectObservation<Bytes>> {
             let value = self.0.get_fresh_exact(key, length).await?;
-            let version = self.1.as_ref().map(|evidence| {
-                evidence.reads.fetch_add(1, Ordering::Relaxed);
-                version(key, if evidence.replace_on_read.load(Ordering::Relaxed) { "replacement" } else { "original" })
-            });
-            Ok(ObjectObservation { value, version })
+            self.1.reads.fetch_add(1, Ordering::Relaxed);
+            let name = if self.1.replace_on_read.load(Ordering::Relaxed) { "replacement" } else { "original" };
+            Ok(ObjectObservation { value, version: Some(version(key, name)) })
         }
         async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> rtdb_storage::Result<Bytes> {
             self.0.get_range(key, range).await
@@ -621,7 +534,7 @@ mod tests {
             self.retirement_publication(key).await
         }
         async fn retirement_publication(&self, key: &ObjectKey) -> rtdb_storage::Result<Option<PhysicalObjectPublication>> {
-            Ok(self.1.as_ref().map(|_| PhysicalObjectPublication::Version(version(key, "original"))))
+            Ok(Some(PhysicalObjectPublication::Version(version(key, "original"))))
         }
         async fn put_file(&self, key: &ObjectKey, path: &Path) -> rtdb_storage::Result<()> {
             self.0.put_file(key, path).await
@@ -634,91 +547,27 @@ mod tests {
         }
     }
 
-    #[test]
-    fn legacy_manifest_accepts_published_bytes_and_preserves_the_checksum() {
+    #[tokio::test]
+    async fn checkpoint_refuses_retired_json_manifests() -> Result<()> {
+        let store = Arc::new(MemoryStore::default());
+        let storage = BufferPool::new(store.clone(), 1 << 20);
+        let directory = ObjectKey::new("index")?;
+        let manifest = key(&directory, format_args!("{MANIFESTS}/{:016x}", 7))?;
         let layout = r#"{"through":7,"scope":0,"source_rows":9,"revisions":null}"#;
         let checksum = format!("{:x}", Sha256::digest(layout));
-        let manifest = format!(r#"{{"checksum":"{checksum}","layout":{layout}}}"#);
-        let decoded = decode_legacy_manifest(manifest.as_bytes()).unwrap();
-        assert_eq!(decoded.through, 7);
-        assert_eq!(decoded.source_rows, 9);
-        assert_eq!(encode_legacy_manifest(&decoded).unwrap(), manifest.as_bytes());
-        let spaced = manifest.replace(r#""scope":0"#, r#""scope": 0"#);
-        assert_eq!(decode_legacy_manifest(spaced.as_bytes()).unwrap().scope, 0);
-        let corrupt = manifest.replace(r#""scope":0"#, r#""scope":1"#);
-        assert_eq!(decode_legacy_manifest(corrupt.as_bytes()).err().unwrap().message.as_deref(),
-            Some("Invalid ordered index checkpoint checksum"));
-    }
+        let json = format!(r#"{{"checksum":"{checksum}","layout":{layout}}}"#);
+        store.put(&manifest, json.into_bytes().into()).await?;
 
-    #[tokio::test]
-    async fn installed_checkpoint_refuses_shared_json_manifests_and_subtrees() -> Result<()> {
-        let store = Arc::new(MemoryStore::default());
-        let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20));
-        let installed = Arc::new(BufferPool::new(Arc::new(InstalledStore(store.clone(), None)), 1 << 20));
-        let memory = MemoryBudget::new(32 << 20);
-        let directory = ObjectKey::new("index")?;
-        let mut tree = Tree::new(&storage, &directory, &memory, 0).await?;
-        let token = CancellationToken::new();
-        let roots = RevisionRoots {
-            archived: None,
-            changes: (0..128).map(|instant| (IndexRevision { time: Timestamp(10), transaction: instant }, None)).collect(),
-            allocation: None,
-        };
-        let root = store_roots(&tree, 0, &roots, &token).await?;
-        publish(&tree, 0, 128, root, &token).await?;
-
-        tree.arrow_references = true;
-        let legacy = latest(&storage, &directory, &memory, 0).await?.unwrap();
-        let mut roots = legacy.roots();
-        roots.changes.insert(IndexRevision { time: Timestamp(10), transaction: 128 }, None);
-        let root = store_roots(&tree, 1, &roots, &token).await?;
-        publish(&tree, 1, 129, root, &token).await?;
-
-        let manifest = key(&directory, format_args!("{MANIFESTS}/{:016x}", 1))?;
-        assert!(store.get(&manifest).await?.starts_with(&ipc::CONTINUATION));
-        let reopened = latest(&storage, &directory, &memory, 1).await?.unwrap();
-        let reader = Tree::new(&storage, &directory, &memory, reopened.scope).await?;
-        let root = reopened.roots().archived;
-        let mut cursor = Cursor::new(root, false);
-        let mut observed = Vec::new();
-        while let Some(hit) = cursor.next(&reader, |_| std::cmp::Ordering::Equal).await? {
-            let KeyRef::Revision(time) = hit.key() else {
-                panic!("Expected a revision at every key");
-            };
-            assert_eq!(time.time, Timestamp(10));
-            observed.push(time.transaction);
-        }
-        assert_eq!(observed, (0..129).collect::<Vec<_>>());
-
-        tree.arrow_references = false;
-        publish(&tree, 2, 129, None, &token).await?;
-        let error = latest(&installed, &directory, &memory, 2).await.err().unwrap();
-        assert_eq!(error.message.as_deref(), Some("The installed ordered index checkpoint requires Arrow IPC"));
-        let unfunded = MemoryBudget::new(1);
-        let error = latest(&installed, &directory, &unfunded, 2).await.err().unwrap();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-
-        let mixed = latest(&installed, &directory, &memory, 1).await?.unwrap();
-        let reader = Tree::new(&installed, &directory, &memory, mixed.scope).await?;
-        let mut cursor = Cursor::new(mixed.roots().archived, false);
-        let error = cursor.next(&reader, |_| std::cmp::Ordering::Equal).await.err().unwrap();
-        assert_eq!(error.message.as_deref(), Some("An installed ordered index page requires Arrow IPC"));
-
-        let pointer = legacy.revisions.as_ref().unwrap();
-        let page = key(&reader.pages()?, format_args!("{:016x}/{}", pointer.generation, pointer.digest))?;
-        store.delete(&page).await?;
-        store.put(&page, vec![0; pointer.size].into()).await?;
-        let mut cursor = Cursor::new(legacy.roots().archived, false);
-        let error = cursor.next(&reader, |_| std::cmp::Ordering::Equal).await.err().unwrap();
-        assert_eq!(error.message.as_deref(), Some("Ordered index page checksum mismatch"));
+        let memory = MemoryBudget::new(1 << 20);
+        let error = latest(&storage, &directory, &memory, 7).await.err().unwrap();
+        assert_eq!(error.message.as_deref(), Some("An ordered index checkpoint requires Arrow IPC"));
         Ok(())
     }
 
     #[tokio::test]
-    async fn installed_arrow_checkpoint_rebuilds_at_the_same_frontier_and_preserves_page_reads() -> Result<()> {
+    async fn arrow_checkpoint_rebuilds_at_the_same_frontier_and_preserves_page_reads() -> Result<()> {
         let store = Arc::new(MemoryStore::default());
-        let shared = Arc::new(BufferPool::new(store.clone(), 1 << 20));
-        let installed = Arc::new(BufferPool::new(Arc::new(InstalledStore(store.clone(), None)), 1 << 20));
+        let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20));
         let memory = MemoryBudget::new(32 << 20);
         let token = CancellationToken::new();
         let definition = Definition {
@@ -727,9 +576,7 @@ mod tests {
             columns: vec!["key".into()],
             version: 6,
         };
-        let shared_directory = definition.directory(&shared)?;
-        let installed_directory = definition.directory(&installed)?;
-        assert_ne!(shared_directory, installed_directory);
+        let directory = definition.directory()?;
         let address = Address::new(Iid([1; 16]), Bytes::new());
         let tuple = KeyRow::Fence(Arc::from([Atom::Text("key".into())]));
         let posting = Key::Posting {
@@ -738,55 +585,50 @@ mod tests {
             address: address.clone(),
         };
         let span = Span { valid: Interval::ALL, tuple };
-        for (storage, directory, arrow_only) in [
-            (&shared, &shared_directory, false),
-            (&installed, &installed_directory, true),
-        ] {
-            assert!(latest(storage, directory, &memory, 7).await?.is_none());
-            let tree = Tree::new(storage, directory, &memory, 0).await?;
-            let root = tree.edit(
-                None,
-                vec![
-                    (posting.clone(), Some(Item::Posting)),
-                    (Key::Row(address.clone()), Some(Item::Row(Spans::new(
-                        vec![span.clone()], memory.reserve(Spans::allocation_bytes(1))?,
-                    )))),
-                ],
-            ).await?;
-            let revisions = RevisionRoots {
-                archived: None,
-                changes: (0..129)
-                    .map(|transaction| (IndexRevision { time: Timestamp(10), transaction }, root.clone()))
-                    .collect(),
-                allocation: None,
-            };
-            let root = store_roots(&tree, 7, &revisions, &token).await?;
-            let cancelled = CancellationToken::new();
-            cancelled.cancel();
-            let error = publish(&tree, 6, 129, root.clone(), &cancelled).await.err().unwrap();
-            assert_eq!(error.message.as_deref(), Some("Ordered index checkpoint refers to a later block"));
-            publish(&tree, 7, 129, root.clone(), &token).await?;
-            publish(&tree, 7, 129, root, &token).await?;
-            let manifest = key(directory, format_args!("{MANIFESTS}/{:016x}", 7))?;
-            assert_eq!(store.get(&manifest).await?.starts_with(&ipc::CONTINUATION), arrow_only);
+        assert!(latest(&storage, &directory, &memory, 7).await?.is_none());
+        let tree = Tree::new(&storage, &directory, &memory, 0).await?;
+        let root = tree.edit(
+            None,
+            vec![
+                (posting.clone(), Some(Item::Posting)),
+                (Key::Row(address.clone()), Some(Item::Row(Spans::new(
+                    vec![span.clone()], memory.reserve(Spans::allocation_bytes(1))?,
+                )))),
+            ],
+        ).await?;
+        let revisions = RevisionRoots {
+            archived: None,
+            changes: (0..129)
+                .map(|transaction| (IndexRevision { time: Timestamp(10), transaction }, root.clone()))
+                .collect(),
+            allocation: None,
+        };
+        let root = store_roots(&tree, 7, &revisions, &token).await?;
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        let error = publish(&tree, 6, 129, root.clone(), &cancelled).await.err().unwrap();
+        assert_eq!(error.message.as_deref(), Some("Ordered index checkpoint refers to a later block"));
+        publish(&tree, 7, 129, root.clone(), &token).await?;
+        publish(&tree, 7, 129, root, &token).await?;
+        let manifest = key(&directory, format_args!("{MANIFESTS}/{:016x}", 7))?;
+        assert!(store.get(&manifest).await?.starts_with(&ipc::CONTINUATION));
 
-            let reopened = latest(storage, directory, &memory, 8).await?.unwrap();
-            assert_eq!((reopened.through, reopened.source_rows), (7, 129));
-            let reader = Tree::new(storage, directory, &memory, reopened.scope).await?;
-            assert!(reopened.file_bytes(&reader, &token).await? > reopened.manifest_bytes);
-            let wanted = IndexRevision { time: Timestamp(10), transaction: 64 };
-            let (revision, root) = reopened.roots().at(&reader, wanted).await?.unwrap();
-            assert_eq!(revision, wanted);
-            let mut cursor = Cursor::new(root, false);
-            let hit = cursor.next(&reader, |_| std::cmp::Ordering::Equal).await?.unwrap();
-            let (column, row, _) = hit.plain_column(0, 1).unwrap();
-            assert_eq!(arrow::<StringArray>(column.as_ref())?.value(row), "key");
-            assert_eq!(hit.into_entry().key, posting);
-            let correction = cursor.next(&reader, |_| std::cmp::Ordering::Equal).await?.unwrap().into_entry();
-            assert_eq!(correction.key, Key::Row(address.clone()));
-            let Item::Row(spans) = correction.item else { panic!("Expected correction spans"); };
-            assert_eq!(spans.as_ref(), std::slice::from_ref(&span));
-        }
+        let reopened = latest(&storage, &directory, &memory, 8).await?.unwrap();
+        assert_eq!((reopened.through, reopened.source_rows), (7, 129));
+        let reader = Tree::new(&storage, &directory, &memory, reopened.scope).await?;
+        assert!(reopened.file_bytes(&reader, &token).await? > reopened.manifest_bytes);
+        let wanted = IndexRevision { time: Timestamp(10), transaction: 64 };
+        let (revision, root) = reopened.roots().at(&reader, wanted).await?.unwrap();
+        assert_eq!(revision, wanted);
+        let mut cursor = Cursor::new(root, false);
+        let hit = cursor.next(&reader, |_| std::cmp::Ordering::Equal).await?.unwrap();
+        let (column, row, _) = hit.plain_column(0, 1).unwrap();
+        assert_eq!(arrow::<StringArray>(column.as_ref())?.value(row), "key");
+        assert_eq!(hit.into_entry().key, posting);
+        let correction = cursor.next(&reader, |_| std::cmp::Ordering::Equal).await?.unwrap().into_entry();
+        assert_eq!(correction.key, Key::Row(address.clone()));
+        let Item::Row(spans) = correction.item else { panic!("Expected correction spans"); };
+        assert_eq!(spans.as_ref(), std::slice::from_ref(&span));
         Ok(())
     }
 
@@ -819,7 +661,7 @@ mod tests {
     #[tokio::test]
     async fn published_manifest_uses_its_receipt_and_an_existing_read_checks_its_version() -> Result<()> {
         let evidence = Arc::new(ManifestEvidence::default());
-        let store = InstalledStore(Arc::new(MemoryStore::default()), Some(Arc::clone(&evidence)));
+        let store = InstalledStore(Arc::new(MemoryStore::default()), Arc::clone(&evidence));
         let storage = Arc::new(BufferPool::new(Arc::new(store), 1 << 20));
         let directory = ObjectKey::new("index")?;
         let memory = MemoryBudget::new(8 << 20);

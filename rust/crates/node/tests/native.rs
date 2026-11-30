@@ -6080,7 +6080,6 @@ async fn a_covered_ordered_scan_yields_a_batch_before_opening_later_leaves() {
 async fn ordered_index_retires_erased_keys_and_drop_recreate_gets_a_fresh_generation() {
     let mut config = options();
     config.automatic_artefacts = false;
-    config.ordered_index_arrow_references_on_private_storage = false;
     let (node, driver) = running(config, services()).await;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
     let database = node.catalog().database("xtdb").unwrap();

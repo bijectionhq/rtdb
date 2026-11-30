@@ -32,8 +32,7 @@ pub(crate) use usage::{Inventory, owned_file_bytes};
 
 use rtdb_format::keys::ORDERED_INDEX_ROOT as INDEX_ROOT;
 const LEAF_LAYOUT_VERSION: u8 = 11;
-const PAGE_LAYOUT_VERSION: u8 = 13;
-const ARROW_ONLY_DIRECTORY_VERSION: u8 = 14;
+const PAGE_LAYOUT_VERSION: u8 = 15;
 const CATALOG: (&str, &str) = ("xt", "ordered_indexes");
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -45,12 +44,7 @@ struct Definition {
 }
 
 impl Definition {
-    fn directory(&self, storage: &BufferPool) -> Result<ObjectKey> {
-        let layout = if storage.object_store().ordered_index_arrow_only() {
-            ARROW_ONLY_DIRECTORY_VERSION
-        } else {
-            PAGE_LAYOUT_VERSION
-        };
+    fn directory(&self) -> Result<ObjectKey> {
         let mut digest = Sha256::new();
         serde_json::to_writer(
             &mut digest,
@@ -59,7 +53,7 @@ impl Definition {
                 &self.table.table,
                 &self.name,
                 self.version,
-                layout,
+                PAGE_LAYOUT_VERSION,
             ),
         )
         .map_err(format_error)?;
@@ -826,7 +820,7 @@ mod tests {
     }
 
     #[test]
-    fn definition_directory_matches_the_legacy_json_preimage() -> Result<()> {
+    fn definition_directory_includes_the_page_layout_version() -> Result<()> {
         let definition = Definition {
             name: "path / \\ \" é".into(),
             table: TableRef::new("quoted\n", "表"),
@@ -841,13 +835,12 @@ mod tests {
             PAGE_LAYOUT_VERSION,
         ))
         .map_err(format_error)?;
-        let legacy = ObjectKey::new(format!(
+        let expected = ObjectKey::new(format!(
             "{INDEX_ROOT}/{:016x}-{:x}",
             definition.version,
             Sha256::digest(&preimage),
         ))?;
-        let storage = BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20);
-        assert_eq!(definition.directory(&storage)?, legacy);
+        assert_eq!(definition.directory()?, expected);
         Ok(())
     }
 }

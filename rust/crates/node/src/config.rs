@@ -40,8 +40,6 @@ pub struct NodeOptions {
     pub automatic_artefacts: bool,
     /// Whether scans consult the node's accelerators; results are the same either way.
     pub scan_acceleration: bool,
-    pub ordered_index_arrow_references: bool,
-    pub ordered_index_arrow_references_on_private_storage: bool,
 }
 
 impl NodeOptions {
@@ -65,8 +63,7 @@ impl Default for NodeOptions {
             replication: ReplicationConfig::default(), footprint_grants: rtdb_tx::FootprintGrantOptions::default(), compaction: MergeConfig::default(),
             compaction_threads: Self::default_compaction_threads(|_| None),
             garbage: GarbageConfig::default(), automatic_compaction: true, automatic_gc: true,
-            artefact_threads: 1, automatic_artefacts: true, scan_acceleration: true, ordered_index_arrow_references: false,
-            ordered_index_arrow_references_on_private_storage: true }
+            artefact_threads: 1, automatic_artefacts: true, scan_acceleration: true }
     }
 }
 

@@ -6,14 +6,13 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, Field, TimeUnit as ArrowTimeUnit, UnionMode};
 use rtdb_types::{Interval, LogicalType, Result, ScalarType, TimeUnit, Timestamp, Value};
-use serde::{Deserialize, Serialize};
 
 use super::{
     domain::{bucket_start, cover_step, offset, upper_bound},
     format_error,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Scalar<Text, Binary> {
     Bool(bool),
     Integer(i128),
@@ -300,7 +299,7 @@ fn scalar_family(logical: &LogicalType, owned: bool) -> Option<Family> {
 }
 
 /// An aligned half-open range in the unsigned valid-time domain.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Bucket {
     pub level: u32,
     pub start: u64,
