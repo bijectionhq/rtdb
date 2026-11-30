@@ -844,7 +844,10 @@ async fn an_enrolled_store_session_can_close_after_its_original_attachment_leave
     assert_eq!(error.code(), tonic::Code::Unavailable);
     let reply = original.action("CloseSession", Bytes::new()).await.unwrap();
     let [result] = reply.as_slice() else { panic!("one confirmation from the original session") };
-    assert_eq!(result.body.as_ref(), &[8, 1, 16, 1]);
+    // The confirmation and the drained reads, then the signed Watch drain proof of an enrolled session.
+    assert_eq!(&result.body[..4], &[8, 1, 16, 1]);
+    assert_eq!(result.body[4..6], [26, 80]);
+    assert_eq!(result.body.len(), 6 + 80);
     running.stop().await;
 }
 
