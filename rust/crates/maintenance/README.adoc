@@ -4,7 +4,7 @@
 Selection covers L0 plus partial L1C, historical L1 size tiering with partial L2H, and four-way IID tiering.
 Only live inputs participate, and every recorded output shard contributes its high-water mark, including a nascent output awaiting its siblings.
 
-`SegmentCompactor` is a passive capability executing one immutable `CompactionJob` on the caller's task.
+`SegmentCompactor` is a passive capability executing one immutable `CompactionJob` with an awaited blocking worker.
 It opens immutable inputs, merges pages by IID and descending system position, resolves L0 same-transaction overlap, partitions historical output by recency, and writes data and metadata files.
 Small primary files without dictionaries and small metadata files can decode directly from admitted object bytes.
 Uncompressed buffers may borrow those bytes, and compressed buffers decode within their admitted bounds.

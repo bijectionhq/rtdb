@@ -11,6 +11,7 @@ use crate::{CompactionFailure, CompactionJob, CompactionObserver, CompactionPubl
 #[async_trait]
 pub trait CompactionExecutor: Send + Sync {
     /// Cancellation is cooperative; this future must finish any started file upload before releasing its files.
+    /// The executor moves synchronous I/O and computation off the async runtime.
     async fn execute(&self, job: &CompactionJob, cancellation: &CancellationToken) -> Result<TriesAdded>;
 }
 
@@ -108,13 +109,12 @@ impl CompactionDriver {
                                 })
                             } else { None };
                             let worker_token = token.clone();
-                            let runtime = tokio::runtime::Handle::current();
-                            let worker = tokio::task::spawn_blocking(move || runtime.block_on(async move {
+                            let worker = tokio::spawn(async move {
                                 if !available_jobs(snapshots.snapshot().trie_catalog())?.iter().any(|available| available == &job) {
                                     return Ok(None);
                                 }
                                 executor.execute(&job, &worker_token).await.map(Some)
-                            }));
+                            });
                             let result = worker.await.map_err(|error| Anomaly::fault(
                                 "rtdb.maintenance/compaction-worker", format!("Compaction worker failed: {error}"),
                             ))??;

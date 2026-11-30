@@ -1,12 +1,17 @@
 use rtdb_types::StructFields;
 use std::collections::BTreeMap;
+use std::ops::Range;
+use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::ThreadId;
+use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::{catalog::{BlockCatalog, TableBlock}, data::{StoredEvent, StoredOperation, EventBatch, build_event_batch}, ipc::{ArrowFile, write_file}, keys::{TableSlug, TrieKey}, metadata::{MetadataBuilder, MetadataFile, MetadataNode}};
 use rtdb_index::{PartitionState, PartitionValue, TableCatalog, TrieCatalog};
 use rtdb_maintenance::{CompactionExecutor, CompactionJob, MergeConfig, RecencyMode, SegmentCompactor, RecencyPartition, recency_partition};
-use rtdb_storage::{MemoryStore, ObjectKey, ObjectStore};
+use rtdb_storage::{Error as StorageError, MemoryStore, ObjectKey, ObjectStore, Result as StorageResult, StoredObject};
 use rtdb_trie::TrieConfig;
 use rtdb_types::{BlockIndex, Iid, Interval, LogicalType, ScalarType, StorageEpoch, StorageVersion, TableRef, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
@@ -120,7 +125,38 @@ async fn receipt_compaction_removes_an_older_payload_and_keeps_its_surviving_pee
     assert_eq!(page.read_event(0).unwrap(), retained);
 }
 
-#[tokio::test]
+struct AsyncRangeStore {
+    inner: Arc<MemoryStore>,
+    runtime_thread: ThreadId,
+    denied_key: ObjectKey,
+    deny_range: AtomicBool,
+}
+
+#[async_trait]
+impl ObjectStore for AsyncRangeStore {
+    fn permits_shared_read_cache(&self) -> bool { true }
+    async fn head(&self, key: &ObjectKey) -> StorageResult<StoredObject> { self.inner.head(key).await }
+    async fn get(&self, key: &ObjectKey) -> StorageResult<Bytes> { self.inner.get(key).await }
+    async fn get_tail(&self, key: &ObjectKey, length: u64) -> StorageResult<(u64, Bytes)> { self.inner.get_tail(key, length).await }
+    async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> StorageResult<Bytes> {
+        assert_ne!(std::thread::current().id(), self.runtime_thread);
+        let inner = Arc::clone(&self.inner);
+        let key = key.clone();
+        let denied = key == self.denied_key && self.deny_range.load(Ordering::Relaxed);
+        tokio::spawn(async move {
+            if denied {
+                return Err(StorageError::PermissionDenied { key: key.to_string(), message: "injected window failure".into() });
+            }
+            inner.get_range(&key, range).await
+        }).await.unwrap()
+    }
+    async fn put(&self, key: &ObjectKey, bytes: Bytes) -> StorageResult<()> { self.inner.put(key, bytes).await }
+    async fn put_file(&self, key: &ObjectKey, source: &Path) -> StorageResult<()> { self.inner.put_file(key, source).await }
+    async fn list(&self, directory: Option<&ObjectKey>) -> StorageResult<Vec<StoredObject>> { self.inner.list(directory).await }
+    async fn delete(&self, key: &ObjectKey) -> StorageResult<()> { self.inner.delete(key).await }
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn compaction_reads_an_input_larger_than_its_temporary_disk_budget_through_the_disk_cache() {
     let remote = Arc::new(MemoryStore::default());
     let table = TableRef::new("xt", "bounded_retry_receipts");
@@ -180,7 +216,17 @@ async fn compaction_reads_an_input_larger_than_its_temporary_disk_budget_through
 
     let directory = tempfile::tempdir().unwrap();
     let cache = rtdb_storage::disk_cache::DiskCache::open(directory.path(), 64 << 20, MemoryBudget::new(64 << 20)).unwrap();
-    let cached = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    let denied_key = ObjectKey::new(slug.data_key(&old)).unwrap();
+    let worker_store = Arc::new(AsyncRangeStore {
+        inner: Arc::clone(&remote), runtime_thread: std::thread::current().id(),
+        denied_key: denied_key.clone(), deny_range: AtomicBool::new(true),
+    });
+    let cached = cache.scope(ObjectKey::new("db").unwrap(), worker_store.clone()).unwrap();
+    let denied = compact(Arc::clone(&cached), limit).await.unwrap_err();
+    assert_eq!(denied.category, rtdb_types::AnomalyCategory::Forbidden);
+    assert_eq!(denied.code, "rtdb.storage/permission-denied");
+    assert_eq!(denied.context["key"], denied_key.to_string());
+    worker_store.deny_range.store(false, Ordering::Relaxed);
     assert_eq!(compact(Arc::clone(&cached), limit).await.unwrap(), size, "an input read through the cache writes no file of its own");
     assert_eq!(remote.get(&ObjectKey::new(slug.data_key(&job.output)).unwrap()).await.unwrap(), expected);
     cache.close_and_wait().await;

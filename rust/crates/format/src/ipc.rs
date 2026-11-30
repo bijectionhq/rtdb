@@ -214,12 +214,12 @@ impl ArrowFile {
     }
 
     fn open_inspected(mut reader: Box<dyn RetainedReader>, projection: Option<Vec<usize>>, layout: FileLayout) -> Result<Self> {
-        reader.seek(SeekFrom::End(-10)).map_err(invalid)?;
-        let mut tail = [0; 10]; reader.read_exact(&mut tail).map_err(invalid)?;
+        reader.seek(SeekFrom::End(-10)).map_err(read_error)?;
+        let mut tail = [0; 10]; reader.read_exact(&mut tail).map_err(read_error)?;
         let length = arrow_ipc::reader::read_footer_length(tail).map_err(invalid)?;
-        reader.seek(SeekFrom::End(-10 - i64::try_from(length).map_err(invalid)?)).map_err(invalid)?;
-        let mut bytes = vec![0; length]; reader.read_exact(&mut bytes).map_err(invalid)?;
-        let data_end = reader.stream_position().map_err(invalid)?.checked_sub(length as u64).ok_or_else(|| invalid("Arrow footer exceeds its file"))?;
+        reader.seek(SeekFrom::End(-10 - i64::try_from(length).map_err(invalid)?)).map_err(read_error)?;
+        let mut bytes = vec![0; length]; reader.read_exact(&mut bytes).map_err(read_error)?;
+        let data_end = reader.stream_position().map_err(read_error)?.checked_sub(length as u64).ok_or_else(|| invalid("Arrow footer exceeds its file"))?;
         let mut pages = PageDecoder::from_footer(&bytes, data_end, projection)?;
         for index in 0..pages.dictionary_count() {
             let block = pages.dictionaries[index];
@@ -650,9 +650,9 @@ fn read_block(reader: &mut dyn RetainedReader, block: &arrow_ipc::Block, record:
 }
 
 fn read_block_copy(reader: &mut dyn RetainedReader, range: Range<u64>) -> Result<Buffer> {
-    reader.seek(SeekFrom::Start(range.start)).map_err(invalid)?;
+    reader.seek(SeekFrom::Start(range.start)).map_err(read_error)?;
     let mut bytes = vec![0; usize::try_from(range.end - range.start).map_err(invalid)?];
-    reader.read_exact(&mut bytes).map_err(invalid)?;
+    reader.read_exact(&mut bytes).map_err(read_error)?;
     Ok(Buffer::from(bytes))
 }
 
@@ -721,19 +721,19 @@ pub fn inspect_file<R: Read + Seek + ?Sized>(reader: &mut R) -> Result<FileLayou
 
 /// Acquires a caller-owned guard before each footer or message allocation and retains it while those bytes are inspected.
 pub fn inspect_file_reserved<R: Read + Seek + ?Sized, G>(reader: &mut R, mut reserve: impl FnMut(usize) -> Result<G>) -> Result<FileLayout> {
-    let end = reader.seek(SeekFrom::End(0)).map_err(invalid)?;
+    let end = reader.seek(SeekFrom::End(0)).map_err(read_error)?;
     if end < 10 { return Err(invalid("Arrow file is shorter than its footer")); }
-    reader.seek(SeekFrom::End(-10)).map_err(invalid)?;
+    reader.seek(SeekFrom::End(-10)).map_err(read_error)?;
     let mut tail = [0u8; 10];
-    reader.read_exact(&mut tail).map_err(invalid)?;
+    reader.read_exact(&mut tail).map_err(read_error)?;
     let footer_length = arrow_ipc::reader::read_footer_length(tail).map_err(invalid)?;
     let footer_start = end.checked_sub(10 + footer_length as u64).ok_or_else(|| invalid("Arrow footer exceeds its file"))?;
     let _footer = reserve(footer_length.checked_mul(2).and_then(|size| size.checked_add(65_536)).ok_or_else(|| invalid("Arrow inspection allocation overflow"))?)?;
-    reader.seek(SeekFrom::Start(footer_start)).map_err(invalid)?;
+    reader.seek(SeekFrom::Start(footer_start)).map_err(read_error)?;
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(footer_length).map_err(invalid)?;
     bytes.resize(footer_length, 0);
-    reader.read_exact(&mut bytes).map_err(invalid)?;
+    reader.read_exact(&mut bytes).map_err(read_error)?;
     let footer = arrow_ipc::root_as_footer(&bytes).map_err(invalid)?;
     validate_decimal_metadata(footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?)?;
     let size = |block: &arrow_ipc::Block| -> Result<usize> {
@@ -749,8 +749,8 @@ pub fn inspect_file_reserved<R: Read + Seek + ?Sized, G>(reader: &mut R, mut res
         let metadata_length = usize::try_from(block.metaDataLength()).map_err(invalid)?;
         let _message = reserve(metadata_length)?;
         let mut metadata = vec![0; metadata_length];
-        reader.seek(SeekFrom::Start(offset)).map_err(invalid)?;
-        reader.read_exact(&mut metadata).map_err(invalid)?;
+        reader.seek(SeekFrom::Start(offset)).map_err(read_error)?;
+        reader.read_exact(&mut metadata).map_err(read_error)?;
         let mut prefix = 0;
         let mut length = inspection_i32(&metadata, &mut prefix)?;
         if length == -1 { length = inspection_i32(&metadata, &mut prefix)?; }
@@ -762,8 +762,8 @@ pub fn inspect_file_reserved<R: Read + Seek + ?Sized, G>(reader: &mut R, mut res
         if usize::try_from(message.bodyLength()).map_err(invalid)? != body_length { return Err(invalid("Arrow block and message body lengths differ")); }
         let body_start = offset.checked_add(metadata_length as u64).ok_or_else(|| invalid("Arrow body offset overflow"))?;
         let bound = message_bound(&message, metadata_length, body_length, arrow_descriptors, |start| {
-            reader.seek(SeekFrom::Start(body_start.checked_add(start as u64).ok_or_else(|| invalid("Arrow buffer offset overflow"))?)).map_err(invalid)?;
-            let mut bytes = [0; 8]; reader.read_exact(&mut bytes).map_err(invalid)?;
+            reader.seek(SeekFrom::Start(body_start.checked_add(start as u64).ok_or_else(|| invalid("Arrow buffer offset overflow"))?)).map_err(read_error)?;
+            let mut bytes = [0; 8]; reader.read_exact(&mut bytes).map_err(read_error)?;
             Ok(i64::from_le_bytes(bytes))
         })?;
         if let Some(batch) = message.header_as_record_batch() {
@@ -2252,6 +2252,13 @@ fn jvm_end_marker(bytes: &mut Vec<u8>, end: usize) -> Result<()> {
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::incorrect("rtdb.format/invalid-arrow", error.to_string())
+}
+
+fn read_error(error: std::io::Error) -> Anomaly {
+    match error.downcast::<Anomaly>() {
+        Ok(anomaly) => anomaly,
+        Err(error) => invalid(error),
+    }
 }
 
 #[test]

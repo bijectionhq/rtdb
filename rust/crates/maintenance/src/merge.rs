@@ -53,6 +53,7 @@ impl MergeConfig {
     }
 }
 
+#[derive(Clone)]
 pub struct SegmentCompactor {
     store: Arc<dyn ObjectStore>,
     snapshots: Arc<dyn SnapshotSource>,
@@ -384,7 +385,7 @@ const INPUT_WINDOW_BYTES: u64 = 1024 * 1024;
 
 /// An object read in aligned windows from a store that keeps its scan ranges, so that the store's cache is the input's spill.
 /// One window's charge is held for the reader's life and reused by every window, so a read never fails for memory.
-/// Windows are fetched synchronously, which compaction affords because the driver runs each job on a blocking thread.
+/// Windows are fetched synchronously on the segment compactor's blocking worker.
 pub(crate) struct RangedInput {
     store: Arc<dyn ObjectStore>,
     key: ObjectKey,
@@ -409,7 +410,7 @@ impl RangedInput {
         let count = (self.size - start).min(INPUT_WINDOW_BYTES) as usize;
         let reservation = ReadReservation::funded(count, Arc::clone(&self.retained), self.scratch.clone());
         futures::executor::block_on(read_input_bytes(self.store.as_ref(), &self.key, start, true, reservation, &self.cancellation))
-            .map_err(|error| std::io::Error::other(error.to_string()))
+            .map_err(std::io::Error::other)
     }
 }
 
@@ -675,7 +676,17 @@ impl CompactionExecutor for SegmentCompactor {
         }
         let captured = snapshot.snapshot();
         let view = HeldView::catalog_at(self.store.as_ref(), snapshot.clone(), captured.catalog_cut(), captured.catalog_checkpoint()?).await?;
-        IoRegion::reading(view, self.execute_job(job, snapshot, cancellation)).await
+        let executor = self.clone();
+        let job = job.clone();
+        let cancellation = cancellation.child_token();
+        let _cancel_on_drop = cancellation.clone().drop_guard();
+        let work = IoRegion::inherit_reading(async move {
+            IoRegion::reading(view, executor.execute_job(&job, snapshot, &cancellation)).await
+        });
+        let runtime = tokio::runtime::Handle::current();
+        tokio::task::spawn_blocking(move || runtime.block_on(work)).await.map_err(|error| {
+            rtdb_types::Anomaly::fault("rtdb.maintenance/compaction-worker", format!("Compaction worker failed: {error}"))
+        })?
     }
 }
 
@@ -1169,7 +1180,13 @@ mod tests {
 
         let data = PrimaryData::cached(&store, &key, spill.clone(), bytes.len() as u64, &memory, &retained, &cancellation).await?;
         assert!(matches!(data, PrimaryData::Ranged(_)));
-        let batch = data.read(&memory, &cancellation, |mut input| read_page(&mut input.reader, 0, &memory))?;
+        let batch = {
+            let memory = Arc::clone(&memory);
+            let cancellation = cancellation.clone();
+            tokio::task::spawn_blocking(move || {
+                data.read(&memory, &cancellation, |mut input| read_page(&mut input.reader, 0, &memory))
+            }).await.map_err(crate::invalid)??
+        };
         assert!(!spill.exists());
         let mut expected = ArrowFile::open(Arc::from(bytes.as_ref()), None)?;
         assert_eq!(batch.batch(), &expected.read_page(0)?);
