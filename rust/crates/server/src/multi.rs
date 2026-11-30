@@ -2229,14 +2229,14 @@ mod tests {
     async fn signed_funding_preserves_original_evidence_and_respects_activation() {
         use legacy_journal::{ContractAsLegacy, Epoch, Lsn};
         use rtdb_stream_journal::{Journal as _, StreamJournal, history::TimedOriginal};
-        use stream_logkeeper::stream::testing::{Cluster, Options};
+        use rtdb_stream_journal::testing::{Cluster, Options, genesis};
 
         const PRINCIPAL: &str = "urn:logkeeper:client:rtdb-funded";
         let keepers = Cluster::in_memory(Options::new([PRINCIPAL]).timed()).await.unwrap();
         let journal = Arc::new(StreamJournal::for_cluster(&keepers, PRINCIPAL).unwrap());
-        assert!(journal.maximum_timed_original_bytes().is_some_and(|limit| limit > 1024));
-        let stream = journal.create(keepers.genesis(1)).await.unwrap();
+        let stream = journal.create(genesis(&keepers, 1)).await.unwrap();
         journal.seal(stream, Epoch(1)).await.unwrap();
+        assert!(journal.timed_original_capacity(stream).await.unwrap().is_some_and(|limit| limit > 1024));
         let payload = bytes::Bytes::from_static(b"funded original");
         let original = TimedOriginal {
             stream,
@@ -2266,16 +2266,17 @@ mod tests {
         let page = journal.read(stream, Lsn(1), 4, Duration::ZERO).await.unwrap();
         assert_eq!(page.records, vec![(Lsn(1), payload)]);
 
-        let plain = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
-        let plain = StreamJournal::for_cluster(&plain, PRINCIPAL).unwrap();
-        assert_eq!(plain.maximum_timed_original_bytes(), None);
+        let unconfigured = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
+        let plain = StreamJournal::for_cluster(&unconfigured, PRINCIPAL).unwrap();
+        let plain_stream = plain.create(genesis(&unconfigured, 1)).await.unwrap();
+        assert_eq!(plain.timed_original_capacity(plain_stream).await.unwrap(), None);
 
         let control = activation::testing::Control::start().await;
         let activation = control.authority(Uuid::new_v4()).await;
         let incarnation = Uuid::new_v4();
         activation.bootstrap("xtdb", incarnation).await.unwrap();
         let node = Ipv4Addr::LOCALHOST.into();
-        let stream = journal.create(keepers.genesis(2)).await.unwrap();
+        let stream = journal.create(genesis(&keepers, 2)).await.unwrap();
         let mut database = MultiDatabase::new(
             MultiOptions { database: incarnation, stream, node, lease_micros: 60_000_000, drift_micros: 0 },
             Arc::new(ContractAsLegacy::bound((*journal).clone())),
