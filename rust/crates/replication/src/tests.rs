@@ -2329,7 +2329,7 @@ async fn native_local_restart_confirms_missing_retained_blocks_in_order_for_a_su
             }
             replica.latest().unwrap()
         } else { boundary_offset };
-        drop((old, old_handle, old_tail, source_tail));
+        drop((old, old_handle, old_tail));
         writers.cancel();
         source_writer.await.unwrap().unwrap();
         replica_writer.await.unwrap().unwrap();
