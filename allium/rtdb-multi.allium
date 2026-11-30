@@ -2858,6 +2858,8 @@ rule BecomeIdle {
 }
 
 rule WakeOnRequest {
+    -- A signed cold open reserves capacity before changing placement or replaying the journal.
+    -- Cold maintenance shares the node's open budget and releases its reservation after checkpoint work.
     when: RequestArrived(holding)
 
     requires: holding.residency = resident_idle

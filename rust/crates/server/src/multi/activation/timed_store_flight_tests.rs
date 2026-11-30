@@ -147,9 +147,18 @@ async fn tls_round_trip(placed: bool) {
     };
     let server = tokio::spawn(server.run());
     if let TimedHost::Placed(driver) = &host {
-        handle.node().attach_multi(DEVELOPMENT_DATABASE.into(), driver.clone(), rtdb_node::ApplicationPlacement {
+        let node = handle.node();
+        let permit = node.try_reserve_placed_open().unwrap().unwrap();
+        let mut occupied = Vec::new();
+        while let Some(other) = node.try_reserve_placed_open().unwrap() {
+            occupied.push(other);
+        }
+        let attachment = node.attach_multi(DEVELOPMENT_DATABASE.into(), driver.clone(), rtdb_node::ApplicationPlacement {
             installation: incarnation, directory_epoch: 1,
-        }).await.unwrap();
+        }, permit);
+        tokio::time::timeout(Duration::from_secs(5), attachment).await.unwrap().unwrap();
+        assert!(node.try_reserve_placed_open().unwrap().is_some());
+        drop(occupied);
     }
     let address = handle.addresses().flight_sql.unwrap();
     let mut client = FlightServiceClient::new(

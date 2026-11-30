@@ -44,6 +44,8 @@ pub use node::{TypedExpiryCandidate, TypedExpiryCandidatePage};
 pub use node::{AppliedOwnedPoint, AppliedReadConfirmation, AppliedReadFloor};
 pub use node::{AssertionFenceStatus, CurrentAssertionFamilyRead, OriginalAssertionFamilyReader, RetiredOriginalFamilyRead, RetiredOriginalFamilySource, RootCatalogRead};
 pub use node::SearchFileFormat;
+#[cfg(feature = "multi")]
+pub use node::PlacedOpenPermit;
 #[cfg(feature = "search")]
 pub use rtdb_search::{
     HeldTextCorpus, TextShadows, OwnedSearchBatch, OwnedSearchPage, owned_ranked as rank_owned_cut,

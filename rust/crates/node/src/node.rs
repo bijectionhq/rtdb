@@ -226,8 +226,11 @@ pub struct NodeDriver {
 
 type AttachResult = oneshot::Sender<Result<Option<Arc<Database>>>>;
 
+#[cfg(feature = "multi")]
+pub struct PlacedOpenPermit(OwnedSemaphorePermit);
+
 struct LocalOpen {
-    _slot: OwnedSemaphorePermit,
+    slot: OwnedSemaphorePermit,
     completion: AttachResult,
     queued: VecDeque<LocalRequest>,
 }
@@ -1178,37 +1181,56 @@ impl Node {
         self.await_transaction("xtdb", TxId(position.0), identity, cancellation).await
     }
     pub async fn database_or_attach(&self, name: String, configuration: DatabaseConfig) -> Result<Option<Arc<Database>>> {
-        self.attach_local_driver(name, configuration, None).await
+        self.attach_local_driver(name, configuration, None, None).await
+    }
+
+    /// Reserves one placed open before starting replay. Returns `None` while every slot is in use.
+    #[cfg(feature = "multi")]
+    pub fn try_reserve_placed_open(&self) -> Result<Option<PlacedOpenPermit>> {
+        self.ensure_open()?;
+        let slots = self.placement_slots.as_ref().ok_or_else(|| {
+            Anomaly::incorrect("rtdb/multi-attachment", "A cell residence requires placed catalog membership")
+        })?;
+        match Arc::clone(slots).try_acquire_owned() {
+            Ok(slot) => Ok(Some(PlacedOpenPermit(slot))),
+            Err(tokio::sync::TryAcquireError::NoPermits) => Ok(None),
+            Err(tokio::sync::TryAcquireError::Closed) => Err(closed()),
+        }
     }
 
     /// Attaches the exact serving residence selected by a placed node's host.
     #[cfg(feature = "multi")]
     pub async fn attach_multi(
         &self, name: String, driver: Arc<crate::MultiServing>, placement: crate::ApplicationPlacement,
+        permit: PlacedOpenPermit,
     ) -> Result<Arc<Database>> {
-        if !self.catalog.is_placed() {
-            return Err(Anomaly::incorrect("rtdb/multi-attachment", "A cell residence requires placed catalog membership"));
+        if !self.placement_slots.as_ref().is_some_and(|slots| Arc::ptr_eq(slots, permit.0.semaphore())) {
+            return Err(Anomaly::incorrect("rtdb/multi-attachment", "An attachment requires a reservation from this node"));
         }
         let serving = crate::database::PlacedServingAttachment { driver, placement };
-        self.attach_local_driver(name, rtdb_format::config::default_database_config(), Some(serving))
+        self.attach_local_driver(name, rtdb_format::config::default_database_config(), Some(serving), Some(permit.0))
             .await?.ok_or_else(closed)
     }
 
     async fn attach_local_driver(
         &self, name: String, configuration: DatabaseConfig, serving: Option<crate::database::PlacedServingAttachment>,
+        slot: Option<OwnedSemaphorePermit>,
     ) -> Result<Option<Arc<Database>>> {
         self.ensure_open()?;
         if let Ok(database) = self.catalog.database(&name) {
             return same_serving_attachment(database, serving.as_ref());
         }
-        let slot = if let Some(slots) = &self.placement_slots {
-            let permit = self.run.token.run_until_cancelled(Arc::clone(slots).acquire_owned()).await
-                .ok_or_else(closed)?.map_err(|_| closed())?;
-            if let Ok(database) = self.catalog.database(&name) {
-                return same_serving_attachment(database, serving.as_ref());
+        let slot = match (slot, &self.placement_slots) {
+            (None, Some(slots)) => {
+                let permit = self.run.token.run_until_cancelled(Arc::clone(slots).acquire_owned()).await
+                    .ok_or_else(closed)?.map_err(|_| closed())?;
+                if let Ok(database) = self.catalog.database(&name) {
+                    return same_serving_attachment(database, serving.as_ref());
+                }
+                Some(permit)
             }
-            Some(permit)
-        } else { None };
+            (slot, _) => slot,
+        };
         let (completion, result) = oneshot::channel();
         self.commands.send(CatalogCommand::AttachLocal { name, configuration, serving, slot, completion }).await.map_err(|_| closed())?;
         result.await.map_err(|_| closed())?
@@ -1426,7 +1448,7 @@ impl NodeDriver {
                     let _ = completion.send(Err(error));
                     return;
                 }
-                self.local_opens.insert(name.clone(), LocalOpen { _slot: slot, completion, queued: VecDeque::new() });
+                self.local_opens.insert(name.clone(), LocalOpen { slot, completion, queued: VecDeque::new() });
                 let node = self.node.clone();
                 tasks.spawn(async move {
                     let prepare = node.factory.open(name.clone(), configuration, serving, Arc::clone(&node.catalog), node.commands.clone(), &node.run.token);
@@ -1461,6 +1483,7 @@ impl NodeDriver {
                 }
             }
         });
+        drop(opening.slot);
         let _ = opening.completion.send(result);
         for request in opening.queued { self.dispatch_local(name.clone(), request, tasks); }
     }

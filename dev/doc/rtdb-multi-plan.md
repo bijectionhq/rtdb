@@ -983,6 +983,8 @@ Placement must follow load and the fleet must scale both ways (spec surface `Con
    A capable listener answers a private serving preface before the gateway sends a Pgwire startup message.
    The gateway can retry a missed preface or a failed control connection before the startup deadline.
    A placed node prepares up to eight independent database opens at a time.
+   Signed cold activation reserves a slot before claiming the deployment and keeps it through replay and catalog attachment.
+   A parked checkpoint that needs to open the database uses the same slots.
    The catalog owner publishes ready databases and preserves request order for each name.
    The controller clears failure evidence when it observes startup inspection overflow during a probe.
    A gateway with a failed direct route can reach the same writer through a signed control-plane relay to that writer's local Pgwire listener.

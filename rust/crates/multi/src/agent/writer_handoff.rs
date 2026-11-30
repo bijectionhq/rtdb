@@ -195,7 +195,7 @@ impl NodeAgent {
                         return Err(handoff_changed());
                     }
                     if !self.is_handoff_writer(name, &record) {
-                        self.open_with_handoff(record.clone(), &members, true)
+                        self.open_with_handoff(record.clone(), &members, true, self.reserve_application_open()?)
                             .await?;
                     }
                     self.confirm_holder(name, &record.id).await?;

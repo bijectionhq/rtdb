@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_directory::{Checkpoint, CheckpointSuffixCustody, CheckpointSuffixPin, DeploymentRecord, Directory, Lifecycle, MAX_RETAINED_WORLDS, MemberId, MemberRecord, MemberState, ReplaceOutcome, Version, claim, effective_holder, now_ms, park, suspend_holding};
 use rtdb_format::catalog::BlockCatalog;
-use rtdb_node::{Database, Node};
+use rtdb_node::{Database, Node, PlacedOpenPermit};
 use rtdb_replication::Role as DriverRole;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, StorageEpoch, TransactionKey, TxId};
 use tokio_util::sync::CancellationToken;
@@ -431,6 +431,7 @@ impl NodeAgent {
                 attempted_relief = true;
                 continue;
             }
+            let application = self.reserve_application_open()?;
             let reserved_here = record.active_move(now).is_some_and(|intent| intent.target == me);
             if !admitted && !reserved_here {
                 let mut activations = self.activations.lock();
@@ -440,7 +441,7 @@ impl NodeAgent {
                 admitted = true;
             }
             next.storage_namespaces = Some(self.storage_namespaces);
-            let replaced = if self.application.is_some() {
+            let replaced = if application.is_some() {
                 self.claim_application(next).await
             } else {
                 self.directory.replace_deployment(next, record.version).await
@@ -448,7 +449,7 @@ impl NodeAgent {
             match replaced {
                 ReplaceOutcome::Applied(held) => {
                     self.cancel_resident_deadline(&record);
-                    return self.open(held, &members).await;
+                    return self.open_with_handoff(held, &members, false, application).await;
                 }
                 ReplaceOutcome::Conflict(_) => continue,
                 ReplaceOutcome::Refused(error) | ReplaceOutcome::Unknown(error) => return Err(error),
@@ -470,15 +471,23 @@ impl NodeAgent {
         }
     }
 
-    async fn open(&self, record: DeploymentRecord, members: &BTreeMap<MemberId, MemberRecord>) -> Result<Response> {
-        self.open_with_handoff(record, members, false).await
+    fn reserve_placed_open(&self) -> Result<PlacedOpenPermit> {
+        self.node.try_reserve_placed_open()?.ok_or_else(|| Anomaly::new(
+            AnomalyCategory::Unavailable, NODE_UNDER_PRESSURE, "The node has no free deployment replay slot",
+        ))
+    }
+
+    fn reserve_application_open(&self) -> Result<Option<(&CellApplication, PlacedOpenPermit)>> {
+        self.application.as_deref()
+            .map(|application| self.reserve_placed_open().map(|permit| (application, permit)))
+            .transpose()
     }
 
     async fn open_with_handoff(&self, record: DeploymentRecord, members: &BTreeMap<MemberId, MemberRecord>,
-                               handoff: bool) -> Result<Response> {
+                               handoff: bool, application: Option<(&CellApplication, PlacedOpenPermit)>) -> Result<Response> {
         self.stop_running(&record.name).await;
-        if let Some(application) = &self.application {
-            let result = self.open_application(application, &record).await;
+        if let Some((application, permit)) = application {
+            let result = self.open_application(application, &record, permit).await;
             if result.is_err() && !handoff {
                 self.release_failed_holding(&record.id, record.epoch, false).await;
             }
@@ -521,7 +530,9 @@ impl NodeAgent {
         }
     }
 
-    async fn open_application(&self, application: &CellApplication, record: &DeploymentRecord) -> Result<Response> {
+    async fn open_application(
+        &self, application: &CellApplication, record: &DeploymentRecord, permit: PlacedOpenPermit,
+    ) -> Result<Response> {
         let residence = Arc::new(application.open(record, self.node.memory().clone()).await?);
         let ready = async {
             self.await_application_writer(&residence).await?;
@@ -529,7 +540,7 @@ impl NodeAgent {
             let installation = uuid::Uuid::parse_str(&record.id).map_err(|_| crate::application::not_held())?;
             self.node.attach_multi(record.name.clone(), residence.driver.clone(), rtdb_node::ApplicationPlacement {
                 installation, directory_epoch: record.epoch,
-            }).await
+            }, permit).await
         }.await;
         let database = match ready {
             Ok(database) => database,
@@ -751,6 +762,7 @@ impl NodeAgent {
             return Ok(Response::ApplicationMaintained { manifest });
         }
         if record.holder.is_some() { return Err(crate::application::not_held()); }
+        let _permit = self.reserve_placed_open()?;
         let member = self.member();
         let members = self.claim_members(&record, &member).await?;
         let claimed = claim(&record, &member, &members, now_ms()).ok_or_else(crate::application::not_held)?;
