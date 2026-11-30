@@ -267,7 +267,7 @@ impl Verifier {
         &self, staged: &StagedBackup, store: Arc<dyn ObjectStore>, holds: Option<&dyn ObjectVersionHold>,
     ) -> Result<(BackupObjectReadback, RecoveryKeyHold)> {
         let keys = Arc::new(FileKms::open(&self.destination.key_vault, || SystemClock.now().0)?);
-        let (mut database, _) = self.destination.open(self.incarnation, self.scope, store, keys.clone(), false).await?;
+        let (mut database, _) = self.destination.open(self.incarnation, self.scope, store, keys.clone())?;
         let checked = match holds {
             Some(holds) => database.check_installed_backup_object_holds(staged.archive_sha256, holds).await?,
             None => database.observe_installed_backup_object_versions(staged.archive_sha256).await?,

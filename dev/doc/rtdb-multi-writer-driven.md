@@ -103,14 +103,16 @@ The contract is aligned with Logkeeper `writer-driven/endgame-spec`, `verificati
 
 **Stream identity.** A `StreamId` is derived from the genesis before `create(genesis)`.
 An incarnation UUID identifies the RTDB database for its keys and objects.
-Initial hosted activation records its incarnation's exact genesis as part of the installation.
+A hosted incarnation UUID is the 16-byte application stream ID.
+The directory installation retains its own stable deployment UUID.
+Initial hosted activation records the selected genesis before creating its stream.
 
 **The root stream.**
 Each RTDB deployment has one root stream.
 Its `StreamId` is part of the RTDB journal binding beside the journal trust anchor.
 `rtdb multi-journal init --journal FILE` persists the root ID and genesis before issuing idempotent `create`.
 Readers with read-only credentials open the existing root.
-A root binding maps a local or staged incarnation UUID, or the pair (activation authority, database name), to a stream ID and its exact genesis.
+A root binding maps a local incarnation UUID, or an activation authority and database name, to a stream ID and its exact genesis.
 Readers check `stream == stream_id(genesis)`.
 
 **Binding protocol: record then create.**
@@ -607,7 +609,12 @@ Hosted `multi-backup export-hosted` resolves the exact installation and cell thr
 For an older incarnation, export and hosted lag use its original cell and stream from certified activation history.
 Hosted staging carries a writer-driven cut into the candidate checkpoint and the signed installation attestation.
 Hosted `multi-backup stage` uses the same selector for certified survivor cuts and an optional portable backup supplied with `--archive`.
+Manual staging uses the activation operator's configured binding and sets `RTDB_ACTIVATION_CELL_ID` to the destination cell.
+The embedded reaper uses its enrolled destination operator.
 The installer reads the selected predecessor and cell from the pending operation's activation record.
+The pending operation reports `candidate: null` until the destination selects its exact genesis in activation.
+Staging, attestation, and retirement access the selected stream directly.
+Before a provider staging record exists, use `abandon-object-acquisition` with the exact recovery operation and the selected incarnation to close upload admission and tombstone the stream.
 The signed lineage floor or published installation anchor selects the application stream even when every application keeper is offline.
 The application archive proves the records and cut under that application's independent journal anchor.
 A contradictory certified prefix or records that fail verification stop staging.
@@ -626,7 +633,8 @@ Recovery requires at least one source that satisfies its checks.
 **Recovery from quorum loss** (activation recovery, unchanged protocol shape):
 1. `begin_recovery(intent { predecessor, operation, destination_cell, loss_policy: AcceptUnknownTail })`.
 2. Hosted staging selects the predecessor's greatest restorable cut and pins its restore material before installing.
-3. The installer binds the successor's incarnation in the root stream (`root.bind(Incarnation { successor })`), which records and then creates a fresh stream (I1). The lost stream's chain stays forever. It installs the base and suffix through the cut as a restore checkpoint, then appends `Commissioned`, the restored `Checkpoint { restore: true }` and the custody `Hold`.
+3. The installer records the destination genesis in activation and creates its stream.
+   It installs the base and suffix through the cut as a restore checkpoint, then appends `Commissioned`, the restored `Checkpoint { restore: true }` and the custody `Hold`.
 4. Attest (section 4.4), then `record_recovery_installation`.
    A salvage attestation signs the survivor's keeper ID and the exact authenticated cut alongside the destination's custody evidence.
    The installation and its published recovery retain the keeper ID and cut.

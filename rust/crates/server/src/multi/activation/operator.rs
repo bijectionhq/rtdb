@@ -81,15 +81,9 @@ enum Action {
         objects_sha256: [u8; 32],
     },
     #[cfg(all(unix, feature = "backup-object-holds"))]
-    AuthorizeAbandonedAcquisition {
+    AuthorizeAbandoned {
         intent: Intent,
-        hold: rtdb_crypt::RecoveryKeyHold,
-        object_namespace: rtdb_types::S3ObjectNamespace,
-    },
-    #[cfg(all(unix, feature = "backup-object-holds"))]
-    AuthorizeAbandonedStaging {
-        intent: Intent,
-        hold: rtdb_crypt::RecoveryKeyHold,
+        hold: Option<rtdb_crypt::RecoveryKeyHold>,
         object_namespace: rtdb_types::S3ObjectNamespace,
     },
     Bootstrap {
@@ -304,13 +298,12 @@ impl Options {
             if database != DEVELOPMENT_DATABASE {
                 return Err(arguments_error());
             }
-            let intent = Intent {
-                authority_id: id(take(&mut fields, "--authority-id")?)?,
-                database,
-                expected: binding(&mut fields)?,
-                operation_id: id(take(&mut fields, "--operation-id")?)?,
-                cell: Some(id(take(&mut fields, "--cell-id")?)?),
-            };
+            let authority_id = id(take(&mut fields, "--authority-id")?)?;
+            let expected = binding(&mut fields)?;
+            let operation_id = id(take(&mut fields, "--operation-id")?)?;
+            let cell = Some(id(take(&mut fields, "--cell-id")?)?);
+            let incarnation = super::successor_incarnation(authority_id, &database, expected, operation_id, cell)?;
+            let intent = Intent { authority_id, database, expected, operation_id, cell, incarnation };
             let manifest_sha256 = hex_digest(take(&mut fields, "--manifest-sha256")?)?;
             let signing_key = take(&mut fields, "--attestation-signing-key")?.into();
             let destination = destination(&mut fields)?;
@@ -583,18 +576,11 @@ impl Request {
                 return ranked.outcomes(authority, &database, predecessor, None, after).await;
             }
             #[cfg(all(unix, feature = "backup-object-holds"))]
-            Action::AuthorizeAbandonedAcquisition { intent, hold, object_namespace } => {
-                let cell = require_abandoned_destination(authority, &database, &intent, hold).await?;
+            Action::AuthorizeAbandoned { intent, hold, object_namespace } => {
+                let (cell, genesis) = require_abandoned_destination(authority, &database, &intent, hold).await?;
                 let reader = journals.get(&cell).ok_or_else(super::configuration)?;
                 reader.require_object_namespace(&object_namespace)?;
-                return Ok(Value::Null);
-            }
-            #[cfg(all(unix, feature = "backup-object-holds"))]
-            Action::AuthorizeAbandonedStaging { intent, hold, object_namespace } => {
-                let cell = require_abandoned_destination(authority, &database, &intent, hold).await?;
-                let reader = journals.get(&cell).ok_or_else(super::configuration)?;
-                reader.require_object_namespace(&object_namespace)?;
-                return Ok(json!(reader.connect(authority).await?.connection_sha256));
+                return Ok(json!((reader.connect(authority).await?.connection_sha256, genesis)));
             }
             #[cfg(all(unix, feature = "backup-object-holds"))]
             Action::AuthorizeObjectRelease { proof, objects_sha256 } => {
@@ -625,8 +611,7 @@ impl Request {
                         return Err(super::conflict());
                     }
                     let journal = reader.connect(authority).await?;
-                    journal.require_signed_binding(verified.successor, installed.signed_authentication.anchor).await?;
-                    if !journal.released(&held, verified.successor).await? {
+                    if !journal.released(&held, installed.signed_authentication.anchor).await? {
                         return Err(replacement_pending());
                     }
                 }
@@ -649,12 +634,15 @@ impl Request {
                 if authority.binding(&database).await? != expected {
                     return Err(super::conflict());
                 }
-                let incarnation = authority.successor_incarnation_in_cell(
-                    &database,
-                    expected,
-                    operation_id,
-                    cell,
-                )?;
+                let (_, state) = authority.read(&database).await?;
+                let state = state.ok_or_else(super::unavailable)?;
+                let incarnation = if state.hosted.is_some() {
+                    let operation = recovery::Operation { predecessor: expected, operation_id };
+                    if state.pending(operation)?.intent.destination_cell != cell { return Err(super::conflict()); }
+                    state.recovery_genesis.as_ref().map(super::HostedGenesis::incarnation)
+                } else {
+                    Some(authority.successor_incarnation_in_cell(&database, expected, operation_id, cell)?)
+                };
                 return Ok(json!({ "database": database, "incarnation": incarnation }));
             }
             Action::Recovery { operation, action } => {
@@ -697,42 +685,36 @@ pub(in crate::multi) async fn authorize_object_release(
 }
 
 #[cfg(all(unix, feature = "backup-object-holds"))]
-pub(in crate::multi) async fn authorize_abandoned_acquisition(
-    socket: &std::path::Path, intent: Intent, hold: rtdb_crypt::RecoveryKeyHold,
+pub(in crate::multi) async fn authorize_abandoned(
+    socket: &std::path::Path, intent: Intent, hold: Option<rtdb_crypt::RecoveryKeyHold>,
     object_namespace: rtdb_types::S3ObjectNamespace,
-) -> Result<()> {
-    broker::call(socket, Request {
-        database: intent.database.clone(),
-        action: Action::AuthorizeAbandonedAcquisition { intent, hold, object_namespace },
-    }).await?;
-    Ok(())
-}
-
-#[cfg(all(unix, feature = "backup-object-holds"))]
-pub(in crate::multi) async fn authorize_abandoned_staging(
-    socket: &std::path::Path, intent: Intent, hold: rtdb_crypt::RecoveryKeyHold,
-    object_namespace: rtdb_types::S3ObjectNamespace,
-) -> Result<[u8; 32]> {
+) -> Result<([u8; 32], super::HostedGenesis)> {
     let response = broker::call(socket, Request {
         database: intent.database.clone(),
-        action: Action::AuthorizeAbandonedStaging { intent, hold, object_namespace },
+        action: Action::AuthorizeAbandoned { intent, hold, object_namespace },
     }).await?;
     serde_json::from_value(response).map_err(|_| super::conflict())
 }
 
 #[cfg(all(unix, feature = "backup-object-holds"))]
 async fn require_abandoned_destination(
-    authority: &ActivationAuthority, database: &str, intent: &Intent, hold: rtdb_crypt::RecoveryKeyHold,
-) -> Result<Uuid> {
+    authority: &ActivationAuthority, database: &str, intent: &Intent, hold: Option<rtdb_crypt::RecoveryKeyHold>,
+) -> Result<(Uuid, super::HostedGenesis)> {
     let cell = intent.cell.ok_or_else(super::conflict)?;
-    if intent.candidate()? != hold.generation.database
-        || intent.operation_id != hold.operation
-        || intent.authority_id != hold.authority
-        || !matches!(require_hold_release(authority, database, intent, hold).await?, recovery::CustodySettlement::Abandoned)
-    {
+    if intent.authority_id != authority.identity() || intent.database != database {
         return Err(super::conflict());
     }
-    Ok(cell)
+    let settlement = if let Some(hold) = hold {
+        if intent.candidate()? != hold.generation.database || intent.operation_id != hold.operation {
+            return Err(super::conflict());
+        }
+        require_hold_release(authority, database, intent, hold).await?
+    } else {
+        let operation = recovery::Operation { predecessor: intent.expected, operation_id: intent.operation_id };
+        authority.require_custody_release(database, operation, Some(cell), intent.candidate()?).await?
+    };
+    let recovery::CustodySettlement::Abandoned(Some(genesis)) = settlement else { return Err(super::conflict()); };
+    Ok((cell, genesis))
 }
 
 async fn verify_recovery_installation(
@@ -743,9 +725,10 @@ async fn verify_recovery_installation(
     attestors: &Attestors,
     journals: &JournalReaders,
 ) -> Result<VerifiedSuccessor> {
-    let (recovery_intent, published) = match authority.recovery_status(database, operation).await? {
-        recovery::Status::Pending { intent, .. } => (intent, false),
-        recovery::Status::Published { intent, .. } => (intent, true),
+    let (recovery_intent, incarnation, published) = match authority.recovery_status(database, operation).await? {
+        recovery::Status::Pending { intent, candidate: Some(incarnation), .. } => (intent, incarnation, false),
+        recovery::Status::Published { intent, binding, .. } => (intent, binding.incarnation, true),
+        _ => return Err(super::conflict()),
     };
     let intent = Intent {
         authority_id: authority.identity(),
@@ -753,6 +736,7 @@ async fn verify_recovery_installation(
         expected: operation.predecessor,
         operation_id: operation.operation_id,
         cell: recovery_intent.destination_cell,
+        incarnation,
     };
     let proof = proof.ok_or_else(missing_installation)?;
     if Some(proof.cell) != intent.cell {
@@ -769,7 +753,7 @@ async fn verify_recovery_installation(
         ));
     }
     if !published {
-        reader.connect(authority).await?.require_signed_installation(verified.successor, authentication.anchor, hold).await?;
+        reader.connect(authority).await?.require_signed_installation(authentication.anchor, hold).await?;
     }
     Ok(verified)
 }
@@ -963,7 +947,7 @@ async fn attest_database(
     };
     if !matches!(authority.recovery_status(&intent.database, operation).await?,
         recovery::Status::Pending { intent: pending, candidate: selected, .. }
-            if candidate == selected && intent.cell == pending.destination_cell)
+            if Some(candidate) == selected && intent.cell == pending.destination_cell)
     {
         return Err(super::conflict());
     }
@@ -1017,12 +1001,11 @@ async fn release_recovery_key(
                 return Err(super::configuration());
             }
             let journal = DestinationJournal::connect_bound(&binding).await?;
-            journal.require_signed_binding(hold.generation.database, installed.signed_authentication.anchor).await?;
-            if !journal.released(&held, hold.generation.database).await? {
+            if !journal.released(&held, installed.signed_authentication.anchor).await? {
                 return Err(replacement_pending());
             }
         }
-        CustodySettlement::Abandoned => (),
+        CustodySettlement::Abandoned(_) => (),
     }
     kms.release_recovery_key(hold).await?;
     Ok(hold)
@@ -1329,7 +1312,7 @@ mod tests {
         let expected = authority.bootstrap(&database, Uuid::new_v4()).await.unwrap();
         let operation = recovery::Operation { predecessor: expected, operation_id: Uuid::new_v4() };
         let intent = RecoveryIntent { operation, destination_cell: None, loss_policy: LossPolicy::AcceptUnknownTail };
-        let Status::Pending { candidate, .. } = authority.begin_recovery(&database, intent, None).await.unwrap()
+        let Status::Pending { candidate: Some(candidate), .. } = authority.begin_recovery(&database, intent, None).await.unwrap()
         else { panic!("expected a pending recovery") };
         authority
             .record_recovery_installation(&database, operation, testing::installed(&authority, &database, expected, candidate, 3))
@@ -1342,7 +1325,7 @@ mod tests {
             predecessor: Binding { incarnation: candidate, revision: 2 },
             operation_id: Uuid::new_v4(),
         };
-        let Status::Pending { candidate: later, .. } = authority
+        let Status::Pending { candidate: Some(later), .. } = authority
             .begin_recovery(&database, RecoveryIntent { operation: next, ..intent }, None)
             .await
             .unwrap()

@@ -57,6 +57,7 @@ Usage: rtdb multi-backup export --data DIR --archive FILE --journal FILE [--auth
                     --bucket BUCKET [--region REGION] [--s3-endpoint URL]
        rtdb multi-backup abandon-object-acquisition --authority-socket PATH
                     (--stage-receipt FILE | --authority-id UUID --incarnation UUID)
+                    [--database NAME --expected-incarnation UUID --expected-revision N --operation-id UUID --cell-id UUID]
                     --journal FILE --key-vault DIR
                     --bucket BUCKET [--region REGION] [--s3-endpoint URL]
 Export and restore operate on stopped, local RTDB Multi development data.
@@ -71,7 +72,8 @@ Abandon-object-acquisition settles superseded staging and acquisitions at the or
 Hosted backup commands require the backup-object-holds build feature.
 Attest emits the signed installation proof for the activation broker and requires Unix. It reads the custody hold and writes nothing to the journal.
 Release-object-holds settles an abandoned candidate or a published candidate with a replacement checkpoint. It requires Unix.
-Abandon-object-acquisition retires the versions selected by an abandoned candidate's saved acquisition. It requires Unix.
+Abandon-object-acquisition retires the versions selected by an abandoned candidate's saved acquisition.
+Pass the exact recovery operation to retire a selected stream before staging wrote its provider record. It requires Unix.
 These commands run without a serving listener.
 ";
 
@@ -292,13 +294,11 @@ impl HostedDatabase {
         Ok(Self { name, journal, key_vault, objects })
     }
 
-    async fn open(
+    fn open(
         &self, incarnation: Uuid, scope: ActivationScope, store: Arc<dyn ObjectStore>, keys: Arc<FileKms>,
-        create: bool,
     ) -> Result<(MultiDatabase, Arc<dyn Journal>)> {
-        let (history, root) = root_stream::connect_reader_binding(&self.journal).await?;
-        let key = BindingKey::Incarnation { incarnation };
-        let stream = if create { root.bind(key).await? } else { root.lookup(&key).await?.ok_or_else(backup_source)? };
+        let history = root_stream::connect_journal(&self.journal)?;
+        let stream = rtdb_stream_journal::StreamId(incarnation.as_u128());
         let journal: Arc<dyn Journal> = history.clone();
         let database = MultiDatabase::new(
             MultiOptions {

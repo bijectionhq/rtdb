@@ -176,7 +176,7 @@ async fn stage_round_trip(source_state: SourceState) {
 
     let source_cell = Uuid::new_v4();
     let destination_cell = Uuid::new_v4();
-    let source_incarnation = Uuid::new_v4();
+    let source_deployment = Uuid::new_v4();
     let mut control_cluster = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
     let mut source_cluster = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
     let mut destination_cluster = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
@@ -185,7 +185,9 @@ async fn stage_round_trip(source_state: SourceState) {
     write_json(&control_profile, &json!({"shards": [&control_file]}));
     let (identity, _) = ActivationAuthority::profile_identity(&control_profile).unwrap();
     let (source, _) = bound_journal(&source_cluster, &source_file).await;
-    let (destination, destination_bindings) = bound_journal(&destination_cluster, &destination_file).await;
+    let (destination, _) = bound_journal(&destination_cluster, &destination_file).await;
+    let destination_binding = crate::config::JournalFile::read(&destination_file).unwrap();
+    destination.delete(destination_binding.root).await.unwrap();
 
     let prefix = ObjectKey::new("multi").unwrap();
     let inventory = destination_objects.versioned_inventory(&prefix, &BTreeMap::new()).await.unwrap();
@@ -254,7 +256,7 @@ async fn stage_round_trip(source_state: SourceState) {
     }
     let control_binding = crate::config::JournalFile::read(&control_file).unwrap();
     let (commissioner, source_genesis) = ActivationAuthority::prepare_hosted_fixture(
-        &control_binding, identity, DATABASE, source_incarnation, source_cell, &source,
+        &control_binding, identity, DATABASE, source_deployment, source_cell, &source,
     ).await.unwrap();
     let authority = ActivationAuthority::connect_reader(&control_binding, identity).await.unwrap();
     let predecessor = authority.binding(DATABASE).await.unwrap();
@@ -370,6 +372,7 @@ async fn stage_round_trip(source_state: SourceState) {
         .unwrap()
         .run(SYNC)
     };
+    let destination_operator = ActivationAuthority::hosted_operator_fixture(&control_binding, identity, destination_cell).await.unwrap();
     let begin = async |supersedes: Option<Uuid>| {
         let operation = Uuid::new_v4();
         let mut fields = vec![
@@ -383,9 +386,15 @@ async fn stage_round_trip(source_state: SourceState) {
         }
         let status = recover("begin-recovery", operation, fields).await.unwrap();
         assert_eq!(status["stage"], "pending");
-        let candidate = serde_json::from_value::<Uuid>(status["candidate"].clone()).unwrap();
+        assert!(status["candidate"].is_null());
         recover("freeze-recovery", operation, vec![]).await.unwrap();
-        (operation, candidate)
+        operation
+    };
+    let select = async |operation| {
+        destination_operator.prepare_hosted_destination(
+            DATABASE, crate::multi::activation::recovery::Operation { predecessor, operation_id: operation },
+            &destination,
+        ).await.unwrap().incarnation()
     };
 
     let object_args = BTreeMap::from([
@@ -412,7 +421,7 @@ async fn stage_round_trip(source_state: SourceState) {
         if supply_archive {
             args.insert("--archive".into(), path_text(&archive_file));
         }
-        Stage::parse(args).unwrap().run_with_authority(&authority)
+        Stage::parse(args).unwrap().run_with_authority(&destination_operator)
     };
     let evidence = |candidate: Uuid, receipt: &Path| {
         let mut fields = object_args.clone();
@@ -477,7 +486,7 @@ async fn stage_round_trip(source_state: SourceState) {
         destination_io.close_and_wait().await;
         return;
     }
-    let abandon = |candidate: Uuid, vault: &Path| {
+    let abandonment_fields = |candidate: Uuid, vault: &Path| {
         let mut fields = object_args.clone();
         fields.extend([
             ("--authority-socket".into(), path_text(&socket)),
@@ -486,8 +495,9 @@ async fn stage_round_trip(source_state: SourceState) {
             ("--journal".into(), path_text(&destination_file)),
             ("--key-vault".into(), path_text(vault)),
         ]);
-        backup("abandon-object-acquisition", fields)
+        fields
     };
+    let abandon = |candidate, vault| backup("abandon-object-acquisition", abandonment_fields(candidate, vault));
     let version_body = files.path().join("object-body");
     let republish = async |key: &ObjectKey, version: &PhysicalObjectVersion| {
         fs::write(&version_body, destination_store.get_fresh(key).await.unwrap()).unwrap();
@@ -504,18 +514,31 @@ async fn stage_round_trip(source_state: SourceState) {
     // Both paths discover their custody from the provider, independently of a local stage receipt.
     let empty_vault = files.path().join("uncommissioned-keys");
     FileKms::create_directory(&empty_vault).unwrap();
-    let mut pending = begin(None).await;
+    let unused_operation = begin(None).await;
+    let unused_candidate = select(unused_operation).await;
+    let mut pending = begin(Some(unused_operation)).await;
+    let mut fields = abandonment_fields(unused_candidate, &destination_vault);
+    fields.extend([
+        ("--database".into(), DATABASE.into()),
+        ("--expected-incarnation".into(), predecessor.incarnation.to_string()),
+        ("--expected-revision".into(), predecessor.revision.to_string()),
+        ("--operation-id".into(), unused_operation.to_string()),
+        ("--cell-id".into(), destination_cell.to_string()),
+    ]);
+    let unused_stream = StreamId(unused_candidate.as_u128());
+    assert_eq!(destination.head(unused_stream).await, Err(JournalError::NotFound));
+    let unused = backup("abandon-object-acquisition", fields.clone()).await.unwrap();
+    assert_eq!(unused["journal_retired"], true);
+    assert_eq!(backup("abandon-object-acquisition", fields).await.unwrap(), unused);
+    assert_eq!(destination.head(unused_stream).await, Err(JournalError::Deleted));
     for acquired in [false, true] {
-        let (operation, candidate) = pending;
+        let operation = pending;
+        let candidate = select(operation).await;
         let installed = stage(operation).await.unwrap();
         let receipt = files.path().join("abandoned-stage.json");
         write_json(&receipt, &installed);
         let key_hold: RecoveryKeyHold = serde_json::from_value(installed["key_hold"].clone()).unwrap();
-        let target = destination_bindings
-            .lookup(&BindingKey::Incarnation { incarnation: candidate })
-            .await
-            .unwrap()
-            .unwrap();
+        let target = StreamId(candidate.as_u128());
         let report = if acquired {
             let readback = Acquirer::parse(evidence(candidate, &receipt))
                 .unwrap()
@@ -582,7 +605,7 @@ async fn stage_round_trip(source_state: SourceState) {
         }
     }
 
-    let (operation, candidate) = pending;
+    let operation = pending;
     let sealed = source.archive(source_stream, through).await.unwrap().cut();
     for &keeper in &keepers {
         source_cluster.stop(keeper).await.unwrap();
@@ -606,6 +629,8 @@ async fn stage_round_trip(source_state: SourceState) {
         io.close_and_wait().await;
     }
     if source_state == SourceState::Reaper {
+        let pending = recover("recovery-status", operation, vec![]).await.unwrap();
+        assert!(pending["candidate"].is_null());
         broker.abort();
         assert!(broker.await.unwrap_err().is_cancelled());
         let recovery_config = files.path().join("reaper.json");
@@ -638,6 +663,11 @@ async fn stage_round_trip(source_state: SourceState) {
                 Ok(true)
             }, |_, _| async { panic!("publication has not yet been observed") },
         ).await.unwrap(), 1);
+        let operation = crate::multi::activation::recovery::Operation { predecessor, operation_id: operation };
+        let published = serde_json::to_value(authority.recovery_status(DATABASE, operation).await.unwrap()).unwrap();
+        assert_eq!(published["stage"], "published");
+        let candidate: Uuid = serde_json::from_value(published["binding"]["incarnation"].clone()).unwrap();
+        assert_ne!(candidate, predecessor.incarnation);
         assert_eq!(reaper.advance_batch(
             &operator, &mut after, |_, _| async { Ok(true) },
             |_, _| async { Err(Anomaly::incorrect("test/checkpoint-rearm", "Injected checkpoint rearm failure")) },
@@ -653,13 +683,9 @@ async fn stage_round_trip(source_state: SourceState) {
             },
         ).await.unwrap(), 0);
         assert!(authority.hosted_recovery_work(route, &mut crate::multi::HostedRecoveryCursor::default()).await.unwrap().is_empty());
-        let operation = crate::multi::activation::recovery::Operation { predecessor, operation_id: operation };
-        let published = serde_json::to_value(authority.recovery_status(DATABASE, operation).await.unwrap()).unwrap();
-        assert_eq!(published["stage"], "published");
-        assert_eq!(published["binding"]["incarnation"], candidate.to_string());
         assert_eq!(published["installation"]["source"], "backup");
         assert_eq!(published["installation"]["source_cut"]["lsn"], through.0);
-        let target = destination_bindings.lookup(&BindingKey::Incarnation { incarnation: candidate }).await.unwrap().unwrap();
+        let target = StreamId(candidate.as_u128());
         assert!(destination.head(target).await.unwrap().0 > 1);
         source_cluster.shutdown().await.unwrap();
         control_cluster.shutdown().await.unwrap();
@@ -667,6 +693,7 @@ async fn stage_round_trip(source_state: SourceState) {
         destination_io.close_and_wait().await;
         return;
     }
+    let candidate = select(operation).await;
     let installed = stage(operation).await.unwrap();
     let provenance = if supply_archive { json!("backup") } else { json!({"salvage": {"keeper": Uuid::from_u128(survivor.0)}}) };
     assert_eq!(installed["source"], provenance);
@@ -675,11 +702,7 @@ async fn stage_round_trip(source_state: SourceState) {
         assert_eq!(installed["manifest_sha256"], exported_manifest);
     }
     assert_eq!(installed["destination_incarnation"], candidate.to_string());
-    let target = destination_bindings
-        .lookup(&BindingKey::Incarnation { incarnation: candidate })
-        .await
-        .unwrap()
-        .unwrap();
+    let target = StreamId(candidate.as_u128());
     let destination_head = destination.head(target).await.unwrap();
 
     if supply_archive {

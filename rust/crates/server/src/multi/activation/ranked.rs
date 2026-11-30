@@ -790,7 +790,7 @@ mod tests {
         assert!(last["next_after"].is_null());
 
         let publish = async |operation: Operation| {
-            let Status::Pending { candidate, .. } = authority.recovery_status("xtdb", operation).await.unwrap()
+            let Status::Pending { candidate: Some(candidate), .. } = authority.recovery_status("xtdb", operation).await.unwrap()
             else { panic!("expected pending ranked recovery"); };
             authority.record_recovery_installation(
                 "xtdb", operation,
@@ -864,7 +864,7 @@ mod tests {
             loss_policy: LossPolicy::AcceptUnknownTail,
         };
         let first = intent(Uuid::new_v4());
-        let Status::Pending { candidate, .. } =
+        let Status::Pending { candidate: Some(candidate), .. } =
             authority.begin_recovery("xtdb", first, None).await.unwrap()
         else {
             panic!("expected a pending recovery");
@@ -929,7 +929,7 @@ mod tests {
 
         let second = intent(Uuid::new_v4());
         let Status::Pending {
-            candidate,
+            candidate: Some(candidate),
             ranked_closure: Some(observed),
             ..
         } = authority

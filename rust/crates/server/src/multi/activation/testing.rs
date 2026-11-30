@@ -138,7 +138,7 @@ pub(in crate::multi) async fn recover(
         destination_cell: None,
         loss_policy: LossPolicy::AcceptUnknownTail,
     };
-    let Status::Pending { candidate, .. } =
+    let Status::Pending { candidate: Some(candidate), .. } =
         authority.begin_recovery(name, intent, None).await.unwrap()
     else {
         panic!("expected a pending recovery")

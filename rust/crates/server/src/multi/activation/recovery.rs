@@ -1,9 +1,9 @@
 use super::{
-    ActivationAuthority, Binding, Custody, Publication, ServingApplication, State, VerifiedSuccessor,
+    ActivationAuthority, Binding, Custody, HostedGenesis, Publication, ServingApplication, State, VerifiedSuccessor,
     clock, conflict, recovery_work::RecoveryPreparation, unavailable,
 };
 
-use rtdb_stream_journal::{Epoch, JournalTrustAnchor, Lsn, StreamId};
+use rtdb_stream_journal::{Epoch, JournalTrustAnchor, Lsn, StreamId, StreamJournal};
 use rtdb_db::HoldRef;
 use rtdb_lineage::{SignedApplicationCut, SignedInstallationAnchor, SignedLineageSegment};
 use rtdb_node::{MultiServing, serving::ServingDriver};
@@ -148,7 +148,7 @@ pub(super) struct Completed {
 pub(crate) enum Status {
     Pending {
         intent: Intent,
-        candidate: Uuid,
+        candidate: Option<Uuid>,
         grants_closed: bool,
         installation: Option<Installation>,
         sealed_segment_end: Option<Lsn>,
@@ -169,7 +169,7 @@ pub(crate) enum Status {
 
 #[cfg(unix)]
 pub(super) enum CustodySettlement {
-    Abandoned,
+    Abandoned(Option<HostedGenesis>),
     Published(Installation),
 }
 
@@ -213,6 +213,7 @@ impl State {
     pub(super) fn valid_recovery(&self) -> bool {
         if self.custody < Custody::Intent {
             return self.recovery.is_none()
+                && self.recovery_genesis.is_none()
                 && self.superseded_recoveries.is_empty()
                 && self.publication.is_none();
         }
@@ -261,7 +262,23 @@ impl State {
                     LossPolicy::AcceptUnknownTail => completed.sealed_segment_end.is_none(),
                 }
         });
-        (self.recovery.is_none() || pending_valid)
+        let destination_valid = match (&self.hosted, &self.recovery_genesis, self.recovery) {
+            (Some(_), Some(genesis), Some(pending)) => self.grants_closed
+                && pending.intent.destination_cell.is_some()
+                && !genesis.journal.is_nil()
+                && !genesis.incarnation().is_nil()
+                && pending.installation.is_none_or(|installation| {
+                    let anchor = installation.signed_authentication.anchor;
+                    genesis.matches(anchor.journal, anchor.stream)
+                }),
+            (Some(_), None, Some(pending)) => pending.installation.is_none(),
+            (_, None, _) => true,
+            _ => false,
+        };
+        destination_valid
+            && self.publication.as_ref().is_none_or(|publication| self.hosted.is_none()
+                || Uuid::from_u128(publication.recovery.signed_anchor.stream.0) == self.binding.incarnation)
+            && (self.recovery.is_none() || pending_valid)
             && (self.recovery.is_some() || self.superseded_recoveries.is_empty())
             && (self.publication.is_none() || publication_valid)
             && (pending_valid || publication_valid)
@@ -346,6 +363,41 @@ impl Installation {
 }
 
 impl ActivationAuthority {
+    #[cfg(any(test, feature = "backup-object-holds"))]
+    pub(in crate::multi) async fn prepare_hosted_destination(
+        &self, name: &str, operation: Operation, destination: &StreamJournal,
+    ) -> Result<HostedGenesis> {
+        self.access.require_operator()?;
+        self.require_independent_application(name, destination.anchor())?;
+        let journal = destination.anchor().journal().0;
+        let check = |state: &State| {
+            let pending = state.pending(operation)?;
+            if state.hosted.is_none() || !state.grants_closed
+                || pending.intent.destination_cell.is_none()
+                || self.serving_cell != pending.intent.destination_cell
+                || state.recovery_genesis.as_ref().is_some_and(|selected| selected.journal != journal)
+            {
+                return Err(conflict());
+            }
+            Ok(())
+        };
+        let (_, observed) = self.read(name).await?;
+        let observed = observed.ok_or_else(unavailable)?;
+        check(&observed)?;
+        if let Some(selected) = observed.recovery_genesis { return Ok(selected); }
+
+        let genesis = HostedGenesis { journal, genesis: destination.genesis().await.map_err(super::journal_error)? };
+        let state = self.change(name, |state| {
+            let state = state.ok_or_else(unavailable)?;
+            check(state)?;
+            if state.recovery_genesis.is_some() { return Ok(None); }
+            let mut next = state.clone();
+            next.recovery_genesis = Some(genesis.clone());
+            Ok(Some(next))
+        }).await?;
+        state.recovery_genesis.ok_or_else(conflict)
+    }
+
     pub(crate) async fn begin_recovery(
         &self,
         name: &str,
@@ -452,45 +504,41 @@ impl ActivationAuthority {
             return Err(conflict());
         }
         let publication = self.archived_publication(name, predecessor).await?.ok_or_else(conflict)?;
-        let incarnation = self.successor_incarnation_in_cell(
-            name, predecessor, publication.operation, publication.destination_cell,
-        )?;
-        Ok(publication.recovery_status(Binding { incarnation, revision }))
+        Ok(publication.recovery_status(publication.signed_segment.successor))
     }
 
     #[cfg(unix)]
     pub(super) async fn require_custody_release(
         &self, name: &str, operation: Operation, cell: Option<Uuid>, candidate: Uuid,
     ) -> Result<CustodySettlement> {
-        let derived = self.successor_incarnation_in_cell(
-            name, operation.predecessor, operation.operation_id, cell,
-        )?;
-        if derived != candidate { return Err(conflict()); }
-        let (_, state) = self.read(name).await?;
+        let (head, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
+        if state.hosted.is_none()
+            && self.successor_incarnation_in_cell(name, operation.predecessor, operation.operation_id, cell)? != candidate
+        {
+            return Err(conflict());
+        }
         if state.custody < Custody::Intent {
             return Err(conflict());
         }
         let selected_revision = operation.predecessor.revision.checked_add(1).ok_or_else(conflict)?;
-        if state.binding == operation.predecessor
-            && state.superseded_recoveries.contains(&operation.operation_id)
-        {
-            return Ok(CustodySettlement::Abandoned);
-        }
+        let superseded = state.binding == operation.predecessor
+            && state.superseded_recoveries.contains(&operation.operation_id);
         let publication = match state.binding.revision.cmp(&selected_revision) {
             std::cmp::Ordering::Greater => self.archived_publication(name, operation.predecessor).await?,
             std::cmp::Ordering::Equal => state.publication.filter(|publication| publication.predecessor == operation.predecessor),
             std::cmp::Ordering::Less => None,
         };
-        if let Some(publication) = publication {
-            if publication.operation != operation.operation_id {
-                return Ok(CustodySettlement::Abandoned);
-            }
-            if publication.destination_cell == cell
-                && (state.binding.revision > selected_revision || state.binding.incarnation == candidate)
-            {
-                return Ok(CustodySettlement::Published(publication.installation()));
-            }
+        if superseded || publication.as_ref().is_some_and(|publication| publication.operation != operation.operation_id) {
+            let genesis = if state.hosted.is_some() {
+                Some(self.archived_recovery_genesis(name, operation, cell, candidate, head).await?)
+            } else { None };
+            return Ok(CustodySettlement::Abandoned(genesis));
+        }
+        if let Some(publication) = publication && publication.destination_cell == cell
+            && publication.signed_segment.successor.incarnation == candidate
+        {
+            return Ok(CustodySettlement::Published(publication.installation()));
         }
         Err(Anomaly::new(
             AnomalyCategory::Conflict,
@@ -504,7 +552,7 @@ impl ActivationAuthority {
         &self, name: &str, operation: Operation, cell: Option<Uuid>, candidate: Uuid,
     ) -> Result<Option<Installation>> {
         match self.require_custody_release(name, operation, cell, candidate).await {
-            Ok(CustodySettlement::Abandoned) => return Ok(None),
+            Ok(CustodySettlement::Abandoned(_)) => return Ok(None),
             Ok(CustodySettlement::Published(installation)) => return Ok(Some(installation)),
             Err(error) if error.code == "rtdb/activation-custody-pending" => (),
             Err(error) => return Err(error),
@@ -528,7 +576,11 @@ impl ActivationAuthority {
         let pending = state.pending(operation)?;
         Ok(Status::Pending {
             intent: pending.intent,
-            candidate: self.candidate(name, pending.intent)?,
+            candidate: if state.hosted.is_some() {
+                state.recovery_genesis.as_ref().map(HostedGenesis::incarnation)
+            } else {
+                Some(self.candidate(name, pending.intent)?)
+            },
             grants_closed: state.grants_closed,
             installation: pending.installation,
             sealed_segment_end: pending.seal.map(|cut| cut.through),
@@ -588,8 +640,12 @@ impl ActivationAuthority {
             } else {
                 state.pending(operation)?.intent
             };
+            let successor = match published {
+                Some(Status::Published { binding, .. }) => binding.incarnation,
+                _ => self.selected_recovery_candidate(name, state, intent, installation.signed_authentication.anchor)?,
+            };
             if installed.predecessor != operation.predecessor.incarnation
-                || installed.successor != self.candidate(name, intent)?
+                || installed.successor != successor
                 || installed.destination_cell != intent.destination_cell
                 || installed.key_hold.is_some_and(|hold| {
                     hold.authority != self.identity
@@ -778,7 +834,7 @@ impl ActivationAuthority {
             return Err(below_lineage_floor());
         }
         let ranked_closure = frozen.require_ranked_closure()?;
-        let successor = self.candidate(name, pending.intent)?;
+        let successor = self.selected_recovery_candidate(name, &frozen, pending.intent, installation.signed_authentication.anchor)?;
         let successor_binding = Binding {
             incarnation: successor,
             revision: operation.predecessor.revision.checked_add(1).ok_or_else(conflict)?,
@@ -830,7 +886,7 @@ impl ActivationAuthority {
                 if !state.keeps_application_floor(installation) {
                     return Err(below_lineage_floor());
                 }
-                Ok(Some(self.install_binding(name, state, &publication, successor)?))
+                Ok(Some(self.install_binding(state, &publication, successor)?))
             })
             .await?;
         self.recovery_status_at(name, &state, operation)
@@ -843,6 +899,15 @@ impl ActivationAuthority {
             intent.operation.operation_id,
             intent.destination_cell,
         )
+    }
+
+    fn selected_recovery_candidate(
+        &self, name: &str, state: &State, intent: Intent, anchor: SignedInstallationAnchor,
+    ) -> Result<Uuid> {
+        if state.hosted.is_none() { return self.candidate(name, intent); }
+        let selected = state.recovery_genesis.as_ref().ok_or_else(conflict)?;
+        if !selected.matches(anchor.journal, anchor.stream) { return Err(conflict()); }
+        Ok(selected.incarnation())
     }
 }
 
@@ -860,6 +925,7 @@ pub(super) fn recovery_intent_update(
     if state.retirement.is_some() || state.superseded_recoveries.contains(&operation.operation_id) {
         return Err(conflict());
     }
+    if state.hosted.is_some() && intent.destination_cell.is_none() { return Err(conflict()); }
     let mut next = state.clone();
     let mut seal = None;
     if let Some(pending) = state.recovery {
@@ -881,6 +947,7 @@ pub(super) fn recovery_intent_update(
     }
     next.custody = next.custody.max(Custody::Intent);
     next.recovery = Some(Pending { intent, installation: None, seal });
+    next.recovery_genesis = None;
     Ok(Some(next))
 }
 
@@ -983,7 +1050,6 @@ mod tests {
         };
         assert_eq!(rejected.code, "rtdb/activation-conflict");
         let install = reservation.installation;
-        let binding = Binding { incarnation: install, revision: 1 };
         assert_eq!(source.active_hosted_binding(NAME, install, ORG).await.unwrap(), None);
         let HostedPreparation::NeedsCommissioning(genesis) = prepared else { panic!("no floor yet"); };
         assert_eq!(source.prepare_reserved_hosted_application(NAME, journal, reservation.clone()).await.unwrap(),
@@ -993,6 +1059,8 @@ mod tests {
         assert!(source.prepare_hosted_application(NAME, install, journal).await.is_err());
 
         let stream = journal.create(genesis).await.unwrap();
+        let binding = Binding { incarnation: Uuid::from_u128(stream.0), revision: 1 };
+        assert_ne!(binding.incarnation, install);
         journal.seal(stream, Epoch(1)).await.unwrap();
         journal.append(stream, Epoch(1), Lsn(1), vec![Bytes::from_static(b"origin")]).await.unwrap();
         source.commission_bound_application(NAME, binding, journal).await.unwrap();
@@ -1003,7 +1071,7 @@ mod tests {
 
         let operation = Operation { predecessor: binding, operation_id: Uuid::new_v4() };
         let intent = Intent { operation, destination_cell: target_cell, loss_policy: LossPolicy::Lossless };
-        let Status::Pending { candidate, .. } = source.begin_recovery(NAME, intent, None).await.unwrap()
+        let Status::Pending { candidate: None, .. } = source.begin_recovery(NAME, intent, None).await.unwrap()
             else { panic!("expected pending recovery"); };
         assert_eq!(destination.hosted_recovery_placement(NAME, install, ORG, operation).await.unwrap_err().code, "rtdb/activation-unavailable");
         source.freeze_recovery(NAME, operation).await.unwrap();
@@ -1017,7 +1085,10 @@ mod tests {
         let Status::Pending { sealed_source: Some(cut), .. } = source.seal_signed_source(
             NAME, operation, journal, PredecessorStream::Hosted(source_cell.unwrap()),
         ).await.unwrap() else { panic!("expected the sealed predecessor"); };
-        let destination_stream = target.create(target.genesis().await.unwrap()).await.unwrap();
+        let selected = destination.prepare_hosted_destination(NAME, operation, target).await.unwrap();
+        let candidate = selected.incarnation();
+        let destination_stream = target.create(selected.genesis).await.unwrap();
+        assert_eq!(candidate, Uuid::from_u128(destination_stream.0));
         let mut installation = testing::installed(source, NAME, binding, candidate, cut.through.0);
         installation.destination_cell = target_cell;
         installation.activation_scope = Some(rtdb_db::ActivationScope::for_cell(identity, NAME, target_cell).unwrap());
@@ -1072,7 +1143,7 @@ mod tests {
 
         let initial = Operation { predecessor, operation_id: Uuid::new_v4() };
         let intent = Intent { operation: initial, destination_cell: None, loss_policy: LossPolicy::Lossless };
-        let Status::Pending { candidate: abandoned, .. } = authority.begin_recovery(NAME, intent, None).await.unwrap()
+        let Status::Pending { candidate: Some(abandoned), .. } = authority.begin_recovery(NAME, intent, None).await.unwrap()
             else { panic!("the recovery must start pending") };
         let predecessor_stream = PredecessorStream::Standalone(stream);
         assert!(authority.seal_signed_source(NAME, initial, &journal, predecessor_stream).await.is_err());
@@ -1091,7 +1162,7 @@ mod tests {
         assert_eq!(journal.head(stream).await.unwrap(), through);
 
         let operation = Operation { predecessor, operation_id: Uuid::new_v4() };
-        let Status::Pending { candidate, grants_closed: true, sealed_source: Some(inherited), .. } =
+        let Status::Pending { candidate: Some(candidate), grants_closed: true, sealed_source: Some(inherited), .. } =
             authority.begin_recovery(NAME, Intent { operation, ..intent }, Some(initial.operation_id)).await.unwrap()
             else { panic!("supersession must preserve the sealed source") };
         assert_eq!(inherited, source);
@@ -1127,7 +1198,7 @@ mod tests {
             Some(ServingApplication { binding: successor, stream: successor_stream, minimum_head: anchor.position }),
         );
         assert!(matches!(reopened.require_custody_release(NAME, initial, None, abandoned).await.unwrap(),
-            CustodySettlement::Abandoned));
+            CustodySettlement::Abandoned(None)));
         assert!(matches!(reopened.recovery_status_for_predecessor(NAME, predecessor).await.unwrap(),
             Status::Published { binding, installation, .. } if binding == successor && installation == recorded));
 

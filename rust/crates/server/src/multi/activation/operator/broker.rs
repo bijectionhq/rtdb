@@ -139,7 +139,7 @@ impl HostedPublisher {
         let reader = config.destination_journal_readers.get(&destination).ok_or_else(configuration)?;
         reader.require_object_namespace(namespace)?;
         let binding = validated_journal_binding(&reader.journal_binding)?;
-        if binding.root != application.root || binding.anchor != application.anchor {
+        if binding.anchor != application.anchor {
             return Err(configuration());
         }
         Ok(Self {

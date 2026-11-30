@@ -18,7 +18,7 @@ use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::super::{Binding, VerifiedSuccessor, recovery::{InstallationSource, SourceCut}, successor_incarnation};
+use super::super::{Binding, VerifiedSuccessor, recovery::{InstallationSource, SourceCut}};
 
 const HELD_KEY_VERSION: u8 = 4;
 const HOSTED_CUSTODY_VERSION: u8 = 5;
@@ -33,6 +33,7 @@ pub(in crate::multi) struct Intent {
     pub expected: Binding,
     pub operation_id: Uuid,
     pub cell: Option<Uuid>,
+    pub incarnation: Uuid,
 }
 
 impl Intent {
@@ -41,13 +42,8 @@ impl Intent {
     }
 
     pub(in crate::multi) fn candidate(&self) -> Result<Uuid> {
-        successor_incarnation(
-            self.authority_id,
-            &self.database,
-            self.expected,
-            self.operation_id,
-            self.cell,
-        )
+        if self.incarnation.is_nil() { return Err(invalid()); }
+        Ok(self.incarnation)
     }
 
     fn evidence(
@@ -301,7 +297,7 @@ impl Attestation {
         let operation = Operation { predecessor: intent.expected, operation_id: intent.operation_id };
         match authority.recovery_status(&intent.database, operation).await? {
             Status::Pending { intent: selected, candidate, installation, sealed_segment_end, sealed_source, .. }
-                if selected.destination_cell == intent.cell && candidate == evidence.candidate
+                if selected.destination_cell == intent.cell && candidate == Some(evidence.candidate)
                     && (selected.loss_policy != LossPolicy::Lossless
                         || source.is_backup() && sealed_segment_end == Some(Lsn(evidence.source_lsn))
                             && sealed_source == Some(evidence.signed_source))
@@ -462,6 +458,7 @@ mod tests {
             },
             operation_id: Uuid::new_v4(),
             cell: Some(Uuid::new_v4()),
+            incarnation: Uuid::new_v4(),
         }
     }
 
@@ -534,6 +531,7 @@ mod tests {
             let intent = Intent {
                 authority_id: identity, database: "xtdb".to_owned(), expected: predecessor,
                 operation_id, cell: Some(cell),
+                incarnation: super::super::super::successor_incarnation(identity, "xtdb", predecessor, operation_id, Some(cell)).unwrap(),
             };
             let candidate = intent.candidate().unwrap();
             let stream = root.bind(BindingKey::Incarnation { incarnation: candidate }).await.unwrap();

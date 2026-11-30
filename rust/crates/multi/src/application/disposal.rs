@@ -9,7 +9,7 @@ use rtdb_node::{Clock, SystemClock};
 use rtdb_server::{
     config::{JournalFile, NodeConfiguration},
     multi::{
-        activation::{ActivationAuthority, Binding, HostedDisposalPlan},
+        activation::{ActivationAuthority, HostedDisposalPlan},
         root_stream::connect_journal,
     },
 };
@@ -62,7 +62,6 @@ impl CellApplication {
         };
         let namespaces = self.retirement_namespaces().await?;
         require_installation(&record, id, org, namespaces)?;
-        let binding = installation_binding(id);
         let epoch = match record.lifecycle {
             Lifecycle::Live | Lifecycle::Quarantined => {
                 let requested = request_disposal(directory, name, org, id, namespaces).await?;
@@ -72,12 +71,12 @@ impl CellApplication {
                     .and_then(NonZeroU64::new)
                     .ok_or_else(identity)?;
                 self.authority
-                    .schedule_retirement(name, binding, proposed)
+                    .schedule_retirement(name, id, proposed)
                     .await?
             }
             Lifecycle::Deleting | Lifecycle::Deleted => self
                 .authority
-                .scheduled_retirement(name, binding)
+                .scheduled_retirement(name, id)
                 .await?
                 .ok_or_else(identity)?,
             _ => return Err(identity()),
@@ -99,7 +98,7 @@ impl CellApplication {
         let namespaces = self.retirement_namespaces().await?;
         require_installation(&record, id, org, namespaces)?;
         self.authority
-            .scheduled_retirement(name, installation_binding(id))
+            .scheduled_retirement(name, id)
             .await?
             .map(|epoch| disposal_status(record, epoch))
             .transpose()
@@ -121,7 +120,7 @@ impl CellApplication {
         }
         let signed = self
             .authority
-            .scheduled_retirement(&record.name, installation_binding(id))
+            .scheduled_retirement(&record.name, id)
             .await?;
         match (record.lifecycle, signed) {
             (Lifecycle::Deleting, Some(epoch)) => {
@@ -146,7 +145,6 @@ impl CellApplication {
         scheduled: NonZeroU64,
     ) -> Result<()> {
         let id = Uuid::parse_str(&record.id).map_err(|_| identity())?;
-        let binding = installation_binding(id);
         let io = IoRegion::new();
         let settled = async {
             let store = self.objects(io.clone()).await?;
@@ -154,7 +152,7 @@ impl CellApplication {
             let objects = existing_storage_namespace(store.as_ref()).await?.ok_or_else(identity)?;
             require_installation(record, id, &record.org, namespaces(objects, vault))?;
             let plan = self
-                .disposal_plan(record, binding, scheduled, store.clone())
+                .disposal_plan(record, id, scheduled, store.clone())
                 .await?;
             let HostedDisposalPlan::Commissioned { stream, terminal, generation } = plan else {
                 return Err(uncommissioned());
@@ -165,21 +163,22 @@ impl CellApplication {
                 Err(JournalError::Deleted) => {}
                 Err(error) => return Err(journal_error(error)),
             }
+            let incarnation = Uuid::from_u128(stream.0);
             let generation = Generation {
-                database: binding.incarnation,
+                database: incarnation,
                 number: generation,
             };
             let generations = self
                 .kms
-                .provisioned_generations(vault, binding.incarnation)
+                .provisioned_generations(vault, incarnation)
                 .await?;
             if !generations.contains(&generation) {
                 return Err(identity());
             }
             self.kms.require_generation_retirement(vault, &generations, 0).await?;
-            let serving_inventory = self.purge_application(binding.incarnation, store.as_ref()).await?;
+            let serving_inventory = self.purge_application(incarnation, store.as_ref()).await?;
             let serving_prefix_observed_empty_at_ms = now_ms();
-            if self.kms.provisioned_generations(vault, binding.incarnation).await? != generations {
+            if self.kms.provisioned_generations(vault, incarnation).await? != generations {
                 return Err(pending("The application key inventory changed during object disposal"));
             }
             self.kms.require_generation_retirement(vault, &generations, 0).await?;
@@ -194,7 +193,7 @@ impl CellApplication {
             }
             if self
                 .kms
-                .provisioned_generations(vault, binding.incarnation)
+                .provisioned_generations(vault, incarnation)
                 .await?
                 != generations
             {
@@ -255,13 +254,13 @@ impl CellApplication {
     async fn disposal_plan(
         &self,
         record: &DeploymentRecord,
-        binding: Binding,
+        deployment: Uuid,
         scheduled: NonZeroU64,
         store: Arc<dyn ObjectStore>,
     ) -> Result<HostedDisposalPlan> {
         let evidence = self
             .authority
-            .inspect_disposal_source(&record.name, binding, &self.journal)
+            .inspect_disposal_source(&record.name, deployment, &self.journal)
             .await?;
         if let Some(plan) = evidence.plan {
             return Ok(plan);
@@ -272,10 +271,10 @@ impl CellApplication {
             Ok(head) => head,
             Err(error) => return Err(journal_error(error)),
         };
-        let database = self.database_for_maintenance(&record.name, binding.incarnation, stream, store)?;
+        let database = self.database_for_maintenance(&record.name, Uuid::from_u128(stream.0), stream, store)?;
         database.check_activation_scope(head).await?;
         let cut = self.authority
-            .seal_bound_retirement(&record.name, binding, scheduled, &self.journal)
+            .seal_bound_retirement(&record.name, deployment, scheduled, &self.journal)
             .await?;
         let readback = Box::pin(database.inspect_retirement_cut(cut)).await?;
         let work = HostedDisposalPlan::Commissioned {
@@ -284,7 +283,7 @@ impl CellApplication {
             generation: readback.generation().number,
         };
         self.authority
-            .authorize_hosted_disposal(&record.name, binding, work)
+            .authorize_hosted_disposal(&record.name, deployment, work)
             .await?;
         Ok(work)
     }
@@ -381,13 +380,6 @@ async fn reserve_disposal(
         }
     })
     .await
-}
-
-fn installation_binding(id: Uuid) -> Binding {
-    Binding {
-        incarnation: id,
-        revision: 1,
-    }
 }
 
 fn disposal_status(record: DeploymentRecord, epoch: NonZeroU64) -> Result<NativeDisposal> {

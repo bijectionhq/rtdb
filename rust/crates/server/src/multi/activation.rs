@@ -42,7 +42,7 @@ pub use control::ControlJournal;
 pub use operator::{HELP as ACTIVATION_HELP, Options as ActivationOptions};
 
 use clock::{ElapsedClock, HOLDER_WINDOW};
-use installation::HostedInstallation;
+use installation::{HostedGenesis, HostedInstallation};
 use shards::{ActivationProfile, ConnectedShard, Shard};
 
 #[cfg(any(unix, feature = "backup-object-holds"))]
@@ -161,6 +161,7 @@ struct State {
     ranked: Option<ranked::RankedState>,
     publication: Option<Publication>,
     recovery: Option<recovery::Pending>,
+    recovery_genesis: Option<HostedGenesis>,
     superseded_recoveries: BTreeSet<Uuid>,
     floor: Option<rtdb_lineage::SignedLineageFloor>,
 }
@@ -188,6 +189,8 @@ struct StateRecord {
     publication: Option<Publication>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     recovery: Option<recovery::Pending>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery_genesis: Option<HostedGenesis>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     superseded_recoveries: BTreeSet<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -220,6 +223,7 @@ impl TryFrom<StateRecord> for State {
             ranked: record.ranked,
             publication: record.publication,
             recovery: record.recovery,
+            recovery_genesis: record.recovery_genesis,
             superseded_recoveries: record.superseded_recoveries,
             floor: record.signed_floor,
         })
@@ -241,6 +245,7 @@ impl From<State> for StateRecord {
             ranked: state.ranked,
             publication: state.publication,
             recovery: state.recovery,
+            recovery_genesis: state.recovery_genesis,
             superseded_recoveries: state.superseded_recoveries,
             signed_floor: state.floor,
         }
@@ -262,6 +267,7 @@ impl State {
             ranked: None,
             publication: None,
             recovery: None,
+            recovery_genesis: None,
             superseded_recoveries: BTreeSet::new(),
             floor: None,
         }
@@ -432,7 +438,7 @@ impl ActivationAuthority {
     }
 
     /// Opens activation control with commissioning credentials for a hosted cell.
-    #[cfg(feature = "s3")]
+    #[cfg(any(feature = "s3", feature = "backup-object-holds"))]
     pub async fn for_bound_cell_operator(database: &JournalFile) -> Result<Arc<Self>> {
         configured_authority(Some(database), Access::Operator).await?.ok_or_else(configuration)
     }
@@ -566,25 +572,14 @@ impl ActivationAuthority {
 
     fn install_binding(
         &self,
-        name: &str,
         state: &State,
         publication: &Publication,
         incarnation: Uuid,
     ) -> Result<State> {
         let mut next = state.clone();
         let predecessor = publication.predecessor;
-        // Retain identities that were assigned outside the successor derivation.
-        let derived_predecessor = state.publication.as_ref().and_then(|prior| {
-            successor_incarnation(
-                self.identity,
-                name,
-                prior.predecessor,
-                prior.operation,
-                prior.destination_cell,
-            )
-            .ok()
-        });
-        if derived_predecessor != Some(predecessor.incarnation) {
+        let recovered_predecessor = state.publication.as_ref().map(|prior| prior.signed_segment.successor.incarnation);
+        if recovered_predecessor != Some(predecessor.incarnation) {
             next.retired.insert(predecessor.incarnation);
         }
         next.binding = Binding {
@@ -594,6 +589,7 @@ impl ActivationAuthority {
         next.grants_closed = false;
         next.publication = Some(publication.clone());
         next.recovery = None;
+        next.recovery_genesis = None;
         next.superseded_recoveries.clear();
         next.floor = None;
         if let Some(ranked) = &mut next.ranked {

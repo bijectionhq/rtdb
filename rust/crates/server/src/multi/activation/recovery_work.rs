@@ -310,9 +310,8 @@ mod tests {
         let cluster = Cluster::in_memory(Options::new([APPLICATION])).await.unwrap();
         let journal = StreamJournal::for_cluster(&cluster, APPLICATION).unwrap();
         Arc::get_mut(authority).unwrap().serving_cell = Some(cell);
-        let binding = Binding { incarnation: Uuid::new_v4(), revision: 1 };
-        authority.prepare_hosted_application(name, binding.incarnation, &journal).await.unwrap();
-        binding
+        authority.prepare_hosted_application(name, Uuid::new_v4(), &journal).await.unwrap();
+        authority.binding(name).await.unwrap()
     }
 
     fn intent(predecessor: Binding, destination: Uuid) -> Intent {

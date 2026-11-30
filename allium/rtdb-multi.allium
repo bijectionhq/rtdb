@@ -57,6 +57,12 @@ contract HostedMulti {
         -- A request names the installation and incarnation selected by activation.
         -- The node checks the selected stream, storage namespace and a live serving grant.
 
+    @invariant HostedIncarnationIdentity
+        -- A hosted incarnation is the stream ID derived from its recorded genesis.
+        -- The deployment identity survives a change of incarnation.
+        -- Activation records the exact initial genesis before the installer creates its stream.
+        -- A retry adopts the genesis selected for the exact installation.
+
     @invariant RegionalInstallationAdmission
         -- Every regional target checks the same commissioned activation authority and its own exact cell before admission.
         -- Directory admission retains the exact attempt and checks the cell's occupancy in the same decision.
@@ -96,8 +102,16 @@ contract HostedMulti {
         -- A regional destination reserves capacity only for the exact frozen recovery operation and original installation.
         -- Its directory standby has no holder until a verified signed publication selects this destination.
         -- Quorum loss closes writes on the affected stream.
+        -- A recovery operation may begin before its destination chooses a genesis.
+        -- Activation selects one exact genesis in the destination journal before the stager creates the successor.
+        -- Every retry of the same operation adopts the recorded genesis.
         -- A recovery uses a fresh successor and an eligible certified source cut.
         -- Activation publishes the exact verified destination before granting it serving.
+
+    @invariant RecoveryCustodyUsesSelectedStream
+        -- The destination reader checks the authenticated restore checkpoint and its adjacent custody hold in the selected stream under the registered journal anchor.
+        -- The broker keeps each abandoned operation's selected genesis available through certified control history.
+        -- Abandonment closes upload admission and tombstones the selected stream, including before its first creation.
 }
 
 rule CommissionApplication {

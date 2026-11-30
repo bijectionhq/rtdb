@@ -76,7 +76,7 @@ impl HostedRecovery {
         }
         let source = JournalFile::read(&settings.source_journal)?;
         let attester = JournalFile::read(&settings.attester_journal)?;
-        if attester.root != destination.root || attester.anchor != destination.anchor {
+        if attester.anchor != destination.anchor {
             return Err(configuration());
         }
         let inventory = objects.versioned_inventory(&ObjectKey::new("multi")?, &BTreeMap::new()).await?;

@@ -29,19 +29,22 @@ async fn serving_application_uses_the_commissioned_stream_without_the_applicatio
     let cell = Uuid::new_v4();
     let mut operator = testing::fast(control.authority(identity).await);
     Arc::get_mut(&mut operator).unwrap().serving_cell = Some(cell);
-    let binding = Binding { incarnation: Uuid::new_v4(), revision: 1 };
+    let deployment = Uuid::new_v4();
     let cluster = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
     let journal = Arc::new(StreamJournal::for_cluster(&cluster, PRINCIPAL).unwrap());
     let mut contender = control.authority_as(PEER, identity).await;
     Arc::get_mut(&mut contender).unwrap().serving_cell = Some(cell);
     let (prepared, raced) = tokio::join!(
-        operator.prepare_hosted_application(NAME, binding.incarnation, &journal),
-        contender.prepare_hosted_application(NAME, binding.incarnation, &journal),
+        operator.prepare_hosted_application(NAME, deployment, &journal),
+        contender.prepare_hosted_application(NAME, deployment, &journal),
     );
     let prepared = prepared.unwrap();
     assert_eq!(raced.unwrap(), prepared);
     let HostedPreparation::NeedsCommissioning(prepared) = prepared else { panic!("no stream exists yet"); };
     let stream = prepared.stream_id();
+    let binding = Binding { incarnation: Uuid::from_u128(stream.0), revision: 1 };
+    assert_ne!(deployment, binding.incarnation);
+    assert_eq!(operator.binding(NAME).await.unwrap(), binding);
     assert_eq!(journal.head(stream).await, Err(JournalError::NotFound));
     assert!(operator.prepare_hosted_application(NAME, Uuid::new_v4(), &journal).await.is_err());
     drop(operator);
@@ -49,7 +52,7 @@ async fn serving_application_uses_the_commissioned_stream_without_the_applicatio
 
     let mut operator = testing::fast(control.authority_as(PEER, identity).await);
     Arc::get_mut(&mut operator).unwrap().serving_cell = Some(cell);
-    let resumed = operator.prepare_hosted_application(NAME, binding.incarnation, &journal).await.unwrap();
+    let resumed = operator.prepare_hosted_application(NAME, deployment, &journal).await.unwrap();
     assert_eq!(resumed, HostedPreparation::NeedsCommissioning(prepared.clone()));
     assert_eq!(journal.create(prepared).await.unwrap(), stream);
     journal.seal(stream, Epoch(1)).await.unwrap();
@@ -62,7 +65,7 @@ async fn serving_application_uses_the_commissioned_stream_without_the_applicatio
     assert!(operator.publish_signed_lineage_floor(NAME, binding, &journal, foreign, Lsn(1)).await.is_err());
     operator.commission_bound_application(NAME, binding, &journal).await.unwrap();
     assert_eq!(
-        operator.prepare_hosted_application(NAME, binding.incarnation, &journal).await.unwrap(),
+        operator.prepare_hosted_application(NAME, deployment, &journal).await.unwrap(),
         HostedPreparation::Commissioned,
     );
 
@@ -95,6 +98,52 @@ async fn serving_application_uses_the_commissioned_stream_without_the_applicatio
     ));
 }
 
+#[cfg(all(unix, feature = "backup-object-holds"))]
+#[tokio::test]
+async fn hosted_recovery_selects_one_genesis_and_retains_it_after_supersession() {
+    use rtdb_stream_journal::testing::{Cluster, Options};
+
+    const PRINCIPAL: &str = "urn:logkeeper:client:recovery-genesis";
+    let control = Control::start().await;
+    let source = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
+    let destination = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
+    let source = StreamJournal::for_cluster(&source, PRINCIPAL).unwrap();
+    let destination = StreamJournal::for_cluster(&destination, PRINCIPAL).unwrap();
+    let identity = Uuid::new_v4();
+    let cell = Uuid::new_v4();
+    let mut operator = control.authority(identity).await;
+    Arc::get_mut(&mut operator).unwrap().serving_cell = Some(Uuid::new_v4());
+    operator.prepare_hosted_application(NAME, Uuid::new_v4(), &source).await.unwrap();
+    let predecessor = operator.binding(NAME).await.unwrap();
+    let operation = Operation { predecessor, operation_id: Uuid::new_v4() };
+    let intent = Intent { operation, destination_cell: Some(cell), loss_policy: LossPolicy::AcceptUnknownTail };
+    assert!(matches!(operator.begin_recovery(NAME, intent, None).await.unwrap(), Status::Pending { candidate: None, .. }));
+    operator.freeze_recovery(NAME, operation).await.unwrap();
+    assert!(operator.prepare_hosted_destination(NAME, operation, &destination).await.is_err());
+
+    let mut left = control.authority(identity).await;
+    Arc::get_mut(&mut left).unwrap().serving_cell = Some(cell);
+    let mut right = control.authority_as(PEER, identity).await;
+    Arc::get_mut(&mut right).unwrap().serving_cell = Some(cell);
+    let (selected, retry) = tokio::join!(
+        left.prepare_hosted_destination(NAME, operation, &destination),
+        right.prepare_hosted_destination(NAME, operation, &destination),
+    );
+    let selected = selected.unwrap();
+    assert_eq!(retry.unwrap(), selected);
+    let incarnation = Uuid::from_u128(selected.genesis.stream_id().0);
+    assert!(matches!(left.recovery_status(NAME, operation).await.unwrap(), Status::Pending { candidate: Some(candidate), .. } if candidate == incarnation));
+    assert!(left.prepare_hosted_destination(NAME, operation, &source).await.is_err());
+    assert_eq!(destination.head(selected.genesis.stream_id()).await, Err(JournalError::NotFound));
+
+    let replacement = Operation { predecessor, operation_id: Uuid::new_v4() };
+    left.begin_recovery(NAME, Intent { operation: replacement, ..intent }, Some(operation.operation_id)).await.unwrap();
+    assert!(left.prepare_hosted_destination(NAME, operation, &destination).await.is_err());
+    let settlement = left.require_custody_release(NAME, operation, Some(cell), incarnation).await.unwrap();
+    assert!(matches!(settlement, recovery::CustodySettlement::Abandoned(Some(genesis)) if genesis == selected));
+    assert!(left.require_custody_release(NAME, operation, Some(cell), Uuid::new_v4()).await.is_err());
+}
+
 fn manual_clock(micros: Arc<AtomicU64>, sampled: Arc<Notify>) -> Arc<ElapsedClock> {
     Arc::new(move || {
         let time = micros.load(Ordering::SeqCst);
@@ -115,16 +164,16 @@ async fn a_retirement_fence_is_terminal_for_its_exact_binding() {
     let cell = Uuid::new_v4();
     let mut operator = control.authority(identity).await;
     Arc::get_mut(&mut operator).unwrap().serving_cell = Some(cell);
-    let binding = Binding { incarnation: Uuid::new_v4(), revision: 1 };
-    operator.prepare_hosted_application(NAME, binding.incarnation, &journal).await.unwrap();
+    let deployment = Uuid::new_v4();
+    operator.prepare_hosted_application(NAME, deployment, &journal).await.unwrap();
+    let binding = operator.binding(NAME).await.unwrap();
     assert!(operator.serving_authority(NAME, binding.incarnation).unwrap().acquire().await.is_ok());
     let epoch = NonZeroU64::new(7).unwrap();
-    let wrong = Binding { revision: binding.revision + 1, ..binding };
-    assert!(operator.schedule_retirement(NAME, wrong, epoch).await.is_err());
+    assert!(operator.schedule_retirement(NAME, binding.incarnation, epoch).await.is_err());
     let wrong_cell = control.authority_as(PEER, identity).await;
-    assert!(wrong_cell.schedule_retirement(NAME, binding, epoch).await.is_err());
-    assert_eq!(operator.scheduled_retirement(NAME, binding).await.unwrap(), None);
-    assert_eq!(operator.schedule_retirement(NAME, binding, epoch).await.unwrap(), epoch);
+    assert!(wrong_cell.schedule_retirement(NAME, deployment, epoch).await.is_err());
+    assert_eq!(operator.scheduled_retirement(NAME, deployment).await.unwrap(), None);
+    assert_eq!(operator.schedule_retirement(NAME, deployment, epoch).await.unwrap(), epoch);
     drop(operator);
 
     let mut operator = control.authority_as(PEER, identity).await;
@@ -132,9 +181,9 @@ async fn a_retirement_fence_is_terminal_for_its_exact_binding() {
     let status = operator.status(NAME).await.unwrap();
     assert_eq!(status.binding, binding);
     assert!(status.grants_closed);
-    assert_eq!(operator.scheduled_retirement(NAME, binding).await.unwrap(), Some(epoch));
+    assert_eq!(operator.scheduled_retirement(NAME, deployment).await.unwrap(), Some(epoch));
     let later = NonZeroU64::new(13).unwrap();
-    assert_eq!(operator.schedule_retirement(NAME, binding, later).await.unwrap(), epoch);
+    assert_eq!(operator.schedule_retirement(NAME, deployment, later).await.unwrap(), epoch);
     assert_eq!(history(&operator, NAME).await.len(), 2);
     let intent = |predecessor| Intent {
         operation: Operation { predecessor, operation_id: Uuid::new_v4() },
@@ -144,13 +193,14 @@ async fn a_retirement_fence_is_terminal_for_its_exact_binding() {
     assert_eq!(operator.begin_recovery(NAME, intent(binding), None).await.unwrap_err().code, "rtdb/activation-conflict");
     assert_eq!(operator.serving_authority(NAME, binding.incarnation).unwrap().acquire().await.unwrap_err().code, "rtdb/activation-fenced");
 
-    let recovering = Binding { incarnation: Uuid::new_v4(), revision: 1 };
-    operator.prepare_hosted_application("recovering", recovering.incarnation, &journal).await.unwrap();
+    let recovering_deployment = Uuid::new_v4();
+    operator.prepare_hosted_application("recovering", recovering_deployment, &journal).await.unwrap();
+    let recovering = operator.binding("recovering").await.unwrap();
     operator.begin_recovery("recovering", intent(recovering), None).await.unwrap();
-    assert!(operator.schedule_retirement("recovering", recovering, epoch).await.is_err());
+    assert!(operator.schedule_retirement("recovering", recovering_deployment, epoch).await.is_err());
     let status = operator.status("recovering").await.unwrap();
     assert!(!status.grants_closed);
-    assert_eq!(operator.scheduled_retirement("recovering", recovering).await.unwrap(), None);
+    assert_eq!(operator.scheduled_retirement("recovering", recovering_deployment).await.unwrap(), None);
 }
 
 /// Every record of a control stream, decoded, from position 1.
@@ -184,12 +234,14 @@ async fn commissioned_initial_grants_are_bound_to_the_hosted_cell() {
     let journal = StreamJournal::for_cluster(&application, APPLICATION).unwrap();
     let cell = Uuid::new_v4();
     let identity = Uuid::new_v4();
-    let incarnation = Uuid::new_v4();
+    let deployment = Uuid::new_v4();
     let mut authority = control.authority(identity).await;
     Arc::get_mut(&mut authority).unwrap().serving_cell = Some(cell);
-    let prepared = authority.prepare_hosted_application(NAME, incarnation, &journal).await.unwrap();
-    assert_eq!(authority.prepare_hosted_application(NAME, incarnation, &journal).await.unwrap(), prepared);
-    assert_eq!(authority.status(NAME).await.unwrap().destination_cell, Some(cell));
+    let prepared = authority.prepare_hosted_application(NAME, deployment, &journal).await.unwrap();
+    assert_eq!(authority.prepare_hosted_application(NAME, deployment, &journal).await.unwrap(), prepared);
+    let status = authority.status(NAME).await.unwrap();
+    assert_eq!(status.destination_cell, Some(cell));
+    let incarnation = status.binding.incarnation;
     assert!(authority.bootstrap(NAME, incarnation).await.is_err());
     assert!(authority.serving_authority(NAME, incarnation).unwrap().acquire().await.is_ok());
 
@@ -210,9 +262,9 @@ async fn hosted_disposal_fences_recovery_and_retains_the_exact_terminal_on_resta
     Arc::get_mut(&mut authority).unwrap().serving_cell = Some(cell);
     let epoch = NonZeroU64::new(2).unwrap();
     let binding = Binding { incarnation, revision: 1 };
-    assert_eq!(authority.schedule_retirement(NAME, binding, epoch).await.unwrap(), epoch);
-    assert_eq!(authority.schedule_retirement(NAME, binding, NonZeroU64::new(3).unwrap()).await.unwrap(), epoch);
-    assert!(authority.schedule_retirement(NAME, Binding { incarnation: Uuid::new_v4(), ..binding }, epoch).await.is_err());
+    assert_eq!(authority.schedule_retirement(NAME, incarnation, epoch).await.unwrap(), epoch);
+    assert_eq!(authority.schedule_retirement(NAME, incarnation, NonZeroU64::new(3).unwrap()).await.unwrap(), epoch);
+    assert!(authority.schedule_retirement(NAME, Uuid::new_v4(), epoch).await.is_err());
     assert!(authority.serving_authority(NAME, incarnation).unwrap().acquire().await.is_err());
     let operation = recovery::Operation { predecessor: binding, operation_id: Uuid::new_v4() };
     assert!(authority.begin_recovery(NAME, recovery::Intent {
@@ -227,15 +279,15 @@ async fn hosted_disposal_fences_recovery_and_retains_the_exact_terminal_on_resta
     assert!(pending.retirement.unwrap().plan.is_none());
 
     let plan = HostedDisposalPlan::Uncommissioned { stream: None };
-    authority.authorize_hosted_disposal(NAME, binding, plan).await.unwrap();
+    authority.authorize_hosted_disposal(NAME, incarnation, plan).await.unwrap();
     drop(authority);
 
     let mut authority = ActivationAuthority::open_local(&path, identity).await.unwrap();
     Arc::get_mut(&mut authority).unwrap().serving_cell = Some(cell);
-    assert_eq!(authority.scheduled_retirement(NAME, binding).await.unwrap(), Some(epoch));
+    assert_eq!(authority.scheduled_retirement(NAME, incarnation).await.unwrap(), Some(epoch));
     assert_eq!(authority.read(NAME).await.unwrap().1.unwrap().retirement.unwrap().plan, Some(plan));
     let different = HostedDisposalPlan::Uncommissioned { stream: Some(StreamId(1)) };
-    assert!(authority.authorize_hosted_disposal(NAME, binding, different).await.is_err());
+    assert!(authority.authorize_hosted_disposal(NAME, incarnation, different).await.is_err());
     assert_eq!(authority.read(NAME).await.unwrap().1.unwrap().retirement.unwrap().plan, Some(plan));
 }
 
@@ -889,7 +941,7 @@ async fn freeze_waits_from_each_publisher_observation() {
         loss_policy: LossPolicy::AcceptUnknownTail,
     };
     let Status::Pending {
-        candidate: successor,
+        candidate: Some(successor),
         ..
     } = authority.begin_recovery(NAME, intent, None).await.unwrap()
     else {
@@ -1286,7 +1338,7 @@ async fn guarded_client() {
         destination_cell: None,
         loss_policy: LossPolicy::AcceptUnknownTail,
     };
-    let Status::Pending { candidate, .. } = authority
+    let Status::Pending { candidate: Some(candidate), .. } = authority
         .begin_recovery("xtdb", intent, None)
         .await
         .unwrap()

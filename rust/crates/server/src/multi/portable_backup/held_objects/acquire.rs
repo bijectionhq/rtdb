@@ -289,7 +289,7 @@ mod tests {
         let intent = attestation::Intent {
             authority_id: Uuid::new_v4(), database: "xtdb".into(),
             expected: crate::multi::activation::Binding { incarnation: Uuid::new_v4(), revision: 1 },
-            operation_id: Uuid::new_v4(), cell: Some(Uuid::new_v4()),
+            operation_id: Uuid::new_v4(), cell: Some(Uuid::new_v4()), incarnation: Uuid::new_v4(),
         };
         let candidate = intent.candidate().unwrap();
         let key_hold = RecoveryKeyHold {

@@ -164,14 +164,15 @@ impl CellApplication {
         let HostedPreparation::NeedsCommissioning(genesis) = prepared else {
             return Ok(Admission::Installed);
         };
-        let binding = Binding { incarnation: deployment, revision: 1 };
-        let serving = self.authority.serving_authority(name, deployment)?;
+        let stream = genesis.stream_id();
+        let incarnation = Uuid::from_u128(stream.0);
+        let binding = Binding { incarnation, revision: 1 };
+        let serving = self.authority.serving_authority(name, incarnation)?;
         let permit = serving.acquire().await?;
         let remaining = permit.remaining()?;
         let io = IoRegion::new();
         let commissioned = tokio::time::timeout(remaining, async {
-            let stream = genesis.stream_id();
-            let database = self.database(name, deployment, stream, self.objects(io.clone()).await?)?
+            let database = self.database(name, incarnation, stream, self.objects(io.clone()).await?)?
                 .with_stream_genesis(genesis)?;
             permit.check()?;
             database.create().await?;

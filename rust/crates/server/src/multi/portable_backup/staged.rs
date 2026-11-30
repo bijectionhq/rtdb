@@ -183,8 +183,7 @@ impl Stage {
     }
 
     pub(super) async fn run(self) -> Result<Value> {
-        let authority = activation::installed(None).await?
-            .ok_or_else(|| Anomaly::incorrect("rtdb/backup-stage-authority", "Configure the independent activation journal reader"))?;
+        let authority = ActivationAuthority::for_bound_cell_operator(&self.destination.journal).await?;
         self.run_with_authority(&authority).await
     }
 
@@ -198,6 +197,8 @@ impl Stage {
     }
 
     async fn install(self, authority: &ActivationAuthority) -> Result<StageReceipt> {
+        let journal = root_stream::connect_journal(&self.destination.journal)?;
+        let selected = authority.prepare_hosted_destination(&self.destination.name, self.operation, &journal).await?;
         let candidate = Candidate::load(authority, &self.destination.name, self.operation).await?;
         if !candidate.grants_closed { return Err(stage_source()); }
         let evidence = KeyEvidence {
@@ -243,7 +244,8 @@ impl Stage {
             }
             order.lineage.read(candidate.incarnation, manifest, store.as_ref(), None).await?;
             let mut database = phase(self.operation.operation_id, "bootstrap_destination", async {
-                let (mut database, journal) = self.destination.open(candidate.incarnation, candidate.scope, store, keys.clone(), can_write).await?;
+                let (database, journal) = self.destination.open(candidate.incarnation, candidate.scope, store, keys.clone())?;
+                let database = database.with_stream_genesis(selected.genesis.clone())?;
                 match journal.head(database.journal_stream()).await {
                     Ok(Lsn(0)) | Err(JournalError::NotFound) if can_write => database.create().await?,
                     Ok(Lsn(0)) | Err(JournalError::NotFound) => return Err(stage_closed()),
@@ -455,7 +457,7 @@ impl Candidate {
     }
 
     async fn load(authority: &ActivationAuthority, name: &str, operation: Operation) -> Result<Self> {
-        let Status::Pending { intent, candidate: incarnation, grants_closed, sealed_segment_end, sealed_source, installation: None, .. } =
+        let Status::Pending { intent, candidate: Some(incarnation), grants_closed, sealed_segment_end, sealed_source, installation: None, .. } =
             authority.recovery_status(name, operation).await?
         else {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/backup-stage-intent", "Staging requires a pending recovery before installation is recorded"));
@@ -470,6 +472,7 @@ impl Candidate {
             expected: operation.predecessor,
             operation_id: operation.operation_id,
             cell: Some(cell),
+            incarnation,
         };
         let scope = intent.scope()?;
         Ok(Candidate { incarnation, cell, scope, intent, grants_closed, loss_policy, sealed_end: sealed_segment_end, sealed_source })
@@ -520,6 +523,7 @@ mod envelope_tests {
             expected: Binding { incarnation: Uuid::new_v4(), revision: 1 },
             operation_id: Uuid::new_v4(),
             cell: Some(Uuid::new_v4()),
+            incarnation: Uuid::new_v4(),
         };
         let candidate = intent.candidate().unwrap();
         let order = StagingOrder {

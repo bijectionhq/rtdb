@@ -17,6 +17,30 @@ fn same_source(left: &SignedLineageFloor, right: &SignedLineageFloor) -> bool {
 }
 
 impl ActivationAuthority {
+    #[cfg(unix)]
+    pub(super) async fn archived_recovery_genesis(
+        &self, name: &str, operation: super::recovery::Operation, cell: Option<Uuid>, incarnation: Uuid, head: Lsn,
+    ) -> Result<super::HostedGenesis> {
+        let stream = self.stream_of(name).await?.ok_or_else(unavailable)?;
+        let mut end = head.0;
+        while end >= 1 {
+            let from = end.saturating_sub(SCAN_PAGE - 1).max(1);
+            for (at, bytes) in self.records(name, stream, from, end).await?.into_iter().rev() {
+                let state: State = serde_json::from_slice(&bytes).map_err(|_| corrupt())?;
+                self.validate(name, &state)?;
+                if state.binding.revision < operation.predecessor.revision { return Err(conflict()); }
+                if state.pending(operation).is_ok_and(|pending| pending.intent.destination_cell == cell)
+                    && let Some(genesis) = state.recovery_genesis.filter(|genesis| genesis.incarnation() == incarnation)
+                {
+                    self.control_proof(name, stream, at, &bytes).await?;
+                    return Ok(genesis);
+                }
+            }
+            end = from - 1;
+        }
+        Err(conflict())
+    }
+
     pub(super) async fn archived_hosted_application(
         &self, name: &str, incarnation: Uuid, cell: Uuid, application: &JournalTrustAnchor, head: Lsn,
     ) -> Result<ServingApplication> {

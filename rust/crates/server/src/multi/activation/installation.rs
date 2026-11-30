@@ -14,6 +14,7 @@ use super::{ActivationAuthority, Binding, HostedPreparation, HostedRecoveryOrder
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct HostedInstallation {
+    pub(super) deployment: Uuid,
     pub(super) cell: Uuid,
     pub(super) application: Option<HostedGenesis>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -44,14 +45,18 @@ pub struct HostedRecoveryPlacement {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct HostedGenesis {
-    pub(super) journal: Uuid,
+pub(in crate::multi) struct HostedGenesis {
+    pub(in crate::multi) journal: Uuid,
     #[serde(with = "genesis_text")]
-    pub(super) genesis: Genesis,
+    pub(in crate::multi) genesis: Genesis,
 }
 
 impl HostedGenesis {
-    pub(super) fn matches(&self, journal: Uuid, stream: StreamId) -> bool {
+    pub(in crate::multi) fn incarnation(&self) -> Uuid {
+        Uuid::from_u128(self.genesis.stream_id().0)
+    }
+
+    pub(in crate::multi) fn matches(&self, journal: Uuid, stream: StreamId) -> bool {
         self.journal == journal && self.genesis.stream_id() == stream
     }
 }
@@ -69,28 +74,23 @@ impl State {
 
     pub(super) fn valid_hosted_installation(&self) -> bool {
         let Some(hosted) = &self.hosted else { return true };
-        if hosted.cell.is_nil() {
+        if hosted.cell.is_nil() || hosted.deployment.is_nil() {
             return false;
         }
         if hosted.reservation.as_ref().is_some_and(|reservation| {
             hosted.application.is_none()
                 || reservation.org.is_empty()
-                || reservation.installation.is_nil()
-                || if self.binding.revision == 1 {
-                    reservation.installation != self.binding.incarnation
-                } else {
-                    !self.retired.contains(&reservation.installation)
-                }
+                || reservation.installation != hosted.deployment
         }) {
             return false;
         }
         let Some(application) = &hosted.application else {
-            return self.binding.revision == 1 && self.retirement.is_some() && self.floor.is_none();
+            return self.binding == (Binding { incarnation: hosted.deployment, revision: 1 })
+                && self.retirement.is_some() && self.floor.is_none();
         };
         !application.journal.is_nil() && application.genesis.stream_id().0 != 0
-            && (self.binding.revision != 1 || self.floor.as_ref().is_none_or(|floor| {
-                application.matches(floor.source.journal, floor.source.stream)
-            }))
+            && (self.binding.revision != 1 || (self.binding.incarnation == application.incarnation()
+                && self.floor.as_ref().is_none_or(|floor| application.matches(floor.source.journal, floor.source.stream))))
     }
 
     pub(super) fn commissioned_hosted_application(
@@ -116,9 +116,9 @@ impl ActivationAuthority {
     }
 
     pub async fn prepare_hosted_application(
-        &self, name: &str, incarnation: Uuid, application: &StreamJournal,
+        &self, name: &str, deployment: Uuid, application: &StreamJournal,
     ) -> Result<HostedPreparation> {
-        self.prepare_hosted(name, incarnation, application, None).await
+        self.prepare_hosted(name, deployment, application, None).await
     }
 
     pub async fn prepare_reserved_hosted_application(
@@ -131,18 +131,17 @@ impl ActivationAuthority {
     }
 
     async fn prepare_hosted(
-        &self, name: &str, incarnation: Uuid, application: &StreamJournal, reservation: Option<HostedReservation>,
+        &self, name: &str, deployment: Uuid, application: &StreamJournal, reservation: Option<HostedReservation>,
     ) -> Result<HostedPreparation> {
         self.access.require_operator()?;
         let cell = self.serving_cell.ok_or_else(configuration)?;
-        if incarnation.is_nil() {
+        if deployment.is_nil() {
             return Err(conflict());
         }
         self.require_independent_application(name, application.anchor())?;
-        let expected = Binding { incarnation, revision: 1 };
         let journal = application.anchor().journal().0;
         let prepared = |state: &State| {
-            self.require_cell_binding(state, expected)?;
+            self.require_hosted_installation(state, deployment)?;
             if state.grants_closed {
                 return Err(conflict());
             }
@@ -159,11 +158,12 @@ impl ActivationAuthority {
             return prepared(&state);
         }
 
-        let genesis = application.genesis().await.map_err(journal_error)?;
+        let candidate = HostedGenesis { journal, genesis: application.genesis().await.map_err(journal_error)? };
         self.ensure_control_stream(name).await?;
-        let initial = State::initial(incarnation, Some(HostedInstallation {
+        let initial = State::initial(candidate.incarnation(), Some(HostedInstallation {
+            deployment,
             cell,
-            application: Some(HostedGenesis { journal, genesis }),
+            application: Some(candidate),
             reservation: reservation.clone(),
         }));
         let recorded = self.change(name, |state| match state {
@@ -218,6 +218,16 @@ impl ActivationAuthority {
         };
         self.control_proof(name, self.control_stream(name).await?, head, &bytes).await?;
         Ok(HostedRecoveryPlacement { reservation, published })
+    }
+
+    pub(super) fn require_hosted_installation(&self, state: &State, deployment: Uuid) -> Result<()> {
+        let cell = self.serving_cell.ok_or_else(configuration)?;
+        if state.binding.revision != 1 || state.hosted.as_ref().is_none_or(|installation| {
+            installation.cell != cell || installation.deployment != deployment
+        }) {
+            return Err(conflict());
+        }
+        Ok(())
     }
 
     pub(super) fn require_independent_application(&self, name: &str, application: &JournalTrustAnchor) -> Result<()> {

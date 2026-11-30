@@ -177,7 +177,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let (first, second) = tokio::join!(Cluster::start(Options::new([OPERATOR])), Cluster::start(Options::new([OPERATOR])));
         let mut first = first.unwrap();
-        let second = second.unwrap();
+        let mut second = second.unwrap();
         let first_binding = directory.path().join("first.json");
         write_binding(&first, &first_binding);
         let second_binding = directory.path().join("second.json");

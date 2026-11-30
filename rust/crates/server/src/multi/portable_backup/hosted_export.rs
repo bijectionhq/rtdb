@@ -159,14 +159,15 @@ mod tests {
         FileKms::create_directory(&vault).unwrap();
         let keys = Arc::new(FileKms::open(&vault, || SystemClock.now().0).unwrap());
         let (authority, _) = ActivationAuthority::profile_identity(&authority_journal).unwrap();
-        let (cell, incarnation) = (Uuid::new_v4(), Uuid::new_v4());
+        let (cell, deployment) = (Uuid::new_v4(), Uuid::new_v4());
         let name = "hosted-records";
         let scope = ActivationScope::for_cell(authority, name, Some(cell)).unwrap();
         let node = Ipv4Addr::LOCALHOST.into();
         let (commissioner, source_genesis) = ActivationAuthority::prepare_hosted_fixture(
-            &control_binding, authority, name, incarnation, cell, &journal,
+            &control_binding, authority, name, deployment, cell, &journal,
         ).await.unwrap();
         let stream = source_genesis.stream_id();
+        let incarnation = Uuid::from_u128(stream.0);
         let mut database = MultiDatabase::new(MultiOptions {
             database: incarnation, stream, node, lease_micros: WRITER_LEASE_MICROS, drift_micros: CLOCK_DRIFT_MICROS,
         }, journal.clone(), store, keys.clone(), Arc::new(|| SystemClock.now())).unwrap()
