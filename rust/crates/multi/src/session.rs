@@ -86,14 +86,12 @@ async fn read_frame(reader: &mut (impl AsyncRead + Unpin), memory: &Arc<MemoryBu
     Ok(Some(Frame { tag, body: Bytes::from_owner(BufferedBody { bytes, _reservation: reservation }) }))
 }
 
+#[derive(Default)]
 struct AnswerRelay {
-    forward_stamp: bool,
-    next: Option<(Frame, DeliveryDeadline)>,
+    next: Option<DeliveryDeadline>,
 }
 
 impl AnswerRelay {
-    fn new(forward_stamp: bool) -> Self { Self { forward_stamp, next: None } }
-
     fn stamp(&mut self, frame: &Frame) -> Result<bool> {
         if frame.tag != GATEWAY_SESSION_STATE_TAG || frame.body.first() != Some(&GATEWAY_ANSWER_DEADLINE_KIND) {
             return Ok(false);
@@ -101,53 +99,22 @@ impl AnswerRelay {
         let cutoff = frame.body[1..].try_into().ok().map(u64::from_be_bytes)
             .and_then(DeliveryDeadline::from_wire_nanos).ok_or_else(answer_expired)?;
         if self.next.is_some() { return Err(answer_expired()); }
-        self.next = Some((frame.clone(), cutoff));
+        self.next = Some(cutoff);
         Ok(true)
     }
 
     async fn write(&mut self, client: &mut (impl AsyncWrite + Unpin), frame: &Frame) -> Result<()> {
         let pending = self.next.take();
         let send = async {
-            if let Some((stamp, _)) = &pending && self.forward_stamp {
-                stamp.write_to(client).await?;
-            }
             frame.write_to(client).await?;
             client.flush().await
         };
-        if let Some((_, cutoff)) = &pending {
+        if let Some(cutoff) = pending {
             // A partly written frame poisons the connection, whatever the underlying I/O error.
             cutoff.writing(send).await.map_err(|_| answer_expired())
         } else {
             send.await.map_err(io)
         }
-    }
-}
-
-/// Preserves the original answer cutoff at the outermost gateway's socket.
-pub(crate) async fn relay_cell(
-    client: impl AsyncRead + AsyncWrite + Unpin,
-    backend: TcpStream,
-    memory: &Arc<MemoryBudget>,
-    forward_stamp: bool,
-) -> Result<()> {
-    let (mut requests, mut client) = tokio::io::split(DeliveryIo::new(client));
-    let (mut responses, mut backend) = backend.into_split();
-    let upload = async {
-        tokio::io::copy(&mut requests, &mut backend).await.map_err(io)?;
-        backend.shutdown().await.map_err(io)
-    };
-    let download = async {
-        let mut relay = AnswerRelay::new(forward_stamp);
-        while let Some(frame) = read_frame(&mut responses, memory).await.map_err(io)? {
-            if !relay.stamp(&frame)? { relay.write(&mut client, &frame).await?; }
-        }
-        if relay.next.is_some() { return Err(answer_expired()); }
-        Ok(())
-    };
-    let mut download = std::pin::pin!(download);
-    tokio::select! {
-        result = &mut download => result,
-        result = upload => { result?; download.await }
     }
 }
 
@@ -426,13 +393,13 @@ impl Session {
 
     /// Runs the session over an already-routed first backend whose greeting the client has not yet seen.
     pub async fn run(self, client: impl AsyncRead + AsyncWrite + Unpin + Send + 'static, first: TcpStream, first_control: Option<String>, first_epoch: u64) -> Result<()> {
-        self.run_before(client, first, first_control, first_epoch, tokio::time::Instant::now() + STARTUP_WITHIN, false).await
+        self.run_before(client, first, first_control, first_epoch, tokio::time::Instant::now() + STARTUP_WITHIN).await
     }
 
     pub(crate) async fn run_before(mut self, client: impl AsyncRead + AsyncWrite + Unpin + Send + 'static, first: TcpStream, first_control: Option<String>, first_epoch: u64,
-                                   startup_deadline: tokio::time::Instant, forward_stamp: bool) -> Result<()> {
+                                   startup_deadline: tokio::time::Instant) -> Result<()> {
         let (client_read, mut client_write) = tokio::io::split(DeliveryIo::new(client));
-        let mut answers = AnswerRelay::new(forward_stamp);
+        let mut answers = AnswerRelay::default();
         let (mut requests, mut client_reader) = pump(client_read, Arc::clone(&self.frame_memory));
         let mut copying_in = false;
         let mut replay_deadline = None;
@@ -458,7 +425,7 @@ impl Session {
                         _ = wait_for_retirement(&mut self.record) => Event::Retired,
                         _ = tokio::time::sleep_until(startup_deadline), if !self.greeting.done => return Err(startup_timeout()),
                         _ = wait_until(replay_deadline) => return Err(replay_timeout()),
-                        _ = wait_until(answers.next.as_ref().map(|(_, cutoff)| cutoff.instant().into())) => return Err(answer_expired()),
+                        _ = wait_until(answers.next.as_ref().map(|cutoff| cutoff.instant().into())) => return Err(answer_expired()),
                         event = async {
                             if let Some(deadline) = current.drain_deadline {
                                 let reply = tokio::time::timeout_at(deadline, current.frames.recv()).await
@@ -929,27 +896,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn relay_preserves_the_sender_cutoff_and_consumes_it_on_the_public_socket() {
+    async fn relay_consumes_the_sender_cutoff_on_the_public_socket() {
         let cutoff = DeliveryDeadline::answer_window().wire_nanos().unwrap();
         let mut body = BytesMut::new();
         body.put_u8(GATEWAY_ANSWER_DEADLINE_KIND);
         body.put_u64(cutoff);
         let stamp = Frame { tag: GATEWAY_SESSION_STATE_TAG, body: body.freeze() };
         let row = Frame { tag: b'D', body: Bytes::from_static(b"data") };
-        for forward in [true, false] {
-            let mut relay = AnswerRelay::new(forward);
-            assert!(relay.stamp(&stamp).unwrap());
-            let mut wire = Vec::new();
-            relay.write(&mut DeliveryIo::new(&mut wire), &row).await.unwrap();
-            let expected = if forward { [stamp.encode(), row.encode()].concat() } else { row.encode().to_vec() };
-            assert_eq!(wire, expected);
-        }
+        let mut relay = AnswerRelay::default();
+        assert!(relay.stamp(&stamp).unwrap());
+        let mut wire = Vec::new();
+        relay.write(&mut DeliveryIo::new(&mut wire), &row).await.unwrap();
+        assert_eq!(wire, row.encode());
 
         let mut expired = BytesMut::new();
         expired.put_u8(GATEWAY_ANSWER_DEADLINE_KIND);
         expired.put_u64(0);
         let expired = Frame { tag: GATEWAY_SESSION_STATE_TAG, body: expired.freeze() };
-        let mut relay = AnswerRelay::new(false);
         assert_eq!(relay.stamp(&expired).unwrap_err().code, ANSWER_EXPIRED);
     }
 
@@ -1192,7 +1155,7 @@ mod tests {
         let router = Arc::new(Next(tokio::sync::Mutex::new(None)));
         let session = Session::new(Bytes::from_static(b"startup"), router, directory, record.id, None, true);
         let deadline = tokio::time::Instant::now() + Duration::from_millis(40);
-        let running = tokio::spawn(session.run_before(gateway, first, None, 0, deadline, false));
+        let running = tokio::spawn(session.run_before(gateway, first, None, 0, deadline));
 
         let (tag, body) = tokio::time::timeout(Duration::from_secs(3), receive(&mut client)).await.unwrap();
         assert_eq!(tag, b'E');

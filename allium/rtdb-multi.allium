@@ -69,6 +69,7 @@ contract HostedMulti {
         -- A retry compares the installation, organization, cell and attempt in the signed genesis selection.
         -- The controller may change the selected cell only after the selected directory proves its attempt was closed without admitting the installation.
         -- Route readback verifies inclusion of the open activation head and associates its current incarnation and destination with the retained original installation.
+        -- The regional controller obtains the serving cell from this verified binding and routes directly to that cell's gateway.
 
     @invariant ActivationRouteIsStable
         -- The activation authority identity commits to the ordered set of its independently commissioned journal anchors and root streams.

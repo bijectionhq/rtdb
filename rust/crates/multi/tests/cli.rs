@@ -52,7 +52,7 @@ fn hosted_roles_require_application_configuration_before_opening_resources() {
 fn classic_cell_provisioning_and_keeper_commands_are_retired() {
     let binary = env!("CARGO_BIN_EXE_rtdb-multi");
     for command in [
-        "create", "install", "logkeeper", "place-journals", "decommission-logkeeper",
+        "create", "install", "cell-map", "logkeeper", "place-journals", "decommission-logkeeper",
         "release-journal-copy", "init-storage", "replay-broker", "custody-domain",
     ] {
         let result = Command::new(binary).arg(command).output().unwrap();

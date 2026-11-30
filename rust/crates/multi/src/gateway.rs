@@ -47,8 +47,6 @@ pub(crate) fn database_selector(selector: &str) -> Result<(&str, Option<Uuid>)> 
 
 #[derive(Clone)]
 pub struct GatewayOptions {
-    /// The cell map and this gateway's cell, so a connection for a deployment living elsewhere is forwarded there.
-    pub cells: Option<(Arc<dyn crate::cells::CellMap>, String)>,
     pub control_timeout: Duration,
     /// When set, every frontend must negotiate TLS before startup.
     pub tls: Option<Arc<rustls::ServerConfig>>,
@@ -67,7 +65,7 @@ pub struct GatewayOptions {
 impl Default for GatewayOptions {
     fn default() -> Self {
         Self {
-            cells: None, tls: None, startup_timeout: crate::session::STARTUP_WITHIN, shutdown_grace: Duration::ZERO,
+            tls: None, startup_timeout: crate::session::STARTUP_WITHIN, shutdown_grace: Duration::ZERO,
             control_timeout: Duration::from_secs(35), touch_interval: Duration::from_secs(10),
             maximum_connections: 4096, maximum_connections_per_deployment: 256,
             maximum_buffered_bytes: crate::session::DEFAULT_GATEWAY_FRAME_BYTES, capabilities: None,
@@ -153,7 +151,6 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
     Ok(())
 }
 
-const RELAY_ANSWER_DEADLINE_PARAMETER: &str = "rtdb.relay_answer_deadline";
 
 struct Startup { bytes: Vec<u8>, parameters: BTreeMap<String, String> }
 
@@ -186,7 +183,6 @@ async fn connection(client: TcpStream, directory: Arc<dyn Directory>, options: G
     let startup = tokio::time::timeout_at(startup_deadline, read_startup(Box::new(rtdb_storage::sealing::DeliveryIo::new(client)), options.tls.clone()));
     let Some(result) = cancellation.run_until_cancelled(startup).await else { return Ok(()); };
     let Some((mut client, mut startup)) = result.map_err(|_| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/startup-timeout", "PostgreSQL startup did not finish"))?? else { return Ok(()); };
-    let forward_stamp = startup.parameters.remove(RELAY_ANSWER_DEADLINE_PARAMETER).as_deref() == Some("on");
     let selector = startup.parameters.get("database");
     let selection = match selector {
         Some(selector) => database_selector(selector),
@@ -200,26 +196,6 @@ async fn connection(client: TcpStream, directory: Arc<dyn Directory>, options: G
     let Some(_deployment_connection) = deployments.admit(&name) else {
         return refuse(&mut client, "53300", "This deployment has reached its gateway connection limit").await;
     };
-    let remote_gateway = match tokio::time::timeout_at(startup_deadline, elsewhere(&directory, &name, &options)).await {
-        Ok(Ok(gateway)) => gateway,
-        Ok(Err(error)) => return refuse(&mut client, "57P03", error.message.as_deref().unwrap_or(error.code.as_ref())).await,
-        Err(_) => return refuse(&mut client, "57P03", "Timed out looking up the deployment's cell").await,
-    };
-    if let Some(gateway) = remote_gateway {
-        startup.parameters.insert(RELAY_ANSWER_DEADLINE_PARAMETER.into(), "on".into());
-        startup.bytes = encode_startup(&startup.parameters);
-        let forward = tokio::time::timeout_at(startup_deadline, async {
-            let mut forward = connect(&gateway).await?;
-            forward.write_all(&startup.bytes).await.map_err(io)?;
-            Ok::<_, Anomaly>(forward)
-        }).await;
-        let forward = match forward {
-            Ok(Ok(forward)) => forward,
-            Ok(Err(error)) => return refuse(&mut client, "08006", error.message.as_deref().unwrap_or_default()).await,
-            Err(_) => return refuse(&mut client, "57P03", "Timed out forwarding startup to the deployment's cell").await,
-        };
-        return crate::session::relay_cell(client, forward, &frame_memory, forward_stamp).await;
-    }
     if let Some(installation) = expected {
         startup.parameters.insert("database".into(), name.clone());
         startup.parameters.insert(rtdb_pgwire::REQUIRED_INSTALLATION_PARAMETER.into(), installation.to_string());
@@ -254,18 +230,8 @@ async fn connection(client: TcpStream, directory: Arc<dyn Directory>, options: G
         .with_frame_memory(frame_memory).with_installation(expected);
     tokio::select! {
         _ = cancellation.cancelled() => Ok(()),
-        outcome = session.run_before(client, server, control, epoch, startup_deadline, forward_stamp) => outcome,
+        outcome = session.run_before(client, server, control, epoch, startup_deadline) => outcome,
     }
-}
-
-/// The gateway of the cell a deployment lives in, when that is not this gateway's cell.
-async fn elsewhere(directory: &Arc<dyn Directory>, name: &str, options: &GatewayOptions) -> Result<Option<String>> {
-    let Some((map, cell)) = options.cells.as_ref() else { return Ok(None); };
-    let here = directory.deployment_by_name(name).await?;
-    if here.as_ref().is_some_and(|record| matches!(record.lifecycle, Lifecycle::Live | Lifecycle::Quarantined)) { return Ok(None); }
-    let Some(living) = map.cell_of(name).await? else { return Ok(None); };
-    if &living == cell { return Ok(None); }
-    map.gateway(&living).await
 }
 
 struct GatewayRouter {
@@ -807,29 +773,4 @@ mod tests {
         assert!(heartbeats.0.lock().is_empty());
     }
 
-    #[tokio::test]
-    async fn elsewhere_propagates_cell_map_errors_instead_of_ignoring_them() {
-        struct FailingCellMap;
-
-        #[async_trait::async_trait]
-        impl crate::cells::CellMap for FailingCellMap {
-            async fn register_cell(&self, _: &str, _: &str) -> Result<()> { Ok(()) }
-            async fn gateway(&self, _: &str) -> Result<Option<String>> {
-                Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/cell-map-down", "cell map unavailable"))
-            }
-            async fn cells(&self) -> Result<BTreeMap<String, String>> { Ok(BTreeMap::new()) }
-            async fn cell_of(&self, _: &str) -> Result<Option<String>> {
-                Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/cell-map-down", "cell map unavailable"))
-            }
-            async fn assign(&self, _: &str, _: &str, _: Option<&str>) -> Result<bool> { Ok(false) }
-        }
-
-        let directory: Arc<dyn Directory> = rtdb_directory::MemoryDirectory::new();
-        let options = GatewayOptions {
-            cells: Some((Arc::new(FailingCellMap), "cell-a".into())),
-            ..GatewayOptions::default()
-        };
-        let error = elsewhere(&directory, "shop", &options).await.unwrap_err();
-        assert_eq!(error.code, "rtdb.multi/cell-map-down");
-    }
 }

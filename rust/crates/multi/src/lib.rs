@@ -8,7 +8,6 @@ pub mod admin;
 mod application;
 pub mod agent;
 pub mod capability;
-pub mod cells;
 pub use rtdb_storage::sealing::cipher;
 pub mod control;
 pub mod deployment;

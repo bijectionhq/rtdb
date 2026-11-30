@@ -10,7 +10,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_directory::{Directory, MemoryDirectory, RemoteDirectory};
-use rtdb_multi::cells::{CellMap, MemoryCellMap, RemoteCellMap};
 use rtdb_multi::{admin, agent::AgentOptions, deployment::CellStorage, gateway, lease::LeaseOptions, process};
 use rtdb_server::config::NodeConfiguration;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -23,10 +22,9 @@ Usage: rtdb-multi --build-info\n\
 \
        rtdb-multi node --directory DIR --storage-root PATH --cache PATH --config FILE [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--engine-version VERSION] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--activations-per-second N] [--isolation] [--no-local-compaction] [--memory-limit BYTES] [--cell-secret FILE]\n\
        rtdb-multi maintain-application --deployment NAME --node-control ADDR [--cell-secret FILE]\n\
-       rtdb-multi gateway --directory DIR --listen ADDR --config FILE [--flight-listen ADDR] [--cell NAME --cell-map ADDR] [--cell-secret FILE] [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
+       rtdb-multi gateway --directory DIR --listen ADDR --config FILE [--flight-listen ADDR] [--cell-secret FILE] [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
                           [--install-listen ADDR --install-token-file FILE --install-org ORG --storage-root STORAGE [--install-capacity N]]\n\
                           [--disposal-token-file FILE]\n\
-       rtdb-multi cell-map --listen ADDR [--dynamodb-prefix PREFIX]\n\
        rtdb-multi controller --directory DIR [--rebalance MOVES] [--rebalance-write-bytes-per-second BYTES] [--rebalance-tail-bytes BYTES] [--rebalance-cache-bytes BYTES] [--rebalance-query-cpu-ms-per-second MS] [--read-sessions-per-node N --max-read-width N] [--cell-secret FILE]\n\
        rtdb-multi reaper --directory DIR --storage-root PATH --config FILE --cell-secret FILE [--application-recovery-config FILE]\n\
        rtdb-multi list --directory DIR\n\
@@ -41,7 +39,6 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi unquarantine --directory DIR --name NAME\n\
        rtdb-multi disposal --directory DIR --id UUID\n\
 DIR is HOST:PORT of a directory server, or dynamodb:PREFIX for DynamoDB tables named PREFIX-deployments, PREFIX-deployment-names and PREFIX-members\n\
-MAP is HOST:PORT of a cell-map server, or dynamodb:PREFIX for tables named PREFIX-cells and PREFIX-placements.\n\
 DynamoDB requires the `dynamodb` feature. RTDB_DYNAMODB_ENDPOINT points at DynamoDB Local.\n\
 ";
 
@@ -227,12 +224,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             options.maximum_connections_per_deployment = arguments.number("max-connections-per-deployment", options.maximum_connections_per_deployment)?;
             options.maximum_buffered_bytes = arguments.number("max-buffered-bytes", options.maximum_buffered_bytes)?;
             options.shutdown_grace = Duration::from_secs(arguments.number("shutdown-grace", 0u64)?);
-            if let (Some(cell), Some(map)) = (arguments.optional("cell"), arguments.optional("cell-map")) {
-                let map = cell_map(map).await?;
-                let advertised = arguments.optional("advertise").map(str::to_owned).unwrap_or(listener.local_addr().map_err(io)?.to_string());
-                map.register_cell(cell, &advertised).await?;
-                options.cells = Some((map, cell.to_owned()));
-            }
             let flight = if arguments.present("flight-listen") {
                 let endpoint = arguments.required("flight-listen")?.parse::<SocketAddr>()
                     .map_err(|_| usage("--flight-listen must be HOST:PORT".into()))?;
@@ -302,15 +293,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 ..Default::default() };
             admin::run_controller(directory, options, cancellation).await;
             Ok(())
-        }
-        "cell-map" => {
-            let listener = tokio::net::TcpListener::bind(arguments.address("listen", "127.0.0.1:7000")?).await.map_err(io)?;
-            let map: Arc<dyn CellMap> = match arguments.optional("dynamodb-prefix") {
-                Some(prefix) => dynamo_cell_map(prefix).await?,
-                None => MemoryCellMap::new(),
-            };
-            tracing::info!("cell map listening on {}", listener.local_addr().map_err(io)?);
-            rtdb_multi::cells::serve(listener, map, cancellation).await
         }
         "reaper" => {
             if arguments.present("recovery-listen") || arguments.present("recovery-config") || arguments.present("recovery-token-file") {
@@ -434,30 +416,6 @@ async fn shutdown_signal() {
 /// The cell secret from `--cell-secret FILE`, shared by a cell's gateways and nodes; without one, reconnection needs nodes that trust the gateway.
 fn cell_secret(arguments: &Arguments) -> Result<Option<Arc<rtdb_multi::capability::CellSecret>>> {
     arguments.optional("cell-secret").map(|path| rtdb_multi::capability::CellSecret::from_file(std::path::Path::new(path)).map(Arc::new)).transpose()
-}
-
-async fn cell_map(spec: &str) -> Result<Arc<dyn CellMap>> {
-    if let Some(prefix) = spec.strip_prefix("dynamodb:") { return dynamo_cell_map(prefix).await; }
-    Ok(RemoteCellMap::new(spec))
-}
-
-#[cfg(feature = "dynamodb")]
-async fn dynamo_cell_map(prefix: &str) -> Result<Arc<dyn CellMap>> {
-    use rtdb_multi::cells::DynamoCellMap;
-    let map = match std::env::var("RTDB_DYNAMODB_ENDPOINT") {
-        Ok(endpoint) => {
-            let map = DynamoCellMap::new(rtdb_directory::DynamoDirectory::local_client(&endpoint), prefix);
-            map.create_tables().await?;
-            map
-        }
-        Err(_) => DynamoCellMap::new(aws_sdk_dynamodb::Client::new(&aws_config::load_from_env().await), prefix),
-    };
-    Ok(Arc::new(map))
-}
-
-#[cfg(not(feature = "dynamodb"))]
-async fn dynamo_cell_map(_: &str) -> Result<Arc<dyn CellMap>> {
-    Err(Anomaly::unsupported("rtdb.multi/dynamodb", "This binary was built without the dynamodb feature"))
 }
 
 async fn directory(spec: &str) -> Result<Arc<dyn Directory>> {

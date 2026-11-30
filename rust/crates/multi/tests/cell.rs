@@ -2,14 +2,19 @@
 
 use std::{path::{Path, PathBuf}, process::Stdio, sync::Arc, time::Duration};
 
+use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
+use arrow_flight::{Action, HandshakeRequest, flight_service_client::FlightServiceClient};
+use base64::Engine as _;
 use openssl::{
     asn1::Asn1Time, hash::MessageDigest, pkcs12::Pkcs12, pkey::PKey, rsa::Rsa,
     x509::{X509, X509NameBuilder, extension::SubjectAlternativeName},
 };
 use rtdb_directory::{Directory, MemberRole, MemoryDirectory};
-use rtdb_multi::{admin, control::{self, ControlKey, Request, Response}, gateway};
+use prost::Message as _;
+use rtdb_flight_sql::rtdb::v1;
+use rtdb_multi::{admin, control::{self, ControlKey, Request, Response}, flight_gateway, gateway};
 use rtdb_stream_journal::{
-    Journal, StreamJournal,
+    Journal, StreamId, StreamJournal,
     testing::{Cluster, Options, genesis},
     text::{genesis_to_text, stream_to_text},
 };
@@ -19,7 +24,7 @@ use tokio::{
     net::{TcpListener, TcpStream},
     process::{Child, Command},
 };
-use tokio_postgres::{NoTls, SimpleQueryMessage};
+use tokio_postgres::NoTls;
 use tokio_rustls::{TlsConnector, rustls::{ClientConfig, RootCertStore, pki_types::{CertificateDer, ServerName}}};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -28,7 +33,7 @@ const PRINCIPAL: &str = "urn:logkeeper:client:hosted-cell-test";
 const KEYSTORE_PASSWORD: &str = "native-cell-test";
 const DATABASE: &str = "shop";
 
-async fn binding(cluster: &Cluster, path: &Path) {
+async fn binding(cluster: &Cluster, path: &Path) -> (StreamId, Vec<u8>) {
     cluster.credentials(PRINCIPAL).unwrap();
     let root = genesis(cluster, 23);
     let journal = StreamJournal::for_cluster(cluster, PRINCIPAL).unwrap();
@@ -40,6 +45,9 @@ async fn binding(cluster: &Cluster, path: &Path) {
         "root": stream_to_text(root.stream_id()),
         "root_genesis": genesis_to_text(&root),
     }).to_string()).unwrap();
+    let mut anchor = Vec::new();
+    journal.anchor().write_to(&mut anchor).unwrap();
+    (root.stream_id(), anchor)
 }
 
 fn tls_identity(path: &Path) -> CertificateDer<'static> {
@@ -72,6 +80,7 @@ struct Environment {
     objects: PathBuf,
     vault: PathBuf,
     control_binding: PathBuf,
+    cell_secret: PathBuf,
     authority: String,
     cell: String,
 }
@@ -84,6 +93,7 @@ impl Environment {
             .arg("--config").arg(config)
             .arg("--directory").arg(&self.directory)
             .arg("--storage-root").arg(&self.objects)
+            .arg("--cell-secret").arg(&self.cell_secret)
             .env("RTDB_ACTIVATION_JOURNAL", &self.control_binding)
             .env("RTDB_ACTIVATION_AUTHORITY_ID", &self.authority)
             .env("RTDB_ACTIVATION_CELL_ID", &self.cell)
@@ -92,12 +102,14 @@ impl Environment {
     }
 }
 
-async fn install(
-    address: std::net::SocketAddr, certificate: CertificateDer<'static>, token: &str, authority: Uuid,
-) {
+async fn installer_request(
+    address: std::net::SocketAddr, certificate: CertificateDer<'static>, request: serde_json::Value,
+) -> serde_json::Value {
     let mut trust = RootCertStore::empty();
     trust.add(certificate).unwrap();
-    let tls = TlsConnector::from(Arc::new(ClientConfig::builder()
+    let provider = Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider());
+    let tls = TlsConnector::from(Arc::new(ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions().unwrap()
         .with_root_certificates(trust).with_no_client_auth()));
     let socket = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
@@ -106,16 +118,12 @@ async fn install(
         }
     }).await.unwrap();
     let mut socket = BufReader::new(tls.connect(ServerName::try_from("localhost").unwrap(), socket).await.unwrap());
-    let mut request = json!({
-        "operation": "install", "token": token, "name": DATABASE, "authority": authority, "incarnation": 1,
-    }).to_string();
+    let mut request = request.to_string();
     request.push('\n');
     socket.get_mut().write_all(request.as_bytes()).await.unwrap();
     let mut reply = String::new();
     tokio::time::timeout(Duration::from_secs(20), socket.read_line(&mut reply)).await.unwrap().unwrap();
-    assert_eq!(serde_json::from_str::<serde_json::Value>(&reply).unwrap(), json!({
-        "outcome": "installed", "name": DATABASE, "authority": authority,
-    }));
+    serde_json::from_str(&reply).unwrap()
 }
 
 fn nodes(environment: &Environment, node_config: &Path, root: &Path) -> Vec<Child> {
@@ -127,8 +135,52 @@ fn nodes(environment: &Environment, node_config: &Path, root: &Path) -> Vec<Chil
     }).collect()
 }
 
+fn scalar(array: ArrayRef) -> v1::Cell {
+    let batch = RecordBatch::try_from_iter([("value", array)]).unwrap();
+    let bytes = rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+    v1::Cell { value: Some(v1::cell::Value::ArrowIpc(bytes)) }
+}
+
+async fn flight_receipt(
+    address: std::net::SocketAddr, installation: Uuid, action: &str, body: impl prost::Message,
+) -> v1::Receipt {
+    let channel = tonic::transport::Channel::from_shared(format!("http://{address}"))
+        .unwrap().connect().await.unwrap();
+    let mut flight = FlightServiceClient::new(channel);
+    let mut handshake = tonic::Request::new(futures::stream::iter([HandshakeRequest::default()]));
+    let credentials = base64::engine::general_purpose::STANDARD.encode("xtdb:cell-test");
+    handshake.metadata_mut().insert("authorization", format!("Basic {credentials}").parse().unwrap());
+    handshake.metadata_mut().insert("x-xtdb-database", format!("{DATABASE}@{}", installation.simple()).parse().unwrap());
+    let accepted = flight.handshake(handshake).await.unwrap();
+    let bearer = accepted.metadata().get("authorization").unwrap().clone();
+    let mut greeting = accepted.into_inner();
+    while greeting.message().await.unwrap().is_some() {}
+    let mut request = tonic::Request::new(Action { r#type: action.into(), body: body.encode_to_vec().into() });
+    request.metadata_mut().insert("authorization", bearer);
+    let mut response = flight.do_action(request).await.unwrap().into_inner();
+    let receipt = v1::Receipt::decode(response.message().await.unwrap().unwrap().body).unwrap();
+    assert!(matches!(receipt.outcome, Some(v1::receipt::Outcome::Then(_))), "{receipt:?}");
+    assert!(response.message().await.unwrap().is_none());
+    receipt
+}
+
+async fn write_item(address: std::net::SocketAddr, installation: Uuid, id: i64, label: &str) -> v1::Receipt {
+    let row = v1::Row { cells: [
+        ("_id".into(), scalar(Arc::new(Int64Array::from(vec![id])))),
+        ("label".into(), scalar(Arc::new(StringArray::from(vec![label])))),
+    ].into(), ..Default::default() };
+    let transaction = v1::TransactRequest {
+        key: Uuid::new_v4().as_bytes().to_vec(),
+        ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
+            branch: "main".into(), table: "items".into(), rows: vec![row], ..Default::default()
+        })) }],
+        ..Default::default()
+    };
+    flight_receipt(address, installation, "rtdb.v1.Transact", transaction).await
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn native_writer_handoff_replays_a_checkpoint_and_keeps_writing() {
+async fn signed_regional_route_serves_and_survives_native_writer_handoff() {
     let root = tempfile::tempdir().unwrap();
     let directory = MemoryDirectory::new();
     let stop = CancellationToken::new();
@@ -142,15 +194,30 @@ async fn native_writer_handoff_replays_a_checkpoint_and_keeps_writing() {
     let application_binding = root.path().join("application.json");
     let control_binding = root.path().join("control.json");
     binding(&application, &application_binding).await;
-    binding(&activation, &control_binding).await;
+    let (control_root, control_anchor) = binding(&activation, &control_binding).await;
+    let profile = root.path().join("activation-profile.json");
+    std::fs::write(&profile, json!({ "shards": [control_binding] }).to_string()).unwrap();
+    let mut digest = ring::digest::Context::new(&ring::digest::SHA256);
+    digest.update(b"rtdb.activation.shards/v1\0");
+    digest.update(&1u64.to_be_bytes());
+    digest.update(ring::digest::digest(&ring::digest::SHA256, &control_anchor).as_ref());
+    digest.update(&control_root.0.to_be_bytes());
+    let digest = digest.finish();
+    let activation_authority = Uuid::from_slice(&digest.as_ref()[..16]).unwrap();
+    let control_connection: String = digest.as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
     let vault = root.path().join("vault");
     rtdb_crypt::FileKms::create_directory(&vault).unwrap();
+    let cell_secret = root.path().join("cell-secret");
+    std::fs::write(&cell_secret, [7; 32]).unwrap();
+    let cell_capabilities = Arc::new(rtdb_multi::capability::CellSecret::from_file(&cell_secret).unwrap());
+    let control_key = ControlKey(Some(cell_capabilities.clone()));
     let environment = Environment {
         directory: directory_address,
         objects: root.path().join("objects"),
         vault,
-        control_binding,
-        authority: Uuid::new_v4().to_string(),
+        control_binding: profile,
+        cell_secret,
+        authority: activation_authority.to_string(),
         cell: Uuid::new_v4().to_string(),
     };
 
@@ -181,19 +248,47 @@ async fn native_writer_handoff_replays_a_checkpoint_and_keeps_writing() {
     let mut installer = environment.process("gateway", &gateway_config)
         .args(["--listen", "127.0.0.1:0", "--install-listen", &install_address.to_string()])
         .arg("--install-token-file").arg(token_file)
-        .args(["--install-org", "acme"])
+        .args(["--install-org", "acme", "--install-capacity", "1"])
         .spawn().unwrap();
     let authority = Uuid::new_v4();
-    install(install_address, certificate, &token, authority).await;
+    let route = json!({
+        "operation": "active_binding", "token": token, "name": DATABASE, "authority": authority, "incarnation": 1,
+        "org": "acme", "activation_authority": environment.authority, "control_connection_sha256": control_connection,
+    });
+    assert_eq!(installer_request(install_address, certificate.clone(), route.clone()).await, json!({
+        "outcome": "inactive", "name": DATABASE, "authority": authority, "org": "acme",
+    }));
+    let mut admission = route.clone();
+    admission["operation"] = json!("admit_install");
+    admission["cell"] = json!(environment.cell);
+    admission["attempt"] = json!(1);
+    assert_eq!(installer_request(install_address, certificate.clone(), admission).await, json!({
+        "outcome": "admitted", "name": DATABASE, "authority": authority, "org": "acme",
+        "incarnation": 1, "cell": environment.cell, "attempt": 1,
+    }));
+    let selected = installer_request(install_address, certificate.clone(), route.clone()).await;
+    let active_incarnation: Uuid = serde_json::from_value(selected["active_incarnation"].clone()).unwrap();
+    assert!(!active_incarnation.is_nil());
+    assert_ne!(active_incarnation, authority);
+    let expected_route = json!({
+        "outcome": "active_binding", "name": DATABASE, "authority": authority, "org": "acme",
+        "active_incarnation": active_incarnation, "cell": environment.cell, "revision": 1,
+    });
+    assert_eq!(selected, expected_route);
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let pgwire = listener.local_addr().unwrap();
-    let gateway_task = tokio::spawn(gateway::serve(listener, directory.clone(), Default::default(), stop.clone()));
+    let options = gateway::GatewayOptions { capabilities: Some(cell_capabilities), ..Default::default() };
+    let flight_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let flight = flight_listener.local_addr().unwrap();
+    let flight_task = tokio::spawn(flight_gateway::serve(flight_listener, directory.clone(), options.clone(), stop.clone()));
+    let gateway_task = tokio::spawn(gateway::serve(listener, directory.clone(), options, stop.clone()));
     let (client, connection) = tokio_postgres::connect(&format!(
-        "host={} port={} user=xtdb password=cell-test dbname={DATABASE}", pgwire.ip(), pgwire.port(),
+        "host={} port={} user=xtdb password=cell-test dbname={DATABASE}@{}", pgwire.ip(), pgwire.port(), authority.simple(),
     ), NoTls).await.unwrap();
     let connection = tokio::spawn(connection);
-    client.batch_execute("INSERT INTO items (_id, label) VALUES (1, 'checkpoint')").await.unwrap();
+    client.simple_query("SELECT 1").await.unwrap();
+    let checkpointed = write_item(flight, authority, 1, "checkpoint").await;
 
     let placed = directory.deployment_by_name(DATABASE).await.unwrap().unwrap();
     assert_eq!(placed.id, authority.to_string());
@@ -201,28 +296,32 @@ async fn native_writer_handoff_replays_a_checkpoint_and_keeps_writing() {
     let source_control = members.iter().find(|member| member.id == source).unwrap().control_address.as_ref().unwrap();
     let response = control::call(source_control, &Request::MaintainApplication {
         name: DATABASE.into(), parked: None,
-    }, Duration::from_secs(30), &ControlKey::default()).await.unwrap();
+    }, Duration::from_secs(30), &control_key).await.unwrap();
     assert!(matches!(response, Response::ApplicationMaintained { manifest: Some(_) }), "{response:?}");
 
-    client.batch_execute("INSERT INTO items (_id, label) VALUES (2, 'suffix')").await.unwrap();
+    let suffix = write_item(flight, authority, 2, "suffix").await;
     let destination = &members.iter().find(|member| member.id != source).unwrap().id;
-    admin::move_deployment(directory.as_ref(), DATABASE, destination, &ControlKey::default()).await.unwrap();
+    admin::move_deployment(directory.as_ref(), DATABASE, destination, &control_key).await.unwrap();
     let moved = directory.deployment_by_name(DATABASE).await.unwrap().unwrap();
     assert_eq!(moved.holder.as_ref(), Some(destination));
     assert!(moved.epoch > placed.epoch);
-    client.batch_execute("INSERT INTO items (_id, label) VALUES (3, 'successor')").await.unwrap();
-    let labels: Vec<_> = client.simple_query("SELECT label FROM items ORDER BY _id").await.unwrap().into_iter()
-        .filter_map(|reply| match reply {
-            SimpleQueryMessage::Row(row) => Some(row.get(0).unwrap().to_owned()),
-            _ => None,
-        }).collect();
-    assert_eq!(labels, ["checkpoint", "suffix", "successor"]);
+    let successor = write_item(flight, authority, 3, "successor").await;
+    client.simple_query("SELECT 1").await.unwrap();
+    for committed in [checkpointed, suffix, successor] {
+        let retry = v1::TxStatusRequest { key: committed.key.clone() };
+        let replayed = flight_receipt(flight, authority, "rtdb.v1.TxStatus", retry).await;
+        assert_eq!(replayed.key, committed.key);
+        assert_eq!(replayed.basis, committed.basis);
+        assert_eq!(replayed.system_time_micros, committed.system_time_micros);
+    }
+    assert_eq!(installer_request(install_address, certificate, route).await, expected_route);
 
     drop(client);
     connection.await.unwrap().unwrap();
     installer.kill().await.unwrap();
     for node in &mut nodes { node.kill().await.unwrap(); }
     stop.cancel();
+    flight_task.await.unwrap().unwrap();
     gateway_task.await.unwrap().unwrap();
     directory_task.await.unwrap().unwrap();
     application.shutdown().await.unwrap();

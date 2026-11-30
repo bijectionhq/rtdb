@@ -5218,6 +5218,7 @@ dependencies = [
 name = "rtdb-multi"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
  "arrow-flight",
  "async-trait",
  "aws-config",
@@ -5239,6 +5240,7 @@ dependencies = [
  "rtdb-db",
  "rtdb-directory",
  "rtdb-flight-sql",
+ "rtdb-format",
  "rtdb-journal-logkeeper",
  "rtdb-node",
  "rtdb-pgwire",
