@@ -346,6 +346,18 @@ impl Committed {
                 .map_err(|error| ReplayError::failed(error, previous.take()))?,
         };
         loop {
+            let retained = if previous.is_none() {
+                stream.retained_checkpoint().await
+                    .map_err(|error| ReplayError::failed(journal_error(error), None))?
+            } else {
+                None
+            };
+            if let Some((floor, _)) = retained {
+                if floor < from {
+                    return Err(ReplayError::failed(journal_error(JournalError::Unavailable), None));
+                }
+                from = floor;
+            }
             let page = match stream.read(from).await {
                 Ok(page) => page,
                 // A trim through the head leaves no record to re-read.
@@ -365,6 +377,10 @@ impl Committed {
             if page.floor == Lsn(0) || page.head < Lsn(page.floor.0 - 1) {
                 return Err(ReplayError::failed(invalid("The journal page has invalid bounds"), previous));
             }
+            if retained.is_some_and(|(floor, _)| page.floor > floor) {
+                from = page.floor;
+                continue;
+            }
             if previous
                 .as_ref()
                 .is_some_and(|state| state.floor < page.floor)
@@ -374,14 +390,20 @@ impl Committed {
                 from = page.floor;
                 continue;
             }
+            let floor = retained.map_or(page.floor, |(floor, _)| floor);
             let mut state = previous
                 .take()
-                .unwrap_or_else(|| Self::empty(stream, page.floor));
+                .unwrap_or_else(|| Self::empty(stream, floor));
             // An erasure can remove access to records the keeper still charges for.
-            state.retained_bytes_complete = state.floor == page.floor;
+            state.retained_bytes_complete = state.floor == floor;
             // Retirement can make a later clean checkpoint the replay start before the journal trims to it.
-            if state.awaiting_base() && state.floor == page.floor {
-                match find_base(stream, &page).await
+            if state.awaiting_base() && state.floor == floor {
+                let base = if let Some((_, bookmark)) = retained {
+                    read_bookmarked_base(stream, &page, floor, bookmark).await
+                } else {
+                    find_base(stream, &page).await
+                };
+                match base
                     .map_err(|error| ReplayError::failed(error, None))?
                 {
                     BaseSearch::AtFloor => (),
@@ -867,6 +889,23 @@ impl Committed {
         Ok(ReplayBase { announced, checkpoint: checkpoint.clone() })
     }
 
+    pub(crate) fn trim_base(&self, base: ReplayBase) -> Result<ReplayBase> {
+        let first = next(Lsn(base.checkpoint.through))?;
+        let start = first.0.saturating_sub(self.floor.0) as usize;
+        for (offset, record) in self.records.iter().enumerate().skip(start) {
+            let announced = Lsn(self.floor.0 + offset as u64);
+            if announced >= base.announced {
+                break;
+            }
+            if let Record::Checkpoint(checkpoint) = record
+                && checkpoint.through == base.checkpoint.through
+            {
+                return Ok(ReplayBase { announced, checkpoint: checkpoint.clone() });
+            }
+        }
+        Ok(base)
+    }
+
     pub(crate) fn checkpoint_manifests_through(&self, through: Lsn) -> BTreeSet<ObjectId> {
         let count = through.0.saturating_add(1).saturating_sub(self.floor.0) as usize;
         let manifests = self.records.iter().take(count).filter_map(|record| match record {
@@ -1305,6 +1344,39 @@ async fn find_base(stream: &Stream, first_page: &Page) -> Result<BaseSearch> {
             Err(error) => return Err(journal_error(error)),
         });
     }
+}
+
+async fn read_bookmarked_base(
+    stream: &Stream, first_page: &Page, floor: Lsn, bookmark: Option<Lsn>,
+) -> Result<BaseSearch> {
+    let bookmark = bookmark.filter(|at| *at >= floor)
+        .ok_or_else(|| invalid("The retained floor names no checkpoint"))?;
+    let page;
+    let bytes = if let Some((_, bytes)) = first_page.records.iter().find(|(at, _)| *at == bookmark) {
+        bytes
+    } else {
+        page = match stream.read_checkpoint_record(bookmark).await {
+            Ok(page) if page.floor > floor => return Ok(BaseSearch::Moved(page.floor)),
+            Ok(page) => page,
+            Err(JournalError::Trimmed { floor: moved }) if moved > floor => return Ok(BaseSearch::Moved(moved)),
+            Err(error) => return Err(journal_error(error)),
+        };
+        let [(at, bytes)] = page.records.as_slice() else {
+            return Err(journal_error(JournalError::Unavailable));
+        };
+        if *at != bookmark || page.head < bookmark {
+            return Err(journal_error(JournalError::Unavailable));
+        }
+        bytes
+    };
+    let Entry { epoch, generation, record } = stream.decode_unproven(bookmark, bytes).await?;
+    let Record::Checkpoint(checkpoint) = record else {
+        return Err(invalid("The retained bookmark does not name a checkpoint"));
+    };
+    if checkpoint.through.checked_add(1) != Some(floor.0) || checkpoint.key_generation != generation {
+        return Err(invalid("The retained checkpoint does not cover its floor"));
+    }
+    Ok(BaseSearch::found(floor, bookmark, epoch, checkpoint))
 }
 
 async fn find_clean_checkpoint(stream: &Stream, head: Lsn) -> Result<Option<Lsn>> {

@@ -56,8 +56,8 @@ rtdb-affinity = { path = "crates/affinity" }
 rtdb-directory = { path = "crates/directory" }
 rtdb-logkeeper = { path = "crates/logkeeper" }
 rtdb-lineage = { path = "crates/lineage" }
-journal-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "706a5fe1e3a119b4f697bc20c7285443c52449f7" }
-journal-history = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "706a5fe1e3a119b4f697bc20c7285443c52449f7" }
+journal-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "cdde397b3b19fd4d65b3181b2490a1909bec2c5c" }
+journal-history = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "cdde397b3b19fd4d65b3181b2490a1909bec2c5c" }
 # This revision's keeper module imports the stream codec even for ordered-daemon builds.
 ordered-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "407d414994a70c2437916901ffe63411412fa5f6", features = ["ordered-daemon", "stream"] }
 rtdb-multi = { path = "crates/multi" }

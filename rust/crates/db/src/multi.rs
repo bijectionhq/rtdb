@@ -1114,12 +1114,13 @@ impl MultiDatabase {
         } else {
             BTreeSet::new()
         };
-        self.trim_checkpoint(lease, &base).await?;
+        let base = self.trim_checkpoint(lease, base).await?;
         if let Some(writer) = self.writer.as_mut() {
             writer.retired_store_checkpoints.extend(retired);
         }
         if let Some(state) = self.committed.as_mut()
             && base.checkpoint.through >= state.floor.0
+            && base.announced == announced
         {
             state.adopt_checkpoint(base, until, lease.epoch, store_history_floor);
         }
@@ -1139,16 +1140,17 @@ impl MultiDatabase {
                 "The checkpoint announces a different trim position",
             ));
         }
-        self.trim_checkpoint(lease, &base).await?;
+        self.trim_checkpoint(lease, base).await?;
         self.refresh().await
     }
 
-    async fn trim_checkpoint(&mut self, lease: Lease, base: &ReplayBase) -> Result<()> {
+    async fn trim_checkpoint(&mut self, lease: Lease, base: ReplayBase) -> Result<ReplayBase> {
         self.require_authority(lease)?;
+        let base = self.state().trim_base(base)?;
         if let Some(refusal) = self.trim_refusal(Lsn(base.checkpoint.through))? {
             return Err(refusal);
         }
-        let checkpoint = self.stream.certify_checkpoint(base, self.state().head).await?;
+        let checkpoint = self.stream.certify_checkpoint(&base, self.state().head).await?;
         self.require_authority(lease)?;
         self.stream
             .trim(lease.epoch, checkpoint)
@@ -1157,7 +1159,7 @@ impl MultiDatabase {
         if let Some(writer) = self.writer.as_mut() {
             writer.checkpoint_pressure = false;
         }
-        Ok(())
+        Ok(base)
     }
 
     async fn append(&mut self, lease: Lease, record: Record) -> Result<Option<Receipt>> {

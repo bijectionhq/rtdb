@@ -131,6 +131,17 @@ impl StreamJournal {
     pub async fn confirm_writer_head(&self, stream: StreamId, epoch: Epoch) -> Result<Lsn> {
         self.writer.confirm_writer_head(stream, epoch).await
     }
+
+    pub async fn retained_checkpoint(&self, stream: StreamId) -> Result<(Lsn, Option<Lsn>)> {
+        let head = self.writer.observed_head(stream).await?;
+        Ok((head.first_retained, head.bookmark))
+    }
+
+    pub async fn trim_with_checkpoint(
+        &self, stream: StreamId, epoch: Epoch, through: Lsn, announced: Lsn,
+    ) -> Result<()> {
+        self.writer.trim_with_bookmark(stream, epoch, through, announced).await
+    }
 }
 
 impl Journal for StreamJournal {

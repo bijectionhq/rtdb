@@ -140,6 +140,7 @@ pub(crate) struct JournalAck<T> {
 pub(crate) struct CertifiedCheckpoint {
     stream_id: StreamId,
     through: Lsn,
+    announced: Lsn,
 }
 
 /// One journal long poll shared by every waiter of a stream: the first waiter
@@ -350,6 +351,19 @@ impl Stream {
         Ok(page)
     }
 
+    pub(crate) async fn retained_checkpoint(&self) -> JournalResult<Option<(Lsn, Option<Lsn>)>> {
+        if let Some(journal) = &self.history
+            && self.verified_archive.is_none()
+        {
+            return journal.retained_checkpoint(self.id).await.map(Some);
+        }
+        Ok(None)
+    }
+
+    pub(crate) async fn read_checkpoint_record(&self, announced: Lsn) -> JournalResult<Page> {
+        self.page(announced, 1, Duration::ZERO).await
+    }
+
     async fn page(&self, from: Lsn, limit: usize, wait: Duration) -> JournalResult<Page> {
         self.journal.read(self.id, from, limit, wait).await
     }
@@ -395,8 +409,6 @@ impl Stream {
         }
     }
 
-    /// The trim a committed `Checkpoint` record at `base.announced` allows,
-    /// which `minimum_head` covers. A trim names a position only.
     pub(crate) async fn certify_checkpoint(
         &self,
         base: &crate::replay::ReplayBase,
@@ -427,7 +439,7 @@ impl Stream {
         {
             return Err(invalid());
         }
-        Ok(CertifiedCheckpoint { stream_id: self.id, through })
+        Ok(CertifiedCheckpoint { stream_id: self.id, through, announced: base.announced })
     }
 
     /// Discards records through the certified position. Only the sealed
@@ -441,6 +453,9 @@ impl Stream {
             return Err(JournalError::Corrupted);
         }
         self.authorize_mutation().await?;
+        if let Some(journal) = &self.history {
+            return journal.trim_with_checkpoint(self.id, epoch, checkpoint.through, checkpoint.announced).await;
+        }
         self.journal.trim(self.id, epoch, checkpoint.through).await
     }
 

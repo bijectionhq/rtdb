@@ -3366,8 +3366,11 @@ async fn signed_trim_requires_the_exact_committed_checkpoint() {
     assert!(reopened.stream.trim(lease.epoch, proof).await.is_err());
     assert_eq!(writer.stream.read(Lsn(1)).await.unwrap().floor, Lsn(1));
 
-    writer.finish_checkpoint(lease, announced, lease.until, 0).await.unwrap();
+    writer.append_control(lease, Record::Checkpoint(base.checkpoint)).await.unwrap();
+    let duplicate = writer.state().head;
+    writer.finish_checkpoint(lease, duplicate, lease.until, 0).await.unwrap();
     assert_eq!(writer.state().floor, next(through).unwrap());
+    assert_eq!(writer.stream.retained_checkpoint().await.unwrap(), Some((next(through).unwrap(), Some(announced))));
     assert_eq!(reopened.tx_status(&before_cut.key).await.unwrap().basis, before_receipt.basis);
     assert_eq!(reopened.tx_status(&after_cut.key).await.unwrap().basis, after_receipt.basis);
     keepers.shutdown().await.unwrap();
@@ -3392,10 +3395,12 @@ async fn signed_checkpoint_replays_the_exact_cut_after_keeper_restart() {
 
     let floor = next(covered).unwrap();
     assert_eq!(writer.retained_floor(), Some(floor));
-    assert!(writer.state().base.as_ref().unwrap().announced > floor);
+    let announced = writer.state().base.as_ref().unwrap().announced;
+    assert!(announced > floor);
     drop(writer);
     restart_keepers(&mut keepers).await;
     let mut reopened = cluster.signed_node(&keepers, stream, 2);
+    assert_eq!(reopened.stream.retained_checkpoint().await.unwrap(), Some((floor, Some(announced))));
     assert_eq!(reopened.tx_status(&before.key).await.unwrap().basis, captured.basis);
     assert_eq!(reopened.tx_status(&after.key).await.unwrap().basis, retained.basis);
     assert_eq!(reopened.retained_floor(), Some(floor));
@@ -3406,6 +3411,29 @@ async fn signed_checkpoint_replays_the_exact_cut_after_keeper_restart() {
     assert_eq!(reopened.state().base.as_ref().unwrap().announced, rotation.checkpoint);
     assert_eq!(reopened.retained_floor(), Some(rotation.checkpoint));
     assert_eq!(reopened.tx_status(&after.key).await.unwrap().basis, retained.basis);
+    keepers.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn signed_replay_refuses_a_bookmark_for_a_non_checkpoint_record() {
+    let (mut keepers, stream) = signed_keepers().await;
+    let cluster = Cluster::new();
+    let mut writer = cluster.signed_node(&keepers, stream, 1);
+    writer.create().await.unwrap();
+    assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    let through = writer.state().head;
+    let request = put(1, 1, "not a checkpoint");
+    writer.transact(&request).await.unwrap();
+
+    let at = writer.state().head;
+    let epoch = writer.authority().unwrap().epoch;
+    let journal = writer.stream.history.as_ref().unwrap();
+    journal.trim_with_checkpoint(stream, epoch, through, at).await.unwrap();
+
+    let mut reopened = cluster.signed_node(&keepers, stream, 2);
+    let error = reopened.tx_status(&request.key).await.unwrap_err();
+    assert_eq!(error.code, "rtdb/multi-replay");
+    assert_eq!(error.message.as_deref(), Some("The retained bookmark does not name a checkpoint"));
     keepers.shutdown().await.unwrap();
 }
 

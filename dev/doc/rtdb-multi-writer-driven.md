@@ -291,14 +291,18 @@ Multi manifests store transaction state in the current CBOR format.
 
 **Announce.** The writer uploads and reads back the manifest, then appends `Checkpoint { manifest, through: T, key_generation, restore }` at position `a > T` through the normal append path (`commit_one`). The immutable `commit_checkpoint` branch is deleted.
 
-**Install.** The writer applies the trim rule (section 4.4) and calls `trim(epoch, T)`. There is no atomic install-and-select. The two steps are separate, and a crash between them is harmless: the checkpoint is announced but not installed. Any later writer may trim through it once the trim rule holds.
+**Install.** The writer applies the trim rule in section 4.4 and advances the floor with the first committed checkpoint announcement covering `T`.
+LogKeeper stores the retained floor and the announcement position together under the sealed epoch.
+A crash after the checkpoint announcement leaves it available for a later writer to install.
 
-**Select.** A reader that finds floor `F > 1` uses the base `B(F)`: the **first** `Checkpoint` record at a position at or above `F` with `through == F - 1`. This is today's `scan_legacy_base`, renamed `find_base`. A base announced at `F` is the classic case, and a base announced later is the deferred case. Both are unchanged in `Committed`.
+**Select.** A live reader observes the floor and its checkpoint position together and reads the retained announcement at that position.
+It verifies that the record is a checkpoint with `through == F - 1` before loading the manifest.
+A certified archive derives the same base from the first retained checkpoint covering that cut.
 
 **Records:** `Checkpoint` (section 4.1). No journal anchors, receipts or operation IDs.
 
 **Invariants.**
-- C1. `trim(T)` happens only if a committed `Checkpoint` with `through == T` exists at some `a > T` (trim rule T1). So `B(F)` exists for every floor `F` the journal can show.
+- C1. A trim through `T` retains and records the position of a committed `Checkpoint` with `through == T` at some `a > T` (trim rule T1).
 - C2. `B(F)` is a function of the committed history alone. Every reader picks the same base, even when several checkpoints cover the same cut.
 - C3. Every retained `Checkpoint` record's manifest is a reachability root (unchanged `closure`). Its objects survive while it is retained, and a later checkpoint's manifest carries the pins forward.
 - C4. A `restore` checkpoint is valid only over a fresh deployment (unchanged `permits_fresh_restore`).
@@ -315,7 +319,7 @@ Multi manifests store transaction state in the current CBOR format.
 
 **Failures.**
 - Crash after announcement and before trim: the next writer can verify the committed announcement and trim through its cut.
-- Floor moves during a base search: `BaseSearch::Moved`, and the search restarts (unchanged).
+- A floor that advances during checkpoint discovery causes the reader to reopen at the newer floor.
 - A competing writer trims during a reader's replay: `Trimmed { floor }`, and the reader re-bases.
 
 ### 4.4 Holds, and who may trim when
