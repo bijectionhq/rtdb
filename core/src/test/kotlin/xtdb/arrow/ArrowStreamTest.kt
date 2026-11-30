@@ -84,6 +84,40 @@ class ArrowStreamTest {
         }
     }
 
+    @Test
+    fun `IPC omits unreachable child values from an imported empty list`(allocator: BufferAllocator) {
+        val item = Field.notNullable($$"$data$", I64_TYPE)
+        val list = Field("items", FieldType.nullable(ArrowType.List()), listOf(item))
+
+        VectorSchemaRoot.create(Schema(listOf(list)), allocator).use { root ->
+            val items = root.getVector("items") as ArrowListVector
+            allocator.buffer(Int.SIZE_BYTES.toLong()).use { offsets ->
+                offsets.setInt(0, 0)
+                offsets.writerIndex(Int.SIZE_BYTES.toLong())
+                items.loadFieldBuffers(ArrowFieldNode(0, 0), listOf(allocator.empty, offsets))
+            }
+            (items.dataVector as BigIntVector).apply {
+                setSafe(0, 10L)
+                setSafe(1, 20L)
+                valueCount = 2
+            }
+            items.validateFull()
+
+            Relation.fromRoot(allocator, root).use { loaded ->
+                loaded["items"].listElements.valueCount shouldBe 2
+                val stream = loaded.toArrowStream().toByteArray()
+
+                Relation(allocator, list).use { empty ->
+                    assertArrayEquals(empty.toArrowStream().toByteArray(), stream)
+                }
+                Relation.openFromArrowStream(allocator, stream).use { output ->
+                    output.rowCount shouldBe 0
+                    output["items"].listElements.valueCount shouldBe 0
+                }
+            }
+        }
+    }
+
     // 20 rows takes every start past a byte boundary, which is where validity has to be shifted rather than copied
     private fun Relation.writeTwentyRows(row: (Int) -> Map<*, *>) = apply {
         repeat(20) { writeRow(row(it)) }

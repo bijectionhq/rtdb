@@ -204,9 +204,8 @@ class ListVector private constructor(
         if (nullable) validityBuffer?.writePage(out, startIdx, len) else out.writeEmptyBuffer()
 
         if (valueCount == 0) {
-            // nothing has been written, so there isn't even the leading zero offset to rebase from
-            offsetBuffer.writePage(out)
-            elVector.write(out)
+            out.writeEmptyBuffer()
+            elVector.write(out, 0, 0)
         } else {
             val elStart = offsetBuffer.getInt(startIdx)
             val elLen = offsetBuffer.getInt(startIdx + len) - elStart
