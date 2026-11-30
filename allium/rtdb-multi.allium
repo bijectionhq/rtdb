@@ -64,6 +64,10 @@ contract HostedMulti {
         -- The parked state carries the certified exact committed cut and has no serving cell.
         -- Wake verifies the cut and uses the same commissioned journal anchor, object namespace and generation vault namespace.
         -- A planned regional move reserves the destination and verifies its replay base while source grants remain open.
+        -- Parking for a planned move records the exact selected wake before sealing the source.
+        -- Replacing a wake compares the exact parked order and current attempt, advances the attempt by one, and preserves the signed cut.
+        -- Publication and replacement compare the same signed placement record, so a superseded wake cannot publish.
+        -- An excluded wake leaves a vacant directory record that refuses late reservations for that serving epoch.
         -- After sealing, the staged replay applies the exact committed suffix through the parked cut before assignment.
         -- The source releases its charged directory slot after the exact signed park certifies the cut.
         -- The destination reserves capacity in Restoring and replays the checkpoint and committed suffix before assignment.

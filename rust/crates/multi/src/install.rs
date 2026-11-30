@@ -42,7 +42,7 @@ use crate::{
     application::{Admission, CellApplication, NativeDisposal, RegionalAdmission}, deployment::CellStorage,
 };
 use rtdb_server::config::NodeConfiguration;
-use rtdb_server::multi::activation::{Binding, HostedParkOrder, HostedParkState, HostedPredecessorHandoff, HostedRecoveryOrder, HostedWakeOrder};
+use rtdb_server::multi::activation::{Binding, HostedParkOrder, HostedParkState, HostedPredecessorHandoff, HostedRecoveryOrder, HostedWakeOrder, HostedWakeReplacement};
 
 const FRAME_BYTES: u64 = 2048;
 const DEADLINE: Duration = Duration::from_secs(15);
@@ -66,6 +66,7 @@ struct Request {
     handoff: Option<HostedPredecessorHandoff>,
     park: Option<HostedParkOrder>,
     wake: Option<HostedWakeOrder>,
+    replacement: Option<HostedWakeReplacement>,
 }
 
 #[derive(Deserialize)]
@@ -80,6 +81,8 @@ enum Operation {
     WakeRegional,
     MoveRegional,
     ReleaseRecoveredPlacement,
+    ReplaceRegionalWake,
+    ReleaseRegionalWake,
     SettlePredecessor,
     InspectPredecessor,
     ScheduleDisposal,
@@ -108,6 +111,8 @@ enum Reply {
         recovery_operation: Option<Uuid>,
         #[serde(skip_serializing_if = "Option::is_none")]
         serving_epoch: Option<u64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        serving_operation: Option<Uuid>,
     },
     RegionalParked {
         order: HostedParkOrder,
@@ -117,6 +122,12 @@ enum Reply {
     RegionalAwake {
         order: HostedWakeOrder,
         serving_epoch: u64,
+    },
+    RegionalWakeReplaced {
+        replacement: HostedWakeReplacement,
+    },
+    RegionalWakeReleased {
+        order: HostedWakeOrder,
     },
     RecoveryPrepared {
         name: String,
@@ -265,7 +276,7 @@ impl Installer {
         let token = match request.operation {
             Operation::Install | Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery
             | Operation::ParkRegional | Operation::ParkState | Operation::WakeRegional | Operation::MoveRegional
-            | Operation::ReleaseRecoveredPlacement => Some(&self.install),
+            | Operation::ReleaseRecoveredPlacement | Operation::ReplaceRegionalWake | Operation::ReleaseRegionalWake => Some(&self.install),
             Operation::ScheduleDisposal | Operation::InspectDisposal
             | Operation::SettlePredecessor | Operation::InspectPredecessor
             | Operation::ScheduleRecoveryDisposal | Operation::ConfirmRecoveryArchive => self.disposal.as_ref(),
@@ -277,7 +288,8 @@ impl Installer {
             || request.observation.is_some() != matches!(request.operation, Operation::ConfirmRecoveryArchive)
             || request.recovery.is_some() != matches!(request.operation, Operation::PrepareRecovery)
             || request.park.is_some() != matches!(request.operation, Operation::ParkRegional)
-            || request.wake.is_some() != matches!(request.operation, Operation::WakeRegional | Operation::MoveRegional)
+            || request.wake.is_some() != matches!(request.operation, Operation::WakeRegional | Operation::MoveRegional | Operation::ReleaseRegionalWake)
+            || request.replacement.is_some() != matches!(request.operation, Operation::ReplaceRegionalWake)
             || request.handoff.is_some() != matches!(request.operation,
                 Operation::ReleaseRecoveredPlacement | Operation::SettlePredecessor | Operation::InspectPredecessor)
         {
@@ -286,7 +298,8 @@ impl Installer {
         if request.incarnation != 1 { return Ok(Reply::Refused); }
         let regional = matches!(request.operation, Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery
             | Operation::ReleaseRecoveredPlacement | Operation::SettlePredecessor | Operation::InspectPredecessor
-            | Operation::ParkRegional | Operation::ParkState | Operation::WakeRegional | Operation::MoveRegional);
+            | Operation::ParkRegional | Operation::ParkState | Operation::WakeRegional | Operation::MoveRegional
+            | Operation::ReplaceRegionalWake | Operation::ReleaseRegionalWake);
         if regional {
             if self.install_capacity.is_none() || request.org.as_deref() != Some(self.org.as_str()) {
                 return Ok(Reply::Refused);
@@ -332,6 +345,7 @@ impl Installer {
                         active_incarnation: active.binding.incarnation, revision: active.binding.revision,
                         cell: active.cell, recovery_operation: active.recovery_operation,
                         serving_epoch: (active.serving_epoch != 0).then_some(active.serving_epoch),
+                        serving_operation: active.serving_operation,
                     },
                     None => Reply::Inactive { name: request.name, authority: request.authority, org: self.org.clone() },
                 })
@@ -359,6 +373,18 @@ impl Installer {
                     self.application.wake_regional(directory, &request.name, request.authority, &self.org, order, capacity).await?
                 };
                 Ok(Reply::RegionalAwake { order, serving_epoch })
+            }
+            Operation::ReplaceRegionalWake => {
+                let (Some(cell), Some(replacement)) = (request.cell, request.replacement) else { return Ok(Reply::Refused); };
+                if request.attempt.is_some() || replacement.next.cell != cell { return Ok(Reply::Refused); }
+                self.application.replace_regional_wake(&request.name, request.authority, &self.org, replacement).await?;
+                Ok(Reply::RegionalWakeReplaced { replacement })
+            }
+            Operation::ReleaseRegionalWake => {
+                let (Some(cell), Some(order)) = (request.cell, request.wake) else { return Ok(Reply::Refused); };
+                if request.attempt.is_some() || order.cell != cell { return Ok(Reply::Refused); }
+                self.application.release_regional_wake(directory, &request.name, request.authority, &self.org, order).await?;
+                Ok(Reply::RegionalWakeReleased { order })
             }
             Operation::PrepareRecovery => {
                 let (Some(cell), Some(order), Some(capacity)) = (request.cell, request.recovery, self.install_capacity)

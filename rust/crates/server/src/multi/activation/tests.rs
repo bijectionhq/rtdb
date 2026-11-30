@@ -71,7 +71,7 @@ async fn hosted_park_and_wake_fence_each_serving_epoch_of_the_same_stream() {
 
     let mut target = testing::fast(control.authority_as(PEER, identity).await);
     Arc::get_mut(&mut target).unwrap().serving_cell = Some(target_cell);
-    let wake = HostedWakeOrder { operation_id: Uuid::new_v4(), park, cell: target_cell };
+    let wake = HostedWakeOrder { attempt: std::num::NonZeroU64::MIN, operation_id: Uuid::new_v4(), park, cell: target_cell };
     let wrong_media = HostedDurability::new(journal.anchor(), Uuid::new_v4(), [1; 32]).unwrap();
     assert!(target.wake_hosted(NAME, installation, org, wake, &journal, wrong_media).await.is_err());
     assert!(source.wake_hosted(NAME, installation, org, wake, &journal, media).await.is_err());
@@ -97,10 +97,22 @@ async fn hosted_park_and_wake_fence_each_serving_epoch_of_the_same_stream() {
     journal.seal(stream, Epoch(4)).await.unwrap();
 
     let park_again = HostedParkOrder { operation_id: Uuid::new_v4(), binding, cell: target_cell, serving_epoch: 1 };
-    assert_eq!(source.park_hosted(NAME, installation, org, park_again, &journal, media).await.unwrap().through, Lsn(3));
+    let failed_cell = Uuid::new_v4();
+    let mut failed = testing::fast(control.authority_as(PEER, identity).await);
+    Arc::get_mut(&mut failed).unwrap().serving_cell = Some(failed_cell);
+    let failed_wake = HostedWakeOrder { operation_id: Uuid::new_v4(), attempt: NonZeroU64::MIN, park: park_again, cell: failed_cell };
+    let parked_cut = failed.park_hosted_for_move(NAME, installation, org, failed_wake, &journal, media).await.unwrap();
+    assert_eq!(parked_cut.through, Lsn(3));
     assert!(matches!(journal.append(stream, Epoch(4), Lsn(4), vec![Bytes::from_static(b"late epoch without writes")]).await,
         Err(JournalError::Fenced { .. })));
-    let return_home = HostedWakeOrder { operation_id: Uuid::new_v4(), park: park_again, cell: source_cell };
+    let return_home = HostedWakeOrder { attempt: NonZeroU64::new(2).unwrap(), operation_id: Uuid::new_v4(), park: park_again, cell: source_cell };
+    let replacement = HostedWakeReplacement { previous: failed_wake, next: return_home };
+    assert!(failed.hosted_wake_excluded(NAME, installation, org, failed_wake).await.unwrap().is_none());
+    source.replace_hosted_wake(NAME, installation, org, replacement, &journal, media).await.unwrap();
+    source.replace_hosted_wake(NAME, installation, org, replacement, &journal, media).await.unwrap();
+    assert!(failed.hosted_wake_excluded(NAME, installation, org, failed_wake).await.unwrap().is_some());
+    assert!(failed.wake_hosted(NAME, installation, org, failed_wake, &journal, media).await.is_err());
+    assert_eq!(source.park_hosted(NAME, installation, org, park_again, &journal, media).await.unwrap(), parked_cut);
     assert_eq!(source.wake_hosted(NAME, installation, org, return_home, &journal, media).await.unwrap(), 2);
     let (returned_head, _) = source.read(NAME).await.unwrap();
     assert_eq!(source.last_cell_activation(NAME, source_cell, returned_head).await.unwrap(), Some(returned_head));
@@ -127,7 +139,7 @@ async fn hosted_park_and_wake_fence_each_serving_epoch_of_the_same_stream() {
     let (source_app, floor) = target.hosted_recovery_source(NAME, operation, source_cell, journal.anchor()).await.unwrap();
     assert_eq!(floor, Some(final_cut));
     assert_eq!(source_app.minimum_head, final_cut.through);
-    let stale_wake = HostedWakeOrder { operation_id: Uuid::new_v4(), park: final_park, cell: target_cell };
+    let stale_wake = HostedWakeOrder { attempt: std::num::NonZeroU64::MIN, operation_id: Uuid::new_v4(), park: final_park, cell: target_cell };
     assert!(target.wake_hosted(NAME, installation, org, stale_wake, &journal, media).await.is_err());
 }
 

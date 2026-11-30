@@ -207,8 +207,10 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
   A cell that opens the commissioned durability media can certify a park after the original compute workers are gone.
   Sending the exact park to the old cell releases its directory slot and returns the same committed position.
 - `park_state` returns the certified current park order and includes `through` once the journal is sealed.
+  A planned move also returns its `selected_wake`.
   A controller can recover the order after restart and resume the park or wake.
 - `wake_regional` takes a `wake` object containing `operation_id`, the exact `park` object and the destination `cell`.
+  The positive `attempt` starts at one and advances on replacement.
   The destination atomically reserves a slot in `Restoring`, verifies replay through the parked cut, and asks activation to assign the next serving epoch.
   An exact retry promotes the reserved directory row after a successful signed assignment even when the previous reply was lost.
   Regional `active_binding` returns `serving_epoch` once an installation has been reassigned.
@@ -217,6 +219,11 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
   After the park seals the journal, the same replay state applies the final suffix through the exact cut before the installer asks activation to assign the destination.
   The destination worker then takes the writer lease from the shared journal.
   The controller sends the same `park_regional` order to the original cell to reconcile its slot.
+- `replace_regional_wake` runs at the replacement cell and compares the `previous` and `next` wake orders against the exact parked cut.
+  Replacement changes the selected wake and preserves the certified cut.
+  If publication has already won, its serving binding remains authoritative.
+- `release_regional_wake` takes the losing `wake` order.
+  Signed exclusion lets the cell return an exact vacancy receipt and reject a delayed reservation for the superseded wake.
 - `settle_predecessor` uses the source gateway's disposal token, the source `cell`, and a `handoff` containing `operation_id`, the `predecessor` and `successor` bindings, and `destination_cell`.
   The signed control record excludes the departed cell from future placement for this installation before the source directory queues disposal.
   The original custodian waits for holder drain and verifies a terminal application cut, settles the exact object versions, uploads, key generations and stream, and retains the terminal source directory record.

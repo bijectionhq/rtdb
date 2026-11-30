@@ -1133,7 +1133,7 @@ mod tests {
         source.commission_bound_application(NAME, binding, journal).await.unwrap();
         let reader = control.reader(identity).await;
         assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap(), Some(HostedActiveBinding {
-            binding, cell: source_cell.unwrap(), install_attempt: reservation.attempt, recovery_operation: None, serving_epoch: 0,
+            binding, cell: source_cell.unwrap(), install_attempt: reservation.attempt, recovery_operation: None, serving_epoch: 0, serving_operation: None,
         }));
 
         let compute_cell = Uuid::new_v4();
@@ -1202,7 +1202,7 @@ mod tests {
             else { panic!("expected a published successor"); };
         assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap(), Some(HostedActiveBinding {
             binding: successor, cell: target_cell.unwrap(), install_attempt: reservation.attempt,
-            recovery_operation: Some(operation.operation_id), serving_epoch: 0,
+            recovery_operation: Some(operation.operation_id), serving_epoch: 0, serving_operation: None,
         }));
         assert_eq!(destination.hosted_recovery_placement(NAME, install, ORG, operation).await.unwrap(), HostedRecoveryPlacement {
             reservation: reservation.clone(), published: Some(successor), durability: Some(destination_media),

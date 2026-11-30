@@ -49,6 +49,7 @@ pub struct HostedActiveBinding {
     pub install_attempt: NonZeroU64,
     pub recovery_operation: Option<Uuid>,
     pub serving_epoch: u64,
+    pub serving_operation: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -224,6 +225,7 @@ impl ActivationAuthority {
             cell: state.serving_cell().ok_or_else(corrupt)?,
             install_attempt,
             serving_epoch: state.serving_epoch(),
+            serving_operation: state.serving_operation(),
             recovery_operation: state.publication.map(|publication| publication.operation),
         }))
     }

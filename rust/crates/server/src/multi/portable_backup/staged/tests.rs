@@ -867,7 +867,7 @@ async fn stage_round_trip(source_state: SourceState) {
             assert_eq!(cut.stream, target);
             let compute_cell = Uuid::new_v4();
             let compute = ActivationAuthority::hosted_operator_fixture(&control_binding, identity, compute_cell).await.unwrap();
-            let wake = HostedWakeOrder { operation_id: Uuid::new_v4(), park: order, cell: compute_cell };
+            let wake = HostedWakeOrder { attempt: std::num::NonZeroU64::MIN, operation_id: Uuid::new_v4(), park: order, cell: compute_cell };
             let wrong_vault = HostedDurability::new(destination.anchor(), objects, [3; 32]).unwrap();
             assert!(compute.wake_hosted(DATABASE, source_deployment, "acme", wake, &destination, wrong_vault).await.is_err());
             assert_eq!(compute.wake_hosted(DATABASE, source_deployment, "acme", wake, &destination, durability).await.unwrap(), 1);

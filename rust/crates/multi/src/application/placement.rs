@@ -2,7 +2,7 @@ use std::{num::NonZeroU64, sync::Arc};
 
 use rtdb_db::{ActivationScope, MultiDatabase};
 use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, RegionalPlacement, ReplaceOutcome, StorageNamespaces};
-use rtdb_server::multi::activation::{Binding, HostedDurability, HostedParkOrder, HostedParkState, HostedPredecessorHandoff, HostedWakeOrder};
+use rtdb_server::multi::activation::{Binding, HostedDurability, HostedParkOrder, HostedParkState, HostedPredecessorHandoff, HostedWakeOrder, HostedWakeReplacement};
 use rtdb_storage::{IoClass, IoRegion};
 use rtdb_stream_journal::{Journal, Lsn, StreamId};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -13,6 +13,25 @@ use super::{CellApplication, install_conflict, same_installation};
 impl CellApplication {
     pub(crate) async fn regional_park_state(&self, name: &str, installation: Uuid, org: &str) -> Result<Option<HostedParkState>> {
         self.authority.hosted_park_state(name, installation, org).await
+    }
+
+    pub(crate) async fn replace_regional_wake(
+        &self, name: &str, installation: Uuid, org: &str, replacement: HostedWakeReplacement,
+    ) -> Result<()> {
+        let namespaces = self.retirement_namespaces().await?;
+        let media = HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
+        self.authority.replace_hosted_wake(name, installation, org, replacement, &self.journal, media).await
+    }
+
+    pub(crate) async fn release_regional_wake(
+        &self, directory: &dyn Directory, name: &str, installation: Uuid, org: &str, order: HostedWakeOrder,
+    ) -> Result<()> {
+        let namespaces = self.retirement_namespaces().await?;
+        if self.release_losing_wake(directory, name, installation, org, order, namespaces).await? {
+            Ok(())
+        } else {
+            Err(placement_unavailable())
+        }
     }
 
     pub(crate) async fn park_regional(
@@ -152,16 +171,12 @@ impl CellApplication {
     async fn release_losing_wake(
         &self, directory: &dyn Directory, name: &str, installation: Uuid, org: &str,
         order: HostedWakeOrder, namespaces: StorageNamespaces,
-    ) -> Result<()> {
-        let epoch = order.park.serving_epoch.checked_add(1).ok_or_else(install_conflict)?;
-        if self.authority.active_hosted_binding(name, installation, org).await?.is_some_and(|active| {
-            active.binding == order.park.binding && active.serving_epoch >= epoch && active.cell != order.cell
-        }) {
-            let mut request = crate::admin::installation_record(installation, name, org)?;
-            request.storage_namespaces = Some(namespaces);
-            vacate(directory, &request, order.park.binding, VacatedSlot::LosingWake(wake_slot(order)?)).await?;
-        }
-        Ok(())
+    ) -> Result<bool> {
+        let Some(attempt) = self.authority.hosted_wake_excluded(name, installation, org, order).await? else { return Ok(false); };
+        let mut request = wake_record(name, installation, org, order, namespaces, attempt)?;
+        request.lifecycle = Lifecycle::Vacant;
+        close_wake(directory, request).await?;
+        Ok(true)
     }
 }
 
@@ -204,7 +219,11 @@ async fn reserve(directory: &dyn Directory, request: &DeploymentRecord, capacity
         if same_slot(request, &record) && matches!(record.lifecycle, Lifecycle::Restoring | Lifecycle::Live | Lifecycle::Quarantined) {
             return Ok(());
         }
-        if record.lifecycle != Lifecycle::Vacant || record.application_retirement_requested { return Err(install_conflict()); }
+        if record.lifecycle != Lifecycle::Vacant || record.application_retirement_requested
+            || record.regional_placement.is_some_and(|prior| request.regional_placement.is_none_or(|next| prior.epoch >= next.epoch))
+        {
+            return Err(install_conflict());
+        }
         record.regional_placement = request.regional_placement;
         record.lifecycle = Lifecycle::Restoring;
         match directory.admit_replacement(record.clone(), record.version, capacity).await {
@@ -212,6 +231,35 @@ async fn reserve(directory: &dyn Directory, request: &DeploymentRecord, capacity
             ReplaceOutcome::Refused(error) => return Err(error),
             ReplaceOutcome::Conflict(_) | ReplaceOutcome::Unknown(_) => (),
         }
+    }
+    Err(placement_unavailable())
+}
+
+async fn close_wake(directory: &dyn Directory, request: DeploymentRecord) -> Result<()> {
+    let order = request.regional_placement.ok_or_else(install_conflict)?;
+    for _ in 0..8 {
+        let Some(mut record) = directory.deployment_by_name(&request.name).await? else {
+            match directory.create_deployment(request.clone()).await {
+                Ok(_) => return Ok(()),
+                Err(error) if directory.deployment_by_name(&request.name).await?.is_none() => return Err(error),
+                Err(_) => continue,
+            }
+        };
+        if !same_installation(&request, &record) { return Err(install_conflict()); }
+        if record.regional_placement.is_some_and(|existing| existing.epoch >= order.epoch && existing != order) {
+            return Ok(());
+        }
+        if record.lifecycle == Lifecycle::Vacant && record.regional_placement == Some(order) { return Ok(()); }
+        if record.application_retirement_requested || record.holder.is_some()
+            || !(record.lifecycle == Lifecycle::Vacant
+                || record.lifecycle == Lifecycle::Restoring && record.regional_placement == Some(order))
+        {
+            return Err(install_conflict());
+        }
+        record.lifecycle = Lifecycle::Vacant;
+        record.regional_placement = Some(order);
+        let expected = record.version;
+        if directory.replace_deployment(record, expected).await.into_applied()?.is_some() { return Ok(()); }
     }
     Err(placement_unavailable())
 }
@@ -234,7 +282,6 @@ async fn activate(directory: &dyn Directory, request: &DeploymentRecord) -> Resu
 #[derive(Clone, Copy)]
 enum VacatedSlot {
     Park(u64),
-    LosingWake(RegionalPlacement),
     Recovered,
 }
 
@@ -249,10 +296,6 @@ async fn vacate(directory: &dyn Directory, request: &DeploymentRecord, binding: 
         }
         match slot {
             VacatedSlot::Park(epoch) if record.regional_placement.map_or(0, |placement| placement.epoch.get()) != epoch => return Ok(()),
-            VacatedSlot::LosingWake(expected) => {
-                let Some(actual) = record.regional_placement.filter(|actual| actual.epoch == expected.epoch) else { return Ok(()); };
-                if actual != expected { return Err(install_conflict()); }
-            }
             VacatedSlot::Recovered => {
                 if !same_installation(request, &record) { return Err(install_conflict()); }
                 if record.regional_placement != request.regional_placement { return Ok(()); }
@@ -262,7 +305,7 @@ async fn vacate(directory: &dyn Directory, request: &DeploymentRecord, binding: 
         match record.lifecycle {
             Lifecycle::Vacant => return Ok(()),
             Lifecycle::Deleted if matches!(slot, VacatedSlot::Recovered) => return Ok(()),
-            Lifecycle::Live | Lifecycle::Quarantined if !matches!(slot, VacatedSlot::LosingWake(_)) => (),
+            Lifecycle::Live | Lifecycle::Quarantined => (),
             Lifecycle::Restoring if record.regional_placement.is_some() => (),
             _ => return Err(install_conflict()),
         }

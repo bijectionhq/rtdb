@@ -115,9 +115,9 @@ class ReleaseSelectionTests(unittest.TestCase):
             self.assertEqual(git(cache, "rev-list", "--count", revision), "1")
 
     def test_multi_image_hosted_protocol_matches_compiled_protocol(self):
-        labels = {"io.rtdb.hosted-protocol": "230", "io.rtdb.hosted-config-fields": '{"query":{"spillLimitBytes":true}}'}
+        labels = {"io.rtdb.hosted-protocol": "231", "io.rtdb.hosted-config-fields": '{"query":{"spillLimitBytes":true}}'}
         image = {"Config": {"Labels": labels}}
-        compiled = {"hosted_protocol": 230, "hosted_configuration_fields": {"query": {"spillLimitBytes": True}}}
+        compiled = {"hosted_protocol": 231, "hosted_configuration_fields": {"query": {"spillLimitBytes": True}}}
         release.verify_hosted_protocol(image, compiled)
         for protocol in [None, 227, True]:
             with self.assertRaises(ValueError):
@@ -131,8 +131,8 @@ class ReleaseSelectionTests(unittest.TestCase):
     def test_multi_image_attests_only_compiled_hosted_features(self):
         hosted = {"api": "rtdb.store.v1", "features": ["store.scoped-grants"]}
         fields = {"query": {"spillLimitBytes": True}}
-        compiled = {"hosted_protocol": 230, "hosted_configuration_fields": fields, "capabilities": hosted}
-        labels = {"io.rtdb.hosted-protocol": "230", "io.rtdb.hosted-config-fields": json.dumps(fields),
+        compiled = {"hosted_protocol": 231, "hosted_configuration_fields": fields, "capabilities": hosted}
+        labels = {"io.rtdb.hosted-protocol": "231", "io.rtdb.hosted-config-fields": json.dumps(fields),
                   "io.rtdb.capabilities": json.dumps(hosted)}
         image = {"Config": {"Labels": labels}}
         release.verify_hosted_protocol(image, compiled)

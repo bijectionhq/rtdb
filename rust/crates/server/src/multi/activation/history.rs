@@ -54,7 +54,8 @@ pub(super) async fn index_change(
     let (key, replace) = if let Some(record) = next.predecessor_retirement {
         (identity_key(CELL_RETIREMENT, record.source), true)
     } else if let Some(placement::Placement::Parked { park, .. }) = next.placement
-        && previous.is_none_or(|state| state.placement != next.placement)
+        && !previous.is_some_and(|state| matches!(state.placement,
+            Some(placement::Placement::Parked { park: prior, .. }) if prior == park))
     {
         (identity_key(REGIONAL_PARK, park.operation_id), false)
     } else if let Some(cell) = next.serving_cell()
@@ -153,7 +154,7 @@ impl ActivationAuthority {
         let Some(at) = reader.get(identity_key(REGIONAL_PARK, operation)).await? else { return Ok(None); };
         let (state, _) = reader.record(at).await?;
         self.validate(name, state)?;
-        let Some(placement::Placement::Parked { park, cut }) = state.placement else { return Err(corrupt()); };
+        let Some(placement::Placement::Parked { park, cut, .. }) = state.placement else { return Err(corrupt()); };
         if park.operation_id != operation { return Err(corrupt()); }
         Ok(Some((park, cut)))
     }
