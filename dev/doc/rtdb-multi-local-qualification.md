@@ -367,11 +367,22 @@ The command builds the native binaries and keeper fixture, starts a scratch MinI
 python3 rust/bench/local_gateway_recovery.py --output /tmp/rtdb-recovery-evidence --rounds 2
 ```
 
-Each round runs connected, lagging, reconnected, and below-floor in sequence.
+Each round runs connected, lagging, reconnected, below-floor, and three operator interruption cases in sequence.
 The runner stops its processes and removes its scratch allocations when it exits.
 The output path must be new and retains `comparison.json`, the per-case reports, and the process logs.
 Use `--case` to select a case, or `--no-build --target-dir DIR` to use the three already-built executables from a Cargo target directory.
+Use `--object-store-scratch DIR` to place the disposable MinIO data on a local volume with space for Object Lock writes.
 The local route hook reuses the public TLS Flight endpoint on the destination after publication.
+
+The interruption cases keep the source, destination, and activation authority running through the operator restart.
+
+- `restart-after-stage` kills the first operator after staging and verifies that a new operator with the same operation ID receives the same stage receipt.
+- `restart-after-acquire` also verifies that the new operator obtains the same checkpoint, key hold, and held provider versions.
+- `lost-publish-response` forwards the publish request over a private Unix socket and retains the broker's committed reply before killing the operator that is waiting for it.
+  The new operator reads the published status, retries publication, and checks that the original reply and publication digest are stable.
+
+Each interruption case verifies a single revision advance and checks the acknowledged rows through the successor gateway.
+Its output retains separate logs and timings for the first operator and the restarted operator.
 
 ### Provisioned deployments
 
@@ -466,6 +477,7 @@ Omit that hook when the gateway follows the activation publication itself.
 The driver uses the same endpoint and database selector before and after loss.
 
 The runner calls the actual begin, freeze, stage, acquire, attest, record, and publish commands for a successful recovery.
+The destination profile measures checkpoint bootstrap and installation, then separates object-hold acquisition into inventory open, checkpoint inspection, plan persistence, hold application, and verified readback.
 It reports `accept-unknown-tail` with an unknown source tail because the original quorum did not certify a sealed source end.
 It records source acknowledgements, keeper observations, gateway failures, and the first successor receipt.
 It verifies the expected presence and exact values of acknowledged rows through a gateway `rtdb.v1.Query` at or after the greatest acknowledged successor position.

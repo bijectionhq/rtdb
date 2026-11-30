@@ -80,6 +80,38 @@ def directory(endpoint, operation):
     return result["Ok"]
 
 
+def broker_frame(stream):
+    header = stream.read(4)
+    size = int.from_bytes(header, "big")
+    if len(header) != 4 or not 1 <= size <= 16 << 10:
+        raise ValueError("Invalid activation broker frame")
+    body = stream.read(size)
+    if len(body) != size:
+        raise ValueError("Incomplete activation broker frame")
+    return header + body
+
+
+def lose_publish_reply(connection, broker, observed):
+    connection.settimeout(75)
+    with connection.makefile("rb") as request:
+        outgoing = broker_frame(request)
+    action = json.loads(outgoing[4:])["action"]["Recovery"]
+    if action["action"] != "Publish":
+        raise ValueError("The fault connection accepts only a publication request")
+    with socket.socket(socket.AF_UNIX) as backend:
+        backend.settimeout(75)
+        backend.connect(str(broker))
+        backend.sendall(outgoing)
+        with backend.makefile("rb") as reply:
+            received = json.loads(broker_frame(reply)[4:])
+    published = received.get("Ok")
+    if (published is None or published["stage"] != "published"
+            or published["intent"]["operation"] != action["operation"]):
+        raise RuntimeError("The activation broker did not publish the requested recovery")
+    write_document(observed.with_suffix(".tmp"), published).replace(observed)
+    connection.recv(1)
+
+
 def write_private(path, value):
     with open(path, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as target:
         target.write(value)
@@ -332,12 +364,17 @@ flightSql:
   host: 127.0.0.1
   port: {address(endpoint())[1]}
 """.encode())
-        self.process(f"{name}-node", self.multi, "node", "--directory", cell["directory"],
-                     "--storage-root", self.storage(cell), "--cache", cache,
-                     "--config", config, "--control", cell["control"], "--cell-secret", self.secret,
-                     "--zone", f"local-{name}", environment=self.cell_environment(cell))
-        return wait_until(lambda: next(iter(directory(cell["directory"], "members")["members"]), None),
-                          f"{name} node registration")
+        node = self.process(f"{name}-node", self.multi, "node", "--directory", cell["directory"],
+                            "--storage-root", self.storage(cell), "--cache", cache,
+                            "--config", config, "--control", cell["control"], "--cell-secret", self.secret,
+                            "--zone", f"local-{name}", environment=self.cell_environment(cell))
+
+        def member():
+            if node.poll() is not None:
+                raise RuntimeError(f"{name} node exited. See {self.output / (name + '-node.log')}")
+            return next(iter(directory(cell["directory"], "members")["members"]), None)
+
+        return wait_until(member, f"{name} node registration")
 
     def start_gateway(self, name, binding):
         cell = self.cells[name]
@@ -402,7 +439,7 @@ server:
             raise ValueError(f"Unknown recovery hook {name}")
         return {}
 
-    def plan(self):
+    def plan(self, case):
         hook_path = self.root / "hooks.sock"
         listener(self.stack, socketserver.UnixStreamServer, str(hook_path), self.handle_hook)
         plan = {
@@ -419,6 +456,12 @@ server:
                           "cell": cell["id"], "bucket": cell["bucket"], "region": REGION,
                           "s3_endpoint": self.object_endpoint}
         plan["source"].update(incarnation=self.incarnation, revision=1)
+        if case == "lost-publish-response":
+            proxy = self.root / "drop.sock"
+            observed = self.root / "published.json"
+            listener(self.stack, socketserver.UnixStreamServer, str(proxy),
+                     lambda connection: lose_publish_reply(connection, self.broker, observed))
+            plan["activation"].update(drop_publish_socket=str(proxy), dropped_publish_reply=str(observed))
         return plan
 
     def run(self, case, clients, writes):
@@ -428,7 +471,7 @@ server:
         destination = self.start_cell("destination", self.bindings["destination"])
         self.start_gateway("source", self.writer_binding)
         self.install(destination)
-        plan = self.plan()
+        plan = self.plan(case)
 
         def warmup():
             gateway = Gateway(plan["gateway"], 5, uuid.uuid4())
@@ -462,14 +505,18 @@ def summarize(runs):
         if not selected:
             continue
         phases = {}
+        acquisition = {}
         commands = {}
         for run in selected:
             for phase in run["staging_phases"]:
                 phases.setdefault(phase["phase"], []).append(phase["elapsed_ms"])
+            for phase in run["acquisition_phases"]:
+                acquisition.setdefault(phase["phase"], []).append(phase["elapsed_ms"])
             for name, elapsed in run["recovery_commands_seconds"].items():
                 commands.setdefault(name, []).append(elapsed)
         entry = {"outcomes": [run["outcome"] for run in selected],
                  "staging_phases_ms": {name: distribution(values) for name, values in phases.items()},
+                 "acquisition_phases_ms": {name: distribution(values) for name, values in acquisition.items()},
                  "recovery_commands_seconds": {name: distribution(values) for name, values in commands.items()}}
         seconds = [run["confirmed_loss_to_gateway_write_seconds"] for run in selected if run["outcome"] == "published"]
         if seconds:
@@ -488,6 +535,7 @@ def main():
     parser.add_argument("--writes-before-loss", type=int, default=32)
     parser.add_argument("--target-dir", type=Path, default=Path(os.environ.get("CARGO_TARGET_DIR", HERE.parent / "target")))
     parser.add_argument("--no-build", action="store_true")
+    parser.add_argument("--object-store-scratch", type=Path, help="Parent directory for disposable MinIO storage")
     args = parser.parse_args()
     if min(args.rounds, args.clients, args.writes_before_loss) < 1:
         parser.error("Round, client, and write counts must be positive")
@@ -517,7 +565,10 @@ def main():
 
     runs = []
     with tempfile.TemporaryDirectory(prefix="rtdb-r-", dir="/tmp") as temp, ExitStack() as services:
-        storage, environment = start_minio(services, Path(temp), args.output, os.environ)
+        objects = services.enter_context(tempfile.TemporaryDirectory(
+            prefix="rtdb-objects-", dir=args.object_store_scratch or temp,
+        ))
+        storage, environment = start_minio(services, Path(objects), args.output, os.environ)
         for index in range(1, args.rounds + 1):
             for case in args.cases or CASES:
                 relative = Path(f"round-{index:02}") / case

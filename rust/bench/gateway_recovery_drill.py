@@ -6,8 +6,10 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+import signal
 from pathlib import Path
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -21,7 +23,9 @@ RETRYABLE = (
     flight.FlightUnavailableError, flight.FlightTimedOutError,
     flight.FlightCancelledError, flight.FlightUnauthenticatedError,
 )
-CASES = ("connected", "lagging", "reconnected", "below-floor")
+RESTARTS = {"restart-after-stage": "stage", "restart-after-acquire": "acquire", "lost-publish-response": "publish"}
+CASES = ("connected", "lagging", "reconnected", "below-floor", *RESTARTS)
+PARTITIONED_CASES = ("lagging", "reconnected", "below-floor")
 LOSS_POLICY = "accept-unknown-tail"
 RECOVERY_COMMANDS = ("begin", "freeze", "stage", "acquire", "attest", "record", "publish", "route_successor")
 
@@ -68,7 +72,7 @@ def voter_ids(sample):
     return {keeper for keeper, row in sample["probe"]["keepers"].items() if row["is_voter"] is True}
 
 
-def stage_phases(path, *, succeeded=True):
+def recovery_phases(path):
     phases = []
     with path.open() as log:
         for line in log:
@@ -81,6 +85,11 @@ def stage_phases(path, *, succeeded=True):
                     "phase": fields["phase"], "elapsed_ms": float(fields["elapsed_ms"]),
                     "succeeded": fields["succeeded"] == "true",
                 })
+    return phases
+
+
+def stage_phases(path, *, succeeded=True):
+    phases = recovery_phases(path)
     if not any(phase["phase"] == "stage_total" and phase["succeeded"] == succeeded for phase in phases):
         raise RuntimeError("The stage command did not emit timings for the expected outcome")
     return phases
@@ -153,6 +162,175 @@ class Gateway:
             client.close()
 
 
+class Commands:
+    def __init__(self, plan, output, timeout, environment):
+        self.plan = plan
+        self.output = output
+        self.timeout = timeout
+        self.environment = environment
+        self.start = time.monotonic()
+        self.timings = {}
+
+    def now(self):
+        return time.monotonic() - self.start
+
+    def invoke(self, name, command, *, returns_json=False, expected_error=None):
+        before = self.now()
+        stderr = self.output / (name + ".stderr")
+        with stderr.open("xb") as errors:
+            result = subprocess.run(
+                command, env=self.environment, stdout=subprocess.PIPE,
+                stderr=errors, timeout=self.timeout, check=False,
+            )
+        (self.output / (name + ".stdout")).write_bytes(result.stdout)
+        self.timings[name] = [before, self.now()]
+        if expected_error is not None:
+            if result.returncode != 1 or not any(
+                line.startswith(expected_error + ":") for line in stderr.read_text().splitlines()
+            ):
+                raise RuntimeError(f"{name} did not refuse with {expected_error}. See {stderr}")
+            return expected_error
+        result.check_returncode()
+        return json.loads(result.stdout) if returns_json else None
+
+    def operator(self, name, *arguments, expected_error=None):
+        return self.invoke(name, [self.plan["rtdb"], *arguments], returns_json=True, expected_error=expected_error)
+
+
+def node_arguments(node, prefix=""):
+    return [
+        value
+        for key in ("journal", "key_vault", "bucket", "region", "s3_endpoint")
+        if key in node
+        for value in (f"--{prefix}{key.replace('_', '-')}", node[key])
+    ]
+
+
+def published_result(published, operation, source, successor, staged=None):
+    if (published["stage"] != "published" or published["binding"] != {
+        "incarnation": successor, "revision": int(source["revision"]) + 1,
+    } or published["intent"]["operation"]["operation_id"] != operation):
+        raise RuntimeError("Activation did not publish the expected operation, incarnation, and revision")
+    installation = published["installation"]
+    cut = installation["source_cut"]
+    manifest = bytes(installation["manifest_digest"]).hex()
+    if staged is not None and (manifest != staged["manifest_sha256"] or cut["lsn"] != staged["source_lsn"]
+                               or cut["position"] != staged["source_position"]
+                               or installation["key_hold"] != staged["key_hold"]):
+        raise RuntimeError("The publication changed the staged source cut or generation hold")
+    return {
+        "outcome": "published", "successor": successor, "operation_id": operation,
+        "restored_source_position": cut["position"], "restored_source_lsn": cut["lsn"],
+        "manifest_sha256": manifest,
+    }
+
+
+def recover(commands, operation, floor=None, *, resume=False, interrupt_after=None):
+    plan = commands.plan
+    activation, source, destination = (plan[key] for key in ("activation", "source", "destination"))
+    database = plan["gateway"]["database"]
+    predecessor = str(uuid.UUID(source["incarnation"]))
+    expected = [
+        "--expected-incarnation", predecessor, "--expected-revision", str(source["revision"]),
+        "--operation-id", operation,
+    ]
+    socket_args = ["--authority-socket", activation["socket"]]
+
+    def control(name, command, *arguments, **kwargs):
+        return commands.operator(name, "multi-activation", command, database, *socket_args, *expected,
+                                 *arguments, **kwargs)
+
+    def checkpoint(phase):
+        if interrupt_after == phase:
+            temporary = commands.output / "interruption.tmp"
+            temporary.write_text(json.dumps(commands.timings))
+            temporary.replace(commands.output / "interruption.json")
+            if phase != "publish":
+                while True:
+                    signal.pause()
+
+    if resume:
+        current = control("resume-status", "recovery-status")
+        if current["stage"] == "published":
+            successor = current["binding"]["incarnation"]
+            repeated = control("publish", "publish-recovery")
+            confirmed = control("publication-status", "recovery-status")
+            if confirmed != current or any(current[key] != value for key, value in repeated.items()):
+                raise RuntimeError("Retry returned a different publication")
+            return {**published_result(repeated, operation, source, successor),
+                    "publication_sha256": confirmed["publication_sha256"]}
+        if current["stage"] != "pending" or current["installation"] is not None:
+            raise RuntimeError("Expected a pending recovery without a recorded install after the interruption")
+        frozen = current
+    else:
+        begun = control("begin", "begin-recovery", "--cell-id", destination["cell"], "--loss-policy", LOSS_POLICY)
+        frozen = control("freeze", "freeze-recovery")
+        if frozen["candidate"] != begun["candidate"]:
+            raise RuntimeError("Freezing changed the recovery candidate")
+    successor = str(uuid.UUID(frozen["candidate"]))
+    if successor == predecessor or frozen["intent"]["loss_policy"] != LOSS_POLICY:
+        raise RuntimeError("The authority did not allocate a fresh incarnation under the requested loss policy")
+    if not frozen["grants_closed"] or frozen["sealed_segment_end"] is not None:
+        raise RuntimeError("Unknown-tail recovery requires closed grants and an unsealed source end")
+    target = ["--database", database, *node_arguments(destination)]
+    staged = commands.operator(
+        "stage", "multi-backup", "stage", *target, *expected,
+        "--source-cell-id", source["cell"], *node_arguments(source, "source-"),
+        expected_error="rtdb/lineage-floor" if floor is not None else None,
+    )
+    if floor is not None:
+        publish_refusal = control("publish", "publish-recovery", expected_error="rtdb/activation-installation-required")
+        pending = control("recovery-status", "recovery-status")
+        active = commands.operator("activation-status", "multi-activation", "status", database, *socket_args)
+        if (pending["stage"] != "pending" or pending["installation"] is not None
+                or active["incarnation"] != predecessor or active["revision"] != int(source["revision"])
+                or not active["grants_closed"]):
+            raise RuntimeError("Refused recovery changed the active binding or recorded an installation")
+        return {
+            "outcome": "rejected", "lineage_floor_lsn": floor,
+            "staging_refusal": staged, "publish_refusal": publish_refusal,
+        }
+    survivor = str(uuid.UUID(plan["survivor"]))
+    if staged["destination_incarnation"] != successor or staged["source"] != {"salvage": {"keeper": survivor}}:
+        raise RuntimeError("Stage did not restore the designated survivor into the candidate")
+    checkpoint("stage")
+    custody = [*target, "--authority-id", activation["id"], "--cell-id", destination["cell"],
+               "--incarnation", successor, "--stage-receipt", str(commands.output / "stage.stdout")]
+    acquired = commands.operator("acquire", "multi-backup", "acquire-object-holds", *custody)
+    if not acquired["object_holds_verified"] or not acquired["held_versions"] or acquired["key_hold"] != staged["key_hold"]:
+        raise RuntimeError("Acquisition did not verify the provider holds and staged generation hold")
+    checkpoint("acquire")
+    commands.operator("attest", "multi-backup", "attest", *custody,
+                      "--readback", str(commands.output / "acquire.stdout"),
+                      "--attestation-signing-key", activation["attestation_key"])
+    control("record", "record-install", "--cell-id", destination["cell"], "--manifest-sha256", staged["manifest_sha256"],
+            "--installation-proof", str(commands.output / "attest.stdout"))
+    checkpoint("publish")
+    if interrupt_after == "publish":
+        socket_args = ["--authority-socket", activation["drop_publish_socket"]]
+    published = control("publish", "publish-recovery")
+    return published_result(published, operation, source, successor, staged)
+
+
+def command_seconds(timings):
+    return {name: end - start for name, (start, end) in timings.items() if name in RECOVERY_COMMANDS}
+
+
+def attempt_profile(path, timings, *, stage_succeeded=True):
+    return {
+        "commands_seconds": command_seconds(timings),
+        "staging_phases": stage_phases(path / "stage.stderr", succeeded=stage_succeeded) if "stage" in timings else [],
+        "acquisition_phases": recovery_phases(path / "acquire.stderr") if "acquire" in timings else [],
+    }
+
+
+def verify_replayed_receipt(before, after, command):
+    original = json.loads((before / (command + ".stdout")).read_text())
+    replayed = json.loads((after / (command + ".stdout")).read_text())
+    if original != replayed:
+        raise RuntimeError(f"Restart changed the {command} receipt")
+
+
 class Drill:
     def __init__(self, plan, arguments):
         self.plan = plan
@@ -172,51 +350,28 @@ class Drill:
             "XTDB_LOGGING_LEVEL_RECOVERY": "info",
             "XTDB_LOG_JSON_TEMPLATE": "classpath:xtdb/logging/AwsCloudWatchLayout.json",
         }
-        self.start = time.monotonic()
+        self.commands = Commands(plan, arguments.output, arguments.command_timeout, self.environment)
         self.stop = threading.Event()
         self.condition = threading.Condition()
         self.acknowledgements = []
         self.failures = Counter()
         self.worker_error = None
         self.samples = []
-        self.timings = {}
 
     def now(self):
-        return time.monotonic() - self.start
+        return self.commands.now()
 
     def save(self, name, value):
         with (self.args.output / name).open("x") as target:
             json.dump(value, target, indent=2)
             target.write("\n")
 
-    def invoke(self, name, command, *, returns_json=False, expected_error=None):
-        before = self.now()
-        stderr = self.args.output / (name + ".stderr")
-        with stderr.open("xb") as errors:
-            result = subprocess.run(
-                command, env=self.environment, stdout=subprocess.PIPE,
-                stderr=errors, timeout=self.args.command_timeout, check=False,
-            )
-        (self.args.output / (name + ".stdout")).write_bytes(result.stdout)
-        self.timings[name] = [before, self.now()]
-        if expected_error is not None:
-            if result.returncode != 1 or not any(
-                line.startswith(expected_error + ":") for line in stderr.read_text().splitlines()
-            ):
-                raise RuntimeError(f"{name} did not refuse with {expected_error}. See {stderr}")
-            return expected_error
-        result.check_returncode()
-        return json.loads(result.stdout) if returns_json else None
-
-    def operator(self, name, *arguments, expected_error=None):
-        return self.invoke(name, [self.plan["rtdb"], *arguments], returns_json=True, expected_error=expected_error)
-
     def hook(self, name, *, returns_json=False):
-        return self.invoke(name, self.plan["hooks"][name], returns_json=returns_json)
+        return self.commands.invoke(name, self.plan["hooks"][name], returns_json=returns_json)
 
     def probe(self):
         before = self.now()
-        report = self.operator(
+        report = self.commands.operator(
             f"probe-{len(self.samples):04}", "multi-backup", "recovery-lag",
             "--journal", self.plan["source"]["journal"], "--incarnation", self.source,
         )
@@ -274,21 +429,13 @@ class Drill:
                 break
         raise TimeoutError("Required keeper or write frontier did not arrive")
 
-    def node_arguments(self, node, prefix=""):
-        return [
-            value
-            for key in ("journal", "key_vault", "bucket", "region", "s3_endpoint")
-            if key in node
-            for value in (f"--{prefix}{key.replace('_', '-')}", node[key])
-        ]
-
     def publish_lineage_floor(self, sample):
         floor = sample["probe"]["published_head_lsn"]
         survivor = sample["probe"]["keepers"][self.survivor]["readable_lsn"]
         if floor is None or survivor is None or survivor >= floor:
             raise RuntimeError("A floor check requires a certified source head ahead of the readable survivor")
         activation = self.plan["activation"]
-        self.operator(
+        self.commands.operator(
             "lineage-floor", "multi-activation", "lineage-floor", self.plan["gateway"]["database"],
             "--authority-id", activation["id"], "--authority-journal", activation["journal"],
             "--expected-incarnation", self.source, "--expected-revision", str(self.plan["source"]["revision"]),
@@ -296,69 +443,71 @@ class Drill:
         )
         return floor
 
-    def recover(self, floor):
-        activation = self.plan["activation"]
-        source = self.plan["source"]
-        destination = self.plan["destination"]
-        database = self.plan["gateway"]["database"]
-        operation = str(uuid.uuid4())
-        expected = [
-            "--expected-incarnation", self.source, "--expected-revision", str(source["revision"]),
-            "--operation-id", operation,
-        ]
-        control = ["--authority-socket", activation["socket"], *expected]
-        begun = self.operator("begin", "multi-activation", "begin-recovery", database, *control,
-                              "--cell-id", destination["cell"], "--loss-policy", LOSS_POLICY)
-        successor = str(uuid.UUID(begun["candidate"]))
-        if successor == self.source or begun["intent"]["loss_policy"] != LOSS_POLICY:
-            raise RuntimeError("The authority did not allocate a fresh incarnation under the requested loss policy")
-        frozen = self.operator("freeze", "multi-activation", "freeze-recovery", database, *control)
-        if not frozen["grants_closed"] or frozen["sealed_segment_end"] is not None:
-            raise RuntimeError("Unknown-tail recovery requires closed grants and an unsealed source end")
-        target = ["--database", database, *self.node_arguments(destination)]
-        refusal = "rtdb/lineage-floor" if floor is not None else None
-        staged = self.operator(
-            "stage", "multi-backup", "stage", *target, *expected,
-            "--source-cell-id", source["cell"], *self.node_arguments(source, "source-"),
-            expected_error=refusal,
-        )
-        if floor is not None:
-            publish_refusal = self.operator(
-                "publish", "multi-activation", "publish-recovery", database, *control,
-                expected_error="rtdb/activation-installation-required",
-            )
-            pending = self.operator("recovery-status", "multi-activation", "recovery-status", database, *control)
-            active = self.operator("activation-status", "multi-activation", "status", database, *control[:2])
-            if (pending["stage"] != "pending" or pending["installation"] is not None
-                    or active["incarnation"] != self.source or active["revision"] != int(source["revision"])
-                    or not active["grants_closed"]):
-                raise RuntimeError("Refused recovery changed the active binding or recorded an installation")
-            return {
-                "outcome": "rejected", "lineage_floor_lsn": floor,
-                "staging_refusal": staged, "publish_refusal": publish_refusal,
-            }
-        if staged["destination_incarnation"] != successor or staged["source"] != {"salvage": {"keeper": self.survivor}}:
-            raise RuntimeError("Stage did not restore the designated survivor into the candidate")
-        custody = [*target, "--authority-id", activation["id"], "--cell-id", destination["cell"],
-                   "--incarnation", successor, "--stage-receipt", str(self.args.output / "stage.stdout")]
-        self.operator("acquire", "multi-backup", "acquire-object-holds", *custody)
-        self.operator("attest", "multi-backup", "attest", *custody,
-                      "--readback", str(self.args.output / "acquire.stdout"),
-                      "--attestation-signing-key", activation["attestation_key"])
-        self.operator("record", "multi-activation", "record-install", database, *control,
-                      "--cell-id", destination["cell"], "--manifest-sha256", staged["manifest_sha256"],
-                      "--installation-proof", str(self.args.output / "attest.stdout"))
-        published = self.operator("publish", "multi-activation", "publish-recovery", database, *control)
-        if published["binding"]["incarnation"] != successor:
-            raise RuntimeError("Activation published a different incarnation")
-        if "route_successor" in self.plan["hooks"]:
-            self.environment["RTDB_RECOVERY_DRILL_DESTINATION_INCARNATION"] = successor
-            self.environment["RTDB_RECOVERY_DRILL_DESTINATION_CELL"] = destination["cell"]
-            self.hook("route_successor")
+    def interrupted_recovery(self, operation, after):
+        first = self.args.output / "attempt-1"
+        resumed = self.args.output / "attempt-2"
+        first.mkdir(mode=0o700)
+        resumed.mkdir(mode=0o700)
+        publish_reply = self.plan["activation"].get("dropped_publish_reply")
+        ready = Path(publish_reply) if after == "publish" else first / "interruption.json"
+        worker = [sys.executable, str(Path(__file__).resolve()), "recovery-worker", str(self.args.plan)]
+
+        def command(output, mode):
+            return [*worker, str(output), operation, str(self.args.command_timeout), mode]
+
+        with (first / "worker.stderr").open("xb") as errors, subprocess.Popen(
+            command(first, after), env=self.environment, stdout=subprocess.DEVNULL, stderr=errors, start_new_session=True,
+        ) as process:
+            try:
+                deadline = self.now() + self.args.command_timeout
+                while not ready.exists() and process.poll() is None and self.now() < deadline:
+                    time.sleep(0.025)
+                if not ready.exists() or process.poll() is not None:
+                    raise RuntimeError(f"Operator did not reach the interruption boundary. See {first}")
+            finally:
+                if process.poll() is None:
+                    os.killpg(process.pid, signal.SIGKILL)
+                process.wait(timeout=10)
+        if process.returncode != -signal.SIGKILL:
+            raise RuntimeError("The first recovery operator did not stop at the requested interruption")
+        retry = self.commands.invoke("resume-worker", command(resumed, "resume"), returns_json=True)
+        result = retry["result"]
+        if after == "publish":
+            if not result.get("publication_sha256") or {"stage", "acquire"} & retry["timings"].keys():
+                raise RuntimeError("The restarted operator did not recognize a completed publication")
+            original = json.loads(ready.read_text())
+            repeated = json.loads((resumed / "publish.stdout").read_text())
+            if original != repeated:
+                raise RuntimeError("The restarted operator did not recover the dropped publication")
+            stage = json.loads((first / "stage.stdout").read_text())
+            published_result(repeated, operation, self.plan["source"], stage["destination_incarnation"], stage)
+            self.save("dropped-publish-reply.json", original)
+        else:
+            verify_replayed_receipt(first, resumed, "stage")
+            if after == "acquire":
+                verify_replayed_receipt(first, resumed, "acquire")
+        active = self.commands.operator("resumed-binding", "multi-activation", "status", self.plan["gateway"]["database"],
+                                        "--authority-socket", self.plan["activation"]["socket"])
+        if (active["incarnation"] != result["successor"] or active["grants_closed"]
+                or active["revision"] != int(self.plan["source"]["revision"]) + 1):
+            raise RuntimeError("Restart did not leave exactly one active successor")
         return {
-            "outcome": "published", "successor": successor,
-            "restored_source_position": staged["source_position"], "restored_source_lsn": staged["source_lsn"],
+            **result, "interrupted_after": after, "operator_signal": "SIGKILL",
+            "recovery_attempts": [
+                attempt_profile(first, json.loads((first / "interruption.json").read_text())),
+                attempt_profile(resumed, retry["timings"]),
+            ],
         }
+
+    def recover(self, floor):
+        operation = str(uuid.uuid4())
+        after = RESTARTS.get(self.args.case)
+        result = self.interrupted_recovery(operation, after) if after else recover(self.commands, operation, floor)
+        if result["outcome"] == "published" and "route_successor" in self.plan["hooks"]:
+            self.environment["RTDB_RECOVERY_DRILL_DESTINATION_INCARNATION"] = result["successor"]
+            self.environment["RTDB_RECOVERY_DRILL_DESTINATION_CELL"] = self.plan["destination"]["cell"]
+            self.hook("route_successor")
+        return result
 
     def run(self):
         first = self.gateway.connect()
@@ -385,7 +534,7 @@ class Drill:
         with ThreadPoolExecutor(max_workers=self.args.clients) as pool:
             workers = []
             try:
-                if self.args.case != "connected":
+                if self.args.case in PARTITIONED_CASES:
                     self.hook("partition_survivor")
                 workers = [pool.submit(self.worker, worker + 1) for worker in range(self.args.clients)]
                 sample = self.sample_until(self.enough_writes)
@@ -396,7 +545,7 @@ class Drill:
                     sample = self.sample_until(lambda sample: (
                         sample["probe"]["keepers"].get(self.survivor, {}).get("readable_lsn") or 0
                     ) >= goal)
-                    healed_after = sample["finished_at"] - self.timings["reconnect_survivor"][1]
+                    healed_after = sample["finished_at"] - self.commands.timings["reconnect_survivor"][1]
 
                 if voter_ids(sample) != voters:
                     raise RuntimeError("The source ensemble changed during load")
@@ -427,18 +576,20 @@ class Drill:
                 finally:
                     self.save("acknowledgements.json", self.acknowledgements)
                     self.save("keeper-samples.json", self.samples)
-                    self.save("steps.json", self.timings)
+                    self.save("steps.json", self.commands.timings)
 
         recovered = result["outcome"] == "published"
+        if result.get("recovery_attempts"):
+            profile = result["recovery_attempts"][0]
+        else:
+            profile = attempt_profile(self.args.output, self.commands.timings, stage_succeeded=recovered)
         result.update(
             case=self.args.case, source=self.source, survivor=self.survivor, loss_policy=LOSS_POLICY,
             source_tail="unknown", sealed_source_end_lsn=None,
             retried_gateway_calls=dict(self.failures),
-            staging_phases=stage_phases(self.args.output / "stage.stderr", succeeded=recovered),
-            recovery_commands_seconds={
-                command: self.timings[command][1] - self.timings[command][0]
-                for command in RECOVERY_COMMANDS if command in self.timings
-            },
+            staging_phases=profile["staging_phases"],
+            acquisition_phases=profile["acquisition_phases"],
+            recovery_commands_seconds=command_seconds(self.commands.timings) | profile["commands_seconds"],
         )
         if recovered:
             if any(ack["incarnation"] not in (self.source, successor) for ack in self.acknowledgements):
@@ -450,8 +601,8 @@ class Drill:
             rows = self.gateway.read_rows(latest_successor)
             result.update(assess_recovery(self.acknowledgements, self.source, result["restored_source_position"], rows))
             result.update(
-                fault_start_to_gateway_write_seconds=first_successor - self.timings["lose_quorum"][0],
-                confirmed_loss_to_gateway_write_seconds=first_successor - self.timings["lose_quorum"][1],
+                fault_start_to_gateway_write_seconds=first_successor - self.commands.timings["lose_quorum"][0],
+                confirmed_loss_to_gateway_write_seconds=first_successor - self.commands.timings["lose_quorum"][1],
                 observed_reconnect_catch_up_seconds=healed_after,
             )
         self.save("report.json", result)
@@ -462,7 +613,7 @@ class Drill:
             count = len(self.acknowledgements) - 1
         if count < self.args.writes_before_loss:
             return False
-        if self.args.case == "connected":
+        if self.args.case not in PARTITIONED_CASES:
             return True
         lag = sample["lag"].get(self.survivor, {}).get("acknowledged_writes_beyond_cut")
         return lag is not None and lag >= self.args.writes_before_loss
@@ -489,12 +640,14 @@ def main():
     if uuid.UUID(plan["source"]["cell"]) == uuid.UUID(plan["destination"]["cell"]):
         parser.error("The source and destination must be different cells")
     required_hooks = {"checkpoint", "lose_quorum"}
-    if args.case != "connected":
+    if args.case in PARTITIONED_CASES:
         required_hooks.add("partition_survivor")
     if args.case == "reconnected":
         required_hooks.add("reconnect_survivor")
     if required_hooks - plan["hooks"].keys():
         parser.error("The plan does not define every hook for this case")
+    if args.case == "lost-publish-response" and not {"drop_publish_socket", "dropped_publish_reply"} <= plan["activation"].keys():
+        parser.error("The lost publication case requires a socket to drop the reply and a path to observe it")
     for command in plan["hooks"].values():
         if not isinstance(command, list) or not command or not all(isinstance(arg, str) for arg in command):
             parser.error("Each hook must be a nonempty argument vector")
@@ -504,4 +657,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:2] == ["recovery-worker"]:
+        _, _, plan, output, operation, timeout, action = sys.argv
+        commands = Commands(json.loads(Path(plan).read_text()), Path(output), float(timeout), os.environ)
+        result = recover(commands, operation, resume=action == "resume",
+                         interrupt_after=None if action == "resume" else action)
+        print(json.dumps({"result": result, "timings": commands.timings}))
+    else:
+        main()

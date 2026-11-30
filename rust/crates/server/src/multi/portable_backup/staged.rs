@@ -150,7 +150,7 @@ impl StageReceipt {
     }
 }
 
-async fn phase<T>(operation_id: Uuid, name: &'static str, work: impl Future<Output = Result<T>>) -> Result<T> {
+pub(super) async fn phase<T>(operation_id: Uuid, name: &'static str, work: impl Future<Output = Result<T>>) -> Result<T> {
     let started = Instant::now();
     let result = work.await;
     tracing::info!(target: "rtdb::recovery", %operation_id, phase = name, elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,

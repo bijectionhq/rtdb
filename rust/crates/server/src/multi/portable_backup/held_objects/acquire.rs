@@ -3,6 +3,7 @@ use rtdb_s3::VersionedInventory;
 use rtdb_storage::{ObjectKey, remote::decode_provider_key};
 
 use super::*;
+use super::super::staged::phase;
 use crate::multi::activation::{ActivationAuthority, operator::attestation};
 use rtdb_db::HoldRef;
 
@@ -71,12 +72,16 @@ impl Acquirer {
         let root = ObjectKey::new("multi")?;
         let remotes = BTreeMap::new();
         let objects = &self.0.destination.objects;
-        let inventory = objects.versioned_inventory(&root, &remotes).await?;
-        inventory.require_versioned().await?;
+        let operation = staged.receipt.key_hold.operation;
+        let inventory = phase(operation, "open_destination_inventory", async {
+            let inventory = objects.versioned_inventory(&root, &remotes).await?;
+            inventory.require_versioned().await?;
+            Ok(inventory)
+        }).await?;
         let io = IoRegion::new();
         let result = async {
             let store = objects.open(&root, &remotes, Arc::clone(&io)).await?;
-            self.acquire(authority, &staged, store, &inventory).await
+            phase(operation, "acquire_object_holds", self.acquire(authority, &staged, store, &inventory)).await
         }.await;
         io.close_and_wait().await;
         result
@@ -108,8 +113,12 @@ impl Acquirer {
         } else {
             Arc::clone(&store)
         };
-        let observed_lineage = staged.held_lineage(self.0.incarnation, lineage, selected.as_ref(), None).await?;
-        let (observed, observed_key) = self.0.inspect(staged, selected, None).await?;
+        let operation = key_hold.operation;
+        let (observed_lineage, observed, observed_key) = phase(operation, "inspect_destination_for_holds", async {
+            let lineage = staged.held_lineage(self.0.incarnation, lineage, selected.as_ref(), None).await?;
+            let (observed, key) = self.0.inspect(staged, selected, None).await?;
+            Ok((lineage, observed, key))
+        }).await?;
         if observed_key != key_hold {
             return Err(invalid_plan());
         }
@@ -124,40 +133,48 @@ impl Acquirer {
             lineage: observed_lineage,
         };
         let targets = plan.targets(inventory)?;
-        receipt.require_pending(authority, &observed.installation).await?;
-        if let Some(saved) = saved {
-            if saved != plan {
-                return Err(invalid_plan());
+        phase(operation, "retain_object_hold_plan", async {
+            receipt.require_pending(authority, &observed.installation).await?;
+            if let Some(saved) = saved {
+                if saved != plan {
+                    return Err(invalid_plan());
+                }
+            } else {
+                let bytes = serde_json::to_vec(&plan).map_err(|_| invalid_plan())?;
+                if bytes.len() > MAX_PLAN_BYTES {
+                    return Err(invalid_plan());
+                }
+                store.put(&plan_key, Bytes::from(bytes)).await?;
+                if !matches!(read_acquisition(store.as_ref(), &plan_key).await?,
+                    Some(Acquisition::Planned(observed)) if observed == plan)
+                {
+                    return Err(invalid_plan());
+                }
+                receipt.require_pending(authority, &observed.installation).await?;
             }
-        } else {
-            let bytes = serde_json::to_vec(&plan).map_err(|_| invalid_plan())?;
-            if bytes.len() > MAX_PLAN_BYTES {
-                return Err(invalid_plan());
+            Ok(())
+        }).await?;
+        phase(operation, "apply_object_holds", async {
+            for (key, version) in targets {
+                receipt.require_pending(authority, &observed.installation).await?;
+                inventory.acquire_legal_hold(&key, version).await?;
             }
-            store.put(&plan_key, Bytes::from(bytes)).await?;
-            if !matches!(read_acquisition(store.as_ref(), &plan_key).await?,
-                Some(Acquisition::Planned(observed)) if observed == plan)
+            Ok(())
+        }).await?;
+        phase(operation, "verify_object_holds", async {
+            let pinned = inventory.pinned_read_store(&plan.pinned_versions())?;
+            let checked_lineage = staged.held_lineage(self.0.incarnation, lineage, pinned.as_ref(), Some(inventory)).await?;
+            let (checked, checked_key) = self.0.inspect(staged, pinned, Some(inventory)).await?;
+            if checked_key != plan.key_hold || checked.journal_head.0 != plan.journal_head
+                || checked.hold != Some(plan.hold)
+                || checked.checkpoint.to_string() != plan.checkpoint || checked.versions != plan.versions
+                || checked_lineage != plan.lineage
             {
                 return Err(invalid_plan());
             }
-            receipt.require_pending(authority, &observed.installation).await?;
-        }
-        for (key, version) in targets {
-            receipt.require_pending(authority, &observed.installation).await?;
-            inventory.acquire_legal_hold(&key, version).await?;
-        }
-        let pinned = inventory.pinned_read_store(&plan.pinned_versions())?;
-        let checked_lineage = staged.held_lineage(self.0.incarnation, lineage, pinned.as_ref(), Some(inventory)).await?;
-        let (checked, checked_key) = self.0.inspect(staged, pinned, Some(inventory)).await?;
-        if checked_key != plan.key_hold || checked.journal_head.0 != plan.journal_head
-            || checked.hold != Some(plan.hold)
-            || checked.checkpoint.to_string() != plan.checkpoint || checked.versions != plan.versions
-            || checked_lineage != plan.lineage
-        {
-            return Err(invalid_plan());
-        }
-        receipt.require_pending(authority, &checked.installation).await?;
-        Ok(Readback::confirmed(self.0.incarnation, checked, Some(checked_key), Some(checked_lineage)))
+            receipt.require_pending(authority, &checked.installation).await?;
+            Ok(Readback::confirmed(self.0.incarnation, checked, Some(checked_key), Some(checked_lineage)))
+        }).await
     }
 }
 

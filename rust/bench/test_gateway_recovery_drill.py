@@ -1,15 +1,20 @@
 import json
 from pathlib import Path
+import socket
 import sys
 import tempfile
-from types import SimpleNamespace
+import threading
 import unittest
 import uuid
 
 import pyarrow as pa
 from pyarrow import flight
 
-from gateway_recovery_drill import Drill, Gateway, assess_recovery, decode_basis, measure_keeper_lag, retryable_gateway_error, stage_phases
+from gateway_recovery_drill import (
+    Commands, Gateway, assess_recovery, decode_basis, measure_keeper_lag, published_result,
+    retryable_gateway_error, stage_phases,
+)
+from local_gateway_recovery import broker_frame, lose_publish_reply, wait_until
 from v1_transact_commits import fields, length_delimited
 
 
@@ -76,21 +81,67 @@ class GatewayRecoveryDrillTest(unittest.TestCase):
     def test_expected_refusal_requires_the_exact_cli_error(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            password = root / "password"
-            password.write_text("secret")
-            drill = Drill({
-                "source": {"incarnation": SOURCE}, "survivor": SOURCE,
-                "activation": {"id": SOURCE, "journal": str(root / "journal")},
-                "gateway": {"database": "drill", "password_file": str(password)},
-            }, SimpleNamespace(output=root, request_timeout=2, command_timeout=2))
+            commands = Commands({}, root, 2, None)
             for index, (code, status) in enumerate((("rtdb/lineage-floor", 1), ("rtdb/journal-unavailable", 1),
                                                     ("rtdb/lineage-floor", 0))):
                 command = [sys.executable, "-c", f"import sys; print('{code}: detail', file=sys.stderr); sys.exit({status})"]
                 if index == 0:
-                    self.assertEqual(drill.invoke(f"stage-{index}", command, expected_error="rtdb/lineage-floor"), code)
+                    self.assertEqual(commands.invoke(f"stage-{index}", command, expected_error="rtdb/lineage-floor"), code)
                 else:
                     with self.assertRaises(RuntimeError):
-                        drill.invoke(f"stage-{index}", command, expected_error="rtdb/lineage-floor")
+                        commands.invoke(f"stage-{index}", command, expected_error="rtdb/lineage-floor")
+
+    def test_publish_fault_forwards_request_and_keeps_success_from_operator(self):
+        def frame(value):
+            body = json.dumps(value).encode()
+            return len(body).to_bytes(4, "big") + body
+
+        operation = {"operation_id": SOURCE}
+        request = frame({"action": {"Recovery": {"action": "Publish", "operation": operation}}})
+        published = {"stage": "published", "intent": {"operation": operation}}
+        with tempfile.TemporaryDirectory(prefix="rtdb-publish-", dir="/tmp") as directory:
+            root = Path(directory)
+            observed = root / "observed.json"
+            broker = root / "broker.sock"
+            with socket.socket(socket.AF_UNIX) as listener:
+                listener.bind(str(broker))
+                listener.listen(1)
+                listener.settimeout(2)
+                operator, proxy = socket.socketpair()
+                with operator, proxy:
+                    fault = threading.Thread(target=lose_publish_reply, args=(proxy, broker, observed))
+                    fault.start()
+                    try:
+                        operator.sendall(request)
+                        connection, _ = listener.accept()
+                        with connection, connection.makefile("rb") as reader:
+                            connection.settimeout(2)
+                            self.assertEqual(broker_frame(reader), request)
+                            connection.sendall(frame({"Ok": published}))
+                        wait_until(observed.exists, "published reply", timeout=2)
+                        self.assertEqual(json.loads(observed.read_text()), published)
+                        operator.settimeout(.1)
+                        with self.assertRaises(TimeoutError):
+                            operator.recv(4)
+                    finally:
+                        operator.shutdown(socket.SHUT_RDWR)
+                        fault.join(2)
+                    self.assertFalse(fault.is_alive())
+
+    def test_publication_requires_original_cut_generation_and_one_revision(self):
+        source = {"incarnation": SOURCE, "revision": 3}
+        staged = {"manifest_sha256": "00" * 32, "source_lsn": 8,
+                  "source_position": 7, "key_hold": {"operation": SOURCE}}
+        installation = {"manifest_digest": [0] * 32, "source_cut": {"lsn": 8, "position": 7},
+                        "key_hold": staged["key_hold"]}
+        published = {"stage": "published", "binding": {"incarnation": DESTINATION, "revision": 4},
+                     "intent": {"operation": {"operation_id": SOURCE}}, "installation": installation}
+        self.assertEqual(published_result(published, SOURCE, source, DESTINATION, staged)["restored_source_lsn"], 8)
+        for invalid_stage in ({**staged, "source_lsn": 9}, {**staged, "key_hold": {}}):
+            with self.assertRaises(RuntimeError):
+                published_result(published, SOURCE, source, DESTINATION, invalid_stage)
+        with self.assertRaises(RuntimeError):
+            published_result(published, SOURCE, {**source, "revision": 4}, DESTINATION, staged)
 
     def test_gateway_retries_handshake_interruption_and_unmounted_database(self):
         closed = flight.FlightInternalError("Could not finish writing before closing")
