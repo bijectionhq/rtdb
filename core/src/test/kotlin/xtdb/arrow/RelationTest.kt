@@ -813,6 +813,33 @@ class RelationTest {
     }
 
     @Test
+    fun `Arrow files round-trip from the readable range of a larger buffer`() {
+        val bytes = Relation(allocator, "i32" ofType VectorType.I32).use { rel ->
+            rel.writeRows(mapOf("i32" to 1), mapOf("i32" to 2))
+            rel.asArrowFile
+        }
+
+        for (prefix in listOf(0, 3)) {
+            allocator.buffer((prefix + bytes.size + 64).toLong()).use { buf ->
+                buf.writeBytes(ByteArray(prefix))
+                buf.writeBytes(bytes)
+                buf.readerIndex(prefix.toLong())
+                loader(buf).also {
+                    assertEquals(prefix.toLong(), buf.readerIndex())
+                    assertEquals((prefix + bytes.size).toLong(), buf.writerIndex())
+                }
+            }.use { loader ->
+                assertEquals(1, loader.pageCount)
+                loader.loadPage(0, allocator)
+            }.use { rel ->
+                assertEquals(listOf(1, 2), rel["i32"].asList)
+            }
+        }
+
+        assertEquals(0, allocator.allocatedMemory)
+    }
+
+    @Test
     fun `Arrow files and streams load compressed record batches`() {
         val values = List(256) { if (it % 11 == 0) null else 7 }
         Relation(allocator, "i32" ofType maybe(VectorType.I32)).use { rel ->

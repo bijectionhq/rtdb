@@ -22,9 +22,12 @@ sealed interface ArrowFileLoader : AutoCloseable {
         fun openFromChannel(al: BufferAllocator, ch: SeekableByteChannel): ArrowFileLoader =
             Channel(al, SeekableReadChannel(ch), ch.readArrowFooter())
 
+        /** Opens the readable range, or the entire view when the writer index is zero. */
         @JvmStatic
-        fun openFromArrowBuf(buf: ArrowBuf): ArrowFileLoader =
-            Buffer(buf, buf.readArrowFooter())
+        fun openFromArrowBuf(buf: ArrowBuf): ArrowFileLoader {
+            val file = if (buf.writerIndex() == 0L) buf else buf.slice()
+            return Buffer(file, file.readArrowFooter())
+        }
     }
 
     private class Channel(
