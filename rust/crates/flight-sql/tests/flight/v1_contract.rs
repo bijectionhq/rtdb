@@ -413,6 +413,76 @@ async fn a_store_access_probe_binds_a_verified_denial_to_the_placed_store() {
 }
 
 #[tokio::test]
+async fn exact_logical_store_handoff_requires_the_owner_and_admits_only_its_successor() {
+    use rtdb_auth::{GrantedAccess, Method, MethodRule, PasswordHash};
+    use rtdb_flight_sql::rtdb::store::v1 as store;
+    use rtdb_node::serving::NativeServingAuthority;
+
+    const HANDOFF: &str = "rtdb.store.v1.HandoffWriter";
+    const CLAIM: &str = "rtdb.store.v1.ClaimWriter";
+    const FENCE: &str = "rtdb.store.v1.FenceWriter";
+
+    let incarnation = [53; 16];
+    let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
+        .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
+    let running = Running::start_with_clocked_resources(
+        None, FlightConfig::default(), &["xtdb"], None, Default::default(), None, Some(resources),
+    ).await;
+    let mut status = running.node.catalog().database("xtdb").unwrap().watch_status();
+    tokio::time::timeout(Duration::from_secs(5), status.wait_for(|status| {
+        matches!(status.role, rtdb_replication::Role::Leading(_))
+    })).await.unwrap().unwrap();
+    let password = PasswordHash::bcrypt("secret").unwrap();
+    let auth = Authenticator::open(AuthConfig::UserList {
+        users: [("owner".into(), password.clone()), ("data".into(), password)].into(),
+        rules: vec![MethodRule::any(Method::Password)],
+        grants: [
+            ("owner".into(), [("xtdb".into(), GrantedAccess::ReadAndHandoffWriter)].into()),
+            ("data".into(), [("xtdb".into(), GrantedAccess::Write)].into()),
+        ].into(),
+    }, MemoryBudget::new(64 << 20), running.clock.clone(), Arc::new(NoHttp)).await.unwrap();
+    let config = FlightConfig { address: "127.0.0.1:0".parse().unwrap(), store_only: true, ..Default::default() };
+    let (server, driver) = ServerDriver::bind_with_clock(config, running.node.clone(), auth, running.clock.clone()).await.unwrap();
+    let task = tokio::spawn(driver.run());
+    let mut owner = Client::handshake(&server, Some("owner:secret"), Some("xtdb"), None, true).await;
+    let mut data = Client::handshake(&server, Some("data:secret"), Some("xtdb"), None, true).await;
+
+    let order = store::HandoffWriterRequest {
+        incarnation: incarnation.to_vec(), operation: vec![1; 16], predecessor: None, successor: Some(vec![3; 16]),
+    };
+    assert_eq!(data.action(HANDOFF, order.encode_to_vec().into()).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+    let response = owner.action(HANDOFF, order.encode_to_vec().into()).await.unwrap();
+    let first = store::HandoffWriterReply::decode(response[0].body.clone()).unwrap();
+    assert_eq!(first.handoff.as_ref(), Some(&order));
+    let epoch = first.close.unwrap().epoch;
+
+    let wrong = store::ClaimWriterRequest {
+        incarnation: incarnation.to_vec(), epoch, assignment: vec![4; 16], attempt: vec![5; 16],
+        reading_floor_micros: None,
+    };
+    assert_eq!(data.action(CLAIM, wrong.encode_to_vec().into()).await.unwrap_err().code(), tonic::Code::Aborted);
+    let claim = store::ClaimWriterRequest { assignment: vec![3; 16], ..wrong };
+    data.action(CLAIM, claim.encode_to_vec().into()).await.unwrap();
+    let bypass = store::FenceWriterRequest { incarnation: incarnation.to_vec(), epoch: epoch + 1, writer: None };
+    assert_eq!(owner.action(FENCE, bypass.encode_to_vec().into()).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+
+    let release = store::HandoffWriterRequest {
+        operation: vec![2; 16], predecessor: Some(order.operation.clone()), successor: None, ..order
+    };
+    let response = owner.action(HANDOFF, release.encode_to_vec().into()).await.unwrap();
+    let final_close = store::HandoffWriterReply::decode(response[0].body.clone()).unwrap();
+    assert_eq!(final_close.handoff, Some(release));
+    let close = final_close.close.unwrap();
+    assert_eq!(close.epoch, epoch + 1);
+    assert_eq!(close.previous.unwrap().writer, vec![3; 16]);
+    assert!(close.final_cut.unwrap().version < close.fenced.unwrap().version);
+
+    server.shutdown();
+    task.await.unwrap().unwrap();
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn store_appends_require_the_latest_claim_for_the_same_placement() {
     use rtdb_flight_sql::rtdb::store::v1 as store;
     use rtdb_node::serving::NativeServingAuthority;
