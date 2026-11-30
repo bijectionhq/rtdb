@@ -102,7 +102,7 @@ impl HostedRecovery {
         &self,
         authority: &ActivationAuthority,
         after: &mut u64,
-        can_install: impl Fn(String) -> Placement + Send + Sync,
+        can_install: impl Fn(String, Operation) -> Placement + Send + Sync,
         rearm_checkpoint: impl Fn(String, Binding) -> Rearm + Send + Sync,
     ) -> Result<usize>
     where
@@ -119,7 +119,7 @@ impl HostedRecovery {
             let name = item.work.database.clone();
             let attempted = async {
                 match self.publisher.prepare(authority, route, &item.work).await? {
-                    RecoveryWorkStatus::Pending if can_install(name.clone()).await? => {
+                    RecoveryWorkStatus::Pending if can_install(name.clone(), item.work.operation()).await? => {
                         self.advance(authority, &name, item.work.operation()).await
                     }
                     RecoveryWorkStatus::Published { binding } => {

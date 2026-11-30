@@ -26,9 +26,9 @@ pub(super) enum PredecessorStream {
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Operation {
-    pub(in crate::multi) predecessor: Binding,
-    pub(in crate::multi) operation_id: Uuid,
+pub struct Operation {
+    pub predecessor: Binding,
+    pub operation_id: Uuid,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -946,7 +946,7 @@ mod tests {
     async fn hosted_regional_admission_preserves_the_original_identity_across_cells() {
         use std::num::NonZeroU64;
         use rtdb_stream_journal::{Journal as _, StreamJournal, testing::{Cluster, Options}};
-        use super::super::{ActivationStatus, HostedPreparation, HostedReservation};
+        use super::super::{HostedActiveBinding, HostedPreparation, HostedRecoveryPlacement, HostedReservation};
 
         const NAME: &str = "regional";
         const ORG: &str = "shop";
@@ -976,9 +976,9 @@ mod tests {
         }
         let a = first.prepare_reserved_hosted_application(NAME, &first_journal, reserved.clone()).await;
         let b = second.prepare_reserved_hosted_application(NAME, &second_journal, other_attempt.clone()).await;
-        let (source, journal, source_cell, target, target_cell, prepared, reservation, rejected) = match (a, b) {
-            (Ok(prepared), Err(error)) => (&first, &first_journal, first_cell, &second_journal, second_cell, prepared, reserved, error),
-            (Err(error), Ok(prepared)) => (&second, &second_journal, second_cell, &first_journal, first_cell, prepared, other_attempt, error),
+        let (source, journal, source_cell, destination, target, target_cell, prepared, reservation, rejected) = match (a, b) {
+            (Ok(prepared), Err(error)) => (&first, &first_journal, first_cell, &second, &second_journal, second_cell, prepared, reserved, error),
+            (Err(error), Ok(prepared)) => (&second, &second_journal, second_cell, &first, &first_journal, first_cell, prepared, other_attempt, error),
             outcome => panic!("expected one winning reservation, got {outcome:?}"),
         };
         assert_eq!(rejected.code, "rtdb/activation-conflict");
@@ -997,15 +997,22 @@ mod tests {
         journal.append(stream, Epoch(1), Lsn(1), vec![Bytes::from_static(b"origin")]).await.unwrap();
         source.commission_bound_application(NAME, binding, journal).await.unwrap();
         let reader = control.reader(identity).await;
-        assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap(), Some(ActivationStatus {
-            binding, destination_cell: source_cell, grants_closed: false,
+        assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap(), Some(HostedActiveBinding {
+            binding, cell: source_cell.unwrap(), install_attempt: reservation.attempt, recovery_operation: None,
         }));
 
         let operation = Operation { predecessor: binding, operation_id: Uuid::new_v4() };
         let intent = Intent { operation, destination_cell: target_cell, loss_policy: LossPolicy::Lossless };
         let Status::Pending { candidate, .. } = source.begin_recovery(NAME, intent, None).await.unwrap()
             else { panic!("expected pending recovery"); };
+        assert_eq!(destination.hosted_recovery_placement(NAME, install, ORG, operation).await.unwrap_err().code, "rtdb/activation-unavailable");
         source.freeze_recovery(NAME, operation).await.unwrap();
+        assert_eq!(source.hosted_recovery_placement(NAME, install, ORG, operation).await.unwrap_err().code, "rtdb/activation-conflict");
+        let wrong = Operation { operation_id: Uuid::new_v4(), ..operation };
+        assert_eq!(destination.hosted_recovery_placement(NAME, install, ORG, wrong).await.unwrap_err().code, "rtdb/activation-conflict");
+        assert_eq!(destination.hosted_recovery_placement(NAME, install, ORG, operation).await.unwrap(), HostedRecoveryPlacement {
+            reservation: reservation.clone(), published: None,
+        });
         assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap(), None);
         let Status::Pending { sealed_source: Some(cut), .. } = source.seal_signed_source(
             NAME, operation, journal, PredecessorStream::Hosted(source_cell.unwrap()),
@@ -1030,9 +1037,12 @@ mod tests {
         source.record_recovery_installation(NAME, operation, installation).await.unwrap();
         let Status::Published { binding: successor, .. } = source.publish_recovery(NAME, operation).await.unwrap()
             else { panic!("expected a published successor"); };
-        assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap(), Some(ActivationStatus {
-            binding: successor, destination_cell: target_cell, grants_closed: false,
+        assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap(), Some(HostedActiveBinding {
+            binding: successor, cell: target_cell.unwrap(), install_attempt: reservation.attempt, recovery_operation: Some(operation.operation_id),
         }));
+        assert_eq!(destination.hosted_recovery_placement(NAME, install, ORG, operation).await.unwrap(), HostedRecoveryPlacement {
+            reservation, published: Some(successor),
+        });
         assert_eq!(successor.revision, 2);
         assert_eq!(reader.active_hosted_binding(NAME, candidate, ORG).await.unwrap_err().code, "rtdb/activation-conflict");
         assert_eq!(reader.active_hosted_binding(NAME, install, "other").await.unwrap_err().code, "rtdb/activation-conflict");

@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 #[cfg(all(test, unix, feature = "backup-object-holds"))]
 use super::{Access, JournalFile};
-use super::{ActivationAuthority, ActivationStatus, Binding, HostedPreparation, ServingApplication, State, configuration, conflict, journal_error, unavailable};
+use super::{ActivationAuthority, Binding, HostedPreparation, HostedRecoveryOrder, ServingApplication, State, configuration, conflict, corrupt, journal_error, unavailable};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -26,6 +26,20 @@ pub struct HostedReservation {
     pub installation: Uuid,
     pub org: String,
     pub attempt: NonZeroU64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HostedActiveBinding {
+    pub binding: Binding,
+    pub cell: Uuid,
+    pub install_attempt: NonZeroU64,
+    pub recovery_operation: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HostedRecoveryPlacement {
+    pub reservation: HostedReservation,
+    pub published: Option<Binding>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -45,6 +59,12 @@ impl HostedGenesis {
 impl State {
     pub(super) fn initial_application(&self) -> Option<&HostedGenesis> {
         self.hosted.as_ref()?.application.as_ref()
+    }
+
+    fn hosted_reservation(&self, installation: Uuid, org: &str) -> Result<&HostedReservation> {
+        self.hosted.as_ref().and_then(|hosted| hosted.reservation.as_ref())
+            .filter(|reservation| reservation.installation == installation && reservation.org == org)
+            .ok_or_else(conflict)
     }
 
     pub(super) fn valid_hosted_installation(&self) -> bool {
@@ -154,19 +174,50 @@ impl ActivationAuthority {
     }
 
     /// Reads the verified open binding of a regional installation from its control quorum.
-    pub async fn active_hosted_binding(&self, name: &str, installation: Uuid, org: &str) -> Result<Option<ActivationStatus>> {
+    pub async fn active_hosted_binding(&self, name: &str, installation: Uuid, org: &str) -> Result<Option<HostedActiveBinding>> {
         let (head, record) = self.read_record(name).await?;
         let Some((state, bytes)) = record else { return Ok(None); };
-        if !state.hosted.as_ref().and_then(|hosted| hosted.reservation.as_ref())
-            .is_some_and(|reservation| reservation.installation == installation && reservation.org == org)
-        {
-            return Err(conflict());
-        }
+        let install_attempt = state.hosted_reservation(installation, org)?.attempt;
         if state.grants_closed || state.floor.is_none() && state.signed_installation_anchor().is_none() {
             return Ok(None);
         }
         self.control_proof(self.control_stream(name).await?, head, &bytes).await?;
-        Ok(Some(state.status()))
+        Ok(Some(HostedActiveBinding {
+            binding: state.binding,
+            cell: state.destination_cell().ok_or_else(corrupt)?,
+            install_attempt,
+            recovery_operation: state.publication.map(|publication| publication.operation),
+        }))
+    }
+
+    /// Verifies the exact frozen recovery that can reserve storage in this cell.
+    pub async fn hosted_recovery_placement(
+        &self, name: &str, installation: Uuid, org: &str, order: HostedRecoveryOrder,
+    ) -> Result<HostedRecoveryPlacement> {
+        let cell = self.serving_cell.ok_or_else(configuration)?;
+        let (head, record) = self.read_record(name).await?;
+        let (state, bytes) = record.ok_or_else(unavailable)?;
+        let reservation = state.hosted_reservation(installation, org)?.clone();
+        let published = if state.binding == order.predecessor {
+            let Some(recovery) = state.recovery else { return Err(unavailable()); };
+            if recovery.intent.operation != order || recovery.intent.destination_cell != Some(cell) {
+                return Err(conflict());
+            }
+            if !state.grants_closed || state.retirement.is_some() {
+                return Err(unavailable());
+            }
+            None
+        } else {
+            let publication = state.publication.as_ref().ok_or_else(conflict)?;
+            if publication.operation != order.operation_id || publication.predecessor != order.predecessor
+                || publication.destination_cell != Some(cell) || state.grants_closed
+            {
+                return Err(conflict());
+            }
+            Some(state.binding)
+        };
+        self.control_proof(self.control_stream(name).await?, head, &bytes).await?;
+        Ok(HostedRecoveryPlacement { reservation, published })
     }
 
     pub(super) fn require_independent_application(&self, application: &JournalTrustAnchor) -> Result<()> {

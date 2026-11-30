@@ -24,7 +24,8 @@ mod clock;
 mod control;
 mod history;
 mod installation;
-pub use installation::HostedReservation;
+pub use installation::{HostedActiveBinding, HostedRecoveryPlacement, HostedReservation};
+pub use recovery::Operation as HostedRecoveryOrder;
 pub(super) mod destination;
 pub(crate) mod operator;
 #[cfg(test)]

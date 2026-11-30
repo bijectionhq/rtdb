@@ -42,6 +42,7 @@ use crate::{
     application::{Admission, CellApplication, NativeDisposal, RegionalAdmission}, deployment::CellStorage,
 };
 use rtdb_server::config::NodeConfiguration;
+use rtdb_server::multi::activation::{Binding, HostedRecoveryOrder};
 
 const FRAME_BYTES: u64 = 2048;
 const DEADLINE: Duration = Duration::from_secs(15);
@@ -61,6 +62,7 @@ struct Request {
     attempt: Option<NonZeroU64>,
     activation_authority: Option<Uuid>,
     control_connection_sha256: Option<String>,
+    recovery: Option<HostedRecoveryOrder>,
 }
 
 #[derive(Deserialize)]
@@ -69,6 +71,7 @@ enum Operation {
     Install,
     AdmitInstall,
     ActiveBinding,
+    PrepareRecovery,
     ScheduleDisposal,
     InspectDisposal,
     ScheduleRecoveryDisposal,
@@ -91,6 +94,17 @@ enum Reply {
         active_incarnation: Uuid,
         cell: Uuid,
         revision: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        recovery_operation: Option<Uuid>,
+    },
+    RecoveryPrepared {
+        name: String,
+        authority: Uuid,
+        org: String,
+        incarnation: u64,
+        cell: Uuid,
+        recovery_operation: Uuid,
+        predecessor: Binding,
     },
     Inactive {
         name: String,
@@ -210,7 +224,7 @@ impl Installer {
 
     async fn dispatch(&self, directory: &dyn Directory, request: Request) -> Result<Reply> {
         let token = match request.operation {
-            Operation::Install | Operation::AdmitInstall | Operation::ActiveBinding => Some(&self.install),
+            Operation::Install | Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery => Some(&self.install),
             Operation::ScheduleDisposal | Operation::InspectDisposal
             | Operation::ScheduleRecoveryDisposal | Operation::ConfirmRecoveryArchive => self.disposal.as_ref(),
         };
@@ -219,11 +233,12 @@ impl Installer {
         }
         if request.incarnation == 0 || request.authority.is_nil()
             || request.observation.is_some() != matches!(request.operation, Operation::ConfirmRecoveryArchive)
+            || request.recovery.is_some() != matches!(request.operation, Operation::PrepareRecovery)
         {
             return Ok(Reply::Refused);
         }
         if request.incarnation != 1 { return Ok(Reply::Refused); }
-        let regional = matches!(request.operation, Operation::AdmitInstall | Operation::ActiveBinding);
+        let regional = matches!(request.operation, Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery);
         if regional {
             if self.install_capacity.is_none() || request.org.as_deref() != Some(self.org.as_str()) {
                 return Ok(Reply::Refused);
@@ -266,9 +281,23 @@ impl Installer {
                     Some(active) => Reply::ActiveBinding {
                         name: request.name, authority: request.authority, org: self.org.clone(),
                         active_incarnation: active.binding.incarnation, revision: active.binding.revision,
-                        cell: active.destination_cell.ok_or_else(|| invalid("The active hosted binding has no cell"))?,
+                        cell: active.cell, recovery_operation: active.recovery_operation,
                     },
                     None => Reply::Inactive { name: request.name, authority: request.authority, org: self.org.clone() },
+                })
+            }
+            Operation::PrepareRecovery => {
+                let (Some(cell), Some(order), Some(capacity)) = (request.cell, request.recovery, self.install_capacity)
+                else { return Ok(Reply::Refused); };
+                if request.attempt.is_some() || order.operation_id.is_nil()
+                    || order.predecessor.incarnation.is_nil() || order.predecessor.revision == 0
+                {
+                    return Ok(Reply::Refused);
+                }
+                self.application.prepare_recovery(directory, &request.name, &self.org, request.authority, order, capacity).await?;
+                Ok(Reply::RecoveryPrepared {
+                    name: request.name, authority: request.authority, org: self.org.clone(), incarnation: request.incarnation,
+                    cell, recovery_operation: order.operation_id, predecessor: order.predecessor,
                 })
             }
             Operation::ScheduleDisposal => {

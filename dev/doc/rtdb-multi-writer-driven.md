@@ -188,7 +188,13 @@ Compute `control_connection_sha256` as lower-case hexadecimal SHA-256 over the b
   Retry the same tuple after `deferred` or a lost response.
 - `active_binding` reads by the stable installation identity.
   An `active_binding` response echoes `name`, `org`, and `authority` and reports the verified `active_incarnation`, `cell`, and `revision`.
+  A recovered incarnation also reports the signed `recovery_operation` UUID.
   `inactive` reports a reachable authority with no commissioned open binding.
+- `prepare_recovery` requires the target `cell` and a `recovery` object containing `operation_id` and the `predecessor` binding (`incarnation` UUID and `revision`).
+  The gateway verifies that the signed record has frozen the exact operation and selected this cell before it admits a destination Directory row.
+  `recovery_prepared` echoes `name`, `org`, `authority`, `incarnation`, `cell`, `recovery_operation`, and `predecessor`.
+  While recovery is pending, the charged destination stands in `Restoring` and cannot claim a writer.
+  After the signed publication selects the same operation, the reaper or an exact `prepare_recovery` retry opens the row for placement.
 
 A regional gateway takes initial installations through `admit_install`.
 Only a returned `admission_closed` permits the controller to advance an unpublished reservation to another cell.

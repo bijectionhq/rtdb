@@ -1,12 +1,11 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_db::RETAINED_RECORD_CHARGE_UPPER_BOUND;
-use rtdb_directory::{ApplicationCheckpointProbe, DeploymentRecord, Directory, MemberRecord, StorageNamespaces, now_ms};
-#[cfg(unix)]
-use rtdb_directory::Lifecycle;
+use rtdb_directory::{ApplicationCheckpointProbe, DeploymentRecord, Directory, Lifecycle, MemberRecord, StorageNamespaces, now_ms};
 use rtdb_node::{JOURNAL_CHECKPOINT_RECORDS, MultiServing};
 #[cfg(unix)]
-use rtdb_server::multi::{HostedRecovery, activation::Binding};
+use rtdb_server::multi::HostedRecovery;
+use rtdb_server::multi::activation::Binding;
 use rtdb_stream_journal::Lsn;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
@@ -70,12 +69,20 @@ impl CellApplication {
     ) -> Result<()> {
         recovery.advance_batch(
             &self.authority, after,
-            |name| async move {
-                Ok(directory.deployment_by_name(&name).await?.is_some_and(|record| {
+            |name, order| async move {
+                let Some(record) = directory.deployment_by_name(&name).await?.filter(|record| {
                     record.storage_namespaces == Some(namespaces)
                         && record.ensemble.is_empty() && record.linearizable_reads
-                        && matches!(record.lifecycle, Lifecycle::Live | Lifecycle::Quarantined)
-                }))
+                }) else { return Ok(false); };
+                match record.lifecycle {
+                    Lifecycle::Live | Lifecycle::Quarantined => Ok(true),
+                    Lifecycle::Restoring if record.holder.is_none() && record.install_attempt.is_some() => {
+                        let installation = record.id.parse().map_err(|_| super::install_conflict())?;
+                        let selection = self.authority.hosted_recovery_placement(&name, installation, &record.org, order).await?;
+                        Ok(selection.published.is_none() && record.install_attempt == Some(selection.reservation.attempt))
+                    }
+                    _ => Ok(false),
+                }
             },
             |name, binding| async move {
                 self.rearm_application_checkpoint(directory, namespaces, &name, binding).await
@@ -105,7 +112,6 @@ impl CellApplication {
         self.authority.release_published_recovery_hold(name, driver).await
     }
 
-    #[cfg(unix)]
     pub(super) async fn rearm_application_checkpoint(
         &self, directory: &dyn Directory, namespaces: StorageNamespaces, name: &str, binding: Binding,
     ) -> Result<()> {
@@ -118,7 +124,20 @@ impl CellApplication {
             let Some(mut record) = directory.deployment_by_name(name).await?.filter(|record| {
                 record.storage_namespaces == Some(namespaces) && record.ensemble.is_empty() && record.linearizable_reads
             }) else { return Err(pending()); };
-            if !record.rearm_application_checkpoint(binding.revision) { return Ok(()); }
+            let rearmed = record.rearm_application_checkpoint(binding.revision);
+            if record.lifecycle == Lifecycle::Restoring {
+                let installation = record.id.parse().map_err(|_| pending())?;
+                let Some(active) = self.authority.active_hosted_binding(name, installation, &record.org).await? else { return Err(pending()); };
+                if active.binding != binding || active.recovery_operation.is_none()
+                    || record.install_attempt != Some(active.install_attempt) || record.holder.is_some()
+                    || self.serving_application(name).await?.is_none_or(|selected| selected.binding != binding)
+                {
+                    return Err(pending());
+                }
+                record.lifecycle = Lifecycle::Live;
+            } else if !rearmed {
+                return Ok(());
+            }
             let expected = record.version;
             if directory.replace_deployment(record, expected).await.into_applied()?.is_some() { return Ok(()); }
         }

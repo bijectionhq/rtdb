@@ -12,7 +12,7 @@ use rtdb_node::{Clock, MultiServing, SystemClock};
 use rtdb_server::{
     config::{JournalFile, NodeConfiguration},
     multi::{
-        activation::{ActivationAuthority, ActivationStatus, Binding, HostedPreparation, HostedReservation, ServingApplication},
+        activation::{ActivationAuthority, Binding, HostedActiveBinding, HostedPreparation, HostedRecoveryOrder, HostedReservation, ServingApplication},
         root_stream::connect_journal,
     },
 };
@@ -116,7 +116,7 @@ impl CellApplication {
         self.authority.require_hosted_authority(authority, connection, cell)
     }
 
-    pub(crate) async fn active_binding(&self, name: &str, deployment: Uuid, org: &str) -> Result<Option<ActivationStatus>> {
+    pub(crate) async fn active_binding(&self, name: &str, deployment: Uuid, org: &str) -> Result<Option<HostedActiveBinding>> {
         self.authority.active_hosted_binding(name, deployment, org).await
     }
 
@@ -128,15 +128,10 @@ impl CellApplication {
         request.storage_namespaces = Some(self.storage_namespaces().await?);
         request.install_attempt = regional.map(|regional| regional.attempt);
         let confirm = |record: DeploymentRecord| {
-            if record.id == request.id && record.org == request.org && record.lineage == request.lineage
-                && record.parent.is_none() && record.incarnation == request.incarnation
-                && record.install_attempt == request.install_attempt
-                && record.ensemble.is_empty() && record.storage_namespaces == request.storage_namespaces
-                && record.linearizable_reads && matches!(record.lifecycle, Lifecycle::Live | Lifecycle::Quarantined)
-            {
+            if same_installation(&request, &record) && matches!(record.lifecycle, Lifecycle::Live | Lifecycle::Quarantined) {
                 Ok(())
             } else {
-                Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/install-conflict", "The application name belongs to another installation"))
+                Err(install_conflict())
             }
         };
         if let Some(record) = directory.deployment_by_name(name).await? {
@@ -187,6 +182,39 @@ impl CellApplication {
         commissioned.map(|()| Admission::Installed)
     }
 
+    pub(crate) async fn prepare_recovery(
+        &self, directory: &dyn Directory, name: &str, org: &str, installation: Uuid, order: HostedRecoveryOrder, capacity: u64,
+    ) -> Result<()> {
+        let selection = self.authority.hosted_recovery_placement(name, installation, org, order).await?;
+        let observed = directory.deployment_by_name(name).await?;
+        if selection.published.is_some() && observed.is_none() {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/recovery-placement",
+                "The published recovery's destination placement is unavailable"));
+        }
+        let namespaces = self.storage_namespaces().await?;
+        let mut request = crate::admin::installation_record(installation, name, org)?;
+        request.install_attempt = Some(selection.reservation.attempt);
+        request.storage_namespaces = Some(namespaces);
+        request.lifecycle = Lifecycle::Restoring;
+        let existing = match observed {
+            Some(existing) => existing,
+            None => match directory.admit_deployment(request.clone(), capacity).await {
+                Ok(record) => record,
+                Err(error) => directory.deployment_by_name(name).await?.ok_or(error)?,
+            },
+        };
+        if !same_installation(&request, &existing) || !matches!(existing.lifecycle, Lifecycle::Live | Lifecycle::Quarantined | Lifecycle::Restoring)
+            || existing.lifecycle == Lifecycle::Restoring && existing.holder.is_some()
+        {
+            return Err(install_conflict());
+        }
+        let confirmed = self.authority.hosted_recovery_placement(name, installation, org, order).await?;
+        if let Some(binding) = confirmed.published {
+            self.rearm_application_checkpoint(directory, namespaces, name, binding).await?;
+        }
+        Ok(())
+    }
+
     pub(crate) async fn open(&self, placement: &DeploymentRecord, memory: Arc<MemoryBudget>) -> Result<ApplicationResidence> {
         let name = &placement.name;
         let selected = self.serving_application(name).await?.ok_or_else(not_held)?;
@@ -231,6 +259,17 @@ impl CellApplication {
             .with_row_custody()?
             .with_activation_scope(scope)?)
     }
+}
+
+fn same_installation(request: &DeploymentRecord, observed: &DeploymentRecord) -> bool {
+    observed.id == request.id && observed.name == request.name && observed.org == request.org
+        && observed.lineage == request.lineage && observed.parent.is_none() && observed.incarnation == request.incarnation
+        && observed.install_attempt == request.install_attempt && observed.ensemble.is_empty()
+        && observed.storage_namespaces == request.storage_namespaces && observed.linearizable_reads
+}
+
+fn install_conflict() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/install-conflict", "The application name belongs to another installation")
 }
 
 fn namespaces(objects: Uuid, vault: Uuid) -> StorageNamespaces {

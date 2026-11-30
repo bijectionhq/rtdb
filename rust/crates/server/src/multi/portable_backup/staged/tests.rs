@@ -624,20 +624,25 @@ async fn stage_round_trip(source_state: SourceState) {
         ).await.unwrap();
         let mut after = 0;
         let unrelated = ActivationAuthority::connect_reader(&control_binding, Uuid::new_v4()).await.unwrap();
-        let error = reaper.advance_batch(&unrelated, &mut after, |_| async { Ok(true) }, |_, _| async { Ok(()) }).await.unwrap_err();
+        let error = reaper.advance_batch(&unrelated, &mut after, |_, _| async { Ok(true) }, |_, _| async { Ok(()) }).await.unwrap_err();
         assert_eq!(error.code, "rtdb/activation-broker-configuration");
         let operator = ActivationAuthority::hosted_operator_fixture(&control_binding, identity, destination_cell).await.unwrap();
         let route = crate::multi::activation::recovery_work::RecoveryRoute { source: source_cell, destination: destination_cell };
         assert_eq!(reaper.advance_batch(
-            &operator, &mut after, |_| async { Ok(true) }, |_, _| async { panic!("publication has not yet been observed") },
+            &operator, &mut after, |name, order| async move {
+                assert_eq!(name, DATABASE);
+                assert_eq!(order.predecessor, predecessor);
+                assert_eq!(order.operation_id, operation);
+                Ok(true)
+            }, |_, _| async { panic!("publication has not yet been observed") },
         ).await.unwrap(), 1);
         assert_eq!(reaper.advance_batch(
-            &operator, &mut after, |_| async { Ok(true) },
+            &operator, &mut after, |_, _| async { Ok(true) },
             |_, _| async { Err(Anomaly::incorrect("test/checkpoint-rearm", "Injected checkpoint rearm failure")) },
         ).await.unwrap(), 0);
         assert_eq!(authority.hosted_recovery_work(route, 0).await.unwrap().len(), 1);
         assert_eq!(reaper.advance_batch(
-            &operator, &mut after, |_| async { Ok(true) },
+            &operator, &mut after, |_, _| async { Ok(true) },
             |name, binding| async move {
                 assert_eq!(name, DATABASE);
                 assert_eq!(binding.incarnation, candidate);
