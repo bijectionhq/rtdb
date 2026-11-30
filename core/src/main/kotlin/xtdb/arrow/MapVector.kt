@@ -9,6 +9,7 @@ import org.apache.arrow.vector.types.pojo.Field
 import xtdb.InternalApi
 import xtdb.api.query.IKeyFn
 import xtdb.arrow.VectorType.Listy
+import xtdb.arrow.extensions.IntervalMDMType
 import xtdb.hash.perRowHashes
 import xtdb.util.Hasher
 
@@ -103,7 +104,11 @@ class MapVector(private val listVector: ListVector, private val keysSorted: Bool
             VAR_BINARY_TYPE -> if (keys !is VarBinaryVector) return false
             else -> return false
         }
-        if (!valueType.hasScalarObjectIdentity() && valueType != UTF8_TYPE) return false
+        val checkedTarget = when {
+            valueType is ArrowType.Decimal || valueType is ArrowType.Interval || valueType == IntervalMDMType -> mapValues
+            else -> null
+        }
+        if (!valueType.hasScalarObjectIdentity() && valueType != UTF8_TYPE && checkedTarget == null) return false
         if (keys.type.encoding != Encoding.Plain || values.type.encoding != Encoding.Plain) return false
 
         val start = src.getListStartIndex(idx)
@@ -122,6 +127,7 @@ class MapVector(private val listVector: ListVector, private val keysSorted: Bool
             }
 
             if (valueType == UTF8_TYPE && !values.isNull(i) && !values.getBytes(i).isWellFormedUtf8()) return false
+            if (checkedTarget != null && checkedTarget.scalarObjectTarget(values, i) == null) return false
         }
 
         src.rowCopier(this).copyRow(idx)

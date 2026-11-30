@@ -5,6 +5,7 @@ import org.apache.arrow.memory.RootAllocator
 import org.apache.arrow.vector.ipc.ArrowFileReader
 import org.apache.arrow.vector.ipc.SeekableReadChannel
 import org.apache.arrow.vector.types.Types.MinorType
+import org.apache.arrow.vector.types.IntervalUnit
 import org.apache.arrow.vector.types.pojo.ArrowType
 import org.apache.arrow.vector.types.pojo.Field
 import org.apache.arrow.vector.types.pojo.FieldType
@@ -14,7 +15,10 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import xtdb.time.Interval
 import java.io.ByteArrayOutputStream
+import java.math.BigDecimal
 import java.nio.ByteBuffer
 import java.nio.channels.Channels
 import org.apache.arrow.vector.types.pojo.ArrowType.Struct.INSTANCE as STRUCT_TYPE
@@ -129,6 +133,74 @@ class MapVectorTest {
                 assertEquals(ArrowType.Map(true), dst.arrowType)
                 assertEquals(listOf(1, 1, 2), dst.mapKeys.asList.map { (it as ByteArray).single().toInt() })
                 assertEquals(listOf("first", "second", "third"), dst.mapValues.asList)
+            }
+        }
+    }
+
+    @Test
+    fun `positioned decimal maps copy checked coefficients and preserve duplicate resolution`() {
+        val decimalType = VectorType.scalar(ArrowType.Decimal(5, 2, 32))
+        val mapType = VectorType.maybe(VectorType.mapTypeOf(VectorType.I32, VectorType.maybe(decimalType)))
+        val min = BigDecimal("-999.99")
+        val max = BigDecimal("999.99")
+        val underflow = BigDecimal("-1000.00")
+        val overflow = BigDecimal("1000.00")
+        val first = linkedMapOf(1 to min, 2 to null, 3 to max)
+        Vector.open(allocator, "src", mapType).use { src ->
+            src.writeObject(first)
+            src.writeNull()
+
+            val values = src.mapValues as DecimalVector
+            for ((key, value) in listOf(1 to underflow, 2 to null, 1 to max)) {
+                src.mapKeys.writeInt(key)
+                if (value == null) values.writeNull() else values.setBigDecimal(values.valueCount, value)
+                src.listElements.endStruct()
+            }
+            src.endList()
+
+            for ((key, value) in listOf(1 to max, 2 to underflow, 3 to overflow)) {
+                src.mapKeys.writeInt(key)
+                values.setBigDecimal(values.valueCount, value)
+                src.listElements.endStruct()
+            }
+            src.endList()
+
+            Vector.open(allocator, "dst", mapType).use { dst ->
+                val reader = src.valueReader()
+                assertTrue(reader.next().copyIdentityTo(dst))
+                dst.writeValue(reader.next())
+                assertFalse(reader.next().copyIdentityTo(dst))
+                dst.writeValue(reader)
+                assertEquals(listOf(first, null, linkedMapOf(1 to max, 2 to null)), dst.asList)
+                assertEquals(listOf(1, 2, 3, 1, 2), dst.mapKeys.asList)
+                assertEquals(src.childFields, dst.childFields)
+
+                assertFalse(reader.next().copyIdentityTo(dst))
+                assertEquals(listOf(min, null, max, max, null), dst.mapValues.asList)
+                assertEquals(underflow, assertThrows<InvalidWriteObjectException> { dst.writeValue(reader) }.obj)
+            }
+        }
+    }
+
+    @Test
+    fun `positioned interval maps copy signed components in their declared layout`() {
+        val layouts = listOf(
+            VectorType.INTERVAL_YEAR to Interval(-14, 0, 0),
+            VectorType.scalar(ArrowType.Interval(IntervalUnit.DAY_TIME)) to Interval(0, -2, -3_000_000),
+            VectorType.INTERVAL_MDN to Interval(-1, 2, -3),
+            VectorType.INTERVAL_MDM to Interval(1, -2, -3_000)
+        )
+        for ((valueType, interval) in layouts) {
+            val mapType = VectorType.mapTypeOf(VectorType.UTF8, VectorType.maybe(valueType), keysSorted = true)
+            val row = linkedMapOf("first" to interval, "second" to null)
+            Vector.open(allocator, "src", mapType).use { src ->
+                src.writeObject(row)
+                Vector.open(allocator, "dst", mapType).use { dst ->
+                    assertTrue(src.valueReader().next().copyIdentityTo(dst))
+                    assertEquals(ArrowType.Map(true), dst.arrowType)
+                    assertEquals(src.childFields, dst.childFields)
+                    assertEquals(listOf(row), dst.asList)
+                }
             }
         }
     }

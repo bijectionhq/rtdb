@@ -2496,6 +2496,7 @@ surface QueryAccess {
         -- Arrow map value writes retain the declared key-order flag and keep the last value of a repeated key at its first position.
         -- A positioned map identity write preserves the order of distinct boolean, signed integer or well-formed UTF-8 keys in a matching layout.
         -- Matched binary map layouts retain every key position, including keys with identical bytes.
+        -- A positioned map with a matching plain decimal or interval value layout can copy its entries and keeps the object writer's null, duplicate and invalid-write semantics.
         -- Malformed text keys participate in duplicate resolution after Java UTF-8 replacement.
         -- A positioned decimal identity write retains the original coefficient and scale and applies the destination's declared precision.
         -- The precision bound applies equally to positive and negative coefficients and accepts both endpoints.
