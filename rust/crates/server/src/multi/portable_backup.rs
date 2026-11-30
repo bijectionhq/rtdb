@@ -327,7 +327,6 @@ impl LocalBackupOptions {
         let mut configuration = NodeConfiguration::from_yaml_with_environment("", &|_| None, false)?;
         configuration.apple_sync = apple_sync;
         let journal = DevelopmentStreamJournal::bound(binding);
-        let offline_scope = self.activation_scope.map(|scope| (scope, rtdb_db::NewStream::Immutable));
         let runtime = MultiRuntime::development_with_access(
             &self.data,
             &mut configuration,
@@ -335,7 +334,7 @@ impl LocalBackupOptions {
             Some(incarnation),
             Some(journal),
             None,
-            offline_scope,
+            self.activation_scope,
         ).await?;
         let result = self.transfer(&runtime, backup).await;
         runtime.close().await;

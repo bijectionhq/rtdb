@@ -786,54 +786,24 @@ async fn guarded_client() {
     use rtdb_columnar::MemoryBudget;
     use rtdb_crypt::Generation;
     use rtdb_db::DeploymentRetirement;
+    use rtdb_stream_journal::{JournalTrustAnchor, testing::{self as journal_testing, Cluster, Options}};
     use rtdb_tx::transact::{Outcome, PHYSICAL_ERASURE, ROW_CUSTODY, Transact};
-    use stream_logkeeper::stream::consensus::{CLUSTER_VERSION_CURRENT, testing::LocalCluster};
     use tokio_util::sync::CancellationToken;
 
     let data = tempfile::tempdir().unwrap();
     const PRINCIPAL: &str = "urn:logkeeper:client:activation-test";
-    let mut keepers = LocalCluster::start_authenticated(&[PRINCIPAL])
+    let mut keepers = Cluster::start(Options::new([PRINCIPAL]))
         .await
         .unwrap();
-    let journal_config = keepers.journal_config(64 << 20, 4 << 20);
-    let journal = keepers.journal(PRINCIPAL, &journal_config).unwrap();
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            match journal
-                .client()
-                .finalize_version(CLUSTER_VERSION_CURRENT)
-                .await
-            {
-                Ok(version) => break assert_eq!(version, CLUSTER_VERSION_CURRENT),
-                Err(LegacyJournalError::Unavailable) => {
-                    tokio::time::sleep(Duration::from_millis(50)).await
-                }
-                Err(error) => panic!("Unexpected journal finalization error: {error:?}"),
-            }
-        }
-    })
-    .await
-    .unwrap();
-    let journal_path = data.path().join("journal.json");
-    let journal_config = serde_json::json!({
-        "keepers": journal_config.keepers,
-        "catalog": journal_config.catalog,
-        "catalog_voters": journal_config.catalog_voters,
-        "voters": journal_config.voters,
-        "quota_bytes": journal_config.quota_bytes,
-        "max_record_bytes": journal_config.max_record_bytes,
+    keepers.credentials(PRINCIPAL).unwrap();
+    let root_genesis = journal_testing::genesis(&keepers, 1);
+    let application_journal = super::super::DevelopmentStreamJournal::bound(JournalFile {
+        url: keepers.url(),
+        anchor: JournalTrustAnchor::read(&keepers.anchor_file()).unwrap(),
+        tls_dir: keepers.credentials_dir(PRINCIPAL),
+        root: root_genesis.stream_id(),
+        root_genesis,
     });
-    std::fs::write(&journal_path, serde_json::to_vec(&journal_config).unwrap()).unwrap();
-    let application_journal = super::super::DevelopmentStreamJournal::new(
-        &format!(
-            "{}{}",
-            super::super::CONSENSUS_SCHEME,
-            journal_path.display()
-        ),
-        keepers.credentials(PRINCIPAL).unwrap(),
-    )
-    .unwrap()
-    .with_immutable_streams(true);
     let authority = ActivationAuthority::open_local(&data.path().join("authority"), Uuid::new_v4())
         .await
         .unwrap();

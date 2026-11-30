@@ -373,8 +373,6 @@ async fn open_runtime(
     let io = IoRegion::new();
     let backends = Backends {
         journal: Arc::new(legacy_journal::ContractAsLegacy::bound((*application).clone())),
-        batch: None,
-        authenticated: None,
         streams: Streams::Bound { root, history: application },
         store: Arc::new(rtdb_storage::MemoryStore::default()),
         io,
@@ -382,7 +380,6 @@ async fn open_runtime(
         node: Ipv4Addr::LOCALHOST.into(),
         peers: None,
         checkpoints: config.multi_checkpoints,
-        immutable_streams: false,
         activation: Some(authority),
         #[cfg(all(feature = "s3", feature = "backup-object-holds"))]
         ranked_provider: None,

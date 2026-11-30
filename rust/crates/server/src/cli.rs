@@ -626,29 +626,6 @@ impl MultiDevTls {
     }
 }
 
-#[cfg(feature = "multi")]
-/// P0 shim: removed by P9. A consensus journal of the credentials in `directory`.
-pub(crate) fn development_stream_journal(url: &str, directory: &Path, immutable_streams: bool) -> Result<crate::multi::DevelopmentStreamJournal> {
-    Ok(crate::multi::DevelopmentStreamJournal::new(url, journal_credentials(directory)?)?.with_immutable_streams(immutable_streams))
-}
-
-#[cfg(feature = "multi")]
-pub(crate) fn journal_credentials(directory: &Path) -> Result<rtdb_stream_journal::Credentials> {
-    let credential = |name| {
-        let path = directory.join(name);
-        let file = open_private_multi_input(&path)?;
-        if file.metadata().map_err(invalid)?.len() > 64 * 1024 {
-            return Err(invalid("A Multi development journal credential exceeds 64 KiB"));
-        }
-        Ok(path)
-    };
-    Ok(rtdb_stream_journal::Credentials {
-        certificate: credential("journal-certificate.pem")?,
-        private_key: credential("journal-key.pem")?,
-        ca: credential("journal-ca.pem")?,
-    })
-}
-
 fn open_private_multi_input(path: &Path) -> Result<File> {
     let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("file");
     let io_error = |error| invalid(format!("Read Multi development input {name}: {error}"));

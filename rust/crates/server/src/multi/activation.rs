@@ -318,14 +318,12 @@ impl ActivationAuthority {
     /// The development authority named by the environment: a reader of the
     /// journal binding `RTDB_ACTIVATION_JOURNAL`.
     pub async fn for_development(
-        data_journal: Option<&super::DevelopmentStreamJournal>,
+        data_journal: &JournalFile,
     ) -> Result<Option<Arc<Self>>> {
         let Some((binding, identity, cell)) = environment()? else {
             return Ok(None);
         };
-        if let Some(data_journal) = data_journal {
-            require_independent_journals(&binding, data_journal)?;
-        }
+        require_journal_independence(&binding, data_journal)?;
         let mut authority = Self::connect(&binding, identity, Access::Reader).await?;
         Arc::get_mut(&mut authority)
             .expect("just connected")
@@ -933,18 +931,6 @@ fn require_journal_independence(authority: &JournalFile, database: &JournalFile)
         return Err(configuration());
     }
     Ok(())
-}
-
-fn require_independent_journals(
-    authority: &JournalFile,
-    database: &super::DevelopmentStreamJournal,
-) -> Result<()> {
-    match database.binding() {
-        Some(database) => require_journal_independence(authority, database),
-        // P0 shim: removed by P9. A consensus development journal keeps no
-        // anchor, so it cannot share the authority's writer-driven keepers.
-        None => Ok(()),
-    }
 }
 
 fn environment() -> Result<Option<(JournalFile, Uuid, Option<Uuid>)>> {
