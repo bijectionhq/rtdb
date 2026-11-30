@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bytes::{BufMut, Bytes, BytesMut};
+use bytes::{Buf, BufMut, Bytes, BytesMut};
 use rtdb_directory::{DeploymentRecord, Directory, Lifecycle};
 use rtdb_pgwire::{GATEWAY_ANSWER_DEADLINE_KIND, GATEWAY_KEY_CONFIRM_KIND, GATEWAY_KEY_KIND, GATEWAY_NAMED_PARSE_KIND, GATEWAY_REPLAY_PERMIT_KIND, GATEWAY_SESSION_STATE_TAG, GATEWAY_SETTINGS_KIND, GATEWAY_SETTINGS_PARAMETER, GATEWAY_SQL_PREPARE_KIND, GatewayReplayMode, GatewayReplayPermit};
 use rtdb_storage::sealing::{DeliveryDeadline, DeliveryIo};
@@ -46,7 +46,18 @@ impl Frame {
         bytes.extend_from_slice(&self.body);
         bytes.freeze()
     }
+
+    /// Writes [`Self::encode`]'s bytes.
+    pub async fn write_to(&self, writer: &mut (impl AsyncWrite + Unpin)) -> std::io::Result<()> {
+        if self.body.len() < COPIED_FRAME_BODY_BYTES { return writer.write_all(&self.encode()).await; }
+        let mut header = [self.tag, 0, 0, 0, 0];
+        header[1..].copy_from_slice(&((self.body.len() + 4) as i32).to_be_bytes());
+        writer.write_all_buf(&mut Buf::chain(&header[..], self.body.clone())).await
+    }
 }
+
+/// Below this, one contiguous write beats a second write (or TLS record) for the header.
+const COPIED_FRAME_BODY_BYTES: usize = 8 << 10;
 
 struct BufferedBody {
     bytes: Vec<u8>,
@@ -98,9 +109,9 @@ impl AnswerRelay {
         let pending = self.next.take();
         let send = async {
             if let Some((stamp, _)) = &pending && self.forward_stamp {
-                client.write_all(&stamp.encode()).await?;
+                stamp.write_to(client).await?;
             }
-            client.write_all(&frame.encode()).await?;
+            frame.write_to(client).await?;
             client.flush().await
         };
         if let Some((_, cutoff)) = &pending {
@@ -265,7 +276,7 @@ impl Backend {
 
     async fn dispatch(&mut self, frame: &Frame) -> bool {
         if self.drain_deadline.is_some() { return false; }
-        if self.writer.write_all(&frame.encode()).await.is_ok() { return true; }
+        if frame.write_to(&mut self.writer).await.is_ok() { return true; }
         // The reader may still hold replies that decide whether the command can be retried.
         self.drain_deadline = Some(tokio::time::Instant::now() + RECONNECT_WITHIN);
         let _ = self.writer.shutdown().await;
@@ -558,7 +569,7 @@ impl Session {
                                         client_write.write_all(&Frame { tag: b'S', body: body.freeze() }.encode()).await.map_err(io)?;
                                     }
                                 }
-                                client_write.write_all(&frame.encode()).await.map_err(io)?;
+                                frame.write_to(&mut client_write).await.map_err(io)?;
                                 client_write.flush().await.map_err(io)?;
                                 Ok::<_, Anomaly>(())
                             }).await.map_err(|_| startup_timeout())??;
@@ -910,6 +921,16 @@ mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn written_frames_carry_their_encoded_bytes_whether_or_not_the_body_is_copied() {
+        for length in [0, COPIED_FRAME_BODY_BYTES - 1, COPIED_FRAME_BODY_BYTES, 200_000] {
+            let frame = Frame { tag: b'd', body: (0..length).map(|byte| byte as u8).collect::<Vec<_>>().into() };
+            let mut written = Vec::new();
+            frame.write_to(&mut written).await.unwrap();
+            assert_eq!(written, frame.encode(), "a {length}-byte body");
+        }
+    }
 
     #[tokio::test]
     async fn relay_preserves_the_sender_cutoff_and_consumes_it_on_the_public_socket() {
