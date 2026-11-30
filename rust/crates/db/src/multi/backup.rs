@@ -350,7 +350,13 @@ impl MultiDatabase {
             let cut = transactions.index().head();
             let proof = if let Some(journal) = history {
                 let stream = self.journal_stream();
-                let archive = journal.archive(stream, through_lsn).await.map_err(|error| journal_error(legacy_journal::legacy_error(error)))?;
+                let archive = journal.archive(stream, through_lsn).await.map_err(|error| match error {
+                    rtdb_stream_journal::JournalError::Unavailable => Anomaly::new(
+                        AnomalyCategory::Unavailable, "rtdb/backup-cut-unavailable",
+                        "The exact backup head has no readable certificate",
+                    ),
+                    error => journal_error(legacy_journal::legacy_error(error)),
+                })?;
                 let source = archive.cut();
                 if source.stream() != stream || source.end() != through_lsn || archive.verify(journal.anchor()).is_err() {
                     return Err(invalid_backup());

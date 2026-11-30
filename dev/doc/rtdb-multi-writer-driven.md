@@ -488,6 +488,7 @@ Verification pins the caller's source journal anchor, predecessor stream and inc
 The engine's `RecoveryBackup::select` ranks verified portable and live survivor cuts together and compares Merkle roots for the overlapping authenticated prefixes, including timing where present.
 The hosted activation staging command still uses the consensus catalog format until P9 binds its installed ancestry to writer-driven history.
 The local `multi-backup export --journal FILE` command opens the bound source without claiming its writer epoch.
+It exports the exact observed head once its certificate is readable and reports unavailability when it cannot prove that head.
 The local restore command takes `--source-data DIR --source-journal FILE` and optionally `--archive FILE`, uses the same selector, and restores into a fresh destination.
 
 If neither source satisfies its checks, recovery refuses (`rtdb/recovery-no-verifiable-cut`). It never installs an unverified cut.

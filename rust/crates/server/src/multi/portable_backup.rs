@@ -615,19 +615,37 @@ mod tests {
         let archive = home.path().join("backup");
         let incarnation = Uuid::new_v4();
         let successor_incarnation = Uuid::new_v4();
-        let mut config = NodeConfiguration::from_yaml_with_environment("", &|_| None, false).unwrap();
-        let runtime = MultiRuntime::development_with_access(
-            &source, &mut config, MemoryBudget::new(PortableBackup::MAX_BYTES),
-            Some(incarnation), Some(DevelopmentStreamJournal::bound(binding)), None, None,
-        ).await.unwrap();
-        let driver = runtime.ensure_driver(DEVELOPMENT_DATABASE, incarnation).await.unwrap();
-        let live = BTreeSet::from([runtime.backends.node]);
-        assert!(matches!(driver.tick(&live).await.unwrap(), Role::Writer(_)));
-        drop(driver);
-        runtime.close().await;
-        let stream = retained.lookup(&BindingKey::Incarnation { incarnation }).await.unwrap().unwrap();
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("database-id"), incarnation.as_bytes()).unwrap();
+        fs::write(source.join("journal"), Sha256::digest(binding.url.as_bytes())).unwrap();
+        FileKms::create_directory(&source.join("keys")).unwrap();
+        let keys = Arc::new(FileKms::open(&source.join("keys"), || SystemClock.now().0).unwrap());
+        let stream = retained.bind(BindingKey::Incarnation { incarnation }).await.unwrap();
+        let mut database = MultiDatabase::new(
+            MultiOptions {
+                database: incarnation, stream, node: Ipv4Addr::LOCALHOST.into(),
+                lease_micros: WRITER_LEASE_MICROS, drift_micros: CLOCK_DRIFT_MICROS,
+            },
+            Arc::new(legacy_journal::ContractAsLegacy::bound(history.clone())),
+            Arc::new(LocalStore::open(source.join("objects")).unwrap()),
+            keys,
+            Arc::new(|| SystemClock.now()),
+        ).unwrap();
+        database.create().await.unwrap();
+        let live = BTreeSet::from([IpAddr::V4(Ipv4Addr::LOCALHOST)]);
+        assert!(matches!(database.tick(&live).await.unwrap(), Role::Writer(_)));
+        database.shutdown_writer().await.unwrap();
+        drop(database);
         let head = history.head(stream).await.unwrap();
         assert!(head.0 > 0);
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if history.survivors(stream).await.unwrap().iter().any(|survivor| survivor.cut.end() == head) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }).await.unwrap();
 
         let apple_sync = rtdb_storage::AppleSync::Full;
         let export = format!(
