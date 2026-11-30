@@ -32,6 +32,18 @@ pub(super) fn is_plain(data_type: &DataType) -> bool {
     }
 }
 
+fn contains_run_ends(data_type: &DataType) -> bool {
+    match data_type {
+        DataType::RunEndEncoded(..) => true,
+        DataType::Dictionary(_, values) => contains_run_ends(values),
+        DataType::List(child) | DataType::LargeList(child) | DataType::FixedSizeList(child, _) | DataType::Map(child, _)
+        | DataType::ListView(child) | DataType::LargeListView(child) => contains_run_ends(child.data_type()),
+        DataType::Struct(fields) => fields.iter().any(|field| contains_run_ends(field.data_type())),
+        DataType::Union(fields, _) => fields.iter().any(|(_, field)| contains_run_ends(field.data_type())),
+        _ => false,
+    }
+}
+
 pub(super) fn plain_schema(schema: &Schema) -> Schema {
     let fields = schema.fields().iter().map(|field| plain_field(field, true)).collect::<Vec<_>>();
     Schema::new_with_metadata(fields, schema.metadata().clone())
@@ -154,7 +166,7 @@ fn plain_array(array: &ArrayRef) -> Result<ArrayRef> {
             check_byte_offsets(views.iter().flatten().map(<[u8]>::len))?;
             Arc::new(views.iter().collect::<BinaryArray>()) as ArrayRef
         }
-        DataType::RunEndEncoded(..) => take_run_values(array, (0..array.len()).map(Some), take_plain_values)?,
+        DataType::RunEndEncoded(..) => take_run_values(array, (0..array.len()).map(Some), take_expanding_values)?,
         DataType::ListView(child) => return list_from_view(array.as_list_view::<i32>(), child),
         DataType::LargeListView(child) => return list_from_view(array.as_list_view::<i64>(), child),
         DataType::Struct(_) if array.null_count() > 0 => return plain_nested_children(array, Some(1)),
@@ -278,6 +290,7 @@ fn take_dictionary_values(values: &ArrayRef, keys: &dyn Array) -> Result<ArrayRe
             other => Err(invalid(format!("Unsupported dictionary key type {other}")))
         );
     }
+    let mut widened = None;
     if let DataType::Union(fields, mode) = values.data_type() {
         let output = dictionary_union_fields(fields);
         if keys.null_count() > 0 && nullable_union_leg(&output).is_none() {
@@ -292,37 +305,102 @@ fn take_dictionary_values(values: &ArrayRef, keys: &dyn Array) -> Result<ArrayRe
                     new_null_array(&DataType::Null, if *mode == UnionMode::Sparse { values.len() } else { 0 })
                 }
             }).collect();
-            let values = Arc::new(UnionArray::try_new(output, values.type_ids().clone(), values.offsets().cloned(), children)
-                .map_err(invalid)?) as ArrayRef;
-            return take_plain_values(&values, keys);
+            widened = Some(Arc::new(UnionArray::try_new(output, values.type_ids().clone(), values.offsets().cloned(), children)
+                .map_err(invalid)?) as ArrayRef);
         }
     }
-    take_plain_values(values, keys)
+    let values = widened.as_ref().unwrap_or(values);
+    take_expanding_values(values, keys)
+}
+
+fn take_expanding_values(values: &ArrayRef, keys: &dyn Array) -> Result<ArrayRef> {
+    if !contains_run_ends(values.data_type()) { return take_plain_values(values, keys); }
+    let mut null_tags = Vec::new();
+    if keys.null_count() > 0 { union_null_tags(values.data_type(), &mut null_tags)?; }
+    arrow_array::downcast_integer_array!(keys => {
+        take_reached_values(values, keys.iter().map(|key| key.map(|key| key.as_usize() as u64)), &null_tags)
+    }, other => Err(invalid(format!("Unsupported dictionary key type {other}"))))
+}
+
+/// The union tags an absent key reaches, outermost first, chosen from the declared layout rather than its plain form.
+fn union_null_tags(data_type: &DataType, tags: &mut Vec<i8>) -> Result<()> {
+    match data_type {
+        DataType::Dictionary(_, values) => match run_values_type(values) {
+            DataType::Union(fields, mode) => {
+                let fields = dictionary_union_fields(fields);
+                if nullable_union_leg(&fields).is_none() {
+                    return Err(invalid("Arrow dictionary union has no nullable child or free type ID for an absent key"));
+                }
+                union_null_tags(&DataType::Union(fields, *mode), tags)
+            }
+            values => union_null_tags(values, tags),
+        },
+        DataType::RunEndEncoded(_, values) => union_null_tags(values.data_type(), tags),
+        DataType::Union(fields, _) => match nullable_union_leg(fields) {
+            Some((id, field)) => {
+                tags.push(id);
+                union_null_tags(field.data_type(), tags)
+            }
+            None => Ok(()),
+        },
+        _ => Ok(()),
+    }
+}
+
+fn run_values_type(data_type: &DataType) -> &DataType {
+    match data_type {
+        DataType::RunEndEncoded(_, values) => run_values_type(values.data_type()),
+        other => other,
+    }
+}
+
+fn take_reached_values(values: &ArrayRef, rows: impl Iterator<Item = Option<u64>>, null_tags: &[i8]) -> Result<ArrayRef> {
+    let mut reached = Vec::new();
+    let mut compact_offsets = HashMap::new();
+    let keys: UInt64Array = rows.map(|row| row.map(|row| *compact_offsets.entry(row).or_insert_with(|| {
+        let index = reached.len() as u64;
+        reached.push(row);
+        index
+    }))).collect();
+    let plain = plain_selected_rows(values, &reached)?;
+    if keys.null_count() == 0 {
+        let cells = keys.values().iter().map(|&row| (0, row as usize)).collect::<Vec<_>>();
+        return copy_selected_cells(&[plain.as_ref()], &cells);
+    }
+    if matches!(plain.data_type(), DataType::Union(..)) {
+        return take_with_padding(&plain, &keys, false, null_tags);
+    }
+    let cells = keys.iter().map(|row| row.map(|row| (0, row as usize))).collect::<Vec<_>>();
+    copy_nullable_cells(&[plain.as_ref()], &cells)
 }
 
 fn take_plain_values(values: &ArrayRef, keys: &dyn Array) -> Result<ArrayRef> {
-    take_with_padding(values, keys, false)
+    take_with_padding(values, keys, false, &[])
 }
 
-fn take_with_padding(values: &ArrayRef, keys: &dyn Array, inactive: bool) -> Result<ArrayRef> {
+fn take_with_padding(values: &ArrayRef, keys: &dyn Array, inactive: bool, null_tags: &[i8]) -> Result<ArrayRef> {
     if keys.null_count() > 0
         && let DataType::Union(legs, mode) = values.data_type()
     {
-        let nullable_leg = nullable_union_leg(legs);
-        let (null_tag, null_leg) = match nullable_leg {
+        let nullable_leg = null_tags.first().and_then(|&tag| legs.find_by_type_id(tag))
+            .or_else(|| nullable_union_leg(legs));
+        let nested_null_tags = null_tags.get(1..).unwrap_or_default();
+        let (null_tag, _) = match nullable_leg {
             Some(leg) => leg,
             None if inactive => legs.iter().next().ok_or_else(|| invalid("An inactive Arrow union row needs a declared child"))?,
             None => return take(values.as_ref(), keys, None).map_err(invalid),
         };
         return arrow_array::downcast_integer_array!(keys => match mode {
-            UnionMode::Dense if nullable_leg.is_none() || null_leg.data_type() == &DataType::Null => {
+            UnionMode::Dense if nullable_leg.is_none() => {
                 let cells = keys.iter().map(|key| key.map(|row| (0, row.as_usize()))).collect::<Vec<_>>();
                 copy_nullable_cells(&[values.as_ref()], &cells)
             }
             UnionMode::Dense => {
                 let children = legs.iter().map(|(tag, leg)| {
-                    if tag == null_tag { new_null_array(leg.data_type(), 1) } else { new_empty_array(leg.data_type()) }
-                }).collect();
+                    if tag != null_tag { return Ok(new_empty_array(leg.data_type())); }
+                    if nested_null_tags.is_empty() { return Ok(new_null_array(leg.data_type(), 1)); }
+                    take_with_padding(values.as_union().child(tag), &UInt64Array::new_null(1), false, nested_null_tags)
+                }).collect::<Result<Vec<_>>>()?;
                 let missing = UnionArray::try_new(legs.clone(), vec![null_tag].into(), Some(vec![0].into()), children)
                     .map_err(invalid)?;
                 let cells = keys.iter().map(|key| key.map_or((1, 0), |row| (0, row.as_usize()))).collect::<Vec<_>>();
@@ -331,7 +409,10 @@ fn take_with_padding(values: &ArrayRef, keys: &dyn Array, inactive: bool) -> Res
             UnionMode::Sparse => {
                 let values = values.as_union();
                 let tags = keys.iter().map(|key| key.map_or(null_tag, |row| values.type_id(row.as_usize()))).collect();
-                let children = legs.iter().map(|(tag, _)| take_with_padding(values.child(tag), keys, inactive || tag != null_tag))
+                let children = legs.iter().map(|(tag, _)| {
+                    let nested = if tag == null_tag { nested_null_tags } else { &[] };
+                    take_with_padding(values.child(tag), keys, inactive || tag != null_tag, nested)
+                })
                     .collect::<Result<Vec<_>>>()?;
                 UnionArray::try_new(legs.clone(), tags, None, children).map(|array| Arc::new(array) as ArrayRef).map_err(invalid)
             }
@@ -381,10 +462,12 @@ fn list_from_view<O: OffsetSizeTrait>(array: &GenericListViewArray<O>, child: &F
     });
     let values = array.values();
     let selected = if matches!(values.data_type(), DataType::RunEndEncoded(..)) {
-        take_run_values(values, rows.map(Some), take_plain_values)?
-    } else {
+        take_run_values(values, rows.map(Some), take_expanding_values)?
+    } else if !contains_run_ends(values.data_type()) {
         let indices = UInt64Array::from_iter_values(rows.map(|row| row as u64));
         take(values.as_ref(), &indices, None).map_err(invalid)?
+    } else {
+        take_reached_values(values, rows.map(|row| Some(row as u64)), &[])?
     };
     let list = ListArray::try_new(plain_child(child), OffsetBuffer::new(offsets.into()), plain_array(&selected)?, array.nulls().cloned())
         .map_err(invalid)?;

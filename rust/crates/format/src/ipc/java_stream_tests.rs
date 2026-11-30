@@ -847,22 +847,25 @@ fn plain_stream_refuses_missing_dictionary_keys_when_no_union_tag_can_represent_
 
 #[test]
 fn plain_stream_skips_a_nested_dictionary_without_a_null_representation() {
-    use arrow_array::{DictionaryArray, Int8Array, Int64Array, NullArray, UnionArray, cast::AsArray, types::{Int8Type, Int64Type}};
+    use arrow_array::{DictionaryArray, Int8Array, Int16Array, Int64Array, NullArray, RunArray, UnionArray,
+        cast::AsArray, types::{Int8Type, Int16Type, Int64Type}};
 
     for nested_nullable_null in [false, true] {
         let ids = 0..=i8::MAX;
         let nested_fields = UnionFields::try_new(ids.clone(), ids.clone().map(|id| {
-            Field::new(id.to_string(), DataType::Null, nested_nullable_null && id == 0)
+            Field::new(id.to_string(), DataType::Null, nested_nullable_null && id == 5)
         })).unwrap();
         let nested_children = ids.map(|id| Arc::new(NullArray::new(usize::from(id == i8::MAX))) as ArrayRef).collect();
         let nested_values = Arc::new(UnionArray::try_new(nested_fields, vec![i8::MAX].into(), Some(vec![0].into()), nested_children).unwrap());
         let nested = Arc::new(DictionaryArray::<Int8Type>::try_new(Int8Array::from(vec![0]), nested_values).unwrap());
-        let fields = UnionFields::try_new([9, 10], [
+        let inactive = RunArray::<Int16Type>::try_new(&Int16Array::from(vec![1]), &Int64Array::from(vec![7])).unwrap();
+        let fields = UnionFields::try_new([9, 10, 11], [
             Field::new("nested", nested.data_type().clone(), false),
             Field::new("number", DataType::Int64, false),
+            Field::new("inactive", inactive.data_type().clone(), false),
         ]).unwrap();
         let values = Arc::new(UnionArray::try_new(fields, vec![9, 10].into(), Some(vec![0, 0].into()), vec![
-            nested, Arc::new(Int64Array::from(vec![42])),
+            nested, Arc::new(Int64Array::from(vec![42])), Arc::new(inactive),
         ]).unwrap()) as ArrayRef;
         let schema = Arc::new(Schema::new(vec![Field::new("value", DataType::Dictionary(
             Box::new(DataType::Int8), Box::new(values.data_type().clone()),
@@ -885,7 +888,7 @@ fn plain_stream_skips_a_nested_dictionary_without_a_null_representation() {
         let absent = decoded[1].column(0).as_union();
         if nested_nullable_null {
             assert_eq!(absent.type_ids().as_ref(), &[9, 10]);
-            assert_eq!(absent.value(0).as_union().type_id(0), 0);
+            assert_eq!(absent.value(0).as_union().type_id(0), 5);
         } else {
             assert_eq!(absent.type_ids().as_ref(), &[10, 10]);
             assert!(absent.value(0).is_null(0));
@@ -957,6 +960,141 @@ fn plain_stream_flattens_dictionaries_only_in_reached_nested_rows() {
         assert_eq!(values.as_union().type_ids().as_ref(), &[127, 13]);
     }
     assert_eq!(map.keys().as_primitive::<Int32Type>().values().as_ref(), &[10, 20]);
+}
+
+#[test]
+fn plain_stream_compacts_nested_run_end_values_before_repeating_dictionary_keys() {
+    use arrow_array::{DictionaryArray, Int8Array, Int16Array, Int64Array, NullArray, RunArray, StructArray, UnionArray,
+        cast::AsArray, types::{Int8Type, Int16Type, Int64Type}};
+
+    let run = Arc::new(RunArray::<Int16Type>::try_new(&Int16Array::from(vec![1]), &Int64Array::from(vec![42])).unwrap()) as ArrayRef;
+    let run_field = Field::new("run", run.data_type().clone(), false);
+    let fields = UnionFields::try_new([7, 5], [run_field.clone(), Field::new("null", DataType::Null, true)]).unwrap();
+    let sparse_active = UnionArray::try_new(fields.clone(), vec![7].into(), None,
+        vec![Arc::clone(&run), Arc::new(NullArray::new(1))]).unwrap();
+    let sparse_inactive = UnionArray::try_new(fields.clone(), vec![5].into(), None,
+        vec![Arc::clone(&run), Arc::new(NullArray::new(1))]).unwrap();
+    let dense = UnionArray::try_new(fields, vec![7].into(), Some(vec![0].into()),
+        vec![Arc::clone(&run), Arc::new(NullArray::new(0))]).unwrap();
+    let structure = StructArray::try_new(vec![run_field].into(), vec![run], None).unwrap();
+    let count = i16::MAX as usize + 1;
+    let mut keys = vec![Some(0); count];
+    keys[count - 1] = None;
+    let keys = Int8Array::from(keys);
+    let values: [(&str, ArrayRef); 4] = [
+        ("dense", Arc::new(dense)), ("sparse", Arc::new(sparse_active)),
+        ("inactive", Arc::new(sparse_inactive)), ("structure", Arc::new(structure)),
+    ];
+    let page = RecordBatch::try_from_iter(values.map(|(name, values)| {
+        let array = DictionaryArray::<Int8Type>::try_new(keys.clone(), values).unwrap();
+        array.to_data().validate_full().unwrap();
+        (name, Arc::new(array) as ArrayRef)
+    })).unwrap();
+    let bytes = write_stream_to(page.schema_ref(), [&page], Vec::new()).unwrap();
+    let (_, decoded) = crate::ipc::read_stream(bytes.into()).unwrap();
+    let batch = &decoded[0];
+    assert_eq!(batch.num_rows(), count);
+    for column in &batch.columns()[..2] {
+        let union = column.as_union();
+        assert!(union.type_ids()[..count - 1].iter().all(|&tag| tag == 7));
+        assert_eq!(union.type_id(count - 1), 5);
+        for row in [0, count - 2] { assert_eq!(union.value(row).as_primitive::<Int64Type>().value(0), 42); }
+    }
+    assert!(batch.column(2).as_union().type_ids().iter().all(|&tag| tag == 5));
+    let structure = batch.column(3).as_struct();
+    assert_eq!(structure.null_count(), 1);
+    assert!(structure.is_null(count - 1));
+    assert!(structure.column(0).as_primitive::<Int64Type>().values()[..count - 1].iter().all(|&value| value == 42));
+}
+
+#[test]
+fn plain_stream_compacts_nested_run_end_values_before_repeating_list_views() {
+    use arrow_array::{Int16Array, Int64Array, ListViewArray, RunArray, StructArray,
+        cast::AsArray, types::{Int16Type, Int64Type}};
+
+    let run = Arc::new(RunArray::<Int16Type>::try_new(&Int16Array::from(vec![1, 2]), &Int64Array::from(vec![42, 19])).unwrap()) as ArrayRef;
+    let values = StructArray::try_new(vec![Field::new("run", run.data_type().clone(), false)].into(), vec![run], None).unwrap();
+    let count = (i16::MAX as usize + 1) / 2;
+    let view = ListViewArray::try_new(Arc::new(Field::new("item", values.data_type().clone(), false)),
+        vec![0; count].into(), vec![2; count].into(), Arc::new(values), None).unwrap();
+    view.to_data().validate_full().unwrap();
+    let page = RecordBatch::try_from_iter([("view", Arc::new(view) as ArrayRef)]).unwrap();
+    let bytes = write_stream_to(page.schema_ref(), [&page], Vec::new()).unwrap();
+    let (_, decoded) = crate::ipc::read_stream(bytes.into()).unwrap();
+    let list = decoded[0].column(0).as_list::<i32>();
+    assert_eq!(list.len(), count);
+    assert!(list.value_offsets().windows(2).all(|pair| pair[1] - pair[0] == 2));
+    let output = list.values().as_struct().column(0).as_primitive::<Int64Type>();
+    assert_eq!(output.len(), count * 2);
+    assert!(output.values().chunks_exact(2).all(|pair| pair == [42, 19]));
+}
+
+#[test]
+fn plain_stream_compacts_nested_run_end_values_before_expanding_outer_runs() {
+    use arrow_array::{Int16Array, Int32Array, Int64Array, RunArray, StructArray,
+        cast::AsArray, types::{Int16Type, Int32Type, Int64Type}};
+
+    let run = Arc::new(RunArray::<Int16Type>::try_new(&Int16Array::from(vec![1]), &Int64Array::from(vec![42])).unwrap()) as ArrayRef;
+    let values = StructArray::try_new(vec![Field::new("run", run.data_type().clone(), false)].into(), vec![run], None).unwrap();
+    let count = i32::from(i16::MAX) + 1;
+    let outer = RunArray::<Int32Type>::try_new(&Int32Array::from(vec![count]), &values).unwrap();
+    outer.to_data().validate_full().unwrap();
+    let page = RecordBatch::try_from_iter([("run", Arc::new(outer) as ArrayRef)]).unwrap();
+    let bytes = write_stream_to(page.schema_ref(), [&page], Vec::new()).unwrap();
+    let (_, decoded) = crate::ipc::read_stream(bytes.into()).unwrap();
+    let output = decoded[0].column(0).as_struct().column(0).as_primitive::<Int64Type>();
+    assert_eq!(output.len(), count as usize);
+    assert!(output.values().iter().all(|&value| value == 42));
+}
+
+#[test]
+fn plain_stream_keeps_the_declared_null_tag_when_compacting_nested_run_end_values() {
+    use arrow_array::{DictionaryArray, Int8Array, Int16Array, Int64Array, NullArray, RunArray, UnionArray,
+        cast::AsArray, types::{Int8Type, Int16Type}};
+
+    let dict = |values: ArrayRef, keys: Vec<Option<i8>>| {
+        Arc::new(DictionaryArray::<Int8Type>::try_new(Int8Array::from(keys), values).unwrap()) as ArrayRef
+    };
+    let earlier = dict(Arc::new(NullArray::new(0)), vec![]);
+    let fields = UnionFields::try_new([0, 7, 127], [
+        Field::new("earlier", earlier.data_type().clone(), true),
+        Field::new("null", DataType::Null, true),
+        Field::new("number", DataType::Int64, false),
+    ]).unwrap();
+    let inner = Arc::new(UnionArray::try_new(fields, vec![127].into(), Some(vec![0].into()),
+        vec![earlier, Arc::new(NullArray::new(0)), Arc::new(Int64Array::from(vec![7]))]).unwrap());
+    let nested = dict(inner, vec![Some(0)]);
+    let run = Arc::new(RunArray::<Int16Type>::try_new(&Int16Array::from(vec![1]), &Int64Array::from(vec![42])).unwrap()) as ArrayRef;
+    let fields = UnionFields::try_new([9, 10], [
+        Field::new("nested", nested.data_type().clone(), false),
+        Field::new("number", run.data_type().clone(), false),
+    ]).unwrap();
+    let outer = Arc::new(UnionArray::try_new(fields, vec![9, 10].into(), Some(vec![0, 0].into()), vec![nested, run]).unwrap());
+    let page = RecordBatch::try_from_iter([("value", dict(outer, vec![Some(0), None, Some(1)]))]).unwrap();
+    let bytes = write_stream_to(page.schema_ref(), [&page], Vec::new()).unwrap();
+    let (_, decoded) = crate::ipc::read_stream(bytes.into()).unwrap();
+    let union = decoded[0].column(0).as_union();
+    assert_eq!(union.type_ids().as_ref(), &[9, 9, 10]);
+    assert_eq!(union.value(0).as_union().type_id(0), 127);
+    assert_eq!(union.value(1).as_union().type_id(0), 7);
+}
+
+#[test]
+fn plain_stream_refuses_missing_nested_dictionary_keys_beside_run_end_children_without_a_null_tag() {
+    use arrow_array::{DictionaryArray, Int8Array, Int16Array, Int64Array, NullArray, RunArray, UnionArray, types::{Int8Type, Int16Type}};
+
+    let dict = |values: ArrayRef, keys: Vec<Option<i8>>| {
+        Arc::new(DictionaryArray::<Int8Type>::try_new(Int8Array::from(keys), values).unwrap()) as ArrayRef
+    };
+    let run = Arc::new(RunArray::<Int16Type>::try_new(&Int16Array::from(vec![1]), &Int64Array::from(vec![501])).unwrap()) as ArrayRef;
+    let ids = 0..=i8::MAX;
+    let legs = UnionFields::try_new(ids.clone(), ids.clone().map(|id| Field::new(id.to_string(),
+        if id == i8::MAX { run.data_type().clone() } else { DataType::Null }, false))).unwrap();
+    let children = ids.map(|id| if id == i8::MAX { Arc::clone(&run) } else { Arc::new(NullArray::new(0)) as ArrayRef }).collect();
+    let values = Arc::new(UnionArray::try_new(legs, vec![i8::MAX].into(), Some(vec![0].into()), children).unwrap());
+    let page = RecordBatch::try_from_iter([("value", dict(dict(values, vec![Some(0)]), vec![Some(0), None]))]).unwrap();
+    let error = write_stream_to(page.schema_ref(), [&page], Vec::new()).unwrap_err();
+    assert!(error.to_string().contains("no nullable child or free type ID"));
 }
 
 #[test]
