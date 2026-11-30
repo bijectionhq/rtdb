@@ -228,9 +228,13 @@ fn external_source(any: &prost_types::Any, node: &NodeConfiguration, path: &str,
             report.feature("pg-source", path);
             let Ok(config) = postgres::proto::PostgresSourceConfig::decode(any.value.as_slice()) else { return malformed(path, report); };
             remote(config.remote.as_deref().unwrap_or_default(), "postgres", node, path, report);
+            let Some(indexer) = &config.indexer else {
+                report.gap("invalid-postgres-source", path, "The PostgreSQL source requires an explicit indexer.");
+                return Value::Null;
+            };
             #[cfg(feature = "pg-source")]
             if rtdb_pg_source::SourceConfig::decode(any).is_err() { report.gap("invalid-postgres-source", path, "The production PostgreSQL source description failed validation."); }
-            if config.indexer.as_ref().is_some_and(|indexer| kind(indexer) != "xtdb.postgres.proto.DirectMirrorConfig") { report.gap("unsupported-postgres-indexer", path, "Only the native DirectMirror indexer is available."); }
+            if kind(indexer) != "xtdb.postgres.proto.DirectMirrorConfig" { report.gap("unsupported-postgres-indexer", path, "Only the native DirectMirror indexer is available."); }
             json!({"kind":"postgres", "remote":config.remote, "slot":config.slot_name, "publication":config.publication_name, "indexer":"direct-mirror", "ignore_tables":config.ignore_tables})
         }
         "xtdb.kafka.connectsrc.proto.KafkaConnectSourceConfig" => {
@@ -331,9 +335,14 @@ mod tests {
                 }.encode_to_vec(),
             };
             let description = external_source(&source, &node, "databases.mirror", &mut report);
-            if !unsupported { assert_eq!(description["indexer"], "direct-mirror"); }
+            if indexer_type.is_none() {
+                assert!(description.is_null());
+            } else if !unsupported {
+                assert_eq!(description["indexer"], "direct-mirror");
+            }
             let mut expected = Vec::new();
             if !cfg!(feature = "pg-source") { expected.push("feature-not-compiled"); }
+            if indexer_type.is_none() { expected.push("invalid-postgres-source"); }
             if unsupported { expected.push("unsupported-postgres-indexer"); }
             let findings: Vec<_> = report.configuration_gaps.iter().map(|finding| finding.code).collect();
             assert_eq!(findings, expected, "{indexer_type:?}");

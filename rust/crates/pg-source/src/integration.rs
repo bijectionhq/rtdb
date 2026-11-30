@@ -3,6 +3,16 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_types::Value;
 use crate::{ConfirmationState, Remote, SourceConfig, SslMode, snapshot::SnapshotReader, stream::ChangeStream, wire::Connection};
 
+fn mirror_config(slot: &str, publication: &str) -> SourceConfig {
+    SourceConfig {
+        remote: "test".into(),
+        slot_name: slot.into(),
+        publication_name: publication.into(),
+        indexer: prost_types::Any { type_url: crate::DIRECT_MIRROR_TYPE.into(), value: Vec::new() },
+        ignore_tables: BTreeSet::new(),
+    }
+}
+
 #[tokio::test]
 #[ignore = "requires an explicitly configured PostgreSQL 17+ server with wal_level=logical and replication credentials"]
 async fn exported_snapshot_and_copyboth_preserve_concurrent_updates_and_full_toast() {
@@ -17,7 +27,7 @@ async fn exported_snapshot_and_copyboth_preserve_concurrent_updates_and_full_toa
     control.query(&format!("ALTER TABLE {table} REPLICA IDENTITY FULL")).await.unwrap();
     control.query(&format!("INSERT INTO {table} VALUES (1, 'before', repeat(md5(random()::text), 1000))")).await.unwrap();
     control.query(&format!("CREATE PUBLICATION {publication} FOR TABLE {table}")).await.unwrap();
-    let config = SourceConfig { remote: "test".into(), slot_name: slot.clone(), publication_name: publication.clone(), indexer: None, ignore_tables: BTreeSet::new() };
+    let config = mirror_config(&slot, &publication);
     let mut snapshot = SnapshotReader::open(&remote, &config, Arc::clone(&memory)).await.unwrap();
     let start = snapshot.lsn;
     control.query(&format!("UPDATE {table} SET value = 'after' WHERE _id = 1")).await.unwrap();
@@ -93,7 +103,7 @@ async fn native_source_reconnects_without_reapplying_or_confirming_beyond_the_ad
     let replica_job = tokio::spawn(driver.run()); wait_for(|| matches!(handle.status().role, Role::Leading(_))).await;
     let mut control = Connection::open(&remote, false, Arc::clone(&memory)).await.unwrap();
     control.query(&format!("CREATE TABLE {table} (_id integer PRIMARY KEY, value text)")).await.unwrap(); control.query(&format!("INSERT INTO {table} VALUES (1, 'snapshot')")).await.unwrap(); control.query(&format!("CREATE PUBLICATION {publication} FOR TABLE {table}")).await.unwrap();
-    let config = SourceConfig { remote: "test".into(), slot_name: slot.clone(), publication_name: publication.clone(), indexer: None, ignore_tables: BTreeSet::new() };
+    let config = mirror_config(&slot, &publication);
     let source = crate::SourceDriver::new(remote, config, Arc::clone(&memory), None).unwrap(); let cancellation = CancellationToken::new();
     let status = source.watch_status();
     let source_job = tokio::spawn(source.run(handle.term().unwrap(), None, handle.watch_status(), cancellation.clone()));
@@ -180,7 +190,7 @@ async fn native_source_recovers_confirmed_local_journal_transactions_before_the_
     control.query(&format!("CREATE TABLE {table} (_id integer PRIMARY KEY, value text)")).await.unwrap();
     control.query(&format!("INSERT INTO {table} VALUES (1, 'snapshot')")).await.unwrap();
     control.query(&format!("CREATE PUBLICATION {publication} FOR TABLE {table}")).await.unwrap();
-    let config = SourceConfig { remote: "test".into(), slot_name: slot.clone(), publication_name: publication.clone(), indexer: None, ignore_tables: BTreeSet::new() };
+    let config = mirror_config(&slot, &publication);
 
     let (handle, replication, _, stop_logs, logs_jobs) = start_target().await;
     let source = crate::SourceDriver::new(remote.clone(), config.clone(), memory.clone(), None).unwrap();
@@ -380,7 +390,7 @@ async fn vector_types_and_domains_have_the_same_arrow_layout_in_snapshot_and_wal
     control.query(&format!("CREATE TABLE {table} (_id integer PRIMARY KEY, embedding vector(2), half halfvec, reals real[], doubles double precision[], domain_fixed {nested_domain}, domain_variable {variable_domain}, domain_reals {reals_domain}, domain_doubles {doubles_domain})")).await.unwrap();
     control.query(&format!("INSERT INTO {table} VALUES (1, '[-0,1.5]', '[1,2,3]', '{{-0,NULL}}', '{{5.25,NULL}}', '[-0,1.5]', '[1,2,3]', '{{-0,NULL}}', '{{5.25,NULL}}')")).await.unwrap();
     control.query(&format!("CREATE PUBLICATION {publication} FOR TABLE {table}")).await.unwrap();
-    let config = SourceConfig { remote: "test".into(), slot_name: slot.clone(), publication_name: publication.clone(), indexer: None, ignore_tables: BTreeSet::new() };
+    let config = mirror_config(&slot, &publication);
     let mut snapshot = SnapshotReader::open(&remote, &config, Arc::clone(&memory)).await.unwrap();
     let start = snapshot.lsn;
     let snapshot_tx = snapshot.next_batch().await.unwrap().unwrap();

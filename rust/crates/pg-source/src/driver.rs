@@ -59,7 +59,7 @@ impl SourceDriver {
         remote.validate()?; config.validate()?;
         let indexer = match indexer {
             Some(indexer) => Some(indexer),
-            None if config.indexer.as_ref().is_none_or(|indexer| indexer.type_url == DIRECT_MIRROR_TYPE) => None,
+            None if config.indexer.type_url == DIRECT_MIRROR_TYPE => None,
             None => return Err(Anomaly::incorrect("xtdb.postgres/unknown-indexer", "A registered native indexer is required for this source configuration")),
         };
         let status = watch::channel(SourceStatus { phase: SourcePhase::Starting, events: 0, commits: 0, last_commit_time: None, last_commit_lag_seconds: None, received: Lsn(0), held: Lsn(0), confirmed: Lsn(0) }).0;
@@ -235,7 +235,13 @@ mod metric_tests {
     fn retained_source_observer_shares_charge_and_stops_reporting_streaming_after_assignment_cancel() {
         let memory = MemoryBudget::new(1 << 20);
         let mut remote = Remote::new("unused.invalid".into(), "db".into(), "user".into(), "password".into()); remote.ssl = crate::SslMode::Disable;
-        let driver = SourceDriver::new(remote, SourceConfig { remote: "remote".into(), slot_name: "slot".into(), publication_name: "publication".into(), indexer: None, ignore_tables: Default::default() }, Arc::clone(&memory), None).unwrap();
+        let driver = SourceDriver::new(remote, SourceConfig {
+            remote: "remote".into(),
+            slot_name: "slot".into(),
+            publication_name: "publication".into(),
+            indexer: prost_types::Any { type_url: DIRECT_MIRROR_TYPE.into(), value: Vec::new() },
+            ignore_tables: Default::default(),
+        }, Arc::clone(&memory), None).unwrap();
         driver.status.send_modify(|status| status.phase = SourcePhase::Streaming);
         let before = memory.used_bytes();
         let observer = driver.observer().unwrap();

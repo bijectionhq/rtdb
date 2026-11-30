@@ -208,15 +208,12 @@ class PostgresSource(
 
             override fun fromProto(msg: ProtoAny): Factory {
                 val config = msg.unpack(PostgresSourceConfig::class.java)
+                check(config.hasIndexer()) { "PostgreSQL source requires an indexer" }
                 return Factory(
                     remote = config.remote,
                     slotName = config.slotName,
                     publicationName = config.publicationName,
-                    // Configs persisted before `indexer` was a required field were all effectively using
-                    // DirectMirror, so we default to it here — new databases must say which indexer they want.
-                    indexer =
-                        if (config.hasIndexer()) PgIndexer.Factory.fromProto(config.indexer)
-                        else DirectMirror.Factory(),
+                    indexer = PgIndexer.Factory.fromProto(config.indexer),
                     ignoreTables = config.ignoreTablesList.mapTo(LinkedHashSet()) { TableRef.parse(it) },
                 )
             }
@@ -238,6 +235,14 @@ class PostgresSource(
     private suspend fun PSQLException.isTeardownArtefact() =
         cause is SocketException && !currentCoroutineContext().isActive
 
+    private fun decodeResumeToken(bytes: ExternalSourceToken): PostgresSourceToken {
+        val token = PostgresSourceToken.parseFrom(bytes)
+        if (!token.hasLatestCommittedLsn() || !token.hasSnapshotCompleted()) {
+            throw Fault("Source token requires committed LSN and snapshot status", "xtdb.postgres/invalid-source-token")
+        }
+        return token
+    }
+
     override suspend fun onPartitionAssigned(
         partition: Int,
         afterToken: ExternalSourceToken?,
@@ -245,7 +250,7 @@ class PostgresSource(
     ) {
         LOG.info("[$dbName] Partition $partition assigned (slot=$slotName)")
 
-        val token = afterToken?.let { PostgresSourceToken.parseFrom(it) }
+        val token = afterToken?.let(::decodeResumeToken)
         LOG.debug { "[$dbName] Recovered token: ${token ?: "none"}" }
 
         if (!driver.publicationExists()) {
@@ -367,7 +372,7 @@ class PostgresSource(
 
             fun durableLsn(): Long? =
                 txIndexer.latestBlock.value?.externalSourceToken
-                    ?.let { PostgresSourceToken.parseFrom(it).latestCommittedLsn }
+                    ?.let { decodeResumeToken(it).latestCommittedLsn }
 
             fun confirmableLsn(): Long {
                 val durable = durableLsn()

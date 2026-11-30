@@ -35,15 +35,15 @@ class PostgresSourceFactoryTest {
     }
 
     @Test
-    fun `config persisted without an indexer defaults to DirectMirror`() {
-        val legacy = xtdb.postgres.proto.postgresSourceConfig {
+    fun `config persisted without an indexer is refused`() {
+        val config = xtdb.postgres.proto.postgresSourceConfig {
             remote = "pg"; slotName = "s"; publicationName = "p"
         }
-        val any = com.google.protobuf.Any.pack(legacy, "proto.xtdb.com")
+        val any = com.google.protobuf.Any.pack(config, "proto.xtdb.com")
 
-        val factory = PostgresSource.Factory.Registration().fromProto(any)
-
-        assertTrue(factory.indexer is DirectMirror.Factory)
+        assertThrows(IllegalStateException::class.java) {
+            PostgresSource.Factory.Registration().fromProto(any)
+        }
     }
 
     @Test

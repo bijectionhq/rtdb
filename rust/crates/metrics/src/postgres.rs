@@ -87,7 +87,12 @@ mod tests {
     use rtdb_pg_source::{Remote, SourceConfig, SourceDriver, SslMode};
     fn observer(memory: Arc<MemoryBudget>) -> SourceObserver {
         let mut remote = Remote::new("unused.invalid".into(), "db".into(), "user".into(), "password".into()); remote.ssl = SslMode::Disable;
-        SourceDriver::new(remote, SourceConfig { remote: "remote".into(), slot_name: "slot".into(), publication_name: "publication".into(), indexer: None, ignore_tables: Default::default() }, memory, None).unwrap().observer().unwrap()
+        let mut source = SourceConfig {
+            remote: "remote".into(), slot_name: "slot".into(), publication_name: "publication".into(),
+            indexer: Default::default(), ignore_tables: Default::default(),
+        };
+        source.indexer.type_url = rtdb_pg_source::DIRECT_MIRROR_TYPE.into();
+        SourceDriver::new(remote, source, memory, None).unwrap().observer().unwrap()
     }
     #[tokio::test]
     async fn postgres_source_counters_survive_assignments_while_unassigned_gauges_reset() {

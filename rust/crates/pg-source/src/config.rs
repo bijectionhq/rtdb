@@ -12,7 +12,7 @@ pub struct SourceConfig {
     pub remote: String,
     pub slot_name: String,
     pub publication_name: String,
-    pub indexer: Option<Any>,
+    pub indexer: Any,
     pub ignore_tables: BTreeSet<TableRef>,
 }
 impl SourceConfig {
@@ -29,7 +29,8 @@ impl SourceConfig {
             };
             ignore_tables.insert(table);
         }
-        let config = Self { remote: wire.remote.unwrap_or_default(), slot_name: wire.slot_name.unwrap_or_default(), publication_name: wire.publication_name.unwrap_or_default(), indexer: wire.indexer, ignore_tables };
+        let indexer = wire.indexer.ok_or_else(|| invalid("PostgreSQL source requires an indexer"))?;
+        let config = Self { remote: wire.remote.unwrap_or_default(), slot_name: wire.slot_name.unwrap_or_default(), publication_name: wire.publication_name.unwrap_or_default(), indexer, ignore_tables };
         config.validate()?;
         Ok(config)
     }
@@ -37,8 +38,9 @@ impl SourceConfig {
         if self.remote.is_empty() || self.slot_name.is_empty() || self.publication_name.is_empty() { return Err(invalid("PostgreSQL remote, slot name, and publication name are required")); }
         if self.slot_name.as_bytes().iter().any(|byte| !byte.is_ascii_lowercase() && !byte.is_ascii_digit() && *byte != b'_') { return Err(invalid("PostgreSQL slot names require lowercase letters, digits, or underscores")); }
         if self.publication_name.contains('\0') { return Err(invalid("Publication name contains a zero byte")); }
-        if let Some(indexer) = &self.indexer && indexer.type_url == DIRECT_MIRROR_TYPE {
-            DirectMirrorConfig::decode(indexer.value.as_slice()).map_err(invalid)?;
+        if self.indexer.type_url.is_empty() { return Err(invalid("PostgreSQL source requires an indexer type")); }
+        if self.indexer.type_url == DIRECT_MIRROR_TYPE {
+            DirectMirrorConfig::decode(self.indexer.value.as_slice()).map_err(invalid)?;
         }
         Ok(())
     }

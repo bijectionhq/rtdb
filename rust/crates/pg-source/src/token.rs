@@ -20,15 +20,18 @@ impl std::str::FromStr for Lsn {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ResumeToken { pub lsn: Lsn, pub snapshot_completed: bool, pub legacy_tx_id: Option<i64> }
+pub struct ResumeToken { pub lsn: Lsn, pub snapshot_completed: bool }
 impl ResumeToken {
-    pub fn new(lsn: Lsn, snapshot_completed: bool) -> Self { Self { lsn, snapshot_completed, legacy_tx_id: None } }
+    pub fn new(lsn: Lsn, snapshot_completed: bool) -> Self { Self { lsn, snapshot_completed } }
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let token = PostgresSourceToken::decode(bytes).map_err(|error| Anomaly::incorrect("xtdb.postgres/invalid-source-token", error.to_string()))?;
-        Ok(Self { lsn: Lsn(token.latest_committed_lsn.unwrap_or_default() as u64), snapshot_completed: token.snapshot_completed.unwrap_or_default(), legacy_tx_id: token.latest_tx_id })
+        let invalid = |message: String| Anomaly::incorrect("xtdb.postgres/invalid-source-token", message);
+        let token = PostgresSourceToken::decode(bytes).map_err(|error| invalid(error.to_string()))?;
+        let lsn = token.latest_committed_lsn.ok_or_else(|| invalid("Source token has no committed LSN".into()))?;
+        let snapshot_completed = token.snapshot_completed.ok_or_else(|| invalid("Source token has no snapshot status".into()))?;
+        Ok(Self { lsn: Lsn(lsn as u64), snapshot_completed })
     }
     pub fn encode(&self) -> Vec<u8> {
-        PostgresSourceToken { latest_committed_lsn: Some(self.lsn.0 as i64), latest_tx_id: self.legacy_tx_id, snapshot_completed: Some(self.snapshot_completed) }.encode_to_vec()
+        PostgresSourceToken { latest_committed_lsn: Some(self.lsn.0 as i64), snapshot_completed: Some(self.snapshot_completed) }.encode_to_vec()
     }
     pub fn require_complete(&self) -> Result<Lsn> {
         if self.snapshot_completed { Ok(self.lsn) }

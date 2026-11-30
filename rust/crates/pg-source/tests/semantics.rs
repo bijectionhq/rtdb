@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use prost::Message;
 use prost_types::Any;
 use rtdb_columnar::MemoryBudget;
-use rtdb_format::postgres::proto::PostgresSourceConfig;
+use rtdb_format::postgres::proto::{PostgresSourceConfig, PostgresSourceToken};
 use rtdb_pg_source::{CONFIG_TYPE, DIRECT_MIRROR_TYPE, ConfirmationState, Decoder, Lsn, ReconnectPolicy, ResumeToken, RowKind, SourceConfig, read_text};
 use rtdb_types::{TableRef, TimeUnit, Value};
 
@@ -20,14 +20,17 @@ fn persisted_config(indexer: Option<Any>, ignore_tables: Vec<String>) -> Any {
 
 #[test]
 fn persisted_ignored_tables_accept_unqualified_names_and_preserve_case() {
-    let config = persisted_config(None, vec!["Audit".into(), "public.Audit".into(), "Custom.events".into()]);
+    let indexer = Any { type_url: DIRECT_MIRROR_TYPE.into(), value: Vec::new() };
+    let config = persisted_config(Some(indexer), vec!["Audit".into(), "public.Audit".into(), "Custom.events".into()]);
     let config = SourceConfig::decode(&config).unwrap();
-    assert!(config.indexer.is_none());
+    assert_eq!(config.indexer.type_url, DIRECT_MIRROR_TYPE);
     assert_eq!(config.ignore_tables, BTreeSet::from([TableRef::new("public", "Audit"), TableRef::new("Custom", "events")]));
 }
 
 #[test]
 fn persisted_direct_mirror_requires_valid_protobuf() {
+    assert_eq!(SourceConfig::decode(&persisted_config(None, Vec::new())).unwrap_err().code,
+        "xtdb.postgres/invalid-config");
     let indexer = Any { type_url: DIRECT_MIRROR_TYPE.into(), value: Vec::new() };
     assert!(SourceConfig::decode(&persisted_config(Some(indexer.clone()), Vec::new())).is_ok());
     let malformed = Any { value: vec![0xff], ..indexer };
@@ -68,10 +71,17 @@ fn opening_from_applied_resume_does_not_acknowledge_it_past_the_durable_extent()
 }
 #[test]
 fn source_tokens_retain_signed_lsn_bits_and_reject_incomplete_snapshots() {
-    let token = ResumeToken { lsn: Lsn(u64::MAX), snapshot_completed: true, legacy_tx_id: Some(42) };
+    let token = ResumeToken::new(Lsn(u64::MAX), true);
     assert_eq!(ResumeToken::decode(&token.encode()).unwrap(), token);
     assert_eq!("FFFFFFFF/FFFFFFFF".parse::<Lsn>().unwrap(), token.lsn);
     assert_eq!(ResumeToken::new(Lsn(1), false).require_complete().unwrap_err().code, "xtdb.postgres/incomplete-snapshot");
+    for malformed in [
+        PostgresSourceToken { latest_committed_lsn: None, snapshot_completed: Some(false) },
+        PostgresSourceToken { latest_committed_lsn: Some(0), snapshot_completed: None },
+    ] {
+        assert_eq!(ResumeToken::decode(&malformed.encode_to_vec()).unwrap_err().code,
+            "xtdb.postgres/invalid-source-token");
+    }
 }
 #[test]
 fn reconnect_delay_doubles_caps_and_jitters_downward() {

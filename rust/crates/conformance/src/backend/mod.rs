@@ -65,7 +65,9 @@ fn token(bytes: Option<&[u8]>, kind: TokenKind) -> Result<Value> {
         TokenKind::None => return Err("non-external database contains an external source token".into()),
         TokenKind::Postgres => {
             let value = rtdb_format::postgres::proto::PostgresSourceToken::decode(bytes)?;
-            json!({"kind":"postgres", "lsn":value.latest_committed_lsn.unwrap_or_default(), "tx_id":value.latest_tx_id.unwrap_or_default(), "snapshot_completed":value.snapshot_completed.unwrap_or_default()})
+            let lsn = value.latest_committed_lsn.ok_or("PostgreSQL token has no committed LSN")?;
+            let snapshot_completed = value.snapshot_completed.ok_or("PostgreSQL token has no snapshot status")?;
+            json!({"kind":"postgres", "lsn":lsn, "snapshot_completed":snapshot_completed})
         }
         TokenKind::KafkaConnect => {
             let value = rtdb_format::generated::xtdb::kafka::connectsrc::proto::KafkaConnectSourceToken::decode(bytes)?;

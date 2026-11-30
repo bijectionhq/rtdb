@@ -26,6 +26,7 @@ message PostgresSourceToken {
     // The slot's confirmed_flush_lsn tells PG where to resume streaming.
     // We track the LSN of the last committed transaction in XT.
     int64 latest_committed_lsn = 1;
-    int64 latest_tx_id = 2;
+    reserved 2;
+    reserved "latest_tx_id";
     bool snapshot_completed = 3;
 }
