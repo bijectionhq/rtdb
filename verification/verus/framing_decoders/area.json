@@ -379,8 +379,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/envelope/decoder.rs",
-          "find": "    let prefix: &[u8] = if retirement { RETIREMENT_MARKER } else { &[] };",
-          "replace": "    let prefix: &[u8] = if retirement { &[] } else { &[] };"
+          "find": "    join_bytes(RETIREMENT_MARKER, &bytes)",
+          "replace": "    join_bytes(&[], &bytes)"
         }
       ],
       "expect": [
@@ -392,13 +392,13 @@
       ],
       "min_verified_functions": 44
     },
-    "classify-plain-as-retirement": {
-      "defect": "The exact untagged attempt is reported as a retirement.",
+    "accept-unmarked-outcome": {
+      "defect": "A bare attempt is admitted as a placed outcome.",
       "mutate": [
         {
           "file": "rust/crates/format/src/envelope/decoder.rs",
-          "find": "        Ok(attempt) => Ok((attempt, false)),",
-          "replace": "        Ok(attempt) => Ok((attempt, true)),"
+          "find": "        return Err(invalid(\"Placed outcome has no retirement marker\"));",
+          "replace": "        return decode_attempt(bytes);"
         }
       ],
       "expect": [

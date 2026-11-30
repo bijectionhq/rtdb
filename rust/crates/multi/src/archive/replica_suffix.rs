@@ -963,7 +963,7 @@ impl PlacedReplay {
                 let owner = rtdb_types::Term(debt.term);
                 let reservation = rtdb_types::PlacedReservation::decode(&debt.reservation)?;
                 let terminal = rtdb_types::PlacedTerminal::decode(terminal)?;
-                let (attempt, _) = rtdb_format::envelope::decode_replica_outcome_attempt(attempt)?;
+                let attempt = rtdb_format::envelope::decode_replica_outcome_attempt(attempt)?;
                 if attempt != reservation.attempt || terminal.commitment != reservation.commitment
                     || row.tx_id != Some(attempt.position().0) || row.src_msg_id != row.tx_id
                     || row.committed.is_none()

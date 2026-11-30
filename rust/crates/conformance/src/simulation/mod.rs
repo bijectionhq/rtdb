@@ -123,7 +123,6 @@ impl Trial {
             let node_cancellation = cancellation.child_token();
             let context = Arc::new(ResolveContext { footprint_grants: Default::default(), decision_clock: None,
                 write_event_origins: false,
-                placed_receipt_retirement: false,
                 owned_witness_scope: None,
                 world_constraints: None,
                 database: "test-db".into(), memory: memory.scope(), storage: cache,

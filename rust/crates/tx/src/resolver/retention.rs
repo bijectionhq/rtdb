@@ -210,9 +210,7 @@ impl OpenTransaction<'_> {
 
     pub(super) async fn retire_placed_outcomes(&mut self, clock: RetentionClock) -> Result<()> {
         let outcomes = rtdb_types::TableRef::new("xt", rtdb_types::PLACED_ATTEMPT_OUTCOME_TABLE);
-        if !self.context.placed_receipt_retirement || !clock.collect_at(self.tx_key().tx_id)
-            || !self.buffer.contains_table(&outcomes)
-        {
+        if !clock.collect_at(self.tx_key().tx_id) || !self.buffer.contains_table(&outcomes) {
             return Ok(());
         }
         self.retire_receipt_rows(

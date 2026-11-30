@@ -586,7 +586,7 @@ async fn acceptance_audit_matches_one_exact_entry_after_quorum_recovery() {
     let body = ReplicaEnvelope { term: Term(1), term_sequence: Some(TermSequence(1)),
         message: ReplicaBody::ResolvedTx(proto::ResolvedTx {
             tx_id: Some(3), src_msg_id: Some(3), system_time_micros: Some(100), committed: Some(true),
-            placed_attempt: Some(placed.encode().to_vec().into()),
+            placed_attempt: Some(rtdb_format::envelope::encode_replica_outcome_attempt(placed).into()),
             acceptance_stage: Some(proto::AcceptanceStage {
                 clock_upper_micros: Some(120), cutoff_micros: Some(150),
                 journal_cutoff_micros: Some(i64::MAX), clock_certificate_sha256: Some(vec![7; 32]),
@@ -1233,7 +1233,7 @@ async fn a_sealed_writer_cannot_issue_an_async_receipt() {
 async fn placed_attempt_outcomes_keep_their_exact_identity_through_a_checkpoint() {
     use rtdb_format::envelope::{ReplicaBody, ReplicaEnvelope};
     use rtdb_storage::log::{Log, LogOffset};
-    use rtdb_types::{PlacedAttempt, PlacedAttemptScope, SourcePosition};
+    use rtdb_types::{PlacedAttemptScope, SourcePosition};
 
     let cell = Cell::start_durable(2).await;
     let deployment = admin::create_deployment(cell.directory.as_ref(), "shop", "acme", 3).await.unwrap();
@@ -1262,7 +1262,7 @@ async fn placed_attempt_outcomes_keep_their_exact_identity_through_a_checkpoint(
                 let Some(encoded) = tx.placed_attempt.as_deref() else { continue; };
                 let position = SourcePosition(tx.src_msg_id.unwrap());
                 assert_eq!(tx.tx_id, Some(position.0));
-                let attempt = PlacedAttempt::decode(encoded).unwrap();
+                let attempt = rtdb_format::envelope::decode_replica_outcome_attempt(encoded).unwrap();
                 assert!(attempt.matches(scope, position, Some("xtdb")));
                 assert!(!attempt.matches(next_scope, position, Some("xtdb")));
                 assert!(tx.table_data.contains_key("xt/placed_attempt_outcomes"));

@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::{CatalogAdmissionFloor, Checkpoint, DeploymentRecord, JournalAnchor, Lifecycle, MemberId, StorageNamespaces, Version};
 
-const WIRE_VERSION: u8 = 4;
+const WIRE_VERSION: u8 = 5;
 
 #[derive(Clone, PartialEq, Message)]
 struct ParkedDeployment {
@@ -40,8 +40,6 @@ struct ParkedDeployment {
     s3_write_lease_until_ms: Option<i64>,
     #[prost(string, optional, tag = "16")]
     engine_pin: Option<String>,
-    #[prost(bool, tag = "22")]
-    placed_receipt_retirement: bool,
     #[prost(sint64, optional, tag = "18")]
     compaction_replay_cutoff: Option<i64>,
     #[prost(message, optional, tag = "19")]
@@ -112,7 +110,7 @@ pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
     let DeploymentRecord {
         id, name: _, org, lineage, incarnation, lifecycle, epoch: _, holder, resident_idle, ensemble, created_at_ms, read_width,
         activation_crashes, log_epoch, parent, linearizable_reads, checkpoint, recovery_manifest_sha256, checkpoint_decision, replica_anchor, replica_payload_trim, storage_generation, transfer_replay_namespace,
-        storage_namespaces, s3_write_lease_until_ms, engine_pin, placed_receipt_retirement, deletion_observation, placement_move, journal_placement, writer_handoffs, move_from, cell_move, moved_at_ms,
+        storage_namespaces, s3_write_lease_until_ms, engine_pin, deletion_observation, placement_move, journal_placement, writer_handoffs, move_from, cell_move, moved_at_ms,
         source_cleanup, deletion_record, replica_journals, storage_regions, local_publications, catalog_readers, classic_catalog_drain, classic_flight, catalog_admission_floors, ordered_indexes, ordered_index_catalogs,
         cell_transfer, cell_transfer_replay, abandoned_generations, disposal, checkpoint_recovery, serving_replay_capture,
         checkpoint_stage, checkpoint_transfer_fence, checkpoint_transfer_terminal, checkpoint_transfer_bootstrap, checkpoint_transfer_replica, checkpoint_transfer_activation, checkpoint_repair_receipts, checkpoint_captures, checkpoint_worlds, checkpoint_suffix_pins, checkpoint_capture_retirements,
@@ -190,7 +188,6 @@ pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
         compaction_replay_cutoff: *compaction_replay_cutoff,
         s3_write_lease_until_ms: *s3_write_lease_until_ms,
         engine_pin: engine_pin.clone(),
-        placed_receipt_retirement: *placed_receipt_retirement,
     };
     let mut encoded = Vec::with_capacity(1 + packed.encoded_len());
     encoded.push(WIRE_VERSION);
@@ -301,7 +298,6 @@ pub(super) fn decode(bytes: &[u8], id: &str, name: &str, epoch: u64, version: Ve
         s3_write_lease_until_ms: packed.s3_write_lease_until_ms,
         deletion_observation: None,
         engine_pin: packed.engine_pin,
-        placed_receipt_retirement: packed.placed_receipt_retirement,
         deletion_record: None,
         replica_journals,
         storage_regions: Default::default(),
@@ -378,14 +374,13 @@ mod tests {
     }
 
     #[test]
-    fn parking_preserves_the_engine_pin_and_placed_receipt_format() {
+    fn parking_preserves_the_engine_pin() {
         let mut record = DeploymentRecord::new("shop", "acme", vec![], 1_000);
         record.engine_pin = Some("rtdb-2026.11.2".into());
-        record.placed_receipt_retirement = true;
         let mut bytes = encode(&record).unwrap();
         assert_eq!(bytes[0], WIRE_VERSION);
         assert_eq!(decode(&bytes, &record.id, &record.name, record.epoch, record.version).unwrap(), record);
-        for previous in [1, 2, 3] {
+        for previous in [1, 2, 3, 4] {
             bytes[0] = previous;
             assert!(decode(&bytes, &record.id, &record.name, record.epoch, record.version).is_err());
         }

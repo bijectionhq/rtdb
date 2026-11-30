@@ -1399,7 +1399,7 @@ The JSON column shows the equivalent record size for comparison.
 The estimates exclude DynamoDB's 100-byte per-item storage overhead and the separate deployment-name item.
 Numeric attributes use DynamoDB's approximate size formula. [DynamoDB item sizes and formats](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/CapacityUnitCalculations.html)
 
-The DynamoDB directory writes eligible unheld deployments in packed format v4, which stores the identity with each retained journal route.
+The DynamoDB directory writes eligible unheld deployments in packed format v5, which stores the identity with each retained journal route.
 Held deployments and parked records with state outside the packed layout, such as ordered-index fences, use JSON.
 Both layouts use the same lookup keys and version conditions.
 The directory and its Streams follower enforce the record layout.

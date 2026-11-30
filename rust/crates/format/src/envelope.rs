@@ -237,7 +237,7 @@ impl crate::log::proto::ResolvedTx {
         let admission = rtdb_types::PlacedReservation::decode(wire)?;
         let attempt = self.placed_attempt.as_deref().map(decode_replica_outcome_attempt).transpose()?;
         let position = Some(admission.attempt.position().0);
-        if attempt.is_none_or(|(attempt, _)| attempt != admission.attempt)
+        if attempt != Some(admission.attempt)
             || self.tx_id != position || self.src_msg_id != position || self.system_time_micros.is_none()
             || self.committed.is_none() || self.placed_slot_terminal.is_some() || self.acceptance_stage.is_some()
             || self.db_op.is_some() || self.external_source_token.is_some()
@@ -256,7 +256,7 @@ impl crate::log::proto::ResolvedTx {
             (stage.clock_upper_micros, stage.cutoff_micros, self.src_msg_id, self.system_time_micros)
         else { return Err(invalid("Incomplete strict acceptance stage")); };
         let attempt = self.placed_attempt.as_deref().ok_or_else(|| invalid("Strict acceptance stage has no placed attempt"))?;
-        let (attempt, _) = decode_replica_outcome_attempt(attempt)?;
+        let attempt = decode_replica_outcome_attempt(attempt)?;
         if self.committed != Some(true) || self.tx_id != Some(source) || self.db_op.is_some()
             || attempt.position() != SourcePosition(source)
             || upper <= 0 || upper >= cutoff || ordered_at >= cutoff

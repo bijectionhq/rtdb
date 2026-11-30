@@ -381,10 +381,8 @@ Synchronous commits issue the causal token alongside the verified outcome.
 A frozen attachment can confirm a token from the verified checkpoint it loaded.
 A receipt stops redeeming when the installed source-log clock reaches its cutoff.
 The applied prefix continues to serve as a causal token.
-For a parked deployment, an operator who has qualified every eligible serving and recovery image can pin a compatible engine and run `rtdb-multi enable-placed-receipt-retirement --directory DIR --name NAME`.
-The engine reports support as `placed_receipt_retirement: true` in `rtdb-multi --build-info`.
-The next activation writes the versioned outcome format, including ordered collection of expired outcome rows.
-The deployment remains pinned to a compatible release.
+Placed writers use the marked outcome format from the first write and collect expired outcome rows in replica order.
+Serving and recovery reject unmarked placed outcomes.
 Receipt compaction removes erased payloads from successor tries.
 Earlier physical copies remain subject to the custody of their source logs, replica logs, checkpoints and archives.
 See link:../../verification/redesign/R8-metadata-retention.md[receipt retention and custody].

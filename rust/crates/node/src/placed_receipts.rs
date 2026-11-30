@@ -10,7 +10,6 @@ pub enum AwaitAuthority {
     Live {
         codec: Box<dyn PlacedReceiptCodec>,
         recovery: ClosedEpochRecovery,
-        placed_receipt_retirement: bool,
         admits_direct_commits: bool,
     },
     Checkpoint {

@@ -2620,7 +2620,7 @@ impl ReplicationDriver {
         }
         let terminal = message.placed_slot_terminal.as_deref().map(PlacedTerminal::decode).transpose()?;
         let attempt = message.placed_attempt.as_deref().map(rtdb_format::envelope::decode_replica_outcome_attempt)
-            .transpose()?.map(|(attempt, _)| attempt);
+            .transpose()?;
         match (self.placed_slot, terminal, attempt) {
             (None, None, None) => Ok(false),
             (Some(slot), Some(terminal), Some(attempt))

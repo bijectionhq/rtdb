@@ -198,34 +198,29 @@ pub(super) fn encode_replica_envelope(envelope: &ReplicaEnvelope) -> Vec<u8> {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out@ == if retirement { RETIREMENT_MARKER@ + attempt_bytes(attempt) } else { attempt_bytes(attempt) },
+        out@ == RETIREMENT_MARKER@ + attempt_bytes(attempt),
         attempt_bytes(attempt).len() == 96 && attempt_from_bytes(attempt_bytes(attempt)) == Some(attempt),
 ))]
-pub fn encode_replica_outcome_attempt(attempt: PlacedAttempt, retirement: bool) -> Vec<u8> {
+pub fn encode_replica_outcome_attempt(attempt: PlacedAttempt) -> Vec<u8> {
     let bytes = encode_attempt(attempt);
-    let prefix: &[u8] = if retirement { RETIREMENT_MARKER } else { &[] };
-    join_bytes(prefix, &bytes)
+    join_bytes(RETIREMENT_MARKER, &bytes)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out matches Ok((attempt, retirement)) ==>
-            bytes@ == (if retirement { RETIREMENT_MARKER@ + attempt_bytes(attempt) } else { attempt_bytes(attempt) })
+        out matches Ok(attempt) ==>
+            bytes@ == RETIREMENT_MARKER@ + attempt_bytes(attempt)
             && attempt_bytes(attempt).len() == 96
-            && attempt_from_bytes(if retirement { bytes@.skip(34) } else { bytes@ }) == Some(attempt),
-        out is Err ==> attempt_from_bytes(bytes@).is_none()
-            && (bytes@.len() < RETIREMENT_MARKER@.len()
-                || bytes@.take(RETIREMENT_MARKER@.len() as int) != RETIREMENT_MARKER@
-                || attempt_from_bytes(bytes@.skip(RETIREMENT_MARKER@.len() as int)).is_none()),
+            && attempt_from_bytes(bytes@.skip(34)) == Some(attempt),
+        out is Err ==> (bytes@.len() < RETIREMENT_MARKER@.len()
+            || bytes@.take(RETIREMENT_MARKER@.len() as int) != RETIREMENT_MARKER@
+            || attempt_from_bytes(bytes@.skip(RETIREMENT_MARKER@.len() as int)).is_none()),
 ))]
-pub fn decode_replica_outcome_attempt(bytes: &[u8]) -> Result<(PlacedAttempt, bool)> {
-    match decode_attempt(bytes) {
-        Ok(attempt) => Ok((attempt, false)),
-        Err(error) => {
-            let attempt = strip_prefix(bytes, RETIREMENT_MARKER).ok_or(error)?;
-            Ok((decode_attempt(attempt)?, true))
-        }
-    }
+pub fn decode_replica_outcome_attempt(bytes: &[u8]) -> Result<PlacedAttempt> {
+    let Some(attempt) = strip_prefix(bytes, RETIREMENT_MARKER) else {
+        return Err(invalid("Placed outcome has no retirement marker"));
+    };
+    decode_attempt(attempt)
 }
 
 #[cfg(verus_keep_ghost)]

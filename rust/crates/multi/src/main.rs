@@ -72,7 +72,6 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi audit-log --data PATH --stream STREAM [--from LSN --through LSN] [--prefix-report FILE] [--expect DIGEST]\n\
        rtdb-multi move --directory DIR --name NAME --to MEMBER [--cell-secret FILE]\n\
        rtdb-multi pin-engine --directory DIR --name NAME (--version VERSION | --clear)\n\
-       rtdb-multi enable-placed-receipt-retirement --directory DIR --name NAME\n\
        rtdb-multi read-width --directory DIR --name NAME --width N\n\
        rtdb-multi unquarantine --directory DIR --name NAME\n\
        rtdb-multi delete --directory DIR --storage-root PATH --keys PATH (--name NAME | --id UUID)\n\
@@ -360,7 +359,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             held_root_catalog: bool,
             installed_authority_fence: bool,
             pgwire_arrow_copy_out: bool,
-            placed_receipt_retirement: bool,
         }
         let report = MultiBuildInfo {
             provenance: rtdb_types::compiled_build_info(),
@@ -374,7 +372,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 features: [rtdb_flight_sql::STORE_SCOPED_GRANTS_FEATURE, "store.funded-journal-v1"],
             }),
             pgwire_arrow_copy_out: true,
-            placed_receipt_retirement: true,
             held_root_catalog: true,
             installed_authority_fence: true,
         };
@@ -882,10 +879,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let directory = directory(arguments.required("directory")?).await?;
             for member in admin::roll_engine(directory.as_ref(), arguments.required("version")?).await? { println!("{member}"); }
             Ok(())
-        }
-        "enable-placed-receipt-retirement" => {
-            let directory = directory(arguments.required("directory")?).await?;
-            admin::enable_placed_receipt_retirement(directory.as_ref(), arguments.required("name")?).await.map(|_| ())
         }
         "read-width" => {
             let directory = directory(arguments.required("directory")?).await?;

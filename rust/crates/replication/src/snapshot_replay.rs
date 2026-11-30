@@ -192,7 +192,7 @@ impl RecoveredPartition {
             match &record.envelope.message {
                 ReplicaBody::ResolvedTx(message) => {
                     let attempt = message.placed_attempt.as_deref().map(decode_replica_outcome_attempt)
-                        .transpose()?.map(|(attempt, _)| attempt);
+                        .transpose()?;
                     let terminal = message.placed_slot_terminal.as_deref().map(PlacedTerminal::decode).transpose()?;
                     let direct = message.checked_direct_placed_admission()?;
                     match (slot, attempt, terminal) {

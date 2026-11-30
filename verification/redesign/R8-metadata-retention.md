@@ -106,14 +106,9 @@ The optional metadata field `rtdb_erasure_unit_v1` names one record as `{table: 
 RTDB retains associated metadata only when the same transaction commits a put for that unit and carries no erase for it.
 Native ordinary SQL and document erases and governed Root erases stage erasures for the associated metadata in the same commit.
 This scope excludes indirect associations in free-form metadata and relation-wide disposal.
-For a placed deployment enrolled in the versioned outcome format, each frame carries its exact current outcome and at most 128 distinct older erasures per collection step.
-An operator confirms format support in every eligible serving and recovery image and parks the deployment before pinning a compatible engine.
-Check `rtdb-multi --build-info` for `placed_receipt_retirement: true`.
-On the parked deployment, run `rtdb-multi enable-placed-receipt-retirement --directory DIR --name NAME`.
-The directory persists the opt-in across restarts.
-Writers emit the marked encoding on the next activation.
-Legacy readers fail before applying a marked record.
-Keep a compatible engine pinned for attachments that replay that history, including restore images.
+Each placed outcome frame carries its exact current outcome and at most 128 distinct older erasures per collection step.
+The ordered log and replica recovery use the marked outcome format from the first frame.
+An unmarked outcome is refused.
 The logical erasures enter successor compaction.
 Earlier immutable copies retain their own custody obligations.
 

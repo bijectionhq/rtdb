@@ -73,14 +73,14 @@ fn decode(message: &ResolvedTx, predecessor: Option<TransactionKey>, block: Bloc
         }
     }
     let placed = if let Some(placed) = message.placed_attempt.as_deref() {
-        let (attempt, retirement) = decode_replica_outcome_attempt(placed).map_err(|_| invalid("Invalid placed attempt identity"))?;
+        let attempt = decode_replica_outcome_attempt(placed).map_err(|_| invalid("Invalid placed attempt identity"))?;
         let position = Some(attempt.position().0);
         if message.src_msg_id != position || message.tx_id != position || message.committed.is_none()
             || !message.table_data.contains_key(&format!("xt/{PLACED_ATTEMPT_OUTCOME_TABLE}"))
         {
             return Err(invalid("Placed attempt and transaction outcome disagree"));
         }
-        Some((attempt, retirement))
+        Some(attempt)
     } else {
         if message.table_data.contains_key(&format!("xt/{PLACED_ATTEMPT_OUTCOME_TABLE}")) {
             return Err(invalid("Outcome table has no placed attempt authority"));
@@ -158,8 +158,8 @@ fn decode(message: &ResolvedTx, predecessor: Option<TransactionKey>, block: Bloc
         return Ok(ReplayedTransaction { writes: StagedWrite::new(key, predecessor, block, tables)?, result, placed_attempt: None });
     }
     let direct_receipt_time = direct.map(|admission| checked_direct_receipt_time(&tables, key, admission.submitted_at)).transpose()?;
-    let outcome = placed.map(|(attempt, retirement)| {
-        read_placed_outcome(&tables, attempt, retirement, direct_receipt_time, &result, memory)
+    let outcome = placed.map(|attempt| {
+        read_placed_outcome(&tables, attempt, direct_receipt_time, &result, memory)
     }).transpose()?;
     let proof = outcome.as_ref().map(|(proof, _)| proof);
     let world_effects = proof.and_then(|proof| proof.get(worlds::WORLD_EFFECTS));
@@ -243,7 +243,7 @@ fn decode(message: &ResolvedTx, predecessor: Option<TransactionKey>, block: Bloc
     } else if matches!(world_effects, Some(value) if !matches!(value, Value::Undefined | Value::Null)) {
         return Err(invalid("Placed world inventory has no owned effects"));
     }
-    Ok(ReplayedTransaction { writes: StagedWrite::new(key, predecessor, block, tables)?, result, placed_attempt: placed.map(|(attempt, _)| attempt) })
+    Ok(ReplayedTransaction { writes: StagedWrite::new(key, predecessor, block, tables)?, result, placed_attempt: placed })
 }
 
 fn strip_replay_metadata(page: OwnedBatch) -> Result<OwnedBatch> {
@@ -452,7 +452,7 @@ fn checked_direct_receipt_time(
 }
 
 fn read_placed_outcome(
-    tables: &BTreeMap<TableRef, TableWrite>, attempt: PlacedAttempt, retirement: bool,
+    tables: &BTreeMap<TableRef, TableWrite>, attempt: PlacedAttempt,
     direct_receipt_time: Option<Timestamp>, result: &TransactionResult, memory: &Arc<MemoryBudget>,
 ) -> Result<(StructFields<Value>, Arc<rtdb_columnar::MemoryReservation>)> {
     let key = result.tx_key();
@@ -460,7 +460,7 @@ fn read_placed_outcome(
     let outcome = tables
         .get(&TableRef::new("xt", PLACED_ATTEMPT_OUTCOME_TABLE))
         .and_then(TableWrite::batch)
-        .filter(|batch| if retirement { (1..=MAX_RETIRED_OUTCOMES + 1).contains(&batch.len()) } else { batch.len() == 1 })
+        .filter(|batch| (1..=MAX_RETIRED_OUTCOMES + 1).contains(&batch.len()))
         .ok_or_else(mismatch)?;
     let decode = memory.reserve(
         outcome
@@ -476,7 +476,7 @@ fn read_placed_outcome(
     for row in 0..outcome.len() {
         let header = outcome.header(row)?;
         if !header.written_in(key) || header.commit_position != 0 { return Err(mismatch()); }
-        if retirement && header.op == EventOp::Erase
+        if header.op == EventOp::Erase
             && header.valid_time == Interval::ALL && header.iid != expected && retired.insert(header.iid)
         {
             continue;

@@ -15,7 +15,7 @@ impl TransactionAuthorization for Denied {
     fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Err(Anomaly::new(rtdb_types::AnomalyCategory::Forbidden, "xtdb/forbidden", "Not authorized")) }
 }
 fn context() -> ResolveContext {
-    ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, placed_receipt_retirement: false, owned_witness_scope: None, world_constraints: None, database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), memory: MemoryBudget::new(1 << 29), query_options: QueryOptions { batch_rows: 1, ..Default::default() }, scan_accelerators: Default::default(), cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(Denied), execution_observer: None, tracer: None }
+    ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, owned_witness_scope: None, world_constraints: None, database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), memory: MemoryBudget::new(1 << 29), query_options: QueryOptions { batch_rows: 1, ..Default::default() }, scan_accelerators: Default::default(), cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(Denied), execution_observer: None, tracer: None }
 }
 fn table() -> TableRef { TableRef::new("public", "docs") }
 fn document(value: i64) -> StructFields<Value> { StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::I64(value)), ("keep".into(), Value::Utf8("retained".into()))]) }
@@ -1647,7 +1647,6 @@ async fn hosted_control_replacement_and_owned_facts_abort_together() {
     let mut context = context();
     let scope = PlacedAttemptScope::new("installed-replica", 1).unwrap();
     context.owned_witness_scope = Some(scope);
-    context.placed_receipt_retirement = true;
     let state = PartitionState::empty(Default::default()).unwrap();
     let facts = OwnedRelation::new("facts").unwrap();
     let control = OwnedRelation::new("bj_control").unwrap();
@@ -1794,9 +1793,8 @@ async fn hosted_control_replacement_and_owned_facts_abort_together() {
     assert!(accepted.writes().tables().contains_key(&facts.table("owner")));
     assert_eq!(accepted.staging_clock_upper(), Some(Timestamp(199)));
     let Some(rtdb_format::envelope::ReplicaBody::ResolvedTx(message)) = accepted.inline_replica_body() else { panic!("expected an inline replica transaction"); };
-    let (attempt, retirement) = rtdb_format::envelope::decode_replica_outcome_attempt(message.placed_attempt.as_deref().unwrap()).unwrap();
+    let attempt = rtdb_format::envelope::decode_replica_outcome_attempt(message.placed_attempt.as_deref().unwrap()).unwrap();
     assert_eq!(Some(attempt), accepted.placed_attempt());
-    assert!(retirement);
     let stage = message.checked_acceptance_stage().unwrap().unwrap();
     assert_eq!(stage.clock_upper, Timestamp(199));
     assert_eq!(stage.cutoff, Timestamp(200));
@@ -2026,12 +2024,12 @@ async fn source_metadata_expires_at_the_installed_cut_but_its_historical_outcome
 }
 
 #[tokio::test]
-async fn a_versioned_placed_outcome_retires_expired_receipts_and_replays_its_current_proof() {
-    use rtdb_format::envelope::ReplicaBody;
+async fn a_placed_outcome_retires_expired_receipts_and_requires_the_marked_format() {
+    use rtdb_format::envelope::{ReplicaBody, decode_replica_outcome_attempt};
     use rtdb_types::{EntityId, PlacedAttempt, PlacedAttemptScope, PLACED_ATTEMPT_OUTCOME_TABLE};
 
     let state = PartitionState::empty(Default::default()).unwrap();
-    let mut context = context();
+    let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory).unwrap();
     let placed = |epoch, context: &ResolveContext| {
         request(vec![], context).with_placed_seed(Some(PlacedAttemptScope::new("same/history", epoch).unwrap().issue()))
@@ -2045,8 +2043,9 @@ async fn a_versioned_placed_outcome_retires_expired_receipts_and_replays_its_cur
             state.snapshot(), SourcePosition(position), Timestamp(100 + position), placed(1, &context), &context,
         ).await.unwrap();
         let body = resolved.to_replica_body(&context.memory).unwrap();
-        let ReplicaBody::ResolvedTx(tx) = body.body() else { panic!("expected legacy placed frame"); };
-        let attempt = PlacedAttempt::decode(tx.placed_attempt.as_deref().unwrap()).unwrap();
+        let ReplicaBody::ResolvedTx(tx) = body.body() else { panic!("expected placed frame"); };
+        let attempt = decode_replica_outcome_attempt(tx.placed_attempt.as_deref().unwrap()).unwrap();
+        assert!(decode_replica_outcome_attempt(&attempt.encode()).is_err());
         if position < 2 {
             old.push(EntityId::String(attempt.outcome_key()).iid());
         } else {
@@ -2059,7 +2058,6 @@ async fn a_versioned_placed_outcome_retires_expired_receipts_and_replays_its_cur
 
     let predecessor = state.snapshot().tx_basis();
     let mut resolver = TxResolver::new(predecessor, SourcePosition(2), None, &context.memory).unwrap();
-    context.placed_receipt_retirement = true;
     let resolved = resolver.resolve_source(
         state.snapshot(), SourcePosition(3), Timestamp(101 + RECEIPT_WINDOW_MICROS), placed(2, &context), &context,
     ).await.unwrap();

@@ -63,7 +63,7 @@ async fn fixture_observed_over(config: ReplicationConfig, replica_message_limit:
     let blocks = BlockStore::new(objects, Arc::clone(&cache), Arc::clone(&memory), 100_000_000).unwrap();
     let recovered = blocks.recover(TrieConfig::new(2, 2).unwrap(), SourcePosition(-1), Timestamp(0), crate::BlockDiscovery::List).await.unwrap();
     let progress = ProgressMonitor::new(recovered.progress.clone());
-    let resolve = Arc::new(ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, placed_receipt_retirement: false, owned_witness_scope: None, world_constraints: None, database: "xtdb".into(), storage: cache, memory: Arc::clone(&memory), query_options: Default::default(), scan_accelerators: Default::default(), cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(AllowRoles), execution_observer, tracer: None });
+    let resolve = Arc::new(ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, owned_witness_scope: None, world_constraints: None, database: "xtdb".into(), storage: cache, memory: Arc::clone(&memory), query_options: Default::default(), scan_accelerators: Default::default(), cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(AllowRoles), execution_observer, tracer: None });
     let effects = Arc::new(NoEffects);
     let cancellation = CancellationToken::new();
     let (handle, driver) = match clock {
@@ -431,7 +431,7 @@ async fn skipped_malformed_arrow_keeps_diagnostics_and_orders_the_original_attem
             ReplicaBody::ResolvedTx(resolved) => Some(resolved),
             _ => None,
         }).unwrap();
-    let attempt = rtdb_types::PlacedAttempt::decode(installed.placed_attempt.as_deref().unwrap()).unwrap();
+    let attempt = rtdb_format::envelope::decode_replica_outcome_attempt(installed.placed_attempt.as_deref().unwrap()).unwrap();
     assert_eq!(attempt, seed.identify(position, Some("alice")).unwrap());
     assert!(installed.table_data.contains_key("xt/placed_attempt_outcomes"));
     handle.shutdown();
@@ -1073,7 +1073,7 @@ async fn strict_dispatch_checks_the_clock_after_preparing_the_exact_frame() {
             src_msg_id: Some(position.0),
             system_time_micros: Some(100),
             committed: Some(true),
-            placed_attempt: Some(attempt.encode().to_vec().into()),
+            placed_attempt: Some(rtdb_format::envelope::encode_replica_outcome_attempt(attempt).into()),
             acceptance_stage: Some(proto::AcceptanceStage {
                 clock_upper_micros: Some(120), cutoff_micros: Some(125), ..Default::default()
             }),
@@ -2145,7 +2145,7 @@ async fn local_recovery_driver(
     let progress = ProgressMonitor::new(recovered.progress.clone());
     let logs = PartitionLogs::new(source, replica, StorageEpoch(0), StorageEpoch(0), CURRENT_STORAGE_VERSION, StorageEpoch(0),
         store, Arc::clone(&cache), Arc::clone(&memory)).unwrap();
-    let resolve = Arc::new(ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, placed_receipt_retirement: false, owned_witness_scope: None, world_constraints: None, database: "xtdb".into(), storage: cache, memory, query_options: Default::default(),
+    let resolve = Arc::new(ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, owned_witness_scope: None, world_constraints: None, database: "xtdb".into(), storage: cache, memory, query_options: Default::default(),
         scan_accelerators: Default::default(),
         cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(AllowRoles),
         execution_observer: None, tracer: None });
@@ -4118,7 +4118,7 @@ async fn placed_driver(replica: Arc<MemoryLog>, config: ReplicationConfig) -> (R
     let progress = ProgressMonitor::new(recovered.progress.clone());
     let logs = PartitionLogs::new(Arc::new(MemoryLog::new(1 << 20)), replica, StorageEpoch(0), StorageEpoch(0), CURRENT_STORAGE_VERSION, StorageEpoch(0),
         store, Arc::clone(&cache), Arc::clone(&memory)).unwrap();
-    let resolve = Arc::new(ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, placed_receipt_retirement: false, owned_witness_scope: None, world_constraints: None, database: "xtdb".into(), storage: cache, memory, query_options: Default::default(), scan_accelerators: Default::default(),
+    let resolve = Arc::new(ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, owned_witness_scope: None, world_constraints: None, database: "xtdb".into(), storage: cache, memory, query_options: Default::default(), scan_accelerators: Default::default(),
         cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(AllowRoles),
         execution_observer: None, tracer: None });
     ReplicationDriver::new(config, logs, blocks, recovered, progress, resolve, Arc::new(NoEffects), CancellationToken::new()).unwrap()

@@ -77,7 +77,6 @@ pub struct ResolveContext {
     pub footprint_grants: FootprintGrantOptions,
     pub decision_clock: Option<Arc<dyn crate::DecisionClock>>,
     pub write_event_origins: bool,
-    pub placed_receipt_retirement: bool,
     pub owned_witness_scope: Option<rtdb_types::PlacedAttemptScope>,
     pub world_constraints: Option<Arc<dyn WorldConstraintArchive>>,
     pub database: String,
@@ -118,7 +117,7 @@ impl OwnedReplicaBody {
 #[derive(Clone, Copy)]
 enum ResolvedInput {
     Position(SourcePosition),
-    Placed { attempt: PlacedAttempt, retirement: bool },
+    Placed(PlacedAttempt),
 }
 
 impl ResolvedInput {
@@ -149,7 +148,7 @@ impl ResolvedTx {
     pub fn result(&self) -> &TransactionResult { &self.result }
     pub fn source_position(&self) -> SourcePosition { self.input.position() }
     pub fn placed_attempt(&self) -> Option<PlacedAttempt> {
-        match self.input { ResolvedInput::Placed { attempt, .. } => Some(attempt), ResolvedInput::Position(_) => None }
+        match self.input { ResolvedInput::Placed(attempt) => Some(attempt), ResolvedInput::Position(_) => None }
     }
     pub fn external_token(&self) -> Option<&[u8]> { self.external_token.as_deref() }
     pub fn db_op(&self) -> Option<&DbOp> { self.db_op.as_ref() }
@@ -238,7 +237,7 @@ impl ResolvedTx {
         let reservation = memory.reserve(bound)?;
         let key = self.result.tx_key();
         let placed_attempt = match self.input {
-            ResolvedInput::Placed { attempt, retirement } => Some(rtdb_format::envelope::encode_replica_outcome_attempt(attempt, retirement).into()),
+            ResolvedInput::Placed(attempt) => Some(rtdb_format::envelope::encode_replica_outcome_attempt(attempt).into()),
             ResolvedInput::Position(_) => None,
         };
         let body = ReplicaBody::ResolvedTx(WireResolvedTx {
@@ -367,9 +366,7 @@ impl TxResolver {
             if !fenced { tx.retire_placed_outcomes(clock).await?; }
             tx.write_attempt_outcome(attempt, &result, log_time, Default::default(), Vec::new(), false)?;
         }
-        let input = attempt.map_or(ResolvedInput::Position(position), |attempt| ResolvedInput::Placed {
-            attempt, retirement: context.placed_receipt_retirement,
-        });
+        let input = attempt.map_or(ResolvedInput::Position(position), ResolvedInput::Placed);
         let resolved = ResolvedTx::new(tx.buffer.stage()?, result, input, None, None, context)?;
         self.stage_resolved(resolved, receipt_time)
     }
@@ -708,9 +705,7 @@ impl TxResolver {
         }
         if let Some(receipt) = bounded_receipt { tx.write_bounded_receipt(receipt, receipt_time)?; }
         if !has_owned_operations { tx.retire_expired_receipts(clock).await?; }
-        let input = attempt.map_or(ResolvedInput::Position(position), |attempt| ResolvedInput::Placed {
-            attempt, retirement: context.placed_receipt_retirement,
-        });
+        let input = attempt.map_or(ResolvedInput::Position(position), ResolvedInput::Placed);
         let selected = if settled { refusal } else { primary };
         if result.committed() { tx.clock_slot = slot; }
         let mut resolved = tx.finish_source(result, input, log_time, clock, selected, prepared_writes).await?;
@@ -979,7 +974,7 @@ impl<'a> OpenTransaction<'a> {
     ) -> Result<ResolvedTx> {
         let options = self.options;
         self.write_result(&result, options.user_metadata.as_ref(), Some(log_time), clock.time)?;
-        if let ResolvedInput::Placed { attempt, .. } = input {
+        if let ResolvedInput::Placed(attempt) = input {
             let controls = selected.iter().filter_map(|operation| match operation {
                 Operation::Public(TxOp::HostedControl(control)) if result.committed() && !control.is_check() => Some(control.name()),
                 _ => None,
@@ -5318,7 +5313,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let context = ResolveContext {
             footprint_grants: Default::default(), decision_clock: None,
-            write_event_origins: false, placed_receipt_retirement: false, owned_witness_scope: None,
+            write_event_origins: false, owned_witness_scope: None,
             world_constraints: None, database: "application".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(),
@@ -5399,7 +5394,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let context = ResolveContext {
             footprint_grants: Default::default(), decision_clock: None,
-            write_event_origins: false, placed_receipt_retirement: false, owned_witness_scope: None,
+            write_event_origins: false, owned_witness_scope: None,
             world_constraints: None, database: "application".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(),
@@ -5474,7 +5469,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let context = ResolveContext {
             footprint_grants: Default::default(), decision_clock: None,
-            write_event_origins: false, placed_receipt_retirement: false, owned_witness_scope: None,
+            write_event_origins: false, owned_witness_scope: None,
             world_constraints: None, database: "application".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(),
@@ -5540,7 +5535,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let context = ResolveContext {
             footprint_grants: Default::default(), decision_clock: None,
-            write_event_origins: false, placed_receipt_retirement: false, owned_witness_scope: None,
+            write_event_origins: false, owned_witness_scope: None,
             world_constraints: None, database: "application".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(),
@@ -5680,7 +5675,6 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             write_event_origins: false,
-            placed_receipt_retirement: false,
             owned_witness_scope: None,
             world_constraints: None,
             database: "xtdb".into(),
@@ -5718,7 +5712,6 @@ mod tests {
         let memory = MemoryBudget::new(1 << 26);
         let resolve = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             write_event_origins: false,
-            placed_receipt_retirement: false,
             owned_witness_scope: None,
             world_constraints: None,
             database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
@@ -5757,7 +5750,6 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let resolve = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             write_event_origins: false,
-            placed_receipt_retirement: false,
             owned_witness_scope: None,
             world_constraints: None,
             database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
@@ -5841,7 +5833,6 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             write_event_origins: false,
-            placed_receipt_retirement: false,
             owned_witness_scope: Some(rtdb_types::PlacedAttemptScope::new("native-capacity", 1)?),
             world_constraints: None,
             database: "application".into(),
@@ -5893,7 +5884,6 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             write_event_origins: false,
-            placed_receipt_retirement: false,
             owned_witness_scope: Some(scope),
             world_constraints: None,
             database: "application".into(),
@@ -6021,7 +6011,6 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             write_event_origins: false,
-            placed_receipt_retirement: false,
             owned_witness_scope: None,
             world_constraints: None,
             database: "application".into(),
@@ -6108,7 +6097,6 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             write_event_origins: false,
-            placed_receipt_retirement: false,
             owned_witness_scope: Some(rtdb_types::PlacedAttemptScope::new("native-world-unique", 1)?),
             world_constraints: None,
             database: "application".into(),
@@ -6205,7 +6193,6 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             write_event_origins: false,
-            placed_receipt_retirement: false,
             owned_witness_scope: Some(rtdb_types::PlacedAttemptScope::new("native-world-capacity", 1)?),
             world_constraints: None,
             database: "application".into(),
@@ -6365,7 +6352,6 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             write_event_origins: false,
-            placed_receipt_retirement: false,
             owned_witness_scope: Some(rtdb_types::PlacedAttemptScope::new("valid-unique", 1)?),
             world_constraints: None,
             database: "application".into(),
@@ -6722,7 +6708,7 @@ mod tests {
         let staged = |limit: usize| -> Result<Vec<u8>> {
             let memory = MemoryBudget::new(limit);
             let context = ResolveContext {
-                footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, placed_receipt_retirement: false,
+                footprint_grants: Default::default(), decision_clock: None, write_event_origins: false,
                 owned_witness_scope: None, world_constraints: None, database: "xtdb".into(),
                 storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
                 memory: Arc::clone(&memory), query_options: QueryOptions::default(),
@@ -6996,7 +6982,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let context = ResolveContext {
             footprint_grants: Default::default(), decision_clock: None,
-            write_event_origins: false, placed_receipt_retirement: false, owned_witness_scope: None,
+            write_event_origins: false, owned_witness_scope: None,
             world_constraints: None, database: "application".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(),
@@ -7065,7 +7051,7 @@ mod tests {
     async fn receipt_retention_without_receipt_tables_skips_and_sees_what_the_transaction_snapshot_sees() -> Result<()> {
         let memory = MemoryBudget::new(1 << 26);
         let context = ResolveContext {
-            footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, placed_receipt_retirement: true,
+            footprint_grants: Default::default(), decision_clock: None, write_event_origins: false,
             owned_witness_scope: None, world_constraints: None, database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
@@ -7102,7 +7088,7 @@ mod tests {
     fn source_delete_pages_keep_the_valid_prefix_and_first_row_error() -> Result<()> {
         let memory = MemoryBudget::new(256 << 10);
         let context = ResolveContext {
-            footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, placed_receipt_retirement: false,
+            footprint_grants: Default::default(), decision_clock: None, write_event_origins: false,
             owned_witness_scope: None, world_constraints: None, database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
@@ -7159,7 +7145,6 @@ mod tests {
         let memory = MemoryBudget::new(1 << 26);
         let resolve = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             write_event_origins: false,
-            placed_receipt_retirement: false,
             owned_witness_scope: None,
             world_constraints: None,
             database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),

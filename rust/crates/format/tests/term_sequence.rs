@@ -64,7 +64,7 @@ fn a_strict_replica_record_preserves_and_checks_its_original_staging_sample() {
     let placement = PlacedAttemptScope::new("replica", 1).unwrap().issue()
         .identify(source, Some("owner")).unwrap();
     let tx = pb::ResolvedTx { tx_id: Some(source.0), system_time_micros: Some(100),
-        src_msg_id: Some(source.0), committed: Some(true), placed_attempt: Some(placement.encode().to_vec().into()),
+        src_msg_id: Some(source.0), committed: Some(true), placed_attempt: Some(rtdb_format::envelope::encode_replica_outcome_attempt(placement).into()),
         acceptance_stage: Some(pb::AcceptanceStage { clock_upper_micros: Some(198), cutoff_micros: Some(200), ..Default::default() }),
         ..Default::default() };
     let encode = |tx| ReplicaEnvelope { term: Term(5), term_sequence: Some(TermSequence(3)), message: ReplicaBody::ResolvedTx(tx) }.encode();
@@ -106,7 +106,7 @@ fn a_physical_acceptance_stage_seals_its_journal_cutoff_with_the_clock_certifica
         .identify(source, Some("owner")).unwrap();
     let stage = |journal_cutoff_micros, clock_certificate_sha256| pb::ResolvedTx {
         tx_id: Some(source.0), system_time_micros: Some(100), src_msg_id: Some(source.0), committed: Some(true),
-        placed_attempt: Some(placement.encode().to_vec().into()),
+        placed_attempt: Some(rtdb_format::envelope::encode_replica_outcome_attempt(placement).into()),
         acceptance_stage: Some(pb::AcceptanceStage {
             clock_upper_micros: Some(198), cutoff_micros: Some(200), journal_cutoff_micros, clock_certificate_sha256,
         }),

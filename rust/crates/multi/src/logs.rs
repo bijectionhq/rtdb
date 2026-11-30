@@ -294,7 +294,6 @@ pub(crate) async fn ordered_opened(
         await_authority: AwaitAuthority::Live {
             codec: Box::new(DeploymentReceipts { scope, cipher: Cipher::new(key)? }),
             recovery: ClosedEpochRecovery::Opened(opened),
-            placed_receipt_retirement: record.placed_receipt_retirement,
             admits_direct_commits: true,
         },
         drivers: vec![trimming],
@@ -312,7 +311,7 @@ pub(crate) fn ordered_reader_opened(
         let scope = PlacedAttemptScope::new(&record.stream("replica"), writer_epoch)?;
         AwaitAuthority::Live {
             codec: Box::new(DeploymentReceipts { scope, cipher: Cipher::new(key)? }),
-            recovery: ClosedEpochRecovery::ReadIndex(index()), placed_receipt_retirement: record.placed_receipt_retirement,
+            recovery: ClosedEpochRecovery::ReadIndex(index()),
             admits_direct_commits: false,
         }
     };
@@ -409,7 +408,7 @@ impl LogFactory for LogkeeperLogFactory {
                 ClosedEpochRecovery::ReadIndex(read_index())
             };
             AwaitAuthority::Live { codec: Box::new(DeploymentReceipts { scope, cipher: Cipher::new(&key)? }), recovery,
-                placed_receipt_retirement: config.placed_receipt_retirement, admits_direct_commits: false }
+                admits_direct_commits: false }
         } else { AwaitAuthority::Frozen };
         let replica: Arc<dyn Log> = Arc::new(SealedLog::for_serving(quorum, &config, Arc::clone(&self.holds)).await?);
         let intake_cut = include_placed_debt(config.transfer_intake_cut, config.placed_transfer.as_ref())?;
@@ -846,7 +845,6 @@ mod tests {
             write_quorum: 1,
             epoch: record.epoch,
             require_read_index: false,
-            placed_receipt_retirement: false,
             log_epoch: record.log_epoch,
             transferred_source_through: None,
             transfer_intake_cut: None, placed_transfer: None,
@@ -880,7 +878,6 @@ mod tests {
             previous_servers: None,
             epoch: record.epoch,
             require_read_index: true,
-            placed_receipt_retirement: false,
             frozen_at: None,
             log_epoch: record.log_epoch,
             transferred_source_through: None,
@@ -947,7 +944,6 @@ mod tests {
             replica_stream: record.stream("replica"), replica_seal_scope: record.replica_seal_scope(),
             write_quorum: 1, epoch: record.epoch, require_read_index: false, log_epoch: record.log_epoch,
             transferred_source_through: None, transfer_intake_cut: None, placed_transfer: None, frozen_at: None, previous_servers: None,
-            placed_receipt_retirement: false,
         };
         let directory_files = tempfile::tempdir().unwrap();
         let tasks = TaskTracker::new();

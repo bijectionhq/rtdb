@@ -59,18 +59,16 @@ use crate::decoder::{
 use crate::decoder_leaves::{framed_replica_body, prost_replica_round_trips, prost_source_round_trips, source_bytes, valid_stage};
 
 #[verus_spec(out =>
-    ensures out matches Ok((decoded, retired)) && decoded == attempt && retired == retirement,
+    ensures out matches Ok(decoded) && decoded == attempt,
 )]
-fn an_attempt_round_trips_in_its_own_form(attempt: PlacedAttempt, retirement: bool)
-    -> crate::decoder_leaves::Result<(PlacedAttempt, bool)>
+fn a_marked_attempt_round_trips(attempt: PlacedAttempt)
+    -> crate::decoder_leaves::Result<PlacedAttempt>
 {
-    let bytes = encode_replica_outcome_attempt(attempt, retirement);
+    let bytes = encode_replica_outcome_attempt(attempt);
     #[cfg(verus_keep_ghost)]
     proof! {
-        if retirement {
-            assert(bytes@.take(34) =~= RETIREMENT_MARKER@);
-            assert(bytes@.skip(34) =~= crate::decoder_leaves::attempt_bytes(attempt));
-        }
+        assert(bytes@.take(34) =~= RETIREMENT_MARKER@);
+        assert(bytes@.skip(34) =~= crate::decoder_leaves::attempt_bytes(attempt));
     }
     decode_replica_outcome_attempt(&bytes)
 }

@@ -101,13 +101,14 @@ mod tests {
     }
 
     #[test]
-    fn deployment_records_refuse_retired_placement_and_copy_fields() {
+    fn deployment_records_refuse_retired_control_fields() {
         let record = DeploymentRecord::new("shop", "acme", vec![], 0);
         let encoded = serde_json::to_value(&record).unwrap();
         assert_eq!(serde_json::from_value::<DeploymentRecord>(encoded.clone()).unwrap(), record);
         for (field, value) in [
             ("move_intent", serde_json::Value::Null),
             ("log_copy_servers", serde_json::json!([])),
+            ("placed_receipt_retirement", serde_json::json!(true)),
         ] {
             let mut retired = encoded.clone();
             retired[field] = value;

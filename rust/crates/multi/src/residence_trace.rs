@@ -23,7 +23,7 @@ impl AttemptOutcome {
     pub(crate) fn from_replica(bytes: &[u8]) -> Option<Self> {
         if !enabled() { return None; }
         let ReplicaBody::ResolvedTx(tx) = ReplicaEnvelope::decode(bytes).ok()??.message else { return None; };
-        let (attempt, _) = decode_replica_outcome_attempt(tx.placed_attempt.as_deref()?).ok()?;
+        let attempt = decode_replica_outcome_attempt(tx.placed_attempt.as_deref()?).ok()?;
         Some(Self { attempt, committed: tx.committed?, system_time: tx.system_time_micros? })
     }
 

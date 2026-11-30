@@ -545,7 +545,6 @@ impl DatabaseFactory {
                 footprint_grants: self.options.footprint_grants,
                 decision_clock: self.decision_clock.clone(),
                 write_event_origins: event_history || !read_only && matches!(&opened_logs.await_authority, crate::AwaitAuthority::Live { .. }),
-                placed_receipt_retirement: matches!(&opened_logs.await_authority, crate::AwaitAuthority::Live { placed_receipt_retirement: true, .. }),
                 owned_witness_scope: match &opened_logs.await_authority {
                     crate::AwaitAuthority::Live { codec, .. } => Some(codec.scope()),
                     _ => None,
