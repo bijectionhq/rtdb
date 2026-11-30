@@ -198,7 +198,7 @@ impl Stage {
 
     async fn install(self, authority: &ActivationAuthority) -> Result<StageReceipt> {
         let journal = root_stream::connect_journal(&self.destination.journal)?;
-        let selected = authority.prepare_hosted_destination(&self.destination.name, self.operation, &journal).await?;
+        let destination = authority.prepare_hosted_destination(&self.destination.name, self.operation, &journal).await?;
         let candidate = Candidate::load(authority, &self.destination.name, self.operation).await?;
         if !candidate.grants_closed { return Err(stage_source()); }
         let evidence = KeyEvidence {
@@ -245,7 +245,7 @@ impl Stage {
             order.lineage.read(candidate.incarnation, manifest, store.as_ref(), None).await?;
             let mut database = phase(self.operation.operation_id, "bootstrap_destination", async {
                 let (database, journal) = self.destination.open(candidate.incarnation, candidate.scope, store, keys.clone())?;
-                let database = database.with_stream_genesis(selected.genesis.clone())?;
+                let database = database.with_stream_genesis(destination.genesis)?;
                 match journal.head(database.journal_stream()).await {
                     Ok(Lsn(0)) | Err(JournalError::NotFound) if can_write => database.create().await?,
                     Ok(Lsn(0)) | Err(JournalError::NotFound) => return Err(stage_closed()),

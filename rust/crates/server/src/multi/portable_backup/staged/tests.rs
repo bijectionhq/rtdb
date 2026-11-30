@@ -437,11 +437,12 @@ async fn stage_round_trip(source_state: SourceState) {
         fields
     };
     if let SourceState::Profile { bytes, objects } = source_state {
-        let (operation, candidate) = begin(None).await;
+        let operation = begin(None).await;
         source_cluster.lose(&keepers[1..]).await.unwrap();
         let start = Instant::now();
         let installed = stage(operation).await.unwrap();
         let stage_ms = start.elapsed().as_secs_f64() * 1000.0;
+        let candidate = installed["destination_incarnation"].as_str().unwrap().parse().unwrap();
         assert_eq!(installed["source_lsn"], through.0);
         assert_eq!(installed["source"], json!({"salvage": {"keeper": Uuid::from_u128(survivor.0)}}));
         let stage_receipt = files.path().join("profile-stage.json");
