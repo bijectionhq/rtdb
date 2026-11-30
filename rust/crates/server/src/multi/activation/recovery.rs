@@ -502,6 +502,19 @@ fn same_source_tree(left: AuthenticatedCut, right: AuthenticatedCut) -> bool {
 }
 
 impl ActivationAuthority {
+    pub(in crate::multi) async fn recovery_signed_floor(
+        &self, name: &str, operation: Operation,
+    ) -> Result<Option<rtdb_lineage::SignedApplicationCut>> {
+        let (_, state) = self.read(name).await?;
+        let state = state.ok_or_else(unavailable)?;
+        state.pending(operation)?;
+        match state.floor {
+            Some(super::history::ApplicationFloor::Signed(floor)) => Ok(Some(floor.source)),
+            Some(super::history::ApplicationFloor::Catalog(_)) => Err(conflict()),
+            None => Ok(None),
+        }
+    }
+
     pub(crate) async fn begin_recovery(
         &self,
         name: &str,
