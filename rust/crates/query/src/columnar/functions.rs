@@ -377,6 +377,22 @@ enum TimestampOffset {
 }
 
 #[derive(Clone, Debug)]
+enum CaseConditions {
+    Predicates(Vec<Node>),
+    ComputedSimple { operand: Box<Node>, candidates: Vec<Node>, wall_clock: bool },
+}
+
+impl CaseConditions {
+    fn infallible(&self) -> bool {
+        match self {
+            Self::Predicates(conditions) => conditions.iter().all(Node::infallible),
+            Self::ComputedSimple { operand, candidates, wall_clock } =>
+                !*wall_clock && operand.infallible() && candidates.iter().all(Node::infallible),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 enum Kind {
     /// The batch column at this position.
     Column(usize),
@@ -425,8 +441,8 @@ enum Kind {
     Between { operand: Box<Node>, low: Box<Node>, high: Box<Node>, wall_clock: bool },
     /// AND, or OR where not `and`.
     Logical { and: bool, left: Box<Node>, right: Box<Node> },
-    /// The conditions of the branches; the values of the branches, then the otherwise value.
-    Case { conditions: Vec<Node>, values: Vec<Node> },
+    /// The branch values followed by the otherwise value.
+    Case { conditions: CaseConditions, values: Vec<Node> },
     /// NULLIF of two operands of the node's type; `right` is computed only where `left` isn't null.
     Nullif { left: Box<Node>, right: Box<Node> },
     /// GREATEST, or LEAST where not `greatest`, of two or more operands of the node's type, each computed only where
@@ -812,6 +828,13 @@ fn temporal_literal(
     Some((Node { kind: Kind::Literal(cast), declared }, kinds))
 }
 
+fn comparison_wall_clock(left: &Node, left_kinds: &[predicate::CellKind], right: &Node, right_kinds: &[predicate::CellKind]) -> Option<bool> {
+    if !strict_args_settle(&[left, right]) { return None; }
+    let wall_clock = predicate::orderable(left_kinds, right_kinds)?;
+    // A failing operand can otherwise raise ahead of an earlier row's wall-clock error.
+    (!wall_clock || left.infallible() && right.infallible()).then_some(wall_clock)
+}
+
 /// A failing duration literal, conversion or interval constructor is left to the row evaluator, which raises it at the first reached row.
 fn constant_timestamp_offset(expr: &Expr) -> Option<(ScalarType, TimestampOffset)> {
     let value = match expr {
@@ -1127,11 +1150,7 @@ impl Node {
                 let right_operand = Self::bind_operand_at(right, schema, params, allow_half)?;
                 let (left_node, left_kinds) = temporal_literal(left, left_operand, &right_operand.1)?;
                 let (right_node, right_kinds) = temporal_literal(right, right_operand, &left_kinds)?;
-                if !strict_args_settle(&[&left_node, &right_node]) { return None; }
-                let wall_clock = predicate::orderable(&left_kinds, &right_kinds)?;
-                // The operands are computed over every row before any cell is read on the wall clock, so a failing
-                // operand would raise ahead of an earlier row's wall-clock error.
-                if wall_clock && !(left_node.infallible() && right_node.infallible()) { return None; }
+                let wall_clock = comparison_wall_clock(&left_node, &left_kinds, &right_node, &right_kinds)?;
                 let ty = if left_kinds.is_empty() || right_kinds.is_empty() {
                     if !declared.nullable() { return None; }
                     VectorType::Null
@@ -1277,21 +1296,19 @@ impl Node {
                     let (node, ty) = Self::bind_vector(condition, schema, params)?;
                     matches!(ty, VectorType::Bool | VectorType::Null).then_some(node)
                 }).collect::<Option<Vec<_>>>()?;
-                Self::bind_case(conditions, branches, otherwise, &declared, &result_ty, schema, params)?
+                Self::bind_case(CaseConditions::Predicates(conditions), branches, otherwise, &declared, &result_ty, schema, params)?
             }
-            // Each candidate is compared to the operand only where it is reached, as the row evaluator compares it with
-            // `=`'s equality and literal coercion. A leaf operand reads without raising, before any candidate. The row
-            // evaluator computes any other operand at every row before the first candidate. So does the first
-            // comparison, provided no candidate may be null (a null one leaves the operand unread), and recomputing a
-            // non-volatile operand over the rows a later candidate reaches raises nothing new.
             Expr::SimpleCase { operand, branches, otherwise } if simple_case_operand(operand, branches) => {
-                let leaf = matches!(operand.as_ref(), Expr::Column { .. } | Expr::Field { .. } | Expr::Parameter { .. });
-                let conditions = branches.iter().map(|(candidate, _)| {
-                    let equal = Expr::binary(BinaryOp::Eq, operand.as_ref().clone(), candidate.clone());
-                    let (node, ty) = Self::bind_vector(&equal, schema, params)?;
-                    if !leaf && !matches!(&node.kind, Kind::Compare { right, .. } if !right.declared.nullable()) { return None; }
-                    matches!(ty, VectorType::Bool | VectorType::Null).then_some(node)
-                }).collect::<Option<Vec<_>>>()?;
+                let conditions = if matches!(operand.as_ref(), Expr::Column { .. } | Expr::Field { .. } | Expr::Parameter { .. }) {
+                    let conditions = branches.iter().map(|(candidate, _)| {
+                        let equal = Expr::binary(BinaryOp::Eq, operand.as_ref().clone(), candidate.clone());
+                        let (node, ty) = Self::bind_vector(&equal, schema, params)?;
+                        matches!(ty, VectorType::Bool | VectorType::Null).then_some(node)
+                    }).collect::<Option<Vec<_>>>()?;
+                    CaseConditions::Predicates(conditions)
+                } else {
+                    Self::bind_computed_simple_case(operand, branches, schema, params)?
+                };
                 Self::bind_case(conditions, branches, otherwise, &declared, &result_ty, schema, params)?
             }
             _ => return None,
@@ -1299,9 +1316,23 @@ impl Node {
         Some((Self { kind, declared }, ty))
     }
 
-    /// A CASE of the bound `conditions`, taking the value of the first branch whose condition holds.
+    fn bind_computed_simple_case(
+        operand: &Expr, branches: &[(Expr, Expr)], schema: &Schema, params: Option<&[Option<LogicalType>]>,
+    ) -> Option<CaseConditions> {
+        let (operand, operand_kinds) = Self::bind_operand(operand, schema, params)?;
+        let mut wall_clock = false;
+        let candidates = branches.iter().map(|(candidate, _)| {
+            let bound = Self::bind_operand(candidate, schema, params)?;
+            let (candidate, kinds) = temporal_literal(candidate, bound, &operand_kinds)?;
+            if candidate.declared.nullable() { return None; }
+            wall_clock |= comparison_wall_clock(&operand, &operand_kinds, &candidate, &kinds)?;
+            Some(candidate)
+        }).collect::<Option<Vec<_>>>()?;
+        Some(CaseConditions::ComputedSimple { operand: Box::new(operand), candidates, wall_clock })
+    }
+
     fn bind_case(
-        conditions: Vec<Node>, branches: &[(Expr, Expr)], otherwise: &Expr, declared: &LogicalType, result_ty: &VectorType,
+        conditions: CaseConditions, branches: &[(Expr, Expr)], otherwise: &Expr, declared: &LogicalType, result_ty: &VectorType,
         schema: &Schema, params: Option<&[Option<LogicalType>]>,
     ) -> Option<(Kind, VectorType)> {
         let mut values = Vec::with_capacity(branches.len() + 1);
@@ -1477,6 +1508,13 @@ impl Node {
                     bytes = add(bytes, high.retained_bytes()?)?;
                 }
                 Kind::Case { conditions, values } => {
+                    let conditions = match conditions {
+                        CaseConditions::Predicates(conditions) => conditions,
+                        CaseConditions::ComputedSimple { operand, candidates, .. } => {
+                            bytes = add(bytes, operand.retained_bytes()?)?;
+                            candidates
+                        }
+                    };
                     for child in conditions.iter().chain(values) { bytes = add(bytes, child.retained_bytes()?)?; }
                 }
                 Kind::Nullif { left, right } => {
@@ -1508,7 +1546,7 @@ impl Node {
             // AND and OR answer as they are prepared where they may be null, and are deferred where they can't be.
             Kind::Logical { .. } => !self.declared.nullable() || self.infallible(),
             Kind::Between { operand, .. } => operand.infallible() && (!self.declared.nullable() || self.infallible()),
-            Kind::Case { conditions, values } => conditions.iter().all(Self::infallible) && values.iter().all(Self::settles),
+            Kind::Case { conditions, values } => conditions.infallible() && values.iter().all(Self::settles),
             // The row evaluator computes these whole as it prepares them.
             Kind::Nullif { .. } | Kind::Extremum { .. } | Kind::Coalesce(_) => self.infallible(),
             kind => kind.arguments().is_some_and(|arguments| arguments.into_iter().all(Self::prepares)),
@@ -1533,7 +1571,7 @@ impl Node {
             Kind::Between { operand, low, high, .. } => operand.infallible() && low.infallible() && high.infallible(),
             Kind::Like { input, pattern, compiled, .. } =>
                 input.infallible() && (compiled.is_some() || matches!(&pattern.kind, Kind::Literal(Value::Null))),
-            Kind::Case { conditions, values } => conditions.iter().chain(values).all(Self::infallible),
+            Kind::Case { conditions, values } => conditions.infallible() && values.iter().all(Self::infallible),
             Kind::Nullif { left, right } => left.infallible() && right.infallible(),
             Kind::Extremum { arguments, .. } | Kind::Coalesce(arguments) => arguments.iter().all(Self::infallible),
             _ => false,
@@ -2385,21 +2423,49 @@ impl Evaluation<'_> {
         self.interleaved(&computed, &cells)
     }
 
-    /// Each row takes the value of the first branch whose condition holds, as the evaluator's searched CASE does: each
-    /// condition is computed over only the rows no earlier one holds at, and each branch over only the rows that take it.
-    fn case(&self, conditions: &[Node], values: &[Node], selection: Selection<'_>) -> Result<Option<Charged>> {
+    fn case(&self, conditions: &CaseConditions, values: &[Node], selection: Selection<'_>) -> Result<Option<Charged>> {
         let len = self.len;
         let _cells = self.memory.reserve(cell_bytes(len)?.checked_add(len).ok_or_else(super::size_error)?)?;
         let mut open: Vec<bool> = (0..len).map(|row| reads(selection, row)).collect();
-        let mut chosen = vec![conditions.len(); len];
-        for (branch, condition) in conditions.iter().enumerate() {
-            if !open.contains(&true) { break; }
-            let Some(truths) = self.vector(condition, Some(open.as_slice()))? else { return Ok(None) };
-            if !holds_truths(&truths.vector) { return Ok(None); }
-            for (row, open) in open.iter_mut().enumerate() {
-                if *open && truth_at(&truths.vector, row) == Some(true) {
-                    chosen[row] = branch;
-                    *open = false;
+        let mut chosen = vec![values.len() - 1; len];
+        match conditions {
+            CaseConditions::Predicates(conditions) => {
+                for (branch, condition) in conditions.iter().enumerate() {
+                    if !open.contains(&true) { break; }
+                    let Some(truths) = self.vector(condition, Some(open.as_slice()))? else { return Ok(None) };
+                    if !holds_truths(&truths.vector) { return Ok(None); }
+                    for (row, open) in open.iter_mut().enumerate() {
+                        if *open && truth_at(&truths.vector, row) == Some(true) {
+                            chosen[row] = branch;
+                            *open = false;
+                        }
+                    }
+                }
+            }
+            CaseConditions::ComputedSimple { operand, candidates, wall_clock } => {
+                let Some(operand) = self.vector(operand, Some(open.as_slice()))? else { return Ok(None) };
+                let operand = Operand::Computed(operand);
+                for (row, open) in open.iter_mut().enumerate() {
+                    if *open {
+                        let Ok(cell) = operand.get(row) else { return Ok(None) };
+                        *open = cell.is_some();
+                    }
+                }
+                let zone = if *wall_clock { self.zone() } else { None };
+                for (branch, candidate) in candidates.iter().enumerate() {
+                    if !open.contains(&true) { break; }
+                    let Some(candidate) = self.operand(candidate, Some(open.as_slice()))? else { return Ok(None) };
+                    for (row, open) in open.iter_mut().enumerate() {
+                        if !*open { continue; }
+                        let (Ok(Some(left)), Ok(right)) = (operand.get(row), candidate.get(row)) else { return Ok(None) };
+                        if let Some(right) = right {
+                            let Ok(order) = predicate::order_in(left, right, true, zone)? else { return Ok(None) };
+                            if order == Some(std::cmp::Ordering::Equal) {
+                                chosen[row] = branch;
+                                *open = false;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -4371,6 +4437,30 @@ mod tests {
         ] {
             assert!(Projection::bind(&expr, &schema).is_none(), "{expr:?} stays on the row path");
             assert!(!bound_lowerable(&expr), "{expr:?} stays on the row path when parameters are bound");
+        }
+    }
+
+    #[test]
+    fn simple_case_over_a_computed_operand_shares_a_zoned_date_cast_across_candidates() {
+        let memory = MemoryBudget::new(1 << 20);
+        let (schema, batch, [_, utc, _, _]) = wall_clock_batch(&memory);
+        let to_date = Expr::Cast { expr: Box::new(utc.expression()), target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::DateDay)) };
+        let text = |value: &str| Expr::Literal(Value::Utf8(value.into()));
+        let expression = Expr::SimpleCase {
+            operand: Box::new(to_date),
+            branches: vec![
+                (text("2023-12-31"), text("before")),
+                (Expr::Literal(Value::DateDay(19_723)), text("first")),
+                (text("2024-01-01"), text("duplicate")),
+            ],
+            otherwise: Box::new(Expr::Literal(Value::Null)),
+        };
+        let Some(Projection(Node { kind: Kind::Case { conditions: CaseConditions::ComputedSimple { operand, candidates, .. }, .. }, .. })) =
+            Projection::bind(&expression, &schema) else { panic!("a single computed operand is shared by the candidates") };
+        assert!(matches!(operand.kind, Kind::Cast(_)));
+        assert_eq!(candidates.len(), 3);
+        for timezone in [NEW_YORK, "UTC"] {
+            session_agrees(&expression, &schema, &batch, &memory, Session { timezone, current_time: Instant::default() });
         }
     }
 
