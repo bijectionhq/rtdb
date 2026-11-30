@@ -48,9 +48,6 @@ pub async fn serve(
     path: &Path,
     cancellation: CancellationToken,
 ) -> Result<()> {
-    if control.0.is_none() {
-        return Err(config_error());
-    }
     let (records, commission) = open_records(owner, profile, application, false).await?;
     let authority = Authority {
         owner: commission.owner,

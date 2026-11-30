@@ -149,9 +149,6 @@ pub async fn run_application_reaper(
     let binding = configuration.journal.as_ref().ok_or_else(|| {
         Anomaly::incorrect("rtdb.multi/application-journal", "The application reaper requires a bound journal")
     })?;
-    if control.0.is_none() {
-        return Err(Anomaly::incorrect("rtdb.multi/no-cell-secret", "The application reaper requires the cell control credential"));
-    }
     #[cfg(not(unix))]
     if recovery_config.is_some() {
         return Err(Anomaly::unsupported("rtdb.multi/application-recovery-broker", "The activation broker requires Unix"));

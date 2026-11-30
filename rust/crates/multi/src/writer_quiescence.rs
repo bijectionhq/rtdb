@@ -95,7 +95,7 @@ pub async fn quiesce_owned_writer(
     request: &OwnedWriterClose,
     control_key: &ControlKey,
 ) -> Result<QuiescedWriter> {
-    let secret = control_key.0.as_ref().ok_or_else(refused)?;
+    let secret = control_key.0.as_ref();
     let member = request.closing_member(directory).await?;
     request.require_successor(directory, &member).await?;
     let address = member.control_address.ok_or_else(refused)?;

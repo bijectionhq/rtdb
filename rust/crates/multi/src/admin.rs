@@ -141,7 +141,7 @@ pub async fn move_observed_holder(
 /// the same successor from the retained release after its first reply is lost.
 pub async fn move_owned_holding(directory: &dyn Directory, request: &HoldingHandoffRequest, control: &ControlKey) -> Result<HoldingHandoff> {
     use crate::holder_handoff_evidence::{conflict, confirmation_message, same_pool};
-    let secret = control.0.as_ref().ok_or_else(conflict)?;
+    let secret = control.0.as_ref();
     let original = &request.original;
     let holding = HoldingMove::new(request.operation, original, &request.target)?;
     let current = directory.deployment(&holding.installation.to_string()).await?.filter(|current| holding.owns_installation(current))
@@ -180,7 +180,7 @@ pub async fn confirm_repaired_holding(directory: &dyn Directory, installation: u
                                     proof: &crate::writer_retirement::completion::HoldingRepairProof,
                                     control: &ControlKey) -> Result<rtdb_directory::WriterHandoffPin> {
     use crate::holder_handoff_evidence::{conflict, repair_confirmation_message};
-    let secret = control.0.as_ref().ok_or_else(conflict)?;
+    let secret = control.0.as_ref();
     let id = installation.to_string();
     let current = directory.deployment(&id).await?.filter(|record| record.epoch == placement_epoch && record.holder.as_ref() == Some(replacement))
         .ok_or_else(conflict)?;
@@ -203,7 +203,7 @@ pub async fn settle_owned_holding(directory: &dyn Directory, installation: uuid:
                                   proof: &crate::writer_retirement::completion::HoldingCompletionProof,
                                   control: &ControlKey) -> Result<()> {
     use crate::holder_handoff_evidence::conflict;
-    if control.0.is_none() || installation.is_nil() { return Err(conflict()); }
+    if installation.is_nil() { return Err(conflict()); }
     let id = installation.to_string();
     let current = directory.deployment(&id).await?.ok_or_else(conflict)?;
     let members = members(directory).await?;

@@ -218,7 +218,7 @@ async fn serve_on(listener: TcpListener, handler: Arc<dyn Handler>, key: Control
             let response = match request {
                 Ok(request) => match request {
                     Request::OpenPgwire => {
-                        if let Some(PgwireEndpoint { address, relay_slots: Some(slots), .. }) = pgwire.filter(|_| key.0.is_some()) {
+                        if let Some(PgwireEndpoint { address, relay_slots: Some(slots), .. }) = pgwire {
                             if let Ok(_slot) = slots.try_acquire_owned() {
                                 if let Ok(Ok(mut destination)) = tokio::time::timeout(Duration::from_secs(1), TcpStream::connect(address)).await {
                                     let _ = stream.set_nodelay(true);
@@ -294,12 +294,10 @@ pub(crate) async fn ping(address: &str, timeout: Duration, key: &ControlKey) -> 
 }
 
 pub(crate) async fn open_pgwire(address: &str, timeout: Duration, key: &ControlKey) -> Result<TcpStream> {
-    if key.0.is_some() {
-        let (stream, response) = exchange(address, Request::OpenPgwire, timeout, key).await?;
-        if response.response == Response::Done {
-            stream.set_nodelay(true).map_err(io)?;
-            return Ok(stream);
-        }
+    let (stream, response) = exchange(address, Request::OpenPgwire, timeout, key).await?;
+    if response.response == Response::Done {
+        stream.set_nodelay(true).map_err(io)?;
+        return Ok(stream);
     }
     Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/pgwire-relay-unavailable", "No signed Pgwire relay is available"))
 }
