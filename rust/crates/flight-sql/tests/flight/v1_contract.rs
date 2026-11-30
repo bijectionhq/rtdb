@@ -372,9 +372,10 @@ async fn store_appends_require_the_latest_claim_for_the_same_placement() {
     let successor = Some(store::WriterFence { epoch: 1, writer, generation: reply.generation, claim: vec![2; 16] });
     client.action(APPEND, append(2, successor.clone())).await.unwrap();
     let reply = client.action(FENCE, order(2, None)).await.unwrap();
-    assert_eq!(store::FenceWriterReply::decode(reply[0].body.clone()).unwrap(), store::FenceWriterReply {
-        incarnation: incarnation.to_vec(), epoch: 2, writer: None,
-    });
+    let closed = store::FenceWriterReply::decode(reply[0].body.clone()).unwrap();
+    assert_eq!((closed.incarnation.as_slice(), closed.epoch), (incarnation.as_slice(), 2));
+    assert_eq!(closed.previous, successor);
+    assert!(closed.final_cut.unwrap().version < closed.fenced.unwrap().version);
     assert_eq!(client.action(APPEND, append(3, successor)).await.unwrap_err().code(), tonic::Code::Aborted);
     assert_eq!(client.action(APPEND, append(3, None)).await.unwrap_err().code(), tonic::Code::Aborted);
     running.stop().await;
@@ -441,7 +442,7 @@ async fn linked_rank_reads_the_stated_cut_and_refuses_the_old_digest() {
     let image = std::collections::BTreeMap::from([(path.to_owned(), one_i8_vector)]);
     let [(path_values, path_value)]: [_; 1] = vector::entries(path, &[], &image).unwrap().try_into().unwrap();
     let (posting_key, posting_stamp) = keys::pending_path_entry(place, relation, path, &path_values, &fact, 1);
-    let (event_key, event_stamp) = keys::pending_event(&keys::row(place, relation, &fact), 1);
+    let (event_key, event_stamp) = keys::pending_event(&keys::fact(place, relation, &fact), 1);
     let event = Event {
         precedence: Precedence::planned(1), op: Op::Put, valid: Interval::ALL,
         assertion_ordinal: None, commit_position: 0, image: Some(image),
@@ -510,7 +511,7 @@ async fn linked_rank_reads_the_stated_cut_and_refuses_the_old_digest() {
     assert_eq!(status.code(), tonic::Code::FailedPrecondition);
 
     let retained = proto::RankRequest {
-        incarnation: incarnation.to_vec(), program: bytes,
+        incarnation: incarnation.to_vec(), program: bytes.clone(),
         retention: Some(proto::HeldVersionKey { hold_id: vec![1; 16], at: Some(original_version) }),
     };
     let status = client.action("rtdb.store.v1.Rank", retained.encode_to_vec().into()).await.unwrap_err();
