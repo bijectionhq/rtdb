@@ -6,7 +6,7 @@ use rtdb_directory::{DeploymentRecord, Directory, MemberId, effective_holder, no
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct HolderObservation {
     pub authority: uuid::Uuid,

@@ -918,6 +918,17 @@ A used member needs the occupied-writer handoff, including custody for any earli
 The empty-placement fence supplies one prerequisite for certified removal.
 The commissioned authority must also verify successor coverage and retain its delivery authorization.
 
+**Occupied owned writer handoff.**
+`rtdb-multi move-owned-holding --directory DIR --request FILE --cell-secret FILE` moves one observed placement between exact commissioned writer members.
+The request binds the operation, original holder observation, and target.
+The source's shutdown turn drains its pipeline, retains the exact move by a journal hold, and appends the lease release immediately after that hold.
+The source closes its application residence before releasing the directory assignment.
+The exact target reopens the signed application stream and acquires its next writer epoch.
+It authenticates the two retained adjacent records under one signed application cut, then confirms the cut while it still holds the exact new placement.
+A retry independently verifies the same retained cut on the same live target.
+The operation retains the source hold until its authority can settle custody.
+A per-holding proof covers that placement and does not authorize removal of a writer process.
+
 **Hosted serving configuration.**
 Start each node and gateway with a `--config` document that declares its signed application binding as `journal: FILE`.
 The private TLS installation listener on the gateway commissions deployment streams in that binding.

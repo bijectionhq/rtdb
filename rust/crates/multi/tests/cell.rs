@@ -1,6 +1,6 @@
 //! Exercises the signed hosted cell through its node, installer, and Pgwire entry points.
 
-use std::{path::{Path, PathBuf}, process::Stdio, sync::Arc, time::Duration};
+use std::{io::Write, path::{Path, PathBuf}, process::Stdio, sync::Arc, time::Duration};
 
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use arrow_flight::{Action, HandshakeRequest, flight_service_client::FlightServiceClient};
@@ -9,7 +9,7 @@ use openssl::{
     asn1::Asn1Time, hash::MessageDigest, pkcs12::Pkcs12, pkey::PKey, rsa::Rsa,
     x509::{X509, X509NameBuilder, extension::SubjectAlternativeName},
 };
-use rtdb_directory::{Directory, MemberRole, MemoryDirectory};
+use rtdb_directory::{Directory, MemberRole, MemoryDirectory, WriterAssignment};
 use prost::Message as _;
 use rtdb_flight_sql::rtdb::v1;
 use rtdb_multi::{admin, control::{self, ControlKey, Request, Response}, flight_gateway, gateway};
@@ -126,12 +126,24 @@ async fn installer_request(
     serde_json::from_str(&reply).unwrap()
 }
 
-fn nodes(environment: &Environment, node_config: &Path, root: &Path) -> Vec<Child> {
+fn nodes(environment: &Environment, node_config: &Path, root: &Path, owner: Option<[u8; 32]>) -> Vec<Child> {
     (0..2).map(|index| {
-        environment.process("node", node_config)
-            .arg("--cache").arg(root.join(format!("cache-{index}")))
-            .arg("--zone").arg(format!("fixture-{index}"))
-            .spawn().unwrap()
+        let zone = format!("fixture-{index}");
+        let mut node = environment.process("node", node_config);
+        node.arg("--cache").arg(root.join(format!("cache-{index}"))).arg("--zone").arg(&zone);
+        if let Some(control_connection_sha256) = owner {
+            let assignment = WriterAssignment {
+                authority: environment.authority.parse().unwrap(), control_connection_sha256,
+                cell: environment.cell.parse().unwrap(), service_arn: "arn:aws:ecs:eu-north-1:123456789012:service/cell/rtdb-node".into(),
+                owner_configuration: [5; 32], slot: Uuid::new_v4(), attempt: Uuid::new_v4(),
+                task_arn: format!("arn:aws:ecs:eu-north-1:123456789012:task/cell/{index:032x}"), zone,
+            };
+            let mut input = tempfile::NamedTempFile::new_in(root).unwrap();
+            input.write_all(&serde_json::to_vec(&assignment).unwrap()).unwrap();
+            let (_, path) = input.keep().unwrap();
+            node.arg("--writer-assignment").arg(path);
+        }
+        node.spawn().unwrap()
     }).collect()
 }
 
@@ -181,6 +193,15 @@ async fn write_item(address: std::net::SocketAddr, installation: Uuid, id: i64, 
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn signed_regional_route_serves_and_survives_native_writer_handoff() {
+    signed_regional_holding(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn signed_owned_holding_handoff_checks_the_retained_cut_and_successor() {
+    signed_regional_holding(true).await;
+}
+
+async fn signed_regional_holding(owned: bool) {
     let root = tempfile::tempdir().unwrap();
     let directory = MemoryDirectory::new();
     let stop = CancellationToken::new();
@@ -224,7 +245,8 @@ async fn signed_regional_route_serves_and_survives_native_writer_handoff() {
     let application_config = format!("journal: {:?}\nauthn: !SingleRootUser\n  password: cell-test\n", application_binding);
     let node_config = root.path().join("node.yaml");
     std::fs::write(&node_config, format!("{application_config}server:\n  port: 0\n")).unwrap();
-    let mut nodes = nodes(&environment, &node_config, root.path());
+    let owner = owned.then(|| digest.as_ref().try_into().unwrap());
+    let mut nodes = nodes(&environment, &node_config, root.path(), owner);
     let members = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             let members: Vec<_> = directory.members().await.unwrap().into_iter()
@@ -301,7 +323,24 @@ async fn signed_regional_route_serves_and_survives_native_writer_handoff() {
 
     let suffix = write_item(flight, authority, 2, "suffix").await;
     let destination = &members.iter().find(|member| member.id != source).unwrap().id;
-    admin::move_deployment(directory.as_ref(), DATABASE, destination, &control_key).await.unwrap();
+    if owned {
+        let original = admin::observe_holder(directory.as_ref(), authority, 1).await.unwrap();
+        let mut request = rtdb_multi::holder_handoff_evidence::HoldingHandoffRequest {
+            original, operation: Uuid::new_v4(), target: destination.clone(),
+        };
+        let settled = admin::move_owned_holding(directory.as_ref(), &request, &control_key).await.unwrap();
+        let reader = StreamJournal::for_cluster(&application, PRINCIPAL).unwrap();
+        let certified = reader.cut(settled.release.cut.stream, settled.release.cut.through).await.unwrap();
+        assert_eq!(certified.root(), settled.release.cut.root);
+        assert_eq!(&settled.successor.holder, destination);
+        let replayed = admin::move_owned_holding(directory.as_ref(), &request, &control_key).await.unwrap();
+        assert_eq!(replayed.release, settled.release);
+        assert_eq!(replayed.successor.epoch, settled.successor.epoch);
+        request.operation = Uuid::new_v4();
+        assert!(admin::move_owned_holding(directory.as_ref(), &request, &control_key).await.is_err());
+    } else {
+        admin::move_deployment(directory.as_ref(), DATABASE, destination, &control_key).await.unwrap();
+    }
     let moved = directory.deployment_by_name(DATABASE).await.unwrap().unwrap();
     assert_eq!(moved.holder.as_ref(), Some(destination));
     assert!(moved.epoch > placed.epoch);

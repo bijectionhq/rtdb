@@ -10,6 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::control::{self, ControlKey, MoveTicket, Request, Response};
 use crate::deployment::live_holdings;
+use crate::holder_handoff_evidence::{HoldingHandoff, HoldingHandoffRequest, HoldingMove};
 
 mod holder;
 pub use holder::{HolderObservation, observe_holder};
@@ -96,7 +97,7 @@ pub async fn move_deployment(directory: &dyn Directory, name: &str, target: &Mem
 
 pub(crate) async fn move_from_holding(directory: &dyn Directory, name: &str, target: &MemberId,
                                       source: Option<(&MemberId, u64)>, control: &ControlKey) -> Result<()> {
-    move_placement(directory, name, target, source, None, control).await.map(|_| ())
+    move_placement(directory, name, target, source, None, None, control).await.map(|_| ())
 }
 
 /// Move only the installation named by an actual holder observation.
@@ -119,7 +120,7 @@ pub async fn move_observed_holder(
     let name = directory.deployment(&original.authority.to_string()).await?
         .ok_or_else(changed)?.name;
     let settled_epoch = move_placement(
-        directory, &name, target, Some((&original.holder, original.epoch)), Some(original), control,
+        directory, &name, target, Some((&original.holder, original.epoch)), Some(original), None, control,
     ).await?;
     let successor = observe_holder(directory, original.authority, original.incarnation).await?;
     if &successor.holder != target
@@ -132,9 +133,47 @@ pub async fn move_observed_holder(
     Ok(successor)
 }
 
+/// Retain and verify one exact occupied writer's handoff. A retry can prove
+/// the same successor from the retained release after its first reply is lost.
+pub async fn move_owned_holding(directory: &dyn Directory, request: &HoldingHandoffRequest, control: &ControlKey) -> Result<HoldingHandoff> {
+    use crate::holder_handoff_evidence::{conflict, confirmation_message, same_pool};
+    let secret = control.0.as_ref().ok_or_else(conflict)?;
+    let original = &request.original;
+    let holding = HoldingMove::new(request.operation, original, &request.target)?;
+    let current = directory.deployment(&holding.installation.to_string()).await?.filter(|current| holding.owns_installation(current))
+        .ok_or_else(conflict)?;
+    let source = directory.member(&holding.source).await?.ok_or_else(conflict)?;
+    let target = directory.member(&holding.target).await?.ok_or_else(conflict)?;
+    if !same_pool(&source, &target) || target.engine_version != original.engine_version || !target.is_live(now_ms()) {
+        return Err(conflict());
+    }
+    let name = current.name.clone();
+    if !holding.confirms_target(&current) {
+        let epoch = move_placement(directory, &name, &holding.target, Some((&holding.source, holding.source_epoch)),
+            Some(original), Some(&holding), control).await?;
+        if holding.source_epoch.checked_add(2) != Some(epoch) { return Err(conflict()); }
+    }
+    let address = target.control_address.ok_or_else(conflict)?;
+    let challenge = uuid::Uuid::new_v4();
+    let response = expect(&address, Request::ConfirmHoldingHandoff { name, holding: holding.clone(), challenge }, control).await?;
+    let Response::HoldingConfirmed { release, proof } = response else { return Err(conflict()); };
+    if release.hold != holding.hold() || !release.cut.valid() || release.writer_epoch.0 == 0
+        || !secret.verify_route(&confirmation_message(&holding, challenge, &release), &proof)
+    {
+        return Err(conflict());
+    }
+    let (successor, current) = observe_holder_record(directory, holding.installation, holding.incarnation).await?;
+    if !holding.confirms_target(&current) || successor.directory_version <= original.directory_version
+        || successor.engine_version != original.engine_version
+    {
+        return Err(conflict());
+    }
+    Ok(HoldingHandoff { holding, release, successor })
+}
+
 async fn move_placement(directory: &dyn Directory, name: &str, target: &MemberId,
                         source: Option<(&MemberId, u64)>, observed: Option<&HolderObservation>,
-                        control: &ControlKey) -> Result<u64> {
+                        certified: Option<&HoldingMove>, control: &ControlKey) -> Result<u64> {
     let members = if let Some(observed) = observed {
         let mut selected = BTreeMap::new();
         for id in [&observed.holder, target] {
@@ -148,14 +187,16 @@ async fn move_placement(directory: &dyn Directory, name: &str, target: &MemberId
     };
     let address = control_address(&members, target)?;
     let reservation = PlacementMove {
-        request: uuid::Uuid::new_v4(),
+        request: certified.map_or_else(uuid::Uuid::new_v4, |holding| holding.operation),
         target: target.clone(),
         expires_at_ms: now_ms().saturating_add((3 * CONTROL_TIMEOUT).as_millis() as i64),
     };
     let intended = update(directory, name, |record| {
         let now = now_ms();
         let holder = effective_holder(record, &members, now);
-        if source.is_some_and(|(member, epoch)| record.epoch != epoch || holder != Some(member)) {
+        if source.is_some_and(|(member, epoch)| record.epoch != epoch || holder != Some(member))
+            && !certified.is_some_and(|holding| holding.authorizes_resume(record))
+        {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/move-source-changed", format!("{name} has already changed holders")));
         }
         if observed.is_some_and(|observed| {
@@ -173,8 +214,10 @@ async fn move_placement(directory: &dyn Directory, name: &str, target: &MemberId
             return Err(Anomaly::incorrect("rtdb.multi/not-placeable", format!("{target} may not take placements of {name}")));
         }
         if holder == Some(target) { return Ok(()); }
-        if record.active_move(now).is_some_and(|intent| observed.is_some()
-            || members.get(&intent.target).is_some_and(|member| record.may_place_on(member, now)))
+        if record.active_move(now).is_some_and(|intent| {
+            !certified.is_some_and(|holding| intent.request == holding.operation && intent.target == holding.target)
+                && (observed.is_some() || members.get(&intent.target).is_some_and(|member| record.may_place_on(member, now)))
+        })
         {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/move-in-progress", format!("{name} already has a reserved placement")));
         }
@@ -189,7 +232,14 @@ async fn move_placement(directory: &dyn Directory, name: &str, target: &MemberId
     let outcome = async {
         let ticket = MoveTicket { deployment: intended.id.clone(), request: reservation.request };
         if let Some(holder) = effective_holder(&intended, &members, now_ms()) {
-            expect(&control_address(&members, holder)?, Request::ParkForMove { name: name.to_owned(), epoch: intended.epoch, ticket: ticket.clone() }, control).await?;
+            let park = match certified {
+                Some(holding) => Request::ParkForHoldingHandoff { name: name.to_owned(), holding: holding.clone() },
+                None => Request::ParkForMove { name: name.to_owned(), epoch: intended.epoch, ticket: ticket.clone() },
+            };
+            let released = expect(&control_address(&members, holder)?, park, control).await?;
+            if let Some(holding) = certified && !matches!(released, Response::HoldingReleased { release } if release.hold == holding.hold()) {
+                return Err(crate::holder_handoff_evidence::conflict());
+            }
         }
         let activation = Request::ActivateForMove { name: name.to_owned(), ticket };
         let reserved_for = Duration::from_millis(reservation.expires_at_ms.saturating_sub(now_ms()).max(0) as u64);
@@ -199,7 +249,7 @@ async fn move_placement(directory: &dyn Directory, name: &str, target: &MemberId
             other => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/move-failed", format!("The target answered {other:?}"))),
         }
     }.await;
-    if outcome.is_err()
+    if outcome.is_err() && certified.is_none()
         && let Err(error) = clear_move_reservation(directory, &intended.id, reservation.request).await {
         tracing::warn!(database = %name, code = %error.code, "RTDB could not clear the move reservation: {error}");
     }

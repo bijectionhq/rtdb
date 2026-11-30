@@ -97,6 +97,13 @@ contract HostedMulti {
         -- After an ambiguous holder failure, only a single unanswered simple query with an unexpired permit or non-executing setup frames can be replayed.
         -- The replacement acknowledges the original key before the gateway forwards a keyed pending command.
 
+    @invariant OccupiedOwnedWriterHandoff
+        -- An exact owned placement move retains a hold identifying the original installation, source and target member, placement epoch, and operation.
+        -- The source appends its writer lease release immediately after that hold under the same signed writer epoch.
+        -- The source drains its residence before releasing the directory assignment.
+        -- The exact successor confirms the authenticated source cut under its new live writer epoch and the next directory placement.
+        -- The move does not itself settle other holdings or authorize removal of either member.
+
     @invariant OrderedDurability
         -- The writer acknowledges a transaction after its effects commit to a quorum.
         -- An ambiguous append may leave a committed prefix, which the writer reconciles before resuming.

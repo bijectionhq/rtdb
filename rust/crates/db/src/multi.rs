@@ -25,6 +25,7 @@ use crate::{
 
 mod backup;
 mod deferred;
+mod handoff;
 pub(crate) mod hold;
 mod pin;
 mod pipeline;
@@ -37,6 +38,7 @@ pub(crate) mod store_hold;
 mod timed_store;
 mod timing;
 pub use backup::{BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, InstalledBackup, PortableBackup, RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup, VerifiedBackup};
+pub use handoff::ReleasedHolding;
 pub use pin::{NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport};
 pub use pipeline::WritePipeline;
 pub use ranked::{RankedBuild, RankedFiles, RankedPublication};
@@ -1227,15 +1229,30 @@ impl MultiDatabase {
     /// Attempts an ordered lease release and withdraws this process's writer ownership.
     /// Call before closing the database's storage.
     pub async fn shutdown_writer(&mut self) -> Result<()> {
+        self.shutdown_writer_inner(None).await.map(drop)
+    }
+
+    async fn shutdown_writer_inner(&mut self, hold: Option<[u8; 16]>) -> Result<Option<ReleasedHolding>> {
         let result = async {
-            let Ok(lease) = self.authority() else {
-                return Ok(());
+            let lease = match self.authority() {
+                Ok(lease) => lease,
+                Err(_) if hold.is_none() => return Ok(None),
+                Err(error) => return Err(error),
             };
             self.refuse_pending(lease).await?;
             self.finish_pending_erasure().await?;
-            self.append_writer_release(lease).await
-        }
-        .await;
+            let expected = match hold {
+                Some(hold) => Some(self.hold_writer_release(hold).await?),
+                None => None,
+            };
+            self.append_writer_release(lease).await?;
+            if let (Some(hold), Some(expected)) = (hold, expected) {
+                let release = self.read_released_holding(hold).await?;
+                if release.cut.through != expected || release.writer_epoch != lease.epoch { return Err(handoff::invalid()); }
+                return Ok(Some(release));
+            }
+            Ok(None)
+        }.await;
         self.candidate = None;
         self.withdraw_writer();
         result

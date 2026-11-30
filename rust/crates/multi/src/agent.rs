@@ -518,19 +518,60 @@ impl NodeAgent {
     }
 
     async fn park_with_turn(&self, name: &str, moving: Option<(u64, &MoveTicket)>) -> Result<Response> {
+        self.release_holding(name, moving, None).await
+    }
+
+    async fn park_for_holding_handoff(&self, name: &str, holding: &crate::holder_handoff_evidence::HoldingMove) -> Result<Response> {
+        use crate::holder_handoff_evidence::conflict;
+        let turn = self.turn(name);
+        let _turn = turn.lock().await;
+        if self.secret.is_none() || holding.source != self.member() || self.lease.record().assigned_writer.is_none()
+            || !self.record(name).await.is_ok_and(|record| holding.authorizes_park(&record))
+        {
+            return Err(conflict());
+        }
+        let ticket = MoveTicket { deployment: holding.installation.to_string(), request: holding.operation };
+        self.release_holding(name, Some((holding.source_epoch, &ticket)), Some(holding)).await
+    }
+
+    async fn confirm_holding_handoff(&self, name: &str, holding: &crate::holder_handoff_evidence::HoldingMove, challenge: uuid::Uuid) -> Result<Response> {
+        use crate::holder_handoff_evidence::{conflict, confirmation_message};
+        let turn = self.turn(name);
+        let _turn = turn.lock().await;
+        let secret = self.secret.as_ref().ok_or_else(conflict)?;
+        if challenge.is_nil() || holding.target != self.member() || self.lease.record().assigned_writer.is_none()
+            || !self.record(name).await.is_ok_and(|record| holding.confirms_target(&record))
+        {
+            return Err(conflict());
+        }
+        let local = self.holdings.lock().get(name).filter(|local| {
+            local.id == holding.installation.to_string() && holding.source_epoch.checked_add(2) == Some(local.epoch)
+        }).map(|local| local.application.clone()).ok_or_else(conflict)?;
+        self.application_assignment(&local).await?;
+        let release = local.driver.confirm_released_holding(holding.hold()).await?;
+        self.application_assignment(&local).await?;
+        let proof = secret.sign_route(&confirmation_message(holding, challenge, &release));
+        Ok(Response::HoldingConfirmed { release, proof })
+    }
+
+    async fn release_holding(&self, name: &str, moving: Option<(u64, &MoveTicket)>, certified: Option<&crate::holder_handoff_evidence::HoldingMove>) -> Result<Response> {
         let local = self.holdings.lock().get(name)
             .map(|holding| (holding.id.clone(), holding.epoch, holding.application.clone()));
         let Some((id, epoch, application)) = local else {
+            if certified.is_some() { return Err(stale_handoff(name)); }
             let record = self.record(name).await?;
             if !record.is_resident_idle() || record.holder.as_ref() != Some(&self.member()) {
                 return Err(crate::application::not_held());
             }
             return self.park_resident(name, moving, Some((&record.id, record.epoch))).await;
         };
-        let is_requested = |record: &DeploymentRecord| moving.is_none_or(|(epoch, ticket)| {
-            record.id == ticket.deployment && record.epoch == epoch && record.holder.as_ref() == Some(&self.member())
-                && record.active_move(now_ms()).is_some_and(|intent| intent.request == ticket.request)
-        });
+        let is_requested = |record: &DeploymentRecord| {
+            if let Some(certified) = certified { return certified.authorizes_park(record); }
+            moving.is_none_or(|(epoch, ticket)| {
+                record.id == ticket.deployment && record.epoch == epoch && record.holder.as_ref() == Some(&self.member())
+                    && record.active_move(now_ms()).is_some_and(|intent| intent.request == ticket.request)
+            })
+        };
         if let Some((move_epoch, ticket)) = moving {
             if id != ticket.deployment || epoch != move_epoch
                 || self.directory.deployment(&id).await?.filter(is_requested).is_none()
@@ -549,20 +590,23 @@ impl NodeAgent {
         } else {
             false
         };
-        let released = application.driver.shutdown_writer().await;
+        let released = match certified {
+            Some(certified) => application.driver.shutdown_writer_for_handoff(certified.hold()).await.map(Some),
+            None => application.driver.shutdown_writer().await.map(|()| None),
+        };
         let complete = (recovery_released && released.is_ok() && application.driver
             .released_journal_within_checkpoint_bounds(rtdb_node::JOURNAL_CHECKPOINT_RECORDS).await)
             .then_some(application.activation_revision);
         self.stop_running(name).await;
-        if let Err(error) = released {
-            self.release_failed_holding(&id, epoch).await;
-            return Err(error);
-        }
-        if self.park_application(&id, epoch, complete, is_requested).await? {
-            Ok(Response::Done)
-        } else {
-            Err(stale_handoff(name))
-        }
+        let released = match released {
+            Ok(released) => released,
+            Err(error) => {
+                self.release_failed_holding(&id, epoch).await;
+                return Err(error);
+            }
+        };
+        if !self.park_application(&id, epoch, complete, is_requested).await? { return Err(stale_handoff(name)); }
+        Ok(released.map_or(Response::Done, |release| Response::HoldingReleased { release }))
     }
 
     fn resident_deadline(&self, record: &DeploymentRecord) -> Option<ResidentDeadline> {
@@ -871,6 +915,8 @@ impl Handler for NodeAgent {
             Request::ActivateForMove { name, ticket } => self.activate_holding(&name, Some(&ticket)).await,
             Request::Park { name } => self.park(&name).await,
             Request::ParkForMove { name, epoch, ticket } => self.park_holding(&name, Some((epoch, &ticket))).await,
+            Request::ParkForHoldingHandoff { name, holding } => self.park_for_holding_handoff(&name, &holding).await,
+            Request::ConfirmHoldingHandoff { name, holding, challenge } => self.confirm_holding_handoff(&name, &holding, challenge).await,
             Request::Touch { name } => { self.touch(&name); Ok(Response::Done) }
             Request::Ping => Ok(Response::Done),
             Request::OpenPgwire => Err(Anomaly::unsupported("rtdb.multi/control-request", "This control endpoint does not provide Pgwire")),

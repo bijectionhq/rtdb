@@ -672,6 +672,14 @@ impl MultiServing {
         self.writes.shutdown().await
     }
 
+    pub async fn shutdown_writer_for_handoff(&self, hold: [u8; 16]) -> Result<rtdb_db::ReleasedHolding> {
+        self.writes.shutdown_for_handoff(hold).await
+    }
+
+    pub async fn confirm_released_holding(&self, hold: [u8; 16]) -> Result<rtdb_db::ReleasedHolding> {
+        self.database.lock().await.confirm_released_holding(hold).await
+    }
+
     pub async fn local_writer_epoch(&self) -> Option<u64> {
         match self.database.lock().await.role() {
             Role::Follower => None,

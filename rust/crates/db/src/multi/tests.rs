@@ -4332,3 +4332,45 @@ fn checkpoint_byte_budget_reserves_settlement_announcement_and_successor_lease_b
     assert!(checkpoint_full.admit(1, JournalAppend::Checkpoint).is_err());
     assert!(checkpoint_full.admit(4 << 10, JournalAppend::EstablishLease).is_ok());
 }
+
+#[tokio::test]
+async fn signed_holding_handoff_preserves_the_original_release_and_receipt() {
+    let cluster = Cluster::new();
+    let (keepers, stream) = signed_keepers().await;
+    let scope = crate::ActivationScope::for_cell(Uuid::new_v4(), "example", Some(Uuid::new_v4())).unwrap();
+    let mut source = cluster.signed_node(&keepers, stream, 1).with_activation_scope(scope).unwrap();
+    let mut successor = cluster.signed_node(&keepers, stream, 2).with_activation_scope(scope).unwrap();
+    source.create().await.unwrap();
+    let Role::Writer(epoch) = source.tick(&live(1)).await.unwrap() else { panic!("expected a live source writer") };
+    let writes = WritePipeline::start(Arc::new(Mutex::new(source)));
+    let before = writes.transact(put(1, 1, "before handoff")).await.unwrap();
+    let hold = [41; 16];
+    let released = writes.shutdown_for_handoff(hold).await.unwrap();
+    assert_eq!(released.writer_epoch, epoch);
+    assert_eq!(released.cut.stream, stream);
+    assert!(matches!(successor.tick(&live(2)).await.unwrap(), Role::Writer(later) if later > epoch));
+    assert_eq!(successor.confirm_released_holding(hold).await.unwrap(), released);
+    assert_eq!(successor.tx_status(&before.key).await.unwrap().basis, before.basis);
+    successor.transact(&put(2, 2, "after handoff")).await.unwrap();
+    assert_eq!(successor.confirm_released_holding(hold).await.unwrap(), released);
+    assert!(successor.confirm_released_holding([42; 16]).await.is_err());
+    successor.unhold_journal(hold).await.unwrap();
+    assert!(successor.confirm_released_holding(hold).await.is_err());
+}
+
+#[tokio::test]
+async fn signed_holding_handoff_refuses_a_hold_without_the_adjacent_release() {
+    let cluster = Cluster::new();
+    let (keepers, stream) = signed_keepers().await;
+    let scope = crate::ActivationScope::for_cell(Uuid::new_v4(), "example", Some(Uuid::new_v4())).unwrap();
+    let mut source = cluster.signed_node(&keepers, stream, 1).with_activation_scope(scope).unwrap();
+    let mut successor = cluster.signed_node(&keepers, stream, 2).with_activation_scope(scope).unwrap();
+    source.create().await.unwrap();
+    assert!(matches!(source.tick(&live(1)).await.unwrap(), Role::Writer(_)));
+    let hold = [41; 16];
+    source.hold_journal(hold, next(source.state().head).unwrap(), None).await.unwrap();
+    source.transact(&put(1, 1, "intervening decision")).await.unwrap();
+    source.shutdown_writer().await.unwrap();
+    assert!(matches!(successor.tick(&live(2)).await.unwrap(), Role::Writer(_)));
+    assert_eq!(successor.confirm_released_holding(hold).await.unwrap_err().code, "rtdb/writer-handoff-cut");
+}

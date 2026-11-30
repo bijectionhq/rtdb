@@ -58,7 +58,7 @@ enum Command {
     Workload(workload::Request, Reply<workload::Reply>),
     Tick(crate::Assigned, Reply<Role>),
     ConfirmRead(Reply<()>),
-    Shutdown(Reply<()>),
+    Shutdown { hold: Option<[u8; 16]>, reply: Reply<Option<super::ReleasedHolding>> },
     PublishRanked {
         build: super::RankedBuild,
         inventory: Vec<u8>,
@@ -306,7 +306,11 @@ impl WritePipeline {
     }
 
     pub async fn shutdown(&self) -> Result<()> {
-        self.request(Command::Shutdown).await
+        self.request(|reply| Command::Shutdown { hold: None, reply }).await.map(drop)
+    }
+
+    pub async fn shutdown_for_handoff(&self, hold: [u8; 16]) -> Result<super::ReleasedHolding> {
+        self.request(|reply| Command::Shutdown { hold: Some(hold), reply }).await?.ok_or_else(super::handoff::invalid)
     }
 
     pub async fn export(&self, pin: Uuid, basis: Basis, until: Option<Timestamp>) -> Result<Vec<u8>> {
@@ -555,10 +559,10 @@ async fn run(
                 let result = Box::pin(async { database.lock().await.confirm_linearizable().await.map(|_| ()) }).await;
                 let _ = reply.send(result);
             }
-            Command::Shutdown(reply) => {
+            Command::Shutdown { hold, reply } => {
                 input.close();
                 build.shutdown().await;
-                let result = Box::pin(async { database.lock().await.shutdown_writer().await }).await;
+                let result = Box::pin(async { database.lock().await.shutdown_writer_inner(hold).await }).await;
                 let _ = reply.send(result);
                 return;
             }
