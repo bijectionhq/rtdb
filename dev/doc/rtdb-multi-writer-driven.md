@@ -201,6 +201,8 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
   The top-level `cell` selects the installer handling the request.
   A cell that opens the commissioned durability media can certify a park after the original compute workers are gone.
   Sending the exact park to the old cell releases its directory slot and returns the same committed position.
+- `park_state` returns the certified current park order and includes `through` once the journal is sealed.
+  A controller can recover the order after restart and resume the park or wake.
 - `wake_regional` takes a `wake` object containing `operation_id`, the exact `park` object and the destination `cell`.
   The destination atomically reserves a slot in `Restoring`, verifies replay through the parked cut, and asks activation to assign the next serving epoch.
   An exact retry promotes the reserved directory row after a successful signed assignment even when the previous reply was lost.
@@ -238,6 +240,13 @@ An exact wake compares the commissioned durability media and verifies the cut be
 The incarnation, custody cell and signed lineage remain attached to the same application stream.
 The serving directory records capacity and assignment progress for its own cell.
 The vacant source row retains its installation identity and last serving epoch for exact retries.
+The activation history indexes each completed park while the same stream continues through later serving assignments.
+A retry can recover the exact earlier cut to release a delayed source slot.
+Independent-custody recovery can start from an already parked deployment and uses the certified parked cut as its lineage floor.
+Lossless recovery adopts that seal immediately and stages only a successor verified against the exact cut.
+The current independent-custody path stages the successor from the sealed cut.
+Its remaining pre-stage needs to write immutable files under the destination's key before the source closes grants, retain verified object-version receipts across restarts, and reuse only the files reachable from the exact sealed cut.
+The destination then needs to write the final delta and verify complete key and object custody before publication.
 Signed standby recovery prepares a successor with independent custody.
 An in-domain wake or move that reuses the same durable state remains a separate stage.
 

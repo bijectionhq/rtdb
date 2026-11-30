@@ -71,6 +71,9 @@ contract HostedMulti {
         -- Wake checks the destination's permanent exclusion at the head it seals.
         -- The directory opens only its exact reserved serving epoch once signed activation selects that cell.
         -- An exact retry adopts the recorded cut or assignment.
+        -- Completed park receipts are indexed by operation and can reconcile an older slot of the same stream after later assignments.
+        -- An authenticated controller can read the certified current park order and resume it after restart.
+        -- Independent-custody recovery from a parked installation keeps its sealed cut as the minimum recoverable prefix.
 
     @invariant HostedIncarnationIdentity
         -- A hosted incarnation is the stream ID derived from its recorded genesis.

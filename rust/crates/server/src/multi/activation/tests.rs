@@ -114,6 +114,22 @@ async fn hosted_park_and_wake_fence_each_serving_epoch_of_the_same_stream() {
     assert!(target_grant.acquire().await.is_err());
     assert_eq!(old_source.acquire().await.unwrap_err().code, "rtdb/activation-fenced");
     source_reader.serving_authority_at(NAME, binding, 2).unwrap().acquire().await.unwrap();
+    assert_eq!(source.park_hosted(NAME, installation, org, park, &journal, media).await.unwrap(), cut);
+    let reused_id = HostedParkOrder { serving_epoch: 2, ..park };
+    assert!(source.park_hosted(NAME, installation, org, reused_id, &journal, media).await.is_err());
+    assert_eq!(source.active_hosted_binding(NAME, installation, org).await.unwrap().unwrap().serving_epoch, 2);
+
+    let final_park = HostedParkOrder { operation_id: Uuid::new_v4(), serving_epoch: 2, ..park };
+    let final_cut = source.park_hosted(NAME, installation, org, final_park, &journal, media).await.unwrap();
+    let operation = Operation { predecessor: binding, operation_id: Uuid::new_v4() };
+    let intent = Intent { operation, destination_cell: Some(target_cell), loss_policy: LossPolicy::Lossless };
+    let begun = target.begin_recovery(NAME, intent, None).await.unwrap();
+    assert!(matches!(begun, Status::Pending { sealed_source: Some(sealed), grants_closed: true, .. } if sealed == final_cut));
+    let (source_app, floor) = target.hosted_recovery_source(NAME, operation, source_cell, journal.anchor()).await.unwrap();
+    assert_eq!(floor, Some(final_cut));
+    assert_eq!(source_app.minimum_head, final_cut.through);
+    let stale_wake = HostedWakeOrder { operation_id: Uuid::new_v4(), park: final_park, cell: target_cell };
+    assert!(target.wake_hosted(NAME, installation, org, stale_wake, &journal, media).await.is_err());
 }
 
 #[tokio::test]

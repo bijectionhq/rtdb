@@ -42,7 +42,7 @@ use crate::{
     application::{Admission, CellApplication, NativeDisposal, RegionalAdmission}, deployment::CellStorage,
 };
 use rtdb_server::config::NodeConfiguration;
-use rtdb_server::multi::activation::{Binding, HostedParkOrder, HostedPredecessorHandoff, HostedRecoveryOrder, HostedWakeOrder};
+use rtdb_server::multi::activation::{Binding, HostedParkOrder, HostedParkState, HostedPredecessorHandoff, HostedRecoveryOrder, HostedWakeOrder};
 
 const FRAME_BYTES: u64 = 2048;
 const DEADLINE: Duration = Duration::from_secs(15);
@@ -76,6 +76,7 @@ enum Operation {
     ActiveBinding,
     PrepareRecovery,
     ParkRegional,
+    ParkState,
     WakeRegional,
     MoveRegional,
     SettlePredecessor,
@@ -111,6 +112,7 @@ enum Reply {
         order: HostedParkOrder,
         through: u64,
     },
+    RegionalParkState(HostedParkState),
     RegionalAwake {
         order: HostedWakeOrder,
         serving_epoch: u64,
@@ -254,7 +256,7 @@ impl Installer {
     async fn dispatch(&self, directory: &dyn Directory, request: Request) -> Result<Reply> {
         let token = match request.operation {
             Operation::Install | Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery
-            | Operation::ParkRegional | Operation::WakeRegional | Operation::MoveRegional => Some(&self.install),
+            | Operation::ParkRegional | Operation::ParkState | Operation::WakeRegional | Operation::MoveRegional => Some(&self.install),
             Operation::ScheduleDisposal | Operation::InspectDisposal
             | Operation::SettlePredecessor | Operation::InspectPredecessor
             | Operation::ScheduleRecoveryDisposal | Operation::ConfirmRecoveryArchive => self.disposal.as_ref(),
@@ -274,7 +276,7 @@ impl Installer {
         if request.incarnation != 1 { return Ok(Reply::Refused); }
         let regional = matches!(request.operation, Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery
             | Operation::SettlePredecessor | Operation::InspectPredecessor
-            | Operation::ParkRegional | Operation::WakeRegional | Operation::MoveRegional);
+            | Operation::ParkRegional | Operation::ParkState | Operation::WakeRegional | Operation::MoveRegional);
         if regional {
             if self.install_capacity.is_none() || request.org.as_deref() != Some(self.org.as_str()) {
                 return Ok(Reply::Refused);
@@ -329,6 +331,13 @@ impl Installer {
                 if request.attempt.is_some() { return Ok(Reply::Refused); }
                 let through = self.application.park_regional(directory, &request.name, request.authority, &self.org, cell, order).await?;
                 Ok(Reply::RegionalParked { order, through })
+            }
+            Operation::ParkState => {
+                if request.cell.is_some() || request.attempt.is_some() { return Ok(Reply::Refused); }
+                Ok(match self.application.regional_park_state(&request.name, request.authority, &self.org).await? {
+                    Some(park) => Reply::RegionalParkState(park),
+                    None => Reply::Inactive { name: request.name, authority: request.authority, org: self.org.clone() },
+                })
             }
             Operation::WakeRegional | Operation::MoveRegional => {
                 let (Some(cell), Some(order), Some(capacity)) = (request.cell, request.wake, self.install_capacity)

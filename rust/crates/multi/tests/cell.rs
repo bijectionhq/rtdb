@@ -1,6 +1,6 @@
 //! Exercises the signed hosted cell through its node, installer, and Pgwire entry points.
 
-use std::{io::Write, path::{Path, PathBuf}, process::Stdio, sync::Arc, time::Duration};
+use std::{io::Write, num::NonZeroU64, path::{Path, PathBuf}, process::Stdio, sync::Arc, time::Duration};
 
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use arrow_flight::{Action, HandshakeRequest, flight_service_client::FlightServiceClient};
@@ -9,7 +9,7 @@ use openssl::{
     asn1::Asn1Time, hash::MessageDigest, pkcs12::Pkcs12, pkey::PKey, rsa::Rsa,
     x509::{X509, X509NameBuilder, extension::SubjectAlternativeName},
 };
-use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, MemberRole, MemberState, MemoryDirectory, WriterAdmission, WriterAssignment};
+use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, MemberRole, MemberState, MemoryDirectory, RegionalPlacement, WriterAdmission, WriterAssignment};
 use prost::Message as _;
 use rtdb_flight_sql::rtdb::v1;
 use rtdb_multi::{admin, control::{self, ControlKey, Request, Response}, flight_gateway, gateway};
@@ -492,6 +492,11 @@ async fn wake_in_another_cell(
         assert_eq!(parked["outcome"], "regional_parked", "{parked:?}");
         assert_eq!(parked["order"], park);
         assert_eq!(installer_request(target_installer, certificate.clone(), route.clone()).await["outcome"], "inactive");
+        let mut read_park = route.clone();
+        read_park["operation"] = json!("park_state");
+        assert_eq!(installer_request(target_installer, certificate.clone(), read_park).await, json!({
+            "outcome": "regional_park_state", "order": park, "through": parked["through"],
+        }));
     }
     assert_eq!(installer_request(target_installer, certificate.clone(), request.clone()).await, expected);
     assert_eq!(installer_request(target_installer, certificate.clone(), request).await, expected);
@@ -499,6 +504,20 @@ async fn wake_in_another_cell(
     assert_eq!(installer_request(source_installer, certificate.clone(), park_request).await["outcome"], "regional_parked");
     assert_eq!(source_directory.deployment_occupancy().await.unwrap(), 0);
     assert_eq!(source_directory.deployment_by_name(DATABASE).await.unwrap().unwrap().lifecycle, Lifecycle::Vacant);
+    if !warm {
+        let operation = Uuid::new_v4();
+        let mut interrupted = source_directory.deployment_by_name(DATABASE).await.unwrap().unwrap();
+        interrupted.lifecycle = Lifecycle::Restoring;
+        interrupted.regional_placement = Some(RegionalPlacement { epoch: NonZeroU64::MIN, operation });
+        let version = interrupted.version;
+        source_directory.admit_replacement(interrupted, version, 1).await.applied().unwrap();
+        let mut losing = route.clone();
+        losing["operation"] = json!("wake_regional");
+        losing["cell"] = json!(source.cell);
+        losing["wake"] = json!({"operation_id": operation, "park": wake["park"], "cell": source.cell});
+        assert_eq!(installer_request(source_installer, certificate.clone(), losing).await["outcome"], "refused");
+        assert_eq!(source_directory.deployment_occupancy().await.unwrap(), 0);
+    }
     assert_eq!(directory.deployment_occupancy().await.unwrap(), 1);
     let active = installer_request(source_installer, certificate.clone(), route.clone()).await;
     assert_eq!(active["serving_epoch"], 1);

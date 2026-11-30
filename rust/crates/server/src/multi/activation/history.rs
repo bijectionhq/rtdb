@@ -33,6 +33,7 @@ const SUPERSEDED: &[u8] = b"rtdb.activation.superseded/v1\0";
 const SELECTED_GENESIS: &[u8] = b"rtdb.activation.selected-genesis/v1\0";
 const CELL_ACTIVATION: &[u8] = b"rtdb.activation.cell-activation/v1\0";
 const CELL_RETIREMENT: &[u8] = b"rtdb.activation.cell-retirement/v1\0";
+const REGIONAL_PARK: &[u8] = b"rtdb.activation.regional-park/v1\0";
 const RETIRED_INCARNATION: &[u8] = b"rtdb.activation.retired-incarnation/v1\0";
 
 fn identity_key(kind: &[u8], identity: Uuid) -> index::Key {
@@ -52,6 +53,10 @@ pub(super) async fn index_change(
     }
     let (key, replace) = if let Some(record) = next.predecessor_retirement {
         (identity_key(CELL_RETIREMENT, record.source), true)
+    } else if let Some(placement::Placement::Parked { park, .. }) = next.placement
+        && previous.is_none_or(|state| state.placement != next.placement)
+    {
+        (identity_key(REGIONAL_PARK, park.operation_id), false)
     } else if let Some(cell) = next.serving_cell()
         && previous.is_none_or(|state| state.binding != next.binding || state.serving_cell() != Some(cell))
     {
@@ -137,6 +142,20 @@ impl ActivationAuthority {
         self.validate(name, state)?;
         if state.serving_cell() != Some(cell) { return Err(corrupt()); }
         Ok(Some(at))
+    }
+
+    pub(super) async fn recorded_hosted_park(
+        &self, name: &str, operation: Uuid, head: Lsn,
+    ) -> Result<Option<(HostedParkOrder, SignedApplicationCut)>> {
+        let stream = self.control_stream(name).await?;
+        let shard = self.shard(name).await?;
+        let mut reader = index::Reader::<State>::open(shard.journal.as_ref(), stream, head).await?;
+        let Some(at) = reader.get(identity_key(REGIONAL_PARK, operation)).await? else { return Ok(None); };
+        let (state, _) = reader.record(at).await?;
+        self.validate(name, state)?;
+        let Some(placement::Placement::Parked { park, cut }) = state.placement else { return Err(corrupt()); };
+        if park.operation_id != operation { return Err(corrupt()); }
+        Ok(Some((park, cut)))
     }
 
     pub(super) async fn can_begin_recovery(

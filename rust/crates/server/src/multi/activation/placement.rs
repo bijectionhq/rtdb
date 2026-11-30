@@ -23,6 +23,13 @@ pub struct HostedWakeOrder {
     pub cell: Uuid,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct HostedParkState {
+    pub order: HostedParkOrder,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub through: Option<Lsn>,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Placement {
@@ -78,6 +85,12 @@ impl State {
         self.placement.is_some_and(Placement::is_unassigned)
     }
 
+    fn matches_park(&self, order: HostedParkOrder) -> bool {
+        self.binding == order.binding && self.serving_cell() == Some(order.cell)
+            && self.serving_epoch() == order.serving_epoch && !self.grants_closed
+            && self.recovery.is_none() && self.retirement.is_none() && self.ranked.is_none()
+    }
+
     pub(super) fn valid_placement(&self) -> bool {
         let Some(placement) = self.placement else { return true; };
         let park = placement.park();
@@ -99,6 +112,19 @@ impl State {
 }
 
 impl ActivationAuthority {
+    pub async fn hosted_park_state(&self, name: &str, installation: Uuid, org: &str) -> Result<Option<HostedParkState>> {
+        let (head, record) = self.read_record(name).await?;
+        let Some((state, bytes)) = record else { return Ok(None); };
+        state.hosted_reservation(installation, org)?;
+        let park = match state.placement {
+            Some(Placement::Draining { park, .. }) => HostedParkState { order: park, through: None },
+            Some(Placement::Parked { park, cut }) => HostedParkState { order: park, through: Some(cut.through) },
+            _ => return Ok(None),
+        };
+        self.control_proof(name, self.control_stream(name).await?, head, &bytes).await?;
+        Ok(Some(park))
+    }
+
     fn require_placement_media(
         &self, state: &State, installation: Uuid, org: &str, journal: &StreamJournal, media: HostedDurability,
     ) -> Result<HostedReservation> {
@@ -155,19 +181,25 @@ impl ActivationAuthority {
         &self, name: &str, installation: Uuid, org: &str, order: HostedParkOrder, journal: &StreamJournal,
         media: HostedDurability, read: TransitionRead,
     ) -> Result<SignedApplicationCut> {
+        self.access.require_operator()?;
         order.next_epoch()?;
         let check = |state: &State| self.require_placement_media(state, installation, org, journal, media).map(drop);
+        let (head, observed) = self.read(name).await?;
+        let observed = observed.ok_or_else(unavailable)?;
+        check(&observed)?;
+        observed.require(order.binding)?;
+        if let Some((park, cut)) = self.recorded_hosted_park(name, order.operation_id, head).await? {
+            return (park == order).then_some(cut).ok_or_else(conflict);
+        }
+        if !observed.matches_park(order) && observed.placement.is_none_or(|placement| placement.park() != order) {
+            return Err(conflict());
+        }
         let mut state = self.change_with_preparation(name, read, |state, retirement| {
             let state = state.ok_or_else(unavailable)?;
             if retirement.is_some() { return Err(conflict()); }
             check(state)?;
             if state.placement.is_some_and(|placement| placement.park() == order) { return Ok(None); }
-            if state.binding != order.binding || state.serving_cell() != Some(order.cell)
-                || state.serving_epoch() != order.serving_epoch || state.grants_closed
-                || state.recovery.is_some() || state.retirement.is_some() || state.ranked.is_some()
-            {
-                return Err(conflict());
-            }
+            if !state.matches_park(order) { return Err(conflict()); }
             let mut next = state.clone();
             next.placement = Some(Placement::Draining { park: order, seal_epoch: None });
             Ok(Some(next))

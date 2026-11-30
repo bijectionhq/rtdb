@@ -1,6 +1,6 @@
 use super::{
     ActivationAuthority, Binding, Custody, HostedGenesis, Publication, ServingApplication, State, VerifiedSuccessor,
-    clock, conflict, recovery_work::RecoveryPreparation, unavailable,
+    clock, conflict, corrupt, recovery_work::RecoveryPreparation, unavailable,
 };
 
 use rtdb_stream_journal::{Epoch, JournalTrustAnchor, Lsn, StreamId, StreamJournal};
@@ -934,7 +934,7 @@ pub(super) fn recovery_intent_update(
         return Ok(None);
     }
     state.require(operation.predecessor)?;
-    if state.retirement.is_some() || state.placement_is_unassigned() {
+    if state.retirement.is_some() || matches!(state.placement, Some(super::placement::Placement::Draining { .. })) {
         return Err(conflict());
     }
     if state.hosted.is_some() && intent.destination_cell.is_none() { return Err(conflict()); }
@@ -955,6 +955,12 @@ pub(super) fn recovery_intent_update(
         }
     } else if supersedes.is_some() {
         return Err(conflict());
+    }
+    if let Some(super::placement::Placement::Parked { cut, .. }) = state.placement {
+        next.floor.as_mut().ok_or_else(corrupt)?.source = cut;
+        next.grants_closed = true;
+        next.placement = None;
+        if intent.loss_policy == LossPolicy::Lossless { seal = Some(cut); }
     }
     next.custody = next.custody.max(Custody::Intent);
     next.recovery = Some(Pending { intent, installation: None, seal });

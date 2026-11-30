@@ -2,7 +2,7 @@ use std::{num::NonZeroU64, sync::Arc};
 
 use rtdb_db::{ActivationScope, MultiDatabase};
 use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, RegionalPlacement, ReplaceOutcome, StorageNamespaces};
-use rtdb_server::multi::activation::{HostedDurability, HostedParkOrder, HostedWakeOrder};
+use rtdb_server::multi::activation::{Binding, HostedDurability, HostedParkOrder, HostedParkState, HostedWakeOrder};
 use rtdb_storage::{IoClass, IoRegion};
 use rtdb_stream_journal::{Journal, Lsn, StreamId};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -11,6 +11,10 @@ use uuid::Uuid;
 use super::{CellApplication, install_conflict, same_installation};
 
 impl CellApplication {
+    pub(crate) async fn regional_park_state(&self, name: &str, installation: Uuid, org: &str) -> Result<Option<HostedParkState>> {
+        self.authority.hosted_park_state(name, installation, org).await
+    }
+
     pub(crate) async fn park_regional(
         &self, directory: &dyn Directory, name: &str, installation: Uuid, org: &str, local_cell: Uuid, order: HostedParkOrder,
     ) -> Result<u64> {
@@ -20,7 +24,7 @@ impl CellApplication {
         if local_cell == order.cell {
             let mut request = crate::admin::installation_record(installation, name, org)?;
             request.storage_namespaces = Some(namespaces);
-            vacate(directory, &request, order.serving_epoch, None).await?;
+            vacate(directory, &request, order.binding, order.serving_epoch, None).await?;
         }
         Ok(cut.through.0)
     }
@@ -30,7 +34,14 @@ impl CellApplication {
     ) -> Result<u64> {
         let namespaces = self.retirement_namespaces().await?;
         let media = HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
-        let (original, cut) = self.authority.hosted_wake_source(name, installation, org, order, &self.journal, media).await?;
+        let selection = self.authority.hosted_wake_source(name, installation, org, order, &self.journal, media).await;
+        let (original, cut) = match selection {
+            Ok(selection) => selection,
+            Err(error) => {
+                self.release_losing_wake(directory, name, installation, org, order, namespaces).await?;
+                return Err(error);
+            }
+        };
         let request = wake_record(name, installation, org, order, namespaces, original.attempt)?;
         reserve(directory, &request, capacity).await?;
 
@@ -54,7 +65,13 @@ impl CellApplication {
     ) -> Result<u64> {
         let namespaces = self.retirement_namespaces().await?;
         let media = HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
-        let source = self.authority.hosted_move_source(name, installation, org, order, &self.journal, media).await?;
+        let source = match self.authority.hosted_move_source(name, installation, org, order, &self.journal, media).await {
+            Ok(source) => source,
+            Err(error) => {
+                self.release_losing_wake(directory, name, installation, org, order, namespaces).await?;
+                return Err(error);
+            }
+        };
         let Some((original, application)) = source else {
             self.authority.park_hosted_for_move(name, installation, org, order, &self.journal, media).await?;
             return self.wake_regional(directory, name, installation, org, order, capacity).await;
@@ -81,7 +98,10 @@ impl CellApplication {
             Ok(())
         }).await;
         io.close_and_wait().await;
-        staged?;
+        if let Err(error) = staged {
+            self.release_losing_wake(directory, name, installation, org, order, namespaces).await?;
+            return Err(error);
+        }
         self.publish_wake(directory, &request, order, media).await
     }
 
@@ -107,14 +127,26 @@ impl CellApplication {
             }
             Ok(_) => Err(install_conflict()),
             Err(error) => {
-                if self.authority.active_hosted_binding(name, installation, org).await?.is_some_and(|active| {
-                    active.binding == order.park.binding && active.serving_epoch >= epoch.get() && active.cell != order.cell
-                }) {
-                    vacate(directory, request, epoch.get(), Some(order.operation_id)).await?;
-                }
+                let namespaces = request.storage_namespaces.ok_or_else(install_conflict)?;
+                self.release_losing_wake(directory, name, installation, org, order, namespaces).await?;
                 Err(error)
             }
         }
+    }
+
+    async fn release_losing_wake(
+        &self, directory: &dyn Directory, name: &str, installation: Uuid, org: &str,
+        order: HostedWakeOrder, namespaces: StorageNamespaces,
+    ) -> Result<()> {
+        let epoch = order.park.serving_epoch.checked_add(1).ok_or_else(install_conflict)?;
+        if self.authority.active_hosted_binding(name, installation, org).await?.is_some_and(|active| {
+            active.binding == order.park.binding && active.serving_epoch >= epoch && active.cell != order.cell
+        }) {
+            let mut request = crate::admin::installation_record(installation, name, org)?;
+            request.storage_namespaces = Some(namespaces);
+            vacate(directory, &request, order.park.binding, epoch, Some(order.operation_id)).await?;
+        }
+        Ok(())
     }
 }
 
@@ -180,20 +212,24 @@ async fn activate(directory: &dyn Directory, request: &DeploymentRecord) -> Resu
     Err(placement_unavailable())
 }
 
-async fn vacate(directory: &dyn Directory, request: &DeploymentRecord, epoch: u64, operation: Option<Uuid>) -> Result<()> {
+async fn vacate(directory: &dyn Directory, request: &DeploymentRecord, binding: Binding, epoch: u64, operation: Option<Uuid>) -> Result<()> {
     for _ in 0..8 {
         let Some(mut record) = directory.deployment_by_name(&request.name).await? else { return Ok(()); };
         if record.id != request.id || record.org != request.org || record.storage_namespaces != request.storage_namespaces {
             return Err(install_conflict());
         }
-        if record.regional_placement.map_or(0, |placement| placement.epoch.get()) != epoch { return Ok(()); }
+        if !record.observes_application_checkpoint_recovery(binding.revision)
+            || record.regional_placement.map_or(0, |placement| placement.epoch.get()) != epoch
+        {
+            return Ok(());
+        }
         if operation.is_some_and(|operation| record.regional_placement.is_none_or(|placement| placement.operation != operation)) {
             return Err(install_conflict());
         }
         match record.lifecycle {
             Lifecycle::Vacant => return Ok(()),
             Lifecycle::Live | Lifecycle::Quarantined if operation.is_none() => (),
-            Lifecycle::Restoring => (),
+            Lifecycle::Restoring if record.regional_placement.is_some() => (),
             _ => return Err(install_conflict()),
         }
         record.lifecycle = Lifecycle::Vacant;

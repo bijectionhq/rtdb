@@ -28,7 +28,7 @@ mod index;
 mod installation;
 pub use installation::{HostedActiveBinding, HostedRecoveryPlacement, HostedReservation};
 mod placement;
-pub use placement::{HostedParkOrder, HostedWakeOrder};
+pub use placement::{HostedParkOrder, HostedParkState, HostedWakeOrder};
 pub use recovery::Operation as HostedRecoveryOrder;
 pub(super) mod destination;
 pub(crate) mod operator;
