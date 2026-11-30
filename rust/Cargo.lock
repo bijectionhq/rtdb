@@ -3083,7 +3083,7 @@ dependencies = [
 [[package]]
 name = "journal-contract"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=14b150cc96f0d699716fa629b46499c27444a9de#14b150cc96f0d699716fa629b46499c27444a9de"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=aed3d341cde5ad61dbd95edab1c3c6e0160fc36b#aed3d341cde5ad61dbd95edab1c3c6e0160fc36b"
 dependencies = [
  "bytes",
  "serde",
@@ -3093,7 +3093,7 @@ dependencies = [
 [[package]]
 name = "journal-history"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=14b150cc96f0d699716fa629b46499c27444a9de#14b150cc96f0d699716fa629b46499c27444a9de"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=aed3d341cde5ad61dbd95edab1c3c6e0160fc36b#aed3d341cde5ad61dbd95edab1c3c6e0160fc36b"
 dependencies = [
  "journal-contract",
  "ring",
@@ -3279,7 +3279,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=14b150cc96f0d699716fa629b46499c27444a9de#14b150cc96f0d699716fa629b46499c27444a9de"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=aed3d341cde5ad61dbd95edab1c3c6e0160fc36b#aed3d341cde5ad61dbd95edab1c3c6e0160fc36b"
 dependencies = [
  "bytes",
  "crc32fast",
