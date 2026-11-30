@@ -33,6 +33,7 @@ pub(crate) enum Operation {
     InsertIids { table: TableRef, documents: Documents, iids: Vec<Iid>, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
     InsertArrowIids { table: TableRef, documents: ArrowDocuments, iids: Vec<Iid>, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
     PutIids { table: TableRef, documents: Documents, iids: Vec<Iid>, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
+    // A static SQL projection can defer IID derivation until encoding. Replay always supplies its recorded list.
     PutReplayArrow { table: TableRef, documents: ArrowDocuments, iids: Option<Vec<Iid>>, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
     PatchIids { table: TableRef, documents: Documents, iids: Vec<Iid>, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
     PatchArrowIids { table: TableRef, documents: ArrowDocuments, iids: Vec<Iid>, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
@@ -3124,7 +3125,7 @@ impl SourceOperationReader<'_> {
                 let (valid_from, valid_to) =
                     (optional_timestamp(value("_valid_from")?)?, optional_timestamp(value("_valid_to")?)?);
                 let iids = read_iids(body, offset)?;
-                if iids.as_ref().is_some_and(|iids| iids.len() != structs.len()) { return Err(invalid("Document and IID counts differ")); }
+                if iids.len() != structs.len() { return Err(invalid("Document and IID counts differ")); }
                 let identity = structs.fields().as_ptr() as usize;
                 let layout = match self.layouts.entry(identity) {
                     std::collections::btree_map::Entry::Occupied(layout) => Arc::clone(layout.get()),
@@ -3134,20 +3135,15 @@ impl SourceOperationReader<'_> {
                     let documents = ArrowDocuments::from_source(structs, layout, source_bytes, memory)?
                         .ok_or_else(|| invalid("Document is not a struct"))?;
                     return Ok(match name.as_str() {
-                        "put-docs" => Operation::PutReplayArrow { table, documents, iids, valid_from, valid_to },
-                        "insert-docs" => Operation::InsertArrowIids {
-                            table, documents, iids: iids.ok_or_else(|| invalid("Insert operation has no IIDs"))?, valid_from, valid_to,
-                        },
-                        "patch-docs" => Operation::PatchArrowIids {
-                            table, documents, iids: iids.ok_or_else(|| invalid("Patch operation has no IIDs"))?, valid_from, valid_to,
-                        },
+                        "put-docs" => Operation::PutReplayArrow { table, documents, iids: Some(iids), valid_from, valid_to },
+                        "insert-docs" => Operation::InsertArrowIids { table, documents, iids, valid_from, valid_to },
+                        "patch-docs" => Operation::PatchArrowIids { table, documents, iids, valid_from, valid_to },
                         _ => unreachable!("ordinary document tag"),
                     });
                 }
                 if let Some(relation) = owned {
                     let presence = body.column_by_name("field_presence")
                         .map(|_| value("field_presence").and_then(read_owned_field_presence)).transpose()?.flatten();
-                    let iids = iids.ok_or_else(|| invalid("Owned insert operation has no IIDs"))?;
                     if relation.is_root_data() && matches!(value("arrow_payload"), Ok(Value::Bool(true))) {
                         let presence = presence.ok_or_else(|| invalid("Owned Arrow payload requires exact field presence"))?;
                         let documents = ArrowDocuments::from_source(structs, Arc::clone(&layout), source_bytes, memory)?
@@ -3212,7 +3208,7 @@ impl SourceOperationReader<'_> {
             }
             "delete-docs" | "erase-docs" => {
                 let table = match value("table")? { Value::Utf8(table) => parse_table(&table)?, _ => return Err(invalid("Delete/erase has no table")) };
-                let iids = read_iids(body, offset)?.ok_or_else(|| invalid("IIDs must be a list"))?;
+                let iids = read_iids(body, offset)?;
                 let ids = EntityIds::new(iids.into_iter().map(|iid| EntityId::Uuid(iid.0)).collect(), memory)?;
                 if name == "delete-docs" { TxOp::DeleteDocs { table, ids, valid_from: optional_timestamp(value("_valid_from")?)?, valid_to: optional_timestamp(value("_valid_to")?)? } }
                 else { TxOp::EraseDocs { table, ids } }
@@ -3515,7 +3511,7 @@ fn iid_list<'a>(field: &Field, array: &'a dyn Array, row: usize) -> Option<(&'a 
     Some((values, offsets[row] as usize..offsets[row + 1] as usize))
 }
 
-fn read_iids(body: &StructArray, row: usize) -> Result<Option<Vec<Iid>>> {
+fn read_iids(body: &StructArray, row: usize) -> Result<Vec<Iid>> {
     let index = body.fields().iter().position(|field| field.name() == "iids").ok_or_else(|| invalid("Operation is missing iids"))?;
     let field = &body.fields()[index];
     let column = body.column(index).as_ref();
@@ -3523,14 +3519,13 @@ fn read_iids(body: &StructArray, row: usize) -> Result<Option<Vec<Iid>>> {
         return rows.map(|row| {
             if values.is_null(row) { return Err(invalid("IID must be fixed-size binary")); }
             Iid::from_slice(values.value(row))
-        }).collect::<Result<_>>().map(Some);
+        }).collect();
     }
     match read_value(field, column, row)? {
-        Value::Null | Value::Undefined => Ok(None),
         Value::List(values) => values.into_values().into_iter().map(|value| match value {
             Value::FixedSizeBinary(bytes) => Iid::from_slice(&bytes),
             _ => Err(invalid("IID must be fixed-size binary")),
-        }).collect::<Result<_>>().map(Some),
+        }).collect(),
         _ => Err(invalid("IIDs must be a list")),
     }
 }
@@ -5349,9 +5344,9 @@ mod tests {
         let fields = vec![Field::new("iids", lists.data_type().clone(), true)].into();
         let body = StructArray::new(fields, vec![Arc::new(lists)], None);
         let body = body.slice(1, 4);
-        assert_eq!(read_iids(&body, 0).unwrap(), None);
-        assert_eq!(read_iids(&body, 1).unwrap(), Some(vec![]));
-        assert_eq!(read_iids(&body, 2).unwrap(), Some(vec![Iid(second), Iid(third)]));
+        assert_eq!(read_iids(&body, 0).unwrap_err().message.as_deref(), Some("IIDs must be a list"));
+        assert!(read_iids(&body, 1).unwrap().is_empty());
+        assert_eq!(read_iids(&body, 2).unwrap(), vec![Iid(second), Iid(third)]);
         assert!(read_iids(&body, 3).unwrap_err().message.as_deref().is_some_and(|message| message.contains("IID must be fixed-size binary")));
     }
 
@@ -5999,13 +5994,12 @@ mod tests {
     }
 
     #[test]
-    fn legacy_put_without_iid_vector_keeps_arrow_documents_and_the_receipt_digest() {
+    fn replay_rejects_a_put_without_an_iid_list() {
         let memory = budget();
         let table = TableRef::new("public", "docs");
-        let id = Value::Utf8("legacy-put".into());
         let source = SourceTransaction::new(vec![TxOp::PutDocs {
             table,
-            documents: Documents::new(vec![StructFields::from([("_id".into(), id.clone()), ("v".into(), Value::I64(2))])], &memory).unwrap(),
+            documents: Documents::new(vec![StructFields::from([("_id".into(), Value::Utf8("doc".into())), ("v".into(), Value::I64(2))])], &memory).unwrap(),
             valid_from: None,
             valid_to: None,
         }], SubmitOptions::default(), &memory).unwrap();
@@ -6028,15 +6022,13 @@ mod tests {
         let fields = UnionFields::try_new([tag], [Field::new("put-docs", body.data_type().clone(), false)]).unwrap();
         let operations = Arc::new(UnionArray::try_new(fields, vec![tag].into(), Some(vec![0i32].into()), vec![body]).unwrap());
         let schema = Arc::new(Schema::new(vec![batch.schema_ref().field(0).clone().with_data_type(operations.data_type().clone())]));
-        let legacy = RecordBatch::try_new(Arc::clone(&schema), vec![operations]).unwrap();
-        tx.tx_ops = Some(crate::ipc::encode(&schema, [&legacy], &memory).unwrap().into_bytes());
-        let decoded = SourceTransaction::decode(&message, &memory).unwrap();
-        let [Operation::PutReplayArrow { documents, iids: None, .. }] = decoded.operations.as_slice() else {
-            panic!("Expected legacy Arrow put");
+        let batch = RecordBatch::try_new(Arc::clone(&schema), vec![operations]).unwrap();
+        tx.tx_ops = Some(crate::ipc::encode(&schema, [&batch], &memory).unwrap().into_bytes());
+        let Err(error) = SourceTransaction::decode(&message, &memory) else {
+            panic!("replayed a put without an IID list");
         };
-        let reader = documents.id_reader().unwrap();
-        assert_eq!(documents.iid(0, reader.as_ref(), &memory).unwrap(), id.entity_id().unwrap().iid());
-        assert_eq!(decoded.body_digest().unwrap(), source.body_digest().unwrap());
+        assert_eq!(error.code, "rtdb.tx/invalid-source-transaction");
+        assert_eq!(error.message.as_deref(), Some("IIDs must be a list"));
     }
 
     #[test]

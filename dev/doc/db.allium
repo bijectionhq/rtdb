@@ -611,7 +611,7 @@ variant TxMessage : SourceMessage {
     -- Source encoding writes IID lists from their fixed-size bytes.
     -- JVM DeleteDocs and EraseDocs derive IIDs from compatible scalar cells and canonical dense unions in the submitted ID order.
     -- During IID derivation, an invalid ID reports the first reached logical value before source append.
-    -- Source replay reads IIDs directly from the selected position of a compatible Arrow list.
+    -- Source replay requires the recorded IID list and reads the selected position directly from compatible Arrow lists.
     -- Source replay validates fixed-range binary and text bounds from the selected child positions.
     -- Replica replay can validate hosted control and world inventories from selected UTF-8 child positions.
     -- PATCH replay binds compatible document and IID vectors to the mutation plan as one list of records.
