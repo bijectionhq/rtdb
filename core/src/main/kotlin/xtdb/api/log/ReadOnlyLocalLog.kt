@@ -74,7 +74,7 @@ class ReadOnlyLocalLog<M> @JvmOverloads constructor(
 
     private fun FileChannel.readMessage(): Record<M>? {
         val pos = position()
-        val headerBuf = ByteBuffer.allocateDirect(1 + INT_BYTES + LONG_BYTES)
+        val headerBuf = ByteBuffer.allocate(1 + INT_BYTES + LONG_BYTES)
             .also { read(it); it.flip() }
 
         check(headerBuf.get() == RECORD_SEPARATOR) { "log file corrupted at $pos - expected record separator" }

@@ -98,7 +98,7 @@ class LocalLog<M> @JvmOverloads constructor(
 
     private fun FileChannel.readMessage(): Record<M>? {
         val pos = position()
-        val headerBuf = ByteBuffer.allocateDirect(1 + INT_BYTES + LONG_BYTES)
+        val headerBuf = ByteBuffer.allocate(1 + INT_BYTES + LONG_BYTES)
             .also { read(it); it.flip() }
 
         check(headerBuf.get() == RECORD_SEPARATOR) { "log file corrupted at $pos - expected record separator" }
@@ -151,17 +151,12 @@ class LocalLog<M> @JvmOverloads constructor(
                 val size = payload.size
                 val offset = logFileChannel.position()
 
-                logFileChannel.write(
-                    ByteBuffer
-                        .allocateDirect(messageSizeBytes(size))
-                        .run {
-                            put(RECORD_SEPARATOR)
-                            putInt(size)
-                            putLong(ts.asMicros)
-                            put(payload)
-                            putLong(offset)
-                            flip()
-                        })
+                val record = arrayOf(
+                    ByteBuffer.allocate(1 + INT_BYTES + LONG_BYTES).put(RECORD_SEPARATOR).putInt(size).putLong(ts.asMicros).flip(),
+                    ByteBuffer.wrap(payload),
+                    ByteBuffer.allocate(LONG_BYTES).putLong(offset).flip(),
+                )
+                while (record.last().hasRemaining()) logFileChannel.write(record)
 
                 Record(epoch, offset, ts, msg)
             }
