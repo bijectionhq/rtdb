@@ -277,7 +277,6 @@ pub(crate) fn require_writer_handoff_update(
     let same_placement = current.incarnation == next.incarnation
         && current.log_epoch == next.log_epoch
         && current.ensemble == next.ensemble
-        && current.log_copy_servers == next.log_copy_servers
         && current.org == next.org
         && current.lineage == next.lineage
         && current.storage_generation == next.storage_generation

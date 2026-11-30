@@ -19,13 +19,12 @@ fn names(endpoint: &JournalEndpoint, journal: &MemberRecord) -> bool {
 }
 
 fn retains_copy(record: &DeploymentRecord, journal: &MemberRecord) -> bool {
-    record.replica_journals.iter().chain(&record.log_copy_servers).any(|endpoint| names(endpoint, journal))
+    record.replica_journals.iter().any(|endpoint| names(endpoint, journal))
 }
 
 fn without_copy(record: &DeploymentRecord, journal: &MemberRecord) -> DeploymentRecord {
     let mut next = record.clone();
     next.replica_journals.retain(|endpoint| !names(endpoint, journal));
-    next.log_copy_servers.retain(|endpoint| !names(endpoint, journal));
     next
 }
 
@@ -51,7 +50,7 @@ fn observe(record: &DeploymentRecord, journal: &MemberRecord, installed: &[uuid:
         durable_elsewhere: durable_handoff(record).is_some(),
         otherwise_named: without_copy(record, journal).names_journal(journal),
         checkpoint_decision,
-        handoff_in_flight: record.journal_placement.is_some() || record.placement_move.is_some() || record.move_intent.is_some()
+        handoff_in_flight: record.journal_placement.is_some() || record.placement_move.is_some()
             || !record.writer_handoffs.is_empty() || record.move_from.is_some() || record.cell_transfer.is_some() || record.cell_move.is_some()
             || rtdb_directory::classic_flight::commission(record).is_some() || record.classic_catalog_drain.is_some() || record.checkpoint_transfer_fence.is_some()
             || record.checkpoint_transfer_terminal.is_some() || record.checkpoint_transfer_bootstrap.is_some()

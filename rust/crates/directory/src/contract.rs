@@ -130,9 +130,6 @@ async fn journal_references_are_fenced(directory: &dyn Directory, suffix: &str) 
     gaining.replica_journals.insert(JournalEndpoint { address: "rerouted:7000".into(), journal: journal.id.0.clone() });
     let refused = directory.replace_deployment(gaining, unnamed.version).await.refused().expect("retiring journal is definitely refused");
     assert_eq!(refused.code, "rtdb.directory/journal-retiring", "a record cannot gain a certified journal under a new route");
-    let mut gaining = unnamed.clone();
-    gaining.log_copy_servers.push(endpoint.clone());
-    assert_eq!(directory.replace_deployment(gaining, unnamed.version).await.refused().unwrap().code, "rtdb.directory/journal-retiring");
 
     let mut reused_route = unnamed.clone();
     reused_route.replica_journals.insert(JournalEndpoint { address: journal.address.clone(), journal: MemberId::fresh().0 });

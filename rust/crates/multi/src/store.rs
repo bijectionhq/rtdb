@@ -419,8 +419,7 @@ impl CellStoreFactory {
             && record.parent.is_none() && record.move_from.is_none() && record.cell_transfer.is_none()
             && record.storage_generation.is_none() && record.retired_residences.is_empty();
         let observed_history = record.checkpoint.is_some() || record.checkpoint_recovery.is_some()
-            || record.checkpoint_stage.is_some() || record.replica_anchor.is_some() || !record.replica_journals.is_empty()
-            || !record.log_copy_servers.is_empty();
+            || record.checkpoint_stage.is_some() || record.replica_anchor.is_some() || !record.replica_journals.is_empty();
         if !key_enrollment::may_enroll(current_writer, original_residence, observed_history) {
             return Err(unavailable());
         }

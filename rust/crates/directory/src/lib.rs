@@ -376,9 +376,6 @@ pub struct DeploymentRecord {
     pub read_width: u32,
     pub activation_crashes: u32,
     pub created_at_ms: i64,
-    /// Kept with its original wire type for readers that predate expiring placements.
-    #[serde(default)]
-    pub move_intent: Option<MemberId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placement_move: Option<PlacementMove>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -394,9 +391,6 @@ pub struct DeploymentRecord {
     /// Source logkeepers still needed to stage the replica tail before a cell transfer can activate.
     #[serde(default)]
     pub move_from: Option<Vec<JournalEndpoint>>,
-    /// Endpoints a stream copy may have reached, including incomplete transfers and retired ensembles.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub log_copy_servers: Vec<JournalEndpoint>,
     /// Whether its holder confirms its leadership with the logkeepers before serving each query.
     #[serde(default)]
     pub linearizable_reads: bool,
@@ -1398,7 +1392,7 @@ impl DeploymentRecord {
     pub fn new(name: impl Into<String>, org: impl Into<String>, ensemble: Vec<MemberId>, now_ms: i64) -> Self {
         let id = uuid::Uuid::new_v4().to_string();
         Self { lineage: id.clone(), id, name: name.into(), org: org.into(), incarnation: 1, lifecycle: Lifecycle::Live, epoch: 0, holder: None, resident_idle: None,
-            ensemble, replica_journals: BTreeSet::new(), storage_regions: BTreeMap::new(), local_publications: BTreeMap::new(), catalog_readers: BTreeMap::new(), classic_catalog_drain: None, classic_flight: None, catalog_admission_floors: BTreeMap::new(), ordered_indexes: BTreeMap::new(), ordered_index_catalogs: BTreeMap::new(), read_width: 1, activation_crashes: 0, created_at_ms: now_ms, move_intent: None, placement_move: None, journal_placement: None, writer_handoffs: Vec::new(), log_epoch: 0, parent: None, move_from: None, linearizable_reads: false, checkpoint: None, replica_anchor: None, replica_payload_trim: None, log_copy_servers: Vec::new(), moved_at_ms: None, source_cleanup: None, cell_move: None, storage_generation: None, transfer_replay_namespace: None, storage_namespaces: None, deletion_record: None, s3_write_lease_until_ms: None, engine_pin: None, placed_receipt_retirement: false, deletion_observation: None,
+            ensemble, replica_journals: BTreeSet::new(), storage_regions: BTreeMap::new(), local_publications: BTreeMap::new(), catalog_readers: BTreeMap::new(), classic_catalog_drain: None, classic_flight: None, catalog_admission_floors: BTreeMap::new(), ordered_indexes: BTreeMap::new(), ordered_index_catalogs: BTreeMap::new(), read_width: 1, activation_crashes: 0, created_at_ms: now_ms, placement_move: None, journal_placement: None, writer_handoffs: Vec::new(), log_epoch: 0, parent: None, move_from: None, linearizable_reads: false, checkpoint: None, replica_anchor: None, replica_payload_trim: None, moved_at_ms: None, source_cleanup: None, cell_move: None, storage_generation: None, transfer_replay_namespace: None, storage_namespaces: None, deletion_record: None, s3_write_lease_until_ms: None, engine_pin: None, placed_receipt_retirement: false, deletion_observation: None,
             cell_transfer: None, cell_transfer_replay: None, abandoned_generations: BTreeMap::new(), disposal: None, retired_residences: BTreeMap::new(), ensemble_handoff: None, journal_releases: Vec::new(), checkpoint_recovery: None, compaction_replay_cutoff: None, checkpoint_stage: None, checkpoint_transfer_fence: None, checkpoint_transfer_terminal: None, checkpoint_transfer_bootstrap: None, checkpoint_transfer_replica: None, checkpoint_transfer_activation: None, checkpoint_repair_receipts: BTreeMap::new(), recovery_manifest_sha256: None, checkpoint_decision: None,
             checkpoint_captures: BTreeMap::new(), checkpoint_worlds: BTreeMap::new(), checkpoint_suffix_pins: BTreeMap::new(), checkpoint_capture_retirements: BTreeMap::new(), archive_retirement: None, serving_replay_capture: None, version: 0 }
     }
@@ -1810,7 +1804,7 @@ fn prepare_checkpoint_transfer(
     if source.version != selection.source_version || destination.version != selection.destination_version
         || source.writer_pool().is_none() || source.parent.is_some() || source.move_from.is_some()
         || source.cell_move.is_some() || source.checkpoint_stage.is_some()
-        || source.move_intent.is_some() || source.placement_move.is_some()
+        || source.placement_move.is_some()
         || source.checkpoint_recovery.as_deref().is_some_and(|recovery| recovery.completed_at_ms.is_none())
         || source.has_live_suffix_pins(now_ms()) || destination.checkpoint_transfer_fence.is_some()
         || source.checkpoint_worlds.values().any(|world| world.until.0 > now_ms().saturating_mul(1000))
@@ -1848,7 +1842,6 @@ fn prepare_checkpoint_transfer(
     source.epoch = fence.fenced_writer_epoch;
     source.holder = None;
     source.resident_idle = None;
-    source.move_intent = None;
     source.placement_move = None;
     source.version = fenced_at;
     destination.version = destination.version.checked_add(1).ok_or_else(transfer_changed)?;
@@ -2045,7 +2038,7 @@ fn require_transfer_update(current: &DeploymentRecord, next: &DeploymentRecord) 
         || current.log_epoch != next.log_epoch || current.checkpoint != next.checkpoint
         || current.checkpoint_stage != next.checkpoint_stage || current.replica_anchor != next.replica_anchor
         || current.replica_journals != next.replica_journals || current.ensemble != next.ensemble
-        || current.move_from != next.move_from || current.log_copy_servers != next.log_copy_servers
+        || current.move_from != next.move_from
         || current.checkpoint_recovery != next.checkpoint_recovery
         || current.compaction_replay_cutoff != next.compaction_replay_cutoff
         || current.storage_namespaces != next.storage_namespaces || current.storage_prefix() != next.storage_prefix()

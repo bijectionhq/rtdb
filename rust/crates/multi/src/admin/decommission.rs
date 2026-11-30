@@ -146,7 +146,7 @@ mod tests {
         copied.replica_journals.insert(JournalEndpoint { address: "d:7000".into(), journal: "d".into() });
         assert!(retains_custody(&copied, &journal));
         let mut reused_route = deployment("shop", &["a", "b", "c"]);
-        reused_route.log_copy_servers.push(JournalEndpoint { address: "d:7000".into(), journal: "other".into() });
+        reused_route.replica_journals.insert(JournalEndpoint { address: "d:7000".into(), journal: "other".into() });
         assert!(!retains_custody(&reused_route, &journal));
     }
 
@@ -182,7 +182,7 @@ mod tests {
         let certifying_scan = directory.deployments().await.unwrap();
         let mut current = directory.deployment_by_name("shop").await.unwrap().unwrap();
         let version = current.version;
-        current.log_copy_servers.push(JournalEndpoint { address: "d:7000".into(), journal: "d".into() });
+        current.replica_journals.insert(JournalEndpoint { address: "d:7000".into(), journal: "d".into() });
         directory.replace_deployment(current, version).await.applied().expect("an uncertified draining journal accepts references");
         let member = directory.member(&MemberId("d".into())).await.unwrap().unwrap();
         assert!(!certifying_scan.iter().any(|record| retains_custody(record, &member)), "the scan predates the reference");

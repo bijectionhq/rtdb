@@ -2435,7 +2435,6 @@ pub(crate) async fn restore_checkpoint(
         record.lifecycle = Lifecycle::Restoring;
         record.epoch = epoch;
         record.holder = None;
-        record.move_intent = None;
         Ok(())
     })
     .await?;

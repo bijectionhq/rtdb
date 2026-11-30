@@ -3212,7 +3212,7 @@ async fn a_drained_logkeeper_is_balanced_off_released_and_decommissioned_while_i
     }
     assert_eq!(admin::release_journal_copies(cell.directory.as_ref(), 8).await.unwrap(), 1);
     let released = cell.directory.deployment(&deployment.id).await.unwrap().unwrap();
-    assert!(!released.replica_journals.iter().chain(&released.log_copy_servers).any(|journal| journal.journal() == leaving.as_str()));
+    assert!(!released.replica_journals.iter().any(|journal| journal.journal() == leaving.as_str()));
     assert!(released.journal_releases.iter().any(|release| release.journal == leaving));
     assert_eq!(admin::certify_logkeeper_decommissions(cell.directory.as_ref()).await.unwrap(), 1);
     let retired = admin::decommission_logkeeper(cell.directory.as_ref(), &leaving).await.unwrap();

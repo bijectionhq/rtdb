@@ -169,7 +169,6 @@ impl EnsembleRecorder for DirectoryRecorder {
                 return Err(Anomaly::new(rtdb_types::AnomalyCategory::Conflict, "rtdb.multi/deposed", "The deployment moved on before its journal inventory was reserved"));
             }
             let mut endpoints = record.replica_journals.clone();
-            endpoints.extend(record.log_copy_servers.iter().cloned());
             endpoints.extend(servers.iter().cloned());
             if endpoints == record.replica_journals { return Ok(()); }
             record.replica_journals = endpoints;

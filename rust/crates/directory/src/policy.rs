@@ -26,7 +26,6 @@ pub fn claim(record: &DeploymentRecord, claimant: &MemberId, members: &BTreeMap<
     next.epoch += 1;
     next.holder = Some(claimant.clone());
     next.resident_idle = None;
-    next.move_intent = None;
     next.placement_move = None;
     Some(next)
 }
@@ -99,9 +98,21 @@ mod tests {
         assert!(claim(&record, &MemberId("a".into()), &members, 10).is_some());
         record.placement_move = Some(intent("b"));
         assert!(claim(&record, &MemberId("a".into()), &members, 20).is_some());
-        record.placement_move = None;
-        record.move_intent = Some(serde_json::from_str(r#""b""#).unwrap());
-        assert!(claim(&record, &MemberId("a".into()), &members, 10).is_some());
+    }
+
+    #[test]
+    fn deployment_records_refuse_retired_placement_and_copy_fields() {
+        let record = DeploymentRecord::new("shop", "acme", vec![], 0);
+        let encoded = serde_json::to_value(&record).unwrap();
+        assert_eq!(serde_json::from_value::<DeploymentRecord>(encoded.clone()).unwrap(), record);
+        for (field, value) in [
+            ("move_intent", serde_json::Value::Null),
+            ("log_copy_servers", serde_json::json!([])),
+        ] {
+            let mut retired = encoded.clone();
+            retired[field] = value;
+            assert!(serde_json::from_value::<DeploymentRecord>(retired).is_err());
+        }
     }
 
     #[test]

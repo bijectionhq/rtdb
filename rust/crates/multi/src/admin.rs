@@ -169,7 +169,7 @@ fn needs_initial_disposal_storage(record: &DeploymentRecord) -> bool {
     record.storage_namespaces.is_none() && record.lifecycle == Lifecycle::Deleting && record.epoch == 1
         && record.incarnation == 1 && record.parent.is_none() && record.holder.is_none() && record.checkpoint.is_none()
         && record.storage_generation.is_none() && record.log_epoch == 0 && record.move_from.is_none()
-        && record.replica_journals.is_empty() && record.log_copy_servers.is_empty() && record.checkpoint_stage.is_none()
+        && record.replica_journals.is_empty() && record.checkpoint_stage.is_none()
 }
 
 fn control_address(members: &BTreeMap<MemberId, MemberRecord>, member: &MemberId) -> Result<String> {
@@ -437,7 +437,6 @@ async fn move_placement(directory: &dyn Directory, name: &str, target: &MemberId
         {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/move-in-progress", format!("{name} already has a reserved placement")));
         }
-        record.move_intent = None;
         record.placement_move = Some(reservation.clone());
         Ok(())
     }).await?;
@@ -557,7 +556,7 @@ pub async fn enable_placed_receipt_retirement(directory: &dyn Directory, name: &
     update(directory, name, |record| {
         if record.placed_receipt_retirement { return Ok(()); }
         if record.lifecycle != Lifecycle::Live || record.holder.is_some()
-            || record.move_intent.is_some() || record.active_move(now_ms()).is_some() || record.engine_pin.is_none()
+            || record.active_move(now_ms()).is_some() || record.engine_pin.is_none()
         {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/placed-receipt-cutover",
                 "Park the deployment, finish its move, and pin a compatible engine before enabling placed receipt retirement"));
@@ -581,7 +580,6 @@ pub async fn unquarantine(directory: &dyn Directory, name: &str) -> Result<Deplo
             record.lifecycle = Lifecycle::Live;
             record.epoch += 1;
             record.holder = None;
-            record.move_intent = None;
             record.placement_move = None;
         }
         record.activation_crashes = 0;
@@ -1064,7 +1062,7 @@ async fn prepare_cell_move(
     }
     let source_servers = administration_journals(from.directory.as_ref(), &current).await?;
     let target_servers = administration_journals(to.directory.as_ref(), &arrival).await?;
-    let source_journals = source_servers.iter().chain(&current.replica_journals).chain(&current.log_copy_servers);
+    let source_journals = source_servers.iter().chain(&current.replica_journals);
     let source_addresses: HashSet<_> = source_journals.clone().map(JournalEndpoint::address).collect();
     let source_ids: HashSet<_> = source_journals.map(JournalEndpoint::journal).collect();
     if target_servers.iter().any(|server| source_addresses.contains(server.address())
@@ -1101,7 +1099,7 @@ async fn prepare_cell_move(
             || record.epoch != current.epoch || record.checkpoint != current.checkpoint
             || record.storage_prefix() != current.storage_prefix() || record.storage_namespaces != current.storage_namespaces
             || record.ensemble != current.ensemble || record.replica_journals != current.replica_journals
-            || record.log_copy_servers != current.log_copy_servers || record.log_epoch != current.log_epoch
+            || record.log_epoch != current.log_epoch
             || record.engine_pin != current.engine_pin || record.move_from.is_some()
             || crate::archive::serving_archive_operation(record)? != serving_archive
         {
@@ -1118,7 +1116,6 @@ async fn prepare_cell_move(
             Anomaly::fault("rtdb.multi/epoch-exhausted", format!("Installation {} has no remaining writer epochs", record.id))
         })?;
         record.holder = None;
-        record.move_intent = None;
         record.placement_move = None;
         record.journal_placement = None;
         record.storage_namespaces = bound_source.storage_namespaces;
@@ -1159,7 +1156,6 @@ async fn prepare_cell_move(
         staged.deletion_observation = None;
         staged.deletion_record = None;
         staged.s3_write_lease_until_ms = None;
-        staged.log_copy_servers.clear();
         staged.replica_journals = target_servers.into_iter().collect();
         staged.move_from = Some(source_servers.clone());
         staged.storage_regions.clear();
@@ -1485,7 +1481,6 @@ async fn begin_disposal_at(directory: &dyn Directory, id: &str, incarnation: Opt
                     Anomaly::fault("rtdb.multi/epoch-exhausted", format!("Installation {id} has no remaining writer epochs"))
                 })?;
                 record.holder = None;
-                record.move_intent = None;
                 Ok(())
             }
             _ => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/not-disposable", format!("Installation {id} cannot be disposed in this cell"))),
@@ -1635,7 +1630,6 @@ async fn finish_disposal_with_lock(
     require_storage_namespaces(&fenced, namespaces)?;
     let prefix = crate::reference::key(&fenced.storage_prefix())?;
     journals.extend(fenced.replica_journals.iter().cloned());
-    journals.extend(fenced.log_copy_servers.iter().cloned());
     journals.extend(fenced.move_from.iter().flatten().cloned());
     if !journals.is_empty() {
         journals = retirement_journals(journals, &members(directory).await?)?;
@@ -1681,7 +1675,7 @@ async fn finish_disposal_with_lock(
         if record.epoch != receipt.epoch || record.incarnation != receipt.incarnation
             || record.storage_prefix() != prefix.as_str() || record.storage_namespaces != Some(namespaces)
             || record.disposal.is_none() && (record.replica_journals != fenced.replica_journals
-                || record.log_copy_servers != fenced.log_copy_servers || record.move_from != fenced.move_from) {
+                || record.move_from != fenced.move_from) {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/disposal-fence", format!("Installation {id} changed during disposal")));
         }
         match record.lifecycle {
@@ -1990,7 +1984,7 @@ pub async fn audit_acceptance_quorum(
         Some(origin) => {
             let members = members(directory).await?;
             let mut known = BTreeMap::new();
-            for endpoint in servers.iter().chain(&current.replica_journals).chain(&current.log_copy_servers) {
+            for endpoint in servers.iter().chain(&current.replica_journals) {
                 known.entry(endpoint.journal()).or_insert(endpoint);
             }
             let endpoints = origin.journals.iter().filter_map(|journal| {

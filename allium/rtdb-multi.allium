@@ -1566,7 +1566,7 @@ entity DeploymentRecord {
     -- Activations that ended in the holder crashing, within quarantine_window.
     activation_crashes: Integer
     -- A planned move in progress, naming its target and deadline.
-    move_intent: PlacementMove?
+    placement_move: PlacementMove?
     -- Whether producers may submit to an intake stream without waiting for a holder.
     intake_enabled: Boolean
     -- When a request last reached this deployment, maintained coarsely by the holder; orders the drainer.
@@ -1591,11 +1591,11 @@ entity DeploymentRecord {
     -- A holder counts only while its member may hold; a dead member's placements are unheld without any write to them.
     effective_holder: holder when holder != null and members[holder].may_hold
     is_held: effective_holder != null
-    active_move_target: move_intent.target when move_intent != null
-        and now < move_intent.expires_at
-        and members[move_intent.target].may_receive_placements
-        and ((lifecycle = live and members[move_intent.target].pool = general)
-             or (lifecycle = quarantined and members[move_intent.target].pool = isolation))
+    active_move_target: placement_move.target when placement_move != null
+        and now < placement_move.expires_at
+        and members[placement_move.target].may_receive_placements
+        and ((lifecycle = live and members[placement_move.target].pool = general)
+             or (lifecycle = quarantined and members[placement_move.target].pool = isolation))
     tail_open: loglets != []
     is_parked: not is_held and not tail_open
 }
@@ -1889,7 +1889,7 @@ rule CreateDeployment {
             checkpoint: null,
             read_width: 1,
             activation_crashes: 0,
-            move_intent: null
+            placement_move: null
         )
         CellMapRowWritten(deployment: id, cell: cell.id)
 }
@@ -1995,7 +1995,7 @@ rule Claim {
             epoch: e,
             holder: member,
             loglets: record.loglets + [fresh],
-            move_intent: null
+            placement_move: null
         })
         Holding.created(
             deployment: record,
@@ -2924,7 +2924,7 @@ rule IntendMove {
 
     ensures:
         let reservation = PlacementMove.created(request: FreshMoveId(record), target: target, expires_at: now + config.move_reservation)
-        Directory.cas(record.id, record.epoch, change: { move_intent: reservation })
+        Directory.cas(record.id, record.epoch, change: { placement_move: reservation })
         Subscription.created(deployment: record, member: target, applied_lsn: record.checkpoint.lsn)
         HotRangesPrefetched(from: record.holder, to: target)
 }
@@ -3036,7 +3036,7 @@ rule JournalReferenceRequiresCurrentEligibility {
 rule JournalCopyLeavesCustodyOnlyByRelease {
     -- `rtdb-multi release-journal-copy` releases one copy, and the controller's journal balance pass releases copies on draining journals that deployments have moved off.
     -- The release retires the deployment's stream on the journal at the current writer epoch, so the copy holds no payload a later disposal or erasure would have to reach.
-    -- It then drops every endpoint naming the journal from replica_journals and log_copy_servers, appending the release certificate in the same conditional write.
+    -- It then drops every endpoint naming the journal from replica_journals, appending the release certificate in the same conditional write.
     -- A release that loses that write reads the record again and repeats every check.
     -- Releasing a copy already released returns the record unchanged.
     -- RetainsCustody and JournalReferenceRequiresCurrentEligibility skip ensemble_handoff and journal_releases, which name journals the record no longer retains.
@@ -3060,7 +3060,6 @@ rule JournalCopyLeavesCustodyOnlyByRelease {
         Logkeeper.retire(member, record.replica_stream, record.epoch)
         Directory.cas(record.id, record.version, change: {
             replica_journals: record.replica_journals without member,
-            log_copy_servers: record.log_copy_servers without member,
             journal_releases: record.journal_releases + [JournalCopyRelease(journal: member.id, epoch: record.epoch, handoff: record.ensemble_handoff)]
         })
 }
