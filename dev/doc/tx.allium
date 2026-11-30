@@ -48,6 +48,7 @@
 -- Integer and text array Bind write their inferred Arrow child layout, offsets and validity.
 -- Bind writes byte strings, UUIDs and supported temporal arguments directly into the inferred Arrow storage.
 -- Text Bind decodes hexadecimal and escaped bytea arguments to their original octets.
+-- Text Bind accepts hexadecimal floating-point literals and JVM type suffixes at the declared width of real and double precision scalars and arrays.
 -- The argument reservation covers those arrays until the portal takes ownership.
 -- Declared query parameters retain compatible argument columns and cast incompatible columns individually.
 -- A representable integer-width conversion writes the declared width directly to the prepared argument batch.

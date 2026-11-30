@@ -2,12 +2,12 @@ use std::sync::Arc;
 
 use arrow_array::{
     ArrayRef, BinaryArray, Date32Array, DurationMicrosecondArray, FixedSizeListArray,
-    IntervalMonthDayNanoArray, IntervalYearMonthArray, NullArray, Time64NanosecondArray,
-    TimestampMicrosecondArray, builder::FixedSizeBinaryBuilder,
+    Float32Array, Float64Array, IntervalMonthDayNanoArray, IntervalYearMonthArray, NullArray,
+    Time64NanosecondArray, TimestampMicrosecondArray, builder::FixedSizeBinaryBuilder,
 };
 use arrow_buffer::IntervalMonthDayNano;
 use arrow_schema::{DataType, Field};
-use rtdb_types::{Anomaly, CivilDate, LogicalType, PgType, Result};
+use rtdb_types::{Anomaly, CivilDate, LogicalType, PgType, Result, jvm_number::Number};
 
 use crate::{
     Format,
@@ -27,6 +27,8 @@ pub(super) fn read_scalar(
             let bytes = text::bytea(utf8()?)?;
             Arc::new(BinaryArray::from_vec(vec![bytes.as_ref()]))
         }
+        PgType::Float4 if format == Format::Text => Arc::new(Float32Array::from(vec![float32(utf8()?)?])),
+        PgType::Float8 if format == Format::Text => Arc::new(Float64Array::from(vec![float64(utf8()?)?])),
         PgType::Uuid => {
             let value = match format {
                 Format::Text => text::parse_uuid(utf8()?)?,
@@ -118,4 +120,18 @@ pub(super) fn read_scalar(
         Field::new(name, array.data_type().clone(), false),
         array,
     )))
+}
+
+pub(super) fn float32(input: &str) -> Result<f32> {
+    if let Ok(Number::Float(value)) = Number::parse_float(input) {
+        return Ok(value);
+    }
+    text::float32(input)
+}
+
+pub(super) fn float64(input: &str) -> Result<f64> {
+    if let Ok(Number::Double(value)) = Number::parse_double(input) {
+        return Ok(value);
+    }
+    text::float(input)
 }

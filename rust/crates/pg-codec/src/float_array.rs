@@ -9,8 +9,8 @@ use arrow_schema::FieldRef;
 use rtdb_types::{ListValue, PgType, Result, Value};
 
 use crate::{
-    Format, invalid,
-    text::{float, float32, visit_array_elements},
+    Format, bind::{float32, float64}, invalid,
+    text::visit_array_elements,
 };
 
 pub(crate) fn read(ty: PgType, format: Format, bytes: &[u8], item: FieldRef) -> Result<ListArray> {
@@ -18,7 +18,7 @@ pub(crate) fn read(ty: PgType, format: Format, bytes: &[u8], item: FieldRef) -> 
         PgType::Float4s => read_list::<Float32Type>(format, bytes, item, 700, float32, |bytes| {
             Ok(f32::from_be_bytes(bytes.try_into().map_err(invalid)?))
         }),
-        PgType::Float8s => read_list::<Float64Type>(format, bytes, item, 701, float, |bytes| {
+        PgType::Float8s => read_list::<Float64Type>(format, bytes, item, 701, float64, |bytes| {
             Ok(f64::from_be_bytes(bytes.try_into().map_err(invalid)?))
         }),
         _ => unreachable!("float array codec requires a float array type"),
