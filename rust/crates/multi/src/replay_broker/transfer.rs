@@ -53,7 +53,7 @@ fn closed_generation_drained(record: &DeploymentRecord, generation: Uuid, entry:
     record.storage_prefix_at(Some(generation)) == entry.prefix && match record.storage_generation {
         Some(current) if current == generation => record.lifecycle == Lifecycle::Moving && record.move_from.is_some()
             && record.storage_regions.is_empty(),
-        Some(_) => !record.cell_transfer.as_ref().and_then(|transfer| transfer.attempt.as_ref())
+        Some(_) => !record.cell_transfer.as_ref().map(|transfer| &transfer.attempt)
             .is_some_and(|attempt| attempt.generation == generation),
         None => false,
     }

@@ -684,28 +684,110 @@ async fn read_transfer_source(
     Ok(body)
 }
 
-/// Copies a deployment's stores from `from` in one cell's bucket to `to` in another's, resolving retained references into objects of its own.
-/// The destination builds its ordered index and retirement journal from its authoritative catalog.
-pub(crate) async fn materialize(
+pub(crate) enum TransferCopy<'a> {
+    Prestage {
+        roots: (&'a std::path::Path, &'a std::path::Path),
+        through: i64,
+        verified: &'a mut VerifiedPacks,
+    },
+    Final {
+        verified: &'a VerifiedPacks,
+        check_packs: bool,
+    },
+}
+
+#[derive(Default)]
+pub(crate) struct VerifiedPacks {
+    #[cfg(unix)]
+    packs: BTreeMap<String, (ObjectKey, LocalPack, LocalPack)>,
+}
+
+#[cfg(unix)]
+#[derive(PartialEq, Eq)]
+struct LocalPack {
+    path: std::path::PathBuf,
+    identity: (u64, u64, u64, i64, i64, i64, i64),
+}
+
+#[cfg(unix)]
+impl LocalPack {
+    async fn observe(path: std::path::PathBuf) -> Option<Self> {
+        use std::os::unix::fs::MetadataExt;
+        let file = tokio::fs::symlink_metadata(&path).await.ok()?;
+        if !file.is_file() { return None; }
+        let identity = (file.dev(), file.ino(), file.len(), file.mtime(), file.mtime_nsec(), file.ctime(), file.ctime_nsec());
+        Some(Self { path, identity })
+    }
+
+    async fn unchanged(&self) -> bool { Self::observe(self.path.clone()).await.as_ref() == Some(self) }
+}
+
+impl VerifiedPacks {
+    async fn contains(&self, source: &ObjectKey, destination: &ObjectKey) -> bool {
+        #[cfg(unix)]
+        if let Some((key, original, staged)) = self.packs.get(destination.as_str()) {
+            return key == source && original.unchanged().await && staged.unchanged().await;
+        }
+        let _ = (source, destination);
+        false
+    }
+}
+
+/// Copies retained serving objects into independent destination publications.
+pub(crate) async fn copy_cell_storage(
     from_bucket: &dyn ObjectStore, from: &str, to_bucket: &dyn ObjectStore, to: &str,
     reseal: impl AsyncFn(&ObjectKey, Bytes) -> rtdb_storage::Result<Bytes>,
     matches: impl AsyncFn(&ObjectKey, Bytes, Bytes) -> rtdb_storage::Result<bool>,
+    mut copy: TransferCopy<'_>,
 ) -> Result<()> {
+    let mut expected_packs = BTreeSet::new();
+    let check_packs = matches!(copy, TransferCopy::Final { check_packs: true, .. });
     for store in stores(from_bucket, from).await? {
-        let version = store.rsplit('/').next().expect("a store has a version").to_owned();
+        let version = store.rsplit('/').next().expect("a store has a version");
         let target = format!("{to}/{version}");
-        let base = Base::load(from_bucket, &store).await?;
         let own: BTreeSet<_> = physical_objects(from_bucket, &store).await?.into_iter().collect();
         for name in &own {
             if crate::store::stays_in_source_residence(name) { continue; }
             let source = key(&format!("{store}/{name}"))?;
             let destination = key(&format!("{target}/{name}"))?;
-            let bytes = read_transfer_source(from_bucket, &source, None).await?;
-            stage_object(to_bucket, &destination, &key(name)?, bytes, &reseal, &matches).await?;
+            match &mut copy {
+                TransferCopy::Prestage { roots, through, verified } => {
+                    if !crate::packing::pack_block(name).is_some_and(|block| block <= *through) { continue; }
+                    #[cfg(unix)]
+                    let original = LocalPack::observe(roots.0.join(source.as_str())).await;
+                    let bytes = read_transfer_source(from_bucket, &source, None).await?;
+                    let name = key(name)?;
+                    stage_object(to_bucket, &destination, &name, bytes.clone(), &reseal, &matches).await?;
+                    #[cfg(unix)]
+                    let staged = LocalPack::observe(roots.1.join(destination.as_str())).await;
+                    let read_back = to_bucket.get_fresh(&destination).await?;
+                    if !matches(&name, bytes, read_back).await? {
+                        return Err(Error::ConflictingObject(destination.to_string()).into());
+                    }
+                    // Both maintenance locks stay held through the final inventory.
+                    #[cfg(unix)]
+                    if let (Some(original), Some(staged)) = (original, staged)
+                        && original.unchanged().await && staged.unchanged().await
+                    {
+                        verified.packs.insert(destination.to_string(), (source, original, staged));
+                    }
+                    #[cfg(not(unix))]
+                    let _ = (roots, verified);
+                }
+                TransferCopy::Final { verified, .. } => {
+                    if check_packs && crate::packing::is_pack_key(name) { expected_packs.insert(destination.to_string()); }
+                    if verified.contains(&source, &destination).await { continue; }
+                    let bytes = read_transfer_source(from_bucket, &source, None).await?;
+                    stage_object(to_bucket, &destination, &key(name)?, bytes, &reseal, &matches).await?;
+                }
+            }
         }
+        if matches!(copy, TransferCopy::Prestage { .. }) { continue; }
+        let base = Base::load(from_bucket, &store).await?;
         for (name, owner) in &base.objects {
             if own.contains(name) || crate::store::stays_in_source_residence(name) { continue; }
             let destination = key(&format!("{target}/{name}"))?;
+            if check_packs && crate::packing::is_pack_key(name) { expected_packs.insert(destination.to_string()); }
             let own = key(&format!("{store}/{name}"))?;
             let source = key(&format!("{owner}/{name}"))?;
             let bytes = match read_transfer_source(from_bucket, &own, None).await {
@@ -719,6 +801,17 @@ pub(crate) async fn materialize(
             stage_object(to_bucket, &destination, &key(name)?, bytes, &reseal, &matches).await?;
         }
     }
+    if check_packs {
+        let root = key(to)?;
+        let unexpected = to_bucket.list(Some(&root)).await?.into_iter().find(|object| {
+            let relative = object.key.as_str().strip_prefix(to).and_then(|path| path.strip_prefix('/'));
+            relative.and_then(|path| path.split_once('/')).is_some_and(|(_, name)| crate::packing::is_pack_key(name))
+                && !expected_packs.contains(object.key.as_str())
+        });
+        if let Some(object) = unexpected {
+            return Err(Error::ConflictingObject(object.key.to_string()).into());
+        }
+    }
     Ok(())
 }
 
@@ -728,7 +821,8 @@ pub async fn simulate_materialize(
     from_bucket: &rtdb_storage::MemoryStore, from: &str,
     to_bucket: &rtdb_storage::MemoryStore, to: &str,
 ) -> Result<()> {
-    materialize(from_bucket, from, to_bucket, to, async |_, bytes| Ok(bytes), same_bytes).await
+    copy_cell_storage(from_bucket, from, to_bucket, to, async |_, bytes| Ok(bytes), same_bytes,
+        TransferCopy::Final { verified: &VerifiedPacks::default(), check_packs: false }).await
 }
 
 async fn same_bytes(_: &ObjectKey, source: Bytes, existing: Bytes) -> rtdb_storage::Result<bool> {
@@ -759,6 +853,47 @@ mod tests {
         assert!(serde_json::from_str::<Base>(r#"{"objects":{}}"#).is_err());
     }
 
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn prestage_reuses_only_verified_packs_and_rejects_a_stale_pack() {
+        let source_root = tempfile::tempdir().unwrap();
+        let target_root = tempfile::tempdir().unwrap();
+        let source = rtdb_storage::LocalStore::open(source_root.path()).unwrap();
+        let target = rtdb_storage::LocalStore::open(target_root.path()).unwrap();
+        let original = key("from/v0/~packs/b00.pack").unwrap();
+        let staged = key("to/v0/~packs/b00.pack").unwrap();
+        let delta = key("from/v0/~packs/b01.pack").unwrap();
+        let bytes = Bytes::from_static(b"pack");
+        source.put(&original, bytes.clone()).await.unwrap();
+
+        let mut verified = VerifiedPacks::default();
+        copy_cell_storage(&source, "from", &target, "to", unchanged, same_bytes, TransferCopy::Prestage {
+            roots: (source_root.path(), target_root.path()), through: 0, verified: &mut verified,
+        }).await.unwrap();
+        assert!(verified.contains(&original, &staged).await);
+        source.put(&delta, Bytes::from_static(b"delta")).await.unwrap();
+
+        let final_copy = || TransferCopy::Final { verified: &verified, check_packs: true };
+        let opened = std::sync::atomic::AtomicUsize::new(0);
+        let compare = async |_: &ObjectKey, source: Bytes, target: Bytes| {
+            opened.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Ok(source == target)
+        };
+        copy_cell_storage(&source, "from", &target, "to", unchanged, compare, final_copy()).await.unwrap();
+        assert_eq!(opened.load(std::sync::atomic::Ordering::Relaxed), 0);
+        assert_eq!(target.get(&key("to/v0/~packs/b01.pack").unwrap()).await.unwrap(), Bytes::from_static(b"delta"));
+
+        source.delete(&original).await.unwrap();
+        let error = copy_cell_storage(&source, "from", &target, "to", unchanged, same_bytes, final_copy()).await.unwrap_err();
+        assert_eq!(error.code, "rtdb.storage/immutable-object-conflict");
+        assert_eq!(error.context["key"].as_str(), Some(staged.as_str()));
+    }
+
+    fn final_copy() -> TransferCopy<'static> {
+        static EMPTY: VerifiedPacks = VerifiedPacks { #[cfg(unix)] packs: BTreeMap::new() };
+        TransferCopy::Final { verified: &EMPTY, check_packs: false }
+    }
 
     async fn unchanged(_: &ObjectKey, body: Bytes) -> rtdb_storage::Result<Bytes> { Ok(body) }
 
@@ -871,7 +1006,7 @@ mod tests {
             copy: key("child/v06/row").unwrap(),
             transferred: Default::default(),
         };
-        materialize(&transferring, "child", there.as_ref(), "arrived", unchanged, same_bytes).await.unwrap();
+        copy_cell_storage(&transferring, "child", there.as_ref(), "arrived", unchanged, same_bytes, final_copy()).await.unwrap();
         assert_eq!(there.get(&key("arrived/v06/row").unwrap()).await.unwrap().as_ref(), b"parent");
         assert!(!holds(here.as_ref(), "parent/v06", "row").await.unwrap());
     }
@@ -882,7 +1017,7 @@ mod tests {
         put(&here, "parent/v06/row", b"parent").await;
         simulate_fork(here.as_ref(), "parent", "child", None).await.unwrap();
         here.delete(&key("parent/v06/row").unwrap()).await.unwrap();
-        assert!(materialize(here.as_ref(), "child", there.as_ref(), "arrived", unchanged, same_bytes).await.is_err());
+        assert!(copy_cell_storage(here.as_ref(), "child", there.as_ref(), "arrived", unchanged, same_bytes, final_copy()).await.is_err());
     }
 
     #[tokio::test]
@@ -890,10 +1025,10 @@ mod tests {
         let (here, there) = (bucket(), bucket());
         put(&here, "source/v06/blocks/b00", b"accepted").await;
         put(&there, "target/v06/blocks/b00", b"substitute").await;
-        assert!(materialize(here.as_ref(), "source", there.as_ref(), "target", unchanged, same_bytes).await.is_err());
+        assert!(copy_cell_storage(here.as_ref(), "source", there.as_ref(), "target", unchanged, same_bytes, final_copy()).await.is_err());
         there.delete(&key("target/v06/blocks/b00").unwrap()).await.unwrap();
-        materialize(here.as_ref(), "source", there.as_ref(), "target", unchanged, same_bytes).await.unwrap();
-        materialize(here.as_ref(), "source", there.as_ref(), "target", unchanged, same_bytes).await.unwrap();
+        copy_cell_storage(here.as_ref(), "source", there.as_ref(), "target", unchanged, same_bytes, final_copy()).await.unwrap();
+        copy_cell_storage(here.as_ref(), "source", there.as_ref(), "target", unchanged, same_bytes, final_copy()).await.unwrap();
     }
 
     #[tokio::test]
@@ -917,7 +1052,7 @@ mod tests {
         simulate_fork(here.as_ref(), "source", "child", None).await.unwrap();
         let base = Base::load(here.as_ref(), "child/v06").await.unwrap();
         assert_eq!(base.objects.into_keys().collect::<Vec<_>>(), ["blocks/b00"]);
-        materialize(here.as_ref(), "source", there.as_ref(), "target", unchanged, same_bytes).await.unwrap();
+        copy_cell_storage(here.as_ref(), "source", there.as_ref(), "target", unchanged, same_bytes, final_copy()).await.unwrap();
         assert_eq!(physical_objects(there.as_ref(), "target/v06").await.unwrap(), ["blocks/b00"]);
     }
 
@@ -928,7 +1063,7 @@ mod tests {
         put(&here, &format!("p/v06/{}", crate::store::ROOT_MARKER), b"p").await;
         simulate_fork(here.as_ref(), "p", "c", None).await.unwrap();
         put(&here, "c/v06/blocks/b01", b"child").await;
-        materialize(here.as_ref(), "c", there.as_ref(), "c", unchanged, same_bytes).await.unwrap();
+        copy_cell_storage(here.as_ref(), "c", there.as_ref(), "c", unchanged, same_bytes, final_copy()).await.unwrap();
         let mut moved = physical_objects(there.as_ref(), "c/v06").await.unwrap();
         moved.sort();
         assert_eq!(moved, ["blocks/b00", "blocks/b01"]);

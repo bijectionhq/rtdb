@@ -1115,7 +1115,7 @@ fn require_publication(
         }
         PublishRoute::CellTransfer { generation, position } => {
             let transfer = record.cell_transfer.as_deref().ok_or_else(refused)?;
-            let attempt = transfer.attempt.as_ref().ok_or_else(refused)?;
+            let attempt = &transfer.attempt;
             if record.lifecycle != Lifecycle::Moving || record.holder.is_some()
                 || transfer.destination_incarnation != record.incarnation || transfer.epoch != record.epoch
                 || record.move_from.as_ref().is_none_or(Vec::is_empty)

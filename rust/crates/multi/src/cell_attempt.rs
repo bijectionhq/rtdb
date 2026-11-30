@@ -11,23 +11,16 @@ pub(crate) fn may_close(staging: bool, current: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (closed && drained && !prepared && fresh
-        && match prior {
-            Some(prior) => prior < u32::MAX && next == prior + 1,
-            None => next == 1,
-        }),
+    ensures out == (closed && drained && !prepared && fresh && prior < u32::MAX && next == prior + 1),
 ))]
-pub(crate) fn may_select_next(closed: bool, drained: bool, prepared: bool, fresh: bool, prior: Option<u32>, next: u32) -> bool {
-    closed && drained && !prepared && fresh && match prior {
-        Some(prior) => prior < u32::MAX && next == prior + 1,
-        None => next == 1,
-    }
+pub(crate) fn may_select_next(closed: bool, drained: bool, prepared: bool, fresh: bool, prior: u32, next: u32) -> bool {
+    closed && drained && !prepared && fresh && prior < u32::MAX && next == prior + 1
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (prepared && !abandoned && receipt == source && source == destination),
 ))]
-pub(crate) fn may_activate(prepared: bool, abandoned: bool, receipt: Option<u32>, source: Option<u32>, destination: Option<u32>) -> bool {
+pub(crate) fn may_activate(prepared: bool, abandoned: bool, receipt: u32, source: u32, destination: u32) -> bool {
     prepared && !abandoned && receipt == source && source == destination
 }
 

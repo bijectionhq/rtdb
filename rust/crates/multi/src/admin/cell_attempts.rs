@@ -22,7 +22,7 @@ pub(super) fn is_conflicting_copy(error: &Anomaly, staged: &DeploymentRecord) ->
 }
 
 fn attempt_of(record: &DeploymentRecord) -> Option<&CellTransferAttempt> {
-    record.cell_transfer.as_ref().and_then(|transfer| transfer.attempt.as_ref())
+    record.cell_transfer.as_ref().map(|transfer| &transfer.attempt)
 }
 
 fn ordinal(record: &DeploymentRecord) -> Option<u32> {
@@ -50,7 +50,7 @@ async fn close(to: &CellHandle<'_>, source: &DeploymentRecord, staged: &Deployme
             return Err(changed());
         }
         record.abandoned_generations.insert(generation, AbandonedCellGeneration {
-            ordinal: ordinal(record).unwrap_or(0),
+            ordinal: ordinal(record).ok_or_else(changed)?,
             namespaces,
             prefix: prefix.clone(),
             closed_at_ms: now_ms(),
@@ -68,9 +68,9 @@ fn successor(source: &DeploymentRecord, closed: &DeploymentRecord) -> Result<Cel
     let changed = || attempt_changed(&closed.name);
     let journals = closed.move_from.as_ref().ok_or_else(changed)?;
     let sealed_journals = journals.iter().map(|endpoint| endpoint.journal.clone()).collect();
-    let prior = ordinal(closed);
+    let prior = ordinal(closed).ok_or_else(changed)?;
     Ok(CellTransferAttempt {
-        ordinal: prior.map_or(Some(1), |prior| prior.checked_add(1)).ok_or_else(changed)?,
+        ordinal: prior.checked_add(1).ok_or_else(changed)?,
         generation: uuid::Uuid::new_v4(),
         namespaces: closed.storage_namespaces.ok_or_else(changed)?,
         checkpoint: source.checkpoint,
@@ -90,18 +90,18 @@ async fn select_next(from: &CellHandle<'_>, source: &DeploymentRecord, closed: &
         {
             return Err(changed());
         }
-        if transfer.attempt.as_ref().map(|attempt| attempt.ordinal) == Some(candidate.ordinal) {
+        if transfer.attempt.ordinal == candidate.ordinal {
             return Ok(());
         }
         let fresh = closed.storage_generation != Some(candidate.generation)
             && !closed.abandoned_generations.contains_key(&candidate.generation);
         let drained = closed.storage_regions.is_empty();
         if transfer.attempt != closed_attempt.attempt
-            || !may_select_next(true, drained, closed.move_from.is_none(), fresh, ordinal(closed), candidate.ordinal)
+            || !may_select_next(true, drained, closed.move_from.is_none(), fresh, closed_attempt.attempt.ordinal, candidate.ordinal)
         {
             return Err(changed());
         }
-        transfer.attempt = Some(candidate.clone());
+        transfer.attempt = candidate.clone();
         Ok(())
     }).await
 }
@@ -115,10 +115,7 @@ pub(super) async fn install_selected(to: &CellHandle<'_>, closed: &DeploymentRec
             return Ok(());
         }
         let prior = record.storage_generation.ok_or_else(changed)?;
-        let successor = match ordinal(record) {
-            Some(prior) => prior.checked_add(1) == Some(selected.ordinal),
-            None => selected.ordinal == 1,
-        };
+        let successor = ordinal(record).and_then(|prior| prior.checked_add(1)) == Some(selected.ordinal);
         if record.lifecycle != Lifecycle::Moving || record.incarnation != closed.incarnation
             || record.move_from.is_none() || !record.storage_regions.is_empty()
             || !record.abandoned_generations.contains_key(&prior)
@@ -128,6 +125,7 @@ pub(super) async fn install_selected(to: &CellHandle<'_>, closed: &DeploymentRec
             return Err(changed());
         }
         record.cell_transfer.clone_from(&source.cell_transfer);
+        record.cell_move_prestage = None;
         record.storage_generation = Some(selected.generation);
         record.transfer_replay_namespace = None;
         record.catalog_readers.clear();

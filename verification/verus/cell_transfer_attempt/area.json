@@ -31,8 +31,8 @@
       "mutate": [
         {
           "file": "rust/crates/multi/src/cell_attempt.rs",
-          "find": "    closed && drained && !prepared && fresh && match prior",
-          "replace": "    closed && !prepared && fresh && match prior"
+          "find": "    closed && drained && !prepared && fresh && prior < u32::MAX && next == prior + 1",
+          "replace": "    closed && !prepared && fresh && prior < u32::MAX && next == prior + 1"
         }
       ],
       "expect": [
@@ -49,8 +49,8 @@
       "mutate": [
         {
           "file": "rust/crates/multi/src/cell_attempt.rs",
-          "find": "    closed && drained && !prepared && fresh && match prior",
-          "replace": "    closed && drained && !prepared && match prior"
+          "find": "    closed && drained && !prepared && fresh && prior < u32::MAX && next == prior + 1",
+          "replace": "    closed && drained && !prepared && prior < u32::MAX && next == prior + 1"
         }
       ],
       "expect": [
@@ -67,8 +67,8 @@
       "mutate": [
         {
           "file": "rust/crates/multi/src/cell_attempt.rs",
-          "find": "\n        Some(prior) => prior < u32::MAX && next == prior + 1,",
-          "replace": "\n        Some(prior) => prior < next,"
+          "find": "    closed && drained && !prepared && fresh && prior < u32::MAX && next == prior + 1\n",
+          "replace": "    closed && drained && !prepared && fresh && prior < next\n"
         }
       ],
       "expect": [

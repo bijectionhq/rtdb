@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use rtdb_directory::DeletionRecord;
-use rtdb_directory::{Cas, CellMedia, CellResidence, CellTransfer, CellTransferIntent, PreparedCellTransfer, RetiredResidence, DeletionFacts, DeploymentRecord, DisposalReceipt, DeletionObservation, DeletionInventory, ServingInventory, Directory, Lifecycle, LineageChange, MemberId, MemberPool, MemberRecord, MemberRole, MemberState, PlacementMove, ReplaceOutcome, StorageNamespaces, effective_holder, now_ms};
+use rtdb_directory::{Cas, CellMedia, CellMovePrestage, CellResidence, CellTransfer, CellTransferIntent, PreparedCellTransfer, RetiredResidence, DeletionFacts, DeploymentRecord, DisposalReceipt, DeletionObservation, DeletionInventory, ServingInventory, Directory, Lifecycle, LineageChange, MemberId, MemberPool, MemberRecord, MemberRole, MemberState, PlacementMove, ReplaceOutcome, StorageNamespaces, effective_holder, now_ms};
 use rtdb_format::catalog::BlockCatalog;
 use rtdb_logkeeper::StreamConfig;
 use rtdb_storage::{IoRegion, ObjectStore, log::Log};
@@ -722,7 +722,7 @@ pub async fn prepare_managed_cell_transfer(
         source_incarnation: source.incarnation,
         destination_incarnation: target.incarnation,
         epoch: source.epoch,
-        attempt: source.cell_transfer.as_ref().and_then(|transfer| transfer.attempt.clone()),
+        attempt: source.cell_transfer.as_ref().ok_or_else(|| cell_move_conflict(from, to, &intent.name))?.attempt.clone(),
     })
 }
 
@@ -735,11 +735,11 @@ pub async fn activate_managed_cell_transfer(
 ) -> Result<DeploymentRecord> {
     let intent = &prepared.intent;
     validate_managed_cell_move(from, to, intent)?;
-    let receipt = Selection::Receipt(prepared.attempt.as_ref().map(|attempt| attempt.ordinal));
+    let receipt = Selection::Receipt(prepared.attempt.ordinal);
     let (source, target) = prepared_cell_move(from, to, intent, receipt).await?;
-    let selected = source.cell_transfer.as_ref().and_then(|transfer| transfer.attempt.as_ref());
+    let selected = source.cell_transfer.as_ref().map(|transfer| &transfer.attempt);
     if source.incarnation != prepared.source_incarnation || target.incarnation != prepared.destination_incarnation
-        || source.epoch != prepared.epoch || prepared.attempt.as_ref() != selected
+        || source.epoch != prepared.epoch || Some(&prepared.attempt) != selected
     {
         return Err(cell_move_conflict(from, to, &intent.name));
     }
@@ -785,7 +785,7 @@ fn intent_matches(record: &DeploymentRecord, intent: &CellTransferIntent) -> boo
 #[derive(Clone, Copy)]
 enum Selection {
     Route,
-    Receipt(Option<u32>),
+    Receipt(u32),
 }
 
 async fn prepared_cell_move(
@@ -814,17 +814,16 @@ async fn prepared_cell_move(
             && target.move_from.is_none()
             && matches!(target.lifecycle, Lifecycle::Moving | Lifecycle::Live | Lifecycle::Quarantined)
     }).ok_or_else(conflict)?;
-    let selected = transfer.attempt.as_ref();
-    let generation_matches = selected.is_none_or(|attempt| target.storage_generation == Some(attempt.generation)
-        && target.storage_namespaces == Some(attempt.namespaces));
+    let selected = &transfer.attempt;
+    let generation_matches = selected.ordinal > 0 && target.storage_generation == Some(selected.generation)
+        && target.storage_namespaces == Some(selected.namespaces);
     let abandoned = target.storage_generation.is_some_and(|generation| target.abandoned_generations.contains_key(&generation));
-    let ordinal = |record: &DeploymentRecord| record.cell_transfer.as_ref()
-        .and_then(|transfer| transfer.attempt.as_ref()).map(|attempt| attempt.ordinal);
+    let target_ordinal = target.cell_transfer.as_ref().ok_or_else(&conflict)?.attempt.ordinal;
     if !generation_matches
         || !crate::cell_attempt::may_activate(target.move_from.is_none(), abandoned, match selection {
-            Selection::Route => ordinal(&source),
+            Selection::Route => selected.ordinal,
             Selection::Receipt(receipt) => receipt,
-        }, ordinal(&source), ordinal(&target))
+        }, selected.ordinal, target_ordinal)
     {
         return Err(conflict());
     }
@@ -870,6 +869,7 @@ async fn settle_cell_move(
         match record.lifecycle {
             Lifecycle::Moving if record.epoch == source.epoch && record.log_epoch == target.log_epoch && record.checkpoint == target.checkpoint => {
                 record.lifecycle = Lifecycle::Live;
+                record.cell_move_prestage = None;
             }
             Lifecycle::Live | Lifecycle::Quarantined => {}
             _ => return Err(conflict()),
@@ -890,6 +890,9 @@ pub async fn delete_deployment(directory: &dyn Directory, storage: &CellStorage,
     } else { None };
     let fenced = update(directory, name, |record| {
         if record.id != current.id { return Err(deletion_changed(name)); }
+        if record.cell_move_prestage.is_some() {
+            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/move-in-progress", format!("{name} has a pending cell move")));
+        }
         match record.lifecycle {
             Lifecycle::Live | Lifecycle::Quarantined => {
                 bind_admin_storage(record, namespaces)?;
@@ -989,7 +992,6 @@ async fn prepare_cell_move(
     } else {
         current
     };
-    let target = to.directory.deployment_by_name(&intent.name).await?;
     let source_media = cell_media(from.storage, from.keys)?;
     let destination_media = cell_media(to.storage, to.keys)?;
     if from.storage.overlaps(to.storage)? {
@@ -1003,11 +1005,17 @@ async fn prepare_cell_move(
     }
     let _source_maintenance = from.storage.try_local_maintenance()?;
     let _target_maintenance = to.storage.try_local_maintenance()?;
+    let target = to.directory.deployment_by_name(&intent.name).await?;
 
     let same_media = |record: &DeploymentRecord| record.cell_transfer.as_ref().is_some_and(|transfer| {
         transfer.source_media == source_media && transfer.destination_media == destination_media
     });
-    if current.lifecycle == Lifecycle::Moving && !same_media(&current) {
+    if current.lifecycle == Lifecycle::Moving && !same_media(&current)
+        || current.cell_move_prestage.as_ref().is_some_and(|planned| {
+            planned.intent != *intent || planned.source_incarnation != current.incarnation
+                || planned.source_media != source_media || planned.destination_media != destination_media
+        })
+    {
         return Err(conflict());
     }
     let mut arrival = current.clone();
@@ -1016,11 +1024,12 @@ async fn prepare_cell_move(
         Anomaly::fault("rtdb.multi/incarnation-exhausted", format!("Installation {} has no remaining residences", current.id))
     })?;
     let mut pending = None;
+    let mut provisional = None;
     let mut prior_residence = None;
     let target = match target {
         Some(previous) if previous.lifecycle == Lifecycle::Moving && previous.incarnation == arrival.incarnation
-            && previous.move_from.is_some() && intent_matches(&current, intent) && same_media(&current)
-            && previous.cell_transfer != current.cell_transfer =>
+            && previous.move_from.is_some() && previous.cell_transfer.is_some()
+            && intent_matches(&current, intent) && same_media(&current) && previous.cell_transfer != current.cell_transfer =>
         {
             // The source selected a fresh attempt before the destination
             // followed it. Only the successor of a closed generation installs.
@@ -1033,6 +1042,16 @@ async fn prepare_cell_move(
             return Err(conflict());
         }
         match previous.lifecycle {
+            Lifecycle::Moving if previous.incarnation == arrival.incarnation && previous.cell_transfer.is_none()
+                && previous.move_from.is_some() && previous.cell_move_prestage.as_ref().is_some_and(|planned| {
+                    previous.storage_generation == Some(planned.generation)
+                        && (current.cell_move_prestage.as_ref() == Some(planned)
+                            || current.cell_transfer.as_ref().is_some_and(|transfer| planned.matches_transfer(transfer)))
+                }) =>
+            {
+                arrival.ensemble.clone_from(&previous.ensemble);
+                provisional = Some(previous);
+            }
             Lifecycle::Moving if previous.incarnation == arrival.incarnation
                 && intent_matches(&current, intent) && previous.cell_transfer == current.cell_transfer =>
             {
@@ -1066,7 +1085,7 @@ async fn prepare_cell_move(
             _ => return Err(conflict()),
         }
     }
-    if pending.is_none() {
+    if pending.is_none() && provisional.is_none() {
         arrival.ensemble = choose_ensemble(to.directory.as_ref(), &arrival, current.ensemble.len()).await?;
     }
     let source_bucket = from.storage.bucket(rtdb_storage::IoRegion::new()).await?;
@@ -1091,7 +1110,7 @@ async fn prepare_cell_move(
     if let Some(target) = to.directory.deployment(&current.id).await? {
         require_storage_namespaces(&target, target_binding)?;
     }
-    if current.lifecycle == Lifecycle::Live
+    if current.lifecycle == Lifecycle::Live && provisional.is_none()
         && to.directory.deployment_occupancy().await? >= to.maximum_deployments as u64
     {
         return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/cell-full", "The destination is at its deployment limit"));
@@ -1108,14 +1127,6 @@ async fn prepare_cell_move(
     let source_stream = StreamConfig::bound(source_servers.clone(), current.stream("replica"), write_quorum(source_servers.len()), maximum_message_bytes);
     let mut target_stream = StreamConfig::bound(target_servers.clone(), arrival.stream("replica"), write_quorum(target_servers.len()), maximum_message_bytes);
 
-    let sealed_journals = source_servers.iter().map(|endpoint| endpoint.journal.clone()).collect();
-    let first_attempt = rtdb_directory::CellTransferAttempt {
-        ordinal: 1,
-        generation: uuid::Uuid::new_v4(),
-        namespaces: target_binding,
-        checkpoint: current.checkpoint,
-        sealed_journals,
-    };
     let serving_archive = if current.lifecycle == Lifecycle::Live {
         let archive = Box::pin(crate::archive::require_transferable_serving_archive(from.directory.as_ref(), from.storage, from.keys, &current, hosted_task.as_ref())).await?;
         if archive.is_none() {
@@ -1127,7 +1138,32 @@ async fn prepare_cell_move(
         crate::archive::serving_archive_operation(&current)?
     };
 
-    let source = update_installation(from.directory.as_ref(), &current.id, |record| {
+    let local_roots = match (from.storage, to.storage) {
+        (CellStorage::Local { root: source }, CellStorage::Local { root: target }) if cfg!(unix) => Some((source.as_path(), target.as_path())),
+        _ => None,
+    };
+    let prestage_plan = if current.lifecycle == Lifecycle::Live && local_roots.is_some()
+        && (current.cell_move_prestage.is_some() || prior_residence.is_none() && current.checkpoint.is_some() && serving_archive.is_none())
+    {
+        Some(current.cell_move_prestage.clone().unwrap_or_else(|| Box::new(CellMovePrestage {
+            intent: intent.clone(),
+            source_incarnation: current.incarnation,
+            generation: uuid::Uuid::new_v4(),
+            source_media: source_media.clone(),
+            destination_media: destination_media.clone(),
+        })))
+    } else {
+        None
+    };
+    let sealed_journals = source_servers.iter().map(|endpoint| endpoint.journal.clone()).collect();
+    let first_attempt = rtdb_directory::CellTransferAttempt {
+        ordinal: 1,
+        generation: prestage_plan.as_ref().map_or_else(uuid::Uuid::new_v4, |plan| plan.generation),
+        namespaces: target_binding,
+        checkpoint: current.checkpoint,
+        sealed_journals,
+    };
+    let fence_source = |record: &mut DeploymentRecord| {
         if record.lifecycle == Lifecycle::Moving && intent_matches(record, intent) && same_media(record) {
             return Ok(());
         }
@@ -1136,6 +1172,7 @@ async fn prepare_cell_move(
             || record.storage_prefix() != current.storage_prefix() || record.storage_namespaces != current.storage_namespaces
             || record.ensemble != current.ensemble || record.replica_journals != current.replica_journals
             || record.log_epoch != current.log_epoch
+            || record.cell_move_prestage != prestage_plan
             || record.engine_pin != current.engine_pin || record.move_from.is_some()
             || crate::archive::serving_archive_operation(record)? != serving_archive
         {
@@ -1156,6 +1193,7 @@ async fn prepare_cell_move(
         record.journal_placement = None;
         record.storage_namespaces = bound_source.storage_namespaces;
         record.replica_journals.extend(source_servers.iter().cloned());
+        record.cell_move_prestage = None;
         record.cell_transfer = Some(Box::new(CellTransfer {
             intent: intent.clone(),
             source_incarnation: record.incarnation,
@@ -1163,66 +1201,71 @@ async fn prepare_cell_move(
             epoch: record.epoch,
             source_media: source_media.clone(),
             destination_media: destination_media.clone(),
-            attempt: Some(first_attempt.clone()),
+            attempt: first_attempt.clone(),
         }));
         Ok(())
-    }).await?;
+    };
+
+    let mut verified = crate::reference::VerifiedPacks::default();
+    if let Some(plan) = &prestage_plan {
+        if current.cell_move_prestage.is_none() {
+            update_installation(from.directory.as_ref(), &current.id, |record| {
+                if record.lifecycle != Lifecycle::Live || record.incarnation != current.incarnation
+                    || record.cell_move_prestage.as_ref().is_some_and(|existing| existing != plan)
+                {
+                    return Err(conflict());
+                }
+                record.cell_move_prestage = Some(plan.clone());
+                Ok(())
+            }).await?;
+        }
+        if provisional.is_none() {
+            let mut preview = current.clone();
+            preview.cell_move_prestage = Some(plan.clone());
+            fence_source(&mut preview)?;
+            let mut staging = cell_move_arrival(&preview, &arrival, target_binding, &source_servers, &target_servers, None, &conflict)?;
+            staging.cell_transfer = None;
+            staging.cell_move_prestage = Some(plan.clone());
+            provisional = Some(match to.directory.admit_deployment(staging.clone(), to.maximum_deployments as u64).await {
+                Ok(stored) => stored,
+                Err(error) => to.directory.deployment(&staging.id).await?.filter(|stored| {
+                    same_cell_move(stored, &staging) && stored.cell_move_prestage == staging.cell_move_prestage
+                        && stored.lifecycle == Lifecycle::Moving
+                        && stored.storage_namespaces == staging.storage_namespaces
+                        && stored.storage_prefix() == staging.storage_prefix()
+                }).ok_or(error)?,
+            });
+        }
+        let staging = provisional.as_ref().expect("registered destination staging");
+        await_storage_drain(to.directory.as_ref(), to.storage, to.keys, staging).await?;
+        if let (Some(roots), Some(checkpoint)) = (local_roots, current.checkpoint)
+            && serving_archive.is_none()
+        {
+            let copied = Box::pin(stage_cell_storage(from, to, &bound_source, staging, None,
+                crate::reference::TransferCopy::Prestage { roots, through: checkpoint.block, verified: &mut verified })).await;
+            if let Err(error) = copied {
+                if !cell_attempts::is_conflicting_copy(&error, staging) { return Err(error); }
+            }
+        }
+    }
+    let source = update_installation(from.directory.as_ref(), &current.id, fence_source).await?;
     let mut staged = if let Some(pending) = pending {
         pending
     } else {
-        let mut staged = source.clone();
-        staged.org = arrival.org;
-        staged.incarnation = arrival.incarnation;
-        staged.replica_payload_trim = None;
-        staged.ensemble = arrival.ensemble;
-        staged.journal_placement = None;
-        staged.storage_generation = Some(source.cell_transfer.as_ref()
-            .and_then(|transfer| transfer.attempt.as_ref())
-            .map_or_else(uuid::Uuid::new_v4, |attempt| attempt.generation));
-        staged.abandoned_generations.clear();
-        staged.transfer_replay_namespace = None;
-        staged.cell_transfer_replay = None;
-        staged.recovery_manifest_sha256 = None;
-        staged.checkpoint_decision = None;
-        staged.storage_namespaces = Some(target_binding);
-        staged.disposal = None;
-        staged.moved_at_ms = None;
-        staged.source_cleanup = None;
-        staged.cell_move = None;
-        staged.deletion_observation = None;
-        staged.deletion_record = None;
-        staged.s3_write_lease_until_ms = None;
-        staged.replica_journals = target_servers.into_iter().collect();
-        staged.move_from = Some(source_servers.clone());
-        staged.storage_regions.clear();
-        staged.local_publications.clear();
-        staged.catalog_readers.clear();
-        staged.catalog_admission_floors.clear();
-        staged.checkpoint_recovery = None;
-        staged.serving_replay_capture = None;
-        staged.checkpoint_captures.clear();
-        staged.checkpoint_worlds.clear();
-        staged.checkpoint_suffix_pins.clear();
-        staged.checkpoint_capture_retirements.clear();
-        staged.archive_retirement = None;
-        staged.retired_residences.clear();
-        staged.activation_crashes = 0;
-        if let Some(prior) = &prior_residence {
-            staged.retired_residences.clone_from(&prior.retired_residences);
-            staged.retired_residences.insert(prior.incarnation, RetiredResidence {
-                transfer: prior.cell_transfer.as_deref().cloned().ok_or_else(&conflict)?,
-                serving: prior.disposal.as_deref().cloned().ok_or_else(&conflict)?,
-                deletion: prior.deletion_record.as_deref().cloned().ok_or_else(&conflict)?,
-                archives: prior.archive_retirement.clone(),
-            });
-            if prior.archive_retirement.is_none() {
-                staged.checkpoint_captures.clone_from(&prior.checkpoint_captures);
-                staged.checkpoint_worlds.clone_from(&prior.checkpoint_worlds);
-                staged.checkpoint_suffix_pins.clone_from(&prior.checkpoint_suffix_pins);
-                staged.checkpoint_capture_retirements.clone_from(&prior.checkpoint_capture_retirements);
-            }
-        }
-        let result = if let Some(prior) = prior_residence {
+        let mut staged = cell_move_arrival(&source, &arrival, target_binding, &source_servers, &target_servers, prior_residence.as_ref(), &conflict)?;
+        let result = if let Some(previous) = &provisional {
+            await_storage_drain(to.directory.as_ref(), to.storage, to.keys, previous).await?;
+            let previous = to.directory.deployment(&previous.id).await?
+                .filter(|record| same_cell_move(record, previous) && record.cell_move_prestage == previous.cell_move_prestage
+                    && record.lifecycle == Lifecycle::Moving
+                    && record.storage_prefix() == staged.storage_prefix()
+                    && record.storage_namespaces == staged.storage_namespaces)
+                .ok_or_else(&conflict)?;
+            require_storage_drained(&previous)?;
+            staged.cell_move_prestage.clone_from(&previous.cell_move_prestage);
+            to.directory.replace_deployment(staged.clone(), previous.version).await.into_cas()
+                .and_then(|result| result.applied().ok_or_else(&conflict))
+        } else if let Some(prior) = prior_residence {
             to.directory.replace_deployment(staged.clone(), prior.version).await.into_cas()
                 .and_then(|result| result.applied().ok_or_else(&conflict))
         } else {
@@ -1260,8 +1303,8 @@ async fn prepare_cell_move(
     let mut replaced = false;
     let catalog = loop {
         let closed = staged.storage_generation.is_some_and(|generation| staged.abandoned_generations.contains_key(&generation));
-        if closed && !replaced {
-            // An earlier invocation closed this attempt before selecting its successor.
+        if (closed || staged.cell_move_prestage.is_some() && serving_archive.is_some()) && !replaced {
+            // An archive overlay needs a generation free of pre-staged packs.
             (source, staged) = cell_attempts::replace(from, to, &source, &staged).await?;
             replaced = true;
             continue;
@@ -1269,7 +1312,11 @@ async fn prepare_cell_move(
         crate::store::reconcile_storage_regions(to.directory.as_ref(), to.storage, to.keys, &staged).await?;
         let hosted_lineage = matches!(from.storage, CellStorage::S3 { .. }).then_some(source.lineage.as_str());
         let staging = crate::store::with_source_lineage(from.directory.as_ref(), hosted_lineage, hosted_task.as_ref(),
-            Box::pin(stage_cell_storage(from, to, &source, &staged, hosted_task.clone()))).await;
+            Box::pin(stage_cell_storage(from, to, &source, &staged, hosted_task.clone(),
+                crate::reference::TransferCopy::Final {
+                    verified: &verified,
+                    check_packs: staged.cell_move_prestage.is_some(),
+                }))).await;
         match staging {
             Ok(catalog) => break catalog,
             Err(error) if !replaced && cell_attempts::is_conflicting_copy(&error, &staged) => {
@@ -1303,6 +1350,68 @@ async fn prepare_cell_move(
     Ok((source, prepared))
 }
 
+fn cell_move_arrival(
+    source: &DeploymentRecord,
+    arrival: &DeploymentRecord,
+    target_binding: StorageNamespaces,
+    source_servers: &[JournalEndpoint],
+    target_servers: &[JournalEndpoint],
+    prior_residence: Option<&DeploymentRecord>,
+    conflict: &impl Fn() -> Anomaly,
+) -> Result<DeploymentRecord> {
+    let mut staged = source.clone();
+    staged.org.clone_from(&arrival.org);
+    staged.incarnation = arrival.incarnation;
+    staged.replica_payload_trim = None;
+    staged.ensemble.clone_from(&arrival.ensemble);
+    staged.journal_placement = None;
+    staged.storage_generation = Some(source.cell_transfer.as_ref().ok_or_else(conflict)?.attempt.generation);
+    staged.abandoned_generations.clear();
+    staged.transfer_replay_namespace = None;
+    staged.cell_transfer_replay = None;
+    staged.recovery_manifest_sha256 = None;
+    staged.checkpoint_decision = None;
+    staged.storage_namespaces = Some(target_binding);
+    staged.disposal = None;
+    staged.moved_at_ms = None;
+    staged.source_cleanup = None;
+    staged.cell_move = None;
+    staged.deletion_observation = None;
+    staged.deletion_record = None;
+    staged.s3_write_lease_until_ms = None;
+    staged.replica_journals = target_servers.iter().cloned().collect();
+    staged.move_from = Some(source_servers.to_vec());
+    staged.storage_regions.clear();
+    staged.local_publications.clear();
+    staged.catalog_readers.clear();
+    staged.catalog_admission_floors.clear();
+    staged.checkpoint_recovery = None;
+    staged.serving_replay_capture = None;
+    staged.checkpoint_captures.clear();
+    staged.checkpoint_worlds.clear();
+    staged.checkpoint_suffix_pins.clear();
+    staged.checkpoint_capture_retirements.clear();
+    staged.archive_retirement = None;
+    staged.retired_residences.clear();
+    staged.activation_crashes = 0;
+    if let Some(prior) = prior_residence {
+        staged.retired_residences.clone_from(&prior.retired_residences);
+        staged.retired_residences.insert(prior.incarnation, RetiredResidence {
+            transfer: prior.cell_transfer.as_deref().cloned().ok_or_else(conflict)?,
+            serving: prior.disposal.as_deref().cloned().ok_or_else(conflict)?,
+            deletion: prior.deletion_record.as_deref().cloned().ok_or_else(conflict)?,
+            archives: prior.archive_retirement.clone(),
+        });
+        if prior.archive_retirement.is_none() {
+            staged.checkpoint_captures.clone_from(&prior.checkpoint_captures);
+            staged.checkpoint_worlds.clone_from(&prior.checkpoint_worlds);
+            staged.checkpoint_suffix_pins.clone_from(&prior.checkpoint_suffix_pins);
+            staged.checkpoint_capture_retirements.clone_from(&prior.checkpoint_capture_retirements);
+        }
+    }
+    Ok(staged)
+}
+
 fn same_transfer_journals(previous: &[JournalEndpoint], source_journals: &[JournalEndpoint]) -> bool {
     previous.len() == source_journals.len() && previous.iter().zip(source_journals).all(|(stored, source)| {
         stored.journal() == source.journal()
@@ -1315,6 +1424,7 @@ async fn stage_cell_storage(
     source: &DeploymentRecord,
     staged: &DeploymentRecord,
     hosted_task: Option<rtdb_directory::HostedTask>,
+    copy: crate::reference::TransferCopy<'_>,
 ) -> Result<Option<BlockCatalog>> {
     use rtdb_directory::StorageRegion;
     use rtdb_storage::IoRegion;
@@ -1327,6 +1437,7 @@ async fn stage_cell_storage(
     }
     let admitted = change_installation(to.directory.as_ref(), &staged.id, |record| {
         if !same_cell_move(record, staged) || record.epoch != staged.epoch
+            || record.cell_move_prestage != staged.cell_move_prestage
             || record.lifecycle != Lifecycle::Moving || record.move_from != staged.move_from
             || record.storage_generation.is_some_and(|generation| record.abandoned_generations.contains_key(&generation))
         {
@@ -1392,9 +1503,11 @@ async fn stage_cell_storage(
         };
         let source_bucket = from.storage.bucket(io.clone()).await?;
         let target_bucket = to.storage.bucket(io.clone()).await?;
-        crate::reference::materialize(
-            source_bucket.as_ref(), &source.storage_prefix(), target_bucket.as_ref(), &staged.storage_prefix(), reseal, matches,
+        let prestaging = matches!(copy, crate::reference::TransferCopy::Prestage { .. });
+        crate::reference::copy_cell_storage(
+            source_bucket.as_ref(), &source.storage_prefix(), target_bucket.as_ref(), &staged.storage_prefix(), reseal, matches, copy,
         ).await?;
+        if prestaging { return Ok(None); }
         Box::pin(crate::archive::materialize_serving_archive(
             from.directory.as_ref(), from.keys, source, staged, target_bucket.clone(), &destination_cipher, hosted_task.as_ref(),
         )).await?;
