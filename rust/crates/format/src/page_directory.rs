@@ -48,20 +48,42 @@ impl PageDirectory {
         reader.seek(SeekFrom::Start(trailer_start)).map_err(invalid)?;
         let mut trailer = [0; 10];
         reader.read_exact(&mut trailer).map_err(invalid)?;
-        let footer_length = arrow_ipc::reader::read_footer_length(trailer).map_err(invalid)?;
-        let footer_start = trailer_start.checked_sub(footer_length as u64)
-            .ok_or_else(|| invalid("Run footer exceeds the file"))?;
+        let (footer_start, footer_length) = footer_layout(trailer_start, trailer)?;
         let charge = memory.reserve(allocation_bound(footer_length)?)?;
         let mut footer = vec![0; footer_length];
         reader.seek(SeekFrom::Start(footer_start)).map_err(invalid)?;
         reader.read_exact(&mut footer).map_err(invalid)?;
+        let mut buffer = [0; 8192];
+        Self::from_footer(footer_start, footer, charge, |range| {
+            reader.seek(SeekFrom::Start(range.start)).map_err(invalid)?;
+            digest(reader, range.end - range.start, &mut buffer)
+        })
+    }
+
+    /// Captures the exact page directory of a finished Arrow file held in memory.
+    pub fn capture_bytes(data: &[u8], memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let trailer_start = data.len().checked_sub(10).ok_or_else(|| invalid("Run has no IPC trailer"))?;
+        let trailer = data[trailer_start..].try_into().map_err(invalid)?;
+        let (footer_start, footer_length) = footer_layout(u64::try_from(trailer_start).map_err(invalid)?, trailer)?;
+        let footer_offset = usize::try_from(footer_start).map_err(invalid)?;
+        let charge = memory.reserve(allocation_bound(footer_length)?)?;
+        let footer = data[footer_offset..trailer_start].to_vec();
+        Self::from_footer(footer_start, footer, charge, |range| {
+            let start = usize::try_from(range.start).map_err(invalid)?;
+            let end = usize::try_from(range.end).map_err(invalid)?;
+            let frame = data.get(start..end).ok_or_else(|| invalid("Arrow frame exceeds its file"))?;
+            Ok(frame_digest([frame]))
+        })
+    }
+
+    fn from_footer(
+        footer_start: u64, footer: Vec<u8>, charge: Arc<MemoryReservation>,
+        mut digest_frame: impl FnMut(std::ops::Range<u64>) -> Result<[u8; DIGEST_LEN]>,
+    ) -> Result<Self> {
         let decoder = decoder(&footer, footer_start)?;
         let mut digests = Vec::with_capacity(decoder.page_count());
-        let mut buffer = [0; 8192];
         for page in 0..decoder.page_count() {
-            let range = decoder.page_range(page)?;
-            reader.seek(SeekFrom::Start(range.start)).map_err(invalid)?;
-            digests.push(digest(reader, range.end - range.start, &mut buffer)?);
+            digests.push(digest_frame(decoder.page_range(page)?)?);
         }
         Ok(Self { footer_start, footer, digests, charge })
     }
@@ -123,6 +145,12 @@ impl PageDirectory {
     }
 
     pub fn reservation(&self) -> &Arc<MemoryReservation> { &self.charge }
+}
+
+fn footer_layout(trailer_start: u64, trailer: [u8; 10]) -> Result<(u64, usize)> {
+    let length = arrow_ipc::reader::read_footer_length(trailer).map_err(invalid)?;
+    let start = trailer_start.checked_sub(length as u64).ok_or_else(|| invalid("Run footer exceeds the file"))?;
+    Ok((start, length))
 }
 
 fn read_frame(mut reader: impl Read, mut remaining: u64, buffer: &mut [u8], mut feed: impl FnMut(&[u8])) -> Result<()> {
@@ -188,6 +216,8 @@ mod tests {
         let mut data = write_file(&batch.schema(), &[batch.clone(), batch]).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let published = PageDirectory::capture(&mut Cursor::new(data.as_slice()), &memory).unwrap();
+        let slices = PageDirectory::capture_bytes(&data, &memory).unwrap();
+        assert_eq!(slices.encode().unwrap(), published.encode().unwrap());
         #[cfg(feature = "checkpoint-bench")]
         {
             let legacy = PageDirectory::capture_legacy_for_benchmark(&mut Cursor::new(data.as_slice()), &memory).unwrap();
@@ -200,5 +230,47 @@ mod tests {
         directory.verify(1, &data[frame.clone()]).unwrap();
         data[frame.end - 1] ^= 1;
         assert_eq!(directory.verify(1, &data[frame]).unwrap_err().code, "rtdb.format/frame-digest");
+    }
+
+    #[test]
+    fn page_directory_slice_capture_matches_stream_for_large_frames() {
+        let array = Arc::new(Int64Array::from_iter_values(0..4096)) as arrow_array::ArrayRef;
+        let batch = RecordBatch::try_from_iter([("value", array)]).unwrap();
+        let data = write_file(&batch.schema(), &[batch.clone(), batch]).unwrap();
+        let memory = MemoryBudget::new(1 << 24);
+        let streamed = PageDirectory::capture(&mut Cursor::new(data.as_slice()), &memory).unwrap();
+        let slices = PageDirectory::capture_bytes(&data, &memory).unwrap();
+        let encoded = slices.encode().unwrap();
+        assert_eq!(encoded, streamed.encode().unwrap());
+        let (_, decoder) = PageDirectory::decode(&encoded, |bound| memory.reserve(bound)).unwrap();
+        let range = decoder.page_range(0).unwrap();
+        assert!(range.end - range.start > 8192);
+    }
+
+    #[test]
+    fn page_directory_slice_capture_rejects_invalid_trailers_and_frames() {
+        let batch = RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from(vec![17])) as arrow_array::ArrayRef)]).unwrap();
+        let data = write_file(&batch.schema(), &[batch]).unwrap();
+        let memory = MemoryBudget::new(1 << 24);
+        let trailer_start = data.len() - 10;
+        let (footer_start, _) = super::footer_layout(trailer_start as u64, data[trailer_start..].try_into().unwrap()).unwrap();
+        let no_frames = [&data[..8], &data[footer_start as usize..]].concat();
+        let mut bad_magic = data.clone();
+        *bad_magic.last_mut().unwrap() ^= 1;
+        for invalid in [&data[..9], &bad_magic, &no_frames] {
+            assert!(PageDirectory::capture_bytes(invalid, &memory).is_err());
+            assert!(PageDirectory::capture(&mut Cursor::new(invalid), &memory).is_err());
+            assert_eq!(memory.used_bytes(), 0);
+        }
+    }
+
+    #[test]
+    fn page_directory_slice_capture_reserves_before_building_the_directory() {
+        let batch = RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from(vec![17])) as arrow_array::ArrayRef)]).unwrap();
+        let data = write_file(&batch.schema(), &[batch]).unwrap();
+        let memory = MemoryBudget::new(1);
+        let error = PageDirectory::capture_bytes(&data, &memory).err().unwrap();
+        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(memory.used_bytes(), 0);
     }
 }

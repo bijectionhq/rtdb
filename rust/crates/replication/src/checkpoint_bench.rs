@@ -50,14 +50,15 @@ pub(crate) enum PrimaryMetadataPhase { Directory, Encode }
 #[cfg(feature = "checkpoint-bench")]
 #[derive(Clone, Copy, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum PageDirectoryMode { Legacy, Reader }
+pub(crate) enum PageDirectoryMode { Legacy, Reader, Slice }
 
 #[cfg(feature = "checkpoint-bench")]
 pub(crate) fn page_directory_mode() -> PageDirectoryMode {
     static MODE: std::sync::OnceLock<PageDirectoryMode> = std::sync::OnceLock::new();
     *MODE.get_or_init(|| match std::env::var("RTDB_BENCH_PAGE_DIRECTORY").as_deref() {
         Ok("legacy") => PageDirectoryMode::Legacy,
-        _ => PageDirectoryMode::Reader,
+        Ok("reader") => PageDirectoryMode::Reader,
+        _ => PageDirectoryMode::Slice,
     })
 }
 

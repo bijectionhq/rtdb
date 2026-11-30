@@ -1142,6 +1142,7 @@ config {
 --      A Classic Local checkpoint can reuse statistics prepared while its matching leaf was live.
 --      A Classic Local checkpoint can place a prepared IPC frame at its final page offset when the sealed leaf and schema match.
 --      Prepared and freshly encoded leaves yield the same logical files and catalog digests.
+--      The page directory records SHA-256 over the exact frame ranges declared by the finalized data file's footer.
 --      Child statistics offsets reflect the leaf's position in the finished metadata file.
 --      The native live trie writer declares its event fields under a schema reservation before gathering any leaf.
 --      The live trie writer aligns compatible Arrow chunk layouts to the captured schema before gathering the leaf's selected positions.

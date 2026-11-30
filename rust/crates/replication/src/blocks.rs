@@ -18,6 +18,8 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 use crate::checkpoint_bench::{BlockProbe, CatalogEncoding, CatalogProbe, Mark, PrimaryMetadataPhase, PrimaryProbe};
+#[cfg(feature = "checkpoint-bench")]
+use crate::checkpoint_bench::{PageDirectoryMode, page_directory_mode};
 use crate::logs::PartitionReplay;
 use crate::serving::{ServingCheckpoint, ServingCheckpointSeal};
 use crate::{AppliedProgress, PartitionLogs, ReplicaRecord, TermFence};
@@ -1275,12 +1277,17 @@ async fn stage_segment_primary(live: &rtdb_index::LiveTable, prepared: Option<&P
     let (data, ()) = data.finish(encoded)?;
     let metadata_started = probe.mark();
     let directory = probe.metadata(PrimaryMetadataPhase::Directory, || {
-        let mut reader = std::io::Cursor::new(data.as_ref());
         #[cfg(feature = "checkpoint-bench")]
-        if matches!(crate::checkpoint_bench::page_directory_mode(), crate::checkpoint_bench::PageDirectoryMode::Legacy) {
-            return PageDirectory::capture_legacy_for_benchmark(&mut reader, memory);
+        match page_directory_mode() {
+            PageDirectoryMode::Legacy => {
+                return PageDirectory::capture_legacy_for_benchmark(&mut std::io::Cursor::new(data.as_ref()), memory);
+            }
+            PageDirectoryMode::Reader => {
+                return PageDirectory::capture(&mut std::io::Cursor::new(data.as_ref()), memory);
+            }
+            PageDirectoryMode::Slice => (),
         }
-        PageDirectory::capture(&mut reader, memory)
+        PageDirectory::capture_bytes(data.as_ref(), memory)
     })?;
     let (mut charge, bytes, summary) = probe.metadata(PrimaryMetadataPhase::Encode, || {
         let charge = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
@@ -1369,6 +1376,10 @@ async fn segment_checkpoint_reuses_unchanged_pages_and_matches_file_staging() {
 
     let cancellation = CancellationToken::new();
     let (notice, data, metadata) = stage_segment_primary(live, Some(prepared), &memory, &cancellation, &mut PrimaryProbe::default()).await.unwrap();
+    let constrained = memory.scope_with_limit(data.len());
+    let refusal = stage_segment_primary(live, Some(prepared), &constrained, &cancellation, &mut PrimaryProbe::default()).await.unwrap_err();
+    assert_eq!(refusal.code, "rtdb/memory-budget-exceeded");
+    assert_eq!(constrained.used_bytes(), 0);
     let (expected_notice, mut file, expected_metadata) = stage_live_primary(live, &memory, &cancellation).await.unwrap();
     file.rewind().unwrap();
     let mut expected_data = Vec::new();
