@@ -1,5 +1,6 @@
 use std::{
     collections::BTreeMap,
+    future::Future,
     path::{Path, PathBuf},
 };
 
@@ -17,7 +18,8 @@ use super::{
 use crate::{
     config::JournalFile,
     multi::activation::{
-        ActivationAuthority, operator::HostedPublisher, recovery::Status,
+        ActivationAuthority, Binding, operator::HostedPublisher, recovery::{Operation, Status},
+        recovery_work::{RecoveryRoute, RecoveryWorkStatus},
     },
 };
 
@@ -96,8 +98,48 @@ impl HostedRecovery {
         self.publisher.require_authority(authority)
     }
 
-    pub async fn advance(&self, authority: &ActivationAuthority, name: &str) -> Result<bool> {
+    pub async fn advance_batch<Placement, Rearm>(
+        &self,
+        authority: &ActivationAuthority,
+        after: &mut u64,
+        can_install: impl Fn(String) -> Placement + Send + Sync,
+        rearm_checkpoint: impl Fn(String, Binding) -> Rearm + Send + Sync,
+    ) -> Result<usize>
+    where
+        Placement: Future<Output = Result<bool>> + Send,
+        Rearm: Future<Output = Result<()>> + Send,
+    {
         self.require_authority(authority)?;
+        let route = RecoveryRoute {
+            source: self.settings.source_cell, destination: self.settings.destination_cell,
+        };
+        let mut published = 0;
+        for item in authority.hosted_recovery_work(route, *after).await? {
+            *after = item.sequence;
+            let name = item.work.database.clone();
+            let attempted = async {
+                match self.publisher.prepare(authority, route, &item.work).await? {
+                    RecoveryWorkStatus::Pending if can_install(name.clone()).await? => {
+                        self.advance(authority, &name, item.work.operation()).await
+                    }
+                    RecoveryWorkStatus::Published { binding } => {
+                        rearm_checkpoint(name.clone(), binding).await?;
+                        self.publisher.acknowledge(authority, route, &item.work, binding).await?;
+                        Ok(false)
+                    }
+                    RecoveryWorkStatus::Pending | RecoveryWorkStatus::Finished => Ok(false),
+                }
+            }.await;
+            match attempted {
+                Ok(true) => published += 1,
+                Ok(false) => (),
+                Err(error) => tracing::warn!(database = name, code = %error.code, "Application recovery deferred"),
+            }
+        }
+        Ok(published)
+    }
+
+    async fn advance(&self, authority: &ActivationAuthority, name: &str, expected: Operation) -> Result<bool> {
         let Some((
             source,
             Status::Pending {
@@ -110,7 +152,7 @@ impl HostedRecovery {
             return Ok(false);
         };
         let settings = &self.settings;
-        if source != settings.source_cell
+        if intent.operation != expected || source != settings.source_cell
             || intent.destination_cell != Some(settings.destination_cell)
         {
             return Ok(false);

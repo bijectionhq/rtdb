@@ -2,7 +2,7 @@ use prost::Message;
 use rtdb_types::{Anomaly, JournalEndpoint, Result, valid_journal_identity};
 use uuid::Uuid;
 
-use crate::{CatalogAdmissionFloor, Checkpoint, DeploymentRecord, JournalAnchor, Lifecycle, MemberId, StorageNamespaces, Version};
+use crate::{CatalogAdmissionFloor, Checkpoint, CompletedApplicationCheckpoint, DeploymentRecord, JournalAnchor, Lifecycle, MemberId, StorageNamespaces, Version};
 
 const WIRE_VERSION: u8 = 5;
 
@@ -48,6 +48,20 @@ struct ParkedDeployment {
     catalog_admission_floors: Vec<PackedCatalogFloor>,
     #[prost(message, repeated, tag = "21")]
     bound_journals: Vec<PackedJournal>,
+    #[prost(message, optional, tag = "22")]
+    completed_application_checkpoint: Option<PackedApplicationCheckpoint>,
+    #[prost(uint64, optional, tag = "23")]
+    application_checkpoint_recovery_revision: Option<u64>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+struct PackedApplicationCheckpoint {
+    #[prost(uint64, tag = "1")]
+    incarnation: u64,
+    #[prost(uint64, tag = "2")]
+    epoch: u64,
+    #[prost(bytes = "vec", tag = "3")]
+    namespaces: Vec<u8>,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -112,7 +126,7 @@ pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
         activation_crashes, log_epoch, parent, linearizable_reads, checkpoint, recovery_manifest_sha256, checkpoint_decision, replica_anchor, replica_payload_trim, storage_generation, transfer_replay_namespace,
         storage_namespaces, s3_write_lease_until_ms, engine_pin, deletion_observation, placement_move, journal_placement, writer_handoffs, move_from, cell_move, moved_at_ms,
         source_cleanup, deletion_record, replica_journals, storage_regions, local_publications, catalog_readers, classic_catalog_drain, classic_flight, catalog_admission_floors, ordered_indexes, ordered_index_catalogs,
-        cell_move_prestage, cell_transfer, cell_transfer_replay, abandoned_generations, disposal, application_retirement_requested, checkpoint_recovery, serving_replay_capture,
+        cell_move_prestage, cell_transfer, cell_transfer_replay, abandoned_generations, disposal, application_retirement_requested, completed_application_checkpoint, application_checkpoint_recovery_revision, checkpoint_recovery, serving_replay_capture,
         checkpoint_stage, checkpoint_transfer_fence, checkpoint_transfer_terminal, checkpoint_transfer_bootstrap, checkpoint_transfer_replica, checkpoint_transfer_activation, checkpoint_repair_receipts, checkpoint_captures, checkpoint_worlds, checkpoint_suffix_pins, checkpoint_capture_retirements,
         archive_retirement, compaction_replay_cutoff, retired_residences, ensemble_handoff, journal_releases, version: _,
     } = record;
@@ -141,11 +155,7 @@ pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
         if uuid.hyphenated().encode_lower(&mut [0; 36]) != member.as_str() { return None; }
         members.extend_from_slice(uuid.as_bytes());
     }
-    let mut namespaces = Vec::new();
-    if let Some(StorageNamespaces { objects, keys }) = storage_namespaces {
-        namespaces.extend_from_slice(objects.as_bytes());
-        namespaces.extend_from_slice(keys);
-    }
+    let namespaces = storage_namespaces.map_or_else(Vec::new, encode_namespaces);
 
     let mut bound_journals = Vec::new();
     for endpoint in replica_journals {
@@ -188,11 +198,29 @@ pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
         compaction_replay_cutoff: *compaction_replay_cutoff,
         s3_write_lease_until_ms: *s3_write_lease_until_ms,
         engine_pin: engine_pin.clone(),
+        completed_application_checkpoint: completed_application_checkpoint.map(|completed| PackedApplicationCheckpoint {
+            incarnation: completed.incarnation, epoch: completed.epoch, namespaces: encode_namespaces(completed.namespaces),
+        }),
+        application_checkpoint_recovery_revision: *application_checkpoint_recovery_revision,
     };
     let mut encoded = Vec::with_capacity(1 + packed.encoded_len());
     encoded.push(WIRE_VERSION);
     packed.encode(&mut encoded).expect("a sized in-memory buffer accepts the record");
     Some(encoded)
+}
+
+fn encode_namespaces(namespaces: StorageNamespaces) -> Vec<u8> {
+    let mut bytes = namespaces.objects.as_bytes().to_vec();
+    bytes.extend_from_slice(&namespaces.keys);
+    bytes
+}
+
+fn decode_namespaces(bytes: &[u8]) -> Result<StorageNamespaces> {
+    let (objects, keys) = bytes.split_first_chunk::<16>().ok_or_else(|| invalid("Invalid object namespace identifier"))?;
+    Ok(StorageNamespaces {
+        objects: Uuid::from_bytes(*objects),
+        keys: keys.try_into().map_err(|_| invalid("Invalid key namespace identifier"))?,
+    })
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
@@ -216,16 +244,10 @@ pub(super) fn decode(bytes: &[u8], id: &str, name: &str, epoch: u64, version: Ve
         [] => None,
         bytes => Some(Uuid::from_slice(bytes).map_err(|_| invalid("Invalid storage generation identifier"))?),
     };
-    let storage_namespaces = match packed.storage_namespaces.as_slice() {
-        [] => None,
-        bytes => {
-            let (objects, keys) = bytes.split_first_chunk::<16>().ok_or_else(|| invalid("Invalid object namespace identifier"))?;
-            Some(StorageNamespaces {
-                objects: Uuid::from_bytes(*objects),
-                keys: keys.try_into().map_err(|_| invalid("Invalid key namespace identifier"))?,
-            })
-        }
-    };
+    let storage_namespaces = if packed.storage_namespaces.is_empty() { None } else { Some(decode_namespaces(&packed.storage_namespaces)?) };
+    let completed_application_checkpoint = packed.completed_application_checkpoint.map(|completed| {
+        Ok(CompletedApplicationCheckpoint { incarnation: completed.incarnation, epoch: completed.epoch, namespaces: decode_namespaces(&completed.namespaces)? })
+    }).transpose()?;
     let replica_anchor = packed.replica_anchor.map(|anchor| {
         if anchor.root_incarnation == 0 || anchor.root_incarnation > packed.incarnation || anchor.first < 0 || anchor.through < anchor.first {
             return Err(invalid("Invalid replica anchor range or residence"));
@@ -312,7 +334,8 @@ pub(super) fn decode(bytes: &[u8], id: &str, name: &str, epoch: u64, version: Ve
         cell_transfer: None,
         cell_transfer_replay: None,
         abandoned_generations: Default::default(),
-        disposal: None, application_retirement_requested: false,
+        disposal: None, application_retirement_requested: false, completed_application_checkpoint,
+        application_checkpoint_recovery_revision: packed.application_checkpoint_recovery_revision,
         retired_residences: Default::default(),
         ensemble_handoff: None,
         journal_releases: Vec::new(),

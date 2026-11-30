@@ -5,7 +5,7 @@ mod multi;
 mod placement;
 mod replay;
 
-pub use journal::{TimedOriginal, TimedOriginalProof};
+pub use journal::{RETAINED_RECORD_CHARGE_UPPER_BOUND, TimedOriginal, TimedOriginalProof};
 pub use multi::{
     AppliedWatch, BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, ClassicInstallation, DeploymentRetirement, InstalledBackup, MultiDatabase, MultiOptions, NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport, PortableBackup, RankedBuild, RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup, RankedFiles, RankedPublication, Role, RotationReceipt, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, VerifiedBackup, WritePipeline, classic_import_basis,
 };

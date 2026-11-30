@@ -40,6 +40,7 @@ const DEADLINE: Duration = Duration::from_secs(5);
 pub enum BindingKey {
     /// A database's activation control stream.
     Control { authority: Uuid, name: String },
+    HostedRecovery { authority: Uuid, source: Uuid, destination: Uuid },
     /// A database incarnation: first, recovery successor or fork child.
     Incarnation { incarnation: Uuid },
 }

@@ -36,6 +36,7 @@ pub(crate) struct CellApplication {
 
 pub(crate) struct ApplicationResidence {
     pub(crate) driver: Arc<MultiServing>,
+    pub(crate) activation_revision: u64,
     io: Arc<IoRegion>,
     pub(crate) placement: HoldingPlacement,
 }
@@ -168,7 +169,9 @@ impl CellApplication {
             Ok(Arc::new(MultiServing::new(database, memory)))
         }.await;
         match opened {
-            Ok(driver) => Ok(ApplicationResidence { driver, io, placement: HoldingPlacement::new(placement) }),
+            Ok(driver) => Ok(ApplicationResidence {
+                driver, activation_revision: selected.binding.revision, io, placement: HoldingPlacement::new(placement),
+            }),
             Err(error) => { io.close_and_wait().await; Err(error) }
         }
     }

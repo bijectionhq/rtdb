@@ -26,7 +26,11 @@ use super::{Attestation, RemoteInstallation, recovery, verify_recovery_installat
 
 use super::super::{BROKER_FRAME_BYTES, ranked::Providers};
 #[cfg(feature = "backup-object-holds")]
-use super::super::control_connection_digest;
+use super::super::{
+    control_connection_digest, recovery_work::{RecoveryRoute, RecoveryWork, RecoveryWorkStatus},
+};
+#[cfg(feature = "backup-object-holds")]
+use super::seal_source;
 
 const MAX_CONNECTIONS: usize = 16;
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
@@ -116,6 +120,8 @@ pub(in crate::multi) struct HostedPublisher {
     destination: Uuid,
     attestors: Attestors,
     readers: JournalReaders,
+    source: Option<Source>,
+    ranked: Providers,
 }
 
 #[cfg(feature = "backup-object-holds")]
@@ -142,6 +148,8 @@ impl HostedPublisher {
             destination,
             attestors: config.destination_attestors,
             readers: config.destination_journal_readers,
+            source: config.source,
+            ranked: config.ranked_providers,
         })
     }
 
@@ -154,6 +162,33 @@ impl HostedPublisher {
             return Err(configuration());
         }
         authority.access.require_operator()
+    }
+
+    pub(in crate::multi) async fn prepare(
+        &self, authority: &ActivationAuthority, route: RecoveryRoute, work: &RecoveryWork,
+    ) -> Result<RecoveryWorkStatus> {
+        self.require_authority(authority)?;
+        if route.destination != self.destination { return Err(configuration()); }
+        let status = authority.resolve_hosted_recovery_work(route, work).await?;
+        if status != RecoveryWorkStatus::Pending { return Ok(status); }
+
+        let operation = work.operation();
+        let recovery = self.ranked.freeze(authority, &work.database, operation).await?;
+        if matches!(recovery, recovery::Status::Pending {
+            intent: recovery::Intent { loss_policy: recovery::LossPolicy::Lossless, .. },
+            sealed_segment_end: None, ..
+        }) {
+            seal_source(authority, &work.database, operation, self.source.as_ref()).await?;
+        }
+        Ok(status)
+    }
+
+    pub(in crate::multi) async fn acknowledge(
+        &self, authority: &ActivationAuthority, route: RecoveryRoute, work: &RecoveryWork, binding: super::super::Binding,
+    ) -> Result<()> {
+        self.require_authority(authority)?;
+        if route.destination != self.destination { return Err(configuration()); }
+        authority.acknowledge_hosted_recovery_work(route, work, binding).await
     }
 
     pub(in crate::multi) async fn complete(

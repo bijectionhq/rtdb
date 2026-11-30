@@ -764,6 +764,16 @@ impl MultiDatabase {
         next(state.head).ok().map(|head| head.0)
     }
 
+    /// Whether this residence applied an ordered writer release below both checkpoint thresholds.
+    pub fn released_journal_within_checkpoint_bounds(&self, limit: u64) -> bool {
+        let Some(state) = self.committed.as_ref() else { return false; };
+        if state.released != Some(state.epoch) { return false; }
+        let Some(records) = state.head.0.checked_add(1).and_then(|end| end.checked_sub(state.floor.0)) else { return false; };
+        records < limit && self.stream.stream_quota_bytes.is_none_or(|quota| {
+            state.retained_bytes().is_some_and(|bytes| bytes < quota.div_ceil(2))
+        })
+    }
+
     fn checkpoint_bytes_due(&self) -> bool {
         let (Some(writer), Some(quota), Some(bytes)) = (
             self.writer.as_ref(), self.stream.stream_quota_bytes, self.state().retained_bytes(),

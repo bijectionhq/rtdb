@@ -128,6 +128,11 @@ impl MultiServing {
         self.writes.bound_journal(minimum_retained).await
     }
 
+    /// Checks the last applied retained journal after its ordered writer release.
+    pub async fn released_journal_within_checkpoint_bounds(&self, minimum_retained: u64) -> bool {
+        self.database.lock().await.released_journal_within_checkpoint_bounds(minimum_retained)
+    }
+
     pub async fn maintain_ranked_catalog(&self, cancellation: &CancellationToken) -> Result<()> {
         {
             let mut schedule = self.ranked_schedule.lock().await;

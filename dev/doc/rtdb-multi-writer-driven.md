@@ -886,9 +886,15 @@ Give the reaper the cell's operator binding for the independent activation autho
 Mount the reaper YAML in the hosted image and pass its path through `--config`.
 Supply the control credential through `RTDB_CELL_SECRET`.
 It reads the same application binding and key-vault namespace.
-It takes up to 64 due probes per pass from the directory and requests maintenance when the parked application's retained journal reaches the record threshold.
-A probe becomes due again after a minute if the placement stays parked, including when the reaper stops after taking the batch.
-The node compares the exact directory placement and signed application incarnation before taking the journal writer role for maintenance.
+It takes up to 64 due probes per pass from the directory and checks the record and byte bounds of the retained application journal.
+A provably small retained suffix completes the exact claimed probe when there is no pending recovery work.
+When recovery work is pending or an observation cannot prove both bounds, the node compares the exact directory placement and signed application incarnation before taking the journal writer role for maintenance.
+A node that has applied its ordered writer release atomically completes the new parked generation when the retained state is below both bounds.
+A probe that is still unfinished becomes due again after a minute, including when the reaper stops after taking the batch.
+A completed parked generation stays out of the work index until a new park or recovery publication.
+The hosted recovery reaper records the new signed activation revision in the destination's directory row before acknowledging publication.
+A writer from an earlier incarnation cannot clear the new obligation when it parks.
+The current serving writer releases its published recovery's journal hold before completing the new parked generation.
 
 Create the DynamoDB deployments table with an `application-checkpoints` global secondary index using binary partition key `application_checkpoint_scope`, binary sort key `application_checkpoint_due`, and a `KEYS_ONLY` projection.
 Create an `application-retirements` global secondary index with binary partition key `application_retirement_scope`, binary sort key `application_retirement_due`, and a `KEYS_ONLY` projection.
@@ -901,11 +907,19 @@ For S3 recovery, supply `--application-recovery-config FILE` to the destination 
 The JSON file names `activation_broker`, `source_cell`, `destination_cell`, `source_journal`, `source_key_vault`, `source_objects`, `attester_journal` and `attestation_signing_key`.
 Use absolute paths and mount the profile and private broker policy on the reaper credential volume.
 The `activation_broker` policy pins the independent control journal, the attestor, and the destination journal reader and object namespace.
+The policy authorizes the reaper's effective Unix UID.
+To finish lossless source sealing automatically, the policy must carry the commissioned source writer binding.
 For a custom path-style S3 endpoint with no path, include the trailing `/` in the reader's `object_namespace.endpoint`.
 `source_objects` uses the S3 storage configuration.
 The optional `archives` map associates each recovery operation UUID with its absolute portable archive path.
 The destination must have the installation registered in its directory and use its commissioned application storage and journal.
+The authority records the exact recovery preparation in its source and destination work stream before closing grants or selecting a new operation whose grants are already closed.
+The reaper reads pending work for its configured route and checks each matching placement by name.
+The reaper resumes interrupted preparations and removes superseded work once signed control state rules out its operation.
 The reaper advances a matching frozen recovery, acquires exact object custody and verifies the attestation against its broker policy before publishing in-process.
+Publication, including a manual publish through the broker, retains the work item until the reaper for the configured route sees the signed successor.
+The reaper records checkpoint assessment for that successor and acknowledges its exact signed binding.
+Publication can finish while the route reaper is unavailable, and the checkpoint notification remains pending until that reaper resumes.
 A restart resumes the durable operation, including publication when the control journal already records the installation.
 The operator declares loss before freezing the recovery.
 

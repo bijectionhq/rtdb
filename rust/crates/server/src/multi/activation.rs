@@ -29,6 +29,7 @@ pub(crate) mod operator;
 #[cfg(test)]
 mod timed_store_flight_tests;
 pub(super) mod recovery;
+pub(super) mod recovery_work;
 mod ranked;
 mod retirement;
 pub use retirement::{ApplicationRetirementEvidence, HostedDisposalPlan};
@@ -736,7 +737,16 @@ impl ActivationAuthority {
     async fn change(
         &self,
         name: &str,
+        next: impl FnMut(Option<&State>) -> Result<Option<State>>,
+    ) -> Result<State> {
+        self.change_with_preparation(name, next, |_| Ok(None)).await
+    }
+
+    async fn change_with_preparation(
+        &self,
+        name: &str,
         mut next: impl FnMut(Option<&State>) -> Result<Option<State>>,
+        mut prepare: impl FnMut(&State) -> Result<Option<(recovery::Intent, recovery_work::RecoveryPreparation)>>,
     ) -> Result<State> {
         self.access.require_operator()?;
         let stream = self.commissioning_stream_id(name).await?;
@@ -750,38 +760,57 @@ impl ActivationAuthority {
             let Some(state) = next(observed.as_ref().map(|(state, _)| state))? else {
                 return observed.map(|(state, _)| state).ok_or_else(corrupt);
             };
-            let epoch = Epoch(
-                self.epoch_hint(stream)
-                    .0
-                    .checked_add(1)
-                    .ok_or_else(unavailable)?,
-            );
-            match self.control.seal(stream, epoch).await {
-                Ok(sealed) => {
-                    self.remember_epoch(stream, epoch);
-                    if sealed != head {
-                        continue;
-                    }
-                }
-                Err(JournalError::Fenced { current }) => {
-                    self.remember_epoch(stream, current);
-                    continue;
-                }
-                Err(error) => return Err(journal_error(error)),
+            if let Some((intent, preparation)) = prepare(&state)? {
+                self.reserve_hosted_recovery(name, &state, intent, preparation).await?;
             }
             let bytes = serde_json::to_vec(&state)
                 .map(Bytes::from)
                 .map_err(|_| corrupt())?;
-            let at = Lsn(head.0.checked_add(1).ok_or_else(unavailable)?);
-            match self.control.append(stream, epoch, at, vec![bytes]).await {
-                Ok(committed) if committed == at => return Ok(state),
-                Ok(_) => return Err(corrupt()),
-                Err(JournalError::Fenced { current }) => self.remember_epoch(stream, current),
-                Err(JournalError::Conflict { .. }) => (),
-                Err(error) => return Err(journal_error(error)),
+            if self.append_control_record(stream, head, bytes, None).await? {
+                return Ok(state);
             }
         }
         Err(unavailable())
+    }
+
+    async fn append_control_record(
+        &self, stream: StreamId, head: Lsn, bytes: Bytes, discard_through: Option<Lsn>,
+    ) -> Result<bool> {
+        let epoch = Epoch(self.epoch_hint(stream).0.checked_add(1).ok_or_else(unavailable)?);
+        match self.control.seal(stream, epoch).await {
+            Ok(sealed) => {
+                self.remember_epoch(stream, epoch);
+                if sealed != head {
+                    return Ok(false);
+                }
+            }
+            Err(JournalError::Fenced { current }) => {
+                self.remember_epoch(stream, current);
+                return Ok(false);
+            }
+            Err(error) => return Err(journal_error(error)),
+        }
+        if let Some(through) = discard_through {
+            match self.control.trim(stream, epoch, through).await {
+                Ok(()) => (),
+                Err(JournalError::Fenced { current }) => {
+                    self.remember_epoch(stream, current);
+                    return Ok(false);
+                }
+                Err(error) => return Err(journal_error(error)),
+            }
+        }
+        let at = Lsn(head.0.checked_add(1).ok_or_else(unavailable)?);
+        match self.control.append(stream, epoch, at, vec![bytes]).await {
+            Ok(committed) if committed == at => Ok(true),
+            Ok(_) => Err(corrupt()),
+            Err(JournalError::Fenced { current }) => {
+                self.remember_epoch(stream, current);
+                Ok(false)
+            }
+            Err(JournalError::Conflict { .. }) => Ok(false),
+            Err(error) => Err(journal_error(error)),
+        }
     }
 }
 

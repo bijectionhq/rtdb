@@ -758,6 +758,7 @@ impl NodeAgent {
         if let Some(attached) = attached {
             if parked.is_some() { return Err(crate::application::not_held()); }
             self.application_assignment(&attached).await?;
+            application.release_published_recovery_hold(name, &attached.driver).await?;
             let manifest = attached.driver.checkpoint_journal(minimum_retained).await?.map(|id| id.to_string());
             return Ok(Response::ApplicationMaintained { manifest });
         }
@@ -783,6 +784,7 @@ impl NodeAgent {
         }
         let checkpoint = async {
             self.await_application_writer(&residence).await?;
+            application.release_published_recovery_hold(name, &residence.driver).await?;
             residence.driver.checkpoint_journal(minimum_retained).await
         }.await;
         if let Err(error) = residence.close().await {
@@ -790,7 +792,9 @@ impl NodeAgent {
             return Err(error);
         }
 
-        if !self.park_application(&held.id, held.epoch, |current| current.incarnation == held.incarnation).await? {
+        let complete = (checkpoint.is_ok() && residence.driver.released_journal_within_checkpoint_bounds(minimum_retained).await)
+            .then_some(residence.activation_revision);
+        if !self.park_application(&held.id, held.epoch, complete, |current| current.incarnation == held.incarnation).await? {
             return Err(crate::application::not_held());
         }
         let manifest = checkpoint?.map(|id| id.to_string());
@@ -798,11 +802,12 @@ impl NodeAgent {
     }
 
     async fn park_application(
-        &self, id: &str, epoch: u64, matches: impl Fn(&DeploymentRecord) -> bool,
+        &self, id: &str, epoch: u64, completed_activation_revision: Option<u64>, matches: impl Fn(&DeploymentRecord) -> bool,
     ) -> Result<bool> {
         let parked = async {
             let Some(current) = self.directory.deployment(id).await?.filter(matches) else { return Ok(false); };
-            let Some(next) = park(&current, &self.member(), epoch) else { return Ok(false); };
+            let Some(mut next) = park(&current, &self.member(), epoch) else { return Ok(false); };
+            if let Some(revision) = completed_activation_revision { next.complete_parked_application_checkpoint(revision); }
             self.directory.replace_deployment(next, current.version).await.into_applied().map(|stored| stored.is_some())
         }.await;
         if !matches!(&parked, Ok(true)) {
@@ -1104,13 +1109,29 @@ impl NodeAgent {
 
         let application = self.holdings.lock().get(name).and_then(|holding| holding.application.clone());
         if let Some(application) = application {
+            let recovery_released = if let Some(cell) = &self.application
+                && application.driver.written_stream().await.is_some()
+            {
+                match cell.release_published_recovery_hold(name, &application.driver).await {
+                    Ok(()) => true,
+                    Err(error) => {
+                        tracing::warn!(database = name, code = %error.code, "Recovery custody release deferred");
+                        false
+                    }
+                }
+            } else {
+                false
+            };
             let released = application.driver.shutdown_writer().await;
+            let complete = (recovery_released && released.is_ok() && application.driver
+                .released_journal_within_checkpoint_bounds(rtdb_node::JOURNAL_CHECKPOINT_RECORDS).await)
+                .then_some(application.activation_revision);
             self.stop_running(name).await;
             if let Err(error) = released {
                 self.release_failed_holding(&id, epoch, false).await;
                 return Err(error);
             }
-            if self.park_application(&id, epoch, is_requested).await? {
+            if self.park_application(&id, epoch, complete, is_requested).await? {
                 return Ok(Response::Done);
             }
             return Err(stale_handoff(name));
@@ -1685,8 +1706,15 @@ impl NodeAgent {
                 let idle = self.options.park_after.is_some_and(|after| last_touch.elapsed() >= after);
                 if active_calls == 0 && (over || idle) {
                     let _ = self.park_with_turn(&name, None, self.options.activation_timeout).await;
-                } else if let Err(error) = application.driver.maintain_journal_bound().await {
-                    tracing::warn!(database = name, code = %error.code, "The application checkpoint was deferred");
+                } else {
+                    if let Some(cell) = &self.application
+                        && let Err(error) = cell.release_published_recovery_hold(&name, &application.driver).await
+                    {
+                        tracing::warn!(database = name, code = %error.code, "Recovery custody release deferred");
+                    }
+                    if let Err(error) = application.driver.maintain_journal_bound().await {
+                        tracing::warn!(database = name, code = %error.code, "The application checkpoint was deferred");
+                    }
                 }
                 continue;
             }

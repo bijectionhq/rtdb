@@ -662,8 +662,15 @@ contract Directory {
     @invariant ParkedApplicationCheckpointDiscoveryIsBounded
         -- Each pass takes a bounded batch of due parked application placements from its storage namespace in the directory.
         -- Parking makes the placement discoverable, and a move reservation defers discovery until the reservation expires or clears.
-        -- A placement that remains parked is discoverable again after a missed probe or a reaper restart.
+        -- An unfinished placement becomes discoverable again after a missed probe or a reaper restart.
+        -- Completion by observation requires the current probe and directory revision, a retained journal below both thresholds, and no pending recovery work.
         -- Maintenance claims the exact directory placement that was probed and obtains its writer role for the observed application incarnation.
+        -- The maintenance writer that brings the retained journal below both thresholds completes the next parked generation in the same update that releases it.
+        -- A completed parked generation stays absent from the checkpoint workload through a restart.
+        -- A later park or a new signed recovery publication creates a new work obligation.
+        -- A recovery publication is acknowledged after its destination persists the signed revision in the directory.
+        -- A writer that observed an earlier signed revision cannot complete that obligation by parking.
+        -- Before completing recovery work the serving writer releases any custody hold matching the operation that published its incarnation.
 
     @invariant ApplicationRetirementDiscoveryIsBounded
         -- The authenticated gateway disposal request marks its exact directory installation for discovery before scheduling retirement in the activation journal.
@@ -3998,6 +4005,12 @@ rule HostedCheckpointRecovery {
 }
 
 rule ResumeFrozenApplicationRecovery {
+    -- The activation authority records resumable work for the exact source, destination and operation before committing its freeze or an already frozen successor intent.
+    -- An interrupted preparation resumes through the authority using the same operation.
+    -- A recovery worker selects a bounded batch of pending operations for its configured route.
+    -- The activation authority retains published work until the configured destination worker acknowledges its exact successor.
+    -- The destination records checkpoint assessment for the published successor before acknowledging.
+    -- Supersession lets the authority remove obsolete work after observing signed control state.
     when: ApplicationReaperObserves(deployment)
 
     requires: FrozenOperatorRecovery(deployment, operation)

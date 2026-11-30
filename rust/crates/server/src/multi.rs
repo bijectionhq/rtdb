@@ -1188,30 +1188,12 @@ impl MultiRuntime {
         .unwrap_or(Ok(()))
     }
 
-    /// Releases a recovery's custody hold once the activation authority shows
-    /// this database's incarnation published by that recovery. The hold's ID is
-    /// the recovery's operation, and the serving writer is the one party that
-    /// releases it, so normal checkpoints and trims may follow.
     async fn release_recovery_hold(&self, name: &str, driver: &Arc<MultiServing>) {
-        let Some(activation) = &self.backends.activation else {
-            return;
-        };
-        let holds = driver.active_journal_holds().await;
-        if holds.is_empty() {
-            return;
-        }
-        let published = match activation.published_recovery(name, Uuid::from_bytes(driver.incarnation())).await {
-            Ok(Some(operation)) if holds.contains(operation.as_bytes()) => operation,
-            Ok(_) => return,
-            Err(error) => {
-                ::tracing::warn!(database = name, "Recovery custody release deferred: {error}");
-                return;
-            }
-        };
-        match driver.release_journal_hold(*published.as_bytes()).await {
-            Ok(_) => ::tracing::info!(database = name, operation = %published, "Released the recovery custody hold"),
-            Err(error) if error.is(AnomalyKind::NoWriter) || error.category == AnomalyCategory::Interrupted => (),
-            Err(error) => ::tracing::warn!(database = name, "Recovery custody release deferred: {error}"),
+        if let Some(activation) = &self.backends.activation
+            && let Err(error) = activation.release_published_recovery_hold(name, driver).await
+            && !error.is(AnomalyKind::NoWriter) && error.category != AnomalyCategory::Interrupted
+        {
+            ::tracing::warn!(database = name, "Recovery custody release deferred: {error}");
         }
     }
 

@@ -13,6 +13,9 @@ use signed_logkeeper::stream::{
 
 pub use signed_logkeeper::stream::transport::Credentials;
 
+/// Upper bound on a keeper's record payload on the installed transport.
+pub const RECORD_FRAME_BYTES: u64 = signed_logkeeper::stream::codec::MAX_FRAME_BYTES as u64;
+
 pub mod history;
 pub mod text;
 pub use history::{
@@ -114,6 +117,12 @@ impl StreamJournal {
     /// Establishes a fresh head under this writer's own sealed epoch.
     pub async fn confirm_writer_head(&self, stream: StreamId, epoch: Epoch) -> Result<Lsn> {
         self.writer.confirm_writer_head(stream, epoch).await
+    }
+
+    /// The published head and retained floor observed from the same quorum view.
+    pub async fn retained_bounds(&self, stream: StreamId) -> Result<(Lsn, Lsn)> {
+        let view = self.writer.observed_head(stream).await?;
+        Ok((view.through, view.first_retained))
     }
 
     pub async fn retained_checkpoint(&self, stream: StreamId) -> Result<(Lsn, Option<Lsn>)> {

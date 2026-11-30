@@ -20,6 +20,9 @@ const COMMISSIONING_WAIT: Duration = Duration::from_millis(25);
 /// Bounds Logkeeper's 280-byte timed evidence envelope, which ordinary reads strip.
 const TIMED_EVIDENCE_CHARGE: u64 = 512;
 
+pub const RETAINED_RECORD_CHARGE_UPPER_BOUND: u64 =
+    rtdb_stream_journal::RECORD_FRAME_BYTES + TIMED_EVIDENCE_CHARGE;
+
 pub(crate) fn retained_charge(payload_len: usize, timed: bool) -> u64 {
     (payload_len.max(1) as u64).saturating_add(if timed { TIMED_EVIDENCE_CHARGE } else { 0 })
 }

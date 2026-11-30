@@ -19,6 +19,7 @@ mod state_file;
 mod installed_reservation;
 mod application_work;
 use application_work::{ApplicationWork, ApplicationWorkIndex};
+pub use application_work::{ApplicationCheckpointProbe, CompletedApplicationCheckpoint};
 pub mod classic_flight;
 pub mod feed;
 pub mod policy;
@@ -446,6 +447,10 @@ pub struct DeploymentRecord {
     pub disposal: Option<Box<DisposalReceipt>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub application_retirement_requested: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completed_application_checkpoint: Option<CompletedApplicationCheckpoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    application_checkpoint_recovery_revision: Option<u64>,
     /// Serving and archive receipts for earlier stays in this same cell.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub retired_residences: BTreeMap<u64, RetiredResidence>,
@@ -1412,7 +1417,7 @@ impl DeploymentRecord {
         let id = uuid::Uuid::new_v4().to_string();
         Self { lineage: id.clone(), id, name: name.into(), org: org.into(), incarnation: 1, lifecycle: Lifecycle::Live, epoch: 0, holder: None, resident_idle: None,
             ensemble, replica_journals: BTreeSet::new(), storage_regions: BTreeMap::new(), local_publications: BTreeMap::new(), catalog_readers: BTreeMap::new(), classic_catalog_drain: None, classic_flight: None, catalog_admission_floors: BTreeMap::new(), ordered_indexes: BTreeMap::new(), ordered_index_catalogs: BTreeMap::new(), read_width: 1, activation_crashes: 0, created_at_ms: now_ms, placement_move: None, journal_placement: None, writer_handoffs: Vec::new(), log_epoch: 0, parent: None, move_from: None, linearizable_reads: false, checkpoint: None, replica_anchor: None, replica_payload_trim: None, moved_at_ms: None, source_cleanup: None, cell_move: None, storage_generation: None, transfer_replay_namespace: None, storage_namespaces: None, deletion_record: None, s3_write_lease_until_ms: None, engine_pin: None, deletion_observation: None,
-            cell_move_prestage: None, cell_transfer: None, cell_transfer_replay: None, abandoned_generations: BTreeMap::new(), disposal: None, application_retirement_requested: false, retired_residences: BTreeMap::new(), ensemble_handoff: None, journal_releases: Vec::new(), checkpoint_recovery: None, compaction_replay_cutoff: None, checkpoint_stage: None, checkpoint_transfer_fence: None, checkpoint_transfer_terminal: None, checkpoint_transfer_bootstrap: None, checkpoint_transfer_replica: None, checkpoint_transfer_activation: None, checkpoint_repair_receipts: BTreeMap::new(), recovery_manifest_sha256: None, checkpoint_decision: None,
+            cell_move_prestage: None, cell_transfer: None, cell_transfer_replay: None, abandoned_generations: BTreeMap::new(), disposal: None, application_retirement_requested: false, completed_application_checkpoint: None, application_checkpoint_recovery_revision: None, retired_residences: BTreeMap::new(), ensemble_handoff: None, journal_releases: Vec::new(), checkpoint_recovery: None, compaction_replay_cutoff: None, checkpoint_stage: None, checkpoint_transfer_fence: None, checkpoint_transfer_terminal: None, checkpoint_transfer_bootstrap: None, checkpoint_transfer_replica: None, checkpoint_transfer_activation: None, checkpoint_repair_receipts: BTreeMap::new(), recovery_manifest_sha256: None, checkpoint_decision: None,
             checkpoint_captures: BTreeMap::new(), checkpoint_worlds: BTreeMap::new(), checkpoint_suffix_pins: BTreeMap::new(), checkpoint_capture_retirements: BTreeMap::new(), archive_retirement: None, serving_replay_capture: None, version: 0 }
     }
 
@@ -1698,7 +1703,11 @@ pub trait Directory: Send + Sync {
     async fn deployments(&self) -> Result<Vec<DeploymentRecord>>;
     /// Takes up to 64 due parked placements in this storage scope and defers their next probe.
     /// Returned records are observations. A maintenance claim must still compare the exact placement.
-    async fn take_application_checkpoint_probes(&self, _namespaces: StorageNamespaces, _now: i64) -> Result<Vec<DeploymentRecord>> {
+    async fn take_application_checkpoint_probes(&self, _namespaces: StorageNamespaces, _now: i64) -> Result<Vec<ApplicationCheckpointProbe>> {
+        Err(Anomaly::unsupported("rtdb.directory/application-checkpoints", "The directory has no application checkpoint schedule"))
+    }
+    /// Completes the claimed probe if it still belongs to the exact observed directory revision.
+    async fn complete_application_checkpoint_probe(&self, _id: &str, _expected: Version, _claim: uuid::Uuid, _activation_revision: u64) -> Result<bool> {
         Err(Anomaly::unsupported("rtdb.directory/application-checkpoints", "The directory has no application checkpoint schedule"))
     }
     /// Takes up to 64 retirement requests in this storage scope and defers their next attempt.
@@ -2386,15 +2395,28 @@ impl Directory for MemoryDirectory {
         Ok(state.names.get(name).and_then(|id| state.deployments.get(id)).map(Box::as_ref).cloned())
     }
     async fn deployments(&self) -> Result<Vec<DeploymentRecord>> { Ok(self.state()?.deployments.values().map(Box::as_ref).cloned().collect()) }
-    async fn take_application_checkpoint_probes(&self, namespaces: StorageNamespaces, now: i64) -> Result<Vec<DeploymentRecord>> {
+    async fn take_application_checkpoint_probes(&self, namespaces: StorageNamespaces, now: i64) -> Result<Vec<ApplicationCheckpointProbe>> {
         let mut state = self.state()?;
-        let ids = state.application_work.take_due(ApplicationWork::Checkpoint, namespaces, now);
-        Ok(ids.into_iter().map(|id| state.deployments[&id].as_ref().clone()).collect())
+        let probes = state.application_work.take_due(ApplicationWork::Checkpoint, namespaces, now);
+        Ok(probes.into_iter().map(|(id, claim)| ApplicationCheckpointProbe {
+            record: state.deployments[&id].as_ref().clone(),
+            claim,
+        }).collect())
+    }
+    async fn complete_application_checkpoint_probe(&self, id: &str, expected: Version, claim: uuid::Uuid, activation_revision: u64) -> Result<bool> {
+        let mut state = self.state()?;
+        if !state.application_work.owns_checkpoint_probe(id, claim) { return Ok(false); }
+        let Some(completed) = state.deployments.get(id).and_then(|record| record.complete_application_checkpoint_probe(expected, activation_revision))
+            else { return Ok(false); };
+        state.store_deployment(&completed);
+        self.persist(&mut state)?;
+        self.changes.publish(completed);
+        Ok(true)
     }
     async fn take_application_retirements(&self, namespaces: StorageNamespaces, now: i64) -> Result<Vec<DeploymentRecord>> {
         let mut state = self.state()?;
         let ids = state.application_work.take_due(ApplicationWork::Retirement, namespaces, now);
-        Ok(ids.into_iter().map(|id| state.deployments[&id].as_ref().clone()).collect())
+        Ok(ids.into_iter().map(|(id, _)| state.deployments[&id].as_ref().clone()).collect())
     }
     async fn deployments_held_by(&self, member: &MemberId) -> Result<Vec<DeploymentRecord>> {
         let state = self.state()?;

@@ -234,6 +234,12 @@ fn key_hash(key: &BindingKey) -> Hash {
             hash.update([1]);
             hash.update(incarnation.as_bytes());
         }
+        BindingKey::HostedRecovery { authority, source, destination } => {
+            hash.update([2]);
+            hash.update(authority.as_bytes());
+            hash.update(source.as_bytes());
+            hash.update(destination.as_bytes());
+        }
     }
     hash.finalize().into()
 }

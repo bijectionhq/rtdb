@@ -65,6 +65,7 @@ enum Op {
     DeploymentByName { name: String },
     Deployments,
     TakeApplicationCheckpointProbes { namespaces: StorageNamespaces, now: i64 },
+    CompleteApplicationCheckpointProbe { id: String, expected: Version, claim: uuid::Uuid, activation_revision: u64 },
     TakeApplicationRetirements { namespaces: StorageNamespaces, now: i64 },
     DeploymentsHeldBy { member: MemberId },
     ReplaceDeployment { record: DeploymentRecord, expected: Version },
@@ -91,6 +92,8 @@ enum Reply {
     Deployment(DeploymentRecord),
     OptionalDeployment(Option<DeploymentRecord>),
     Deployments(Vec<DeploymentRecord>),
+    ApplicationCheckpointProbes(Vec<crate::ApplicationCheckpointProbe>),
+    ApplicationCheckpointCompleted(bool),
     DeploymentOccupancy(u64),
     FleetCreationClosed(bool),
     DeploymentCas(Cas<DeploymentRecord>),
@@ -158,7 +161,10 @@ async fn dispatch(directory: &dyn Directory, op: Op) -> Result<Reply> {
         Op::DeploymentByName { name } => Reply::OptionalDeployment(directory.deployment_by_name(&name).await?),
         Op::Deployments => Reply::Deployments(directory.deployments().await?),
         Op::TakeApplicationCheckpointProbes { namespaces, now } => {
-            Reply::Deployments(directory.take_application_checkpoint_probes(namespaces, now).await?)
+            Reply::ApplicationCheckpointProbes(directory.take_application_checkpoint_probes(namespaces, now).await?)
+        }
+        Op::CompleteApplicationCheckpointProbe { id, expected, claim, activation_revision } => {
+            Reply::ApplicationCheckpointCompleted(directory.complete_application_checkpoint_probe(&id, expected, claim, activation_revision).await?)
         }
         Op::TakeApplicationRetirements { namespaces, now } => {
             Reply::Deployments(directory.take_application_retirements(namespaces, now).await?)
@@ -639,9 +645,15 @@ impl Directory for RemoteDirectory {
     async fn deployments(&self) -> Result<Vec<DeploymentRecord>> {
         match self.call(Op::Deployments).await? { Reply::Deployments(records) => Ok(records), other => Err(protocol(other)) }
     }
-    async fn take_application_checkpoint_probes(&self, namespaces: StorageNamespaces, now: i64) -> Result<Vec<DeploymentRecord>> {
+    async fn take_application_checkpoint_probes(&self, namespaces: StorageNamespaces, now: i64) -> Result<Vec<crate::ApplicationCheckpointProbe>> {
         match self.call(Op::TakeApplicationCheckpointProbes { namespaces, now }).await? {
-            Reply::Deployments(records) => Ok(records),
+            Reply::ApplicationCheckpointProbes(probes) => Ok(probes),
+            other => Err(protocol(other)),
+        }
+    }
+    async fn complete_application_checkpoint_probe(&self, id: &str, expected: Version, claim: uuid::Uuid, activation_revision: u64) -> Result<bool> {
+        match self.call(Op::CompleteApplicationCheckpointProbe { id: id.to_owned(), expected, claim, activation_revision }).await? {
+            Reply::ApplicationCheckpointCompleted(completed) => Ok(completed),
             other => Err(protocol(other)),
         }
     }

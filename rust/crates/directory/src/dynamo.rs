@@ -874,12 +874,18 @@ impl Directory for DynamoDirectory {
         self.scan(&self.tables.deployments).await?.iter().filter(|item| !is_installed_journal(item)).map(decode_deployment).collect()
     }
 
-    async fn take_application_checkpoint_probes(&self, namespaces: crate::StorageNamespaces, now: i64) -> Result<Vec<DeploymentRecord>> {
+    async fn take_application_checkpoint_probes(&self, namespaces: crate::StorageNamespaces, now: i64) -> Result<Vec<crate::ApplicationCheckpointProbe>> {
         self.take_due_application_work(ApplicationWork::Checkpoint, namespaces, now).await
+            .map(|work| work.into_iter().map(|(record, claim)| crate::ApplicationCheckpointProbe { record, claim }).collect())
+    }
+
+    async fn complete_application_checkpoint_probe(&self, id: &str, expected: Version, claim: uuid::Uuid, activation_revision: u64) -> Result<bool> {
+        self.complete_checkpoint_probe(id, expected, claim, activation_revision).await
     }
 
     async fn take_application_retirements(&self, namespaces: crate::StorageNamespaces, now: i64) -> Result<Vec<DeploymentRecord>> {
         self.take_due_application_work(ApplicationWork::Retirement, namespaces, now).await
+            .map(|work| work.into_iter().map(|(record, _)| record).collect())
     }
 
     /// The index lags writes, so a deployment claimed a moment ago may be missing; every hit is re-read strongly, so none is stale.

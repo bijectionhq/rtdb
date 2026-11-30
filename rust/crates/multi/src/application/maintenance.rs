@@ -1,12 +1,13 @@
 use std::{sync::Arc, time::Duration};
 
-use rtdb_directory::{DeploymentRecord, Directory, MemberRecord, StorageNamespaces, now_ms};
+use rtdb_db::RETAINED_RECORD_CHARGE_UPPER_BOUND;
+use rtdb_directory::{ApplicationCheckpointProbe, DeploymentRecord, Directory, MemberRecord, StorageNamespaces, now_ms};
 #[cfg(unix)]
 use rtdb_directory::Lifecycle;
-use rtdb_node::JOURNAL_CHECKPOINT_RECORDS;
+use rtdb_node::{JOURNAL_CHECKPOINT_RECORDS, MultiServing};
 #[cfg(unix)]
-use rtdb_server::multi::HostedRecovery;
-use rtdb_stream_journal::{Journal, Lsn};
+use rtdb_server::multi::{HostedRecovery, activation::Binding};
+use rtdb_stream_journal::Lsn;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 
@@ -14,8 +15,6 @@ use super::CellApplication;
 use crate::control::{self, ControlKey, ParkedApplication, Request, Response};
 
 const INTERVAL: Duration = Duration::from_secs(10);
-#[cfg(unix)]
-const RECOVERY_BATCH: usize = 64;
 const MAINTENANCE_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl CellApplication {
@@ -67,35 +66,31 @@ impl CellApplication {
 
     #[cfg(unix)]
     async fn advance_recoveries(
-        &self, directory: &dyn Directory, namespaces: StorageNamespaces, recovery: &HostedRecovery, next: &mut usize,
+        &self, directory: &dyn Directory, namespaces: StorageNamespaces, recovery: &HostedRecovery, after: &mut u64,
     ) -> Result<()> {
-        let mut candidates: Vec<_> = directory.deployments().await?.into_iter()
-            .filter(|record| record.storage_namespaces == Some(namespaces)
-                && record.ensemble.is_empty() && record.linearizable_reads
-                && matches!(record.lifecycle, Lifecycle::Live | Lifecycle::Quarantined))
-            .collect();
-        if candidates.is_empty() { return Ok(()); }
-        candidates.sort_by(|a, b| a.id.cmp(&b.id));
-        let start = *next % candidates.len();
-        let count = candidates.len().min(RECOVERY_BATCH);
-        for record in candidates.iter().cycle().skip(start).take(count) {
-            if let Err(error) = Box::pin(recovery.advance(&self.authority, &record.name)).await {
-                tracing::warn!(database = record.name, code = %error.code, "Application recovery deferred");
-            }
-        }
-        *next = (start + count) % candidates.len();
+        recovery.advance_batch(
+            &self.authority, after,
+            |name| async move {
+                Ok(directory.deployment_by_name(&name).await?.is_some_and(|record| {
+                    record.storage_namespaces == Some(namespaces)
+                        && record.ensemble.is_empty() && record.linearizable_reads
+                        && matches!(record.lifecycle, Lifecycle::Live | Lifecycle::Quarantined)
+                }))
+            },
+            |name, binding| async move {
+                self.rearm_application_checkpoint(directory, namespaces, &name, binding).await
+            },
+        ).await?;
         Ok(())
     }
 
     async fn maintenance_pass(
         &self, directory: &dyn Directory, namespaces: StorageNamespaces, control: &ControlKey,
     ) -> Result<()> {
-        let parked = directory.take_application_checkpoint_probes(namespaces, now_ms()).await?;
-        if parked.is_empty() { return Ok(()); }
-        let members = directory.members().await?;
-        for record in &parked {
-            let Some(node) = maintenance_node(record, &members, now_ms()) else { continue; };
-            if let Err(error) = self.checkpoint_parked(record, node, control).await {
+        let mut members = None;
+        for probe in directory.take_application_checkpoint_probes(namespaces, now_ms()).await? {
+            let record = &probe.record;
+            if let Err(error) = self.checkpoint_parked(directory, &probe, &mut members, control).await {
                 tracing::warn!(database = record.name, code = %error.code, "Parked application checkpoint deferred");
             }
         }
@@ -106,16 +101,51 @@ impl CellApplication {
         Ok(self.serving_application(name).await?.map(|selected| selected.binding.incarnation))
     }
 
-    async fn checkpoint_parked(
-        &self, record: &DeploymentRecord, node: &str, control: &ControlKey,
+    pub(crate) async fn release_published_recovery_hold(&self, name: &str, driver: &MultiServing) -> Result<()> {
+        self.authority.release_published_recovery_hold(name, driver).await
+    }
+
+    #[cfg(unix)]
+    pub(super) async fn rearm_application_checkpoint(
+        &self, directory: &dyn Directory, namespaces: StorageNamespaces, name: &str, binding: Binding,
     ) -> Result<()> {
+        let pending = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/application-checkpoint-rearm",
+            "The destination installation could not record the published recovery");
+        let current = self.authority.status(name).await?.binding;
+        if current.revision > binding.revision { return Ok(()); }
+        if current != binding { return Err(pending()); }
+        for _ in 0..8 {
+            let Some(mut record) = directory.deployment_by_name(name).await?.filter(|record| {
+                record.storage_namespaces == Some(namespaces) && record.ensemble.is_empty() && record.linearizable_reads
+            }) else { return Err(pending()); };
+            if !record.rearm_application_checkpoint(binding.revision) { return Ok(()); }
+            let expected = record.version;
+            if directory.replace_deployment(record, expected).await.into_applied()?.is_some() { return Ok(()); }
+        }
+        Err(pending())
+    }
+
+    async fn checkpoint_parked(
+        &self, directory: &dyn Directory, probe: &ApplicationCheckpointProbe,
+        members: &mut Option<Vec<MemberRecord>>, control: &ControlKey,
+    ) -> Result<()> {
+        let record = &probe.record;
         let Some(selected) = self.serving_application(&record.name).await? else { return Ok(()); };
+        if !record.observes_application_checkpoint_recovery(selected.binding.revision) { return Ok(()); }
         let Some(placement) = ParkedApplication::observe(record, now_ms(), selected.binding.incarnation) else { return Ok(()); };
-        let stream = selected.stream;
-        let head = self.journal.head(stream).await.map_err(journal_error)?;
-        if head < selected.minimum_head || head.0 < JOURNAL_CHECKPOINT_RECORDS { return Ok(()); }
-        let page = self.journal.read(stream, head, 1, Duration::ZERO).await.map_err(journal_error)?;
-        if !checkpoint_due(page.head, page.floor) { return Ok(()); }
+        let (head, floor) = self.journal.retained_bounds(selected.stream).await.map_err(journal_error)?;
+        if head < selected.minimum_head { return Ok(()); }
+        if !record.application_checkpoint_recovery_pending()
+            && checkpoint_probe_within_bounds(head, floor, self.journal.stream_quota_bytes())
+        {
+            if self.serving_application(&record.name).await? == Some(selected) {
+                directory.complete_application_checkpoint_probe(&record.id, record.version, probe.claim, selected.binding.revision).await?;
+            }
+            return Ok(());
+        }
+        if members.is_none() { *members = Some(directory.members().await?); }
+        let Some(node) = maintenance_node(record, members.as_deref().expect("loaded members"), now_ms())
+            else { return Ok(()); };
         let request = Request::MaintainApplication { name: record.name.clone(), parked: Some(placement) };
         match control::call(node, &request, MAINTENANCE_TIMEOUT, control).await? {
             Response::ApplicationMaintained { .. } => Ok(()),
@@ -125,8 +155,10 @@ impl CellApplication {
     }
 }
 
-fn checkpoint_due(head: Lsn, floor: Lsn) -> bool {
-    head.0.checked_sub(floor.0).is_some_and(|distance| distance >= JOURNAL_CHECKPOINT_RECORDS - 1)
+fn checkpoint_probe_within_bounds(head: Lsn, floor: Lsn, quota: u64) -> bool {
+    let Some(records) = head.0.checked_add(1).and_then(|end| end.checked_sub(floor.0)) else { return false; };
+    floor.0 != 0 && records < JOURNAL_CHECKPOINT_RECORDS
+        && records.saturating_mul(RETAINED_RECORD_CHARGE_UPPER_BOUND) < quota.div_ceil(2)
 }
 
 fn journal_error(error: rtdb_stream_journal::JournalError) -> Anomaly {
@@ -148,17 +180,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn application_checkpoint_work_requires_a_full_retained_suffix() {
+    fn application_checkpoint_probe_requires_proof_of_both_bounds() {
         let floor = Lsn(7_000);
-        assert!(!checkpoint_due(Lsn(floor.0 - 1), floor));
-        assert!(!checkpoint_due(Lsn(floor.0 + JOURNAL_CHECKPOINT_RECORDS - 2), floor));
-        assert!(checkpoint_due(Lsn(floor.0 + JOURNAL_CHECKPOINT_RECORDS - 1), floor));
-        assert!(!checkpoint_due(Lsn(u64::MAX), Lsn(u64::MAX)));
+        assert!(checkpoint_probe_within_bounds(Lsn(floor.0 - 1), floor, 1));
+        assert!(!checkpoint_probe_within_bounds(Lsn(floor.0 - 2), floor, u64::MAX));
+        assert!(!checkpoint_probe_within_bounds(floor, Lsn(0), u64::MAX));
+        assert!(!checkpoint_probe_within_bounds(Lsn(u64::MAX), Lsn(u64::MAX), u64::MAX));
+        assert!(checkpoint_probe_within_bounds(Lsn(floor.0 + JOURNAL_CHECKPOINT_RECORDS - 2), floor, u64::MAX));
+        assert!(!checkpoint_probe_within_bounds(Lsn(floor.0 + JOURNAL_CHECKPOINT_RECORDS - 1), floor, u64::MAX));
+        assert!(!checkpoint_probe_within_bounds(floor, floor, RETAINED_RECORD_CHARGE_UPPER_BOUND * 2));
     }
 
     #[test]
     fn application_checkpoint_observation_excludes_reparked_recreated_and_moving_deployments() {
         let mut record = DeploymentRecord::new("example", "organization", Vec::new(), 0);
+        record.linearizable_reads = true;
         record.storage_namespaces = Some(StorageNamespaces { objects: uuid::Uuid::new_v4(), keys: [1; 32] });
         let application = uuid::Uuid::new_v4();
         let parked = ParkedApplication::observe(&record, 0, application).unwrap();

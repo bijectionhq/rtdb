@@ -1,11 +1,12 @@
 use super::{
     ActivationAuthority, Binding, Custody, Publication, ServingApplication, State, VerifiedSuccessor,
-    clock, conflict, unavailable,
+    clock, conflict, recovery_work::RecoveryPreparation, unavailable,
 };
 
 use rtdb_stream_journal::{Epoch, JournalTrustAnchor, Lsn, StreamId};
 use rtdb_db::HoldRef;
 use rtdb_lineage::{SignedApplicationCut, SignedInstallationAnchor, SignedLineageSegment};
+use rtdb_node::{MultiServing, serving::ServingDriver};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -82,7 +83,7 @@ pub(crate) struct Installation {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(try_from = "PendingRecord", into = "PendingRecord")]
 pub(super) struct Pending {
-    intent: Intent,
+    pub(super) intent: Intent,
     installation: Option<Installation>,
     seal: Option<SignedApplicationCut>,
 }
@@ -354,52 +355,11 @@ impl ActivationAuthority {
         let operation = intent.operation;
         self.candidate(name, intent)?;
         let state = self
-            .change(name, |state| {
-                let state = state.ok_or_else(unavailable)?;
-                if let Some(Status::Published {
-                    intent: published, ..
-                }) = state.publication_status(operation)?
-                {
-                    if published != intent {
-                        return Err(conflict());
-                    }
-                    return Ok(None);
-                }
-                state.require(operation.predecessor)?;
-                if state.retirement.is_some()
-                    || state.superseded_recoveries.contains(&operation.operation_id)
-                {
-                    return Err(conflict());
-                }
-                let mut next = state.clone();
-                let mut seal = None;
-                if let Some(pending) = state.recovery {
-                    if pending.intent == intent {
-                        return Ok(None);
-                    }
-                    if supersedes != Some(pending.intent.operation.operation_id)
-                        || operation.operation_id == pending.intent.operation.operation_id
-                        || (pending.seal.is_some()
-                            && intent.loss_policy != LossPolicy::Lossless)
-                    {
-                        return Err(conflict());
-                    }
-                    next.superseded_recoveries
-                        .insert(pending.intent.operation.operation_id);
-                    if intent.loss_policy == LossPolicy::Lossless {
-                        seal = pending.seal;
-                    }
-                } else if supersedes.is_some() {
-                    return Err(conflict());
-                }
-                next.custody = next.custody.max(Custody::Intent);
-                next.recovery = Some(Pending {
-                    intent,
-                    installation: None,
-                    seal,
-                });
-                Ok(Some(next))
-            })
+            .change_with_preparation(
+                name,
+                |state| recovery_intent_update(state.ok_or_else(unavailable)?, intent, supersedes),
+                |next| Ok(next.grants_closed.then_some((intent, RecoveryPreparation::Begin { supersedes }))),
+            )
             .await?;
         self.recovery_status_at(name, &state, operation)
     }
@@ -426,12 +386,25 @@ impl ActivationAuthority {
     /// The recovery that published `incarnation`, while it is the database's
     /// current binding: the serving writer's cue to release the recovery's
     /// custody hold, whose `id` is that operation.
-    pub(in crate::multi) async fn published_recovery(&self, name: &str, incarnation: Uuid) -> Result<Option<Uuid>> {
+    async fn published_recovery(&self, name: &str, incarnation: Uuid) -> Result<Option<Uuid>> {
         let (_, state) = self.read(name).await?;
         Ok(state
             .filter(|state| state.binding.incarnation == incarnation)
             .and_then(|state| state.publication)
             .map(|publication| publication.operation))
+    }
+
+    /// The serving writer can release the custody hold belonging to its own published recovery.
+    pub async fn release_published_recovery_hold(&self, name: &str, driver: &MultiServing) -> Result<()> {
+        let holds = driver.active_journal_holds().await;
+        if !holds.is_empty()
+            && let Some(operation) = self.published_recovery(name, Uuid::from_bytes(driver.incarnation())).await?
+            && holds.contains(operation.as_bytes())
+            && driver.release_journal_hold(*operation.as_bytes()).await?
+        {
+            tracing::info!(database = name, operation = %operation, "Released the recovery custody hold");
+        }
+        Ok(())
     }
 
     pub(in crate::multi) async fn frozen_hosted_recovery(
@@ -566,19 +539,23 @@ impl ActivationAuthority {
 
     pub(crate) async fn freeze_recovery(&self, name: &str, operation: Operation) -> Result<Status> {
         let state = self
-            .change(name, |state| {
-                let state = state.ok_or_else(unavailable)?;
-                if state.publication_status(operation)?.is_some() {
-                    return Ok(None);
-                }
-                state.pending(operation)?;
-                if state.grants_closed {
-                    return Ok(None);
-                }
-                let mut next = state.clone();
-                next.grants_closed = true;
-                Ok(Some(next))
-            })
+            .change_with_preparation(
+                name,
+                |state| {
+                    let state = state.ok_or_else(unavailable)?;
+                    if state.publication_status(operation)?.is_some() {
+                        return Ok(None);
+                    }
+                    state.pending(operation)?;
+                    if state.grants_closed {
+                        return Ok(None);
+                    }
+                    let mut next = state.clone();
+                    next.grants_closed = true;
+                    Ok(Some(next))
+                },
+                |next| Ok(Some((next.pending(operation)?.intent, RecoveryPreparation::Freeze))),
+            )
             .await?;
         self.recovery_status_at(name, &state, operation)
     }
@@ -867,6 +844,44 @@ impl ActivationAuthority {
             intent.destination_cell,
         )
     }
+}
+
+pub(super) fn recovery_intent_update(
+    state: &State, intent: Intent, supersedes: Option<Uuid>,
+) -> Result<Option<State>> {
+    let operation = intent.operation;
+    if let Some(Status::Published { intent: published, .. }) = state.publication_status(operation)? {
+        if published != intent {
+            return Err(conflict());
+        }
+        return Ok(None);
+    }
+    state.require(operation.predecessor)?;
+    if state.retirement.is_some() || state.superseded_recoveries.contains(&operation.operation_id) {
+        return Err(conflict());
+    }
+    let mut next = state.clone();
+    let mut seal = None;
+    if let Some(pending) = state.recovery {
+        if pending.intent == intent {
+            return Ok(None);
+        }
+        if supersedes != Some(pending.intent.operation.operation_id)
+            || operation.operation_id == pending.intent.operation.operation_id
+            || (pending.seal.is_some() && intent.loss_policy != LossPolicy::Lossless)
+        {
+            return Err(conflict());
+        }
+        next.superseded_recoveries.insert(pending.intent.operation.operation_id);
+        if intent.loss_policy == LossPolicy::Lossless {
+            seal = pending.seal;
+        }
+    } else if supersedes.is_some() {
+        return Err(conflict());
+    }
+    next.custody = next.custody.max(Custody::Intent);
+    next.recovery = Some(Pending { intent, installation: None, seal });
+    Ok(Some(next))
 }
 
 fn below_lineage_floor() -> Anomaly {
