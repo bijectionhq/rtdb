@@ -156,7 +156,7 @@ async fn trie_gc_deletes_artefacts_and_both_files_before_publishing_and_preserve
     let entry = tables.entry(&table).unwrap().clone();
     let mut catalog = TrieCatalog::new(16).unwrap();
     for key in ["l00-rc-b00", "l01-rc-b00", "l01-rc-b01"] {
-        catalog = catalog.with_tries(table.clone(), [CatalogTrie { key: key.parse().unwrap(), data_file_size: 1, metadata: None, state: TrieState::Live, artefacts: Vec::new(), published_files: None }], Timestamp(100)).unwrap();
+        catalog = catalog.with_tries(table.clone(), [CatalogTrie { key: key.parse().unwrap(), data_file_size: 1, metadata: None, state: TrieState::Live, artefacts: Vec::new(), published_files: None, data_footer_size: None, metadata_file_size: None }], Timestamp(100)).unwrap();
     }
     let store = Arc::new(MemoryStore::default());
     for key in ["l00-rc-b00", "l01-rc-b00"] {
@@ -207,7 +207,7 @@ async fn a_retired_table_loses_its_compacted_tries_through_the_ordinary_deletion
     let entry = tables.entry(&table).unwrap().clone();
     let mut catalog = TrieCatalog::new(16).unwrap();
     for key in ["l00-rc-b00", "l01-rc-b00"] {
-        catalog = catalog.with_tries(table.clone(), [CatalogTrie { key: key.parse().unwrap(), data_file_size: 1, metadata: None, state: TrieState::Live, artefacts: Vec::new(), published_files: None }], Timestamp(10)).unwrap();
+        catalog = catalog.with_tries(table.clone(), [CatalogTrie { key: key.parse().unwrap(), data_file_size: 1, metadata: None, state: TrieState::Live, artefacts: Vec::new(), published_files: None, data_footer_size: None, metadata_file_size: None }], Timestamp(10)).unwrap();
     }
     let store = Arc::new(MemoryStore::default());
     for key in ["l00-rc-b00", "l01-rc-b00"] {
@@ -541,7 +541,7 @@ async fn collection_keeps_the_garbage_window_and_ignores_open_readers() {
     let tables = TableCatalog::default().with_seeded_table(table.clone(), Vec::new()).unwrap();
     let entry = tables.entry(&table).unwrap().clone();
     let trie = |key: &str| CatalogTrie {
-        key: key.parse().unwrap(), data_file_size: 1, metadata: None, state: TrieState::Live, artefacts: Vec::new(), published_files: None,
+        key: key.parse().unwrap(), data_file_size: 1, metadata: None, state: TrieState::Live, artefacts: Vec::new(), published_files: None, data_footer_size: None, metadata_file_size: None,
     };
     let superseded = trie("l01-rc-b00");
     let unreferenced = trie("l01-rc-b01");
@@ -665,7 +665,7 @@ async fn shared_artefacts_go_only_with_the_last_member_the_catalog_holds() {
     let table = TableRef::new("public", "docs");
     let tables = TableCatalog::default().with_seeded_table(table.clone(), Vec::new()).unwrap();
     let entry = tables.entry(&table).unwrap().clone();
-    let add = |catalog: TrieCatalog, key: &str, at: i64| catalog.with_tries(table.clone(), [CatalogTrie { key: key.parse().unwrap(), data_file_size: 1, metadata: None, state: TrieState::Live, artefacts: Vec::new(), published_files: None }], Timestamp(at)).unwrap();
+    let add = |catalog: TrieCatalog, key: &str, at: i64| catalog.with_tries(table.clone(), [CatalogTrie { key: key.parse().unwrap(), data_file_size: 1, metadata: None, state: TrieState::Live, artefacts: Vec::new(), published_files: None, data_footer_size: None, metadata_file_size: None }], Timestamp(at)).unwrap();
     let mut catalog = TrieCatalog::new(16).unwrap();
     for bucket in 0..4 { catalog = add(catalog, &format!("l02-rc-p{bucket}-b00"), 100); }
     let supersede = |mut catalog: TrieCatalog, part: u8| { for bucket in 0..4 { catalog = add(catalog, &format!("l03-rc-p{part}{bucket}-b01"), 100 + i64::from(part)); } catalog };
@@ -770,7 +770,7 @@ async fn an_uncoordinated_store_loses_a_trie_superseded_before_the_horizon_at_th
     let entry = tables.entry(&table).unwrap().clone();
     let mut catalog = TrieCatalog::new(16).unwrap();
     for key in ["l00-rc-b00", "l01-rc-b00", "l01-rc-b01"] {
-        catalog = catalog.with_tries(table.clone(), [CatalogTrie { key: key.parse().unwrap(), data_file_size: 1, metadata: None, state: TrieState::Live, artefacts: Vec::new(), published_files: None }], Timestamp(100)).unwrap();
+        catalog = catalog.with_tries(table.clone(), [CatalogTrie { key: key.parse().unwrap(), data_file_size: 1, metadata: None, state: TrieState::Live, artefacts: Vec::new(), published_files: None, data_footer_size: None, metadata_file_size: None }], Timestamp(100)).unwrap();
     }
     let store = Arc::new(MemoryStore::default());
     let garbage: TrieKey = "l01-rc-b00".parse().unwrap();

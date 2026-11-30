@@ -128,8 +128,7 @@ interface VectorReader : ILookup, AutoCloseable {
      * The range applies to the whole subtree, so the tree has to be in step: a child shorter than its parent
      * is an error here.
      *
-     * Unsupported on a reader that cannot address a contiguous row range — a selection, or an encoding whose
-     * runs span rows.
+     * Unsupported on a reader that cannot address a contiguous row range, such as an arbitrary selection.
      *
      * @suppress
      */

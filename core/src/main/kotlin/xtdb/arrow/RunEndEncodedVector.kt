@@ -15,6 +15,7 @@ import xtdb.hash.perRowHashes
 import xtdb.util.Hasher
 import xtdb.util.safelyOpening
 import java.nio.ByteBuffer
+import java.nio.ByteOrder.LITTLE_ENDIAN
 import org.apache.arrow.vector.complex.RunEndEncodedVector as ArrowRunEndEncodedVector
 
 /**
@@ -299,12 +300,36 @@ class RunEndEncodedVector private constructor(
 
     @InternalApi
     override fun write(out: PageOutput, startIdx: Int, len: Int) {
-        if (startIdx != 0 || len != valueCount) unsupported("write over a row range")
+        require(startIdx in 0..valueCount && len in 0..(valueCount - startIdx))
+        out.writeNode(len, 0)
 
-        out.writeNode(valueCount, 0)
+        if (startIdx == 0 && len == valueCount) {
+            runEndsVector.write(out)
+            valuesVector.write(out)
+            return
+        }
 
-        runEndsVector.write(out)
-        valuesVector.write(out)
+        val endIdx = startIdx + len
+        val firstRun = if (len == 0) 0 else runIdx(startIdx)
+        val endRunExclusive = if (len == 0) 0 else runIdx(endIdx - 1) + 1
+        val selectedRuns = endRunExclusive - firstRun
+        val width = (runEndsVector.arrowType as ArrowType.Int).bitWidth / Byte.SIZE_BITS
+
+        out.writeNode(selectedRuns, 0)
+        out.writeEmptyBuffer()
+        out.writeBuffer(selectedRuns.toLong() * width) { bytes ->
+            val ends = ByteBuffer.wrap(bytes).order(LITTLE_ENDIAN)
+            for (run in firstRun..<endRunExclusive) {
+                val end = minOf(runEnd(run), endIdx) - startIdx
+                when (width) {
+                    Short.SIZE_BYTES -> ends.putShort(end.toShort())
+                    Int.SIZE_BYTES -> ends.putInt(end)
+                    Long.SIZE_BYTES -> ends.putLong(end.toLong())
+                    else -> error("unreachable: run-ends type checked at construction")
+                }
+            }
+        }
+        valuesVector.write(out, firstRun, selectedRuns)
     }
 
     override fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>) {

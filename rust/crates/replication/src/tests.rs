@@ -1335,7 +1335,18 @@ async fn source_transaction_reads_back_applies_flushes_and_recovers() {
     assert!(status.borrow().last_block_upload_epoch_seconds > 0);
     let recovered = blocks.recover(TrieConfig::default(), SourcePosition(-1), Timestamp(1000), crate::BlockDiscovery::List).await.unwrap();
     assert_eq!(recovered.progress.tx_key.unwrap().tx_id, TxId(position.0));
-    assert_eq!(recovered.partition.value().table_catalog().metadata(&TableRef::new("public", "docs")).unwrap().row_count, 1);
+    let table = TableRef::new("public", "docs");
+    let partition = recovered.partition.value();
+    assert_eq!(partition.table_catalog().metadata(&table).unwrap().row_count, 1);
+    let trie = partition.trie_catalog().iter_tries(&table).next().unwrap();
+    let slug = &partition.table_catalog().entry(&table).unwrap().slug;
+    let data = blocks.object_store().get(&ObjectKey::new(slug.data_key(&trie.key)).unwrap()).await.unwrap();
+    let (body, trailer) = data.split_at(data.len() - 10);
+    let footer_size = u32::from_le_bytes(trailer[..4].try_into().unwrap());
+    assert!(footer_size > 0 && footer_size as usize <= body.len());
+    assert_eq!(trie.data_footer_size, Some(footer_size));
+    let metadata = blocks.object_store().head(&ObjectKey::new(slug.metadata_key(&trie.key)).unwrap()).await.unwrap();
+    assert_eq!(trie.metadata_file_size, Some(metadata.size));
 }
 
 #[tokio::test]

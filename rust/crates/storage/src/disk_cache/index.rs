@@ -1,12 +1,12 @@
 //! Where every kept extent of every object is, held under the cache's lock.
-//! An extent is a run of an object's blocks fetched by one request and kept as one record; extents of an object never overlap.
+//! An extent is a run of an object's blocks kept as one record; extents of an object never overlap.
 
 use std::{collections::{BTreeMap, BTreeSet, HashMap, VecDeque}, ops::Range, sync::Arc};
 
 use rtdb_columnar::MemoryReservation;
 use tokio::sync::watch;
 
-use super::{Geometry, policy::{Candidate, Fate, MAXIMUM_HITS, Policy}, region::{HEADER, Log, Placed, Region, Reopened}};
+use super::{Geometry, unversioned_key, policy::{Candidate, Fate, MAXIMUM_HITS, Policy}, region::{HEADER, Log, Placed, Region, Reopened}};
 use crate::{ObjectKey, RetainedBytes};
 
 const OBJECT_COST: usize = 160;
@@ -43,7 +43,7 @@ pub(super) struct Hot { pub key: ObjectKey, pub first: u64, pub end: u64, pub st
 
 pub(super) struct Index {
     geometry: Geometry,
-    objects: HashMap<ObjectKey, Object>,
+    objects: BTreeMap<ObjectKey, Object>,
     regions: BTreeMap<u64, RegionEntry>,
     policy: Policy,
     next_seq: u64,
@@ -62,7 +62,7 @@ pub(super) struct Index {
 impl Index {
     pub fn new(geometry: Geometry, charge: MemoryReservation, metadata_limit: usize, buffer_limit: u64) -> Self {
         Self {
-            geometry, objects: HashMap::new(), regions: BTreeMap::new(), policy: Policy::new(metadata_limit / 32), next_seq: 0, next_region: 0,
+            geometry, objects: BTreeMap::new(), regions: BTreeMap::new(), policy: Policy::new(metadata_limit / 32), next_seq: 0, next_region: 0,
             buffered_seqs: BTreeSet::new(), buffered_bytes: 0, buffer_limit, disk_bytes: 0, sized_only: VecDeque::new(), charge, metadata_limit, written: false,
         }
     }
@@ -96,7 +96,8 @@ impl Index {
         self.next_seq = self.next_seq.max(tombstones.values().map(|seq| seq + 1).max().unwrap_or(0));
         records.sort_by_key(|(_, placed)| std::cmp::Reverse(placed.record.seq));
         for (region, Placed { record, payload_offset }) in records {
-            if tombstones.get(&record.key).is_some_and(|tombstone| *tombstone > record.seq) { continue; }
+            let unversioned = unversioned_key(&record.key);
+            if tombstones.get(unversioned.as_ref().unwrap_or(&record.key)).is_some_and(|tombstone| *tombstone > record.seq) { continue; }
             let (first, end) = (record.first, record.first + record.checksums.len() as u64);
             if !self.objects.contains_key(&record.key) {
                 if !self.fund(Self::object_cost(&record.key)) { continue; }
@@ -221,8 +222,12 @@ impl Index {
     }
 
     /// Drops every extent of `key`, returning the sequence of the tombstone a restart needs where a record of it may be on disk.
-    pub fn invalidate(&mut self, key: &ObjectKey) -> Option<u64> {
-        let indexed = self.remove_object(key);
+    pub fn invalidate(&mut self, key: &ObjectKey, versioned: &ObjectKey) -> Option<u64> {
+        let first = ObjectKey::new(format!("{versioned}/-")).expect("encoded version namespace");
+        let versions: Vec<_> = self.objects.range(first..).map(|(key, _)| key)
+            .take_while(|key| key.is_under(versioned)).cloned().collect();
+        let indexed = self.remove_object(key) || !versions.is_empty();
+        for version in versions { self.remove_object(&version); }
         (indexed || self.written).then(|| { let seq = self.next_seq; self.next_seq += 1; seq })
     }
 

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions};
 use arrow_buffer::Buffer;
-use arrow_ipc::{MetadataVersion, writer::{DictionaryTracker, IpcDataGenerator, IpcWriteOptions, StreamWriter, write_message}};
+use arrow_ipc::{MetadataVersion, writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions, write_message}};
 use arrow_schema::{ArrowError, DataType, Field as ArrowField, Schema as ArrowSchema};
 use bytes::Bytes;
 use futures::future::BoxFuture;
@@ -260,6 +260,7 @@ const COLUMN_KEY: &str = "rtdb.fragment.column";
 const NAME_KEY: &str = "rtdb.fragment.name";
 const LOGICAL_KEY: &str = "rtdb.fragment.logical";
 const IPC_ALIGNMENT: usize = 64;
+const IPC_END: [u8; 8] = [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0];
 
 fn wire_field(position: usize, field: &ArrowField, logical: Option<&LogicalType>) -> Result<Arc<ArrowField>> {
     let mut metadata = field.metadata().clone();
@@ -469,11 +470,16 @@ fn encode_frame(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudg
     let _encoding = memory.reserve(scratch)?;
     let prefix = out.bytes.len();
     out.write_all(&[0; 8]).map_err(fragment_io)?;
-    {
-        let mut writer = StreamWriter::try_new_with_options(&mut *out, &schema, options).map_err(fragment_arrow_error)?;
-        writer.write(&record).map_err(fragment_arrow_error)?;
-        writer.finish().map_err(fragment_arrow_error)?;
+    let mut tracker = DictionaryTracker::new(false);
+    let header = rtdb_format::ipc::encode_schema_message(&schema, &mut tracker, &options)?;
+    write_message(&mut *out, header, &options).map_err(fragment_arrow_error)?;
+    let (dictionaries, page) = IpcDataGenerator::default().encode(
+        &record, &mut tracker, &options, &mut CompressionContext::default(),
+    ).map_err(fragment_arrow_error)?;
+    for message in dictionaries.into_iter().chain([page]) {
+        write_message(&mut *out, message, &options).map_err(fragment_arrow_error)?;
     }
+    out.write_all(&IPC_END).map_err(fragment_io)?;
     let start = prefix + 8;
     let bytes = u64::try_from(out.bytes.len() - start).map_err(|error| invalid("fragment-encode", error))?;
     out.bytes[prefix..start].copy_from_slice(&bytes.to_be_bytes());
@@ -484,25 +490,24 @@ fn try_write_spanned_frame(record: &RecordBatch, options: &IpcWriteOptions, memo
     out: &mut FragmentBytes,
 ) -> Result<bool> {
     let Some(spans) = RecordSpans::exact(record, IPC_ALIGNMENT, memory)? else { return Ok(false); };
-    const EOS: [u8; 8] = [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0];
     let (metadata, body) = spans.framed_metadata().map_err(|error| invalid("fragment-encode", error))?;
     let mut schema = Vec::new();
-    let message = IpcDataGenerator::default().schema_to_bytes_with_dictionary_tracker(
+    let message = rtdb_format::ipc::encode_schema_message(
         record.schema_ref(), &mut DictionaryTracker::new(false), options,
-    );
+    )?;
     write_message(&mut schema, message, options).map_err(fragment_arrow_error)?;
 
     let overflow = || invalid("fragment-encode", "Fragment byte length overflow");
     let length = schema.len().checked_add(metadata.len())
         .and_then(|length| length.checked_add(body))
-        .and_then(|length| length.checked_add(EOS.len())).ok_or_else(overflow)?;
+        .and_then(|length| length.checked_add(IPC_END.len())).ok_or_else(overflow)?;
     let prefix = u64::try_from(length).map_err(|error| invalid("fragment-encode", error))?.to_be_bytes();
     out.reserve_append(length.checked_add(prefix.len()).ok_or_else(overflow)?).map_err(fragment_io)?;
     out.write_all(&prefix).map_err(fragment_io)?;
     out.write_all(&schema).map_err(fragment_io)?;
     out.write_all(&metadata).map_err(fragment_io)?;
     spans.write_body(out).map_err(fragment_io)?;
-    out.write_all(&EOS).map_err(fragment_io)?;
+    out.write_all(&IPC_END).map_err(fragment_io)?;
     Ok(true)
 }
 
@@ -683,6 +688,7 @@ fn decode_fragment_batch(page: OwnedBatch, memory: &Arc<MemoryBudget>) -> Result
 
 #[cfg(test)]
 mod tests {
+    use arrow_ipc::writer::StreamWriter;
     use rtdb_types::Value;
     use super::*;
 
@@ -935,6 +941,49 @@ mod tests {
     }
 
     #[test]
+    fn fragment_frames_round_trip_wide_decimal_metadata_with_or_without_record_spans() {
+        use arrow_array::{builder::StringDictionaryBuilder, cast::AsArray, types::Int8Type};
+        use rtdb_types::DecimalValue;
+
+        let memory = MemoryBudget::new(1 << 20);
+        let value = Value::Decimal(DecimalValue::new((-451i128).to_be_bytes().to_vec(), 300, -130, 128).unwrap());
+        let logical = value.logical_type().maybe();
+        let values = [value, Value::Null];
+        let field = Arc::new(rtdb_columnar::to_field("amount", &logical).unwrap());
+        let array = rtdb_columnar::copy_array(&logical, &values).unwrap();
+
+        for with_dictionary in [false, true] {
+            let mut columns = vec![Column::Arrow { array: Arc::clone(&array), field: Arc::clone(&field), logical: Some(logical.clone()) }];
+            if with_dictionary {
+                let mut builder = StringDictionaryBuilder::<Int8Type>::new();
+                builder.append("first").unwrap();
+                builder.append("second").unwrap();
+                let array: ArrayRef = Arc::new(builder.finish());
+                let field = Arc::new(ArrowField::new("labels", array.data_type().clone(), false));
+                columns.push(Column::Arrow { array, field, logical: None });
+            }
+            let batch = ColumnBatch::settled(columns, 2, memory.reserve(4096).unwrap()).unwrap();
+            let mut bytes = FragmentBytes::new(&memory).unwrap();
+            encode_batch(&batch, &memory, &mut bytes).unwrap();
+
+            let decoded = decode_batches_observed(bytes.into_ipc_buffer(), &memory, |record| {
+                assert_eq!(rtdb_columnar::decimal_field_parameters(record.schema_ref().field(0)).unwrap(),
+                    Some(rtdb_columnar::DecimalParameters { precision: 300, scale: -130, bit_width: 128 }));
+                if with_dictionary {
+                    let dictionary = record.column(1).as_dictionary::<Int8Type>();
+                    let labels = dictionary.values().as_string::<i32>();
+                    assert_eq!(labels.iter().collect::<Vec<_>>(), [Some("first"), Some("second")]);
+                }
+            }).unwrap();
+            let [decoded] = decoded.as_slice() else { panic!("Expected one frame") };
+            assert_eq!(decoded.len, values.len());
+            for (row, value) in values.iter().enumerate() {
+                assert_eq!(&decoded.columns[0].value(row).unwrap(), value);
+            }
+        }
+    }
+
+    #[test]
     fn decoded_fragment_values_keep_the_charged_reply_allocation() {
         use arrow_array::StringArray;
 
@@ -1111,7 +1160,7 @@ mod tests {
     }
 
     #[test]
-    fn fragment_splits_after_a_partial_write_fails_admission() {
+    fn fragment_preserves_completed_frames_after_a_partial_write_fails_admission() {
         let source_memory = MemoryBudget::new(32 << 20);
         let memory = MemoryBudget::new(9 << 20);
         let data = vec![9u8; 1 << 20];
@@ -1128,15 +1177,19 @@ mod tests {
         };
         let batch = ColumnBatch::settled(vec![column, flags], 2, source_memory.reserve(256).unwrap()).unwrap();
         let mut out = FragmentBytes::new(&memory).unwrap();
+        let first = ColumnBatch::settled(vec![Column::Values(vec![Value::I64(42)])], 1,
+            source_memory.reserve(256).unwrap()).unwrap();
+        encode_batch(&first, &memory, &mut out).unwrap();
+        let prefix = out.as_slice().to_vec();
 
-        encode_batch(&batch, &memory, &mut out).unwrap();
+        let error = encode_batch(&batch, &memory, &mut out).unwrap_err();
+        assert!(error.is(rtdb_types::AnomalyKind::ResourceExhausted));
+        assert_eq!(out.as_slice(), prefix);
 
         let frames = decode_batches(out.into_ipc_buffer(), &source_memory).unwrap();
-        assert_eq!(frames.iter().map(|frame| frame.len).collect::<Vec<_>>(), [1, 1]);
-        for frame in frames {
-            assert_eq!(frame.columns[0].value(0).unwrap(), Value::Binary(data.clone()));
-            assert_eq!(frame.columns[1].value(0).unwrap(), Value::Bool(true));
-        }
+        let [first] = frames.as_slice() else { panic!("Expected only the completed frame") };
+        assert_eq!(first.len, 1);
+        assert_eq!(first.columns[0].value(0).unwrap(), Value::I64(42));
     }
 
     /// Rows selected from several run-end sources are copied into one run-end array, so a frame holds no more rows than

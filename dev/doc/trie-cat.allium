@@ -28,6 +28,8 @@ value TrieDetails {
     table: TableRef
     trie_key: TrieKey
     data_file_size: Long
+    data_footer_size: Integer?
+    metadata_file_size: Long?
     trie_metadata: TrieMetadata
     trie_state: TrieState
     garbage_as_of: Instant?
@@ -35,6 +37,11 @@ value TrieDetails {
     -- Empty for a trie no artefact lane has reached.
     artefacts: List<ArtefactRecord>
 }
+
+-- A native file publication records its encoded Arrow footer length with its data-file length.
+-- Both lengths describe the same completed file.
+-- The footer length excludes the IPC trailer.
+-- A native file publication also records the completed metadata file's length.
 
 value ArtefactRecord {
     -- One file derived from a trie's data file, or from its partition group's, such as a search file (fts.allium).

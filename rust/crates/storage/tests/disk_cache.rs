@@ -16,13 +16,17 @@ struct ObservedStore {
     ranged: bool,
     fail: AtomicBool,
     hold_first: bool,
+    hold_all: bool,
     entered: Semaphore,
     release: Semaphore,
+    version: std::sync::Mutex<Option<rtdb_types::PhysicalObjectVersion>>,
 }
 impl ObservedStore {
     fn new(hold_first: bool) -> Self {
         Self { inner: MemoryStore::default(), heads: AtomicUsize::new(0), fresh_heads: AtomicUsize::new(0), tails: AtomicUsize::new(0), reads: AtomicUsize::new(0),
-            ranges: Default::default(), ranged: true, fail: AtomicBool::new(false), hold_first, entered: Semaphore::new(0), release: Semaphore::new(0) }
+            ranges: Default::default(), ranged: true, fail: AtomicBool::new(false), hold_first, hold_all: false,
+            entered: Semaphore::new(0), release: Semaphore::new(0),
+            version: Default::default() }
     }
     fn whole_objects_only() -> Self { Self { ranged: false, ..Self::new(false) } }
     fn requested(&self) -> Vec<Range<u64>> { self.ranges.lock().unwrap().clone() }
@@ -49,12 +53,18 @@ impl ObjectStore for ObservedStore {
     async fn get(&self, key: &ObjectKey) -> Result<Bytes> { self.get_range(key, 0..self.head(key).await?.size).await }
     async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
         self.ranges.lock().unwrap().push(range.clone());
-        if self.reads.fetch_add(1, Ordering::SeqCst) == 0 && self.hold_first {
+        let read = self.reads.fetch_add(1, Ordering::SeqCst);
+        if self.hold_all || (read == 0 && self.hold_first) {
             self.entered.add_permits(1);
             self.release.acquire().await.unwrap().forget();
         }
         if self.fail.swap(false, Ordering::SeqCst) { return Err(Error::Task("injected download failure".into())); }
         self.inner.get_range(key, range).await
+    }
+    async fn observe_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<rtdb_storage::ObjectObservation<Bytes>> {
+        let value = self.get_range(key, range).await?;
+        let version = self.version.lock().unwrap().clone();
+        Ok(rtdb_storage::ObjectObservation { value, version })
     }
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> { self.inner.put(key, bytes).await }
     async fn put_file(&self, key: &ObjectKey, path: &Path) -> Result<()> {
@@ -327,6 +337,116 @@ async fn concurrent_reads_of_one_window_share_one_fetch() {
     let (first, second) = tokio::join!(first, second);
     assert_eq!((first, second), (bytes[10..20].to_vec(), bytes[500..600].to_vec()));
     assert_eq!(remote.requested(), [0..1024]);
+}
+
+#[tokio::test]
+async fn published_length_reads_only_needed_blocks_and_joins_adjacent_extents() {
+    let directory = tempfile::tempdir().unwrap();
+    let cache = open(directory.path(), 8 << 20, &MemoryBudget::new(8 << 20));
+    let (_, key) = fixture();
+    let bytes: Vec<u8> = (0..8192).map(|offset| (offset % 251) as u8).collect();
+    let remote = observed(&[(&key, &bytes)]).await;
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+
+    let point = store.get_reserved_scan_range_with_length(&key, bytes.len() as u64, 10..20, ReadReservation::new(10, ())).await.unwrap();
+    let scan = store.get_reserved_scan_range_with_length(&key, bytes.len() as u64, 1024..4096, ReadReservation::new(3072, ())).await.unwrap();
+    assert_eq!(point.as_slice(), &bytes[10..20]);
+    assert_eq!(scan.as_slice(), &bytes[1024..4096]);
+    assert_eq!(remote.requested(), [0..256, 1024..4096]);
+    assert_eq!(remote.requests(), 2);
+}
+
+#[tokio::test]
+async fn a_published_fetch_survives_cancellation_of_its_first_reader() {
+    let directory = tempfile::tempdir().unwrap();
+    let cache = open(directory.path(), 8 << 20, &MemoryBudget::new(8 << 20));
+    let (bytes, key) = fixture();
+    let remote = Arc::new(ObservedStore::new(true));
+    remote.put(&key, bytes.clone().into()).await.unwrap();
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    let mut first = Box::pin(store.get_reserved_scan_range_with_length(&key, 4000, 10..20, ReadReservation::new(10, ())));
+    assert_pending(first.as_mut()).await;
+    remote.entered.acquire().await.unwrap().forget();
+    let mut waiting = Box::pin(store.get_reserved_scan_range_with_length(&key, 4000, 20..30, ReadReservation::new(10, ())));
+    assert_pending(waiting.as_mut()).await;
+    drop(first);
+    remote.release.add_permits(1);
+    assert_eq!(waiting.await.unwrap().as_slice(), &bytes[20..30]);
+    assert_eq!(remote.requested(), [0..256]);
+}
+
+#[tokio::test]
+async fn published_reads_share_one_provider_request_limit() {
+    let directory = tempfile::tempdir().unwrap();
+    let cache = open(directory.path(), 8 << 20, &MemoryBudget::new(8 << 20));
+    let (_, key) = fixture();
+    let bytes: Vec<u8> = (0..8192).map(|offset| (offset % 251) as u8).collect();
+    let remote = Arc::new(ObservedStore { hold_all: true, ..ObservedStore::new(false) });
+    remote.put(&key, Bytes::copy_from_slice(&bytes)).await.unwrap();
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    let reads: Vec<_> = (0..32).map(|block| {
+        let key = key.clone();
+        let store = store.clone();
+        let start = block * 256;
+        tokio::spawn(async move {
+            store.get_reserved_scan_range_with_length(&key, 8192, start..start + 1, ReadReservation::new(1, ())).await.unwrap()
+        })
+    }).collect();
+
+    let arrived = tokio::time::timeout(std::time::Duration::from_secs(5), remote.entered.acquire_many(16)).await.unwrap().unwrap();
+    arrived.forget();
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(50), remote.entered.acquire()).await.is_err());
+    remote.release.add_permits(32);
+    for (block, read) in reads.into_iter().enumerate() {
+        assert_eq!(read.await.unwrap().as_slice(), &bytes[block * 256..block * 256 + 1]);
+    }
+    assert_eq!(remote.requests(), 32);
+}
+
+#[tokio::test]
+async fn versioned_ranges_survive_restart_and_invalidation_excludes_all_versions() {
+    let directory = tempfile::tempdir().unwrap();
+    let memory = MemoryBudget::new(8 << 20);
+    let (bytes, key) = fixture();
+    let remote = observed(&[(&key, &bytes)]).await;
+    let first = rtdb_types::PhysicalObjectVersion {
+        namespace: rtdb_types::S3ObjectNamespace { bucket: "test".into(), endpoint: None, region: None },
+        key: key.to_string(), version: "first".into(),
+    };
+    let second = rtdb_types::PhysicalObjectVersion { version: "second".into(), ..first.clone() };
+    let read = |store: Arc<dyn ObjectStore>, version: rtdb_types::PhysicalObjectVersion| {
+        let key = key.clone();
+        async move {
+            store.get_reserved_versioned_scan_range(&key, &version, 4000, 10..20, ReadReservation::new(10, ())).await
+        }
+    };
+
+    {
+        let cache = open(directory.path(), 8 << 20, &memory);
+        let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+        *remote.version.lock().unwrap() = Some(first.clone());
+        assert_eq!(read(store.clone(), first.clone()).await.unwrap().as_slice(), &bytes[10..20]);
+        assert!(matches!(read(store.clone(), second.clone()).await, Err(Error::Remote { .. })));
+        *remote.version.lock().unwrap() = Some(second.clone());
+        assert_eq!(read(store, second.clone()).await.unwrap().as_slice(), &bytes[10..20]);
+        cache.close_and_wait().await;
+    }
+    {
+        let cache = open(directory.path(), 8 << 20, &memory);
+        let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+        let requests = remote.requests();
+        assert_eq!(read(store.clone(), first.clone()).await.unwrap().as_slice(), &bytes[10..20]);
+        assert_eq!(read(store.clone(), second.clone()).await.unwrap().as_slice(), &bytes[10..20]);
+        assert_eq!(remote.requests(), requests);
+        store.forget(&key).await.unwrap();
+        cache.close_and_wait().await;
+    }
+    let cache = open(directory.path(), 8 << 20, &memory);
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    let requests = remote.requests();
+    assert!(matches!(read(store.clone(), first).await, Err(Error::Remote { .. })));
+    assert_eq!(read(store, second).await.unwrap().as_slice(), &bytes[10..20]);
+    assert_eq!(remote.requests(), requests + 2);
 }
 
 #[tokio::test]

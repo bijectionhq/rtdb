@@ -14,11 +14,13 @@ mod writer;
 
 use std::{collections::BTreeMap, fs::{self, File, OpenOptions}, ops::Range, path::{Path, PathBuf}, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
 use fs2::FileExt;
+use futures::{StreamExt, TryStreamExt, stream};
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, SemaphorePermit, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::{Error, IoRegion, ObjectKey, ObjectStore, ReadReservation, Result, RetainedBytes};
@@ -40,6 +42,29 @@ const INDEX_SHARE: usize = 16;
 const BUFFER_SHARE: usize = 8;
 /// Rounds of waiting for extents other reads are fetching before a read goes to the provider without the cache.
 const WAIT_ROUNDS: usize = 4;
+const FETCH_AHEAD: usize = 4;
+const MAX_CONCURRENT_FETCHES: usize = 16;
+const MAX_FETCH_BYTES: usize = 4 << 20;
+const VERSIONED_KEYS: &str = "~rtdb-versioned";
+
+fn versioned_prefix(key: &ObjectKey) -> ObjectKey {
+    let scope = URL_SAFE_NO_PAD.encode(key.as_str());
+    ObjectKey::new(format!("{VERSIONED_KEYS}/{scope}")).expect("encoded version namespace")
+}
+
+pub(crate) fn versioned_key(key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion) -> Result<ObjectKey> {
+    let encoded = serde_json::to_vec(version).map_err(|error| Error::Task(error.to_string()))?;
+    let identity = URL_SAFE_NO_PAD.encode(ring::digest::digest(&ring::digest::SHA256, &encoded));
+    ObjectKey::new(format!("{}/{identity}", versioned_prefix(key)))
+}
+
+fn unversioned_key(key: &ObjectKey) -> Option<ObjectKey> {
+    let (domain, encoded) = key.as_str().split_once('/')?;
+    if domain != VERSIONED_KEYS { return None; }
+    let (encoded, _) = encoded.split_once('/')?;
+    let bytes = URL_SAFE_NO_PAD.decode(encoded).ok()?;
+    ObjectKey::new(String::from_utf8(bytes).ok()?).ok()
+}
 
 /// The sizes the cache reads, checks and fetches in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,17 +136,18 @@ pub struct DiskCache {
     keeping: Option<Keeping>,
     operations: Arc<IoRegion>,
     cancellation: CancellationToken,
+    fetch_slots: Semaphore,
     traffic: Traffic,
     _lock: File,
 }
 
 /// The extents a read claimed, released if it stops before completing them so that the reads waiting on it fetch them instead.
 /// Readers wait on `signal` for the claims; each claim carries a receiver that has seen every signal before it was made.
-struct Claims<'a> { index: &'a Mutex<Index>, key: &'a ObjectKey, signal: watch::Sender<()>, mine: watch::Receiver<()>, claimed: Vec<u64> }
-impl<'a> Claims<'a> {
-    fn new(index: &'a Mutex<Index>, key: &'a ObjectKey) -> Self {
+struct Claims { shared: Arc<Shared>, key: ObjectKey, signal: watch::Sender<()>, mine: watch::Receiver<()>, claimed: Vec<u64> }
+impl Claims {
+    fn new(shared: &Arc<Shared>, key: &ObjectKey) -> Self {
         let (signal, mine) = watch::channel(());
-        Self { index, key, signal, mine, claimed: Vec::new() }
+        Self { shared: Arc::clone(shared), key: key.clone(), signal, mine, claimed: Vec::new() }
     }
     /// Wakes the reads waiting on the claims completed so far.
     fn completed(&mut self) {
@@ -129,8 +155,8 @@ impl<'a> Claims<'a> {
         self.mine.mark_unchanged();
     }
 }
-impl Drop for Claims<'_> {
-    fn drop(&mut self) { if !self.claimed.is_empty() { self.index.lock().abandon(self.key, &self.claimed, &self.mine); } }
+impl Drop for Claims {
+    fn drop(&mut self) { if !self.claimed.is_empty() { self.shared.index.lock().abandon(&self.key, &self.claimed, &self.mine); } }
 }
 
 /// An extent a read has in hand, beginning at block `first`.
@@ -163,7 +189,8 @@ impl DiskCache {
                 None
             }
         };
-        Ok(Arc::new(Self { maximum_bytes, memory, keeping, operations: IoRegion::new(), cancellation: CancellationToken::new(), traffic: Traffic::default(), _lock: lock }))
+        Ok(Arc::new(Self { maximum_bytes, memory, keeping, operations: IoRegion::new(), cancellation: CancellationToken::new(),
+            fetch_slots: Semaphore::new(MAX_CONCURRENT_FETCHES), traffic: Traffic::default(), _lock: lock }))
     }
 
     fn reopen(root: &Path, regions: PathBuf, geometry: Geometry, region_bytes: u64, maximum_bytes: u64, memory: &Arc<MemoryBudget>) -> Result<Keeping> {
@@ -217,7 +244,7 @@ impl DiskCache {
     /// Drops the kept extents of `key`, so that its next read goes to the provider, and records a tombstone where a restart could otherwise recover them.
     pub fn invalidate(&self, key: &ObjectKey) -> Result<()> {
         let Some(keeping) = &self.keeping else { return Ok(()) };
-        let tombstone = keeping.shared.index.lock().invalidate(key);
+        let tombstone = keeping.shared.index.lock().invalidate(key, &versioned_prefix(key));
         match tombstone {
             Some(seq) => keeping.shared.tombstones.lock().append(key, seq),
             None => Ok(()),
@@ -231,6 +258,9 @@ impl DiskCache {
     /// Gates this store's requests with `io`, including reads served from the cache.
     /// Its owner closes and joins that region after consumers finish; other scopes remain usable.
     pub fn scope_in(self: &Arc<Self>, namespace: ObjectKey, remote: Arc<dyn ObjectStore>, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
+        if namespace.as_str().split('/').next() == Some(VERSIONED_KEYS) {
+            return Err(Error::InvalidKey(namespace.to_string()));
+        }
         if !remote.permits_shared_read_cache() {
             return Err(Error::Closed("The object owner requires a fresh read for each use".into()));
         }
@@ -244,6 +274,7 @@ impl DiskCache {
     async fn size(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, key: &ObjectKey) -> Result<u64> {
         let Some(keeping) = &self.keeping else { return Ok(self.cancelled(remote.head(remote_key)).await?.size) };
         if let Some(size) = keeping.shared.index.lock().known_size(key) { return Ok(size); }
+        let _slot = self.fetch_slot().await?;
         if !remote.supports_scan_ranges(remote_key) {
             let size = self.cancelled(remote.head(remote_key)).await?.size;
             keeping.shared.index.lock().note_size(key, size);
@@ -261,7 +292,7 @@ impl DiskCache {
         let tail = ReadReservation::new(tail.len(), reservation).finish(tail)?;
         let count = geometry.blocks_of(size);
         let kept = tail_start.div_ceil(geometry.block_bytes)..count;
-        let mut claims = Claims::new(&keeping.shared.index, key);
+        let mut claims = Claims::new(&keeping.shared, key);
         let pieces = keeping.shared.index.lock().plan(key, size, kept.clone(), kept, &claims.mine, &mut claims.claimed);
         for piece in pieces {
             let Piece::Fetch(blocks) = piece else { continue };
@@ -275,6 +306,11 @@ impl DiskCache {
         self.cancellation.run_until_cancelled(work).await.ok_or_else(cache_closed)?
     }
 
+    async fn fetch_slot(&self) -> Result<SemaphorePermit<'_>> {
+        self.cancellation.run_until_cancelled(self.fetch_slots.acquire()).await
+            .ok_or_else(cache_closed)?.map_err(|_| cache_closed())
+    }
+
     /// Hands a fetched extent to the writer where the index kept it.
     fn keep(&self, keeping: &Keeping, key: &ObjectKey, first: u64, bytes: RetainedBytes, mine: &watch::Receiver<()>) {
         let length = bytes.len() as u64;
@@ -286,21 +322,28 @@ impl DiskCache {
     }
 
     /// Reads `range` of an object of `size` bytes through the blocks that hold it.
-    /// Kept extents are read from memory or disk; the missing runs of the windows around the range are fetched, one request each,
-    /// or the whole object at once from a provider without ranged reads.
+    /// A fetch can supply several missing runs or read a whole object from a provider without ranged reads.
     /// An extent another read is fetching is waited for; where blocks cannot be funded, read or reached, the range is read from the provider without the cache.
-    async fn read(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, key: &ObjectKey, size: u64, range: Range<u64>,
-        reservation: ReadReservation, admission: crate::io_region::IoAdmission) -> Result<RetainedBytes> {
+    async fn read(self: &Arc<Self>, remote: &Arc<dyn ObjectStore>, remote_key: &ObjectKey, key: &ObjectKey, size: u64, range: Range<u64>,
+        reservation: ReadReservation, admission: crate::io_region::IoAdmission, known_length: bool,
+        version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<RetainedBytes> {
         reservation.check_range(&range)?;
         if range.end > size { return Err(Error::InvalidRange { key: remote_key.to_string(), start: range.start, end: range.end, length: size }); }
         if range.is_empty() { return reservation.finish(Bytes::new()); }
-        let Some(keeping) = &self.keeping else { return self.read_through(remote, remote_key, range, reservation).await };
+        let Some(keeping) = &self.keeping else { return self.read_through(remote.as_ref(), remote_key, size, range, reservation, version).await };
         let geometry = keeping.shared.geometry;
         let ranged = remote.supports_scan_ranges(remote_key);
         let wanted = geometry.covering(&range);
         let count = geometry.blocks_of(size);
-        let span = if ranged { geometry.windows(&wanted, count) } else { 0..count };
-        let mut claims = Claims::new(&keeping.shared.index, key);
+        let span = match (ranged, known_length) {
+            (true, true) => wanted.clone(),
+            (true, false) => geometry.windows(&wanted, count),
+            (false, _) => 0..count,
+        };
+        if known_length && keeping.shared.index.lock().known_size(key).is_some_and(|current| current != size) {
+            return Err(Error::Remote { key: remote_key.to_string(), message: "cached object differs from the published length".into() });
+        }
+        let mut claims = Claims::new(&keeping.shared, key);
         // Runs this read fetched, by their blocks: a later round reuses one only where it plans exactly the same run.
         let mut fetched: BTreeMap<(u64, u64), RetainedBytes> = BTreeMap::new();
         let mut hands = None;
@@ -320,24 +363,37 @@ impl DiskCache {
                 }
             }
             if !fetch.is_empty() {
-                let bytes = match self.fetch(remote, remote_key, size, ranged, &geometry, &fetch).await {
-                    Ok(bytes) => bytes,
-                    Err(Error::MemoryLimit { .. }) => { drop(claims); return self.read_through(remote, remote_key, range, reservation).await; }
+                let result = if known_length {
+                    let cache = Arc::clone(self);
+                    let provider = Arc::clone(remote);
+                    let provider_key = remote_key.clone();
+                    let version = version.cloned();
+                    IoRegion::run_async_admitted(admission.clone(), async move {
+                        let bytes = cache.fetch_claimed(provider.as_ref(), &provider_key, size, ranged, &geometry, &fetch, true,
+                            version.as_ref(), &mut claims).await?;
+                        Ok((fetch, claims, bytes))
+                    }).await
+                } else {
+                    self.fetch_claimed(remote.as_ref(), remote_key, size, ranged, &geometry, &fetch, false, version, &mut claims).await
+                        .map(|bytes| (fetch, claims, bytes))
+                };
+                let (pieces, owner, bytes) = match result {
+                    Ok(result) => result,
+                    Err(Error::MemoryLimit { .. }) => return self.read_through(remote.as_ref(), remote_key, size, range, reservation, version).await,
                     Err(error) => return Err(error),
                 };
-                for (blocks, bytes) in fetch.into_iter().zip(bytes) {
-                    self.keep(keeping, key, blocks.start, bytes.share(), &claims.mine);
+                claims = owner;
+                for (blocks, bytes) in pieces.into_iter().zip(bytes) {
                     round.insert(blocks.start, Hand::Memory(bytes.share()));
                     fetched.insert((blocks.start, blocks.end), bytes);
                 }
-                claims.completed();
             }
             if waits.is_empty() { hands = Some(round); break; }
             for mut other in waits { self.cancellation.run_until_cancelled(other.changed()).await.ok_or_else(cache_closed)?.ok(); }
         }
         drop(claims);
         let Some(hands) = hands.filter(|hands| covers(hands, &wanted, &geometry)) else {
-            return self.read_through(remote, remote_key, range, reservation).await;
+            return self.read_through(remote.as_ref(), remote_key, size, range, reservation, version).await;
         };
         let (shared, key_owned, span) = (Arc::clone(&keeping.shared), key.clone(), range.clone());
         let assembled = IoRegion::run_admitted(admission, move || {
@@ -399,35 +455,69 @@ impl DiskCache {
         }).await?;
         match assembled {
             Ok(bytes) => Ok(bytes),
-            Err(reservation) => self.read_through(remote, remote_key, range, reservation).await,
+            Err(reservation) => self.read_through(remote.as_ref(), remote_key, size, range, reservation, version).await,
         }
     }
 
-    /// Fetches the runs of `fetch`, in the cache's memory: one request each, or one for the whole object from a provider without ranged reads.
-    async fn fetch(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, size: u64, ranged: bool, geometry: &Geometry, fetch: &[Range<u64>]) -> Result<Vec<RetainedBytes>> {
+    async fn fetch_claimed(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, size: u64, ranged: bool, geometry: &Geometry,
+        fetch: &[Range<u64>], known_length: bool, version: Option<&rtdb_types::PhysicalObjectVersion>, claims: &mut Claims,
+    ) -> Result<Vec<RetainedBytes>> {
+        let bytes = self.fetch(remote, remote_key, size, ranged, geometry, fetch, known_length, version).await?;
+        let keeping = self.keeping.as_ref().expect("the read owns cache claims");
+        for (blocks, bytes) in fetch.iter().zip(&bytes) {
+            self.keep(keeping, &claims.key, blocks.start, bytes.share(), &claims.mine);
+        }
+        claims.completed();
+        Ok(bytes)
+    }
+
+    /// Fetches missing runs in the cache's memory and returns one allocation slice per run.
+    async fn fetch(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, size: u64, ranged: bool, geometry: &Geometry, fetch: &[Range<u64>],
+        known_length: bool, version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<Vec<RetainedBytes>> {
         if !ranged {
             let length = usize::try_from(size).map_err(|error| Error::Task(error.to_string()))?;
             let reservation = crate::cache::reserve_read(length, remote.whole_object_allocation(remote_key, length)?, |bytes| self.reserve(bytes))?;
-            let object = self.cancelled(remote.get_reserved_object(remote_key, reservation)).await?;
+            let _slot = self.fetch_slot().await?;
+            let object = match version {
+                Some(version) => self.cancelled(remote.get_reserved_versioned_scan_range(remote_key, version, size, 0..size, reservation)).await?,
+                None => self.cancelled(remote.get_reserved_object(remote_key, reservation)).await?,
+            };
             self.fetched(size);
             return Ok(fetch.iter().map(|blocks| { let bytes = geometry.bytes(blocks.clone(), size); object.slice(bytes.start as usize..bytes.end as usize) }).collect());
         }
-        let mut runs = Vec::with_capacity(fetch.len());
-        for blocks in fetch {
-            let bytes = geometry.bytes(blocks.clone(), size);
-            let length = (bytes.end - bytes.start) as usize;
+        let request_limit = if known_length { (self.memory.limit_bytes() / 8).min(MAX_FETCH_BYTES) as u64 } else { 0 };
+        let gap_limit = if known_length { geometry.block_bytes } else { 0 };
+        let requests = fetch_requests(fetch, geometry, size, request_limit, gap_limit);
+        let concurrency = if known_length { FETCH_AHEAD } else { 1 };
+        let responses: Vec<_> = stream::iter(requests).map(|(pieces, range)| async move {
+            let length = (range.end - range.start) as usize;
             let reservation = crate::cache::reserve_read(length, remote.scan_range_allocation(remote_key, length)?, |bytes| self.reserve(bytes))?;
-            runs.push(self.cancelled(remote.get_reserved_scan_range(remote_key, bytes, reservation)).await?);
+            let response = self.fetch_range(remote, remote_key, size, range.clone(), reservation, version).await?;
             self.fetched(length as u64);
-        }
-        Ok(runs)
+            Ok::<_, Error>((pieces, range.start, response))
+        }).buffered(concurrency).try_collect().await?;
+        Ok(responses.into_iter().flat_map(|(pieces, start, response)| fetch[pieces].iter().map(move |blocks| {
+            let range = geometry.bytes(blocks.clone(), size);
+            response.slice((range.start - start) as usize..(range.end - start) as usize)
+        })).collect())
     }
 
-    async fn read_through(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
+    async fn fetch_range(&self, remote: &dyn ObjectStore, key: &ObjectKey, size: u64, range: Range<u64>, reservation: ReadReservation,
+        version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<RetainedBytes> {
+        let _slot = self.fetch_slot().await?;
+        match version {
+            Some(version) => self.cancelled(remote.get_reserved_versioned_scan_range(key, version, size, range, reservation)).await,
+            None => self.cancelled(remote.get_reserved_scan_range(key, range, reservation)).await,
+        }
+    }
+
+    async fn read_through(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, size: u64, range: Range<u64>, reservation: ReadReservation,
+        version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<RetainedBytes> {
         let length = reservation.length() as u64;
-        let bytes = if remote.supports_scan_ranges(remote_key) {
-            self.cancelled(remote.get_reserved_scan_range(remote_key, range, reservation)).await?
+        let bytes = if version.is_some() || remote.supports_scan_ranges(remote_key) {
+            self.fetch_range(remote, remote_key, size, range, reservation, version).await?
         } else {
+            let _slot = self.fetch_slot().await?;
             self.cancelled(remote.get_reserved_range(remote_key, range, reservation)).await?
         };
         self.fetched(length);
@@ -441,7 +531,7 @@ impl DiskCache {
         let size = fs::metadata(source).map_err(|error| Error::io(source, error))?.len();
         let geometry = keeping.shared.geometry;
         let count = geometry.blocks_of(size);
-        let mut claims = Claims::new(&keeping.shared.index, key);
+        let mut claims = Claims::new(&keeping.shared, key);
         let pieces = keeping.shared.index.lock().plan(key, size, 0..count, 0..count, &claims.mine, &mut claims.claimed);
         let source = source.to_owned();
         for piece in pieces {
@@ -469,6 +559,29 @@ fn sync(directory: &Path) -> Result<()> {
 }
 
 /// Whether `hands`, keyed by their first block, hold every block of `wanted`.
+fn fetch_requests(
+    missing: &[Range<u64>], geometry: &Geometry, size: u64, request_limit: u64, gap_limit: u64,
+) -> Vec<(Range<usize>, Range<u64>)> {
+    let mut requests: Vec<(Range<usize>, Range<u64>)> = Vec::new();
+    let mut gap_bytes = 0;
+    for (piece, blocks) in missing.iter().enumerate() {
+        let range = geometry.bytes(blocks.clone(), size);
+        if let Some((pieces, previous)) = requests.last_mut()
+            && let Some(gap) = range.start.checked_sub(previous.end)
+            && gap <= gap_limit - gap_bytes
+            && range.end - previous.start <= request_limit
+        {
+            pieces.end = piece + 1;
+            previous.end = range.end;
+            gap_bytes += gap;
+        } else {
+            requests.push((piece..piece + 1, range));
+            gap_bytes = 0;
+        }
+    }
+    requests
+}
+
 fn covers(hands: &BTreeMap<u64, Hand>, wanted: &Range<u64>, geometry: &Geometry) -> bool {
     let mut next = wanted.start;
     for (first, hand) in hands {

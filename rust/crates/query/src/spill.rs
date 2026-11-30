@@ -875,6 +875,38 @@ fn spill_replays_mixed_struct_fields_as_arrow_positions() {
 }
 
 #[test]
+fn mixed_spill_replays_wide_decimal_parameters_inside_a_selected_record() {
+    use crate::columnar::pack_evaluated_column;
+    use rtdb_plan::{Binder, Schema};
+    use rtdb_types::{DecimalValue, StructFields, Value};
+
+    let memory = MemoryBudget::new(8 << 20);
+    let spill = Arc::new(SpillRegion::new(1 << 20).unwrap());
+    let amount = Value::Decimal(DecimalValue::new(72i64.to_be_bytes().to_vec(), 300, 130, 64).unwrap());
+    let values = [
+        Value::Struct(StructFields::from([("amount".into(), amount)])),
+        Value::Struct(StructFields::from([("label".into(), Value::Utf8("text".into()))])),
+    ];
+    let ty = values[0].logical_type().join(&values[1].logical_type());
+    let schema = Schema::new(vec![Binder::default().field("doc", None, ty).unwrap()]).unwrap();
+    let (column, charge) = pack_evaluated_column(&values, &memory).unwrap();
+    let mut batch = ColumnBatch::settled(vec![], values.len(), memory.reserve(256).unwrap()).unwrap();
+    batch.append_column(column, charge, &memory).unwrap();
+
+    let mut writer = spill.create().unwrap();
+    writer.write_columns(&batch, &schema, &memory).unwrap();
+    let mut reader = writer.finish().unwrap().test_reader(&memory).unwrap();
+    assert_eq!(reader.read_frame(1).unwrap().unwrap().0, [2]);
+    reader.rewind().unwrap();
+    let replayed = reader.read_columns(1).unwrap().unwrap();
+    assert_eq!(replayed.len, values.len());
+    for (row, expected) in values.iter().enumerate() {
+        assert_eq!(&replayed.columns[0].value(row).unwrap(), expected);
+    }
+    assert!(reader.read_columns(1).unwrap().is_none());
+}
+
+#[test]
 fn mixed_spill_assembly_keeps_whole_fragments_and_distinguishes_missing_cells() {
     use arrow_array::{ArrayRef, Int64Array, NullArray, StructArray};
     use arrow_schema::{DataType, Field, Schema};

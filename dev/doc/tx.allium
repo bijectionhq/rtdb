@@ -34,6 +34,7 @@
 -- Other parameter layouts and plans that decline direct binding use the scalar binding path.
 -- Embedded Clojure SQL plans bind compatible positional arguments as one C Data row with their native widths and nulls.
 -- Flight SQL uploads retain the message body as backing storage for compatible record and dictionary buffers.
+-- Flight SQL uploads recover unknown Arrow null counts from the admitted validity buffers, including in dictionary values.
 -- Flight SQL admits command decoding from the descriptor and releases its grant as the decoded fields are consumed.
 -- Scalar evaluation reads a bound parameter from its Arrow column when the expression reaches it.
 -- A prepared Flight SQL query binds the first row of a multi-row parameter batch for the streaming cursor.
@@ -64,6 +65,7 @@
 -- Logical relation cursors expose the root operator's pages as separate batches.
 -- Native SQL, XTQL, and logical relation execution opens Arrow batches for the root operator.
 -- Semantic pages remain Arrow batches through downstream operators and transport batching.
+-- Native Arrow IPC streams built directly from component buffers carry the field's signed decimal precision and scale.
 -- Flight SQL result batches retain the Arrow buffers of columns that already match the declared field, even when other columns require conformance.
 -- Result relayout can expand canonical run-end children while retaining compatible sibling buffers under their source admission.
 -- A mixed result union can gather compatible selected record and list legs in Arrow alongside cells that require evaluation.

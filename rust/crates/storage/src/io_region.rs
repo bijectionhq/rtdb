@@ -49,6 +49,7 @@ pub struct IoRegion {
     #[cfg(feature = "remote")]
     publication_journal: Option<Arc<dyn crate::remote::PublicationJournal>>,
 }
+#[derive(Clone)]
 pub(crate) struct IoAdmission {
     lifetimes: Vec<Arc<dyn Send + Sync>>,
     tokens: Vec<TaskTrackerToken>,
@@ -266,13 +267,11 @@ impl IoRegion {
     pub(crate) async fn run_async<T: Send + 'static>(&self, work: impl std::future::Future<Output = Result<T>> + Send + 'static) -> Result<T> {
         Self::run_async_admitted(self.admit()?, work).await
     }
-    #[cfg(any(feature = "remote", test))]
     pub(crate) async fn run_async_admitted<T: Send + 'static>(operation: IoAdmission, work: impl std::future::Future<Output = Result<T>> + Send + 'static) -> Result<T> {
         let lease = operation.lease.clone();
         let result = Self::run_async_admitted_unclassified(operation, work).await;
         match lease { Some(lease) => lease.classify(result), None => result }
     }
-    #[cfg(any(feature = "remote", test))]
     async fn run_async_admitted_unclassified<T: Send + 'static>(operation: IoAdmission, work: impl std::future::Future<Output = Result<T>> + Send + 'static) -> Result<T> {
         let (sender, receiver) = tokio::sync::oneshot::channel();
         let work = Self::inherit_reading(work);

@@ -15,7 +15,7 @@ use arrow_schema::{DataType, SchemaRef};
 use bytes::Bytes;
 use rtdb_types::CivilDate;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch, from_field};
-use rtdb_format::{data::{EncodedEvent, EventBatch, PageEvent, compacted_event_schema, copy_compaction_batch}, ipc::{ArrowFile, ArrowFileWriter, inspect_file_reserved}, keys::TrieKey,
+use rtdb_format::{data::{EncodedEvent, EventBatch, PageEvent, compacted_event_schema, copy_compaction_batch}, ipc::{ArrowFile, ArrowFileWriter, inspect_file_reserved, read_file_footer_size}, keys::TrieKey,
     log::proto::{TriesAdded, TrieDetails, TrieFileVersions}, metadata::MetadataFile};
 use rtdb_index::{PartitionValue, TrieState};
 use rtdb_storage::{HeldView, IoRegion, LocalFile, ObjectKey, ObjectStore, ReadReservation, RetainedBytes};
@@ -789,6 +789,8 @@ impl SegmentCompactor {
             let data_path = directory.path().join(format!("output-{index}.arrow"));
             let meta_path = directory.path().join(format!("output-{index}.meta.arrow"));
             let (size, metadata) = output.normalize(&self.config, &self.memory, &data_path, &meta_path, cancellation)?;
+            let footer_size = read_file_footer_size(&File::open(&data_path).map_err(crate::invalid)?)?;
+            let metadata_file_size = std::fs::metadata(&meta_path).map_err(crate::invalid)?.len();
             drop(output);
             check_disk(directory.path(), self.config.temporary_byte_limit, 0)?;
             if cancellation.is_cancelled() { return Err(crate::closed()); }
@@ -803,7 +805,8 @@ impl SegmentCompactor {
             let published_files = if data.is_some() || meta.is_some() {
                 Some(TrieFileVersions { data: data.map(Into::into), metadata: meta.map(Into::into) })
             } else { None };
-            tries.push(TrieDetails { table_name: Some(entry.table.schema_and_table()), trie_key: Some(key.to_string()), data_file_size: Some(i64::try_from(size).map_err(crate::invalid)?), trie_metadata: Some(metadata), artefacts, published_files, ..Default::default() });
+            tries.push(TrieDetails { table_name: Some(entry.table.schema_and_table()), trie_key: Some(key.to_string()), data_file_size: Some(i64::try_from(size).map_err(crate::invalid)?), trie_metadata: Some(metadata), artefacts, published_files,
+                data_footer_size: Some(footer_size), metadata_file_size: Some(metadata_file_size), ..Default::default() });
         }
         Ok(TriesAdded { storage_version: Some(self.version.0), storage_epoch: Some(self.epoch.0), tries, ..Default::default() })
     }

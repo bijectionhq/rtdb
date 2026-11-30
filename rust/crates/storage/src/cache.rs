@@ -439,25 +439,52 @@ impl BufferPool {
     }
 
     pub async fn scan_range(&self, key: &ObjectKey, range: Range<u64>, fallback: &Arc<MemoryBudget>) -> Result<CacheLease> {
-        self.fetch_scan_range(key, range, |length| self.reserve(length).or_else(|_| reserve_from(fallback, length))).await
+        self.fetch_scan_range(key, None, None, range, |length| self.reserve(length).or_else(|_| reserve_from(fallback, length))).await
+    }
+
+    pub async fn scan_range_with_length(
+        &self, key: &ObjectKey, object_length: u64, range: Range<u64>, fallback: &Arc<MemoryBudget>,
+    ) -> Result<CacheLease> {
+        self.fetch_scan_range(key, Some(object_length), None, range, |length| self.reserve(length).or_else(|_| reserve_from(fallback, length))).await
+    }
+
+    pub fn versioned_view_key(&self, key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion) -> Result<ObjectKey> {
+        crate::disk_cache::versioned_key(key, version)
+    }
+
+    pub async fn scan_versioned_range(
+        &self, key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion, object_length: u64,
+        range: Range<u64>, fallback: &Arc<MemoryBudget>,
+    ) -> Result<CacheLease> {
+        self.fetch_scan_range(key, Some(object_length), Some(version), range,
+            |length| self.reserve(length).or_else(|_| reserve_from(fallback, length))).await
     }
 
     /// Fetches a range without populating the disk cache with the whole object and charges the shared pool.
     pub async fn get_scan_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<CacheLease> {
-        self.fetch_scan_range(key, range, |length| self.reserve(length)).await
+        self.fetch_scan_range(key, None, None, range, |length| self.reserve(length)).await
     }
 
-    async fn fetch_scan_range(&self, key: &ObjectKey, range: Range<u64>, reserve: impl Fn(usize) -> Result<Arc<MemoryReservation>>) -> Result<CacheLease> {
-        if let Some(lease) = self.held_range(key, &range) { return Ok(lease); }
+    async fn fetch_scan_range(&self, key: &ObjectKey, object_length: Option<u64>, version: Option<&rtdb_types::PhysicalObjectVersion>,
+        range: Range<u64>, reserve: impl Fn(usize) -> Result<Arc<MemoryReservation>>) -> Result<CacheLease> {
+        if let Some(object_length) = object_length
+            && (range.start > range.end || range.end > object_length) {
+            return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length: object_length });
+        }
+        if version.is_none() && let Some(lease) = self.held_range(key, &range) { return Ok(lease); }
         let length = range.end.checked_sub(range.start).and_then(|length| usize::try_from(length).ok())
             .ok_or_else(|| Error::Task("Scan range is inverted or exceeds addressable memory".into()))?;
         let allocation = self.store.scan_range_allocation(key, length)?;
         let reservation = reserve_read(length, allocation, reserve)?;
         self.budget.missed();
         let started = std::time::Instant::now();
-        let allocation = Arc::new(self.store.get_reserved_scan_range(key, range, reservation).await?);
+        let allocation = match (object_length, version) {
+            (Some(length), Some(version)) => self.store.get_reserved_versioned_scan_range(key, version, length, range, reservation).await?,
+            (Some(length), None) => self.store.get_reserved_scan_range_with_length(key, length, range, reservation).await?,
+            (None, _) => self.store.get_reserved_scan_range(key, range, reservation).await?,
+        };
         self.scan_timing.observe(length, started.elapsed());
-        Ok(CacheLease { allocation, range: 0..length })
+        Ok(CacheLease { allocation: Arc::new(allocation), range: 0..length })
     }
 
     /// Reads an immutable object of the recorded length without filling the pool on a miss.

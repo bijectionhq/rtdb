@@ -37,6 +37,17 @@ pub struct ArrowFile {
     page_decoding_bounds: Vec<usize>,
 }
 
+pub fn read_file_footer_size(mut file: &File) -> Result<u32> {
+    let start = file.seek(SeekFrom::End(-10)).map_err(read_error)?;
+    let mut trailer = [0; 10];
+    file.read_exact(&mut trailer).map_err(read_error)?;
+    let size = arrow_ipc::reader::read_footer_length(trailer).map_err(invalid)?;
+    if size == 0 || size as u64 > start {
+        return Err(invalid("Arrow footer exceeds its file or is empty"));
+    }
+    u32::try_from(size).map_err(invalid)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileLayout {
     pub footer_encoded_bytes: usize,
@@ -1397,6 +1408,16 @@ fn stream_batch_needs_normalization(message: &arrow_ipc::Message<'_>, body: &[u8
     Ok(nodes.iter().any(|node| node.null_count() < 0))
 }
 
+/// Repairs legacy null counts in a record or dictionary message header.
+/// The caller preflights the frame and reserves the header copy and codec workspace.
+pub fn normalize_message_null_counts(header: &[u8], body: &[u8], schema: &Schema) -> Result<Vec<u8>> {
+    let original = arrow_ipc::root_as_message(header).map_err(invalid)?;
+    let mut normalized = header.to_vec();
+    nulls::normalize(&mut normalized, body, schema)?;
+    revalidate_normalized_message(original, &normalized)?;
+    Ok(normalized)
+}
+
 fn revalidate_normalized_message<'a>(original: arrow_ipc::Message<'_>, metadata: &'a [u8]) -> Result<arrow_ipc::Message<'a>> {
     let normalized = arrow_ipc::root_as_message(metadata).map_err(invalid)?;
     let changed = || invalid("Arrow null-count normalization changed the admitted batch layout");
@@ -2066,6 +2087,7 @@ impl UncompressedBuffer<'_, '_> {
 }
 
 /// Writes one null-free, dictionary-free batch as a native Arrow V5 stream with 64-byte alignment.
+/// Decimal fields use their full signed IPC precision and scale.
 /// Supply node lengths in field traversal order and logical buffers in IPC order, including empty validity slots.
 /// A logical buffer's spans must total its declared length and share one padding boundary.
 /// The sink can contain an incomplete stream on error and the caller owns flushing.
@@ -2105,9 +2127,8 @@ pub fn write_uncompressed_stream_from_buffers(
     let message = message.finish();
     builder.finish(message, None);
 
-    let schema = IpcDataGenerator::default().schema_to_bytes_with_dictionary_tracker(
-        schema, &mut DictionaryTracker::new(false), &options,
-    );
+    let schema = encode_schema_message(schema, &mut DictionaryTracker::new(false), &options)
+        .map_err(|error| ArrowError::InvalidArgumentError(error.to_string()))?;
     write_message(&mut output, schema, &options)?;
     let batch_metadata = EncodedData { ipc_message: builder.finished_data().to_vec(), arrow_data: Vec::new() };
     write_message(&mut output, batch_metadata, &options)?;

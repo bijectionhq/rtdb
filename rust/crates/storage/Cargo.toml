@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-remote = ["dep:object_store", "dep:futures", "dep:percent-encoding"]
+remote = ["dep:object_store", "dep:percent-encoding"]
 
 [dependencies]
 percent-encoding = { version = "2.3", optional = true }
@@ -21,7 +21,7 @@ base64.workspace = true
 ring = "0.17"
 fs2.workspace = true
 memmap2.workspace = true
-futures = { workspace = true, optional = true }
+futures.workspace = true
 object_store = { workspace = true, optional = true }
 parking_lot.workspace = true
 serde.workspace = true

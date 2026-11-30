@@ -20,12 +20,17 @@ impl CachedStore {
     /// The cache's key for `key`: the store's namespace, then the key.
     fn key(&self, key: &ObjectKey) -> Result<ObjectKey> { ObjectKey::new(format!("{}/{key}", self.namespace)) }
 
-    async fn read(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
-        let cache_key = self.key(key)?;
+    async fn read(&self, key: &ObjectKey, length: Option<u64>, range: Range<u64>, reservation: ReadReservation,
+        version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<RetainedBytes> {
+        let mut cache_key = self.key(key)?;
+        if let Some(version) = version { cache_key = super::versioned_key(&cache_key, version)?; }
         let scope = self.io.admit_read(self.cache.clone(), cache_key.clone())?;
         let admission = self.cache.operations.admit()?.and(scope);
-        let size = self.cache.size(self.remote.as_ref(), key, &cache_key).await?;
-        self.cache.read(self.remote.as_ref(), key, &cache_key, size, range, reservation, admission).await
+        let size = match length {
+            Some(length) => length,
+            None => self.cache.size(self.remote.as_ref(), key, &cache_key).await?,
+        };
+        self.cache.read(&self.remote, key, &cache_key, size, range, reservation, admission, length.is_some(), version).await
     }
 }
 
@@ -166,10 +171,10 @@ impl ObjectStore for CachedStore {
         self.get_reserved_range(key, range, reservation).await.map(|bytes| Bytes::from_owner(OwnedRead(bytes)))
     }
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
-        self.read(key, range, reservation).await
+        self.read(key, None, range, reservation, None).await
     }
     async fn get_reserved_object(&self, key: &ObjectKey, reservation: ReadReservation) -> Result<RetainedBytes> {
-        self.read(key, 0..reservation.length() as u64, reservation).await
+        self.read(key, None, 0..reservation.length() as u64, reservation, None).await
     }
     async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> {
         let size = self.head(key).await?.size;
@@ -179,7 +184,18 @@ impl ObjectStore for CachedStore {
     fn supports_observed_scan_ranges(&self, key: &ObjectKey) -> bool { self.remote.supports_observed_scan_ranges(key) }
     fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool { self.cache.keeping.is_some() && self.remote.supports_scan_ranges(key) }
     async fn get_reserved_scan_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
-        self.read(key, range, reservation).await
+        self.read(key, None, range, reservation, None).await
+    }
+    async fn get_reserved_scan_range_with_length(
+        &self, key: &ObjectKey, length: u64, range: Range<u64>, reservation: ReadReservation,
+    ) -> Result<RetainedBytes> {
+        self.read(key, Some(length), range, reservation, None).await
+    }
+    async fn get_reserved_versioned_scan_range(
+        &self, key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion, length: u64,
+        range: Range<u64>, reservation: ReadReservation,
+    ) -> Result<RetainedBytes> {
+        self.read(key, Some(length), range, reservation, Some(version)).await
     }
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
         let _scope = self.io.admit()?;

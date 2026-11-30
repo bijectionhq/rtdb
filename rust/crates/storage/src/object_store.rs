@@ -415,6 +415,28 @@ pub trait ObjectStore: Send + Sync {
     async fn get_reserved_scan_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
         self.get_reserved_range(key, range, reservation).await
     }
+    async fn get_reserved_scan_range_with_length(
+        &self, key: &ObjectKey, length: u64, range: Range<u64>, reservation: ReadReservation,
+    ) -> Result<RetainedBytes> {
+        if range.start > range.end || range.end > length {
+            return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
+        }
+        self.get_reserved_scan_range(key, range, reservation).await
+    }
+    async fn get_reserved_versioned_scan_range(
+        &self, key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion, length: u64,
+        range: Range<u64>, reservation: ReadReservation,
+    ) -> Result<RetainedBytes> {
+        reservation.check_range(&range)?;
+        if range.end > length {
+            return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
+        }
+        let observed = reservation.retaining_io(self.observe_range(key, range)).await?;
+        if observed.version.as_ref() != Some(version) {
+            return Err(Error::Remote { key: key.to_string(), message: "read did not supply the published object version".into() });
+        }
+        reservation.finish(observed.value)
+    }
     /// Publishes an immutable object, accepting an identical existing object as a completed retry.
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()>;
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()>;
