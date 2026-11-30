@@ -398,7 +398,8 @@ impl ActivationAuthority {
         Self::assemble(profile.into_shards(), identity, access, Some(digest))
     }
 
-    pub(super) fn profile_identity(path: &Path) -> Result<(Uuid, [u8; 32])> {
+    /// Validate an installed activation profile and return its authority ID and connection digest.
+    pub fn profile_identity(path: &Path) -> Result<(Uuid, [u8; 32])> {
         let profile = ActivationProfile::read(path)?;
         Ok((profile.authority_id(), profile.digest()))
     }

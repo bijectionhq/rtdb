@@ -13,8 +13,9 @@ use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, MemberRole, MemberS
 use prost::Message as _;
 use rtdb_flight_sql::rtdb::v1;
 use rtdb_multi::{admin, control::{self, ControlKey, Request, Response}, flight_gateway, gateway};
+use rtdb_server::multi::activation::ActivationAuthority;
 use rtdb_stream_journal::{
-    Journal, StreamId, StreamJournal,
+    Genesis, Journal, StreamJournal,
     testing::{Cluster, Options, genesis},
     text::{genesis_to_text, stream_to_text},
 };
@@ -33,9 +34,8 @@ const PRINCIPAL: &str = "urn:logkeeper:client:hosted-cell-test";
 const KEYSTORE_PASSWORD: &str = "native-cell-test";
 const DATABASE: &str = "shop";
 
-async fn binding(cluster: &Cluster, path: &Path) -> (StreamId, Vec<u8>) {
+async fn binding(cluster: &Cluster, path: &Path, root: Genesis) {
     cluster.credentials(PRINCIPAL).unwrap();
-    let root = genesis(cluster, 23);
     let journal = StreamJournal::for_cluster(cluster, PRINCIPAL).unwrap();
     assert_eq!(journal.create(root.clone()).await.unwrap(), root.stream_id());
     std::fs::write(path, json!({
@@ -45,9 +45,6 @@ async fn binding(cluster: &Cluster, path: &Path) -> (StreamId, Vec<u8>) {
         "root": stream_to_text(root.stream_id()),
         "root_genesis": genesis_to_text(&root),
     }).to_string()).unwrap();
-    let mut anchor = Vec::new();
-    journal.anchor().write_to(&mut anchor).unwrap();
-    (root.stream_id(), anchor)
 }
 
 fn tls_identity(path: &Path) -> CertificateDer<'static> {
@@ -259,18 +256,14 @@ async fn signed_regional_holding(handoff: Handoff) {
     let mut activation = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
     let application_binding = root.path().join("application.json");
     let control_binding = root.path().join("control.json");
-    binding(&application, &application_binding).await;
-    let (control_root, control_anchor) = binding(&activation, &control_binding).await;
+    binding(&application, &application_binding, genesis(&application, 23)).await;
+    let namespace = StreamJournal::for_cluster(&activation, PRINCIPAL).unwrap()
+        .namespace_genesis().await.unwrap();
+    binding(&activation, &control_binding, namespace).await;
     let profile = root.path().join("activation-profile.json");
     std::fs::write(&profile, json!({ "shards": [control_binding] }).to_string()).unwrap();
-    let mut digest = ring::digest::Context::new(&ring::digest::SHA256);
-    digest.update(b"rtdb.activation.shards/v1\0");
-    digest.update(&1u64.to_be_bytes());
-    digest.update(ring::digest::digest(&ring::digest::SHA256, &control_anchor).as_ref());
-    digest.update(&control_root.0.to_be_bytes());
-    let digest = digest.finish();
-    let activation_authority = Uuid::from_slice(&digest.as_ref()[..16]).unwrap();
-    let control_connection: String = digest.as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
+    let (activation_authority, digest) = ActivationAuthority::profile_identity(&profile).unwrap();
+    let control_connection: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
     let vault = root.path().join("vault");
     rtdb_crypt::FileKms::create_directory(&vault).unwrap();
     let cell_secret = root.path().join("cell-secret");

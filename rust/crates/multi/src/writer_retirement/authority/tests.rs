@@ -1,9 +1,9 @@
 use std::os::unix::fs::PermissionsExt;
 
-use ring::digest::{Context, SHA256, digest};
 use rtdb_directory::{
     MemberPool, MemberRole, MemoryDirectory, StorageNamespaces, WriterAssignment,
 };
+use rtdb_server::multi::activation::ActivationAuthority;
 use rtdb_stream_journal::{
     Genesis, Journal as _, StreamJournal,
     testing::{Cluster, Options, genesis},
@@ -159,23 +159,16 @@ async fn signed_writer_owner_replays_an_exact_empty_retirement_over_unix() {
     let control = StreamJournal::for_cluster(&activation, PRINCIPAL).unwrap();
     let namespace = control.namespace_genesis().await.unwrap();
     control.create(namespace.clone()).await.unwrap();
-    let activation_binding = binding(&activation, &control_path, namespace);
+    binding(&activation, &control_path, namespace);
     let application = binding(&data, &dir.path().join("application.json"), genesis(&data, 42));
     let profile = dir.path().join("profile.json");
     std::fs::write(&profile, json!({ "shards": [control_path] }).to_string()).unwrap();
-    let mut anchor = Vec::new();
-    activation_binding.anchor.write_to(&mut anchor).unwrap();
-    let mut connection = Context::new(&SHA256);
-    connection.update(b"rtdb.activation.shards/v1\0");
-    connection.update(&1u64.to_be_bytes());
-    connection.update(digest(&SHA256, &anchor).as_ref());
-    connection.update(&activation_binding.root.0.to_be_bytes());
-    let connection = connection.finish();
+    let (authority, connection) = ActivationAuthority::profile_identity(&profile).unwrap();
     let owner = WriterOwnerBinding {
-        authority: Uuid::from_slice(&connection.as_ref()[..16]).unwrap(),
+        authority,
         cell: Uuid::new_v4(),
         service_arn: "arn:aws:ecs:europe:123456789012:service/cell/rtdb-node".into(),
-        control_connection_sha256: connection.as_ref().try_into().unwrap(),
+        control_connection_sha256: connection,
         owner_configuration: [2; 32],
         minimum_serving_nodes: 2,
         tolerated_zone_losses: 1,
