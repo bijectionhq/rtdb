@@ -383,7 +383,7 @@ fn compiled_build_info_ignores_runtime_version_overrides() {
 fn installed_standalone_requires_the_canonical_uuid_and_rejects_legacy_action_flags() {
     let id = "01234567-89ab-4def-8000-000000000001";
     let init = ["initialize-standalone", "--state", "stage", "--name", "team.dev", "--id", id];
-    let Command::InitializeStandalone(target) = parse(&init) else { panic!("expected standalone initialization") };
+    let Command::InitializeStandalone { target, .. } = parse(&init) else { panic!("expected standalone initialization") };
     assert_eq!(target.name, "team.dev");
     assert_eq!(target.id.to_string(), id);
     let retired_flag = "--classic-journals";
@@ -400,11 +400,40 @@ fn installed_standalone_requires_the_canonical_uuid_and_rejects_legacy_action_fl
         "--password-file", "password", "--ready-file", "ready.json", "--parent-stdin",
         "--custody-provider-config", "provider.yaml",
     ];
-    let Command::Standalone(options) = parse(&launch) else { panic!("expected standalone launch") };
+    let Command::Standalone { launch: options, .. } = parse(&launch) else { panic!("expected standalone launch") };
     assert_eq!(options.custody_provider_config.as_deref(), Some(std::path::Path::new("provider.yaml")));
     assert!(cli::parse(launch.into_iter().filter(|flag| *flag != "--parent-stdin").map(str::to_owned), &|_| None).is_err());
     assert!(cli::parse(launch.into_iter().chain(["--owned-flight"]).map(str::to_owned), &|_| None).is_err());
     assert!(cli::parse(init.into_iter().chain(["--mode", "default"]).map(str::to_owned), &|_| None).is_err());
+}
+
+#[test]
+fn installed_standalone_shares_the_memory_limit_policy_for_initialization_and_serving() {
+    let target = ["--state", "stage", "--name", "team.dev", "--id", "01234567-89ab-4def-8000-000000000001"];
+    let launch = [
+        "--certificate", "cert.pem", "--private-key", "key.pem",
+        "--password-file", "password", "--ready-file", "ready.json", "--parent-stdin",
+    ];
+    let limit = |arguments: Vec<&str>, environment: Option<&str>| {
+        let command = cli::parse(arguments.into_iter().map(str::to_owned), &|name| {
+            (name == "RTDB_MEMORY_LIMIT_BYTES").then_some(environment).flatten().map(str::to_owned)
+        })?;
+        Ok::<_, rtdb_types::Anomaly>(match command {
+            Command::InitializeStandalone { allocation_limit_bytes, .. }
+            | Command::Standalone { allocation_limit_bytes, .. } => allocation_limit_bytes,
+            _ => panic!("expected a standalone command"),
+        })
+    };
+    for arguments in [
+        ["initialize-standalone"].into_iter().chain(target).collect::<Vec<_>>(),
+        ["standalone"].into_iter().chain(target).chain(launch).collect(),
+    ] {
+        assert_eq!(limit(arguments.clone(), None).unwrap(), cli::default_memory_limit_bytes());
+        assert_eq!(limit(arguments.clone(), Some("2147483648")).unwrap(), 2 << 30);
+        assert!(limit(arguments.clone(), Some("invalid")).is_err());
+        let explicit = arguments.into_iter().chain(["--memory-limit", "3221225472"]).collect();
+        assert_eq!(limit(explicit, Some("2147483648")).unwrap(), 3 << 30);
+    }
 }
 
 #[test]

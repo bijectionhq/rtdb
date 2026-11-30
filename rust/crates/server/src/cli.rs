@@ -27,7 +27,7 @@ pub const NATIVE_DEPENDENT_CUSTODY_HELP: &str = "Usage: rtdb native-dependent-cu
 
 pub const ADMIN_HELP: &str = "Usage: rtdb admin create NAME [--incarnation UUID]\n       rtdb admin delete NAME\n       rtdb admin export NAME BASIS_HEX PIN_UUID\n       rtdb admin fork NAME SOURCE BASIS_HEX PIN_UUID\n       rtdb admin restore NAME SOURCE CHECKPOINT_HEX\n\nUse --endpoint URL and --authorization-file PATH, or set RTDB_ADMIN_ENDPOINT and RTDB_ADMIN_AUTHORIZATION_FILE. Export and fork also accept --retain-until-micros TIME.\n";
 
-pub const HELP: &str = "RTDB\n\nUsage: rtdb --build-info\n       rtdb dev [--data PATH] [--port PORT] [--flight-sql-port PORT] [--memory-limit BYTES]\n       rtdb dev --multi --multi-journal FILE [--data PATH] [--flight-sql-port PORT] [--memory-limit BYTES]\n       rtdb dev --multi --multi-journal FILE --data PATH --multi-tls-dir DIR --incarnation UUID [--multi-authn FILE] [--multi-receiver-clock FILE] [--custody-provider-config FILE] [--flight-sql-port PORT]\n       rtdb initialize-standalone --state STAGE --name NAME --id UUID\n       rtdb standalone --state PATH --name NAME --id UUID --certificate PEM --private-key PEM\n                       --password-file FILE --ready-file FILE --parent-stdin [--custody-provider-config FILE]\n       rtdb admin --help\n       rtdb multi-activation --help\n       rtdb multi-backup --help\n       rtdb multi-journal init --journal FILE\n       rtdb classic-opening --help\n       rtdb native-dependent-custody --help\n       rtdb node --multi [-f FILE | --config-env NAME] [--native-follower FILE] [--memory-limit BYTES]\n       rtdb [node|ingest|playground|compactor] [-f FILE] [--memory-limit BYTES]\n       rtdb [export-snapshot|reset-compactor] DATABASE [-f FILE] [--dry-run] [--memory-limit BYTES]\n       rtdb reset-compactor DATABASE --retained-base PATH [-f FILE] [--dry-run]\n       rtdb repair-checkpoint STORAGE REPLICA_LOG OUTPUT_PARENT BASE@SHA256 THROUGH@SHA256 [--base-storage PATH] [--checkpoint-key-vault PATH] [--memory-limit BYTES]\n       rtdb repair-checkpoint STORAGE REPLICA_LOG OUTPUT_PARENT THROUGH@SHA256 --retained-base --base-storage PATH [--checkpoint-key-vault PATH] [--memory-limit BYTES]\n       rtdb retain-repair-base STORAGE REPLICA_LOG EXPORTED_STORAGE BASE@SHA256 [--reclaim-receipts] [--memory-limit BYTES]\n       rtdb hash-password [--argon2id|--bcrypt] [PASSWORD]\n\nNode defaults to xtdb.yaml, xtdb.yml or xtdb.edn in the working directory.\nIngest configuration uses YAML.\nDev stores data in .rtdb by default and binds to loopback.\nPlayground accepts --port PORT and --flight-sql-port PORT.\nStartup accepts -Djava.util.Arrays.useLegacyMergeSort=true before or after the command.\nPasswords may be read from standard input.\nFile inspection: read-arrow-file, read-arrow-stream-file, read-hash-trie-file,\n                 read-table-block-file, read-block-file PATH [--memory-limit BYTES].\nInspection output is typed JSON.\nMemory defaults to RTDB_MEMORY_LIMIT_BYTES, else half the available physical or cgroup memory. If both are unknown, it defaults to 1073741824 bytes.\n";
+pub const HELP: &str = "RTDB\n\nUsage: rtdb --build-info\n       rtdb dev [--data PATH] [--port PORT] [--flight-sql-port PORT] [--memory-limit BYTES]\n       rtdb dev --multi --multi-journal FILE [--data PATH] [--flight-sql-port PORT] [--memory-limit BYTES]\n       rtdb dev --multi --multi-journal FILE --data PATH --multi-tls-dir DIR --incarnation UUID [--multi-authn FILE] [--multi-receiver-clock FILE] [--custody-provider-config FILE] [--flight-sql-port PORT]\n       rtdb initialize-standalone --state STAGE --name NAME --id UUID [--memory-limit BYTES]\n       rtdb standalone --state PATH --name NAME --id UUID --certificate PEM --private-key PEM\n                       --password-file FILE --ready-file FILE --parent-stdin [--custody-provider-config FILE] [--memory-limit BYTES]\n       rtdb admin --help\n       rtdb multi-activation --help\n       rtdb multi-backup --help\n       rtdb multi-journal init --journal FILE\n       rtdb classic-opening --help\n       rtdb native-dependent-custody --help\n       rtdb node --multi [-f FILE | --config-env NAME] [--native-follower FILE] [--memory-limit BYTES]\n       rtdb [node|ingest|playground|compactor] [-f FILE] [--memory-limit BYTES]\n       rtdb [export-snapshot|reset-compactor] DATABASE [-f FILE] [--dry-run] [--memory-limit BYTES]\n       rtdb reset-compactor DATABASE --retained-base PATH [-f FILE] [--dry-run]\n       rtdb repair-checkpoint STORAGE REPLICA_LOG OUTPUT_PARENT BASE@SHA256 THROUGH@SHA256 [--base-storage PATH] [--checkpoint-key-vault PATH] [--memory-limit BYTES]\n       rtdb repair-checkpoint STORAGE REPLICA_LOG OUTPUT_PARENT THROUGH@SHA256 --retained-base --base-storage PATH [--checkpoint-key-vault PATH] [--memory-limit BYTES]\n       rtdb retain-repair-base STORAGE REPLICA_LOG EXPORTED_STORAGE BASE@SHA256 [--reclaim-receipts] [--memory-limit BYTES]\n       rtdb hash-password [--argon2id|--bcrypt] [PASSWORD]\n\nNode defaults to xtdb.yaml, xtdb.yml or xtdb.edn in the working directory.\nIngest configuration uses YAML.\nDev stores data in .rtdb by default and binds to loopback.\nPlayground accepts --port PORT and --flight-sql-port PORT.\nStartup accepts -Djava.util.Arrays.useLegacyMergeSort=true before or after the command.\nPasswords may be read from standard input.\nFile inspection: read-arrow-file, read-arrow-stream-file, read-hash-trie-file,\n                 read-table-block-file, read-block-file PATH [--memory-limit BYTES].\nInspection output is typed JSON.\nMemory defaults to RTDB_MEMORY_LIMIT_BYTES, else half the available physical or cgroup memory. If both are unknown, it defaults to 1073741824 bytes.\n";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeMode { Node, Ingest, Playground, Compactor }
@@ -56,8 +56,8 @@ pub struct MultiDevTls {
 
 #[derive(Clone, Debug)]
 pub enum Command { Help, Version, BuildInfo, Start(StartOptions), StartMulti { options: StartOptions, config_env: Option<String>, native_follower: Option<PathBuf> }, Dev(DevOptions), Inspect { kind: crate::inspect::FileKind, path: PathBuf, allocation_limit_bytes: usize }, SnapshotExport { options: StartOptions, database: String, dry_run: bool }, CompactorReset { options: StartOptions, database: String, dry_run: bool, retained_base: Option<PathBuf> }, RepairCheckpoint { request: rtdb_node::LocalRepair, memory_bytes: usize, checkpoint_key_vault: Option<PathBuf> },
-    InitializeStandalone(crate::standalone::Target),
-    Standalone(crate::standalone::Launch),
+    InitializeStandalone { target: crate::standalone::Target, allocation_limit_bytes: usize },
+    Standalone { launch: crate::standalone::Launch, allocation_limit_bytes: usize },
     #[cfg(feature = "multi")]
     ActivationHelp,
     #[cfg(feature = "multi")]
@@ -158,7 +158,7 @@ pub fn parse(arguments: impl IntoIterator<Item = String>, environment: &impl Fn(
     if matches!(arguments.peek().map(String::as_str), Some("initialize-standalone" | "standalone")) {
         let initialize = arguments.next().expect("peeked standalone command") == "initialize-standalone";
         if matches!(arguments.peek().map(String::as_str), Some("-h" | "--help")) { return Ok(Command::Help); }
-        return standalone(initialize, arguments);
+        return standalone(initialize, arguments, environment);
     }
     if matches!(arguments.peek().map(String::as_str), Some("repair-checkpoint" | "retain-repair-base")) {
         let command = arguments.next().expect("peeked repair command");
@@ -434,7 +434,11 @@ pub fn parse(arguments: impl IntoIterator<Item = String>, environment: &impl Fn(
     })
 }
 
-fn standalone(initialize: bool, mut arguments: impl Iterator<Item = String>) -> Result<Command> {
+fn standalone(
+    initialize: bool,
+    mut arguments: impl Iterator<Item = String>,
+    environment: &impl Fn(&str) -> Option<String>,
+) -> Result<Command> {
     use crate::standalone::{Launch, Target};
 
     let mut values = std::collections::BTreeMap::new();
@@ -442,7 +446,7 @@ fn standalone(initialize: bool, mut arguments: impl Iterator<Item = String>) -> 
     while let Some(option) = arguments.next() {
         match option.as_str() {
             "--parent-stdin" if !initialize && !parent_stdin => { parent_stdin = true; continue; }
-            "--state" | "--name" | "--id" => (),
+            "--state" | "--name" | "--id" | "--memory-limit" => (),
             "--certificate" | "--private-key" | "--password-file" | "--ready-file" | "--custody-provider-config"
                 if !initialize => (),
             _ => return Err(invalid(format!("Unknown or repeated standalone option '{option}'"))),
@@ -453,6 +457,10 @@ fn standalone(initialize: bool, mut arguments: impl Iterator<Item = String>) -> 
             return Err(invalid(format!("Repeated standalone option '{option}'")));
         }
     }
+    let allocation_limit_bytes = match values.remove("--memory-limit") {
+        Some(value) => bytes(&value)?,
+        None => memory_limit(environment)?,
+    };
     let mut required = |key| values.remove(key).ok_or_else(|| invalid(format!("Standalone requires {key}")));
     let raw_id = required("--id")?;
     let id = uuid::Uuid::parse_str(&raw_id).ok().filter(|id| !id.is_nil() && id.to_string() == raw_id)
@@ -460,19 +468,20 @@ fn standalone(initialize: bool, mut arguments: impl Iterator<Item = String>) -> 
     let target = Target { state: required("--state")?.into(), name: required("--name")?, id };
     target.validate().map_err(|error| invalid(error.message.unwrap_or_default()))?;
     if initialize {
-        return Ok(Command::InitializeStandalone(target));
+        return Ok(Command::InitializeStandalone { target, allocation_limit_bytes });
     }
     if !parent_stdin {
         return Err(invalid("Standalone requires --parent-stdin"));
     }
-    Ok(Command::Standalone(Launch {
+    let launch = Launch {
         target,
         certificate: required("--certificate")?.into(),
         private_key: required("--private-key")?.into(),
         password_file: required("--password-file")?.into(),
         ready_file: required("--ready-file")?.into(),
         custody_provider_config: values.remove("--custody-provider-config").map(PathBuf::from),
-    }))
+    };
+    Ok(Command::Standalone { launch, allocation_limit_bytes })
 }
 
 impl DevOptions {

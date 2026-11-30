@@ -48,7 +48,6 @@ const OBJECTS: &str = "objects";
 const TOKEN_KEYS: &str = "token-keys";
 const CHECKPOINT_KEYS: &str = "checkpoint-keys";
 const CHECKPOINT_GENERATION: u64 = 1;
-const ALLOCATION_LIMIT: usize = 1 << 30;
 
 #[derive(Clone, Debug)]
 pub struct Target {
@@ -171,10 +170,14 @@ impl Target {
 }
 
 pub async fn initialize(target: Target) -> Result<()> {
-    initialize_with_sync(target, AppleSync::Full).await
+    initialize_with_sync(target, crate::cli::default_memory_limit_bytes(), AppleSync::Full).await
 }
 
-pub async fn initialize_with_sync(target: Target, apple_sync: AppleSync) -> Result<()> {
+pub async fn initialize_with_sync(
+    target: Target,
+    allocation_limit_bytes: usize,
+    apple_sync: AppleSync,
+) -> Result<()> {
     target.validate()?;
     private_directory(&target.state)?;
     if fs::read_dir(&target.state)
@@ -203,7 +206,7 @@ pub async fn initialize_with_sync(target: Target, apple_sync: AppleSync) -> Resu
     let (tokens, checkpoints) = open_keys(&target.state)?;
     let resources = target.resources(tokens, Arc::clone(&checkpoints), apple_sync);
     let (handle, driver) =
-        ServerDriver::open_installed(config, ALLOCATION_LIMIT, resources, None).await?;
+        ServerDriver::open_installed(config, allocation_limit_bytes, resources, None).await?;
     let witness = async {
         let database = handle.node().catalog().database(&target.name)?;
         database
@@ -236,10 +239,15 @@ pub async fn initialize_with_sync(target: Target, apple_sync: AppleSync) -> Resu
 }
 
 pub async fn serve(launch: Launch, stop: CancellationToken) -> Result<()> {
-    serve_with_sync(launch, AppleSync::Full, stop).await
+    serve_with_sync(launch, crate::cli::default_memory_limit_bytes(), AppleSync::Full, stop).await
 }
 
-pub async fn serve_with_sync(launch: Launch, apple_sync: AppleSync, stop: CancellationToken) -> Result<()> {
+pub async fn serve_with_sync(
+    launch: Launch,
+    allocation_limit_bytes: usize,
+    apple_sync: AppleSync,
+    stop: CancellationToken,
+) -> Result<()> {
     let target = &launch.target;
     target.validate()?;
     private_directory(&target.state)?;
@@ -330,7 +338,7 @@ pub async fn serve_with_sync(launch: Launch, apple_sync: AppleSync, stop: Cancel
     config.flight_sql = Some(flight);
     let (handle, driver) = ServerDriver::open_installed(
         config,
-        ALLOCATION_LIMIT,
+        allocation_limit_bytes,
         target.resources(tokens, checkpoints, apple_sync),
         Some(tls),
     )

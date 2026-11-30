@@ -71,6 +71,8 @@ Select the installed name in the PostgreSQL startup packet and the Flight databa
 The launcher atomically publishes a private protocol 3 receipt containing `database`, `installation`, `host`, `port` and `native_flight_port` after the exact writer has applied the retained startup positions.
 `rtdb --build-info` advertises the same version as `standalone_protocol`.
 The launcher requires `--parent-stdin` and drains on EOF or a termination signal.
+Both installed-local commands use `--memory-limit` or `RTDB_MEMORY_LIMIT_BYTES` for their allocation ceiling.
+When neither is set, they use the same memory default as `rtdb node`.
 
 Use `--custody-provider-config FILE` to supply the existing Original provider projection for this name and incarnation.
 Server configuration can use `flightSql.custodyProviders[].owner` to select the authenticated Original principal for each native database. The principal needs write access to that database and its writer receipt still has to match the configured custody authority.
