@@ -219,7 +219,9 @@ impl Stage {
         let installed = async {
             let store = self.destination.objects.open(&root, &remotes, Arc::clone(&io)).await?;
             let uploads = inventory.staging_uploads(authority.identity(), candidate.incarnation)?;
-            let selected = phase(self.operation.operation_id, "select_source", self.select_backup(authority, &candidate, &target, &uploads, store.as_ref())).await?;
+            let selected = phase(self.operation.operation_id, "select_source",
+                Box::pin(self.select_backup(authority, &candidate, &target, &uploads, store.as_ref())),
+            ).await?;
             let order = target.order(&candidate, &selected)?;
             let SelectedBackup { backup, proof, source } = selected;
             let manifest = backup.manifest_sha256();
