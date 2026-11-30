@@ -458,12 +458,11 @@ fn search(value: Option<Yaml>) -> Result<SearchSettings> {
     let mut fields = YamlFields::new(value.unwrap_or_else(empty), "search")?;
     let write_format = match fields.integer("writeFormat")? {
         None => rtdb_node::SearchFileFormat::default(),
-        Some(12) => rtdb_node::SearchFileFormat::Arrow,
         Some(13) => rtdb_node::SearchFileFormat::Paged,
         Some(14) => rtdb_node::SearchFileFormat::Tree,
         Some(15) => rtdb_node::SearchFileFormat::Packed,
         Some(16) => rtdb_node::SearchFileFormat::Logical,
-        _ => return Err(rtdb_types::Anomaly::incorrect("rtdb.config/search-format", "search.writeFormat must be between 12 and 16")),
+        _ => return Err(rtdb_types::Anomaly::incorrect("rtdb.config/search-format", "search.writeFormat must be between 13 and 16")),
     };
     let result = SearchSettings { enabled: fields.boolean("enabled")?.unwrap_or(true),
         threads: positive(fields.integer("threads")?.unwrap_or(1) as i64, "threads")?, write_format };

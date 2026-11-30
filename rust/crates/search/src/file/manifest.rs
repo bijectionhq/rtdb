@@ -5,7 +5,7 @@ use arrow_array::{Array, FixedSizeBinaryArray, Int64Array, LargeListArray, Recor
 use rtdb_types::Result;
 
 use super::{
-    FORMAT_VERSION, LEGACY_FORMAT_VERSION, NULL_DOC, NO_DOC, DocMatch, KeyedEvent, RowDoc, Section, artefact_digest,
+    NULL_DOC, NO_DOC, DocMatch, KeyedEvent, RowDoc, Section, artefact_digest,
     corrupt, op_of, sections_of, layout::{Reader, Table, table}, paged::{self, Block, FIRST_POSTING_PAGE}, postings::POSTING_TERMS,
 };
 use crate::member_bounds::{MemberStart, document_member};
@@ -15,7 +15,6 @@ use super::tree_file::DOCUMENT_ROWS;
 pub(super) struct Term {
     pub ordinal: usize,
     pub frequency: u32,
-    pub legacy_location: Option<(usize, usize)>,
 }
 
 pub(super) struct ScopedTerm {
@@ -25,7 +24,7 @@ pub(super) struct ScopedTerm {
 }
 
 enum Terms {
-    Flat { terms: StructArray, blocks: Option<LargeListArray> },
+    Flat { terms: StructArray, blocks: LargeListArray },
     Scoped { column: usize, terms: Vec<ScopedTerm> },
 }
 
@@ -51,13 +50,13 @@ impl EventPage {
 struct RunPage {
     start: u32,
     runs: StructArray,
-    windows: Option<Int64Array>,
+    windows: Int64Array,
 }
 
 impl RunPage {
-    fn read(batch: &RecordBatch, start: u32, runs: StructArray, paged: bool) -> Result<Self> {
-        let windows = paged.then(|| table(batch, Table::Windows).column(0).as_primitive::<Int64Type>().clone());
-        if windows.as_ref().is_some_and(|windows| windows.len() != window_count(runs.len() as u32)) {
+    fn read(batch: &RecordBatch, start: u32, runs: StructArray) -> Result<Self> {
+        let windows = table(batch, Table::Windows).column(0).as_primitive::<Int64Type>().clone();
+        if windows.len() != window_count(runs.len() as u32) {
             return Err(corrupt("Search scoring windows disagree with their runs"));
         }
         Ok(Self { start, runs, windows })
@@ -80,7 +79,6 @@ pub(super) struct Manifest {
 impl Manifest {
     pub(super) fn read(reader: &Reader, expected: &[String]) -> Result<Self> {
         let batch = reader.page(0)?;
-        let paged = reader.format >= FORMAT_VERSION;
         let header = table(&batch, Table::Header);
         if header.len() != 1 || header.column(0).as_primitive::<Int32Type>().value(0) != reader.format
             || header.column(1).as_primitive::<Int32Type>().value(0) != rtdb_text::ANALYZER_VERSION
@@ -91,22 +89,19 @@ impl Manifest {
         if !column_names.column(0).as_string::<i32>().iter().eq(expected.iter().map(|name| Some(name.as_str()))) {
             return Err(corrupt("Search file columns do not match its definition"));
         }
-        let visibility = if paged { reader.page(1)? } else { batch.clone() };
+        let visibility = reader.page(1)?;
         let rows = u32::try_from(table(&visibility, Table::Events).len()).map_err(|_| corrupt("Search file has too many events"))?;
         let runs = table(&visibility, Table::Runs);
         let documents = u32::try_from(runs.len()).map_err(|_| corrupt("Search file has too many runs"))?;
         let events = EventPage::read(&visibility, 0, documents, expected.len())?;
-        let runs = RunPage::read(&batch, 0, runs, paged)?;
+        let runs = RunPage::read(&batch, 0, runs)?;
         let terms = table(&batch, Table::Terms);
-        validate_terms(&terms, reader.len(), expected.len(), documents, reader.format)?;
-        let blocks = if paged {
-            let directory = table(&batch, Table::Blocks).column(0).as_list::<i64>().clone();
-            if directory.len() != terms.len() || directory.null_count() != 0 {
-                return Err(corrupt("Search block directory disagrees with its terms and rows"));
-            }
-            validate_blocks(&directory, &terms, reader.len(), window_count(documents))?;
-            Some(directory)
-        } else { None };
+        validate_terms(&terms, expected.len(), documents)?;
+        let blocks = table(&batch, Table::Blocks).column(0).as_list::<i64>().clone();
+        if blocks.len() != terms.len() || blocks.null_count() != 0 {
+            return Err(corrupt("Search block directory disagrees with its terms and rows"));
+        }
+        validate_blocks(&blocks, &terms, reader.len(), window_count(documents))?;
         Self::new(&batch, &batch, rows, documents, vec![events], vec![runs], Terms::Flat { terms, blocks })
     }
 
@@ -134,7 +129,7 @@ impl Manifest {
                 || runs.len() != DOCUMENT_ROWS.min((documents - start) as usize) {
                 return Err(corrupt("Search tree document page disagrees with its directory"));
             }
-            RunPage::read(&batch, start, runs, true)
+            RunPage::read(&batch, start, runs)
         }).collect::<Result<_>>()?;
         Self::new(root, primary, rows, documents, event_pages, runs, Terms::Scoped { column, terms })
     }
@@ -305,11 +300,8 @@ impl Manifest {
 
     fn term_at(&self, ordinal: usize) -> Term {
         match &self.terms {
-            Terms::Flat { terms, blocks } => {
-                let value = |column| terms.column(column).as_primitive::<UInt32Type>().value(ordinal);
-                Term { ordinal, frequency: value(4), legacy_location: blocks.is_none().then(|| (value(2) as usize, value(3) as usize)) }
-            }
-            Terms::Scoped { terms, .. } => Term { ordinal, frequency: terms[ordinal].frequency, legacy_location: None },
+            Terms::Flat { terms, .. } => Term { ordinal, frequency: terms.column(4).as_primitive::<UInt32Type>().value(ordinal) },
+            Terms::Scoped { terms, .. } => Term { ordinal, frequency: terms[ordinal].frequency },
         }
     }
 
@@ -321,16 +313,16 @@ impl Manifest {
         (0..len).map(|ordinal| self.term_at(ordinal))
     }
 
-    pub(super) fn blocks(&self, term: &Term) -> Option<Vec<Block>> {
+    pub(super) fn blocks(&self, term: &Term) -> Vec<Block> {
         match &self.terms {
-            Terms::Flat { blocks, .. } => blocks.as_ref().map(|directory| paged::blocks(directory, term.ordinal)),
-            Terms::Scoped { terms, .. } => Some(terms[term.ordinal].blocks.clone()),
+            Terms::Flat { blocks, .. } => paged::blocks(blocks, term.ordinal),
+            Terms::Scoped { terms, .. } => terms[term.ordinal].blocks.clone(),
         }
     }
 
     pub(super) fn window_id(&self, window: u32) -> Option<i64> {
         let (page, _) = self.run_at(document_range(window).0);
-        let ids = page.windows.as_ref()?;
+        let ids = &page.windows;
         let row = (window - window_of(page.start)) as usize;
         (row < ids.len() && ids.is_valid(row)).then(|| ids.value(row))
     }
@@ -363,15 +355,12 @@ fn ordered_starts(starts: &[u32], end: u32) -> bool {
         && !starts.windows(2).any(|pair| pair[0] > pair[1])
 }
 
-fn validate_terms(terms: &StructArray, pages: usize, column_count: usize, run_count: u32, format: i32) -> Result<()> {
+fn validate_terms(terms: &StructArray, column_count: usize, run_count: u32) -> Result<()> {
     let columns = terms.column(0).as_primitive::<UInt32Type>();
     let names = terms.column(1).as_string::<i32>();
     let term_pages = terms.column(2).as_primitive::<UInt32Type>();
     let indices = terms.column(3).as_primitive::<UInt32Type>();
     let frequencies = terms.column(4).as_primitive::<UInt32Type>();
-    if format == LEGACY_FORMAT_VERSION && pages != terms.len().div_ceil(POSTING_TERMS) + 1 {
-        return Err(corrupt("Search postings pages disagree with their directory"));
-    }
     let mut previous = None;
     for row in 0..terms.len() {
         let column = columns.value(row) as usize;
@@ -421,5 +410,3 @@ pub(super) fn validate_term_blocks(blocks: &[Block], frequency: u32, windows: us
     if count != frequency as usize { return Err(corrupt("Search block counts disagree with term frequency")); }
     Ok(())
 }
-
-pub(super) fn postings_table(batch: &RecordBatch) -> StructArray { table(batch, Table::Postings) }

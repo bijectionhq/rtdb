@@ -1,10 +1,8 @@
-use std::sync::Arc;
-
-use arrow_array::{Array, LargeListArray, StructArray, UInt32Array, cast::AsArray, types::UInt32Type};
+use arrow_array::{Array, LargeListArray, UInt32Array, cast::AsArray, types::UInt32Type};
 use rtdb_text::Query;
 use rtdb_types::Result;
 
-use super::{corrupt, fault, layout::{Table, item_of, list}};
+use super::corrupt;
 use crate::rank_windows::{extend_impact, window_of};
 
 pub(super) const POSTING_TERMS: usize = 32;
@@ -59,72 +57,16 @@ impl PostingBuilder {
     }
 }
 
-pub(super) fn posting_table(terms: Vec<PostingBuilder>, stored_impacts: usize) -> Result<StructArray> {
-    let mut doc_counts = Vec::with_capacity(terms.len());
-    let mut documents = Vec::new();
-    let mut position_counts = Vec::new();
-    let mut positions = Vec::new();
-    let mut window_counts = Vec::with_capacity(terms.len());
-    let mut windows = Vec::new();
-    let mut max_frequencies = Vec::new();
-    let mut min_lengths = Vec::new();
-    for term in terms {
-        let count = term.len();
-        doc_counts.push(count);
-        documents.extend(term.documents);
-        position_counts.extend(term.position_counts);
-        positions.extend(term.positions);
-        if count >= stored_impacts {
-            window_counts.push(term.windows.len());
-            for impact in term.windows {
-                windows.push(impact.window);
-                max_frequencies.push(impact.frequency);
-                min_lengths.push(impact.length);
-            }
-        } else {
-            window_counts.push(0);
-        }
-    }
-    let fields = Table::Postings.fields();
-    let documents = list(Arc::new(UInt32Array::from(documents)), doc_counts.iter().copied(), item_of(&fields[0]))?;
-    let position_lists = item_of(&fields[1]);
-    let positions = list(Arc::new(UInt32Array::from(positions)), position_counts, item_of(&position_lists))?;
-    let positions = list(positions, doc_counts, position_lists)?;
-    let item = item_of(&fields[2]);
-    let arrow_schema::DataType::Struct(window_fields) = item.data_type() else { unreachable!() };
-    let windows = StructArray::try_new(window_fields.clone(), vec![
-        Arc::new(UInt32Array::from(windows)), Arc::new(UInt32Array::from(max_frequencies)),
-        Arc::new(UInt32Array::from(min_lengths)),
-    ], None).map_err(fault)?;
-    Table::Postings.array(vec![documents, positions, list(Arc::new(windows), window_counts, item)?])
-}
-
 pub(crate) struct Postings {
     documents: UInt32Array,
     values: PostingValues,
-    windows: StructArray,
 }
 
 pub(super) enum PostingValues { Positions(LargeListArray), Frequencies(UInt32Array) }
 
 impl Postings {
     pub(super) fn from_pages(documents: UInt32Array, values: PostingValues) -> Self {
-        let item = item_of(&Table::Postings.fields()[2]);
-        Self { documents, values, windows: arrow_array::new_empty_array(item.data_type()).as_struct().clone() }
-    }
-
-    pub(super) fn from_table(table: &StructArray, row: usize) -> Result<Self> {
-        if row >= table.len() { return Err(corrupt("Search term points outside its postings batch")); }
-        let get = |column: usize| {
-            let list = table.column(column).as_any().downcast_ref::<LargeListArray>()
-                .expect("search postings layout");
-            if list.is_null(row) { return Err(corrupt("Search term omits its postings")); }
-            Ok(list.value(row))
-        };
-        let documents = get(0)?.as_primitive::<UInt32Type>().clone();
-        let positions = get(1)?.as_any().downcast_ref::<LargeListArray>().expect("search positions layout").clone();
-        let windows = get(2)?.as_struct().clone();
-        Ok(Self { documents, values: PostingValues::Positions(positions), windows })
+        Self { documents, values }
     }
 
     pub(super) fn validate(&self, frequency: usize, runs: u32) -> Result<()> {
@@ -165,20 +107,7 @@ impl Postings {
         self.index(doc).map_or(0, |index| self.frequency_at(index))
     }
 
-    pub(super) fn has_stored_impacts(&self) -> bool { !self.windows.is_empty() }
-
     pub(super) fn impacts(&self, stored_length: impl Fn(u32) -> u32) -> Vec<Impact> {
-        if self.has_stored_impacts() {
-            let window = self.windows.column(0).as_primitive::<UInt32Type>();
-            let frequency = self.windows.column(1).as_primitive::<UInt32Type>();
-            let length = self.windows.column(2).as_primitive::<UInt32Type>();
-            return (0..self.windows.len()).map(|row| Impact {
-                window: window.value(row), frequency: frequency.value(row), length: length.value(row),
-                same_frequency: false, same_length: false,
-                max_unit_score: f64::INFINITY,
-                max_unit_id: None,
-            }).collect();
-        }
         let mut impacts = Vec::new();
         for (index, &doc) in self.documents().iter().enumerate() {
             add_impact(&mut impacts, doc, self.frequency_at(index), stored_length(doc), None);

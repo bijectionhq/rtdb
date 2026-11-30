@@ -450,7 +450,7 @@ impl PagedRanked {
         let term_ids: BTreeMap<_, _> = matching.terms().iter().chain(scoring.scorer().query().terms())
             .collect::<BTreeSet<_>>().into_iter().enumerate().map(|(index, term)| (term.as_str(), index)).collect();
         let terms: Vec<_> = term_ids.keys().map(|term| TermBlocks::new(file.manifest.term(column, term)
-            .and_then(|term| file.manifest.blocks(&term)).unwrap_or_default())).collect();
+            .map(|term| file.manifest.blocks(&term)).unwrap_or_default())).collect();
         let required: Vec<_> = matching.terms().iter().map(|term| term_ids[term.as_str()]).collect();
         let scored: Vec<_> = scoring.scorer().query().terms().iter().map(|term| term_ids[term.as_str()]).collect();
         let phrases = matching.phrases().iter().map(|phrase| phrase.iter().map(|term| term_ids[term.as_str()]).collect()).collect();

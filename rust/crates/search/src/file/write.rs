@@ -12,11 +12,11 @@ use rtdb_text::stored_length;
 use rtdb_types::{Anomaly, EntityId, EventHeader, EventPosition, Iid, Result};
 
 use super::{
-    FORMAT_VERSION, TREE_FORMAT_VERSION, PACKED_FORMAT_VERSION, NO_DOC, NULL_DOC, IndexedRow, Section, SearchPage, TextRevision, STORED_IMPACTS, artefact_digest,
+    FORMAT_VERSION, TREE_FORMAT_VERSION, PACKED_FORMAT_VERSION, NO_DOC, NULL_DOC, IndexedRow, Section, SearchPage, TextRevision, artefact_digest,
     fault, lifespan, op_code, sections_array, SearchPosition, event_positions, search_position,
     layout::{Table, Writer, item_of, list, record},
     paged::PostingPlan,
-    postings::{POSTING_TERMS, PostingBuilder, posting_table},
+    postings::{POSTING_TERMS, PostingBuilder},
 };
 use crate::{member_bounds::MemberStart, rectangle::merge_adjacent_valid_time};
 use crate::term_directory::TermSummaries;
@@ -277,7 +277,7 @@ impl Builder {
                 let doc = self.runs.len()?;
                 if doc >= NULL_DOC { return Err(fault("A search file has too many runs")); }
                 let sql_id = entity.rows[members[0]].2
-                    .filter(|id| self.format >= FORMAT_VERSION && members.iter().all(|&index| entity.rows[index].2 == Some(*id)));
+                    .filter(|id| members.iter().all(|&index| entity.rows[index].2 == Some(*id)));
                 let length = u32::try_from(tokens.len()).map_err(fault)?;
                 let mut term_positions = BTreeMap::<&str, Vec<u32>>::new();
                 for (position, token) in tokens.iter().flatten().enumerate() {
@@ -377,57 +377,47 @@ impl Builder {
         let (events, positions) = self.events.finish()?;
         let visibility = [(Table::Events, events), (Table::Runs, self.runs.finish()?), (Table::RowRuns, row_runs)];
         let postings = postings.into_iter().flat_map(BTreeMap::into_values);
-        if self.format >= FORMAT_VERSION {
-            let plan = PostingPlan::new(postings);
-            if self.format >= TREE_FORMAT_VERSION {
-                if let Some(reservation) = &mut self.reservation {
-                    let reservation = Arc::get_mut(reservation).expect("Search builder owns its allocation");
-                    reservation.grow_to(reservation.bytes().max(self.estimated.saturating_add(plan.rank_workspace_bytes())))?;
-                }
-                directory.push((Table::ImpactIds, plan.ids(&self.window_ids)?));
+        let plan = PostingPlan::new(postings);
+        if self.format >= TREE_FORMAT_VERSION {
+            if let Some(reservation) = &mut self.reservation {
+                let reservation = Arc::get_mut(reservation).expect("Search builder owns its allocation");
+                reservation.grow_to(reservation.bytes().max(self.estimated.saturating_add(plan.rank_workspace_bytes())))?;
             }
-            directory.push((Table::Windows, Table::Windows.array(vec![Arc::new(Int64Array::from(self.window_ids))])?));
-            directory.push((Table::Blocks, plan.directory()?));
-            if self.format >= TREE_FORMAT_VERSION {
-                let revisions = if self.mode == BuildMode::History {
-                    if self.revisions.is_empty() { return Err(fault("History requires at least one revision field")); }
-                    Some(self.revisions.into_iter().map(|mut values| values.finish()).collect())
-                } else { None };
-                let documents = if self.mode == BuildMode::Postings {
-                    let (_, offsets, values, nulls) = self.doc_tokens.finish().into_parts();
-                    let tokens = arrow_array::LargeListArray::try_new(item_of(&Table::TokenSequences.fields()[2]),
-                        offsets, values, nulls).map_err(fault)?;
-                    Some(Table::TokenSequences.array(vec![Arc::new(UInt32Array::from(self.doc_columns)), Arc::new(self.doc_revisions.finish()),
-                        Arc::new(tokens), Arc::new(Int64Array::from(self.doc_system_from)),
-                        Arc::new(UInt32Array::from(self.doc_commit_positions)), Arc::new(self.doc_event_positions.finish())])?)
-                } else { None };
-                let erases = if !self.erases.is_empty() {
-                    Some(Table::Erases.array(vec![
-                        Arc::new(arrow_array::FixedSizeBinaryArray::try_from_iter(self.erases.keys().map(|iid| iid.0)).map_err(fault)?),
-                        Arc::new(Int64Array::from_iter_values(self.erases.values().map(|(time, _, _)| time.0))),
-                        Arc::new(UInt32Array::from_iter_values(self.erases.values().map(|(_, _, ordinal)| *ordinal))),
-                        Arc::new(event_positions(self.erases.values().map(|(_, position, _)| *position))?),
-                    ])?)
-                } else { None };
-                let Output::File(writer) = output else { unreachable!("Tree pages require durable offsets"); };
-                let (terms, written_root) = super::tree_file::write(writer, directory, visibility, plan,
-                    (self.format >= PACKED_FORMAT_VERSION).then_some(positions), revisions, documents, erases)?;
-                summaries = terms;
-                root = Some(written_root);
-            } else {
-                output.page(directory)?;
-                output.page(visibility)?;
-                let retain_pages = matches!(output, Output::Batches(_));
-                plan.emit(retain_pages, |table, batch| output.page([(table, batch)]))?;
-            }
+            directory.push((Table::ImpactIds, plan.ids(&self.window_ids)?));
+        }
+        directory.push((Table::Windows, Table::Windows.array(vec![Arc::new(Int64Array::from(self.window_ids))])?));
+        directory.push((Table::Blocks, plan.directory()?));
+        if self.format >= TREE_FORMAT_VERSION {
+            let revisions = if self.mode == BuildMode::History {
+                if self.revisions.is_empty() { return Err(fault("History requires at least one revision field")); }
+                Some(self.revisions.into_iter().map(|mut values| values.finish()).collect())
+            } else { None };
+            let documents = if self.mode == BuildMode::Postings {
+                let (_, offsets, values, nulls) = self.doc_tokens.finish().into_parts();
+                let tokens = arrow_array::LargeListArray::try_new(item_of(&Table::TokenSequences.fields()[2]),
+                    offsets, values, nulls).map_err(fault)?;
+                Some(Table::TokenSequences.array(vec![Arc::new(UInt32Array::from(self.doc_columns)), Arc::new(self.doc_revisions.finish()),
+                    Arc::new(tokens), Arc::new(Int64Array::from(self.doc_system_from)),
+                    Arc::new(UInt32Array::from(self.doc_commit_positions)), Arc::new(self.doc_event_positions.finish())])?)
+            } else { None };
+            let erases = if !self.erases.is_empty() {
+                Some(Table::Erases.array(vec![
+                    Arc::new(arrow_array::FixedSizeBinaryArray::try_from_iter(self.erases.keys().map(|iid| iid.0)).map_err(fault)?),
+                    Arc::new(Int64Array::from_iter_values(self.erases.values().map(|(time, _, _)| time.0))),
+                    Arc::new(UInt32Array::from_iter_values(self.erases.values().map(|(_, _, ordinal)| *ordinal))),
+                    Arc::new(event_positions(self.erases.values().map(|(_, position, _)| *position))?),
+                ])?)
+            } else { None };
+            let Output::File(writer) = output else { unreachable!("Tree pages require durable offsets"); };
+            let (terms, written_root) = super::tree_file::write(writer, directory, visibility, plan,
+                (self.format >= PACKED_FORMAT_VERSION).then_some(positions), revisions, documents, erases)?;
+            summaries = terms;
+            root = Some(written_root);
         } else {
-            directory.extend(visibility);
             output.page(directory)?;
-            let mut postings = postings.peekable();
-            while postings.peek().is_some() {
-                let page = postings.by_ref().take(POSTING_TERMS).collect();
-                output.page([(Table::Postings, posting_table(page, STORED_IMPACTS)?)])?;
-            }
+            output.page(visibility)?;
+            let retain_pages = matches!(output, Output::Batches(_));
+            plan.emit(retain_pages, |table, batch| output.page([(table, batch)]))?;
         }
         summaries.retain(self.reservation)?;
         Ok((sections, summaries, root))
