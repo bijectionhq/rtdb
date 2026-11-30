@@ -7,7 +7,7 @@ use arrow_array::cast::AsArray;
 use arrow_array::types::{Int16Type, Int32Type, Int64Type, RunEndIndexType};
 use arrow_array::{
     Array, ArrayRef, BinaryArray, GenericListViewArray, ListArray, OffsetSizeTrait, RecordBatch, RecordBatchOptions,
-    RunArray, StringArray, UInt64Array, make_array,
+    RunArray, StringArray, UInt64Array, UnionArray, make_array,
 };
 use arrow_buffer::{ArrowNativeType, OffsetBuffer};
 use arrow_schema::{DataType, Field, FieldRef, Schema, UnionFields, UnionMode};
@@ -128,12 +128,20 @@ fn plain_array(array: &ArrayRef) -> Result<ArrayRef> {
 
 fn take_plain_values(values: &ArrayRef, keys: &dyn Array) -> Result<ArrayRef> {
     if keys.null_count() > 0
-        && let DataType::Union(legs, UnionMode::Dense) = values.data_type()
-        && legs.iter().any(|(_, leg)| leg.data_type() == &DataType::Null && leg.is_nullable())
+        && let DataType::Union(legs, mode) = values.data_type()
+        && let Some((null_tag, _)) = legs.iter().find(|(_, leg)| leg.data_type() == &DataType::Null && leg.is_nullable())
     {
-        return arrow_array::downcast_integer_array!(keys => {
-            let cells = keys.iter().map(|key| key.map(|row| (0, row.as_usize()))).collect::<Vec<_>>();
-            copy_nullable_cells(&[values.as_ref()], &cells)
+        return arrow_array::downcast_integer_array!(keys => match mode {
+            UnionMode::Dense => {
+                let cells = keys.iter().map(|key| key.map(|row| (0, row.as_usize()))).collect::<Vec<_>>();
+                copy_nullable_cells(&[values.as_ref()], &cells)
+            }
+            UnionMode::Sparse => {
+                let values = values.as_union();
+                let tags = keys.iter().map(|key| key.map_or(null_tag, |row| values.type_id(row.as_usize()))).collect();
+                let children = legs.iter().map(|(tag, _)| take_plain_values(values.child(tag), keys)).collect::<Result<Vec<_>>>()?;
+                UnionArray::try_new(legs.clone(), tags, None, children).map(|array| Arc::new(array) as ArrayRef).map_err(invalid)
+            }
         }, other => Err(invalid(format!("Unsupported dictionary key type {other}"))));
     }
     take(values.as_ref(), keys, None).map_err(invalid)

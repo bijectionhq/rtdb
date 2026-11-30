@@ -499,7 +499,7 @@ fn plain_stream_preserves_null_dictionary_values_with_required_keys() {
 }
 
 #[test]
-fn plain_stream_preserves_null_dictionary_keys_into_dense_unions() {
+fn plain_stream_preserves_null_dictionary_keys_into_unions() {
     use arrow_array::{DictionaryArray, Int8Array, Int16Array, Int64Array, NullArray, RunArray, StringArray, UnionArray,
         cast::AsArray, types::{Int8Type, Int16Type, Int64Type}};
 
@@ -509,31 +509,46 @@ fn plain_stream_preserves_null_dictionary_keys_into_dense_unions() {
         Field::new("text", DataType::Utf8, false),
         Field::new("null", DataType::Null, true),
     ]).unwrap();
-    let values = UnionArray::try_new(legs, vec![9, 3, 6, 14].into(), Some(vec![0, 0, 0, 0].into()), vec![
-        Arc::new(NullArray::new(1)), Arc::new(Int64Array::from(vec![42])),
-        Arc::new(StringArray::from(vec!["selected"])), Arc::new(NullArray::new(1)),
-    ]).unwrap();
-    let validity = NullBuffer::from(vec![true, false, true, false, true, true]);
-    let direct_keys = Int8Array::new(vec![1, 0, 2, 1, 0, 3].into(), Some(validity.clone()));
-    let run_keys = Int8Array::new(vec![1, 0, 3, 1, 0, 4].into(), Some(validity));
-    let runs = RunArray::<Int16Type>::try_new(&Int16Array::from(vec![1, 3, 4, 5]), &values).unwrap();
-    let direct = DictionaryArray::<Int8Type>::try_new(direct_keys, Arc::new(values)).unwrap();
-    let run = DictionaryArray::<Int8Type>::try_new(run_keys, Arc::new(runs)).unwrap();
-    let page = RecordBatch::try_from_iter([
-        ("direct", Arc::new(direct) as ArrayRef), ("run", Arc::new(run) as ArrayRef),
-    ]).unwrap();
+    for mode in [UnionMode::Dense, UnionMode::Sparse] {
+        let (offsets, integers, strings) = match mode {
+            UnionMode::Dense => (Some(vec![0, 0, 0, 0].into()), vec![42], vec!["selected"]),
+            UnionMode::Sparse => (None, vec![42, 43, 44, 45], vec!["unused-a", "selected", "unused-b", "unused-c"]),
+        };
+        let null_rows = integers.len();
+        let values = UnionArray::try_new(legs.clone(), vec![9, 3, 6, 14].into(), offsets, vec![
+            Arc::new(NullArray::new(null_rows)), Arc::new(Int64Array::from(integers)),
+            Arc::new(StringArray::from(strings)), Arc::new(NullArray::new(null_rows)),
+        ]).unwrap();
+        let absent = DictionaryArray::<Int8Type>::try_new(
+            Int8Array::new(vec![-1; 6].into(), Some(NullBuffer::new_null(6))), Arc::new(values.slice(0, 0)),
+        ).unwrap();
+        let validity = NullBuffer::from(vec![true, false, true, false, true, true]);
+        let direct_keys = Int8Array::new(vec![1, 0, 2, 1, 0, 3].into(), Some(validity.clone()));
+        let run_keys = Int8Array::new(vec![1, 0, 3, 1, 0, 4].into(), Some(validity));
+        let runs = RunArray::<Int16Type>::try_new(&Int16Array::from(vec![1, 3, 4, 5]), &values).unwrap();
+        let direct = DictionaryArray::<Int8Type>::try_new(direct_keys, Arc::new(values)).unwrap();
+        let run = DictionaryArray::<Int8Type>::try_new(run_keys, Arc::new(runs)).unwrap();
+        let page = RecordBatch::try_from_iter([
+            ("direct", Arc::new(direct) as ArrayRef), ("run", Arc::new(run) as ArrayRef), ("absent", Arc::new(absent) as ArrayRef),
+        ]).unwrap();
 
-    let bytes = write_stream_to(page.schema_ref(), [&page], Vec::new()).unwrap();
-    let (_, decoded) = crate::ipc::read_stream(bytes.into()).unwrap();
+        let bytes = write_stream_to(page.schema_ref(), [&page], Vec::new()).unwrap();
+        let (_, decoded) = crate::ipc::read_stream(bytes.into()).unwrap();
 
-    for output in decoded[0].columns().iter().map(|array| array.as_union()) {
-        assert_eq!(output.type_ids().as_ref(), &[3, 6, 6, 6, 9, 14]);
-        assert_eq!(output.logical_nulls().unwrap().iter().collect::<Vec<_>>(), [true, false, false, false, true, false]);
-        let DataType::Union(legs, _) = output.data_type() else { unreachable!() };
-        assert_eq!(legs[0].1.name(), "undefined");
-        assert!(!legs[0].1.is_nullable());
-        assert_eq!(output.value(0).as_string::<i32>().value(0), "selected");
-        assert_eq!(output.value(4).as_primitive::<Int64Type>().value(0), 42);
+        for column in &decoded[0].columns()[..2] {
+            let output = column.as_union();
+            assert_eq!(output.type_ids().as_ref(), &[3, 6, 6, 6, 9, 14]);
+            assert_eq!(output.logical_nulls().unwrap().iter().collect::<Vec<_>>(), [true, false, false, false, true, false]);
+            let DataType::Union(legs, output_mode) = output.data_type() else { unreachable!() };
+            assert_eq!(*output_mode, mode);
+            assert_eq!(legs[0].1.name(), "undefined");
+            assert!(!legs[0].1.is_nullable());
+            assert_eq!(output.value(0).as_string::<i32>().value(0), "selected");
+            assert_eq!(output.value(4).as_primitive::<Int64Type>().value(0), 42);
+        }
+        let absent = decoded[0].column(2).as_union();
+        assert_eq!(absent.type_ids().as_ref(), &[6; 6]);
+        assert_eq!(absent.logical_null_count(), 6);
     }
 }
 
