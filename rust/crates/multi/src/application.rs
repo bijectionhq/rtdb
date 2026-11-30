@@ -305,9 +305,11 @@ impl ApplicationResidence {
 
     pub(crate) async fn close(&self) -> Result<()> {
         let stopped = self.driver.shutdown_writer().await;
-        self.io.close_and_wait().await;
+        self.drain_provider_io().await;
         stopped
     }
+
+    pub(crate) async fn drain_provider_io(&self) { self.io.close_and_wait().await; }
 }
 
 /// The physical directory holding this application residence was opened for.
@@ -342,11 +344,26 @@ impl HoldingPlacement {
     pub(crate) fn assignment(
         &self, application: Uuid, observed: Option<&DeploymentRecord>, member: &MemberRecord, now: i64,
     ) -> Option<DirectoryAssignment> {
-        let record = observed?;
+        let record = observed.filter(|record| !record.is_resident_idle())?;
+        self.assignment_for_record(application, record, member, now)
+    }
+
+    pub(crate) fn assignment_for_idle_handoff(
+        &self, application: Uuid, record: &DeploymentRecord, member: &MemberRecord,
+        holding: &crate::holder_handoff_evidence::HoldingMove, closing: &crate::writer_quiescence::OwnedWriterClose, now: i64,
+    ) -> Option<DirectoryAssignment> {
+        if !record.is_resident_idle() || !holding.authorizes_park(record) || !closing.matches(member, now)
+            || holding.operation != closing.operation || holding.target != closing.successor
+        {
+            return None;
+        }
+        self.assignment_for_record(application, record, member, now)
+    }
+
+    fn assignment_for_record(&self, application: Uuid, record: &DeploymentRecord, member: &MemberRecord, now: i64) -> Option<DirectoryAssignment> {
         (self.same_holding(record)
             && record.version >= self.version
             && record.holder.as_ref() == Some(&member.id)
-            && !record.is_resident_idle()
             && record.may_hold_on(member, now)
             && record.storage_namespaces.is_none_or(|namespaces| member.storage_namespaces == Some(namespaces)))
             .then_some(DirectoryAssignment { application })

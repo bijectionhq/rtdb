@@ -126,11 +126,12 @@ async fn installer_request(
     serde_json::from_str(&reply).unwrap()
 }
 
-fn nodes(environment: &Environment, node_config: &Path, root: &Path, owner: Option<[u8; 32]>) -> Vec<Child> {
+fn nodes(environment: &Environment, node_config: &Path, root: &Path, owner: Option<[u8; 32]>, resident_idle: bool) -> Vec<Child> {
     (0..2).map(|index| {
         let zone = format!("fixture-{index}");
         let mut node = environment.process("node", node_config);
         node.arg("--cache").arg(root.join(format!("cache-{index}"))).arg("--zone").arg(&zone);
+        if resident_idle { node.args(["--resident-idle-after", "2"]); }
         if let Some(control_connection_sha256) = owner {
             let assignment = WriterAssignment {
                 authority: environment.authority.parse().unwrap(), control_connection_sha256,
@@ -207,6 +208,11 @@ async fn owned_writer_close_preserves_its_original_census_while_holding_moves() 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn owned_writer_close_handoffs_the_exact_resident_idle_placement() {
+    signed_regional_holding(Handoff::ClosedIdleWriter).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn signed_regional_park_and_wake_survives_loss_of_source_workers() {
     signed_regional_holding(Handoff::RegionalPark).await;
 }
@@ -216,11 +222,12 @@ async fn signed_regional_move_reserves_capacity_before_fencing_the_source() {
     signed_regional_holding(Handoff::RegionalMove).await;
 }
 
-enum Handoff { Local, Owned, ClosedWriter, RegionalPark, RegionalMove }
+enum Handoff { Local, Owned, ClosedWriter, ClosedIdleWriter, RegionalPark, RegionalMove }
 
 async fn signed_regional_holding(handoff: Handoff) {
-    let owned = matches!(handoff, Handoff::Owned | Handoff::ClosedWriter);
-    let close_writer = matches!(handoff, Handoff::ClosedWriter);
+    let close_writer = matches!(handoff, Handoff::ClosedWriter | Handoff::ClosedIdleWriter);
+    let owned = close_writer || matches!(handoff, Handoff::Owned);
+    let resident_idle = matches!(handoff, Handoff::ClosedIdleWriter);
     let root = tempfile::tempdir().unwrap();
     let directory = MemoryDirectory::new();
     let stop = CancellationToken::new();
@@ -265,7 +272,7 @@ async fn signed_regional_holding(handoff: Handoff) {
     let node_config = root.path().join("node.yaml");
     std::fs::write(&node_config, format!("{application_config}server:\n  port: 0\n")).unwrap();
     let owner = owned.then(|| digest.as_ref().try_into().unwrap());
-    let mut nodes = nodes(&environment, &node_config, root.path(), owner);
+    let mut nodes = nodes(&environment, &node_config, root.path(), owner, resident_idle);
     let members = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             let members: Vec<_> = directory.members().await.unwrap().into_iter()
@@ -366,6 +373,19 @@ async fn signed_regional_holding(handoff: Handoff) {
     }
     let destination = &members.iter().find(|member| member.id != source).unwrap().id;
     if owned {
+        if resident_idle {
+            tokio::time::timeout(Duration::from_secs(8), async {
+                loop {
+                    let held = directory.deployment(&authority.to_string()).await.unwrap().unwrap();
+                    assert_eq!(held.holder.as_ref(), Some(&source));
+                    if held.is_resident_idle() {
+                        assert!(held.epoch > placed.epoch);
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+            }).await.unwrap();
+        }
         let operation = Uuid::new_v4();
         let mut original = admin::observe_holder(directory.as_ref(), authority, 1).await.unwrap();
         let mut saved_census = None;
@@ -387,6 +407,11 @@ async fn signed_regional_holding(handoff: Handoff) {
             assert_eq!(census.holdings[0].authority, authority);
             assert_eq!(census.holdings[0].epoch, original.epoch);
             assert_eq!(census.holdings[0].holder, source);
+            if resident_idle {
+                let unchanged = directory.deployment(&authority.to_string()).await.unwrap().unwrap();
+                assert!(unchanged.is_resident_idle());
+                assert_eq!(unchanged.epoch, census.holdings[0].epoch);
+            }
             for call in [Request::Activate { name: DATABASE.into() }, Request::Park { name: DATABASE.into() }] {
                 let reply = control::call(source_control, &call, Duration::from_secs(5), &control_key).await.unwrap();
                 assert!(matches!(reply, Response::Refused { code, .. } if code == "rtdb.multi/owned-writer-closing"));
@@ -404,6 +429,7 @@ async fn signed_regional_holding(handoff: Handoff) {
         let certified = reader.cut(settled.release.cut.stream, settled.release.cut.through).await.unwrap();
         assert_eq!(certified.root(), settled.release.cut.root);
         assert_eq!(&settled.successor.holder, destination);
+        assert_eq!(settled.successor.epoch, request.original.epoch + 2);
         let replayed = admin::move_owned_holding(directory.as_ref(), &request, &control_key).await.unwrap();
         assert_eq!(replayed.release, settled.release);
         assert_eq!(replayed.successor.epoch, settled.successor.epoch);
@@ -458,7 +484,7 @@ async fn wake_in_another_cell(
     };
     let target_stop = stop.child_token();
     let directory_task = tokio::spawn(rtdb_directory::serve(listener, directory.clone(), target_stop.clone()));
-    let mut nodes = nodes(&target, node_config, target_files.path(), None);
+    let mut nodes = nodes(&target, node_config, target_files.path(), None, false);
     let target_installer = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
     let mut installer = target.process("gateway", gateway_config)
         .args(["--listen", "127.0.0.1:0", "--install-listen", &target_installer.to_string()])

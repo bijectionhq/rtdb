@@ -142,6 +142,8 @@ contract HostedMulti {
         -- The exact closing recipient stops admitting client and ordinary placement work and waits for work already admitted.
         -- It retains one complete census of its Directory holdings before any certified handoff uses that census.
         -- Matching retries return the same census, even after moving a holding.
+        -- The closing writer may reopen an exact charged resident-idle placement only as an unattached source of its scoped release.
+        -- The private residence drains provider work before the release advances that same source placement's epoch.
         -- Internal lease maintenance and authenticating the original operation's releases remain possible throughout closure.
 
     @invariant ExactOwnedWriterRetirement

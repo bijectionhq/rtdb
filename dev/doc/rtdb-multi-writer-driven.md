@@ -985,6 +985,9 @@ The recipient closes one gate shared by client and ordinary placement work, wait
 The same operation receives the original census on retries, even after an individual holding moves.
 The authority retains the census before it orders scoped handoffs.
 Internal lease turns and certified releases for that operation can finish while fresh client work and autonomous departures remain closed.
+The closing recipient may reopen its exact already charged resident-idle holding as an unattached control residence.
+It checks the same holder epoch and reserved successor before acquiring the signed lease, and admits only the certified release.
+The private residence drains its provider I/O before parking the already charged placement.
 A lost original recipient or a holding without a certifiable continuation keeps retirement unresolved.
 
 **Logical Store writer handoff.**
