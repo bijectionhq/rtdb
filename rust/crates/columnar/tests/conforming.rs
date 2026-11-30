@@ -145,6 +145,53 @@ fn run_end_width_conformance_rebases_the_selected_runs() {
 }
 
 #[test]
+fn sliced_list_conformance_rebases_nested_run_ends() {
+    use arrow_array::{Int32Array, ListArray, RunArray, cast::AsArray, types::{Int16Type, Int32Type}};
+    use arrow_buffer::{NullBuffer, OffsetBuffer};
+    use rtdb_types::RunEndWidth;
+
+    let list_type = |width| LogicalType::list(LogicalType::RunEndEncoded {
+        width, value: Box::new(LogicalType::Scalar(ScalarType::I64).maybe()),
+    }).maybe();
+    let source_field = to_field("values", &list_type(RunEndWidth::I32)).unwrap();
+    let DataType::List(source_item) = source_field.data_type() else { unreachable!() };
+    let values = Int64Array::from(vec![90, 12, 23, 13, 91]);
+    let selected_address = values.values()[1..].as_ptr();
+    let ends = Int32Array::from(vec![40_000, 40_001, 40_002, 40_003, 80_000]);
+    let encoded = RunArray::<Int32Type>::try_new(&ends, &values).unwrap();
+    let lists = ListArray::new(Arc::clone(source_item),
+        OffsetBuffer::new(vec![0, 40_000, 40_002, 40_003, 40_003, 80_000].into()),
+        Arc::new(encoded), Some(NullBuffer::from(vec![true, true, false, true, true])));
+    let source = RecordBatch::try_new(Arc::new(Schema::new(vec![source_field.clone()])), vec![Arc::new(lists)])
+        .unwrap().slice(1, 3);
+    let original_offsets = source.column(0).as_list::<i32>().value_offsets();
+    let (_, unchanged) = rtdb_columnar::relayout_arrow_column(Arc::clone(source.column(0)), &source_field, &source_field).unwrap();
+    assert_eq!(unchanged.as_list::<i32>().value_offsets().as_ptr(), original_offsets.as_ptr());
+
+    let target = Schema::new(vec![to_field("values", &list_type(RunEndWidth::I16)).unwrap()]);
+    let memory = MemoryBudget::new(128 * 1024);
+    let empty = source.slice(1, 0);
+    let page = conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).unwrap();
+    assert_eq!(page.batch().schema_ref().as_ref(), &target);
+    let output = page.batch().column(0).as_list::<i32>();
+    assert_eq!(output.value_offsets(), &[0, 2, 3, 3]);
+    assert_eq!(read_value(target.field(0), output, 0).unwrap(), Value::list(vec![Value::I64(12), Value::I64(23)]));
+    assert!(output.is_null(1));
+    assert_eq!(read_value(target.field(0), output, 2).unwrap(), Value::list(vec![]));
+    let runs = output.values().as_any().downcast_ref::<RunArray<Int16Type>>().unwrap();
+    assert_eq!(runs.run_ends().values(), &[1, 2, 3]);
+    assert_eq!(runs.values().as_any().downcast_ref::<Int64Array>().unwrap().values().as_ptr(), selected_address);
+    drop(page);
+
+    let empty = conform_batch(OwnedBatch::new(empty, &memory).unwrap(), &target, &memory).unwrap();
+    let output = empty.batch().column(0).as_list::<i32>();
+    assert_eq!(output.value_offsets(), &[0]);
+    assert!(output.values().is_empty());
+    drop(empty);
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
 fn declared_layout_preserves_nested_nulls_and_reorders_columns() {
     let memory = MemoryBudget::new(1 << 22);
     let input_type = LogicalType::list(LogicalType::Null);

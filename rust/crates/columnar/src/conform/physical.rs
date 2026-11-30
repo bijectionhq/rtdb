@@ -1,6 +1,6 @@
 use std::{ops::Range, sync::Arc};
 use arrow_array::{Array, ArrayRef, NullArray, PrimitiveArray, RunArray, UnionArray, make_array, types::{Int16Type, Int32Type, Int64Type, RunEndIndexType}};
-use arrow_buffer::{ArrowNativeType, ScalarBuffer};
+use arrow_buffer::{ArrowNativeType, Buffer, ScalarBuffer};
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use rtdb_types::{LogicalType as L, Result, RunEndWidth};
@@ -73,11 +73,26 @@ pub(super) fn additional_bytes(data: &ArrayData, source: &Field, target: &Field,
             };
             super::add(bytes, extra)
         }),
+        (DataType::List(source), DataType::List(target)) if source.data_type() != target.data_type() => {
+            let (child, rebase) = list_child_span(data);
+            let offsets = rebase.map_or(Ok(0), |(_, offsets)| super::multiply(offsets.len(), size_of::<i32>()))?;
+            super::add(offsets, additional_bytes(&child, source, target, event)?)
+        }
         (DataType::List(source), DataType::List(target))
         | (DataType::FixedSizeList(source, _), DataType::FixedSizeList(target, _))
         | (DataType::Map(source, _), DataType::Map(target, _)) => additional_bytes(&data.child_data()[0], source, target, event),
         _ => Ok(0),
     }
+}
+
+fn list_child_span(data: &ArrayData) -> (ArrayData, Option<(i32, &[i32])>) {
+    let child = &data.child_data()[0];
+    let offsets = data.buffer::<i32>(0);
+    if offsets.is_empty() { return (child.slice(0, 0), None); }
+    let offsets = &offsets[..=data.len()];
+    let start = offsets[0];
+    let end = offsets[data.len()];
+    (child.slice(start as usize, (end - start) as usize), (start != 0).then_some((start, offsets)))
 }
 
 pub(super) fn relayout_result(array: &ArrayRef, source: &Field, target: &Field, memory: &Arc<MemoryBudget>) -> Result<(Field, ArrayRef, Arc<MemoryReservation>)> {
@@ -243,6 +258,7 @@ fn relayout_in(array: ArrayRef, source: &Field, target: &Field, event: bool, res
         return Ok((field, nulls));
     }
     let data = array.to_data();
+    let mut list_offsets = None;
     let mut children = Vec::with_capacity(data.child_data().len());
     let data_type = match (source.data_type(), target.data_type()) {
         (DataType::Struct(source_fields), DataType::Struct(target_fields)) => {
@@ -260,7 +276,16 @@ fn relayout_in(array: ArrayRef, source: &Field, target: &Field, event: bool, res
             DataType::Struct(fields.into())
         }
         (DataType::List(source), DataType::List(target)) => {
-            let (field, child) = relayout_in(make_array(data.child_data()[0].clone()), source, target, event, result)?;
+            let child = if source.data_type() == target.data_type() {
+                data.child_data()[0].clone()
+            } else {
+                let (child, rebase) = list_child_span(&data);
+                list_offsets = rebase.map(|(start, offsets)| {
+                    Buffer::from_vec(offsets.iter().map(|offset| offset - start).collect::<Vec<i32>>())
+                });
+                child
+            };
+            let (field, child) = relayout_in(make_array(child), source, target, event, result)?;
             children.push(child.to_data());
             DataType::List(Arc::new(field))
         }
@@ -286,7 +311,9 @@ fn relayout_in(array: ArrayRef, source: &Field, target: &Field, event: bool, res
         _ => return Err(RelayoutError::Incompatible),
     };
     let field = target.clone().with_data_type(data_type.clone()).with_nullable(target.is_nullable() || source.is_nullable());
-    let data = data.into_builder().data_type(data_type).child_data(children).build().map_err(crate::arrow_error)?;
+    let mut data = data.into_builder().data_type(data_type).child_data(children);
+    if let Some(offsets) = list_offsets { data = data.offset(0).buffers(vec![offsets]); }
+    let data = data.build().map_err(crate::arrow_error)?;
     Ok((field, make_array(data)))
 }
 
