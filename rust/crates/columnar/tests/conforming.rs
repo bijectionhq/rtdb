@@ -368,6 +368,49 @@ fn arrow_surface_conformance_gathers_duplicate_physical_legs_in_row_order() {
 }
 
 #[test]
+fn arrow_surface_conformance_admits_repeated_union_offsets_before_copying() {
+    let value = "v".repeat(32 << 10);
+    let copies = 16;
+    let fields = UnionFields::try_new([0, 1], [Field::new("utf8", DataType::Utf8, false), Field::new("null", DataType::Null, true)]).unwrap();
+    let union = UnionArray::try_new(fields, vec![0i8; copies].into_iter().chain([1]).collect(), Some(vec![0i32; copies + 1].into()),
+        vec![Arc::new(StringArray::from(vec![value.as_str()])), Arc::new(NullArray::new(1))]).unwrap();
+    let schema = Arc::new(Schema::new(vec![Field::new("v", union.data_type().clone(), false)]));
+    let source = OwnedBatch::new(RecordBatch::try_new(schema, vec![Arc::new(union)]).unwrap(), &MemoryBudget::new(1 << 20)).unwrap();
+    let target = Schema::new(vec![Field::new("v", DataType::Utf8, true)]);
+
+    let limited = MemoryBudget::new(256 << 10);
+    let error = conform_batch(source.clone(), &target, &limited).err().unwrap();
+    assert!(error.is(rtdb_types::AnomalyKind::ResourceExhausted));
+    assert!(limited.peak_bytes() < value.len() * 3);
+    assert_eq!(limited.used_bytes(), 0);
+
+    let memory = MemoryBudget::new(8 << 20);
+    let output = conform_batch(source, &target, &memory).unwrap();
+    let strings = output.batch().column(0).as_any().downcast_ref::<StringArray>().unwrap();
+    assert!(strings.iter().eq(std::iter::repeat_n(Some(value.as_str()), copies).chain([None])));
+}
+
+#[test]
+fn arrow_surface_conformance_admits_typed_null_padding_before_copying() {
+    let rows = 32;
+    let item = Arc::new(Field::new("item", DataType::FixedSizeBinary(4096), false));
+    let list = DataType::FixedSizeList(item, 4);
+    let fields = UnionFields::try_new([0, 1], [Field::new("list", list.clone(), false), Field::new("null", DataType::Null, true)]).unwrap();
+    let union = UnionArray::try_new(fields, vec![1i8; rows].into(), Some(vec![0i32; rows].into()),
+        vec![arrow_array::new_empty_array(&list), Arc::new(NullArray::new(1))]).unwrap();
+    let schema = Arc::new(Schema::new(vec![Field::new("v", union.data_type().clone(), false)]));
+    let source = OwnedBatch::new(RecordBatch::try_new(schema, vec![Arc::new(union)]).unwrap(), &MemoryBudget::new(1 << 20)).unwrap();
+    let target = Schema::new(vec![Field::new("v", list, true)]);
+    let limited = MemoryBudget::new(256 << 10);
+
+    let error = conform_batch(source, &target, &limited).err().unwrap();
+
+    assert!(error.is(rtdb_types::AnomalyKind::ResourceExhausted));
+    assert!(limited.peak_bytes() < (64 << 10));
+    assert_eq!(limited.used_bytes(), 0);
+}
+
+#[test]
 fn arrow_surface_conformance_reuses_contiguous_union_children_inside_lists() {
     use arrow_array::{ArrayRef, ListArray};
     use arrow_buffer::OffsetBuffer;

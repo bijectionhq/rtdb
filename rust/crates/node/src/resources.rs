@@ -214,7 +214,7 @@ pub trait ResourceFactory: Send + Sync {
     /// An error drops partial log owners; the caller must then drain the storage region.
     async fn open_logs(&self, name: &str, configuration: &DatabaseConfig, access: LogAccess, log_cancellation: CancellationToken, storage: &DatabaseStorage) -> Result<OpenedLogs>;
     /// Opens logs for native logical history, binding the replica journal's identity where supported.
-    /// A read-only legacy journal can remain unbound. Storage and driver obligations follow [`Self::open_logs`].
+    /// A read-only attachment observes lineage from the header. Storage and driver obligations follow [`Self::open_logs`].
     async fn open_logs_with_replica_lineage(&self, name: &str, configuration: &DatabaseConfig, access: LogAccess, log_cancellation: CancellationToken,
         storage: &DatabaseStorage,
     ) -> Result<OpenedLogs> {

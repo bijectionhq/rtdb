@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use arrow_array::{Array, ArrayRef, RecordBatch, StructArray, UnionArray};
+use arrow_array::{Array, ArrayRef, RecordBatch, RecordBatchOptions, StructArray, UnionArray};
 use arrow_buffer::Buffer;
 use arrow_schema::{DataType, Schema, SchemaRef, UnionFields, UnionMode};
 
@@ -100,7 +100,8 @@ impl EventProjection {
             UnionArray::try_new(fields.clone(), source.type_ids().clone(), source.offsets().cloned(), children)
                 .map(|array| Arc::new(array) as ArrayRef).map_err(invalid)
         }).collect::<Result<Vec<_>>>()?;
-        RecordBatch::try_new(Arc::clone(&self.schema), columns).map_err(invalid)
+        let options = RecordBatchOptions::new().with_row_count(Some(batch.num_rows()));
+        RecordBatch::try_new_with_options(Arc::clone(&self.schema), columns, &options).map_err(invalid)
     }
 
     /// `None` where only the full decoder reads the page.
@@ -166,6 +167,38 @@ mod tests {
         assert!(matches!(row.put_text("body").unwrap(), PutText::Utf8("Indexed text")));
         assert!(matches!(row.put_text("embedding").unwrap(), PutText::Missing));
         assert!(matches!(row.put_identity().unwrap(), Some(rtdb_columnar::EntityIdRef::Integer(42))));
+    }
+
+    #[test]
+    fn event_payload_projection_preserves_reordered_and_subset_file_columns() {
+        let value = StoredEvent { position: None, iid: Iid([2; 16]), entity_key: None, origin: None, commit_position: 0,
+            system_from: Timestamp(14), valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(31)), ("body".into(), Value::Utf8("keep".into())),
+                ("other".into(), Value::I64(49)),
+            ])),
+        };
+        let fields = StructFields::from([("_id".into(), LogicalType::Scalar(ScalarType::I64)),
+            ("body".into(), LogicalType::Scalar(ScalarType::Utf8)), ("other".into(), LogicalType::Scalar(ScalarType::I64))]);
+        let batch = build_event_batch(&[value], Some(fields), None).unwrap();
+        let schema = batch.schema();
+        let projection = vec![schema.index_of("op").unwrap(), schema.index_of("_system_from").unwrap()];
+        let reverse = (0..schema.fields().len()).rev().collect();
+        let mut writer = arrow_ipc::writer::FileWriter::try_new(Vec::new(), &schema).unwrap();
+        writer.write(&batch).unwrap();
+        let buffer = Buffer::from(writer.into_inner().unwrap());
+        let mut full = ArrowFile::from_buffer(buffer.clone(), None).unwrap();
+        full.project_event_payload(&["body".into()]);
+        let expected = full.read_page(0).unwrap();
+
+        for projection in [projection, reverse] {
+            let mut file = ArrowFile::from_buffer(buffer.clone(), Some(projection.clone())).unwrap();
+            file.project_event_payload(&["body".into()]);
+            let projected = expected.project(&projection).unwrap();
+
+            assert_eq!(file.schema(), projected.schema());
+            assert_eq!(file.read_page(0).unwrap(), projected);
+        }
     }
 
     #[test]

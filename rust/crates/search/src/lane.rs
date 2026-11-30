@@ -221,7 +221,7 @@ impl ArtefactBuilder for SearchBuilder {
             let logical = self.runtime.write_format() == crate::file::LOGICAL_FORMAT_VERSION && logical::LogicalIndex::supports(definition);
             let format = if logical { crate::file::LOGICAL_FORMAT_VERSION } else { self.runtime.write_format().min(crate::file::PACKED_FORMAT_VERSION) };
             let id = if logical { forward_id(definition) } else { definition.artefact_id_for(format) };
-            for format in [crate::file::LEGACY_FORMAT_VERSION, crate::file::FORMAT_VERSION, crate::file::TREE_FORMAT_VERSION, crate::file::PACKED_FORMAT_VERSION] {
+            for format in [crate::file::FORMAT_VERSION, crate::file::TREE_FORMAT_VERSION, crate::file::PACKED_FORMAT_VERSION] {
                 columns.insert((definition.table.clone(), definition.artefact_id_for(format), definition.version), (definition.columns.clone(), definition.analyzer));
             }
             for id in [logical::history_id(definition), forward_id(definition)] {
@@ -235,7 +235,7 @@ impl ArtefactBuilder for SearchBuilder {
     fn retained_definitions(&self, definitions: &[ArtefactDefinition]) -> Vec<ArtefactDefinition> {
         definitions.iter().flat_map(|definition| {
             let prefix = definition.id.rsplit_once('f').map_or(definition.id.as_str(), |(prefix, _)| prefix);
-            ["12", "13", "14", "15", "16h", "16w"]
+            ["13", "14", "15", "16h", "16w"]
                 .map(|format| ArtefactDefinition { id: format!("{prefix}f{format}"), ..definition.clone() })
         }).collect()
     }
@@ -273,7 +273,7 @@ impl ArtefactBuilder for SearchBuilder {
         let history = definition.id.ends_with("f16h");
         let format = definition.id.rsplit_once('f').and_then(|(_, format)| {
             if history { Some(crate::file::LOGICAL_FORMAT_VERSION) } else { format.parse::<i32>().ok() }
-        }).filter(|format| matches!(*format, crate::file::LEGACY_FORMAT_VERSION | crate::file::FORMAT_VERSION | crate::file::TREE_FORMAT_VERSION | crate::file::PACKED_FORMAT_VERSION | crate::file::LOGICAL_FORMAT_VERSION))
+        }).filter(|format| matches!(*format, crate::file::FORMAT_VERSION | crate::file::TREE_FORMAT_VERSION | crate::file::PACKED_FORMAT_VERSION | crate::file::LOGICAL_FORMAT_VERSION))
             .ok_or_else(|| fault("Search artefact definition has an unsupported format"))?;
         let record = |stats: Vec<u8>, size: u64| -> Result<ArtefactRecord> {
             Ok(ArtefactRecord {

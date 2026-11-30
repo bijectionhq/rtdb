@@ -12,7 +12,7 @@ use rtdb_storage::{ObjectKey, cache::BufferPool};
 use rtdb_types::Result;
 use sha2::{Digest, Sha256};
 
-use super::{FORMAT_VERSION, LEGACY_FORMAT_VERSION, corrupt, fault};
+use super::{FORMAT_VERSION, corrupt, fault};
 
 const CHECKSUMS: &str = "rtdb.search.record_batch.sha256";
 
@@ -181,7 +181,6 @@ fn list_type(ty: T) -> T { T::LargeList(Arc::new(Field::new("item", ty, false)))
 
 fn tables(format: i32) -> &'static [Table] {
     match format {
-        LEGACY_FORMAT_VERSION => &Table::ALL[..10],
         FORMAT_VERSION => &Table::ALL[..14],
         super::TREE_FORMAT_VERSION => &Table::ALL[..19],
         super::PACKED_FORMAT_VERSION => &Table::ALL[..21],
@@ -190,13 +189,11 @@ fn tables(format: i32) -> &'static [Table] {
 }
 
 pub(super) fn schema(format: i32) -> &'static SchemaRef {
-    static LEGACY: LazyLock<SchemaRef> = LazyLock::new(|| Arc::new(Schema::new(tables(LEGACY_FORMAT_VERSION).iter().copied().map(Table::field).collect::<Vec<_>>())));
     static PAGED: LazyLock<SchemaRef> = LazyLock::new(|| Arc::new(Schema::new(tables(FORMAT_VERSION).iter().copied().map(Table::field).collect::<Vec<_>>())));
     static TREE: LazyLock<SchemaRef> = LazyLock::new(|| Arc::new(Schema::new(tables(super::TREE_FORMAT_VERSION).iter().copied().map(Table::field).collect::<Vec<_>>())));
     static PACKED: LazyLock<SchemaRef> = LazyLock::new(|| Arc::new(Schema::new(tables(super::PACKED_FORMAT_VERSION).iter().copied().map(Table::field).collect::<Vec<_>>())));
     static LOGICAL: LazyLock<SchemaRef> = LazyLock::new(|| Arc::new(Schema::new(Table::ALL.map(Table::field).to_vec())));
     match format {
-        LEGACY_FORMAT_VERSION => &LEGACY,
         FORMAT_VERSION => &PAGED,
         super::PACKED_FORMAT_VERSION => &PACKED,
         super::LOGICAL_FORMAT_VERSION => &LOGICAL,
@@ -597,8 +594,7 @@ impl Reader {
         let bytes = Buffer::from(bytes::Bytes::from_owner(footer)).slice_with_length(0, tail);
         let reader = Self::with_footer(locator.length, locator.start, bytes,
             ReadPages::Remote { storage: Arc::downgrade(storage), key: key.clone() })?;
-        let last_metadata = if reader.format == FORMAT_VERSION { 1 } else { 0 };
-        reader.prefetch(0..=last_metadata).await?;
+        reader.prefetch(0..=1).await?;
         Ok(reader)
     }
 
@@ -606,10 +602,7 @@ impl Reader {
         let footer = arrow_ipc::root_as_footer(bytes.as_slice()).map_err(fault)?;
         let file_schema = footer.schema().ok_or_else(|| corrupt("Search file has no schema"))?;
         let decoded_schema = fb_to_schema(file_schema);
-        let format = if decoded_schema == **schema(FORMAT_VERSION) { FORMAT_VERSION }
-            else if decoded_schema == **schema(LEGACY_FORMAT_VERSION) { LEGACY_FORMAT_VERSION }
-            else { return Err(corrupt("Search file has an incompatible Arrow schema")); };
-        if !file_schema.endianness().equals_to_target_endianness()
+        if decoded_schema != **schema(FORMAT_VERSION) || !file_schema.endianness().equals_to_target_endianness()
             || footer.dictionaries().is_some_and(|blocks| !blocks.is_empty()) {
             return Err(corrupt("Search file has an incompatible Arrow schema"));
         }
@@ -626,7 +619,7 @@ impl Reader {
             .and_then(|metadata| metadata.value()).filter(|hashes| hashes.len() == blocks.len().saturating_mul(64) && hashes.bytes().all(|byte| byte.is_ascii_hexdigit()))
             .ok_or_else(|| corrupt("Search file has missing or invalid batch checksums"))?.to_owned();
         let pages = (0..blocks.len()).map(|_| OnceLock::new()).collect();
-        Ok(Self { read, decoder: FileDecoder::new(Arc::clone(schema(format)), footer.version()), blocks, hashes, pages, format, length })
+        Ok(Self { read, decoder: FileDecoder::new(Arc::clone(schema(FORMAT_VERSION)), footer.version()), blocks, hashes, pages, format: FORMAT_VERSION, length })
     }
 
     pub(super) fn len(&self) -> usize {
@@ -637,7 +630,7 @@ impl Reader {
     }
 
     pub(super) fn metadata_bytes(&self) -> usize {
-        self.blocks.iter().take(if self.format == FORMAT_VERSION { 2 } else { 1 })
+        self.blocks.iter().take(2)
             .filter_map(|block| Self::range(block).ok()).map(|range| range.len())
             .sum::<usize>().saturating_add(self.hashes.len())
     }

@@ -524,8 +524,9 @@ impl PageDecoder {
     }
 
     /// Configures `decode_file_page` to select event headers, the document ID, and the named put fields.
+    /// The surviving columns keep the order of any file column projection.
     pub fn project_event_payload(&mut self, columns: &[String]) {
-        if self.dictionary_count() == 0 && self.schema.fields().len() == self.source_schema.fields().len() {
+        if self.dictionary_count() == 0 {
             self.event_projection = event_projection::EventProjection::new(&self.schema, columns);
         }
     }
@@ -534,6 +535,9 @@ impl PageDecoder {
     /// The caller funds the wire bytes and `page_bound` through use of the batch.
     pub fn decode_file_page(&self, page: usize, bytes: Buffer) -> Result<RecordBatch> {
         let Some(projection) = &self.event_projection else { return self.decode_page(page, bytes); };
+        if self.projection.as_ref().is_some_and(|indices| indices.iter().copied().ne(0..self.decoded_schema.fields().len())) {
+            return projection.select_decoded(&self.decode_page(page, bytes)?);
+        }
         let block = self.block(page)?;
         let (header, body_start) = block_message(block, &bytes)?;
         let (normalized, has_undefined_union) = prepare_block_header(&bytes, header.clone(), body_start, &self.source_schema, false)?;

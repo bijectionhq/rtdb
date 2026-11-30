@@ -409,8 +409,7 @@ impl SearchAccelerator {
     fn recorded_key(snapshot: &Snapshot, table: &rtdb_types::TableRef, trie: &rtdb_index::CatalogTrie,
         definition: &SearchDefinition, prefer_paged: bool) -> Result<Option<Recorded>> {
         let Some(entry) = snapshot.table_entry(table) else { return Ok(None) };
-        let formats = [crate::file::PACKED_FORMAT_VERSION, crate::file::TREE_FORMAT_VERSION, crate::file::FORMAT_VERSION,
-            crate::file::LEGACY_FORMAT_VERSION];
+        let formats = [crate::file::PACKED_FORMAT_VERSION, crate::file::TREE_FORMAT_VERSION, crate::file::FORMAT_VERSION];
         let Some((format, record)) = prefer_paged.then_some(crate::file::FORMAT_VERSION).into_iter().chain(formats).find_map(|format| {
             trie.artefact(KIND, &definition.artefact_id_for(format), definition.version).map(|record| (format, record))
         }) else { return Ok(None) };
@@ -456,7 +455,7 @@ impl SearchAccelerator {
         ))).await.ok_or_else(search_cancelled)?;
         let error = match opened {
             Ok(file) if file.matches_artefact(&identity, definition.version) => {
-                if matches!(load, LoadSearch::Rank { .. }) && !file.needs_ranked_postings() { return Ok(Some(file)); }
+                if matches!(load, LoadSearch::Rank { .. }) { return Ok(Some(file)); }
                 match file.prepare_terms(column, queries).await.and_then(|()| file.check_terms(column, queries)) {
                     Ok(()) => return Ok(Some(file)),
                     Err(error) => crate::runtime::FileError::from_anomaly(error).needs_repair(),
@@ -1136,7 +1135,7 @@ impl Ord for Pending {
 /// The IIDs of the matching events that may be visible, each at its best event's score, best first.
 /// Search files are expanded a batch of windows at a time, only while one may hold an event above every event already scored.
 struct Candidates<'a> {
-    files: Vec<(BTreeMap<u32, usize>, crate::file::RankedSource)>,
+    files: Vec<(BTreeMap<u32, usize>, crate::file::PagedRanked)>,
     cutter: Cutter<'a>,
     pending: std::collections::BinaryHeap<Pending>,
     seen: BTreeSet<Iid>,
@@ -1287,9 +1286,10 @@ impl SearchAccelerator {
             }
         }
         let Some(rank_scorer) = scoring.for_ranking() else { work.decline = Some("score-domain"); return Ok(None); };
-        let ranked = by_file(&files).map(|selected| {
-            Ok((selected.members, selected.file.ranked_for_query(column, matching, &rank_scorer, request.bounds, ascending_id.is_some())?))
-        }).collect::<Result<Vec<_>>>()?;
+        let ranked = by_file(&files).filter_map(|selected| {
+            let ranked = selected.file.ranked_for_query(column, matching, &rank_scorer, request.bounds, ascending_id.is_some())?;
+            Some((selected.members, ranked))
+        }).collect();
         let mut candidates = Candidates {
             files: ranked, cutter: Cutter::new(&files, &skipped, request), pending: std::collections::BinaryHeap::new(),
             seen: BTreeSet::new(), scored: 0, max_candidates: self.max_candidates, scratch: request.memory.reserve(4096)?,
@@ -1447,9 +1447,9 @@ mod tests {
         assert_eq!(by_file(&[trie(0), trie(1)]).count(), 1);
 
         let rank_scorer = Arc::new(rtdb_text::Scorer::new(query.clone(), None)).for_ranking().unwrap();
-        let ranked = file.ranked("body", &query, &rank_scorer, bounds).unwrap();
+        let ranked = file.ranked_for_query("body", &query, &rank_scorer, bounds, false).unwrap();
         let mut candidates = Candidates {
-            files: vec![(BTreeMap::from([(1, 0)]), crate::file::RankedSource::Legacy(ranked))], cutter,
+            files: vec![(BTreeMap::from([(1, 0)]), ranked)], cutter,
             pending: Default::default(), seen: BTreeSet::new(), scored: 0, max_candidates: 10,
             scratch: rtdb_columnar::MemoryBudget::new(1 << 20).reserve(4096).unwrap(),
         };

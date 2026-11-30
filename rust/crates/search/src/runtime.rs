@@ -591,12 +591,7 @@ impl SearchRuntime {
     /// Locally built files have half the allowance, and local mappings have 32 times the allowance.
     /// The format 14 page cache has one quarter of the allowance, and the opened tree cache has eight times the allowance for roots and mapped objects.
     pub fn new(file_bytes: usize) -> Arc<Self> {
-        Self::with_paged_files(file_bytes, true)
-    }
-
-    pub fn with_paged_files(file_bytes: usize, paged_files: bool) -> Arc<Self> {
-        let write_format = if paged_files { crate::file::FORMAT_VERSION } else { crate::file::LEGACY_FORMAT_VERSION };
-        Self::with_format(file_bytes, write_format)
+        Self::with_format(file_bytes, crate::file::FORMAT_VERSION)
     }
 
     pub fn with_tree_files(file_bytes: usize) -> Arc<Self> { Self::with_format(file_bytes, crate::file::TREE_FORMAT_VERSION) }

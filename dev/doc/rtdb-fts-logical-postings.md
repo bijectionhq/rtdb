@@ -121,16 +121,9 @@ Hosted storage authenticates ranges of new logical runs and history sidecars wit
 The lane can reconstruct a run from retained L0 files.
 For supported native local journals, it can recover from the captured checkpoint's verified replica prefix when original primary files are missing.
 Native repair receipts use the lineage stored in the replica journal header.
-A writable logical-search open assigns a new journal a fresh UUID and upgrades a legacy journal in place while preserving its replica offsets.
-The upgrade takes the UUID from `REPLICA_LOG.lineage` when a legacy journal has record frames and a valid sidecar, and generates one when the sidecar is absent or the journal is empty.
-A valid sidecar beside a populated legacy journal also triggers the upgrade on an ordinary writable open.
-The upgrade stages a full copy in the journal directory and publishes it atomically under the writer lock.
-After the replacement is durable, the writer deletes the migrated sidecar and syncs its directory.
-A later writable open completes cleanup if a matching sidecar survived the upgrade.
-A writable open discards a valid sidecar beside an empty legacy journal before publishing a fresh UUID for logical search.
+A writable logical-search open assigns a fresh replica journal a UUID and publishes the header atomically under the writer lock.
+Use fresh storage when enabling logical search on a database with a populated unbound local replica journal.
 The header carries the same UUID when `REPLICA_LOG` moves or its record prefix is retired.
-A sidecar that disagrees with the header blocks the open.
-A follower that opens a legacy replica journal read-only can replay it and must restart after the writer upgrades it to use native journal history for search repair.
 The repair checks the table's replayed event count and the requested extent before publication.
 Replay supplies the erase frontier, so recovery can discard pre-erase text and preserve later writes.
 Events in the same commit retain source order for erasure.

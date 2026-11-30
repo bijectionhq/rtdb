@@ -19,6 +19,7 @@
 -- The copying C Data bind gives embedded ADBC independent native buffers and releases the supplied Arrow data before returning.
 -- A C Data bind applies the record array's offset and length to its columns before checking child nullability, and rejects selected null records.
 -- The selected rows carry their nested struct fields and fixed-size list components with them.
+-- Independently sliced nested struct and fixed-size list arrays apply their offsets before validating their selected child values.
 -- Embedded JVM ADBC owns an independent copy of bound Arrow buffers before it lends them to the native statement.
 -- Its result reader imports the stream schema once and reuses it for each Arrow array.
 -- Prepared Flight SQL and embedded ADBC queries can bind an Arrow batch row by position.

@@ -12,15 +12,15 @@ use crate::{AppleSync, Error, Result, sync_directory, sync_file};
 const MAGIC: [u8; 8] = *b"\x1aRTDBJ01";
 const LINEAGE_HEADER_BYTES: u64 = 24;
 
-fn migration_name(destination: &Path) -> OsString {
+fn initialization_name(destination: &Path) -> OsString {
     let mut name = OsString::from(".");
     name.push(destination.file_name().expect("canonical journal file name"));
-    name.push(".rtdb-lineage-migration");
+    name.push(".rtdb-lineage-initializing");
     name
 }
 
-fn discard_interrupted_migration(destination: &Path, apple_sync: AppleSync) -> Result<()> {
-    let staged = destination.with_file_name(migration_name(destination));
+fn discard_interrupted_initialization(destination: &Path, apple_sync: AppleSync) -> Result<()> {
+    let staged = destination.with_file_name(initialization_name(destination));
     match fs::remove_file(&staged) {
         Ok(()) => {
             let directory = destination.parent().expect("canonical journal directory");
@@ -114,54 +114,23 @@ impl JournalFile {
                 return Err(corrupt(path, 0, "journal file was replaced while acquiring its writer lock"));
             }
         }
-        let journal = Self::inspect_header(file, path, apple_sync)?;
-        if journal.lineage.is_some() || path.file_name().is_some_and(|name| name == "REPLICA_LOG") {
-            let destination = fs::canonicalize(path).map_err(|error| Error::io(path, error))?;
-            discard_interrupted_migration(&destination, apple_sync)?;
-        }
-        Ok(journal)
+        Self::inspect_header(file, path, apple_sync)
     }
 
-    pub(crate) fn cached_lineage(&self, path: &Path) -> Result<Option<Uuid>> {
-        if self.lineage.is_none() && path.file_name().is_none_or(|name| name != "REPLICA_LOG") {
-            return Ok(None);
+    pub(super) fn initialize_lineage(self, path: &Path) -> Result<Self> {
+        if self.lineage.is_some() || self.records_len().map_err(|error| Error::io(path, error))? != 0 {
+            return Err(corrupt(path, 0, "replica journal lineage requires a fresh journal"));
         }
-        let cache_path = path.with_extension("lineage");
-        let bytes = match fs::read(&cache_path) {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(Error::io(cache_path, error)),
-        };
-        let cached = Uuid::from_slice(&bytes).ok().filter(|id| !id.is_nil())
-            .ok_or_else(|| corrupt(path, 0, "invalid replica journal lineage sidecar"))?;
-        if self.lineage.is_some_and(|lineage| lineage != cached) {
-            return Err(corrupt(path, 0, "replica journal lineage disagrees with its sidecar"));
-        }
-        Ok(Some(cached))
-    }
-
-    pub(super) fn remove_lineage_sidecar(path: &Path, apple_sync: AppleSync) -> Result<()> {
-        let sidecar = path.with_extension("lineage");
-        match fs::remove_file(&sidecar) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(Error::io(sidecar, error)),
-        }
-        sync_parent_directory(&sidecar, apple_sync)
-    }
-
-    pub(super) fn bind_lineage(mut self, path: &Path, lineage: Uuid) -> Result<Self> {
+        let lineage = Uuid::new_v4();
         let apple_sync = self.apple_sync;
         let io = |error| Error::io(path, error);
         let destination = fs::canonicalize(path).map_err(io)?;
         let directory = destination.parent().ok_or_else(|| corrupt(path, 0, "replica journal has no owner directory"))?;
-        discard_interrupted_migration(&destination, apple_sync)?;
-        let mut staged = tempfile::Builder::new().prefix(&migration_name(&destination)).rand_bytes(0).tempfile_in(directory).map_err(io)?;
+        discard_interrupted_initialization(&destination, apple_sync)?;
+        let mut staged = tempfile::Builder::new().prefix(&initialization_name(&destination)).rand_bytes(0).tempfile_in(directory).map_err(io)?;
         let permissions = self.file.metadata().map_err(io)?.permissions();
         staged.write_all(&MAGIC).map_err(io)?;
         staged.write_all(lineage.as_bytes()).map_err(io)?;
-        self.rewind().map_err(io)?;
-        io::copy(&mut self, &mut staged).map_err(io)?;
         staged.as_file().set_permissions(permissions).map_err(io)?;
         // Hold both inodes locked across publication so the replacement has no unlocked interval.
         FileExt::try_lock_exclusive(staged.as_file()).map_err(io)?;
@@ -233,6 +202,6 @@ mod tests {
 
     #[test]
     fn replica_journal_lineage_sync_accepts_a_bare_relative_path() -> Result<()> {
-        sync_parent_directory(Path::new("REPLICA_LOG.lineage"), AppleSync::Full)
+        sync_parent_directory(Path::new("REPLICA_LOG"), AppleSync::Full)
     }
 }
