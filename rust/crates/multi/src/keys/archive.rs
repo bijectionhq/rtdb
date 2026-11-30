@@ -1,6 +1,6 @@
 //! Operation-only custody for a checkpoint archive and its dependent suffix.
 
-use std::{fs, io::ErrorKind, ops::Range, path::Path, sync::Arc, time::{Duration, Instant}};
+use std::{fs, ops::Range, path::Path, sync::Arc, time::{Duration, Instant}};
 
 use bytes::Bytes;
 use ring::{
@@ -16,7 +16,7 @@ mod revocations;
 
 use super::{
     DESTROYED, FramedObject, KEY_BYTES, LocalKeyService, UnitOperation, UnitOutput,
-    UnitScope, io, is_destroyed, malformed, read_key, require_general_key_namespace,
+    UnitScope, io, is_destroyed, read_key,
     unit::{self, OPERATION_LIMIT},
 };
 
@@ -172,58 +172,7 @@ pub(super) fn revoked() -> Anomaly {
     )
 }
 
-fn read_schedule(path: &Path) -> Result<Option<i64>> {
-    match fs::read(path.with_extension("expires")) {
-        Ok(bytes) => {
-            let due_at_ms = i64::from_be_bytes(bytes.try_into().map_err(|_| malformed())?);
-            if due_at_ms <= 0 {
-                return Err(malformed());
-            }
-            Ok(Some(due_at_ms))
-        }
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(io(error)),
-    }
-}
-
-pub(super) fn schedule_locked(
-    vault: &LocalKeyService,
-    path: &Path,
-    due_at_ms: i64,
-) -> Result<bool> {
-    if due_at_ms <= 0 {
-        return Err(Anomaly::incorrect(
-            "rtdb.multi/archive-vault",
-            "The archive revocation date must be positive",
-        ));
-    }
-    if revocations::read_revocation(path)?.is_some() {
-        return Err(schedule_conflict());
-    }
-    match read_schedule(path)? {
-        Some(prior) if prior != due_at_ms => return Err(schedule_conflict()),
-        Some(_) => vault.sync_directory()?,
-        None => {
-            read_key(path, fs::read(path).map_err(io)?)?;
-            vault.publish(&path.with_extension("expires"), &due_at_ms.to_be_bytes())?;
-        }
-    }
-    Ok(expire_locked(vault, path)?.is_some())
-}
-
-pub(super) fn withdraw_locked(vault: &LocalKeyService, path: &Path) -> Result<()> {
-    if revocations::revocation_deadline(path)?.is_some() {
-        if expire_locked(vault, path)?.is_some() {
-            return Ok(());
-        }
-        return Err(Anomaly::new(
-            AnomalyCategory::Unavailable,
-            "rtdb.multi/archive-vault",
-            "The archive authority is waiting for its scheduled revocation",
-        ));
-    }
-    vault.publish(path, DESTROYED)
-}
+pub(super) use revocations::{schedule_locked, withdraw_locked};
 
 pub(super) fn expire_locked(vault: &LocalKeyService, path: &Path) -> Result<Option<i64>> {
     let Some(due_at_ms) = revocations::revocation_deadline(path)? else {
@@ -470,7 +419,7 @@ impl CaptureCryptography for LocalArchiveKey {
             let authority = vault.lock_key_shared(&path).map_err(map)?;
             let mut secret = read_key(&path, fs::read(&path).map_err(io).map_err(map)?).map_err(map)?;
             secret.fill(0);
-            let until = read_schedule(&path).map_err(map)?.map(|due| {
+            let until = revocations::revocation_deadline(&path).map_err(map)?.map(|due| {
                 let remaining = u64::try_from(due.saturating_sub(rtdb_directory::now_ms())).unwrap_or_default();
                 if remaining == 0 { return Err(Error::ErasedUnderView); }
                 Instant::now().checked_add(Duration::from_millis(remaining)).ok_or_else(unit::expired)
@@ -556,6 +505,25 @@ mod tests {
         drop(reopened);
         assert_eq!(LocalKeyService::new(directory.path())?
             .reconcile_archive_revocation("capture", request).await?, terminal);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn operation_vaults_refuse_the_previous_deadline_layout() -> Result<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let service = LocalKeyService::with_archive_broker(directory.path())?;
+        let id = "old-layout";
+        service.archive_key(id, true, IoRegion::new()).await?;
+        let broker = service.archive_vault()?;
+        let marker = broker.directory.join(crate::keys::ARCHIVE_VAULT_MARKER);
+        fs::write(&marker, crate::keys::ARCHIVE_VAULT_MARKER.as_bytes()).map_err(io)?;
+        let path = broker.path(id)?;
+        fs::write(path.with_extension("expires"), rtdb_directory::now_ms().to_be_bytes()).map_err(io)?;
+
+        let reopened = LocalKeyService::new(directory.path())?;
+        let error = reopened.archive_key(id, false, IoRegion::new()).await.err().unwrap();
+        assert_eq!(error.code, "rtdb.multi/archive-vault-format");
+        assert!(LocalKeyService::new(broker.directory.clone()).is_err());
         Ok(())
     }
 

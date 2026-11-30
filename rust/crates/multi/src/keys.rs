@@ -66,7 +66,9 @@ pub const KEY_BYTES: usize = 32;
 const NAMESPACE_KEY_ID: &str = ".rtdb-key-namespace";
 const DELETION_SIGNING_KEY_ID: &str = ".rtdb-deletion-signing-seed";
 const DESTROYED: &[u8] = b"RTDB-key-destroyed-v1";
+// The marker path identifies operation vaults to the raw-key service across format changes.
 const ARCHIVE_VAULT_MARKER: &str = ".archive-operation-authority-v1";
+const ARCHIVE_VAULT_FORMAT: &[u8] = b"rtdb.archive-operation-authority/v2";
 const DELETION_SIGNATURE_DOMAIN: &[u8] = b"rtdb.multi.deletion.v1\0";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -286,10 +288,10 @@ impl LocalKeyService {
         let marker = vault.directory.join(ARCHIVE_VAULT_MARKER);
         let _lock = vault.lock_key(&marker)?;
         match fs::read(&marker) {
-            Ok(binding) if binding == ARCHIVE_VAULT_MARKER.as_bytes() => (),
-            Err(error) if error.kind() == ErrorKind::NotFound => vault.publish(&marker, ARCHIVE_VAULT_MARKER.as_bytes())?,
+            Ok(binding) if binding == ARCHIVE_VAULT_FORMAT => (),
+            Err(error) if error.kind() == ErrorKind::NotFound => vault.publish(&marker, ARCHIVE_VAULT_FORMAT)?,
             Err(error) => return Err(io(error)),
-            Ok(_) => return Err(malformed()),
+            Ok(_) => return Err(Anomaly::incorrect("rtdb.multi/archive-vault-format", "The operation vault does not use the current revocation records")),
         }
         Ok(vault)
     }
@@ -604,10 +606,7 @@ impl KeyService for LocalKeyService {
                 return Ok(ArchiveKeyWithdrawal::Vault);
             };
             let _lock = authority.lock_key(&path)?;
-            if let Some(scope) = &scope {
-                scope.require_legacy_withdrawal(&path)?;
-            }
-            archive::withdraw_locked(&authority, &path)?;
+            archive::withdraw_locked(&authority, &path, scope.as_ref())?;
             Ok(ArchiveKeyWithdrawal::OperationAuthority)
         }).await.map_err(|error| Anomaly::fault("rtdb.multi/archive-vault-task", error.to_string()))??;
         self.withdraw_local_scope(scope, &IoRegion::new()).await?;

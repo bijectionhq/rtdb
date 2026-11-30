@@ -416,13 +416,10 @@ async fn withdraw_capture_key(
         return Err(inconsistent("The capture has no enrolled operation-only key authority"));
     }
     if let Some(due_at_ms) = accepted.scheduled_revocation_at_ms {
-        let key = key.as_deref().filter(|_| enrolled)
-            .ok_or_else(|| inconsistent("The scheduled capture has no enrolled archive key"))?;
-        let due = if let Some(order) = order {
-            keys.schedule_archive_revocation(key, order, due_at_ms).await?
-        } else {
-            keys.schedule_archive_key(key, due_at_ms).await?
+        let (Some(key), Some(order)) = (key.as_deref(), order) else {
+            return Err(inconsistent("The scheduled capture has no exact operation-only revocation order"));
         };
+        let due = keys.schedule_archive_revocation(key, order, due_at_ms).await?;
         if !due {
             return Err(unavailable("The archive authority is waiting for its scheduled revocation"));
         }

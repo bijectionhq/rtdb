@@ -216,6 +216,7 @@ After preparation, `commit_checkpoint_capture_revocation` requires the exact man
 The vault commits withdrawal before the service records `capture_revocation_committed`; a lost response can be recovered from the same vault and exact preparation.
 The optional `schedule_checkpoint_capture_revocation` action prepares the exact capture and returns the due time only after the local vault durably records it.
 Retries use the original absolute `due_at_ms` and manifest digest.
+The vault records the authenticated order, deadline and terminal outcome together.
 On an observation at or after the due time, vault operations permanently close the key even through an already-issued handle or after reopening the vault.
 A bounded wall-time guarantee requires a separately qualified time source.
 Provider work checks the schedule before and after cryptography.
@@ -224,13 +225,12 @@ The directory reaper can resume the scheduled revocation and waits for admitted 
 The authenticated native recovery socket accepts `close_archive_revocations` and `read_archive_revocation_outcomes` for the original installation UUID and capture incarnation.
 Both actions use the nil UUID in the request's `capture` field and require the original enrolled key vault.
 Closing records a durable fence against further operation-only revocation admissions for that incarnation.
-Close admission only when ending work for that incarnation, after upgrading every process with access to the original vault to a release that enforces scoped closure.
+Close admission when ending work for that incarnation.
 The closed set starts at durable vault admission. The directory retains its own capture retirement preparations.
 The vault continues previously admitted orders and returns them in UUID order, with their request digest and any terminal withdrawal time.
 Pass the returned `next_after` UUID as `after` to continue until `next_after` is null.
 A null `revoked_at_ms` means the original vault has admitted the order and still owes its terminal observation.
-An older schedule can be enrolled by retrying its original authenticated request before closing.
-The vault refuses to certify an inventory containing a legacy schedule or withdrawal that lacks an exact order.
+The vault refuses to certify an inventory containing a capture withdrawal without an exact order.
 
 Physical cleanup confirms the original capture media witness before reporting an empty inventory.
 This contract covers the enrolled archive's ability to decrypt, which is revoked by the time the commitment is recorded.

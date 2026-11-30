@@ -398,7 +398,7 @@ impl LocalKeyService {
                 // reconciles slots, including slots with only a pending write.
                 for path in slots {
                     let _lock = vault.lock_key(&path)?;
-                    super::archive::withdraw_locked(&vault, &path)?;
+                    super::archive::withdraw_locked(&vault, &path, None)?;
                 }
                 vault.sync_directory()
             };
@@ -421,7 +421,7 @@ impl LocalKeyService {
                 let _gate = vault.lock_key(&scope)?;
                 let path = vault.path(&slot.id())?;
                 let _lock = vault.lock_key(&path)?;
-                super::archive::withdraw_locked(&vault, &path)
+                super::archive::withdraw_locked(&vault, &path, None)
             };
             Ok(complete())
         })
