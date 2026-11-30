@@ -53,6 +53,7 @@ struct Class {
 struct Request {
     bytes: u64,
     charge: u64,
+    arrived: u128,
     ready: oneshot::Sender<Admission>,
 }
 
@@ -88,14 +89,15 @@ impl IoLane {
         let charge = bytes.min(maximum.bytes);
         let ready = {
             let mut state = self.state.lock();
+            let arrived = state.time;
             if state.classes.iter().all(|class| class.waiting.is_empty()) && self.fits(&state, class, charge) {
-                Self::start(&mut state, class, bytes, charge);
+                Self::start(&mut state, class, bytes, charge, arrived);
                 return Ok(Admission { lane: Some(self.clone()), class, charge });
             }
             let queue = &mut state.classes[class].waiting;
             if queue.len() == MAX_WAITING { return Err(Error::IoLaneFull); }
             let (send, ready) = oneshot::channel();
-            queue.push_back(Request { bytes, charge, ready: send });
+            queue.push_back(Request { bytes, charge, arrived, ready: send });
             ready
         };
         let mut waiting = Waiting { lane: self, class, ready };
@@ -112,15 +114,15 @@ impl IoLane {
         remaining.requests > 0 && charge <= remaining.bytes
     }
 
-    fn finish(state: &State, class: usize, bytes: u64) -> u128 {
-        let start = state.classes[class].finish.max(state.time);
+    fn finish(state: &State, class: usize, bytes: u64, arrived: u128) -> u128 {
+        let start = state.classes[class].finish.max(arrived);
         start + u128::from(bytes.max(REQUEST_COST)).div_ceil(WEIGHTS[class])
     }
 
-    fn start(state: &mut State, class: usize, bytes: u64, charge: u64) {
-        let finish = Self::finish(state, class, bytes);
-        let start = state.classes[class].finish.max(state.time);
-        state.time = start;
+    fn start(state: &mut State, class: usize, bytes: u64, charge: u64, arrived: u128) {
+        let finish = Self::finish(state, class, bytes, arrived);
+        let start = state.classes[class].finish.max(arrived);
+        state.time = state.time.max(start);
         let selected = &mut state.classes[class];
         selected.finish = finish;
         selected.used.requests += 1;
@@ -136,12 +138,22 @@ impl IoLane {
                 class.waiting.pop_front();
             }
         }
-        let class = state.classes.iter().enumerate().filter_map(|(class, queue)| {
-            let request = queue.waiting.front()?;
-            self.fits(&state, class, request.charge).then(|| (Self::finish(&state, class, request.bytes), class))
-        }).min()?.1;
+        let heads = || state.classes.iter().enumerate().filter_map(|(class, queue)| {
+            queue.waiting.front().map(|request| {
+                (Self::finish(&state, class, request.bytes, request.arrived), class, request.charge)
+            })
+        });
+        let (_, preferred, charge) = heads().min()?;
+        let class = if self.fits(&state, preferred, charge) {
+            preferred
+        } else {
+            heads().filter(|&(_, class, charge)| {
+                let reserve = self.reserved[class].remaining(state.classes[class].used);
+                reserve.requests > 0 && charge <= reserve.bytes
+            }).min()?.1
+        };
         let request = state.classes[class].waiting.pop_front().unwrap();
-        Self::start(&mut state, class, request.bytes, request.charge);
+        Self::start(&mut state, class, request.bytes, request.charge, request.arrived);
         Some((request.ready, Admission { lane: Some(self.clone()), class, charge: request.charge }))
     }
 
@@ -214,5 +226,23 @@ mod tests {
         drop(small.await.unwrap());
         drop(large.await.unwrap());
         assert_eq!(lane.state.lock().used.requests, 0);
+    }
+
+    #[tokio::test]
+    async fn a_weighted_head_can_accumulate_shared_bytes_without_blocking_reserved_requests() {
+        let unit = REQUEST_COST;
+        let lane = IoLane::new(Capacity::new(4, 4 * unit), [Capacity::new(1, unit); 3]);
+        let writing = lane.admit(IoClass::Foreground, 3 * unit / 2).await.unwrap();
+        let mut replay = Box::pin(lane.admit(IoClass::Replay, 2 * unit));
+        assert!(futures::poll!(&mut replay).is_pending());
+        let checkpoint = lane.admit(IoClass::Background, unit).await.unwrap();
+        drop(checkpoint);
+        let mut borrowing = Box::pin(lane.admit(IoClass::Background, 3 * unit / 2));
+        assert!(futures::poll!(&mut borrowing).is_pending());
+        drop(writing);
+        let replay = replay.await.unwrap();
+        assert!(futures::poll!(&mut borrowing).is_pending());
+        drop(replay);
+        drop(borrowing.await.unwrap());
     }
 }

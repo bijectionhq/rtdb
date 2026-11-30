@@ -62,6 +62,9 @@ Local development of Multi uses three loopback writer-driven keepers. Everything
 
 **Bijection.** Bijection uses `rtdb.store.v1` for the funded-call path.
 The installation config provides the signed RTDB binding, the application anchor, and the commissioned activation shard profile.
+Bijection installs the ordered shard bindings and their private credentials before writing the activation profile.
+The hosted predecessor incarnation equals its application stream ID.
+Bijection matches the authorization stream to the signed predecessor cut, and RTDB verifies that cut against its application anchor.
 The deployment evidence records `logkeeper_commit`.
 
 ## 2. What RTDB uses from Logkeeper
@@ -72,7 +75,7 @@ The contract is aligned with Logkeeper `writer-driven/endgame-spec`, `verificati
 
 | Verb | RTDB use |
 | --- | --- |
-| `Writer::genesis(nonce) -> Genesis`, `journal_history::stream_id(&genesis)`, `create(genesis) -> StreamId` | New incarnation, control, successor, fork and cell-deployment streams. The genesis ensemble comes from the **journal roster** by rendezvous, one keeper per zone, not from the URL. `create` is idempotent for the same genesis. RTDB records the genesis and ID in the root stream **before** creating (section 3). |
+| `Writer::genesis() -> Genesis`, `journal_history::stream_id(&genesis)`, `create(genesis) -> StreamId` | The genesis ensemble comes from the journal roster by rendezvous, one keeper per zone. The binding is durable before create. Hosted initial installations and recoveries record the selected genesis in activation. Control and local streams use their root binding. |
 | `seal(stream, epoch) -> Lsn` | Writer takeover, activation changes, predecessor seal, root-stream bindings. `Fenced { current }` teaches RTDB the current epoch. |
 | `append(stream, epoch, at, records: Vec<Bytes>) -> Lsn` | Every write. A single record is `vec![payload]`. A group commit is `at = head + 1` with up to 4,096 records and 4 MiB. On `Unavailable` it commits a **prefix** (D7). An identical retry completes it, and an overlap with different bytes returns `Conflict`. |
 | `read(stream, from, max, wait) -> Page` | Replay, tailing and exact reads. `Page { floor, records, head }`. |
@@ -108,7 +111,7 @@ The directory installation retains its own stable deployment UUID.
 Initial hosted activation records the selected genesis before creating its stream.
 
 **The root stream.**
-Each RTDB deployment has one root stream.
+Each commissioned journal binding names a root stream for the mappings that journal owns.
 Its `StreamId` is part of the RTDB journal binding beside the journal trust anchor.
 `rtdb multi-journal init --journal FILE` persists the root ID and genesis before issuing idempotent `create`.
 Readers with read-only credentials open the existing root.
@@ -493,7 +496,10 @@ It verifies the control record and application inclusion against independent jou
 All serving grants use one elapsed-clock contract.
 Recovery drains the same conservative window after observing committed closure.
 
-The plain, non-recovery publication (`publish_successor`, `Action::Publish`, `upgrade-grants`) is deleted with the ladder: with lineage always on, every successor is a recovery's and carries its segment. A lossless recovery accepts only the cut its seal committed, so the separate final-source-cut check is gone. The candidate incarnation is derived from `(authority, name, revision, operation[, cell])` directly, with the `.v2` domain, because the control stream is bound and cannot be an input.
+Every successor is published through a recovery and carries its lineage segment.
+A lossless recovery accepts the cut committed by its seal.
+A hosted recovery uses the stream ID of the exact destination genesis selected for its operation.
+The standalone successor operation derives its candidate from authority, name, revision and operation.
 
 **Bootstrap.**
 1. `root.bind(Control { authority, name })`: record-then-create, or adopt the winner of a race (section 3).
