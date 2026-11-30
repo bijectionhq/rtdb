@@ -1003,14 +1003,25 @@ impl NodeAgent {
             return Err(error);
         }
 
-        let released = self.directory.deployment(&held.id).await?
-            .filter(|current| current.incarnation == held.incarnation)
-            .and_then(|current| park(&current, &member, held.epoch).map(|next| (next, current.version)));
-        let (next, version) = released.ok_or_else(crate::application::not_held)?;
-        self.directory.replace_deployment(next, version).await.into_applied()?
-            .ok_or_else(crate::application::not_held)?;
+        if !self.park_application(&held.id, held.epoch, |current| current.incarnation == held.incarnation).await? {
+            return Err(crate::application::not_held());
+        }
         let manifest = checkpoint?.map(|id| id.to_string());
         Ok(Response::ApplicationMaintained { manifest })
+    }
+
+    async fn park_application(
+        &self, id: &str, epoch: u64, matches: impl Fn(&DeploymentRecord) -> bool,
+    ) -> Result<bool> {
+        let parked = async {
+            let Some(current) = self.directory.deployment(id).await?.filter(matches) else { return Ok(false); };
+            let Some(next) = park(&current, &self.member(), epoch) else { return Ok(false); };
+            self.directory.replace_deployment(next, current.version).await.into_applied().map(|stored| stored.is_some())
+        }.await;
+        if !matches!(&parked, Ok(true)) {
+            self.release_failed_holding(id, epoch, false).await;
+        }
+        parked
     }
 
     pub async fn flush(&self, name: &str) -> Result<Response> {
@@ -1349,11 +1360,10 @@ impl NodeAgent {
                 self.release_failed_holding(&id, epoch, false).await;
                 return Err(error);
             }
-            let current = self.directory.deployment(&id).await?.filter(is_requested)
-                .ok_or_else(|| stale_handoff(name))?;
-            let next = park(&current, &self.member(), epoch).ok_or_else(|| stale_handoff(name))?;
-            return self.directory.replace_deployment(next, current.version).await.into_applied()?
-                .map(|_| Response::Done).ok_or_else(|| stale_handoff(name));
+            if self.park_application(&id, epoch, is_requested).await? {
+                return Ok(Response::Done);
+            }
+            return Err(stale_handoff(name));
         }
         let database = self.node.catalog().database(name).ok();
         let deadline = tokio::time::Instant::now() + flush_wait;
