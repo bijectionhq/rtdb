@@ -202,6 +202,23 @@ Releasing that binding and opening the same committed state in any eligible cell
 Signed standby recovery prepares a successor with independent custody.
 An in-domain wake or move that reuses the same durable state remains a separate stage.
 
+Run the regional standby drill with two loopback gateways, an independent activation journal, and a disposable Object Lock store.
+
+```sh
+python3 rust/bench/local_gateway_recovery.py --rounds 1 \
+  --case regional-standby-reaper --case regional-standby-installer-retry \
+  --output /tmp/rtdb-regional-standby
+```
+
+The fixture uses the private TLS installer for source admission and destination preparation.
+It checks that a mismatched recovery is refused and an exact repeat leaves one charged `Restoring` placement.
+After the authority publishes the signed successor, the drill pauses the directory update and verifies that the destination still refuses Flight writes.
+One case restarts the reaper to activate the standby.
+The other retries `prepare_recovery` with both the original reaper and the broker stopped, then starts a replacement reaper to acknowledge the same work.
+The fixture resolves cutover with `active_binding` and keeps the Flight client endpoint stable across the change of serving cell.
+Both cases check the signed successor and custody receipt and read back every acknowledged write.
+The comparison reports four observations from confirmed quorum loss through signed publication, directory activation, the first successful successor write, and queue acknowledgement.
+
 #### Application root bootstrap
 
 The writer-driven root commits an immutable copy-on-write binary radix index together with each binding in the same journal record.

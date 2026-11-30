@@ -370,7 +370,7 @@ The command builds the native binaries and keeper fixture, starts a scratch MinI
 python3 rust/bench/local_gateway_recovery.py --output /tmp/rtdb-recovery-evidence --rounds 2
 ```
 
-Each round runs connected, lagging, reconnected, below-floor, three operator interruption cases, and five hosted reaper cases in sequence.
+Each round runs connected, lagging, reconnected, below-floor, three operator interruption cases, and five hosted reaper cases in sequence, followed by the two [regional standby cases](rtdb-multi-writer-driven.md#regional-installer).
 The runner stops its processes and removes its scratch allocations when it exits.
 The output path must be new and retains `comparison.json`, the per-case reports, and the process logs.
 Use `--case` to select a case, or `--no-build --target-dir DIR` to use the three already-built executables from a Cargo target directory.

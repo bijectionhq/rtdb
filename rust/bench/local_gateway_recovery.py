@@ -24,10 +24,14 @@ import threading
 import time
 import uuid
 
-from gateway_recovery_drill import CASES, Gateway, POST_PUBLICATION, REAPER_CASES, RETRYABLE, recovery_phases
+from pyarrow import flight
+
+from gateway_recovery_drill import CASES, Gateway, POST_PUBLICATION, REAPER_CASES, REGIONAL_CASES, RETRYABLE, recovery_phases
 
 HERE = Path(__file__).resolve().parent
 REGION = "us-east-1"
+INSTALL_ORG = "drill"
+INSTALL_ATTEMPT = 1
 
 
 def endpoint():
@@ -208,7 +212,7 @@ def listener(stack, server_type, location, handle):
     return server.server_address
 
 
-class KeeperLink:
+class LoopbackLink:
     def __init__(self, stack, target):
         self.target = address(target)
         self.lock = threading.Lock()
@@ -245,10 +249,18 @@ class KeeperLink:
         with self.lock:
             self.paused = paused
             if paused:
-                for link in self.links:
-                    for connection in link:
-                        with suppress(OSError):
-                            connection.shutdown(socket.SHUT_RDWR)
+                self._disconnect()
+
+    def redirect(self, target):
+        with self.lock:
+            self.target = address(target)
+            self._disconnect()
+
+    def _disconnect(self):
+        for link in self.links:
+            for connection in link:
+                with suppress(OSError):
+                    connection.shutdown(socket.SHUT_RDWR)
 
 
 def read_keeper_reply(process):
@@ -314,7 +326,6 @@ class LocalCase:
         self.keystore = root / "gateway.p12"
         self.broker = root / "authority.sock"
         self.gateway = None
-        stack.callback(lambda: stop(self.gateway))
         self.pgwire, self.flight, self.installer = (endpoint() for _ in range(3))
         self.cells = {
             name: {"id": str(uuid.uuid4()), "directory": endpoint(), "control": endpoint(),
@@ -343,15 +354,16 @@ class LocalCase:
         self.activation_profile = write_document(self.root / "activation.json", {
             "shards": [str(self.bindings["authority"])],
         })
-        identity = self.command("activation-profile-id", self.rtdb, "multi-activation", "profile-id",
-                                "--authority-journal", self.activation_profile)
-        self.authority = str(uuid.UUID(json.loads(identity)["authority_id"]))
+        identity = json.loads(self.command("activation-profile-id", self.rtdb, "multi-activation", "profile-id",
+                                           "--authority-journal", self.activation_profile))
+        self.authority = str(uuid.UUID(identity["authority_id"]))
+        self.control_digest = identity["control_connection_sha256"]
         self.survivor, *self.lost = profiles["source"]["keepers"]
         profile = json.loads(self.bindings["source"].read_text())
         route = re.search(rf"{self.survivor}@(127\.0\.0\.1:[0-9]+)", profile["url"])
         if route is None:
             raise RuntimeError("The local source has no named loopback route for the survivor")
-        self.link = KeeperLink(self.stack, route[1])
+        self.link = LoopbackLink(self.stack, route[1])
         profile["url"] = profile["url"].replace(route[0], f"{self.survivor}@{self.link.endpoint}")
         self.writer_binding = write_document(self.root / "source-writer.json", profile)
 
@@ -431,9 +443,10 @@ class LocalCase:
             self.reaper = self.start_reaper("reaper-replacement", destination)
         return {**report, "broker_stopped": True, "reaper_restarted": after == "record"}
 
-    def checkpoint_revision(self):
-        result = directory(self.cells["destination"]["directory"], {"deployment_by_name": {"name": self.name}})
-        return result["optional_deployment"].get("application_checkpoint_recovery_revision")
+    def destination_record(self):
+        return directory(self.cells["destination"]["directory"], {
+            "deployment_by_name": {"name": self.name},
+        })["optional_deployment"]
 
     def wait_recovery(self, operation):
         after = REAPER_CASES[self.case]
@@ -452,19 +465,29 @@ class LocalCase:
             committed = after == "checkpoint-assessment"
             expected = request["revision"] if committed else None
             if (published["stage"] != "published" or published["binding"]["revision"] != request["revision"]
-                    or request["applied"] != committed or self.checkpoint_revision() != expected
+                    or request["applied"] != committed
+                    or self.destination_record().get("application_checkpoint_recovery_revision") != expected
                     or reaper_event(process, log, "Hosted recovery work acknowledged", operation) is not None):
                 raise RuntimeError("The first reaper did not stop at the requested post-publication boundary")
+            if self.case in REGIONAL_CASES:
+                report["regional_standby"] = self.observe_published_standby(operation, published["binding"])
             process.kill()
             if process.wait(timeout=10) != -signal.SIGKILL:
                 raise RuntimeError("The first reaper exited before it could be killed")
             report.update(interrupted_publication=published, interrupted_checkpoint_revision=expected, reaper_restarted=True)
+            if self.case == "regional-standby-installer-retry":
+                if self.broker_process.poll() != -signal.SIGKILL:
+                    raise RuntimeError("Installer retry requires the broker to stay stopped")
+                report["regional_standby"]["installer_retry"] = self.prepare_destination(operation)
+                report["directory_activation_monotonic"] = self.observe_directory_activation(published["binding"]["revision"])
             process, log = self.start_reaper("reaper-replacement", self.cells["destination"]["directory"])
+            if self.case == "regional-standby-reaper":
+                report["directory_activation_monotonic"] = self.observe_directory_activation(published["binding"]["revision"])
 
         event = wait_until(lambda: reaper_event(process, log, "Hosted recovery work acknowledged", operation),
                            "recovery work acknowledgement", timeout=25)
         observed_at = time.monotonic()
-        revision = self.checkpoint_revision()
+        revision = self.destination_record().get("application_checkpoint_recovery_revision")
         if self.broker_process.poll() != -signal.SIGKILL:
             raise RuntimeError("The broker was running during reaper completion")
         return {
@@ -519,21 +542,128 @@ flightSql:
 
     def start_gateway(self, name, binding):
         cell = self.cells[name]
+        pgwire = cell.get("pgwire", self.pgwire)
+        flight_endpoint = cell.get("flight", self.flight)
         config = write_private(self.root / f"{name}-gateway.yaml", f"""journal: {binding}
 server:
   ssl:
     keyStore: {self.keystore}
     keyStorePassword: "local-recovery"
 """.encode())
-        command = [self.multi, "gateway", "--directory", cell["directory"], "--listen", self.pgwire,
-                   "--flight-listen", self.flight, "--cell-secret", self.secret, "--config", config]
-        if name == "source":
-            command.extend(["--install-listen", self.installer, "--install-token-file", self.token,
-                            "--install-org", "drill", "--storage-root", self.storage(cell)])
-        with (self.output / f"{name}-gateway.log").open("xb") as log:
-            self.gateway = subprocess.Popen(command, env=self.cell_environment(cell), cwd=self.root,
-                                            stdout=log, stderr=log)
-        wait_until(lambda: exchange(self.flight), f"{name} Flight gateway")
+        command = [self.multi, "gateway", "--directory", cell["directory"], "--listen", pgwire,
+                   "--flight-listen", flight_endpoint, "--cell-secret", self.secret, "--config", config]
+        installer = cell.get("installer", self.installer)
+        if name == "source" or self.case in REGIONAL_CASES:
+            command.extend(["--install-listen", installer, "--install-token-file", self.token,
+                            "--install-org", INSTALL_ORG, "--storage-root", self.storage(cell)])
+        if self.case in REGIONAL_CASES:
+            command.extend(["--install-capacity", "1"])
+        process = self.process(f"{name}-gateway", *command, environment=self.cell_environment(cell))
+        wait_until(lambda: exchange(flight_endpoint), f"{name} Flight gateway")
+        return process
+
+    def regional_request(self, name, operation, **fields):
+        installer = self.cells[name]["installer"]
+        wait_until(lambda: exchange(installer), f"{name} regional installer")
+        tls = ssl.create_default_context(cafile=str(self.certificate))
+        return exchange(installer, {
+            "operation": operation, "token": self.token.read_text(), "name": self.name, "org": INSTALL_ORG,
+            "authority": self.deployment, "incarnation": 1, "activation_authority": self.authority,
+            "control_connection_sha256": self.control_digest, **fields,
+        }, tls=tls)
+
+    def regional_binding(self, installer, binding, operation=None):
+        active = self.regional_request(installer, "active_binding")
+        cell = self.cells["source" if operation is None else "destination"]["id"]
+        expected = {
+            "outcome": "active_binding", "name": self.name, "org": INSTALL_ORG, "authority": self.deployment,
+            "active_incarnation": binding["incarnation"], "cell": cell, "revision": binding["revision"],
+        }
+        if operation is not None:
+            expected["recovery_operation"] = operation
+        if active != expected:
+            raise RuntimeError(f"Regional installer did not report the expected signed binding: {active}")
+        return active
+
+    def admit_source(self):
+        cell = self.cells["source"]["id"]
+        admitted = self.regional_request("source", "admit_install", cell=cell, attempt=INSTALL_ATTEMPT)
+        if admitted != {"outcome": "admitted", "name": self.name, "org": INSTALL_ORG, "authority": self.deployment,
+                        "incarnation": 1, "cell": cell, "attempt": INSTALL_ATTEMPT}:
+            raise RuntimeError(f"The source regional installation was not admitted: {admitted}")
+        active = json.loads(self.command("source-activation", self.rtdb, "multi-activation", "status", self.name,
+                                         "--authority-socket", self.broker))
+        self.incarnation = str(uuid.UUID(active["incarnation"]))
+        if self.incarnation == self.deployment or active["revision"] != 1 or active["grants_closed"]:
+            raise RuntimeError("Regional admission did not commission an independent source incarnation")
+        write_document(self.output / "source-admission.json", {
+            "receipt": admitted, "signed_binding": self.regional_binding("source", active),
+        })
+
+    def recovery_order(self, operation):
+        return {"operation_id": operation, "predecessor": {"incarnation": self.incarnation, "revision": 1}}
+
+    def prepare_destination(self, operation):
+        cell = self.cells["destination"]["id"]
+        order = self.recovery_order(operation)
+        prepared = self.regional_request("destination", "prepare_recovery", cell=cell, recovery=order)
+        if prepared != {"outcome": "recovery_prepared", "name": self.name, "org": INSTALL_ORG, "authority": self.deployment,
+                        "incarnation": 1, "cell": cell, "recovery_operation": operation, "predecessor": order["predecessor"]}:
+            raise RuntimeError(f"The destination regional standby was not prepared: {prepared}")
+        return prepared
+
+    def prepare_standby(self, operation):
+        wrong = self.regional_request("destination", "prepare_recovery", cell=self.cells["destination"]["id"],
+                                      recovery=self.recovery_order(str(uuid.uuid4())))
+        if wrong != {"outcome": "refused"} or self.destination_record() is not None:
+            raise RuntimeError("The regional installer admitted a standby for a different recovery operation")
+        receipt = self.prepare_destination(operation)
+        record = self.require_regional_placement("restoring")
+        repeated = self.prepare_destination(operation)
+        occupancy = directory(self.cells["destination"]["directory"], "deployment_occupancy")["deployment_occupancy"]
+        if receipt != repeated or self.destination_record() != record or occupancy != 1:
+            raise RuntimeError("Preparing the same recovery changed its standby or charged capacity again")
+        return {"receipt": receipt, "standby": record, "occupancy": occupancy, "wrong_operation_refused": True}
+
+    def require_regional_placement(self, lifecycle):
+        record = self.destination_record()
+        if (record is None or record["id"] != self.deployment or record["org"] != INSTALL_ORG
+                or record["install_attempt"] != INSTALL_ATTEMPT or record["lifecycle"] != lifecycle
+                or lifecycle == "restoring" and record["holder"] is not None):
+            raise RuntimeError(f"Expected the exact regional placement in {lifecycle}")
+        return record
+
+    def observe_published_standby(self, operation, binding):
+        signed = self.regional_binding("destination", binding, operation)
+        record = self.require_regional_placement("restoring")
+        gateway = Gateway(self.gateway_plan(self.cells["destination"]["flight"]), 4, uuid.uuid4())
+        try:
+            connection = gateway.connect()
+            try:
+                gateway.put(connection, 0, 1)
+            finally:
+                connection[0].close()
+        except flight.FlightUnavailableError as error:
+            if "The Flight SQL placement changed" not in str(error):
+                raise
+        else:
+            raise RuntimeError("The regional standby acknowledged a write before directory activation")
+        self.require_regional_placement("restoring")
+        return {"signed_binding": signed, "standby": record, "write_refused_while_restoring": True}
+
+    def observe_directory_activation(self, revision):
+        def activated():
+            record = self.destination_record()
+            return record["lifecycle"] == "live" and record.get("application_checkpoint_recovery_revision") == revision
+
+        wait_until(activated, "regional directory activation", timeout=25)
+        observed_at = time.monotonic()
+        self.require_regional_placement("live")
+        return observed_at
+
+    def gateway_plan(self, flight_endpoint):
+        return {"endpoint": f"grpc+tls://{flight_endpoint}", "database": self.name,
+                "user": "xtdb", "password_file": str(self.password), "ca_file": str(self.certificate)}
 
     def install(self, destination):
         wait_until(lambda: exchange(self.installer), "source installer")
@@ -568,6 +698,8 @@ server:
                               "--cell-secret", self.secret))
         if name == "resume_recovery":
             return self.resume_recovery(request["operation"])
+        if name == "prepare_standby":
+            return self.prepare_standby(request["operation"])
         if name == "wait_recovery":
             return self.wait_recovery(request["operation"])
         if name == "restore_broker":
@@ -584,8 +716,16 @@ server:
                 raise RuntimeError("The disposable keeper loss was not confirmed")
             return {"incarnation": self.incarnation, "lost_keepers": self.lost}
         elif name == "route_successor":
-            stop(self.gateway)
-            self.start_gateway("destination", self.bindings["destination"])
+            if self.case in REGIONAL_CASES:
+                signed = self.regional_binding("source", {
+                    "incarnation": request["destination_incarnation"], "revision": 2,
+                }, request["operation"])
+                destination = next(cell for cell in self.cells.values() if cell["id"] == signed["cell"])
+                self.flight_route.redirect(destination["flight"])
+                return {"signed_binding": signed}
+            else:
+                stop(self.gateway)
+                self.gateway = self.start_gateway("destination", self.bindings["destination"])
         else:
             raise ValueError(f"Unknown recovery hook {name}")
         return {}
@@ -595,8 +735,7 @@ server:
         listener(self.stack, socketserver.ThreadingUnixStreamServer, str(hook_path), self.handle_hook)
         plan = {
             "disposable": True, "survivor": self.survivor, "rtdb": str(self.rtdb),
-            "gateway": {"endpoint": f"grpc+tls://{self.flight}", "database": self.name,
-                        "user": "xtdb", "password_file": str(self.password), "ca_file": str(self.certificate)},
+            "gateway": self.gateway_plan(self.flight),
             "activation": {"id": self.authority, "journal": str(self.activation_profile),
                            "socket": str(self.broker), "attestation_key": str(self.signing_key)},
             "hooks": {name: [sys.executable, str(Path(__file__).resolve()), "hook", str(hook_path), name] for name in
@@ -626,6 +765,8 @@ server:
             })
             for name in ("resume_recovery", "wait_recovery", "restore_broker"):
                 plan["hooks"][name] = [sys.executable, str(Path(__file__).resolve()), "hook", str(hook_path), name]
+        if case in REGIONAL_CASES:
+            plan["hooks"]["prepare_standby"] = [sys.executable, str(Path(__file__).resolve()), "hook", str(hook_path), "prepare_standby"]
         return plan
 
     def run(self, case, clients, writes):
@@ -634,8 +775,17 @@ server:
         self.tls_and_broker()
         self.start_cell("source", self.writer_binding)
         destination = self.start_cell("destination", self.bindings["destination"])
-        self.start_gateway("source", self.writer_binding)
-        self.install(destination)
+        if case in REGIONAL_CASES:
+            for cell in self.cells.values():
+                cell.update(pgwire=endpoint(), flight=endpoint(), installer=endpoint())
+            self.start_gateway("source", self.writer_binding)
+            self.start_gateway("destination", self.bindings["destination"])
+            self.flight_route = LoopbackLink(self.stack, self.cells["source"]["flight"])
+            self.flight = self.flight_route.endpoint
+            self.admit_source()
+        else:
+            self.gateway = self.start_gateway("source", self.writer_binding)
+            self.install(destination)
         plan = self.plan(case)
 
         def warmup():
@@ -691,6 +841,11 @@ def summarize(runs):
                  if "confirmed_loss_to_queue_acknowledgement_seconds" in run]
         if queue:
             entry["queue_acknowledgement_seconds"] = distribution(queue)
+        if case in REGIONAL_CASES:
+            for name in ("signed_publication", "directory_activation"):
+                entry[f"{name}_seconds"] = distribution([
+                    run[f"confirmed_loss_to_{name}_seconds"] for run in selected
+                ])
         summary[case] = entry
     return summary
 
@@ -796,6 +951,7 @@ if __name__ == "__main__":
             "hook": sys.argv[3], "incarnation": os.environ["RTDB_RECOVERY_DRILL_SOURCE_INCARNATION"],
             "lost_keepers": json.loads(os.environ.get("RTDB_RECOVERY_DRILL_LOST_KEEPERS", "[]")),
             "operation": os.environ.get("RTDB_RECOVERY_DRILL_OPERATION_ID"),
+            "destination_incarnation": os.environ.get("RTDB_RECOVERY_DRILL_DESTINATION_INCARNATION"),
         })
         if "error" in reply:
             raise RuntimeError(reply["error"])

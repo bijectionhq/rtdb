@@ -25,9 +25,11 @@ RETRYABLE = (
     flight.FlightCancelledError, flight.FlightUnauthenticatedError,
 )
 RESTARTS = {"restart-after-stage": "stage", "restart-after-acquire": "acquire", "lost-publish-response": "publish"}
+REGIONAL_CASES = ("regional-standby-reaper", "regional-standby-installer-retry")
 REAPER_CASES = {
     "reaper-after-stage": "stage", "reaper-after-acquire": "acquire", "reaper-after-record": "record",
     "reaper-after-publication": "publication", "reaper-after-checkpoint-assessment": "checkpoint-assessment",
+    **dict.fromkeys(REGIONAL_CASES, "publication"),
 }
 POST_PUBLICATION = {"publication", "checkpoint-assessment"}
 CASES = ("connected", "lagging", "reconnected", "below-floor", *RESTARTS, *REAPER_CASES)
@@ -283,6 +285,9 @@ def recover(commands, operation, floor=None, *, resume=False, interrupt_after=No
         raise RuntimeError("The authority selected a different loss policy")
     if not frozen["grants_closed"] or frozen["sealed_segment_end"] is not None:
         raise RuntimeError("Unknown-tail recovery requires closed grants and an unsealed source end")
+    if not resume and "prepare_standby" in plan["hooks"]:
+        commands.invoke("prepare_standby", plan["hooks"]["prepare_standby"], returns_json=True,
+                        environment={**commands.environment, "RTDB_RECOVERY_DRILL_OPERATION_ID": operation})
     target = ["--database", database, *node_arguments(destination)]
     staged = commands.operator(
         "stage", "multi-backup", "stage", *target, *expected,
@@ -555,6 +560,7 @@ class Drill:
         while self.now() < end:
             published = self.commands.operator(f"reaper-status-{attempts:03}", *status_args)
             if published["stage"] == "published":
+                publication_observed = self.now()
                 break
             attempts += 1
             time.sleep(self.args.poll_interval)
@@ -589,6 +595,7 @@ class Drill:
         return {
             **result, **restarted, "interrupted_after": after, "operator_signal": "SIGKILL",
             "publication_sha256": published["publication_sha256"], "held_objects": len(verified["held_versions"]) + 1,
+            "confirmed_loss_to_signed_publication_seconds": publication_observed - self.commands.timings["lose_quorum"][1],
             "recovery_attempts": [attempt_profile(first, json.loads((first / "interruption.json").read_text()))],
         }
 
@@ -624,6 +631,13 @@ class Drill:
                 observed["observed_at_monotonic"] - self.commands.start - self.commands.timings["lose_quorum"][1]
             ),
         )
+        if self.args.case in REGIONAL_CASES:
+            result.update(
+                regional_standby=observed["regional_standby"],
+                confirmed_loss_to_directory_activation_seconds=(
+                    observed["directory_activation_monotonic"] - self.commands.start - self.commands.timings["lose_quorum"][1]
+                ),
+            )
 
     def recover(self, floor, pool):
         operation = str(uuid.uuid4())
@@ -801,6 +815,8 @@ def main():
         required_hooks.add("reconnect_survivor")
     if args.case in REAPER_CASES:
         required_hooks.update(("resume_recovery", "wait_recovery", "restore_broker", "route_successor"))
+    if args.case in REGIONAL_CASES:
+        required_hooks.add("prepare_standby")
     if required_hooks - plan["hooks"].keys():
         parser.error("The plan does not define every hook for this case")
     if args.case == "lost-publish-response" and not {"drop_publish_socket", "dropped_publish_reply"} <= plan["activation"].keys():

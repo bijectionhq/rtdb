@@ -1,6 +1,8 @@
+from contextlib import ExitStack
 import json
 from pathlib import Path
 import socket
+import socketserver
 import sys
 import tempfile
 import threading
@@ -14,7 +16,9 @@ from gateway_recovery_drill import (
     Commands, Gateway, assess_recovery, decode_basis, measure_keeper_lag, published_result,
     recovery_phases, retryable_gateway_error, stage_phases,
 )
-from local_gateway_recovery import broker_frame, interrupt_checkpoint_update, lose_publish_reply, wait_until
+from local_gateway_recovery import (
+    LoopbackLink, address, broker_frame, interrupt_checkpoint_update, listener, lose_publish_reply, summarize, wait_until,
+)
 from v1_transact_commits import fields, length_delimited
 
 
@@ -78,6 +82,36 @@ class LoopbackFlight(flight.FlightServerBase):
 
 
 class GatewayRecoveryDrillTest(unittest.TestCase):
+    def test_gateway_redirect_disconnects_old_sessions_and_routes_new_ones(self):
+        def respond(connection, reply):
+            while connection.recv(1):
+                connection.sendall(reply)
+
+        with ExitStack() as stack:
+            source = listener(stack, socketserver.ThreadingTCPServer, ("127.0.0.1", 0), lambda conn: respond(conn, b"s"))
+            destination = listener(stack, socketserver.ThreadingTCPServer, ("127.0.0.1", 0), lambda conn: respond(conn, b"d"))
+            route = LoopbackLink(stack, f"{source[0]}:{source[1]}")
+            with socket.create_connection(address(route.endpoint), timeout=2) as first:
+                first.sendall(b"?")
+                self.assertEqual(first.recv(1), b"s")
+                route.redirect(f"{destination[0]}:{destination[1]}")
+                self.assertEqual(first.recv(1), b"")
+                with socket.create_connection(address(route.endpoint), timeout=2) as next_session:
+                    next_session.sendall(b"?")
+                    self.assertEqual(next_session.recv(1), b"d")
+
+    def test_regional_summary_keeps_all_four_milestones(self):
+        case = "regional-standby-reaper"
+        report = summarize([{
+            "case": case, "outcome": "published", "staging_phases": [], "acquisition_phases": [],
+            "recovery_commands_seconds": {}, "source_acknowledged_writes_lost": 0,
+            "confirmed_loss_to_signed_publication_seconds": 5, "confirmed_loss_to_directory_activation_seconds": 7,
+            "confirmed_loss_to_gateway_write_seconds": 8, "confirmed_loss_to_queue_acknowledgement_seconds": 10,
+        }])[case]
+        self.assertEqual([report[step]["median"] for step in (
+            "signed_publication_seconds", "directory_activation_seconds", "recovery_seconds", "queue_acknowledgement_seconds",
+        )], [5, 7, 8, 10])
+
     def test_profile_phases_belong_to_the_requested_operation(self):
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / "profile.stderr"
