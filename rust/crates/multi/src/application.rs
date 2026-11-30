@@ -112,7 +112,7 @@ impl CellApplication {
             }
         }
 
-        self.authority.bootstrap_bound_cell(name, deployment).await?;
+        let binding = self.authority.bootstrap_bound_cell(name, deployment).await?;
         let serving = self.authority.serving_authority(name, deployment)?;
         let permit = serving.acquire().await?;
         let remaining = permit.remaining()?;
@@ -122,6 +122,7 @@ impl CellApplication {
             let database = self.database(name, deployment, stream, self.objects(io.clone()).await?)?;
             permit.check()?;
             database.create().await?;
+            self.authority.commission_bound_application(name, binding, &self.journal, &self.root).await?;
             permit.check()
         }).await.unwrap_or_else(|_| Err(not_held()));
         io.close_and_wait().await;

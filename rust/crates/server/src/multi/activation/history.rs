@@ -151,6 +151,22 @@ impl ActivationAuthority {
         Ok((stream, proof))
     }
 
+    /// Pins the certified commissioning record of a newly installed application.
+    pub async fn commission_bound_application(
+        &self, name: &str, expected: Binding, application: &rtdb_stream_journal::StreamJournal, root: &RootStream,
+    ) -> Result<()> {
+        self.access.require_operator()?;
+        let (_, state) = self.read(name).await?;
+        self.require_cell_binding(&state.ok_or_else(unavailable)?, expected)?;
+        if expected.revision != 1 {
+            return Err(conflict());
+        }
+        let stream = root.lookup(&BindingKey::Incarnation { incarnation: expected.incarnation })
+            .await?.ok_or_else(conflict)?;
+        let floor = self.authenticated_floor(name, expected, application, stream, Lsn(1)).await?;
+        self.commit_floor(&floor).await
+    }
+
     /// Publishes the serving incarnation's authenticated prefix through
     /// `through` as its lineage floor and returns the control proof an issuer
     /// settles against. Every later cut keeps the floor, so `through` is a
@@ -163,6 +179,23 @@ impl ActivationAuthority {
         stream: StreamId,
         through: Lsn,
     ) -> Result<rtdb_lineage::PublicationProof> {
+        let floor = self.authenticated_floor(name, expected, application, stream, through).await?;
+        self.commit_floor(&floor).await?;
+        let stream = self.control_stream(name).await?;
+        let (position, observed) = self.read_record(name).await?;
+        let (state, record) = observed.ok_or_else(unavailable)?;
+        if state.floor.as_ref().is_none_or(|published| {
+            published.binding != expected || published.source.through < through || !same_source(published, &floor)
+        }) {
+            return Err(unavailable());
+        }
+        self.control_proof(stream, position, &record).await
+    }
+
+    async fn authenticated_floor(
+        &self, name: &str, expected: Binding, application: &rtdb_stream_journal::StreamJournal,
+        stream: StreamId, through: Lsn,
+    ) -> Result<SignedLineageFloor> {
         self.access.require_operator()?;
         let control = self.control_anchor().ok_or_else(unavailable)?;
         if !control.independent_of(application.anchor()) {
@@ -175,14 +208,15 @@ impl ActivationAuthority {
         if source.through != through {
             return Err(conflict());
         }
-        self.record_floor(name, SignedLineageFloor {
+        Ok(SignedLineageFloor {
             authority: self.identity, database: name.to_owned(), binding: expected, source,
-        }).await
+        })
     }
 
-    async fn record_floor(&self, name: &str, floor: SignedLineageFloor) -> Result<rtdb_lineage::PublicationProof> {
+    async fn commit_floor(&self, floor: &SignedLineageFloor) -> Result<()> {
+        let name = &floor.database;
         let expected = floor.binding;
-        if !valid_floor(&floor, self.identity, name, expected) {
+        if !valid_floor(floor, self.identity, name, expected) {
             return Err(conflict());
         }
         self.change(name, |state| {
@@ -194,28 +228,19 @@ impl ActivationAuthority {
                 return Err(conflict());
             }
             if let Some(prior) = &state.floor {
-                if !same_source(prior, &floor) {
+                if !same_source(prior, floor) {
                     return Err(conflict());
                 }
                 if prior.source.through >= floor.source.through {
                     return Ok(None);
                 }
             }
+            if state.retirement.is_some_and(|retirement| retirement.cut.is_some()) {
+                return Err(conflict());
+            }
             let mut next = state.clone();
             next.floor = Some(floor.clone());
             Ok(Some(next))
-        })
-        .await?;
-        let stream = self.control_stream(name).await?;
-        let (position, observed) = self.read_record(name).await?;
-        let (state, record) = observed.ok_or_else(unavailable)?;
-        if state
-            .floor
-            .as_ref()
-            .is_none_or(|published| published.binding != expected || published.source.through < floor.source.through || !same_source(published, &floor))
-        {
-            return Err(unavailable());
-        }
-        self.control_proof(stream, position, &record).await
+        }).await.map(drop)
     }
 }

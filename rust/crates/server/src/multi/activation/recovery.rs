@@ -360,7 +360,7 @@ impl ActivationAuthority {
                     return Ok(None);
                 }
                 state.require(operation.predecessor)?;
-                if state.retirement_epoch.is_some()
+                if state.retirement.is_some()
                     || state.superseded_recoveries.contains(&operation.operation_id)
                 {
                     return Err(conflict());
@@ -638,8 +638,6 @@ impl ActivationAuthority {
         stream: StreamId,
         source_cell: Option<Uuid>,
     ) -> Result<Status> {
-        use rtdb_stream_journal::Journal as _;
-
         self.access.require_operator()?;
         let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
@@ -661,31 +659,44 @@ impl ActivationAuthority {
         if pending.seal.is_some() {
             return self.recovery_status_at(name, &state, operation);
         }
+        let cut = self.seal_application_prefix(source, stream, floor).await?;
+        self.record_source_seal(name, operation, source_cell, cut).await
+    }
+
+    pub(super) async fn seal_application_prefix(
+        &self, source: &rtdb_stream_journal::StreamJournal, stream: StreamId,
+        floor: Option<SignedApplicationCut>,
+    ) -> Result<SignedApplicationCut> {
+        use rtdb_stream_journal::Journal as _;
+
         clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW).await?;
-        let head = source.head(stream).await.map_err(super::journal_error)?;
-        let current = source.cut(stream, head).await.map_err(super::journal_error)?
-            .verified_epoch(source.anchor()).map_err(|_| conflict())?;
-        let mut epoch = Epoch(current.0.checked_add(1).ok_or_else(conflict)?);
+        let application = rtdb_lineage::ApplicationStream { stream, anchor: source.anchor() };
+        let observed = source.head(stream).await.map_err(super::journal_error)?;
+        let current = source.cut(stream, observed).await.map_err(super::journal_error)?;
+        let current_epoch = current.verified_epoch(source.anchor()).map_err(|_| conflict())?;
+        if let Some(floor) = floor {
+            if floor.through > observed {
+                return Err(below_lineage_floor());
+            }
+            let prefix = if floor.through == observed {
+                current
+            } else {
+                source.cut(stream, floor.through).await.map_err(super::journal_error)?
+            };
+            if SignedApplicationCut::verify(&prefix, application)? != floor {
+                return Err(conflict());
+            }
+        }
+        let mut epoch = Epoch(current_epoch.0.checked_add(1).ok_or_else(conflict)?);
         for _ in 0..super::ATTEMPTS {
             match source.seal(stream, epoch).await {
                 Ok(head) => {
                     let certified = source.cut(stream, head).await.map_err(super::journal_error)?;
-                    let cut = SignedApplicationCut::verify(
-                        &certified, rtdb_lineage::ApplicationStream { stream, anchor: source.anchor() },
-                    )?;
-                    if cut.through != head {
+                    let cut = SignedApplicationCut::verify(&certified, application)?;
+                    if cut.through != head || head < observed {
                         return Err(conflict());
                     }
-                    if let Some(floor) = floor {
-                        if floor.through > head {
-                            return Err(below_lineage_floor());
-                        }
-                        let prefix = source.cut(stream, floor.through).await.map_err(super::journal_error)?;
-                        if prefix.end() != floor.through || prefix.root() != floor.root {
-                            return Err(conflict());
-                        }
-                    }
-                    return self.record_source_seal(name, operation, source_cell, cut).await;
+                    return Ok(cut);
                 }
                 Err(rtdb_stream_journal::JournalError::Fenced { current }) => {
                     epoch = Epoch(current.0.checked_add(1).ok_or_else(conflict)?);

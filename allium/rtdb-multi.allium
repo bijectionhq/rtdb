@@ -457,10 +457,13 @@ contract CellMap {
         -- A retained follower or writer handle acquires only grants for its own incarnation.
 
     @invariant SignedApplicationRetirement
+        -- A hosted installation commits the first certified application cut as its lineage floor before confirming installation.
         -- The hosted disposal credential authorizes scheduling for the exact original application residence, activation binding and provider namespaces.
         -- The activation journal permanently closes serving grants and retains the scheduled retirement epoch in one record.
         -- A pending custody recovery and an application retirement exclude each other in the control journal.
         -- Scheduling and inspection return the original pending epoch after observing the committed record.
+        -- A custodian resolves the installed incarnation in the configured application root and verifies the seal extends the committed floor.
+        -- Only the exact pending retirement epoch may record that terminal application cut after its serving grants drain.
 }
 
 contract RecoveryGenerationCustody {
