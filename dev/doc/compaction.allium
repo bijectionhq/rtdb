@@ -12,7 +12,7 @@
 -- With an explicit temporary byte limit, each input pair's admitted lengths count against the job's cumulative temporary input allowance before reading it.
 -- An input too large to retain, from a store that keeps its scan ranges on the node (the disk cache), is read in aligned windows through that store instead of being downloaded.
 -- It writes no temporary file, so its length does not count against the temporary input allowance, and the job holds one window's reservation while it is open.
--- An aligned uncompressed record block can retain a view of one cache window under the job's input retention allowance.
+-- An eight-byte-aligned uncompressed record block can retain a view of one cache window under the job's input retention allowance.
 -- The catalog records the completed output data file's encoded Arrow footer length along with its file length.
 -- The separate reservation covers the store's retained allocation for that window across refills, including a shorter window at the end of an object.
 -- It stays live while the reader's window or any retained Arrow view holds the backing.
@@ -20,7 +20,7 @@
 -- Storage and cancellation anomalies from a window retain their original category and code.
 -- An input object already on the node's disk is read in place.
 -- The open file keeps the object's contents readable through a concurrent deletion for the rest of the job.
--- Aligned uncompressed local record blocks can keep mappings of the open file under the job's input retention allowance.
+-- Eight-byte-aligned uncompressed local record blocks can keep mappings of the open file under the job's input retention allowance.
 -- The mapping charge follows its last Arrow buffer, and the zero-retention retry reads local blocks without a mapping.
 -- Small metadata can be decoded from its original reserved object bytes.
 -- Its retained input allocations share a per-job ceiling of 1 MiB or one eighth of the memory budget, whichever is smaller.

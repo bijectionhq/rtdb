@@ -49,7 +49,7 @@ pub(super) unsafe fn retained_ranges(
         if range.end > length
             || size == 0
             || size > MAX_FRAME_BYTES
-            || range.start % std::mem::align_of::<u128>() as u64 != 0
+            || range.start % std::mem::align_of::<u64>() as u64 != 0
         {
             return None;
         }

@@ -462,7 +462,7 @@ impl RangedInput {
         let offset = (range.start - start) as usize..(range.end - start) as usize;
         let retention = Arc::clone(&self.retention);
         let window = self.window_at(start)?;
-        if window.bytes[offset.clone()].as_ptr().align_offset(std::mem::align_of::<u128>()) != 0 { return Ok(None); }
+        if window.bytes[offset.clone()].as_ptr().align_offset(std::mem::align_of::<u64>()) != 0 { return Ok(None); }
         if window.lent.is_none() {
             let Some(charge) = retention.try_reserve(window.retained_bytes) else { return Ok(None); };
             window.lent = Some(Bytes::from_owner(LentWindow { bytes: window.bytes.clone(), _charge: charge }));

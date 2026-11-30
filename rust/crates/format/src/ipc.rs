@@ -101,7 +101,7 @@ impl Seek for SparseFile {
 }
 
 trait RetainedReader: Read + Seek + Send {
-    fn block_slice(&mut self, _range: Range<usize>, _record: bool) -> Result<Option<Buffer>> { Ok(None) }
+    fn block_slice(&mut self, _range: Range<usize>, _record: bool, _alignment: usize) -> Result<Option<Buffer>> { Ok(None) }
 }
 
 struct StreamReader<R>(R);
@@ -131,10 +131,10 @@ where
     R: Read + Seek + Send,
     F: FnMut(&mut R, Range<u64>) -> Result<Option<Bytes>> + Send,
 {
-    fn block_slice(&mut self, range: Range<usize>, record: bool) -> Result<Option<Buffer>> {
+    fn block_slice(&mut self, range: Range<usize>, record: bool, alignment: usize) -> Result<Option<Buffer>> {
         if !record || range.is_empty() { return Ok(None); }
         let Some(bytes) = (self.retain)(&mut self.reader.0, range.start as u64..range.end as u64)? else { return Ok(None); };
-        if bytes.len() != range.len() || bytes.as_ptr().align_offset(std::mem::align_of::<u128>()) != 0 {
+        if bytes.len() != range.len() || bytes.as_ptr().align_offset(alignment) != 0 {
             return Ok(None);
         }
         Ok(Some(Buffer::from(bytes)))
@@ -163,7 +163,7 @@ impl Seek for BufferedReader {
     }
 }
 impl RetainedReader for BufferedReader {
-    fn block_slice(&mut self, range: Range<usize>, _record: bool) -> Result<Option<Buffer>> {
+    fn block_slice(&mut self, range: Range<usize>, _record: bool, _alignment: usize) -> Result<Option<Buffer>> {
         Ok((range.end <= self.buffer.len()).then(|| {
             let view = self.buffer.slice_with_length(range.start, range.len());
             rtdb_columnar::retain_buffer_with_owner(&view, Arc::new(()))
@@ -295,7 +295,7 @@ impl ArrowFile {
         let range = self.pages.page_range(page)?;
         let start = usize::try_from(range.start).map_err(invalid)?;
         let end = usize::try_from(range.end).map_err(invalid)?;
-        let wire = match self.reader.block_slice(start..end, true)? {
+        let wire = match self.reader.block_slice(start..end, true, FILE_BLOCK_ALIGNMENT)? {
             Some(buffer) => {
                 // arrow-flow: rtdb.event.projected/wire-slice stored-page retained-ipc borrow event-page retained - | Slice a page from storage backing already held by its reader.
                 if let Some(flow) = flow {
@@ -710,11 +710,15 @@ impl Iterator for ArrowFile {
         Some(self.read_page(page))
     }
 }
+/// A file block's body starts a multiple of eight bytes into it, so a block start any wider than this would not make
+/// its body so: Arrow realigns a wider buffer per array either way.
+const FILE_BLOCK_ALIGNMENT: usize = std::mem::align_of::<u64>();
+
 fn read_block(reader: &mut dyn RetainedReader, block: &arrow_ipc::Block, record: bool) -> Result<Buffer> {
     let range = block_range(block)?;
     let start = usize::try_from(range.start).map_err(invalid)?;
     let end = usize::try_from(range.end).map_err(invalid)?;
-    if let Some(buffer) = reader.block_slice(start..end, record)? { return Ok(buffer); }
+    if let Some(buffer) = reader.block_slice(start..end, record, FILE_BLOCK_ALIGNMENT)? { return Ok(buffer); }
     read_block_copy(reader, range)
 }
 
@@ -855,7 +859,7 @@ enum StreamInput<R> {
 }
 
 impl<R: Read> StreamInput<R> {
-    fn next_message(&mut self) -> Result<Option<(Cow<'_, [u8]>, Buffer)>> {
+    fn next_message(&mut self, alignment: usize) -> Result<Option<(Cow<'_, [u8]>, Buffer)>> {
         match self {
             Self::Reader(reader) => {
                 let Some((metadata, length, _)) = read_message_header(reader)? else { return Ok(None); };
@@ -866,7 +870,7 @@ impl<R: Read> StreamInput<R> {
                 if record && length != 0 {
                     let start = reader.stream_position().map_err(invalid)?;
                     if let Ok(start) = usize::try_from(start) && let Some(end) = start.checked_add(length) {
-                        if let Some(body) = reader.block_slice(start..end, true)? {
+                        if let Some(body) = reader.block_slice(start..end, true, alignment)? {
                             reader.seek(SeekFrom::Start(end as u64)).map_err(invalid)?;
                             return Ok(Some((Cow::Owned(metadata), body)));
                         }
@@ -883,7 +887,7 @@ impl<R: Read> StreamInput<R> {
                 } else {
                     let body = bytes.slice(body);
                     // Arrow's per-array alignment copies can change the batch's later memory charge.
-                    if body.as_ptr().align_offset(std::mem::align_of::<u128>()) == 0 {
+                    if body.as_ptr().align_offset(alignment) == 0 {
                         Buffer::from(body)
                     } else {
                         Buffer::from(body.to_vec())
@@ -901,6 +905,7 @@ pub struct ArrowStream<R = Cursor<Arc<[u8]>>> {
     projected: SchemaRef,
     projection: Option<ColumnProjection>,
     dictionaries: HashMap<i64, ArrayRef>,
+    body_alignment: usize,
     finished: bool,
 }
 
@@ -932,16 +937,17 @@ impl<R: Read> ArrowStream<R> {
     }
     fn from_input(mut input: StreamInput<R>, projection: Option<Vec<usize>>) -> Result<Self> {
         let schema = {
-            let (metadata, body) = input.next_message()?.ok_or_else(|| invalid("Arrow stream has no schema"))?;
+            let (metadata, body) = input.next_message(std::mem::align_of::<u128>())?.ok_or_else(|| invalid("Arrow stream has no schema"))?;
             if !body.is_empty() { return Err(invalid("Arrow schema has a body")); }
             decoded_schema::adapt(&Arc::new(read_schema_header(&metadata)?))?
         };
         let (projected, projection) = ColumnProjection::prepare(&schema, projection)?;
-        Ok(Self { input, schema, projected, projection, dictionaries: HashMap::new(), finished: false })
+        let body_alignment = stream_body_alignment(&schema);
+        Ok(Self { input, schema, projected, projection, dictionaries: HashMap::new(), body_alignment, finished: false })
     }
     pub fn schema(&self) -> SchemaRef { Arc::clone(&self.projected) }
     fn next_batch(&mut self) -> Result<Option<RecordBatch>> {
-        while let Some((metadata, body)) = self.input.next_message()? {
+        while let Some((metadata, body)) = self.input.next_message(self.body_alignment)? {
             let input_columns = self.projection.as_ref().map(|projection| projection.input_columns.as_slice());
             if let Some(batch) = decode_stream_batch(metadata, align_ipc_body(body), &self.schema, &mut self.dictionaries, input_columns)? {
                 return restore_projected_columns(batch, self.projection.as_ref(), &self.projected).map(Some);
@@ -956,6 +962,24 @@ impl<R: Read> Iterator for ArrowStream<R> {
         if self.finished { return None; }
         match self.next_batch() { Ok(Some(batch)) => Some(Ok(batch)), Ok(None) => { self.finished = true; None }, Err(error) => { self.finished = true; Some(Err(error)) } }
     }
+}
+
+/// The alignment at which every buffer of a stream body with this schema decodes in place, given the eight-byte
+/// buffer offsets writers keep.
+fn stream_body_alignment(schema: &Schema) -> usize {
+    fn wide(data_type: &DataType) -> bool {
+        match data_type {
+            DataType::Decimal128(..) | DataType::Decimal256(..) | DataType::Utf8View | DataType::BinaryView => true,
+            DataType::Dictionary(_, values) => wide(values),
+            DataType::List(child) | DataType::LargeList(child) | DataType::FixedSizeList(child, _) | DataType::Map(child, _)
+            | DataType::ListView(child) | DataType::LargeListView(child) => wide(child.data_type()),
+            DataType::Struct(fields) => fields.iter().any(|field| wide(field.data_type())),
+            DataType::Union(fields, _) => fields.iter().any(|(_, field)| wide(field.data_type())),
+            DataType::RunEndEncoded(ends, values) => wide(ends.data_type()) || wide(values.data_type()),
+            _ => false,
+        }
+    }
+    if schema.fields().iter().any(|field| wide(field.data_type())) { std::mem::align_of::<u128>() } else { std::mem::align_of::<u64>() }
 }
 
 fn read_message_header(reader: &mut (impl Read + ?Sized)) -> Result<Option<(Vec<u8>, usize, bool)>> {
@@ -2610,6 +2634,37 @@ fn stream_reader_borrows_aligned_bodies_with_the_same_batch_memory_size() {
 }
 
 #[test]
+fn stream_reader_borrows_bodies_at_the_alignment_their_schema_needs() {
+    use arrow_array::{Decimal128Array, Int64Array};
+
+    struct Aligned(Buffer);
+    impl AsRef<[u8]> for Aligned {
+        fn as_ref(&self) -> &[u8] { self.0.as_slice() }
+    }
+
+    let integers = RecordBatch::try_from_iter([("n", Arc::new(Int64Array::from(vec![3, -5, 7])) as ArrayRef)]).unwrap();
+    let decimals = RecordBatch::try_from_iter([("d", Arc::new(Decimal128Array::from(vec![3, -5, 7])
+        .with_precision_and_scale(20, 2).unwrap()) as ArrayRef)]).unwrap();
+    let options = IpcWriteOptions::try_new(8, false, arrow_ipc::MetadataVersion::V5).unwrap();
+    for (page, borrowed_shifts) in [(integers, 2), (decimals, 1)] {
+        let stream = write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page), options.clone()).unwrap();
+        let reference = ArrowStream::from_reader(stream.as_slice(), None).unwrap().next().unwrap().unwrap();
+        let borrowed = (0..16).filter(|&shift| {
+            let mut envelope = vec![0; shift];
+            envelope.extend_from_slice(&stream);
+            let bytes = Bytes::from_owner(Aligned(Buffer::from_slice_ref(&envelope))).slice(shift..);
+            let source = bytes.as_ptr_range();
+            let decoded = ArrowStream::from_bytes(bytes, None).unwrap().next().unwrap().unwrap();
+            assert_eq!(decoded, reference);
+            let borrowed = source.contains(&decoded.column(0).to_data().buffers()[0].as_ptr());
+            if borrowed { assert_eq!(decoded.get_array_memory_size(), reference.get_array_memory_size()); }
+            borrowed
+        }).count();
+        assert_eq!(borrowed, borrowed_shifts, "{}", page.schema().field(0).data_type());
+    }
+}
+
+#[test]
 fn ordered_index_uncompressed_reader_borrows_retained_ipc_body() {
     use arrow_array::Int64Array;
     use arrow_ipc::writer::FileWriter;
@@ -2846,6 +2901,47 @@ fn legacy_file_range_keeps_funded_backing_after_null_count_normalization() {
         assert_eq!(decoded, expected);
         drop(decoded);
         assert_eq!(memory.used_bytes(), 0);
+    }
+}
+
+#[test]
+fn ipc_file_pages_lend_retained_blocks_at_every_eight_byte_alignment() {
+    use arrow_array::Int64Array;
+    use arrow_ipc::{MetadataVersion, writer::{FileWriter, IpcWriteOptions}};
+
+    struct Aligned(Buffer);
+    impl AsRef<[u8]> for Aligned {
+        fn as_ref(&self) -> &[u8] { self.0.as_slice() }
+    }
+
+    let expected = RecordBatch::try_from_iter([
+        ("n", Arc::new(Int64Array::from(vec![Some(3), None, Some(7)])) as ArrayRef),
+    ]).unwrap();
+    let options = IpcWriteOptions::try_new(8, false, MetadataVersion::V5).unwrap();
+    let mut writer = FileWriter::try_new_with_options(Vec::new(), expected.schema_ref(), options).unwrap();
+    writer.write(&expected).unwrap();
+    let file = writer.into_inner().unwrap();
+    let tail = file.len() - 10;
+    let footer = tail - arrow_ipc::reader::read_footer_length(file[tail..].try_into().unwrap()).unwrap();
+    let pages = PageDecoder::from_footer(&file[footer..tail], footer as u64, None).unwrap();
+    let range = pages.page_range(0).unwrap();
+    for shift in 0..16 {
+        let mut envelope = vec![0; shift];
+        envelope.extend_from_slice(&file);
+        let bytes = Bytes::from_owner(Aligned(Buffer::from_slice_ref(&envelope))).slice(shift..);
+        let block = bytes[range.start as usize..range.end as usize].as_ptr_range();
+        let input = bytes.clone();
+        // SAFETY: the cursor and retained slices read the same immutable bytes.
+        let mut reader = unsafe {
+            ArrowFile::from_reader_with_retained_ranges(Cursor::new(bytes), None, move |range| {
+                Some(input.slice(range.start as usize..range.end as usize))
+            })
+        }.unwrap();
+        let decoded = reader.read_page(0).unwrap();
+        let values = decoded.column(0).as_any().downcast_ref::<Int64Array>().unwrap().values();
+        let lent = block.start.align_offset(8) == 0;
+        assert_eq!(block.contains(&values.as_ptr().cast()), lent, "block start {} past a 64-byte boundary", block.start as usize % 64);
+        assert_eq!(decoded, expected);
     }
 }
 

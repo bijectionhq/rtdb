@@ -825,7 +825,7 @@ mod tests {
                 let mut reader = copy.arrow_reader(&memory, autocommit).unwrap();
                 let batch = reader.batches.next().unwrap().unwrap();
                 let payload = batch.column(0).as_any().downcast_ref::<arrow_array::BinaryArray>().unwrap().value(0);
-                let shares_input = autocommit && start % std::mem::align_of::<u128>() == 0;
+                let shares_input = autocommit && start % std::mem::align_of::<u64>() == 0;
                 assert_eq!((start..start + len).contains(&(payload.as_ptr() as usize)), shares_input);
                 assert_eq!(batch, expected);
                 drop(reader);
