@@ -575,7 +575,6 @@ pub enum StorageRegion {
         checkpoint_suffix: Option<uuid::Uuid>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         repair_archive: Option<uuid::Uuid>,
-        #[serde(default)]
         tracks_ordered_index_pages: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         checkpoint_metadata_from: Option<i64>,
@@ -583,7 +582,6 @@ pub enum StorageRegion {
         checkpoint_replay_from: Option<i64>,
     },
     Remote {
-        #[serde(default)]
         tracks_ordered_index_pages: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         checkpoint_metadata_from: Option<i64>,
@@ -795,27 +793,26 @@ pub struct OrderedIndexCatalog {
 
 /// Persistent fence and inventory of a derived index's physical generations.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct OrderedIndexStorage {
     pub oldest_generation: u64,
     pub dropped: bool,
-    pub legacy_pages: LegacyIndexPages,
     /// Lowest generation beyond the most recent discovery of closed prefixes.
-    #[serde(default)]
     pub audited_before: u64,
-    /// Each generation maps a retained permit to its serving storage region.
-    pub generations: BTreeMap<u64, BTreeMap<uuid::Uuid, uuid::Uuid>>,
-    /// Optional lease deadline (Unix milliseconds) for each retained permit,
-    /// so a permit whose bounded release is abandoned cannot leak.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub permit_expiries: BTreeMap<uuid::Uuid, i64>,
+    pub generations: BTreeMap<u64, BTreeMap<uuid::Uuid, OrderedIndexPermit>>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum LegacyIndexPages {
-    #[default]
-    Retained,
-    Retiring,
-    Removed,
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrderedIndexPermit {
+    pub owner: uuid::Uuid,
+    pub expires_at_ms: i64,
+}
+
+impl OrderedIndexPermit {
+    pub fn is_active(&self, now_ms: i64) -> bool {
+        now_ms < self.expires_at_ms
+    }
 }
 
 impl OrderedIndexStorage {
@@ -827,35 +824,14 @@ impl OrderedIndexStorage {
         self.oldest_generation = ordered_index::advance(self.oldest_generation, generation);
     }
 
-    /// Whether a permit's lease has not expired (legacy permits without an expiry stay active).
-    pub fn permit_active(&self, permit: &uuid::Uuid, now_ms: i64) -> bool {
-        self.permit_expiries.get(permit).is_none_or(|&expires_at| now_ms < expires_at)
-    }
-
-    /// Retains only permits for which `keep(permit, owner)` returns `true`,
-    /// removing pruned permits' lease entries too. Returns whether any entry changed.
-    pub fn prune_permits(&mut self, mut keep: impl FnMut(&uuid::Uuid, &uuid::Uuid) -> bool) -> bool {
-        let generations = &mut self.generations;
-        let expiries = &mut self.permit_expiries;
+    pub fn prune_permits(&mut self, mut keep: impl FnMut(&OrderedIndexPermit) -> bool) -> bool {
         let mut changed = false;
-        for permits in generations.values_mut() {
+        for permits in self.generations.values_mut() {
             let before = permits.len();
-            permits.retain(|permit, owner| {
-                let retained = keep(permit, owner);
-                if !retained {
-                    expiries.remove(permit);
-                }
-                retained
-            });
-            if permits.len() != before {
-                changed = true;
-            }
+            permits.retain(|_, permit| keep(permit));
+            changed |= permits.len() != before;
         }
-        let before_expiries = expiries.len();
-        expiries.retain(|permit, _| {
-            generations.values().any(|permits| permits.contains_key(permit))
-        });
-        changed || expiries.len() != before_expiries
+        changed
     }
 }
 
@@ -2696,34 +2672,41 @@ mod hosted_task_tests {
     }
 
     #[test]
-    fn ordered_index_storage_prunes_expired_and_dead_permits_with_legacy_defaults() {
+    fn ordered_index_storage_requires_explicit_leases() {
         use std::collections::BTreeMap;
-        use super::OrderedIndexStorage;
+        use super::{OrderedIndexPermit, OrderedIndexStorage};
 
-        let legacy: OrderedIndexStorage = serde_json::from_str(
+        assert!(serde_json::from_str::<OrderedIndexStorage>(
             r#"{"oldest_generation":0,"dropped":false,"legacy_pages":"Retained","generations":{}}"#,
-        )
-        .unwrap();
-        assert!(legacy.permit_expiries.is_empty());
+        ).is_err());
 
         let owner = uuid::Uuid::new_v4();
         let active = uuid::Uuid::new_v4();
         let expired = uuid::Uuid::new_v4();
-        let unleased = uuid::Uuid::new_v4();
+        let active_lease = OrderedIndexPermit { owner, expires_at_ms: 2_000 };
+        let expired_lease = OrderedIndexPermit { owner, expires_at_ms: 1_000 };
         let mut storage = OrderedIndexStorage {
-            generations: BTreeMap::from([(0, BTreeMap::from([(active, owner), (expired, owner), (unleased, owner)]))]),
-            permit_expiries: BTreeMap::from([(active, 2_000), (expired, 1_000)]),
+            generations: BTreeMap::from([(0, BTreeMap::from([(active, active_lease), (expired, expired_lease)]))]),
             ..Default::default()
         };
-        assert!(storage.permit_active(&active, 1_500));
-        assert!(!storage.permit_active(&expired, 1_500));
-        assert!(storage.permit_active(&unleased, 1_500));
+        let mut encoded = serde_json::to_value(&storage).unwrap();
+        assert_eq!(serde_json::from_value::<OrderedIndexStorage>(encoded.clone()).unwrap(), storage);
+        encoded["generations"]["0"][active.to_string()].as_object_mut().unwrap().remove("expires_at_ms");
+        assert!(serde_json::from_value::<OrderedIndexStorage>(encoded).is_err());
 
-        assert!(storage.prune_permits(|permit, _| *permit != expired));
+        assert!(storage.prune_permits(|permit| permit.is_active(1_500)));
         assert!(!storage.generations[&0].contains_key(&expired));
-        assert!(!storage.permit_expiries.contains_key(&expired));
         assert!(storage.generations[&0].contains_key(&active));
-        assert!(storage.generations[&0].contains_key(&unleased));
-        assert!(!storage.prune_permits(|_, _| true));
+        assert!(!storage.prune_permits(|_| true));
+    }
+
+    #[test]
+    fn storage_regions_declare_index_page_tracking() {
+        use super::StorageRegion;
+
+        let mut encoded = serde_json::json!({"state": "local", "archive": null});
+        assert!(serde_json::from_value::<StorageRegion>(encoded.clone()).is_err());
+        encoded["tracks_ordered_index_pages"] = serde_json::json!(true);
+        assert!(serde_json::from_value::<StorageRegion>(encoded).unwrap().tracks_ordered_index_pages());
     }
 }

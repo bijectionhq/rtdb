@@ -2734,13 +2734,15 @@ rule RetireOrderedIndexPages {
     -- The captured catalog closes dropped definitions, including prefixes that only exist in provider inventories.
     -- A new definition has its own physical name. The catalog retains the closure after its page inventory is removed.
     -- Serving replicas register a scope before retaining any decoded page or starting provider I/O.
+    -- Each registration names the storage region and its lease deadline. An expired registration cannot renew.
+    -- Each ordered page belongs to a generation's own physical prefix and key scope.
     -- Each provider upload records its exact upload ID in the same directory authority that closes the scope.
     -- Closure ends new replica registrations and upload admissions. Registered replicas stop taking
     -- new work after seeing closure and release their permit only after their retained copies and I/O drain.
     when: OrderedPageScopeClosed(scope)
 
     requires:
-        EveryServingPermitReleasedOrOwnerStopped(scope)
+        EveryServingPermitReleasedExpiredOrOwnerStopped(scope)
         and EveryAdmittedProviderUploadSettled(scope)
 
     ensures:

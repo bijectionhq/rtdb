@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_directory::{DeploymentRecord, Directory, LegacyIndexPages, Lifecycle, OrderedIndexCatalog, OrderedIndexStorage, ReplaceOutcome, StoragePublication, StorageRegion};
+use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, OrderedIndexCatalog, OrderedIndexPermit, OrderedIndexStorage, ReplaceOutcome, StoragePublication, StorageRegion};
 use rtdb_format::keys::ORDERED_INDEX_ROOT;
 use rtdb_storage::{
     Error, IoRegion, ObjectKey, ObjectStore,
@@ -25,9 +25,8 @@ const WATCH_INTERVAL: Duration = Duration::from_millis(250);
 const PERMIT_LEASE: Duration = Duration::from_secs(60);
 const PERMIT_RENEW_INTERVAL: Duration = Duration::from_secs(20);
 
-fn permit_deadline_ms() -> i64 {
-    rtdb_directory::now_ms()
-        .saturating_add(i64::try_from(PERMIT_LEASE.as_millis()).unwrap_or(i64::MAX))
+fn permit_deadline_ms(now_ms: i64) -> i64 {
+    now_ms.saturating_add(i64::try_from(PERMIT_LEASE.as_millis()).unwrap_or(i64::MAX))
 }
 
 type Permit = Arc<dyn Send + Sync>;
@@ -98,8 +97,10 @@ impl HostedIndexPages {
                 if !index.admits(scope.generation) {
                     return Err(closed_scope());
                 }
-                index.generations.entry(scope.generation).or_default().insert(permit_id, owner);
-                index.permit_expiries.insert(permit_id, permit_deadline_ms());
+                index.generations.entry(scope.generation).or_default().insert(permit_id, OrderedIndexPermit {
+                    owner,
+                    expires_at_ms: permit_deadline_ms(rtdb_directory::now_ms()),
+                });
                 Ok(())
             }).await;
             let slot = Arc::new(Mutex::new(Some(Arc::new(release) as Permit)));
@@ -194,7 +195,6 @@ impl IndexPageLifecycle for HostedIndexPages {
             require_owner(record, self.owner, &scope.index, Some(epoch))?;
             let index = record.ordered_indexes.entry(scope.index.clone()).or_default();
             index.retire_earlier(scope.generation);
-            retire_legacy(index);
             Ok(())
         }).await.map_err(storage_error)?;
         Ok(())
@@ -219,7 +219,6 @@ impl IndexPageLifecycle for HostedIndexPages {
                     && !active.contains(relative)
                 {
                     state.dropped = true;
-                    retire_legacy(state);
                     changed = true;
                 }
             }
@@ -299,6 +298,11 @@ pub(crate) fn page_generation(name: &str) -> Option<(&str, u64)> {
     Some((index, generation))
 }
 
+pub(crate) fn is_unscoped_page(name: &str) -> bool {
+    let Some((_, relative)) = below(name, ORDERED_INDEX_ROOT).and_then(|name| name.split_once('/')) else { return false };
+    relative.starts_with("pages/")
+}
+
 fn retained_key_scope(residence: &str, index: &str, generation: u64) -> Result<UnitScope> {
     let (_, definition) = index.rsplit_once(&format!("/{ORDERED_INDEX_ROOT}/"))
         .filter(|(_, definition)| !definition.contains('/'))
@@ -326,7 +330,7 @@ pub(crate) fn require_page_publication(
     let now_ms = rtdb_directory::now_ms();
     if record.ordered_indexes.get(index).is_some_and(|index| {
         index.admits(generation) && index.generations.get(&generation)
-            .is_some_and(|permits| permits.iter().any(|(permit, owner)| *owner == region && index.permit_active(permit, now_ms)))
+            .is_some_and(|permits| permits.values().any(|permit| permit.owner == region && permit.is_active(now_ms)))
     }) {
         Ok(())
     } else {
@@ -344,8 +348,11 @@ async fn renew_permit(
             return Ok(());
         }
         let Some(index) = record.ordered_indexes.get_mut(&scope.index) else { return Ok(()); };
-        if index.generations.get(&scope.generation).is_some_and(|permits| permits.get(&permit) == Some(&owner)) {
-            index.permit_expiries.insert(permit, permit_deadline_ms());
+        let now_ms = rtdb_directory::now_ms();
+        if let Some(lease) = index.generations.get_mut(&scope.generation).and_then(|permits| permits.get_mut(&permit))
+            && lease.owner == owner && lease.is_active(now_ms)
+        {
+            lease.expires_at_ms = permit_deadline_ms(now_ms);
             active.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         Ok(())
@@ -358,11 +365,10 @@ async fn release_permit(
 ) -> Result<()> {
     for _ in 0..8 {
         let Some(mut record) = directory.deployment(deployment).await? else { return Ok(()) };
-        if let Some(index) = record.ordered_indexes.get_mut(&scope.index) {
-            if let Some(permits) = index.generations.get_mut(&scope.generation) {
-                permits.remove(&permit);
-            }
-            index.permit_expiries.remove(&permit);
+        if let Some(permits) = record.ordered_indexes.get_mut(&scope.index)
+            .and_then(|index| index.generations.get_mut(&scope.generation))
+        {
+            permits.remove(&permit);
         }
         let version = record.version;
         match directory.replace_deployment(record, version).await {
@@ -372,12 +378,6 @@ async fn release_permit(
         }
     }
     Err(closed_scope())
-}
-
-fn retire_legacy(index: &mut OrderedIndexStorage) {
-    if index.legacy_pages == LegacyIndexPages::Retained {
-        index.legacy_pages = LegacyIndexPages::Retiring;
-    }
 }
 
 fn region_open(region: Option<&StorageRegion>) -> bool {
@@ -393,11 +393,7 @@ fn untracked_regions_open(record: &DeploymentRecord) -> bool {
 fn has_inactive_permits(record: &DeploymentRecord, now_ms: i64) -> bool {
     record.ordered_indexes.values().any(|index| {
         index.generations.values().any(|users| {
-            users.iter().any(|(permit, owner)| {
-                !region_open(record.storage_regions.get(owner)) || !index.permit_active(permit, now_ms)
-            })
-        }) || index.permit_expiries.keys().any(|permit| {
-            !index.generations.values().any(|users| users.contains_key(permit))
+            users.values().any(|permit| !permit.is_active(now_ms) || !region_open(record.storage_regions.get(&permit.owner)))
         })
     })
 }
@@ -408,26 +404,17 @@ async fn prune_inactive_permits(
     update_installation(directory, &record.id, |current| {
         let regions = &current.storage_regions;
         for index in current.ordered_indexes.values_mut() {
-            let mut active = Vec::new();
-            for users in index.generations.values() {
-                for (permit, owner) in users {
-                    if region_open(regions.get(owner)) && index.permit_active(permit, now_ms) {
-                        active.push(*permit);
-                    }
-                }
-            }
-            let active: BTreeSet<Uuid> = active.into_iter().collect();
-            index.prune_permits(|permit, _| active.contains(permit));
+            index.prune_permits(|permit| permit.is_active(now_ms) && region_open(regions.get(&permit.owner)));
         }
         Ok(())
     }).await
 }
 
-fn ready_generations(record: &DeploymentRecord) -> Vec<(String, Option<u64>)> {
+fn ready_generations(record: &DeploymentRecord) -> Vec<(String, u64)> {
     ready_generations_at(record, rtdb_directory::now_ms())
 }
 
-fn ready_generations_at(record: &DeploymentRecord, now_ms: i64) -> Vec<(String, Option<u64>)> {
+fn ready_generations_at(record: &DeploymentRecord, now_ms: i64) -> Vec<(String, u64)> {
     if untracked_regions_open(record) {
         return Vec::new();
     }
@@ -437,14 +424,11 @@ fn ready_generations_at(record: &DeploymentRecord, now_ms: i64) -> Vec<(String, 
         if below(name, &residence).is_none() {
             continue;
         }
-        if index.legacy_pages == LegacyIndexPages::Retiring {
-            result.push((name.clone(), None));
-        }
         for (&generation, users) in &index.generations {
             if !index.admits(generation)
-                && users.iter().all(|(permit, owner)| !region_open(record.storage_regions.get(owner)) || !index.permit_active(permit, now_ms))
+                && users.values().all(|permit| !permit.is_active(now_ms) || !region_open(record.storage_regions.get(&permit.owner)))
             {
-                result.push((name.clone(), Some(generation)));
+                result.push((name.clone(), generation));
             }
         }
     }
@@ -486,7 +470,6 @@ async fn discover_dropped_definitions(
             if definition_dropped(catalog, &format!("{ORDERED_INDEX_ROOT}/{name}")) {
                 let state = current.ordered_indexes.entry(format!("{root}/{name}")).or_default();
                 state.dropped = true;
-                retire_legacy(state);
             }
         }
         catalog.prior_prefixes_discovered = true;
@@ -559,25 +542,21 @@ pub(crate) async fn reap(
                 }
             }
             state.audited_before = state.audited_before.max(before);
+            forget_empty_dropped(current, &index);
             Ok(())
         }).await?;
     }
     let record = &refreshed;
     let io = IoRegion::new();
     for (index, generation) in ready_generations(record) {
-        let prefix = match generation {
-            Some(generation) => ObjectKey::new(format!("{index}/generations/{generation:016x}"))?,
-            None => ObjectKey::new(format!("{index}/pages"))?,
-        };
+        let prefix = ObjectKey::new(format!("{index}/generations/{generation:016x}"))?;
         let publications = publications_under(record, &prefix)?;
         if let Some(inventory) = &inventory {
             for (_, _, publication) in &publications {
                 inventory.abort_publication(&ObjectKey::new(publication.key.clone())?, &publication.upload_id).await?;
             }
         }
-        if let Some(generation) = generation {
-            keys.withdraw_unit_scope(retained_key_scope(&residence, &index, generation)?, &io).await?;
-        }
+        keys.withdraw_unit_scope(retained_key_scope(&residence, &index, generation)?, &io).await?;
         if let Some(inventory) = &inventory {
             inventory.purge(&prefix).await?;
         } else {
@@ -599,24 +578,25 @@ pub(crate) async fn reap(
                     publications.remove(attempt);
                 }
             }
-            let Some(state) = current.ordered_indexes.get_mut(&index) else { return Ok(()) };
-            match generation {
-                Some(generation) if !state.admits(generation) => { state.generations.remove(&generation); }
-                None if state.legacy_pages == LegacyIndexPages::Retiring => { state.legacy_pages = LegacyIndexPages::Removed; }
-                _ => {}
-            }
-            if state.dropped && state.audited_before == u64::MAX
-                && state.generations.is_empty() && state.legacy_pages == LegacyIndexPages::Removed
-                && current.ordered_index_catalogs.iter().any(|(store, catalog)| {
-                    below(&index, store).is_some_and(|relative| definition_dropped(catalog, relative))
-                })
+            if let Some(state) = current.ordered_indexes.get_mut(&index) && !state.admits(generation)
             {
-                current.ordered_indexes.remove(&index);
+                state.generations.remove(&generation);
             }
+            forget_empty_dropped(current, &index);
             Ok(())
         }).await?;
     }
     Ok(())
+}
+
+fn forget_empty_dropped(record: &mut DeploymentRecord, index: &str) {
+    if record.ordered_indexes.get(index).is_some_and(|state| {
+        state.dropped && state.audited_before == u64::MAX && state.generations.is_empty()
+    }) && record.ordered_index_catalogs.iter().any(|(store, catalog)| {
+        below(index, store).is_some_and(|relative| definition_dropped(catalog, relative))
+    }) {
+        record.ordered_indexes.remove(index);
+    }
 }
 
 fn publications_under(record: &DeploymentRecord, prefix: &ObjectKey) -> Result<Vec<(Uuid, Uuid, StoragePublication)>> {
@@ -715,7 +695,7 @@ mod tests {
         let reaped = {
             let ready = tokio::time::timeout(Duration::from_secs(5), watched.wait_for(|version| {
                 version.as_ref().is_some_and(|record| {
-                    ready_generations(record).contains(&(format!("{store}/{index}"), Some(0)))
+                    ready_generations(record).contains(&(format!("{store}/{index}"), 0))
                 })
             })).await.unwrap().unwrap();
             ready.as_ref().unwrap().clone()
@@ -758,7 +738,8 @@ mod tests {
         let storage = CellStorage::Local { root: std::path::PathBuf::new() };
         let vault = tempfile::tempdir().unwrap();
         let keys = crate::keys::LocalKeyService::new(vault.path()).unwrap();
-        for key in [&legacy, &scoped, &retained] {
+        assert!(require_page_publication(&record, owner, &legacy).is_err());
+        for key in [&scoped, &retained] {
             bucket.put(key, "indexed data".as_bytes().into()).await.unwrap();
         }
 
@@ -769,9 +750,7 @@ mod tests {
         assert!(indexes.retain(stale).await.is_err());
 
         reap(directory.as_ref(), &storage, &bucket, &captured, &keys).await.unwrap();
-        for key in [&legacy, &scoped] {
-            assert!(matches!(bucket.head(key).await, Err(Error::MissingObject(_))));
-        }
+        assert!(matches!(bucket.head(&scoped).await, Err(Error::MissingObject(_))));
         assert!(bucket.head(&retained).await.is_ok());
         let reaped = directory.deployment(&record.id).await.unwrap().unwrap();
         assert!(reaped.ordered_index_catalogs[&store].prior_prefixes_discovered);
@@ -815,18 +794,18 @@ mod tests {
         record.ordered_indexes.insert(index.clone(), OrderedIndexStorage {
             oldest_generation: 2,
             generations: BTreeMap::from([
-                (0, BTreeMap::from([(retired_permit, owner)])),
-                (2, BTreeMap::from([(stale_live_permit, owner), (active_live_permit, owner)])),
-            ]),
-            permit_expiries: BTreeMap::from([
-                (retired_permit, now - 1),
-                (stale_live_permit, now - 1),
-                (active_live_permit, now + 60_000),
+                (0, BTreeMap::from([(retired_permit, OrderedIndexPermit { owner, expires_at_ms: now - 1 })])),
+                (2, BTreeMap::from([
+                    (stale_live_permit, OrderedIndexPermit { owner, expires_at_ms: now - 1 }),
+                    (active_live_permit, OrderedIndexPermit { owner, expires_at_ms: now + 60_000 }),
+                ])),
             ]),
             ..Default::default()
         });
         let record = directory.create_deployment(record).await.unwrap();
-        assert_eq!(ready_generations_at(&record, now), vec![(index.clone(), Some(0))]);
+        assert_eq!(ready_generations_at(&record, now), vec![(index.clone(), 0)]);
+        let scope = Scope { index: index.clone(), generation: 2 };
+        assert!(!renew_permit(directory.as_ref(), &record.id, owner, &scope, stale_live_permit).await.unwrap());
 
         let bucket = MemoryStore::default();
         let old_key = ObjectKey::new(format!("{index}/generations/0000000000000000/pages/old")).unwrap();
@@ -844,10 +823,7 @@ mod tests {
         let state = &after.ordered_indexes[&index];
         assert!(!state.generations.contains_key(&0));
         assert!(!state.generations[&2].contains_key(&stale_live_permit));
-        assert_eq!(state.generations[&2].get(&active_live_permit), Some(&owner));
-        assert!(!state.permit_expiries.contains_key(&retired_permit));
-        assert!(!state.permit_expiries.contains_key(&stale_live_permit));
-        assert!(state.permit_expiries.contains_key(&active_live_permit));
+        assert_eq!(state.generations[&2][&active_live_permit], OrderedIndexPermit { owner, expires_at_ms: now + 60_000 });
     }
 
     #[tokio::test]
@@ -873,7 +849,7 @@ mod tests {
         let stored = directory.inner.deployment(&record.id).await.unwrap().unwrap();
         let state = &stored.ordered_indexes[&format!("{store}/{index}")];
         assert_eq!(state.generations[&0].len(), 1);
-        assert_eq!(state.permit_expiries.len(), 1);
+        assert!(state.generations[&0].values().all(|permit| permit.owner == owner));
 
         for _ in 0..8 {
             directory.inject(Fault::Read);

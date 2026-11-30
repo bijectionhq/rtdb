@@ -385,7 +385,7 @@ impl ObjectCipher for ServingKeys {
                             name.ends_with(&definition) && state.admits(generation)
                                 && state.generations.get(&generation).is_some_and(|users| {
                                     let now = now_ms();
-                                    users.keys().any(|permit| state.permit_active(permit, now))
+                                    users.values().any(|permit| permit.is_active(now))
                                 })
                         })
                 });
@@ -396,6 +396,9 @@ impl ObjectCipher for ServingKeys {
             let scope = UnitScope::ordered_index(&self.residence, index, generation);
             return UnitLedger::new(Arc::clone(&self.keys), scope, Arc::clone(&self.io))
                 .operate(name, operation).await;
+        }
+        if ordered_index_storage::is_unscoped_page(name.as_str()) {
+            return Err(Error::InvalidKey(name.to_string()));
         }
         if matches!(operation, UnitOperation::Grant) {
             return self.delivery.operate(name, operation).await;
@@ -911,7 +914,7 @@ fn publication_error(key: &ObjectKey, error: Anomaly) -> Error {
 fn prune_region_ordered_index_permits(record: &mut DeploymentRecord, region: Uuid) -> bool {
     let mut removed = false;
     for index in record.ordered_indexes.values_mut() {
-        if index.prune_permits(|_, owner| *owner != region) {
+        if index.prune_permits(|permit| permit.owner != region) {
             removed = true;
         }
     }
@@ -3283,7 +3286,7 @@ mod tests {
 
     #[tokio::test]
     async fn ordered_index_reaper_aborts_a_superseded_provider_upload() {
-        use rtdb_directory::OrderedIndexStorage;
+        use rtdb_directory::{OrderedIndexPermit, OrderedIndexStorage};
         use rtdb_storage::remote::PublicationUploads;
 
         let Ok(endpoint) = std::env::var("RTDB_S3_ENDPOINT") else { return };
@@ -3312,7 +3315,10 @@ mod tests {
             rtdb_format::keys::ORDERED_INDEX_ROOT, "a".repeat(64),
         );
         record.ordered_indexes.insert(index.clone(), OrderedIndexStorage {
-            generations: BTreeMap::from([(0, BTreeMap::from([(Uuid::new_v4(), region)]))]),
+            generations: BTreeMap::from([(0, BTreeMap::from([(Uuid::new_v4(), OrderedIndexPermit {
+                owner: region,
+                expires_at_ms: i64::MAX,
+            })]))]),
             ..Default::default()
         });
         let record = directory.create_deployment(record).await.unwrap();
