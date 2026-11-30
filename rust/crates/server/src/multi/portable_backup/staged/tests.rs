@@ -436,27 +436,24 @@ async fn stage_round_trip(source_state: SourceState) {
         return;
     }
     let keepers = source_cluster.keepers();
-    let survivor = keepers[0];
     let wait_for_survivor = async |stream, end| {
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {
-                if source.survivors(stream).await.unwrap().iter().any(|available| {
-                    available.keeper().keeper() == survivor && available.end() == end
-                }) {
-                    break;
+                if let Some(available) = source.survivors(stream).await.unwrap().into_iter().find(|available| available.end() == end) {
+                    break available.keeper().keeper();
                 }
                 tokio::time::sleep(Duration::from_millis(25)).await;
             }
-        }).await.unwrap();
+        }).await.unwrap()
     };
-    let earlier = if source_state == SourceState::OlderSurvivor {
+    let (earlier, earlier_survivor) = if source_state == SourceState::OlderSurvivor {
         let earlier = source.head(source_stream).await.unwrap();
-        wait_for_survivor(source_stream, earlier).await;
+        let survivor = wait_for_survivor(source_stream, earlier).await;
         source_cluster.partition(PRINCIPAL, survivor);
         database.checkpoint(attachments).await.unwrap();
-        Some(earlier)
+        (Some(earlier), survivor)
     } else {
-        None
+        (None, keepers[0])
     };
     database.shutdown_writer().await.unwrap();
     drop(database);
@@ -467,9 +464,12 @@ async fn stage_round_trip(source_state: SourceState) {
         let cut = commissioner.park_hosted(DATABASE, source_deployment, "acme", order, &source, media).await.unwrap();
         assert_eq!(cut.through, through);
     }
-    if !supply_archive && earlier.is_none() {
-        wait_for_survivor(source_stream, through).await;
-    }
+    let survivor = if !supply_archive && earlier.is_none() {
+        wait_for_survivor(source_stream, through).await
+    } else {
+        earlier_survivor
+    };
+    let other_keepers: Vec<_> = keepers.iter().copied().filter(|keeper| *keeper != survivor).collect();
     let exported_manifest = if supply_archive {
         let export = super::super::hosted_export::Export::parse(BTreeMap::from([
             ("--archive".into(), path_text(&archive_file)),
@@ -582,7 +582,7 @@ async fn stage_round_trip(source_state: SourceState) {
     };
     if let SourceState::Profile { bytes, objects } = source_state {
         let operation = begin(None).await;
-        source_cluster.lose(&keepers[1..]).await.unwrap();
+        source_cluster.lose(&other_keepers).await.unwrap();
         let start = Instant::now();
         let installed = stage(operation).await.unwrap();
         let stage_ms = start.elapsed().as_secs_f64() * 1000.0;
@@ -896,7 +896,7 @@ async fn stage_round_trip(source_state: SourceState) {
     if supply_archive {
         fs::remove_file(&archive_file).unwrap();
     } else {
-        for &keeper in &keepers[1..] {
+        for &keeper in &other_keepers {
             source_cluster.restart(keeper).await.unwrap();
         }
         tokio::time::timeout(Duration::from_secs(10), async {
