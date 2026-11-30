@@ -2609,6 +2609,37 @@ async fn a_quiet_successor_seal_fences_a_linearizable_read_at_the_same_head() {
     assert_eq!(writer.confirm_linearizable().await.unwrap_err().code, no_writer().code);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_signed_linearizable_read_confirms_the_registered_writer_at_an_unchanged_head() {
+    use rtdb_stream_journal::{Journal as _, StreamJournal, testing};
+
+    const WRITER: &str = "urn:logkeeper:client:read-fence-writer";
+    const SUCCESSOR: &str = "urn:logkeeper:client:read-fence-successor";
+    let keepers = testing::Cluster::in_memory(testing::Options::new([WRITER, SUCCESSOR]))
+        .await
+        .unwrap();
+    let history = Arc::new(StreamJournal::for_cluster(&keepers, WRITER).unwrap());
+    let stream = history.create(testing::genesis(&keepers, 42)).await.unwrap();
+    let cluster = Cluster::new();
+    let mut writer = MultiDatabase::new(
+        MultiOptions { database: DATABASE, stream, node: ip(1), lease_micros: LEASE, drift_micros: DRIFT },
+        Arc::new(legacy_journal::ContractAsLegacy::bound((*history).clone())),
+        cluster.store,
+        cluster.kms,
+        Arc::new(|| Timestamp(10)),
+    ).unwrap().with_history_journal(history.clone());
+    writer.create().await.unwrap();
+    let Role::Writer(epoch) = writer.tick(&live(1)).await.unwrap() else {
+        panic!("the residence did not take the writer lease");
+    };
+    let before = writer.confirm_linearizable().await.unwrap();
+
+    let successor = StreamJournal::for_cluster(&keepers, SUCCESSOR).unwrap();
+    assert_eq!(successor.seal(stream, Epoch(epoch.0 + 1)).await, Ok(before));
+    assert_eq!(history.head(stream).await, Ok(before));
+    assert_eq!(writer.confirm_linearizable().await.unwrap_err().code, no_writer().code);
+}
+
 #[tokio::test]
 async fn multi_driver_resolves_a_dependent_write_before_its_predecessor_is_durable() {
     exercise_pipeline(PipelineOutcome::Commit).await;

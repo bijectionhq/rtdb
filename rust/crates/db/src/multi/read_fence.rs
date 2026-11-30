@@ -25,11 +25,20 @@ impl MultiDatabase {
             if !self.before(lease.until) {
                 return Err(no_writer());
             }
-            // A same-epoch seal on the bound journal confirms the original
-            // proposer and returns its current head, even if a quiet takeover
-            // has left the LSN unchanged.
-            let head = match self.stream.seal(lease.epoch).await {
-                Ok(_) if self.stream.immutable_history() => self.stream.head().await?,
+            // A takeover can replace the proposer while leaving the LSN unchanged.
+            let confirmed = if let Some(history) = &self.stream.history {
+                self.stream.require_serving().await
+                    .map_err(|_| journal_error(JournalError::Unavailable))?;
+                history.confirm_writer_head(self.stream.id, lease.epoch)
+                    .await
+                    .map_err(legacy_journal::legacy_error)
+            } else {
+                match self.stream.seal(lease.epoch).await {
+                    Ok(_) if self.stream.immutable_history() => Ok(self.stream.head().await?),
+                    result => result,
+                }
+            };
+            let head = match confirmed {
                 Ok(head) => head,
                 Err(JournalError::Fenced { current }) => {
                     self.note_competing_seal(current);
