@@ -99,7 +99,7 @@ impl OpenedMember {
     }
 }
 
-fn same_streams(left: &mut impl Read, right: &mut impl Read) -> std::io::Result<bool> {
+pub(crate) fn same_streams(left: &mut impl Read, right: &mut impl Read) -> std::io::Result<bool> {
     let mut ours = vec![0u8; 64 * 1024];
     let mut theirs = vec![0u8; 64 * 1024];
     loop {

@@ -1158,7 +1158,8 @@ config {
 --   Native local storage makes each dependency's contents durable before installing its immutable name.
 --   It makes the L0 pairs durable before installing the per-table block names.
 --   It makes every per-table block durable before installing the root name.
---   Native local storage with checkpoint segments instead holds every staged object until the batch flushes, then writes them as segment files: one for the L0 pairs, and one for the per-table blocks and the block file.
+--   Native local storage with checkpoint segments holds the staged members until the batch flushes, then writes one segment for the L0 pairs and one for the per-table blocks and the block file.
+--   The producer can hand off funded IPC buffers directly as members, and can stage an L0 member through a private file when buffer admission fails.
 --   It makes the segments and their names durable before any member is readable, and the members of one flush become readable together.
 --   Where the batch defers its phases, which is Apple full-sync storage without a serving checkpoint, the L0 pairs, the per-table blocks and the block file share one flush.
 --   Otherwise each phase is its own flush, durable before the next one starts, and the block file is stored as a file of its own after the last.

@@ -663,3 +663,23 @@ async fn local_checkpoint_segments_publish_nothing_from_a_conflicting_group() {
     assert_eq!(store.get(&table).await.unwrap().as_ref(), b"earlier");
     store.close_and_wait().await;
 }
+
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+#[tokio::test]
+async fn checkpoint_segment_byte_members_stage_without_object_files() {
+    let location = tempfile::tempdir().unwrap();
+    let store = LocalStore::open(location.path()).unwrap().with_checkpoint_segments(true);
+    let key = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
+    let mut batch = store.begin_checkpoint_publication().await.unwrap().unwrap();
+    batch.stage_bytes(key.clone(), Bytes::from_static(b"arrow")).await.unwrap();
+    assert_eq!(std::fs::read_dir(location.path().join(".tmp")).unwrap().count(), 0);
+    assert!(matches!(store.get(&key).await, Err(Error::MissingObject(_))));
+    batch.finish().await.unwrap();
+    assert_eq!(store.get(&key).await.unwrap().as_ref(), b"arrow");
+
+    let mut batch = store.begin_checkpoint_publication().await.unwrap().unwrap();
+    batch.stage_bytes(key.clone(), Bytes::from_static(b"different")).await.unwrap();
+    assert!(matches!(batch.finish().await, Err(Error::ConflictingObject(_))));
+    assert_eq!(store.get(&key).await.unwrap().as_ref(), b"arrow");
+    assert_eq!(segment_files(location.path()).len(), 1);
+}
