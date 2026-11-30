@@ -12,7 +12,7 @@ import threading
 import time
 import uuid
 
-from pyarrow import flight
+from pyarrow import ArrowInvalid, flight
 
 from v1_transact_commits import action, key_for, length_delimited, receipt, string, transact_request
 
@@ -21,6 +21,20 @@ RETRYABLE = (
     flight.FlightUnavailableError, flight.FlightTimedOutError,
     flight.FlightCancelledError, flight.FlightUnauthenticatedError,
 )
+
+
+def retryable_gateway_error(error, database, handshaking):
+    if isinstance(error, RETRYABLE):
+        return True
+    if not handshaking:
+        return False
+    return (
+        isinstance(error, flight.FlightInternalError)
+        and str(error) == "Could not finish writing before closing"
+    ) or (
+        isinstance(error, ArrowInvalid)
+        and str(error).endswith(f"with message: Unknown database: {database}")
+    )
 
 
 def decode_basis(basis):
@@ -118,19 +132,19 @@ class Gateway:
         incarnation, position = decode_basis(reply["basis"])
         return {"row": row, "incarnation": incarnation, "position": position}
 
-    def read_rows(self):
+    def read_rows(self, after):
         client, options = self.connect()
         try:
-            command = string(1, f"SELECT _id, v FROM public.{self.table}")
-            wrapped = string(1, "type.googleapis.com/arrow.flight.protocol.sql.CommandStatementQuery")
-            descriptor = flight.FlightDescriptor.for_command(wrapped + length_delimited(2, command))
-            info = client.get_flight_info(descriptor, options)
+            basis = uuid.UUID(after["incarnation"]).bytes + after["position"].to_bytes(8, "big")
+            at_least = length_delimited(2, length_delimited(1, basis))
+            source = string(1, "main") + length_delimited(2, at_least)
+            query = length_delimited(1, source) + string(2, f"SELECT _id, v FROM public.{self.table}")
+            ticket = string(1, "type.googleapis.com/rtdb.v1.QueryRequest") + length_delimited(2, query)
             rows = {}
-            for endpoint in info.endpoints:
-                for row in client.do_get(endpoint.ticket, options).read_all().to_pylist():
-                    if row["_id"] in rows:
-                        raise RuntimeError("Duplicate row in successor readback")
-                    rows[row["_id"]] = row["v"]
+            for row in client.do_get(flight.Ticket(ticket), options).read_all().to_pylist():
+                if row["_id"] in rows:
+                    raise RuntimeError("Duplicate row in successor readback")
+                rows[row["_id"]] = row["v"]
             return rows
         finally:
             client.close()
@@ -220,7 +234,9 @@ class Drill:
                     with self.condition:
                         self.acknowledgements.append(ack)
                         self.condition.notify_all()
-                except RETRYABLE as error:
+                except Exception as error:
+                    if not retryable_gateway_error(error, self.plan["gateway"]["database"], connection is None):
+                        raise
                     if connection is not None:
                         connection[0].close()
                         connection = None
@@ -366,9 +382,13 @@ class Drill:
                     self.save("keeper-samples.json", self.samples)
                     self.save("steps.json", self.timings)
 
-        rows = self.gateway.read_rows()
         if any(ack["incarnation"] not in (self.source, successor) for ack in self.acknowledgements):
             raise RuntimeError("The gateway acknowledged a write in an unexpected incarnation")
+        latest_successor = max(
+            (ack for ack in self.acknowledgements if ack["incarnation"] == successor),
+            key=lambda ack: ack["position"],
+        )
+        rows = self.gateway.read_rows(latest_successor)
         result = assess_recovery(self.acknowledgements, self.source, cut, rows)
         result.update(
             case=self.args.case, source=self.source, successor=successor, survivor=self.survivor,

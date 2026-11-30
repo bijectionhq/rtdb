@@ -367,6 +367,7 @@ Provision the destination attachment and the broker's destination journal reader
 Use an Object Lock allocation for destination custody, as required by hosted staging.
 The source application binding needs named routes to the three voters so that the probe and recovery can reach a lone survivor.
 Use a Multi-enabled `rtdb` binary with the `backup-object-holds` feature and install PyArrow for the Flight driver.
+On macOS, run the drill from a shell with `ulimit -s 32768` when using a debug binary so hosted staging has enough stack space.
 
 The read-only probe can also run independently.
 
@@ -448,7 +449,7 @@ The driver uses the same endpoint and database selector before and after loss.
 
 The runner calls the actual begin, freeze, stage, acquire, attest, record, and publish commands.
 It records source acknowledgements, keeper observations, gateway failures, and the first successor receipt.
-It verifies the expected presence and exact values of acknowledged rows through a gateway SQL read.
+It verifies the expected presence and exact values of acknowledged rows through a gateway `rtdb.v1.Query` at or after the greatest acknowledged successor position.
 It reports both fault-injection-to-receipt and confirmed-quorum-loss-to-receipt times.
 The stage subprocess records JSON events under `xtdb.recovery`.
 They include source discovery, grant drain, proof download and verification, checkpoint and attached object reads, and destination bootstrap and installation.

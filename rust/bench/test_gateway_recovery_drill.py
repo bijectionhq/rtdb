@@ -7,7 +7,7 @@ import uuid
 import pyarrow as pa
 from pyarrow import flight
 
-from gateway_recovery_drill import Gateway, assess_recovery, decode_basis, measure_keeper_lag, stage_phases
+from gateway_recovery_drill import Gateway, assess_recovery, decode_basis, measure_keeper_lag, retryable_gateway_error, stage_phases
 from v1_transact_commits import fields, length_delimited
 
 
@@ -54,22 +54,32 @@ class LoopbackFlight(flight.FlightServerBase):
         body = length_delimited(1, key) + length_delimited(2, length_delimited(1, basis)) + length_delimited(4, b"")
         yield flight.Result(body)
 
-    def get_flight_info(self, context, descriptor):
-        command = dict(fields(descriptor.command))
-        if command[1] != b"type.googleapis.com/arrow.flight.protocol.sql.CommandStatementQuery":
-            raise ValueError("Expected a Flight SQL statement")
-        if not dict(fields(command[2]))[1].startswith(b"SELECT _id, v FROM public.recovery_drill_"):
-            raise ValueError("Expected the drill table")
-        return flight.FlightInfo(self.schema, descriptor, [flight.FlightEndpoint(b"rows", [])], len(self.rows), -1)
-
     def do_get(self, context, ticket):
-        if ticket.ticket != b"rows":
-            raise ValueError("Expected the drill query ticket")
+        ticket_fields = dict(fields(ticket.ticket))
+        if ticket_fields[1] != b"type.googleapis.com/rtdb.v1.QueryRequest":
+            raise ValueError("Expected a v1 query ticket")
+        query = dict(fields(ticket_fields[2]))
+        source = dict(fields(query[1]))
+        at = dict(fields(source[2]))
+        basis = dict(fields(at[2]))[1]
+        if source[1] != b"main" or decode_basis(basis) != (DESTINATION, len(self.rows)):
+            raise ValueError("Expected the latest acknowledgement as a read floor")
+        if not query[2].startswith(b"SELECT _id, v FROM public.recovery_drill_"):
+            raise ValueError("Expected the drill table")
         batch = pa.table({"_id": list(self.rows), "v": list(self.rows.values())}, schema=self.schema)
         return flight.RecordBatchStream(batch)
 
 
 class GatewayRecoveryDrillTest(unittest.TestCase):
+    def test_gateway_retries_handshake_interruption_and_unmounted_database(self):
+        closed = flight.FlightInternalError("Could not finish writing before closing")
+        unmounted = pa.ArrowInvalid("Flight returned invalid argument error, with message: Unknown database: drill")
+        for error in (closed, unmounted):
+            self.assertTrue(retryable_gateway_error(error, "drill", handshaking=True))
+            self.assertFalse(retryable_gateway_error(error, "drill", handshaking=False))
+        self.assertFalse(retryable_gateway_error(unmounted, "other", handshaking=True))
+        self.assertFalse(retryable_gateway_error(flight.FlightInternalError("Bad frame"), "drill", handshaking=True))
+
     def test_gateway_sends_authenticated_flight_writes_and_reads_back_sql(self):
         with tempfile.TemporaryDirectory() as directory:
             password = Path(directory) / "password"
@@ -85,7 +95,7 @@ class GatewayRecoveryDrillTest(unittest.TestCase):
                 finally:
                     connection[0].close()
                 self.assertEqual(ack["incarnation"], DESTINATION)
-                self.assertEqual(gateway.read_rows(), {ack["row"]: ack["row"] ^ 0x5A5A})
+                self.assertEqual(gateway.read_rows(ack), {ack["row"]: ack["row"] ^ 0x5A5A})
 
     def test_keeper_lag_uses_acknowledgements_observed_before_sampling(self):
         probe = {"keepers": {
