@@ -248,6 +248,7 @@ fn store_delivery_expired() -> Anomaly {
 pub(crate) struct Committed {
     pub(crate) transactions: TransactState,
     pub(crate) floor: Lsn,
+    pub(crate) journal_floor: Lsn,
     pub(crate) base: Option<ReplayBase>,
     pub(crate) head: Lsn,
     pub(crate) epoch: Epoch,
@@ -277,6 +278,7 @@ impl Committed {
         Self {
             transactions: TransactState::new(*stream.database.as_bytes()),
             floor,
+            journal_floor: floor,
             base: None,
             head: Lsn(floor.0 - 1),
             epoch: Epoch(0),
@@ -395,6 +397,7 @@ impl Committed {
                 .take()
                 .unwrap_or_else(|| Self::empty(stream, floor));
             // An erasure can remove access to records the keeper still charges for.
+            state.journal_floor = floor;
             state.retained_bytes_complete = state.floor == floor;
             // Retirement can make a later clean checkpoint the replay start before the journal trims to it.
             if state.awaiting_base() && state.floor == floor {
@@ -468,6 +471,10 @@ impl Committed {
 
     pub(crate) fn retained_bytes(&self) -> Option<u64> {
         self.retained_bytes_complete.then_some(self.retained_bytes)
+    }
+
+    pub(crate) fn retained_records(&self) -> u64 {
+        self.head.0.saturating_sub(self.journal_floor.0 - 1)
     }
 
     pub(crate) fn retained_changes_after(&self) -> Result<u64> {
@@ -1222,6 +1229,7 @@ impl Committed {
             }
         }
         self.floor = floor;
+        self.journal_floor = floor;
         self.base = Some(base);
         self.checkpointed_store_history_floor = store_history_floor;
         if !self.records.iter().any(|record| matches!(record, Record::Lease { .. })) {

@@ -361,9 +361,10 @@ The recorded `h` is compared on retry, and a mismatch fails closed (`rtdb/activa
 **Replay budget.** The writer schedules a checkpoint at 131,072 retained records or half the journal binding's stream byte quota, whichever comes first.
 The byte budget charges sealed record lengths and a conservative allowance for each timed original's keeper evidence.
 Replay reconstructs the same charges from the retained suffix, and a successful trim drops only the charges through the checkpoint cut.
-Before dispatch, the writer tests the entire sealed transaction group against the three-quarter quota limit, including both writes of a timed Store operation.
+Before dispatch, the writer tests the entire sealed transaction group, including both writes of a timed Store operation, against 196,608 retained records and three quarters of the stream byte quota.
 At that limit the writer asks the client to retry and marks a checkpoint due.
-The remaining space includes separate allowances for settling ordered obligations such as holds, for the checkpoint announcement and for a successor lease if trim is interrupted.
+The hard record limit is 262,144, measured from the journal's retained floor even when replay starts from a later clean checkpoint.
+The remaining record and byte space includes separate allowances for settling ordered obligations such as holds, for the checkpoint announcement and for a successor lease if trim is interrupted.
 If the announcement already committed, the writer can retry its trim under the same hold and floor checks without consuming another journal slot.
 
 The binding's optional positive integer `stream_quota_bytes` is a lower bound on the configured per-stream quota across all keepers eligible to serve it.

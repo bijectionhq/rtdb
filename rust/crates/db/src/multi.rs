@@ -118,9 +118,14 @@ struct Lease {
 
 #[derive(Clone, Copy)]
 struct JournalBudget {
-    quota: u64,
-    retained: Option<u64>,
+    byte_limit: Option<u64>,
+    retained_bytes: Option<u64>,
+    retained_records: u64,
 }
+
+pub const JOURNAL_CHECKPOINT_RECORDS: u64 = 131_072;
+const JOURNAL_MAX_RECORDS: u64 = 2 * JOURNAL_CHECKPOINT_RECORDS;
+const JOURNAL_RECORD_RESERVE: u64 = 4_096;
 
 #[derive(Clone, Copy)]
 enum JournalAppend {
@@ -131,23 +136,32 @@ enum JournalAppend {
     EstablishLease,
 }
 
+impl JournalAppend {
+    fn limit(self, total: u64, reserve: u64) -> u64 {
+        match self {
+            Self::Transaction => total - total / 4,
+            Self::Control => total - 3 * reserve,
+            Self::Settlement => total - 2 * reserve,
+            Self::Checkpoint => total - reserve,
+            Self::EstablishLease => total,
+        }
+    }
+}
+
 impl JournalBudget {
-    fn admit(self, charge: u64, append: JournalAppend) -> Result<()> {
-        let reserve = (self.quota / 16).min(4096);
-        let available = match append {
-            JournalAppend::Transaction => self.quota - self.quota / 4,
-            JournalAppend::Control => self.quota - 3 * reserve,
-            JournalAppend::Settlement => self.quota - 2 * reserve,
-            JournalAppend::Checkpoint => self.quota - reserve,
-            JournalAppend::EstablishLease => self.quota,
-        };
-        let retained = self.retained.unwrap_or_else(|| match append {
-            JournalAppend::Transaction => self.quota,
-            _ => 0,
+    fn admit(self, records: u64, bytes: u64, append: JournalAppend) -> Result<()> {
+        let record_limit = append.limit(JOURNAL_MAX_RECORDS, JOURNAL_RECORD_RESERVE);
+        let exceeds_bytes = self.byte_limit.is_some_and(|total| {
+            let limit = append.limit(total, (total / 16).min(4_096));
+            let retained = self.retained_bytes.unwrap_or_else(|| match append {
+                JournalAppend::Transaction => total,
+                _ => 0,
+            });
+            bytes > limit.saturating_sub(retained)
         });
-        if charge > available.saturating_sub(retained) {
+        if records > record_limit.saturating_sub(self.retained_records) || exceeds_bytes {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/journal-checkpoint-pressure",
-                "The retained journal needs a checkpoint before accepting more bytes"));
+                "The retained journal needs a checkpoint before accepting another append"));
         }
         Ok(())
     }
@@ -757,7 +771,7 @@ impl MultiDatabase {
         self.authority().ok()?;
         let state = self.committed.as_ref()?;
         if !self.checkpoint_due(limit) {
-            return Some(state.floor.0.saturating_add(limit).saturating_sub(1));
+            return Some(state.journal_floor.0.saturating_add(limit).saturating_sub(1));
         }
         if self.checkpoint_settled() && self.trim_refusal(state.head).is_ok_and(|refusal| refusal.is_none()) {
             return Some(state.head.0);
@@ -769,22 +783,17 @@ impl MultiDatabase {
     pub fn released_journal_within_checkpoint_bounds(&self, limit: u64) -> bool {
         let Some(state) = self.committed.as_ref() else { return false; };
         if state.released != Some(state.epoch) { return false; }
-        let Some(records) = state.head.0.checked_add(1).and_then(|end| end.checked_sub(state.floor.0)) else { return false; };
-        records < limit && self.stream.stream_quota_bytes.is_none_or(|quota| {
+        state.retained_records() < limit && self.stream.stream_quota_bytes.is_none_or(|quota| {
             state.retained_bytes().is_some_and(|bytes| bytes < quota.div_ceil(2))
         })
     }
 
-    fn checkpoint_bytes_due(&self) -> bool {
-        let (Some(writer), Some(quota), Some(bytes)) = (
-            self.writer.as_ref(), self.stream.stream_quota_bytes, self.state().retained_bytes(),
-        ) else { return false };
-        writer.checkpoint_pressure || bytes >= quota.div_ceil(2)
-    }
-
     fn checkpoint_due(&self, limit: u64) -> bool {
-        self.state().head.0.saturating_add(1).saturating_sub(self.state().floor.0) >= limit
-            || self.checkpoint_bytes_due()
+        let state = self.state();
+        state.retained_records() >= limit
+            || self.writer.as_ref().is_some_and(|writer| writer.checkpoint_pressure)
+            || self.stream.stream_quota_bytes.zip(state.retained_bytes())
+                .is_some_and(|(quota, bytes)| bytes >= quota.div_ceil(2))
     }
 
     fn checkpoint_settled(&self) -> bool {
@@ -794,10 +803,13 @@ impl MultiDatabase {
             && self.require_destroyed_generation().is_ok()
     }
 
-    fn journal_budget(&self) -> Option<JournalBudget> {
-        self.stream.stream_quota_bytes.map(|quota| JournalBudget {
-            quota, retained: self.state().retained_bytes(),
-        })
+    fn journal_budget(&self) -> JournalBudget {
+        let state = self.state();
+        JournalBudget {
+            byte_limit: self.stream.stream_quota_bytes,
+            retained_bytes: state.retained_bytes(),
+            retained_records: state.retained_records(),
+        }
     }
 
     fn note_checkpoint_pressure(&mut self) {
@@ -1184,9 +1196,7 @@ impl MultiDatabase {
         let tail = Sha256::digest(&bytes).into();
         let charge = retained_charge(bytes.len(), false);
         self.require_authority(lease)?;
-        if let Some(budget) = self.journal_budget() {
-            budget.admit(charge, JournalAppend::Settlement)?;
-        }
+        self.journal_budget().admit(1, charge, JournalAppend::Settlement)?;
         let clock = Arc::clone(&self.clock);
         let drift_micros = self.options.drift_micros;
         let permit = match self.stream.append(lease.epoch, vec![(at, bytes)], || {

@@ -123,6 +123,9 @@ contract HostedMulti {
         -- The journal retains the announcement that exactly covers its retained floor minus one.
         -- Replay verifies the selected manifest and applies the retained suffix in order.
         -- An active hold prevents trim from crossing its protected position.
+        -- Append admission charges the full group against the retained record and byte budgets.
+        -- The record budget counts every position still retained by the journal, including positions below a clean replay base.
+        -- Settlement, checkpoint publication and writer lease establishment each have reserved journal space.
 
     @invariant HostedObjectIoPreservesReservedCapacity
         -- Hosted database residences on one node share provider admission.

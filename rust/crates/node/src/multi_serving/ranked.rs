@@ -79,9 +79,6 @@ impl AsRef<[u8]> for ChargedBytes {
     }
 }
 
-/// The retained record threshold for writer checkpoints, alongside the byte budget.
-pub const JOURNAL_CHECKPOINT_RECORDS: u64 = 131_072;
-
 /// The next journal position and ranked-catalog timestamps that wake
 /// background maintenance for one [`MultiServing`] residence.
 #[derive(Clone, Copy, Default)]
@@ -103,7 +100,7 @@ impl MultiServing {
         let (checkpoint_lsn, has_ranked) = {
             let database = self.database.lock().await;
             (
-                database.next_checkpoint_lsn(JOURNAL_CHECKPOINT_RECORDS),
+                database.next_checkpoint_lsn(rtdb_db::JOURNAL_CHECKPOINT_RECORDS),
                 database.has_ranked_work(),
             )
         };
@@ -120,7 +117,7 @@ impl MultiServing {
 
     /// Checkpoints when the retained journal reaches its record or byte threshold.
     pub async fn maintain_journal_bound(&self) -> Result<()> {
-        self.checkpoint_journal(JOURNAL_CHECKPOINT_RECORDS).await.map(|_| ())
+        self.checkpoint_journal(rtdb_db::JOURNAL_CHECKPOINT_RECORDS).await.map(|_| ())
     }
 
     /// Checkpoints the retained application journal in the ordered writer pipeline.

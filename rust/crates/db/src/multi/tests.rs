@@ -4322,15 +4322,39 @@ async fn checkpoint_byte_budget_retries_a_committed_announcement_without_appendi
 
 #[test]
 fn checkpoint_byte_budget_reserves_settlement_announcement_and_successor_lease_bytes() {
-    let control_full = JournalBudget { quota: 64 << 10, retained: Some(52 << 10) };
-    assert!(control_full.admit(1, JournalAppend::Control).is_err());
-    assert!(control_full.admit(4 << 10, JournalAppend::Settlement).is_ok());
-    let settlement_full = JournalBudget { retained: Some(56 << 10), ..control_full };
-    assert!(settlement_full.admit(1, JournalAppend::Settlement).is_err());
-    assert!(settlement_full.admit(4 << 10, JournalAppend::Checkpoint).is_ok());
-    let checkpoint_full = JournalBudget { retained: Some(60 << 10), ..control_full };
-    assert!(checkpoint_full.admit(1, JournalAppend::Checkpoint).is_err());
-    assert!(checkpoint_full.admit(4 << 10, JournalAppend::EstablishLease).is_ok());
+    let control_full = JournalBudget { byte_limit: Some(64 << 10), retained_bytes: Some(52 << 10), retained_records: 0 };
+    assert!(control_full.admit(1, 1, JournalAppend::Control).is_err());
+    assert!(control_full.admit(1, 4 << 10, JournalAppend::Settlement).is_ok());
+    let settlement_full = JournalBudget { retained_bytes: Some(56 << 10), ..control_full };
+    assert!(settlement_full.admit(1, 1, JournalAppend::Settlement).is_err());
+    assert!(settlement_full.admit(1, 4 << 10, JournalAppend::Checkpoint).is_ok());
+    let checkpoint_full = JournalBudget { retained_bytes: Some(60 << 10), ..control_full };
+    assert!(checkpoint_full.admit(1, 1, JournalAppend::Checkpoint).is_err());
+    assert!(checkpoint_full.admit(1, 4 << 10, JournalAppend::EstablishLease).is_ok());
+}
+
+#[test]
+fn checkpoint_record_budget_bounds_tiny_writes_and_reserves_progress() {
+    let budget = JournalBudget {
+        byte_limit: None,
+        retained_bytes: Some(0),
+        retained_records: JOURNAL_MAX_RECORDS - JOURNAL_MAX_RECORDS / 4 - 1,
+    };
+    assert!(budget.admit(1, 1, JournalAppend::Transaction).is_ok());
+    assert_eq!(budget.admit(2, 1, JournalAppend::Transaction).unwrap_err().code, "rtdb/journal-checkpoint-pressure");
+
+    let control_full = JournalBudget { retained_records: JOURNAL_MAX_RECORDS - 3 * JOURNAL_RECORD_RESERVE, ..budget };
+    assert!(control_full.admit(1, 1, JournalAppend::Control).is_err());
+    assert!(control_full.admit(1, 1, JournalAppend::Settlement).is_ok());
+    let settlement_full = JournalBudget { retained_records: JOURNAL_MAX_RECORDS - 2 * JOURNAL_RECORD_RESERVE, ..budget };
+    assert!(settlement_full.admit(1, 1, JournalAppend::Settlement).is_err());
+    assert!(settlement_full.admit(1, 1, JournalAppend::Checkpoint).is_ok());
+    let checkpoint_full = JournalBudget { retained_records: JOURNAL_MAX_RECORDS - JOURNAL_RECORD_RESERVE, ..budget };
+    assert!(checkpoint_full.admit(1, 1, JournalAppend::Checkpoint).is_err());
+    assert!(checkpoint_full.admit(1, 1, JournalAppend::EstablishLease).is_ok());
+
+    let full = JournalBudget { retained_records: JOURNAL_MAX_RECORDS, ..budget };
+    assert!(full.admit(1, 1, JournalAppend::EstablishLease).is_err());
 }
 
 #[tokio::test]

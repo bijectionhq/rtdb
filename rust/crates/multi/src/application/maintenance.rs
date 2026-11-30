@@ -1,8 +1,8 @@
 use std::{sync::Arc, time::Duration};
 
-use rtdb_db::RETAINED_RECORD_CHARGE_UPPER_BOUND;
+use rtdb_db::{JOURNAL_CHECKPOINT_RECORDS, RETAINED_RECORD_CHARGE_UPPER_BOUND};
 use rtdb_directory::{ApplicationCheckpointProbe, DeploymentRecord, Directory, Lifecycle, MemberRecord, StorageNamespaces, now_ms};
-use rtdb_node::{JOURNAL_CHECKPOINT_RECORDS, MultiServing};
+use rtdb_node::MultiServing;
 #[cfg(unix)]
 use rtdb_server::multi::{HostedRecovery, HostedRecoveryCursor};
 use rtdb_server::multi::activation::Binding;

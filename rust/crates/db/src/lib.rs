@@ -10,7 +10,7 @@ pub use multi::{
     AppliedWatch, BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, DeploymentRetirement, InstalledBackup, MultiDatabase, MultiOptions, NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport, PortableBackup, RankedBuild, RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup, RankedFiles, RankedPublication, Role, RotationReceipt, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, VerifiedBackup, WritePipeline,
 };
 pub use multi::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
-pub use multi::{ReleasedHolding, RetirementReadback};
+pub use multi::{JOURNAL_CHECKPOINT_RECORDS, ReleasedHolding, RetirementReadback};
 pub use rtdb_stream_journal::JournalId;
 pub use multi::StoreReadTurn;
 pub use placement::{Assigned, Rendezvous, WriterAssignment, discover_nodes, preferred};

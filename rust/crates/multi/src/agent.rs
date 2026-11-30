@@ -446,7 +446,7 @@ impl NodeAgent {
                 return Err(crate::application::not_held());
             }
         }
-        let minimum_retained = if parked.is_some() { rtdb_node::JOURNAL_CHECKPOINT_RECORDS } else { 2 };
+        let minimum_retained = if parked.is_some() { rtdb_db::JOURNAL_CHECKPOINT_RECORDS } else { 2 };
         let attached = self.holdings.lock().get(name).map(|holding| holding.application.clone());
         if let Some(attached) = attached {
             if parked.is_some() { return Err(crate::application::not_held()); }
@@ -595,7 +595,7 @@ impl NodeAgent {
             None => application.driver.shutdown_writer().await.map(|()| None),
         };
         let complete = (recovery_released && released.is_ok() && application.driver
-            .released_journal_within_checkpoint_bounds(rtdb_node::JOURNAL_CHECKPOINT_RECORDS).await)
+            .released_journal_within_checkpoint_bounds(rtdb_db::JOURNAL_CHECKPOINT_RECORDS).await)
             .then_some(application.activation_revision);
         self.stop_running(name).await;
         let released = match released {

@@ -364,7 +364,7 @@ pub(super) struct Authority {
     drift_micros: i64,
     pub(super) lease: Lease,
     next: Lsn,
-    budget: Option<JournalBudget>,
+    budget: JournalBudget,
     lease_established: bool,
 }
 
@@ -410,9 +410,7 @@ impl Authority {
         }
         self.check_timed_window(decision_before, original.cutoff).map_err(AttemptError::Local)?;
         let charge = prepared.retained_charge();
-        if let Some(budget) = self.budget {
-            budget.admit(charge, JournalAppend::Transaction).map_err(AttemptError::Local)?;
-        }
+        self.budget.admit(1, charge, JournalAppend::Transaction).map_err(AttemptError::Local)?;
         let proof = self.stream.append_timed_original(prepared, || self.upper() < decision_before)
             .await.map_err(AttemptError::Journal)?;
         proof.value.verify_exact(original).map_err(AttemptError::Local)?;
@@ -463,23 +461,23 @@ impl Authority {
             return Err(AttemptError::Local(workload::denied()));
         }
         let charges: Vec<_> = records.iter().map(|(_, bytes)| retained_charge(bytes.len(), false)).collect();
-        if let Some(budget) = self.budget {
-            let append = if writes.iter().any(|write| matches!(write.entry.record, Record::Tx { .. })) {
-                JournalAppend::Transaction
-            } else {
-                use rtdb_format::journal::StoreHoldChange;
-                match &writes[0].entry.record {
-                    Record::Checkpoint(_) => JournalAppend::Checkpoint,
-                    Record::Lease { .. } if !self.lease_established => JournalAppend::EstablishLease,
-                    Record::Unhold { .. } | Record::Unpin { .. } | Record::Settle { .. } | Record::Refuse { .. }
-                    | Record::KeyRotate { .. } | Record::KeyRetirement { .. }
-                    | Record::StoreHold { change: StoreHoldChange::Release(_) | StoreHoldChange::DrainedWatch { .. }, .. }
-                        => JournalAppend::Settlement,
-                    _ => JournalAppend::Control,
-                }
-            };
-            budget.admit(charges.iter().sum::<u64>().saturating_add(reserve), append).map_err(AttemptError::Local)?;
-        }
+        let append = if writes.iter().any(|write| matches!(write.entry.record, Record::Tx { .. })) {
+            JournalAppend::Transaction
+        } else {
+            use rtdb_format::journal::StoreHoldChange;
+            match &writes[0].entry.record {
+                Record::Checkpoint(_) => JournalAppend::Checkpoint,
+                Record::Lease { .. } if !self.lease_established => JournalAppend::EstablishLease,
+                Record::Unhold { .. } | Record::Unpin { .. } | Record::Settle { .. } | Record::Refuse { .. }
+                | Record::KeyRotate { .. } | Record::KeyRetirement { .. }
+                | Record::StoreHold { change: StoreHoldChange::Release(_) | StoreHoldChange::DrainedWatch { .. }, .. }
+                    => JournalAppend::Settlement,
+                _ => JournalAppend::Control,
+            }
+        };
+        let record_count = writes.len() as u64 + u64::from(reserve != 0);
+        let bytes = charges.iter().sum::<u64>().saturating_add(reserve);
+        self.budget.admit(record_count, bytes, append).map_err(AttemptError::Local)?;
         let expected = writes.last().expect("nonempty append group").at;
         let tail = Sha256::digest(&records.last().expect("nonempty append group").1).into();
         let appended = self
@@ -1330,7 +1328,7 @@ impl MultiDatabase {
             AttemptError::Local(error) => error,
         };
         let pressure = anomaly.code == "rtdb/journal-checkpoint-pressure";
-        if self.stream.stream_quota_bytes.is_some() && (pressure || anomaly.code == "rtdb/journal-full") {
+        if pressure || self.stream.stream_quota_bytes.is_some() && anomaly.code == "rtdb/journal-full" {
             self.note_checkpoint_pressure();
         }
         if let Some(writer) = &mut self.writer {
