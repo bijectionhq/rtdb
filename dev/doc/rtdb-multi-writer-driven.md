@@ -491,7 +491,10 @@ The writer-driven portable format binds the exact history archive into the sourc
 Verification pins the caller's source journal anchor, predecessor stream and incarnation.
 The engine's `RecoveryBackup::select` ranks verified portable and live survivor cuts together and compares Merkle roots for the overlapping authenticated prefixes, including timing where present.
 Hosted `multi-backup export-hosted --journal FILE` resolves the application stream from its root and writes the same verified archive from the hosted object store.
-The hosted activation staging command still uses the consensus catalog format until P9 binds its installed ancestry to writer-driven history.
+Hosted staging carries a writer-driven cut into the candidate checkpoint and the signed installation attestation.
+The activation broker registers bound source and destination journals with `source.journal_binding` and `destination_journal_readers.<cell>.journal_binding`.
+It seals a lossless recovery on the registered predecessor stream and verifies a candidate's held checkpoint under its registered destination anchor.
+Published recovery reports identify the exact predecessor stream and control record. The held lineage command reads that predecessor's retained S3 archive using the caller's `--application-anchor FILE --application-stream HEX`.
 The local `multi-backup export --journal FILE` command opens the bound source without claiming its writer epoch.
 It exports the exact observed head once its certificate is readable and reports unavailability when it cannot prove that head.
 The local restore command takes `--source-data DIR --source-journal FILE` and optionally `--archive FILE`, uses the same selector, and restores into a fresh destination.

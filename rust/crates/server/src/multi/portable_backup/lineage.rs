@@ -197,3 +197,33 @@ pub(super) fn invalid() -> Anomaly {
 pub(super) fn unavailable() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb/held-lineage-proof-unavailable", "The recovery has no published held lineage proof")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_stream_journal::{Epoch, Journal, StreamJournal};
+    use stream_logkeeper::stream::testing::{Cluster, Options};
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn signed_held_inclusion_requires_the_published_archive_cut() {
+        const PRINCIPAL: &str = "urn:logkeeper:client:held-lineage";
+        let cluster = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
+        let journal = StreamJournal::for_cluster(&cluster, PRINCIPAL).unwrap();
+        let stream = journal.create(cluster.genesis(3)).await.unwrap();
+        journal.seal(stream, Epoch(1)).await.unwrap();
+        let at = Lsn(1);
+        journal.append(stream, Epoch(1), at, vec![Bytes::from_static(b"held entry")]).await.unwrap();
+        let archive = journal.archive(stream, at).await.unwrap();
+        let mut bytes = Vec::new();
+        archive.write_to(&mut bytes).unwrap();
+        let scope = ApplicationStream { stream, anchor: journal.anchor() };
+        let selected = rtdb_lineage::SignedApplicationCut::verify(&archive.cut(), scope).unwrap();
+
+        let proof = checked_signed_inclusion(&bytes, selected, journal.anchor(), at).unwrap();
+        let proof: rtdb_stream_journal::HistoryInclusion = serde_json::from_value(proof).unwrap();
+        assert_eq!(proof.cut(), archive.cut());
+        assert_eq!(proof.verify(journal.anchor()).unwrap().at, at);
+        let other = rtdb_lineage::SignedApplicationCut { root: [9; 32], ..selected };
+        assert!(checked_signed_inclusion(&bytes, other, journal.anchor(), at).is_err());
+    }
+}

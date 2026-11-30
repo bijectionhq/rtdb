@@ -247,7 +247,12 @@ impl ActivationAuthority {
         self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             state.require(expected)?;
-            if state.recovery.is_some() {
+            if state.recovery.is_some() || state.signed_installation_anchor().is_some_and(|anchor| {
+                match &floor {
+                    ApplicationFloor::Signed(floor) => !anchor.is_in(floor.source),
+                    ApplicationFloor::Catalog(_) => true,
+                }
+            }) {
                 return Err(conflict());
             }
             if let Some(prior) = &state.floor {

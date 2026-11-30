@@ -74,14 +74,16 @@ impl Config {
                 != config.destination_attestors.len()
             || !config.authority_journal.is_absolute()
             || config.destination_journal_readers.iter().any(|(cell, reader)| {
-                !config.destination_attestors.contains_key(cell)
-                    || !reader.journal_url.starts_with(super::CONSENSUS_SCHEME)
-                    || !reader.journal_tls_dir.is_absolute()
+                !config.destination_attestors.contains_key(cell) || !reader.valid_location()
             })
             || config.destination.as_ref().is_some_and(|destination| !absolute_location(destination))
             || config.source.as_ref().is_some_and(|source| {
                 source.incarnation.is_nil() || source.cell.is_some_and(|cell| cell.is_nil())
-                    || !absolute_location(&source.location)
+                    || match (&source.journal_binding, &source.location) {
+                        (Some(binding), None) => !binding.is_absolute(),
+                        (None, Some(location)) => !absolute_location(location),
+                        _ => true,
+                    }
             })
         {
             return Err(configuration());
@@ -103,13 +105,26 @@ pub(super) async fn serve(
     apple_sync: rtdb_storage::AppleSync,
 ) -> Result<()> {
     let config = Arc::new(Config::read(configuration)?);
-    // The authority's keepers are the writer-driven journal's; the data and
-    // custody journals it governs are consensus journals, so they share none.
+    let control = crate::config::JournalFile::read(&config.authority_journal)?;
+    let require_independent = |binding: &Path| -> Result<()> {
+        let application = validated_journal_binding(binding)?;
+        if !control.anchor.independent_of(&application.anchor) {
+            return Err(configuration());
+        }
+        Ok(())
+    };
     for reader in config.destination_journal_readers.values() {
-        require_directory(&reader.journal_tls_dir, 0o022)?;
+        if let Some(binding) = &reader.journal_binding {
+            require_independent(binding)?;
+        } else if let Some(tls) = &reader.journal_tls_dir {
+            require_directory(tls, 0o022)?;
+        }
+    }
+    if let Some(source) = config.source.as_ref().and_then(|source| source.journal_binding.as_deref()) {
+        require_independent(source)?;
     }
     let authority = ActivationAuthority::connect(
-        &crate::config::JournalFile::read(&config.authority_journal)?,
+        &control,
         config.authority_id,
         Access::Operator,
     )
@@ -177,6 +192,16 @@ async fn handle_peer(
 pub(super) fn validate_destination(destination: &Destination) -> Result<()> {
     require_directory(&destination.data, 0o022)?;
     require_directory(&destination.journal_tls_dir, 0o022)
+}
+
+pub(super) fn validated_journal_binding(path: &Path) -> Result<crate::config::JournalFile> {
+    let metadata = fs::symlink_metadata(path).map_err(io_error)?;
+    if !path.is_absolute() || !metadata.is_file() || metadata.uid() != effective_uid() || metadata.mode() & 0o022 != 0 {
+        return Err(configuration());
+    }
+    let binding = crate::config::JournalFile::read(path)?;
+    require_directory(&binding.tls_dir, 0o022)?;
+    Ok(binding)
 }
 
 pub(super) async fn call(path: &Path, request: Request) -> Result<Value> {

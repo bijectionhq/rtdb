@@ -401,7 +401,7 @@ impl State {
         self.publication.as_ref()?.recovery.as_ref()?.anchor
     }
 
-    fn signed_installation_anchor(&self) -> Option<SignedInstallationAnchor> {
+    pub(super) fn signed_installation_anchor(&self) -> Option<SignedInstallationAnchor> {
         self.publication.as_ref()?.recovery.as_ref()?.signed_anchor
     }
 
@@ -1284,6 +1284,80 @@ mod tests {
             unpaired.as_object_mut().unwrap().remove(field);
             assert!(serde_json::from_value::<Installation>(unpaired).is_err(), "{field}");
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn signed_lossless_recovery_publishes_the_exact_sealed_stream() {
+        use bytes::Bytes;
+        use rtdb_lineage::{ApplicationStream, AuthorizedTiming, ControlStream, Settlement, SettlementCut, SignedAuthorization};
+        use rtdb_stream_journal::{Journal as _, StreamJournal};
+        use stream_logkeeper::stream::testing::{Cluster, Options};
+
+        const NAME: &str = "lineagetest";
+        const PRINCIPAL: &str = "urn:logkeeper:client:signed-recovery";
+        let control = testing::Control::start().await;
+        let identity = Uuid::new_v4();
+        let fingerprint = [30; 32];
+        let authority = testing::connected(testing::fast(control.authority(identity).await), fingerprint);
+        let predecessor = authority.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
+        let application = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
+        let journal = StreamJournal::for_cluster(&application, PRINCIPAL).unwrap();
+        let stream = journal.create(application.genesis(21)).await.unwrap();
+        journal.seal(stream, Epoch(1)).await.unwrap();
+        let through = Lsn(1);
+        journal.append(stream, Epoch(1), through, vec![Bytes::from_static(b"restore through here")]).await.unwrap();
+        authority.publish_signed_lineage_floor(NAME, predecessor, &journal, stream, through).await.unwrap();
+
+        let operation = Operation { predecessor, operation_id: Uuid::new_v4() };
+        let intent = Intent { operation, destination_cell: None, loss_policy: LossPolicy::Lossless };
+        let Status::Pending { candidate, .. } = authority.begin_recovery(NAME, intent, None).await.unwrap()
+            else { panic!("the recovery must start pending") };
+        assert!(authority.seal_signed_source(NAME, operation, &journal, stream, None).await.is_err());
+        authority.freeze_recovery(NAME, operation).await.unwrap();
+        let Status::Pending { sealed_source: Some(source), .. } =
+            authority.seal_signed_source(NAME, operation, &journal, stream, None).await.unwrap()
+            else { panic!("the source must have a signed seal") };
+        assert_eq!(source.through, through);
+        assert_eq!(source.stream, stream);
+
+        let successor_stream = journal.create(application.genesis(22)).await.unwrap();
+        let hold = HoldRef {
+            id: operation.operation_id, at: Lsn(2),
+            checkpoint: rtdb_db::CheckpointRef { at: Lsn(1), through: Lsn(0), record_sha256: [4; 32] },
+        };
+        let key_hold = rtdb_crypt::RecoveryKeyHold {
+            authority: identity, authority_sha256: fingerprint, operation: operation.operation_id,
+            generation: rtdb_crypt::Generation { database: candidate, number: 1 }, installation_sha256: [5; 32],
+        };
+        let mut installation = testing::installed(&authority, NAME, predecessor, candidate, through.0);
+        installation.source_head = None;
+        installation.installation_anchor = None;
+        installation.hold = Some(hold);
+        installation.key_hold = Some(key_hold);
+        let anchor = SignedInstallationAnchor { journal: source.journal, stream: successor_stream, position: hold.checkpoint.at };
+        installation.signed_authentication = Some(SignedAuthentication { source: SignedApplicationCut { root: [6; 32], ..source }, anchor });
+        assert!(authority.record_recovery_installation(NAME, operation, installation).await.is_err());
+        installation.signed_authentication = Some(SignedAuthentication { source, anchor });
+        authority.record_recovery_installation(NAME, operation, installation).await.unwrap();
+        let first = authority.publish_recovery(NAME, operation).await.unwrap();
+        let Status::Published { binding: successor, installation: recorded, .. } = first
+            else { panic!("the exact sealed cut must publish") };
+        assert_eq!(recorded.signed_source(), Some(source));
+        assert!(matches!(authority.publish_recovery(NAME, operation).await.unwrap(),
+            Status::Published { installation, .. } if installation == recorded));
+
+        let (control_stream, proof) = authority.lineage_publication_proof(NAME, predecessor).await.unwrap();
+        let control_anchor = control.anchor();
+        let control = ControlStream { stream: control_stream, anchor: &control_anchor };
+        let application = ApplicationStream { stream, anchor: journal.anchor() };
+        let authorization = SignedAuthorization {
+            journal: source.journal, stream, writer_epoch: Epoch(1), at: Lsn(2), payload_sha256: [7; 32],
+            timing: AuthorizedTiming { exclusive_cutoff_micros: i64::MAX / 2, receiver_certificate_sha256: [8; 32] },
+        };
+        let selected = SettlementCut { predecessor, successor, end: through };
+        assert_eq!(rtdb_lineage::verify_signed_settlement(
+            identity, NAME, control, application, predecessor, authorization, Some(&proof), None, Some(selected),
+        ).unwrap(), Settlement::Release);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

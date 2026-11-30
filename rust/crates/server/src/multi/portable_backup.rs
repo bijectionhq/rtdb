@@ -29,7 +29,7 @@ Usage: rtdb multi-backup export --data DIR --archive FILE [--journal FILE]
        rtdb multi-backup lineage-inclusion --archive FILE --application-anchor FILE --application-stream HEX --position N
        rtdb multi-backup lineage-inclusion-held --authority-id UUID --authority-journal FILE
                     --expected-incarnation UUID --expected-revision N [--database NAME]
-                    --catalog-root HEX --position N --bucket BUCKET [--region REGION] [--s3-endpoint URL]
+                    --application-anchor FILE --application-stream HEX --position N --bucket BUCKET [--region REGION] [--s3-endpoint URL]
        rtdb multi-backup export-hosted --archive FILE --incarnation UUID --authority-id UUID [--cell-id UUID]
                     [--database NAME]
                     --journal FILE --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
