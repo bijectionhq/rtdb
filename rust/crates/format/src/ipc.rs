@@ -258,7 +258,8 @@ impl ArrowFile {
 
     /// Reserve before reading the page and retain the charge through the returned buffers' lifetime.
     pub fn page_allocation_bound(&self, page: usize) -> Result<usize> {
-        self.page_decoding_bounds.get(page).copied().ok_or_else(|| invalid("Arrow page exceeds its file"))
+        let bound = self.page_decoding_bounds.get(page).copied().ok_or_else(|| invalid("Arrow page exceeds its file"))?;
+        self.pages.account_for_repeated_columns(bound)
     }
 
     /// Returned batches retain their buffers independently of this reader.
@@ -353,9 +354,43 @@ impl ArrowFile {
 
 }
 
+struct ColumnProjection {
+    input_columns: Vec<usize>,
+    output_columns: Option<Vec<usize>>,
+}
+
+impl ColumnProjection {
+    fn prepare(source: &SchemaRef, requested: Option<Vec<usize>>) -> Result<(SchemaRef, Option<Self>)> {
+        let Some(requested) = requested else { return Ok((Arc::clone(source), None)); };
+        let schema = Arc::new(source.project(&requested).map_err(invalid)?);
+        let mut positions = HashMap::new();
+        let mut input_columns = Vec::new();
+        let output_columns = requested.iter().map(|&index| {
+            *positions.entry(index).or_insert_with(|| {
+                let position = input_columns.len();
+                input_columns.push(index);
+                position
+            })
+        }).collect::<Vec<_>>();
+        let output_columns = (input_columns.len() != requested.len()).then_some(output_columns);
+        Ok((schema, Some(Self { input_columns, output_columns })))
+    }
+
+    fn is_identity(&self, width: usize) -> bool {
+        self.output_columns.is_none() && self.input_columns.iter().copied().eq(0..width)
+    }
+}
+
+fn restore_projected_columns(batch: RecordBatch, projection: Option<&ColumnProjection>, schema: &SchemaRef) -> Result<RecordBatch> {
+    let Some(columns) = projection.and_then(|projection| projection.output_columns.as_deref()) else { return Ok(batch); };
+    let columns = columns.iter().map(|&index| Arc::clone(batch.column(index))).collect();
+    let options = arrow_array::RecordBatchOptions::new().with_row_count(Some(batch.num_rows()));
+    RecordBatch::try_new_with_options(Arc::clone(schema), columns, &options).map_err(invalid)
+}
+
 pub struct PageDecoder {
     decoder: FileDecoder,
-    projection: Option<Vec<usize>>,
+    projection: Option<ColumnProjection>,
     event_projection: Option<event_projection::EventProjection>,
     schema: SchemaRef,
     source_schema: SchemaRef,
@@ -395,13 +430,13 @@ impl PageDecoder {
         if !ipc_schema.endianness().equals_to_target_endianness() { return Err(invalid("Arrow file endianness differs from the host")); }
         let source_schema = Arc::new(crate::ipc_decimal::decode(ipc_schema)?);
         let decoded = decoded_schema::adapt(&source_schema)?;
-        let schema = if let Some(projection) = &projection { Arc::new(decoded.project(projection).map_err(invalid)?) } else { Arc::clone(&decoded) };
+        let (schema, projection) = ColumnProjection::prepare(&decoded, projection)?;
         // SAFETY: the reference writer's undefined union cells use type ID -1, which arrow-rs validation rejects.
         // This decoder is private to `load_dictionary` and `decode_prepared`, and no batch leaves `decode_prepared`
         // before `undefined::reinstate` has rewritten those cells and run `validate_full` over every column, dictionary
         // values included; `corrupt_persisted_pages_fail_full_decode_validation` checks that.
         let mut decoder = unsafe { FileDecoder::new(Arc::clone(&decoded), footer.version()).with_skip_validation(true) };
-        if let Some(projection) = projection.clone() { decoder = decoder.with_projection(projection); }
+        if let Some(projection) = &projection { decoder = decoder.with_projection(projection.input_columns.clone()); }
         let blocks: Vec<_> = footer.recordBatches().ok_or_else(|| invalid("Arrow footer has no record-batch inventory"))?.iter().copied().collect();
         let dictionaries: Vec<_> = footer.dictionaries().into_iter().flat_map(|blocks| blocks.iter().copied()).collect();
         for block in blocks.iter().chain(&dictionaries) {
@@ -458,7 +493,12 @@ impl PageDecoder {
     }
 
     pub fn page_bound(&self, page: usize, bytes: &[u8]) -> Result<usize> {
-        block_bound(self.block(page)?, bytes, false)
+        self.account_for_repeated_columns(block_bound(self.block(page)?, bytes, false)?)
+    }
+
+    fn account_for_repeated_columns(&self, bound: usize) -> Result<usize> {
+        let width = self.projection.as_ref().and_then(|projection| projection.output_columns.as_ref()).map_or(0, Vec::len);
+        allocation_add(bound, allocation_mul(width, size_of::<ArrayRef>())?)
     }
 
     /// Includes the schema allocations needed when a full page backs a projected query.
@@ -506,7 +546,15 @@ impl PageDecoder {
     /// The surviving columns keep the order of any file column projection.
     pub fn project_event_payload(&mut self, columns: &[String]) {
         if self.dictionary_count() == 0 {
-            self.event_projection = event_projection::EventProjection::new(&self.schema, columns);
+            self.event_projection = if let Some(projection) = &self.projection
+                && let Some(output_columns) = &projection.output_columns
+            {
+                self.decoded_schema.project(&projection.input_columns).ok().and_then(|schema| {
+                    event_projection::EventProjection::new(&schema, columns, Some(output_columns))
+                })
+            } else {
+                event_projection::EventProjection::new(&self.schema, columns, None)
+            };
         }
     }
 
@@ -514,8 +562,8 @@ impl PageDecoder {
     /// The caller funds the wire bytes and `page_bound` through use of the batch.
     pub fn decode_file_page(&self, page: usize, bytes: Buffer) -> Result<RecordBatch> {
         let Some(projection) = &self.event_projection else { return self.decode_page(page, bytes); };
-        if self.projection.as_ref().is_some_and(|indices| indices.iter().copied().ne(0..self.decoded_schema.fields().len())) {
-            return projection.select_decoded(&self.decode_page(page, bytes)?);
+        if self.projection.as_ref().is_some_and(|projection| !projection.is_identity(self.decoded_schema.fields().len())) {
+            return projection.select_decoded(&self.decode_unexpanded_page(page, bytes)?);
         }
         let block = self.block(page)?;
         let (header, body_start) = block_message(block, &bytes)?;
@@ -600,6 +648,10 @@ impl PageDecoder {
     }
 
     pub fn decode_page(&self, page: usize, bytes: Buffer) -> Result<RecordBatch> {
+        restore_projected_columns(self.decode_unexpanded_page(page, bytes)?, self.projection.as_ref(), &self.schema)
+    }
+
+    fn decode_unexpanded_page(&self, page: usize, bytes: Buffer) -> Result<RecordBatch> {
         let block = self.block(page)?;
         let (header, body_start) = block_message(block, &bytes)?;
         let (normalized, has_undefined_union) = prepare_block_header(&bytes, header.clone(), body_start, &self.source_schema, false)?;
@@ -622,7 +674,7 @@ impl PageDecoder {
                 let body = align_ipc_body(bytes.slice(body_start));
                 let batch = arrow_ipc::reader::read_record_batch(
                     &body, record_batch, Arc::clone(&self.decoded_schema), &HashMap::new(),
-                    self.projection.as_deref(), &message.version(),
+                    self.projection.as_ref().map(|projection| projection.input_columns.as_slice()), &message.version(),
                 ).map_err(invalid)?;
                 for column in batch.columns() {
                     column.to_data().validate_full().map_err(invalid)?;
@@ -846,7 +898,7 @@ pub struct ArrowStream<R = Cursor<Arc<[u8]>>> {
     input: StreamInput<R>,
     schema: SchemaRef,
     projected: SchemaRef,
-    projection: Option<Vec<usize>>,
+    projection: Option<ColumnProjection>,
     dictionaries: HashMap<i64, ArrayRef>,
     finished: bool,
 }
@@ -883,13 +935,16 @@ impl<R: Read> ArrowStream<R> {
             if !body.is_empty() { return Err(invalid("Arrow schema has a body")); }
             decoded_schema::adapt(&Arc::new(read_schema_header(&metadata)?))?
         };
-        let projected = if let Some(projection) = &projection { Arc::new(schema.project(projection).map_err(invalid)?) } else { Arc::clone(&schema) };
+        let (projected, projection) = ColumnProjection::prepare(&schema, projection)?;
         Ok(Self { input, schema, projected, projection, dictionaries: HashMap::new(), finished: false })
     }
     pub fn schema(&self) -> SchemaRef { Arc::clone(&self.projected) }
     fn next_batch(&mut self) -> Result<Option<RecordBatch>> {
         while let Some((metadata, body)) = self.input.next_message()? {
-            if let Some(batch) = decode_stream_batch(metadata, align_ipc_body(body), &self.schema, &mut self.dictionaries, self.projection.as_deref())? { return Ok(Some(batch)); }
+            let input_columns = self.projection.as_ref().map(|projection| projection.input_columns.as_slice());
+            if let Some(batch) = decode_stream_batch(metadata, align_ipc_body(body), &self.schema, &mut self.dictionaries, input_columns)? {
+                return restore_projected_columns(batch, self.projection.as_ref(), &self.projected).map(Some);
+            }
         }
         Ok(None)
     }
@@ -2523,6 +2578,48 @@ fn ipc_file_preserves_row_count_with_no_projected_columns() {
 
         assert_eq!(page.num_columns(), 0);
         assert_eq!(page.num_rows(), source.num_rows());
+    }
+}
+
+#[test]
+fn ipc_readers_preserve_repeated_projected_columns() {
+    use arrow_array::{Int64Array, StringArray};
+    use arrow_ipc::writer::FileWriter;
+
+    let source = RecordBatch::try_from_iter([
+        ("key", Arc::new(Int64Array::from(vec![11, 22, 33])) as ArrayRef),
+        ("value", Arc::new(StringArray::from(vec![Some("first"), None, Some("last")])) as ArrayRef),
+        ("omitted", Arc::new(Int64Array::from(vec![1, 2, 3])) as ArrayRef),
+    ]).unwrap();
+    let projection = vec![1, 0, 1];
+    let expected = source.project(&projection).unwrap();
+    let assert_page = |page: RecordBatch| {
+        assert_eq!(page, expected);
+        assert!(Arc::ptr_eq(page.column(0), page.column(2)));
+    };
+
+    let pages = std::slice::from_ref(&source);
+    let stream = write_arrow_stream(source.schema_ref(), pages, IpcWriteOptions::default()).unwrap();
+    let mut reader = ArrowStream::from_bytes(Bytes::from(stream), Some(projection.clone())).unwrap();
+    assert_eq!(reader.schema(), expected.schema());
+    assert_page(reader.next().unwrap().unwrap());
+    assert!(reader.next().is_none());
+
+    let mut writer = FileWriter::try_new(Vec::new(), source.schema_ref()).unwrap();
+    writer.write(&source).unwrap();
+    let native_file = writer.into_inner().unwrap();
+    let java_file = write_file(source.schema_ref(), pages).unwrap();
+    for bytes in [native_file, java_file] {
+        let bytes: Arc<[u8]> = bytes.into();
+        let unique = ArrowFile::open(Arc::clone(&bytes), Some(vec![1, 0])).unwrap();
+        let mut reader = ArrowFile::open(Arc::clone(&bytes), Some(projection.clone())).unwrap();
+        let extra = projection.len() * size_of::<ArrayRef>();
+        let range = reader.page_range(0).unwrap();
+        let page = &bytes[range.start as usize..range.end as usize];
+        assert_eq!(reader.page_allocation_bound(0).unwrap(), unique.page_allocation_bound(0).unwrap() + extra);
+        assert_eq!(reader.pages.page_bound(0, page).unwrap(), unique.pages.page_bound(0, page).unwrap() + extra);
+        assert_eq!(reader.schema(), expected.schema());
+        assert_page(reader.read_page(0).unwrap());
     }
 }
 

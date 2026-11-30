@@ -13,12 +13,13 @@ pub(super) struct EventProjection {
     pub(super) schema: SchemaRef,
     fields: Vec<ConfiguredField>,
     indices: Vec<usize>,
+    repeated_columns: Option<(SchemaRef, Vec<usize>)>,
     // Reuse only the fixed capacity covered by the file-opening reservation.
     descriptors: Mutex<Descriptors>,
 }
 
 impl EventProjection {
-    pub(super) fn new(source: &Schema, columns: &[String]) -> Option<Self> {
+    pub(super) fn new(source: &Schema, columns: &[String], output_columns: Option<&[usize]>) -> Option<Self> {
         use ConfiguredField::{Children, Keep, Skip};
         let mut changed = false;
         let mut fields = Vec::new();
@@ -68,20 +69,25 @@ impl EventProjection {
                 }
             }
         }
-        changed.then(|| {
-            let indices = selections.iter().enumerate()
-                .filter_map(|(index, selection)| (!matches!(selection, Skip)).then_some(index)).collect();
-            Self {
-                schema: Arc::new(Schema::new_with_metadata(fields, source.metadata().clone())),
-                fields: selections,
-                indices,
-                descriptors: Mutex::new(Descriptors::reusable()),
+        if !changed { return None; }
+        let indices: Vec<_> = selections.iter().enumerate()
+            .filter_map(|(index, selection)| (!matches!(selection, Skip)).then_some(index)).collect();
+        let schema = Arc::new(Schema::new_with_metadata(fields, source.metadata().clone()));
+        let (schema, repeated_columns) = match output_columns {
+            Some(output_columns) => {
+                let mut positions = vec![None; source.fields().len()];
+                for (position, &index) in indices.iter().enumerate() { positions[index] = Some(position); }
+                let output: Vec<_> = output_columns.iter().filter_map(|&index| positions[index]).collect();
+                (Arc::new(schema.project(&output).ok()?), Some((schema, output)))
             }
-        })
+            None => (schema, None),
+        };
+        Some(Self { schema, fields: selections, indices, repeated_columns, descriptors: Mutex::new(Descriptors::reusable()) })
     }
 
     pub(super) fn select_decoded(&self, batch: &RecordBatch) -> Result<RecordBatch> {
-        let columns = self.schema.fields().iter().zip(batch.columns().iter().zip(&self.fields)
+        let selected = self.repeated_columns.as_ref().map_or(&self.schema, |(schema, _)| schema);
+        let columns = selected.fields().iter().zip(batch.columns().iter().zip(&self.fields)
             .filter(|(_, selection)| !matches!(selection, ConfiguredField::Skip))).map(|(field, (array, selection))| {
             let ConfiguredField::Children(legs) = selection else { return Ok(Arc::clone(array)); };
             let source = array.as_any().downcast_ref::<UnionArray>().expect("operation union");
@@ -100,6 +106,10 @@ impl EventProjection {
             UnionArray::try_new(fields.clone(), source.type_ids().clone(), source.offsets().cloned(), children)
                 .map(|array| Arc::new(array) as ArrayRef).map_err(invalid)
         }).collect::<Result<Vec<_>>>()?;
+        let columns = match &self.repeated_columns {
+            Some((_, positions)) => positions.iter().map(|&index| Arc::clone(&columns[index])).collect(),
+            None => columns,
+        };
         let options = RecordBatchOptions::new().with_row_count(Some(batch.num_rows()));
         RecordBatch::try_new_with_options(Arc::clone(&self.schema), columns, &options).map_err(invalid)
     }
@@ -121,6 +131,7 @@ impl EventProjection {
 #[cfg(test)]
 mod tests {
     use std::io::Cursor;
+    use std::sync::Arc;
 
     use arrow_array::{cast::AsArray, types::TimestampMicrosecondType};
     use arrow_buffer::Buffer;
@@ -183,6 +194,7 @@ mod tests {
         let batch = build_event_batch(&[value], Some(fields), None).unwrap();
         let schema = batch.schema();
         let projection = vec![schema.index_of("op").unwrap(), schema.index_of("_system_from").unwrap()];
+        let repeated = vec![projection[0], projection[1], projection[0]];
         let reverse = (0..schema.fields().len()).rev().collect();
         let mut writer = arrow_ipc::writer::FileWriter::try_new(Vec::new(), &schema).unwrap();
         writer.write(&batch).unwrap();
@@ -191,13 +203,15 @@ mod tests {
         full.project_event_payload(&["body".into()]);
         let expected = full.read_page(0).unwrap();
 
-        for projection in [projection, reverse] {
+        for (projection, repeats) in [(projection, false), (reverse, false), (repeated, true)] {
             let mut file = ArrowFile::from_buffer(buffer.clone(), Some(projection.clone())).unwrap();
             file.project_event_payload(&["body".into()]);
             let projected = expected.project(&projection).unwrap();
 
             assert_eq!(file.schema(), projected.schema());
-            assert_eq!(file.read_page(0).unwrap(), projected);
+            let page = file.read_page(0).unwrap();
+            assert_eq!(page, projected);
+            if repeats { assert!(Arc::ptr_eq(page.column(0), page.column(2))); }
         }
     }
 

@@ -2897,6 +2897,8 @@ surface QueryAccess {
         -- A projected dense union with compatible children retains its Arrow array when it already matches the result layout.
         -- A compatible projected array can be aligned to the result's nested fields and union legs in Arrow.
         -- Arrow IPC file reads preserve the batch's declared row count with an empty file schema or an empty column projection.
+        -- Arrow IPC file and stream projections keep the requested column order and share one decoded array for repeated column positions.
+        -- File page admission includes the repeated output references, and event payload projection shares the pruned array across those positions.
         -- Event payload projection preserves the selected top-level Arrow file columns in their requested order while narrowing the put children.
         -- Native IPC streams and files in the JVM Arrow layout emit the selected tags and any value offsets of sliced nested unions.
         -- Sparse union children follow the same row window as their parent.
