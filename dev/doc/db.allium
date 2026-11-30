@@ -2904,6 +2904,7 @@ surface QueryAccess {
         -- A JVM Arrow IPC row slice zeroes the padding after its last selected Boolean or validity bit.
         -- A JVM Arrow IPC row slice keeps the run-end width and writes only reached run values, with exclusive ends rebased to the slice.
         -- Schema-bearing JVM Arrow batch loads map explicit dense union tags to their child positions, including in nested unions.
+        -- A JVM Arrow record batch exported against a supplied schema emits that schema's explicit dense union tags.
         -- When a JVM Arrow IPC slice selects part of a dense union, it rebases the child offsets and writes the selected child rows.
         -- Gathering a gapped child preserves the tags of nested dense unions, including nulls carried by typed legs.
         -- A JVM Arrow import retains the full fixed-width payload through IPC.

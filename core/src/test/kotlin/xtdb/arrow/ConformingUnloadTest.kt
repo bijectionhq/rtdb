@@ -5,6 +5,8 @@ import org.apache.arrow.memory.BufferAllocator
 import org.apache.arrow.vector.VectorLoader
 import org.apache.arrow.vector.VectorSchemaRoot
 import org.apache.arrow.vector.VectorUnloader
+import org.apache.arrow.vector.types.UnionMode
+import org.apache.arrow.vector.types.pojo.ArrowType
 import org.apache.arrow.vector.types.pojo.Field
 import org.apache.arrow.vector.types.pojo.FieldType
 import org.apache.arrow.vector.types.pojo.Schema
@@ -12,9 +14,11 @@ import org.apache.arrow.vector.util.ValueVectorUtility
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import xtdb.api.query.IKeyFn.KeyFn.SNAKE_CASE_STRING
 import xtdb.test.AllocatorResolver
 import java.time.ZonedDateTime
 import java.util.UUID
+import org.apache.arrow.vector.complex.DenseUnionVector as ArrowDenseUnionVector
 
 @ExtendWith(AllocatorResolver::class)
 class ConformingUnloadTest {
@@ -93,6 +97,37 @@ class ConformingUnloadTest {
     @Test
     fun `union legs in another order`(al: BufferAllocator) =
         assertBothUnloadAsMerged(al, listOf(mapOf("u" to 1L), mapOf("u" to "x")), listOf(mapOf("u" to "y"), mapOf("u" to 2L)))
+
+    @Test
+    fun `conforming output uses the declared dense union tags`(al: BufferAllocator) {
+        fun union(name: String) = Field(
+            name, FieldType.notNullable(ArrowType.Union(UnionMode.Dense, intArrayOf(3, 17, 42))),
+            listOf(Field.notNullable("i64", I64_TYPE), Field.notNullable("utf8", UTF8_TYPE), Field.nullable("null", NULL_TYPE))
+        )
+        val schema = Schema(listOf(
+            union("mixed"), union("wrapped"), union("missing"),
+            Field("nested", FieldType.notNullable(STRUCT_TYPE), listOf(Field.notNullable("n", I64_TYPE), union("value")))
+        ))
+        val rows = listOf(
+            mapOf("mixed" to "first", "wrapped" to "one", "nested" to mapOf("n" to 1L, "value" to 11L)),
+            mapOf("mixed" to 22L, "wrapped" to "two", "nested" to mapOf("n" to 2L, "value" to "last"))
+        )
+
+        Relation.openFromRows(al, rows).use { rel ->
+            val selection = intArrayOf(1, 0)
+            for ((page, expected) in listOf(rel to rows, rel.select(selection) to rows.reversed())) {
+                page.openArrowRecordBatch(al, schema).use { batch ->
+                    VectorSchemaRoot.create(schema, al).use { root ->
+                        VectorLoader(root).load(batch)
+                        ValueVectorUtility.validateFull(root)
+                        val missing = root.getVector("missing") as ArrowDenseUnionVector
+                        assertEquals(listOf<Byte>(42, 42), (0..<root.rowCount).map(missing::getTypeId))
+                        Relation.fromRoot(al, root).use { assertEquals(expected, it.toMaps(SNAKE_CASE_STRING)) }
+                    }
+                }
+            }
+        }
+    }
 
     @Test
     fun `timestamp legs in another order`(al: BufferAllocator) {

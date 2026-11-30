@@ -56,7 +56,7 @@ interface RelationReader : ILookup, Seqable, Counted, AutoCloseable {
             for (field in schema.fields)
                 vectorForOrNull(field.name)?.let { unloader.unload(it, field) } ?: unloader.nulls(field, rowCount)
 
-            unloader.openRecordBatch(rowCount)
+            unloader.openRecordBatch(rowCount, schema)
         }
 
     fun openDirectSlice(al: BufferAllocator) =

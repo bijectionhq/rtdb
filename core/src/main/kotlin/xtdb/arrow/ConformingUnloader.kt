@@ -2,10 +2,12 @@ package xtdb.arrow
 
 import org.apache.arrow.memory.ArrowBuf
 import org.apache.arrow.memory.BufferAllocator
+import org.apache.arrow.vector.TypeLayout
 import org.apache.arrow.vector.ipc.message.ArrowFieldNode
 import org.apache.arrow.vector.ipc.message.ArrowRecordBatch
 import org.apache.arrow.vector.types.pojo.ArrowType
 import org.apache.arrow.vector.types.pojo.Field
+import org.apache.arrow.vector.types.pojo.Schema
 import xtdb.api.error.Fault
 import xtdb.arrow.Vector.Companion.openVector
 import xtdb.util.closeAll
@@ -77,7 +79,41 @@ internal class ConformingUnloader(private val al: BufferAllocator) : AutoCloseab
             if (idx == legIdx) unload(vec, leg) else empty(leg)
     }
 
-    fun openRecordBatch(rowCount: Int) = ArrowRecordBatch(rowCount, nodes, buffers)
+    private fun Field.nonOrdinalUnionIds() = (type as? ArrowType.Union)?.typeIds
+        ?.takeIf { ids -> ids.indices.any { ids[it] != it } }
+
+    private fun hasNonOrdinalUnionIds(field: Field): Boolean =
+        field.nonOrdinalUnionIds() != null || field.children.any(::hasNonOrdinalUnionIds)
+
+    private fun applyUnionIds(schema: Schema) {
+        var nodeIdx = 0
+        var bufferIdx = 0
+
+        fun visit(field: Field) {
+            val node = nodes[nodeIdx++]
+            val type = field.type.let { (it as? ArrowType.ExtensionType)?.storageType() ?: it }
+            val ids = field.nonOrdinalUnionIds()
+            if (ids != null && node.length > 0) {
+                val ordinals = buffers[bufferIdx]
+                val tags = generated(al.buffer(node.length.toLong()))
+                repeat(node.length) { row ->
+                    val ordinal = ordinals.getByte(row.toLong()).toInt()
+                    tags.writeByte(if (ordinal < 0) ordinal else ids[ordinal])
+                }
+                buffers[bufferIdx] = tags
+            }
+
+            bufferIdx += TypeLayout.getTypeBufferCount(type)
+            field.children.forEach(::visit)
+        }
+
+        schema.fields.forEach(::visit)
+    }
+
+    fun openRecordBatch(rowCount: Int, schema: Schema): ArrowRecordBatch {
+        if (schema.fields.any(::hasNonOrdinalUnionIds)) applyUnionIds(schema)
+        return ArrowRecordBatch(rowCount, nodes, buffers)
+    }
 
     override fun close() = generated.closeAll()
 }
