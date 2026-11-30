@@ -74,10 +74,12 @@ impl CellApplication {
                     record.storage_namespaces == Some(namespaces)
                 }) else { return Ok(false); };
                 match record.lifecycle {
-                    Lifecycle::Live | Lifecycle::Quarantined => Ok(true),
+                    Lifecycle::Live | Lifecycle::Quarantined => Ok(record.regional_placement.is_none()),
                     Lifecycle::Restoring if record.holder.is_none() && record.install_attempt.is_some() && record.regional_placement.is_none() => {
                         let installation = record.id.parse().map_err(|_| super::install_conflict())?;
                         let selection = self.authority.hosted_recovery_placement(&name, installation, &record.org, order).await?;
+                        let media = rtdb_server::multi::activation::HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
+                        selection.require_durability(media)?;
                         Ok(selection.published.is_none() && record.install_attempt == Some(selection.reservation.attempt))
                     }
                     _ => Ok(false),
@@ -130,10 +132,11 @@ impl CellApplication {
                 let Some(active) = self.authority.active_hosted_binding(name, installation, &record.org).await? else { return Err(pending()); };
                 if active.binding != binding || active.recovery_operation.is_none()
                     || record.install_attempt != Some(active.install_attempt) || record.holder.is_some()
-                    || self.serving_application(name).await?.is_none_or(|selected| selected.binding != binding)
                 {
                     return Err(pending());
                 }
+                let selected = self.serving_application(name).await?.filter(|selected| selected.binding == binding).ok_or_else(pending)?;
+                selected.require_commissioned_namespaces(namespaces.objects, namespaces.keys)?;
                 record.lifecycle = Lifecycle::Live;
             } else if !rearmed {
                 return Ok(());

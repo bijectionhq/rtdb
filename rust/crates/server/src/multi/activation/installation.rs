@@ -55,6 +55,13 @@ pub struct HostedActiveBinding {
 pub struct HostedRecoveryPlacement {
     pub reservation: HostedReservation,
     pub published: Option<Binding>,
+    pub(super) durability: Option<HostedDurability>,
+}
+
+impl HostedRecoveryPlacement {
+    pub fn require_durability(&self, media: HostedDurability) -> Result<()> {
+        if self.durability == Some(media) { Ok(()) } else { Err(conflict()) }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -229,7 +236,7 @@ impl ActivationAuthority {
         let (head, record) = self.read_record(name).await?;
         let (state, bytes) = record.ok_or_else(unavailable)?;
         let reservation = state.hosted_reservation(installation, org)?.clone();
-        let published = if state.binding == order.predecessor {
+        let (published, durability) = if state.binding == order.predecessor {
             let Some(recovery) = state.recovery else { return Err(unavailable()); };
             if recovery.intent.operation != order || recovery.intent.destination_cell != Some(cell) {
                 return Err(conflict());
@@ -237,7 +244,7 @@ impl ActivationAuthority {
             if !state.grants_closed || state.retirement.is_some() {
                 return Err(unavailable());
             }
-            None
+            (None, state.recovery_target.as_ref().map(|target| target.durability))
         } else {
             let publication = state.publication.as_ref().ok_or_else(conflict)?;
             if publication.operation != order.operation_id || publication.predecessor != order.predecessor
@@ -245,10 +252,26 @@ impl ActivationAuthority {
             {
                 return Err(conflict());
             }
-            Some(state.binding)
+            (Some(state.binding), Some(state.current_durability().ok_or_else(corrupt)?))
         };
         self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
-        Ok(HostedRecoveryPlacement { reservation, published })
+        Ok(HostedRecoveryPlacement { reservation, published, durability })
+    }
+
+    #[cfg(any(test, feature = "backup-object-holds"))]
+    pub async fn prepare_hosted_recovery_placement(
+        &self, name: &str, installation: Uuid, org: &str, order: HostedRecoveryOrder,
+        journal: &StreamJournal, media: HostedDurability,
+    ) -> Result<HostedRecoveryPlacement> {
+        self.require_independent_application(name, journal.anchor())?;
+        media.require_anchor(journal.anchor())?;
+        let mut placement = self.hosted_recovery_placement(name, installation, org, order).await?;
+        if placement.durability.is_none() {
+            self.prepare_hosted_destination(name, order, journal, media).await?;
+            placement = self.hosted_recovery_placement(name, installation, org, order).await?;
+        }
+        placement.require_durability(media)?;
+        Ok(placement)
     }
 
     pub(super) fn require_hosted_installation(&self, state: &State, deployment: Uuid) -> Result<()> {

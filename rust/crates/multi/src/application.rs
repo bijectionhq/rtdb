@@ -230,13 +230,14 @@ impl CellApplication {
     pub(crate) async fn prepare_recovery(
         &self, directory: &dyn Directory, name: &str, org: &str, installation: Uuid, order: HostedRecoveryOrder, capacity: u64,
     ) -> Result<()> {
-        let selection = self.authority.hosted_recovery_placement(name, installation, org, order).await?;
+        let namespaces = self.storage_namespaces().await?;
+        let media = HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
+        let selection = self.authority.prepare_hosted_recovery_placement(name, installation, org, order, &self.journal, media).await?;
         let observed = directory.deployment_by_name(name).await?;
         if selection.published.is_some() && observed.is_none() {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/recovery-placement",
                 "The published recovery's destination placement is unavailable"));
         }
-        let namespaces = self.storage_namespaces().await?;
         let mut request = crate::admin::installation_record(installation, name, org)?;
         request.install_attempt = Some(selection.reservation.attempt);
         request.storage_namespaces = Some(namespaces);
@@ -249,11 +250,13 @@ impl CellApplication {
             },
         };
         if !same_installation(&request, &existing) || !matches!(existing.lifecycle, Lifecycle::Live | Lifecycle::Quarantined | Lifecycle::Restoring)
+            || selection.published.is_none() && existing.regional_placement.is_some()
             || existing.lifecycle == Lifecycle::Restoring && existing.holder.is_some()
         {
             return Err(install_conflict());
         }
         let confirmed = self.authority.hosted_recovery_placement(name, installation, org, order).await?;
+        confirmed.require_durability(media)?;
         if let Some(binding) = confirmed.published {
             self.rearm_application_checkpoint(directory, namespaces, name, binding).await?;
         }

@@ -226,7 +226,8 @@ contract HostedMulti {
         -- Delivery checks the captured generation and the attachment that opened the view.
 
     @invariant RecoveryPublishesApplicationHistory
-        -- A regional destination reserves capacity only for the exact frozen recovery operation and original installation.
+        -- A regional destination reserves capacity for the exact frozen recovery operation and original installation after activation pins its mounted durability.
+        -- Opening the standby verifies its mounted journal anchor, object namespace and generation vault against the published successor.
         -- Its directory standby has no holder until a verified signed publication selects this destination.
         -- An original cell with a pending or settled predecessor disposition cannot become active again for that installation.
         -- Its custodian retires the exact departed stream only after its committed handoff, holder drain and certified terminal history.

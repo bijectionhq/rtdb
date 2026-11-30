@@ -1156,13 +1156,17 @@ mod tests {
         let wrong = Operation { operation_id: Uuid::new_v4(), ..operation };
         assert_eq!(destination.hosted_recovery_placement(NAME, install, ORG, wrong).await.unwrap_err().code, "rtdb/activation-conflict");
         assert_eq!(destination.hosted_recovery_placement(NAME, install, ORG, operation).await.unwrap(), HostedRecoveryPlacement {
-            reservation: reservation.clone(), published: None,
+            reservation: reservation.clone(), published: None, durability: None,
         });
+        let destination_media = HostedDurability::new(target.anchor(), Uuid::from_u128(2), [2; 32]).unwrap();
+        let wrong_media = HostedDurability::new(target.anchor(), Uuid::from_u128(2), [3; 32]).unwrap();
+        assert_eq!(destination.prepare_hosted_recovery_placement(NAME, install, ORG, operation, target, destination_media)
+            .await.unwrap(), HostedRecoveryPlacement { reservation: reservation.clone(), published: None, durability: Some(destination_media) });
+        assert!(destination.prepare_hosted_recovery_placement(NAME, install, ORG, operation, target, wrong_media).await.is_err());
         assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap(), None);
         let Status::Pending { sealed_source: Some(cut), .. } = source.seal_signed_source(
             NAME, operation, journal, PredecessorStream::Hosted(source_cell.unwrap()),
         ).await.unwrap() else { panic!("expected the sealed predecessor"); };
-        let destination_media = HostedDurability::new(target.anchor(), Uuid::from_u128(2), [2; 32]).unwrap();
         let selected = destination.prepare_hosted_destination(NAME, operation, target, destination_media).await.unwrap().stream;
         let candidate = selected.incarnation();
         let destination_stream = target.create(selected.genesis).await.unwrap();
@@ -1201,8 +1205,11 @@ mod tests {
             recovery_operation: Some(operation.operation_id), serving_epoch: 0,
         }));
         assert_eq!(destination.hosted_recovery_placement(NAME, install, ORG, operation).await.unwrap(), HostedRecoveryPlacement {
-            reservation: reservation.clone(), published: Some(successor),
+            reservation: reservation.clone(), published: Some(successor), durability: Some(destination_media),
         });
+        assert!(destination.prepare_hosted_recovery_placement(NAME, install, ORG, operation, target, wrong_media).await.is_err());
+        assert_eq!(destination.prepare_hosted_recovery_placement(NAME, install, ORG, operation, target, destination_media)
+            .await.unwrap().published, Some(successor));
         assert_eq!(successor.revision, 2);
         assert_eq!(reader.active_hosted_binding(NAME, candidate, ORG).await.unwrap_err().code, "rtdb/activation-conflict");
         assert_eq!(reader.active_hosted_binding(NAME, install, "other").await.unwrap_err().code, "rtdb/activation-conflict");

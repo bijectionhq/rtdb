@@ -197,9 +197,11 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
   `inactive` reports a reachable authority with no commissioned open binding.
 - `prepare_recovery` requires the target `cell` and a `recovery` object containing `operation_id` and the `predecessor` binding (`incarnation` UUID and `revision`).
   The gateway verifies that the signed record has frozen the exact operation and selected this cell before it admits a destination Directory row.
+  The gateway pins its mounted journal, object namespace and key vault in activation before charging the standby.
+  If pre-staging already pinned the destination, the gateway requires the same durability identity.
   `recovery_prepared` echoes `name`, `org`, `authority`, `incarnation`, `cell`, `recovery_operation`, and `predecessor`.
   While recovery is pending, the charged destination stands in `Restoring` and cannot claim a writer.
-  After the signed publication selects the same operation, the reaper or an exact `prepare_recovery` retry opens the row for placement.
+  After the signed publication selects the same operation, the reaper or an exact `prepare_recovery` retry verifies the published successor's durability identity and opens the row for placement.
 - `park_regional` takes a `park` object containing `operation_id`, the current `binding`, the current serving `cell`, and `serving_epoch`.
   The top-level `cell` selects the installer handling the request.
   A cell that opens the commissioned durability media can certify a park after the original compute workers are gone.
