@@ -124,6 +124,11 @@ impl AuthenticatedCut {
         self.0.verify(&anchor.0).map_err(|_| InvalidProof)
     }
 
+    /// The latest certified writer epoch carried by the cut's authority chain.
+    pub fn verified_epoch(&self, anchor: &JournalTrustAnchor) -> std::result::Result<Epoch, InvalidProof> {
+        self.0.verified(&anchor.0).map(|chain| Epoch(chain.checkpoint().epoch.0)).map_err(|_| InvalidProof)
+    }
+
     pub fn journal(&self) -> JournalId {
         self.0.journal().into()
     }
