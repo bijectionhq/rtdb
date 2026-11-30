@@ -18,7 +18,7 @@ use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::super::{Binding, VerifiedSuccessor, recovery::SourceCut, successor_incarnation};
+use super::super::{Binding, VerifiedSuccessor, recovery::{InstallationSource, SourceCut}, successor_incarnation};
 
 const HELD_KEY_VERSION: u8 = 2;
 const HOSTED_CUSTODY_VERSION: u8 = 3;
@@ -67,6 +67,7 @@ impl Intent {
             objects_sha256: None,
             signed_source,
             signed_installation_anchor,
+            source: InstallationSource::Backup,
         })
     }
 
@@ -137,6 +138,8 @@ struct Evidence {
     signed_source: SignedApplicationCut,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     signed_installation_anchor: Option<SignedInstallationAnchor>,
+    #[serde(default, skip_serializing_if = "InstallationSource::is_backup")]
+    source: InstallationSource,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -202,6 +205,13 @@ impl Evidence {
             bytes.extend_from_slice(&anchor.stream.0.to_be_bytes());
             bytes.extend_from_slice(&anchor.position.0.to_be_bytes());
         }
+        if let InstallationSource::Salvage { keeper } = self.source {
+            if keeper.is_nil() || self.version != HOSTED_CUSTODY_VERSION || self.signed_installation_anchor.is_none() {
+                return Err(invalid());
+            }
+            bytes.extend_from_slice(b"salvage-keeper\0");
+            bytes.extend_from_slice(keeper.as_bytes());
+        }
         if let Some(hold) = self.hold {
             if hold.id != self.intent.operation_id || hold.checkpoint.at.0 == 0
                 || hold.checkpoint.at.0.checked_add(1) != Some(hold.at.0) || hold.checkpoint.through >= hold.checkpoint.at
@@ -225,7 +235,7 @@ impl Evidence {
         // what an archive determines: not the anchor, the journal hold or the objects.
         let key_message = Self {
             version: HELD_KEY_VERSION, objects_sha256: None,
-            signed_installation_anchor: None, hold: None, ..self.clone()
+            signed_installation_anchor: None, hold: None, source: InstallationSource::Backup, ..self.clone()
         }.message()?;
         let digest = ring::digest::digest(&ring::digest::SHA256, &key_message);
         Ok(RecoveryKeyHold {
@@ -266,6 +276,7 @@ impl Attestation {
         hold: RecoveryKeyHold,
         journal_hold: HoldRef,
         objects_sha256: [u8; 32],
+        source: InstallationSource,
         signing_key: &Ed25519KeyPair,
     ) -> Result<Self> {
         use legacy_journal::Lsn;
@@ -284,10 +295,11 @@ impl Attestation {
             Status::Pending { intent: selected, candidate, installation, sealed_segment_end, sealed_source, .. }
                 if selected.destination_cell == intent.cell && candidate == evidence.candidate
                     && (selected.loss_policy != LossPolicy::Lossless
-                        || sealed_segment_end == Some(Lsn(evidence.source_lsn)) && sealed_source == Some(evidence.signed_source))
+                        || source.is_backup() && sealed_segment_end == Some(Lsn(evidence.source_lsn))
+                            && sealed_source == Some(evidence.signed_source))
                     && installation.is_none_or(|prior| {
                         prior.manifest_digest == evidence.manifest_sha256 && prior.key_hold == Some(hold)
-                            && prior.hold == Some(journal_hold)
+                            && prior.hold == Some(journal_hold) && prior.source == source
                             && prior.signed_source() == evidence.signed_source
                             && Some(prior.signed_authentication.anchor) == evidence.signed_installation_anchor
                             && prior.source_cut == SourceCut {
@@ -300,6 +312,7 @@ impl Attestation {
         }
         evidence.version = HOSTED_CUSTODY_VERSION;
         evidence.objects_sha256 = Some(objects_sha256);
+        evidence.source = source;
         Self::signed(evidence, signing_key)
     }
 
@@ -378,6 +391,7 @@ impl Attestation {
             hold: evidence.hold,
             objects_sha256: evidence.objects_sha256,
             signed_authentication: authentication,
+            source: evidence.source,
             source_cut: SourceCut {
                 lsn: evidence.source_lsn,
                 position: evidence.source_position,
@@ -528,6 +542,7 @@ mod tests {
                 objects_sha256: None,
                 signed_source: authentication.source,
                 signed_installation_anchor: Some(anchor),
+                source: InstallationSource::Backup,
             }, &signer).unwrap()
         };
         let recovery = |operation_id| RecoveryIntent {
@@ -609,6 +624,7 @@ mod tests {
                 objects_sha256: None,
                 signed_source: authentication.source,
                 signed_installation_anchor: Some(authentication.anchor),
+                source: InstallationSource::Backup,
             },
             &key,
         )

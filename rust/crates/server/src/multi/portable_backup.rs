@@ -27,13 +27,13 @@ Usage: rtdb multi-backup export --data DIR --archive FILE --journal FILE [--auth
                     --expected-incarnation UUID --expected-revision N [--database NAME]
                     --application-anchor FILE --application-stream HEX --position N --bucket BUCKET [--region REGION] [--s3-endpoint URL]
        rtdb multi-backup export-hosted --archive FILE --incarnation UUID --authority-id UUID [--cell-id UUID]
-                    [--database NAME]
+                    [--database NAME] [--root-proof FILE]
                     --journal FILE --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
        rtdb multi-backup stage --source-journal FILE --source-cell-id UUID --source-bucket BUCKET
-                    --source-key-vault DIR [--archive FILE] --operation-id UUID
+                    --source-key-vault DIR [--source auto|salvage|backup] [--archive FILE] --operation-id UUID
                     --expected-incarnation UUID --expected-revision REVISION [--database NAME]
                     --journal FILE --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
-                    [--source-region REGION] [--source-s3-endpoint URL]
+                    [--source-root-proof FILE] [--source-region REGION] [--source-s3-endpoint URL]
        rtdb multi-backup verify-object-holds [--archive FILE] --incarnation UUID --authority-id UUID --cell-id UUID
                     [--database NAME]
                     --journal FILE --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
@@ -56,7 +56,7 @@ Export and restore operate on stopped, local RTDB Multi development data.
 Writer-driven restore selects the greatest restorable cut from certified survivors and the optional archive.
 Restore with an --operation-id writes that recovery's custody hold beside the restored checkpoint, which attest then reads.
 Export-hosted reads one commissioned immutable source and its original S3 allocation.
-Stage installs a pending activation's backup in S3 and holds its destination key.
+Stage selects and installs a pending activation's recovery source and holds its destination key.
 Verify-object-holds reads a staged immutable journal and an S3 allocation.
 Pass a saved readback to reopen and verify its exact S3 versions.
 Acquire-object-holds selects and retains the staged backup's exact S3 versions, then emits their verified readback.

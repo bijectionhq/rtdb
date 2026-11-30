@@ -47,6 +47,18 @@ pub(super) struct SignedAuthentication {
     pub(super) anchor: SignedInstallationAnchor,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub(in crate::multi) enum InstallationSource {
+    #[default]
+    Backup,
+    Salvage { keeper: Uuid },
+}
+
+impl InstallationSource {
+    pub(in crate::multi) fn is_backup(&self) -> bool { matches!(self, Self::Backup) }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Installation {
@@ -59,6 +71,8 @@ pub(crate) struct Installation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) objects_sha256: Option<[u8; 32]>,
     pub(super) signed_authentication: SignedAuthentication,
+    #[serde(default, skip_serializing_if = "InstallationSource::is_backup")]
+    pub(super) source: InstallationSource,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -121,6 +135,8 @@ pub(super) struct Completed {
     objects_sha256: Option<[u8; 32]>,
     #[serde(rename = "signed_installation_anchor")]
     signed_anchor: SignedInstallationAnchor,
+    #[serde(default, skip_serializing_if = "InstallationSource::is_backup")]
+    source: InstallationSource,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -216,7 +232,7 @@ impl State {
                         && installation_custody(installation.key_hold, installation.hold, installation.objects_sha256)
                             .is_some_and(|custody| self.custody >= custody)
                         && match pending.intent.loss_policy {
-                            LossPolicy::Lossless => pending.seal == Some(installation.signed_source()),
+                            LossPolicy::Lossless => installation.source.is_backup() && pending.seal == Some(installation.signed_source()),
                             LossPolicy::AcceptUnknownTail => pending.seal.is_none(),
                         }
                 })
@@ -236,7 +252,8 @@ impl State {
                 })
                 && publication.predecessor.revision.checked_add(1) == Some(self.binding.revision)
                 && match completed.loss_policy {
-                    LossPolicy::Lossless => completed.sealed_segment_end == Some(Lsn(completed.source_cut.lsn)),
+                    LossPolicy::Lossless => completed.source.is_backup()
+                        && completed.sealed_segment_end == Some(Lsn(completed.source_cut.lsn)),
                     LossPolicy::AcceptUnknownTail => completed.sealed_segment_end.is_none(),
                 }
         });
@@ -295,6 +312,7 @@ impl Publication {
             hold: completed.hold,
             objects_sha256: completed.objects_sha256,
             signed_authentication: SignedAuthentication { source: self.signed_segment.source, anchor: completed.signed_anchor },
+            source: completed.source,
         }
     }
 }
@@ -312,7 +330,11 @@ impl Installation {
 
     fn valid_authentication(self, inherited: Option<SignedInstallationAnchor>, hosted: bool) -> bool {
         let SignedAuthentication { source, anchor } = self.signed_authentication;
-        source.valid() && source.through == Lsn(self.source_cut.lsn)
+        let source_valid = match self.source {
+            InstallationSource::Backup => true,
+            InstallationSource::Salvage { keeper } => hosted && !keeper.is_nil() && self.objects_sha256.is_some(),
+        };
+        source_valid && source.valid() && source.through == Lsn(self.source_cut.lsn)
             && anchor.valid() && (anchor.journal != source.journal || anchor.stream != source.stream)
             && self.hold.map_or(!hosted, |hold| hold.checkpoint.at == anchor.position)
             && inherited.is_none_or(|anchor| anchor.is_in(source))
@@ -550,6 +572,7 @@ impl ActivationAuthority {
             hold: installed.hold,
             objects_sha256: installed.objects_sha256,
             signed_authentication: installed.signed_authentication,
+            source: installed.source,
         };
         if installation.source_cut.lsn == 0 || !installation.valid_authentication(None, installed.destination_cell.is_some()) {
             return Err(conflict());
@@ -593,7 +616,7 @@ impl ActivationAuthority {
             if !state.keeps_application_floor(installation)
                 || !installation.valid_authentication(state.signed_installation_anchor(), intent.destination_cell.is_some())
                 || match pending.intent.loss_policy {
-                    LossPolicy::Lossless => pending.seal != Some(installation.signed_source()),
+                    LossPolicy::Lossless => !installation.source.is_backup() || pending.seal != Some(installation.signed_source()),
                     LossPolicy::AcceptUnknownTail => pending.seal.is_some(),
                 }
             {
@@ -759,6 +782,7 @@ impl ActivationAuthority {
                 hold: installation.hold,
                 objects_sha256: installation.objects_sha256,
                 signed_anchor: installation.signed_authentication.anchor,
+                source: installation.source,
             },
             signed_segment,
         };

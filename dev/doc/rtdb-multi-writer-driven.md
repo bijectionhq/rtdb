@@ -492,6 +492,17 @@ Verification pins the caller's source journal anchor, predecessor stream and inc
 The engine's `RecoveryBackup::select` ranks verified portable and live survivor cuts together and compares Merkle roots for the overlapping authenticated prefixes, including timing where present.
 Hosted `multi-backup export-hosted --journal FILE` resolves the application stream from its root and writes the same verified archive from the hosted object store.
 Hosted staging carries a writer-driven cut into the candidate checkpoint and the signed installation attestation.
+For an unknown-tail recovery on a bound journal, `multi-backup stage` defaults to `--source auto` and tries the greatest restorable survivor cut before opening a supplied portable backup.
+`--source salvage` requires an unknown-tail recovery and uses the survivor path.
+`--source backup` requires `--archive` and uses that archive.
+The installer identifies the predecessor stream from a published floor or sealed cut, or from a verified root binding.
+With `export-hosted --root-proof FILE`, retain the generated proof beside the portable backup and give it to staging with `--source-root-proof FILE`.
+The proof lets staging identify the predecessor stream offline when all source keepers are down.
+Keep it available for staging retries until the authority records the installation.
+A contradictory certified prefix or records that fail verification stop staging.
+Source mode applies to the first selection.
+After staging retains a verified archive, retries reopen that archive and preserve its source.
+Upgrade activation readers and attesters before enabling staging that writes salvage provenance.
 The activation broker registers bound source and destination journals with `source.journal_binding` and `destination_journal_readers.<cell>.journal_binding`.
 It seals a lossless recovery on the registered predecessor stream and verifies a candidate's held checkpoint under its registered destination anchor.
 Published recovery reports identify the exact predecessor stream and control record. The held lineage command reads that predecessor's retained S3 archive using the caller's `--application-anchor FILE --application-stream HEX`.
@@ -503,9 +514,12 @@ If neither source satisfies its checks, recovery refuses (`rtdb/recovery-no-veri
 
 **Recovery from quorum loss** (activation recovery, unchanged protocol shape):
 1. `begin_recovery(intent { predecessor, operation, destination_cell, loss_policy: AcceptUnknownTail })`.
-2. The installer selects the greatest restorable cut for the predecessor and pins its restore material before installing.
+2. Hosted staging selects the predecessor's cut under the requested source mode and pins its restore material before installing.
 3. The installer binds the successor's incarnation in the root stream (`root.bind(Incarnation { successor })`), which records and then creates a fresh stream (I1). The lost stream's chain stays forever. It installs the base and suffix through the cut as a restore checkpoint, then appends `Commissioned`, the restored `Checkpoint { restore: true }` and the custody `Hold`.
-4. Attest (section 4.4), then `record_recovery_installation`. The `Installation` records `source: Salvage | Backup` and the `AuthenticatedCut`.
+4. Attest (section 4.4), then `record_recovery_installation`.
+   A salvage attestation signs the survivor's keeper ID and the exact authenticated cut alongside the destination's custody evidence.
+   The installation and its published recovery retain the keeper ID and cut.
+   A backup installation has no keeper ID.
 5. `publish_recovery`, which binds the successor. `Completed { source_cut, loss_policy }` declares the loss point. Writes the predecessor acknowledged after the cut may be lost: with salvage, at most the commits after the last piggybacked certified head (about one `certify_interval`, 10 ms); with a backup, everything after the backup.
 6. With a reachable source quorum (`Lossless`), the installer instead seals the predecessor (section 4.2) and takes a cut at the sealed head.
 

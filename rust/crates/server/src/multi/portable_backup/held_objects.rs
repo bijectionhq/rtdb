@@ -68,6 +68,8 @@ struct VerifiedReadback {
     installation: rtdb_db::InstalledBackup,
     #[cfg(unix)]
     intent: Intent,
+    #[cfg(unix)]
+    source: crate::multi::activation::recovery::InstallationSource,
 }
 
 struct StagedBackup {
@@ -80,7 +82,7 @@ impl StagedBackup {
         let hold = self.receipt.key_hold;
         let order = staged::read_staging_order(store, hold.authority, hold.generation.database).await?
             .ok_or_else(invalid_readback)?;
-        if order.key_hold != hold || order.intent != self.receipt.intent {
+        if order.key_hold != hold || order.intent != self.receipt.intent || order.source != self.receipt.source {
             return Err(invalid_readback());
         }
         Ok(order)
@@ -228,6 +230,8 @@ impl Verifier {
             installation,
             #[cfg(unix)]
             intent: staged.receipt.intent,
+            #[cfg(unix)]
+            source: staged.receipt.source,
         })
     }
 
@@ -288,7 +292,7 @@ impl Attester {
             .ok_or_else(crate::multi::activation::operator::missing_hold)?;
         let key = signing_key(&self.signing_key)?;
         let proof = Attestation::sign_hosted_installation(
-            authority, checked.intent, &checked.installation, key_hold, hold, checked.report.digest()?, &key,
+            authority, checked.intent, &checked.installation, key_hold, hold, checked.report.digest()?, checked.source, &key,
         ).await?;
         serde_json::to_value(proof)
             .map_err(|error| Anomaly::fault("rtdb/backup-attestation", error.to_string()))

@@ -3,6 +3,7 @@ use super::*;
 #[derive(Clone, Debug)]
 pub(super) struct Export {
     archive: PathBuf,
+    root_proof: Option<PathBuf>,
     incarnation: Uuid,
     scope: ActivationScope,
     source: PathBuf,
@@ -13,6 +14,7 @@ pub(super) struct Export {
 impl Export {
     pub(super) fn parse(mut fields: BTreeMap<String, String>) -> Result<Self> {
         let archive = backup_field(&mut fields, "--archive")?.into();
+        let root_proof = fields.remove("--root-proof").map(PathBuf::from);
         let incarnation = backup_uuid(&backup_field(&mut fields, "--incarnation")?)?;
         let authority = backup_uuid(&backup_field(&mut fields, "--authority-id")?)?;
         let cell = fields
@@ -25,11 +27,12 @@ impl Export {
         let key_vault = PathBuf::from(backup_field(&mut fields, "--key-vault")?);
         let objects = hosted_s3(&mut fields)?;
         let scope = ActivationScope::for_cell(authority, &name, cell)?;
-        if !fields.is_empty() {
+        if !fields.is_empty() || root_proof.as_ref() == Some(&archive) {
             return Err(arguments_error());
         }
         Ok(Self {
             archive,
+            root_proof,
             incarnation,
             scope,
             source,
@@ -64,16 +67,35 @@ impl Export {
             };
             let binding = crate::config::JournalFile::read(&self.source)?;
             let (history, root) = root_stream::connect_reader_binding(&binding).await?;
-            let stream = root.lookup(&BindingKey::Incarnation { incarnation: self.incarnation })
-                .await?.ok_or_else(backup_source)?;
+            let key = BindingKey::Incarnation { incarnation: self.incarnation };
+            let stream = root.lookup(&key).await?.ok_or_else(backup_source)?;
             let journal = Arc::new(legacy_journal::ContractAsLegacy::bound((*history).clone()));
             let head = journal.head(stream).await.map_err(|error| {
                 Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-unavailable", error.to_string())
             })?;
-            if head.0 == 0 { return Err(backup_source()); }
+            if head.0 == 0 {
+                return Err(backup_source());
+            }
             let mut database = open(stream, journal)?.with_history_journal(Arc::clone(&history));
             database.check_activation_scope(head).await?;
-            database.portable_backup_with_history(&history).await
+            let backup = database.portable_backup_with_history(&history).await?;
+            if let Some(path) = &self.root_proof {
+                let exists = path.try_exists().map_err(io_error)?;
+                let proof: root_stream::BindingProof = if exists {
+                    super::held_objects::read_receipt(path, root_stream::BindingProof::MAX_BYTES as u64)?
+                } else {
+                    root.prove_binding(&history, &key).await?
+                };
+                if proof.verify(&binding, &key)? != stream { return Err(backup_source()); }
+                if !exists {
+                    let bytes = serde_json::to_vec(&proof).map_err(|error| {
+                        Anomaly::fault("rtdb/root-binding-proof", error.to_string())
+                    })?;
+                    if bytes.len() > root_stream::BindingProof::MAX_BYTES { return Err(backup_source()); }
+                    publish_archive(path, &bytes, apple_sync)?;
+                }
+            }
+            Ok(backup)
         }.await;
         io.close_and_wait().await;
         export_archive(&self.archive, backup?, apple_sync)

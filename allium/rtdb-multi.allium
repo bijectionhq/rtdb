@@ -1327,7 +1327,14 @@ contract PortableApplicationBackup {
         -- The writer reads each file from the current generation's custody and verifies its stored identity before capture.
         -- Publication follows durable archive creation under the source generation's independently available key custody.
         -- A writer-driven archive binds the configured journal, the root-bound source stream and the Merkle root at its exact certified cut.
-        -- Recovery selects the greatest restorable cut from signed survivors and an optional portable archive. Authenticated prefixes agree at their common position.
+        -- Hosted staging in automatic mode selects the greatest restorable survivor cut when available and uses a verified portable backup when salvage is unusable.
+        -- Explicit source selection limits the first selection to the chosen source.
+        -- The chosen archive and its source are retained together for staging retries.
+        -- A certified root binding retained with a portable backup identifies its predecessor stream during a source outage.
+        -- A salvage attestation binds the survivor's identity to the restored cut and the verified custody of the destination checkpoint.
+        -- Installation and publication preserve the source recorded in the attestation.
+        -- Authenticated prefixes used to select a cut agree at their common position.
+        -- A backup used after a salvage attempt agrees with the verified survivor prefixes at their common positions.
         -- The chosen prefix contains the published lineage floor and, for lossless recovery, matches the exact source seal.
         -- Hosted staging drains predecessor grants before selecting an unknown-tail cut.
         -- The destination allocation conditionally stores the first verified encrypted recovery archive under the candidate.

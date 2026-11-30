@@ -28,7 +28,7 @@ mod files;
 pub use files::BackupFileRelocation;
 use files::ArchivedFiles;
 mod salvage;
-pub use salvage::{RecoveryBackup, SalvageSource, SalvagedBackup};
+pub use salvage::{RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup};
 
 pub struct PortableBackup(Vec<u8>);
 
