@@ -5536,6 +5536,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn session_dependent_projections_keep_clock_and_date_children_in_arrow() {
+        let memory = MemoryBudget::new(1 << 20);
+        let micros = rtdb_types::TimeUnit::Microsecond;
+        let at = 1_704_085_200_000_000_i64;
+        let timezone = "America/New_York";
+        let timestamp = ScalarType::Timestamp { unit: micros, timezone: Some("UTC".to_owned()) };
+        let schema = Schema::new(vec![field(0, timestamp.clone())]).unwrap();
+        let source = schema.fields()[0].expression();
+        let batch = computed_child_batch(&schema, vec![Arc::new(arrow_array::TimestampMicrosecondArray::from(vec![
+            Some(at - 1), None, Some(at), Some(at + 1),
+        ]).with_timezone("UTC"))], &memory);
+        let now = Expr::Call { name: "now".into(), args: vec![], return_type: LogicalType::Scalar(timestamp) };
+        let now = rtdb_plan::bind_clock_timezone(now, Some(timezone)).unwrap();
+        let after = Expr::binary(BinaryOp::Gt, source.clone(), now);
+        let date = Expr::Cast { expr: Box::new(source), target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::DateDay)) };
+        let record = Expr::Struct(vec![("date".into(), date), ("after".into(), after.clone())]);
+        let execution = session_execution(&memory, timezone, at);
+        let mut cursor = BatchExpressions::new(Box::new(RecordProjectionInput(Some(batch))), schema, vec![after, record], execution);
+        cursor.scalar_fallbacks = Some(0);
+
+        let page = cursor.next_batch().await.unwrap().unwrap();
+        assert_eq!(cursor.scalar_fallbacks, Some(0));
+        let Column::Arrow { array, .. } = &page.columns[0] else { panic!("Expected a Boolean column"); };
+        let after = array.as_any().downcast_ref::<BooleanArray>().unwrap();
+        assert_eq!(after.iter().collect::<Vec<_>>(), [Some(false), None, Some(false), Some(true)]);
+        let Column::Arrow { array, .. } = &page.columns[1] else { panic!("Expected a record column"); };
+        let record = array.as_any().downcast_ref::<arrow_array::StructArray>().unwrap();
+        let dates = record.column(0).as_any().downcast_ref::<arrow_array::Date32Array>().unwrap();
+        assert_eq!(dates.iter().collect::<Vec<_>>(), [Some(19_722), None, Some(19_723), Some(19_723)]);
+        let child = record.column(1).as_any().downcast_ref::<BooleanArray>().unwrap();
+        assert_eq!(child, after);
+    }
+
+    #[tokio::test]
     async fn a_shifted_clock_filters_without_the_row_evaluator() {
         let memory = MemoryBudget::new(1 << 22);
         let micros = rtdb_types::TimeUnit::Microsecond;
@@ -9115,6 +9149,7 @@ impl BatchCursor for BatchExpressions {
             self.functions = clocked.iter().enumerate().map(|(index, expr)| {
                 if projection::has_clock(&self.expressions[index]) {
                     functions::Projection::bind(expr, &self.schema)
+                        .or_else(|| functions::Projection::bind(&self.expressions[index], &self.schema))
                 } else {
                     self.functions[index].clone()
                 }
@@ -9199,7 +9234,14 @@ impl BatchCursor for BatchExpressions {
                 owners[index] = Some(owner);
                 continue;
             }
-            if let Some((column, owner)) = projection::computed_record(kernel, &self.schema, &batch, parameters, &self.execution.context)? {
+            let record = projection::computed_record(kernel, &self.schema, &batch, parameters, &self.execution.context)?;
+            let record = match record {
+                None if matches!(kernel, rtdb_plan::Expr::Struct(_) | rtdb_plan::Expr::Field { .. })
+                    && !std::ptr::eq(kernel, expression) && projection::has_clock(expression) =>
+                        projection::computed_record(expression, &self.schema, &batch, parameters, &self.execution.context)?,
+                record => record,
+            };
+            if let Some((column, owner)) = record {
                 let admission = &self.admissions[index];
                 if !admission.admitted() {
                     let metadata = self.execution.scope()?;
@@ -10193,7 +10235,7 @@ pub(crate) mod projection {
                 {
                     return Ok(Some((column, owner)));
                 }
-                uniform_kernel_input(expr, schema, batch, parameters, memory)
+                kernel_record_input(expr, schema, batch, parameters, context)
             }
             Expr::List(_) | Expr::Literal(_) => {
                 let Some(bytes) = bound(expr, schema, batch)? else { return Ok(None); };
@@ -10204,21 +10246,16 @@ pub(crate) mod projection {
                     _ => record_vector(&column, &owner, batch.len, memory),
                 }
             }
-            Expr::Binary { op: rtdb_plan::BinaryOp::Add | rtdb_plan::BinaryOp::Subtract | rtdb_plan::BinaryOp::Multiply, .. } => {
-                // A failed speculative kernel leaves the row evaluator to raise the first reached error across fields.
-                let Some(column) = super::functions::column(expr, schema, batch, parameters, memory).ok().flatten() else { return Ok(None); };
-                let owner = memory.reserve(super::owned_projection_bytes(&column)?)?;
-                Ok(Some((column, owner)))
-            }
             Expr::Binary { op: rtdb_plan::BinaryOp::Concat, .. } => match super::concat::utf8_column(expr, schema, batch, context) {
                 Ok(column) => Ok(column),
                 Err(_) => { context.check_cancelled()?; Ok(None) }
             },
-            Expr::Binary { .. } | Expr::Unary { .. } | Expr::Like { .. } | Expr::Between { .. } | Expr::Case { .. } | Expr::SimpleCase { .. } =>
-                uniform_kernel_input(expr, schema, batch, parameters, memory),
+            Expr::Cast { target: CastTarget::Temporal(_), .. } | Expr::Binary { .. } | Expr::Unary { .. }
+            | Expr::Like { .. } | Expr::Between { .. } | Expr::Case { .. } | Expr::SimpleCase { .. } =>
+                kernel_record_input(expr, schema, batch, parameters, context),
             Expr::Coalesce(_) | Expr::Call { .. } => {
                 let Some((column, owner)) = coalesce_selection(expr, schema, batch, memory)? else {
-                    return uniform_kernel_input(expr, schema, batch, parameters, memory);
+                    return kernel_record_input(expr, schema, batch, parameters, context);
                 };
                 record_vector(&column, &owner, batch.len, memory)
             }
@@ -10226,10 +10263,13 @@ pub(crate) mod projection {
         }
     }
 
-    fn uniform_kernel_input(
-        expr: &Expr, schema: &Schema, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, memory: &Arc<MemoryBudget>,
+    fn kernel_record_input(
+        expr: &Expr, schema: &Schema, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, context: &crate::QueryContext,
     ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
-        let Some(column) = super::functions::column(expr, schema, batch, parameters, memory).ok().flatten() else { return Ok(None); };
+        let memory = &context.memory;
+        let Some(kernel) = super::functions::Projection::bind(expr, schema) else { return Ok(None); };
+        // A failed speculative kernel leaves the row evaluator to raise the first reached error across fields.
+        let Some(column) = kernel.column_in(batch, parameters, super::functions::Session::of(context), memory).ok().flatten() else { return Ok(None); };
         let owner = memory.reserve(super::owned_projection_bytes(&column)?)?;
         Ok(Some((column, owner)))
     }
