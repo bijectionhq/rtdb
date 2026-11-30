@@ -11,13 +11,9 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation, copy_event_cells, estimate_
 use rtdb_types::Result;
 use super::{allocation_add, allocation_mul, invalid};
 
-/// Rewrites a page decoded without union validation into the native form, then validates it in full.
+/// Rewrites a page decoded without union validation into the native form, validated in full.
 pub(super) fn reinstate(batch: RecordBatch) -> Result<RecordBatch> {
-    let columns = batch.columns().iter().map(|column| {
-        let data = native(&column.to_data())?;
-        data.validate_full().map_err(invalid)?;
-        Ok(make_array(data))
-    }).collect::<Result<Vec<ArrayRef>>>()?;
+    let columns = batch.columns().iter().map(|column| Ok(make_array(native(&column.to_data())?))).collect::<Result<Vec<ArrayRef>>>()?;
     let options = RecordBatchOptions::new().with_row_count(Some(batch.num_rows()));
     RecordBatch::try_new_with_options(batch.schema(), columns, &options).map_err(invalid)
 }
@@ -38,18 +34,22 @@ fn dense_union_ids(data: &ArrayData) -> Result<Option<(ScalarBuffer<i8>, ScalarB
     Ok(Some((ScalarBuffer::new(data.buffers()[0].clone(), 0, data.len()), ScalarBuffer::new(data.buffers()[1].clone(), 0, data.len()))))
 }
 
+/// `validate_full`, one node at a time: each node is validated after its children, so a leg-0 child is checked once
+/// before `concat` copies it rather than again inside every enclosing union.
 fn native(data: &ArrayData) -> Result<ArrayData> {
-    let mut children = data.child_data().iter().map(native).collect::<Result<Vec<_>>>()?;
-    let (DataType::Union(fields, _), Some((ids, offsets))) = (data.data_type(), dense_union_ids(data)?) else { return Ok(rebuilt(data, None, children)); };
-    if !ids.iter().any(|id| *id < 0) { return Ok(rebuilt(data, None, children)); }
+    let validated = |data: ArrayData| data.validate_data().map(|()| data).map_err(invalid);
+    let mut children = data.child_data().iter().enumerate().map(|(index, child)| {
+        native(child).map_err(|error| invalid(format!("{} child #{index} invalid: {error}", data.data_type())))
+    }).collect::<Result<Vec<_>>>()?;
+    let (DataType::Union(fields, _), Some((ids, offsets))) = (data.data_type(), dense_union_ids(data)?) else { return validated(rebuilt(data, None, children)); };
+    if !ids.iter().any(|id| *id < 0) { return validated(rebuilt(data, None, children)); }
     let (first, _) = fields.iter().next().ok_or_else(|| invalid("A dense union with undefined cells has no legs"))?;
     let first_child = children.first().ok_or_else(|| invalid("A dense union with undefined cells has no children"))?;
-    first_child.validate_full().map_err(invalid)?;
     let slot = i32::try_from(first_child.len()).map_err(invalid)?;
     let appended = arrow_select::concat::concat(&[make_array(first_child.clone()).as_ref(), new_null_array(first_child.data_type(), 1).as_ref()]).map_err(invalid)?;
     children[0] = appended.to_data();
     let (ids, offsets): (Vec<i8>, Vec<i32>) = ids.iter().zip(offsets.iter()).map(|(id, offset)| if *id < 0 { (first, slot) } else { (*id, *offset) }).unzip();
-    Ok(rebuilt(data, Some(vec![Buffer::from_vec(ids), Buffer::from_vec(offsets)]), children))
+    validated(rebuilt(data, Some(vec![Buffer::from_vec(ids), Buffer::from_vec(offsets)]), children))
 }
 
 /// Rewrites a native page into the reference's form for persistence: a leg-0 null in a non-nullable leg becomes type id -1
