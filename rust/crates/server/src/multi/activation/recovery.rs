@@ -444,8 +444,9 @@ impl State {
                 && (pending.seal == SourceSeal::Unsealed || self.grants_closed)
                 && match pending.seal {
                     SourceSeal::Unsealed => true,
-                    SourceSeal::Cut(cut) => cut.matches(*self.binding.incarnation.as_bytes(), cut.end()),
-                    SourceSeal::Signed(cut) => cut.valid()
+                    SourceSeal::Cut(cut) => self.signed_installation_anchor().is_none()
+                        && cut.matches(*self.binding.incarnation.as_bytes(), cut.end()),
+                    SourceSeal::Signed(cut) => self.installation_anchor().is_none() && cut.valid()
                         && self.signed_installation_anchor().is_none_or(|anchor| anchor.is_in(cut)),
                 }
                 && pending.installation.is_none_or(|installation| {
@@ -869,6 +870,9 @@ impl ActivationAuthority {
                 return Err(conflict());
             }
             let mut pending = state.pending(operation)?;
+            if !state.keeps_lineage_floor(Lsn(installation.source_cut.lsn)) {
+                return Err(below_lineage_floor());
+            }
             if !state.keeps_application_floor(installation)
                 || !installation.valid_authentication(operation.predecessor, state.installation_anchor(), state.signed_installation_anchor())
                 || match pending.intent.loss_policy {
@@ -908,6 +912,8 @@ impl ActivationAuthority {
         if !state.grants_closed
             || pending.intent.loss_policy != LossPolicy::Lossless
             || state.destination_cell() != source_cell
+            || state.signed_installation_anchor().is_some()
+            || matches!(state.floor, Some(super::history::ApplicationFloor::Signed(_)))
         {
             return Err(conflict());
         }
@@ -952,10 +958,16 @@ impl ActivationAuthority {
             return Ok(status);
         }
         let pending = state.pending(operation)?;
+        let floor = match state.floor.as_ref() {
+            Some(super::history::ApplicationFloor::Signed(floor)) => Some(floor.source),
+            Some(super::history::ApplicationFloor::Catalog(_)) => return Err(conflict()),
+            None => None,
+        };
         if !state.grants_closed || pending.intent.loss_policy != LossPolicy::Lossless
             || state.destination_cell() != source_cell
             || !self.control_anchor().ok_or_else(unavailable)?.independent_of(source.anchor())
             || state.installation_anchor().is_some()
+            || floor.is_some_and(|cut| cut.journal != source.anchor().journal().0 || cut.stream != stream)
             || state.signed_installation_anchor().is_some_and(|anchor| {
                 anchor.journal != source.anchor().journal().0 || anchor.stream != stream
             })
@@ -976,6 +988,15 @@ impl ActivationAuthority {
                     )?;
                     if cut.through != head {
                         return Err(conflict());
+                    }
+                    if let Some(floor) = floor {
+                        if floor.through > head {
+                            return Err(below_lineage_floor());
+                        }
+                        let prefix = source.cut(stream, floor.through).await.map_err(super::journal_error)?;
+                        if prefix.end() != floor.through || prefix.root() != floor.root {
+                            return Err(conflict());
+                        }
                     }
                     return self.record_source_seal(name, operation, source_cell, SourceSeal::Signed(cut)).await;
                 }
