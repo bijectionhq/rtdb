@@ -74,16 +74,12 @@ impl Config {
                 != config.destination_attestors.len()
             || !config.authority_journal.is_absolute()
             || config.destination_journal_readers.iter().any(|(cell, reader)| {
-                !config.destination_attestors.contains_key(cell) || !reader.valid_location()
+                !config.destination_attestors.contains_key(cell) || !reader.journal_binding.is_absolute()
             })
             || config.destination.as_ref().is_some_and(|destination| !absolute_location(destination))
             || config.source.as_ref().is_some_and(|source| {
                 source.incarnation.is_nil() || source.cell.is_some_and(|cell| cell.is_nil())
-                    || match (&source.journal_binding, &source.location) {
-                        (Some(binding), None) => !binding.is_absolute(),
-                        (None, Some(location)) => !absolute_location(location),
-                        _ => true,
-                    }
+                    || !source.journal_binding.is_absolute()
             })
         {
             return Err(configuration());
@@ -114,14 +110,10 @@ pub(super) async fn serve(
         Ok(())
     };
     for reader in config.destination_journal_readers.values() {
-        if let Some(binding) = &reader.journal_binding {
-            require_independent(binding)?;
-        } else if let Some(tls) = &reader.journal_tls_dir {
-            require_directory(tls, 0o022)?;
-        }
+        require_independent(&reader.journal_binding)?;
     }
-    if let Some(source) = config.source.as_ref().and_then(|source| source.journal_binding.as_deref()) {
-        require_independent(source)?;
+    if let Some(source) = &config.source {
+        require_independent(&source.journal_binding)?;
     }
     let authority = ActivationAuthority::connect(
         &control,

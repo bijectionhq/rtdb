@@ -48,7 +48,7 @@ pub const HELP: &str = "Usage: rtdb multi-activation status DATABASE AUTHORITY
                  --cell-id UUID --attestation-signing-key PKCS8 --manifest-sha256 HEX
                  [--authority-journal FILE]
        rtdb multi-activation release-recovery-key DATABASE --authority-id UUID --authority-journal FILE
-                 --installation-proof FILE --key-vault DIR [--journal FILE | --journal-url URL --journal-reader-tls-dir DIR]
+                 --installation-proof FILE --key-vault DIR [--journal FILE]
        rtdb multi-activation serve --authority-socket PATH --broker-config PATH
 
 AUTHORITY is --authority-socket PATH for a local operator broker, or
@@ -182,9 +182,7 @@ type JournalReaders = BTreeMap<Uuid, JournalReader>;
 #[derive(Clone, Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct JournalReader {
-    journal_binding: Option<PathBuf>,
-    journal_url: Option<String>,
-    journal_tls_dir: Option<PathBuf>,
+    journal_binding: PathBuf,
     #[serde(default)]
     require_object_custody: bool,
     #[serde(default)]
@@ -192,20 +190,8 @@ struct JournalReader {
 }
 
 impl JournalReader {
-    fn valid_location(&self) -> bool {
-        match (&self.journal_binding, &self.journal_url, &self.journal_tls_dir) {
-            (Some(binding), None, None) => binding.is_absolute(),
-            (None, Some(url), Some(tls)) => url.starts_with(CONSENSUS_SCHEME) && tls.is_absolute(),
-            _ => false,
-        }
-    }
-
     async fn connect(&self) -> Result<DestinationJournal> {
-        match (&self.journal_binding, &self.journal_url, &self.journal_tls_dir) {
-            (Some(binding), None, None) => DestinationJournal::connect_bound(&JournalFile::read(binding)?).await,
-            (None, Some(url), Some(tls)) => DestinationJournal::connect(url, &crate::cli::journal_credentials(tls)?),
-            _ => Err(super::configuration()),
-        }
+        DestinationJournal::connect_bound(&JournalFile::read(&self.journal_binding)?).await
     }
 
     #[cfg(all(unix, feature = "backup-object-holds"))]
@@ -223,8 +209,7 @@ impl JournalReader {
 struct Source {
     incarnation: Uuid,
     cell: Option<Uuid>,
-    location: Option<Destination>,
-    journal_binding: Option<PathBuf>,
+    journal_binding: PathBuf,
 }
 
 enum DestinationReader<'a> {
@@ -257,12 +242,6 @@ struct ProofFile {
     path: PathBuf,
     cell: Uuid,
     manifest_sha256: [u8; 32],
-}
-
-#[derive(Clone, Debug)]
-enum FloorSource {
-    Bound(PathBuf),
-    Catalog { url: String, tls: PathBuf },
 }
 
 #[derive(Clone, Debug)]
@@ -308,7 +287,7 @@ enum Command {
         journal: PathBuf,
         proof: PathBuf,
         vault: PathBuf,
-        journal_reader: Option<FloorSource>,
+        journal_reader: Option<PathBuf>,
     },
     #[cfg(unix)]
     ServeBroker { socket: PathBuf, config: PathBuf },
@@ -371,12 +350,7 @@ impl Options {
             let journal = take(&mut fields, "--authority-journal")?.into();
             let proof = take(&mut fields, "--installation-proof")?.into();
             let vault = take(&mut fields, "--key-vault")?.into();
-            let journal_reader = match (fields.remove("--journal"), fields.remove("--journal-url"), fields.remove("--journal-reader-tls-dir")) {
-                (Some(path), None, None) => Some(FloorSource::Bound(path.into())),
-                (None, Some(url), Some(tls)) => Some(FloorSource::Catalog { url, tls: tls.into() }),
-                (None, None, None) => None,
-                _ => return Err(arguments_error()),
-            };
+            let journal_reader = fields.remove("--journal").map(PathBuf::from);
             if immutable_streams || !fields.is_empty() { return Err(arguments_error()); }
             return Ok(Self(Command::ReleaseRecoveryKey { database, identity, journal, proof, vault, journal_reader }));
         }
@@ -620,7 +594,7 @@ impl Options {
                     use rtdb_node::Clock;
                     rtdb_node::SystemClock.now().0
                 })?;
-                let hold = release_recovery_key(&authority, &database, &proof, &kms, journal_reader.as_ref()).await?;
+                let hold = release_recovery_key(&authority, &database, &proof, &kms, journal_reader.as_deref()).await?;
                 Ok(json!({ "released": hold }))
             }
             #[cfg(unix)]
@@ -841,13 +815,9 @@ async fn verify_recovery_installation(
             // carries the custody hold its attester read, or there is no installation.
             match (journals.get(&proof.cell), verified.hold) {
                 (Some(reader), Some(hold)) => {
-                    match (reader.journal_binding.as_ref(), verified.signed_authentication) {
-                        (Some(_), Some(authentication)) => {
-                            reader.connect().await?.require_signed_installation(verified.successor, authentication.anchor, hold).await?;
-                        }
-                        (None, None) => (),
-                        _ => return Err(super::conflict()),
-                    }
+                    let authentication = verified.signed_authentication.ok_or_else(super::conflict)?;
+                    reader.connect().await?
+                        .require_signed_installation(verified.successor, authentication.anchor, hold).await?;
                     if reader.require_object_custody && verified.objects_sha256.is_none() {
                         return Err(Anomaly::incorrect(
                             "rtdb/activation-object-custody",
@@ -875,8 +845,6 @@ async fn seal_source(
     authority: &ActivationAuthority, database: &str, operation: recovery::Operation,
     source: Option<&Source>,
 ) -> Result<recovery::Status> {
-    use legacy_journal::{Journal, Lsn, StreamId};
-
     let status = authority.recovery_status(database, operation).await?;
     match status {
         recovery::Status::Published { .. }
@@ -896,28 +864,13 @@ async fn seal_source(
     if binding.binding != operation.predecessor || binding.destination_cell != source.cell {
         return Err(super::conflict());
     }
-    if let Some(binding) = &source.journal_binding {
-        let binding = broker::validated_journal_binding(binding)?;
-        let (journal, root) = root_stream::connect_reader_binding(&binding).await?;
-        let stream = root.lookup(&root_stream::BindingKey::Incarnation { incarnation: source.incarnation }).await?
-            .ok_or_else(super::conflict)?;
-        return authority.seal_signed_source(database, operation, &journal, stream, source.cell).await;
-    }
-    let location = source.location.as_ref().ok_or_else(super::configuration)?;
-    broker::validate_destination(location)?;
-    let scope = rtdb_db::ActivationScope::for_cell(authority.identity(), database, source.cell)?;
-    let stopped = StoppedDatabase::open(location, source.incarnation, scope)?;
-    let result = async {
-        let head = stopped.journal
-            .head(StreamId(source.incarnation.as_u128())).await.map_err(super::legacy_journal_error)?;
-        if head == Lsn(0) {
-            return Err(super::conflict());
-        }
-        stopped.database.check_activation_scope(head).await?;
-        authority.seal_recovery_source(database, operation, &*stopped.journal, source.cell, &stopped.journal).await
-    }.await;
-    stopped.io.close_and_wait().await;
-    result
+    let binding = broker::validated_journal_binding(&source.journal_binding)?;
+    // The broker can seal with this identity, but the predecessor's root must already exist.
+    let (journal, root) = root_stream::connect_reader_binding(&binding).await?;
+    let stream = root.lookup(&root_stream::BindingKey::Incarnation { incarnation: source.incarnation }).await?
+        .ok_or_else(super::conflict)?;
+    authority.seal_signed_source(database, operation, &journal, stream, source.cell).await
+
 }
 
 #[cfg(not(unix))]
@@ -1166,7 +1119,7 @@ async fn release_recovery_key(
     database: &str,
     proof: &Attestation,
     kms: &dyn rtdb_crypt::Kms,
-    journal_reader: Option<&FloorSource>,
+    journal_reader: Option<&std::path::Path>,
 ) -> Result<rtdb_crypt::RecoveryKeyHold> {
     use recovery::CustodySettlement;
 
@@ -1181,13 +1134,10 @@ async fn release_recovery_key(
                 if installed.key_hold != Some(hold) || installed.hold != Some(held) {
                     return Err(super::conflict());
                 }
-                let journal = match journal_reader.ok_or_else(arguments_error)? {
-                    FloorSource::Bound(path) => DestinationJournal::connect_bound(&JournalFile::read(path)?).await?,
-                    FloorSource::Catalog { url, tls } => DestinationJournal::connect(url, &crate::cli::journal_credentials(tls)?)?,
-                };
-                if let Some(authentication) = installed.signed_authentication {
-                    journal.require_signed_binding(hold.generation.database, authentication.anchor).await?;
-                }
+                let binding = JournalFile::read(journal_reader.ok_or_else(arguments_error)?)?;
+                let journal = DestinationJournal::connect_bound(&binding).await?;
+                let authentication = installed.signed_authentication.ok_or_else(super::conflict)?;
+                journal.require_signed_binding(hold.generation.database, authentication.anchor).await?;
                 if !journal.released(&held, hold.generation.database).await? {
                     return Err(replacement_pending());
                 }
@@ -1223,7 +1173,6 @@ async fn require_hold_release(
 #[cfg(unix)]
 struct StoppedDatabase {
     _lock: std::fs::File,
-    journal: std::sync::Arc<rtdb_stream_journal::ConsensusJournal>,
     keys: std::sync::Arc<rtdb_crypt::FileKms>,
     database: rtdb_db::MultiDatabase,
     io: std::sync::Arc<rtdb_storage::IoRegion>,
@@ -1300,7 +1249,7 @@ impl StoppedDatabase {
         .with_immutable_journal()
         .with_authenticated_journal(journal.clone(), rtdb_db::NewStream::Immutable)
         .with_activation_scope(scope)?;
-        Ok(Self { _lock: lock, journal, keys, database, io })
+        Ok(Self { _lock: lock, keys, database, io })
     }
 }
 
