@@ -76,6 +76,7 @@
 -- Flight SQL result batches retain the Arrow buffers of columns that already match the declared field, even when other columns require conformance.
 -- Flight SQL result batches and framed owned replies preserve selected union tags and values inside sliced lists and maps.
 -- Result relayout can expand canonical run-end children while retaining compatible sibling buffers under their source admission.
+-- Result relayout between run-end widths rebases the reached runs to the selected rows and retains compatible value buffers.
 -- A mixed result union can gather compatible selected record and list legs in Arrow alongside cells that require evaluation.
 -- Native cursor pages with a fixed result layout share one admitted Arrow schema.
 -- Result buffers that share operator backing carry its admission for as long as their Arrow views retain it.

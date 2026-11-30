@@ -114,6 +114,37 @@ fn declared_conformance_does_not_charge_shared_result_buffers_again() {
 }
 
 #[test]
+fn run_end_width_conformance_rebases_the_selected_runs() {
+    use arrow_array::{Int32Array, RunArray, types::{Int16Type, Int32Type}};
+    use rtdb_types::RunEndWidth;
+
+    let memory = MemoryBudget::new(128 * 1024);
+    let repeated = "v".repeat(8192);
+    let values = StringArray::from(vec![Some("before"), Some(repeated.as_str()), None, Some("tail"), Some("after")]);
+    let address = values.value(1).as_ptr();
+    let ends = Int32Array::from(vec![40_000, 45_000, 50_000, 72_000, 80_000]);
+    let encoded = RunArray::<Int32Type>::try_new(&ends, &values).unwrap();
+    let value = LogicalType::Scalar(ScalarType::Utf8).maybe();
+    let source_type = LogicalType::RunEndEncoded { width: RunEndWidth::I32, value: Box::new(value.clone()) };
+    let target_type = LogicalType::RunEndEncoded { width: RunEndWidth::I16, value: Box::new(value) };
+    let source = RecordBatch::try_new(Arc::new(Schema::new(vec![to_field("v", &source_type).unwrap()])),
+        vec![Arc::new(encoded)]).unwrap().slice(41_500, 20_000);
+    let target = Schema::new(vec![to_field("v", &target_type).unwrap()]);
+
+    let page = conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).unwrap();
+
+    assert_eq!(page.batch().schema().as_ref(), &target);
+    assert_eq!(page.batch().num_rows(), 20_000);
+    let output = page.batch().column(0).as_any().downcast_ref::<RunArray<Int16Type>>().unwrap();
+    assert_eq!(output.run_ends().values(), &[3500, 8500, 20_000]);
+    let values = output.values().as_any().downcast_ref::<StringArray>().unwrap();
+    assert_eq!(values.iter().collect::<Vec<_>>(), [Some(repeated.as_str()), None, Some("tail")]);
+    assert_eq!(values.value(0).as_ptr(), address);
+    drop(page);
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
 fn declared_layout_preserves_nested_nulls_and_reorders_columns() {
     let memory = MemoryBudget::new(1 << 22);
     let input_type = LogicalType::list(LogicalType::Null);

@@ -1,11 +1,12 @@
-use std::sync::Arc;
+use std::{ops::Range, sync::Arc};
 use arrow_array::{Array, ArrayRef, NullArray, PrimitiveArray, RunArray, UnionArray, make_array, types::{Int16Type, Int32Type, Int64Type, RunEndIndexType}};
 use arrow_buffer::{ArrowNativeType, ScalarBuffer};
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
-use rtdb_types::{LogicalType as L, Result};
+use rtdb_types::{LogicalType as L, Result, RunEndWidth};
 use crate::interleave::{Padding, undefined_cells};
 use crate::read_allocation::null_copy_bytes;
+use crate::values::pack_runs as pack_run_values;
 use crate::{MemoryBudget, MemoryReservation, copy_nullable_cells, copy_selected_cells, estimate_copy_cell_bytes, estimate_null_copy_cell_bytes, from_field, leg_name, to_field};
 
 pub(super) fn additional_bytes(data: &ArrayData, source: &Field, target: &Field, event: bool) -> Result<usize> {
@@ -17,9 +18,15 @@ pub(super) fn additional_bytes(data: &ArrayData, source: &Field, target: &Field,
         return null_bytes(target, null_copy_bytes(target, Padding::Undefined)?);
     }
     if let DataType::RunEndEncoded(ends, values) = target.data_type() {
-        if let DataType::RunEndEncoded(source_ends, source_values) = source.data_type()
-            && source_ends.data_type() == ends.data_type() {
-            return additional_bytes(&data.child_data()[1], source_values, values, event);
+        if let DataType::RunEndEncoded(source_ends, source_values) = source.data_type() {
+            let source_child = &data.child_data()[1];
+            if source_ends.data_type() == ends.data_type() {
+                return additional_bytes(source_child, source_values, values, event);
+            }
+            let runs = selected_runs(data)?;
+            let end_bytes = super::multiply(runs.len(), size_of::<usize>() + size_of::<i64>())?;
+            let child = source_child.slice(runs.start, runs.len());
+            return super::add(end_bytes, additional_bytes(&child, source_values, values, event)?);
         }
         let end_bytes = super::multiply(data.len(), 64)?;
         return super::add(end_bytes, additional_bytes(data, source, values, event)?);
@@ -180,6 +187,21 @@ fn relayout_in(array: ArrayRef, source: &Field, target: &Field, event: bool, res
     }
     if let DataType::RunEndEncoded(ends, values) = target.data_type()
         && !matches!(source.data_type(), DataType::RunEndEncoded(source_ends, _) if source_ends.data_type() == ends.data_type()) {
+        if let DataType::RunEndEncoded(source_ends, source_values) = source.data_type() {
+            let data = array.to_data();
+            let runs = selected_runs(&data)?;
+            let (field, child) = relayout_in(make_array(data.child_data()[1].slice(runs.start, runs.len())), source_values, values, event, result)?;
+            let width = match ends.data_type() {
+                DataType::Int16 => RunEndWidth::I16,
+                DataType::Int32 => RunEndWidth::I32,
+                DataType::Int64 => RunEndWidth::I64,
+                _ => return Err(RelayoutError::Incompatible),
+            };
+            let ends_values = rebase_run_ends(&data, runs)?;
+            let layout = DataType::RunEndEncoded(Arc::clone(ends), Arc::new(field));
+            let array = pack_run_values(&layout, width, ends_values, child.as_ref())?;
+            return Ok((target.clone().with_data_type(layout), array));
+        }
         let (field, array) = relayout_in(array, source, values, event, result)?;
         let runs = match ends.data_type() {
             DataType::Int16 => pack_runs::<Int16Type>(&array)?,
@@ -375,6 +397,43 @@ impl<'a> ResultLeg<'a> {
         let array = copy_nullable_cells(&inputs, &self.picks)?;
         let target = target.with_nullable(self.target.is_nullable() || array.null_count() != 0);
         Ok((target, array))
+    }
+}
+
+fn selected_runs(data: &ArrayData) -> Result<Range<usize>> {
+    fn select<T: ArrowNativeType>(ends: &ArrayData, start: usize, end: usize) -> Result<Range<usize>> {
+        let values = &ends.buffer::<T>(0)[..ends.len()];
+        let first = values.partition_point(|run_end| run_end.as_usize() <= start);
+        let last = values.partition_point(|run_end| run_end.as_usize() < end);
+        if last >= values.len() { return Err(incompatible()); }
+        Ok(first..last + 1)
+    }
+
+    if data.is_empty() { return Ok(0..0); }
+    let ends = &data.child_data()[0];
+    let start = data.offset();
+    let end = super::add(start, data.len())?;
+    match ends.data_type() {
+        DataType::Int16 => select::<i16>(ends, start, end),
+        DataType::Int32 => select::<i32>(ends, start, end),
+        DataType::Int64 => select::<i64>(ends, start, end),
+        _ => Err(incompatible()),
+    }
+}
+
+fn rebase_run_ends(data: &ArrayData, runs: Range<usize>) -> Result<Vec<usize>> {
+    fn rebase<T: ArrowNativeType>(ends: &ArrayData, runs: Range<usize>, start: usize, end: usize) -> Vec<usize> {
+        ends.buffer::<T>(0)[runs].iter().map(|run_end| run_end.as_usize().min(end) - start).collect()
+    }
+
+    let ends = &data.child_data()[0];
+    let start = data.offset();
+    let end = super::add(start, data.len())?;
+    match ends.data_type() {
+        DataType::Int16 => Ok(rebase::<i16>(ends, runs, start, end)),
+        DataType::Int32 => Ok(rebase::<i32>(ends, runs, start, end)),
+        DataType::Int64 => Ok(rebase::<i64>(ends, runs, start, end)),
+        _ => Err(incompatible()),
     }
 }
 
