@@ -10,7 +10,6 @@ import xtdb.util.closeAll
 import xtdb.util.closeOnCatch
 import xtdb.util.safeMap
 import xtdb.util.useAll
-import java.nio.channels.Channels
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.PriorityQueue
@@ -102,7 +101,7 @@ class ExternalSorter(
         }.useAll { loaders ->
             loaders.safeMap { Relation(allocator, it.schema) }.useAll { rels ->
                 Relation(allocator, vecTypes).use { outRel ->
-                    outRel.startUnload(Channels.newChannel(Files.newOutputStream(outFile))).use { outUnl ->
+                    outRel.startUnload(outFile).use { outUnl ->
                         val copiers = rels.map { it.rowCopier(outRel) }
                         val positions = IntArray(k)
 
