@@ -2108,7 +2108,7 @@ async fn multi_driver_shutdown_releases_the_writer_and_closes_the_pipeline() {
     assert_eq!(successor.tick(&live(2)).await.unwrap(), Role::Follower);
     writes.shutdown().await.unwrap();
     assert_eq!(
-        writes.tick(live(1)).await.unwrap_err().code,
+        writes.tick(crate::Assigned::resolve(&live(1), uuid::Uuid::nil())).await.unwrap_err().code,
         "rtdb/write-pipeline-closed"
     );
     assert_eq!(successor.tick(&live(2)).await.unwrap(), Role::Writer(Epoch(2)));
