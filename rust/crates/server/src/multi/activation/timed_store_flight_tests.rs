@@ -10,10 +10,10 @@ use ring::signature::{Ed25519KeyPair, KeyPair};
 use rtdb_crypt::receiver_clock::{ReceiverCertificateBinding, VerifiedReceiverCertificate};
 use rtdb_flight_sql::rtdb::{store::v1 as store, v1::Error};
 use rtdb_node::CertifiedDecisionClock;
-use rtdb_stream_journal::{Journal as _, StreamJournal};
+use rtdb_stream_journal::{Credentials, Journal as _, JournalTrustAnchor, StreamJournal};
 use rtdb_tx::{DecisionClock, DecisionObservation};
 use serde_json::json;
-use stream_logkeeper::stream::testing::{Cluster, Options};
+use writer_driven_fixture::stream::testing::{Cluster, Options};
 use tokio::sync::mpsc;
 use tonic::{
     Code, Request, Response, Status, Streaming,
@@ -58,8 +58,14 @@ async fn tls_round_trip() {
     let mut keepers = Cluster::start(Options::new([PRINCIPAL]).timed_for_receiver(receiver_digest))
         .await
         .unwrap();
-    let application = Arc::new(StreamJournal::for_cluster(&keepers, PRINCIPAL).unwrap());
-    let genesis = keepers.genesis(1);
+    let credentials = Credentials::from_directory(&keepers.credentials_dir(PRINCIPAL));
+    let anchor = JournalTrustAnchor::read(&keepers.anchor_file()).unwrap();
+    let application = Arc::new(
+        StreamJournal::open(&keepers.url(), &credentials, anchor, Duration::from_secs(5))
+            .await
+            .unwrap(),
+    );
+    let genesis = application.genesis().await.unwrap();
     let root_id = application.create(genesis.clone()).await.unwrap();
     let root = RootStream::connect(application.clone(), root_id, genesis).await.unwrap();
     let journal_stream = root.bind(BindingKey::Incarnation { incarnation }).await.unwrap();
