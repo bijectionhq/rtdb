@@ -1,9 +1,36 @@
-use arrow_array::{Array, cast::AsArray, types::{Decimal128Type, Decimal256Type, Int32Type, Int64Type, TimestampMicrosecondType}};
+use arrow_array::{Array, cast::AsArray, types::{Decimal128Type, Decimal256Type, Float32Type, Float64Type, Int32Type, Int64Type, TimestampMicrosecondType}};
 use arrow_buffer::i256;
 use arrow_schema::{DataType, TimeUnit};
 use rtdb_columnar::MemoryBudget;
 use rtdb_pg_codec::{Format, decode, decode_argument};
-use rtdb_types::PgType;
+use rtdb_types::{PgType, Value};
+
+#[test]
+fn text_float_arguments_accept_jvm_spellings_at_their_declared_width() {
+    let memory = MemoryBudget::new(1 << 20);
+    for (input, expected) in [
+        (b"\t0x1.00000100000001p0f ".as_slice(), 0x3f80_0001),
+        (b"+0x1p-149", 1),
+        (b"inf", f32::INFINITY.to_bits()),
+    ] {
+        let (field, array, _charge) = decode_argument("f", PgType::Float4, Format::Text, input, &memory).unwrap();
+        assert_eq!(field.data_type(), &DataType::Float32);
+        assert_eq!(array.as_primitive::<Float32Type>().value(0).to_bits(), expected);
+        let decoded = decode(PgType::Float4, Format::Text, input, &memory).unwrap();
+        assert!(matches!(decoded.value(), Value::F32(value) if value.to_bits() == expected));
+    }
+
+    let input = b" \t-0x0.0p0D\r";
+    let (field, array, _charge) = decode_argument("d", PgType::Float8, Format::Text, input, &memory).unwrap();
+    assert_eq!(field.data_type(), &DataType::Float64);
+    assert_eq!(array.as_primitive::<Float64Type>().value(0).to_bits(), (-0.0f64).to_bits());
+    let decoded = decode(PgType::Float8, Format::Text, input, &memory).unwrap();
+    assert!(matches!(decoded.value(), Value::F64(value) if value.to_bits() == (-0.0f64).to_bits()));
+
+    let (_, array, _charge) = decode_argument("a", PgType::Float4s, Format::Text, b"{0x1p-149F,NULL}", &memory).unwrap();
+    let child = array.as_list::<i32>().values().as_primitive::<Float32Type>();
+    assert_eq!(child.iter().map(|value| value.map(f32::to_bits)).collect::<Vec<_>>(), [Some(1), None]);
+}
 
 #[test]
 fn binary_timestamptz_bind_uses_the_zero_offset_arrow_timezone() {

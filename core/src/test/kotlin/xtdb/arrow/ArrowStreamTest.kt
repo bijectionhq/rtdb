@@ -3,9 +3,14 @@ package xtdb.arrow
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import org.apache.arrow.memory.BufferAllocator
+import org.apache.arrow.vector.BigIntVector
+import org.apache.arrow.vector.VarCharVector
+import org.apache.arrow.vector.VectorSchemaRoot
+import org.apache.arrow.vector.ipc.message.ArrowFieldNode
 import org.apache.arrow.vector.types.pojo.ArrowType
 import org.apache.arrow.vector.types.pojo.Field
 import org.apache.arrow.vector.types.pojo.FieldType
+import org.apache.arrow.vector.types.pojo.Schema
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -13,6 +18,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import xtdb.test.AllocatorResolver
 import java.nio.channels.Channels
 import java.util.UUID
+import org.apache.arrow.vector.complex.ListVector as ArrowListVector
 
 @ExtendWith(AllocatorResolver::class)
 class ArrowStreamTest {
@@ -38,6 +44,45 @@ class ArrowStreamTest {
 
     private fun assertMatchesArrowsWriter(rel: Relation) =
         assertArrayEquals(rel.asArrowStream, rel.toArrowStream().toByteArray())
+
+    @Test
+    fun `IPC ranges rebase imported list and text offsets with nonzero starts`(allocator: BufferAllocator) {
+        val item = Field.notNullable($$"$data$", I64_TYPE)
+        val list = Field("items", FieldType.nullable(ArrowType.List()), listOf(item))
+        val text = Field.notNullable("text", UTF8_TYPE)
+
+        VectorSchemaRoot.create(Schema(listOf(list, text)), allocator).use { root ->
+            root.allocateNew()
+            root.rowCount = 2
+            val items = root.getVector("items") as ArrowListVector
+            val strings = root.getVector("text") as VarCharVector
+            val node = ArrowFieldNode(2, 0)
+
+            allocator.buffer(3L * Int.SIZE_BYTES).use { offsets ->
+                listOf(1, 2, 4).forEachIndexed { idx, offset -> offsets.setInt(idx.toLong() * Int.SIZE_BYTES, offset) }
+                items.loadFieldBuffers(node, listOf(allocator.empty, offsets))
+            }
+            (items.dataVector as BigIntVector).apply {
+                listOf(10L, 20L, 30L, 40L).forEachIndexed(::setSafe)
+                valueCount = 4
+            }
+
+            val bytes = "_onetwo".toByteArray()
+            allocator.buffer(3L * Int.SIZE_BYTES).use { offsets ->
+                allocator.buffer(bytes.size.toLong()).use { data ->
+                    listOf(1, 4, 7).forEachIndexed { idx, offset -> offsets.setInt(idx.toLong() * Int.SIZE_BYTES, offset) }
+                    data.setBytes(0, bytes)
+                    strings.loadFieldBuffers(node, listOf(allocator.empty, offsets, data))
+                }
+            }
+
+            Relation.fromRoot(allocator, root).use { loaded ->
+                loaded["items"].asList shouldBe listOf(listOf(20L), listOf(30L, 40L))
+                loaded["text"].asList shouldBe listOf("one", "two")
+                allocator.assertEveryRangeReloads(loaded)
+            }
+        }
+    }
 
     // 20 rows takes every start past a byte boundary, which is where validity has to be shifted rather than copied
     private fun Relation.writeTwentyRows(row: (Int) -> Map<*, *>) = apply {

@@ -357,7 +357,7 @@ unsafe fn visit_foreign_metadata(schema: &FFI_ArrowSchema, mut visit: impl FnMut
 }
 
 // Arrow's schema parser can skip metadata on dictionary value nodes.
-unsafe fn foreign_schema_needs_carrier(schema: &FFI_ArrowSchema) -> Result<bool> {
+unsafe fn foreign_schema_needs_carrier(schema: &FFI_ArrowSchema, dictionary_order: &mut Vec<bool>) -> Result<bool> {
     unsafe {
         visit_foreign_metadata(schema, |text, is_key| {
             let text = std::str::from_utf8(text).map_err(|error| arrow_error(error.into()))?;
@@ -374,8 +374,12 @@ unsafe fn foreign_schema_needs_carrier(schema: &FFI_ArrowSchema) -> Result<bool>
             || i8::try_from(decimal.scale).is_err()
             || format.split(',').nth(2).is_some_and(|width| !matches!(width, "32" | "64" | "128" | "256"))
     });
-    for child in schema.children().chain(schema.dictionary()) {
-        needs_carrier |= unsafe { foreign_schema_needs_carrier(child) }?;
+    for child in schema.children() {
+        needs_carrier |= unsafe { foreign_schema_needs_carrier(child, dictionary_order) }?;
+        if child.dictionary().is_some() { dictionary_order.push(child.dictionary_ordered()); }
+    }
+    if let Some(dictionary) = schema.dictionary() {
+        needs_carrier |= unsafe { foreign_schema_needs_carrier(dictionary, dictionary_order) }?;
     }
     Ok(needs_carrier)
 }
@@ -489,8 +493,34 @@ fn select_foreign_rows(data: ArrayData, start: usize, len: usize) -> Result<Arra
 }
 
 unsafe fn import_foreign_schema(schema: &FFI_ArrowSchema) -> Result<Schema> {
-    if unsafe { foreign_schema_needs_carrier(schema) }? { import_decimal_schema(schema) }
-    else { Schema::try_from(schema).map_err(arrow_error) }
+    let mut dictionary_order = Vec::new();
+    let needs_carrier = unsafe { foreign_schema_needs_carrier(schema, &mut dictionary_order) }?;
+    let mut decimals = Vec::new();
+    let imported = if needs_carrier {
+        let carrier = foreign_carrier(schema, &mut decimals)?;
+        Schema::try_from(&carrier).map_err(arrow_error)?
+    } else {
+        Schema::try_from(schema).map_err(arrow_error)?
+    };
+    if !needs_carrier && dictionary_order.iter().all(|&ordered| !ordered) { return Ok(imported); }
+
+    let mut decimals = decimals.into_iter();
+    let mut dictionary_order = dictionary_order.into_iter();
+    let imported = rtdb_columnar::map_schema_fields(&imported, |mut field| {
+        if needs_carrier && rtdb_columnar::decimal_parameters(field.data_type()).is_some() {
+            let parameters = decimals.next().ok_or_else(|| super::invalid("Decimal C schema traversal disagrees with native schema"))?;
+            field = rtdb_columnar::with_decimal_parameters(field, parameters)?;
+        }
+        if field.dict_is_ordered().is_some() {
+            let ordered = dictionary_order.next().ok_or_else(|| super::invalid("Dictionary C schema traversal disagrees with native schema"))?;
+            field = field.with_dict_is_ordered(ordered);
+        }
+        Ok(field)
+    })?;
+    if decimals.next().is_some() || dictionary_order.next().is_some() {
+        return Err(super::invalid("Unused Arrow C import annotations"));
+    }
+    Ok(imported)
 }
 
 fn copy_foreign_data(data: ArrayData) -> Result<ArrayData> {
@@ -515,20 +545,6 @@ fn decimal_format(format: &str) -> Result<Option<DecimalParameters>> {
 
 fn decimal_needs_extended_format(parameters: DecimalParameters) -> bool {
     u8::try_from(parameters.precision).is_err() || i8::try_from(parameters.scale).is_err()
-}
-
-fn import_decimal_schema(schema: &FFI_ArrowSchema) -> Result<Schema> {
-    let mut decimals = Vec::new();
-    let carrier = foreign_carrier(schema, &mut decimals)?;
-    let fields = Schema::try_from(&carrier).map_err(arrow_error)?;
-    let mut decimals = decimals.into_iter();
-    let fields = rtdb_columnar::map_schema_fields(&fields, |field| {
-        if rtdb_columnar::decimal_parameters(field.data_type()).is_some() {
-            rtdb_columnar::with_decimal_parameters(field, decimals.next().ok_or_else(|| super::invalid("Decimal C schema traversal disagrees with native schema"))?)
-        } else { Ok(field) }
-    })?;
-    if decimals.next().is_some() { return Err(super::invalid("Unused decimal C schema parameters")); }
-    Ok(fields)
 }
 
 fn foreign_carrier(schema: &FFI_ArrowSchema, decimals: &mut Vec<DecimalParameters>) -> Result<FFI_ArrowSchema> {
@@ -593,6 +609,35 @@ fn c_schema_projection_borrows_ordinary_schemas_and_shares_unedited_fields() {
     assert!(memory.used_bytes() > 0);
     assert_eq!(values.format(), "d:256,-129,256");
     drop(values);
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[cfg(test)]
+#[test]
+fn c_schema_import_preserves_dictionary_ordering() {
+    use arrow_schema::Field;
+
+    let memory = MemoryBudget::new(1 << 20);
+    let unordered = Field::new_dictionary("unordered", DataType::Int8, DataType::Utf8, false);
+    let text = Field::new_dictionary("ordered", DataType::Int8, DataType::Utf8, true).with_dict_is_ordered(true);
+    let decimal = rtdb_columnar::with_decimal_parameters(
+        Field::new_dictionary("ordered", DataType::Int8, DataType::Decimal256(1, 1), true).with_dict_is_ordered(true),
+        DecimalParameters { precision: 300, scale: -129, bit_width: 256 },
+    ).unwrap();
+    for ordered in [text, decimal] {
+        let schema = Schema::new(vec![Field::new_struct("record", vec![unordered.clone(), ordered], false)]);
+        let exported = export_schema(&schema, &memory).unwrap();
+
+        let imported = unsafe { import_foreign_schema(&exported) }.unwrap();
+
+        assert_eq!(imported, schema);
+        let DataType::Struct(fields) = imported.field(0).data_type() else { panic!("Expected imported record"); };
+        assert_eq!(fields[0].dict_is_ordered(), Some(false));
+        assert_eq!(fields[1].dict_is_ordered(), Some(true));
+        let reexported = export_schema(&imported, &memory).unwrap();
+        assert!(!reexported.child(0).child(0).dictionary_ordered());
+        assert!(reexported.child(0).child(1).dictionary_ordered());
+    }
     assert_eq!(memory.used_bytes(), 0);
 }
 

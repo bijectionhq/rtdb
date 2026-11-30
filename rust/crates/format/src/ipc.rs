@@ -2146,8 +2146,9 @@ impl RowStreamEncoder {
         for _ in 0..self.dictionaries {
             tracker.next_dict_id();
         }
+        let normalized = decoded_schema::normalize_stream_union_slices(row)?;
         IpcDataGenerator::default()
-            .encode(row, &mut tracker, &self.options, &mut CompressionContext::default())
+            .encode(&normalized, &mut tracker, &self.options, &mut CompressionContext::default())
             .map_err(invalid)
     }
 }
@@ -2163,7 +2164,10 @@ pub fn write_prefixed_arrow_stream(schema: &Schema, pages: &[RecordBatch], optio
     let decimal_schema = crate::ipc_decimal::DecimalSchema::new(schema)?;
     for page in pages { decimal_schema.validate_batch(page)?; }
     let mut writer = StreamWriter::try_new_with_options(prefix.to_vec(), &decimal_schema.wire, options).map_err(invalid)?;
-    for page in pages { writer.write(page).map_err(invalid)?; }
+    for page in pages {
+        let normalized = decoded_schema::normalize_stream_union_slices(page)?;
+        writer.write(&normalized).map_err(invalid)?;
+    }
     writer.finish().map_err(invalid)?;
     let mut bytes = writer.into_inner().map_err(invalid)?;
     patch_schema_frame(&mut bytes[prefix.len()..], &decimal_schema)?;

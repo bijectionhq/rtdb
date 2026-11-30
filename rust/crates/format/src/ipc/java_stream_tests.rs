@@ -338,7 +338,7 @@ fn native_streams_reject_what_the_rewritten_stream_rejects() {
 }
 
 #[test]
-fn native_stream_and_file_writers_preserve_union_rows_in_sliced_lists() {
+fn stream_and_file_writers_preserve_union_rows_in_sliced_lists() {
     use arrow_array::{Int64Array, ListArray, StringArray, UnionArray, cast::AsArray};
     use arrow_buffer::{OffsetBuffer, ScalarBuffer};
 
@@ -367,7 +367,15 @@ fn native_stream_and_file_writers_preserve_union_rows_in_sliced_lists() {
         let (_, mut stream_pages) = crate::ipc::read_stream(bytes.into()).unwrap();
         let bytes = write_file(page.schema_ref(), std::slice::from_ref(&page)).unwrap();
         let file_page = ArrowFile::from_buffer(Buffer::from_vec(bytes), None).unwrap().read_page(0).unwrap();
-        for actual in [stream_pages.pop().unwrap(), file_page] {
+        let bytes = crate::ipc::write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page),
+            arrow_ipc::writer::IpcWriteOptions::default()).unwrap();
+        let (_, mut standard_pages) = crate::ipc::read_stream(bytes.into()).unwrap();
+        let encoder = crate::ipc::RowStreamEncoder::new(page.schema_ref()).unwrap();
+        let mut bytes = encoder.schema_frame().to_vec();
+        bytes.extend(encoder.encode(&page).unwrap());
+        bytes.extend_from_slice(&[0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0]);
+        let (_, mut row_pages) = crate::ipc::read_stream(bytes.into()).unwrap();
+        for actual in [stream_pages.pop().unwrap(), file_page, standard_pages.pop().unwrap(), row_pages.pop().unwrap()] {
             let union = actual.column(0).as_list::<i32>().value(0);
             let union = union.as_any().downcast_ref::<UnionArray>().unwrap();
             assert_eq!(union.type_ids().as_ref(), &[2, 9]);
