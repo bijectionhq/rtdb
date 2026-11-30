@@ -23,6 +23,7 @@ import xtdb.api.tx.TxIndexer.TxResult
 import xtdb.arrow.Relation
 import xtdb.arrow.VectorReader
 import xtdb.arrow.VectorWriter
+import xtdb.arrow.asChannel
 import xtdb.database.PartitionState
 import xtdb.database.PartitionStorage
 import xtdb.time.InstantUtil.asMicros
