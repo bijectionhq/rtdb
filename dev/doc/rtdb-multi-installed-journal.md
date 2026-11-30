@@ -48,7 +48,7 @@ The gateway enrolls the configured worker slots and publishes the name binding o
 Retry a lost reply with the same UUID, name and organization.
 The gateway uses a matching voter majority for name discovery, and a node obtains the published route by deployment UUID when it first receives a matching activation.
 The installed-cell gateway and node serve through this journal authority.
-The static `--installed-journals` configuration remains available for a provisioned group.
+Custodian controls accept static journal manifests for a provisioned group.
 
 `ScheduleDisposal` waits for the selected checkpoint to cover the journal head.
 It withdraws the configured enrollments and retires the group after its holds and any checkpoint preparation have drained.
@@ -96,16 +96,11 @@ The journal seal retains the voter media and does not supply a physical disposal
 
    Omit `--directory` for an installed-only cell with no shared directory.
 
-## Install node and gateway routes
+## Ordered control manifests
 
-Set `--installed-journals /run/rtdb/node-placements.json` on each node and `--installed-journals /run/rtdb/gateway-placements.json` on the gateway. The hosted entrypoint also accepts the absolute mount path in `RTDB_INSTALLED_JOURNALS_FILE`. Continue to supply the cell secret used for RTDB control and gateway capabilities. A cell serving only installed journal placements can omit `--directory`. In a mixed cell, installed names are resolved from the authenticated journal and remaining names use the directory.
-
-Upgrade directory readers before reserving IDs in a shared directory.
-For an existing installed-only placement joining a mixed cell, rerun preparation with its exact route, coordinates and `--directory` before sharing the media with directory administration.
-The node and the gateway's hosted installer also reserve their configured installed UUIDs before serving.
-Configure the same directory for the nodes and for any controller, reaper or recovery service with access to the cell's serving media and keys.
-The reservation carries no grant, checkpoint or retirement authority.
-The [installed-journal bypass audit](../../verification/redesign/installed-journal-bypass.md) traces those authorities.
+The `rtdb-multi custodian` command reads static route manifests for existing ordered journal controls. Serving nodes and gateways
+use their configured [application journal](rtdb-multi-writer-driven.md#412-one-engine), with the Directory assigning compute nodes.
+The [installed-journal bypass audit](../../verification/redesign/installed-journal-bypass.md) traces the original ordered authorities.
 
 The manifests contain arrays. A node entry includes:
 

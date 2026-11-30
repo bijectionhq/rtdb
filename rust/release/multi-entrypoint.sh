@@ -27,7 +27,8 @@ case "${1:-}" in
         cd "$(mktemp -d /tmp/rtdb-installation.XXXXXXXX)"
         printf '%s' "${RTDB_CELL_SECRET:?Missing cell secret}" > cell.secret
         if [ -n "${RTDB_INSTALLED_JOURNALS_FILE:-}" ] && [ "$role" != controller ]; then
-            set -- --installed-journals "$RTDB_INSTALLED_JOURNALS_FILE" "$@"
+            printf '%s\n' 'Configure the application journal in RTDB_CONFIGURATION.' >&2
+            exit 2
         fi
         case "$role" in
             gateway)

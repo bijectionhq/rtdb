@@ -610,7 +610,7 @@ A cell needs a quorum log shared by every deployment, with group commit across d
    The node attaches the checkpoint and suffix named by its chosen grant before reporting readiness.
    The gateway checks the readiness proof for its current challenge and verifies the result against the journal.
    Provider checkpoint copies belong to preinstalled custody reservations, and trim waits for their ordered publication and any competing replay holds.
-   The node and gateway read their installed route manifests with `--installed-journals`.
+   See the [writer-driven journal design](rtdb-multi-writer-driven.md) for current node and gateway configuration.
 4. **Deployment of the logkeepers.**
    The logkeeper is the first production loglet (decision 2, settled).
    Logkeepers run on EC2 instances with instance-store NVMe, at least one per availability zone per ensemble, with ensembles spread so that losing a host re-replicates its streams to the rest of the cell.

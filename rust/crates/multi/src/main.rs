@@ -43,11 +43,11 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi ordered-archive-identity --archive-root PATH --archive-prefix PREFIX\n\
        rtdb-multi prepare-ordered-deployment --route FILE --name NAME --org ORG --keys PATH [--directory DIR]\n\
        rtdb-multi logkeeper --directory DIR --listen ADDR --data PATH [--advertise-host HOST] [--zone ZONE] [--cache-bytes BYTES] [--no-fsync]\n\
-       rtdb-multi node [--directory DIR] [--installed-journals FILE | --installed-cell FILE] --storage-root PATH [--keys PATH] --cache PATH [--archive-root PATH] [--config FILE] [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--engine-version VERSION] [--ecs-cluster ARN] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--activations-per-second N] [--s3-write-role ARN] [--sts-endpoint URL] [--s3-compat-write-policy] [--replay-broker HOST:PORT --replay-broker-name DNS --replay-broker-ca FILE --replay-broker-token-file FILE] [--max-tail-rows N] [--isolation | --compaction-worker] [--no-local-compaction] [--memory-limit BYTES] [--cell-secret FILE] [--classic-retained-flight-key FILE]\n\
+       rtdb-multi node --directory DIR --storage-root PATH [--keys PATH] --cache PATH [--archive-root PATH] [--config FILE] [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--engine-version VERSION] [--ecs-cluster ARN] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--activations-per-second N] [--s3-write-role ARN] [--sts-endpoint URL] [--s3-compat-write-policy] [--replay-broker HOST:PORT --replay-broker-name DNS --replay-broker-ca FILE --replay-broker-token-file FILE] [--max-tail-rows N] [--isolation | --compaction-worker] [--no-local-compaction] [--memory-limit BYTES] [--cell-secret FILE] [--classic-retained-flight-key FILE]\n\
        rtdb-multi init-storage --storage-root PATH --keys PATH\n\
        rtdb-multi enroll-terminal-storage --storage-root URL --qualification FILE\n\
        rtdb-multi maintain-application --deployment NAME --node-control ADDR [--cell-secret FILE]\n\
-       rtdb-multi gateway [--directory DIR] [--installed-journals FILE | --installed-cell FILE] --listen ADDR [--flight-listen ADDR] [--config FILE] [--cell NAME --cell-map ADDR] [--cell-secret FILE] [--classic-retained-flight-key FILE] [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
+       rtdb-multi gateway --directory DIR --listen ADDR [--flight-listen ADDR] [--config FILE] [--cell NAME --cell-map ADDR] [--cell-secret FILE] [--classic-retained-flight-key FILE] [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
                           [--install-listen ADDR --install-token-file FILE --install-org ORG --install-replicas N --storage-root STORAGE]\n\
                           [--disposal-token-file FILE]\n\
        rtdb-multi cell-map --listen ADDR [--dynamodb-prefix PREFIX]\n\
@@ -351,7 +351,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         #[derive(serde::Serialize)]
         struct HostedCapabilities {
             api: &'static str,
-            features: [&'static str; 1],
+            features: [&'static str; 2],
         }
         #[derive(serde::Serialize)]
         struct MultiBuildInfo {
@@ -375,7 +375,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             // sessions inside their key scopes.
             capabilities: cfg!(feature = "s3-key-vault").then_some(HostedCapabilities {
                 api: rtdb_flight_sql::STORE_API,
-                features: [rtdb_flight_sql::STORE_SCOPED_GRANTS_FEATURE],
+                features: [rtdb_flight_sql::STORE_SCOPED_GRANTS_FEATURE, "store.funded-journal-v1"],
             }),
             pgwire_arrow_copy_out: true,
             placed_receipt_retirement: true,
@@ -388,6 +388,11 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         return writeln!(output).map_err(io);
     }
     let arguments = Arguments::parse(rest)?;
+    if matches!(command.as_str(), "node" | "gateway")
+        && (arguments.present("installed-journals") || arguments.present("installed-cell"))
+    {
+        return Err(usage("Configure an application journal through --config".into()));
+    }
     let cancellation = CancellationToken::new();
     { let cancellation = cancellation.clone(); tokio::spawn(async move { shutdown_signal().await; cancellation.cancel(); }); }
     match command.as_str() {
@@ -565,21 +570,9 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 Some(path) => NodeConfiguration::from_yaml(&std::fs::read_to_string(path).map_err(io)?)?,
                 None => NodeConfiguration::from_yaml("server:\n  port: 0\n")?,
             };
-            let installed_journals = arguments.optional("installed-journals").map(PathBuf::from);
-            let installed_cell = arguments.optional("installed-cell")
-                .map(|path| rtdb_multi::journal::cell::InstalledCell::read(std::path::Path::new(path))).transpose()?;
-            let keys = match &installed_cell {
-                Some(cell) => cell.keys.clone(),
-                None => arguments.required("keys")?.to_owned(),
-            };
-            let directory: Arc<dyn rtdb_directory::Directory> = match arguments.optional("directory") {
-                Some(spec) => directory(spec).await?,
-                None if installed_journals.is_some() || installed_cell.is_some() => rtdb_directory::MemoryDirectory::new(),
-                None => return Err(usage("--directory is required without an installed journal manifest".into())),
-            };
+            let keys = arguments.required("keys")?;
+            let directory = directory(arguments.required("directory")?).await?;
             let mut agent = AgentOptions::new(CellStorage::parse(arguments.required("storage-root")?)?);
-            agent.installed_journal_manifest = installed_journals;
-            agent.installed_cell = installed_cell;
             agent.replay_broker = replay_broker_client(&arguments, "")?;
             agent.world_archive = arguments.optional("archive-root").map(CellStorage::parse).transpose()?;
             if arguments.present("s3-write-role") {
@@ -609,7 +602,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 pool: if arguments.present("isolation") { rtdb_directory::MemberPool::Isolation } else if arguments.present("compaction-worker") { rtdb_directory::MemberPool::Compaction } else { rtdb_directory::MemberPool::General },
                 local_compaction: !arguments.present("no-local-compaction"), capabilities: cell_secret(&arguments)?,
                 classic_retained_flight_key: arguments.optional("classic-retained-flight-key").map(PathBuf::from),
-                keys: key_service(&keys).await?, cache_dir: PathBuf::from(arguments.required("cache")?),
+                keys: key_service(keys).await?, cache_dir: PathBuf::from(arguments.required("cache")?),
             }).await?;
             tracing::info!("node {} serving pgwire on {}, control on {}", node.lease.id(), node.pgwire_address, node.control_address);
             cancellation.cancelled().await;
@@ -645,43 +638,23 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             Ok(())
         }
         "gateway" => {
-            let installed_journals = arguments.optional("installed-journals")
-                .map(|path| rtdb_multi::journal::hosted::GatewayRoutes::read(std::path::Path::new(path))).transpose()?.map(Arc::new);
-            let installed_cell = arguments.optional("installed-cell")
-                .map(|path| rtdb_multi::journal::cell::InstalledCell::read(std::path::Path::new(path))).transpose()?;
-            if installed_cell.is_some() && installed_journals.is_some() {
-                return Err(usage("Choose --installed-cell or --installed-journals".into()));
-            }
-            let directory: Arc<dyn rtdb_directory::Directory> = match arguments.optional("directory") {
-                Some(address) => directory(address).await?,
-                None if installed_journals.is_some() || installed_cell.is_some() => rtdb_directory::MemoryDirectory::new(),
-                None => return Err(usage("--directory is required without an installed journal manifest".into())),
-            };
+            let directory = directory(arguments.required("directory")?).await?;
             let listener = tokio::net::TcpListener::bind(arguments.address("listen", "127.0.0.1:5432")?).await.map_err(io)?;
             tracing::info!("gateway listening on {}", listener.local_addr().map_err(io)?);
             let configuration = arguments.optional("config")
                 .map(|path| NodeConfiguration::from_yaml(&std::fs::read_to_string(path).map_err(io)?))
                 .transpose()?;
             let application = configuration.as_ref().filter(|config| config.journal.is_some());
-            if application.is_some() && (installed_cell.is_some() || installed_journals.is_some()) {
-                return Err(usage("Configure a single application journal".into()));
-            }
             let tls = configuration.as_ref().map(|configuration| {
                 let settings = configuration.server.as_ref().and_then(|server| server.ssl.as_ref())
                     .ok_or_else(|| usage("The gateway configuration must provide server.ssl".into()))?;
                 rtdb_server::tls::load(settings, &rtdb_columnar::MemoryBudget::new(16 << 20))
             }).transpose()?;
             let mut options = gateway::GatewayOptions {
-                capabilities: cell_secret(&arguments)?, tls: tls.clone(), installed_journals,
+                capabilities: cell_secret(&arguments)?, tls: tls.clone(),
                 classic_retained_flight_key: arguments.optional("classic-retained-flight-key").map(PathBuf::from),
                 ..Default::default()
             };
-            if let Some(cell) = &installed_cell {
-                if options.capabilities.is_none() {
-                    return Err(usage("--installed-cell requires --cell-secret".into()));
-                }
-                options.installed_cell = Some(Arc::new(cell.access(rtdb_multi::journal::cell::Role::RouteReader)?));
-            }
             options.maximum_connections = arguments.number("max-connections", options.maximum_connections)?;
             options.maximum_connections_per_deployment = arguments.number("max-connections-per-deployment", options.maximum_connections_per_deployment)?;
             options.maximum_buffered_bytes = arguments.number("max-buffered-bytes", options.maximum_buffered_bytes)?;
@@ -707,9 +680,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             };
             let serving = gateway::serve(listener, directory.clone(), options.clone(), cancellation.clone());
             if arguments.present("install-listen") {
-                if let Some(routes) = &options.installed_journals {
-                    routes.reserve_deployments(directory.as_ref()).await?;
-                }
                 let tls = tls.ok_or_else(|| usage("The installation listener requires a TLS configuration".into()))?;
                 let installer = rtdb_multi::install::Installer::from_file(
                     std::path::Path::new(arguments.required("install-token-file")?),
@@ -717,13 +687,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                     arguments.required("install-org")?.to_owned(),
                     arguments.number("install-replicas", 3usize)?,
                 )?;
-                let installer = match &installed_cell {
-                    Some(cell) => installer.with_installed_cell(
-                        Arc::new(cell.access(rtdb_multi::journal::cell::Role::Administrator)?),
-                        key_service(&cell.keys).await?,
-                    ),
-                    None => installer,
-                };
                 let installer = if let Some(application) = application {
                     let storage = CellStorage::parse(arguments.required("storage-root")?)?;
                     Box::pin(installer.with_application_journal(application, storage)).await?

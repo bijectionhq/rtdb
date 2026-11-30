@@ -466,7 +466,7 @@ async fn grants_renew_until_closed_and_a_reader_cannot_change_them() {
 
 #[test]
 fn a_record_has_one_version() {
-    let state = State::initial(Uuid::new_v4());
+    let state = State::initial(Uuid::new_v4(), None);
     let recorded = serde_json::to_value(&state).unwrap();
     assert_eq!(recorded["version"], ACTIVATION_RECORD_VERSION);
     assert_eq!(
@@ -488,13 +488,13 @@ fn a_record_has_one_version() {
 fn custody_only_rises() {
     assert!(Custody::Unused < Custody::Intent && Custody::Intent < Custody::Key);
     assert!(Custody::Key < Custody::Journal && Custody::Journal < Custody::Hosted);
-    let mut state = State::initial(Uuid::new_v4());
+    let mut state = State::initial(Uuid::new_v4(), None);
     state.custody = Custody::Key;
     let recorded = serde_json::to_value(&state).unwrap();
     assert_eq!(recorded["custody"], "key");
     assert_eq!(serde_json::from_value::<State>(recorded).unwrap(), state);
     assert!(
-        serde_json::to_value(State::initial(Uuid::new_v4()))
+        serde_json::to_value(State::initial(Uuid::new_v4(), None))
             .unwrap()
             .get("custody")
             .is_none()

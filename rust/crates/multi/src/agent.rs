@@ -378,7 +378,13 @@ impl NodeAgent {
 
     async fn record(&self, name: &str) -> Result<DeploymentRecord> {
         self.require_directory_route(name)?;
-        self.directory.deployment_by_name(name).await?.ok_or_else(|| Anomaly::incorrect("rtdb.multi/unknown-deployment", format!("No deployment is named {name}")))
+        let record = self.directory.deployment_by_name(name).await?
+            .ok_or_else(|| Anomaly::incorrect("rtdb.multi/unknown-deployment", format!("No deployment is named {name}")))?;
+        if self.application.is_some() {
+            if !record.ensemble.is_empty() { return Err(crate::application::not_held()); }
+            crate::deployment::require_storage_namespaces(&record, self.storage_namespaces)?;
+        }
+        Ok(record)
     }
 
     pub async fn activate(&self, name: &str) -> Result<Response> { self.activate_holding(name, None).await }
@@ -966,7 +972,6 @@ impl NodeAgent {
             return Ok(Response::ApplicationMaintained { manifest });
         }
         if record.holder.is_some() { return Err(crate::application::not_held()); }
-        crate::deployment::require_storage_namespaces(&record, self.storage_namespaces)?;
         let member = self.member();
         let members = self.claim_members(&record, &member).await?;
         let claimed = claim(&record, &member, &members, now_ms()).ok_or_else(crate::application::not_held)?;
@@ -986,6 +991,7 @@ impl NodeAgent {
         residence.close().await?;
 
         let released = self.directory.deployment(&held.id).await?
+            .filter(|current| current.incarnation == held.incarnation)
             .and_then(|current| park(&current, &member, held.epoch).map(|next| (next, current.version)));
         let (next, version) = released.ok_or_else(crate::application::not_held)?;
         self.directory.replace_deployment(next, version).await.into_applied()?
@@ -1306,7 +1312,10 @@ impl NodeAgent {
             return Err(stale_handoff(name));
         }
         let local = self.holdings.lock().get(name).map(|holding| (holding.id.clone(), holding.epoch));
-        let Some((id, epoch)) = local else { return self.park_resident(name, moving, None).await; };
+        let Some((id, epoch)) = local else {
+            if self.application.is_some() { return Err(crate::application::not_held()); }
+            return self.park_resident(name, moving, None).await;
+        };
         let is_requested = |record: &DeploymentRecord| moving.is_none_or(|(epoch, ticket)| {
             record.id == ticket.deployment && record.epoch == epoch && record.holder.as_ref() == Some(&self.member())
                 && record.active_move(now_ms()).is_some_and(|intent| intent.request == ticket.request)
@@ -1879,12 +1888,28 @@ impl NodeAgent {
                     Ok(assignment) => matches!(application.driver.tick(&assignment).await, Ok(rtdb_db::Role::Writer(_))),
                     Err(_) => false,
                 };
-                let over = self.options.max_active.is_some_and(|limit| rank >= limit);
-                let idle = self.options.park_after.is_some_and(|after| last_touch.elapsed() >= after);
                 if !active {
                     self.stop_running(&name).await;
-                } else if active_calls == 0 && (draining || over || idle) {
+                    continue;
+                }
+                if draining {
+                    if let Some(record) = current.as_ref().filter(|record| placed_here(record)) {
+                        if target_engine.is_none() && record.engine_pin.is_none()
+                            && active_calls == 0 && last_touch.elapsed() >= active_within
+                        {
+                            let _ = self.park_with_turn(&name, None, self.options.activation_timeout).await;
+                        } else if handoffs.len() < DRAIN_HANDOFFS_PER_PASS && let Some(target) = choose_drain_target(record) {
+                            handoffs.push((name, epoch, target));
+                        }
+                    }
+                    continue;
+                }
+                let over = self.options.max_active.is_some_and(|limit| rank >= limit);
+                let idle = self.options.park_after.is_some_and(|after| last_touch.elapsed() >= after);
+                if active_calls == 0 && (over || idle) {
                     let _ = self.park_with_turn(&name, None, self.options.activation_timeout).await;
+                } else if let Err(error) = application.driver.maintain_journal_bound().await {
+                    tracing::warn!(database = name, code = %error.code, "The application checkpoint was deferred");
                 }
                 continue;
             }

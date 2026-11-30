@@ -191,48 +191,51 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
     let receiver_clock = crate::receiver_clock::ReceiverClock::new(Arc::clone(&directory), storage_namespaces.objects);
     let decision_clock: Arc<dyn rtdb_node::DecisionClock> = receiver_clock.clone();
     let publish_clock = settings.pool == rtdb_directory::MemberPool::General;
-    let mut placed = PlacedOptions {
+    let placed = PlacedOptions {
         decision_clock: Some(decision_clock),
-        log_factories: vec![
+        log_factories: if application.is_some() { Vec::new() } else { vec![
             (LOGKEEPER_LOG_TYPE.into(), LogkeeperLogFactory::new(MAXIMUM_LOG_MESSAGE_BYTES, Arc::clone(&writers), holds)),
             (crate::journal::hosted::LOG_TYPE.into(), Arc::new(crate::journal::hosted::Logs {
                 routes: Arc::clone(&ordered), keys: Arc::clone(&settings.keys), releases: storage_regions.clone(),
                 release_stop: release_cancellation.child_token(),
             })),
-        ],
-        storage_factories: vec![
+        ] },
+        storage_factories: if application.is_some() { Vec::new() } else { vec![
             (crate::store::CELL_STORAGE_TYPE.into(), storage),
             (crate::journal::hosted::STORE_TYPE.into(), Arc::new(crate::journal::hosted::StoreFactory {
                 routes: Arc::clone(&ordered), storage: settings.agent.storage.clone(),
                 keys: Arc::clone(&settings.keys), scoped_writes: scoped_writes.clone(),
                 releases: storage_regions.clone(), apple_sync, release_stop: release_cancellation.child_token(),
             })),
-        ],
+        ] },
         claim_wait: settings.claim_wait,
         capabilities: settings.capabilities.clone().map(|secret| secret as Arc<dyn rtdb_pgwire::CapabilityVerifier>),
         flight_peer: settings.capabilities.clone().map(|secret| secret as Arc<dyn rtdb_flight_sql::FlightPeerVerifier>),
-        classic_flight_exclusion: Some(Arc::new(crate::classic_flight::ReceiverExclusion::new(
-            Arc::clone(&directory), settings.classic_retained_flight_key.as_deref(),
-        )?)),
+        classic_flight_exclusion: if application.is_some() { None } else {
+            Some(Arc::new(crate::classic_flight::ReceiverExclusion::new(
+                Arc::clone(&directory), settings.classic_retained_flight_key.as_deref(),
+            )?))
+        },
         flight_owned_worlds,
         world_constraints: application.is_none().then(|| Arc::new(owned_archive) as Arc<dyn rtdb_node::WorldConstraintArchive>),
         read_fence: Some(fence.clone() as Arc<dyn rtdb_node::ReadFence>),
         scan_fragmenter: application.is_none().then(|| fragmenter.clone() as Arc<dyn rtdb_query::ScanFragmenter>),
-        compaction_relay: match (settings.pool == rtdb_directory::MemberPool::Compaction, &settings.capabilities) {
+        compaction_relay: match (application.is_none() && settings.pool == rtdb_directory::MemberPool::Compaction, &settings.capabilities) {
             (true, Some(secret)) => Some(Arc::new(crate::relay::HolderRelay { directory: Arc::clone(&directory), secret: Arc::clone(secret) }) as Arc<dyn rtdb_node::CompactionRelay>),
             (true, None) => return Err(Anomaly::incorrect("rtdb.multi/no-cell-secret", "A compaction worker publishes through holders, which needs the cell's secret")),
             (false, _) => None,
         },
     };
-    if application.is_some() {
-        placed.log_factories.clear();
-        placed.storage_factories.clear();
-        placed.classic_flight_exclusion = None;
-        placed.compaction_relay = None;
-    }
     let relay_limit = settings.configuration.server.as_ref()
         .filter(|_| settings.capabilities.is_some() && !settings.configuration.auth.uses_remote_address())
         .map(|server| server.connections);
+    if let Some(flight) = settings.configuration.flight_sql.as_mut()
+        && flight.kernel_timed_store && flight.host == "0.0.0.0"
+        && let Some(host) = settings.advertise_host.as_deref()
+        && let Ok(address) = host.parse::<std::net::Ipv4Addr>()
+    {
+        flight.host = address.to_string();
+    }
     let private_store = settings.configuration.flight_sql.as_ref().is_some_and(|flight| flight.kernel_timed_store);
     let (server, driver) = if application.is_some() {
         Box::pin(ServerDriver::open_placed_application(settings.configuration, settings.allocation_limit_bytes, memory, placed)).await?
