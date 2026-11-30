@@ -121,9 +121,9 @@ message TrieDetails {
     int64 garbage_as_of = 6;
     repeated ArtefactRecord artefacts = 1000;
     TrieFileVersions published_files = 1001;
-    uint32 data_footer_size = 1002;
     uint64 metadata_file_size = 1003;
-    reserved 7, 8;
+    reserved 7, 8, 1002;
+    reserved data_footer_size;
 }
 
 // Physical identities returned when the immutable files were published.

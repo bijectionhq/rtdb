@@ -1,17 +1,17 @@
 //! Region files: an append-only log of extent records, sealed with an index of its records.
 //!
 //! A region starts with a header naming its queue and block size.
-//! Each record is a header (key, sequence, first block, object size, payload length, one checksum per block) followed by its payload.
+//! Each record is a header (key, sequence, byte offset, object size, payload length, one checksum per block) followed by its payload.
 //! Sealing appends every record header again, with its payload offset, and a trailer locating them, so that reopening reads one footer per sealed region.
 
 use std::{fs::{self, File, OpenOptions}, os::unix::fs::FileExt, path::{Path, PathBuf}};
 
 use crate::{Error, ObjectKey, Result};
 
-const MAGIC: &[u8; 8] = b"RTDBREG2";
+const MAGIC: &[u8; 8] = b"RTDBREG3";
 pub(super) const HEADER: u64 = 20;
 const RECORD_MAGIC: u32 = 0x5254_4552;
-/// magic, key length, sequence, first block, object size, payload length, block count.
+/// magic, key length, sequence, byte offset, object size, payload length, block count.
 const RECORD_FIXED: usize = 40;
 const TRAILER_MAGIC: u32 = 0x5254_4654;
 /// footer offset, footer length, footer checksum, magic.
@@ -27,7 +27,7 @@ impl Log {
     fn from_byte(byte: u8) -> Option<Self> { match byte { 0 => Some(Log::Probation), 1 => Some(Log::Main), _ => None } }
 }
 
-/// An extent record: `blocks` consecutive blocks of an object starting at block `first`.
+/// An extent record starting at byte `first` of an object.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Record { pub key: ObjectKey, pub seq: u64, pub first: u64, pub object_size: u64, pub checksums: Vec<u32>, pub payload_len: u32 }
 impl Record {
@@ -63,15 +63,11 @@ impl Record {
         Some((Self { key, seq: u64_at(fixed, 8), first: u64_at(fixed, 16), object_size: u64_at(fixed, 24), payload_len: u32_at(fixed, 32), checksums }, length))
     }
 
-    /// Whether the record's payload is exactly its blocks of an object of its size, cut to `block_bytes`.
     pub fn fits(&self, block_bytes: u64) -> bool {
-        let start = self.first.checked_mul(block_bytes);
-        let end = self.first.checked_add(self.checksums.len() as u64).and_then(|end| end.checked_mul(block_bytes)).map(|end| end.min(self.object_size));
-        match (start, end) {
-            (Some(start), Some(end)) => !self.checksums.is_empty() && start < end && u64::from(self.payload_len) == end - start
-                && (self.payload_len as u64).div_ceil(block_bytes) == self.checksums.len() as u64,
-            _ => false,
-        }
+        let length = u64::from(self.payload_len);
+        length != 0
+            && self.first.checked_add(length).is_some_and(|end| end <= self.object_size)
+            && length.div_ceil(block_bytes) == self.checksums.len() as u64
     }
 }
 
@@ -237,7 +233,7 @@ mod tests {
     use super::*;
 
     fn record(key: &ObjectKey, seq: u64, first: u64, payload: &[u8]) -> Record {
-        Record { key: key.clone(), seq, first, object_size: 40, checksums: payload.chunks(10).map(crc32fast::hash).collect(), payload_len: payload.len() as u32 }
+        Record { key: key.clone(), seq, first: first * 10, object_size: 40, checksums: payload.chunks(10).map(crc32fast::hash).collect(), payload_len: payload.len() as u32 }
     }
 
     #[test]
@@ -304,7 +300,7 @@ mod tests {
     fn a_record_fits_only_the_blocks_of_its_object() {
         let key = ObjectKey::new("db/file").unwrap();
         assert!(record(&key, 0, 3, &[0; 10]).fits(10), "the last block of a 40-byte object");
-        assert!(!record(&key, 0, 3, &[0; 5]).fits(10), "too short for its block");
+        assert!(record(&key, 0, 3, &[0; 5]).fits(10), "a frame can end within a checksum block");
         assert!(!record(&key, 0, 4, &[0; 10]).fits(10), "past the end of the object");
         assert!(!record(&key, 0, 0, &[0; 20]).fits(20), "cut to another block size");
     }

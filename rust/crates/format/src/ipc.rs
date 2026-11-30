@@ -37,27 +37,6 @@ pub struct ArrowFile {
     page_decoding_bounds: Vec<usize>,
 }
 
-pub fn read_file_footer_size(mut file: &File) -> Result<u32> {
-    let start = file.seek(SeekFrom::End(-10)).map_err(read_error)?;
-    let mut trailer = [0; 10];
-    file.read_exact(&mut trailer).map_err(read_error)?;
-    validated_footer_size(trailer, start)
-}
-
-pub fn file_footer_size_from_bytes(bytes: &[u8]) -> Result<u32> {
-    let start = bytes.len().checked_sub(10).ok_or_else(|| invalid("Arrow file is shorter than its footer"))?;
-    let trailer = bytes[start..].try_into().map_err(invalid)?;
-    validated_footer_size(trailer, start as u64)
-}
-
-fn validated_footer_size(trailer: [u8; 10], start: u64) -> Result<u32> {
-    let size = arrow_ipc::reader::read_footer_length(trailer).map_err(invalid)?;
-    if size == 0 || size as u64 > start {
-        return Err(invalid("Arrow footer exceeds its file or is empty"));
-    }
-    u32::try_from(size).map_err(invalid)
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileLayout {
     pub footer_encoded_bytes: usize,

@@ -1,4 +1,5 @@
 use crate::{Error, IoRegion, ObjectKey, ObjectObservation, ObjectStore, ReadReservation, Result, RetainedBytes, StoredObject};
+use crate::object_store::{ScanFetch, ScanSink};
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures::TryStreamExt;
@@ -262,19 +263,8 @@ impl RemoteStore {
         if range.is_empty() { return reservation.finish(Bytes::new()); }
         self.io.read_async(self.objects.clone(), (key.clone(), range, version.map(str::to_owned)), move |objects, (key, range, version)| async move {
             objects.with_read(&key, async {
-                let options = GetOptions::new().with_range(Some(range.clone())).with_version(version.clone());
-                let response = match objects.read(&key, options).await {
-                    Err(Error::PermissionDenied { .. }) if version.is_some() => {
-                        objects.read(&key, GetOptions::new().with_range(Some(range.clone()))).await?
-                    }
-                    response => response?,
-                };
+                let response = objects.published_scan_response(&key, version, length, range).await?;
                 let mismatch = || Error::Remote { key: key.to_string(), message: "provider returned a different published object range".into() };
-                if response.range != range || response.meta.size != length
-                    || version.as_ref().is_some_and(|version| response.meta.version.as_ref() != Some(version))
-                {
-                    return Err(mismatch());
-                }
                 let bytes = collect_exact_body(response, &key, reservation.length(), mismatch).await?;
                 reservation.finish(bytes)
             }).await
@@ -478,6 +468,51 @@ impl ObjectStore for RemoteStore {
     ) -> Result<RetainedBytes> {
         self.read_published_scan_range(key, None, length, range, reservation).await
     }
+    async fn get_reserved_scan_chunks(&self, fetch: ScanFetch, mut publish: ScanSink) -> Result<()> {
+        fetch.validate()?;
+        let ScanFetch { key, length, version, range, ends, reservation } = fetch;
+        if let Some(version) = &version
+            && !self.s3_publication_address(&key).is_some_and(|(namespace, path)| {
+                namespace == version.namespace && path == version.key
+            })
+        {
+            return Err(Error::Remote { key: key.to_string(), message: "published object address differs from the store".into() });
+        }
+        if range.is_empty() { return Ok(()); }
+        let version = version.map(|version| version.version);
+        self.io.read_async(self.objects.clone(), (key, range, version), move |objects, (key, range, version)| async move {
+            objects.with_read(&key, async {
+                let response = objects.published_scan_response(&key, version, length, range.clone()).await?;
+                let mut body = response.into_stream();
+                let mismatch = || Error::Remote { key: key.to_string(), message: "provider returned a different scan body length".into() };
+                let mut ends = ends.into_iter();
+                let mut start = range.start;
+                let mut end = ends.next().expect("validated nonempty inventory");
+                let mut frame = Vec::with_capacity((end - start) as usize);
+                while let Some(chunk) = body.try_next().await.map_err(|error| provider_error(&key, error))? {
+                    let mut chunk = chunk.as_ref();
+                    let received = start + frame.len() as u64;
+                    if chunk.len() as u64 > range.end - received { return Err(mismatch()); }
+                    while !chunk.is_empty() {
+                        let remaining = (end - start) as usize - frame.len();
+                        let length = remaining.min(chunk.len());
+                        frame.extend_from_slice(&chunk[..length]);
+                        chunk = &chunk[length..];
+                        if frame.len() as u64 == end - start && end < range.end {
+                            let bytes = reservation.retain_part(Bytes::from(frame))?;
+                            publish(start..end, bytes)?;
+                            start = end;
+                            end = ends.next().expect("validated scan boundaries");
+                            frame = Vec::with_capacity((end - start) as usize);
+                        }
+                    }
+                }
+                if end != range.end || frame.len() as u64 != end - start { return Err(mismatch()); }
+                publish(start..end, reservation.retain_part(Bytes::from(frame))?)
+            }).await
+        }).await
+    }
+
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
         self.put_with_publication(key, bytes).await.map(drop)
     }
@@ -562,6 +597,22 @@ struct ReadDrainOwner {
 }
 
 impl RemoteObjects {
+    async fn published_scan_response(&self, key: &ObjectKey, version: Option<String>, length: u64, range: Range<u64>) -> Result<GetResult> {
+        let options = GetOptions::new().with_range(Some(range.clone())).with_version(version.clone());
+        let response = match self.read(key, options).await {
+            Err(Error::PermissionDenied { .. }) if version.is_some() => {
+                self.read(key, GetOptions::new().with_range(Some(range.clone()))).await?
+            }
+            response => response?,
+        };
+        if response.range != range || response.meta.size != length
+            || version.as_ref().is_some_and(|version| response.meta.version.as_ref() != Some(version))
+        {
+            return Err(Error::Remote { key: key.to_string(), message: "provider returned a different published object range".into() });
+        }
+        Ok(response)
+    }
+
     async fn copy_to(&self, source: &ObjectKey, destination: &RemoteObjects, key: &ObjectKey) -> Result<()> {
         match self.client.copy_if_not_exists(&self.path(source)?, &destination.path(key)?).await {
             Ok(()) => Ok(()),

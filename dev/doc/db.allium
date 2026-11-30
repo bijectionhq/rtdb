@@ -2356,7 +2356,7 @@ contract XtdbRefusesRtdbExtensionRecords {
 
     @invariant AnnotationsStayPlain
         -- BlockUploaded.catalog_sha256, TrieDetails.published_files, OversizedMessage.payload_sha256 and Block.table_block_manifest are digests or object versions of files XTDB reads by their keys, so they frame nothing.
-        -- TrieDetails.data_footer_size and TrieDetails.metadata_file_size repeat lengths available from the Arrow trailer and the provider, so they frame nothing.
+        -- TrieDetails.metadata_file_size repeats a length available from the provider, so it frames nothing.
         -- RTDB readers accept either framing for every kind, so records and files written before this framing existed still replay.
 }
 
@@ -2560,17 +2560,26 @@ surface QueryAccess {
         -- Byte equality probes read supported Bloom containers in place and validate the reached filter even when a required position is absent.
         -- The checked decoder interprets other layouts with its existing validation and compatibility rules.
         -- Metadata read from a cache-owned immutable object retains its Arrow buffers from that object.
-        -- A scan with a published data-file length and footer length opens the persisted Arrow layout directly from the recorded footer and trailer range.
-        -- The trailer confirms the recorded footer length before the reader uses its page directory.
-        -- A scan without a recorded footer length opens the layout through the file's trailer.
-        -- Point lookups and scans supply the byte ranges they need from the file directory.
-        -- The cache plans those ranges from resident checksum blocks, subscriptions to pending fetches and missing blocks.
+        -- Native primary publications include the page directory in the trie metadata object also used for pruning.
+        -- The directory supplies a schema, exact frame locations and per-frame digests for the published data object.
+        -- A serving read of a native published trie checks the directory against its recorded data length and verifies each reached frame before decoding.
+        -- A point or scan holding that directory supplies exact page ranges without reading the data object's footer.
+        -- The coverage index uses byte offsets for both published frames and other stored ranges.
+        -- A published frame read claims its exact uncovered bytes.
+        -- Retained disk ranges verify checksums relative to the start of each range, including ranges that start at unaligned object offsets.
+        -- The cache plans reads from verified local coverage, subscriptions to pending fetches and missing ranges.
         -- Pending coverage is funded by the node budget even when the retained cache index is full.
         -- Several missing block runs can share one contiguous provider request under the range and memory limits.
+        -- The planner bounds gap bytes by observed request and transfer cost and by the amount of requested coverage.
         -- Each provider fetch delivers its validated bytes or its error to subscribers independently of other fetches and disk persistence.
+        -- A ranged provider can deliver a complete frame while a subsequent frame in the same response is still arriving.
+        -- When a provider fetch covers a published frame in full, the cache verifies its digest before publishing its bytes.
+        -- A failure in the remainder of the response leaves earlier verified frames available to their subscribers.
         -- A stored extent that fails validation is discarded and the affected blocks are planned again.
         -- Provider fetches from the disk cache share a bounded scheduler that rotates among query groups and dispatches demand before queued read-ahead.
         -- A query waiting on a shared read-ahead request promotes that request to demand.
+        -- The scheduler reserves provider capacity for interactive reads and accounts for dispatched scan bytes when choosing among query groups.
+        -- An interactive subscriber can promote a queued scan fetch into the interactive capacity.
         -- A fetch retains its read authority when its first reader cancels and another subscriber is waiting.
         -- Losing the last subscriber removes a queued request or requests cancellation of a running provider read, whose admission remains held while the provider work drains.
         -- An S3 scan with a recorded length validates the provider response range, object length and body length before publishing its result.

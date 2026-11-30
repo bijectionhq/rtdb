@@ -14,7 +14,9 @@ use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef, TimeUnit as Arrow
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
 use rtdb_types::{Anomaly, Interval, LogicalType, Result, TimeUnit, Timestamp, Value};
 
-use crate::ipc::ArrowFile;
+use crate::{ipc::{ArrowFile, PageDecoder}, page_directory::PageDirectory};
+
+const PAGE_DIRECTORY: &str = "rtdb.page_directory";
 
 pub use crate::statistics::{column_metadata, columns_for_event_page};
 
@@ -463,7 +465,10 @@ impl MetadataFile {
             });
         }
         let stored_bytes = rtdb_columnar::shared_allocation_size(&batch)?.checked_add(decoded.capacity().checked_mul(std::mem::size_of::<MetadataNode>()).ok_or_else(metadata_size)?).ok_or_else(metadata_size)?;
-        Ok(Self { nodes: decoded, schema: batch.schema(), stored_bytes })
+        let schema = batch.schema();
+        let directory_bytes = schema.metadata().get(PAGE_DIRECTORY).map_or(0, String::capacity);
+        let stored_bytes = stored_bytes.checked_add(directory_bytes).ok_or_else(metadata_size)?;
+        Ok(Self { nodes: decoded, schema, stored_bytes })
     }
 
     pub fn from_nodes(nodes: Vec<MetadataNode>, recency_branches: bool) -> Result<Self> {
@@ -517,6 +522,19 @@ impl MetadataFile {
         ].into()), false));
         let fields = UnionFields::new(0..legs.len() as i8, legs);
         Ok(Self { nodes, schema: Arc::new(Schema::new(vec![Field::new("nodes", DataType::Union(fields, UnionMode::Dense), false)])), stored_bytes: 0 })
+    }
+
+    pub fn with_page_directory(mut self, directory: &PageDirectory) -> Result<Self> {
+        let mut metadata = self.schema.metadata().clone();
+        metadata.insert(PAGE_DIRECTORY.into(), directory.encode()?);
+        self.schema = Arc::new(self.schema.as_ref().clone().with_metadata(metadata));
+        Ok(self)
+    }
+
+    pub fn page_directory(
+        &self, reserve: impl FnOnce(usize) -> Result<Arc<MemoryReservation>>,
+    ) -> Result<Option<(PageDirectory, PageDecoder)>> {
+        self.schema.metadata().get(PAGE_DIRECTORY).map(|encoded| PageDirectory::decode(encoded, reserve)).transpose()
     }
 
     pub fn write(&self) -> Result<Vec<u8>> {

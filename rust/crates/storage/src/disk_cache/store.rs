@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 
 use super::{DiskCache, cache_closed};
-use crate::{Error, IoRegion, ObjectKey, ObjectStore, ReadReservation, Result, RetainedBytes, StoredObject};
+use crate::{Error, FrameRange, IoRegion, ObjectKey, ObjectStore, ReadReservation, Result, RetainedBytes, StoredObject, object_store::ScanRange};
 
 /// Removing an object invalidates its blocks before the provider call, so that a crash between the two cannot leave them recoverable,
 /// and again after it, for blocks a read kept meanwhile.
@@ -42,7 +42,7 @@ impl CachedStore {
         -> Result<futures::stream::BoxStream<'static, Result<RetainedBytes>>> {
         use futures::StreamExt;
         if self.cache.keeping.is_none() || !self.remote.supports_scan_ranges(&read.key) {
-            return Ok(futures::stream::iter(read.ranges).then(move |(range, reservation)| {
+            return Ok(futures::stream::iter(read.ranges).then(move |ScanRange { range, reservation, .. }| {
                 let store = Arc::clone(&self);
                 let key = read.key.clone();
                 let version = read.version.clone();
@@ -50,22 +50,21 @@ impl CachedStore {
             }).boxed());
         }
         let (key, admission) = self.admit_read(&read.key, read.version.as_ref())?;
-        for (range, reservation) in &read.ranges {
+        for ScanRange { range, reservation, .. } in &read.ranges {
             reservation.check_range(range)?;
             if range.end > read.length {
                 return Err(crate::Error::InvalidRange { key: read.key.to_string(), start: range.start, end: range.end, length: read.length });
             }
         }
         let object = Arc::new(super::ranges::ScanObject {
-            key, remote_key: read.key, length: read.length, version: read.version, remote: Arc::clone(&self.remote),
+            priority: read.priority, key, remote_key: read.key, length: read.length, version: read.version, remote: Arc::clone(&self.remote),
             query_memory: read.query_memory,
+            frames: read.ranges.iter().filter_map(|entry| entry.digest.map(|digest| FrameRange { range: entry.range.clone(), digest })).collect(),
         });
-        let ranges = read.ranges.iter().map(|(range, _)| range.clone()).collect::<Vec<_>>();
+        let ranges = read.ranges.iter().map(|entry| entry.range.clone()).collect::<Vec<_>>();
         let parts = self.cache.plan_ranges(&object, &ranges, &admission)?;
-        let geometry = self.cache.keeping.as_ref().expect("the cache has storage").shared.geometry;
-        let reads = read.ranges.into_iter().map(|(range, reservation)| {
-            let wanted = geometry.covering(&range);
-            let parts = parts.iter().filter(|part| part.overlaps(&wanted)).cloned().collect::<Vec<_>>();
+        let reads = read.ranges.into_iter().map(|ScanRange { range, reservation, .. }| {
+            let parts = parts.iter().filter(|part| part.overlaps(&range)).cloned().collect::<Vec<_>>();
             (range, reservation, parts)
         }).collect::<Vec<_>>();
         Ok(futures::stream::iter(reads).then(move |(range, reservation, parts)| {

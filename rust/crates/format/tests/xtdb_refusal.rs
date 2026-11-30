@@ -62,7 +62,6 @@ const FORK_FIELDS: &[(&str, u32, Fork)] = &[
     ("BlockUploaded", 1000, Fork::Framed),
     ("TrieDetails", 1000, Fork::Framed),
     ("TrieDetails", 1001, Fork::Annotation("the object versions of immutable files, which XTDB reads by their keys")),
-    ("TrieDetails", 1002, Fork::Annotation("the size of the Arrow footer, which is also stored in the file trailer")),
     ("TrieDetails", 1003, Fork::Annotation("the size of the metadata file, which the object provider also supplies")),
     ("ReplicaLogMessage", 1000, Fork::Framed),
     ("ReplicaLogMessage", 1001, Fork::Framed),
@@ -332,9 +331,6 @@ fn records_and_files_with_only_annotations_keep_xtdb_framing_byte_for_byte() {
         (None, ReplicaBody::TriesDeleted(pb::TriesDeleted { table_name: Some("public/docs".into()), trie_keys: vec!["l01-rc-b00".into()] })),
         (Some(("BlockUploaded", 1001)), uploaded(|upload| { upload.tries = vec![trie("l00-rc-b02")]; upload.catalog_sha256 = Some(vec![7; 32].into()); })),
         (Some(("TrieDetails", 1001)), uploaded(|upload| upload.tries = vec![pb::TrieDetails { published_files: Some(published.clone()), ..trie("l00-rc-b02") }])),
-        (Some(("TrieDetails", 1002)), uploaded(|upload| upload.tries = vec![pb::TrieDetails {
-            data_file_size: Some(128), data_footer_size: Some(48), ..trie("l00-rc-b02")
-        }])),
         (Some(("TrieDetails", 1003)), uploaded(|upload| upload.tries = vec![pb::TrieDetails {
             metadata_file_size: Some(128), ..trie("l00-rc-b02")
         }])),

@@ -25,7 +25,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use crate::{Error, IoRegion, ObjectKey, ObjectStore, ReadReservation, Result, RetainedBytes};
+use crate::{Error, IoRegion, ObjectKey, ObjectStore, ReadPriority, ReadReservation, Result, RetainedBytes};
 use index::{Index, Piece, Stored};
 use region::Region;
 use scheduler::{Permit, Scheduler};
@@ -73,7 +73,7 @@ fn unversioned_key(key: &ObjectKey) -> Option<ObjectKey> {
 pub struct Geometry {
     /// The unit of checksums and of disk reads.
     pub block_bytes: u64,
-    /// The largest run of blocks one request fetches and one record keeps; extents are aligned to it.
+    /// The largest range one region record keeps, and the alignment of generic read windows.
     pub extent_bytes: u64,
 }
 impl Default for Geometry {
@@ -89,16 +89,20 @@ impl Geometry {
         let extent_bytes = self.extent_bytes.clamp(block_bytes, region / 4) / block_bytes * block_bytes;
         Some((Self { block_bytes, extent_bytes }, region))
     }
-    fn extent_blocks(&self) -> u64 { self.extent_bytes / self.block_bytes }
-    fn blocks_of(&self, size: u64) -> u64 { size.div_ceil(self.block_bytes) }
-    fn bytes(&self, blocks: Range<u64>, size: u64) -> Range<u64> { (blocks.start * self.block_bytes).min(size)..(blocks.end * self.block_bytes).min(size) }
-    fn payload_len(&self, blocks: Range<u64>, size: u64) -> u64 { let bytes = self.bytes(blocks, size); bytes.end - bytes.start }
-    /// The blocks holding `range`.
-    fn covering(&self, range: &Range<u64>) -> Range<u64> { range.start / self.block_bytes..range.end.div_ceil(self.block_bytes) }
-    /// The aligned windows around `blocks`, within an object of `count` blocks.
-    fn windows(&self, blocks: &Range<u64>, count: u64) -> Range<u64> {
-        let extent = self.extent_blocks();
-        blocks.start / extent * extent..blocks.end.div_ceil(extent).saturating_mul(extent).min(count)
+    fn align(&self, range: &Range<u64>, length: u64) -> Range<u64> {
+        let block = self.block_bytes;
+        range.start / block * block..range.end.div_ceil(block).saturating_mul(block).min(length)
+    }
+
+    fn windows(&self, range: &Range<u64>, length: u64) -> Range<u64> {
+        let extent = self.extent_bytes;
+        range.start / extent * extent..range.end.div_ceil(extent).saturating_mul(extent).min(length)
+    }
+
+    fn checksum_window(&self, record: Range<u64>, wanted: Range<u64>) -> Range<u64> {
+        let relative = wanted.start.max(record.start) - record.start..wanted.end.min(record.end) - record.start;
+        let aligned = self.align(&relative, record.end - record.start);
+        record.start + aligned.start..record.start + aligned.end
     }
 }
 
@@ -139,6 +143,7 @@ pub struct DiskCache {
     operations: Arc<IoRegion>,
     cancellation: CancellationToken,
     fetches: Arc<Scheduler>,
+    fetch_cost: ranges::FetchCost,
     traffic: Traffic,
     _lock: File,
 }
@@ -191,8 +196,10 @@ impl DiskCache {
                 None
             }
         };
+        let minimum_fetch_bytes = keeping.as_ref().map_or(1, |keeping| keeping.shared.geometry.block_bytes as usize);
+        let fetches = Scheduler::new(MAX_CONCURRENT_FETCHES, (memory.limit_bytes() / 4).max(minimum_fetch_bytes));
         Ok(Arc::new(Self { maximum_bytes, memory, keeping, operations: IoRegion::new(), cancellation: CancellationToken::new(),
-            fetches: Scheduler::new(MAX_CONCURRENT_FETCHES), traffic: Traffic::default(), _lock: lock }))
+            fetches, fetch_cost: ranges::FetchCost::default(), traffic: Traffic::default(), _lock: lock }))
     }
 
     fn reopen(root: &Path, regions: PathBuf, geometry: Geometry, region_bytes: u64, maximum_bytes: u64, memory: &Arc<MemoryBudget>) -> Result<Keeping> {
@@ -295,14 +302,12 @@ impl DiskCache {
             return Err(Error::Remote { key: remote_key.to_string(), message: "provider returned a tail longer than asked or than its object".into() });
         };
         let tail = ReadReservation::new(tail.len(), reservation).finish(tail)?;
-        let count = geometry.blocks_of(size);
-        let kept = tail_start.div_ceil(geometry.block_bytes)..count;
+        let kept = tail_start.div_ceil(geometry.block_bytes).saturating_mul(geometry.block_bytes).min(size)..size;
         let mut claims = Claims::new(&keeping.shared, key);
         let pieces = keeping.shared.index.lock().plan(key, size, kept.clone(), kept, &claims.mine, &mut claims.claimed);
         for piece in pieces {
             let Piece::Fetch(blocks) = piece else { continue };
-            let bytes = geometry.bytes(blocks.clone(), size);
-            self.keep(keeping, key, blocks.start, tail.slice((bytes.start - tail_start) as usize..(bytes.end - tail_start) as usize), &claims.mine);
+            self.keep(keeping, key, blocks.start, tail.slice((blocks.start - tail_start) as usize..(blocks.end - tail_start) as usize), &claims.mine);
         }
         Ok(size)
     }
@@ -312,7 +317,7 @@ impl DiskCache {
     }
 
     async fn fetch_slot(&self) -> Result<Permit> {
-        self.cancellation.run_until_cancelled(self.fetches.acquire(0, None)).await
+        self.cancellation.run_until_cancelled(self.fetches.acquire(0, 0, None)).await
             .flatten().ok_or_else(cache_closed)
     }
 
@@ -340,15 +345,14 @@ impl DiskCache {
         let ranged = remote.supports_scan_ranges(remote_key);
         if known_length && ranged {
             let object = Arc::new(ranges::ScanObject {
-                key: key.clone(), remote_key: remote_key.clone(), length: size, version: version.cloned(), remote: Arc::clone(remote),
-                query_memory: None,
+                priority: ReadPriority::Interactive, key: key.clone(), remote_key: remote_key.clone(), length: size, version: version.cloned(), remote: Arc::clone(remote),
+                query_memory: None, frames: Vec::new(),
             });
             let parts = self.plan_ranges(&object, std::slice::from_ref(&range), &admission)?;
             return self.read_scan_range(object, range, reservation, admission, parts).await;
         }
-        let wanted = geometry.covering(&range);
-        let count = geometry.blocks_of(size);
-        let span = if ranged { geometry.windows(&wanted, count) } else { 0..count };
+        let wanted = geometry.align(&range, size);
+        let span = if ranged { geometry.windows(&wanted, size) } else { 0..size };
         if known_length && keeping.shared.index.lock().known_size(key).is_some_and(|current| current != size) {
             return Err(Error::Remote { key: remote_key.to_string(), message: "cached object differs from the published length".into() });
         }
@@ -380,12 +384,12 @@ impl DiskCache {
                     let provider_key = remote_key.clone();
                     let version = version.cloned();
                     IoRegion::run_async_admitted(admission.clone(), async move {
-                        let bytes = cache.fetch_claimed(provider.as_ref(), &provider_key, size, ranged, &geometry, &fetch,
+                        let bytes = cache.fetch_claimed(provider.as_ref(), &provider_key, size, ranged, &fetch,
                             version.as_ref(), &mut claims).await?;
                         Ok((fetch, claims, bytes))
                     }).await
                 } else {
-                    self.fetch_claimed(remote.as_ref(), remote_key, size, ranged, &geometry, &fetch, version, &mut claims).await
+                    self.fetch_claimed(remote.as_ref(), remote_key, size, ranged, &fetch, version, &mut claims).await
                         .map(|bytes| (fetch, claims, bytes))
                 };
                 let (pieces, owner, bytes) = match result {
@@ -400,13 +404,14 @@ impl DiskCache {
                 }
             }
             if waits.is_empty() && pending.is_empty() { hands = Some(round); break; }
+            if !pending.is_empty() { self.fetches.dispatch(); }
             for mut other in waits { self.cancellation.run_until_cancelled(other.changed()).await.ok_or_else(cache_closed)?.ok(); }
             for other in pending {
                 self.cancellation.run_until_cancelled(other.read()).await.ok_or_else(cache_closed)?.ok();
             }
         }
         drop(claims);
-        let Some(hands) = hands.filter(|hands| covers(hands, &wanted, &geometry)) else {
+        let Some(hands) = hands.filter(|hands| covers(hands, &wanted)) else {
             return self.read_through(remote.as_ref(), remote_key, size, range, reservation, version).await;
         };
         let (shared, key_owned, span) = (Arc::clone(&keeping.shared), key.clone(), range.clone());
@@ -414,15 +419,14 @@ impl DiskCache {
             let range = span;
             let block_bytes = geometry.block_bytes;
             let read_disk = |first: u64, end: u64, stored: &Stored| {
-                let blocks = first.max(wanted.start)..end.min(wanted.end);
-                let within = geometry.bytes(blocks.clone(), size);
-                let checksums = &stored.checksums[(blocks.start - first) as usize..(blocks.end - first) as usize];
-                let offset = stored.payload_offset + (blocks.start - first) * block_bytes;
+                let within = geometry.checksum_window(first..end, wanted.clone());
+                let checksums = &stored.checksums[((within.start - first) / block_bytes) as usize..(within.end - first).div_ceil(block_bytes) as usize];
+                let offset = stored.payload_offset + within.start - first;
                 match stored.region.read(offset, (within.end - within.start) as usize, block_bytes, checksums) {
                     Ok(Some(bytes)) => Some((within.start, bytes)),
                     unreadable => {
                         let reason = match unreadable { Err(error) => error.to_string(), _ => "a block no longer matches its checksum".into() };
-                        tracing::warn!("Disk cache dropped blocks {first}.. of {key_owned}: {reason}");
+                        tracing::warn!("Disk cache dropped bytes {first}.. of {key_owned}: {reason}");
                         shared.index.lock().discard_stored(&key_owned, first, &stored.region);
                         None
                     }
@@ -436,8 +440,8 @@ impl DiskCache {
                 let length = reservation.length();
                 let slices = move |kept: usize| 2 * length >= kept;
                 return match hand {
-                    Hand::Memory(bytes) if slices(bytes.len()) => reservation.finish_sharing(bytes.slice(within(first * block_bytes))).map(Ok),
-                    Hand::Memory(bytes) => reservation.finish(Bytes::copy_from_slice(&bytes.as_slice()[within(first * block_bytes)])).map(Ok),
+                    Hand::Memory(bytes) if slices(bytes.len()) => reservation.finish_sharing(bytes.slice(within(first))).map(Ok),
+                    Hand::Memory(bytes) => reservation.finish(Bytes::copy_from_slice(&bytes.as_slice()[within(first)])).map(Ok),
                     Hand::Disk { end, stored } => {
                         let Some((start, bytes)) = read_disk(first, end, &stored) else { return Ok(Err(reservation)) };
                         match slices(bytes.len()).then(|| shared.reserve(bytes.len() - length).ok()).flatten() {
@@ -453,7 +457,7 @@ impl DiskCache {
             let mut output = vec![0u8; reservation.length()];
             for (first, hand) in hands {
                 let (start, bytes) = match &hand {
-                    Hand::Memory(bytes) => (first * block_bytes, std::borrow::Cow::Borrowed(bytes.as_slice())),
+                    Hand::Memory(bytes) => (first, std::borrow::Cow::Borrowed(bytes.as_slice())),
                     Hand::Disk { end, stored } => match read_disk(first, *end, stored) {
                         Some((start, bytes)) => (start, std::borrow::Cow::Owned(bytes)),
                         None => return Ok(Err(reservation)),
@@ -473,10 +477,10 @@ impl DiskCache {
         }
     }
 
-    async fn fetch_claimed(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, size: u64, ranged: bool, geometry: &Geometry,
+    async fn fetch_claimed(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, size: u64, ranged: bool,
         fetch: &[Range<u64>], version: Option<&rtdb_types::PhysicalObjectVersion>, claims: &mut Claims,
     ) -> Result<Vec<RetainedBytes>> {
-        let bytes = self.fetch(remote, remote_key, size, ranged, geometry, fetch, version).await?;
+        let bytes = self.fetch(remote, remote_key, size, ranged, fetch, version).await?;
         let keeping = self.keeping.as_ref().expect("the read owns cache claims");
         for (blocks, bytes) in fetch.iter().zip(&bytes) {
             self.keep(keeping, &claims.key, blocks.start, bytes.share(), &claims.mine);
@@ -486,7 +490,7 @@ impl DiskCache {
     }
 
     /// Fetches missing runs in the cache's memory and returns one allocation slice per run.
-    async fn fetch(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, size: u64, ranged: bool, geometry: &Geometry, fetch: &[Range<u64>],
+    async fn fetch(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, size: u64, ranged: bool, fetch: &[Range<u64>],
         version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<Vec<RetainedBytes>> {
         if !ranged {
             let length = usize::try_from(size).map_err(|error| Error::Task(error.to_string()))?;
@@ -497,11 +501,11 @@ impl DiskCache {
                 None => self.cancelled(remote.get_reserved_object(remote_key, reservation)).await?,
             };
             self.fetched(size);
-            return Ok(fetch.iter().map(|blocks| { let bytes = geometry.bytes(blocks.clone(), size); object.slice(bytes.start as usize..bytes.end as usize) }).collect());
+            return Ok(fetch.iter().map(|range| object.slice(range.start as usize..range.end as usize)).collect());
         }
         let mut responses = Vec::with_capacity(fetch.len());
-        for blocks in fetch {
-            let range = geometry.bytes(blocks.clone(), size);
+        for range in fetch {
+            let range = range.clone();
             let length = (range.end - range.start) as usize;
             let reservation = crate::cache::reserve_read(length, remote.scan_range_allocation(remote_key, length)?, |bytes| self.reserve(bytes))?;
             responses.push(self.fetch_range(remote, remote_key, size, range, reservation, version).await?);
@@ -537,14 +541,11 @@ impl DiskCache {
     async fn warm(&self, key: &ObjectKey, source: &Path) -> Result<()> {
         let Some(keeping) = &self.keeping else { return Ok(()) };
         let size = fs::metadata(source).map_err(|error| Error::io(source, error))?.len();
-        let geometry = keeping.shared.geometry;
-        let count = geometry.blocks_of(size);
         let mut claims = Claims::new(&keeping.shared, key);
-        let pieces = keeping.shared.index.lock().plan(key, size, 0..count, 0..count, &claims.mine, &mut claims.claimed);
+        let pieces = keeping.shared.index.lock().plan(key, size, 0..size, 0..size, &claims.mine, &mut claims.claimed);
         let source = source.to_owned();
         for piece in pieces {
-            let Piece::Fetch(blocks) = piece else { continue };
-            let bytes = geometry.bytes(blocks.clone(), size);
+            let Piece::Fetch(bytes) = piece else { continue };
             let length = (bytes.end - bytes.start) as usize;
             let Ok(reservation) = self.reserve(length) else { return Ok(()) };
             let path = source.clone();
@@ -554,7 +555,7 @@ impl DiskCache {
                 File::open(&path).and_then(|file| file.read_exact_at(&mut buffer, bytes.start)).map_err(|error| Error::io(&path, error))?;
                 ReadReservation::new(length, reservation).finish(Bytes::from(buffer))
             }).await?;
-            self.keep(keeping, key, blocks.start, read, &claims.mine);
+            self.keep(keeping, key, bytes.start, read, &claims.mine);
         }
         Ok(())
     }
@@ -566,12 +567,12 @@ fn sync(directory: &Path) -> Result<()> {
     crate::sync_directory(directory, crate::AppleSync::default()).map_err(|error| Error::io(directory, error))
 }
 
-/// Whether `hands`, keyed by their first block, hold every block of `wanted`.
-fn covers(hands: &BTreeMap<u64, Hand>, wanted: &Range<u64>, geometry: &Geometry) -> bool {
+/// Whether `hands`, keyed by their byte offset, cover the requested range.
+fn covers(hands: &BTreeMap<u64, Hand>, wanted: &Range<u64>) -> bool {
     let mut next = wanted.start;
     for (first, hand) in hands {
         let end = match hand {
-            Hand::Memory(bytes) => first + (bytes.len() as u64).div_ceil(geometry.block_bytes),
+            Hand::Memory(bytes) => first + bytes.len() as u64,
             Hand::Disk { end, .. } => *end,
         };
         if *first <= next && end > next { next = end; }

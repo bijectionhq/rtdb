@@ -25,7 +25,8 @@ Source records using RTDB-only features take header byte `4`.
 Replica records and `Block`/`TableBlock` files using RTDB-only features start their protobuf payload with a leading zero byte.
 Every field RTDB adds to a shared XTDB protobuf message is numbered from `1000` upwards.
 The integrity annotations `BlockUploaded.catalog_sha256`, `TrieDetails.published_files`, `OversizedMessage.payload_sha256`, and `Block.table_block_manifest` remain unframed.
-The read hints `TrieDetails.data_footer_size` and `TrieDetails.metadata_file_size` also remain unframed because XTDB discovers the same lengths from the files and its storage provider.
+The read hint `TrieDetails.metadata_file_size` remains unframed because XTDB can discover the length from its storage provider.
+Native primary metadata also carries a page directory with the schema, ranges and digests used by RTDB serving reads.
 
 **Why.**
 Silently skipping an RTDB-only record or reading a block without its RTDB-only semantics would let an XTDB follower diverge or apply duplicate writes.

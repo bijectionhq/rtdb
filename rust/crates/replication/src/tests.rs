@@ -1341,12 +1341,13 @@ async fn source_transaction_reads_back_applies_flushes_and_recovers() {
     let trie = partition.trie_catalog().iter_tries(&table).next().unwrap();
     let slug = &partition.table_catalog().entry(&table).unwrap().slug;
     let data = blocks.object_store().get(&ObjectKey::new(slug.data_key(&trie.key)).unwrap()).await.unwrap();
-    let (body, trailer) = data.split_at(data.len() - 10);
-    let footer_size = u32::from_le_bytes(trailer[..4].try_into().unwrap());
-    assert!(footer_size > 0 && footer_size as usize <= body.len());
-    assert_eq!(trie.data_footer_size, Some(footer_size));
-    let metadata = blocks.object_store().head(&ObjectKey::new(slug.metadata_key(&trie.key)).unwrap()).await.unwrap();
-    assert_eq!(trie.metadata_file_size, Some(metadata.size));
+    let metadata = blocks.object_store().get(&ObjectKey::new(slug.metadata_key(&trie.key)).unwrap()).await.unwrap();
+    assert_eq!(trie.metadata_file_size, Some(metadata.len() as u64));
+    let metadata = rtdb_format::metadata::MetadataFile::read(metadata.as_ref().into()).unwrap();
+    let (directory, decoder) = metadata.page_directory(|bound| fixture.memory.reserve(bound)).unwrap().unwrap();
+    assert_eq!(directory.file_size(), data.len() as u64);
+    let frame = decoder.page_range(0).unwrap();
+    directory.verify(0, &data[frame.start as usize..frame.end as usize]).unwrap();
 }
 
 #[tokio::test]

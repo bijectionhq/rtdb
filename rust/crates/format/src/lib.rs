@@ -17,6 +17,7 @@ mod ipc_decimal;
 pub mod keys;
 pub mod memory_trie;
 pub mod metadata;
+pub mod page_directory;
 mod statistics;
 mod publication_identity;
 mod certified_checkpoint;

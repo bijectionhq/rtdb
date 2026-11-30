@@ -81,7 +81,7 @@ impl Thread {
         while let Some(queued) = self.pending.pop_front() {
             if !self.shared.index.lock().wanted(&queued) { continue; }
             if let Err(error) = self.write(&queued) {
-                tracing::debug!("Disk cache kept no copy of blocks {}.. of {}: {error}", queued.first, queued.key);
+                tracing::debug!("Disk cache kept no copy of bytes {}.. of {}: {error}", queued.first, queued.key);
                 self.shared.index.lock().discard(&queued);
             }
         }
@@ -141,7 +141,8 @@ impl Thread {
     }
 
     fn read_back(&self, hot: &Hot) -> Option<RetainedBytes> {
-        let length = self.shared.geometry.payload_len(hot.blocks(), self.shared.index.lock().known_size(&hot.key)?) as usize;
+        let range = hot.range();
+        let length = (range.end - range.start) as usize;
         let reservation = self.shared.reserve(length).ok()?;
         let bytes = hot.stored.region.read(hot.stored.payload_offset, length, self.shared.geometry.block_bytes, &hot.stored.checksums).ok()??;
         ReadReservation::new(length, reservation).finish(Bytes::from(bytes)).ok()

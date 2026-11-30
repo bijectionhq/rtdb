@@ -13,6 +13,7 @@ use arrow_array::{Array, BinaryArray, BooleanArray, FixedSizeBinaryArray, String
 use arrow_buffer::Buffer;
 use bytes::Bytes;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, from_field};
+use rtdb_format::page_directory::PageDirectory;
 use rtdb_format::{
     block::proto as pb,
     catalog::{BlockCatalog, TableEntry, publication_digest},
@@ -737,24 +738,20 @@ impl Candidate<'_> {
         };
         if let Some(refusal) = refusal { return Err(refusal); }
         let (metadata, _retained) = metadata?;
-        let size = i64::try_from(data.bytes.len())
+        let directory = PageDirectory::capture(&mut std::io::Cursor::new(data.bytes.as_slice()), self.memory)?;
+        let size = i64::try_from(directory.file_size())
             .map_err(|_| invalid("Survivor trie size exceeds its format"))?;
         self.charge_provider(&key, data.bytes.len())?;
         self.publish(key, data).await?;
-        let _encoding = self
-            .memory
-            .reserve(metadata.serialization_bound()?)?;
+        let serialization = metadata.serialization_bound()?.checked_add(directory.serialization_bound()?)
+            .ok_or_else(|| invalid("The survivor metadata allocation overflows"))?;
+        let _encoding = self.memory.reserve(serialization)?;
         let (meta, summary) = metadata.finish()?;
-        self.write(
-            ObjectKey::new(table.slug.metadata_key(trie))?,
-            meta.write()?,
-        )
-        .await?;
-        Ok(Some(CatalogTrie::notification(
-            trie.clone(),
-            size,
-            Some(summary),
-        )?))
+        let bytes = meta.with_page_directory(&directory)?.write()?;
+        let mut published = CatalogTrie::notification(trie.clone(), size, Some(summary))?;
+        published.metadata_file_size = Some(bytes.len() as u64);
+        self.write(ObjectKey::new(table.slug.metadata_key(trie))?, bytes).await?;
+        Ok(Some(published))
     }
 }
 

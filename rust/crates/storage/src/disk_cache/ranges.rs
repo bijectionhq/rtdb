@@ -1,4 +1,8 @@
-use std::{collections::VecDeque, ops::Range, sync::Arc};
+use std::{
+    collections::{BTreeSet, VecDeque}, ops::Range,
+    sync::{Arc, atomic::{AtomicU64, Ordering}},
+    time::{Duration, Instant},
+};
 
 use bytes::Bytes;
 use rtdb_types::PhysicalObjectVersion;
@@ -7,18 +11,49 @@ use super::{DiskCache, Geometry, MAX_FETCH_BYTES, cache_closed};
 use super::fetch::{Completion, Fetch};
 use super::index::{Index, ReadSource};
 use super::writer::Command;
-use crate::{Error, IoRegion, ObjectKey, ObjectStore, ReadReservation, Result, RetainedBytes, io_region::IoAdmission};
+use crate::{Error, FrameRange, IoRegion, ObjectKey, ObjectStore, ReadPriority, ReadReservation, Result, RetainedBytes, io_region::IoAdmission, object_store::ScanFetch};
+
+#[derive(Default)]
+pub(super) struct FetchCost {
+    request_micros: AtomicU64,
+    bytes_per_millisecond: AtomicU64,
+}
+
+impl FetchCost {
+    pub fn bridge_bytes(&self) -> u64 {
+        self.request_micros.load(Ordering::Relaxed)
+            .saturating_mul(self.bytes_per_millisecond.load(Ordering::Relaxed)) / 1000
+    }
+
+    fn observe(&self, length: usize, elapsed: Duration) {
+        let elapsed = u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX).max(1);
+        let (estimate, sample) = if length <= 64 << 10 {
+            (&self.request_micros, elapsed.clamp(50, 200_000))
+        } else {
+            let request_micros = self.request_micros.load(Ordering::Relaxed);
+            let throughput = (length as u64).saturating_mul(1000) / elapsed.saturating_sub(request_micros).max(100);
+            (&self.bytes_per_millisecond, throughput.clamp(1024, 512 * 1024))
+        };
+        let _ = estimate.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |previous| {
+            Some(if previous == 0 { sample } else { (7 * previous + sample) / 8 })
+        });
+    }
+}
 
 pub(super) struct ScanObject {
+    pub priority: ReadPriority,
     pub key: ObjectKey,
     pub remote_key: ObjectKey,
     pub length: u64,
     pub version: Option<PhysicalObjectVersion>,
     pub remote: Arc<dyn ObjectStore>,
     pub query_memory: Option<Arc<rtdb_columnar::MemoryBudget>>,
+    pub frames: Vec<FrameRange>,
 }
 
 impl ScanObject {
+    fn has_frames(&self) -> bool { !self.frames.is_empty() }
+
     fn reader_group(&self) -> usize {
         match &self.query_memory {
             Some(memory) => Arc::as_ptr(memory) as usize,
@@ -28,13 +63,13 @@ impl ScanObject {
 }
 
 pub(super) struct Part {
-    blocks: Range<u64>,
+    range: Range<u64>,
     source: ReadSource,
 }
 
 impl Part {
     pub fn overlaps(&self, wanted: &Range<u64>) -> bool {
-        self.blocks.start < wanted.end && self.blocks.end > wanted.start
+        self.range.start < wanted.end && self.range.end > wanted.start
     }
 }
 
@@ -45,9 +80,44 @@ struct Job {
 }
 
 impl Job {
-    fn claim(&mut self, index: &mut Index, object: &ScanObject, blocks: Range<u64>) -> std::result::Result<(), usize> {
-        index.claim_scan(&object.key, object.length, blocks.clone(), &self.fetch)?;
-        self.claims.push(blocks);
+    fn claim(&mut self, index: &mut Index, object: &ScanObject, range: Range<u64>, boundaries: &BTreeSet<u64>) -> std::result::Result<(), usize> {
+        let mut start = range.start;
+        for end in boundaries.range((std::ops::Bound::Excluded(range.start), std::ops::Bound::Excluded(range.end)))
+            .copied().chain(std::iter::once(range.end))
+        {
+            index.claim_scan(&object.key, object.length, start..end, &self.fetch)?;
+            self.claims.push(start..end);
+            start = end;
+        }
+        Ok(())
+    }
+}
+
+struct VerifyFrames {
+    key: ObjectKey,
+    frames: VecDeque<FrameRange>,
+    pending: Vec<(Range<u64>, RetainedBytes)>,
+    completion: Completion,
+}
+
+impl VerifyFrames {
+    fn receive(&mut self, range: Range<u64>, bytes: RetainedBytes) -> Result<()> {
+        let Some(frame) = self.frames.front().filter(|frame| frame.range.start < range.end) else {
+            return self.completion.publish(range, bytes);
+        };
+        if range.start < frame.range.start || range.end > frame.range.end {
+            return Err(Error::Task("Provider chunk crosses a published frame boundary".into()));
+        }
+        let is_complete = range.end == frame.range.end;
+        self.pending.push((range, bytes));
+        if is_complete {
+            let actual = rtdb_format::page_directory::frame_digest(self.pending.iter().map(|(_, bytes)| bytes.as_slice()));
+            if actual != frame.digest {
+                return Err(Error::Remote { key: self.key.to_string(), message: "Arrow frame differs from its published digest".into() });
+            }
+            self.frames.pop_front();
+            for (range, bytes) in self.pending.drain(..) { self.completion.publish(range, bytes)?; }
+        }
         Ok(())
     }
 }
@@ -58,62 +128,68 @@ impl DiskCache {
         let keeping = self.keeping.as_ref().expect("published cache read has storage");
         let geometry = keeping.shared.geometry;
         let maximum = (self.memory.limit_bytes() / 8).min(MAX_FETCH_BYTES) as u64;
-        let maximum_blocks = (maximum / geometry.block_bytes).max(1);
+        let maximum_bytes = if object.has_frames() { maximum.max(geometry.block_bytes) }
+            else { (maximum / geometry.block_bytes).max(1) * geometry.block_bytes };
         let mut index = keeping.shared.index.lock();
         if index.known_size(&object.key).is_some_and(|length| length != object.length) {
             return Err(Error::Remote { key: object.remote_key.to_string(), message: "cached object differs from the published length".into() });
         }
         let mut parts = Vec::new();
-        for mut blocks in requested_blocks(ranges, geometry) {
-            while blocks.start < blocks.end {
-                let (end, source) = index.scan_part(&object.key, blocks.clone());
-                let end = if matches!(source, ReadSource::Missing) { end.min(blocks.start.saturating_add(maximum_blocks)) } else { end };
-                parts.push(Part { blocks: blocks.start..end, source });
-                blocks.start = end;
+        for mut requested in requested_ranges(ranges, geometry, object) {
+            while requested.start < requested.end {
+                let (end, source) = index.scan_part(&object.key, requested.clone(), object.priority);
+                let end = if matches!(source, ReadSource::Missing) { end.min(requested.start.saturating_add(maximum_bytes)) } else { end };
+                parts.push(Part { range: requested.start..end, source });
+                requested.start = end;
             }
         }
-        let jobs = self.claim_ranges(&mut index, object, &mut parts, geometry, maximum_blocks)?;
+        let boundaries: BTreeSet<_> = ranges.iter().filter(|_| object.has_frames()).flat_map(|range| [range.start, range.end]).collect();
+        let jobs = self.claim_ranges(&mut index, object, &mut parts, geometry, maximum_bytes, &boundaries)?;
         if let Some(first) = ranges.iter().find(|range| !range.is_empty()) {
-            let demand = geometry.covering(first);
+            let demand = first.clone();
             for part in parts.iter().filter(|part| part.overlaps(&demand)) {
                 if let ReadSource::Pending(subscription) = &part.source { subscription.prioritize(); }
             }
         }
         drop(index);
+        self.fetches.dispatch();
         for job in jobs {
             let cache = Arc::clone(self);
             let object = Arc::clone(object);
             let admission = admission.clone();
             tokio::spawn(IoRegion::inherit_reading(async move {
-                IoRegion::retaining(Arc::new(admission), cache.run_fetch(object, job, geometry)).await;
+                IoRegion::retaining(Arc::new(admission), cache.run_fetch(object, job)).await;
             }));
         }
         Ok(parts.into_iter().map(Arc::new).collect())
     }
 
-    fn claim_ranges(&self, index: &mut Index, object: &ScanObject, parts: &mut [Part], geometry: Geometry, maximum_blocks: u64)
+    fn claim_ranges(&self, index: &mut Index, object: &ScanObject, parts: &mut [Part], geometry: Geometry, maximum_bytes: u64, boundaries: &BTreeSet<u64>)
         -> Result<Vec<Job>> {
-        let mut groups: Vec<(Range<u64>, Vec<usize>)> = Vec::new();
-        let mut gap_blocks = 0;
+        let mut groups: Vec<(Range<u64>, u64, Vec<usize>)> = Vec::new();
+        let bridge_limit = self.fetch_cost.bridge_bytes();
         for (position, part) in parts.iter().enumerate() {
             if !matches!(part.source, ReadSource::Missing) { continue; }
-            if let Some((blocks, members)) = groups.last_mut()
-                && let Some(gap) = part.blocks.start.checked_sub(blocks.end)
-                && gap <= 1 - gap_blocks
-                && part.blocks.end - blocks.start <= maximum_blocks
-                && (gap == 0 || !index.fetching_in(&object.key, blocks.end..part.blocks.start))
+            let needed = part.range.end - part.range.start;
+            if let Some((wire, covered, members)) = groups.last_mut()
+                && let Some(gap) = part.range.start.checked_sub(wire.end)
+                && part.range.end - wire.start <= maximum_bytes
+                && gap <= bridge_limit
+                && (part.range.end - wire.start) - (*covered + needed) <= (*covered + needed) / 4
+                && (gap == 0 || !index.fetching_in(&object.key, wire.end..part.range.start))
             {
                 members.push(position);
-                blocks.end = part.blocks.end;
-                gap_blocks += gap;
+                wire.end = part.range.end;
+                *covered += needed;
             } else {
-                groups.push((part.blocks.clone(), vec![position]));
-                gap_blocks = 0;
+                groups.push((part.range.clone(), needed, vec![position]));
             }
         }
-        let groups = groups.into_iter().map(|(blocks, members)| {
-            let charge = self.reserve(std::mem::size_of::<Fetch>().saturating_add(members.len().saturating_mul(128)).saturating_add(256))?;
-            let (fetch, first, completion) = Fetch::new(blocks, charge, self.cancellation.child_token());
+        let groups = groups.into_iter().map(|(wire, _, members)| {
+            let cuts = boundaries.range(wire.start..wire.end).count();
+            let pieces = (wire.end - wire.start).div_ceil(geometry.extent_bytes) as usize + cuts + members.len();
+            let charge = self.reserve(std::mem::size_of::<Fetch>().saturating_add(pieces.saturating_mul(128)).saturating_add(256))?;
+            let (fetch, first, completion) = Fetch::new(wire, charge, self.cancellation.child_token(), object.priority);
             Ok((fetch, first, completion, members))
         }).collect::<Result<Vec<_>>>()?;
         let mut jobs = Vec::with_capacity(groups.len());
@@ -121,47 +197,63 @@ impl DiskCache {
             let mut first = Some(first);
             jobs.push(Job { fetch, completion, claims: Vec::new() });
             let job = jobs.last_mut().expect("the job was added");
-            let mut last_end = job.fetch.blocks.start;
+            let mut last_end = job.fetch.range.start;
             for position in members {
                 let part = &mut parts[position];
-                if last_end < part.blocks.start && !index.has_block(&object.key, last_end) {
-                    job.claim(index, object, last_end..part.blocks.start)?;
+                while last_end < part.range.start {
+                    let (end, present) = index.coverage_at(&object.key, last_end..part.range.start);
+                    let end = end.min(last_end.saturating_add(geometry.extent_bytes));
+                    if !present { job.claim(index, object, last_end..end, boundaries)?; }
+                    last_end = end;
                 }
-                let mut start = part.blocks.start;
-                while start < part.blocks.end {
-                    let end = part.blocks.end.min(start.saturating_add(geometry.extent_blocks()));
-                    job.claim(index, object, start..end)?;
+                let mut start = part.range.start;
+                while start < part.range.end {
+                    let end = part.range.end.min(start.saturating_add(geometry.extent_bytes));
+                    job.claim(index, object, start..end, boundaries)?;
                     start = end;
                 }
-                last_end = part.blocks.end;
-                let subscription = first.take().or_else(|| job.fetch.subscribe()).expect("the plan owns its fetch");
+                last_end = part.range.end;
+                let subscription = first.take().or_else(|| job.fetch.subscribe(object.priority)).expect("the plan owns its fetch");
                 part.source = ReadSource::Pending(subscription);
             }
             Ok(())
         });
         if let Err(requested) = registered {
             for job in jobs {
-                for blocks in job.claims { index.finish_scan(&object.key, blocks.start, &job.fetch, None); }
+                for claim in job.claims { index.finish_scan(&object.key, claim.start, &job.fetch, None); }
             }
             return Err(Error::MemoryLimit { requested, limit: self.memory.limit_bytes(), retained: self.memory.used_bytes() });
         }
         Ok(jobs)
     }
 
-    async fn run_fetch(&self, object: Arc<ScanObject>, job: Job, geometry: Geometry) {
-        let range = geometry.bytes(job.fetch.blocks.clone(), object.length);
-        let result = self.dispatch_fetch(&object, &job.fetch, range.clone()).await;
+    async fn run_fetch(&self, object: Arc<ScanObject>, job: Job) {
+        let range = job.fetch.range.clone();
+        let mut frames: Vec<_> = object.frames.iter()
+            .filter(|frame| range.start <= frame.range.start && frame.range.end <= range.end).cloned().collect();
+        frames.sort_by_key(|frame| frame.range.start);
+        frames.dedup_by(|left, right| left.range == right.range && left.digest == right.digest);
+        let ends = if object.has_frames() {
+            job.claims.iter().flat_map(|claim| [claim.start, claim.end])
+                .chain(frames.iter().flat_map(|frame| [frame.range.start, frame.range.end]))
+                .filter(|end| *end > range.start).collect::<BTreeSet<_>>().into_iter().collect()
+        } else {
+            vec![range.end]
+        };
+        let response_end = range.end;
+        let verifier = VerifyFrames {
+            key: object.remote_key.clone(), frames: frames.into(), pending: Vec::new(), completion: job.completion.clone(),
+        };
+        let result = self.dispatch_fetch(&object, &job.fetch, range, ends, verifier).await;
         let keeping = self.keeping.as_ref().expect("published cache read has storage");
         let mut index = keeping.shared.index.lock();
         let mut writes = Vec::new();
-        let interested = !job.fetch.idle.is_cancelled();
-        for blocks in job.claims {
-            let kept = geometry.bytes(blocks.clone(), object.length);
-            let bytes = result.as_ref().ok().filter(|_| interested)
-                .map(|bytes| bytes.slice((kept.start - range.start) as usize..(kept.end - range.start) as usize));
-            if let Some(queued) = index.finish_scan(&object.key, blocks.start, &job.fetch, bytes) {
+        for kept in job.claims {
+            let bytes = (kept.end < response_end || result.is_ok()).then(|| job.fetch.covered(kept.clone())).flatten();
+            let received = bytes.is_some();
+            if let Some(queued) = index.finish_scan(&object.key, kept.start, &job.fetch, bytes) {
                 writes.push(queued);
-            } else if interested && result.is_ok() {
+            } else if received {
                 self.unkept(kept.end - kept.start);
             }
         }
@@ -175,41 +267,37 @@ impl DiskCache {
         job.completion.finish(result);
     }
 
-    async fn dispatch_fetch(&self, object: &ScanObject, fetch: &Arc<Fetch>, range: Range<u64>) -> Result<RetainedBytes> {
-        let queued = self.fetches.acquire(object.reader_group(), Some(Arc::clone(fetch)));
+    async fn dispatch_fetch(
+        &self, object: &ScanObject, fetch: &Arc<Fetch>, range: Range<u64>, ends: Vec<u64>, mut verifier: VerifyFrames,
+    ) -> Result<()> {
+        let length = (range.end - range.start) as usize;
+        let queued = self.fetches.acquire(object.reader_group(), length, Some(Arc::clone(fetch)));
         let _slot = fetch.idle.run_until_cancelled(queued).await.flatten().ok_or_else(cache_closed)?;
         if fetch.idle.is_cancelled() { return Err(cache_closed()); }
-        let length = (range.end - range.start) as usize;
         let allowance = object.remote.scan_range_allocation(&object.remote_key, length)?;
         let reservation = crate::cache::reserve_read(length, allowance, |bytes| self.reserve(bytes))?;
-        let read = self.cancelled(IoRegion::cancelling_reads(fetch.idle.clone(), async {
-            match &object.version {
-                Some(version) => object.remote.get_reserved_versioned_scan_range(
-                    &object.remote_key, version, object.length, range, reservation).await,
-                None => object.remote.get_reserved_scan_range_with_length(&object.remote_key, object.length, range, reservation).await,
-            }
-        })).await?;
-        if read.len() != length {
-            return Err(Error::Remote { key: object.remote_key.to_string(), message: "provider returned a different scan range length".into() });
-        }
+        let started = Instant::now();
+        let request = ScanFetch {
+            key: object.remote_key.clone(), length: object.length, version: object.version.clone(), range, ends, reservation,
+        };
+        let work = object.remote.get_reserved_scan_chunks(request, Box::new(move |range, bytes| verifier.receive(range, bytes)));
+        self.cancelled(IoRegion::cancelling_reads(fetch.idle.clone(), work)).await?;
+        self.fetch_cost.observe(length, started.elapsed());
         self.fetched(length as u64);
-        Ok(read)
+        Ok(())
     }
 
     pub(super) async fn read_scan_range(self: &Arc<Self>, object: Arc<ScanObject>, range: Range<u64>, reservation: ReadReservation,
         admission: IoAdmission, parts: Vec<Arc<Part>>) -> Result<RetainedBytes> {
         let geometry = self.keeping.as_ref().expect("published cache read has storage").shared.geometry;
-        let wanted = geometry.covering(&range);
         let mut parts = VecDeque::from(parts);
         let mut output = None;
         let mut next = range.start;
         while let Some(part) = parts.pop_front() {
-            let blocks = part.blocks.start.max(wanted.start)..part.blocks.end.min(wanted.end);
-            let portion = geometry.bytes(blocks.clone(), object.length);
-            let from = next.max(portion.start);
-            let to = range.end.min(portion.end);
+            let from = next.max(part.range.start);
+            let to = range.end.min(part.range.end);
             if from >= to { continue; }
-            let bytes = self.read_part(&object, &part.source, blocks, geometry, &admission).await?;
+            let bytes = self.read_part(&object, &part.source, from..to, geometry, &admission).await?;
             let Some((start, bytes)) = bytes else {
                 for replacement in self.plan_ranges(&object, &[from..to], &admission)?.into_iter().rev() {
                     parts.push_front(replacement);
@@ -217,6 +305,9 @@ impl DiskCache {
                 continue;
             };
             if from != next { return Err(Error::Task("cache read had incomplete coverage".into())); }
+            let available_end = to.min(start + bytes.len() as u64);
+            if available_end < to { parts.push_front(part); }
+            let to = available_end;
             let slice = (from - start) as usize..(to - start) as usize;
             if from == range.start && to == range.end {
                 if bytes.len() / 2 <= reservation.length() {
@@ -232,26 +323,26 @@ impl DiskCache {
         reservation.finish(Bytes::from(output.unwrap_or_default()))
     }
 
-    async fn read_part(&self, object: &ScanObject, source: &ReadSource, blocks: Range<u64>, geometry: Geometry,
+    async fn read_part(&self, object: &ScanObject, source: &ReadSource, wanted: Range<u64>, geometry: Geometry,
         admission: &IoAdmission) -> Result<Option<(u64, RetainedBytes)>> {
         match source {
-            ReadSource::Memory { first, bytes } => Ok(Some((*first * geometry.block_bytes, bytes.share()))),
+            ReadSource::Memory { first, bytes } => Ok(Some((*first, bytes.share()))),
             ReadSource::Pending(fetch) => {
-                let bytes = self.cancelled(fetch.read()).await?;
-                Ok(Some((fetch.blocks().start * geometry.block_bytes, bytes)))
+                Ok(Some(self.cancelled(fetch.read_at(wanted.start)).await?))
             }
             ReadSource::Legacy(watch) => {
                 let mut watch = watch.clone();
                 self.cancellation.run_until_cancelled(watch.changed()).await.ok_or_else(cache_closed)?.ok();
                 Ok(None)
             }
-            ReadSource::Disk { first, stored } => {
-                let range = geometry.bytes(blocks.clone(), object.length);
+            ReadSource::Disk { first, end, stored } => {
+                let range = geometry.checksum_window(*first..*end, wanted);
                 let length = (range.end - range.start) as usize;
                 let charge = self.reserve(length)?;
-                let offset = stored.payload_offset + (blocks.start - first) * geometry.block_bytes;
+                let offset = stored.payload_offset + range.start - first;
                 let stored = stored.clone();
-                let checksums = (blocks.start - first) as usize..(blocks.end - first) as usize;
+                let block_bytes = geometry.block_bytes;
+                let checksums = ((range.start - first) / block_bytes) as usize..(range.end - first).div_ceil(block_bytes) as usize;
                 let key = object.key.clone();
                 let first = *first;
                 let shared = Arc::clone(&self.keeping.as_ref().expect("published cache read has storage").shared);
@@ -270,11 +361,13 @@ impl DiskCache {
     }
 }
 
-fn requested_blocks(ranges: &[Range<u64>], geometry: Geometry) -> Vec<Range<u64>> {
-    let mut blocks: Vec<_> = ranges.iter().filter(|range| !range.is_empty()).map(|range| geometry.covering(range)).collect();
-    blocks.sort_unstable_by_key(|range| range.start);
-    let mut merged: Vec<Range<u64>> = Vec::with_capacity(blocks.len());
-    for range in blocks {
+fn requested_ranges(ranges: &[Range<u64>], geometry: Geometry, object: &ScanObject) -> Vec<Range<u64>> {
+    let mut requested: Vec<_> = ranges.iter().filter(|range| !range.is_empty()).map(|range| {
+        if object.has_frames() { range.clone() } else { geometry.align(range, object.length) }
+    }).collect();
+    requested.sort_unstable_by_key(|range| range.start);
+    let mut merged: Vec<Range<u64>> = Vec::with_capacity(requested.len());
+    for range in requested {
         if let Some(previous) = merged.last_mut() && range.start <= previous.end {
             previous.end = previous.end.max(range.end);
         } else {

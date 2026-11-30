@@ -1,5 +1,5 @@
 //! Where every kept extent of every object is, held under the cache's lock.
-//! An extent is a run of an object's blocks kept as one record; extents of an object never overlap.
+//! An extent is a byte range kept as one record. Extents of an object never overlap.
 
 use std::{collections::{BTreeMap, BTreeSet, HashMap, VecDeque}, ops::Range, sync::Arc};
 
@@ -7,7 +7,7 @@ use rtdb_columnar::MemoryReservation;
 use tokio::sync::watch;
 
 use super::{Geometry, unversioned_key, fetch::{Fetch, Subscription}, policy::{Candidate, Fate, MAXIMUM_HITS, Policy}, region::{HEADER, Log, Placed, Region, Reopened}};
-use crate::{ObjectKey, RetainedBytes};
+use crate::{ObjectKey, ReadPriority, RetainedBytes};
 
 const OBJECT_COST: usize = 160;
 const EXTENT_COST: usize = 160;
@@ -27,7 +27,7 @@ struct Object { size: u64, extents: BTreeMap<u64, Extent> }
 
 struct RegionEntry { region: Arc<Region>, bytes: u64, sealed: bool, oldest_seq: u64, members: Vec<(ObjectKey, u64)> }
 
-/// A step of a planned read: an extent beginning at block `first` in hand, one being fetched by another read, or a run of blocks to fetch.
+/// A step of a planned read: an extent beginning at byte `first`, a subscription, or a missing range.
 pub(super) enum Piece {
     Memory { first: u64, bytes: RetainedBytes },
     Disk { first: u64, end: u64, stored: Stored },
@@ -38,7 +38,7 @@ pub(super) enum Piece {
 
 pub(super) enum ReadSource {
     Memory { first: u64, bytes: RetainedBytes },
-    Disk { first: u64, stored: Stored },
+    Disk { first: u64, end: u64, stored: Stored },
     Pending(Subscription),
     Legacy(watch::Receiver<()>),
     Missing,
@@ -82,7 +82,9 @@ impl Index {
     }
     fn refund(&mut self, bytes: usize) { let _ = self.charge.shrink_to(self.charge.bytes().saturating_sub(bytes)); }
     fn object_cost(key: &ObjectKey) -> usize { OBJECT_COST + 2 * key.as_str().len() }
-    fn extent_cost(blocks: u64) -> usize { EXTENT_COST + 4 * blocks as usize }
+    fn extent_cost(&self, length: u64) -> usize {
+        EXTENT_COST + 4 * length.div_ceil(self.geometry.block_bytes) as usize
+    }
 
     pub fn disk_bytes(&self) -> u64 { self.disk_bytes }
 
@@ -107,14 +109,14 @@ impl Index {
         for (region, Placed { record, payload_offset }) in records {
             let unversioned = unversioned_key(&record.key);
             if tombstones.get(unversioned.as_ref().unwrap_or(&record.key)).is_some_and(|tombstone| *tombstone > record.seq) { continue; }
-            let (first, end) = (record.first, record.first + record.checksums.len() as u64);
+            let (first, end) = (record.first, record.first + u64::from(record.payload_len));
             if !self.objects.contains_key(&record.key) {
                 if !self.fund(Self::object_cost(&record.key)) { continue; }
                 self.objects.insert(record.key.clone(), Object { size: record.object_size, extents: BTreeMap::new() });
             }
             let object = &self.objects[&record.key];
             let overlaps = object.size != record.object_size || object.extents.range(..end).next_back().is_some_and(|(_, extent)| extent.end > first);
-            if overlaps || !self.fund(Self::extent_cost(end - first)) { continue; }
+            if overlaps || !self.fund(self.extent_cost(end - first)) { continue; }
             let stored = Stored { region: Arc::clone(&region), payload_offset, checksums: record.checksums.into() };
             self.objects.get_mut(&record.key).expect("indexed above").extents.insert(first, Extent { end, state: State::Stored(stored), hits: 0 });
             self.regions.get_mut(&region.id).expect("a reopened region").members.push((record.key, first));
@@ -126,15 +128,15 @@ impl Index {
 
     pub fn known_size(&self, key: &ObjectKey) -> Option<u64> { self.objects.get(key).map(|object| object.size) }
 
-    pub fn scan_part(&mut self, key: &ObjectKey, blocks: Range<u64>) -> (u64, ReadSource) {
-        let Some(object) = self.objects.get_mut(key) else { return (blocks.end, ReadSource::Missing) };
-        if let Some((&first, extent)) = object.extents.range_mut(..=blocks.start).next_back()
-            && extent.end > blocks.start
+    pub fn scan_part(&mut self, key: &ObjectKey, range: Range<u64>, priority: ReadPriority) -> (u64, ReadSource) {
+        let Some(object) = self.objects.get_mut(key) else { return (range.end, ReadSource::Missing) };
+        if let Some((&first, extent)) = object.extents.range_mut(..=range.start).next_back()
+            && extent.end > range.start
         {
-            let end = blocks.end.min(extent.end);
+            let end = range.end.min(extent.end);
             let source = match &extent.state {
                 State::Pending(fetch) => {
-                    if let Some(subscription) = fetch.subscribe() {
+                    if let Some(subscription) = fetch.subscribe(priority) {
                         return (end, ReadSource::Pending(subscription));
                     }
                     self.remove_extent(key, first);
@@ -142,31 +144,37 @@ impl Index {
                 }
                 State::Fetching(watch) => ReadSource::Legacy(watch.clone()),
                 State::Buffered(buffered) => ReadSource::Memory { first, bytes: buffered.bytes.share() },
-                State::Stored(stored) => ReadSource::Disk { first, stored: stored.clone() },
+                State::Stored(stored) => ReadSource::Disk { first, end: extent.end, stored: stored.clone() },
             };
             extent.hits = (extent.hits + 1).min(MAXIMUM_HITS);
             return (end, source);
         }
-        let end = object.extents.range(blocks.start..).next().map_or(blocks.end, |(&first, _)| blocks.end.min(first));
+        let end = object.extents.range(range.start..).next().map_or(range.end, |(&first, _)| range.end.min(first));
         (end, ReadSource::Missing)
     }
 
-    pub fn claim_scan(&mut self, key: &ObjectKey, size: u64, blocks: Range<u64>, fetch: &Arc<Fetch>) -> Result<(), usize> {
+    pub fn claim_scan(&mut self, key: &ObjectKey, size: u64, range: Range<u64>, fetch: &Arc<Fetch>) -> Result<(), usize> {
         let new_object = !self.objects.contains_key(key);
-        let mut cost = Self::extent_cost(blocks.end - blocks.start);
+        let mut cost = self.extent_cost(range.end - range.start);
         if new_object { cost += Self::object_cost(key); }
         // In-flight coverage shares the node budget even when the retained cache index is full.
         self.charge.grow_to(self.charge.bytes().saturating_add(cost)).map_err(|_| cost)?;
         if new_object { self.objects.insert(key.clone(), Object { size, extents: BTreeMap::new() }); }
-        let replaced = self.objects.get_mut(key).expect("the claimed object is indexed").extents.insert(blocks.start,
-            Extent { end: blocks.end, state: State::Pending(Arc::clone(fetch)), hits: 0 });
+        let replaced = self.objects.get_mut(key).expect("the claimed object is indexed").extents.insert(range.start,
+            Extent { end: range.end, state: State::Pending(Arc::clone(fetch)), hits: 0 });
         debug_assert!(replaced.is_none());
         Ok(())
     }
 
-    pub fn has_block(&self, key: &ObjectKey, block: u64) -> bool {
-        self.objects.get(key).and_then(|object| object.extents.range(..=block).next_back())
-            .is_some_and(|(_, extent)| extent.end > block)
+    pub fn coverage_at(&self, key: &ObjectKey, range: Range<u64>) -> (u64, bool) {
+        let Some(object) = self.objects.get(key) else { return (range.end, false) };
+        if let Some((_, extent)) = object.extents.range(..=range.start).next_back()
+            && extent.end > range.start
+        {
+            return (range.end.min(extent.end), true);
+        }
+        let end = object.extents.range(range.start..).next().map_or(range.end, |(&first, _)| range.end.min(first));
+        (end, false)
     }
 
     pub fn fetching_in(&self, key: &ObjectKey, range: Range<u64>) -> bool {
@@ -193,15 +201,15 @@ impl Index {
         }
     }
 
-    /// Plans a read of `wanted` blocks of an object of `size` bytes, covering the extents of `span` blocks: every missing run in `span` is fetched with the read.
+    /// Plans a read of `wanted` bytes of an object of `size` bytes, covering the extents of `span`: every missing run in `span` is fetched with the read.
     /// A run is claimed for `mine` where the index can fund it, and is fetched either way; a kept extent the read overlaps counts as read again.
     pub fn plan(&mut self, key: &ObjectKey, size: u64, wanted: Range<u64>, span: Range<u64>, mine: &watch::Receiver<()>, claimed: &mut Vec<u64>) -> Vec<Piece> {
         if !self.objects.contains_key(key) { self.note_size(key, size); }
-        let extent_blocks = self.geometry.extent_blocks();
+        let extent_bytes = self.geometry.extent_bytes;
         let mut pieces = Vec::new();
-        let mut block = span.start;
-        while block < span.end {
-            let kept = self.objects.get(key).and_then(|object| object.extents.range(..=block).next_back()).filter(|(_, extent)| extent.end > block).map(|(first, _)| *first);
+        let mut offset = span.start;
+        while offset < span.end {
+            let kept = self.objects.get(key).and_then(|object| object.extents.range(..=offset).next_back()).filter(|(_, extent)| extent.end > offset).map(|(first, _)| *first);
             if let Some(first) = kept {
                 let extent = self.objects.get_mut(key).and_then(|object| object.extents.get_mut(&first)).expect("found above");
                 let overlaps = first < wanted.end && extent.end > wanted.start;
@@ -209,7 +217,7 @@ impl Index {
                     pieces.push(match &extent.state {
                         State::Fetching(other) if other.same_channel(mine) => Piece::Fetch(first..extent.end),
                         State::Fetching(other) => Piece::Wait(other.clone()),
-                        State::Pending(fetch) => match fetch.subscribe() {
+                        State::Pending(fetch) => match fetch.subscribe(ReadPriority::Interactive) {
                             Some(subscription) => Piece::Pending(subscription),
                             None => {
                                 self.remove_extent(key, first);
@@ -220,17 +228,17 @@ impl Index {
                         State::Stored(stored) => { extent.hits = (extent.hits + 1).min(MAXIMUM_HITS); Piece::Disk { first, end: extent.end, stored: stored.clone() } }
                     });
                 }
-                block = extent.end;
+                offset = extent.end;
                 continue;
             }
-            let next_kept = self.objects.get(key).and_then(|object| object.extents.range(block..).next()).map(|(first, _)| *first).unwrap_or(u64::MAX);
-            let end = span.end.min(next_kept).min((block / extent_blocks + 1) * extent_blocks);
-            if self.objects.contains_key(key) && self.fund(Self::extent_cost(end - block)) {
-                self.objects.get_mut(key).expect("checked above").extents.insert(block, Extent { end, state: State::Fetching(mine.clone()), hits: 0 });
-                claimed.push(block);
+            let next_kept = self.objects.get(key).and_then(|object| object.extents.range(offset..).next()).map(|(first, _)| *first).unwrap_or(u64::MAX);
+            let end = span.end.min(next_kept).min((offset / extent_bytes + 1) * extent_bytes);
+            if self.objects.contains_key(key) && self.fund(self.extent_cost(end - offset)) {
+                self.objects.get_mut(key).expect("checked above").extents.insert(offset, Extent { end, state: State::Fetching(mine.clone()), hits: 0 });
+                claimed.push(offset);
             }
-            pieces.push(Piece::Fetch(block..end));
-            block = end;
+            pieces.push(Piece::Fetch(offset..end));
+            offset = end;
         }
         pieces
     }
@@ -251,7 +259,7 @@ impl Index {
             return None;
         };
         let size = self.objects[key].size;
-        let log = self.policy.admit(key, first, end * self.geometry.block_bytes >= size);
+        let log = self.policy.admit(key, first, end >= size);
         Some(self.buffer(key, first, bytes, log))
     }
 
@@ -278,7 +286,7 @@ impl Index {
         let Some(extent) = object.extents.remove(&first) else { return };
         let empty = object.extents.is_empty();
         if let State::Buffered(buffered) = &extent.state { self.unbuffer(buffered); }
-        self.refund(Self::extent_cost(extent.end - first));
+        self.refund(self.extent_cost(extent.end - first));
         if empty { self.remove_object(key); }
     }
 
@@ -292,7 +300,7 @@ impl Index {
         let mut cost = Self::object_cost(key);
         for (first, extent) in &object.extents {
             if let State::Buffered(buffered) = &extent.state { self.unbuffer(buffered); }
-            cost += Self::extent_cost(extent.end - first);
+            cost += self.extent_cost(extent.end - first);
         }
         self.refund(cost);
         true
@@ -413,5 +421,5 @@ impl Index {
 }
 
 impl Hot {
-    pub fn blocks(&self) -> Range<u64> { self.first..self.end }
+    pub fn range(&self) -> Range<u64> { self.first..self.end }
 }

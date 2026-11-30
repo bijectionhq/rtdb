@@ -52,6 +52,7 @@ async fn versioned_scan_ranges_select_the_published_object() {
 #[ignore = "requires a disposable versioned S3-compatible loopback bucket and cache directory"]
 async fn cached_mixed_scan_reads_the_published_s3_version_across_restart() {
     use rtdb_storage::{
+        FrameRange, ReadPriority,
         cache::BufferPool,
         disk_cache::DiskCache,
         remote::RemoteStore,
@@ -86,24 +87,30 @@ async fn cached_mixed_scan_reads_the_published_s3_version_across_restart() {
     assert!(matches!(incorrect_length, Err(rtdb_storage::Error::Remote { .. })));
     let directory = std::env::var_os("RTDB_SCAN_TEST_CACHE").unwrap();
     let memory = MemoryBudget::new(32 << 20);
+    let ranges = [11..(64 << 10), (64 << 10)..(128 << 10), (192 << 10)..(256 << 10)];
+    let frame = |range: std::ops::Range<u64>| FrameRange {
+        digest: rtdb_format::page_directory::frame_digest([&original[range.start as usize..range.end as usize]]),
+        range,
+    };
     for requests in [2, 0] {
         let cache = DiskCache::open(&directory, 8 << 20, Arc::clone(&memory)).unwrap();
         let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
         let pool = BufferPool::new(store, 4 << 20);
-        let point = pool.scan_versioned_range(&key, &version, size as u64, 10..20, &memory);
+        let point = pool.scan_frame(
+            &key, size as u64, Some(&version), frame(ranges[0].clone()), ReadPriority::Interactive, &memory,
+        );
         let scan = async {
-            let ranges = [0..(64 << 10), (192 << 10)..(256 << 10)];
-            let mut pages = pool.scan_ranges(&key, size as u64, Some(&version), ranges.clone(), &memory).unwrap();
-            for range in ranges {
+            let mut pages = pool.scan_frames(&key, size as u64, Some(&version), ranges.clone().map(frame), &memory).unwrap();
+            for range in ranges.clone() {
                 let page = poll_fn(|context| pages.as_mut().poll_next(context)).await.unwrap().unwrap();
                 assert_eq!(page.as_slice(), &original[range.start as usize..range.end as usize]);
             }
             assert!(poll_fn(|context| pages.as_mut().poll_next(context)).await.is_none());
         };
-        let (point, ()) = tokio::join!(point, scan);
-        assert_eq!(point.unwrap().as_slice(), &original[10..20]);
+        let ((), point) = tokio::join!(scan, point);
+        assert_eq!(point.unwrap().as_slice(), &original[11..(64 << 10)]);
         assert_eq!(cache.traffic().misses, requests);
-        assert_eq!(cache.traffic().network_read_bytes, requests * (64 << 10));
+        assert_eq!(cache.traffic().network_read_bytes, if requests != 0 { (192 << 10) - 11 } else { 0 });
         cache.close_and_wait().await;
     }
 }

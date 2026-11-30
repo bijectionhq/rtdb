@@ -3,7 +3,8 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures::StreamExt;
 use rtdb_columnar::MemoryBudget;
-use rtdb_storage::{Error, MemoryStore, ObjectKey, ObjectStore, ReadReservation, Result, StoredObject, cache::{BufferPool, CacheBudget}, disk_cache::{DiskCache, Geometry}};
+use rtdb_storage::{Error, FrameRange, MemoryStore, ObjectKey, ObjectStore, ReadReservation, Result, StoredObject, cache::{BufferPool, CacheBudget}, disk_cache::{DiskCache, Geometry}};
+use rtdb_storage::object_store::{ScanFetch, ScanSink};
 use tokio::sync::Semaphore;
 
 /// A provider that counts what it is asked: sizes, tails answered with one request, and every byte range.
@@ -19,6 +20,7 @@ struct ObservedStore {
     hold_first: bool,
     hold_all: bool,
     hold_range: Option<Range<u64>>,
+    hold_second_chunk: bool,
     entered: Semaphore,
     release: Semaphore,
     version: std::sync::Mutex<Option<rtdb_types::PhysicalObjectVersion>>,
@@ -26,7 +28,7 @@ struct ObservedStore {
 impl ObservedStore {
     fn new(hold_first: bool) -> Self {
         Self { inner: MemoryStore::default(), heads: AtomicUsize::new(0), fresh_heads: AtomicUsize::new(0), tails: AtomicUsize::new(0), reads: AtomicUsize::new(0),
-            ranges: Default::default(), ranged: true, fail: AtomicBool::new(false), hold_first, hold_all: false, hold_range: None,
+            ranges: Default::default(), ranged: true, fail: AtomicBool::new(false), hold_first, hold_all: false, hold_range: None, hold_second_chunk: false,
             entered: Semaphore::new(0), release: Semaphore::new(0),
             version: Default::default() }
     }
@@ -68,6 +70,25 @@ impl ObjectStore for ObservedStore {
         let value = self.get_range(key, range).await?;
         let version = self.version.lock().unwrap().clone();
         Ok(rtdb_storage::ObjectObservation { value, version })
+    }
+    async fn get_reserved_scan_chunks(&self, fetch: ScanFetch, mut publish: ScanSink) -> Result<()> {
+        fetch.validate()?;
+        let observed = self.observe_range(&fetch.key, fetch.range.clone()).await?;
+        if fetch.version.is_some() && observed.version != fetch.version {
+            return Err(Error::Remote { key: fetch.key.to_string(), message: "Wrong object version".into() });
+        }
+        let mut start = fetch.range.start;
+        for (index, end) in fetch.ends.into_iter().enumerate() {
+            if self.hold_second_chunk && index == 1 {
+                self.entered.add_permits(1);
+                self.release.acquire().await.unwrap().forget();
+                if self.fail.swap(false, Ordering::SeqCst) { return Err(Error::Task("injected body failure".into())); }
+            }
+            let range = (start - fetch.range.start) as usize..(end - fetch.range.start) as usize;
+            publish(start..end, fetch.reservation.retain_part(observed.value.slice(range))?)?;
+            start = end;
+        }
+        Ok(())
     }
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> { self.inner.put(key, bytes).await }
     async fn put_file(&self, key: &ObjectKey, path: &Path) -> Result<()> {
@@ -400,6 +421,94 @@ async fn a_point_read_can_join_a_fast_fetch_while_the_same_scan_has_a_stalled_fe
     assert_eq!(remote.requests(), 3);
     remote.release.add_permits(1);
     assert_eq!(wide.await.unwrap().as_slice(), &bytes[..1024]);
+}
+
+fn published_frame(bytes: &[u8], range: Range<u64>) -> FrameRange {
+    FrameRange {
+        digest: rtdb_format::page_directory::frame_digest([&bytes[range.start as usize..range.end as usize]]),
+        range,
+    }
+}
+
+#[tokio::test]
+async fn a_frame_is_available_while_its_range_response_is_stalled() {
+    let directory = tempfile::tempdir().unwrap();
+    let memory = MemoryBudget::new(8 << 20);
+    let cache = open(directory.path(), 8 << 20, &memory);
+    let (bytes, key) = fixture();
+    let remote = Arc::new(ObservedStore { hold_second_chunk: true, ..ObservedStore::new(false) });
+    remote.put(&key, Bytes::copy_from_slice(&bytes)).await.unwrap();
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    let pool = BufferPool::with_metadata_budget(store, CacheBudget::new(1 << 20), Arc::clone(&memory));
+    let mut frames = pool.scan_frames(&key, 4000, None, [11..70, 70..148].map(|range| published_frame(&bytes, range)), &memory).unwrap();
+
+    let first = tokio::time::timeout(std::time::Duration::from_secs(2), frames.next()).await.unwrap().unwrap().unwrap();
+    assert_eq!(first.as_slice(), &bytes[11..70]);
+    remote.entered.acquire().await.unwrap().forget();
+    let point = pool.scan_frame(&key, 4000, None, published_frame(&bytes, 19..25), rtdb_storage::ReadPriority::Interactive, &memory).await.unwrap();
+    assert_eq!(point.as_slice(), &bytes[19..25]);
+    let mut second = Box::pin(frames.next());
+    assert_pending(second.as_mut()).await;
+    remote.fail.store(true, Ordering::SeqCst);
+    remote.release.add_permits(1);
+    assert!(matches!(second.await.unwrap(), Err(Error::Task(message)) if message == "injected body failure"));
+    assert_eq!(remote.requested(), [11..148]);
+    drop(frames);
+    cache.close_and_wait().await;
+    drop(pool);
+    drop(cache);
+
+    let cache = open(directory.path(), 8 << 20, &memory);
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    let pool = BufferPool::with_metadata_budget(store, CacheBudget::new(1 << 20), Arc::clone(&memory));
+    let frame = published_frame(&bytes, 11..70);
+    let result = pool.scan_frame(&key, 4000, None, frame, rtdb_storage::ReadPriority::Interactive, &memory).await.unwrap();
+    assert_eq!(result.as_slice(), &bytes[11..70]);
+    assert_eq!(remote.requests(), 1);
+}
+
+#[tokio::test]
+async fn a_frame_with_the_wrong_digest_cannot_populate_the_cache() {
+    let directory = tempfile::tempdir().unwrap();
+    let memory = MemoryBudget::new(8 << 20);
+    let cache = open(directory.path(), 8 << 20, &memory);
+    let (bytes, key) = fixture();
+    let remote = observed(&[(&key, &bytes)]).await;
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    let pool = BufferPool::with_metadata_budget(store, CacheBudget::new(1 << 20), Arc::clone(&memory));
+    let mut invalid = published_frame(&bytes, 19..303);
+    invalid.digest[0] ^= 1;
+    let priority = rtdb_storage::ReadPriority::Interactive;
+    assert!(matches!(pool.scan_frame(&key, 4000, None, invalid, priority, &memory).await, Err(Error::Remote { .. })));
+    assert_eq!(pool.scan_frame(&key, 4000, None, published_frame(&bytes, 19..303), priority, &memory)
+        .await.unwrap().as_slice(), &bytes[19..303]);
+    assert_eq!(remote.requested(), [19..303, 19..303]);
+}
+
+#[tokio::test]
+async fn exact_frames_share_one_range_and_survive_restart() {
+    let directory = tempfile::tempdir().unwrap();
+    let memory = MemoryBudget::new(8 << 20);
+    let (bytes, key) = fixture();
+    let remote = observed(&[(&key, &bytes)]).await;
+    let ranges = [11..277, 277..530, 1031..1110];
+    for requests in [2, 0] {
+        let cache = open(directory.path(), 8 << 20, &memory);
+        let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+        let pool = BufferPool::with_metadata_budget(store, CacheBudget::new(1 << 20), Arc::clone(&memory));
+        let mut frames = pool.scan_frames(&key, 4000, None, ranges.clone().map(|range| published_frame(&bytes, range)), &memory).unwrap();
+        for range in ranges.clone() {
+            assert_eq!(frames.next().await.unwrap().unwrap().as_slice(), &bytes[range.start as usize..range.end as usize]);
+        }
+        assert!(frames.next().await.is_none());
+        let point = pool.scan_frame(&key, 4000, None, published_frame(&bytes, 16..32), rtdb_storage::ReadPriority::Interactive, &memory).await.unwrap();
+        assert_eq!(point.as_slice(), &bytes[16..32]);
+        assert_eq!(cache.traffic().misses, requests);
+        cache.close_and_wait().await;
+    }
+    let mut requested = remote.requested();
+    requested.sort_by_key(|range| range.start);
+    assert_eq!(requested, [11..530, 1031..1110]);
 }
 
 #[tokio::test]

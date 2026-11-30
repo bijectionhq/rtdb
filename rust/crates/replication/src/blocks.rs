@@ -6,7 +6,8 @@ use std::sync::Arc;
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_format::{block::proto as block_pb, catalog::{BlockCatalog, CheckpointContents, RelationOidOrder, TableBlock, legacy_table_ref}, database::proto::DatabaseConfig, envelope::ReplicaBody, ipc::{ArrowFileBuffer, ArrowFileEncoder, ArrowFileWriter, PreparedArrowPage, file_footer_size_from_bytes, read_file_footer_size}, keys::{block_index_from_key, block_key, TrieKey}, log::proto, metadata::MetadataBuilder};
+use rtdb_format::{block::proto as block_pb, catalog::{BlockCatalog, CheckpointContents, RelationOidOrder, TableBlock, legacy_table_ref}, database::proto::DatabaseConfig, envelope::ReplicaBody, ipc::{ArrowFileBuffer, ArrowFileEncoder, ArrowFileWriter, PreparedArrowPage}, keys::{block_index_from_key, block_key, TrieKey}, log::proto, metadata::MetadataBuilder};
+use rtdb_format::page_directory::PageDirectory;
 use rtdb_index::{BlockPages, BlockPreparation, CatalogTrie, PartitionState, PartitionValue, PreparedLiveTable, PreparedPages, TableCatalog, TrieCatalog};
 use rtdb_format::journal::{ObjectId, ObjectKind};
 use rtdb_storage::{IoRegion, ObjectKey, ObjectStore, cache::BufferPool};
@@ -807,9 +808,9 @@ impl BlockStore {
             let pages = live.block_pages(&self.memory)?;
             let mut write = |page: CheckpointPage<'_>| write_file_page(&mut writer, &temporary, &self.memory, page, false);
             write_node(live.trie().root(), &pages, None, &self.memory, &mut write, &mut metadata, &mut reservations, cancellation, &mut PrimaryProbe::default()).await?;
-            let file = writer.ok_or_else(|| invalid("Nonempty live table produced no pages"))?.finish()?;
+            let mut file = writer.ok_or_else(|| invalid("Nonempty live table produced no pages"))?.finish()?;
+            let directory = PageDirectory::capture(&mut file, &self.memory)?;
             let size = i64::try_from(file.metadata().map_err(io_error)?.len()).map_err(io_error)?;
-            let footer_size = read_file_footer_size(&file)?;
             let data = if let Some(staged) = staged {
                 drop(file);
                 drop(temporary);
@@ -823,9 +824,9 @@ impl BlockStore {
                 }
             };
             check_cancelled(cancellation)?;
-            let _metadata_serialization = self.memory.reserve(metadata.serialization_bound()?)?;
+            let _metadata_serialization = self.memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
             let (metadata_file, summary) = metadata.finish()?;
-            let bytes = metadata_file.write()?;
+            let bytes = metadata_file.with_page_directory(&directory)?.write()?;
             let metadata_file_size = bytes.len() as u64;
             let metadata_key = ObjectKey::new(entry.slug.metadata_key(&trie))?;
             let metadata = if let Some(batch) = batch {
@@ -840,7 +841,6 @@ impl BlockStore {
                 (None, None) => Vec::new(),
             };
             let mut notification = CatalogTrie::notification(trie, size, Some(summary))?;
-            notification.data_footer_size = Some(footer_size);
             notification.metadata_file_size = Some(metadata_file_size);
             notification.artefacts = artefacts;
             let data = if release_receipt_l0 && data.is_none() { self.store.retirement_publication(&data_key).await? } else { data };
@@ -1227,13 +1227,13 @@ async fn stage_live_primary_at(
     let pages = live.block_pages(memory)?;
     let mut write = |page: CheckpointPage<'_>| write_file_page(&mut writer, temporary, memory, page, buffered);
     write_node(live.trie().root(), &pages, None, memory, &mut write, &mut metadata, &mut retained, cancellation, &mut PrimaryProbe::default()).await?;
-    let file = writer.ok_or_else(|| invalid("Nonempty primary produced no pages"))?.finish()?;
+    let mut file = writer.ok_or_else(|| invalid("Nonempty primary produced no pages"))?.finish()?;
+    let directory = PageDirectory::capture(&mut file, memory)?;
     let size = i64::try_from(file.metadata().map_err(io_error)?.len()).map_err(io_error)?;
-    let charge = memory.reserve(metadata.serialization_bound()?)?;
+    let charge = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
     let (metadata, summary) = metadata.finish()?;
     let mut trie = CatalogTrie::notification(TrieKey::l0(live.block_index())?, size, Some(summary))?;
-    trie.data_footer_size = Some(read_file_footer_size(&file)?);
-    let bytes = metadata.write()?;
+    let bytes = metadata.with_page_directory(&directory)?.write()?;
     trie.metadata_file_size = Some(bytes.len() as u64);
     Ok((trie, file, Bytes::from_owner(PrimaryMetadata { bytes, _charge: charge })))
 }
@@ -1264,19 +1264,23 @@ async fn stage_segment_primary(live: &rtdb_index::LiveTable, prepared: Option<&P
     }.await;
     let (data, ()) = data.finish(encoded)?;
     let metadata_started = probe.mark();
-    let mut charge = memory.reserve(metadata.serialization_bound()?)?;
+    let directory = PageDirectory::capture(&mut std::io::Cursor::new(data.as_ref()), memory)?;
+    let mut charge = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
     let (metadata, summary) = metadata.finish()?;
-    let bytes = metadata.write()?;
-    drop(metadata);
+    let bytes = metadata.with_page_directory(&directory)?.write()?;
     probe.wrote_metadata(metadata_started);
     let charge_mut = Arc::get_mut(&mut charge).expect("Segment writer owns its metadata bytes");
     if bytes.capacity() > charge_mut.bytes() { charge_mut.grow_to(bytes.capacity())?; }
     else { charge_mut.shrink_to(bytes.capacity())?; }
     let size = i64::try_from(data.len()).map_err(io_error)?;
     let mut notice = CatalogTrie::notification(TrieKey::l0(live.block_index())?, size, Some(summary))?;
-    notice.data_footer_size = Some(file_footer_size_from_bytes(&data)?);
     notice.metadata_file_size = Some(bytes.len() as u64);
     Ok((notice, data, Bytes::from_owner(PrimaryMetadata { bytes, _charge: charge })))
+}
+
+fn metadata_serialization_bound(metadata: &MetadataBuilder, directory: &PageDirectory) -> Result<usize> {
+    metadata.serialization_bound()?.checked_add(directory.serialization_bound()?)
+        .ok_or_else(|| invalid("Primary metadata allocation exceeds addressable memory"))
 }
 
 struct PrimaryMetadata {
@@ -1375,7 +1379,6 @@ pub(crate) fn l0_tries(index: BlockIndex, tables: &BTreeMap<rtdb_types::TableRef
                 temporal_metadata: summary.temporal_metadata.clone(), row_count: summary.row_count, iid_bloom: None,
             });
             let mut trie = CatalogTrie::notification(key.clone(), detail.data_file_size.unwrap_or_default(), summary)?;
-            trie.data_footer_size = detail.data_footer_size.filter(|size| *size > 0);
             trie.metadata_file_size = detail.metadata_file_size.filter(|size| *size > 0);
             trie.published_files = detail.published_files.clone();
             trie.artefacts = detail.artefacts.clone();

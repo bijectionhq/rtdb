@@ -80,12 +80,60 @@ pub struct ReadReservation {
     scratch: Option<(usize, Arc<rtdb_types::MemoryReservation>)>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadPriority {
+    Interactive,
+    Scan,
+}
+
+#[derive(Clone, Debug)]
+pub struct FrameRange {
+    pub range: Range<u64>,
+    pub digest: [u8; 32],
+}
+
+pub struct ScanRange {
+    pub range: Range<u64>,
+    pub reservation: ReadReservation,
+    pub digest: Option<[u8; 32]>,
+}
+
 pub struct ScanRead {
+    pub priority: ReadPriority,
     pub key: ObjectKey,
     pub length: u64,
     pub version: Option<rtdb_types::PhysicalObjectVersion>,
-    pub ranges: Vec<(Range<u64>, ReadReservation)>,
+    pub ranges: Vec<ScanRange>,
     pub query_memory: Option<Arc<rtdb_columnar::MemoryBudget>>,
+}
+
+pub type ScanSink = Box<dyn FnMut(Range<u64>, RetainedBytes) -> Result<()> + Send>;
+
+pub struct ScanFetch {
+    pub key: ObjectKey,
+    pub length: u64,
+    pub version: Option<rtdb_types::PhysicalObjectVersion>,
+    pub range: Range<u64>,
+    pub ends: Vec<u64>,
+    pub reservation: ReadReservation,
+}
+
+impl ScanFetch {
+    pub fn validate(&self) -> Result<()> {
+        self.reservation.check_range(&self.range)?;
+        if self.range.end > self.length {
+            return Err(Error::InvalidRange { key: self.key.to_string(), start: self.range.start, end: self.range.end, length: self.length });
+        }
+        let mut start = self.range.start;
+        for end in &self.ends {
+            if *end <= start || *end > self.range.end {
+                return Err(Error::Task("Scan fetch has an invalid frame boundary".into()));
+            }
+            start = *end;
+        }
+        if start != self.range.end { return Err(Error::Task("Scan fetch does not cover its range".into())); }
+        Ok(())
+    }
 }
 
 impl ReadReservation {
@@ -134,6 +182,11 @@ impl ReadReservation {
             None => Arc::clone(&self.retention),
         };
         crate::IoRegion::retaining(owner, work).await
+    }
+
+    pub fn retain_part(&self, bytes: Bytes) -> Result<RetainedBytes> {
+        if bytes.len() > self.length { return Err(Error::Task("Reservation cannot retain this scan part".into())); }
+        Ok(RetainedBytes { bytes, _retention: Arc::clone(&self.retention) })
     }
 
     /// Transfers the charge to the completed allocation; mismatched byte counts are rejected.
@@ -443,10 +496,28 @@ pub trait ObjectStore: Send + Sync {
         }
         reservation.finish(observed.value)
     }
+    async fn get_reserved_scan_chunks(&self, fetch: ScanFetch, mut publish: ScanSink) -> Result<()> {
+        fetch.validate()?;
+        let ScanFetch { key, length, version, range, ends, reservation } = fetch;
+        let bytes = match version {
+            Some(version) => self.get_reserved_versioned_scan_range(&key, &version, length, range.clone(), reservation).await?,
+            None => self.get_reserved_scan_range_with_length(&key, length, range.clone(), reservation).await?,
+        };
+        if bytes.len() as u64 != range.end - range.start {
+            return Err(Error::Task("Scan fetch returned a different byte count".into()));
+        }
+        let mut start = range.start;
+        for end in ends {
+            publish(start..end, bytes.slice((start - range.start) as usize..(end - range.start) as usize))?;
+            start = end;
+        }
+        Ok(())
+    }
+
     fn get_reserved_scan_ranges(self: Arc<Self>, read: ScanRead) -> futures::stream::BoxStream<'static, Result<RetainedBytes>>
     where Self: 'static {
         use futures::StreamExt;
-        futures::stream::iter(read.ranges).then(move |(range, reservation)| {
+        futures::stream::iter(read.ranges).then(move |ScanRange { range, reservation, .. }| {
             let key = read.key.clone();
             let version = read.version.clone();
             let store = Arc::clone(&self);

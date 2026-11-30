@@ -28,7 +28,6 @@ value TrieDetails {
     table: TableRef
     trie_key: TrieKey
     data_file_size: Long
-    data_footer_size: Integer?
     metadata_file_size: Long?
     trie_metadata: TrieMetadata
     trie_state: TrieState
@@ -136,6 +135,7 @@ value TrieKey {
 -- A checkpoint in a different naming epoch installs its persisted trie catalog before replay continues.
 -- A removal matches the entire trie key, including the naming epoch, in addition to the garbage state.
 -- Native compaction records an exact provider version for each file whose publication supplied one.
+-- Native primary metadata carries the page directory and frame digests of the same immutable data object.
 -- In an enrolled terminal allocation it records the allocation, physical key and entity tag returned by the acknowledged publication or its confirmed retry.
 -- The catalog preserves those versions after the trie becomes garbage and across checkpoint and replica serialization.
     -- Compaction outputs carry the catalog's naming epoch, persisted in each block; a compactor reset starts a new epoch, so no name is published twice.

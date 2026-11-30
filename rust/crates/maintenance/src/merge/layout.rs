@@ -1,3 +1,4 @@
+use rtdb_format::page_directory::PageDirectory;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
@@ -288,14 +289,17 @@ fn normalize_to_files(schema: &OutputSchema, config: &MergeConfig, memory: &Arc<
     let mut output = FinalWriter { data: ArrowFileWriter::new_bounded_reserved(create_file(data_path)?, &arrow_schema, disk_remaining(directory, config.temporary_byte_limit)?, memory)?, metadata: MetadataBuilder::new(schema.recency, true), schema, arrow_schema, memory, metadata_charges: Vec::new(), cancellation, directory, disk_limit: config.temporary_byte_limit };
     pages(&mut output)?;
     limit_writer(&mut output.data, directory, config.temporary_byte_limit)?;
-    let data = output.data.finish()?;
-    let size = data.metadata().map_err(crate::invalid)?.len();
-    let _metadata_serialization = memory.reserve(output.metadata.serialization_bound()?)?;
+    let mut data = output.data.finish()?;
+    let directory_pages = PageDirectory::capture(&mut data, memory)?;
+    let size = directory_pages.file_size();
+    let serialization = output.metadata.serialization_bound()?.checked_add(directory_pages.serialization_bound()?)
+        .ok_or_else(|| crate::invalid("Compaction metadata allocation exceeds addressable memory"))?;
+    let _metadata_serialization = memory.reserve(serialization)?;
     let (metadata, details) = output.metadata.finish()?;
     let remaining = disk_remaining(directory, config.temporary_byte_limit)?;
     let (file, temporary) = tempfile::NamedTempFile::new_in(directory).map_err(crate::invalid)?.into_parts();
     let mut sink = MetadataSink { file: BufWriter::with_capacity(8 * 1024, file), remaining, exhausted: false };
-    if let Err(error) = metadata.write_to(&mut sink) {
+    if let Err(error) = metadata.with_page_directory(&directory_pages)?.write_to(&mut sink) {
         return Err(if sink.exhausted { crate::invalid("Compaction temporary disk budget exceeded") } else { error });
     }
     drop(sink);
