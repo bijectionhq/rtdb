@@ -135,10 +135,12 @@ class Relation(
             return ch.toByteArray()
         }
 
-    fun load(recordBatch: ArrowRecordBatch) {
+    fun load(recordBatch: ArrowRecordBatch) = load(recordBatch, null)
+
+    private fun load(recordBatch: ArrowRecordBatch, sourceSchema: Schema?) {
         val nodes = recordBatch.nodes.toMutableList()
         val buffers = recordBatch.buffers.toMutableList()
-        vecs.values.forEach { it.loadPage(nodes, buffers) }
+        vecs.values.forEachIndexed { idx, vec -> vec.loadPage(nodes, buffers, sourceSchema?.fields?.get(idx)) }
         require(nodes.isEmpty()) { "Unconsumed nodes: $nodes" }
         require(buffers.isEmpty()) { "Unconsumed buffers: $buffers" }
 
@@ -177,7 +179,7 @@ class Relation(
             }
 
             MessageSerializer.deserializeRecordBatch(msg.message, msg.bodyBuffer ?: al.empty)
-                .use { rel.load(it) }
+                .use { rel.load(it, schema) }
 
             return true
         }
@@ -195,7 +197,7 @@ class Relation(
         fun loadPage(idx: Int, al: BufferAllocator) = Relation(al, schema).closeOnCatch { loadPage(idx, it); it }
 
         fun loadPage(idx: Int, rel: Relation) {
-            arrowFileLoader.openPage(idx).use { rel.load(it) }
+            arrowFileLoader.openPage(idx).use { rel.load(it, schema) }
             lastPageIndex = idx
         }
 
@@ -261,7 +263,7 @@ class Relation(
         fun fromRecordBatch(allocator: BufferAllocator, schema: Schema, recordBatch: ArrowRecordBatch): Relation =
             Relation(allocator, schema).closeOnCatch { rel ->
                 // this load retains the buffers
-                rel.load(recordBatch)
+                rel.load(recordBatch, schema)
                 rel
             }
 

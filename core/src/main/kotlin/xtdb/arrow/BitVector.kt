@@ -4,6 +4,7 @@ import org.apache.arrow.memory.ArrowBuf
 import org.apache.arrow.memory.BufferAllocator
 import org.apache.arrow.vector.ValueVector
 import org.apache.arrow.vector.ipc.message.ArrowFieldNode
+import org.apache.arrow.vector.types.pojo.Field
 import org.apache.arrow.vector.types.pojo.ArrowType
 import xtdb.InternalApi
 import xtdb.api.query.IKeyFn
@@ -113,7 +114,7 @@ class BitVector private constructor(
         dataBuffer.writePage(out, startIdx, len)
     }
 
-    override fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>) {
+    override fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>, sourceField: Field?) {
         val node = nodes.removeFirstOrNull() ?: error("missing node")
         valueCount = node.length
 

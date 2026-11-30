@@ -63,8 +63,8 @@ sealed class ExtensionVector : MonoVector() {
     @InternalApi
     override fun write(out: PageOutput, startIdx: Int, len: Int) = inner.write(out, startIdx, len)
 
-    override fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>) =
-        inner.loadPage(nodes, buffers)
+    override fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>, sourceField: Field?) =
+        inner.loadPage(nodes, buffers, sourceField)
 
     override fun loadFromArrow(vec: ValueVector) {
         require(vec is XtExtensionVector<*>)

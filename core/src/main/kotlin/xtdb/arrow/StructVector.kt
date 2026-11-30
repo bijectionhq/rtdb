@@ -299,13 +299,13 @@ class StructVector private constructor(
         childWriters.sequencedValues().forEach { it.write(out, startIdx, len) }
     }
 
-    override fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>) {
+    override fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>, sourceField: Field?) {
         val node = nodes.removeFirstOrNull() ?: error("missing node")
         valueCount = node.length
 
         val validityBuf = buffers.removeFirstOrNull() ?: error("missing validity buffer")
         validityBuffer?.loadBuffer(validityBuf, valueCount)
-        childWriters.sequencedValues().forEach { it.loadPage(nodes, buffers) }
+        childWriters.sequencedValues().forEachIndexed { idx, child -> child.loadPage(nodes, buffers, sourceField?.children?.get(idx)) }
     }
 
     override fun loadFromArrow(vec: ValueVector) {

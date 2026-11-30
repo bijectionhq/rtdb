@@ -10,6 +10,9 @@ import org.apache.arrow.memory.RootAllocator
 import org.apache.arrow.vector.BigIntVector
 import org.apache.arrow.vector.VarCharVector
 import org.apache.arrow.vector.VectorSchemaRoot
+import org.apache.arrow.vector.VectorUnloader
+import org.apache.arrow.vector.ipc.ArrowFileWriter
+import org.apache.arrow.vector.ipc.ArrowStreamWriter
 import org.apache.arrow.vector.types.UnionMode
 import org.apache.arrow.vector.types.pojo.ArrowType
 import org.apache.arrow.vector.types.pojo.Field
@@ -23,6 +26,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import xtdb.arrow.metadata.MetadataFlavour
 import xtdb.util.Hasher
+import java.io.ByteArrayOutputStream
+import java.nio.channels.Channels
 import org.apache.arrow.vector.complex.DenseUnionVector as ArrowDenseUnionVector
 import org.apache.arrow.vector.complex.StructVector as ArrowStructVector
 
@@ -113,6 +118,60 @@ class DenseUnionVectorTest {
             }
 
             assertEquals(tags, tags.indices.map(union::getTypeId))
+        }
+    }
+
+    @Test
+    fun `Arrow loaders resolve explicit tags in nested dense unions`() {
+        val unionField = Field(
+            "value", FieldType.notNullable(ArrowType.Union(UnionMode.Dense, intArrayOf(42, 3))),
+            listOf(Field.notNullable("i64", I64_TYPE), Field.notNullable("utf8", UTF8_TYPE))
+        )
+        val schema = Schema(listOf(Field("record", FieldType.nullable(STRUCT_TYPE), listOf(unionField))))
+        VectorSchemaRoot.create(schema, allocator).use { root ->
+            root.allocateNew()
+            val struct = root.getVector("record") as ArrowStructVector
+            val union = struct.getChild("value") as ArrowDenseUnionVector
+            (union.getChild("i64") as BigIntVector).setSafe(0, 11L)
+            (union.getChild("utf8") as VarCharVector).setSafe(0, "text".toByteArray())
+            struct.setIndexDefined(0)
+            struct.setIndexDefined(1)
+            union.setTypeId(0, 42)
+            union.setTypeId(1, 3)
+            union.setOffset(0, 0)
+            union.setOffset(1, 0)
+            root.rowCount = 2
+            val expected = listOf(mapOf("value" to 11L), mapOf("value" to "text"))
+
+            VectorUnloader(root).recordBatch.use { batch ->
+                Relation.fromRecordBatch(allocator, schema, batch).use { rel ->
+                    assertEquals(expected, rel["record"].asList)
+                }
+            }
+
+            val stream = ByteArrayOutputStream()
+            ArrowStreamWriter(root, null, stream).use { writer ->
+                writer.start()
+                writer.writeBatch()
+                writer.end()
+            }
+            Relation.openFromArrowStream(allocator, stream.toByteArray()).use { rel ->
+                assertEquals(expected, rel["record"].asList)
+                rel.openArrowRecordBatch().use(rel::load)
+                assertEquals(expected, rel["record"].asList)
+            }
+
+            val file = ByteArrayOutputStream()
+            ArrowFileWriter(root, null, Channels.newChannel(file)).use { writer ->
+                writer.start()
+                writer.writeBatch()
+                writer.end()
+            }
+            Relation.loader(allocator, file.toByteArray()).use { loader ->
+                loader.loadPage(0, allocator).use { rel ->
+                    assertEquals(expected, rel["record"].asList)
+                }
+            }
         }
     }
 

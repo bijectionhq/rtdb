@@ -598,12 +598,15 @@ class DenseUnionVector private constructor(
         }
     }
 
-    override fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>) {
+    override fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>, sourceField: Field?) {
         val node = nodes.removeFirstOrNull() ?: throw IllegalStateException("missing node")
 
-        typeBuffer.loadBuffer(buffers.removeFirstOrNull() ?: throw IllegalStateException("missing type buffer"))
+        val types = buffers.removeFirstOrNull() ?: throw IllegalStateException("missing type buffer")
+        val sourceIds = (sourceField?.type as? ArrowType.Union)?.typeIds
+        if (sourceIds == null || sourceIds.isEmpty()) typeBuffer.loadBuffer(types, node.length.toLong())
+        else loadTypeIds(types, node.length, sourceIds) { it }
         offsetBuffer.loadBuffer(buffers.removeFirstOrNull() ?: throw IllegalStateException("missing offset buffer"))
-        legVectors.forEach { it.loadPage(nodes, buffers) }
+        legVectors.forEachIndexed { idx, leg -> leg.loadPage(nodes, buffers, sourceField?.children?.get(idx)) }
 
         valueCount = node.length
     }
@@ -622,26 +625,35 @@ class DenseUnionVector private constructor(
 
     private fun loadArrowTypeIds(vec: ArrowDenseUnionVector) {
         val field = vec.field
-        val sourceIds = (field.type as ArrowType.Union).typeIds
-        val rowCount = vec.valueCount
+        val sourceIds = (field.type as ArrowType.Union).typeIds?.takeUnless { it.isEmpty() }
+            ?: IntArray(field.children.size) { it }
+        loadTypeIds(vec.typeBuffer, vec.valueCount, sourceIds) { idx ->
+            legVectors.indexOfFirst { it.name == field.children[idx].name }
+        }
+    }
+
+    private inline fun loadTypeIds(buf: ArrowBuf, rowCount: Int, sourceIds: IntArray, ordinalAt: (Int) -> Int) {
         val alreadyOrdinal = sourceIds.size == legVectors.size && legVectors.indices.all { idx ->
-            sourceIds[idx] == idx && field.children[idx].name == legVectors[idx].name
+            sourceIds[idx] == idx && ordinalAt(idx) == idx
         }
         if (alreadyOrdinal) {
-            typeBuffer.loadBuffer(vec.typeBuffer, rowCount.toLong())
+            typeBuffer.loadBuffer(buf, rowCount.toLong())
             return
         }
 
         val ordinals = ByteArray(Byte.MAX_VALUE + 1) { -1 }
-        for ((idx, child) in field.children.withIndex())
-            ordinals[sourceIds[idx]] = legVectors.indexOfFirst { it.name == child.name }.toByte()
+        for ((idx, id) in sourceIds.withIndex()) {
+            if (id !in ordinals.indices || ordinals[id] >= 0)
+                throw Incorrect("Invalid dense union type ID $id in '$name'", "xtdb/invalid-arrow-union-type-id")
+            ordinals[id] = ordinalAt(idx).toByte()
+        }
 
         allocator.buffer(rowCount.toLong()).use { remapped ->
             repeat(rowCount) { row ->
-                val id = vec.getTypeId(row)
+                val id = buf.getByte(row.toLong())
                 val ordinal = if (id < 0) id else ordinals[id.toInt()]
                 if (id >= 0 && ordinal < 0)
-                    throw Incorrect("Unexpected dense union type ID $id in '${vec.name}'", "xtdb/invalid-arrow-union-type-id")
+                    throw Incorrect("Unexpected dense union type ID $id in '$name'", "xtdb/invalid-arrow-union-type-id")
 
                 remapped.writeByte(ordinal.toInt())
             }

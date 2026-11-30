@@ -4,6 +4,7 @@ import org.apache.arrow.memory.ArrowBuf
 import org.apache.arrow.memory.BufferAllocator
 import org.apache.arrow.vector.ValueVector
 import org.apache.arrow.vector.ipc.message.ArrowFieldNode
+import org.apache.arrow.vector.types.pojo.Field
 import org.apache.arrow.vector.types.pojo.ArrowType
 import xtdb.InternalApi
 import xtdb.api.query.IKeyFn
@@ -91,7 +92,7 @@ class NullVector(
     @InternalApi
     override fun write(out: PageOutput, startIdx: Int, len: Int) = out.writeNode(len, len)
 
-    override fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>) {
+    override fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>, sourceField: Field?) {
         val node = nodes.removeFirst()
         valueCount = node.length
     }

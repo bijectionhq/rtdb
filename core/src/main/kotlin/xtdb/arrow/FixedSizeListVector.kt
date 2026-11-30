@@ -172,13 +172,13 @@ class FixedSizeListVector private constructor(
         elVector.write(out, startIdx * listSize, len * listSize)
     }
 
-    override fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>) {
+    override fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>, sourceField: Field?) {
         val node = nodes.removeFirst()
         valueCount = node.length
 
         val validityBuf = buffers.removeFirst()
         validityBuffer?.loadBuffer(validityBuf, valueCount)
-        elVector.loadPage(nodes, buffers)
+        elVector.loadPage(nodes, buffers, sourceField?.children?.single())
     }
 
     override fun loadFromArrow(vec: ValueVector) {

@@ -332,13 +332,13 @@ class RunEndEncodedVector private constructor(
         valuesVector.write(out, firstRun, selectedRuns)
     }
 
-    override fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>) {
+    override fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>, sourceField: Field?) {
         val node = nodes.removeFirstOrNull() ?: error("missing node")
         valueCount = node.length
         runIdxHint = 0
 
-        runEndsVector.loadPage(nodes, buffers)
-        valuesVector.loadPage(nodes, buffers)
+        runEndsVector.loadPage(nodes, buffers, sourceField?.children?.get(0))
+        valuesVector.loadPage(nodes, buffers, sourceField?.children?.get(1))
 
         checkRuns()
     }

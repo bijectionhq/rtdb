@@ -158,8 +158,8 @@ class MapVector(private val listVector: ListVector, private val keysSorted: Bool
     @InternalApi
     override fun write(out: PageOutput, startIdx: Int, len: Int) = listVector.write(out, startIdx, len)
 
-    override fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>) =
-        listVector.loadPage(nodes, buffers)
+    override fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>, sourceField: Field?) =
+        listVector.loadPage(nodes, buffers, sourceField)
 
     override fun loadFromArrow(vec: ValueVector) = listVector.loadFromArrow(vec)
 

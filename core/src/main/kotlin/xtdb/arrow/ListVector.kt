@@ -215,7 +215,7 @@ class ListVector private constructor(
         }
     }
 
-    override fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>) {
+    override fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>, sourceField: Field?) {
         val node = nodes.removeFirstOrNull() ?: error("missing node")
         valueCount = node.length
 
@@ -223,7 +223,7 @@ class ListVector private constructor(
         validityBuffer?.loadBuffer(validityBuf, valueCount)
         lastOffset = offsetBuffer.loadOffsets(buffers.removeFirstOrNull() ?: error("missing offset buffer"), valueCount)
 
-        elVector.loadPage(nodes, buffers)
+        elVector.loadPage(nodes, buffers, sourceField?.children?.single())
     }
 
     override fun loadFromArrow(vec: ValueVector) {

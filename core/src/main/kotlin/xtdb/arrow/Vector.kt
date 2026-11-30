@@ -114,7 +114,7 @@ sealed class Vector : VectorReader, VectorWriter {
     @InternalApi
     abstract override fun write(out: PageOutput, startIdx: Int, len: Int)
 
-    internal abstract fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>)
+    internal abstract fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>, sourceField: Field? = null)
     internal abstract fun loadFromArrow(vec: ValueVector)
 
     internal abstract fun maybePromote(al: BufferAllocator, targetType: ArrowType, targetNullable: Boolean): Vector

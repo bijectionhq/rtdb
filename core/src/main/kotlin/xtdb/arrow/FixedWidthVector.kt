@@ -6,6 +6,7 @@ import org.apache.arrow.memory.util.ArrowBufPointer
 import org.apache.arrow.vector.BaseFixedWidthVector
 import org.apache.arrow.vector.ValueVector
 import org.apache.arrow.vector.ipc.message.ArrowFieldNode
+import org.apache.arrow.vector.types.pojo.Field
 import xtdb.InternalApi
 import xtdb.api.query.IKeyFn
 import org.apache.arrow.vector.types.TimeUnit
@@ -247,7 +248,7 @@ sealed class FixedWidthVector : MonoVector() {
         dataBuffer.writePage(out, startIdx.toLong() * byteWidth, len.toLong() * byteWidth)
     }
 
-    final override fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>) {
+    final override fun loadPage(nodes: MutableList<ArrowFieldNode>, buffers: MutableList<ArrowBuf>, sourceField: Field?) {
         val node = nodes.removeFirstOrNull() ?: throw IllegalStateException("missing node")
         valueCount = node.length
 

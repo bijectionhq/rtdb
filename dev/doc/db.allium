@@ -2893,6 +2893,7 @@ surface QueryAccess {
         -- The native standard Arrow stream writer and standalone row encoder preserve selected union tags and values inside sliced lists and maps.
         -- A JVM Arrow IPC row slice zeroes the padding after its last selected Boolean or validity bit.
         -- A JVM Arrow IPC row slice keeps the run-end width and writes only reached run values, with exclusive ends rebased to the slice.
+        -- Schema-bearing JVM Arrow batch loads map explicit dense union tags to their child positions, including in nested unions.
         -- When a JVM Arrow IPC slice selects part of a dense union, it rebases the child offsets and writes the selected child rows.
         -- Gathering a gapped child preserves the tags of nested dense unions, including nulls carried by typed legs.
         -- A JVM Arrow import retains the full fixed-width payload through IPC.
