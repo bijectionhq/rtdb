@@ -780,6 +780,34 @@ class RelationTest {
     }
 
     @Test
+    fun `Arrow files round-trip through a channel with short reads`() {
+        val bytes = Relation(allocator, "i32" ofType VectorType.I32).use { rel ->
+            rel.writeRows(mapOf("i32" to 1), mapOf("i32" to 2))
+            rel.asArrowFile
+        }
+
+        val inner = bytes.asChannel
+        val ch = object : SeekableByteChannel by inner {
+            override fun read(dst: ByteBuffer): Int {
+                val limit = dst.limit()
+                dst.limit(dst.position() + minOf(dst.remaining(), 3))
+                return try {
+                    inner.read(dst)
+                } finally {
+                    dst.limit(limit)
+                }
+            }
+        }
+
+        loader(allocator, ch).use { loader ->
+            assertEquals(1, loader.pageCount)
+            loader.loadPage(0, allocator).use { rel ->
+                assertEquals(listOf(1, 2), rel["i32"].asList)
+            }
+        }
+    }
+
+    @Test
     fun `a page read that fails mid-channel releases its buffer`() {
         val buf = ByteArrayOutputStream()
 

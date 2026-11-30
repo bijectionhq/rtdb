@@ -8,6 +8,7 @@ import org.apache.arrow.memory.ArrowBuf
 import org.apache.arrow.memory.BufferAllocator
 import org.apache.arrow.memory.ForeignAllocation
 import org.apache.arrow.memory.util.ByteFunctionHelpers
+import org.apache.arrow.vector.ipc.ReadChannel
 import org.apache.arrow.vector.ipc.message.ArrowBlock
 import org.apache.arrow.vector.ipc.message.ArrowFooter
 import org.apache.arrow.vector.ipc.message.ArrowRecordBatch
@@ -87,10 +88,12 @@ object ArrowUtil {
     internal fun SeekableByteChannel.readArrowFooter(): ArrowFooter {
         require(size() > MAGIC.size * 2 + 4) { "File is too small to be an Type file" }
 
+        val reader = ReadChannel(this)
         val buf = ByteBuffer.allocate(Int.SIZE_BYTES + MAGIC.size)
         val footerLengthOffset = size() - buf.remaining()
         position(footerLengthOffset)
-        read(buf)
+        if (reader.readFully(buf) != buf.capacity())
+            throw Incorrect("Truncated Arrow file trailer", errorCode = "xtdb/truncated-arrow-file")
         buf.flip()
 
         val array = buf.array()
@@ -105,7 +108,8 @@ object ArrowUtil {
 
         val footerBuffer = ByteBuffer.allocate(footerLength)
         position(footerLengthOffset - footerLength)
-        read(footerBuffer)
+        if (reader.readFully(footerBuffer) != footerLength)
+            throw Incorrect("Truncated Arrow file footer", errorCode = "xtdb/truncated-arrow-file")
         footerBuffer.flip()
         return ArrowFooter(getRootAsFooter(footerBuffer))
     }
