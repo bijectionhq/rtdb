@@ -1,7 +1,7 @@
 //! The plain Arrow layouts XTDB writes, for the layouts it never does: dictionaries, views, list views and run-end encoding.
 //! A stream RTDB writes carries the same values in the plain layout, so a log record holding one stays XTDB-readable.
 
-use std::sync::Arc;
+use std::{collections::{HashMap, hash_map::Entry}, sync::Arc};
 
 use arrow_array::cast::AsArray;
 use arrow_array::types::{Int16Type, Int32Type, Int64Type, RunEndIndexType};
@@ -139,6 +139,7 @@ fn dictionary_union_fields(fields: &UnionFields) -> UnionFields {
 fn plain_array(array: &ArrayRef) -> Result<ArrayRef> {
     if is_plain(array.data_type()) { return Ok(Arc::clone(array)); }
     let plain = match array.data_type() {
+        DataType::Union(fields, _) => return plain_union(array.as_union(), fields),
         DataType::Dictionary(..) => {
             let dictionary = array.as_any_dictionary();
             take_dictionary_values(dictionary.values(), dictionary.keys())?
@@ -156,17 +157,118 @@ fn plain_array(array: &ArrayRef) -> Result<ArrayRef> {
         DataType::RunEndEncoded(..) => take_run_values(array, (0..array.len()).map(Some), take_plain_values)?,
         DataType::ListView(child) => return list_from_view(array.as_list_view::<i32>(), child),
         DataType::LargeListView(child) => return list_from_view(array.as_list_view::<i64>(), child),
-        nested => {
-            // Each child keeps its length, so the parent's offsets, type ids and validity still index it.
-            let data = array.to_data();
-            let children = data.child_data().iter()
-                .map(|child| plain_array(&make_array(child.clone())).map(|child| child.to_data()))
-                .collect::<Result<Vec<_>>>()?;
-            let data = data.into_builder().data_type(plain_type(nested)).child_data(children).build().map_err(invalid)?;
-            return Ok(make_array(data));
-        }
+        DataType::Struct(_) if array.null_count() > 0 => return plain_nested_children(array, Some(1)),
+        DataType::FixedSizeList(_, width) if array.null_count() > 0 => return plain_nested_children(array, Some(*width as usize)),
+        DataType::List(_) => return plain_variable_children(array, array.as_list::<i32>().value_offsets()),
+        DataType::LargeList(_) => return plain_variable_children(array, array.as_list::<i64>().value_offsets()),
+        DataType::Map(..) => return plain_variable_children(array, array.as_map().value_offsets()),
+        _ => return plain_nested_children(array, None),
     };
     plain_array(&plain)
+}
+
+fn plain_nested_children(array: &ArrayRef, masked_width: Option<usize>) -> Result<ArrayRef> {
+    let rows = masked_width.map(|width| {
+        (0..array.len()).filter(|&row| array.is_valid(row))
+            .flat_map(|row| row * width..(row + 1) * width)
+            .map(|row| row as u64)
+            .collect::<Vec<_>>()
+    });
+    let data = array.to_data();
+    let children = data.child_data().iter().map(|child| {
+        if is_plain(child.data_type()) { return Ok(child.clone()); }
+        let values = make_array(child.clone());
+        let values = match &rows {
+            Some(rows) => plain_masked_rows(&values, rows, child.len())?,
+            None => plain_array(&values)?,
+        };
+        Ok(values.to_data())
+    }).collect::<Result<Vec<_>>>()?;
+    let data = data.into_builder().data_type(plain_type(array.data_type())).child_data(children).build().map_err(invalid)?;
+    Ok(make_array(data))
+}
+
+fn plain_variable_children<O: OffsetSizeTrait>(array: &ArrayRef, source_offsets: &[O]) -> Result<ArrayRef> {
+    let data = array.to_data();
+    let child = &data.child_data()[0];
+    if array.null_count() == 0 && source_offsets[0].as_usize() == 0
+        && source_offsets[array.len()].as_usize() == child.len()
+    {
+        return plain_nested_children(array, None);
+    }
+
+    let mut offsets = Vec::with_capacity(source_offsets.len());
+    let mut rows = Vec::new();
+    offsets.push(O::usize_as(0));
+    for (row, bounds) in source_offsets.windows(2).enumerate() {
+        if array.is_valid(row) {
+            rows.extend((bounds[0].as_usize()..bounds[1].as_usize()).map(|index| index as u64));
+        }
+        offsets.push(O::from_usize(rows.len()).ok_or_else(|| invalid("Arrow list offsets overflow"))?);
+    }
+    let values = plain_selected_rows(&make_array(child.clone()), &rows)?;
+    let offsets = OffsetBuffer::new(offsets.into()).into_inner().into_inner();
+    let data = data.into_builder().data_type(plain_type(array.data_type()))
+        .buffers(vec![offsets]).child_data(vec![values.to_data()]).build().map_err(invalid)?;
+    Ok(make_array(data))
+}
+
+fn plain_union(array: &UnionArray, fields: &UnionFields) -> Result<ArrayRef> {
+    let mut changed_offsets = None;
+    let tags = array.type_ids();
+    let children = fields.iter().map(|(tag, _)| {
+        let child = array.child(tag);
+        if is_plain(child.data_type()) { return Ok(Arc::clone(child)); }
+        let rows = tags.iter().enumerate().filter(|(_, id)| **id == tag).map(|(row, _)| row);
+        if let Some(offsets) = array.offsets() {
+            let mut offset_map = HashMap::new();
+            let mut reached = Vec::new();
+            for row in rows {
+                let source = offsets[row];
+                let target = match offset_map.entry(source) {
+                    Entry::Occupied(entry) => *entry.get(),
+                    Entry::Vacant(entry) => {
+                        let target = i32::try_from(reached.len()).map_err(|_| invalid("Arrow union offsets overflow"))?;
+                        reached.push(source as u64);
+                        *entry.insert(target)
+                    }
+                };
+                if target != source {
+                    changed_offsets.get_or_insert_with(|| offsets.to_vec())[row] = target;
+                }
+            }
+            plain_selected_rows(child, &reached)
+        } else {
+            let reached = rows.map(|row| row as u64).collect::<Vec<_>>();
+            plain_masked_rows(child, &reached, array.len())
+        }
+    }).collect::<Result<Vec<_>>>()?;
+    let fields = fields.iter().map(|(tag, field)| (tag, plain_child(field))).collect();
+    let offsets = changed_offsets.map(Into::into).or_else(|| array.offsets().cloned());
+    let union = UnionArray::try_new(fields, tags.clone(), offsets, children).map_err(invalid)?;
+    Ok(Arc::new(union))
+}
+
+fn plain_selected_rows(array: &ArrayRef, rows: &[u64]) -> Result<ArrayRef> {
+    let first = rows.first().copied().unwrap_or(0);
+    let selected = if rows.iter().enumerate().all(|(i, row)| first.checked_add(i as u64) == Some(*row)) {
+        array.slice(first as usize, rows.len())
+    } else {
+        let indices = UInt64Array::from_iter_values(rows.iter().copied());
+        take_plain_values(array, &indices)?
+    };
+    plain_array(&selected)
+}
+
+fn plain_masked_rows(array: &ArrayRef, active_rows: &[u64], length: usize) -> Result<ArrayRef> {
+    let selected = plain_selected_rows(array, active_rows)?;
+    if active_rows.len() == length { return Ok(selected); }
+    if matches!(selected.data_type(), DataType::Union(fields, _) if fields.is_empty()) {
+        return Err(invalid("An inactive Arrow union row needs a declared child"));
+    }
+    let mut picks = vec![None; length];
+    for (index, row) in active_rows.iter().enumerate() { picks[*row as usize] = Some((0, index)); }
+    copy_nullable_cells(&[selected.as_ref()], &picks)
 }
 
 fn take_dictionary_values(values: &ArrayRef, keys: &dyn Array) -> Result<ArrayRef> {

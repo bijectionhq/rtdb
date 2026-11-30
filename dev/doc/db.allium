@@ -2350,6 +2350,7 @@ contract XtdbRefusesRtdbExtensionRecords {
         -- A flattened dictionary of union values uses its declared nullable Null leg for absent keys when that leg is present.
         -- An absent dictionary key can use a declared nullable typed union child with a validity bitmap when the union has no nullable Null child.
         -- A nested dictionary child can carry an absent key when its own plain layout can represent the missing value.
+        -- Plain IPC conversion flattens encoded children at the positions reached by their union tags, parent validity or list offsets.
         -- A flattened sparse dictionary union gives inactive nested union children a valid row under a declared tag when a key is absent.
         -- A dictionary union without a nullable child that can represent an absent key uses a plain schema that widens a mask-bearing child or adds a nullable Null child.
         -- That schema is chosen from the declared value type and keeps existing union tags stable across pages.

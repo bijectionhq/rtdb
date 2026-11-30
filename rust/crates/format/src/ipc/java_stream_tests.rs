@@ -656,10 +656,13 @@ fn plain_stream_widens_a_dictionary_union_child_for_all_pages() {
         for (page, present) in decoded.iter().zip([true, false]) {
             let nested = page.column(2).as_struct();
             assert_eq!(nested.is_valid(1), present);
-            for column in [page.column(0), page.column(1), nested.column(0)] {
+            for (position, column) in [page.column(0), page.column(1), nested.column(0)].into_iter().enumerate() {
                 let output = column.as_union();
-                assert_eq!(output.type_ids().as_ref(), &[3, 9, 14]);
+                assert_eq!(output.type_id(0), 3);
                 assert_eq!(output.value(0).as_string::<i32>().value(0), "selected");
+                if position < 2 { assert_eq!(output.type_id(2), 14); }
+                if position == 2 && !present { continue; }
+                assert_eq!(output.type_id(1), 9);
                 let number = output.value(1);
                 let number = number.as_primitive::<Int64Type>();
                 if present { assert_eq!(number.value(0), 42); } else { assert!(number.is_null(0)); }
@@ -689,6 +692,88 @@ fn plain_stream_adds_a_distinct_null_leg_to_dictionary_unions_with_only_undefine
         assert_eq!(legs[1].1.name(), "null_1");
         assert!(legs[1].1.is_nullable());
     }
+}
+
+#[test]
+fn plain_stream_converts_only_reached_union_children_dense() {
+    use arrow_array::{Int64Array, UnionArray, cast::AsArray, types::Int64Type};
+
+    let encoded = saturated_undefined_union_dictionary(vec![None, Some(0), None, Some(1), None]);
+    let plain = Arc::new(Int64Array::from(vec![42, 99])) as ArrayRef;
+    let fields = UnionFields::try_new([7, 5], [
+        Field::new("encoded", encoded.data_type().clone(), false),
+        Field::new("number", DataType::Int64, false),
+    ]).unwrap();
+    let union = UnionArray::try_new(fields, vec![5, 7, 7, 7, 5].into(), Some(vec![0, 3, 3, 1, 1].into()),
+        vec![encoded, Arc::clone(&plain)]).unwrap();
+    union.to_data().validate_full().unwrap();
+    let unreached = union.slice(0, 1);
+    let page = RecordBatch::try_from_iter([("value", Arc::new(union) as ArrayRef)]).unwrap();
+    let later = RecordBatch::try_new(page.schema(), vec![Arc::new(unreached)]).unwrap();
+    let plain_schema = Arc::new(crate::ipc::plain_layout::plain_schema(page.schema_ref()));
+    let converted = crate::ipc::plain_layout::plain_page(&plain_schema, &page).unwrap();
+    let converted_values = converted.column(0).as_union().child(5).as_primitive::<Int64Type>().values();
+    assert_eq!(converted_values.as_ptr(), plain.as_primitive::<Int64Type>().values().as_ptr());
+
+    let bytes = write_stream_to(page.schema_ref(), [&page, &later], Vec::new()).unwrap();
+    let (_, decoded) = crate::ipc::read_stream(bytes.into()).unwrap();
+    let out = decoded[0].column(0).as_union();
+    assert_eq!(out.type_ids().as_ref(), &[5, 7, 7, 7, 5]);
+    assert_eq!(out.offsets().unwrap().as_ref(), &[0, 0, 0, 1, 1]);
+    assert_eq!(out.child(5).as_primitive::<Int64Type>().values().as_ref(), &[42, 99]);
+    assert_eq!(out.child(7).as_union().type_ids().as_ref(), &[i8::MAX, i8::MAX - 1]);
+    let out = decoded[1].column(0).as_union();
+    assert_eq!(out.type_ids().as_ref(), &[5]);
+    assert!(out.child(7).is_empty());
+}
+
+#[test]
+fn plain_stream_converts_only_reached_union_children_sparse() {
+    use arrow_array::{DictionaryArray, Int8Array, NullArray, UnionArray, cast::AsArray, types::Int8Type};
+
+    let encoded = saturated_undefined_union_dictionary(vec![None, Some(0), None, Some(1), None]);
+    let fields = UnionFields::try_new([7, 5], [
+        Field::new("encoded", encoded.data_type().clone(), false),
+        Field::new("null", DataType::Null, true),
+    ]).unwrap();
+    let values = Arc::new(UnionArray::try_new(fields, vec![5, 7, 5, 7, 5].into(), None,
+        vec![encoded, Arc::new(NullArray::new(5))]).unwrap());
+    let keys = Int8Array::from(vec![Some(0), None, Some(3), Some(2), Some(1)]);
+    let wrapped = DictionaryArray::<Int8Type>::try_new(keys, Arc::clone(&values) as ArrayRef).unwrap();
+    let absent = DictionaryArray::<Int8Type>::try_new(Int8Array::new_null(5), Arc::new(values.slice(0, 0))).unwrap();
+    let page = RecordBatch::try_from_iter([
+        ("direct", values as ArrayRef), ("wrapped", Arc::new(wrapped)), ("absent", Arc::new(absent)),
+    ]).unwrap();
+    for column in page.columns() { column.to_data().validate_full().unwrap(); }
+
+    let bytes = write_stream_to(page.schema_ref(), [&page], Vec::new()).unwrap();
+    let (_, decoded) = crate::ipc::read_stream(bytes.into()).unwrap();
+    for (column, (tags, reached)) in decoded[0].columns().iter().zip([
+        ([5, 7, 5, 7, 5], &[i8::MAX - 1, i8::MAX][..]),
+        ([5, 5, 7, 5, 7], &[i8::MAX, i8::MAX - 1][..]),
+        ([5; 5], &[][..]),
+    ]) {
+        let out = column.as_union();
+        assert_eq!(out.type_ids().as_ref(), &tags);
+        let nested = out.child(7).as_union();
+        assert_eq!(nested.len(), tags.len());
+        let DataType::Union(fields, UnionMode::Dense) = nested.data_type() else { unreachable!() };
+        assert_eq!(fields.len(), 128);
+        assert!(fields.iter().all(|(_, field)| !field.is_nullable()));
+        let active = tags.iter().enumerate().filter(|(_, tag)| **tag == 7)
+            .map(|(row, _)| nested.type_id(row)).collect::<Vec<_>>();
+        assert_eq!(active.as_slice(), reached);
+    }
+}
+
+fn saturated_undefined_union_dictionary(keys: Vec<Option<i8>>) -> ArrayRef {
+    use arrow_array::{DictionaryArray, Int8Array, NullArray, UnionArray, types::Int8Type};
+
+    let ids = 0..=i8::MAX;
+    let fields = UnionFields::try_new(ids.clone(), ids.clone().map(|id| Field::new(id.to_string(), DataType::Null, false))).unwrap();
+    let children = ids.map(|id| Arc::new(NullArray::new(usize::from(id >= i8::MAX - 1))) as ArrayRef).collect();
+    let values = UnionArray::try_new(fields, vec![i8::MAX - 1, i8::MAX].into(), Some(vec![0, 0].into()), children).unwrap();
+    Arc::new(DictionaryArray::<Int8Type>::try_new(Int8Array::from(keys), Arc::new(values)).unwrap())
 }
 
 #[test]
@@ -807,6 +892,71 @@ fn plain_stream_skips_a_nested_dictionary_without_a_null_representation() {
         }
         assert_eq!(absent.value(1).as_primitive::<Int64Type>().value(0), 42);
     }
+}
+
+#[test]
+fn plain_stream_flattens_dictionaries_only_in_reached_nested_rows() {
+    use arrow_array::{DictionaryArray, FixedSizeListArray, Int8Array, Int32Array, LargeListArray, ListArray, MapArray,
+        NullArray, StructArray, UnionArray, cast::AsArray, types::{Int8Type, Int32Type}};
+    use arrow_buffer::OffsetBuffer;
+
+    let ids = 0..=i8::MAX;
+    let legs = UnionFields::try_new(ids.clone(), ids.clone().map(|id| Field::new(id.to_string(), DataType::Null, false))).unwrap();
+    let children = ids.map(|id| Arc::new(NullArray::new(usize::from(id == 127 || id == 13))) as ArrayRef).collect();
+    let union = Arc::new(UnionArray::try_new(legs, vec![127, 13].into(), Some(vec![0, 0].into()), children).unwrap()) as ArrayRef;
+    let dictionary = |keys: &[Option<i8>]| {
+        Arc::new(DictionaryArray::<Int8Type>::try_new(Int8Array::from(keys.to_vec()), Arc::clone(&union)).unwrap()) as ArrayRef
+    };
+    let validity = Some(NullBuffer::from(vec![true, false, true]));
+    let struct_values = dictionary(&[Some(0), None, Some(1)]);
+    let metadata = [("origin".into(), "dictionary".into())].into();
+    let field = Arc::new(Field::new("value", struct_values.data_type().clone(), true).with_metadata(metadata));
+    let structure = StructArray::try_new(vec![Arc::clone(&field)].into(), vec![struct_values], validity.clone()).unwrap();
+    let fixed_values = dictionary(&[Some(0), Some(0), None, None, Some(1), Some(1)]);
+    let fixed = FixedSizeListArray::try_new(Arc::clone(&field), 2, fixed_values, validity.clone()).unwrap();
+    let list_values = dictionary(&[None, Some(0), None, None, Some(1), None]);
+    let offsets = OffsetBuffer::new(vec![1i32, 2, 4, 5].into());
+    let list = ListArray::try_new(Arc::clone(&field), offsets.clone(), Arc::clone(&list_values), validity.clone()).unwrap();
+    let large = LargeListArray::try_new(Arc::clone(&field), OffsetBuffer::new(vec![1i64, 2, 4, 5].into()),
+        Arc::clone(&list_values), validity.clone()).unwrap();
+    let entries = StructArray::try_new(vec![Arc::new(Field::new("key", DataType::Int32, false)), Arc::clone(&field)].into(),
+        vec![Arc::new(Int32Array::from(vec![90, 10, 90, 91, 20, 90])), list_values], None).unwrap();
+    let entries_field = Arc::new(Field::new("entries", entries.data_type().clone(), false));
+    let map = MapArray::try_new(entries_field, offsets, entries, validity, true).unwrap();
+    let columns: Vec<(&str, ArrayRef)> = vec![
+        ("structure", Arc::new(structure)), ("fixed", Arc::new(fixed)), ("list", Arc::new(list)),
+        ("large", Arc::new(large)), ("map", Arc::new(map)),
+    ];
+    let page = RecordBatch::try_from_iter(columns).unwrap();
+    let empty_selection = page.slice(1, 1);
+    let bytes = write_stream_to(page.schema_ref(), [&page, &empty_selection], Vec::new()).unwrap();
+    let schema = crate::ipc::read_schema_message(&bytes).unwrap();
+    let DataType::List(child) = schema.field(2).data_type() else { unreachable!() };
+    assert_eq!(child.metadata(), field.metadata());
+    assert!(matches!(schema.field(4).data_type(), DataType::Map(_, true)));
+
+    let (_, decoded) = crate::ipc::read_stream(bytes.into()).unwrap();
+    assert_eq!(decoded.len(), 2);
+    for column in decoded[0].columns() {
+        assert_eq!(column.nulls().unwrap().iter().collect::<Vec<_>>(), vec![true, false, true]);
+    }
+    assert!(decoded[1].columns().iter().all(|column| column.len() == 1 && column.is_null(0)));
+    let structure = decoded[0].column(0).as_struct().column(0).as_union();
+    let fixed = decoded[0].column(1).as_fixed_size_list();
+    for (row, tag) in [(0, 127), (2, 13)] {
+        assert_eq!(structure.type_id(row), tag);
+        assert_eq!(fixed.value(row).as_union().type_ids().as_ref(), &[tag, tag]);
+    }
+    let list = decoded[0].column(2).as_list::<i32>();
+    let large = decoded[0].column(3).as_list::<i64>();
+    let map = decoded[0].column(4).as_map();
+    assert_eq!(list.value_offsets(), &[0, 1, 1, 2]);
+    assert_eq!(large.value_offsets(), &[0, 1, 1, 2]);
+    assert_eq!(map.value_offsets(), &[0, 1, 1, 2]);
+    for values in [list.values(), large.values(), map.values()] {
+        assert_eq!(values.as_union().type_ids().as_ref(), &[127, 13]);
+    }
+    assert_eq!(map.keys().as_primitive::<Int32Type>().values().as_ref(), &[10, 20]);
 }
 
 #[test]
