@@ -1372,10 +1372,13 @@ mod tests {
         let authority = Uuid::from_u128(1);
         let predecessor = Uuid::from_u128(2);
         let successor = Uuid::from_u128(3);
-        let application_root = "aa".repeat(32);
+        let application_anchor = tempfile::NamedTempFile::new().unwrap();
+        let application = super::super::testing::Control::start().await;
+        application.anchor().write_to(&mut application_anchor.as_file()).unwrap();
+        let application_anchor = application_anchor.path().display();
         let stream = "00".repeat(15) + "07";
         let base = format!(
-            "verify-settlement {database} --authority-id {authority} --application-root {application_root} \
+            "verify-settlement {database} --authority-id {authority} --application-anchor {application_anchor} --application-stream {stream} \
              --expected-incarnation {predecessor} --expected-revision 7 --successor-incarnation {successor} \
              --successor-revision 8 --selected-end 32 --evidence proof.json"
         );
@@ -1386,6 +1389,11 @@ mod tests {
         assert!(parse(&format!("{base} --control-stream {stream}")).is_err(), "and so is its anchor");
         let complete = format!("{base} --control-anchor {anchor} --control-stream {stream}");
         assert!(matches!(parse(&complete).unwrap().0, Command::VerifySettlement(_)));
+        let obsolete = complete.replace(
+            &format!("--application-anchor {application_anchor} --application-stream {stream}"),
+            &format!("--application-root {}", "aa".repeat(32)),
+        );
+        assert!(parse(&obsolete).is_err());
         assert!(matches!(parse(&complete.replace("proof.json", "-")).unwrap().0, Command::VerifySettlement(_)));
         assert!(parse(&format!("{complete} --authority-file state.json")).is_err());
         assert!(parse(&complete.replace(&stream, "07")).is_err(), "a stream is 32 hex digits");
