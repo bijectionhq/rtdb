@@ -18,8 +18,6 @@ impl Rng {
 
     pub fn index(&mut self, len: usize) -> usize { self.below(len as u64) as usize }
 
-    pub fn range(&mut self, low: i64, high: i64) -> i64 { low + self.below((high - low + 1) as u64) as i64 }
-
     /// True with probability `percent` / 100.
     pub fn chance(&mut self, percent: u64) -> bool { self.below(100) < percent }
 }
