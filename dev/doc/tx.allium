@@ -89,6 +89,7 @@
 -- Declared result adaptation keeps compatible Arrow buffers under their source charge and reserves new layout buffers separately.
 -- Declared result conformance retains nullable dense-union children when rewriting their tags and order.
 -- Declared result conformance matches compatible dense-union children by name before assigning the remaining legs.
+-- Plain nullable columns keep their value and validity buffers in a compatible nullable dense-union child when the declaration has no separate Null leg.
 -- Indexed selections of top-level dense-union columns reserve the payload bytes of the selected child positions.
 -- Indexed selections of top-level run-end columns with fixed-width scalar, owned text, or owned binary values reserve the reached physical runs in selection order.
 -- Indexed selections that exceed a top-level run-end column's index width report a program limit error.

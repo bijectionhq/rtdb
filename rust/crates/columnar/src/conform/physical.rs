@@ -51,7 +51,9 @@ pub(super) fn additional_bytes(data: &ArrayData, source: &Field, target: &Field,
                     })?
                 }
                 _ => {
-                    if let Some(name) = monomorphic_leg(source)?
+                    if let Some((_, _, target)) = inline_null_union_leg(source, targets, data.null_count() > 0)? {
+                        additional_bytes(data, source, target, event)?
+                    } else if let Some(name) = monomorphic_leg(source)?
                         && let Some((_, _, target)) = union_leg(targets, &name, |_, _| true) {
                         let copy = if data.null_count() > 0 {
                             let array = make_array(data.clone());
@@ -500,7 +502,10 @@ fn union(array: ArrayRef, source: &Field, target: &Field, targets: &UnionFields,
         _ => None,
     };
     let source_leg = if matches.is_none() { monomorphic_leg(source)? } else { None };
-    let valid = array.nulls().filter(|nulls| source_leg.is_some() && nulls.null_count() > 0);
+    let inline_null_leg = if matches.is_none() {
+        inline_null_union_leg(source, targets, array.null_count() > 0)?.map(|(_, id, _)| id)
+    } else { None };
+    let valid = array.nulls().filter(|nulls| source_leg.is_some() && inline_null_leg.is_none() && nulls.null_count() > 0);
     let mut fields = Vec::with_capacity(targets.len());
     let mut children = Vec::with_capacity(targets.len());
     let mut mappings = Vec::with_capacity(targets.len());
@@ -517,7 +522,10 @@ fn union(array: ArrayRef, source: &Field, target: &Field, targets: &UnionFields,
         } else if logical == L::Null {
             null_id = Some(target_id);
             (to_field(target_field.name(), &L::Null)?, Arc::new(NullArray::new(array.len())) as ArrayRef)
-        } else if source_leg.as_deref() == Some(name.as_str()) {
+        } else if inline_null_leg == Some(target_id) {
+            nonnull_id = Some(target_id);
+            (source.clone(), Arc::clone(&array))
+        } else if inline_null_leg.is_none() && source_leg.as_deref() == Some(name.as_str()) {
             nonnull_id = Some(target_id);
             let child = match valid {
                 Some(valid) => {
@@ -539,7 +547,7 @@ fn union(array: ArrayRef, source: &Field, target: &Field, targets: &UnionFields,
         let (id, offset) = if let Some(source) = canonical {
             let id = mappings.iter().find(|(id, _)| *id == source.type_id(row)).map(|(_, target)| *target).ok_or(RelayoutError::Incompatible)?;
             (id, source.value_offset(row))
-        } else if array.data_type() == &DataType::Null || array.is_null(row) {
+        } else if array.data_type() == &DataType::Null || (inline_null_leg.is_none() && array.is_null(row)) {
             (null_id.ok_or(RelayoutError::Incompatible)?, row)
         } else {
             let offset = if valid.is_some() { value_offset } else { row };
@@ -566,6 +574,15 @@ fn physical_leg_name(logical: &L) -> Result<String> {
 }
 
 type UnionLeg<'a> = (usize, i8, &'a Arc<Field>);
+
+fn inline_null_union_leg<'a>(source: &Field, targets: &'a UnionFields, has_nulls: bool) -> Result<Option<UnionLeg<'a>>> {
+    if !has_nulls || targets.iter().any(|(_, field)| field.data_type() == &DataType::Null && field.is_nullable()) {
+        return Ok(None);
+    }
+    let Some(kind) = monomorphic_leg(source)? else { return Ok(None); };
+    Ok(union_leg(targets, &kind, |_, target| target.is_nullable() && target.name() == source.name())
+        .or_else(|| union_leg(targets, &kind, |_, target| target.is_nullable())))
+}
 
 fn match_union_legs<'a>(sources: &'a UnionFields, targets: &UnionFields) -> Result<[Option<UnionLeg<'a>>; 128]> {
     let mut matches = [None; 128];

@@ -407,6 +407,36 @@ fn nullable_scalar_wrapping_selects_the_declared_null_leg() {
 }
 
 #[test]
+fn nullable_scalar_wrapping_reuses_the_declared_nullable_value_leg() {
+    let memory = MemoryBudget::new(1 << 22);
+    let values = Int64Array::from(vec![Some(7), None, Some(9)]);
+    let values_ptr = values.values().as_ptr();
+    let validity_ptr = values.nulls().unwrap().buffer().as_ptr();
+    let source = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("v", DataType::Int64, true)])), vec![Arc::new(values)]).unwrap();
+    let fields = UnionFields::try_new([3, 31, 7], [
+        Field::new("other_integer", DataType::Int64, false),
+        Field::new("i64", DataType::Int64, true).with_metadata([("source".into(), "declared".into())].into()),
+        Field::new("utf8", DataType::Utf8, false),
+    ]).unwrap();
+    let target = Schema::new(vec![Field::new("v", DataType::Union(fields, UnionMode::Dense), false)]);
+
+    let page = conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).unwrap();
+
+    assert_eq!(page.declared_schema().as_ref(), &target);
+    assert_eq!(page.batch().schema_ref().as_ref(), &target);
+    let union = page.batch().column(0).as_any().downcast_ref::<UnionArray>().unwrap();
+    assert_eq!(union.type_ids().as_ref(), &[31, 31, 31]);
+    assert_eq!(union.offsets().unwrap().as_ref(), &[0, 1, 2]);
+    assert!(union.child(3).is_empty());
+    let child = union.child(31).as_any().downcast_ref::<Int64Array>().unwrap();
+    assert_eq!(child.values().as_ptr(), values_ptr);
+    assert_eq!(child.nulls().unwrap().buffer().as_ptr(), validity_ptr);
+    assert_eq!((0..3).map(|row| read_value(target.field(0), union, row).unwrap()).collect::<Vec<_>>(), [Value::I64(7), Value::Null, Value::I64(9)]);
+    drop(page);
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
 fn nested_list_layout_keeps_child_names_metadata_and_retained_buffers() {
     let memory = MemoryBudget::new(1 << 23);
     let value = Value::list(vec![Value::Struct(StructFields::from([("a".into(), Value::I64(5)), ("z".into(), Value::Utf8("nested".into()))]))]);
