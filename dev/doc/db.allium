@@ -2921,6 +2921,7 @@ surface QueryAccess {
         -- A JVM Arrow import retains the full fixed-width payload through IPC.
         -- JVM Arrow IPC rebases imported list and variable-width offsets to the start of the emitted payload.
         -- A JVM Arrow IPC row slice of an imported empty list writes zero child rows even when its backing child retains values.
+        -- A JVM Arrow IPC row slice of an empty dense union writes zero child rows even when a union child retains values.
         -- Appending to an imported fixed-width vector starts after its last imported value.
         -- Composed contiguous JVM Arrow row slices serialize only the rows in the final window.
         -- Channel-backed JVM Arrow IPC file reads assemble the complete trailer and footer across partial reads.

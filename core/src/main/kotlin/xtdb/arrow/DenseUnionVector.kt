@@ -540,6 +540,14 @@ class DenseUnionVector private constructor(
 
     @InternalApi
     override fun write(out: PageOutput, startIdx: Int, len: Int) {
+        if (len == 0) {
+            out.writeNode(0, -1)
+            out.writeEmptyBuffer()
+            out.writeEmptyBuffer()
+            legVectors.forEach { it.write(out, 0, 0) }
+            return
+        }
+
         if (startIdx == 0 && len == valueCount) {
             out.writeNode(len, -1)
             typeBuffer.writePage(out, 0, len.toLong())

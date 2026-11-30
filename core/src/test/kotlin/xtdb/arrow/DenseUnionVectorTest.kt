@@ -19,6 +19,7 @@ import org.apache.arrow.vector.types.pojo.Field
 import org.apache.arrow.vector.types.pojo.FieldType
 import org.apache.arrow.vector.types.pojo.Schema
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.BeforeEach
@@ -171,6 +172,39 @@ class DenseUnionVectorTest {
                 loader.loadPage(0, allocator).use { rel ->
                     assertEquals(expected, rel["record"].asList)
                 }
+            }
+        }
+    }
+
+    @Test
+    fun `IPC omits unreachable child rows from an imported empty dense union`() {
+        val field = Field(
+            "value", FieldType.notNullable(ArrowType.Union(UnionMode.Dense, intArrayOf(42))),
+            listOf(Field.notNullable("i64", I64_TYPE))
+        )
+        VectorSchemaRoot.create(Schema(listOf(field)), allocator).use { root ->
+            root.allocateNew()
+            val union = root.getVector("value") as ArrowDenseUnionVector
+            (union.getChild("i64") as BigIntVector).apply {
+                setSafe(0, 10L)
+                setSafe(1, 20L)
+                valueCount = 2
+            }
+            union.validateFull()
+
+            Relation.fromRoot(allocator, root).use { loaded ->
+                val child = (loaded["value"] as DenseUnionVector).vectors.single()
+                assertEquals(listOf(10L, 20L), child.asList)
+                val stream = loaded.toArrowStream().toByteArray()
+
+                Relation(allocator, loaded.schema).use { empty ->
+                    assertArrayEquals(empty.toArrowStream().toByteArray(), stream)
+                }
+                Relation.openFromArrowStream(allocator, stream).use { decoded ->
+                    assertEquals(0, decoded.rowCount)
+                    assertEquals(0, (decoded["value"] as DenseUnionVector).vectors.single().valueCount)
+                }
+                assertEquals(listOf(10L, 20L), child.asList)
             }
         }
     }
