@@ -1224,6 +1224,7 @@ mod tests {
                 "final_source_lsn": 3,
                 "source_head": source,
                 "installation_anchor": installation["installation_anchor"],
+                "source": installation["source"],
             },
             "segment": segment,
         });
@@ -2112,6 +2113,9 @@ mod tests {
             let lost = Lost::new().await;
             let recovering = Recovering::begin().await;
             let survivor = lost.journal.survivors(lost.stream).await.unwrap().remove(0);
+            if let Err(error) = recovering.choose(&lost, SourceChoice::Salvage).await {
+                panic!("salvage alone failed: {error:?}");
+            }
             let Chosen { backup, source } = chosen(recovering.choose(&lost, SourceChoice::Auto).await.unwrap());
             let InstallationSource::Salvage { keeper, cut } = source else { panic!("salvage is preferred: {source:?}") };
             assert_eq!(keeper, Uuid::from_u128(survivor.keeper.keeper().0));
