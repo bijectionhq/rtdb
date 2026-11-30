@@ -448,7 +448,6 @@ mod tests {
         append(&mut pipeline, booked);
 
         let source = pipeline.durable();
-        assert!(source.require_portable_checkpoint().is_err());
         let encoded = source.encode_authenticated_portable_checkpoint().unwrap();
         let mut cut = TransactState::decode_binary_checkpoint(&encoded, source.index().head()).unwrap();
         let successor = [27; 16];

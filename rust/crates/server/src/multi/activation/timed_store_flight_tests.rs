@@ -4,7 +4,7 @@ use arrow_flight::{
     Action, FlightData, HandshakeRequest, HandshakeResponse,
     flight_service_client::FlightServiceClient,
 };
-use legacy_journal::Lsn;
+use rtdb_stream_journal::Lsn;
 use prost::Message;
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use rtdb_crypt::receiver_clock::{ReceiverCertificateBinding, VerifiedReceiverCertificate};
@@ -118,7 +118,7 @@ async fn tls_round_trip(placed: bool) {
                 node: Ipv4Addr::LOCALHOST.into(), lease_micros: WRITER_LEASE_MICROS,
                 drift_micros: CLOCK_DRIFT_MICROS,
             },
-            Arc::new(legacy_journal::ContractAsLegacy::bound((*application).clone())),
+            application.clone(),
             Arc::new(rtdb_storage::MemoryStore::default()), Arc::new(rtdb_crypt::LocalKms::new(|| SystemClock.now().0)),
             Arc::new(|| SystemClock.now()),
         ).unwrap().with_activation_scope(authority.scope(DEVELOPMENT_DATABASE).unwrap()).unwrap()
@@ -372,7 +372,7 @@ async fn open_runtime(
     let memory = MemoryBudget::new(config.node_options(limit).unwrap().execution_memory_bytes);
     let io = IoRegion::new();
     let backends = Backends {
-        journal: Arc::new(legacy_journal::ContractAsLegacy::bound((*application).clone())),
+        journal: application.clone(),
         streams: Streams::Bound { root, history: application },
         store: Arc::new(rtdb_storage::MemoryStore::default()),
         io,

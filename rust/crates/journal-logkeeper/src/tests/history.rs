@@ -193,7 +193,7 @@ async fn a_proof_crosses_a_keeper_repair() {
     let anchor = anchor_of(&cluster);
     let stream = stream_with(&cluster, &first, 1, 3).await;
     let before = first.cut(stream, Lsn(3)).await.unwrap();
-    let ensemble = first.writer.ensemble(signed::StreamId(stream.0)).await.unwrap();
+    let ensemble = first.writer.ensemble(stream).await.unwrap();
 
     // The member in the spare's zone is lost, and a repairer pass reconfigures
     // the stream onto the roster keeper outside its ensemble.
@@ -221,7 +221,7 @@ async fn a_proof_crosses_a_keeper_repair() {
         second.append(stream, epoch, Lsn(4), vec![record(4)]).await,
         Ok(Lsn(4))
     );
-    let ensemble = second.writer.ensemble(signed::StreamId(stream.0)).await.unwrap();
+    let ensemble = second.writer.ensemble(stream).await.unwrap();
     assert!(!ensemble.contains(&lost), "{ensemble:?}");
 
     // A cut under the repaired ensemble proves a record the old one committed,
@@ -307,7 +307,7 @@ async fn a_survivor_serves_its_certified_cut_after_two_keepers_are_lost() {
     let anchor = anchor_of(&cluster);
     let stream = stream_with(&cluster, &journal, 1, 3).await;
     certified(&journal, stream, 3, 3).await;
-    assert_eq!(cluster.uncertified_tail(signed::StreamId(stream.0), 2).await.unwrap(), signed::Lsn(5));
+    assert_eq!(cluster.uncertified_tail(stream, 2).await.unwrap(), Lsn(5));
     let keepers = cluster.keepers();
     cluster.lose(&keepers[1..]).await.unwrap();
 
@@ -364,7 +364,7 @@ async fn a_forged_certified_head_is_refused() {
     cluster.lose(&keepers[1..]).await.unwrap();
     let survivor = journal.survivors(stream).await.unwrap().remove(0);
     cluster
-        .forge_certified_head(keepers[0], signed::StreamId(stream.0))
+        .forge_certified_head(keepers[0], stream)
         .await
         .unwrap();
 

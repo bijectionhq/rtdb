@@ -232,7 +232,7 @@ enum Command {
         identity: Uuid,
         journal: PathBuf,
         expected: Binding,
-        through: legacy_journal::Lsn,
+        through: rtdb_stream_journal::Lsn,
         source: PathBuf,
     },
     VerifySettlement(settlement::Verification),
@@ -337,7 +337,7 @@ impl Options {
         }
         if operation == "lineage-floor" {
             let expected = binding(&mut fields)?;
-            let through = legacy_journal::Lsn(take(&mut fields, "--through")?.parse().map_err(|_| arguments_error())?);
+            let through = rtdb_stream_journal::Lsn(take(&mut fields, "--through")?.parse().map_err(|_| arguments_error())?);
             let identity = id(take(&mut fields, "--authority-id")?)?;
             let journal = take(&mut fields, "--authority-journal")?.into();
             let source = take(&mut fields, "--application-journal")?.into();
@@ -1063,7 +1063,7 @@ impl StoppedDatabase {
         let (history, root) = root_stream::connect_reader_binding(binding).await?;
         let key = root_stream::BindingKey::Incarnation { incarnation };
         let stream = root.lookup(&key).await?.ok_or_else(missing_installation)?;
-        let journal = Arc::new(legacy_journal::ContractAsLegacy::bound((*history).clone()));
+        let journal = history.clone();
         let keys = Arc::new(FileKms::open(&data.join("keys"), || SystemClock.now().0)?);
         let objects = data.join("objects");
         if !objects.is_dir() {

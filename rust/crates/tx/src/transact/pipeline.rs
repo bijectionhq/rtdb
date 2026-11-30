@@ -860,11 +860,9 @@ mod tests {
         assert_eq!(pipeline.acknowledge(2).unwrap()[0].basis.position(), 2);
         assert_matches_follower(&pipeline, &[(1, companion_bytes), (2, effect_bytes)]);
         let stored = pipeline.durable();
-        assert!(stored.require_portable_checkpoint().is_err());
         let checkpoint = stored.encode_authenticated_portable_checkpoint().unwrap();
         let restored = TransactState::decode_binary_checkpoint(&checkpoint, stored.index().head()).unwrap();
         assert!(restored.require_authenticated_portable_checkpoint().is_ok());
-        assert!(restored.require_portable_checkpoint().is_err());
 
         assert!(matches!(
             pipeline.decide(&effect, Timestamp(140), FEATURES, &claims()),

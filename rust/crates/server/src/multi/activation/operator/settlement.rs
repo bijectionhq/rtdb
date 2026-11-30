@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, fs::File, io::Read as _, path::PathBuf};
 
-use legacy_journal::Lsn;
+use rtdb_stream_journal::Lsn;
 use rtdb_stream_journal::{HistoryInclusion, JournalTrustAnchor, StreamId};
 use rtdb_types::{Anomaly, Result};
 use serde::Deserialize;
@@ -113,7 +113,7 @@ fn invalid_evidence() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use legacy_journal::{Epoch, StreamId};
+    use rtdb_stream_journal::{Epoch, StreamId};
     use rtdb_lineage::AuthorizedTiming;
     use rtdb_stream_journal::StreamJournal;
     use rtdb_stream_journal::testing::{Cluster, Options};

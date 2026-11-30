@@ -4,7 +4,7 @@
 use std::{fs, path::PathBuf, time::Duration};
 
 use bytes::Bytes;
-use legacy_journal::{Epoch, JournalError, Lsn, StreamId};
+use rtdb_stream_journal::{Epoch, JournalError, Lsn, StreamId};
 use rtdb_tx::transact::{Op, Outcome, Transact};
 use serde_json::json;
 use rtdb_stream_journal::testing::{Cluster, Options};
@@ -192,15 +192,14 @@ async fn the_writer_follows_a_repaired_stream() {
     let stream = backend.streams.bind(Uuid::from_u128(7)).await.unwrap();
     let journal = backend.journal;
     let first = Epoch(1);
-    journal.create(stream).await.unwrap();
     assert_eq!(journal.seal(stream, first).await, Ok(Lsn(0)));
     let record = |text: &'static str| Bytes::from_static(text.as_bytes());
-    assert_eq!(journal.append(stream, first, Lsn(1), record("before")).await, Ok(Lsn(1)));
+    assert_eq!(journal.append(stream, first, Lsn(1), vec![record("before")]).await, Ok(Lsn(1)));
 
     let (lost, member) = (cluster.keepers()[0], cluster.keepers()[1]);
     cluster.lose(&[lost]).await.unwrap();
     cluster.repair_now(lost).await.unwrap();
-    let late = journal.append(stream, first, Lsn(2), record("late")).await;
+    let late = journal.append(stream, first, Lsn(2), vec![record("late")]).await;
     assert!(matches!(late, Ok(Lsn(2)) | Err(JournalError::Fenced { .. } | JournalError::Unavailable)), "{late:?}");
     // Taking the stream over finds what committed: a definite refusal committed
     // nothing, and a commit that was acknowledged is there.
@@ -224,7 +223,7 @@ async fn the_writer_follows_a_repaired_stream() {
             cluster.lose(&[member]).await.unwrap();
         }
         at += 1;
-        assert_eq!(journal.append(stream, second, Lsn(at), record(text)).await, Ok(Lsn(at)));
+        assert_eq!(journal.append(stream, second, Lsn(at), vec![record(text)]).await, Ok(Lsn(at)));
         expected.push(text.as_bytes());
     }
 

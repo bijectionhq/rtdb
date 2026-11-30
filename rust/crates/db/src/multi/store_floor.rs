@@ -103,9 +103,8 @@ impl MultiDatabase {
 
     pub(super) async fn require_store_writer_prefix(&mut self, lease: Lease, head: Lsn) -> Result<()> {
         // A successor can fence the writer without adding any journal record.
-        // An immutable stream may return the original seal's earlier head.
-        let sealed = self.stream.seal(lease.epoch).await.map_err(|error| self.mutation_failed(error))?;
-        if sealed > head || !self.stream.immutable_history() && sealed != head {
+        let confirmed = self.stream.confirm_writer_head(lease.epoch).await.map_err(|error| self.mutation_failed(error))?;
+        if confirmed != head {
             return Err(prefix_unsettled());
         }
         self.require_authority(lease)

@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use legacy_journal::Lsn;
+use rtdb_stream_journal::Lsn;
 use rtdb_db::SalvageEvidence;
 use rtdb_crypt::RecoveryKeyHold;
 use rtdb_lineage::SignedApplicationCut;
@@ -192,7 +192,7 @@ pub(super) async fn save_staging_order(store: &dyn ObjectStore, uploads: &rtdb_s
 impl StageReceipt {
     pub(super) async fn require_pending(&self, authority: &ActivationAuthority, installed: &rtdb_db::InstalledBackup) -> Result<()> {
         let operation = Operation { predecessor: self.intent.expected, operation_id: self.intent.operation_id };
-        let source = installed.signed_source_cut().ok_or_else(stage_source)?;
+        let source = installed.signed_source_cut();
         let candidate = Candidate::pending(authority, &self.intent.database, operation, source).await?;
         if candidate.intent != self.intent || authority.connection_digest()? != self.key_hold.authority_sha256 {
             return Err(stage_source());
@@ -262,7 +262,7 @@ impl Stage {
             let order = target.order(&candidate, &selected)?;
             let SelectedBackup { backup, proof, source } = selected;
             let manifest = backup.manifest_sha256();
-            let signed_source = backup.signed_source_cut().ok_or_else(stage_source)?;
+            let signed_source = backup.signed_source_cut();
             if backup.source_basis().incarnation() != *self.operation.predecessor.incarnation.as_bytes() {
                 return Err(stage_source());
             }
@@ -476,7 +476,7 @@ async fn verify_staged_source(
     if let Some(evidence) = evidence { evidence.require_agreement(chosen.archive())?; }
     verify_selected_cut(&chosen, application, candidate, floor)?;
     let backup = chosen.into_backup();
-    let proof = Bytes::copy_from_slice(backup.lineage_proof_bytes(&bytes)?.ok_or_else(stage_source)?);
+    let proof = Bytes::copy_from_slice(backup.lineage_proof_bytes(&bytes)?);
     Ok(SelectedBackup { backup, proof, source })
 }
 

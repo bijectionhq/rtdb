@@ -13,7 +13,7 @@ path = "src/main.rs"
 [features]
 default = []
 checkpoint-bench = ["rtdb-replication/checkpoint-bench"]
-multi = ["rtdb-node/multi", "rtdb-flight-sql/multi", "dep:legacy-journal", "dep:rtdb-db", "dep:rtdb-stream-journal", "dep:rtdb-lineage", "dep:sha2", "dep:tonic", "serde_json/arbitrary_precision"]
+multi = ["rtdb-node/multi", "rtdb-flight-sql/multi", "dep:rtdb-db", "dep:rtdb-stream-journal", "dep:rtdb-lineage", "dep:sha2", "dep:tonic", "serde_json/arbitrary_precision"]
 backup-object-holds = ["multi", "rtdb-s3/versioning"]
 kafka = ["rtdb-node/kafka", "dep:rtdb-kafka", "rtdb-metrics/kafka"]
 kafka-connect = ["kafka", "rtdb-node/kafka-connect"]
@@ -39,7 +39,6 @@ arrow-schema.workspace = true
 serde.workspace = true
 rtdb-node.workspace = true
 rtdb-crypt.workspace = true
-legacy-journal = { workspace = true, optional = true }
 rtdb-db = { path = "../db", optional = true }
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper", optional = true }
 rtdb-lineage = { workspace = true, optional = true }
@@ -96,7 +95,6 @@ arrow-flight = "=58.4.1"
 prost.workspace = true
 rcgen = "=0.14.10"
 tokio-postgres = "0.7"
-stream-logkeeper = { workspace = true, features = ["consensus-testing", "testing"] }
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper", features = ["testing"] }
 
 [lints]

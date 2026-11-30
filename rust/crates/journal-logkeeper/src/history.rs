@@ -17,15 +17,14 @@ use std::{
 use bytes::Bytes;
 use journal_contract::{Epoch, Genesis, Lsn, Page, Result, StreamId};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
-use signed_journal_contract as signed;
-use signed_journal_history::{self as history, Anchor, Archive, Cut, History as _, Inclusion, Leaf};
+use journal_history::{self as history, Anchor, Archive, Cut, History as _, Inclusion, Leaf};
 use uuid::Uuid;
 
-use crate::{StreamJournal, bridge};
+use crate::StreamJournal;
 
 /// A timed original's evidence: the receiver's cutoff and certificate, and the
 /// staging keepers' signed durability bound.
-pub use signed_journal_history::{KeeperRef, Timing};
+pub use journal_history::{KeeperRef, Timing};
 
 /// The exact sealed record and receiver cutoff a timed append proves.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -41,9 +40,9 @@ pub struct TimedOriginal {
 impl From<TimedOriginal> for signed_logkeeper::stream::timed::TimedOriginal {
     fn from(original: TimedOriginal) -> Self {
         Self {
-            stream: signed::StreamId(original.stream.0),
-            epoch: signed::Epoch(original.epoch.0),
-            at: signed::Lsn(original.at.0),
+            stream: original.stream,
+            epoch: original.epoch,
+            at: original.at,
             payload_sha256: original.payload_sha256,
             exclusive_cutoff_micros: original.exclusive_cutoff_micros,
             receiver_certificate_sha256: original.receiver_certificate_sha256,
@@ -131,7 +130,7 @@ impl AuthenticatedCut {
 
     /// The latest certified writer epoch carried by the cut's authority chain.
     pub fn verified_epoch(&self, anchor: &JournalTrustAnchor) -> std::result::Result<Epoch, InvalidProof> {
-        self.0.verified(&anchor.0).map(|chain| Epoch(chain.checkpoint().epoch.0)).map_err(|_| InvalidProof)
+        self.0.verified(&anchor.0).map(|chain| chain.checkpoint().epoch).map_err(|_| InvalidProof)
     }
 
     pub fn journal(&self) -> JournalId {
@@ -139,11 +138,11 @@ impl AuthenticatedCut {
     }
 
     pub fn stream(&self) -> StreamId {
-        StreamId(self.0.stream().0)
+        self.0.stream()
     }
 
     pub fn end(&self) -> Lsn {
-        Lsn(self.0.end().0)
+        self.0.end()
     }
 
     pub fn root(&self) -> [u8; 32] {
@@ -170,9 +169,9 @@ pub struct VerifiedLeaf {
 impl From<&Leaf> for VerifiedLeaf {
     fn from(leaf: &Leaf) -> Self {
         Self {
-            stream: StreamId(leaf.stream.0),
-            at: Lsn(leaf.at.0),
-            writer_epoch: Epoch(leaf.writer_epoch.0),
+            stream: leaf.stream,
+            at: leaf.at,
+            writer_epoch: leaf.writer_epoch,
             payload_sha256: leaf.payload_sha256,
             timing: leaf.timing,
         }
@@ -285,7 +284,7 @@ impl HistoryArchive {
     }
 
     pub fn end(&self) -> Lsn {
-        Lsn(self.0.cut().end().0)
+        self.0.cut().end()
     }
 
     /// Returns the Merkle root of a prefix of an already verified archive.
@@ -311,7 +310,7 @@ impl HistoryArchive {
     /// leaf. It costs no proof walk, so a caller comparing a whole range reads
     /// each leaf here.
     pub fn leaf(&self, at: Lsn) -> std::result::Result<VerifiedLeaf, InvalidProof> {
-        match self.0.tree.leaf(signed::Lsn(at.0)) {
+        match self.0.tree.leaf(at) {
             Ok(Some(leaf)) => Ok(VerifiedLeaf::from(&leaf)),
             _ => Err(InvalidProof),
         }
@@ -319,7 +318,7 @@ impl HistoryArchive {
 
     pub fn inclusion(&self, at: Lsn) -> std::result::Result<HistoryInclusion, InvalidProof> {
         self.0
-            .inclusion(signed::Lsn(at.0))
+            .inclusion(at)
             .map(HistoryInclusion)
             .map_err(|_| InvalidProof)
     }
@@ -340,7 +339,7 @@ impl Survivor {
     }
 
     pub fn end(&self) -> Lsn {
-        Lsn(self.0.cut().end().0)
+        self.0.cut().end()
     }
 }
 
@@ -352,15 +351,14 @@ impl StreamJournal {
 
     /// Checks the installed staging members of this application stream.
     pub async fn timed_original_capacity(&self, stream: StreamId) -> Result<Option<usize>> {
-        self.writer.timed_original_capacity(signed::StreamId(stream.0)).await
-            .map_err(bridge::error)
+        self.writer.timed_original_capacity(stream).await
     }
 
     /// A verified cut of `stream` at exactly `size`, once some certified head
     /// covers it.
     pub async fn cut(&self, stream: StreamId, size: Lsn) -> Result<AuthenticatedCut> {
-        self.writer.cut(signed::StreamId(stream.0), signed::Lsn(size.0)).await
-            .map(AuthenticatedCut).map_err(bridge::error)
+        self.writer.cut(stream, size).await
+            .map(AuthenticatedCut)
     }
 
     /// A verified proof of the record at `at` under the cut at `size`.
@@ -371,16 +369,15 @@ impl StreamJournal {
         size: Lsn,
     ) -> Result<HistoryInclusion> {
         self.writer
-            .inclusion(signed::StreamId(stream.0), signed::Lsn(at.0), signed::Lsn(size.0))
+            .inclusion(stream, at, size)
             .await
             .map(HistoryInclusion)
-            .map_err(bridge::error)
     }
 
     /// A verified archive of every leaf of `stream` through `size`.
     pub async fn archive(&self, stream: StreamId, size: Lsn) -> Result<HistoryArchive> {
-        self.writer.archive(signed::StreamId(stream.0), signed::Lsn(size.0)).await
-            .map(HistoryArchive).map_err(bridge::error)
+        self.writer.archive(stream, size).await
+            .map(HistoryArchive)
     }
 
     /// Every keeper holding `stream` with a stored certified head that
@@ -388,8 +385,8 @@ impl StreamJournal {
     pub async fn survivors(&self, stream: StreamId) -> Result<Vec<Survivor>> {
         Ok(self
             .writer
-            .survivors(signed::StreamId(stream.0))
-            .await.map_err(bridge::error)?
+            .survivors(stream)
+            .await?
             .into_iter()
             .map(Survivor)
             .collect())
@@ -402,8 +399,7 @@ impl StreamJournal {
         from: Lsn,
         max: usize,
     ) -> Result<Page> {
-        self.writer.salvage_read(&survivor.0, signed::Lsn(from.0), max).await
-            .map(bridge::page).map_err(bridge::error)
+        self.writer.salvage_read(&survivor.0, from, max).await
     }
 
     /// Every leaf through one survivor's certified cut, verifiable offline.
@@ -415,7 +411,6 @@ impl StreamJournal {
             .salvage_archive(&survivor.0)
             .await
             .map(HistoryArchive)
-            .map_err(bridge::error)
     }
 
     /// Appends the timed original `original` under the caller's sealed epoch
@@ -431,7 +426,6 @@ impl StreamJournal {
             .append_timed_original(original.into(), payload)
             .await
             .map(HistoryInclusion)
-            .map_err(bridge::error)
     }
 
     /// The inclusion of a committed timed original. Any reader can prove it,
@@ -441,6 +435,5 @@ impl StreamJournal {
             .prove_timed_original(original.into())
             .await
             .map(HistoryInclusion)
-            .map_err(bridge::error)
     }
 }

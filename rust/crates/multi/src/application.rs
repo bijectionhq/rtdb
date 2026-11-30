@@ -147,7 +147,7 @@ impl CellApplication {
     ) -> Result<MultiDatabase> {
         let scope = self.authority.scope(name)?;
         let serving = self.authority.serving_authority(name, incarnation)?;
-        let journal = Arc::new(legacy_journal::ContractAsLegacy::bound((*self.journal).clone()));
+        let journal = self.journal.clone();
         Ok(MultiDatabase::new(
             MultiOptions {
                 database: incarnation, stream, node: local_address(), lease_micros: 5_000_000, drift_micros: 250_000,

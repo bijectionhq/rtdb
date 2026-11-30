@@ -6,7 +6,7 @@ use std::{
 
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
-use legacy_journal::{Epoch, JournalError, Lsn};
+use rtdb_stream_journal::{Epoch, JournalError, Lsn};
 use rtdb_crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::journal::{Record, StoreWatchReceiver};
 use rtdb_tx::transact::{
@@ -1350,11 +1350,6 @@ impl MultiDatabase {
             Ok(head) => head,
             Err(error @ (JournalError::Fenced { .. } | JournalError::Deleted)) => {
                 return Err(self.mutation_failed(error));
-            }
-            // A journal that reports a recovery has rewound: refuse.
-            Err(error @ JournalError::Recovered { .. }) => {
-                self.withdraw_writer();
-                return Err(super::journal_error(error));
             }
             Err(error) => return Err(super::journal_error(error)),
         };

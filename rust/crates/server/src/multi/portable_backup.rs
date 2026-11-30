@@ -112,7 +112,7 @@ enum BackupCommand {
     LineageInclusion {
         archive: PathBuf,
         source: LineageSource,
-        position: legacy_journal::Lsn,
+        position: rtdb_stream_journal::Lsn,
     },
     #[cfg(feature = "backup-object-holds")]
     HeldLineageInclusion(lineage::HeldInclusion),
@@ -153,7 +153,7 @@ impl MultiBackupOptions {
             return Ok(Self(BackupCommand::LineageInclusion {
                 archive,
                 source,
-                position: legacy_journal::Lsn(position),
+                position: rtdb_stream_journal::Lsn(position),
             }));
         }
         if matches!(operation.as_str(), "export-hosted" | "stage" | "verify-object-holds" | "lineage-inclusion-held"
@@ -275,7 +275,7 @@ impl HostedDatabase {
         let (history, root) = root_stream::connect_reader_binding(&self.journal).await?;
         let key = BindingKey::Incarnation { incarnation };
         let stream = if create { root.bind(key).await? } else { root.lookup(&key).await?.ok_or_else(backup_source)? };
-        let journal: Arc<dyn Journal> = Arc::new(legacy_journal::ContractAsLegacy::bound((*history).clone()));
+        let journal: Arc<dyn Journal> = history.clone();
         let database = MultiDatabase::new(
             MultiOptions {
                 database: incarnation, stream, node: Ipv4Addr::LOCALHOST.into(),
@@ -353,7 +353,7 @@ impl LocalBackupOptions {
         let keys = Arc::new(FileKms::open(&self.data.join("keys"), || SystemClock.now().0)?);
         let io = IoRegion::new();
         let store = Arc::new(LocalStore::open_in(objects, Arc::clone(&io))?.with_apple_sync(apple_sync));
-        let journal = Arc::new(legacy_journal::ContractAsLegacy::bound((*history).clone()));
+        let journal = history.clone();
         let backup = async {
             let mut database = MultiDatabase::new(
                 MultiOptions {
@@ -366,7 +366,7 @@ impl LocalBackupOptions {
             if let Some(scope) = self.activation_scope {
                 database = database.with_activation_scope(scope)?;
             }
-            database.portable_backup_with_history(&history).await
+            database.portable_backup().await
         }.await;
         io.close_and_wait().await;
         self.publish(backup?, apple_sync)
@@ -391,7 +391,7 @@ impl LocalBackupOptions {
                 Some(archive) => vec![PortableBackup::verify_history(&read_archive(archive)?, &source).await?],
                 None => Vec::new(),
             };
-            RecoveryBackup::select(&source, legacy_journal::Lsn(0), portable).await
+            RecoveryBackup::select(&source, rtdb_stream_journal::Lsn(0), portable).await
         }.await;
         io.close_and_wait().await;
         chosen
@@ -407,13 +407,13 @@ impl LocalBackupOptions {
             }
         }).await.map_err(|_| Anomaly::new(AnomalyCategory::Busy, "rtdb/backup-writer", "The local Multi writer lease did not become available"))??;
 
-        let cut = backup.signed_source_cut().ok_or_else(backup_source)?;
+        let cut = backup.signed_source_cut();
         let manifest = backup.manifest_sha256();
         let installed = match self.hold_operation {
             Some(operation) => database.install_portable_backup_holding_journal(backup, operation).await?,
             None => database.install_portable_backup(backup).await?,
         };
-        if installed.signed_source_cut() != Some(cut) || installed.manifest_sha256() != manifest {
+        if installed.signed_source_cut() != cut || installed.manifest_sha256() != manifest {
             return Err(Anomaly::fault("rtdb/backup-cut-mismatch", "The destination installed another recovery cut"));
         }
         Ok(json!({
@@ -554,7 +554,7 @@ mod tests {
                 database: incarnation, stream, node: Ipv4Addr::LOCALHOST.into(),
                 lease_micros: WRITER_LEASE_MICROS, drift_micros: CLOCK_DRIFT_MICROS,
             },
-            Arc::new(legacy_journal::ContractAsLegacy::bound(history.clone())),
+            Arc::new(history.clone()),
             Arc::new(LocalStore::open(source.join("objects")).unwrap()),
             keys,
             Arc::new(|| SystemClock.now()),
@@ -668,7 +668,7 @@ mod tests {
                 database: incarnation, stream, node: Ipv4Addr::LOCALHOST.into(), lease_micros: WRITER_LEASE_MICROS,
                 drift_micros: CLOCK_DRIFT_MICROS,
             },
-            Arc::new(legacy_journal::ContractAsLegacy::bound((*journal).clone())),
+            journal.clone(),
             store, keys.clone(), Arc::new(|| SystemClock.now()),
         ).unwrap().with_history_journal(journal.clone()).with_activation_scope(scope).unwrap();
         database.create().await.unwrap();

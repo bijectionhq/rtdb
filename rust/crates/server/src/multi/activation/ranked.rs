@@ -629,8 +629,8 @@ mod tests {
             node,
             lease_micros: 10_000_000,
             drift_micros: 1_000,
-        }, Arc::new(legacy_journal::ContractAsLegacy::bound((*journal).clone())), store, keys.clone(), Arc::new(|| SystemClock.now())).unwrap()
-            .with_history_journal(journal)
+        }, journal.clone(), store, keys.clone(), Arc::new(|| SystemClock.now())).unwrap()
+            .with_history_journal(journal.clone())
             .with_activation_scope(authority.scope("xtdb").unwrap()).unwrap()
             .with_serving_authority(authority.serving_authority("xtdb", binding.incarnation).unwrap())
             .with_ranked_admission(ranked).unwrap();
@@ -677,7 +677,9 @@ mod tests {
         serving.maintain_ranked_catalog(&CancellationToken::new()).await.unwrap();
         assert!(serving.maintenance_schedule().await.ranked_due.is_none());
         let archive = serving.portable_backup().await.unwrap();
-        let verified = PortableBackup::verify(&archive.into_bytes(), keys).await.unwrap();
+        let application = rtdb_lineage::ApplicationStream { stream, anchor: journal.anchor() };
+        let verified = PortableBackup::verify_history_for(&archive.into_bytes(), binding.incarnation, application, keys)
+            .await.unwrap().into_backup();
         assert_eq!(verified.source_basis(), receipt.basis);
         assert_eq!(verified.source_receipt(&[17; 16]).await.unwrap().basis, receipt.basis);
         serving.shutdown_writer().await.unwrap();

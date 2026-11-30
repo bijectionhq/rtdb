@@ -1062,22 +1062,13 @@ impl TransactState {
         self.encode_checkpoint_index(&index)
     }
 
-    pub fn require_portable_checkpoint(&self) -> Result<()> {
-        self.require_portable_checkpoint_in(false)
-    }
-
     pub fn require_authenticated_portable_checkpoint(&self) -> Result<()> {
-        self.require_portable_checkpoint_in(true)
-    }
-
-    fn require_portable_checkpoint_in(&self, authenticated: bool) -> Result<()> {
         if self.pending.is_some() { return Err(pending_error()); }
         if self.pending_erasure.is_some() { return Err(erasure_pending()); }
         let unsupported_receipt = self.receipts.values().flat_map(|scope| scope.values()).any(|stored| {
             stored.receipt_namespace.is_some_and(|namespace| namespace != store_writer::receipt_namespace())
                 || stored.receipt.decision_clock.is_some()
                 || stored.installed.is_some() || stored.workload.is_some()
-                || (!authenticated && stored.timed_store.is_some())
         });
         if unsupported_receipt || self.index.has_custody_groups() || self.index.inherited_custody().is_some()
             || self.index.retained_images().any(|(_, table, _, image)| {

@@ -54,7 +54,6 @@ impl MultiFollower {
 mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
 
-    use legacy_journal::ContractAsLegacy;
     use rtdb_crypt::LocalKms;
     use rtdb_db::MultiOptions;
     use rtdb_store::MemoryStore;
@@ -118,7 +117,7 @@ mod tests {
     /// has its own clock, so a node that has stopped can be left behind in time.
     struct Nodes {
         cluster: Cluster,
-        stream: legacy_journal::StreamId,
+        stream: rtdb_stream_journal::StreamId,
         store: Arc<MemoryStore>,
         kms: Arc<LocalKms>,
         memory: Arc<MemoryBudget>,
@@ -156,7 +155,7 @@ mod tests {
                     lease_micros: LEASE,
                     drift_micros: DRIFT,
                 },
-                Arc::new(ContractAsLegacy::bound(journal)),
+                Arc::new(journal),
                 self.store.clone(),
                 self.kms.clone(),
                 Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
@@ -175,7 +174,7 @@ mod tests {
             let holder = self.serving(database);
             assert_eq!(
                 holder.tick(&live(1)).await.unwrap(),
-                Role::Writer(legacy_journal::Epoch(1))
+                Role::Writer(rtdb_stream_journal::Epoch(1))
             );
             holder
         }

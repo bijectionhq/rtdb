@@ -74,7 +74,6 @@ uuid.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-legacy-journal.workspace = true
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper", features = ["testing"] }
 
 [[example]]

@@ -1535,7 +1535,7 @@ fn interrupted() -> Anomaly {
 mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
 
-    use legacy_journal::{Identity, reference::MemoryJournal};
+    use rtdb_stream_journal::{Genesis, Identity, reference::MemoryJournal};
     use rtdb_tx::transact::TRANSACT_REQUIRES;
     use rtdb_crypt::LocalKms;
     use rtdb_db::MultiOptions;
@@ -1553,6 +1553,10 @@ mod tests {
 
     use super::*;
     use crate::serving::{ChangeImages, ChangeKind};
+
+    fn reference_genesis(incarnation: Uuid) -> Genesis {
+        Genesis::new(bytes::Bytes::copy_from_slice(incarnation.as_bytes()))
+    }
 
     fn write(key: u8, title: &str, before: Option<Timestamp>) -> Transact {
         Transact {
@@ -1597,9 +1601,9 @@ mod tests {
         let kms = Arc::new(LocalKms::new(|| 10));
         let memory = MemoryBudget::new(64 << 20);
         let open = |node, identity| MultiDatabase::new(
-            MultiOptions { database: id, stream: rtdb_db::legacy_stream(id), node, lease_micros: 100, drift_micros: 1 },
+            MultiOptions { database: id, stream: reference_genesis(id).stream_id(), node, lease_micros: 100, drift_micros: 1 },
             Arc::new(journal.handle(identity)), store.clone(), kms.clone(), Arc::new(|| Timestamp(10)),
-        ).unwrap();
+        ).unwrap().with_stream_genesis(reference_genesis(id)).unwrap();
         let writer_node = IpAddr::from([127, 0, 0, 1]);
         let mut database = open(writer_node, Identity::from_static("urn:rtdb:test:1"));
         database.create().await.unwrap();
@@ -1748,9 +1752,9 @@ mod tests {
         };
         let memory = MemoryBudget::new(64 << 20);
         let open = |node, identity| MultiDatabase::new(
-            MultiOptions { database: id, stream: rtdb_db::legacy_stream(id), node, lease_micros: 100, drift_micros: 1 },
+            MultiOptions { database: id, stream: reference_genesis(id).stream_id(), node, lease_micros: 100, drift_micros: 1 },
             Arc::new(journal.handle(identity)), store.clone(), kms.clone(), node_clock.clone(),
-        ).unwrap();
+        ).unwrap().with_stream_genesis(reference_genesis(id)).unwrap();
         let writer_node = IpAddr::from([127, 0, 0, 1]);
         let mut writer = open(writer_node, Identity::from_static("urn:rtdb:test:1"));
         writer.create().await.unwrap();
@@ -1849,10 +1853,10 @@ mod tests {
         let memory = MemoryBudget::new(64 << 20);
         let cancel = CancellationToken::new();
         let open = |id| MultiDatabase::new(
-            MultiOptions { database: Uuid::from_u128(id), stream: rtdb_db::legacy_stream(Uuid::from_u128(id)), node, lease_micros: 100, drift_micros: 1 },
+            MultiOptions { database: Uuid::from_u128(id), stream: reference_genesis(Uuid::from_u128(id)).stream_id(), node, lease_micros: 100, drift_micros: 1 },
             Arc::new(journal.handle(Identity::from_static("urn:rtdb:test:1"))),
             store.clone(), kms.clone(), Arc::new(|| Timestamp(10)),
-        ).unwrap();
+        ).unwrap().with_stream_genesis(reference_genesis(Uuid::from_u128(id))).unwrap();
         let proposal = open(1);
         proposal.create().await.unwrap();
         let writer = MultiServing::new(proposal, Arc::clone(&memory));
@@ -1936,7 +1940,7 @@ mod tests {
         let database = MultiDatabase::new(
             MultiOptions {
                 database: id,
-                stream: rtdb_db::legacy_stream(id),
+                stream: reference_genesis(id).stream_id(),
                 node,
                 lease_micros: 100,
                 drift_micros: 1,
@@ -1946,7 +1950,7 @@ mod tests {
             Arc::new(LocalKms::new(|| 10)),
             Arc::new(|| Timestamp(10)),
         )
-        .unwrap();
+        .unwrap().with_stream_genesis(reference_genesis(id)).unwrap();
         database.create().await.unwrap();
         let driver = MultiServing::new(database, MemoryBudget::new(64 * 1024 * 1024));
         driver.tick(&BTreeSet::from([node])).await.unwrap();
@@ -2066,13 +2070,13 @@ mod tests {
         let journal = MemoryJournal::default();
         let node = IpAddr::from([127, 0, 0, 1]);
         let database = MultiDatabase::new(
-            MultiOptions { database: Uuid::from_u128(1), stream: rtdb_db::legacy_stream(Uuid::from_u128(1)), node, lease_micros: 100, drift_micros: 1 },
+            MultiOptions { database: Uuid::from_u128(1), stream: reference_genesis(Uuid::from_u128(1)).stream_id(), node, lease_micros: 100, drift_micros: 1 },
             Arc::new(journal.handle(Identity::from_static("urn:rtdb:test:1"))),
             Arc::new(MemoryStore::default()),
             Arc::new(LocalKms::new(|| 10)),
             Arc::new(|| Timestamp(10)),
         )
-        .unwrap();
+        .unwrap().with_stream_genesis(reference_genesis(Uuid::from_u128(1))).unwrap();
         database.create().await.unwrap();
         let driver = Arc::new(MultiServing::new(database, MemoryBudget::new(64 * 1024 * 1024)));
         driver.tick(&BTreeSet::from([node])).await.unwrap();
@@ -2104,11 +2108,11 @@ mod tests {
         let id = Uuid::from_u128(1);
         let node = IpAddr::from([127, 0, 0, 1]);
         let database = MultiDatabase::new(
-            MultiOptions { database: id, stream: rtdb_db::legacy_stream(id), node, lease_micros: 100, drift_micros: 1 },
+            MultiOptions { database: id, stream: reference_genesis(id).stream_id(), node, lease_micros: 100, drift_micros: 1 },
             Arc::new(journal.handle(Identity::from_static("urn:rtdb:test:1"))),
             Arc::new(MemoryStore::default()),
             Arc::new(LocalKms::new(|| 10)), Arc::new(|| Timestamp(10)),
-        ).unwrap();
+        ).unwrap().with_stream_genesis(reference_genesis(id)).unwrap();
         database.create().await.unwrap();
         let driver = MultiServing::new(database, MemoryBudget::new(64 * 1024 * 1024));
         driver.tick(&BTreeSet::from([node])).await.unwrap();

@@ -1,5 +1,5 @@
 use journal_contract::conformance;
-use stream_logkeeper::stream::testing::{Call, Fault, FaultJournal};
+use signed_logkeeper::stream::testing::{Call, Fault, FaultJournal};
 
 use super::*;
 use crate::testing::{Cluster, Options};
@@ -110,56 +110,4 @@ async fn stream_journal_completes_a_batch_after_a_lost_reply() {
             .records,
         expected
     );
-}
-
-const CONSENSUS_PRINCIPALS: [&str; 3] = [
-    "urn:logkeeper:client:1",
-    "urn:logkeeper:client:2",
-    "urn:logkeeper:client:3",
-];
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn legacy_consensus_journal_conforms_to_the_shared_contract() {
-    use stream_logkeeper::stream::consensus::testing::LocalCluster;
-
-    let mut cluster = LocalCluster::start(&CONSENSUS_PRINCIPALS).await.unwrap();
-    let config = cluster.journal_config(
-        conformance::LIMITS.stream_quota_bytes,
-        conformance::LIMITS.max_record_bytes,
-    );
-    let journals = CONSENSUS_PRINCIPALS.map(|principal| cluster.journal(principal, &config).unwrap());
-    conformance::run(
-        |identity: Identity| {
-            let index = CONSENSUS_PRINCIPALS
-                .iter()
-                .position(|principal| identity.as_str() == *principal)
-                .unwrap();
-            Arc::new(journals[index].clone()) as Arc<dyn Journal>
-        },
-        |nonce| Genesis::new(Bytes::copy_from_slice(&nonce.to_be_bytes())),
-    )
-    .await;
-
-    // Multi acknowledges an operator recovery as the writer principal it
-    // writes with. Without a recovery fence the acknowledgement only returns
-    // the head, and the writer keeps its seal.
-    let stream = StreamId(0x5eed);
-    let writer: &dyn legacy_journal::Journal = &journals[0];
-    writer.create(stream).await.unwrap();
-    assert_eq!(writer.seal(stream, EPOCH).await, Ok(Lsn(0)));
-    assert_eq!(
-        writer
-            .append(stream, EPOCH, Lsn(1), Bytes::from_static(b"kept"))
-            .await,
-        Ok(Lsn(1))
-    );
-    assert_eq!(writer.acknowledge_recovery(stream).await, Ok(Lsn(1)));
-    assert_eq!(journals[1].acknowledge_recovery(stream).await, Ok(Lsn(1)));
-    assert_eq!(
-        writer
-            .append(stream, EPOCH, Lsn(2), Bytes::from_static(b"after"))
-            .await,
-        Ok(Lsn(2))
-    );
-    cluster.shutdown().await.unwrap();
 }

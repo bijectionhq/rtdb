@@ -8,7 +8,6 @@ publish.workspace = true
 
 [dependencies]
 bytes.workspace = true
-legacy-journal.workspace = true
 rtdb-crypt = { path = "../crypt" }
 rtdb-format.workspace = true
 rtdb-index.workspace = true
@@ -21,7 +20,6 @@ rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-l
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-stream-logkeeper.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
@@ -30,7 +28,6 @@ uuid.workspace = true
 async-trait.workspace = true
 rtdb-logkeeper = { workspace = true, features = ["simulation"] }
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper", features = ["testing"] }
-stream-logkeeper = { workspace = true, features = ["consensus-testing", "testing"] }
 tempfile.workspace = true
 
 [lints]

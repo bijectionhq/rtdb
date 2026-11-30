@@ -30,7 +30,6 @@ rtdb-flight-sql.workspace = true
 rtdb-index.workspace = true
 rtdb-logkeeper.workspace = true
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper" }
-legacy-journal.workspace = true
 rtdb-maintenance.workspace = true
 ordered-logkeeper.workspace = true
 rtdb-node = { workspace = true, features = ["multi"] }

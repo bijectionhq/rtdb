@@ -281,8 +281,8 @@ mod tests {
             },
         };
         let sample_hold = HoldRef {
-            id: intent.operation_id, at: legacy_journal::Lsn(4),
-            checkpoint: rtdb_db::CheckpointRef { at: legacy_journal::Lsn(3), through: legacy_journal::Lsn(2), record_sha256: [5; 32] },
+            id: intent.operation_id, at: rtdb_stream_journal::Lsn(4),
+            checkpoint: rtdb_db::CheckpointRef { at: rtdb_stream_journal::Lsn(3), through: rtdb_stream_journal::Lsn(2), record_sha256: [5; 32] },
         };
         let mut plan = HoldPlan {
             key_hold, intent: intent.clone(), journal_head: 10, hold: sample_hold,

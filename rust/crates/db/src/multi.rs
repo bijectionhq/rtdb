@@ -1,10 +1,10 @@
 use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration};
 
-use legacy_journal::{Epoch, Journal, JournalError, Lsn};
 use rtdb_crypt::{Generation, Kms, tokens::TokenAuthority};
 use rtdb_format::journal::{Checkpoint, Manifest, ObjectId, ObjectKind, Pin, Record};
 use rtdb_index::branches::{BranchEffect, BranchIndex};
 use rtdb_storage::ranked_admission::RankedAdmissionWriter;
+use rtdb_stream_journal::{Epoch, Genesis, Journal, JournalError, Lsn, StreamId};
 use rtdb_store::{
     ObjectKey, ObjectStore, Reachability, StoredTokenKeys, VerifiedManifest, WriterObjects, read_manifest,
 };
@@ -36,7 +36,7 @@ mod store_floor;
 pub(crate) mod store_hold;
 mod timed_store;
 mod timing;
-pub use backup::{AuthenticatedCut, BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, InstallationAnchor, InstalledBackup, PortableBackup, RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup, VerifiedBackup};
+pub use backup::{BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, InstalledBackup, PortableBackup, RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup, VerifiedBackup};
 pub use classic_migration::{ClassicInstallation, classic_import_basis};
 pub use pin::{NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport};
 pub use pipeline::WritePipeline;
@@ -97,7 +97,7 @@ pub struct MultiOptions {
     pub database: Uuid,
     /// The journal stream holding the database: the one its binding in the
     /// root stream names.
-    pub stream: legacy_journal::StreamId,
+    pub stream: StreamId,
     pub node: IpAddr,
     pub lease_micros: i64,
     pub drift_micros: i64,
@@ -195,6 +195,8 @@ impl MultiDatabase {
         })
     }
 
+    /// Initializes the database on its bound stream. A caller may supply a
+    /// genesis with `with_stream_genesis` to create the stream here.
     pub async fn create(&self) -> Result<()> {
         self.stream.create().await?;
         self.token_keys.install(self.stream.kms.as_ref(), 1).await?;
@@ -252,18 +254,11 @@ impl MultiDatabase {
         self.token_keys.destroy_retired(self.stream.kms.as_ref(), generation).await
     }
 
-    /// P0 shim: removed by P9. Opens the database on the writer session
-    /// of an immutable consensus stream, which lineage recovery still uses.
-    pub fn with_immutable_journal(mut self) -> Self {
-        self.stream = self.stream.with_immutable_history();
-        self
-    }
-
-    pub fn with_authenticated_journal(
-        mut self, journal: Arc<stream_logkeeper::stream::consensus::ConsensusJournal>, new_stream: crate::NewStream,
-    ) -> Self {
-        self.stream = self.stream.with_authenticated_journal(journal, new_stream);
-        self
+    /// Creates the journal stream from this genesis when the database is created.
+    /// The genesis must name the stream specified by the database options.
+    pub fn with_stream_genesis(mut self, genesis: Genesis) -> Result<Self> {
+        self.stream = self.stream.with_genesis(genesis)?;
+        Ok(self)
     }
 
     pub fn with_serving_authority(mut self, authority: Arc<dyn crate::ServingAuthority>) -> Self {
@@ -756,7 +751,7 @@ impl MultiDatabase {
     }
 
     /// The journal stream holding this database.
-    pub fn journal_stream(&self) -> legacy_journal::StreamId {
+    pub fn journal_stream(&self) -> StreamId {
         self.stream.id
     }
 

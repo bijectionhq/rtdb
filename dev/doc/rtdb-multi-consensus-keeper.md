@@ -1,5 +1,7 @@
 # RTDB Multi on keeper-hosted consensus streams
 
+Historical design. The native Multi runtime now uses the [writer-driven journal](rtdb-multi-writer-driven.md).
+
 RTDB Multi can run on Logkeeper's keeper-hosted consensus streams. In that
 mode the keepers elect a leader per stream with Raft and admit replication
 load per sender. They serve fresh heads through a quorum read index. A

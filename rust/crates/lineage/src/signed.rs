@@ -1,5 +1,4 @@
-use journal_contract::{Epoch, Lsn, StreamId};
-use rtdb_stream_journal::{AuthenticatedCut, HistoryInclusion, JournalTrustAnchor, text};
+use rtdb_stream_journal::{AuthenticatedCut, Epoch, HistoryInclusion, JournalTrustAnchor, Lsn, StreamId, text};
 use rtdb_types::Result;
 use sha2::{Digest, Sha256};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};

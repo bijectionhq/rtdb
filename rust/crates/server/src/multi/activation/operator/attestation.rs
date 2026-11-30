@@ -81,7 +81,7 @@ impl Intent {
             position: archive.source_basis().position(),
             system_time: archive.source_system_time().0,
         };
-        let source = archive.signed_source_cut().ok_or_else(invalid)?;
+        let source = archive.signed_source_cut();
         self.evidence(cut, archive.manifest_sha256(), key, None, source, None)?.key_hold()
     }
 
@@ -109,7 +109,7 @@ impl Intent {
             position: installed.source_basis().position(),
             system_time: installed.source_system_time().0,
         };
-        let source = installed.signed_source_cut().ok_or_else(invalid)?;
+        let source = installed.signed_source_cut();
         let anchor = installed.signed_installation_anchor().ok_or_else(invalid)?;
         self.evidence(cut, manifest_sha256, key, hold, source, Some(anchor))
     }
@@ -279,7 +279,7 @@ impl Attestation {
         source: InstallationSource,
         signing_key: &Ed25519KeyPair,
     ) -> Result<Self> {
-        use legacy_journal::Lsn;
+        use rtdb_stream_journal::Lsn;
         use super::super::recovery::{LossPolicy, Operation, Status};
 
         let key = KeyEvidence {
@@ -465,13 +465,13 @@ mod tests {
         key.public_key().as_ref().try_into().unwrap()
     }
 
-    fn held(operation_id: Uuid, checkpoint_at: legacy_journal::Lsn) -> HoldRef {
+    fn held(operation_id: Uuid, checkpoint_at: rtdb_stream_journal::Lsn) -> HoldRef {
         HoldRef {
             id: operation_id,
-            at: legacy_journal::Lsn(checkpoint_at.0 + 1),
+            at: rtdb_stream_journal::Lsn(checkpoint_at.0 + 1),
             checkpoint: rtdb_db::CheckpointRef {
                 at: checkpoint_at,
-                through: legacy_journal::Lsn(0),
+                through: rtdb_stream_journal::Lsn(0),
                 record_sha256: [6; 32],
             },
         }

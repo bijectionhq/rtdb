@@ -3,16 +3,16 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use legacy_journal::{Epoch, JournalError, Lsn, Page};
 use rtdb_format::journal::{Checkpoint, ObjectId, ObjectKind, Record, StoreHoldChange};
 use rtdb_index::branches::{BranchCut, BranchEffect, BranchIndex};
 use rtdb_store::{ObjectStore, Reachability, VerifiedManifest, read_manifest};
+use rtdb_stream_journal::{Epoch, JournalError, Lsn, Page};
 use rtdb_tx::transact::{Receipt, TransactState, TransactionRecord};
 use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, Timestamp, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::journal::{Entry, Stream, journal_error, journal_head_regressed, journal_record_regressed, journal_regressed, next};
+use crate::journal::{Entry, Stream, journal_error, journal_head_regressed, journal_record_regressed, next};
 use crate::multi::{hold::Holds, store_hold::StoreHolds};
 
 const ROTATING_CHECKPOINT: u8 = 1;
@@ -22,7 +22,6 @@ const CHECKPOINT_SOURCE: u8 = 4;
 const BINARY_STATE: u8 = 8;
 const PORTABLE_BACKUP_SOURCE: u8 = 16;
 const PORTABLE_FILE_INDEX: u8 = 32;
-const AUTHENTICATED_BACKUP: u8 = 128;
 const STORE_PURGE_FLOOR: u8 = 64;
 
 pub struct AppliedEffects {
@@ -63,14 +62,10 @@ pub(crate) struct BackupSource {
     pub(crate) authentication: BackupAuthentication,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BackupAuthentication {
-    pub(crate) source: Option<crate::AuthenticatedCut>,
-    pub(crate) installation: Option<crate::InstallationAnchor>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) signed_source: Option<rtdb_lineage::SignedApplicationCut>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) signed_source: rtdb_lineage::SignedApplicationCut,
     pub(crate) signed_installation: Option<rtdb_lineage::SignedInstallationAnchor>,
 }
 
@@ -321,7 +316,7 @@ impl Committed {
         // The first page re-reads the last applied record and checks that it
         // is still there.
         let mut verify = previous.as_ref()
-            .filter(|state| !stream.immutable_history() && !state.records.is_empty())
+            .filter(|state| !state.records.is_empty())
             .map(|state| state.head);
         let mut from = match verify {
             Some(head) => head,
@@ -329,7 +324,7 @@ impl Committed {
                 .map_err(|error| ReplayError::failed(error, previous.take()))?,
         };
         loop {
-            let page = match stream.read_through(from, end).await {
+            let page = match stream.read(from).await {
                 Ok(page) => page,
                 // A trim through the head leaves no record to re-read.
                 Err(JournalError::Trimmed { floor }) if verify.is_some_and(|at| next(at).ok() == Some(floor)) => {
@@ -377,10 +372,6 @@ impl Committed {
                         continue;
                     }
                 }
-            }
-            // A journal never records a recovery; one means it rewound.
-            if !page.recoveries.is_empty() {
-                return Err(ReplayError::Regressed(journal_regressed("The journal holds a recovery entry")));
             }
             let mut records = page.records.into_iter().take_while(|(lsn, _)| *lsn <= end);
             if let Some(at) = verify.take() {
@@ -447,15 +438,12 @@ impl Committed {
         if end < self.head {
             return Err(journal_head_regressed(end, self.head));
         }
-        let verify_seed = !stream.immutable_history() && !self.records.is_empty();
+        let verify_seed = !self.records.is_empty();
         if end == self.head && !verify_seed {
             return Ok(());
         }
         let from = if verify_seed { self.head } else { next(self.head)? };
-        let page = stream.read_through(from, end).await.map_err(journal_error)?;
-        if !page.recoveries.is_empty() {
-            return Err(journal_regressed("The journal holds a recovery entry"));
-        }
+        let page = stream.read(from).await.map_err(journal_error)?;
         let mut expected = from;
         for (lsn, bytes) in page.records.into_iter().take_while(|(lsn, _)| *lsn <= end) {
             if lsn != expected {
@@ -886,9 +874,12 @@ impl Committed {
         let system_time = Timestamp(i64::from_be_bytes(header[8..16].try_into().unwrap()));
         let until = i64::from_be_bytes(header[16..24].try_into().unwrap());
         let flags = header[24];
-        if flags & (CHECKPOINT_SOURCE | PORTABLE_BACKUP_SOURCE) != 0 && flags & RESTORED_HISTORY == 0
+        let known_flags = ROTATING_CHECKPOINT | RESTORED_HISTORY | CHECKPOINT_SOURCE | BINARY_STATE
+            | PORTABLE_BACKUP_SOURCE | PORTABLE_FILE_INDEX | STORE_PURGE_FLOOR;
+        if flags & !known_flags != 0
+            || flags & (CHECKPOINT_SOURCE | PORTABLE_BACKUP_SOURCE) != 0 && flags & RESTORED_HISTORY == 0
             || flags & (CHECKPOINT_SOURCE | PORTABLE_BACKUP_SOURCE) == (CHECKPOINT_SOURCE | PORTABLE_BACKUP_SOURCE)
-            || flags & (PORTABLE_FILE_INDEX | AUTHENTICATED_BACKUP) != 0 && flags & PORTABLE_BACKUP_SOURCE == 0
+            || flags & PORTABLE_FILE_INDEX != 0 && flags & PORTABLE_BACKUP_SOURCE == 0
         {
             return Err(invalid("The checkpoint has an unknown generation marker"));
         }
@@ -925,33 +916,23 @@ impl Committed {
                 {
                     return Err(invalid("The backup source does not match the restored cut"));
                 }
-                let (authentication, rest) = if flags & AUTHENTICATED_BACKUP != 0 {
-                    let (length, rest) = rest.split_first_chunk::<2>()
-                        .ok_or_else(|| invalid("The checkpoint has no authenticated backup length"))?;
-                    let (encoded, rest) = rest.split_at_checked(u16::from_be_bytes(*length) as usize)
-                        .ok_or_else(|| invalid("The checkpoint has no authenticated backup"))?;
-                    let authentication: BackupAuthentication = serde_json::from_slice(encoded)
-                        .map_err(|_| invalid("The checkpoint has an invalid authenticated backup"))?;
-                    if authentication == BackupAuthentication::default()
-                        || authentication.source.is_some_and(|source| !source.matches(basis.incarnation(), through_lsn))
-                        || authentication.signed_source.is_some_and(|cut| {
-                            !cut.valid() || cut.through != through_lsn || authentication.source.is_some() || authentication.installation.is_some()
-                        })
-                        || authentication.signed_installation.is_some_and(|anchor| {
-                            authentication.signed_source.is_none() || !anchor.valid() || anchor.stream != stream.id
-                                || stream.history.as_ref().is_some_and(|journal| journal.anchor().journal().0 != anchor.journal)
-                                || anchor.position > lsn || checkpoint.restore && anchor.position != lsn
-                        })
-                        || authentication.installation.is_some_and(|anchor| {
-                            !anchor.valid() || anchor.position > lsn || checkpoint.restore && anchor.position != lsn
-                        })
-                    {
-                        return Err(invalid("The authenticated backup does not match the restored cut"));
-                    }
-                    (authentication, rest)
-                } else {
-                    (BackupAuthentication::default(), rest)
-                };
+                let (length, rest) = rest.split_first_chunk::<2>()
+                    .ok_or_else(|| invalid("The checkpoint has no signed backup length"))?;
+                let (encoded, rest) = rest.split_at_checked(u16::from_be_bytes(*length) as usize)
+                    .ok_or_else(|| invalid("The checkpoint has no signed backup"))?;
+                let authentication: BackupAuthentication = serde_json::from_slice(encoded)
+                    .map_err(|_| invalid("The checkpoint has an invalid signed backup"))?;
+                let journal = stream.history.as_ref().map(|history| history.anchor().journal().0)
+                    .or_else(|| stream.archived_timing.as_ref().map(|archive| archive.cut().journal().0));
+                let anchor = authentication.signed_installation
+                    .ok_or_else(|| invalid("The backup has no signed installation anchor"))?;
+                let cut = authentication.signed_source;
+                if !cut.valid() || cut.through != through_lsn || !anchor.valid()
+                    || anchor.stream != stream.id || journal != Some(anchor.journal)
+                    || anchor.position > lsn || checkpoint.restore && anchor.position != lsn
+                {
+                    return Err(invalid("The signed backup does not match the restored cut"));
+                }
                 (Some(BackupSource { cut: BranchCut { basis, system_time: time }, through_lsn, authentication }), rest)
             } else {
                 (None, rest)
@@ -1063,16 +1044,18 @@ impl Committed {
         let bytes = if binary { transactions.encode_binary_checkpoint()? } else { transactions.encode_checkpoint()? };
         let source = coordinates.origin.and_then(|origin| origin.source);
         let backup = coordinates.origin.and_then(|origin| origin.backup);
-        let authentication = backup.map(|backup| backup.authentication).filter(|value| *value != BackupAuthentication::default())
-            .map(|value| serde_json::to_vec(&value).map_err(|_| invalid("The backup authentication cannot be encoded")))
-            .transpose()?;
+        let authentication = backup.map(|backup| {
+            if backup.authentication.signed_installation.is_none() {
+                return Err(invalid("The backup has no signed installation anchor"));
+            }
+            serde_json::to_vec(&backup.authentication).map_err(|_| invalid("The backup authentication cannot be encoded"))
+        }).transpose()?;
         let portable_file_index = coordinates.origin.and_then(|origin| origin.portable_file_index).map(|id| id.to_string());
         let flags = if rotating { ROTATING_CHECKPOINT } else { 0 }
             | if binary { BINARY_STATE } else { 0 }
             | if coordinates.origin.is_some() { RESTORED_HISTORY } else { 0 }
             | if source.is_some() { CHECKPOINT_SOURCE } else { 0 }
             | if backup.is_some() { PORTABLE_BACKUP_SOURCE } else { 0 }
-            | if authentication.is_some() { AUTHENTICATED_BACKUP } else { 0 }
             | if portable_file_index.is_some() { PORTABLE_FILE_INDEX } else { 0 }
             | if store_purge_floor != 0 { STORE_PURGE_FLOOR } else { 0 };
         let extra = coordinates.origin.map_or(0, |_| 48) + source.map_or(0, |_| 48) + backup.map_or(0, |_| 40)
@@ -1269,9 +1252,6 @@ async fn find_base(stream: &Stream, first_page: &Page) -> Result<BaseSearch> {
             if *lsn != at {
                 return Err(journal_error(JournalError::Unavailable));
             }
-            if page.recovery(*lsn).is_some() {
-                return Err(journal_regressed("The journal holds a recovery entry"));
-            }
             if let Entry { epoch, record: Record::Checkpoint(checkpoint), .. } = stream.decode(*lsn, bytes).await?
                 && checkpoint.through.checked_add(1) == Some(floor.0)
             {
@@ -1312,9 +1292,6 @@ async fn find_clean_checkpoint(stream: &Stream, head: Lsn) -> Result<Option<Lsn>
                 ));
             }
             at = next(lsn)?;
-            if page.recovery(lsn).is_some() {
-                return Err(journal_regressed("The journal holds a recovery entry"));
-            }
             match stream.decode(lsn, bytes).await {
                 Ok(Entry {
                     record: Record::Checkpoint(checkpoint),
@@ -1395,8 +1372,8 @@ mod tests {
     mod base {
         use std::sync::Arc;
 
-        use legacy_journal::{Identity, Journal, reference::MemoryJournal};
         use rtdb_crypt::LocalKms;
+        use rtdb_stream_journal::{Identity, Journal, reference::MemoryJournal};
 
         use super::*;
 
@@ -1411,7 +1388,9 @@ mod tests {
         impl Fixture {
             async fn new() -> Self {
                 let handle: Arc<dyn Journal> = Arc::new(MemoryJournal::default().handle(Identity::from_static("urn:rtdb:test:1")));
-                let stream = Stream::new(DATABASE, crate::legacy_stream(DATABASE), handle.clone(), Arc::new(LocalKms::new(|| 10)));
+                let genesis = crate::fixture_genesis(DATABASE);
+                let stream = Stream::new(DATABASE, genesis.stream_id(), handle.clone(), Arc::new(LocalKms::new(|| 10)))
+                    .with_genesis(genesis).unwrap();
                 stream.create().await.unwrap();
                 assert_eq!(stream.seal(EPOCH).await, Ok(Lsn(0)));
                 Self { stream, handle }
@@ -1424,7 +1403,7 @@ mod tests {
             }
 
             async fn trim(&self, through: u64) {
-                self.handle.trim(crate::legacy_stream(DATABASE), EPOCH, Lsn(through)).await.unwrap();
+                self.handle.trim(self.stream.id, EPOCH, Lsn(through)).await.unwrap();
             }
         }
 

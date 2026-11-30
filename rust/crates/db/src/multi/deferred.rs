@@ -21,7 +21,7 @@ use crate::{
     journal::Stream,
     replay::{ClosureInputs, Committed, JournalCoordinates},
 };
-use legacy_journal::Lsn;
+use rtdb_stream_journal::Lsn;
 
 /// Everything a checkpoint needs, captured under the database lock without
 /// store I/O or serialization.

@@ -8,12 +8,12 @@ publish.workspace = true
 description = "The RTDB multi log server and its quorum client: many named streams, epoch-fenced appends, write-quorum commit"
 
 [features]
-simulation = ["dep:legacy-journal"]
+simulation = ["dep:journal-contract"]
 
 [dependencies]
 rtdb-types.workspace = true
 rtdb-storage.workspace = true
-legacy-journal = { workspace = true, optional = true }
+journal-contract = { workspace = true, optional = true }
 async-trait.workspace = true
 bytes.workspace = true
 crc32fast.workspace = true
@@ -27,7 +27,6 @@ tokio-util.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-legacy-journal.workspace = true
 journal-contract = { workspace = true, features = ["conformance"] }
 tempfile.workspace = true
 

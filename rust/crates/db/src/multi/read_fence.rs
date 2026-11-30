@@ -1,6 +1,6 @@
 //! The read fence (F8): what a linearizable read needs from the journal.
 
-use legacy_journal::{JournalError, Lsn};
+use rtdb_stream_journal::{JournalError, Lsn};
 use rtdb_types::Result;
 
 use super::{MultiDatabase, journal_error, no_writer};
@@ -26,19 +26,7 @@ impl MultiDatabase {
                 return Err(no_writer());
             }
             // A takeover can replace the proposer while leaving the LSN unchanged.
-            let confirmed = if let Some(history) = &self.stream.history {
-                self.stream.require_serving().await
-                    .map_err(|_| journal_error(JournalError::Unavailable))?;
-                history.confirm_writer_head(self.stream.id, lease.epoch)
-                    .await
-                    .map_err(legacy_journal::legacy_error)
-            } else {
-                match self.stream.seal(lease.epoch).await {
-                    Ok(_) if self.stream.immutable_history() => Ok(self.stream.head().await?),
-                    result => result,
-                }
-            };
-            let head = match confirmed {
+            let head = match self.stream.confirm_writer_head(lease.epoch).await {
                 Ok(head) => head,
                 Err(JournalError::Fenced { current }) => {
                     self.note_competing_seal(current);

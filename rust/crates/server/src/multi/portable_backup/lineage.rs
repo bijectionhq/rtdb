@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use legacy_journal::Lsn;
+use rtdb_stream_journal::Lsn;
 use rtdb_storage::{ObjectKey, ObjectVersionHold};
 use rtdb_types::PhysicalObjectVersion;
 use rtdb_stream_journal::HistoryArchive;

@@ -9,9 +9,9 @@ use std::{
 };
 
 use futures::StreamExt;
-use legacy_journal::{Journal, JournalError, StreamId};
+use rtdb_stream_journal::{Journal, JournalError, StreamId};
 #[cfg(test)]
-use legacy_journal::{Identity, reference::{FileJournal, Limits}};
+use rtdb_stream_journal::{Identity, reference::{FileJournal, Limits}};
 use rtdb_auth::{AuthConfig, Authenticator};
 use rtdb_columnar::MemoryBudget;
 use rtdb_crypt::{FileKms, Generation, Kms};
@@ -1502,7 +1502,7 @@ struct JournalResidence {
 impl Backends {
     /// The head of an incarnation's journal stream: `NotFound` when it has
     /// none, or its stream was recorded but never created.
-    async fn head(&self, incarnation: Uuid) -> Result<std::result::Result<legacy_journal::Lsn, JournalError>> {
+    async fn head(&self, incarnation: Uuid) -> Result<std::result::Result<rtdb_stream_journal::Lsn, JournalError>> {
         Ok(match self.streams.lookup(incarnation).await? {
             Some(stream) => self.journal.head(stream).await,
             None => Err(JournalError::NotFound),
@@ -1618,7 +1618,7 @@ async fn open_database_for_name(
     match &backends.streams {
         Streams::Bound { history, .. } => database = database.with_history_journal(Arc::clone(history)),
         #[cfg(test)]
-        Streams::Named => (),
+        Streams::Named => database = database.with_stream_genesis(reference_genesis(id))?,
     }
     database = database
         .with_deferred_checkpoints(backends.checkpoints.deferred.unwrap_or_default())
@@ -1845,7 +1845,7 @@ struct JournalBackend {
 
 impl JournalBackend {
     fn bound(history: Arc<rtdb_stream_journal::StreamJournal>, root: Arc<RootStream>) -> Self {
-        let journal = Arc::new(legacy_journal::ContractAsLegacy::bound((*history).clone()));
+        let journal = history.clone();
         Self { journal, streams: Streams::Bound { root, history } }
     }
 }
@@ -1870,7 +1870,7 @@ impl Streams {
     async fn bind(&self, incarnation: Uuid) -> Result<StreamId> {
         match self {
             #[cfg(test)]
-            Self::Named => Ok(rtdb_db::legacy_stream(incarnation)),
+            Self::Named => Ok(reference_genesis(incarnation).stream_id()),
             Self::Bound { root, .. } => root.bind(Self::key(incarnation)).await,
         }
     }
@@ -1880,10 +1880,15 @@ impl Streams {
     async fn lookup(&self, incarnation: Uuid) -> Result<Option<StreamId>> {
         match self {
             #[cfg(test)]
-            Self::Named => Ok(Some(rtdb_db::legacy_stream(incarnation))),
+            Self::Named => Ok(Some(reference_genesis(incarnation).stream_id())),
             Self::Bound { root, .. } => root.lookup(&Self::key(incarnation)).await,
         }
     }
+}
+
+#[cfg(test)]
+fn reference_genesis(incarnation: Uuid) -> rtdb_stream_journal::Genesis {
+    rtdb_stream_journal::Genesis::new(bytes::Bytes::copy_from_slice(incarnation.as_bytes()))
 }
 
 /// Opens the writer-driven journal a binding names, and its root stream. Its
@@ -2242,7 +2247,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn signed_funding_preserves_original_evidence_and_respects_activation() {
-        use legacy_journal::{ContractAsLegacy, Epoch, Lsn};
+        use rtdb_stream_journal::{Epoch, Lsn};
         use rtdb_stream_journal::{Journal as _, StreamJournal, history::TimedOriginal};
         use rtdb_stream_journal::testing::{Cluster, Options, genesis};
 
@@ -2294,7 +2299,7 @@ mod tests {
         let stream = journal.create(genesis(&keepers, 2)).await.unwrap();
         let mut database = MultiDatabase::new(
             MultiOptions { database: incarnation, stream, node, lease_micros: 60_000_000, drift_micros: 0 },
-            Arc::new(ContractAsLegacy::bound((*journal).clone())),
+            journal.clone(),
             Arc::new(rtdb_storage::MemoryStore::default()),
             Arc::new(rtdb_crypt::LocalKms::new(|| SystemClock.now().0)),
             Arc::new(|| SystemClock.now()),
@@ -2332,7 +2337,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn timed_store_orders_kernel_authorization_before_exact_effect() {
-        use legacy_journal::Lsn;
+        use rtdb_stream_journal::Lsn;
         use rtdb_db::{ActivationScope, TimedStoreAppend, WritePipeline};
         use rtdb_tx::transact::{StoreAppend, StoreWrite, Window};
         use rtdb_types::{TimedJournalCutoff, Timestamp, rtdb_v1::{At, Layer, MAIN_BRANCH}};
@@ -2365,7 +2370,7 @@ mod tests {
         let keys = Arc::new(rtdb_crypt::LocalKms::new(|| SystemClock.now().0));
         let residence = || MultiDatabase::new(
             MultiOptions { database: incarnation, stream, node, lease_micros: 60_000_000, drift_micros: 0 },
-            Arc::new(legacy_journal::ContractAsLegacy::bound((*application).clone())),
+            application.clone(),
             store.clone(), keys.clone(), Arc::new(|| SystemClock.now()),
         ).unwrap().with_history_journal(application.clone())
             .with_activation_scope(ActivationScope::new(authority.identity(), "xtdb").unwrap()).unwrap()
@@ -2870,7 +2875,7 @@ mod tests {
             MultiDatabase::new(
                 MultiOptions {
                     database: id,
-                    stream: rtdb_db::legacy_stream(id),
+                    stream: reference_genesis(id).stream_id(),
                     node: IpAddr::from(ip),
                     lease_micros: WRITER_LEASE_MICROS,
                     drift_micros: CLOCK_DRIFT_MICROS,
@@ -2880,6 +2885,8 @@ mod tests {
                 Arc::clone(&kms),
                 Arc::new(|| SystemClock.now()),
             )
+            .unwrap()
+            .with_stream_genesis(reference_genesis(id))
             .unwrap()
         };
         let mut writer = open([127, 0, 0, 1], "urn:rtdb:test:writer");

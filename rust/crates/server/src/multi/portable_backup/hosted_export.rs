@@ -54,7 +54,7 @@ impl Export {
         let backup = async {
             let root = rtdb_storage::ObjectKey::new("multi")?;
             let store = self.objects.open(&root, &BTreeMap::new(), Arc::clone(&io)).await?;
-            let open = |stream, journal: Arc<dyn legacy_journal::Journal>| {
+            let open = |stream, journal: Arc<dyn rtdb_stream_journal::Journal>| {
                 MultiDatabase::new(
                     MultiOptions {
                         database: self.incarnation, stream, node: Ipv4Addr::LOCALHOST.into(),
@@ -69,7 +69,7 @@ impl Export {
             let (history, root) = root_stream::connect_reader_binding(&binding).await?;
             let key = BindingKey::Incarnation { incarnation: self.incarnation };
             let stream = root.lookup(&key).await?.ok_or_else(backup_source)?;
-            let journal = Arc::new(legacy_journal::ContractAsLegacy::bound((*history).clone()));
+            let journal = history.clone();
             let head = journal.head(stream).await.map_err(|error| {
                 Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-unavailable", error.to_string())
             })?;
@@ -78,7 +78,7 @@ impl Export {
             }
             let mut database = open(stream, journal)?.with_history_journal(Arc::clone(&history));
             database.check_activation_scope(head).await?;
-            let backup = database.portable_backup_with_history(&history).await?;
+            let backup = database.portable_backup().await?;
             if let Some(path) = &self.root_proof {
                 let exists = path.try_exists().map_err(io_error)?;
                 let proof: root_stream::BindingProof = if exists {
@@ -159,7 +159,7 @@ mod tests {
         let stream = bindings.bind(BindingKey::Incarnation { incarnation }).await.unwrap();
         let mut database = MultiDatabase::new(MultiOptions {
             database: incarnation, stream, node, lease_micros: WRITER_LEASE_MICROS, drift_micros: CLOCK_DRIFT_MICROS,
-        }, Arc::new(legacy_journal::ContractAsLegacy::bound((*journal).clone())), store, keys.clone(), Arc::new(|| SystemClock.now())).unwrap()
+        }, journal.clone(), store, keys.clone(), Arc::new(|| SystemClock.now())).unwrap()
             .with_history_journal(journal.clone()).with_activation_scope(scope).unwrap();
         database.create().await.unwrap();
         assert!(matches!(database.tick(&BTreeSet::from([node])).await.unwrap(), Role::Writer(_)));

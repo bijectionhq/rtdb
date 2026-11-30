@@ -1003,7 +1003,7 @@ mod tests {
         let control_at = ControlStream { stream: control_stream, anchor: &anchor };
         let mut database = MultiDatabase::new(
             MultiOptions { database: binding.incarnation, stream, node, lease_micros: 60_000_000, drift_micros: 0 },
-            Arc::new(legacy_journal::ContractAsLegacy::bound((*source_journal).clone())),
+            source_journal.clone(),
             Arc::new(MemoryStore::default()), keys, Arc::new(|| SystemClock.now()),
         ).unwrap().with_history_journal(source_journal.clone())
             .with_activation_scope(ActivationScope::new(identity, NAME).unwrap()).unwrap();

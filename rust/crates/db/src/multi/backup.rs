@@ -1,28 +1,23 @@
 use std::{ops::AsyncFnOnce, sync::Arc};
 
-use legacy_journal::{JournalError, Lsn, StreamId};
 use rtdb_crypt::{Context, Generation, Kms, RecoveryKeyHold};
 use rtdb_format::journal::{Checkpoint, Manifest, ObjectId, Record};
 use rtdb_index::branches::BranchCut;
-use rtdb_stream_journal::{HistoryArchive, StreamJournal};
+use rtdb_lineage::{ApplicationStream, SignedApplicationCut, SignedInstallationAnchor};
+use rtdb_stream_journal::{AuthenticatedCut, HistoryArchive, Lsn};
 use rtdb_store::{ObjectStore, ObjectVersionHold, read_file_bounded, read_fresh_manifest, read_versioned_file, read_versioned_manifest};
 use rtdb_tx::transact::{Receipt, TransactState};
 use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectVersion, Result, Timestamp, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
-use stream_logkeeper::stream::consensus::{ConsensusJournal, authenticated::{Archive, CatalogRoot, Head}};
 use uuid::Uuid;
 
-use crate::{journal::{Stream, StreamAuthentication, journal_error}, replay::{BackupAuthentication, BackupSource, Committed, JournalCoordinates, RestoreOrigin}};
+use crate::{journal::{Stream, journal_error}, replay::{BackupAuthentication, BackupSource, Committed, JournalCoordinates, RestoreOrigin}};
 
 use super::{Lease, MultiDatabase, next, no_writer};
 
-const BACKUP_HEADER: &[u8; 8] = b"RTDBBKP\x01";
-const BACKUP_FILES_HEADER: &[u8; 8] = b"RTDBBKP\x02";
-const AUTHENTICATED_BACKUP_HEADER: &[u8; 8] = b"RTDBBKP\x03";
-const AUTHENTICATED_BACKUP_FILES_HEADER: &[u8; 8] = b"RTDBBKP\x04";
 const HISTORY_BACKUP_HEADER: &[u8; 8] = b"RTDBHST\x00";
 const HISTORY_BACKUP_FILES_HEADER: &[u8; 8] = b"RTDBHST\x01";
-const HEADER_BYTES: usize = BACKUP_HEADER.len() + Basis::WIDTH + 8 + 8;
+const HEADER_BYTES: usize = HISTORY_BACKUP_HEADER.len() + Basis::WIDTH + 8 + 8;
 
 mod files;
 pub use files::BackupFileRelocation;
@@ -31,32 +26,6 @@ mod salvage;
 pub use salvage::{RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup};
 
 pub struct PortableBackup(Vec<u8>);
-
-pub use rtdb_lineage::AuthenticatedCut;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct InstallationAnchor {
-    pub catalog: Uuid,
-    pub catalog_root: CatalogRoot,
-    pub position: Lsn,
-}
-
-impl InstallationAnchor {
-    pub fn valid(self) -> bool {
-        !self.catalog.is_nil() && self.catalog_root.0 != [0; 32] && self.position.0 != 0
-    }
-
-    pub fn is_in(self, cut: AuthenticatedCut) -> bool {
-        cut.head.catalog == self.catalog && cut.catalog_root == self.catalog_root && cut.head.size >= self.position.0
-    }
-}
-
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum ArchiveEncoding {
-    Catalog,
-    History,
-}
 
 /// The restored checkpoint a custody hold keeps: its position, the position it
 /// covers through, and the digest of its exact record.
@@ -93,7 +62,7 @@ struct BackupHeader<'a> {
     cut: BranchCut,
     through_lsn: Lsn,
     with_files: bool,
-    proof: Option<(ArchiveEncoding, &'a [u8])>,
+    proof: &'a [u8],
     context: &'a [u8],
     ciphertext: &'a [u8],
 }
@@ -102,48 +71,27 @@ impl<'a> BackupHeader<'a> {
     fn parse(bytes: &'a [u8]) -> Result<Self> {
         if bytes.len() > PortableBackup::MAX_BYTES { return Err(backup_too_large()); }
         let (header, body) = bytes.split_first_chunk::<HEADER_BYTES>().ok_or_else(invalid_backup)?;
-        let (with_files, encoding) = match &header[..BACKUP_HEADER.len()] {
-            marker if marker == BACKUP_HEADER => (false, None),
-            marker if marker == BACKUP_FILES_HEADER => (true, None),
-            marker if marker == AUTHENTICATED_BACKUP_HEADER => (false, Some(ArchiveEncoding::Catalog)),
-            marker if marker == AUTHENTICATED_BACKUP_FILES_HEADER => (true, Some(ArchiveEncoding::Catalog)),
-            marker if marker == HISTORY_BACKUP_HEADER => (false, Some(ArchiveEncoding::History)),
-            marker if marker == HISTORY_BACKUP_FILES_HEADER => (true, Some(ArchiveEncoding::History)),
+        let with_files = match &header[..HISTORY_BACKUP_HEADER.len()] {
+            marker if marker == HISTORY_BACKUP_HEADER => false,
+            marker if marker == HISTORY_BACKUP_FILES_HEADER => true,
             _ => return Err(invalid_backup()),
         };
-        let coordinates = &header[BACKUP_HEADER.len()..];
+        let coordinates = &header[HISTORY_BACKUP_HEADER.len()..];
         let (basis, coordinates) = coordinates.split_first_chunk::<{ Basis::WIDTH }>().unwrap();
         let (time, lsn) = coordinates.split_first_chunk::<8>().unwrap();
         let basis = Basis::from_bytes(basis)?;
         let through_lsn = Lsn(u64::from_be_bytes(lsn.try_into().unwrap()));
         if basis.incarnation() == [0; 16] || through_lsn.0 == 0 { return Err(invalid_backup()); }
-        let (proof, ciphertext) = if let Some(encoding) = encoding {
-            let (length, body) = body.split_first_chunk::<4>().ok_or_else(invalid_backup)?;
-            let (proof, ciphertext) = body.split_at_checked(u32::from_be_bytes(*length) as usize).ok_or_else(invalid_backup)?;
-            (Some((encoding, proof)), ciphertext)
-        } else {
-            (None, body)
-        };
+        let (length, body) = body.split_first_chunk::<4>().ok_or_else(invalid_backup)?;
+        let (proof, ciphertext) = body.split_at_checked(u32::from_be_bytes(*length) as usize).ok_or_else(invalid_backup)?;
         Ok(Self {
             cut: BranchCut { basis, system_time: Timestamp(i64::from_be_bytes(*time)) },
             through_lsn, with_files, proof, context: &bytes[..bytes.len() - ciphertext.len()], ciphertext,
         })
     }
 
-    fn archive(&self) -> Result<Option<Archive>> {
-        let Some((encoding, mut proof)) = self.proof else { return Ok(None); };
-        if encoding != ArchiveEncoding::Catalog {
-            return Err(invalid_backup());
-        }
-        let archive = Archive::read_from(&mut proof).map_err(|_| invalid_backup())?;
-        if !proof.is_empty() { return Err(invalid_backup()); }
-        let source = archive_cut(&archive);
-        if !source.matches(self.cut.basis.incarnation(), self.through_lsn) { return Err(invalid_backup()); }
-        Ok(Some(archive))
-    }
-
-    fn history_archive(&self, application: rtdb_lineage::ApplicationStream<'_>) -> Result<HistoryArchive> {
-        let Some((ArchiveEncoding::History, mut proof)) = self.proof else { return Err(invalid_backup()); };
+    fn history_archive(&self, application: ApplicationStream<'_>) -> Result<HistoryArchive> {
+        let mut proof = self.proof;
         let archive = HistoryArchive::read_from(&mut proof).map_err(|_| invalid_backup())?;
         let cut = archive.cut();
         if !proof.is_empty()
@@ -168,11 +116,15 @@ impl<'a> BackupHeader<'a> {
         };
         Ok((transactions, files, generation))
     }
-
 }
 
-fn archive_cut(archive: &Archive) -> AuthenticatedCut {
-    AuthenticatedCut { head: archive.signed_head.head, catalog_root: archive.certification.history.genesis.root() }
+fn signed_cut(cut: &AuthenticatedCut) -> SignedApplicationCut {
+    SignedApplicationCut {
+        journal: cut.journal().0,
+        stream: cut.stream(),
+        through: cut.end(),
+        root: cut.root(),
+    }
 }
 
 impl PortableBackup {
@@ -182,45 +134,20 @@ impl PortableBackup {
         self.0
     }
 
-    pub fn lineage_archive(bytes: &[u8], catalog_root: CatalogRoot) -> Result<Option<Archive>> {
-        let archive = BackupHeader::parse(bytes)?.archive()?;
-        if let Some(archive) = &archive {
-            archive.verify(catalog_root).map_err(|_| invalid_backup())?;
-        }
-        Ok(archive)
-    }
-
     /// Opens a portable history proof using the caller's application binding.
-    pub fn history_archive(bytes: &[u8], application: rtdb_lineage::ApplicationStream<'_>) -> Result<HistoryArchive> {
+    pub fn history_archive(bytes: &[u8], application: ApplicationStream<'_>) -> Result<HistoryArchive> {
         BackupHeader::parse(bytes)?.history_archive(application)
-    }
-
-    pub async fn verify(bytes: &[u8], source_kms: Arc<dyn Kms>) -> Result<VerifiedBackup> {
-        require_durable_custody(source_kms.as_ref())?;
-        let header = BackupHeader::parse(bytes)?;
-        let source = header.archive()?.map(|archive| -> Result<AuthenticatedCut> {
-            let source = archive_cut(&archive);
-            archive.verify(source.catalog_root).map_err(|_| invalid_backup())?;
-            Ok(source)
-        }).transpose()?;
-        let (transactions, files, generation) = header.open(source_kms.as_ref()).await?;
-        let source = BackupSource {
-            cut: header.cut,
-            through_lsn: header.through_lsn,
-            authentication: BackupAuthentication { source, ..Default::default() },
-        };
-        VerifiedBackup::assemble(source, Sha256::digest(bytes).into(), transactions, files, source_kms, generation, header.proof.is_some()).await
     }
 
     /// Verifies a writer-driven backup against the independently configured source binding.
     pub async fn verify_history(bytes: &[u8], source: &SalvageSource<'_>) -> Result<RecoveryBackup> {
-        let application = rtdb_lineage::ApplicationStream { stream: source.stream, anchor: source.journal.anchor() };
+        let application = ApplicationStream { stream: source.stream, anchor: source.journal.anchor() };
         Self::verify_history_for(bytes, source.database, application, source.kms.clone()).await
     }
 
     /// Reopens an exact backup without consulting the live source journal or object store.
     pub async fn verify_history_for(
-        bytes: &[u8], database: Uuid, application: rtdb_lineage::ApplicationStream<'_>, kms: Arc<dyn Kms>,
+        bytes: &[u8], database: Uuid, application: ApplicationStream<'_>, kms: Arc<dyn Kms>,
     ) -> Result<RecoveryBackup> {
         require_durable_custody(kms.as_ref())?;
         let header = BackupHeader::parse(bytes)?;
@@ -233,44 +160,35 @@ impl PortableBackup {
         let restore = BackupSource {
             cut: header.cut,
             through_lsn: header.through_lsn,
-            authentication: BackupAuthentication::default(),
+            authentication: BackupAuthentication { signed_source: signed_cut(&cut), signed_installation: None },
         };
         let backup = VerifiedBackup::assemble(
-            restore, Sha256::digest(bytes).into(), transactions, files, kms, generation, true,
+            restore, Sha256::digest(bytes).into(), transactions, files, kms, generation,
         ).await?;
         Ok(RecoveryBackup::portable(backup, cut, Arc::new(archive)))
     }
 
-    fn header_len(proof: Option<&(ArchiveEncoding, Vec<u8>)>) -> usize {
-        HEADER_BYTES + proof.map_or(0, |(_, proof)| 4 + proof.len())
+    fn header_len(proof: &[u8]) -> usize {
+        HEADER_BYTES + 4 + proof.len()
     }
 
     async fn seal(
         kms: &dyn Kms, generation: Generation, cut: BranchCut, through_lsn: Lsn,
-        proof: Option<(ArchiveEncoding, Vec<u8>)>, with_files: bool, body: &[u8],
+        proof: &[u8], with_files: bool, body: &[u8],
     ) -> Result<Self> {
-        let header_len = Self::header_len(proof.as_ref());
+        let header_len = Self::header_len(proof);
         let body_limit = Self::MAX_BYTES.checked_sub(header_len).ok_or_else(backup_too_large)?;
         if body.len() > body_limit {
             return Err(backup_too_large());
         }
         let mut header = Vec::with_capacity(header_len);
-        header.extend_from_slice(match (with_files, proof.as_ref().map(|(encoding, _)| *encoding)) {
-            (false, None) => BACKUP_HEADER,
-            (true, None) => BACKUP_FILES_HEADER,
-            (false, Some(ArchiveEncoding::Catalog)) => AUTHENTICATED_BACKUP_HEADER,
-            (true, Some(ArchiveEncoding::Catalog)) => AUTHENTICATED_BACKUP_FILES_HEADER,
-            (false, Some(ArchiveEncoding::History)) => HISTORY_BACKUP_HEADER,
-            (true, Some(ArchiveEncoding::History)) => HISTORY_BACKUP_FILES_HEADER,
-        });
+        header.extend_from_slice(if with_files { HISTORY_BACKUP_FILES_HEADER } else { HISTORY_BACKUP_HEADER });
         header.extend_from_slice(&cut.basis.to_bytes());
         header.extend_from_slice(&cut.system_time.0.to_be_bytes());
         header.extend_from_slice(&through_lsn.0.to_be_bytes());
-        if let Some((_, proof)) = proof {
-            let length = u32::try_from(proof.len()).map_err(|_| backup_too_large())?;
-            header.extend_from_slice(&length.to_be_bytes());
-            header.extend_from_slice(&proof);
-        }
+        let length = u32::try_from(proof.len()).map_err(|_| backup_too_large())?;
+        header.extend_from_slice(&length.to_be_bytes());
+        header.extend_from_slice(proof);
         let ciphertext = rtdb_crypt::seal(kms, generation, backup_context(&header), body).await?;
         if ciphertext.len() > body_limit {
             return Err(backup_too_large());
@@ -279,7 +197,6 @@ impl PortableBackup {
         header.extend_from_slice(&ciphertext);
         Ok(Self(header))
     }
-
 }
 
 pub struct VerifiedBackup {
@@ -297,30 +214,22 @@ impl VerifiedBackup {
     /// still be readable.
     async fn assemble(
         source: BackupSource, manifest_sha256: [u8; 32], transactions: TransactState, files: Option<ArchivedFiles>,
-        source_kms: Arc<dyn Kms>, source_generation: Generation, authenticated: bool,
+        source_kms: Arc<dyn Kms>, source_generation: Generation,
     ) -> Result<Self> {
-        if authenticated {
-            transactions.require_authenticated_portable_checkpoint()?;
-        } else {
-            transactions.require_portable_checkpoint()?;
-        }
+        transactions.require_authenticated_portable_checkpoint()?;
         source_kms.check_readable(source_generation).await?;
         Ok(Self { source, manifest_sha256, transactions, files, source_kms, source_generation })
     }
 
-    pub fn signed_source_cut(&self) -> Option<rtdb_lineage::SignedApplicationCut> {
+    pub fn signed_source_cut(&self) -> SignedApplicationCut {
         self.source.authentication.signed_source
     }
 
-    pub fn authenticated_cut(&self) -> Option<AuthenticatedCut> {
-        self.source.authentication.source
-    }
-
-    pub fn lineage_proof_bytes<'a>(&self, bytes: &'a [u8]) -> Result<Option<&'a [u8]>> {
+    pub fn lineage_proof_bytes<'a>(&self, bytes: &'a [u8]) -> Result<&'a [u8]> {
         if <[u8; 32]>::from(Sha256::digest(bytes)) != self.manifest_sha256 {
             return Err(invalid_backup());
         }
-        Ok(BackupHeader::parse(bytes)?.proof.map(|(_, bytes)| bytes))
+        Ok(BackupHeader::parse(bytes)?.proof)
     }
 
     pub fn source_basis(&self) -> Basis {
@@ -364,20 +273,12 @@ pub struct BackupObjectReadback {
 }
 
 impl InstalledBackup {
-    pub fn signed_source_cut(&self) -> Option<rtdb_lineage::SignedApplicationCut> {
+    pub fn signed_source_cut(&self) -> SignedApplicationCut {
         self.source.authentication.signed_source
     }
 
-    pub fn authenticated_cut(&self) -> Option<AuthenticatedCut> {
-        self.source.authentication.source
-    }
-
-    pub fn signed_installation_anchor(&self) -> Option<rtdb_lineage::SignedInstallationAnchor> {
+    pub fn signed_installation_anchor(&self) -> Option<SignedInstallationAnchor> {
         self.source.authentication.signed_installation
-    }
-
-    pub fn installation_anchor(&self) -> Option<InstallationAnchor> {
-        self.source.authentication.installation
     }
 
     pub fn source_incarnation(&self) -> Uuid {
@@ -411,23 +312,10 @@ impl InstalledBackup {
 
 impl MultiDatabase {
     pub async fn portable_backup(&mut self) -> Result<PortableBackup> {
-        self.portable_backup_from(None).await
-    }
-
-    pub async fn portable_backup_with_history(&mut self, journal: &StreamJournal) -> Result<PortableBackup> {
-        self.portable_backup_from(Some(journal)).await
-    }
-
-    async fn portable_backup_from(&mut self, history: Option<&StreamJournal>) -> Result<PortableBackup> {
         Box::pin(async move {
             require_durable_custody(self.stream.kms.as_ref())?;
             self.refresh().await?;
             self.require_active()?;
-            let writer_lease = if history.is_some() || self.stream.immutable_history() {
-                None
-            } else {
-                Some(self.authority()?)
-            };
             self.require_destroyed_generation()?;
             let state = self.state();
             let through_lsn = state.head;
@@ -435,64 +323,32 @@ impl MultiDatabase {
                 return Err(invalid_backup());
             }
             let generation = Generation { database: self.options.database, number: state.generation };
-            if writer_lease.is_some() {
-                let writer = self.writer.as_ref().ok_or_else(no_writer)?;
-                if writer.pipeline.next_position() != state.coordinates.position(next(through_lsn)?)? {
-                    return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/backup-pending-writes", "The writer is settling an admitted transaction"));
-                }
-            }
             if state.records.iter().any(|record| matches!(record, Record::Tx { objects, .. } if !objects.is_empty())) {
                 return Err(backup_dependencies());
             }
-            let read_epoch = writer_lease.map_or(state.epoch, |lease| lease.epoch);
             let closure = state.closure_inputs().without_ranked_catalogues()
-                .resolve(&self.stream, self.store.as_ref(), read_epoch).await?;
+                .resolve(&self.stream, self.store.as_ref(), state.epoch).await?;
             if closure.pins().next().is_some() || closure.contains_pinned_files() {
                 return Err(backup_dependencies());
             }
-            let transactions = if writer_lease.is_some() { self.durable_transactions() } else { &state.transactions };
-            let cut = transactions.index().head();
-            let proof = if let Some(journal) = history {
-                let stream = self.journal_stream();
-                let archive = journal.archive(stream, through_lsn).await.map_err(|error| match error {
-                    rtdb_stream_journal::JournalError::Unavailable => Anomaly::new(
-                        AnomalyCategory::Unavailable, "rtdb/backup-cut-unavailable",
-                        "The exact backup head has no readable certificate",
-                    ),
-                    error => journal_error(legacy_journal::legacy_error(error)),
-                })?;
-                let source = archive.cut();
-                if source.stream() != stream || source.end() != through_lsn || archive.verify(journal.anchor()).is_err() {
-                    return Err(invalid_backup());
-                }
-                let mut proof = Vec::new();
-                archive.write_to(&mut proof).map_err(|_| invalid_backup())?;
-                Some((ArchiveEncoding::History, proof))
-            } else if let Some(journal) = &self.stream.authenticated_journal {
-                let stream = self.journal_stream();
-                if has_authentication(journal, stream).await? {
-                    let archive = journal.authenticated_archive(stream, Some(through_lsn.0)).await.map_err(journal_error)?;
-                    let source = archive_cut(&archive);
-                    if !source.matches(self.incarnation(), through_lsn) {
-                        return Err(invalid_backup());
-                    }
-                    archive.verify(source.catalog_root).map_err(|_| invalid_backup())?;
-                    let mut proof = Vec::new();
-                    archive.write_to(&mut proof).map_err(|_| invalid_backup())?;
-                    Some((ArchiveEncoding::Catalog, proof))
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
-            let checkpoint = if proof.is_some() {
-                transactions.encode_authenticated_portable_checkpoint()?
-            } else {
-                transactions.require_portable_checkpoint()?;
-                transactions.encode_binary_checkpoint()?
-            };
-            let header_len = PortableBackup::header_len(proof.as_ref());
+            let journal = self.stream.history.as_ref().ok_or_else(invalid_backup)?;
+            let stream = self.journal_stream();
+            let archive = journal.archive(stream, through_lsn).await.map_err(|error| match error {
+                rtdb_stream_journal::JournalError::Unavailable => Anomaly::new(
+                    AnomalyCategory::Unavailable, "rtdb/backup-cut-unavailable",
+                    "The exact backup head has no readable certificate",
+                ),
+                error => journal_error(error),
+            })?;
+            let source = archive.cut();
+            if source.stream() != stream || source.end() != through_lsn || archive.verify(journal.anchor()).is_err() {
+                return Err(invalid_backup());
+            }
+            let mut proof = Vec::new();
+            archive.write_to(&mut proof).map_err(|_| invalid_backup())?;
+            let cut = state.transactions.index().head();
+            let checkpoint = state.transactions.encode_authenticated_portable_checkpoint()?;
+            let header_len = PortableBackup::header_len(&proof);
             let body_limit = PortableBackup::MAX_BYTES.checked_sub(header_len).ok_or_else(backup_too_large)?;
             let prior_index = if let Some((index, relocations)) = read_relocation_index(
                 &self.stream, self.store.as_ref(), state.coordinates.origin,
@@ -520,13 +376,9 @@ impl MultiDatabase {
             } else {
                 checkpoint
             };
-            let backup = PortableBackup::seal(
-                self.stream.kms.as_ref(), generation, cut, through_lsn, proof, with_files, &body,
-            ).await?;
-            if let Some(lease) = writer_lease {
-                self.require_authority(lease)?;
-            }
-            Ok(backup)
+            PortableBackup::seal(
+                self.stream.kms.as_ref(), generation, cut, through_lsn, &proof, with_files, &body,
+            ).await
         }).await
     }
 
@@ -565,7 +417,6 @@ impl MultiDatabase {
             if let Some(installed) = self.applied_backup()? {
                 if installed.manifest_sha256 == manifest_sha256 && installed.source.cut == source.cut
                     && installed.source.through_lsn == source.through_lsn
-                    && installed.authenticated_cut() == source.authentication.source
                     && installed.signed_source_cut() == source.authentication.signed_source
                 {
                     self.verify_installed_files().await?;
@@ -579,6 +430,12 @@ impl MultiDatabase {
                     return Ok(installed);
                 }
                 return Err(nonempty());
+            }
+            let journal = self.stream.history.as_ref().ok_or_else(invalid_backup)?.anchor().journal().0;
+            let stream = self.journal_stream();
+            let signed_source = source.authentication.signed_source;
+            if signed_source.journal == journal && signed_source.stream == stream {
+                return Err(invalid_backup());
             }
             let lease = self.authority()?;
             self.require_destroyed_generation()?;
@@ -612,26 +469,11 @@ impl MultiDatabase {
                 }
                 None => (None, Vec::new()),
             };
-            if source.authentication.signed_source.is_some() {
-                if let Some(journal) = &self.stream.history {
-                    source.authentication.signed_installation = Some(rtdb_lineage::SignedInstallationAnchor {
-                        journal: journal.anchor().journal().0,
-                        stream: self.journal_stream(),
-                        position: next(self.state().head)?,
-                    });
-                }
-            } else if let Some(journal) = &self.stream.authenticated_journal
-                && has_authentication(journal, self.journal_stream()).await?
-            {
-                let history = journal.catalog_history().await.map_err(journal_error)?;
-                let anchor = InstallationAnchor {
-                    catalog: history.genesis.catalog,
-                    catalog_root: history.genesis.root(),
-                    position: next(self.state().head)?,
-                };
-                if !anchor.valid() { return Err(invalid_backup()); }
-                source.authentication.installation = Some(anchor);
-            }
+            source.authentication.signed_installation = Some(SignedInstallationAnchor {
+                journal,
+                stream,
+                position: next(self.state().head)?,
+            });
             let origin = RestoreOrigin {
                 digest: manifest_sha256,
                 through: source.cut.basis.position(),
@@ -697,11 +539,11 @@ impl MultiDatabase {
         if head < hold_at || floor > checkpoint_at {
             return Ok(None);
         }
-        let page = self.stream.read_through(checkpoint_at, head).await.map_err(journal_error)?;
+        let page = self.stream.read(checkpoint_at).await.map_err(journal_error)?;
         let [(first, checkpoint_bytes), (second, hold_bytes), ..] = page.records.as_slice() else {
             return Ok(None);
         };
-        if (*first, *second) != (checkpoint_at, hold_at) || page.floor != floor {
+        if (*first, *second) != (checkpoint_at, hold_at) || page.floor != floor || page.head < head {
             return Err(invalid_backup());
         }
         let announced = self.stream.decode_unproven(checkpoint_at, checkpoint_bytes).await?;
@@ -713,22 +555,12 @@ impl MultiDatabase {
             _ => return Ok(None),
         };
         let stream = self.journal_stream();
-        if let Some(journal) = &self.stream.history {
-            for (at, bytes) in [(checkpoint_at, checkpoint_bytes), (hold_at, hold_bytes)] {
-                let inclusion = journal.inclusion(stream, at, head).await.map_err(|error| journal_error(legacy_journal::legacy_error(error)))?;
-                let leaf = inclusion.verify(journal.anchor()).map_err(|_| invalid_backup())?;
-                if leaf.at != at || leaf.stream != stream || leaf.payload_sha256 != <[u8; 32]>::from(Sha256::digest(bytes)) {
-                    return Err(invalid_backup());
-                }
-            }
-        } else if let Some(journal) = &self.stream.authenticated_journal {
-            let root = journal.catalog_history().await.map_err(journal_error)?.genesis.root();
-            for (at, bytes) in [(checkpoint_at, checkpoint_bytes), (hold_at, hold_bytes)] {
-                let inclusion = journal.inclusion(stream, at, Some(head.0)).await.map_err(journal_error)?;
-                let leaf = inclusion.verify(root).map_err(|_| invalid_backup())?;
-                if leaf.at != at || leaf.stream != stream || leaf.payload_sha256 != <[u8; 32]>::from(Sha256::digest(bytes)) {
-                    return Err(invalid_backup());
-                }
+        let journal = self.stream.history.as_ref().ok_or_else(invalid_backup)?;
+        for (at, bytes) in [(checkpoint_at, checkpoint_bytes), (hold_at, hold_bytes)] {
+            let inclusion = journal.inclusion(stream, at, head).await.map_err(journal_error)?;
+            let leaf = inclusion.verify(journal.anchor()).map_err(|_| invalid_backup())?;
+            if leaf.at != at || leaf.stream != stream || leaf.payload_sha256 != <[u8; 32]>::from(Sha256::digest(bytes)) {
+                return Err(invalid_backup());
             }
         }
         Ok(Some(HoldRef {
@@ -941,14 +773,6 @@ impl MultiDatabase {
             restore: true,
         }, lease.until, 0).await?;
         Ok(cut)
-    }
-}
-
-async fn has_authentication(journal: &ConsensusJournal, stream: StreamId) -> Result<bool> {
-    match StreamAuthentication::of(journal, stream).await.map_err(journal_error)? {
-        StreamAuthentication::Authenticated => Ok(true),
-        StreamAuthentication::Unsupported => Ok(false),
-        StreamAuthentication::Missing => Err(journal_error(JournalError::NotFound)),
     }
 }
 

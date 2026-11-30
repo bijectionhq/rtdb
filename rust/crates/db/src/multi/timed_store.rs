@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeSet, time::Duration};
 
-use legacy_journal::BoxFuture;
+use rtdb_stream_journal::BoxFuture;
 use rtdb_format::journal::Record;
 use rtdb_index::branches::BranchEffect;
 use rtdb_tx::transact::{Outcome, Receipt, Transact, TransactionRecord};
@@ -70,7 +70,7 @@ impl MultiDatabase {
             return Err(invalid("The writer serves a different application journal"));
         }
         let limit = journal.timed_original_capacity(self.stream.id).await
-            .map_err(|error| crate::journal::journal_error(legacy_journal::legacy_error(error)))?
+            .map_err(crate::journal::journal_error)?
             .ok_or_else(funding_unavailable)?;
         self.refresh().await?;
         self.require_armed_rotation()?;

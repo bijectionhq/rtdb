@@ -4,9 +4,9 @@ use std::{
 };
 
 use bytes::Bytes;
-use legacy_journal::{
-    BoxFuture, Identity, Page, StreamId,
-    reference::{FileJournal, Limits, MemoryJournal},
+use rtdb_stream_journal::{
+    BoxFuture, Genesis, Identity, Page, Result as JournalResult, StreamId, StreamJournal,
+    reference::{FileJournal, Limits, MemoryJournal}, testing,
 };
 use rtdb_crypt::LocalKms;
 use rtdb_logkeeper::simulation::{Fault, FaultJournal};
@@ -32,95 +32,23 @@ const DRIFT: i64 = 5;
 const NODE_1_IDENTITY: Identity = Identity::from_static("urn:rtdb:test:1");
 const NODE_2_IDENTITY: Identity = Identity::from_static("urn:rtdb:test:2");
 const NODE_3_IDENTITY: Identity = Identity::from_static("urn:rtdb:test:3");
+const SIGNED_PRINCIPALS: [&str; 3] = [
+    "urn:logkeeper:client:rtdb-db-1",
+    "urn:logkeeper:client:rtdb-db-2",
+    "urn:logkeeper:client:rtdb-db-3",
+];
 
-/// The journal behind a test. `RTDB_MULTI_JOURNAL=consensus` runs the test on
-/// real keeper-hosted consensus streams: three voters and a catalog keeper on
-/// loopback with enrolled media and mutual TLS. The default is the in-memory
-/// reference journal.
-enum Journals {
-    Memory(MemoryJournal),
-    Consensus {
-        cluster: stream_logkeeper::stream::consensus::testing::LocalCluster,
-        config: stream_logkeeper::stream::consensus::JournalConfig,
-    },
+async fn signed_keepers() -> (testing::Cluster, StreamId) {
+    let keepers = testing::Cluster::start(testing::Options::new(SIGNED_PRINCIPALS)).await.unwrap();
+    let journal = StreamJournal::for_cluster(&keepers, SIGNED_PRINCIPALS[0]).unwrap();
+    let stream = journal.create(testing::genesis(&keepers, 1)).await.unwrap();
+    (keepers, stream)
 }
 
-/// Keepers accept only `urn:logkeeper:client:` principals. Multi treats a
-/// journal identity as opaque, so each test identity maps to one principal.
-fn keeper_principal(identity: &Identity) -> String {
-    format!("urn:logkeeper:client:{}", identity.as_str().replace(':', "-"))
-}
-
-/// A journal handle for one node identity, from either source.
-#[derive(Clone)]
-struct TestJournal(Arc<dyn Journal>);
-
-async fn journals() -> Journals {
-    match std::env::var("RTDB_MULTI_JOURNAL").as_deref() {
-        Ok("consensus") => {
-            let principals = [NODE_1_IDENTITY, NODE_2_IDENTITY, NODE_3_IDENTITY].map(|identity| keeper_principal(&identity));
-            let principals = principals.iter().map(String::as_str).collect::<Vec<_>>();
-            let cluster = stream_logkeeper::stream::consensus::testing::LocalCluster::start(&principals).await.unwrap();
-            let config = cluster.journal_config(8 << 30, 4 << 20);
-            Journals::Consensus { cluster, config }
-        }
-        Ok("memory") | Err(_) => Journals::Memory(MemoryJournal::default()),
-        Ok(other) => panic!("unknown RTDB_MULTI_JOURNAL {other}"),
-    }
-}
-
-impl Journals {
-    fn handle(&self, identity: Identity) -> TestJournal {
-        TestJournal(match self {
-            Self::Memory(journal) => Arc::new(journal.handle(identity)),
-            Self::Consensus { cluster, config } => Arc::new(cluster.journal(&keeper_principal(&identity), config).unwrap()),
-        })
-    }
-
-    /// Stops and restarts every keeper, keeping their media.
-    async fn restart_keepers(&mut self) {
-        if let Self::Consensus { cluster, .. } = self {
-            cluster.shutdown().await.unwrap();
-            for keeper in cluster.voters().into_iter().chain([cluster.catalog()]) {
-                cluster.restart(keeper).await.unwrap();
-            }
-        }
-    }
-}
-
-impl Journal for TestJournal {
-    fn create(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
-        self.0.create(stream)
-    }
-
-    fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
-        self.0.seal(stream, epoch)
-    }
-
-    fn append(&self, stream: StreamId, epoch: Epoch, at: Lsn, payload: Bytes) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
-        self.0.append(stream, epoch, at, payload)
-    }
-
-    fn append_records(
-        &self, stream: StreamId, epoch: Epoch, at: Lsn, records: Vec<Bytes>,
-    ) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
-        self.0.append_records(stream, epoch, at, records)
-    }
-
-    fn read(&self, stream: StreamId, from: Lsn, max: usize, wait: Duration) -> BoxFuture<'_, legacy_journal::Result<Page>> {
-        self.0.read(stream, from, max, wait)
-    }
-
-    fn head(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
-        self.0.head(stream)
-    }
-
-    fn trim(&self, stream: StreamId, epoch: Epoch, through: Lsn) -> BoxFuture<'_, legacy_journal::Result<()>> {
-        self.0.trim(stream, epoch, through)
-    }
-
-    fn delete(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
-        self.0.delete(stream)
+async fn restart_keepers(keepers: &mut testing::Cluster) {
+    keepers.shutdown().await.unwrap();
+    for keeper in keepers.keepers() {
+        keepers.restart(keeper).await.unwrap();
     }
 }
 
@@ -153,11 +81,22 @@ impl Cluster {
     }
 
     fn node_for(&self, database: Uuid, n: u8, journal: Arc<dyn Journal>) -> MultiDatabase {
+        let genesis = crate::fixture_genesis(database);
+        self.node_on(database, genesis.stream_id(), n, journal)
+            .with_stream_genesis(genesis).unwrap()
+    }
+
+    fn signed_node(&self, keepers: &testing::Cluster, stream: StreamId, n: u8) -> MultiDatabase {
+        let journal = Arc::new(StreamJournal::for_cluster(keepers, SIGNED_PRINCIPALS[usize::from(n - 1)]).unwrap());
+        self.node_on(DATABASE, stream, n, journal.clone()).with_history_journal(journal)
+    }
+
+    fn node_on(&self, database: Uuid, stream: StreamId, n: u8, journal: Arc<dyn Journal>) -> MultiDatabase {
         let time = Arc::clone(&self.time);
         MultiDatabase::new(
             MultiOptions {
                 database,
-                stream: crate::legacy_stream(database),
+                stream,
                 node: ip(n),
                 lease_micros: LEASE,
                 drift_micros: DRIFT,
@@ -191,7 +130,7 @@ fn an_ephemeral_key_vault_cannot_enable_multi_row_custody() {
 
 #[tokio::test]
 async fn ranked_catalog_replays_at_the_built_cut_after_later_writes() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     writer.create().await.unwrap();
@@ -237,7 +176,7 @@ impl crate::WriterAssignment for Repointed {
 
 #[tokio::test]
 async fn an_assignment_change_releases_the_writer_and_the_new_holder_seals_without_waiting() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut first = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     let mut second = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
@@ -265,7 +204,7 @@ async fn an_assignment_change_releases_the_writer_and_the_new_holder_seals_witho
 
 #[tokio::test]
 async fn assigned_follower_observes_settled_writer_progress_without_admitting_writes() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     let mut follower = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
@@ -311,7 +250,7 @@ async fn multi_driver_tokens_reroute_and_verify_the_row_footprint() {
     use rtdb_crypt::tokens::PageToken;
     use rtdb_types::rtdb_v1::{ClaimEvidence, ClaimFootprint, ClaimRegion, ClaimScope};
 
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     writer.create().await.unwrap();
@@ -394,7 +333,7 @@ fn store_write(request_key: u8, key: &[u8], value: Option<&[u8]>) -> Transact {
 async fn store_purge_preflight_checks_exact_absence_guards_after_checkpoint_trim() {
     use rtdb_index::branches::store::KeyRange;
 
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     writer.create().await.unwrap();
@@ -431,7 +370,7 @@ async fn store_purge_preflight_checks_exact_absence_guards_after_checkpoint_trim
 async fn store_purge_preflight_checks_committed_bases_and_preserves_native_retention() {
     use rtdb_index::branches::store::KeyRange;
 
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     writer.create().await.unwrap();
@@ -470,7 +409,7 @@ async fn store_purge_preflight_checks_committed_bases_and_preserves_native_reten
 
 #[tokio::test]
 async fn store_purge_floor_replays_through_deferred_and_classic_checkpoints() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let faults = Arc::new(FaultJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
     let mut writer = cluster.node(1, faults.clone());
@@ -528,7 +467,7 @@ async fn store_purge_floor_replays_through_deferred_and_classic_checkpoints() {
 
 #[tokio::test]
 async fn permission_only_store_floor_can_be_reclaimed_by_an_authorized_retry() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     writer.create().await.unwrap();
@@ -559,7 +498,7 @@ async fn permission_only_store_floor_can_be_reclaimed_by_an_authorized_retry() {
 async fn store_purge_keeps_boundary_values_receipts_and_recovery_roots() {
     use rtdb_index::branches::store::{KeyRange, store_table};
 
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     writer.create().await.unwrap();
@@ -623,7 +562,7 @@ async fn store_purge_keeps_boundary_values_receipts_and_recovery_roots() {
 async fn store_purge_floor_append_is_fenced_after_admission() {
     use rtdb_index::branches::store::KeyRange;
 
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let gate = Arc::new(GateJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
     let mut writer = cluster.node(1, gate.clone());
@@ -652,7 +591,7 @@ async fn store_purge_floor_append_is_fenced_after_admission() {
 
 #[tokio::test]
 async fn store_purge_retry_requires_the_current_journal_seal() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     writer.create().await.unwrap();
@@ -674,7 +613,7 @@ async fn store_purge_retry_requires_the_current_journal_seal() {
 async fn queued_store_purge_keeps_its_slot_when_the_caller_drops_the_reply() {
     use rtdb_index::branches::store::KeyRange;
 
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let gate = Arc::new(GateJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
     let mut writer = cluster.node(1, gate.clone());
@@ -704,7 +643,7 @@ async fn queued_store_purge_keeps_its_slot_when_the_caller_drops_the_reply() {
 
 #[tokio::test]
 async fn store_version_holds_and_purge_share_the_writer_queue() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     writer.create().await.unwrap();
@@ -757,7 +696,7 @@ async fn store_version_holds_and_purge_share_the_writer_queue() {
 
 #[tokio::test]
 async fn store_version_hold_survives_checkpoint_and_replacement_writer() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     writer.create().await.unwrap();
@@ -823,7 +762,7 @@ async fn store_version_hold_survives_checkpoint_and_replacement_writer() {
 
 #[tokio::test]
 async fn store_watch_receipt_fences_journal_trim_through_release_and_drain() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     writer.create().await.unwrap();
@@ -876,7 +815,7 @@ async fn store_watch_receipt_fences_journal_trim_through_release_and_drain() {
 
 #[tokio::test]
 async fn admitted_store_watch_retains_history_after_release_and_writer_replacement() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     writer.create().await.unwrap();
@@ -924,7 +863,7 @@ async fn admitted_store_watch_retains_history_after_release_and_writer_replaceme
 
 #[tokio::test]
 async fn store_watch_receipt_survives_trim_of_controls_after_its_cut() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     writer.create().await.unwrap();
@@ -971,7 +910,7 @@ async fn text_at(node: &mut MultiDatabase, branch: &str, id: i64) -> Option<Valu
 
 #[tokio::test]
 async fn multi_driver_requires_refuses_a_displaced_owner_and_recovers_the_receipt() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     writer.create().await.unwrap();
@@ -1066,7 +1005,7 @@ async fn multi_driver_replays_genesis_settlement_and_a_file_checkpoint() {
 
 #[tokio::test]
 async fn managed_checkpoint_pin_is_exclusive_and_restores_after_a_lost_reply() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut source = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     source.create().await.unwrap();
@@ -1124,7 +1063,7 @@ async fn native_checkpoint_keeps_original_occurrences_and_fences_reads_until_the
     };
     use sha2::{Digest, Sha256};
 
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut source = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     source.create().await.unwrap();
@@ -1448,6 +1387,45 @@ async fn append_custody_fixture(database: &mut MultiDatabase, request: &Transact
     receipt
 }
 
+const BACKUP_PRINCIPAL: &str = "urn:logkeeper:client:portable-backup";
+
+async fn backup_journal() -> (rtdb_stream_journal::testing::Cluster, Arc<rtdb_stream_journal::StreamJournal>) {
+    use rtdb_stream_journal::{StreamJournal, testing::{Cluster, Options}};
+
+    let cluster = Cluster::in_memory(Options::new([BACKUP_PRINCIPAL])).await.unwrap();
+    let journal = StreamJournal::for_cluster(&cluster, BACKUP_PRINCIPAL).unwrap();
+    (cluster, Arc::new(journal))
+}
+
+async fn backup_stream(
+    cluster: &rtdb_stream_journal::testing::Cluster, journal: &rtdb_stream_journal::StreamJournal, nonce: u128,
+) -> rtdb_stream_journal::StreamId {
+    use rtdb_stream_journal::{Journal as _, testing};
+    journal.create(testing::genesis(cluster, nonce)).await.unwrap()
+}
+
+fn backup_database(
+    options: MultiOptions,
+    journal: &Arc<rtdb_stream_journal::StreamJournal>,
+    store: Arc<dyn rtdb_store::ObjectStore>,
+    keys: Arc<dyn rtdb_crypt::Kms>,
+    clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
+) -> MultiDatabase {
+    MultiDatabase::new(options, journal.clone(), store, keys, clock).unwrap()
+        .with_history_journal(journal.clone())
+}
+
+fn backup_options(database: Uuid, stream: rtdb_stream_journal::StreamId, node: u8) -> MultiOptions {
+    MultiOptions { database, stream, node: ip(node), lease_micros: LEASE, drift_micros: DRIFT }
+}
+
+async fn reopen_backup(
+    bytes: &[u8], journal: &rtdb_stream_journal::StreamJournal, stream: rtdb_stream_journal::StreamId, keys: Arc<dyn rtdb_crypt::Kms>,
+) -> Result<crate::VerifiedBackup> {
+    let source = rtdb_lineage::ApplicationStream { stream, anchor: journal.anchor() };
+    crate::PortableBackup::verify_history_for(bytes, DATABASE, source, keys).await.map(crate::RecoveryBackup::into_backup)
+}
+
 #[tokio::test]
 async fn portable_backup_restores_a_fresh_stream_without_source_data() {
     use rtdb_crypt::FileKms;
@@ -1465,18 +1443,14 @@ async fn portable_backup_restores_a_fresh_stream_without_source_data() {
     FileKms::create_directory(&destination_path).unwrap();
     let source_keys = Arc::new(FileKms::open(&source_path, || 10).unwrap());
     let destination_keys = Arc::new(FileKms::open(&destination_path, || 10).unwrap());
-    let options = |database, node| MultiOptions {
-        database,
-        stream: crate::legacy_stream(database),
-        node: ip(node),
-        lease_micros: LEASE,
-        drift_micros: DRIFT,
-    };
+    let (mut source_cluster, source_journal) = backup_journal().await;
+    let source_stream = backup_stream(&source_cluster, &source_journal, 1).await;
     let request = put(1, 1, "portable row");
     let (archive, receipt, branch_cut, source_lsn) = {
-        let source = journals().await;
-        let mut writer = MultiDatabase::new(options(DATABASE, 1), Arc::new(source.handle(NODE_1_IDENTITY)),
-            Arc::new(MemoryStore::default()), source_keys.clone(), Arc::new(|| Timestamp(10))).unwrap();
+        let mut writer = backup_database(
+            backup_options(DATABASE, source_stream, 1), &source_journal, Arc::new(MemoryStore::default()),
+            source_keys.clone(), Arc::new(|| Timestamp(10)),
+        );
         writer.create().await.unwrap();
         writer.tick(&live(1)).await.unwrap();
         let receipt = writer.transact(&request).await.unwrap();
@@ -1490,13 +1464,14 @@ async fn portable_backup_restores_a_fresh_stream_without_source_data() {
         writer.transact(&store_write(6, STORE_KEY, Some(b"lost source tail"))).await.unwrap();
         (archive, receipt, branch_cut, source_lsn)
     };
-    assert!(crate::PortableBackup::verify(&archive, destination_keys.clone()).await.is_err());
+    source_cluster.shutdown().await.unwrap();
+    assert!(reopen_backup(&archive, &source_journal, source_stream, destination_keys.clone()).await.is_err());
     for byte in [8, archive.len() - 1] {
         let mut changed = archive.clone();
         changed[byte] ^= 1;
-        assert!(crate::PortableBackup::verify(&changed, source_keys.clone()).await.is_err());
+        assert!(reopen_backup(&changed, &source_journal, source_stream, source_keys.clone()).await.is_err());
     }
-    let backup = crate::PortableBackup::verify(&archive, source_keys.clone()).await.unwrap();
+    let backup = reopen_backup(&archive, &source_journal, source_stream, source_keys.clone()).await.unwrap();
     assert_eq!(backup.source_receipt(&request.key).await.unwrap(), Receipt { replayed: true, ..receipt.clone() });
     assert_eq!(backup.source_basis(), branch_cut.basis);
     assert_eq!(backup.source_lsn(), source_lsn);
@@ -1504,25 +1479,30 @@ async fn portable_backup_restores_a_fresh_stream_without_source_data() {
 
     let destination = Uuid::from_u128(999);
     let destination_time = Arc::new(AtomicI64::new(10));
-    let journal = journals().await;
+    let (destination_cluster, destination_journal) = backup_journal().await;
+    let destination_stream = backup_stream(&destination_cluster, &destination_journal, 1).await;
     let store = Arc::new(LocalStore::open(destination_vault.path().join("objects")).unwrap());
-    let open = |node, handle| {
+    let open = |node| {
         let clock = Arc::clone(&destination_time);
-        MultiDatabase::new(options(destination, node), Arc::new(journal.handle(handle)),
-            store.clone(), destination_keys.clone(), Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))).unwrap()
+        backup_database(
+            backup_options(destination, destination_stream, node), &destination_journal, store.clone(),
+            destination_keys.clone(), Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
+        )
     };
-    let mut successor = open(2, NODE_2_IDENTITY);
+    let mut successor = open(2);
     successor.create().await.unwrap();
     successor.tick(&live(2)).await.unwrap();
     let install = successor.install_portable_backup(backup).await.unwrap();
     assert_eq!(install.source_incarnation(), DATABASE);
+    assert_eq!(install.signed_source_cut().stream, source_stream);
+    assert_eq!(install.signed_installation_anchor().unwrap().stream, destination_stream);
     assert_eq!(install.source_lsn(), source_lsn);
     let rebase = |basis: Basis| Basis::new(*destination.as_bytes(), basis.position());
     assert_eq!(install.destination_basis(), rebase(branch_cut.basis));
     let restored = Receipt { replayed: true, basis: rebase(receipt.basis), ..receipt };
     assert_eq!(successor.transact(&request).await.unwrap(), restored);
     assert_eq!(text_at(&mut successor, "backup-report", 1).await, Some(Value::Utf8("portable row".into())));
-    let retry = crate::PortableBackup::verify(&archive, source_keys.clone()).await.unwrap();
+    let retry = reopen_backup(&archive, &source_journal, source_stream, source_keys.clone()).await.unwrap();
     assert_eq!(successor.install_portable_backup(retry).await.unwrap(), install);
     let new = successor.transact(&put(4, 2, "new history")).await.unwrap();
     assert!(new.basis > install.destination_basis());
@@ -1532,7 +1512,7 @@ async fn portable_backup_restores_a_fresh_stream_without_source_data() {
     drop(successor);
     drop(source_keys);
     drop(source_vault);
-    let mut reopened = open(3, NODE_3_IDENTITY);
+    let mut reopened = open(3);
     assert_eq!(reopened.installed_backup().await.unwrap(), Some(install));
     assert_eq!(reopened.tx_status(&request.key).await.unwrap(), restored);
     assert_eq!(text_at(&mut reopened, MAIN_BRANCH, 2).await, Some(Value::Utf8("new history".into())));
@@ -1568,31 +1548,31 @@ async fn a_restore_holds_its_checkpoint_until_the_hold_is_released_and_a_newer_b
         Arc::new(FileKms::open(&path, || 10).unwrap())
     };
     let (source_keys, destination_keys) = (vault("source"), vault("destination"));
-    let options = |database, node: u8| MultiOptions {
-        database, stream: crate::legacy_stream(database), node: ip(node), lease_micros: LEASE, drift_micros: DRIFT,
-    };
+    let (cluster, source_journal) = backup_journal().await;
+    let source_stream = backup_stream(&cluster, &source_journal, 1).await;
     let archive = {
-        let source = journals().await;
-        let mut writer = MultiDatabase::new(options(DATABASE, 1), Arc::new(source.handle(NODE_1_IDENTITY)),
-            Arc::new(MemoryStore::default()), source_keys.clone(), Arc::new(|| Timestamp(10))).unwrap();
+        let mut writer = backup_database(
+            backup_options(DATABASE, source_stream, 1), &source_journal, Arc::new(MemoryStore::default()),
+            source_keys.clone(), Arc::new(|| Timestamp(10)),
+        );
         writer.create().await.unwrap();
         writer.tick(&live(1)).await.unwrap();
         writer.transact(&put(1, 1, "held row")).await.unwrap();
         writer.portable_backup().await.unwrap().into_bytes()
     };
-    let verify = || crate::PortableBackup::verify(&archive, source_keys.clone());
+    let verify = || reopen_backup(&archive, &source_journal, source_stream, source_keys.clone());
     let operation = Uuid::from_u128(77);
-    let journal = journals().await;
     let store = Arc::new(MemoryStore::default());
-    let open = |destination, node: u8, handle| MultiDatabase::new(
-        options(destination, node), Arc::new(journal.handle(handle)), store.clone(), destination_keys.clone(),
+    let open = |destination, stream, node| backup_database(
+        backup_options(destination, stream, node), &source_journal, store.clone(), destination_keys.clone(),
         Arc::new(|| Timestamp(10)),
-    ).unwrap();
+    );
     let hold_id = *operation.as_bytes();
 
     // The installer writes the `Hold` right after the restored checkpoint and before anything else.
     let held = Uuid::from_u128(1001);
-    let mut successor = open(held, 2, NODE_2_IDENTITY);
+    let held_stream = backup_stream(&cluster, &source_journal, 2).await;
+    let mut successor = open(held, held_stream, 2);
     successor.create().await.unwrap();
     successor.tick(&live(2)).await.unwrap();
     successor.install_portable_backup_holding_journal(verify().await.unwrap(), operation).await.unwrap();
@@ -1602,7 +1582,7 @@ async fn a_restore_holds_its_checkpoint_until_the_hold_is_released_and_a_newer_b
     assert_eq!(successor.state().head, hold.at);
     assert_eq!(successor.state().floor, hold.checkpoint.at);
     assert_eq!(successor.journal_holds(), vec![hold_id]);
-    let page = successor.stream.read_through(hold.checkpoint.at, hold.at).await.unwrap();
+    let page = successor.stream.read(hold.checkpoint.at).await.unwrap();
     let digest: [u8; 32] = Sha256::digest(&page.records[0].1).into();
     assert_eq!(hold.checkpoint.record_sha256, digest);
     assert!(hold.checkpoint.through < hold.checkpoint.at);
@@ -1612,7 +1592,7 @@ async fn a_restore_holds_its_checkpoint_until_the_hold_is_released_and_a_newer_b
     successor.install_portable_backup_holding_journal(verify().await.unwrap(), operation).await.unwrap();
     assert!(successor.install_portable_backup_holding_journal(verify().await.unwrap(), Uuid::from_u128(78)).await.is_err());
     assert_eq!(successor.stream.head().await.unwrap(), head);
-    let mut reader = open(held, 3, NODE_3_IDENTITY);
+    let mut reader = open(held, held_stream, 3);
     assert_eq!(reader.installed_hold().await.unwrap(), Some(hold));
     assert_eq!(successor.stream.head().await.unwrap(), head, "reading a hold writes nothing");
 
@@ -1631,7 +1611,8 @@ async fn a_restore_holds_its_checkpoint_until_the_hold_is_released_and_a_newer_b
 
     // An installer that wrote no hold leaves nothing to attest, until a retry finishes the install.
     let bare = Uuid::from_u128(1002);
-    let mut crashed = open(bare, 2, NODE_2_IDENTITY);
+    let bare_stream = backup_stream(&cluster, &source_journal, 3).await;
+    let mut crashed = open(bare, bare_stream, 2);
     crashed.create().await.unwrap();
     crashed.tick(&live(2)).await.unwrap();
     crashed.install_portable_backup(verify().await.unwrap()).await.unwrap();
@@ -1650,9 +1631,12 @@ async fn portable_backup_refuses_pins_and_revoked_keys() {
     let path = vault.path().join("keys");
     FileKms::create_directory(&path).unwrap();
     let keys = Arc::new(FileKms::open(&path, || 10).unwrap());
-    let journal = journals().await;
-    let mut writer = MultiDatabase::new(MultiOptions { database: DATABASE, stream: crate::legacy_stream(DATABASE), node: ip(1), lease_micros: LEASE, drift_micros: DRIFT },
-        Arc::new(journal.handle(NODE_1_IDENTITY)), Arc::new(MemoryStore::default()), keys.clone(), Arc::new(|| Timestamp(10))).unwrap();
+    let (cluster, source_journal) = backup_journal().await;
+    let source_stream = backup_stream(&cluster, &source_journal, 1).await;
+    let mut writer = backup_database(
+        backup_options(DATABASE, source_stream, 1), &source_journal, Arc::new(MemoryStore::default()),
+        keys.clone(), Arc::new(|| Timestamp(10)),
+    );
     writer.create().await.unwrap();
     writer.tick(&live(1)).await.unwrap();
     let archive = writer.portable_backup().await.unwrap().into_bytes();
@@ -1660,11 +1644,14 @@ async fn portable_backup_refuses_pins_and_revoked_keys() {
     let manifest = writer.checkpoint(vec![file]).await.unwrap();
     writer.pin_checkpoint(manifest, None).await.unwrap();
     assert_eq!(writer.portable_backup().await.err().unwrap().code, "rtdb/backup-dependencies");
-    let verified = crate::PortableBackup::verify(&archive, keys.clone()).await.unwrap();
+    let verified = reopen_backup(&archive, &source_journal, source_stream, keys.clone()).await.unwrap();
     let destination = Uuid::from_u128(999);
     let store = Arc::new(MemoryStore::default());
-    let mut successor = MultiDatabase::new(MultiOptions { database: destination, stream: crate::legacy_stream(destination), node: ip(2), lease_micros: LEASE, drift_micros: DRIFT },
-        Arc::new(journal.handle(NODE_2_IDENTITY)), store.clone(), keys.clone(), Arc::new(|| Timestamp(10))).unwrap();
+    let target_stream = backup_stream(&cluster, &source_journal, 2).await;
+    let mut successor = backup_database(
+        backup_options(destination, target_stream, 2), &source_journal, store.clone(), keys.clone(),
+        Arc::new(|| Timestamp(10)),
+    );
     successor.create().await.unwrap();
     successor.tick(&live(2)).await.unwrap();
     let objects_before_restore = store.list(None).await.unwrap();
@@ -1672,7 +1659,7 @@ async fn portable_backup_refuses_pins_and_revoked_keys() {
 
     let generation = Generation { database: DATABASE, number: 1 };
     keys.retire(generation, 10).await.unwrap();
-    assert_eq!(crate::PortableBackup::verify(&archive, keys).await.err().unwrap().code, "rtdb/erased-under-view");
+    assert_eq!(reopen_backup(&archive, &source_journal, source_stream, keys).await.err().unwrap().code, "rtdb/erased-under-view");
     assert_eq!(successor.install_portable_backup(verified).await.unwrap_err().code, "rtdb/erased-under-view");
     assert_eq!(successor.stream.head().await.unwrap(), head_before_restore);
     assert_eq!(store.list(None).await.unwrap(), objects_before_restore);
@@ -1691,12 +1678,14 @@ async fn portable_backup_relocates_verified_files_without_source_storage() {
     };
     let source_keys = open_vault("source");
     let target_keys = open_vault("target");
-    let cut = |database, node| MultiOptions { database, stream: crate::legacy_stream(database), node: ip(node), lease_micros: LEASE, drift_micros: DRIFT };
+    let (mut source_cluster, source_journal) = backup_journal().await;
+    let source_stream = backup_stream(&source_cluster, &source_journal, 1).await;
     let (archive, first, second, receipt) = {
-        let journal = journals().await;
         let store = Arc::new(MemoryStore::default());
-        let mut source = MultiDatabase::new(cut(DATABASE, 1), Arc::new(journal.handle(NODE_1_IDENTITY)),
-            store.clone(), source_keys.clone(), Arc::new(|| Timestamp(10))).unwrap();
+        let mut source = backup_database(
+            backup_options(DATABASE, source_stream, 1), &source_journal, store.clone(),
+            source_keys.clone(), Arc::new(|| Timestamp(10)),
+        );
         source.create().await.unwrap();
         source.tick(&live(1)).await.unwrap();
         let receipt = source.transact(&put(1, 1, "retained receipt")).await.unwrap();
@@ -1712,18 +1701,22 @@ async fn portable_backup_relocates_verified_files_without_source_storage() {
         assert_eq!(source.portable_backup().await.err().unwrap().code, "rtdb.store/object-digest");
         (archive, first, second, receipt)
     };
+    source_cluster.shutdown().await.unwrap();
     let mut changed = archive.clone();
     *changed.last_mut().unwrap() ^= 1;
-    assert!(crate::PortableBackup::verify(&changed, source_keys.clone()).await.is_err());
-    let verified = crate::PortableBackup::verify(&archive, source_keys.clone()).await.unwrap();
+    assert!(reopen_backup(&changed, &source_journal, source_stream, source_keys.clone()).await.is_err());
+    let verified = reopen_backup(&archive, &source_journal, source_stream, source_keys.clone()).await.unwrap();
     assert_eq!(verified.source_receipt(&receipt.key).await.unwrap(), Receipt { replayed: true, ..receipt });
 
     let target_id = Uuid::from_u128(2);
-    let target_journal = journals().await;
+    let (target_cluster, target_journal) = backup_journal().await;
+    let target_stream = backup_stream(&target_cluster, &target_journal, 1).await;
     let target_store = Arc::new(MemoryStore::default());
-    let open = |node, handle| MultiDatabase::new(cut(target_id, node), Arc::new(target_journal.handle(handle)),
-        target_store.clone(), target_keys.clone(), Arc::new(|| Timestamp(10))).unwrap();
-    let mut target = open(2, NODE_2_IDENTITY).with_deferred_checkpoints(true);
+    let open = |node| backup_database(
+        backup_options(target_id, target_stream, node), &target_journal, target_store.clone(), target_keys.clone(),
+        Arc::new(|| Timestamp(10)),
+    );
+    let mut target = open(2).with_deferred_checkpoints(true);
     target.create().await.unwrap();
     target.tick(&live(2)).await.unwrap();
     let installed = target.install_portable_backup(verified).await.unwrap();
@@ -1739,14 +1732,14 @@ async fn portable_backup_relocates_verified_files_without_source_storage() {
     target.checkpoint(Vec::new()).await.unwrap();
     target.checkpoint_retained_suffix(1).await.unwrap().unwrap();
     let before_retry = target_store.list(None).await.unwrap();
-    let retry = crate::PortableBackup::verify(&archive, source_keys.clone()).await.unwrap();
+    let retry = reopen_backup(&archive, &source_journal, source_stream, source_keys.clone()).await.unwrap();
     assert_eq!(target.install_portable_backup(retry).await.unwrap(), installed);
     assert_eq!(target_store.list(None).await.unwrap(), before_retry);
     drop(target);
     drop(source_keys);
     std::fs::remove_dir_all(vaults.path().join("source")).unwrap();
 
-    let mut reopened = open(3, NODE_3_IDENTITY);
+    let mut reopened = open(3);
     assert_eq!(reopened.installed_backup().await.unwrap(), Some(installed));
     assert_eq!(reopened.installed_backup_file_relocations().await.unwrap(), files);
     let missing = ObjectKey::new(files[0].destination_file.to_string()).unwrap();
@@ -1756,7 +1749,7 @@ async fn portable_backup_relocates_verified_files_without_source_storage() {
 
 #[tokio::test]
 async fn exact_export_pins_the_selected_branch_ancestry_after_trim() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     writer.create().await.unwrap();
@@ -1860,19 +1853,19 @@ impl Regressing {
 }
 
 impl Journal for Regressing {
-    fn create(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
-        self.inner.create(stream)
+    fn create(&self, genesis: Genesis) -> BoxFuture<'_, JournalResult<StreamId>> {
+        self.inner.create(genesis)
     }
 
-    fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
+    fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, JournalResult<Lsn>> {
         self.inner.seal(stream, epoch)
     }
 
-    fn append(&self, stream: StreamId, epoch: Epoch, at: Lsn, payload: Bytes) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
-        self.inner.append(stream, epoch, at, payload)
+    fn append(&self, stream: StreamId, epoch: Epoch, at: Lsn, records: Vec<Bytes>) -> BoxFuture<'_, JournalResult<Lsn>> {
+        self.inner.append(stream, epoch, at, records)
     }
 
-    fn read(&self, stream: StreamId, from: Lsn, max: usize, wait: Duration) -> BoxFuture<'_, legacy_journal::Result<Page>> {
+    fn read(&self, stream: StreamId, from: Lsn, max: usize, wait: Duration) -> BoxFuture<'_, JournalResult<Page>> {
         Box::pin(async move {
             let mut page = self.inner.read(stream, from, max, wait).await?;
             let rewrite = self.rewrite.load(Ordering::SeqCst);
@@ -1887,25 +1880,25 @@ impl Journal for Regressing {
         })
     }
 
-    fn head(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
+    fn head(&self, stream: StreamId) -> BoxFuture<'_, JournalResult<Lsn>> {
         Box::pin(async move {
             let head = self.inner.head(stream).await?;
             Ok(Lsn(head.0.saturating_sub(self.behind.load(Ordering::SeqCst))))
         })
     }
 
-    fn trim(&self, stream: StreamId, epoch: Epoch, through: Lsn) -> BoxFuture<'_, legacy_journal::Result<()>> {
+    fn trim(&self, stream: StreamId, epoch: Epoch, through: Lsn) -> BoxFuture<'_, JournalResult<()>> {
         self.inner.trim(stream, epoch, through)
     }
 
-    fn delete(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
+    fn delete(&self, stream: StreamId) -> BoxFuture<'_, JournalResult<()>> {
         self.inner.delete(stream)
     }
 }
 
 #[tokio::test]
 async fn multi_driver_refuses_a_journal_whose_head_moves_below_the_applied_head() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let regressing = Regressing::new(Arc::new(journal.handle(NODE_1_IDENTITY)));
     let mut writer = cluster.node(1, regressing.clone());
@@ -1925,7 +1918,7 @@ async fn multi_driver_refuses_a_journal_whose_head_moves_below_the_applied_head(
 
 #[tokio::test]
 async fn multi_driver_refuses_a_journal_that_holds_another_record_at_an_applied_position() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     let regressing = Regressing::new(Arc::new(journal.handle(NODE_2_IDENTITY)));
@@ -1945,7 +1938,7 @@ async fn multi_driver_refuses_a_journal_that_holds_another_record_at_an_applied_
 
 #[tokio::test]
 async fn multi_driver_takes_over_a_stream_a_keeper_sealed_through_the_lease_rule() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     let mut successor = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
@@ -1975,128 +1968,10 @@ async fn multi_driver_takes_over_a_stream_a_keeper_sealed_through_the_lease_rule
     assert_eq!(text_at(&mut successor, MAIN_BRANCH, 2).await, None);
     assert_eq!(text_at(&mut successor, MAIN_BRANCH, 3).await, Some(Value::Utf8("after".into())));
 }
-/// A MinIO server on loopback with its own port and data directory, from
-/// `RTDB_MINIO` or the co-design machine's install. `None` skips.
-struct Minio {
-    child: std::process::Child,
-    port: u16,
-    _dir: tempfile::TempDir,
-}
-
-impl Minio {
-    fn start(bucket: &str) -> Option<Self> {
-        let binary = std::env::var_os("RTDB_MINIO")
-            .map(std::path::PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".local/share/mise/installs/go/1.26.8/bin/minio")))
-            .filter(|path| path.exists())?;
-        let dir = tempfile::tempdir().unwrap();
-        // A directory in the data root is a bucket on a fresh single drive.
-        std::fs::create_dir_all(dir.path().join("data").join(bucket)).unwrap();
-        let free = || std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        let (port, console) = (free(), free());
-        let child = std::process::Command::new(binary)
-            .arg("server")
-            .arg(dir.path().join("data"))
-            .args(["--address", &format!("127.0.0.1:{port}")])
-            .args(["--console-address", &format!("127.0.0.1:{console}")])
-            .env("MINIO_ROOT_USER", "rtdb-offload")
-            .env("MINIO_ROOT_PASSWORD", "rtdb-offload-secret")
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .ok()?;
-        Some(Self { child, port, _dir: dir })
-    }
-}
-
-impl Drop for Minio {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-/// With Logkeeper offload retention on, keepers drop offloaded records
-/// below their newest few kilobytes and serve them back from the object
-/// store. A follower that falls far behind, and one that joins late and
-/// replays from the journal floor, both rebuild the writer's state while
-/// part of the history comes from MinIO below the keepers' local floor.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn multi_followers_rebuild_from_history_offloaded_below_the_keepers_local_floor() {
-    use stream_logkeeper::stream::consensus::{OffloadConfig, testing::LocalCluster};
-    let bucket = "rtdb-offload";
-    let Some(minio) = Minio::start(bucket) else {
-        eprintln!("skipped: no MinIO binary (set RTDB_MINIO)");
-        return;
-    };
-    let principals = [NODE_1_IDENTITY, NODE_2_IDENTITY, NODE_3_IDENTITY].map(|identity| keeper_principal(&identity));
-    let principals = principals.iter().map(String::as_str).collect::<Vec<_>>();
-    let mut keepers = LocalCluster::start(&principals).await.unwrap();
-    let offload: OffloadConfig = serde_json::from_value(serde_json::json!({
-        "url": format!("s3://{bucket}/rtdb"),
-        "endpoint": format!("http://127.0.0.1:{}", minio.port),
-        "allow_http": true,
-        "access_key_id": "rtdb-offload",
-        "secret_access_key": "rtdb-offload-secret",
-        "batch_bytes": 2048,
-        "batch_interval_ms": 100,
-        "retain_local_bytes": 4096,
-    }))
-    .unwrap();
-    // MinIO takes a moment to listen; enabling offload finalizes the
-    // cluster version and retries until the keepers answer.
-    keepers.enable_offload(principals[0], offload).await.unwrap();
-    let config = keepers.journal_config(8 << 30, 4 << 20);
-    let handle = |identity: Identity| -> Arc<dyn Journal> { Arc::new(keepers.journal(&keeper_principal(&identity), &config).unwrap()) };
-
-    let cluster = Cluster::new();
-    let mut writer = cluster.node(1, handle(NODE_1_IDENTITY));
-    let mut behind = cluster.node(2, handle(NODE_2_IDENTITY));
-    writer.create().await.unwrap();
-    assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
-    let body = "x".repeat(400);
-    let mut last = None;
-    for id in 1..=5 {
-        last = Some(writer.transact(&put(id as u8, id, &body)).await.unwrap());
-    }
-    cluster.at(last.as_ref().unwrap().system_time.0);
-    assert_eq!(text_at(&mut behind, MAIN_BRANCH, 5).await, Some(Value::Utf8(body.clone())));
-    let behind_at = behind.committed.as_ref().unwrap().head;
-    for id in 6..=80 {
-        last = Some(writer.transact(&put(id as u8, id, &format!("{body}{id}"))).await.unwrap());
-    }
-    cluster.at(last.as_ref().unwrap().system_time.0);
-    let head = writer.stream.head().await.unwrap();
-
-    // Wait until the keepers offloaded the history and dropped it locally.
-    let client = keepers.journal(principals[0], &config).unwrap();
-    let stream = writer.journal_stream();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(300);
-    let status = loop {
-        let status = client.client().offload_status(stream, true).await;
-        match &status {
-            Ok(status) if status.offloaded_through >= head && status.local_floor > Lsn(behind_at.0 + 1) => break status.clone(),
-            _ if tokio::time::Instant::now() < deadline => tokio::time::sleep(Duration::from_millis(100)).await,
-            _ => panic!("the keepers did not offload the history below their local floor: {status:?}"),
-        }
-    };
-    assert_eq!(status.floor, Lsn(1), "the writer trimmed nothing; the store holds the prefix");
-
-    // The far-behind follower resumes from a position the keepers no longer
-    // hold, and a late reader replays everything from the journal floor.
-    let mut late = cluster.node(3, handle(NODE_3_IDENTITY));
-    for node in [&mut behind, &mut late] {
-        assert_eq!(text_at(node, MAIN_BRANCH, 1).await, Some(Value::Utf8(body.clone())));
-        assert_eq!(text_at(node, MAIN_BRANCH, 80).await, Some(Value::Utf8(format!("{body}80"))));
-        assert_eq!(node.committed.as_ref().unwrap().head, head);
-        assert_eq!(node.role(), Role::Follower);
-    }
-    keepers.shutdown().await.unwrap();
-}
 
 #[tokio::test]
 async fn multi_driver_replacement_refuses_a_timed_tx_after_its_reply_is_lost() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let faults = Arc::new(FaultJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
     let gate = Arc::new(GateJournal::new(faults.clone()));
@@ -2133,7 +2008,7 @@ async fn multi_driver_replacement_refuses_a_timed_tx_after_its_reply_is_lost() {
 
 #[tokio::test]
 async fn multi_driver_dueling_dns_views_keep_one_epoch_until_the_winner_lapses() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let first = Arc::new(FaultJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
     let mut left = cluster.node(1, first.clone());
@@ -2163,7 +2038,7 @@ async fn multi_driver_dueling_dns_views_keep_one_epoch_until_the_winner_lapses()
 
 #[tokio::test]
 async fn multi_driver_hands_off_a_settled_writer_after_a_lost_release_reply() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let faults = Arc::new(FaultJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
     let mut first = cluster.node(1, faults.clone());
@@ -2182,7 +2057,7 @@ async fn multi_driver_hands_off_a_settled_writer_after_a_lost_release_reply() {
 
 #[tokio::test]
 async fn multi_driver_shutdown_releases_the_writer_and_closes_the_pipeline() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     writer.create().await.unwrap();
@@ -2206,7 +2081,7 @@ async fn multi_driver_shutdown_releases_the_writer_and_closes_the_pipeline() {
 
 #[tokio::test]
 async fn deployment_retirement_closes_admission_after_a_lost_reply() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let faults = Arc::new(FaultJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
     let mut writer = cluster.node(1, faults.clone());
@@ -2228,7 +2103,7 @@ async fn deployment_retirement_closes_admission_after_a_lost_reply() {
 
 #[tokio::test]
 async fn multi_driver_abandoned_seal_allows_one_replacement_after_its_grace_period() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let abandoned = journal.handle(NODE_1_IDENTITY);
     let mut successor = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
@@ -2255,7 +2130,7 @@ async fn multi_driver_abandoned_seal_allows_one_replacement_after_its_grace_peri
 
 #[tokio::test]
 async fn multi_driver_storage_reclaims_only_unreachable_epochs_and_keeps_old_branch_bases() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut first = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     let mut second = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
@@ -2330,7 +2205,7 @@ async fn multi_driver_storage_reclaims_only_unreachable_epochs_and_keeps_old_bra
 
 #[tokio::test]
 async fn multi_driver_fences_an_append_delayed_until_after_the_next_seal() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let faults = Arc::new(FaultJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
     let mut first = cluster.node(1, faults.clone());
@@ -2381,7 +2256,7 @@ async fn multi_driver_fences_an_append_delayed_until_after_the_next_seal() {
 
 #[tokio::test]
 async fn multi_driver_never_retargets_a_recovery_cut_overtaken_by_trim() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     let mut reader = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
@@ -2405,7 +2280,7 @@ async fn multi_driver_never_retargets_a_recovery_cut_overtaken_by_trim() {
 
 #[tokio::test]
 async fn failed_journal_read_keeps_the_replayed_prefix() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     let faults = Arc::new(FaultJournal::new(Arc::new(journal.handle(NODE_2_IDENTITY))));
@@ -2431,7 +2306,7 @@ async fn failed_journal_read_keeps_the_replayed_prefix() {
 
 #[tokio::test]
 async fn multi_driver_late_upload_cannot_reenter_reachability() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut first = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     let mut second = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
@@ -2489,11 +2364,11 @@ impl GateJournal {
 }
 
 impl Journal for GateJournal {
-    fn create(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
-        self.inner.create(stream)
+    fn create(&self, genesis: Genesis) -> BoxFuture<'_, JournalResult<StreamId>> {
+        self.inner.create(genesis)
     }
 
-    fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
+    fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, JournalResult<Lsn>> {
         if self.block_seal.load(Ordering::SeqCst) {
             Box::pin(async { Err(JournalError::Unavailable) })
         } else {
@@ -2506,14 +2381,14 @@ impl Journal for GateJournal {
         stream: StreamId,
         epoch: Epoch,
         at: Lsn,
-        payload: Bytes,
-    ) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
+        records: Vec<Bytes>,
+    ) -> BoxFuture<'_, JournalResult<Lsn>> {
         Box::pin(async move {
             if self.arm.swap(false, Ordering::SeqCst) {
                 self.entered.notify_one();
                 self.release.notified().await;
             }
-            self.inner.append(stream, epoch, at, payload).await
+            self.inner.append(stream, epoch, at, records).await
         })
     }
 
@@ -2523,11 +2398,11 @@ impl Journal for GateJournal {
         from: Lsn,
         max: usize,
         wait: Duration,
-    ) -> BoxFuture<'_, legacy_journal::Result<Page>> {
+    ) -> BoxFuture<'_, JournalResult<Page>> {
         self.inner.read(stream, from, max, wait)
     }
 
-    fn head(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
+    fn head(&self, stream: StreamId) -> BoxFuture<'_, JournalResult<Lsn>> {
         self.inner.head(stream)
     }
 
@@ -2536,7 +2411,7 @@ impl Journal for GateJournal {
         stream: StreamId,
         epoch: Epoch,
         through: Lsn,
-    ) -> BoxFuture<'_, legacy_journal::Result<()>> {
+    ) -> BoxFuture<'_, JournalResult<()>> {
         if self.block_trim.load(Ordering::SeqCst) {
             Box::pin(async { Err(JournalError::Unavailable) })
         } else {
@@ -2544,7 +2419,7 @@ impl Journal for GateJournal {
         }
     }
 
-    fn delete(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
+    fn delete(&self, stream: StreamId) -> BoxFuture<'_, JournalResult<()>> {
         self.inner.delete(stream)
     }
 }
@@ -2573,7 +2448,7 @@ async fn a_writer_does_not_acknowledge_a_commit_after_its_serving_grant_expires(
     assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
     let pipeline = WritePipeline::start(Arc::new(Mutex::new(writer)));
     let observer = journal.handle(NODE_2_IDENTITY);
-    let stream = crate::legacy_stream(DATABASE);
+    let stream = crate::fixture_genesis(DATABASE).stream_id();
     let before = observer.head(stream).await.unwrap();
 
     gate.arm.store(true, Ordering::SeqCst);
@@ -2602,7 +2477,7 @@ async fn a_quiet_successor_seal_fences_a_linearizable_read_at_the_same_head() {
     let before = writer.confirm_linearizable().await.unwrap();
 
     let successor = journal.handle(NODE_2_IDENTITY);
-    let stream = crate::legacy_stream(DATABASE);
+    let stream = crate::fixture_genesis(DATABASE).stream_id();
     assert_eq!(successor.seal(stream, Epoch(2)).await, Ok(before));
     assert_eq!(successor.head(stream).await, Ok(before));
     assert_eq!(writer.confirm_linearizable().await.unwrap_err().code, no_writer().code);
@@ -2623,7 +2498,7 @@ async fn a_signed_linearizable_read_confirms_the_registered_writer_at_an_unchang
     let cluster = Cluster::new();
     let mut writer = MultiDatabase::new(
         MultiOptions { database: DATABASE, stream, node: ip(1), lease_micros: LEASE, drift_micros: DRIFT },
-        Arc::new(legacy_journal::ContractAsLegacy::bound((*history).clone())),
+        history.clone(),
         cluster.store,
         cluster.kms,
         Arc::new(|| Timestamp(10)),
@@ -2669,7 +2544,7 @@ enum PipelineOutcome {
 }
 
 async fn exercise_pipeline(outcome: PipelineOutcome) {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let faults = Arc::new(FaultJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
     let gate = Arc::new(GateJournal::new(faults.clone()));
@@ -2784,7 +2659,7 @@ async fn exercise_pipeline(outcome: PipelineOutcome) {
 async fn managed_workload_expired_while_waiting_for_the_original_acknowledgement() {
     use rtdb_tx::transact::workload::{Applied, Authority, Family, Fence, Holder, Operation, Placement, Point, Previous, Reply, Request};
 
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let gate = Arc::new(GateJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
     let mut writer = cluster.node(1, gate.clone());
@@ -2849,7 +2724,7 @@ async fn multi_driver_redecides_the_unsent_suffix_after_timed_refusal() {
 }
 
 async fn exercise_timed_suffix(refuse: bool) {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let gate = Arc::new(GateJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
     let mut writer = cluster.node(1, gate.clone());
@@ -2932,47 +2807,43 @@ struct RecordingJournal {
 }
 
 impl Journal for RecordingJournal {
-    fn create(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
-        self.journal.create(stream)
+    fn create(&self, genesis: Genesis) -> BoxFuture<'_, JournalResult<StreamId>> {
+        self.journal.create(genesis)
     }
 
-    fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
+    fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, JournalResult<Lsn>> {
         self.journal.seal(stream, epoch)
     }
 
-    fn append(&self, stream: StreamId, epoch: Epoch, at: Lsn, payload: Bytes) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
-        self.journal.append(stream, epoch, at, payload)
-    }
-
-    fn append_records(
+    fn append(
         &self, stream: StreamId, epoch: Epoch, at: Lsn, records: Vec<Bytes>,
-    ) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
+    ) -> BoxFuture<'_, JournalResult<Lsn>> {
         Box::pin(async move {
             self.groups.lock().await.push((0..records.len() as u64).map(|offset| Lsn(at.0 + offset)).collect());
-            self.journal.append_records(stream, epoch, at, records).await
+            self.journal.append(stream, epoch, at, records).await
         })
     }
 
-    fn read(&self, stream: StreamId, from: Lsn, max: usize, wait: Duration) -> BoxFuture<'_, legacy_journal::Result<Page>> {
+    fn read(&self, stream: StreamId, from: Lsn, max: usize, wait: Duration) -> BoxFuture<'_, JournalResult<Page>> {
         self.journal.read(stream, from, max, wait)
     }
 
-    fn head(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
+    fn head(&self, stream: StreamId) -> BoxFuture<'_, JournalResult<Lsn>> {
         self.journal.head(stream)
     }
 
-    fn trim(&self, stream: StreamId, epoch: Epoch, through: Lsn) -> BoxFuture<'_, legacy_journal::Result<()>> {
+    fn trim(&self, stream: StreamId, epoch: Epoch, through: Lsn) -> BoxFuture<'_, JournalResult<()>> {
         self.journal.trim(stream, epoch, through)
     }
 
-    fn delete(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
+    fn delete(&self, stream: StreamId) -> BoxFuture<'_, JournalResult<()>> {
         self.journal.delete(stream)
     }
 }
 
 #[tokio::test]
 async fn multi_driver_dispatches_the_decided_batch_in_one_journal_request() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let journal: Arc<dyn Journal> = Arc::new(journal.handle(NODE_1_IDENTITY));
     let recording = Arc::new(RecordingJournal {
@@ -3002,7 +2873,7 @@ async fn multi_driver_dispatches_the_decided_batch_in_one_journal_request() {
 
 #[tokio::test]
 async fn multi_driver_routes_the_same_idempotency_key_in_two_receipt_namespaces() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut database = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     database.create().await.unwrap();
@@ -3067,7 +2938,7 @@ async fn multi_driver_routes_the_same_idempotency_key_in_two_receipt_namespaces(
 
 #[tokio::test]
 async fn interrupted_erase_recovers_the_retirement_proof_and_atomic_floor() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let faults = Arc::new(FaultJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
     let mut writer = cluster.node(1, faults.clone());
@@ -3104,7 +2975,7 @@ async fn interrupted_erase_recovers_the_retirement_proof_and_atomic_floor() {
 
 #[tokio::test]
 async fn multi_driver_recovers_rotation_after_key_retirement_overtakes_trim() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let gate = Arc::new(GateJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
     let mut writer = cluster.node(1, gate.clone());
@@ -3167,7 +3038,7 @@ async fn multi_driver_recovers_rotation_after_key_retirement_overtakes_trim() {
 
 #[tokio::test]
 async fn multi_driver_releases_a_fork_pin_after_independent_destination_publication() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut source = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     source.create().await.unwrap();
@@ -3190,10 +3061,11 @@ async fn multi_driver_releases_a_fork_pin_after_independent_destination_publicat
     );
 
     let destination_id = Uuid::from_u128(2);
+    let destination_genesis = crate::fixture_genesis(destination_id);
     let mut child = MultiDatabase::new(
         MultiOptions {
             database: destination_id,
-            stream: crate::legacy_stream(destination_id),
+            stream: destination_genesis.stream_id(),
             node: ip(2),
             lease_micros: LEASE,
             drift_micros: DRIFT,
@@ -3203,6 +3075,8 @@ async fn multi_driver_releases_a_fork_pin_after_independent_destination_publicat
         cluster.kms.clone(),
         Arc::new(|| Timestamp(10)),
     )
+    .unwrap()
+    .with_stream_genesis(destination_genesis)
     .unwrap();
     child.create().await.unwrap();
     child.tick(&live(2)).await.unwrap();
@@ -3233,7 +3107,7 @@ async fn multi_driver_releases_a_fork_pin_after_independent_destination_publicat
 async fn checked_workload_custody_retains_its_namespaced_receipt_across_checkpoint() {
     use rtdb_tx::transact::{CustodyPlacement, workload::{Applied, Authority, Family, Fence, Holder, Operation, Placement, Point, Previous, Reply, Request}};
 
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     writer.create().await.unwrap();
@@ -3309,7 +3183,7 @@ async fn classic_candidate_status_recovers_a_lost_checkpoint_append_after_reopen
     use rtdb_index::branches::BranchCut;
     use rtdb_types::{EventPosition, Interval, TransactionKey, TxId};
 
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let faults = Arc::new(FaultJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
     let mut writer = cluster.node(1, faults.clone());
@@ -3355,23 +3229,16 @@ async fn classic_candidate_status_recovers_a_lost_checkpoint_append_after_reopen
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn immutable_history_moves_the_rtdb_writer_without_changing_committed_receipts() {
-    use stream_logkeeper::stream::consensus::{CLUSTER_VERSION_CURRENT, testing::LocalCluster};
-
-    const PRINCIPAL: &str = "urn:logkeeper:client:immutable-rtdb";
-    let mut keepers = LocalCluster::start_replicated_catalog(&[PRINCIPAL]).await.unwrap();
-    let config = keepers.journal_config(8 << 30, 4 << 20);
-    let journal = Arc::new(keepers.journal(PRINCIPAL, &config).unwrap());
-    assert_eq!(journal.client().finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap(),
-        CLUSTER_VERSION_CURRENT);
+async fn signed_history_moves_the_rtdb_writer_without_changing_committed_receipts() {
+    let (mut keepers, stream) = signed_keepers().await;
     let cluster = Cluster::new();
-    let mut writer = cluster.node(1, journal.clone()).with_immutable_journal();
+    let mut writer = cluster.signed_node(&keepers, stream, 1);
     writer.create().await.unwrap();
     assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
     let before = put(1, 1, "first writer");
     let receipt = writer.transact(&before).await.unwrap();
 
-    let mut successor = cluster.node(2, journal.clone()).with_immutable_journal();
+    let mut successor = cluster.signed_node(&keepers, stream, 2);
     assert_eq!(successor.tick(&live(2)).await.unwrap(), Role::Follower);
     assert_eq!(successor.tx_status(&before.key).await.unwrap().basis, receipt.basis);
     cluster.at(125);
@@ -3380,7 +3247,7 @@ async fn immutable_history_moves_the_rtdb_writer_without_changing_committed_rece
     let after = put(3, 3, "second writer");
     let after_receipt = successor.transact(&after).await.unwrap();
 
-    let mut reopened = cluster.node(3, journal).with_immutable_journal();
+    let mut reopened = cluster.signed_node(&keepers, stream, 3);
     assert_eq!(reopened.tick(&live(2)).await.unwrap(), Role::Follower);
     assert_eq!(reopened.tx_status(&before.key).await.unwrap().basis, receipt.basis);
     assert_eq!(reopened.tx_status(&after.key).await.unwrap().basis, after_receipt.basis);
@@ -3391,22 +3258,19 @@ async fn immutable_history_moves_the_rtdb_writer_without_changing_committed_rece
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn portable_backup_reads_an_immutable_cut_without_acquiring_the_writer() {
     use rtdb_crypt::FileKms;
-    use stream_logkeeper::stream::consensus::{CLUSTER_VERSION_CURRENT, testing::LocalCluster};
+    use rtdb_stream_journal::Journal as _;
 
-    const PRINCIPAL: &str = "urn:logkeeper:client:portable-backup-read-only";
-    let mut keepers = LocalCluster::start_replicated_catalog(&[PRINCIPAL]).await.unwrap();
-    let config = keepers.journal_config(8 << 30, 4 << 20);
-    let journal = Arc::new(keepers.journal(PRINCIPAL, &config).unwrap());
-    journal.client().finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap();
+    let (mut keepers, journal) = backup_journal().await;
+    let stream = backup_stream(&keepers, &journal, 1).await;
     let vault = tempfile::tempdir().unwrap();
     let path = vault.path().join("keys");
     FileKms::create_directory(&path).unwrap();
     let keys = Arc::new(FileKms::open(&path, || 10).unwrap());
     let store = Arc::new(MemoryStore::default());
-    let open = |node| MultiDatabase::new(
-        MultiOptions { database: DATABASE, stream: crate::legacy_stream(DATABASE), node: ip(node), lease_micros: LEASE, drift_micros: DRIFT },
-        journal.clone(), store.clone(), keys.clone(), Arc::new(|| Timestamp(10)),
-    ).unwrap().with_immutable_journal();
+    let open = |node| backup_database(
+        backup_options(DATABASE, stream, node), &journal, store.clone(), keys.clone(),
+        Arc::new(|| Timestamp(10)),
+    );
     let mut writer = open(1);
     writer.create().await.unwrap();
     assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
@@ -3418,7 +3282,7 @@ async fn portable_backup_reads_an_immutable_cut_without_acquiring_the_writer() {
     let bytes = reader.portable_backup().await.unwrap().into_bytes();
     assert!(reader.writer.is_none());
     assert_eq!(journal.head(writer.journal_stream()).await.unwrap(), head);
-    let archive = crate::PortableBackup::verify(&bytes, keys.clone()).await.unwrap();
+    let archive = reopen_backup(&bytes, &journal, stream, keys.clone()).await.unwrap();
     assert_eq!(archive.source_lsn(), head);
     assert_eq!(archive.source_receipt(&request.key).await.unwrap(), Receipt { replayed: true, ..receipt });
     assert_eq!(writer.transact(&put(2, 2, "still the writer")).await.unwrap().outcome, Outcome::Then);
@@ -3426,16 +3290,10 @@ async fn portable_backup_reads_an_immutable_cut_without_acquiring_the_writer() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn immutable_trim_requires_the_exact_committed_checkpoint() {
-    use stream_logkeeper::stream::consensus::{CLUSTER_VERSION_CURRENT, testing::LocalCluster};
-
-    const PRINCIPAL: &str = "urn:logkeeper:client:checkpoint-trim-rtdb";
-    let mut keepers = LocalCluster::start_replicated_catalog(&[PRINCIPAL]).await.unwrap();
-    let config = keepers.journal_config(8 << 30, 4 << 20);
-    let journal = Arc::new(keepers.journal(PRINCIPAL, &config).unwrap());
-    journal.client().finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap();
+async fn signed_trim_requires_the_exact_committed_checkpoint() {
+    let (mut keepers, stream) = signed_keepers().await;
     let cluster = Cluster::new();
-    let mut writer = cluster.node(1, journal.clone()).with_immutable_journal();
+    let mut writer = cluster.signed_node(&keepers, stream, 1);
     writer.create().await.unwrap();
     assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
 
@@ -3463,10 +3321,10 @@ async fn immutable_trim_requires_the_exact_committed_checkpoint() {
     assert_eq!(rejected.code, "rtdb/checkpoint-trim-proof");
     let rejected = writer.trim_committed_checkpoint(lease, announced, next(through).unwrap()).await.unwrap_err();
     assert_eq!(rejected.code, "rtdb/checkpoint-trim-proof");
-    let mut reopened = cluster.node(2, journal).with_immutable_journal();
+    let mut reopened = cluster.signed_node(&keepers, stream, 2);
     let proof = writer.stream.certify_checkpoint(&base, announced).await.unwrap();
-    assert_eq!(reopened.stream.trim(lease.epoch, proof).await, Err(JournalError::Unsupported));
-    assert_eq!(writer.stream.read_through(Lsn(1), announced).await.unwrap().floor, Lsn(1));
+    assert!(reopened.stream.trim(lease.epoch, proof).await.is_err());
+    assert_eq!(writer.stream.read(Lsn(1)).await.unwrap().floor, Lsn(1));
 
     writer.finish_checkpoint(lease, announced, lease.until, 0).await.unwrap();
     assert_eq!(writer.state().floor, next(through).unwrap());
@@ -3476,16 +3334,10 @@ async fn immutable_trim_requires_the_exact_committed_checkpoint() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn immutable_checkpoint_replays_the_exact_cut_after_keeper_restart() {
-    use stream_logkeeper::stream::consensus::{CLUSTER_VERSION_CURRENT, testing::LocalCluster};
-
-    const PRINCIPAL: &str = "urn:logkeeper:client:checkpoint-install-rtdb";
-    let mut keepers = LocalCluster::start_replicated_catalog(&[PRINCIPAL]).await.unwrap();
-    let config = keepers.journal_config(8 << 30, 4 << 20);
-    let journal = Arc::new(keepers.journal(PRINCIPAL, &config).unwrap());
-    journal.client().finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap();
+async fn signed_checkpoint_replays_the_exact_cut_after_keeper_restart() {
+    let (mut keepers, stream) = signed_keepers().await;
     let cluster = Cluster::new();
-    let mut writer = cluster.node(1, journal.clone()).with_immutable_journal();
+    let mut writer = cluster.signed_node(&keepers, stream, 1);
     writer.create().await.unwrap();
     assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
 
@@ -3502,11 +3354,8 @@ async fn immutable_checkpoint_replays_the_exact_cut_after_keeper_restart() {
     assert_eq!(writer.retained_floor(), Some(floor));
     assert!(writer.state().base.as_ref().unwrap().announced > floor);
     drop(writer);
-    keepers.shutdown().await.unwrap();
-    for keeper in keepers.keepers().keys().copied().collect::<Vec<_>>() {
-        keepers.restart(keeper).await.unwrap();
-    }
-    let mut reopened = cluster.node(2, journal.clone()).with_immutable_journal();
+    restart_keepers(&mut keepers).await;
+    let mut reopened = cluster.signed_node(&keepers, stream, 2);
     assert_eq!(reopened.tx_status(&before.key).await.unwrap().basis, captured.basis);
     assert_eq!(reopened.tx_status(&after.key).await.unwrap().basis, retained.basis);
     assert_eq!(reopened.retained_floor(), Some(floor));
@@ -3522,9 +3371,9 @@ async fn immutable_checkpoint_replays_the_exact_cut_after_keeper_restart() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn multi_driver_resumes_after_every_keeper_restarts() {
-    let mut journal = journals().await;
+    let (mut keepers, stream) = signed_keepers().await;
     let cluster = Cluster::new();
-    let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
+    let mut writer = cluster.signed_node(&keepers, stream, 1);
     writer.create().await.unwrap();
     assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
     let (first_request, second_request) = (put(1, 1, "before restart"), put(2, 2, "second write"));
@@ -3534,10 +3383,10 @@ async fn multi_driver_resumes_after_every_keeper_restarts() {
     // Reads run at the test clock, so move it past both system times.
     cluster.at(50);
     // Every keeper stops, keeps its media, and starts again.
-    journal.restart_keepers().await;
+    restart_keepers(&mut keepers).await;
     drop(writer);
 
-    let mut follower = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
+    let mut follower = cluster.signed_node(&keepers, stream, 2);
     assert_eq!(follower.tick(&live(1)).await.unwrap(), Role::Follower);
     assert_eq!(follower.tx_status(&first_request.key).await.unwrap().basis, first.basis);
     assert_eq!(text_at(&mut follower, MAIN_BRANCH, 1).await, Some(Value::Utf8("before restart".into())));
@@ -3545,7 +3394,7 @@ async fn multi_driver_resumes_after_every_keeper_restarts() {
 
     // A reopened node waits for the earlier lease to lapse, then takes over
     // at a later epoch.
-    let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
+    let mut writer = cluster.signed_node(&keepers, stream, 1);
     let mut role = writer.tick(&live(1)).await.unwrap();
     for now in [120, 130, 140, 150] {
         if matches!(role, Role::Writer(_)) {
@@ -3561,11 +3410,12 @@ async fn multi_driver_resumes_after_every_keeper_restarts() {
     cluster.at(160);
     follower.fresh_index().await.unwrap();
     assert_eq!(text_at(&mut follower, MAIN_BRANCH, 3).await, Some(Value::Utf8("after restart".into())));
+    keepers.shutdown().await.unwrap();
 }
 
 #[tokio::test]
 async fn multi_driver_checkpoints_once_the_retained_journal_suffix_reaches_its_bound() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     writer.create().await.unwrap();
@@ -3688,7 +3538,7 @@ async fn assert_texts(node: &mut MultiDatabase, expected: &[(i64, &str)]) {
 
 #[tokio::test]
 async fn deferred_checkpoint_keeps_the_commits_between_its_cut_and_its_announcement() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
     let mut trace = JournalTrace::new("deferred-checkpoint");
@@ -3743,7 +3593,7 @@ async fn deferred_checkpoint_keeps_the_commits_between_its_cut_and_its_announcem
 
 #[tokio::test]
 async fn replay_installs_a_classic_floor_then_two_deferred_floors_in_a_row() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
     let mut trace = JournalTrace::new("classic-then-two-deferred");
@@ -3799,7 +3649,7 @@ async fn replay_installs_a_classic_floor_then_two_deferred_floors_in_a_row() {
 
 #[tokio::test]
 async fn deferred_announcement_is_refused_after_a_key_rotation_or_a_new_writer() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
     commit_range(&mut writer, 1..=2, "kept").await;
@@ -3814,7 +3664,7 @@ async fn deferred_announcement_is_refused_after_a_key_rotation_or_a_new_writer()
     assert!(writer.capture_checkpoint(1).await.unwrap().is_none());
 
     // A capture under one writer epoch is never announced by another.
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
     commit_range(&mut writer, 1..=2, "kept").await;
@@ -3832,7 +3682,7 @@ async fn deferred_announcement_is_refused_after_a_key_rotation_or_a_new_writer()
 
 #[tokio::test]
 async fn an_unannounced_deferred_manifest_leaves_replay_unchanged_and_is_reclaimed() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
     commit_range(&mut writer, 1..=3, "committed").await;
@@ -3855,7 +3705,7 @@ async fn an_unannounced_deferred_manifest_leaves_replay_unchanged_and_is_reclaim
 
 #[tokio::test]
 async fn an_announced_deferred_checkpoint_replays_from_the_old_floor_until_the_next_trim() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let gate = Arc::new(GateJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
     let mut writer = writer_with_deferred_checkpoints(&cluster, gate.clone()).await;
@@ -3896,7 +3746,7 @@ async fn an_announced_deferred_checkpoint_replays_from_the_old_floor_until_the_n
 
 #[tokio::test]
 async fn every_reader_takes_the_first_checkpoint_when_two_cover_one_cut() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     writer.create().await.unwrap();
@@ -3926,7 +3776,7 @@ async fn every_reader_takes_the_first_checkpoint_when_two_cover_one_cut() {
 
 #[tokio::test]
 async fn a_crash_between_the_announcement_and_the_trim_leaves_the_checkpoint_for_the_next_writer() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let gate = Arc::new(GateJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
     let mut writer = cluster.node(1, gate.clone());
@@ -3957,7 +3807,7 @@ async fn a_crash_between_the_announcement_and_the_trim_leaves_the_checkpoint_for
 
 #[tokio::test]
 async fn a_follower_rebases_when_the_writer_trims_past_its_applied_prefix() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     writer.create().await.unwrap();
@@ -4022,7 +3872,7 @@ async fn the_pipeline_commits_while_a_deferred_checkpoint_uploads_and_replays_th
 
 #[tokio::test]
 async fn stopping_the_pipeline_cancels_a_deferred_checkpoint_upload() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
     writer.transact(&put(1, 1, "before")).await.unwrap();
@@ -4090,7 +3940,7 @@ impl ObjectStore for PausedCheckpointUpload {
 
 #[tokio::test]
 async fn binary_checkpoints_replay_over_json_checkpoints_and_the_reverse() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY))).with_binary_checkpoints(false);
     writer.create().await.unwrap();
@@ -4120,7 +3970,7 @@ async fn binary_checkpoints_replay_over_json_checkpoints_and_the_reverse() {
 
 #[tokio::test]
 async fn reachability_reads_each_checkpoint_manifest_once() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     writer.create().await.unwrap();
@@ -4159,7 +4009,7 @@ async fn futures_copy(cluster: &Cluster, ids: &[ObjectId]) -> Vec<(ObjectId, Byt
 
 #[tokio::test]
 async fn an_entry_another_writer_appends_wakes_an_applied_watch_before_any_refresh() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     let mut follower = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
@@ -4183,41 +4033,41 @@ struct LongPolls {
 }
 
 impl Journal for LongPolls {
-    fn create(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
-        self.inner.create(stream)
+    fn create(&self, genesis: Genesis) -> BoxFuture<'_, JournalResult<StreamId>> {
+        self.inner.create(genesis)
     }
 
-    fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
+    fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, JournalResult<Lsn>> {
         self.inner.seal(stream, epoch)
     }
 
-    fn append(&self, stream: StreamId, epoch: Epoch, at: Lsn, payload: Bytes) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
-        self.inner.append(stream, epoch, at, payload)
+    fn append(&self, stream: StreamId, epoch: Epoch, at: Lsn, records: Vec<Bytes>) -> BoxFuture<'_, JournalResult<Lsn>> {
+        self.inner.append(stream, epoch, at, records)
     }
 
-    fn read(&self, stream: StreamId, from: Lsn, max: usize, wait: Duration) -> BoxFuture<'_, legacy_journal::Result<Page>> {
+    fn read(&self, stream: StreamId, from: Lsn, max: usize, wait: Duration) -> BoxFuture<'_, JournalResult<Page>> {
         if !wait.is_zero() {
             self.count.fetch_add(1, Ordering::SeqCst);
         }
         self.inner.read(stream, from, max, wait)
     }
 
-    fn head(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
+    fn head(&self, stream: StreamId) -> BoxFuture<'_, JournalResult<Lsn>> {
         self.inner.head(stream)
     }
 
-    fn trim(&self, stream: StreamId, epoch: Epoch, through: Lsn) -> BoxFuture<'_, legacy_journal::Result<()>> {
+    fn trim(&self, stream: StreamId, epoch: Epoch, through: Lsn) -> BoxFuture<'_, JournalResult<()>> {
         self.inner.trim(stream, epoch, through)
     }
 
-    fn delete(&self, stream: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
+    fn delete(&self, stream: StreamId) -> BoxFuture<'_, JournalResult<()>> {
         self.inner.delete(stream)
     }
 }
 
 #[tokio::test]
 async fn applied_watch_waiters_share_one_journal_long_poll() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     let polls = Arc::new(LongPolls { inner: Arc::new(journal.handle(NODE_2_IDENTITY)), count: AtomicUsize::new(0) });
@@ -4249,7 +4099,7 @@ async fn applied_watch_waiters_share_one_journal_long_poll() {
 
 #[tokio::test]
 async fn next_deadline_tracks_writer_renewal_and_follower_lapse() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     let mut follower = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
@@ -4279,7 +4129,7 @@ async fn next_deadline_tracks_writer_renewal_and_follower_lapse() {
 
 #[tokio::test]
 async fn a_trim_at_or_past_an_active_hold_is_refused_until_it_is_released_or_expires() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
     commit_range(&mut writer, 1..=3, "held").await;
@@ -4313,7 +4163,7 @@ async fn a_trim_at_or_past_an_active_hold_is_refused_until_it_is_released_or_exp
 
 #[tokio::test]
 async fn an_unhold_without_a_hold_faults_replay() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
     commit_range(&mut writer, 1..=2, "x").await;
@@ -4324,7 +4174,7 @@ async fn an_unhold_without_a_hold_faults_replay() {
 
 #[tokio::test]
 async fn a_hold_survives_a_checkpoint_and_its_record_stays_retained() {
-    let journal = journals().await;
+    let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
     commit_range(&mut writer, 1..=3, "before the cut").await;

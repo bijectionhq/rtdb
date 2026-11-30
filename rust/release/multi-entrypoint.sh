@@ -26,10 +26,6 @@ case "${1:-}" in
         shift
         cd "$(mktemp -d /tmp/rtdb-installation.XXXXXXXX)"
         printf '%s' "${RTDB_CELL_SECRET:?Missing cell secret}" > cell.secret
-        if [ -n "${RTDB_INSTALLED_JOURNALS_FILE:-}" ] && [ "$role" != controller ]; then
-            printf '%s\n' 'Configure the application journal in RTDB_CONFIGURATION.' >&2
-            exit 2
-        fi
         case "$role" in
             gateway)
                 printf '%s' "${RTDB_TLS_KEYSTORE:?Missing TLS keystore}" | base64 --decode > gateway.p12

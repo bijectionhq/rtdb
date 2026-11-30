@@ -19,12 +19,12 @@
 use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use legacy_journal::{BoxFuture, Epoch, Journal, JournalError, Lsn, Page, StreamId, legacy_error};
 use rtdb_crypt::{Generation, Kms};
 use rtdb_format::journal::{Checkpoint, Record};
 use rtdb_store::{ObjectStore, read_file_bounded, read_fresh_manifest};
 use rtdb_stream_journal::{
-    AuthenticatedCut, HistoryArchive, JournalError as ContractError, JournalTrustAnchor, KeeperRef, StreamJournal, Survivor,
+    AuthenticatedCut, BoxFuture, Epoch, Genesis, HistoryArchive, Journal, JournalError, JournalTrustAnchor,
+    KeeperRef, Lsn, Page, Result as JournalResult, StreamId, StreamJournal, Survivor,
 };
 use rtdb_tx::transact::TransactState;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -32,8 +32,8 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::{
-    ArchiveEncoding, ArchivedFiles, BackupAuthentication, BackupSource, HEADER_BYTES, PortableBackup, VerifiedBackup, backup_dependencies, backup_too_large,
-    files, invalid_backup, read_relocation_index, relocation_ids, require_durable_custody,
+    ArchivedFiles, BackupAuthentication, BackupSource, HEADER_BYTES, PortableBackup, VerifiedBackup, backup_dependencies, backup_too_large,
+    files, invalid_backup, read_relocation_index, relocation_ids, require_durable_custody, signed_cut,
 };
 use crate::{
     ActivationScope,
@@ -112,25 +112,18 @@ impl RecoveryBackup {
         PortableBackup::seal(
             self.backup.source_kms.as_ref(), self.backup.source_generation,
             self.backup.source.cut, self.backup.source.through_lsn,
-            Some((ArchiveEncoding::History, history)), self.backup.files.is_some(), body,
+            &history, self.backup.files.is_some(), body,
         ).await
     }
 
     pub fn into_backup(self) -> VerifiedBackup {
-        let Self { cut, mut backup, .. } = self;
-        backup.source.authentication.signed_source = Some(rtdb_lineage::SignedApplicationCut {
-            journal: cut.journal().0,
-            stream: cut.stream(),
-            through: cut.end(),
-            root: cut.root(),
-        });
-        backup
+        self.backup
     }
 
     /// Chooses the greatest restorable cut shared by the source's trust domain.
     pub async fn select(source: &SalvageSource<'_>, lineage_floor: Lsn, portable: Vec<Self>) -> Result<Self> {
         require_durable_custody(source.kms.as_ref())?;
-        let survivors = source.journal.survivors(source.stream).await.map_err(unreadable);
+        let survivors = source.journal.survivors(source.stream).await.map_err(journal_error);
         let (backup, _) = select_backup(source, lineage_floor, survivors, portable, &mut None).await?;
         Ok(backup)
     }
@@ -157,7 +150,7 @@ impl SalvagedBackup {
         source: &SalvageSource<'_>, lineage_floor: Lsn, evidence: &mut SalvageEvidence,
     ) -> Result<Self> {
         require_durable_custody(source.kms.as_ref())?;
-        let survivors = source.journal.survivors(source.stream).await.map_err(unreadable)?;
+        let survivors = source.journal.survivors(source.stream).await.map_err(journal_error)?;
         Self::collect_survivors(source, lineage_floor, survivors, evidence).await
     }
 
@@ -246,10 +239,10 @@ impl SalvagedBackup {
         let backup_source = BackupSource {
             cut: cut_basis,
             through_lsn,
-            authentication: BackupAuthentication::default(),
+            authentication: BackupAuthentication { signed_source: signed_cut(cut), signed_installation: None },
         };
         let manifest_sha256 = salvage_digest(source.stream, cut);
-        VerifiedBackup::assemble(backup_source, manifest_sha256, transactions, files, source.kms.clone(), generation, true).await
+        VerifiedBackup::assemble(backup_source, manifest_sha256, transactions, files, source.kms.clone(), generation).await
     }
 
     /// The signed cut this backup stops at.
@@ -297,9 +290,9 @@ async fn select_backup(
         let cut = survivor.cut();
         let archive = match source.journal.salvage_archive(&survivor).await {
             Ok(archive) => Arc::new(archive),
-            Err(ContractError::Corrupted) => return Err(unreadable(ContractError::Corrupted)),
+            Err(error @ JournalError::Corrupted) => return Err(journal_error(error)),
             Err(error) => {
-                first_failure.get_or_insert_with(|| unreadable(error));
+                first_failure.get_or_insert_with(|| journal_error(error));
                 continue;
             }
         };
@@ -393,13 +386,13 @@ async fn read_retained(source: &SalvageSource<'_>, survivor: &Survivor) -> Resul
                 retained.extend(page.floor, page.head, page.records, end)?;
                 from = Lsn(retained.floor.0 + retained.records.len() as u64);
             }
-            Err(ContractError::Trimmed { floor }) if retained.floor == Lsn(0) && floor > from => {
+            Err(JournalError::Trimmed { floor }) if retained.floor == Lsn(0) && floor > from => {
                 if floor > end {
                     return Err(base_missing());
                 }
                 from = floor;
             }
-            Err(error) => return Err(unreadable(error)),
+            Err(error) => return Err(journal_error(error)),
         }
     }
     Ok(retained)
@@ -487,39 +480,39 @@ impl Retained {
 
 /// The survivor's records, read-only.
 impl Journal for Retained {
-    fn create(&self, _: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
-        Box::pin(async { Err(JournalError::Unsupported) })
+    fn create(&self, _: Genesis) -> BoxFuture<'_, JournalResult<StreamId>> {
+        Box::pin(async { Err(JournalError::Unavailable) })
     }
 
-    fn seal(&self, _: StreamId, _: Epoch) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
-        Box::pin(async { Err(JournalError::Unsupported) })
+    fn seal(&self, _: StreamId, _: Epoch) -> BoxFuture<'_, JournalResult<Lsn>> {
+        Box::pin(async { Err(JournalError::Unavailable) })
     }
 
-    fn append(&self, _: StreamId, _: Epoch, _: Lsn, _: Bytes) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
-        Box::pin(async { Err(JournalError::Unsupported) })
+    fn append(&self, _: StreamId, _: Epoch, _: Lsn, _: Vec<Bytes>) -> BoxFuture<'_, JournalResult<Lsn>> {
+        Box::pin(async { Err(JournalError::Unavailable) })
     }
 
-    fn read(&self, _: StreamId, from: Lsn, max: usize, _: Duration) -> BoxFuture<'_, legacy_journal::Result<Page>> {
+    fn read(&self, _: StreamId, from: Lsn, max: usize, _: Duration) -> BoxFuture<'_, JournalResult<Page>> {
         Box::pin(async move {
             if from < self.floor {
                 return Err(JournalError::Trimmed { floor: self.floor });
             }
             let skip = usize::try_from(from.0 - self.floor.0).unwrap_or(usize::MAX).min(self.records.len());
             let records = self.records[skip..].iter().take(max).cloned().collect();
-            Ok(Page::new(self.floor, records, self.last()))
+            Ok(Page { floor: self.floor, records, head: self.last() })
         })
     }
 
-    fn head(&self, _: StreamId) -> BoxFuture<'_, legacy_journal::Result<Lsn>> {
+    fn head(&self, _: StreamId) -> BoxFuture<'_, JournalResult<Lsn>> {
         Box::pin(async { Ok(self.last()) })
     }
 
-    fn trim(&self, _: StreamId, _: Epoch, _: Lsn) -> BoxFuture<'_, legacy_journal::Result<()>> {
-        Box::pin(async { Err(JournalError::Unsupported) })
+    fn trim(&self, _: StreamId, _: Epoch, _: Lsn) -> BoxFuture<'_, JournalResult<()>> {
+        Box::pin(async { Err(JournalError::Unavailable) })
     }
 
-    fn delete(&self, _: StreamId) -> BoxFuture<'_, legacy_journal::Result<()>> {
-        Box::pin(async { Err(JournalError::Unsupported) })
+    fn delete(&self, _: StreamId) -> BoxFuture<'_, JournalResult<()>> {
+        Box::pin(async { Err(JournalError::Unavailable) })
     }
 }
 
@@ -541,10 +534,6 @@ fn base_missing() -> Anomaly {
         "rtdb/salvage-base",
         "The survivor's floor base is not announced at or below its certified cut",
     )
-}
-
-fn unreadable(error: ContractError) -> Anomaly {
-    journal_error(legacy_error(error))
 }
 
 fn records_refused(detail: impl std::fmt::Display) -> Anomaly {
@@ -582,11 +571,10 @@ fn below_lineage_floor() -> Anomaly {
 mod tests {
     use std::{collections::BTreeSet, net::IpAddr};
 
-    use legacy_journal::{ContractAsLegacy, Identity, reference::MemoryJournal};
     use rtdb_crypt::{FileKms, LocalKms};
     use rtdb_format::journal::{ObjectId, ObjectKind};
     use rtdb_store::{MemoryStore, ObjectKey};
-    use rtdb_stream_journal::{InvalidProof, Journal as _, testing::{self, Cluster, Options}};
+    use rtdb_stream_journal::{InvalidProof, reference::MemoryJournal, testing::{self, Cluster, Options}};
     use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
     use rtdb_types::{EntityId, StructFields, TableRef, Timestamp, Value, rtdb_v1::MAIN_BRANCH};
     use tempfile::TempDir;
@@ -682,7 +670,7 @@ mod tests {
             let store = Arc::new(MemoryStore::default());
             let mut writer = MultiDatabase::new(
                 options(DATABASE, stream, 1),
-                Arc::new(ContractAsLegacy::bound(journal.clone())),
+                Arc::new(journal.clone()),
                 store.clone(),
                 kms.clone(),
                 Arc::new(|| Timestamp(10)),
@@ -739,14 +727,16 @@ mod tests {
         // It installs as a portable backup does: a fresh stream with the rows.
         let destination = Uuid::from_u128(999);
         let successor_kms = keys(&lost.vault, "destination");
+        let destination_cluster = Cluster::in_memory(Options::new([WRITER])).await.unwrap();
+        let journal = Arc::new(StreamJournal::for_cluster(&destination_cluster, WRITER).unwrap());
+        let stream = journal.create(testing::genesis(&destination_cluster, 2)).await.unwrap();
         let mut successor = MultiDatabase::new(
-            options(destination, crate::legacy_stream(destination), 2),
-            Arc::new(MemoryJournal::default().handle(Identity::from_static("urn:rtdb:test:2"))),
+            options(destination, stream, 2),
+            journal.clone(),
             Arc::new(MemoryStore::default()),
             successor_kms,
             Arc::new(|| Timestamp(10)),
-        )
-        .unwrap();
+        ).unwrap().with_history_journal(journal);
         successor.create().await.unwrap();
         successor.tick(&live(2)).await.unwrap();
         let installed = successor.install_portable_backup(backup).await.unwrap();
@@ -768,11 +758,11 @@ mod tests {
         let store = Arc::new(MemoryStore::default());
         let mut writer = MultiDatabase::new(
             options(DATABASE, stream, 1),
-            Arc::new(ContractAsLegacy::bound(journal.clone())),
+            Arc::new(journal.clone()),
             store.clone(),
             kms.clone(),
             Arc::new(|| Timestamp(10)),
-        ).unwrap();
+        ).unwrap().with_history_journal(Arc::new(journal.clone()));
         writer.create().await.unwrap();
         writer.tick(&live(1)).await.unwrap();
         writer.transact(&put(1, 1, "one")).await.unwrap();
@@ -785,7 +775,7 @@ mod tests {
         writer.transact(&put(2, 2, "two")).await.unwrap();
         let later_base = writer.checkpoint(Vec::new()).await.unwrap();
         let later = writer.stream.head().await.unwrap();
-        let portable = writer.portable_backup_with_history(&journal).await.unwrap().into_bytes();
+        let portable = writer.portable_backup().await.unwrap().into_bytes();
         let survivors = tokio::time::timeout(Duration::from_secs(10), async {
             loop {
                 let survivors = reader.survivors(stream).await.unwrap();
@@ -858,6 +848,12 @@ mod tests {
         assert_eq!(reopened.cut(), selected.cut());
         assert_eq!(reopened.into_backup().source_lsn(), lost.head);
         assert!(PortableBackup::verify_history_for(&package, Uuid::new_v4(), application, source.kms.clone()).await.is_err());
+        for version in 1..=4 {
+            let mut retired = package.clone();
+            retired[..7].copy_from_slice(b"RTDBBKP");
+            retired[7] = version;
+            assert!(PortableBackup::history_archive(&retired, application).is_err());
+        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -961,7 +957,7 @@ mod tests {
         let stream = Stream::new(
             DATABASE,
             StreamId(1),
-            Arc::new(MemoryJournal::default().handle(Identity::from_static("urn:rtdb:test:1"))),
+            Arc::new(MemoryJournal::default()),
             kms,
         );
         let lease = |at: u64| Entry {

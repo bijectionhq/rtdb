@@ -56,11 +56,8 @@ rtdb-affinity = { path = "crates/affinity" }
 rtdb-directory = { path = "crates/directory" }
 rtdb-logkeeper = { path = "crates/logkeeper" }
 rtdb-lineage = { path = "crates/lineage" }
-journal-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "407d414994a70c2437916901ffe63411412fa5f6" }
-journal-history = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "407d414994a70c2437916901ffe63411412fa5f6" }
-# P0 shim: removed by P11. The consensus-era journal surface over the seven-verb contract.
-legacy-journal = { package = "rtdb-legacy-journal", path = "crates/legacy-journal" }
-stream-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "407d414994a70c2437916901ffe63411412fa5f6", features = ["stream"] }
+journal-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "90eb4251f2885910af25c56e0ad14573737c2f2e" }
+journal-history = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "90eb4251f2885910af25c56e0ad14573737c2f2e" }
 ordered-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "407d414994a70c2437916901ffe63411412fa5f6", features = ["ordered-daemon"] }
 rtdb-multi = { path = "crates/multi" }
 rtdb-simulation = { path = "crates/simulation" }

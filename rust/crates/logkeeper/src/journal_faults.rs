@@ -1,7 +1,7 @@
 use std::{collections::VecDeque, sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use legacy_journal::{BoxFuture, Epoch, Journal, JournalError, Lsn, Page, Result, StreamId};
+use journal_contract::{BoxFuture, Epoch, Genesis, Journal, JournalError, Lsn, Page, Result, StreamId};
 use parking_lot::Mutex;
 
 /// A one-shot fault in the next journal request.
@@ -52,10 +52,10 @@ impl<J: Journal + ?Sized> FaultJournal<J> {
 }
 
 impl<J: Journal + ?Sized> Journal for FaultJournal<J> {
-    fn create(&self, stream: StreamId) -> BoxFuture<'_, Result<()>> {
+    fn create(&self, genesis: Genesis) -> BoxFuture<'_, Result<StreamId>> {
         Box::pin(async move {
             self.before(false).await?;
-            self.journal.create(stream).await
+            self.journal.create(genesis).await
         })
     }
 
@@ -71,11 +71,11 @@ impl<J: Journal + ?Sized> Journal for FaultJournal<J> {
         stream: StreamId,
         epoch: Epoch,
         at: Lsn,
-        payload: Bytes,
+        records: Vec<Bytes>,
     ) -> BoxFuture<'_, Result<Lsn>> {
         Box::pin(async move {
             let fault = self.before(true).await?;
-            let lsn = self.journal.append(stream, epoch, at, payload).await?;
+            let lsn = self.journal.append(stream, epoch, at, records).await?;
             if fault == Some(Fault::DropAppendReply) {
                 Err(JournalError::Unavailable)
             } else {
@@ -115,13 +115,6 @@ impl<J: Journal + ?Sized> Journal for FaultJournal<J> {
         Box::pin(async move {
             self.before(false).await?;
             self.journal.delete(stream).await
-        })
-    }
-
-    fn acknowledge_recovery(&self, stream: StreamId) -> BoxFuture<'_, Result<Lsn>> {
-        Box::pin(async move {
-            self.before(false).await?;
-            self.journal.acknowledge_recovery(stream).await
         })
     }
 }
