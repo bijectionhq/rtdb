@@ -28,12 +28,64 @@ impl Mark {
         0
     }
 
-    pub(crate) fn emit_replica_append(self, _block: BlockIndex) {
-        #[cfg(feature = "checkpoint-bench")]
-        eprintln!("RTDB_CHECKPOINT_APPEND {}", serde_json::json!({
-            "block": _block.0, "replica_append_ns": self.elapsed_ns(),
-        }));
+    pub(crate) fn from_instant(_started: std::time::Instant) -> Self {
+        Self {
+            #[cfg(feature = "checkpoint-bench")]
+            time: Some(_started),
+        }
     }
+
+    pub(crate) fn offset_of(self, _end: Self) -> u64 {
+        #[cfg(feature = "checkpoint-bench")]
+        if let (Some(start), Some(end)) = (self.time, _end.time) {
+            return end.duration_since(start).as_nanos() as u64;
+        }
+        0
+    }
+
+    #[cfg(feature = "checkpoint-bench")]
+    pub(crate) fn enabled(self) -> bool { self.time.is_some() }
+
+    pub(crate) fn emit_replica_append(self, _block: BlockIndex,
+        #[cfg(feature = "checkpoint-bench")] handoff: AppendTiming,
+    ) {
+        #[cfg(feature = "checkpoint-bench")]
+        {
+            let replica_append_ns = self.elapsed_ns();
+            eprintln!("RTDB_CHECKPOINT_APPEND {}", serde_json::json!({
+                "block": _block.0,
+                "replica_append_ns": replica_append_ns,
+                "handoff": handoff,
+                "append_completed_ns": handoff.append_polled_ns + replica_append_ns,
+            }));
+        }
+    }
+}
+
+#[cfg(feature = "checkpoint-bench")]
+#[derive(serde::Serialize)]
+pub(crate) struct BuildTiming {
+    pub(crate) produce_entered_ns: u64,
+    pub(crate) root_lookup_started_ns: u64,
+    pub(crate) root_lookup_finished_ns: u64,
+    pub(crate) l0_started_ns: u64,
+    pub(crate) publication_completed_ns: u64,
+}
+
+#[cfg(feature = "checkpoint-bench")]
+#[derive(serde::Serialize)]
+pub(crate) struct WritingWindow {
+    pub(crate) polled_ns: u64,
+    pub(crate) completed_ns: u64,
+}
+
+#[cfg(feature = "checkpoint-bench")]
+#[derive(serde::Serialize)]
+pub(crate) struct AppendTiming {
+    pub(crate) writing: WritingWindow,
+    pub(crate) writing_observed_ns: u64,
+    pub(crate) confirmation_prepared_ns: u64,
+    pub(crate) append_polled_ns: u64,
 }
 
 #[derive(Default)]
@@ -313,7 +365,9 @@ impl BlockProbe {
         { self.staging.artefact_lookup_wall_ns = _started.elapsed_ns(); }
     }
 
-    pub(crate) fn emit(&self, _block: BlockIndex, _tries: usize, _primary_wall_ns: u64, _catalog_wall_ns: u64, _publish_wall_ns: u64) {
+    pub(crate) fn emit(&self, _block: BlockIndex, _tries: usize, _primary_wall_ns: u64, _catalog_wall_ns: u64, _publish_wall_ns: u64,
+        #[cfg(feature = "checkpoint-bench")] timing: Option<BuildTiming>,
+    ) {
         #[cfg(feature = "checkpoint-bench")]
         if let Some(primary) = &self.primary {
             eprintln!("RTDB_CHECKPOINT_BUILD {}", serde_json::json!({
@@ -322,6 +376,7 @@ impl BlockProbe {
                 "primary_wall_ns": _primary_wall_ns,
                 "catalog_wall_ns": _catalog_wall_ns,
                 "publish_wall_ns": _publish_wall_ns,
+                "timing": timing,
                 "page_directory_mode": page_directory_mode(),
                 "primary": primary,
                 "primary_staging": &self.staging,
@@ -345,12 +400,11 @@ struct CatalogSample {
     table_fold: PhaseTime,
     block_assembly: PhaseTime,
     table_encode_and_hash: PhaseTime,
+    table_encode: PhaseTime,
+    table_hash: PhaseTime,
     table_staging_wall_ns: u64,
     root_encode: PhaseTime,
 }
-
-#[derive(Clone, Copy)]
-pub(crate) enum CatalogEncoding { Table, Root }
 
 impl CatalogProbe {
     pub(crate) fn new(_enabled: bool) -> Self {
@@ -380,16 +434,30 @@ impl CatalogProbe {
         prepared.table_blocks(tries, timestamp)
     }
 
-    pub(crate) fn encode<T>(&mut self, _encoding: CatalogEncoding, encode: impl FnOnce() -> T) -> T {
+    pub(crate) fn encode_table<T, D>(&mut self, encode: impl FnOnce() -> T, hash: impl FnOnce(&T) -> D) -> (T, D) {
         #[cfg(feature = "checkpoint-bench")]
         if let Some(sample) = &mut self.sample {
-            let phase = match _encoding {
-                CatalogEncoding::Table => &mut sample.table_encode_and_hash,
-                CatalogEncoding::Root => &mut sample.root_encode,
-            };
+            let started = ThreadMark::now();
+            let bytes = encode();
+            let encoded = ThreadMark::now();
+            let digest = hash(&bytes);
+            let hashed = ThreadMark::now();
+            sample.table_encode.record(started, encoded);
+            sample.table_hash.record(encoded, hashed);
+            sample.table_encode_and_hash.record(started, hashed);
+            return (bytes, digest);
+        }
+        let bytes = encode();
+        let digest = hash(&bytes);
+        (bytes, digest)
+    }
+
+    pub(crate) fn encode_root<T>(&mut self, encode: impl FnOnce() -> T) -> T {
+        #[cfg(feature = "checkpoint-bench")]
+        if let Some(sample) = &mut self.sample {
             let started = ThreadMark::now();
             let encoded = encode();
-            phase.record(started, ThreadMark::now());
+            sample.root_encode.record(started, ThreadMark::now());
             return encoded;
         }
         encode()
@@ -459,6 +527,32 @@ fn thread_cpu_ns() -> Option<u64> {
 
 #[cfg(all(feature = "checkpoint-bench", not(any(target_os = "linux", target_os = "macos"))))]
 fn thread_cpu_ns() -> Option<u64> { None }
+
+#[cfg(all(test, feature = "checkpoint-bench"))]
+#[test]
+fn checkpoint_lifecycle_probe_uses_adjacent_boundaries_on_the_upload_clock() {
+    let start = std::time::Instant::now();
+    let at = |ns| Mark::from_instant(start + std::time::Duration::from_nanos(ns));
+    let production = at(0);
+    let l0 = at(5);
+    let catalog = at(8);
+    let publish = at(13);
+    let published = at(21);
+    assert_eq!(production.offset_of(l0), 5);
+    assert_eq!(l0.offset_of(catalog) + catalog.offset_of(publish) + publish.offset_of(published), 16);
+    assert_eq!(production.offset_of(l0) + l0.offset_of(published), production.offset_of(published));
+    assert!(!Mark::start(false).enabled());
+}
+
+#[cfg(all(test, feature = "checkpoint-bench"))]
+#[test]
+fn checkpoint_catalog_probe_reports_adjacent_encode_and_hash_timings() {
+    let mut probe = CatalogProbe::new(true);
+    let (bytes, hash) = probe.encode_table(|| vec![11u8, 24], |bytes| bytes[0] + bytes[1]);
+    assert_eq!((bytes, hash), (vec![11, 24], 35));
+    let sample = probe.sample.unwrap();
+    assert_eq!(sample.table_encode.wall_ns + sample.table_hash.wall_ns, sample.table_encode_and_hash.wall_ns);
+}
 
 #[cfg(all(test, feature = "checkpoint-bench"))]
 #[test]

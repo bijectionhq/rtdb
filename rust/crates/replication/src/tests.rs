@@ -712,10 +712,12 @@ async fn block_production_is_repeatable_and_adoption_folds_rows_once() {
     }
     let seal = Seal::default();
     let stop = CancellationToken::new();
-    let first = fixture.blocks.produce_with_search(&pending.prepared, &pending.boundary, BTreeMap::new(), &stop, Some(&seal), None).await.unwrap();
+    let first = fixture.blocks.produce_with_search(&pending.prepared, &pending.boundary, BTreeMap::new(), &stop,
+        Some(&seal), None, crate::checkpoint_bench::Mark::start(false)).await.unwrap();
     let root = rtdb_storage::ObjectKey::new(rtdb_format::keys::block_key(BlockIndex(0)).unwrap()).unwrap();
     fixture.store.delete(&root).await.unwrap();
-    let second = fixture.blocks.produce_with_search(&pending.prepared, &pending.boundary, BTreeMap::new(), &stop, None, None).await.unwrap();
+    let second = fixture.blocks.produce_with_search(&pending.prepared, &pending.boundary, BTreeMap::new(), &stop,
+        None, None, crate::checkpoint_bench::Mark::start(false)).await.unwrap();
     assert_eq!(seal.0.load(Ordering::Relaxed), 1);
     assert_eq!(first.catalog, second.catalog);
     assert_eq!(first.tries, second.tries);

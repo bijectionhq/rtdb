@@ -22,9 +22,9 @@ mod segment_workers;
 use segment_workers::{MAX_WORKERS, SegmentStaging};
 #[cfg(feature = "checkpoint-bench")]
 use segment_workers::{SegmentWorkerPool, configured_pool_size};
-use crate::checkpoint_bench::{BlockProbe, CatalogEncoding, CatalogProbe, Mark, PrimaryPhase, PrimaryProbe};
+use crate::checkpoint_bench::{BlockProbe, CatalogProbe, Mark, PrimaryPhase, PrimaryProbe};
 #[cfg(feature = "checkpoint-bench")]
-use crate::checkpoint_bench::{PageDirectoryMode, page_directory_mode};
+use crate::checkpoint_bench::{BuildTiming, PageDirectoryMode, page_directory_mode};
 use crate::logs::PartitionReplay;
 use crate::serving::{ServingCheckpoint, ServingCheckpointSeal};
 use crate::{AppliedProgress, PartitionLogs, ReplicaRecord, TermFence};
@@ -722,22 +722,30 @@ impl BlockStore {
     }
     /// Cancellation is observed between pages and completed storage operations; an upload already started is awaited.
     pub async fn produce_cancellable(&self, prepared: &BlockPreparation, boundary: &ReplicaRecord, databases: BTreeMap<String, DatabaseConfig>, cancellation: &CancellationToken) -> Result<ProducedBlock> {
-        self.produce_with_search(prepared, boundary, databases, cancellation, None, None).await
+        self.produce_with_search(prepared, boundary, databases, cancellation, None, None, Mark::start(false)).await
     }
 
     pub(crate) async fn produce_with_search(&self, prepared: &BlockPreparation, boundary: &ReplicaRecord,
         databases: BTreeMap<String, DatabaseConfig>, cancellation: &CancellationToken,
-        search: Option<&dyn crate::ServingSearchBuilder>, serving_checkpoint: Option<ServingCheckpoint>) -> Result<ProducedBlock> {
+        search: Option<&dyn crate::ServingSearchBuilder>, serving_checkpoint: Option<ServingCheckpoint>,
+        _production_started: Mark,
+    ) -> Result<ProducedBlock> {
+        #[cfg(feature = "checkpoint-bench")]
+        let produce_entered_ns = _production_started.elapsed_ns();
         check_cancelled(cancellation)?;
         let ReplicaBody::BlockBoundary(message) = &boundary.envelope.message else { return Err(invalid("Block production requires a boundary")); };
         let index = BlockIndex(message.block_index.unwrap_or_default());
         if index != prepared.block_index() { return Err(invalid("Boundary does not match the current live block")); }
         let key = ObjectKey::new(block_key(index)?)?;
+        #[cfg(feature = "checkpoint-bench")]
+        let root_lookup_started_ns = _production_started.elapsed_ns();
         let exists = match self.store.head_fresh(&key).await {
             Ok(_) => true,
             Err(rtdb_storage::Error::MissingObject(_)) => false,
             Err(error) => return Err(error.into()),
         };
+        #[cfg(feature = "checkpoint-bench")]
+        let root_lookup_finished_ns = _production_started.elapsed_ns();
         if exists {
             let (catalog, tables) = self.load(index).await?;
             validate_boundary(&catalog, prepared, boundary)?;
@@ -870,8 +878,8 @@ impl BlockStore {
             tries.insert(table.clone(), vec![notification]);
             tokio::task::yield_now().await;
         }
-        let primary_wall_ns = primary_started.elapsed_ns();
         let catalog_started = Mark::start(probe.enabled());
+        let primary_wall_ns = primary_started.offset_of(catalog_started);
         let mut catalog_probe = CatalogProbe::new(probe.enabled());
         let timestamp = boundary.metadata.timestamp;
         let staged_tables = if let Some(batch) = publication.as_mut().filter(|batch| defer_publication && !batch.uses_segments()) {
@@ -920,11 +928,9 @@ impl BlockStore {
             for entry in table_catalog.entries() {
                 check_cancelled(cancellation)?;
                 let block = table_blocks.get(&entry.table).ok_or_else(|| invalid("Recorded table has no block metadata"))?;
-                let (bytes, digest) = catalog_probe.encode(CatalogEncoding::Table, || {
-                    let bytes = block.encode();
-                    let digest = Sha256::digest(&bytes).to_vec();
-                    (bytes, digest)
-                });
+                let (bytes, digest) = catalog_probe.encode_table(
+                    || block.encode(), |bytes| Sha256::digest(bytes).to_vec(),
+                );
                 digests.insert(entry.oid, digest);
                 let staging_started = Mark::start(probe.enabled());
                 let key = ObjectKey::new(entry.slug.block_key(index)?)?;
@@ -948,7 +954,7 @@ impl BlockStore {
                 None => (None, None),
             };
             check_cancelled(cancellation)?;
-            catalog_probe.encode(CatalogEncoding::Root, || {
+            catalog_probe.encode_root(|| {
                 let mut catalog = BlockCatalog::from_proto(block_pb::Block {
                     block_index: Some(index.0), latest_completed_tx: tx_key.map(|key| block_pb::TxKey { tx_id: Some(key.tx_id.0), system_time: Some(key.system_time.0) }),
                     latest_processed_msg_id: message.latest_processed_msg_id,
@@ -971,15 +977,23 @@ impl BlockStore {
             }
             None => prepare_root.await?,
         };
-        let catalog_wall_ns = catalog_started.elapsed_ns();
         let publish_started = Mark::start(probe.enabled());
+        let catalog_wall_ns = catalog_started.offset_of(publish_started);
         if let Some(mut batch) = publication {
             stage_checkpoint_bytes(&mut batch, key, bytes, segment_memory.as_ref()).await?;
             batch.finish().await?;
         } else {
             self.store.put(&key, Bytes::from(bytes)).await?;
         }
-        probe.emit(index, tries.len(), primary_wall_ns, catalog_wall_ns, publish_started.elapsed_ns());
+        let publish_wall_ns = publish_started.elapsed_ns();
+        probe.emit(index, tries.len(), primary_wall_ns, catalog_wall_ns, publish_wall_ns,
+            #[cfg(feature = "checkpoint-bench")]
+            _production_started.enabled().then(|| BuildTiming {
+                produce_entered_ns, root_lookup_started_ns, root_lookup_finished_ns,
+                l0_started_ns: _production_started.offset_of(primary_started),
+                publication_completed_ns: _production_started.offset_of(publish_started) + publish_wall_ns,
+            }),
+        );
         catalog_probe.emit(index);
         Ok(ProducedBlock { catalog, tries })
     }

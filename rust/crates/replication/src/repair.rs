@@ -740,7 +740,8 @@ async fn replay(
                         Some(checkpoint)
                     } else { Some(serving.checkpoint(record.envelope.term)?) }
                 } else { None };
-                let output = blocks.produce_with_search(&prepared, &record, Default::default(), cancellation, None, serving_checkpoint).await?;
+                let output = blocks.produce_with_search(&prepared, &record, Default::default(), cancellation, None,
+                    serving_checkpoint, crate::checkpoint_bench::Mark::start(false)).await?;
                 if position == through {
                     if output.catalog.table_entries()? != target.table_entries()? {
                         return Err(invalid("The rebuilt table registry differs from the target checkpoint"));

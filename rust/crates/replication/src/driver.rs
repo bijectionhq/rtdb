@@ -20,6 +20,9 @@ use crate::{BlockCycle, BlockStore, FlushTimer, PartitionLogs, PendingBlock, Pro
 use crate::admission::AdmittedReplica;
 use crate::appender::{Applied, AppenderHandle, CommitLagBasis, PendingWrite, PreparedInteractivePublication, ReplicaAppender, WriteBody, complete_record, join_error, now};
 use crate::blocks::{RecoveredBlockConfirmation, checkpoint_digest, matches_catalog_boundary, matches_confirmation, validate_uploaded_root};
+use crate::checkpoint_bench::Mark;
+#[cfg(feature = "checkpoint-bench")]
+use crate::checkpoint_bench::{AppendTiming, WritingWindow};
 use crate::logs::{APPEND_CAPACITY, DecodedReplica, PartitionReplay, STRICT_DISPATCH_CUTOFF, STRICT_DISPATCH_UNAVAILABLE, replica_decode_bound};
 use crate::progress::{AppliedTransaction, DriverRestart, stopped, term_ended};
 use crate::readback_identity::{TransactionEvent, matching_present_integer, own_readback_term, readback_matches_transaction, transaction_completion};
@@ -468,6 +471,8 @@ struct CheckpointOutput {
     block: crate::ProducedBlock,
     loaded: Option<crate::state::LoadedBlock>,
     seal: Option<ServingCheckpointSeal>,
+    #[cfg(feature = "checkpoint-bench")]
+    timing: WritingWindow,
 }
 async fn pending_resolution(resolution: &mut Option<Resolution>) -> (TxResolver, Result<Arc<ResolvedTx>>) {
     match resolution { Some(resolution) => resolution.future.as_mut().await, None => futures::future::pending().await }
@@ -2136,16 +2141,24 @@ impl ReplicationDriver {
         let collect = self.collect_serving_checkpoints && rewrite.is_none();
         let logs = Arc::clone(&self.logs);
         let cancellation = leader.cancellation.clone();
+        let started = std::time::Instant::now();
+        let production_started = Mark::from_instant(started);
         let produce = async move {
+            #[cfg(feature = "checkpoint-bench")]
+            let polled_ns = production_started.elapsed_ns();
             let serving_checkpoint = serving_checkpoint.map(serving::ServingCheckpointBuilder::build).transpose()?;
             let seal = if collect { serving_checkpoint.as_ref().and_then(serving::ServingCheckpoint::seal_for_collection) } else { None };
             if let Some(rewrite) = rewrite {
                 if !databases.is_empty() { return Err(default_erasure::unsupported()); }
                 let block = rewrite.produce(&blocks, &logs, &prepared, &boundary,
                     serving_checkpoint.ok_or_else(default_erasure::unsupported)?, &cancellation).await?;
-                return Ok(CheckpointOutput { block, loaded: None, seal: None });
+                return Ok(CheckpointOutput { block, loaded: None, seal: None,
+                    #[cfg(feature = "checkpoint-bench")]
+                    timing: WritingWindow { polled_ns, completed_ns: production_started.elapsed_ns() },
+                });
             }
-            let block = blocks.produce_with_search(&prepared, &boundary, databases, &cancellation, search.as_deref(), serving_checkpoint).await?;
+            let block = blocks.produce_with_search(&prepared, &boundary, databases, &cancellation,
+                search.as_deref(), serving_checkpoint, production_started).await?;
             let loaded = if deferred {
                 let loaded = blocks.read_back_produced(prepared.block_index()).await?;
                 if checkpoint_digest(&loaded.0)? != checkpoint_digest(&block.catalog)? {
@@ -2153,9 +2166,11 @@ impl ReplicationDriver {
                 }
                 Some(loaded)
             } else { None };
-            Ok(CheckpointOutput { block, loaded, seal })
+            Ok(CheckpointOutput { block, loaded, seal,
+                #[cfg(feature = "checkpoint-bench")]
+                timing: WritingWindow { polled_ns, completed_ns: production_started.elapsed_ns() },
+            })
         };
-        let started = std::time::Instant::now();
         let future: BoxFuture<'static, Result<CheckpointOutput>> = if deferred {
             let job = AbortOnDropHandle::new(tokio::spawn(produce));
             Box::pin(async move { job.await.map_err(join_error)? })
@@ -2176,7 +2191,14 @@ impl ReplicationDriver {
         }
         match result {
             ProductionResult::Written(started, result) => {
-                let CheckpointOutput { block: produced, loaded, seal } = result?;
+                let CheckpointOutput { block: produced, loaded, seal,
+                    #[cfg(feature = "checkpoint-bench")]
+                    timing,
+                } = result?;
+                #[cfg(feature = "checkpoint-bench")]
+                let production_started = Mark::from_instant(started);
+                #[cfg(feature = "checkpoint-bench")]
+                let writing_observed_ns = production_started.elapsed_ns();
                 let upload_time = (self.clock)().0.div_euclid(1_000_000);
                 self.status.send_modify(|status| status.last_block_upload_epoch_seconds = upload_time);
                 let pending = self.pending_block.as_mut().ok_or_else(|| invalid("Produced block has no retained boundary"))?;
@@ -2193,10 +2215,18 @@ impl ReplicationDriver {
                 leader.pending.push_back(Arc::clone(&write));
                 let appender = leader.appender.clone();
                 let block = pending.block_index();
+                #[cfg(feature = "checkpoint-bench")]
+                let confirmation_prepared_ns = production_started.elapsed_ns();
                 leader.production = Some(Production::Appending(started, Box::pin(async move {
-                    let mark = crate::checkpoint_bench::Mark::start(true);
+                    let mark = Mark::start(true);
                     let result = appender.append_durable(write).await;
-                    if result.is_ok() { mark.emit_replica_append(block); }
+                    if result.is_ok() {
+                        mark.emit_replica_append(block,
+                            #[cfg(feature = "checkpoint-bench")]
+                            AppendTiming { writing: timing, writing_observed_ns, confirmation_prepared_ns,
+                                append_polled_ns: production_started.offset_of(mark) },
+                        );
+                    }
                     result
                 }), seal));
             }
