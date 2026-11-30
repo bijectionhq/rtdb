@@ -524,6 +524,24 @@ class DenseUnionVector private constructor(
 
         unloader.nodes.add(ArrowFieldNode(valueCount.toLong(), -1))
 
+        val nullTargetIdx = target.children.indexOfFirst { it.type == NULL_TYPE && it.isNullable }
+        if (nullTargetIdx >= 0) {
+            val compactOffsets = legVectors.mapIndexed { idx, leg ->
+                val targetLeg = target.children[targetLegIdxs[idx]]
+                if (leg.arrowType == NULL_TYPE || targetLeg.type != leg.arrowType || !leg.nullable || targetLeg.isNullable ||
+                    (0 until leg.valueCount).none(leg::isNull)
+                ) null
+                else {
+                    var nextOffset = 0
+                    IntArray(leg.valueCount) { if (leg.isNull(it)) -1 else nextOffset++ }
+                }
+            }
+            if (compactOffsets.any { it != null }) {
+                unloadWithNullsRemapped(target, unloader, targetLegIdxs, nullTargetIdx, compactOffsets)
+                return
+            }
+        }
+
         if (targetLegIdxs == targetLegIdxs.indices.toList()) typeBuffer.unloadBuffer(unloader.buffers)
         else unloader.unloadTypeIds(valueCount) { idx ->
             // a negative type-id is an undefined row, which has no leg
@@ -535,6 +553,50 @@ class DenseUnionVector private constructor(
         for ((idx, leg) in target.children.withIndex()) {
             val legIdx = targetLegIdxs.indexOf(idx)
             if (legIdx >= 0) unloader.unload(legVectors[legIdx], leg) else unloader.empty(leg)
+        }
+    }
+
+    private fun unloadWithNullsRemapped(
+        target: Field, unloader: ConformingUnloader, targetLegIdxs: List<Int>, nullTargetIdx: Int,
+        compactOffsets: List<IntArray?>,
+    ) {
+        val nullSourceIdx = targetLegIdxs.indexOf(nullTargetIdx)
+        if (nullSourceIdx >= 0 && legVectors[nullSourceIdx].arrowType != NULL_TYPE)
+            unloader.notInTarget(legVectors[nullSourceIdx], target)
+
+        var nullCount = 0
+        unloader.unloadUnionBuffers { tags, offsets ->
+            repeat(valueCount) { row ->
+                val sourceLegIdx = getTypeId(row).toInt()
+                val sourceOffset = getOffset(row)
+                if (sourceLegIdx < 0) {
+                    tags.writeByte(sourceLegIdx.toByte())
+                    offsets.writeInt(sourceOffset)
+                } else {
+                    val offset = compactOffsets[sourceLegIdx]?.get(sourceOffset) ?: sourceOffset
+                    val targetLegIdx = if (offset < 0) nullTargetIdx else targetLegIdxs[sourceLegIdx]
+                    tags.writeByte(targetLegIdx.toByte())
+                    offsets.writeInt(if (targetLegIdx == nullTargetIdx) nullCount++ else offset)
+                }
+            }
+        }
+
+        for ((idx, targetLeg) in target.children.withIndex()) {
+            val sourceLegIdx = targetLegIdxs.indexOf(idx)
+            when {
+                idx == nullTargetIdx -> unloader.nulls(targetLeg, nullCount)
+                sourceLegIdx < 0 -> unloader.empty(targetLeg)
+                else -> {
+                    val sourceLeg = legVectors[sourceLegIdx]
+                    val offsets = compactOffsets[sourceLegIdx]
+                    if (offsets == null) unloader.unload(sourceLeg, targetLeg)
+                    else {
+                        val selectedRows = IntArray(offsets.count { it >= 0 })
+                        offsets.forEachIndexed { old, new -> if (new >= 0) selectedRows[new] = old }
+                        unloader.unloadSelected(sourceLeg, targetLeg, selectedRows)
+                    }
+                }
+            }
         }
     }
 

@@ -13,11 +13,14 @@ import org.apache.arrow.vector.types.pojo.Schema
 import org.apache.arrow.vector.util.ValueVectorUtility
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
+import xtdb.api.error.Fault
 import xtdb.api.query.IKeyFn.KeyFn.SNAKE_CASE_STRING
 import xtdb.test.AllocatorResolver
 import java.time.ZonedDateTime
 import java.util.UUID
+import org.apache.arrow.vector.IntVector as ArrowIntVector
 import org.apache.arrow.vector.complex.DenseUnionVector as ArrowDenseUnionVector
 
 @ExtendWith(AllocatorResolver::class)
@@ -130,6 +133,60 @@ class ConformingUnloadTest {
     }
 
     @Test
+    fun `a missing union column uses its declared null child name`(al: BufferAllocator) {
+        val schema = Schema(listOf(
+            Field.notNullable("n", I32_TYPE),
+            Field("missing", FieldType.notNullable(ArrowType.Union(UnionMode.Dense, intArrayOf(7, 19, 31))),
+                listOf(Field.notNullable("undefined", NULL_TYPE), Field.notNullable("i32", I32_TYPE),
+                    Field.nullable("absent", NULL_TYPE)))
+        ))
+        Relation.openFromRows(al, listOf(mapOf("n" to 10), mapOf("n" to 20))).use { rel ->
+            val pages = listOf(
+                rel to listOf(10, 20),
+                rel.select(intArrayOf(1, 0, 1)) to listOf(20, 10, 20),
+                rel.select(0, 0) to emptyList()
+            )
+            for ((page, expected) in pages) {
+                page.openArrowRecordBatch(al, schema).use { batch ->
+                    VectorSchemaRoot.create(schema, al).use { loaded ->
+                        VectorLoader(loaded).load(batch)
+                        ValueVectorUtility.validateFull(loaded)
+                        val rows = 0..<loaded.rowCount
+                        assertEquals(expected, rows.map(loaded.getVector("n")::getObject))
+                        val missing = loaded.getVector("missing") as ArrowDenseUnionVector
+                        assertEquals(List(expected.size) { 31.toByte() }, rows.map(missing::getTypeId))
+                        assertEquals(expected.size, missing.getChild("absent").valueCount)
+                        assertEquals(0, missing.getChild("undefined").valueCount)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `missing columns can use legacy required null declarations`(al: BufferAllocator) {
+        val schema = Schema(listOf(
+            Field.notNullable("empty", NULL_TYPE),
+            Field("missing", FieldType.notNullable(ArrowType.Union(UnionMode.Dense, intArrayOf(7, 17, 19))),
+                listOf(Field.notNullable("i32", I32_TYPE), Field.notNullable("undefined", NULL_TYPE),
+                    Field.notNullable("null", NULL_TYPE)))
+        ))
+        Relation(al).use { rel ->
+            rel.endRows(2)
+            rel.openArrowRecordBatch(al, schema).use { batch ->
+                VectorSchemaRoot.create(schema, al).use { loaded ->
+                    VectorLoader(loaded).load(batch)
+                    ValueVectorUtility.validateFull(loaded)
+                    assertEquals(2, loaded.getVector("empty").valueCount)
+                    val missing = loaded.getVector("missing") as ArrowDenseUnionVector
+                    assertEquals(listOf<Byte>(19, 19), (0..<loaded.rowCount).map(missing::getTypeId))
+                    assertEquals(0, missing.getChild("undefined").valueCount)
+                }
+            }
+        }
+    }
+
+    @Test
     fun `timestamp legs in another order`(al: BufferAllocator) {
         val utc = ZonedDateTime.parse("2026-01-01T00:00Z")
         val london = ZonedDateTime.parse("2026-01-01T00:00Z[Europe/London]")
@@ -171,6 +228,81 @@ class ConformingUnloadTest {
                     }
                 }
             }
+        }
+    }
+
+    @Test
+    fun `dense union remaps reached typed nulls and keeps concrete and undefined legs`(al: BufferAllocator) {
+        val concrete = Field.notNullable("custom-int", I32_TYPE)
+        val undefined = Field.notNullable("undefined", NULL_TYPE)
+        val nullLeg = Field.nullable("null", NULL_TYPE)
+        val source = Schema(listOf(Field(
+            "v", FieldType.notNullable(ArrowType.Union(UnionMode.Dense, intArrayOf(11, 13, 17, 23))),
+            listOf(concrete, Field.nullable("i32", I32_TYPE), undefined, nullLeg)
+        )))
+        val target = Schema(listOf(Field(
+            "v", FieldType.notNullable(ArrowType.Union(UnionMode.Dense, intArrayOf(7, 19, 31, 53))),
+            listOf(undefined, nullLeg, Field.notNullable("i32", I32_TYPE), concrete)
+        )))
+
+        VectorSchemaRoot.create(source, al).use { root ->
+            root.allocateNew()
+            val union = root.getVector("v") as ArrowDenseUnionVector
+            val typed = union.getChild("i32") as ArrowIntVector
+            val tagged = union.getChild("custom-int") as ArrowIntVector
+            typed.setSafe(0, 7)
+            typed.setNull(1)
+            typed.setSafe(2, 19)
+            typed.setNull(3)
+            tagged.setSafe(0, 99)
+            tagged.setSafe(1, 101)
+            val tags = byteArrayOf(13, 11, 13, 17, 23, 13, 13, 11)
+            val offsets = intArrayOf(0, 0, 1, 0, 0, 1, 2, 1)
+            for (row in tags.indices) {
+                union.setTypeId(row, tags[row])
+                union.setOffset(row, offsets[row])
+            }
+            root.rowCount = tags.size
+            typed.valueCount = 4
+            ValueVectorUtility.validateFull(root)
+
+            val expectedTags = byteArrayOf(31, 53, 19, 7, 19, 19, 31, 53)
+            val expectedValues = listOf(7, 99, null, null, null, null, 19, 101)
+            val selection = intArrayOf(2, 7, 3, 2, 6, 1, 4)
+            Relation.fromRoot(al, root).use { relation ->
+                for ((page, rows) in listOf(relation to tags.indices.toList(), relation.select(selection) to selection.toList())) {
+                    page.openArrowRecordBatch(al, target).use { batch ->
+                        VectorSchemaRoot.create(target, al).use { loaded ->
+                            VectorLoader(loaded).load(batch)
+                            ValueVectorUtility.validateFull(loaded)
+                            val output = loaded.getVector("v") as ArrowDenseUnionVector
+                            val outRows = 0..<loaded.rowCount
+                            assertEquals(rows.map(expectedTags::get), outRows.map(output::getTypeId))
+                            assertEquals(rows.map(expectedValues::get), outRows.map(output::getObject))
+                            assertEquals(rows.count { expectedTags[it] == 19.toByte() }, output.getChild("null").valueCount)
+                            assertEquals(0, output.getChild("i32").nullCount)
+                            assertEquals(1, output.getChild("undefined").valueCount)
+                            if (page === relation)
+                                assertEquals(tagged.dataBuffer.memoryAddress(), output.getChild("custom-int").dataBuffer.memoryAddress())
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a declared null leg cannot replace a concrete source leg of the same name`(al: BufferAllocator) {
+        val source = Field("v", FieldType.notNullable(UNION_TYPE),
+            listOf(Field.nullable("i32", I32_TYPE), Field.notNullable("null", I32_TYPE)))
+        val target = Field("v", FieldType.notNullable(UNION_TYPE),
+            listOf(Field.notNullable("i32", I32_TYPE), Field.nullable("null", NULL_TYPE)))
+        Relation(al, source).use { rel ->
+            val union = rel["v"] as DenseUnionVector
+            union["i32"].writeNull()
+            union["null"].writeInt(10)
+            rel.endRows(2)
+            assertThrows<Fault> { rel.openArrowRecordBatch(al, Schema(listOf(target))).close() }
         }
     }
 

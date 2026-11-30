@@ -5,6 +5,7 @@ import org.apache.arrow.memory.BufferAllocator
 import org.apache.arrow.vector.TypeLayout
 import org.apache.arrow.vector.ipc.message.ArrowFieldNode
 import org.apache.arrow.vector.ipc.message.ArrowRecordBatch
+import org.apache.arrow.vector.types.UnionMode
 import org.apache.arrow.vector.types.pojo.ArrowType
 import org.apache.arrow.vector.types.pojo.Field
 import org.apache.arrow.vector.types.pojo.Schema
@@ -34,11 +35,30 @@ internal class ConformingUnloader(private val al: BufferAllocator) : AutoCloseab
         }
 
     fun copy(src: VectorReader, target: Field) {
+        if (src.arrowType is ArrowType.Union && (target.type as? ArrowType.Union)?.mode == UnionMode.Dense &&
+            target.children.any { it.type == NULL_TYPE && it.isNullable } &&
+            src.childFields.any { child ->
+                child.isNullable && child.type != NULL_TYPE &&
+                    target.children.any { it.name == child.name && it.type == child.type && !it.isNullable }
+            }
+        ) {
+            val sourceLayout = generated(al.openVector(src.field))
+            sourceLayout.append(src)
+            sourceLayout.unloadPage(target, this)
+            return
+        }
+
         val out = generated(al.openVector(target))
         if (out is DenseUnionVector && src.nullable && src.arrowType !is ArrowType.Union)
             appendNullableToUnion(src, out, target)
         else out.append(src)
         out.unloadPage(nodes, buffers)
+    }
+
+    fun unloadSelected(vec: Vector, target: Field, selection: IntArray) {
+        val selected = generated(al.openVector(vec.field))
+        selected.appendRows(vec, selection)
+        selected.unloadPage(target, this)
     }
 
     private fun appendNullableToUnion(src: VectorReader, out: DenseUnionVector, target: Field) {
@@ -58,10 +78,13 @@ internal class ConformingUnloader(private val al: BufferAllocator) : AutoCloseab
     }
 
     fun nulls(target: Field, valueCount: Int) {
-        val canBeNull = when (target.type) {
-            is ArrowType.Union -> target.children.any { it.type == NULL_TYPE }
-            else -> target.isNullable || target.type == NULL_TYPE
-        }
+        val isUnion = target.type is ArrowType.Union
+        val nullLeg = if (isUnion)
+            target.children.firstOrNull { it.type == NULL_TYPE && it.isNullable }
+                ?: target.children.firstOrNull { it.type == NULL_TYPE && it.name == NULL_TYPE.toLeg() }
+                ?: target.children.firstOrNull { it.type == NULL_TYPE }
+        else null
+        val canBeNull = if (isUnion) nullLeg != null else target.isNullable || target.type == NULL_TYPE
 
         if (!canBeNull) throw Fault(
             "a page has no '${target.name}', and its declared type ${target.type} can't hold the nulls that stand in for it",
@@ -69,7 +92,8 @@ internal class ConformingUnloader(private val al: BufferAllocator) : AutoCloseab
         )
 
         val out = generated(al.openVector(target))
-        repeat(valueCount) { out.writeNull() }
+        val nullWriter = if (nullLeg != null) (out as DenseUnionVector)[nullLeg.name] else out
+        repeat(valueCount) { nullWriter.writeNull() }
         out.unloadPage(nodes, buffers)
     }
 
@@ -82,6 +106,14 @@ internal class ConformingUnloader(private val al: BufferAllocator) : AutoCloseab
         generated(ExtensibleBuffer(al)).apply { repeat(len) { write(it) } }.unloadBuffer(buffers)
 
     fun unloadTypeIds(len: Int, typeId: (Int) -> Byte) = unloadBuffer(len) { writeByte(typeId(it)) }
+
+    fun unloadUnionBuffers(write: (ExtensibleBuffer, ExtensibleBuffer) -> Unit) {
+        val typeIds = generated(ExtensibleBuffer(al))
+        val offsets = generated(ExtensibleBuffer(al))
+        write(typeIds, offsets)
+        typeIds.unloadBuffer(buffers)
+        offsets.unloadBuffer(buffers)
+    }
 
     private fun wrapInUnion(vec: Vector, target: Field) {
         val legIdx = target.children.indexOfFirst { it.name == vec.arrowType.toLeg() }

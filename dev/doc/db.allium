@@ -2923,6 +2923,8 @@ surface QueryAccess {
         -- Schema-bearing JVM Arrow batch loads map explicit dense union tags to their child positions, including in nested unions.
         -- A JVM Arrow record batch exported against a supplied schema emits that schema's explicit dense union tags.
         -- JVM Arrow conformance puts nulls from a plain column into the declared nullable Null child when the corresponding typed union child is required.
+        -- JVM Arrow conformance also moves a reached typed null into that child when exporting a dense union whose corresponding typed child is required.
+        -- A missing JVM Arrow dense union column uses a declared Null child, preferring a nullable one.
         -- When a JVM Arrow IPC slice selects part of a dense union, it rebases the child offsets and writes the selected child rows.
         -- Gathering a gapped child preserves the tags of nested dense unions, including nulls carried by typed legs.
         -- A JVM Arrow import retains the full fixed-width payload through IPC.
