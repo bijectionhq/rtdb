@@ -111,7 +111,7 @@ fn cancelled_local_replay_keeps_its_charge_until_the_worker_releases_the_undeliv
         let writer = tokio::spawn(driver.run(cancellation.clone()));
         log.enqueue(payload.clone(), Timestamp(5)).await.unwrap().durable().await.unwrap();
         let mut tail = log.tail(LogOffset(-1)).await.unwrap();
-        let replay = tail.replay().unwrap();
+        let replay = tail.as_mut();
         let head = replay.poll_head(Duration::ZERO).await.unwrap().unwrap();
         let memory = MemoryBudget::new(head.allocation_bound);
         let (started, waiting) = oneshot::channel();
@@ -157,7 +157,7 @@ async fn memory_replay_delivery_keeps_its_charge_through_truncation_and_the_appe
         .retain(append_reservation).unwrap().payload;
     let first = log.enqueue(payload, Timestamp(5)).await.unwrap().durable().await.unwrap();
     let mut tail = log.tail(LogOffset(-1)).await.unwrap();
-    let replay = tail.replay().unwrap();
+    let replay = tail.as_mut();
     let head = replay.poll_head(Duration::ZERO).await.unwrap().unwrap();
     assert_eq!(head.metadata, first);
     assert_eq!(head.payload_len, 7);

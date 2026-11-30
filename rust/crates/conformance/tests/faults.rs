@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_conformance::faults::{Action, EventKind, FaultLog, FaultSchedule, FaultStore, KeyMatch, Operation, Phase, Rule};
 use rtdb_storage::{Error, MemoryStore, ObjectKey, ObjectStore, Result, object_store::{ReadReservation, StoredObject},
-    log::{LocalLog, LocalLogOptions, Log, LogOffset, MemoryLog, ReadOnlyLocalLog, ReadOnlyLocalLogOptions}};
+    log::{LocalLog, LocalLogOptions, Log, LogOffset, MemoryLog}};
 use rtdb_types::{MemoryBudget, Timestamp};
 use std::{future::{Future, pending, poll_fn}, ops::Range, path::Path, sync::{Arc, atomic::{AtomicBool, Ordering}}, task::Poll, time::Duration};
 use tokio_util::sync::CancellationToken;
@@ -168,7 +168,7 @@ fn selected_local_record_survives_lost_readiness_and_cancelled_delivery() {
             rule(Operation::ReplayDelivery, Phase::Before, Action::Hold("selected delivery".into()))], 128).unwrap();
         let log = FaultLog::new(inner.clone(), "database".into(), schedule.clone());
         let mut tail = log.tail(LogOffset(-1)).await.unwrap();
-        let replay = tail.replay().unwrap();
+        let replay = tail.as_mut();
         let head = replay.poll_head(Duration::ZERO).await.unwrap().unwrap();
         assert_eq!(head.metadata, metadata);
         assert_eq!(head.payload_len, payload.len());
@@ -224,7 +224,7 @@ fn selected_local_record_survives_lost_readiness_and_cancelled_delivery() {
 }
 
 #[test]
-fn selected_replay_rules_are_keyless_and_exclude_after_delivery_and_batch_rules_for_the_same_owner() {
+fn prepared_replay_rules_are_keyless_and_delivery_faults_precede_delivery() {
     let action = || Action::Fail("injected".into());
     assert!(matches!(FaultSchedule::new(vec![rule(Operation::ReplayDelivery, Phase::After, action())], 32),
         Err(Error::Task(message)) if message == "selected replay delivery fault rules require Phase::Before"));
@@ -233,38 +233,22 @@ fn selected_replay_rules_are_keyless_and_exclude_after_delivery_and_batch_rules_
         keyed.key = KeyMatch::Prefix("log/".into());
         assert!(matches!(FaultSchedule::new(vec![keyed], 32),
             Err(Error::Task(message)) if message == "selected replay fault rules require KeyMatch::Any"));
-        assert!(matches!(FaultSchedule::new(vec![rule(operation, Phase::Before, action()), rule(Operation::Poll, Phase::After, action())], 32),
-            Err(Error::Task(message)) if message == "fault log 'database' mixes poll and selected replay rules"));
     }
 }
 
 #[tokio::test]
-async fn named_logs_select_independent_modes_and_selected_tails_keep_direct_batch_polling() {
-    let mut batch = rule(Operation::Poll, Phase::After, Action::Fail("batch observation lost".into()));
-    batch.owner = "batch".into();
-    let schedule = FaultSchedule::new(vec![batch, rule(Operation::ReplayPrepare, Phase::Before, Action::Fail("selected preparation refused".into()))], 64).unwrap();
+async fn prepared_replay_and_direct_batch_poll_have_independent_fault_points() {
+    let batch = rule(Operation::Poll, Phase::After, Action::Fail("batch observation lost".into()));
+    let prepared = rule(Operation::ReplayPrepare, Phase::Before, Action::Fail("selected preparation refused".into()));
+    let schedule = FaultSchedule::new(vec![batch, prepared], 64).unwrap();
     let inner = Arc::new(MemoryLog::new(1024));
-    let batch_log = FaultLog::new(inner.clone(), "batch".into(), schedule.clone());
-    let selected_log = FaultLog::new(inner, "database".into(), schedule.clone());
-    let mut batch_tail = batch_log.tail(LogOffset(-1)).await.unwrap();
-    let mut selected_tail = selected_log.tail(LogOffset(-1)).await.unwrap();
-    assert!(batch_tail.replay().is_none());
-    assert!(matches!(batch_tail.poll(Duration::ZERO).await,
-        Err(Error::Task(message)) if message == "injected fault: batch observation lost"));
-    assert!(selected_tail.poll(Duration::ZERO).await.unwrap().is_empty());
-    assert!(matches!(selected_tail.replay().unwrap().poll_head(Duration::ZERO).await,
+    let log = FaultLog::new(inner, "database".into(), schedule.clone());
+    let mut tail = log.tail(LogOffset(-1)).await.unwrap();
+    assert!(matches!(tail.poll_head(Duration::ZERO).await,
         Err(Error::Task(message)) if message == "injected fault: selected preparation refused"));
+    assert!(matches!(tail.poll(Duration::ZERO).await,
+        Err(Error::Task(message)) if message == "injected fault: batch observation lost"));
     schedule.assert_exhausted().unwrap();
-}
-
-#[tokio::test]
-async fn selected_endpoint_rejects_a_backend_without_replay_capability() {
-    let directory = tempfile::tempdir().unwrap();
-    let inner = ReadOnlyLocalLog::open(directory.path().join("LOG"), ReadOnlyLocalLogOptions::default()).unwrap();
-    let schedule = FaultSchedule::new(vec![rule(Operation::ReplayDelivery, Phase::Before, Action::Hold("selected delivery".into()))], 32).unwrap();
-    let log = FaultLog::new(inner, "database".into(), schedule);
-    assert!(matches!(log.tail(LogOffset(-1)).await,
-        Err(Error::Task(message)) if message == "fault log 'database' does not support selected replay"));
 }
 
 #[tokio::test]

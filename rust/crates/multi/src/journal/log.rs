@@ -1006,10 +1006,6 @@ impl LogTail for Cursor {
         };
         Ok(vec![self.deliver(head, None).await?])
     }
-
-    fn replay(&mut self) -> Option<&mut dyn LogReplayTail> {
-        Some(self)
-    }
 }
 
 #[async_trait]

@@ -31,7 +31,7 @@ pub struct ReadOnlyLocalLog {
     lineage: Option<Uuid>,
     options: ReadOnlyLocalLogOptions,
     reads: Arc<IoRegion>,
-    reserved_replay: bool,
+    admit_replay_at_recovery: bool,
     keys: Option<Arc<ClassicObjectKeys>>,
 }
 
@@ -42,7 +42,7 @@ impl ReadOnlyLocalLog {
         Self::open_with_reads(path.as_ref(), options, None, None)
     }
 
-    /// Opens the external append-only log as in [`Self::open`] and enables reserved replay.
+    /// Opens the external append-only log as in [`Self::open`] using the caller's I/O region.
     /// Opening and tip lookup use synchronous I/O. Replay readiness and delivery run in the caller's region.
     /// A closed region rejects opening and new replay reads.
     /// The caller stops its consumers and closes and drains the region before shutting down the runtime.
@@ -59,7 +59,7 @@ impl ReadOnlyLocalLog {
     fn open_with_reads(path: &Path, mut options: ReadOnlyLocalLogOptions, reads: Option<Arc<IoRegion>>,
         keys: Option<Arc<ClassicObjectKeys>>,
     ) -> Result<Arc<Self>> {
-        let reserved_replay = reads.is_some();
+        let admit_replay_at_recovery = reads.is_some();
         let reads = reads.unwrap_or_else(IoRegion::new);
         let path = Arc::new(path.to_path_buf());
         let _discovery = reads.admit_read(path.clone(), ())?;
@@ -81,7 +81,7 @@ impl ReadOnlyLocalLog {
             }
             None => None,
         };
-        Ok(Arc::new(Self { path, lineage, options, reads, reserved_replay, keys }))
+        Ok(Arc::new(Self { path, lineage, options, reads, admit_replay_at_recovery, keys }))
     }
 }
 
@@ -155,7 +155,6 @@ impl ReadOnlyLocalLog {
             options: self.options.clone(),
             cursor: ReadOnlyCursor { after, next, observed_length, lineage: self.lineage },
             reads: self.reads.clone(),
-            reserved_replay: self.reserved_replay,
             keys: self.keys.clone(),
         })
     }
@@ -180,7 +179,7 @@ impl super::SharedLog for ReadOnlyLocalLog {
 
 #[async_trait]
 impl Log for ReadOnlyLocalLog {
-    fn shared(&self) -> Option<&dyn super::SharedLog> { self.reserved_replay.then_some(self as &dyn super::SharedLog) }
+    fn shared(&self) -> Option<&dyn super::SharedLog> { self.admit_replay_at_recovery.then_some(self as &dyn super::SharedLog) }
     fn journal_lineage(&self) -> Option<Uuid> { self.lineage }
     async fn range(&self, from: LogOffset, to: LogOffset) -> Result<Box<dyn super::LogRange>> {
         file_range(self.reads.clone(), self.path.clone(), self.options.maximum_message_bytes, from, to, None, self.keys.clone(), self.lineage)
@@ -326,7 +325,6 @@ struct ReadOnlyTail {
     options: ReadOnlyLocalLogOptions,
     cursor: ReadOnlyCursor,
     reads: Arc<IoRegion>,
-    reserved_replay: bool,
     keys: Option<Arc<ClassicObjectKeys>>,
 }
 
@@ -364,9 +362,6 @@ impl LogTail for ReadOnlyTail {
             if !records.is_empty() { return Ok(records); }
             if !self.wait_to_poll(deadline).await { return Ok(Vec::new()); }
         }
-    }
-    fn replay(&mut self) -> Option<&mut dyn LogReplayTail> {
-        if self.reserved_replay { Some(self) } else { None }
     }
 }
 

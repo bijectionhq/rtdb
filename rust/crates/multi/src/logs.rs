@@ -733,13 +733,12 @@ impl LogTail for SealedTail {
         self.retain_deliveries(&mut records).await?;
         Ok(records)
     }
-    fn replay(&mut self) -> Option<&mut dyn LogReplayTail> { if self.inner.replay().is_some() { Some(self) } else { None } }
 }
 
 #[async_trait]
 impl LogReplayTail for SealedTail {
     async fn poll_head(&mut self, timeout: Duration) -> rtdb_storage::Result<Option<ReplayHead>> {
-        let head = self.inner.replay().expect("checked when replay was offered").poll_head(timeout).await?;
+        let head = self.inner.poll_head(timeout).await?;
         head.map(|head| {
             let payload_len = head.payload_len.checked_sub(UNIT_OVERHEAD)
                 .ok_or_else(|| rtdb_storage::Error::Task("Truncated sealed journal record".into()))?;
@@ -755,7 +754,7 @@ impl LogReplayTail for SealedTail {
         if reservation.length() < head.allocation_bound {
             return Err(rtdb_storage::Error::Task("Journal replay reservation is too small".into()));
         }
-        let record = self.inner.replay().expect("checked when replay was offered").read_head(sealed, reservation).await?;
+        let record = self.inner.read_head(sealed, reservation).await?;
         let mut record = self.units.open_record(record).await?;
         self.retain_deliveries(std::slice::from_mut(&mut record)).await?;
         Ok(record)

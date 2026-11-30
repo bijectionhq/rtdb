@@ -106,15 +106,27 @@ mod tests {
             intake.enqueue(Bytes::from_static(payload), Timestamp(0)).await.unwrap().durable().await.unwrap();
         }
         let mut tail = intake.tail(LogOffset(-1)).await.unwrap();
-        assert_eq!(tail.poll(Duration::from_millis(10)).await.unwrap().len(), 2);
+        let head = tail.poll_head(Duration::ZERO).await.unwrap().unwrap();
+        assert_eq!(head.metadata.offset, LogOffset(10));
         intake.trim();
         assert_eq!(intake.log.first_retained(), LogOffset(10));
+
         intake.record_applied(LogOffset(10));
         intake.trim();
         assert_eq!(intake.log.first_retained(), LogOffset(11));
-        assert!(intake.tail(LogOffset(9)).await.is_err());
-        let pending = intake.read_range(LogOffset(11), LogOffset(12)).await.unwrap();
-        assert_eq!(pending[0].payload.as_ref(), b"pending");
+        assert!(matches!(intake.tail(LogOffset(9)).await,
+            Err(crate::Error::UnavailableLogRange { requested: 10, first_retained: 11 })));
+
+        let mut tail = intake.tail(LogOffset(10)).await.unwrap();
+        let head = tail.poll_head(Duration::ZERO).await.unwrap().unwrap();
+        assert_eq!(head.metadata.offset, LogOffset(11));
+        let memory = rtdb_columnar::MemoryBudget::new(head.allocation_bound);
+        let reservation = crate::object_store::ReadReservation::new(
+            head.allocation_bound, memory.reserve(head.allocation_bound).unwrap(),
+        );
+        let pending = tail.read_head(head, reservation).await.unwrap();
+        assert_eq!(pending.payload.as_ref(), b"pending");
+        assert_eq!(tail.poll_head(Duration::ZERO).await.unwrap(), None);
     }
 
     #[tokio::test]
@@ -151,7 +163,7 @@ mod tests {
         let attachment = LocalLogAttachment::new(memory.reserve(512).unwrap(), 512);
         intake.enqueue_local_attachment(Bytes::from_static(b"marker"), attachment, Timestamp(2)).await.unwrap();
         let mut tail = intake.tail(LogOffset(-1)).await.unwrap();
-        let replay = tail.replay().unwrap();
+        let replay = tail.as_mut();
         let head = replay.poll_head(Duration::from_millis(100)).await.unwrap().unwrap();
         let record = replay.read_local_attachment(head).unwrap().unwrap();
         assert_eq!(record.payload, Bytes::from_static(b"marker"));

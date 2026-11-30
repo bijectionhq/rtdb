@@ -182,13 +182,11 @@ impl AppendReceipt {
     }
 }
 
+/// A replay cursor that also supports batch polling for direct readers.
 #[async_trait]
-pub trait LogTail: Send {
+pub trait LogTail: LogReplayTail {
     /// Empty means this cursor reached the durable tip; read errors must be returned as errors.
     async fn poll(&mut self, timeout: Duration) -> Result<Vec<LogRecord>>;
-
-    /// Exposes caller-reserved single-record delivery when the backend supports it.
-    fn replay(&mut self) -> Option<&mut dyn LogReplayTail> { None }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -17,7 +17,7 @@ use tokio::sync::oneshot;
 use tokio::sync::oneshot::error::TryRecvError::Empty;
 use tokio_util::sync::CancellationToken;
 
-use super::{Applied, TailPoll, accept_artefacts, admit_search_intents, cached_objects, read_replay_head, source_decode_bound, start_poll};
+use super::{Applied, accept_artefacts, admit_search_intents, cached_objects, read_replay_head, source_decode_bound, start_poll};
 use crate::*;
 use crate::logs::replica_decode_bound;
 
@@ -145,7 +145,7 @@ async fn local_interactive_rejection_prepares_journal_and_live_revision_under_ro
     let through = f.logs.enqueue_replica_in(Term(1), Some(TermSequence(0)), body.body(), BlockIndex(0),
         || Timestamp(200), false, |_| Ok(()), &io).await.unwrap().durable().await.unwrap();
     let mut tail = f.logs.replica_replay(f.logs.replica_floor().unwrap()).await.unwrap();
-    let head = tail.replay().unwrap().poll_head(Duration::ZERO).await.unwrap().unwrap();
+    let head = tail.poll_head(Duration::ZERO).await.unwrap().unwrap();
     let record = read_replay_head(&mut tail, head, &io, replica_decode_bound, &CancellationToken::new())
         .await.unwrap().unwrap();
     assert_eq!(f.logs.decode_reserved_replica(record.raw, record.decode_reservation).unwrap().unwrap().metadata, through);
@@ -263,8 +263,8 @@ async fn two_ready_local_tails_leave_room_to_read_and_decode_the_selected_head()
     let replica_tail = logs.replica_replay(logs.replica_floor().unwrap()).await.unwrap();
     let ((mut source_tail, source_ready), (mut replica_tail, replica_ready)) =
         tokio::join!(start_poll(source_tail, Duration::ZERO), start_poll(replica_tail, Duration::ZERO));
-    let TailPoll::Prepared(Some(source_head)) = source_ready.unwrap() else { panic!("expected a prepared source head"); };
-    let TailPoll::Prepared(Some(replica_head)) = replica_ready.unwrap() else { panic!("expected a prepared replica head"); };
+    let source_head = source_ready.unwrap().unwrap();
+    let replica_head = replica_ready.unwrap().unwrap();
     assert_eq!(source_head.metadata, source_metadata);
     assert_eq!(source_head.allocation_bound, source_read_bytes);
     assert_eq!(replica_head.metadata, replica_metadata);
@@ -279,7 +279,7 @@ async fn two_ready_local_tails_leave_room_to_read_and_decode_the_selected_head()
         .err().expect("expected a replay admission failure");
     assert_eq!(refusal.code, "rtdb/memory-budget-exceeded");
     assert_eq!(memory.used_bytes(), blocker_bytes + 1);
-    assert_eq!(replica_tail.replay().unwrap().poll_head(Duration::ZERO).await.unwrap(), Some(replica_head));
+    assert_eq!(replica_tail.poll_head(Duration::ZERO).await.unwrap(), Some(replica_head));
     drop(one_byte_short);
 
     let blocker = memory.reserve(blocker_bytes).unwrap();
@@ -294,13 +294,13 @@ async fn two_ready_local_tails_leave_room_to_read_and_decode_the_selected_head()
     drop(decoded);
     drop(blocker);
     assert_eq!(memory.used_bytes(), 0);
-    assert_eq!(replica_tail.replay().unwrap().poll_head(Duration::ZERO).await.unwrap(), None);
+    assert_eq!(replica_tail.poll_head(Duration::ZERO).await.unwrap(), None);
 
     let cancelled = CancellationToken::new();
     cancelled.cancel();
     assert!(read_replay_head(&mut source_tail, source_head, &memory, source_decode_bound, &cancelled).await.unwrap().is_none());
     assert_eq!(memory.used_bytes(), 0);
-    assert_eq!(source_tail.replay().unwrap().poll_head(Duration::ZERO).await.unwrap(), Some(source_head));
+    assert_eq!(source_tail.poll_head(Duration::ZERO).await.unwrap(), Some(source_head));
     let record = read_replay_head(&mut source_tail, source_head, &memory, source_decode_bound, &running).await.unwrap().unwrap();
     assert_eq!(record.raw.metadata, source_metadata);
     assert_eq!(memory.used_bytes(), memory.limit_bytes());
@@ -310,16 +310,18 @@ async fn two_ready_local_tails_leave_room_to_read_and_decode_the_selected_head()
     assert_eq!(memory.used_bytes(), source_decode_bytes);
     drop(record.decode_reservation);
     assert_eq!(memory.used_bytes(), 0);
-    assert_eq!(source_tail.replay().unwrap().poll_head(Duration::ZERO).await.unwrap(), None);
+    assert_eq!(source_tail.poll_head(Duration::ZERO).await.unwrap(), None);
 
-    let legacy = ReadOnlyLocalLog::open(directory.path().join("REPLICA_LOG"), ReadOnlyLocalLogOptions::default()).unwrap();
-    let tail = crate::logs::PartitionReplay::Legacy(legacy.tail(LogOffset(-1)).await.unwrap());
-    let (_, result) = start_poll(tail, Duration::ZERO).await;
-    let TailPoll::Legacy(batch) = result.unwrap() else { panic!("expected legacy batch delivery"); };
-    assert_eq!(batch.len(), 1);
-    assert_eq!(batch[0].metadata, replica_metadata);
-    let message = ReplicaEnvelope::decode(&batch[0].payload).unwrap().unwrap();
+    let read_only = ReadOnlyLocalLog::open(directory.path().join("REPLICA_LOG"), ReadOnlyLocalLogOptions::default()).unwrap();
+    let (mut tail, ready) = start_poll(read_only.tail(LogOffset(-1)).await.unwrap(), Duration::ZERO).await;
+    let read_only_head = ready.unwrap().unwrap();
+    assert_eq!(read_only_head, replica_head);
+    assert_eq!(memory.used_bytes(), 0);
+    let record = read_replay_head(&mut tail, read_only_head, &memory, replica_decode_bound, &running).await.unwrap().unwrap();
+    assert_eq!(record.raw.metadata, replica_metadata);
+    let message = ReplicaEnvelope::decode(&record.raw.payload).unwrap().unwrap();
     assert_eq!(message.term_sequence, Some(TermSequence(0)));
+    assert!(tail.poll_head(Duration::ZERO).await.unwrap().is_none());
 
     writers.cancel();
     source_writer.await.unwrap().unwrap();
@@ -1481,29 +1483,36 @@ async fn native_deferred_checkpoint_upload_preserves_live_commits_and_recovery()
 }
 
 #[tokio::test]
-async fn a_follower_applies_every_record_from_a_legacy_replica_poll_in_order() {
+async fn a_follower_drains_prepared_records_through_the_observed_tip_in_order() {
     let mut fixture = fixture(ReplicationConfig { may_lead: false, ..Default::default() }, 1 << 27).await;
     for record in [raw(0, 1, 0, resolved(0, 0)), raw(1, 2, 0, resolved(1, 1)),
         raw(2, 1, 1, upload(7, 2)), raw(3, 2, 1, resolved(3, 3))] {
         fixture.replica.enqueue(record.payload, record.metadata.timestamp).await.unwrap().durable().await.unwrap();
     }
-    let mut tail = fixture.logs.replica_tail(fixture.driver.read_position).await.unwrap();
-    let records = tail.poll(Duration::ZERO).await.unwrap();
-    assert_eq!(records.len(), 4);
-    fixture.driver.replica_batch.extend(records);
+    let mut tail = fixture.logs.replica_replay(fixture.driver.read_position).await.unwrap();
+    let head = tail.poll_head(Duration::ZERO).await.unwrap().unwrap();
+    assert_eq!(head.metadata.offset, LogOffset(0));
+    fixture.driver.replica_tail = Some(tail);
+    fixture.driver.replica_head = Some(head);
 
     assert!(fixture.driver.consume_replica_batch().await.unwrap());
 
-    assert!(fixture.driver.replica_batch.is_empty());
+    assert!(fixture.driver.replica_head.is_none());
     assert_eq!(fixture.handle.progress().current().tx_id(), TxId(3));
     assert_eq!(fixture.handle.status().highest_term, Term(2));
     assert_eq!(fixture.handle.status().installed.map(|prefix| prefix.replica), Some(ReplicaPosition(3)));
 }
 
+async fn prepare_next_source(driver: &mut ReplicationDriver) -> LogMetadata {
+    let leader = driver.leader.as_mut().unwrap();
+    assert!(leader.source_poll.is_none() && leader.source_head.is_none());
+    let head = leader.source_tail.as_mut().unwrap().poll_head(Duration::ZERO).await.unwrap().unwrap();
+    leader.source_head = Some(head);
+    head.metadata
+}
+
 #[tokio::test]
 async fn a_source_batch_resolves_back_to_back_before_its_read_back_applies() {
-    // As upstream's SourceLogProcessor: each record of the batch starts resolving as the previous one finishes, and
-    // what is read back meanwhile is held until the whole batch has been resolved.
     let mut fixture = fixture(ReplicationConfig { idle_heartbeat: false, ..Default::default() }, 1 << 27).await;
     let opening = raw(0, 1, 0, ReplicaBody::NoOp(proto::NoOp::default()));
     fixture.replica.enqueue(opening.payload.clone(), opening.metadata.timestamp).await.unwrap().durable().await.unwrap();
@@ -1514,13 +1523,12 @@ async fn a_source_batch_resolves_back_to_back_before_its_read_back_applies() {
         let transaction = SourceTransaction::new(vec![TxOp::PutDocs { table: TableRef::new("public", "docs"), documents, valid_from: Some(Timestamp(0)), valid_to: None }], SubmitOptions::default(), &fixture.memory).unwrap();
         fixture.handle.submit_source_encoded(transaction.encode().unwrap().into_bytes(), Timestamp(100 + id)).await.unwrap();
     }
-    let records = fixture.source.read_range(LogOffset(0), LogOffset(3)).await.unwrap();
-    let leader = fixture.driver.leader.as_mut().unwrap();
-    leader.source_batch.extend(records);
-    leader.source_batch_end = Some(fixture.logs.latest_source_position().unwrap());
+    fixture.driver.leader.as_mut().unwrap().source_batch_end = Some(fixture.logs.latest_source_position().unwrap());
+    assert_eq!(prepare_next_source(&mut fixture.driver).await.offset, LogOffset(0));
     fixture.driver.resolve_next_source().await.unwrap();
     let mut replica = fixture.replica.tail(LogOffset(0)).await.unwrap();
     for resolved in 1..3 {
+        assert_eq!(prepare_next_source(&mut fixture.driver).await.offset, LogOffset(resolved as i64));
         let (resolver, result) = super::pending_resolution(&mut fixture.driver.leader.as_mut().unwrap().resolution).await;
         fixture.driver.resolution_finished(resolver, result).await.unwrap();
         assert!(fixture.driver.leader.as_ref().unwrap().resolution.is_some(), "the batch's next record resolves at once");
@@ -2101,8 +2109,7 @@ async fn new_term_refuses_a_durable_timed_original_before_resuming_the_source() 
     fixture.replica.enqueue(opening.payload.clone(), opening.metadata.timestamp).await.unwrap().durable().await.unwrap();
     fixture.driver.consume(opening).await.unwrap();
     fixture.driver.promote().await.unwrap();
-    let mut source = fixture.source.read_range(LogOffset(0), LogOffset(1)).await.unwrap();
-    fixture.driver.leader.as_mut().unwrap().source_batch.push_back(source.pop().unwrap());
+    assert_eq!(prepare_next_source(&mut fixture.driver).await.offset, LogOffset(0));
     fixture.driver.resolve_next_source().await.unwrap();
     let mut replica_tail = fixture.replica.tail(LogOffset(0)).await.unwrap();
     let original = next_local_record(replica_tail.as_mut()).await;
@@ -2235,9 +2242,7 @@ async fn native_local_restart_confirms_missing_retained_blocks_in_order_for_a_su
         assert_eq!(old.role(), Role::Leading(Term(1)));
 
         let first = submit_recovery_row(&old_handle, &old.resolve.memory, 1, 100).await;
-        let mut source_tail = old.logs.source_tail(SourcePosition(-1)).await.unwrap();
-        let source_record = next_local_record(source_tail.as_mut()).await;
-        old.leader.as_mut().unwrap().source_batch.push_back(source_record);
+        assert_eq!(prepare_next_source(&mut old).await.offset, LogOffset(first.0));
         old.resolve_next_source().await.unwrap();
         let (resolver, result) = super::pending_resolution(&mut old.leader.as_mut().unwrap().resolution).await;
         old.resolution_finished(resolver, result).await.unwrap();
@@ -3218,10 +3223,12 @@ async fn a_strict_source_samples_the_clock_after_the_older_replica_write_applies
     let strict = SourceTransaction::new(vec![TxOp::OwnedDeadline { until: Timestamp(150), recheck_at_staging: true, journal_before: None }],
         SubmitOptions { user: Some("owner".into()), ..Default::default() }, &fixture.memory,
     ).unwrap().with_placed_seed(Some(scope.issue()));
-    fixture.driver.leader.as_mut().unwrap().source_batch.push_back(LogRecord::new(
-        LogMetadata { offset: LogOffset(1), timestamp: Timestamp(101) },
-        strict.encode().unwrap().into_bytes(),
-    ));
+    let earlier = fixture.source.enqueue(Bytes::new(), Timestamp(100)).await.unwrap().durable().await.unwrap();
+    let strict = fixture.source.enqueue(strict.encode().unwrap().into_bytes(), Timestamp(101)).await.unwrap().durable().await.unwrap();
+    assert_eq!((earlier.offset, strict.offset), (LogOffset(0), LogOffset(1)));
+    let tail = fixture.logs.source_replay(SourcePosition(earlier.offset.0)).await.unwrap();
+    fixture.driver.leader.as_mut().unwrap().source_tail = Some(tail);
+    assert_eq!(prepare_next_source(&mut fixture.driver).await, strict);
     fixture.driver.resolve_next_source().await.unwrap();
     let leader = fixture.driver.leader.as_ref().unwrap();
     assert!(leader.resolution.is_none());
@@ -3367,15 +3374,14 @@ async fn a_direct_gateway_replay_detects_a_staged_original_without_a_reservation
         attempts.push(PlacedReservation::new(seed.identify(position, Some("owner")).unwrap(), submitted, &payload));
     }
 
-    let records = fixture.source.read_range(LogOffset(0), LogOffset(2)).await.unwrap();
-    let leader = fixture.driver.leader.as_mut().unwrap();
-    leader.source_batch.extend(records);
-    leader.source_batch_end = Some(fixture.logs.latest_source_position().unwrap());
+    fixture.driver.leader.as_mut().unwrap().source_batch_end = Some(fixture.logs.latest_source_position().unwrap());
+    assert_eq!(prepare_next_source(&mut fixture.driver).await.offset, LogOffset(0));
     fixture.driver.resolve_next_source().await.unwrap();
     let (resolver, result) = super::pending_resolution(&mut fixture.driver.leader.as_mut().unwrap().resolution).await;
     let first = result.as_ref().unwrap().result();
     assert!(first.committed());
     let original = first.tx_key();
+    assert_eq!(prepare_next_source(&mut fixture.driver).await.offset, LogOffset(1));
     fixture.driver.resolution_finished(resolver, result).await.unwrap();
 
     assert_eq!(fixture.handle.progress().current().tx_id(), TxId(-1));
@@ -3428,10 +3434,9 @@ async fn a_successor_fences_a_durably_admitted_write_that_missed_dispatch() {
         SubmitOptions { user: Some("owner".into()), ..Default::default() }, &fixture.memory,
     ).unwrap().with_placed_seed(Some(scope.issue()));
     let payload = command.encode().unwrap().into_bytes();
-    let source = fixture.logs.append_source_encoded(payload.clone(), Timestamp(100)).await.unwrap();
-    fixture.driver.leader.as_mut().unwrap().source_batch.push_back(LogRecord::new(
-        LogMetadata { offset: LogOffset(source.0), timestamp: Timestamp(100) }, payload,
-    ));
+    let source = fixture.logs.append_source_encoded(payload, Timestamp(100)).await.unwrap();
+    assert_eq!(prepare_next_source(&mut fixture.driver).await,
+        LogMetadata { offset: LogOffset(source.0), timestamp: Timestamp(100) });
     fixture.driver.resolve_next_source().await.unwrap();
     let mut tail = fixture.replica.tail(LogOffset(0)).await.unwrap();
     let admission = tail.poll(Duration::from_secs(1)).await.unwrap().pop().unwrap();

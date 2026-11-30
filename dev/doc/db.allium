@@ -162,11 +162,10 @@
 --   That read-back IS the fence.
 --   Four stages: RESOLVE a transaction against what the leader already holds and stage it; APPEND it to the replica log, stamped with the term and its position within the term; READ BACK, this node's own replica read delivering each record to whichever role is live; APPLY what the fence admits.
 --   Resolution and apply never interleave, so a transaction is never half-applied.
---   Both reads deliver a batch, as upstream's poll does: the records durable when the read begins.
---   A source batch resolves back to back, holding the records read back meanwhile until it is resolved or the leader stops resolving it.
---   A replica batch is applied in log order, including records delivered together by a provider without prepared single-record replay.
---   The driver drains the delivered batch before selecting new work, so the writers whose records one flush made durable are answered together.
---   That keeps the transactions one flush carried together into the next, so each flush carries every commit queued behind it.
+--   The source and replica cursors each prepare one record at a time and advance on delivery under a caller reservation.
+--   The driver uses the durable tip to bound a group of source resolutions or replica deliveries.
+--   The leader resolves ready source records in that group while holding replica records read back during resolution.
+--   The driver applies ready replica records in log order before selecting new work, so the writers whose records one flush made durable are answered together.
 --   Staging, ownership and the durability handles: live-index.allium. The role lifecycle, the claim and the term: log-processor-lifecycle.allium.
 --
 -- A native hosted Proposal source record carries the ordered operations for preparation by the installed writer at the authenticated durable predecessor.

@@ -333,7 +333,7 @@ async fn a_replay_tail_charges_the_record_and_keeps_a_refused_head() {
     let log = open_writer(ensemble.config("replay"), 1, CancellationToken::new()).await.unwrap();
     let first = append(log.as_ref(), "first", 5).await;
     let mut tail = log.tail(LogOffset(-1)).await.unwrap();
-    let replay = tail.replay().unwrap();
+    let replay = tail.as_mut();
     let head = replay.poll_head(Duration::ZERO).await.unwrap().unwrap();
     assert_eq!((head.metadata, head.payload_len, head.allocation_bound), (first, 5, 261));
     let memory = MemoryBudget::new(261);

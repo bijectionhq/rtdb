@@ -67,24 +67,12 @@ impl EncodedPayload {
     }
 }
 
-pub(crate) enum PartitionReplay {
-    Prepared(Box<dyn LogReplayTail>),
-    Legacy(Box<dyn LogTail>),
-}
+pub(crate) type PartitionReplay = Box<dyn LogReplayTail>;
 
-impl PartitionReplay {
-    pub(crate) fn replay(&mut self) -> Option<&mut dyn LogReplayTail> {
-        match self {
-            Self::Prepared(tail) => Some(tail.as_mut()),
-            Self::Legacy(tail) => tail.replay(),
-        }
-    }
-
-    async fn open(log: &dyn Log, after: LogOffset) -> rtdb_storage::Result<Self> {
-        match log.shared() {
-            Some(shared) => shared.read_after(after).await.map(Self::Prepared),
-            None => log.tail(after).await.map(Self::Legacy),
-        }
+async fn open_replay(log: &dyn Log, after: LogOffset) -> rtdb_storage::Result<PartitionReplay> {
+    match log.shared() {
+        Some(shared) => shared.read_after(after).await,
+        None => Ok(log.tail(after).await?),
     }
 }
 
@@ -225,10 +213,10 @@ impl PartitionLogs {
         Ok(self.replica.tail(LogOffset(after.after_offset(self.replica_epoch))).await?)
     }
     pub(crate) async fn source_replay(&self, after: SourcePosition) -> Result<PartitionReplay> {
-        Ok(PartitionReplay::open(self.source.as_ref(), LogOffset(after.after_offset(self.source_epoch))).await?)
+        Ok(open_replay(self.source.as_ref(), LogOffset(after.after_offset(self.source_epoch))).await?)
     }
     pub(crate) async fn replica_replay(&self, after: ReplicaPosition) -> rtdb_storage::Result<PartitionReplay> {
-        PartitionReplay::open(self.replica.as_ref(), LogOffset(after.after_offset(self.replica_epoch))).await
+        open_replay(self.replica.as_ref(), LogOffset(after.after_offset(self.replica_epoch))).await
     }
     pub(crate) async fn verify_checkpoint_reopen(&self, source: Option<SourcePosition>, boundary: ReplicaPosition, upload: ReplicaPosition) -> Result<()> {
         let invalid = || Anomaly::fault("rtdb.replication/checkpoint-reopen", "The collection cut does not belong to the current journal epochs");
@@ -248,9 +236,9 @@ impl PartitionLogs {
     pub(crate) async fn recovery_tail(&self, after: ReplicaPosition) -> rtdb_storage::Result<Option<PartitionReplay>> {
         let offset = after.after_offset(self.replica_epoch);
         let tail = if let Some(shared) = self.replica.shared() {
-            Some(PartitionReplay::Prepared(shared.read_after(LogOffset(offset)).await?))
+            Some(shared.read_after(LogOffset(offset)).await?)
         } else {
-            self.replica.recovery_tail(LogOffset(offset)).await?.map(PartitionReplay::Legacy)
+            self.replica.recovery_tail(LogOffset(offset)).await?.map(|tail| -> PartitionReplay { tail })
         };
         if tail.is_none()
             && let Some(LogOffset(first_retained)) = self.replica.retained_floor().await?

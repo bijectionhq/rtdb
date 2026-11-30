@@ -58,7 +58,7 @@ async fn regional_replay_delivers_a_new_file_with_an_exact_reservation_after_ref
     let reads = IoRegion::new();
     let log = ReadOnlyLocalLog::open_in(&path, options(), Arc::clone(&reads)).unwrap();
     let mut tail = log.tail(LogOffset(-1)).await.unwrap();
-    let replay = tail.replay().unwrap();
+    let replay = tail.as_mut();
     assert_eq!(replay.poll_head(Duration::ZERO).await.unwrap(), None);
     assert!(!path.exists());
 
@@ -95,7 +95,7 @@ async fn regional_replay_delivers_the_captured_prefix_before_checking_an_incompl
     let reads = IoRegion::new();
     let log = ReadOnlyLocalLog::open_in(&path, options(), Arc::clone(&reads)).unwrap();
     let mut tail = log.tail(LogOffset(-1)).await.unwrap();
-    let replay = tail.replay().unwrap();
+    let replay = tail.as_mut();
     let head = replay.poll_head(Duration::ZERO).await.unwrap().unwrap();
     assert_eq!(head.metadata.offset, first);
 
@@ -132,7 +132,7 @@ async fn regional_replay_rejects_a_captured_tip_whose_payload_extends_into_a_new
     let reads = IoRegion::new();
     let log = ReadOnlyLocalLog::open_in(&path, options(), Arc::clone(&reads)).unwrap();
     let mut tail = log.tail(LogOffset(-1)).await.unwrap();
-    let replay = tail.replay().unwrap();
+    let replay = tail.as_mut();
     let head = replay.poll_head(Duration::ZERO).await.unwrap().unwrap();
     assert_eq!(head.metadata.offset, first);
 
@@ -164,7 +164,7 @@ async fn regional_replay_rechecks_the_observed_tip_and_reports_disappearance_and
     let reads = IoRegion::new();
     let log = ReadOnlyLocalLog::open_in(&path, options(), Arc::clone(&reads)).unwrap();
     let mut tail = log.tail(LogOffset(-1)).await.unwrap();
-    let replay = tail.replay().unwrap();
+    let replay = tail.as_mut();
     let head = replay.poll_head(Duration::ZERO).await.unwrap().unwrap();
     assert_eq!(head.metadata.offset, first);
     let memory = MemoryBudget::new(head.allocation_bound);
@@ -213,7 +213,7 @@ fn cancelled_regional_replay_keeps_its_charge_until_the_undelivered_record_is_dr
         let reads = IoRegion::new();
         let log = ReadOnlyLocalLog::open_in(&path, options(), Arc::clone(&reads)).unwrap();
         let mut tail = log.tail(LogOffset(-1)).await.unwrap();
-        let replay = tail.replay().unwrap();
+        let replay = tail.as_mut();
         let head = replay.poll_head(Duration::ZERO).await.unwrap().unwrap();
 
         let (started, waiting) = oneshot::channel();

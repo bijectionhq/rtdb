@@ -141,22 +141,20 @@ impl LogTail for BootTail {
     async fn poll(&mut self, _: Duration) -> Result<Vec<LogRecord>> {
         Err(invalid("native processor replay requires admitted single-record delivery"))
     }
-
-    fn replay(&mut self) -> Option<&mut dyn LogReplayTail> { Some(self) }
 }
 
 #[async_trait]
 impl LogReplayTail for BootTail {
     async fn poll_head(&mut self, timeout: Duration) -> Result<Option<ReplayHead>> {
         if self.first && !self.boot.wait(|state| state.deliver[self.actor]).await? { return Ok(None); }
-        self.tail.replay().ok_or_else(|| invalid("provider lacks admitted replay"))?.poll_head(timeout).await
+        self.tail.poll_head(timeout).await
     }
 
     async fn read_head(&mut self, head: ReplayHead, reservation: ReadReservation) -> Result<LogRecord> {
         if self.first && head.metadata.offset != LogOffset(0) {
             return Err(invalid("initial grant must deliver provider offset zero"));
         }
-        let record = self.tail.replay().ok_or_else(|| invalid("provider lacks admitted replay"))?.read_head(head, reservation).await?;
+        let record = self.tail.read_head(head, reservation).await?;
         if self.first {
             self.first = false;
             self.boot.state.send_modify(|state| state.delivered[self.actor] = true);
@@ -185,7 +183,7 @@ mod tests {
         opened.unwrap();
         let mut tail = tail.unwrap();
         cancellation.cancel();
-        assert!(tail.replay().unwrap().poll_head(Duration::ZERO).await.unwrap().is_none());
+        assert!(tail.poll_head(Duration::ZERO).await.unwrap().is_none());
         assert_eq!(provider.enqueue(claim(), Timestamp(4)).await.unwrap().durable().await.unwrap().offset, LogOffset(0));
     }
 

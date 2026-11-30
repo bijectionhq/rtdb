@@ -28,7 +28,7 @@ async fn qualify_delivery(log: &KafkaLog) -> Result<()> {
     require((first.offset, second.offset) == (LogOffset(0), LogOffset(1)), "broker returned unexpected fixture offsets")?;
 
     let mut tail = log.tail(LogOffset(-1)).await?;
-    let replay = tail.replay().ok_or("Kafka replay capability is unavailable")?;
+    let replay = tail.as_mut();
     let head = replay.poll_head(timeout).await?.ok_or("expected the first fixture record")?;
     require(head.metadata.offset == first.offset && head.metadata.timestamp.0 % 1000 == 0
         && head.payload_len == 5 && head.allocation_bound == 261,
@@ -57,7 +57,7 @@ async fn qualify_delivery(log: &KafkaLog) -> Result<()> {
     drop(tail);
 
     let mut tail = log.tail(first.offset).await?;
-    let replay = tail.replay().ok_or("Kafka replay capability is unavailable after reopen")?;
+    let replay = tail.as_mut();
     let head = replay.poll_head(timeout).await?.ok_or("expected the second fixture record after reopening")?;
     let memory = MemoryBudget::new(head.allocation_bound);
     let reservation = ReadReservation::new(head.allocation_bound, memory.reserve(head.allocation_bound)?);
@@ -73,7 +73,7 @@ async fn qualify_retention(log: &KafkaLog, first_retained: i64) -> Result<()> {
     require(matches!(attempted, Err(StorageError::UnavailableLogRange { requested, first_retained: low })
         if requested == first_retained - 1 && low == first_retained), "Kafka did not report the broker's first retained position")?;
     let mut tail = log.tail(LogOffset(first_retained - 1)).await?;
-    let replay = tail.replay().ok_or("Kafka replay capability is unavailable above the retained boundary")?;
+    let replay = tail.as_mut();
     let head = replay.poll_head(Duration::from_secs(10)).await?.ok_or("qualification requires a record at the first retained position")?;
     require(head.metadata.offset == LogOffset(first_retained), "Kafka skipped the broker's first retained record")?;
     let memory = MemoryBudget::new(head.allocation_bound);

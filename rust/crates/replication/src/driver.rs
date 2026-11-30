@@ -399,21 +399,14 @@ impl CompactorReset {
 }
 impl Drop for CompactorReset { fn drop(&mut self) { if let Some(completion) = self.completion.take() { let _ = completion.send(Err(term_ended())); } } }
 
-enum TailPoll { Legacy(Vec<LogRecord>), Prepared(Option<ReplayHead>) }
-type Poll = BoxFuture<'static, (PartitionReplay, Result<TailPoll>)>;
+type Poll = BoxFuture<'static, (PartitionReplay, Result<Option<ReplayHead>>)>;
 struct SelectedRecord { raw: LogRecord, decode_reservation: Arc<MemoryReservation> }
 struct ArchivedPayload { bytes: Vec<u8>, _reservation: Arc<rtdb_columnar::MemoryReservation> }
 impl AsRef<[u8]> for ArchivedPayload { fn as_ref(&self) -> &[u8] { &self.bytes } }
 fn start_poll(mut tail: PartitionReplay, timeout: Duration) -> Poll {
     Box::pin(async move {
         loop {
-            let result = match &mut tail {
-                PartitionReplay::Prepared(cursor) => cursor.poll_head(timeout).await.map(TailPoll::Prepared),
-                PartitionReplay::Legacy(tail) => match tail.replay() {
-                    Some(cursor) => cursor.poll_head(timeout).await.map(TailPoll::Prepared),
-                    None => tail.poll(timeout).await.map(TailPoll::Legacy),
-                },
-            };
+            let result = tail.poll_head(timeout).await;
             if !matches!(result, Err(StorageError::LogFetchPending { .. })) {
                 return (tail, result.map_err(Into::into));
             }
@@ -423,7 +416,7 @@ fn start_poll(mut tail: PartitionReplay, timeout: Duration) -> Poll {
         }
     })
 }
-async fn pending_poll(poll: &mut Option<Poll>) -> (PartitionReplay, Result<TailPoll>) {
+async fn pending_poll(poll: &mut Option<Poll>) -> (PartitionReplay, Result<Option<ReplayHead>>) {
     match poll { Some(poll) => poll.await, None => futures::future::pending().await }
 }
 async fn read_replay_head(tail: &mut PartitionReplay, head: ReplayHead, memory: &Arc<MemoryBudget>, decode_bound: fn(usize) -> Result<usize>, cancellation: &CancellationToken) -> Result<Option<SelectedRecord>> {
@@ -431,10 +424,9 @@ async fn read_replay_head(tail: &mut PartitionReplay, head: ReplayHead, memory: 
         biased;
         _ = cancellation.cancelled() => Ok(None),
         result = async {
-            let replay = tail.replay().ok_or_else(|| invalid("Log tail lost its replay capability"))?;
             let raw_reservation = memory.reserve(head.allocation_bound)?;
             let decode_reservation = memory.reserve(decode_bound(head.payload_len)?)?;
-            let raw = replay.read_head(head, ReadReservation::new(head.allocation_bound, raw_reservation)).await?;
+            let raw = tail.read_head(head, ReadReservation::new(head.allocation_bound, raw_reservation)).await?;
             if raw.metadata != head.metadata || raw.payload.len() != head.payload_len {
                 return Err(invalid("Log tail changed its prepared replay record"));
             }
@@ -495,7 +487,7 @@ struct LeaderState {
     checkpoint_preparer: Option<CheckpointPreparer>,
     recovery_write: Option<Arc<PendingWrite>>,
     held: VecDeque<AdmittedReplica>, held_bytes: usize, cycle: BlockCycle, pending: VecDeque<Arc<PendingWrite>>,
-    source_tail: Option<PartitionReplay>, source_poll: Option<Poll>, source_batch: VecDeque<LogRecord>, source_head: Option<ReplayHead>,
+    source_tail: Option<PartitionReplay>, source_poll: Option<Poll>, source_head: Option<ReplayHead>,
     waiting_strict_source: Option<StrictSource>,
     awaiting_placed: Option<SourceInput>,
     settling_placed: bool,
@@ -578,7 +570,7 @@ impl LeaderState {
         self.accepting() && if self.waiting_strict_source.is_some() {
             self.drained_for_strict_source()
         } else {
-            self.source_head.is_some() || !self.source_batch.is_empty()
+            self.source_head.is_some()
         }
     }
     fn accepting_commands(&self) -> bool { self.accepting() && self.waiting_strict_source.is_none() }
@@ -624,7 +616,7 @@ pub struct ReplicationDriver {
     first_erasure: Option<CommittedErasure>,
     historical_confirmations: VecDeque<RecoveredBlockConfirmation>,
     fence: TermFence, read_position: ReplicaPosition, pending_block: Option<PendingBlock>, claim: Option<ReplicaPosition>, claiming: Option<Claim>,
-    replica_tail: Option<PartitionReplay>, replica_poll: Option<Poll>, replica_batch: VecDeque<LogRecord>, replica_head: Option<ReplayHead>,
+    replica_tail: Option<PartitionReplay>, replica_poll: Option<Poll>, replica_head: Option<ReplayHead>,
     leader: Option<LeaderState>, commands: mpsc::Receiver<Command>, status: watch::Sender<DriverStatus>, flush_timer: FlushTimer,
     required_append_bytes: Option<u64>,
     deferred_cut: bool,
@@ -676,7 +668,7 @@ impl ReplicationDriver {
         let replica_tail = recovered.take_replay_tail(&logs, read_position)?;
         let restart = if config.enabled { progress.prepare_driver_restart() } else { None };
         Ok((handle, Self { config, logs, blocks, partition: recovered.partition, progress, restart, resolve, effects, cancellation, clock, recovered_confirmation, compaction_replay_cutoff: recovered.compaction_replay_cutoff, track_catalog_cut, recognized_prefix: true, applied_prefix, installed: None, first_erasure: None, historical_confirmations: VecDeque::new(), fence: recovered.fence,
-            read_position, pending_block: None, claim: None, claiming: None, replica_tail, replica_poll: None, replica_batch: VecDeque::new(), replica_head: None, leader: None, commands, status, flush_timer, serving_search: None, serving: None, collect_serving_checkpoints: false, default_erasure: None, default_erasure_read_fence: None, local_erasure_read_fence: None, default_erasure_grant_micros: None, required_append_bytes: None, deferred_cut: false, placed_slot: None }))
+            read_position, pending_block: None, claim: None, claiming: None, replica_tail, replica_poll: None, replica_head: None, leader: None, commands, status, flush_timer, serving_search: None, serving: None, collect_serving_checkpoints: false, default_erasure: None, default_erasure_read_fence: None, local_erasure_read_fence: None, default_erasure_grant_micros: None, required_append_bytes: None, deferred_cut: false, placed_slot: None }))
     }
 
     pub fn with_serving_search(mut self, builder: Arc<dyn ServingSearchBuilder>) -> Self {
@@ -795,8 +787,8 @@ impl ReplicationDriver {
             if self.cancellation.is_cancelled() { return Ok(()); }
             self.prepare_turn().await?;
             self.prepare_polls();
-            enum Event { ReplicaBatch(PartitionReplay, Result<TailPoll>), Replica, SourceBatch(PartitionReplay, Result<TailPoll>), Source, Command(Option<Command>), Deferred, Appender(Result<()>), Resolved(TxResolver, Result<Arc<ResolvedTx>>), Produced(ProductionResult), Claimed(Result<crate::ReplicaMetadata>), Capacity }
-            let ready_replica = self.replica_head.is_some() || !self.replica_batch.is_empty();
+            enum Event { ReplicaPolled(PartitionReplay, Result<Option<ReplayHead>>), Replica, SourcePolled(PartitionReplay, Result<Option<ReplayHead>>), Source, Command(Option<Command>), Deferred, Appender(Result<()>), Resolved(TxResolver, Result<Arc<ResolvedTx>>), Produced(ProductionResult), Claimed(Result<crate::ReplicaMetadata>), Capacity }
+            let ready_replica = self.replica_head.is_some();
             let waiting_for_checkpoint = self.waiting_for_checkpoint();
             let checkpoint_blocks_commands = waiting_for_checkpoint || self.has_deferred_checkpoint();
             let placed_open = self.placed_slot.is_some();
@@ -825,38 +817,27 @@ impl ReplicationDriver {
             let event = tokio::select! {
                 _ = self.cancellation.cancelled() => return Ok(()),
                 _ = async {}, if ready_replica => Event::Replica,
-                (tail, records) = pending_poll(&mut self.replica_poll) => Event::ReplicaBatch(tail, records),
+                (tail, head) = pending_poll(&mut self.replica_poll) => Event::ReplicaPolled(tail, head),
                 result = pending_job(job) => Event::Appender(result),
                 result = pending_claim(&mut self.claiming) => Event::Claimed(result),
                 (resolver, result) = pending_resolution(resolution) => Event::Resolved(resolver, result),
                 result = pending_production(production) => Event::Produced(result),
-                (tail, records) = pending_poll(source_poll) => Event::SourceBatch(tail, records),
+                (tail, head) = pending_poll(source_poll) => Event::SourcePolled(tail, head),
                 _ = async {}, if ready_source => Event::Source,
                 _ = async {}, if ready_deferred => Event::Deferred,
                 command = self.commands.recv(), if accept_commands => Event::Command(command),
                 _ = capacity_poll.tick(), if check_capacity || retry_erasure => Event::Capacity,
             };
             match event {
-                Event::ReplicaBatch(tail, records) => {
+                Event::ReplicaPolled(tail, head) => {
                     self.replica_poll = None; self.replica_tail = Some(tail);
-                    let record_count = match records? {
-                        TailPoll::Prepared(head) => {
-                            let count = usize::from(head.is_some());
-                            self.replica_head = head;
-                            count
-                        }
-                        TailPoll::Legacy(records) => {
-                            let count = records.len();
-                            self.replica_batch.extend(records);
-                            count
-                        }
-                    };
-                    self.lead_after_empty_read(record_count).await?;
+                    self.replica_head = head?;
+                    self.lead_after_empty_read(usize::from(self.replica_head.is_some())).await?;
                 }
                 Event::Replica => {
                     if !self.consume_replica_batch().await? { return Ok(()); }
                 }
-                Event::SourceBatch(tail, records) => self.source_polled(tail, records).await?,
+                Event::SourcePolled(tail, head) => self.source_polled(tail, head).await?,
                 Event::Source => {
                     if let Some(leader) = &mut self.leader && leader.source_batch_end.is_none() {
                         leader.source_batch_end = Some(self.logs.latest_source_position()?);
@@ -930,22 +911,14 @@ impl ReplicationDriver {
                 && (!matches!(leader.waiting_strict_source, Some(StrictSource::Interactive(_)))
                     || !self.serving.as_ref().is_some_and(NativeServing::main_write_pending)))
     }
-    async fn source_polled(&mut self, tail: PartitionReplay, records: Result<TailPoll>) -> Result<()> {
+    async fn source_polled(&mut self, tail: PartitionReplay, head: Result<Option<ReplayHead>>) -> Result<()> {
         let Some(leader) = &mut self.leader else { return Ok(()); };
         leader.source_poll = None; leader.source_tail = Some(tail);
-        match records? {
-            TailPoll::Prepared(head) => leader.source_head = head,
-            TailPoll::Legacy(records) => leader.source_batch.extend(records),
-        }
+        leader.source_head = head?;
         self.flush_if_due().await
     }
     /// Returns false when cancelled.
     async fn consume_replica_batch(&mut self) -> Result<bool> {
-        while let Some(record) = self.replica_batch.pop_front() {
-            self.consume(record).await?;
-            if self.cancellation.is_cancelled() { return Ok(false); }
-            if !self.replica_batch.is_empty() { self.prepare_turn().await?; }
-        }
         if self.replica_head.is_none() { return Ok(true); }
         let end = self.logs.latest_replica_position()?;
         while let Some(head) = self.replica_head {
@@ -958,9 +931,9 @@ impl ReplicationDriver {
             if self.cancellation.is_cancelled() { return Ok(false); }
             if self.read_position >= end { break; }
             self.prepare_turn().await?;
-            if self.replica_poll.is_some() || self.replica_head.is_some() || !self.replica_batch.is_empty() { break; }
-            let Some(replay) = self.replica_tail.as_mut().and_then(PartitionReplay::replay) else { break; };
-            match replay.poll_head(Duration::ZERO).await {
+            if self.replica_poll.is_some() || self.replica_head.is_some() { break; }
+            let Some(tail) = self.replica_tail.as_mut() else { break; };
+            match tail.poll_head(Duration::ZERO).await {
                 Ok(head) => self.replica_head = head,
                 Err(StorageError::LogFetchPending { .. }) => break,
                 Err(error) => return Err(error.into()),
@@ -976,21 +949,17 @@ impl ReplicationDriver {
             let Some(leader) = &mut self.leader else { return Ok(()); };
             if leader.resolution.is_some() { return Ok(()); }
             let Some(end) = leader.source_batch_end else { return Ok(()); };
-            if leader.source_head.is_none() && leader.source_batch.is_empty() && leader.waiting_strict_source.is_none() {
+            if leader.source_head.is_none() && leader.waiting_strict_source.is_none() {
                 if let Some(polled) = leader.source_poll.as_mut().and_then(futures::FutureExt::now_or_never) {
-                    let (tail, records) = polled;
-                    self.source_polled(tail, records).await?;
+                    let (tail, head) = polled;
+                    self.source_polled(tail, head).await?;
                 }
             }
             self.prepare_turn().await?;
             let ready = self.ready_source();
             let Some(leader) = &mut self.leader else { return Ok(()); };
-            let next = match (leader.source_head, leader.source_batch.front()) {
-                (Some(head), _) => Some(head.metadata),
-                (None, Some(record)) => Some(record.metadata),
-                (None, None) => None,
-            };
-            let within = match next { Some(metadata) => self.logs.source_position(metadata)? <= end, None => false };
+            let next = leader.source_head.map(|head| self.logs.source_position(head.metadata)).transpose()?;
+            let within = next.is_some_and(|position| position <= end);
             if !ready || !within || leader.waiting_strict_source.is_some() {
                 leader.source_batch_end = None;
                 return Ok(());
@@ -1085,8 +1054,7 @@ impl ReplicationDriver {
         let mut next_boundary = first + 1;
         let end = selected.boundary_replica_position().ok_or_else(|| invalid("Selected checkpoint has no replica boundary"))?;
         loop {
-            let head = tail.replay().ok_or_else(|| invalid("Historical replay requires an admitted replica tail"))?
-                .poll_head(self.config.assertion_interval.saturating_mul(10)).await?
+            let head = tail.poll_head(self.config.assertion_interval.saturating_mul(10)).await?
                 .ok_or_else(|| invalid("Retained replica history ended before the selected checkpoint"))?;
             let Some(selected_record) = read_replay_head(&mut tail, head, self.logs.memory(), replica_decode_bound, &self.cancellation).await? else {
                 return Ok(VecDeque::new());
@@ -1147,7 +1115,7 @@ impl ReplicationDriver {
     }
 
     fn prepare_polls(&mut self) {
-        if self.replica_poll.is_none() && self.replica_head.is_none() && self.replica_batch.is_empty() {
+        if self.replica_poll.is_none() && self.replica_head.is_none() {
             if let Some(tail) = self.replica_tail.take() {
                 self.config.election_seed = self.config.election_seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
                 let factor = 5 + self.config.election_seed % 6;
@@ -1160,7 +1128,7 @@ impl ReplicationDriver {
         }
         if !self.waiting_for_checkpoint() && self.default_erasure.is_none() && self.placed_slot.is_none() && let Some(leader) = &mut self.leader {
             if leader.can_poll_source() && leader.waiting_strict_source.is_none()
-                && leader.source_poll.is_none() && leader.source_head.is_none() && leader.source_batch.is_empty() {
+                && leader.source_poll.is_none() && leader.source_head.is_none() {
                 if let Some(tail) = leader.source_tail.take() { leader.source_poll = Some(start_poll(tail, self.config.assertion_interval)); }
             }
         }
@@ -1281,7 +1249,7 @@ impl ReplicationDriver {
         self.leader = Some(LeaderState { term, resolver: Some(resolver), resolution: None,
             production: None, confirmed, activation: writer_activation(self.logs.fences_writer_terms()),
             checkpoint_preparer, recovery_write, held: VecDeque::new(), held_bytes: 0, cycle,
-            pending: VecDeque::new(), source_tail, source_poll: None, source_batch: VecDeque::new(), source_head: None, waiting_strict_source: None, awaiting_placed: None, settling_placed: false, appender, job: Some(tokio::spawn(job)), cancellation, deferred_commands: VecDeque::new(), compactor_reset: None, trie_removals: Vec::new(), source_batch_end: None });
+            pending: VecDeque::new(), source_tail, source_poll: None, source_head: None, waiting_strict_source: None, awaiting_placed: None, settling_placed: false, appender, job: Some(tokio::spawn(job)), cancellation, deferred_commands: VecDeque::new(), compactor_reset: None, trie_removals: Vec::new(), source_batch_end: None });
         if produce_inherited {
             self.produce_pending()?;
         }
@@ -1432,6 +1400,7 @@ impl ReplicationDriver {
         let upload_time = (self.clock)().0.div_euclid(1_000_000);
         self.status.send_modify(|status| status.last_block_upload_epoch_seconds = upload_time);
     }
+    #[cfg(test)]
     async fn consume(&mut self, raw: LogRecord) -> Result<()> {
         self.consume_record(raw, None).await
     }
@@ -1862,7 +1831,6 @@ impl ReplicationDriver {
                                 // The predecessor's source may still be buffered in a
                                 // same-process term change. Start beyond the ordered fence.
                                 leader.source_head = None;
-                                leader.source_batch.clear();
                                 leader.source_poll = None;
                                 leader.source_tail = Some(self.logs.source_replay(self.progress.current().source_position).await?);
                             }
@@ -2039,7 +2007,7 @@ impl ReplicationDriver {
                             let source = self.progress.source_position();
                             let resume = !self.waiting_for_checkpoint();
                             if let Some(leader) = &mut self.leader && leader.source_tail.is_none()
-                                && leader.source_poll.is_none() && leader.source_head.is_none() && leader.source_batch.is_empty()
+                                && leader.source_poll.is_none() && leader.source_head.is_none()
                             {
                                 leader.resolver_mut()?.advance_source(source)?;
                                 if resume { leader.source_tail = Some(self.logs.source_replay(source).await?); }
@@ -2308,7 +2276,7 @@ impl ReplicationDriver {
         else if let Some(head) = leader.source_head {
             let tail = leader.source_tail.as_mut().ok_or_else(|| invalid("Prepared source head has no tail"))?;
             let local = if self.logs.uses_volatile_intake() {
-                tail.replay().ok_or_else(|| invalid("Volatile intake lost its prepared reader"))?.read_local_attachment(head)?
+                tail.read_local_attachment(head)?
             } else { None };
             let record = if let Some(local) = local {
                 (local, None)
@@ -2319,8 +2287,7 @@ impl ReplicationDriver {
             leader.source_head = None;
             record
         } else {
-            let Some(record) = leader.source_batch.pop_front() else { return Ok(()); };
-            (record, None)
+            return Ok(());
         };
         let metadata = record.metadata;
         let position = self.logs.source_position(metadata)?;

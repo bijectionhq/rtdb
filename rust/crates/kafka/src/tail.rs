@@ -155,8 +155,6 @@ impl LogTail for KafkaTail {
             tokio::time::sleep(remaining.min(self.options.poll_interval)).await;
         }
     }
-
-    fn replay(&mut self) -> Option<&mut dyn LogReplayTail> { Some(self) }
 }
 
 #[async_trait]

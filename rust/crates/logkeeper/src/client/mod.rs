@@ -841,8 +841,6 @@ impl LogTail for QuorumTail {
         if let Some(last) = records.last() { self.after = last.metadata.offset.0; }
         Ok(records)
     }
-
-    fn replay(&mut self) -> Option<&mut dyn LogReplayTail> { Some(self) }
 }
 
 #[async_trait]

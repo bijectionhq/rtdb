@@ -286,8 +286,6 @@ impl LogTail for MemoryTail {
     async fn poll(&mut self, timeout: Duration) -> Result<Vec<LogRecord>> {
         self.poll_with_payload_limit(timeout, DEFAULT_MAXIMUM_POLL_PAYLOAD_BYTES).await
     }
-
-    fn replay(&mut self) -> Option<&mut dyn LogReplayTail> { Some(self) }
 }
 
 fn replay_head(record: &LogRecord) -> ReplayHead {

@@ -14,19 +14,6 @@ use tokio_util::sync::CancellationToken;
 #[serde(rename_all = "snake_case")]
 pub enum Operation { Enqueue, DurableReceipt, RecoveryTail, Tail, Poll, ReplayPrepare, ReplayDelivery, Range, RangeNext, ReadRange, Head, Get, GetRange, Put, PutFile, List, Delete, Copy }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ReplayMode { Batch, Selected }
-
-impl Operation {
-    fn replay_mode(self) -> Option<ReplayMode> {
-        match self {
-            Self::Poll => Some(ReplayMode::Batch),
-            Self::ReplayPrepare | Self::ReplayDelivery => Some(ReplayMode::Selected),
-            _ => None,
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Phase { Before, After }
@@ -121,7 +108,6 @@ pub struct FaultSchedule {
 
 impl FaultSchedule {
     /// Rules count matching calls from one; overlapping rules that fire at the same point are rejected at that point.
-    /// Each log owner can schedule batch polling or selected replay.
     /// Selected replay rules require `KeyMatch::Any`, and delivery rules require `Phase::Before`.
     /// The scenario owner closes the schedule and joins all users before collecting its final trace.
     pub fn new(rules: Vec<Rule>, maximum_events: usize) -> Result<Arc<Self>> {
@@ -139,28 +125,17 @@ impl FaultSchedule {
     }
 
     fn validate_replay_rules(rules: &[Rule]) -> Result<()> {
-        let mut modes = BTreeMap::new();
         for rule in rules {
-            let Some(mode) = rule.operation.replay_mode() else { continue; };
-            if mode == ReplayMode::Selected && rule.key != KeyMatch::Any {
+            if matches!(rule.operation, Operation::ReplayPrepare | Operation::ReplayDelivery)
+                && rule.key != KeyMatch::Any
+            {
                 return Err(Error::Task("selected replay fault rules require KeyMatch::Any".into()));
             }
             if rule.operation == Operation::ReplayDelivery && rule.phase == Phase::After {
                 return Err(Error::Task("selected replay delivery fault rules require Phase::Before".into()));
             }
-            if modes.insert(rule.owner.as_str(), mode).is_some_and(|previous| previous != mode) {
-                return Err(Error::Task(format!("fault log '{}' mixes poll and selected replay rules", rule.owner)));
-            }
         }
         Ok(())
-    }
-
-    fn replay_mode(&self, owner: &str) -> ReplayMode {
-        if self.rules.iter().any(|rule| rule.owner == owner && rule.operation.replay_mode() == Some(ReplayMode::Selected)) {
-            ReplayMode::Selected
-        } else {
-            ReplayMode::Batch
-        }
     }
 
     fn record(&self, state: &mut State, hit: usize, point: &Point, kind: EventKind, rule: Option<usize>, detail: Option<String>) -> Result<()> {
@@ -336,9 +311,6 @@ impl FaultEndpoint {
     async fn around<T: Send>(&self, operation: Operation, key: Option<&ObjectKey>, action: impl Future<Output = Result<T>> + Send) -> Result<T> {
         self.schedule.around(self.point(operation, key), action).await
     }
-    fn require_replay<'a>(&self, tail: &'a mut dyn LogTail) -> Result<&'a mut dyn LogReplayTail> {
-        tail.replay().ok_or_else(|| Error::Task(format!("fault log '{}' does not support selected replay", self.name)))
-    }
 }
 
 pub struct FaultStore { inner: Arc<dyn ObjectStore>, owner: FaultEndpoint }
@@ -372,10 +344,8 @@ impl FaultLog {
         Arc::new(Self { inner, owner: FaultEndpoint { name, schedule } })
     }
 
-    fn wrap_tail(&self, mut inner: Box<dyn LogTail>) -> Result<Box<dyn LogTail>> {
-        let mode = self.owner.schedule.replay_mode(&self.owner.name);
-        if mode == ReplayMode::Selected { self.owner.require_replay(inner.as_mut())?; }
-        Ok(Box::new(FaultTail { inner, owner: self.owner.clone(), mode }))
+    fn wrap_tail(&self, inner: Box<dyn LogTail>) -> Box<dyn LogTail> {
+        Box::new(FaultTail { inner, owner: self.owner.clone() })
     }
 }
 #[async_trait]
@@ -389,10 +359,10 @@ impl Log for FaultLog {
     async fn retained_floor(&self) -> Result<Option<LogOffset>> { self.inner.retained_floor().await }
     async fn recovery_tail(&self, after: LogOffset) -> Result<Option<Box<dyn LogTail>>> {
         let tail = self.owner.around(Operation::RecoveryTail, None, self.inner.recovery_tail(after)).await?;
-        tail.map(|tail| self.wrap_tail(tail)).transpose()
+        Ok(tail.map(|tail| self.wrap_tail(tail)))
     }
     async fn tail(&self, after: LogOffset) -> Result<Box<dyn LogTail>> {
-        self.wrap_tail(self.owner.around(Operation::Tail, None, self.inner.tail(after)).await?)
+        Ok(self.wrap_tail(self.owner.around(Operation::Tail, None, self.inner.tail(after)).await?))
     }
     async fn range(&self, from: LogOffset, to: LogOffset) -> Result<Box<dyn LogRange>> {
         let inner = self.owner.around(Operation::Range, None, self.inner.range(from, to)).await?;
@@ -403,33 +373,29 @@ impl Log for FaultLog {
     }
 }
 
-struct FaultTail { inner: Box<dyn LogTail>, owner: FaultEndpoint, mode: ReplayMode }
+struct FaultTail { inner: Box<dyn LogTail>, owner: FaultEndpoint }
 #[async_trait]
 impl LogTail for FaultTail {
     async fn poll(&mut self, timeout: Duration) -> Result<Vec<LogRecord>> {
         self.owner.around(Operation::Poll, None, self.inner.poll(timeout)).await
-    }
-
-    fn replay(&mut self) -> Option<&mut dyn LogReplayTail> {
-        match self.mode {
-            ReplayMode::Batch => None,
-            ReplayMode::Selected => Some(self),
-        }
     }
 }
 
 #[async_trait]
 impl LogReplayTail for FaultTail {
     async fn poll_head(&mut self, timeout: Duration) -> Result<Option<ReplayHead>> {
-        let replay = self.owner.require_replay(self.inner.as_mut())?;
-        self.owner.around(Operation::ReplayPrepare, None, replay.poll_head(timeout)).await
+        self.owner.around(Operation::ReplayPrepare, None, self.inner.poll_head(timeout)).await
     }
 
     async fn read_head(&mut self, head: ReplayHead, reservation: ReadReservation) -> Result<LogRecord> {
         let _call = self.owner.schedule.begin_call()?;
         // A failed checkpoint after delivery would leave the caller behind the advanced cursor.
         self.owner.schedule.hit(self.owner.point(Operation::ReplayDelivery, None)).await?;
-        self.owner.require_replay(self.inner.as_mut())?.read_head(head, reservation).await
+        self.inner.read_head(head, reservation).await
+    }
+
+    fn read_local_attachment(&mut self, head: ReplayHead) -> Result<Option<LogRecord>> {
+        self.inner.read_local_attachment(head)
     }
 }
 

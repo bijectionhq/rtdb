@@ -138,7 +138,7 @@ async fn prepared_kafka_head_survives_refused_and_cancelled_delivery_and_can_be_
     let second = opened.log.enqueue(Bytes::from_static(b"second"), Timestamp(43)).await.unwrap().durable().await.unwrap();
     assert_eq!((first.offset, second.offset), (LogOffset(0), LogOffset(1)));
     let mut tail = opened.log.tail(LogOffset(-1)).await.unwrap();
-    let replay = tail.replay().unwrap();
+    let replay = tail.as_mut();
     let head = replay.poll_head(Duration::from_secs(5)).await.unwrap().unwrap();
     assert_eq!(head.metadata.offset, first.offset);
     assert_eq!(head.metadata.timestamp.0 % 1000, 0);
@@ -157,7 +157,7 @@ async fn prepared_kafka_head_survives_refused_and_cancelled_delivery_and_can_be_
 
     let exact = ReadReservation::new(261, memory.reserve(261).unwrap());
     let (mut tail, record) = tokio::spawn(async move {
-        let record = tail.replay().unwrap().read_head(head, exact).await.unwrap();
+        let record = tail.read_head(head, exact).await.unwrap();
         (tail, record)
     }).await.unwrap();
     assert_eq!(record.metadata, head.metadata);
@@ -168,16 +168,16 @@ async fn prepared_kafka_head_survives_refused_and_cancelled_delivery_and_can_be_
     drop(clone);
     assert_eq!(memory.used_bytes(), 0);
 
-    let head = tail.replay().unwrap().poll_head(Duration::from_secs(5)).await.unwrap().unwrap();
+    let head = tail.poll_head(Duration::from_secs(5)).await.unwrap().unwrap();
     assert_eq!(head.metadata.offset, second.offset);
     let batch = tail.poll(Duration::ZERO).await.unwrap();
     assert_eq!(batch.len(), 1);
     assert_eq!(batch[0].metadata, head.metadata);
     assert_eq!(batch[0].payload.as_ref(), b"second");
-    assert_eq!(tail.replay().unwrap().poll_head(Duration::ZERO).await.unwrap(), None);
+    assert_eq!(tail.poll_head(Duration::ZERO).await.unwrap(), None);
 
     let mut closing_tail = opened.log.tail(first.offset).await.unwrap();
-    let closing = closing_tail.replay().unwrap();
+    let closing = closing_tail.as_mut();
     let head = closing.poll_head(Duration::from_secs(5)).await.unwrap().unwrap();
     assert_eq!(head.metadata, batch[0].metadata);
     let closure_budget = MemoryBudget::new(head.allocation_bound);
@@ -211,7 +211,7 @@ async fn prepared_kafka_tail_distinguishes_empty_tombstone_and_oversized_payload
         let opened = KafkaLog::open(&configuration, options, Arc::new(Warnings::default()), MemoryBudget::new(64 << 20)).await.unwrap();
         let mut tail = opened.log.tail(LogOffset(-1)).await.unwrap();
         for timeout in [Duration::from_secs(5), Duration::ZERO] {
-            let result = tail.replay().unwrap().poll_head(timeout).await;
+            let result = tail.poll_head(timeout).await;
             if payload.is_some() {
                 assert!(matches!(result, Err(Error::MessageTooLarge { size: 5, maximum: 4 })));
             } else {
@@ -219,7 +219,7 @@ async fn prepared_kafka_tail_distinguishes_empty_tombstone_and_oversized_payload
             }
         }
         let mut restarted = opened.log.tail(LogOffset(0)).await.unwrap();
-        let head = restarted.replay().unwrap().poll_head(Duration::from_secs(5)).await.unwrap().unwrap();
+        let head = restarted.poll_head(Duration::from_secs(5)).await.unwrap().unwrap();
         assert_eq!(head.metadata.offset, LogOffset(1));
     }
 
@@ -230,7 +230,7 @@ async fn prepared_kafka_tail_distinguishes_empty_tombstone_and_oversized_payload
     options.read_only = true;
     let opened = KafkaLog::open(&configuration, options, Arc::new(Warnings::default()), MemoryBudget::new(64 << 20)).await.unwrap();
     let mut tail = opened.log.tail(LogOffset(-1)).await.unwrap();
-    let replay = tail.replay().unwrap();
+    let replay = tail.as_mut();
     let head = replay.poll_head(Duration::from_secs(5)).await.unwrap().unwrap();
     assert_eq!(head.payload_len, 0);
     assert_eq!(head.allocation_bound, 256);
@@ -323,7 +323,7 @@ async fn read_only_log_reads_batches_written_with_every_java_producer_codec() {
         options.read_only = true;
         let opened = KafkaLog::open(&configuration, options, Arc::new(Warnings::default()), MemoryBudget::new(64 << 20)).await.unwrap();
         let mut tail = opened.log.tail(LogOffset(-1)).await.unwrap();
-        let replay = tail.replay().unwrap();
+        let replay = tail.as_mut();
         let head = replay.poll_head(Duration::from_secs(5)).await.unwrap().unwrap();
         assert_eq!(head.payload_len, payload.len(), "{codec}");
         let memory = MemoryBudget::new(head.allocation_bound);

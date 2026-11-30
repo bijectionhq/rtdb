@@ -837,8 +837,6 @@ impl LogTail for LocalTail {
     async fn poll(&mut self, timeout: Duration) -> Result<Vec<LogRecord>> {
         self.poll_with_payload_limit(timeout, DEFAULT_MAXIMUM_POLL_PAYLOAD_BYTES).await
     }
-
-    fn replay(&mut self) -> Option<&mut dyn LogReplayTail> { Some(self) }
 }
 
 struct HeldJournal {
@@ -1377,7 +1375,7 @@ mod tests {
 
     async fn replay_heads(log: &LocalLog, count: usize) -> Result<Vec<ReplayHead>> {
         let mut tail = log.tail(LogOffset(-1)).await?;
-        let replay = tail.replay().unwrap();
+        let replay = tail.as_mut();
         let mut heads = Vec::new();
         for _ in 0..count {
             let head = replay.poll_head(Duration::ZERO).await?.unwrap();
@@ -1408,7 +1406,7 @@ mod tests {
 
         let mut tail = log.tail(LogOffset(-1)).await?;
         log.reads.close();
-        let replay = tail.replay().unwrap();
+        let replay = tail.as_mut();
         let head = replay.poll_head(Duration::ZERO).await?.unwrap();
         assert_eq!(head, prepared[0]);
         assert!(matches!(replay.read_head(head, ReadReservation::new(head.allocation_bound, ())).await, Err(Error::Closed(_))));
@@ -1423,7 +1421,7 @@ mod tests {
 
     async fn replay_payloads(log: &LocalLog, count: usize) -> Result<Vec<(LogMetadata, Bytes)>> {
         let mut tail = log.tail(LogOffset(-1)).await?;
-        let replay = tail.replay().unwrap();
+        let replay = tail.as_mut();
         let mut records = Vec::new();
         for _ in 0..count {
             let head = replay.poll_head(Duration::ZERO).await?.unwrap();
@@ -1474,7 +1472,7 @@ mod tests {
         driver.progress.advance(frames[1].metadata.offset);
 
         let mut tail = log.tail(LogOffset(-1)).await?;
-        let replay = tail.replay().unwrap();
+        let replay = tail.as_mut();
         let head = replay.poll_head(Duration::ZERO).await?.unwrap();
         assert_eq!(head.metadata, frames[0].metadata);
         let end = prefix_end(&mut writer.file, &path, 1024, frames[1].metadata.offset, false)?;
@@ -1494,7 +1492,7 @@ mod tests {
         let payload = Bytes::from_static(b"recent frame");
         let metadata = log.enqueue(payload.clone(), Timestamp(5)).await?.durable().await?;
         let mut tail = log.tail(LogOffset(-1)).await?;
-        let replay = tail.replay().unwrap();
+        let replay = tail.as_mut();
         let head = replay.poll_head(Duration::ZERO).await?.unwrap();
         let reservation = || ReadReservation::new(head.allocation_bound, ());
 

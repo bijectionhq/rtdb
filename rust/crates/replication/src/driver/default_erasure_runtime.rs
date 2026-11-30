@@ -234,7 +234,6 @@ impl ReplicationDriver {
             && leader.source_tail.is_none()
             && leader.source_poll.is_none()
             && leader.source_head.is_none()
-            && leader.source_batch.is_empty()
         {
             leader.source_tail = Some(
                 self.logs
