@@ -417,6 +417,8 @@ config {
 contract CellMap {
     -- The only global state: which cell a deployment lives in.
     -- A placement change is conditional on the currently assigned cell, and the committed placement survives a cell-map process restart.
+    -- A pending create reserves the name and installation identity before the map publishes a route.
+    -- Publication compares the exact reservation and requires the selected directory to have admitted that installation.
     -- Near-immutable: a row changes only when a deployment moves cells.
     -- Encoded in the deployment's hostname where the client protocol allows, so the request path makes no global lookup.
     cell_of: (deployment: DeploymentId) -> CellId
@@ -1913,9 +1915,13 @@ given {
 -- A different identifier or organisation cannot take over an installed name.
 rule CreateDeployment {
     -- Creation allocates identity and nothing else: no objects, no log state, no compute.
+    -- Fleet selection samples a bounded set of cell occupancy records.
+    -- The selected directory updates occupancy atomically with installation and with transitions into and out of the deleted lifecycle.
+    -- A retry uses its reserved name, identity and cell until publication.
+    -- The reservation survives a lost reply to directory admission or route publication.
     when: CreateRequested(org, cell)
 
-    requires: count(cell.deployments) < config.cell_max_deployments
+    requires: count(record in cell.deployments where record.lifecycle != deleted) < config.cell_max_deployments
     requires: IsStoragePathComponent(org.id)
 
     ensures:

@@ -48,6 +48,8 @@ enum Op {
     ReceiverClock { domain: uuid::Uuid },
     PublishReceiverClock { domain: uuid::Uuid, publisher: uuid::Uuid, observation: rtdb_types::Timestamp },
     CreateDeployment { record: DeploymentRecord },
+    DeploymentOccupancy,
+    AdmitDeployment { record: DeploymentRecord, limit: u64 },
     LineageState { lineage: String },
     BeginReferenceDisposal { id: String, expected: Version },
     AuthorizeOwnedRetirement { id: String, expected: Version, retirement: LineageRetirement },
@@ -71,7 +73,7 @@ enum Op {
 impl Op {
     /// A read may be resent after a lost connection; a write may already have applied.
     fn is_read(&self) -> bool {
-        matches!(self, Self::ReceiverClock { .. } | Self::InstalledJournalReservations | Self::Deployment { .. } | Self::DeploymentByName { .. } | Self::Deployments | Self::DeploymentsHeldBy { .. } | Self::Member { .. } | Self::Members | Self::LineageState { .. })
+        matches!(self, Self::ReceiverClock { .. } | Self::InstalledJournalReservations | Self::Deployment { .. } | Self::DeploymentByName { .. } | Self::DeploymentOccupancy | Self::Deployments | Self::DeploymentsHeldBy { .. } | Self::Member { .. } | Self::Members | Self::LineageState { .. })
     }
 }
 
@@ -85,6 +87,7 @@ enum Reply {
     Deployment(DeploymentRecord),
     OptionalDeployment(Option<DeploymentRecord>),
     Deployments(Vec<DeploymentRecord>),
+    DeploymentOccupancy(u64),
     DeploymentCas(Cas<DeploymentRecord>),
     DeploymentReplace(ReplaceOutcome<DeploymentRecord>),
     LineageState(LineageState),
@@ -136,6 +139,8 @@ async fn dispatch(directory: &dyn Directory, op: Op) -> Result<Reply> {
         }
         Op::InstalledJournalReservations => Reply::ReservedJournals(directory.installed_journal_reservations().await?),
         Op::CreateDeployment { record } => Reply::Deployment(directory.create_deployment(record).await?),
+        Op::DeploymentOccupancy => Reply::DeploymentOccupancy(directory.deployment_occupancy().await?),
+        Op::AdmitDeployment { record, limit } => Reply::Deployment(directory.admit_deployment(record, limit).await?),
         Op::LineageState { lineage } => Reply::LineageState(directory.lineage_state(&lineage).await?),
         Op::BeginReferenceDisposal { id, expected } => Reply::ReferenceDisposal(directory.begin_reference_disposal(&id, expected).await?),
         Op::AuthorizeOwnedRetirement { id, expected, retirement } => Reply::LineageState(directory.authorize_owned_retirement(&id, expected, retirement).await?),
@@ -577,6 +582,12 @@ impl Directory for RemoteDirectory {
             Reply::ReservedJournals(ids) => Ok(ids),
             other => Err(protocol(other)),
         }
+    }
+    async fn deployment_occupancy(&self) -> Result<u64> {
+        match self.call(Op::DeploymentOccupancy).await? { Reply::DeploymentOccupancy(count) => Ok(count), other => Err(protocol(other)) }
+    }
+    async fn admit_deployment(&self, record: DeploymentRecord, limit: u64) -> Result<DeploymentRecord> {
+        match self.call(Op::AdmitDeployment { record, limit }).await? { Reply::Deployment(record) => Ok(record), other => Err(protocol(other)) }
     }
     async fn create_deployment(&self, record: DeploymentRecord) -> Result<DeploymentRecord> {
         match self.call(Op::CreateDeployment { record }).await? { Reply::Deployment(record) => Ok(record), other => Err(protocol(other)) }

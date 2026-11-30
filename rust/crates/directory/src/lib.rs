@@ -1653,6 +1653,12 @@ pub trait Directory: Send + Sync {
     }
     /// Stores a new deployment; refuses if its id or name is taken.
     async fn create_deployment(&self, record: DeploymentRecord) -> Result<DeploymentRecord>;
+    async fn deployment_occupancy(&self) -> Result<u64> {
+        Err(Anomaly::unsupported("rtdb.directory/occupancy", "The directory has no deployment occupancy authority"))
+    }
+    async fn admit_deployment(&self, _record: DeploymentRecord, _limit: u64) -> Result<DeploymentRecord> {
+        Err(Anomaly::unsupported("rtdb.directory/occupancy", "The directory has no deployment occupancy authority"))
+    }
     async fn lineage_state(&self, lineage: &str) -> Result<LineageState>;
     /// Authorizes the reserved effect against the owner revision that established its fence.
     async fn authorize_owned_retirement(&self, id: &str, expected: Version, retirement: LineageRetirement) -> Result<LineageState>;
@@ -1750,13 +1756,24 @@ mod receiver_clock_step;
 pub use receiver_clock::ReceiverClockSample;
 use receiver_clock::CLOCK_PREFIX;
 
+fn occupies_slot(record: &DeploymentRecord) -> bool { record.lifecycle != Lifecycle::Deleted }
+
+fn occupancy_changed(previous: Option<&DeploymentRecord>, next: &DeploymentRecord) -> i64 {
+    i64::from(occupies_slot(next)) - i64::from(previous.is_some_and(occupies_slot))
+}
+
+fn cell_full() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/cell-full", "The cell is at its deployment limit")
+}
+
+const OCCUPANCY_KEY: &str = "~cell-occupancy";
 const REFERENCE_REVISION_PREFIX: &str = "~reference-revision/";
 
 fn reserved_deployment_name(name: &str) -> bool {
-    name.starts_with(REFERENCE_REVISION_PREFIX) || name.starts_with(CLOCK_PREFIX)
+    name == OCCUPANCY_KEY || name.starts_with(REFERENCE_REVISION_PREFIX) || name.starts_with(CLOCK_PREFIX)
 }
 
-fn require_deployment_name(name: &str) -> Result<()> {
+pub fn require_deployment_name(name: &str) -> Result<()> {
     if reserved_deployment_name(name) {
         return Err(Anomaly::incorrect("rtdb.directory/name", "The name is reserved for the directory"));
     }
@@ -2076,6 +2093,8 @@ struct MemoryState {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     receiver_clocks: BTreeMap<uuid::Uuid, ReceiverClockSample>,
     deployments: BTreeMap<String, Box<DeploymentRecord>>,
+    #[serde(skip)]
+    occupancy: u64,
     names: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     installed_journals: BTreeSet<String>,
@@ -2093,6 +2112,8 @@ struct MemoryState {
 impl MemoryState {
     fn store_deployment(&mut self, record: &DeploymentRecord) {
         let previous = self.deployments.insert(record.id.clone(), Box::new(record.clone()));
+        self.occupancy = self.occupancy.checked_add_signed(occupancy_changed(previous.as_deref(), record))
+            .expect("directory occupancy");
         self.application_checkpoints.replace(previous.as_deref(), record, now_ms());
     }
 
@@ -2114,6 +2135,7 @@ impl MemoryDirectory {
         let mut state = file.load()?;
         let now = now_ms();
         for deployment in state.deployments.values() {
+            state.occupancy += u64::from(occupies_slot(deployment));
             if let Some(holder) = &deployment.holder {
                 state.held.entry(holder.clone()).or_default().insert(deployment.id.clone());
             }
@@ -2141,6 +2163,31 @@ impl MemoryDirectory {
         }
         Ok(())
     }
+    fn insert_deployment(&self, mut record: DeploymentRecord, limit: Option<u64>) -> Result<DeploymentRecord> {
+        let mut state = self.state()?;
+        require_deployment_name(&record.name)?;
+        if record.classic_flight.is_some() || record.classic_catalog_drain.is_some() || record.checkpoint_transfer_fence.is_some() || record.checkpoint_transfer_terminal.is_some() || record.checkpoint_transfer_bootstrap.is_some() || record.checkpoint_transfer_replica.is_some() || record.checkpoint_transfer_activation.is_some() { return Err(transfer_changed()); }
+        if !installed_reservation::memory_allows_insert(
+            state.installed_journals.contains(&record.id), state.deployments.contains_key(&record.id),
+        ) {
+            return Err(exists("Deployment", &record.id));
+        }
+        if state.names.contains_key(&record.name) { return Err(exists("Deployment name", &record.name)); }
+        if occupies_slot(&record) && limit.is_some_and(|limit| state.occupancy >= limit) {
+            return Err(cell_full());
+        }
+        state.fence_journals(&record)?;
+        record.version = 1;
+        state.names.insert(record.name.clone(), record.id.clone());
+        if let Some(holder) = &record.holder {
+            state.held.entry(holder.clone()).or_default().insert(record.id.clone());
+        }
+        state.store_deployment(&record);
+        self.persist(&mut state)?;
+        self.changes.publish(record.clone());
+        Ok(record)
+    }
+
     fn replace_record(&self, mut record: DeploymentRecord, expected: Version, disposal: Option<&ReferenceDisposal>) -> ReplaceOutcome<DeploymentRecord> {
         let mut state = match self.state() {
             Ok(state) => state,
@@ -2211,26 +2258,14 @@ impl Directory for MemoryDirectory {
         self.state()?.installed_journals.iter().map(|id| decode_installed_journal_id(id)).collect()
     }
 
-    async fn create_deployment(&self, mut record: DeploymentRecord) -> Result<DeploymentRecord> {
-        let mut state = self.state()?;
-        require_deployment_name(&record.name)?;
-        if record.classic_flight.is_some() || record.classic_catalog_drain.is_some() || record.checkpoint_transfer_fence.is_some() || record.checkpoint_transfer_terminal.is_some() || record.checkpoint_transfer_bootstrap.is_some() || record.checkpoint_transfer_replica.is_some() || record.checkpoint_transfer_activation.is_some() { return Err(transfer_changed()); }
-        if !installed_reservation::memory_allows_insert(
-            state.installed_journals.contains(&record.id), state.deployments.contains_key(&record.id),
-        ) {
-            return Err(exists("Deployment", &record.id));
-        }
-        if state.names.contains_key(&record.name) { return Err(exists("Deployment name", &record.name)); }
-        state.fence_journals(&record)?;
-        record.version = 1;
-        state.names.insert(record.name.clone(), record.id.clone());
-        if let Some(holder) = &record.holder {
-            state.held.entry(holder.clone()).or_default().insert(record.id.clone());
-        }
-        state.store_deployment(&record);
-        self.persist(&mut state)?;
-        self.changes.publish(record.clone());
-        Ok(record)
+    async fn create_deployment(&self, record: DeploymentRecord) -> Result<DeploymentRecord> {
+        self.insert_deployment(record, None)
+    }
+
+    async fn deployment_occupancy(&self) -> Result<u64> { Ok(self.state()?.occupancy) }
+
+    async fn admit_deployment(&self, record: DeploymentRecord, limit: u64) -> Result<DeploymentRecord> {
+        self.insert_deployment(record, Some(limit))
     }
 
     async fn lineage_state(&self, lineage: &str) -> Result<LineageState> {
@@ -2438,6 +2473,33 @@ pub mod contract;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn deployment_occupancy_serializes_admission_and_releases_only_deleted_records() {
+        let directory = MemoryDirectory::new();
+        let record = |name| DeploymentRecord::new(name, "acme", vec![], 0);
+        let (left, right) = tokio::join!(
+            directory.admit_deployment(record("left"), 1),
+            directory.admit_deployment(record("right"), 1),
+        );
+        let mut installed = match (left, right) {
+            (Ok(installed), Err(full)) | (Err(full), Ok(installed)) => {
+                assert_eq!(full.code.as_str(), "rtdb.multi/cell-full");
+                installed
+            }
+            outcome => panic!("unexpected admissions: {outcome:?}"),
+        };
+        assert_eq!(directory.deployment_occupancy().await.unwrap(), 1);
+        installed.lifecycle = Lifecycle::Deleting;
+        let version = installed.version;
+        installed = directory.replace_deployment(installed, version).await.into_cas().unwrap().applied().unwrap();
+        assert_eq!(directory.deployment_occupancy().await.unwrap(), 1);
+        installed.lifecycle = Lifecycle::Deleted;
+        let version = installed.version;
+        directory.replace_deployment(installed, version).await.into_cas().unwrap().applied().unwrap();
+        assert_eq!(directory.deployment_occupancy().await.unwrap(), 0);
+        directory.admit_deployment(record("next"), 1).await.unwrap();
+    }
 
     #[test]
     fn classic_migration_seal_requires_the_exact_writer_drain_and_preserves_the_source_pin() {

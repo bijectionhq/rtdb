@@ -3292,6 +3292,18 @@ impl rtdb_multi::cells::CellMap for InterruptedCutover {
     async fn cells(&self) -> rtdb_types::Result<std::collections::BTreeMap<String, String>> { self.map.cells().await }
     async fn cell_of(&self, deployment: &str) -> rtdb_types::Result<Option<String>> { self.map.cell_of(deployment).await }
 
+    async fn creation(&self, deployment: &str) -> Result<Option<rtdb_multi::cells::CellCreation>> {
+        self.map.creation(deployment).await
+    }
+
+    async fn reserve_creation(&self, deployment: &str, creation: &rtdb_multi::cells::CellCreation) -> Result<bool> {
+        self.map.reserve_creation(deployment, creation).await
+    }
+
+    async fn publish_creation(&self, deployment: &str, creation: &rtdb_multi::cells::CellCreation) -> Result<bool> {
+        self.map.publish_creation(deployment, creation).await
+    }
+
     async fn assign(&self, deployment: &str, cell: &str, expected: Option<&str>) -> rtdb_types::Result<bool> {
         if expected.is_none() { return self.map.assign(deployment, cell, expected).await; }
         let interrupted = || rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "test/cutover-interrupted", "The cell-map acknowledgement was lost");
@@ -3480,6 +3492,18 @@ impl CellMap for LoseTransferReply {
 
     async fn cell_of(&self, deployment: &str) -> Result<Option<String>> {
         self.inner.cell_of(deployment).await
+    }
+
+    async fn creation(&self, deployment: &str) -> Result<Option<rtdb_multi::cells::CellCreation>> {
+        self.inner.creation(deployment).await
+    }
+
+    async fn reserve_creation(&self, deployment: &str, creation: &rtdb_multi::cells::CellCreation) -> Result<bool> {
+        self.inner.reserve_creation(deployment, creation).await
+    }
+
+    async fn publish_creation(&self, deployment: &str, creation: &rtdb_multi::cells::CellCreation) -> Result<bool> {
+        self.inner.publish_creation(deployment, creation).await
     }
 
     async fn assign(&self, deployment: &str, cell: &str, expected: Option<&str>) -> Result<bool> {

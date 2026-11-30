@@ -16,7 +16,7 @@ use aws_sdk_dynamodb::error::{DisplayErrorContext, ProvideErrorMetadata, SdkErro
 use aws_sdk_dynamodb::primitives::Blob;
 use aws_sdk_dynamodb::types::{
     AttributeDefinition, AttributeValue, BillingMode, ConditionCheck, GlobalSecondaryIndex, IndexStatus, KeySchemaElement, KeyType, Projection, ProjectionType, Put,
-    ReturnValuesOnConditionCheckFailure, ScalarAttributeType, StreamSpecification, StreamViewType, TableStatus, TransactWriteItem,
+    ReturnValuesOnConditionCheckFailure, ScalarAttributeType, StreamSpecification, StreamViewType, TableStatus, TransactWriteItem, Update,
 };
 use aws_sdk_dynamodbstreams::Client as StreamsClient;
 use parking_lot::Mutex;
@@ -26,7 +26,7 @@ use serde::de::DeserializeOwned;
 
 use crate::{Cas, ChangeFeed, DeploymentRecord, Directory, ReferenceDisposal, ReplaceOutcome, HostedTask, LineageChange, LineageRetirement, LineageState, MemberId, MemberRecord, REFERENCE_REVISION_PREFIX, Version, exists, require_deployment_name};
 use crate::lineage::{disposal_changed, lineage_busy};
-use crate::reserved_deployment_name;
+use crate::{OCCUPANCY_KEY, reserved_deployment_name};
 use crate::{
     CheckpointTransferActivation, CheckpointTransferBootstrap, CheckpointTransferFence, CheckpointTransferReplica, CheckpointTransferSelection, CheckpointTransferTerminal,
     prepare_checkpoint_transfer, prepare_checkpoint_transfer_activation, prepare_checkpoint_transfer_bootstrap, prepare_checkpoint_transfer_replica, prepare_checkpoint_transfer_terminal,
@@ -49,6 +49,8 @@ enum PutConditional {
 }
 
 const NAME: &str = "name";
+const OCCUPANCY: &str = "occupancy";
+const OCCUPIES_SLOT: &str = "occupies_slot";
 const EPOCH: &str = "epoch";
 const HOLDER: &str = "holder";
 const RECORD: &str = "record";
@@ -200,6 +202,7 @@ impl DynamoDirectory {
         let Some(key) = item.get(ID).cloned() else {
             return PutConditional::Refused(Anomaly::fault("rtdb.directory/item", "A directory item has no id"));
         };
+        let occupies_slot = item.get(OCCUPIES_SLOT).cloned().expect("deployment occupancy attribute");
         let transfer = item.contains_key(CHECKPOINT_TRANSFER_FENCE);
         let writer_handoff = item.contains_key(WRITER_HANDOFF);
         let classic_flight = item.contains_key(CLASSIC_FLIGHT);
@@ -217,7 +220,9 @@ impl DynamoDirectory {
                 request = request.expression_attribute_names("#n", NAME)
                     .expression_attribute_names("#transfer", CHECKPOINT_TRANSFER_FENCE)
                     .expression_attribute_values(":name", AttributeValue::S(name.to_owned()));
-                let mut condition = condition.to_owned();
+                let mut condition = format!("{condition} AND #occupies = :occupies");
+                request = request.expression_attribute_names("#occupies", OCCUPIES_SLOT)
+                    .expression_attribute_values(":occupies", occupies_slot);
                 if !writer_handoff {
                     condition.push_str(" AND attribute_not_exists(#handoff)");
                     request = request.expression_attribute_names("#handoff", WRITER_HANDOFF);
@@ -406,6 +411,7 @@ fn deployment_item(record: &DeploymentRecord) -> Result<Item> {
         (VERSION.to_owned(), number(record.version)),
         (EPOCH.to_owned(), number(record.epoch)),
         (RECORD.to_owned(), body),
+        (OCCUPIES_SLOT.to_owned(), AttributeValue::Bool(crate::occupies_slot(record))),
     ]);
     // Absent rather than null, so an unheld deployment is not in the sparse holder index at all.
     if let Some(holder) = &record.holder { item.insert(HOLDER.to_owned(), AttributeValue::S(holder.0.clone())); }
@@ -435,6 +441,60 @@ fn eligibility(record: &MemberRecord) -> Result<AttributeValue> {
 }
 
 impl DynamoDirectory {
+    fn occupancy_update(&self, delta: i64, limit: Option<u64>) -> Result<Option<TransactWriteItem>> {
+        if delta == 0 { return Ok(None); }
+        let update = Update::builder().table_name(&self.tables.deployment_names)
+            .key(NAME, AttributeValue::S(OCCUPANCY_KEY.to_owned()))
+            .update_expression("ADD #count :delta")
+            .expression_attribute_names("#count", OCCUPANCY)
+            .expression_attribute_values(":delta", AttributeValue::N(delta.to_string()));
+        let update = if delta < 0 {
+            update.condition_expression("#count > :zero")
+                .expression_attribute_values(":zero", number(0))
+        } else if let Some(limit) = limit {
+            if limit == 0 { return Err(crate::cell_full()); }
+            update.condition_expression("attribute_not_exists(#count) OR #count < :limit")
+                .expression_attribute_values(":limit", number(limit))
+        } else {
+            update
+        };
+        Ok(Some(TransactWriteItem::builder().update(update.build().map_err(build_fault)?).build()))
+    }
+
+    async fn insert_deployment(&self, mut record: DeploymentRecord, limit: Option<u64>) -> Result<DeploymentRecord> {
+        require_deployment_name(&record.name)?;
+        if record.classic_flight.is_some() || record.classic_catalog_drain.is_some() || record.checkpoint_transfer_fence.is_some() || record.checkpoint_transfer_terminal.is_some() || record.checkpoint_transfer_bootstrap.is_some() || record.checkpoint_transfer_replica.is_some() || record.checkpoint_transfer_activation.is_some() { return Err(transfer_changed()); }
+        record.version = 1;
+        let deployment = Put::builder().table_name(&self.tables.deployments).set_item(Some(deployment_item(&record)?))
+            .condition_expression(NEW_ITEM).expression_attribute_names("#id", ID).build().map_err(build_fault)?;
+        let name_item = Item::from([(NAME.to_owned(), AttributeValue::S(record.name.clone())), (ID.to_owned(), AttributeValue::S(record.id.clone()))]);
+        let name = Put::builder().table_name(&self.tables.deployment_names).set_item(Some(name_item))
+            .condition_expression("attribute_not_exists(#n)").expression_attribute_names("#n", NAME).build().map_err(build_fault)?;
+        let mut items = vec![TransactWriteItem::builder().put(deployment).build(), TransactWriteItem::builder().put(name).build()];
+        items.extend(self.journal_fence(None, &record).await?);
+        let occupancy_index = items.len();
+        let occupancy = self.occupancy_update(crate::occupancy_changed(None, &record), limit)?;
+        let has_occupancy_update = occupancy.is_some();
+        items.extend(occupancy);
+        let transaction = self.client.transact_write_items().set_transact_items(Some(items));
+        match transaction.send().await {
+            Ok(_) => Ok(record),
+            Err(error) => {
+                let refused = |index: usize, reasons: &[aws_sdk_dynamodb::types::CancellationReason]| reasons.get(index).and_then(|reason| reason.code()) == Some("ConditionalCheckFailed");
+                if let Some(aws_sdk_dynamodb::operation::transact_write_items::TransactWriteItemsError::TransactionCanceledException(cancelled)) = error.as_service_error() {
+                    let reasons = cancelled.cancellation_reasons();
+                    if refused(0, reasons) { return Err(exists("Deployment", &record.id)); }
+                    if refused(1, reasons) { return Err(exists("Deployment name", &record.name)); }
+                    if has_occupancy_update && limit.is_some() && refused(occupancy_index, reasons) {
+                        return Err(crate::cell_full());
+                    }
+                    if (2..occupancy_index).any(|index| refused(index, reasons)) { return Err(journal_eligibility_changed(&record.id)); }
+                }
+                Err(sdk_anomaly("TransactWriteItems", error))
+            }
+        }
+    }
+
     fn require_deployment_version(&self, id: &str, expected_parent: Version) -> Result<TransactWriteItem> {
         let condition = ConditionCheck::builder().table_name(&self.tables.deployments)
             .key(ID, AttributeValue::S(id.to_owned()))
@@ -474,7 +534,11 @@ impl DynamoDirectory {
                 Ok(fence) => fence,
                 Err(error) => return Some(ReplaceOutcome::Refused(error)),
             };
-            if fence.is_empty() { return None; }
+            let occupancy = match self.occupancy_update(crate::occupancy_changed(Some(&current), record), None) {
+                Ok(update) => update,
+                Err(error) => return Some(ReplaceOutcome::Refused(error)),
+            };
+            if fence.is_empty() && occupancy.is_none() { return None; }
             if current.name != record.name {
                 return Some(ReplaceOutcome::Refused(Anomaly::incorrect("rtdb.directory/rename", "A deployment's name never changes")));
             }
@@ -495,6 +559,7 @@ impl DynamoDirectory {
             };
             let mut items = vec![TransactWriteItem::builder().put(put).build()];
             items.extend(fence);
+            items.extend(occupancy);
             match self.client.transact_write_items().set_transact_items(Some(items)).send().await {
                 Ok(_) => return Some(ReplaceOutcome::Applied(next)),
                 Err(error) => match error.as_service_error() {
@@ -524,6 +589,7 @@ impl DynamoDirectory {
             self.write_lineage(&record.lineage, next, current.version())?,
         ];
         items.extend(fence);
+        items.extend(self.occupancy_update(crate::occupancy_changed(stored.as_ref(), &record), None)?);
         if self.write_retirement(items).await? {
             Ok(Cas::Applied(record))
         } else {
@@ -637,31 +703,17 @@ impl Directory for DynamoDirectory {
         }
     }
 
-    async fn create_deployment(&self, mut record: DeploymentRecord) -> Result<DeploymentRecord> {
-        require_deployment_name(&record.name)?;
-        if record.classic_flight.is_some() || record.classic_catalog_drain.is_some() || record.checkpoint_transfer_fence.is_some() || record.checkpoint_transfer_terminal.is_some() || record.checkpoint_transfer_bootstrap.is_some() || record.checkpoint_transfer_replica.is_some() || record.checkpoint_transfer_activation.is_some() { return Err(transfer_changed()); }
-        record.version = 1;
-        let deployment = Put::builder().table_name(&self.tables.deployments).set_item(Some(deployment_item(&record)?))
-            .condition_expression(NEW_ITEM).expression_attribute_names("#id", ID).build().map_err(build_fault)?;
-        let name_item = Item::from([(NAME.to_owned(), AttributeValue::S(record.name.clone())), (ID.to_owned(), AttributeValue::S(record.id.clone()))]);
-        let name = Put::builder().table_name(&self.tables.deployment_names).set_item(Some(name_item))
-            .condition_expression("attribute_not_exists(#n)").expression_attribute_names("#n", NAME).build().map_err(build_fault)?;
-        let mut items = vec![TransactWriteItem::builder().put(deployment).build(), TransactWriteItem::builder().put(name).build()];
-        items.extend(self.journal_fence(None, &record).await?);
-        let transaction = self.client.transact_write_items().set_transact_items(Some(items));
-        match transaction.send().await {
-            Ok(_) => Ok(record),
-            Err(error) => {
-                let refused = |index: usize, reasons: &[aws_sdk_dynamodb::types::CancellationReason]| reasons.get(index).and_then(|reason| reason.code()) == Some("ConditionalCheckFailed");
-                if let Some(aws_sdk_dynamodb::operation::transact_write_items::TransactWriteItemsError::TransactionCanceledException(cancelled)) = error.as_service_error() {
-                    let reasons = cancelled.cancellation_reasons();
-                    if refused(0, reasons) { return Err(exists("Deployment", &record.id)); }
-                    if refused(1, reasons) { return Err(exists("Deployment name", &record.name)); }
-                    if (2..reasons.len()).any(|index| refused(index, reasons)) { return Err(journal_eligibility_changed(&record.id)); }
-                }
-                Err(sdk_anomaly("TransactWriteItems", error))
-            }
-        }
+    async fn create_deployment(&self, record: DeploymentRecord) -> Result<DeploymentRecord> {
+        self.insert_deployment(record, None).await
+    }
+
+    async fn deployment_occupancy(&self) -> Result<u64> {
+        self.get(&self.tables.deployment_names, NAME, OCCUPANCY_KEY).await?
+            .as_ref().map(|item| number_attribute(item, OCCUPANCY)).transpose().map(Option::unwrap_or_default)
+    }
+
+    async fn admit_deployment(&self, record: DeploymentRecord, limit: u64) -> Result<DeploymentRecord> {
+        self.insert_deployment(record, Some(limit)).await
     }
 
     async fn lineage_state(&self, lineage: &str) -> Result<LineageState> {

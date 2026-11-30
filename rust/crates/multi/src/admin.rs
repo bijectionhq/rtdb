@@ -593,18 +593,74 @@ pub struct CellHandle<'a> {
     pub maximum_deployments: usize,
 }
 
-/// Creates a deployment in the least occupied cell with room, and records the cell in the cell map.
+const CREATE_CELL_PROBES: usize = 8;
+
+/// Chooses among a bounded sample of cells and publishes the route after directory admission.
 pub async fn create_in_cells(map: &dyn crate::cells::CellMap, cells: &[CellHandle<'_>], name: &str, org: &str, replicas: usize) -> Result<(String, DeploymentRecord)> {
+    use crate::cells::CellCreation;
+
     validate_org(org)?;
-    if map.cell_of(name).await?.is_some() { return Err(crate_exists(name)); }
-    let mut best = None;
-    for cell in cells {
-        let occupied = cell.directory.deployments().await?.iter().filter(|record| record.lifecycle != Lifecycle::Deleted).count();
-        if occupied < cell.maximum_deployments && best.as_ref().is_none_or(|(count, _)| occupied < *count) { best = Some((occupied, cell)); }
+    rtdb_directory::require_deployment_name(name)?;
+
+    let creation = if let Some(creation) = map.creation(name).await? {
+        creation
+    } else {
+        if map.cell_of(name).await?.is_some() { return Err(crate_exists(name)); }
+        let cell = choose_creation_cell(cells, name).await?;
+        let proposed = CellCreation {
+            installation: uuid::Uuid::new_v4(), cell: cell.name.to_owned(), org: org.to_owned(), replicas,
+        };
+        if map.reserve_creation(name, &proposed).await? {
+            proposed
+        } else {
+            map.creation(name).await?.ok_or_else(|| crate_exists(name))?
+        }
+    };
+
+    if creation.org != org || creation.replicas != replicas { return Err(crate_exists(name)); }
+    let cell = cells.iter().find(|cell| cell.name == creation.cell).ok_or_else(|| {
+        Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/cell-unreachable", format!("The reserved cell {} is unavailable", creation.cell))
+    })?;
+    let directory = cell.directory.as_ref();
+    let id = creation.installation.to_string();
+    let installed = if let Some(existing) = directory.deployment_by_name(name).await? {
+        existing
+    } else {
+        let mut record = DeploymentRecord::new(name, org, Vec::new(), now_ms());
+        record.id.clone_from(&id);
+        record.lineage.clone_from(&id);
+        record.ensemble = choose_ensemble(directory, &record, replicas).await?;
+        match directory.admit_deployment(record, cell.maximum_deployments as u64).await {
+            Ok(installed) => installed,
+            Err(error) => directory.deployment_by_name(name).await?.ok_or(error)?,
+        }
+    };
+    if installed.id != id || installed.org != org || installed.incarnation != 1 || installed.parent.is_some()
+        || !matches!(installed.lifecycle, Lifecycle::Live | Lifecycle::Quarantined)
+    {
+        return Err(crate_exists(name));
     }
-    let (_, cell) = best.ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/cells-full", "Every cell is at its envelope"))?;
-    if !map.assign(name, cell.name, None).await? { return Err(crate_exists(name)); }
-    Ok((cell.name.to_owned(), create_deployment(cell.directory.as_ref(), name, org, replicas).await?))
+    if !map.publish_creation(name, &creation).await? { return Err(crate_exists(name)); }
+    Ok((creation.cell, installed))
+}
+
+async fn choose_creation_cell<'a>(cells: &'a [CellHandle<'a>], name: &str) -> Result<&'a CellHandle<'a>> {
+    let candidates = rtdb_affinity::warm_set(name, cells, |cell| cell.name, CREATE_CELL_PROBES);
+    let readings = futures::future::join_all(candidates.into_iter().filter(|cell| cell.maximum_deployments > 0).map(async |cell| {
+        cell.directory.deployment_occupancy().await.map(|count| (count, cell))
+    })).await;
+    let mut best = None;
+    let mut unavailable = None;
+    for reading in readings {
+        match reading {
+            Ok((count, cell)) if count < cell.maximum_deployments as u64 && best.is_none_or(|(prior, _)| count < prior) => best = Some((count, cell)),
+            Ok(_) => {}
+            Err(error) => { unavailable.get_or_insert(error); }
+        }
+    }
+    best.map(|(_, cell)| cell).ok_or_else(|| unavailable.unwrap_or_else(|| {
+        Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/cells-full", "The sampled cells have no deployment headroom")
+    }))
 }
 
 fn crate_exists(name: &str) -> Anomaly { Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/exists", format!("A deployment named {name} exists in some cell")) }
@@ -1036,8 +1092,7 @@ async fn prepare_cell_move(
         require_storage_namespaces(&target, target_binding)?;
     }
     if current.lifecycle == Lifecycle::Live
-        && to.directory.deployments().await?.iter().filter(|record| record.lifecycle != Lifecycle::Deleted).count()
-            >= to.maximum_deployments
+        && to.directory.deployment_occupancy().await? >= to.maximum_deployments as u64
     {
         return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/cell-full", "The destination is at its deployment limit"));
     }
@@ -2407,6 +2462,38 @@ mod tests {
 
     use super::{CellStorage, DeploymentRecord, Directory, ErasureAuthority, KeyService, Lifecycle, ResidenceErasure, create_deployment, delete_deployment, erase_and_sign_local_disposal};
     use crate::keys::LocalKeyService;
+
+    #[tokio::test]
+    async fn cell_creation_resumes_the_reserved_identity_and_enforces_headroom() {
+        use crate::cells::{CellCreation, CellMap};
+        use super::{Arc, CellHandle, create_in_cells};
+
+        let source = tempfile::tempdir().unwrap();
+        let keys = LocalKeyService::new(source.path().join("keys")).unwrap();
+        let storage = CellStorage::Local { root: source.path().join("storage") };
+        let directory: Arc<dyn Directory> = rtdb_directory::MemoryDirectory::new();
+        let cell = CellHandle {
+            name: "east", directory: &directory, storage: &storage, keys: &keys, broker: None, maximum_deployments: 1,
+        };
+        let cells = [cell];
+        let map = crate::cells::MemoryCellMap::new();
+        let reserved = CellCreation {
+            installation: uuid::Uuid::new_v4(), cell: "east".into(), org: "acme".into(), replicas: 0,
+        };
+        assert!(map.reserve_creation("shop", &reserved).await.unwrap());
+        assert_eq!(map.cell_of("shop").await.unwrap(), None);
+        let (first, retry) = tokio::join!(
+            create_in_cells(map.as_ref(), &cells, "shop", "acme", 0),
+            create_in_cells(map.as_ref(), &cells, "shop", "acme", 0),
+        );
+        assert_eq!(first.as_ref().unwrap().1.id, reserved.installation.to_string());
+        assert_eq!(first.unwrap(), retry.unwrap());
+        assert_eq!(directory.deployment_occupancy().await.unwrap(), 1);
+        assert_eq!(map.cell_of("shop").await.unwrap().as_deref(), Some("east"));
+        assert!(create_in_cells(map.as_ref(), &cells, "shop", "other", 0).await.is_err());
+        assert_eq!(create_in_cells(map.as_ref(), &cells, "next", "acme", 0).await.unwrap_err().code, "rtdb.multi/cells-full");
+        assert_eq!(map.creation("next").await.unwrap(), None);
+    }
 
     #[tokio::test]
     async fn a_new_deployment_rejects_an_organisation_with_multiple_path_components() {

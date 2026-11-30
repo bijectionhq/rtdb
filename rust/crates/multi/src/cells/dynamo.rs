@@ -10,11 +10,12 @@ use aws_sdk_dynamodb::operation::transact_write_items::TransactWriteItemsError;
 use aws_sdk_dynamodb::types::{AttributeDefinition, AttributeValue, BillingMode, KeySchemaElement, KeyType, Put, ScalarAttributeType, TransactWriteItem};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use super::CellMap;
+use super::{CellCreation, CellMap};
 
 const ID: &str = "id";
 const GATEWAY: &str = "gateway";
 const CELL: &str = "cell";
+const CREATION: &str = "creation";
 
 type Item = HashMap<String, AttributeValue>;
 
@@ -77,7 +78,42 @@ impl CellMap for DynamoCellMap {
     }
 
     async fn cell_of(&self, deployment: &str) -> Result<Option<String>> {
-        self.lookup(&self.placements, deployment, CELL).await
+        let response = self.client.get_item().table_name(&self.placements)
+            .key(ID, string(deployment)).consistent_read(true).send().await.map_err(unavailable)?;
+        response.item().filter(|item| item.contains_key(CELL)).map(|item| value(item, CELL)).transpose()
+    }
+
+    async fn creation(&self, deployment: &str) -> Result<Option<CellCreation>> {
+        let response = self.client.get_item().table_name(&self.placements)
+            .key(ID, string(deployment)).consistent_read(true).send().await.map_err(unavailable)?;
+        response.item().filter(|item| item.contains_key(CREATION)).map(|item| {
+            serde_json::from_str(&value(item, CREATION)?).map_err(invalid)
+        }).transpose()
+    }
+
+    async fn reserve_creation(&self, deployment: &str, creation: &CellCreation) -> Result<bool> {
+        let response = self.client.put_item().table_name(&self.placements)
+            .item(ID, string(deployment)).item(CREATION, string(&serde_json::to_string(creation).map_err(invalid)?))
+            .condition_expression("attribute_not_exists(#id)").expression_attribute_names("#id", ID)
+            .send().await;
+        match response {
+            Ok(_) => Ok(true),
+            Err(error) if error.as_service_error().is_some_and(|error| error.is_conditional_check_failed_exception()) => Ok(false),
+            Err(error) => Err(unavailable(error)),
+        }
+    }
+
+    async fn publish_creation(&self, deployment: &str, creation: &CellCreation) -> Result<bool> {
+        let response = self.client.update_item().table_name(&self.placements).key(ID, string(deployment))
+            .condition_expression("#creation = :creation").expression_attribute_names("#creation", CREATION)
+            .expression_attribute_values(":creation", string(&serde_json::to_string(creation).map_err(invalid)?))
+            .update_expression("SET #cell = :cell").expression_attribute_names("#cell", CELL)
+            .expression_attribute_values(":cell", string(&creation.cell)).send().await;
+        match response {
+            Ok(_) => Ok(true),
+            Err(error) if error.as_service_error().is_some_and(|error| error.is_conditional_check_failed_exception()) => Ok(false),
+            Err(error) => Err(unavailable(error)),
+        }
     }
 
     async fn assign(&self, deployment: &str, cell: &str, expected: Option<&str>) -> Result<bool> {

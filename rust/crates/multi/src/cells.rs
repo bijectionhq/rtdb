@@ -18,31 +18,77 @@ mod dynamo;
 #[cfg(feature = "dynamodb")]
 pub use dynamo::DynamoCellMap;
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CellCreation {
+    pub installation: uuid::Uuid,
+    pub cell: String,
+    pub org: String,
+    pub replicas: usize,
+}
+
 #[async_trait]
 pub trait CellMap: Send + Sync {
     async fn register_cell(&self, cell: &str, gateway: &str) -> Result<()>;
     async fn gateway(&self, cell: &str) -> Result<Option<String>>;
     async fn cells(&self) -> Result<BTreeMap<String, String>>;
     async fn cell_of(&self, deployment: &str) -> Result<Option<String>>;
+    async fn creation(&self, _deployment: &str) -> Result<Option<CellCreation>> { Err(creation_unsupported()) }
+    async fn reserve_creation(&self, _deployment: &str, _creation: &CellCreation) -> Result<bool> { Err(creation_unsupported()) }
+    async fn publish_creation(&self, _deployment: &str, _creation: &CellCreation) -> Result<bool> { Err(creation_unsupported()) }
     /// Assigns a deployment to a cell, only if its current cell is `expected` (absent for a new deployment).
     async fn assign(&self, deployment: &str, cell: &str, expected: Option<&str>) -> Result<bool>;
 }
 
 #[derive(Default)]
-pub struct MemoryCellMap { state: Mutex<(BTreeMap<String, String>, BTreeMap<String, String>)> }
+pub struct MemoryCellMap { state: Mutex<CellMapState> }
+
+#[derive(Default)]
+struct CellMapState {
+    gateways: BTreeMap<String, String>,
+    placements: BTreeMap<String, Placement>,
+}
+
+struct Placement {
+    cell: Option<String>,
+    creation: Option<CellCreation>,
+}
 
 impl MemoryCellMap { pub fn new() -> Arc<Self> { Arc::new(Self::default()) } }
 
 #[async_trait]
 impl CellMap for MemoryCellMap {
-    async fn register_cell(&self, cell: &str, gateway: &str) -> Result<()> { self.state.lock().0.insert(cell.into(), gateway.into()); Ok(()) }
-    async fn gateway(&self, cell: &str) -> Result<Option<String>> { Ok(self.state.lock().0.get(cell).cloned()) }
-    async fn cells(&self) -> Result<BTreeMap<String, String>> { Ok(self.state.lock().0.clone()) }
-    async fn cell_of(&self, deployment: &str) -> Result<Option<String>> { Ok(self.state.lock().1.get(deployment).cloned()) }
+    async fn register_cell(&self, cell: &str, gateway: &str) -> Result<()> { self.state.lock().gateways.insert(cell.into(), gateway.into()); Ok(()) }
+    async fn gateway(&self, cell: &str) -> Result<Option<String>> { Ok(self.state.lock().gateways.get(cell).cloned()) }
+    async fn cells(&self) -> Result<BTreeMap<String, String>> { Ok(self.state.lock().gateways.clone()) }
+    async fn cell_of(&self, deployment: &str) -> Result<Option<String>> {
+        Ok(self.state.lock().placements.get(deployment).and_then(|entry| entry.cell.clone()))
+    }
+    async fn creation(&self, deployment: &str) -> Result<Option<CellCreation>> {
+        Ok(self.state.lock().placements.get(deployment).and_then(|entry| entry.creation.clone()))
+    }
+    async fn reserve_creation(&self, deployment: &str, creation: &CellCreation) -> Result<bool> {
+        use std::collections::btree_map::Entry;
+        let mut state = self.state.lock();
+        let Entry::Vacant(entry) = state.placements.entry(deployment.to_owned()) else { return Ok(false); };
+        entry.insert(Placement { cell: None, creation: Some(creation.clone()) });
+        Ok(true)
+    }
+    async fn publish_creation(&self, deployment: &str, creation: &CellCreation) -> Result<bool> {
+        let mut state = self.state.lock();
+        let Some(entry) = state.placements.get_mut(deployment) else { return Ok(false); };
+        if entry.creation.as_ref() != Some(creation) { return Ok(false); }
+        entry.cell = Some(creation.cell.clone());
+        Ok(true)
+    }
     async fn assign(&self, deployment: &str, cell: &str, expected: Option<&str>) -> Result<bool> {
         let mut state = self.state.lock();
-        if state.1.get(deployment).map(String::as_str) != expected { return Ok(false); }
-        state.1.insert(deployment.into(), cell.into());
+        let current = state.placements.get(deployment);
+        let matches = match expected {
+            None => current.is_none(),
+            Some(cell) => current.and_then(|entry| entry.cell.as_deref()) == Some(cell),
+        };
+        if !matches { return Ok(false); }
+        state.placements.insert(deployment.to_owned(), Placement { cell: Some(cell.to_owned()), creation: None });
         Ok(true)
     }
 }
@@ -54,12 +100,15 @@ enum Request {
     Gateway { cell: String },
     Cells,
     CellOf { deployment: String },
+    Creation { deployment: String },
+    ReserveCreation { deployment: String, creation: CellCreation },
+    PublishCreation { deployment: String, creation: CellCreation },
     Assign { deployment: String, cell: String, expected: Option<String> },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "outcome")]
-enum Response { Done, Value { value: Option<String> }, Cells { cells: BTreeMap<String, String> }, Assigned { applied: bool }, Failed { code: String, message: String } }
+enum Response { Done, Value { value: Option<String> }, Cells { cells: BTreeMap<String, String> }, Assigned { applied: bool }, Creation { creation: Option<CellCreation> }, Failed { code: String, message: String } }
 
 /// Serves a cell map over TCP: newline-delimited JSON, one request per connection.
 pub async fn serve(listener: TcpListener, map: Arc<dyn CellMap>, cancellation: CancellationToken) -> Result<()> {
@@ -90,6 +139,9 @@ async fn answer(map: &dyn CellMap, request: Request) -> Result<Response> {
         Request::Gateway { cell } => Response::Value { value: map.gateway(&cell).await? },
         Request::Cells => Response::Cells { cells: map.cells().await? },
         Request::CellOf { deployment } => Response::Value { value: map.cell_of(&deployment).await? },
+        Request::Creation { deployment } => Response::Creation { creation: map.creation(&deployment).await? },
+        Request::ReserveCreation { deployment, creation } => Response::Assigned { applied: map.reserve_creation(&deployment, &creation).await? },
+        Request::PublishCreation { deployment, creation } => Response::Assigned { applied: map.publish_creation(&deployment, &creation).await? },
         Request::Assign { deployment, cell, expected } => Response::Assigned { applied: map.assign(&deployment, &cell, expected.as_deref()).await? },
     })
 }
@@ -129,9 +181,31 @@ impl CellMap for RemoteCellMap {
     async fn cell_of(&self, deployment: &str) -> Result<Option<String>> {
         match self.call(Request::CellOf { deployment: deployment.into() }).await? { Response::Value { value } => Ok(value), _ => Err(unexpected()) }
     }
+    async fn creation(&self, deployment: &str) -> Result<Option<CellCreation>> {
+        match self.call(Request::Creation { deployment: deployment.into() }).await? {
+            Response::Creation { creation } => Ok(creation),
+            _ => Err(unexpected()),
+        }
+    }
+    async fn reserve_creation(&self, deployment: &str, creation: &CellCreation) -> Result<bool> {
+        match self.call(Request::ReserveCreation { deployment: deployment.into(), creation: creation.clone() }).await? {
+            Response::Assigned { applied } => Ok(applied),
+            _ => Err(unexpected()),
+        }
+    }
+    async fn publish_creation(&self, deployment: &str, creation: &CellCreation) -> Result<bool> {
+        match self.call(Request::PublishCreation { deployment: deployment.into(), creation: creation.clone() }).await? {
+            Response::Assigned { applied } => Ok(applied),
+            _ => Err(unexpected()),
+        }
+    }
     async fn assign(&self, deployment: &str, cell: &str, expected: Option<&str>) -> Result<bool> {
         match self.call(Request::Assign { deployment: deployment.into(), cell: cell.into(), expected: expected.map(str::to_owned) }).await? { Response::Assigned { applied } => Ok(applied), _ => Err(unexpected()) }
     }
+}
+
+fn creation_unsupported() -> Anomaly {
+    Anomaly::unsupported("rtdb.multi/cell-creation", "The cell map does not support creation reservations")
 }
 
 fn unexpected() -> Anomaly { Anomaly::fault("rtdb.multi/cells-response", "The cell map answered another request") }
@@ -142,7 +216,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn a_deployment_moves_cells_only_from_the_cell_it_is_in() {
+    async fn cell_creation_and_cutover_are_conditional_over_tcp() {
         let map: Arc<dyn CellMap> = MemoryCellMap::new();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap().to_string();
@@ -151,6 +225,20 @@ mod tests {
     }
 
     pub(super) async fn contract(map: &dyn CellMap) {
+        let reservation = CellCreation { installation: uuid::Uuid::new_v4(), cell: "eu-2".into(), org: "acme".into(), replicas: 3 };
+        assert!(map.reserve_creation("pending", &reservation).await.unwrap());
+        assert_eq!(map.creation("pending").await.unwrap(), Some(reservation.clone()));
+        assert_eq!(map.cell_of("pending").await.unwrap(), None);
+        assert!(!map.assign("pending", "eu-1", None).await.unwrap());
+        let other = CellCreation { installation: uuid::Uuid::new_v4(), ..reservation.clone() };
+        assert!(!map.reserve_creation("pending", &other).await.unwrap());
+        assert!(!map.publish_creation("pending", &other).await.unwrap());
+        assert!(map.publish_creation("pending", &reservation).await.unwrap());
+        assert!(map.publish_creation("pending", &reservation).await.unwrap());
+        assert!(map.assign("pending", "eu-1", Some("eu-2")).await.unwrap());
+        assert!(!map.publish_creation("pending", &reservation).await.unwrap());
+        assert_eq!(map.cell_of("pending").await.unwrap().as_deref(), Some("eu-1"));
+
         assert_eq!(map.cell_of("eu-1").await.unwrap(), None);
         map.register_cell("eu-1", "127.0.0.1:1").await.unwrap();
         assert_eq!(map.cells().await.unwrap().get("eu-1").map(String::as_str), Some("127.0.0.1:1"));
