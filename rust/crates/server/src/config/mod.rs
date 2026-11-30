@@ -40,15 +40,13 @@ pub struct KeyStoreSettings { pub path: PathBuf, pub password: Secret }
 pub struct FlightSettings {
     pub host: String, pub port: i32, pub transaction_idle_timeout: Duration, pub prepared_statement_idle_timeout: Duration,
     pub session_idle_timeout: Duration, pub session_unclaimed_timeout: Duration,
-    pub owned_native_actions: bool,
     pub store_only: bool,
     pub kernel_timed_store_principal: Option<String>,
     pub kernel_timed_store_tls_directory: Option<PathBuf>,
-    pub hosted_controls: Option<rtdb_flight_sql::HostedControlConfig>,
     pub custody_providers: Vec<CustodyProviderSettings>,
 }
 impl Default for FlightSettings {
-    fn default() -> Self { Self { host: "127.0.0.1".into(), port: 0, transaction_idle_timeout: Duration::from_secs(1800), prepared_statement_idle_timeout: Duration::from_secs(1800), session_idle_timeout: Duration::from_secs(1800), session_unclaimed_timeout: Duration::from_secs(60), owned_native_actions: false, store_only: false, kernel_timed_store_principal: None, kernel_timed_store_tls_directory: None, hosted_controls: None, custody_providers: Vec::new() } }
+    fn default() -> Self { Self { host: "127.0.0.1".into(), port: 0, transaction_idle_timeout: Duration::from_secs(1800), prepared_statement_idle_timeout: Duration::from_secs(1800), session_idle_timeout: Duration::from_secs(1800), session_unclaimed_timeout: Duration::from_secs(60), store_only: false, kernel_timed_store_principal: None, kernel_timed_store_tls_directory: None, custody_providers: Vec::new() } }
 }
 #[derive(Clone, Debug)]
 pub struct HealthSettings { pub host: String, pub port: i32 }
@@ -355,16 +353,8 @@ fn pgwire(value: Yaml) -> Result<PgwireSettings> {
 }
 fn flight(value: Yaml) -> Result<FlightSettings> {
     let mut fields = YamlFields::new(value, "flightSql")?;
-    let hosted_controls = fields.take("hostedControls").map(|value| {
-        let mut controls = YamlFields::new(value, "flightSql.hostedControls")?;
-        let owner = controls.required_string("owner")?;
-        let relations = controls.sequence("relations")?.unwrap_or_default().iter()
-            .map(|value| scalar_string(value, "hosted control relation")).collect::<Result<BTreeSet<_>>>()?;
-        controls.finish()?;
-        Ok::<_, Anomaly>(rtdb_flight_sql::HostedControlConfig { owner, relations })
-    }).transpose()?;
     let custody_providers = custody_providers(&mut fields)?;
-    if hosted_controls.is_none() && custody_providers.iter().any(|route| route.owner.is_none()) {
+    if custody_providers.iter().any(|route| route.owner.is_none()) {
         return Err(Anomaly::incorrect("rtdb/custody-provider-configuration", "Each custody provider route requires a configured owner"));
     }
     let kernel_timed_store_principal = fields.string("kernelTimedStorePrincipal")?;
@@ -377,8 +367,8 @@ fn flight(value: Yaml) -> Result<FlightSettings> {
     }
     let config = FlightSettings { host: fields.string("host")?.map(normalize_bind_host).unwrap_or_else(|| "127.0.0.1".into()), port: decode_port(&mut fields, "port", 0)?,
         transaction_idle_timeout: duration(&mut fields, "transactionIdleTimeout", 1800)?, prepared_statement_idle_timeout: duration(&mut fields, "preparedStatementIdleTimeout", 1800)?,
-        session_idle_timeout: duration(&mut fields, "sessionIdleTimeout", 1800)?, session_unclaimed_timeout: duration(&mut fields, "sessionUnclaimedTimeout", 60)?, owned_native_actions: fields.boolean("ownedNativeActions")?.unwrap_or(false), store_only: false,
-        kernel_timed_store_principal, kernel_timed_store_tls_directory, hosted_controls, custody_providers };
+        session_idle_timeout: duration(&mut fields, "sessionIdleTimeout", 1800)?, session_unclaimed_timeout: duration(&mut fields, "sessionUnclaimedTimeout", 60)?, store_only: false,
+        kernel_timed_store_principal, kernel_timed_store_tls_directory, custody_providers };
     fields.finish()?;
     Ok(config)
 }

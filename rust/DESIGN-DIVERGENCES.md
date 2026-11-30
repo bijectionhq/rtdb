@@ -257,7 +257,6 @@ A native submit using an offered clock slot can wait before its source-log appen
 **Where in the code.**
 - `RC/tx/src/system_time.rs` (`clock_slot_wait`, `clock_slot_reading`)
 - `RC/node/src/node.rs`
-- `RC/flight-sql/src/owned_actions.rs`
 - `RC/db/src/multi.rs`
 
 ### 2.3 Idempotent and bounded-retry SQL submissions

@@ -9,7 +9,6 @@ mod application;
 pub mod agent;
 pub mod archive;
 pub mod capability;
-mod family_custody;
 mod catalog_readers;
 mod classic_flight;
 mod cell_attempt;

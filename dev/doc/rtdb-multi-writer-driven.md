@@ -2,8 +2,8 @@
 
 2026-11-29. Design spec, branch `writer-driven-spec`, from RTDB `origin/main` `b4375da8d8`.
 Status: native startup, signed recovery, and the seven-verb journal path are implemented.
-Classic deployment fork entry points are retired.
-The Classic cell still owns the ordered journal paths and the opt-in owned Flight surface.
+The Classic deployment fork and owned Flight entry points are retired.
+The Classic cell still owns the ordered keeper paths, and some shared engine and archive code still uses the old data model.
 
 This document says how RTDB Multi runs on Logkeeper's writer-driven stream journal. RTDB owns every feature the journal no longer provides.
 
@@ -16,7 +16,7 @@ This document says how RTDB Multi runs on Logkeeper's writer-driven stream journ
 | Design standard | The ideal design, judged on simplicity, speed, minimal surface, modularity and consistent names. Implementation effort does not decide. |
 | Logkeeper surface | Seven verbs (`create`, `seal`, `append`, `read`, `head`, `trim`, `delete`) plus signed history (Logkeeper `verification/target-journal.md`). The journal knows no checkpoints, pins, keys, holds or principals. |
 | Signed history | Chained authority. A head is valid when a majority of the stream's own ensemble at that position signs it. Ensemble changes and writer epochs are in-stream authority records. Verification walks from a genesis trust anchor. RTDB configures one opaque `JournalTrustAnchor` and leaves every signature check to Logkeeper. |
-| Retire the owned surface with Classic Multi | Bijection stopped calling `rtdb.owned.*` on 2026-11-26 and implements the owned model over `rtdb.store.v1`. Native Multi refuses the opt-in Classic Flight settings. The cell's wire, engine support, owned world host and the features they alone serve are removed with Classic Multi (Appendix A.6). |
+| Owned Flight retired | Bijection implements its owned model over `rtdb.store.v1`. RTDB has removed the old Flight wire, cell world host and hosted Flight settings (Appendix A.6). |
 
 References:
 - Logkeeper `verification/target-journal.md`, `writer-driven-authenticated.md` (its RTDB inventory table) and `writer-driven-repair.md`.
@@ -788,7 +788,6 @@ Ordinary gateway sessions prove the stable deployment ID and directory epoch at 
 The private timed Store listener uses the node's direct HTTPS Flight address with `flightSql.kernelTimedStorePrincipal`,
 `flightSql.kernelTimedStoreTlsDirectory` and the provisioned `fundedReceiverClock`.
 The timed listener accepts a direct writer handshake and is distinct from the gateway's ordinary HTTP forwarding endpoint.
-Native Multi requires `flightSql.ownedNativeActions` and `flightSql.hostedControls` to be disabled.
 
 Run `rtdb-multi maintain-application --deployment NAME --node-control ADDR` with the cell control credential.
 An assigned holder checkpoints through its normal ordered pipeline. A parked deployment is claimed for maintenance, checkpointed

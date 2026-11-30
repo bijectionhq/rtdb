@@ -417,7 +417,7 @@ Keep W10b delivery and the RTDB custody capability gated until this producer con
 
 ### RTDB host activation
 
-Configure one `flightSql.custodyProviders` entry per original database on the ordinary listener and use the existing `flightSql.hostedControls.owner` principal.
+Configure one `flightSql.custodyProviders` entry per original database on the ordinary listener and name the principal in the entry’s `owner` field.
 That principal must use validated password or client credentials, with write access to the selected original database.
 An anonymous, trust-only, scoped or fresh-replica session cannot mount or use the provider.
 Ordinary `Transact` and Query requests never mount a provider.
@@ -427,8 +427,9 @@ A writer identity change requires updating the host configuration to the newly c
 Supply the pinned writer request key commitment at process launch and reuse the exact prepared writer claim through initial confirmation.
 For a successor, the configured writer point must select the successor's written version once it is current.
 The ordered phase checks both the configured valid instant and the current decision time while preserving the original canonical release request bytes.
-Standalone Multi uses `--owned-flight --flight-control-relations LIST --custody-provider-config FILE` with its existing isolated owner listener.
-That file contains the same `custodyProviders` list at its root, with one entry for the original standalone database.
+Classic standalone uses `rtdb-multi standalone --store-flight --custody-provider-config FILE`.
+The file has one `custodyProviders` entry for the original database with `owner: xtdb`.
+The native `rtdb standalone` listener binds the configured provider to its installed standalone principal.
 
 The configuration entry has `database`, `endpoint`, `bearerToken`, `providerPublicKey`, `incarnation`, `sourceHistory`, `installation`, `registry`, `originalWriter`, `writerTable`, `writerId` and `writerValidAtMicros`.
 Use `!Env` for the dedicated bearer credential and lowercase hexadecimal for the public key and authority identifiers.

@@ -110,7 +110,7 @@ impl Service {
             .ok_or_else(|| error::incorrect("Exact read requires a Basis"))?;
         let ttl = Duration::from_millis(u64::from(request.ttl_millis));
         let deadline = Instant::now() + ttl;
-        let permit = Arc::clone(&self.0.owned_read_slots)
+        let permit = Arc::clone(&self.0.exact_read_slots)
             .try_acquire_owned()
             .map_err(|_| Status::resource_exhausted("All exact read scopes are in use"))?;
         let cancellation = self.0.cancellation.child_token();

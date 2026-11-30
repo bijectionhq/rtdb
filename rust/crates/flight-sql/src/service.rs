@@ -6,7 +6,6 @@ use prost::{Message, encoding::{self as protobuf, WireType}};
 use rtdb_auth::Authenticator;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_node::{Clock, DatabaseAccess, Node, SessionIdentity};
-use sha2::{Digest, Sha256};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
@@ -19,8 +18,6 @@ pub(crate) mod store_drain;
 use store_drain::{REQUEST_STORE_DRAIN_HEADER, STORE_DRAIN_PROOF_HEADER};
 
 pub(crate) const CLOSE_SESSION: &str = "CloseSession";
-const CLASSIC_RETAINED_PROOF: &str = "x-rtdb-classic-retained-proof";
-const MAX_CLASSIC_RETAINED_PROOF: usize = 4608;
 
 fn routed_answer_deadline(grant: Option<DeliveryDeadline>, streaming: bool) -> Option<DeliveryDeadline> {
     if !streaming { return grant; }
@@ -41,9 +38,7 @@ pub(crate) struct Inner {
     pub sessions: Registry<String, Session>,
     pub transactions: Registry<Bytes, Transaction>,
     pub prepared: Registry<Bytes, Prepared>,
-    pub owned_reads: Registry<Bytes, crate::owned_actions::OwnedReadResource>,
-    pub owned_world_reads: Registry<Bytes, crate::owned_actions::OwnedWorldReadResource>,
-    pub owned_read_slots: Arc<Semaphore>,
+    pub exact_read_slots: Arc<Semaphore>,
     pub exact_reads: Registry<Uuid, crate::v1::exact_read::ExactRead>,
     auth: Authentication,
     permits: Arc<Semaphore>,
@@ -51,7 +46,7 @@ pub(crate) struct Inner {
 }
 
 #[derive(Clone, Copy)]
-enum CallKind { Ordinary, Handshake, Action, SessionClose, OwnedAction, OpenFresh, V1Query, V1Changes, V1Capabilities, V1ExactRead, V1Action, V1CustodyRelease, V1OriginalFamily, V1OriginalFamilyReadback, V1OriginalPrivateReplay, V1Appointment, ManagedCreate, ManagedWorkload, TxStatus, Store, StoreRead, StoreWriter,
+enum CallKind { Ordinary, Handshake, Action, SessionClose, V1Query, V1Changes, V1Capabilities, V1ExactRead, V1Action, V1CustodyRelease, V1OriginalFamily, V1OriginalFamilyReadback, V1OriginalPrivateReplay, V1Appointment, ManagedCreate, ManagedWorkload, TxStatus, Store, StoreRead, StoreWriter,
     #[cfg(feature = "multi")]
     StoreTimedAppend,
 }
@@ -114,10 +109,6 @@ impl CallKind {
     fn action(name: &str) -> Self {
         if name == CLOSE_SESSION {
             Self::SessionClose
-        } else if name == crate::owned_actions::OPEN_FRESH_OWNED_READ_V2 {
-            Self::OpenFresh
-        } else if name.starts_with("rtdb.owned.") {
-            Self::OwnedAction
         } else {
             Self::Action
         }
@@ -141,8 +132,6 @@ pub(crate) struct Call {
     routed_delivery: bool,
     #[cfg(feature = "multi")]
     isolated_watch: bool,
-    pub(crate) classic_flight_excluded: bool,
-    pub(crate) classic_retained: Option<crate::ClassicRetainedAdmission>,
 }
 struct StoreReadBuffer {
     bytes: Bytes,
@@ -223,7 +212,6 @@ impl Call {
     }
 
     pub(crate) fn handoff(&self, grant: PlaintextDelivery, relay: Option<DeliveryDeadline>) -> Result<(), Status> {
-        let relay = self.classic_deadline(relay);
         if let Some(egress) = &self.egress { return egress.admit(grant, relay).map_err(status); }
         grant.check().map_err(status)?;
         if grant.is_bounded() || relay.is_some() { return Err(Status::unavailable("Flight answer transport has no delivery fence")); }
@@ -236,7 +224,7 @@ impl Call {
     ) -> Result<(tonic::metadata::MetadataMap, Option<DeliveryDeadline>), Status> {
         let mut headers = self.response(())?.metadata().clone();
         let cutoff = if self.routed_delivery {
-            self.classic_deadline(routed_answer_deadline(grant.transport_deadline(), streaming))
+            routed_answer_deadline(grant.transport_deadline(), streaming)
         } else { None };
         if let Some(cutoff) = cutoff {
             let wire = cutoff.wire_nanos().ok_or_else(|| Status::unavailable("Flight answer deadline cannot be routed"))?;
@@ -264,13 +252,6 @@ impl Call {
             headers.insert(crate::GATEWAY_ANSWER_DEADLINE_HEADER, wire.to_string().parse().map_err(arrow)?);
         }
         Ok(())
-    }
-
-    fn classic_deadline(&self, cutoff: Option<DeliveryDeadline>) -> Option<DeliveryDeadline> {
-        match self.classic_retained {
-            Some(retained) => Some(cutoff.map_or(retained.deadline, |cutoff| cutoff.earlier(retained.deadline))),
-            None => cutoff,
-        }
     }
 
     pub fn response<T>(&self, value: T) -> Result<Response<T>, Status> {
@@ -321,7 +302,7 @@ impl Service {
     pub fn new(node: Node, auth: Arc<Authenticator>, config: FlightConfig, clock: Arc<dyn Clock>, cancellation: CancellationToken, status: watch::Sender<ServerStatus>, binding: Binding) -> rtdb_types::Result<Self> {
         let memory = Arc::clone(node.memory());
         let exact_reads = Registry::new(clock.clone(), memory.clone());
-        Ok(Self(Arc::new(Inner { sessions: Registry::new(clock.clone(), memory.clone()), transactions: Registry::new(clock.clone(), memory.clone()), prepared: Registry::new(clock.clone(), memory.clone()), owned_reads: Registry::new(clock.clone(), memory.clone()), owned_world_reads: Registry::new(clock, memory), owned_read_slots: Arc::new(Semaphore::new(64)), exact_reads, v1: Default::default(), auth: Authentication::new(auth), permits: Arc::new(Semaphore::new(config.maximum_concurrent_calls)), node, config, binding, cancellation, status })))
+        Ok(Self(Arc::new(Inner { sessions: Registry::new(clock.clone(), memory.clone()), transactions: Registry::new(clock.clone(), memory.clone()), prepared: Registry::new(clock, memory), exact_read_slots: Arc::new(Semaphore::new(64)), exact_reads, v1: Default::default(), auth: Authentication::new(auth), permits: Arc::new(Semaphore::new(config.maximum_concurrent_calls)), node, config, binding, cancellation, status })))
     }
     pub(crate) fn standalone_custody_owner(&self) -> Option<&'static str> {
         matches!(&self.0.binding, Binding::Standalone).then_some("xtdb")
@@ -347,8 +328,6 @@ impl Service {
     }
     fn fence_session(&self, session: &Session) {
         session.close();
-        self.0.owned_reads.close_where(|read| read.session == session.id);
-        self.0.owned_world_reads.close_where(|read| read.session == session.id);
         self.0.exact_reads.close_where(|read| read.session == session.id);
     }
     fn retire_session(&self, session: &Session) {
@@ -356,14 +335,14 @@ impl Service {
         self.0.sessions.retire(&session.id);
     }
     pub fn sweep(&self) {
-        self.0.sessions.sweep(); self.0.transactions.sweep(); self.0.prepared.sweep(); self.0.owned_reads.sweep(); self.0.owned_world_reads.sweep();
+        self.0.sessions.sweep(); self.0.transactions.sweep(); self.0.prepared.sweep();
         self.0.exact_reads.sweep();
         self.publish();
     }
     pub fn close(&self) {
         self.0.cancellation.cancel();
         self.0.exact_reads.close();
-        self.0.owned_world_reads.close(); self.0.owned_reads.close(); self.0.prepared.close(); self.0.transactions.close(); self.0.sessions.close();
+        self.0.prepared.close(); self.0.transactions.close(); self.0.sessions.close();
         self.publish();
     }
     pub fn publish(&self) {
@@ -385,10 +364,6 @@ impl Service {
     }
     async fn call_with_kind<T>(&self, request: &Request<T>, body_bytes: usize, kind: CallKind) -> Result<Call, Status> {
         if self.0.cancellation.is_cancelled() { return Err(cancelled()); }
-        let retained_proof = request.metadata().contains_key(CLASSIC_RETAINED_PROOF);
-        if retained_proof && !matches!(kind, CallKind::OwnedAction | CallKind::OpenFresh) {
-            return Err(classic_retained_refusal());
-        }
         let store_read = matches!(kind, CallKind::StoreRead);
         if self.follower_only() && (!(kind.serves_assigned_follower() || store_read)
             || request.metadata().contains_key(FORWARDED_PEER_HEADER)
@@ -480,9 +455,8 @@ impl Service {
         if store_access_probe.is_some() && (bearer.or(cookie).is_some() || self.follower_only() || store_handshake) {
             return Err(Status::invalid_argument("A Store access probe requires new credentials on a placed writer route"));
         }
-        if retained_proof && bearer.or(cookie).is_none() { return Err(classic_retained_refusal()); }
         if let (Some(cookie), Some(bearer)) = (cookie, bearer) { if !auth::equal(cookie.as_bytes(), bearer.as_bytes()) { return Err(auth::unauthenticated("the session cookie and bearer token name different sessions")); } }
-        let (session, minted, lease, mint_exclusion, store_close) = if let Some(id) = bearer.or(cookie) {
+        let (session, minted, lease, store_close) = if let Some(id) = bearer.or(cookie) {
             if forwarded_peer.is_some() {
                 return Err(auth::unauthenticated("Forwarded peer proof is for a new session"));
             }
@@ -510,8 +484,8 @@ impl Service {
             if timed_store.is_some() {
                 return Err(Status::failed_precondition("A timed Store handshake opens a new Flight session"));
             }
-            if session.fresh_replica && !store_read && !matches!(kind, CallKind::Action | CallKind::SessionClose | CallKind::OwnedAction | CallKind::OpenFresh | CallKind::V1Capabilities | CallKind::V1Action | CallKind::V1Appointment | CallKind::TxStatus) {
-                return Err(Status::permission_denied("The fresh Flight session carries owned read actions"));
+            if session.fresh_replica && !store_read && !matches!(kind, CallKind::Action | CallKind::SessionClose | CallKind::V1Capabilities | CallKind::V1Action | CallKind::V1Appointment | CallKind::TxStatus) {
+                return Err(Status::permission_denied("The fresh Flight session only admits its read route"));
             }
             if let Some(raw) = credentials.raw() {
                 if session.caller.mac.is_none_or(|mac| !auth::equal(&mac, &self.0.auth.mac(raw))) { return Err(auth::unauthenticated("these credentials aren't the ones the session was authenticated with")); }
@@ -528,7 +502,7 @@ impl Service {
                 admit_workload(&session.caller.principal, session.fresh_replica)?;
             }
             if store_action { StoreRelease::require(session.store_release)?; }
-            (session, false, lease, None, store_close)
+            (session, false, lease, store_close)
         } else {
             let catalog = self.0.node.catalog();
             let placed_name = || requested_database.filter(|name| !name.is_empty())
@@ -589,10 +563,7 @@ impl Service {
                 Some(incarnation) => Some(self.admit_timed_store_handshake(&caller, placed_name()?, incarnation).await?),
                 None => placement,
             };
-            let excluded = if fresh_replica || matches!(kind, CallKind::OwnedAction | CallKind::OpenFresh) {
-                self.classic_flight_excluded(placement.as_deref()).await?
-            } else { false };
-            if excluded && (fresh_replica || matches!(kind, CallKind::OpenFresh)) {
+            if fresh_replica && self.classic_flight_excluded(placement.as_deref()).await? {
                 return Err(classic_flight_refusal());
             }
             let store_release = if store_handshake {
@@ -618,7 +589,7 @@ impl Service {
             sessions.insert(session.id.clone(), Arc::clone(&session), self.0.config.session_idle_timeout,
                 self.0.config.session_unclaimed_timeout, true, session.id.len()).map_err(status)?;
             let lease = AcquiredSession { service: self.clone(), session: Arc::clone(&session) };
-            (session, true, lease, Some(excluded), false)
+            (session, true, lease, false)
         };
         if session.caller.principal.label_scope().is_some() && !kind.allows_label_scope() {
             return Err(Status::permission_denied("The credential requires the scoped RTDB v1 route"));
@@ -635,15 +606,7 @@ impl Service {
         if let Some(scope) = session.caller.principal.label_scope() {
             scope.admit_database_name(&database).map_err(status)?;
         }
-        let classic_flight_excluded = match mint_exclusion {
-            Some(excluded) => excluded,
-            None if !retained_proof && matches!(kind, CallKind::OwnedAction | CallKind::OpenFresh) =>
-                self.classic_flight_excluded(attachment.as_deref()).await?,
-            None => false,
-        };
-        if classic_flight_excluded && matches!(kind, CallKind::OpenFresh) && !retained_proof { return Err(classic_flight_refusal()); }
-        let active_call = attachment.as_deref().filter(|_| !retained_proof)
-            .and_then(|attachment| self.0.node.hold_active_call(attachment)).map(Arc::from);
+        let active_call = attachment.as_deref().and_then(|attachment| self.0.node.hold_active_call(attachment)).map(Arc::from);
         let store_read = store_read.then(|| session.enter_store_read()).transpose()?;
         let delivery_route = request.metadata().get(crate::GATEWAY_ANSWER_DEADLINE_HEADER);
         let isolated_watch = delivery_route.is_some_and(|header| header == crate::ISOLATED_WATCH_FORWARD);
@@ -654,8 +617,7 @@ impl Service {
             egress: transport.map(|transport| transport.egress.clone()),
             routed_delivery: isolated_watch || delivery_route.is_some_and(|header| header == "forward"),
             #[cfg(feature = "multi")]
-            isolated_watch,
-            classic_flight_excluded, classic_retained: None };
+            isolated_watch };
         if !store_close && self.0.node.catalog().is_managed()
             && let Ok(attached) = self.0.node.catalog().database(&call.database)
         {
@@ -700,24 +662,9 @@ pub(crate) async fn action_result_stream(
     plaintext: Arc<rtdb_storage::sealing::PlaintextView>,
 ) -> Result<Response<Output<flight::Result>>, Status> {
     if !values.iter().any(Result::is_ok) { return result_stream(call, values); }
-    handoff_action_results(call, values, plaintext, false).await
-}
-
-pub(crate) async fn handoff_action_results<T, I>(
-    call: Call, values: I, plaintext: Arc<rtdb_storage::sealing::PlaintextView>, expose_cutoff: bool,
-) -> Result<Response<Output<T>>, Status>
-where
-    T: Send + 'static,
-    I: IntoIterator<Item = Result<T, Status>>,
-    I::IntoIter: Send + 'static,
-{
     let first = call.cancellation.run_until_cancelled(plaintext.grant()).await.ok_or_else(cancelled)?.map_err(status)?;
-    let (mut headers, cutoff) = call.delivery_headers(&first, false)?;
-    if expose_cutoff && let Some(deadline) = first.transport_deadline() {
-        let until = deadline.wire_nanos().ok_or_else(|| Status::unavailable("Owned reply cutoff cannot be routed"))?;
-        headers.insert("x-rtdb-owned-reply-until", until.to_string().parse().map_err(arrow)?);
-    }
-    let stream: Output<T> = Box::pin(futures::stream::unfold(
+    let (headers, cutoff) = call.delivery_headers(&first, false)?;
+    let stream: Output<flight::Result> = Box::pin(futures::stream::unfold(
         (call, values.into_iter(), plaintext, Some(first), false),
         move |(call, mut values, plaintext, mut first, stopped)| async move {
             if stopped { return None; }
@@ -810,13 +757,12 @@ impl FlightService for Service {
     async fn list_flights(&self, request: Request<flight::Criteria>) -> Result<Response<Self::ListFlightsStream>, Status> { let call = self.call(&request, request.get_ref().encoded_len()).await?; Err(call.error(unsupported())) }
     async fn poll_flight_info(&self, request: Request<flight::FlightDescriptor>) -> Result<Response<flight::PollInfo>, Status> { let call = self.call(&request, request.get_ref().encoded_len()).await?; Err(call.error(unsupported())) }
     async fn do_exchange(&self, request: Request<Streaming<flight::FlightData>>) -> Result<Response<Self::DoExchangeStream>, Status> {
-        use crate::owned_actions::{DECIDE_HOSTED_STREAM_V1, HOSTED_UPLOAD_HEADER};
         use crate::v1::store::{STORE_EXCHANGE_HEADER, TIMED_APPEND_VERSION};
         if request.metadata().contains_key(STORE_EXCHANGE_HEADER) {
             let versions = request.metadata().get_all(STORE_EXCHANGE_HEADER);
             let mut versions = versions.iter();
             if !versions.next().is_some_and(|version| version == TIMED_APPEND_VERSION)
-                || versions.next().is_some() || request.metadata().contains_key(HOSTED_UPLOAD_HEADER)
+                || versions.next().is_some()
                 || request.metadata().contains_key(FORWARDED_PEER_HEADER)
                 || request.metadata().contains_key(crate::GATEWAY_ANSWER_DEADLINE_HEADER)
             {
@@ -832,39 +778,11 @@ impl FlightService for Service {
             return Err(unsupported());
         }
         let call = self.call(&request, 0).await?;
-        let headers = request.metadata().get_all(HOSTED_UPLOAD_HEADER);
-        let mut versions = headers.iter();
-        if !versions.next().is_some_and(|version| version == DECIDE_HOSTED_STREAM_V1)
-            || versions.next().is_some() || !self.supports_hosted_upload(&call)
-        {
-            return Err(call.error(unsupported()));
-        }
-        self.hosted_upload(call, request.into_inner()).await
+        Err(call.error(unsupported()))
     }
     async fn list_actions(&self, request: Request<flight::Empty>) -> Result<Response<Self::ListActionsStream>, Status> {
         let call = self.call(&request, 0).await?;
         let actions = ["BeginSavepoint", "BeginTransaction", "CreatePreparedStatement", "ClosePreparedStatement", "CreatePreparedSubstraitPlan", "CancelQuery", "EndSavepoint", "EndTransaction"];
-        let hosted_upload = self.supports_hosted_upload(&call)
-            .then_some(crate::owned_actions::DECIDE_HOSTED_STREAM_V1);
-        let hosted_worlds = self.0.config.owned_world_host.is_some() && self.supports_hosted_upload(&call);
-        let retired_family = self.supports_retired_original_family(&call)
-            .then_some([
-                crate::owned_family::RETIRED_ORIGINAL_FAMILY_V1,
-                crate::owned_family::RETIRED_ORIGINAL_WORLD_RANK_V1,
-            ]);
-        let hosted_world_actions = [
-            crate::owned_actions::DECIDE_HELD_WORLDS_V3,
-            crate::owned_family::RESOLVE_FAMILY_MEMBER_V1,
-            crate::owned_family::FAMILY_RESPONSE_RELEASE_V2,
-            crate::owned_actions::HELD_WORLD_SHARED_COLUMN_CENSUS_V2,
-            crate::owned_actions::HELD_WORLD_POINT_AT_V2,
-        ];
-        let hosted_carrier_actions = [
-            crate::owned_actions::HELD_PROTECTED_COVERAGE_V2,
-            crate::owned_actions::HELD_PROTECTED_CARRIERS_V2,
-            crate::owned_actions::HELD_SEALED_SEARCH_UNIT_ROWS_V2,
-        ];
-        let root_rank = self.0.config.owned_native_actions;
         #[cfg(feature = "multi")]
         let actions = actions.into_iter().chain(crate::admin::ACTIONS.into_iter().filter(|name| self.supports_admin_action(&call, name)))
             .collect::<Vec<_>>();
@@ -880,12 +798,6 @@ impl FlightService for Service {
             .chain(crate::v1::STORE_ACTIONS.iter().copied().filter(|name| store_enabled
                 && (*name != crate::v1::store::PURGE_FLOOR || purge_enabled)
                 && (*name != crate::v1::store::HOLD_VERSION || hold_enabled)))
-            .chain(hosted_world_actions.into_iter().filter(|_| hosted_worlds))
-            .chain(hosted_carrier_actions.into_iter().filter(|_| hosted_upload.is_some()))
-            .chain(crate::owned_actions::ROOT_RANK_ACTIONS.into_iter().filter(|_| root_rank))
-            .chain(crate::owned_actions::WORLD_RANK_ACTIONS.into_iter().filter(|_| hosted_worlds))
-            .chain(hosted_upload)
-            .chain(retired_family.into_iter().flatten())
             .map(|name| Ok(flight::ActionType { r#type: name.into(), description: name.into() })).collect())
     }
     async fn get_flight_info(&self, request: Request<flight::FlightDescriptor>) -> Result<Response<flight::FlightInfo>, Status> {
@@ -973,7 +885,7 @@ impl FlightService for Service {
         }
         let kind = CallKind::action(name);
         let admitted = rtdb_types::boxed(|| self.call_with_kind(&request, request.get_ref().encoded_len(), kind)).await;
-        let mut call = match admitted {
+        let call = match admitted {
             Ok(call) => call,
             Err(error) => {
                 if let Some(proof) = drain_proof
@@ -984,39 +896,12 @@ impl FlightService for Service {
                 return Err(error);
             }
         };
-        let proof_headers = request.metadata().get_all(CLASSIC_RETAINED_PROOF);
-        let mut proofs = proof_headers.iter();
-        if let Some(proof) = proofs.next() {
-            let proof = proof.to_str().ok().filter(|proof| proof.len() <= MAX_CLASSIC_RETAINED_PROOF)
-                .ok_or_else(classic_retained_refusal)?;
-            if proofs.next().is_some() || call.session.fresh_replica
-                || !call.session.caller.verified_credential || call.egress.is_none()
-                || !crate::actions::classic_retained_action(name)
-            {
-                return Err(classic_retained_refusal());
-            }
-            let principal = call.session.caller.principal.user_id().ok_or_else(classic_retained_refusal)?;
-            let (_, attachment) = call.session.resolve_database(Some(&call.database), &self.0.node)?;
-            let attachment = attachment.ok_or_else(classic_retained_refusal)?;
-            let authority = self.0.config.classic_flight_exclusion.as_ref().ok_or_else(classic_retained_refusal)?;
-            let admission = authority.verify_retained(&attachment, crate::ClassicRetainedRead {
-                principal, action: name, body_sha256: Sha256::digest(&request.get_ref().body).into(), proof,
-            }).await.map_err(status)?;
-            call.classic_retained = Some(admission);
-            call._active_call = self.0.node.hold_active_call(&attachment).map(Arc::from);
-        }
-        let ipc_stream = request.metadata().get(crate::actions::OWNED_IPC_HEADER)
-            .is_some_and(|encoding| encoding == "stream-v1");
-        rtdb_types::boxed(|| self.action(call, request.into_inner(), ipc_stream)).await
+        rtdb_types::boxed(|| self.action(call, request.into_inner())).await
     }
 }
 
-pub(crate) fn classic_flight_refusal() -> Status {
+fn classic_flight_refusal() -> Status {
     Status::failed_precondition("The Classic Original excludes unclassified FreshFlight")
-}
-
-fn classic_retained_refusal() -> Status {
-    Status::permission_denied("The request lacks its exact Classic retained read authority")
 }
 
 fn follower_refusal() -> Status {

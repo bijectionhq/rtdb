@@ -17,5 +17,4 @@ const CORRESPONDENCE: &[&str] = &[
     include_str!("../../../rust/crates/node/src/node/owned_changes.rs"),
     include_str!("../../../rust/crates/node/src/node/hosted_observation.rs"),
     include_str!("../../../rust/crates/tx/src/resolver.rs"),
-    include_str!("../../../rust/crates/multi/src/archive/writable_world/held.rs"),
 ];

@@ -22,7 +22,7 @@ const HELP: &str = "RTDB multi\n\n\
 Usage: rtdb-multi --build-info\n\
        rtdb-multi initialize-directory --state PATH\n\
        rtdb-multi initialize-standalone --state PATH --name NAME --id UUID\n\
-       rtdb-multi standalone --state PATH --name NAME --id UUID --certificate FILE --private-key FILE --password-file FILE --ready-file FILE [--owned-flight [--flight-control-relations LIST [--custody-provider-config FILE]]] [--parent-stdin]\n\
+       rtdb-multi standalone --state PATH --name NAME --id UUID --certificate FILE --private-key FILE --password-file FILE --ready-file FILE [--store-flight [--custody-provider-config FILE]] [--parent-stdin]\n\
        rtdb-multi directory --state PATH --listen ADDR\n\
        rtdb-multi stage-sql-erasure --name NAME --at HOLDER --operation FILE --cell-secret FILE\n\
        rtdb-multi custody-domain --domain UUID --action FILE --replay-broker HOST:PORT --replay-broker-name DNS --replay-broker-ca FILE --replay-broker-token-file FILE [--replay-broker-custody-token-file FILE]
@@ -42,11 +42,11 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi ordered-archive-identity --archive-root PATH --archive-prefix PREFIX\n\
        rtdb-multi prepare-ordered-deployment --route FILE --name NAME --org ORG --keys PATH [--directory DIR]\n\
        rtdb-multi logkeeper --directory DIR --listen ADDR --data PATH [--advertise-host HOST] [--zone ZONE] [--cache-bytes BYTES] [--no-fsync]\n\
-       rtdb-multi node --directory DIR --storage-root PATH [--keys PATH] --cache PATH [--archive-root PATH] [--config FILE] [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--engine-version VERSION] [--ecs-cluster ARN] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--activations-per-second N] [--s3-write-role ARN] [--sts-endpoint URL] [--s3-compat-write-policy] [--replay-broker HOST:PORT --replay-broker-name DNS --replay-broker-ca FILE --replay-broker-token-file FILE] [--max-tail-rows N] [--isolation | --compaction-worker] [--no-local-compaction] [--memory-limit BYTES] [--cell-secret FILE] [--classic-retained-flight-key FILE]\n\
+       rtdb-multi node --directory DIR --storage-root PATH [--keys PATH] --cache PATH [--config FILE] [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--engine-version VERSION] [--ecs-cluster ARN] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--activations-per-second N] [--s3-write-role ARN] [--sts-endpoint URL] [--s3-compat-write-policy] [--replay-broker HOST:PORT --replay-broker-name DNS --replay-broker-ca FILE --replay-broker-token-file FILE] [--max-tail-rows N] [--isolation | --compaction-worker] [--no-local-compaction] [--memory-limit BYTES] [--cell-secret FILE]\n\
        rtdb-multi init-storage --storage-root PATH --keys PATH\n\
        rtdb-multi enroll-terminal-storage --storage-root URL --qualification FILE\n\
        rtdb-multi maintain-application --deployment NAME --node-control ADDR [--cell-secret FILE]\n\
-       rtdb-multi gateway --directory DIR --listen ADDR [--flight-listen ADDR] [--config FILE] [--cell NAME --cell-map ADDR] [--cell-secret FILE] [--classic-retained-flight-key FILE] [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
+       rtdb-multi gateway --directory DIR --listen ADDR [--flight-listen ADDR] [--config FILE] [--cell NAME --cell-map ADDR] [--cell-secret FILE] [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
                           [--install-listen ADDR --install-token-file FILE --install-org ORG --install-replicas N --storage-root STORAGE]\n\
                           [--disposal-token-file FILE]\n\
        rtdb-multi cell-map --listen ADDR [--dynamodb-prefix PREFIX]\n\
@@ -399,6 +399,10 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             process::initialize_standalone_with_sync(std::path::Path::new(arguments.required("state")?), arguments.required("name")?, installation_id(&arguments)?, apple_sync).await
         }
         "standalone" => {
+            const FLAGS: &[&str] = &["state", "name", "id", "certificate", "private-key", "password-file", "ready-file", "store-flight", "custody-provider-config", "parent-stdin"];
+            if let Some(flag) = arguments.flags.keys().find(|flag| !FLAGS.contains(&flag.as_str())) {
+                return Err(usage(format!("Unexpected standalone option --{flag}")));
+            }
             watch_parent(&arguments, &cancellation);
             process::serve_standalone_with_sync(process::StandaloneSettings {
                 root: arguments.required("state")?.into(),
@@ -408,11 +412,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 private_key: arguments.required("private-key")?.into(),
                 password_file: arguments.required("password-file")?.into(),
                 ready_file: arguments.required("ready-file")?.into(),
-                owned_flight: arguments.present("owned-flight"),
-                flight_control_relations: arguments.present("flight-control-relations")
-                    .then(|| arguments.required("flight-control-relations")
-                        .map(|list| list.split(',').map(str::to_owned).collect()))
-                    .transpose()?,
+                store_flight: arguments.present("store-flight"),
                 custody_provider_config: arguments.present("custody-provider-config")
                     .then(|| arguments.required("custody-provider-config").map(PathBuf::from)).transpose()?,
             }, apple_sync, cancellation).await
@@ -559,7 +559,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let directory = directory(arguments.required("directory")?).await?;
             let mut agent = AgentOptions::new(CellStorage::parse(arguments.required("storage-root")?)?);
             agent.replay_broker = replay_broker_client(&arguments, "")?;
-            agent.world_archive = arguments.optional("archive-root").map(CellStorage::parse).transpose()?;
             if arguments.present("s3-write-role") {
                 let sts_endpoint = if arguments.present("sts-endpoint") { Some(arguments.required("sts-endpoint")?.to_owned()) } else { None };
                 agent.s3_write_role = Some(rtdb_multi::agent::S3WriteRole { arn: arguments.required("s3-write-role")?.to_owned(),
@@ -586,7 +585,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 agent, lease: LeaseOptions::default(), claim_wait: Duration::from_millis(2),
                 pool: if arguments.present("isolation") { rtdb_directory::MemberPool::Isolation } else if arguments.present("compaction-worker") { rtdb_directory::MemberPool::Compaction } else { rtdb_directory::MemberPool::General },
                 local_compaction: !arguments.present("no-local-compaction"), capabilities: cell_secret(&arguments)?,
-                classic_retained_flight_key: arguments.optional("classic-retained-flight-key").map(PathBuf::from),
                 keys: key_service(keys).await?, cache_dir: PathBuf::from(arguments.required("cache")?),
             }).await?;
             tracing::info!("node {} serving pgwire on {}, control on {}", node.lease.id(), node.pgwire_address, node.control_address);
@@ -637,7 +635,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             }).transpose()?;
             let mut options = gateway::GatewayOptions {
                 capabilities: cell_secret(&arguments)?, tls: tls.clone(),
-                classic_retained_flight_key: arguments.optional("classic-retained-flight-key").map(PathBuf::from),
                 ..Default::default()
             };
             options.maximum_connections = arguments.number("max-connections", options.maximum_connections)?;

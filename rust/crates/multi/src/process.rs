@@ -1,6 +1,5 @@
 //! Assembling the cell's processes: a node (server, agent, lease, control listener) and a logkeeper (server and lease).
 
-mod owned_worlds;
 pub(crate) mod standalone;
 
 pub use standalone::{
@@ -15,7 +14,6 @@ use std::time::Duration;
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_directory::{Directory, MemberId, MemberRole};
-use rtdb_node::NodeOptions;
 use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle, config::NodeConfiguration};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::net::TcpListener;
@@ -54,7 +52,6 @@ pub struct NodeSettings {
     pub local_compaction: bool,
     /// The cell's secret, so the node accepts the capabilities its gateways mint in place of a password.
     pub capabilities: Option<Arc<crate::capability::CellSecret>>,
-    pub classic_retained_flight_key: Option<PathBuf>,
 }
 
 /// A running node. Dropping it does not stop it; call `shutdown` or `kill`.
@@ -98,9 +95,6 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
         (None, None) => crate::journal::hosted::Routes::default(),
     });
     ordered.reserve_deployments(directory.as_ref()).await?;
-    if let Some(archive) = &settings.agent.world_archive {
-        crate::archive::require_independent_world_archive(&settings.agent.storage, archive)?;
-    }
     let engine_version = settings.engine_version.take().unwrap_or_else(|| ENGINE_VERSION.into());
     crate::admin::validate_engine_version(&engine_version)?;
     if application.is_some() && settings.agent.s3_write_role.is_some() {
@@ -154,28 +148,6 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
         tasks: storage_regions.clone(),
         stop: release_cancellation.child_token(),
     });
-    let owned_archive = crate::archive::WorldArchive {
-        directory: Arc::clone(&directory),
-        storage: settings.agent.world_archive.clone().unwrap_or_else(|| settings.agent.storage.clone()),
-        keys: Arc::clone(&settings.keys),
-        hosted_task: settings.hosted_task.clone(),
-        options: NodeOptions { owned_relations: true, ..options.clone() },
-    };
-    let flight_owned_worlds = settings.configuration.flight_sql.as_ref()
-        .filter(|flight| application.is_none() && flight.port >= 0 && flight.owned_native_actions)
-        .map(|_| {
-            Arc::new(owned_worlds::PlacedWorldHost {
-                directory: Arc::clone(&directory),
-                agent: Arc::clone(&fence),
-                capture_source: settings.agent.world_archive.as_ref().map(|_| settings.agent.storage.clone()),
-                archive: owned_archive.storage.clone(),
-                keys: Arc::clone(&settings.keys),
-                hosted_task: settings.hosted_task.clone(),
-                options: owned_archive.options.clone(),
-                cell_secret: settings.capabilities.clone(),
-                family_vault_namespace: storage_namespaces.keys,
-            }) as Arc<dyn rtdb_flight_sql::OwnedWorldHost>
-        });
     let storage = Arc::new(crate::store::CellStoreFactory {
         directory: Arc::clone(&directory),
         keys: Arc::clone(&settings.keys),
@@ -211,13 +183,9 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
         claim_wait: settings.claim_wait,
         capabilities: settings.capabilities.clone().map(|secret| secret as Arc<dyn rtdb_pgwire::CapabilityVerifier>),
         flight_peer: settings.capabilities.clone().map(|secret| secret as Arc<dyn rtdb_flight_sql::FlightPeerVerifier>),
-        classic_flight_exclusion: if application.is_some() { None } else {
-            Some(Arc::new(crate::classic_flight::ReceiverExclusion::new(
-                Arc::clone(&directory), settings.classic_retained_flight_key.as_deref(),
-            )?))
-        },
-        flight_owned_worlds,
-        world_constraints: application.is_none().then(|| Arc::new(owned_archive) as Arc<dyn rtdb_node::WorldConstraintArchive>),
+        classic_flight_exclusion: application.is_none().then(|| {
+            Arc::new(crate::classic_flight::ReceiverExclusion::new(Arc::clone(&directory))) as Arc<dyn rtdb_flight_sql::ClassicFlightExclusion>
+        }),
         read_fence: Some(fence.clone() as Arc<dyn rtdb_node::ReadFence>),
         scan_fragmenter: application.is_none().then(|| fragmenter.clone() as Arc<dyn rtdb_query::ScanFragmenter>),
         compaction_relay: match (application.is_none() && settings.pool == rtdb_directory::MemberPool::Compaction, &settings.capabilities) {

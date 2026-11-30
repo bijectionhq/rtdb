@@ -33,15 +33,12 @@ const API: &str = "rtdb.v1";
 const RECEIVER_CLOCK: &str = "query.receiver-clock";
 const APPLIED_POSITION: &str = "query.applied-position";
 const FOLLOWER_PROGRESS: &str = "query.follower-progress";
-pub const OWNED_HOSTED_FEATURE: &str = "owned.hosted";
 /// The attested contract Bijection speaks (`rtdb.store.v1`).
 pub const STORE_API: &str = "rtdb.store.v1";
 /// The store admits scoped store grants: Bijection's placement fence
 /// (version 6) and managed provisioning (version 7), each confined to the
 /// key prefixes its scope names.
 pub const STORE_SCOPED_GRANTS_FEATURE: &str = "store.scoped-grants";
-pub const RETIRED_ORIGINAL_FAMILY_FEATURE: &str = "owned.retired-original-family";
-pub const RETIRED_ORIGINAL_FAMILY_RECOVERY_FEATURE: &str = "owned.retired-original-family-recovery";
 const MAX_PAGE_ROWS: u32 = 4096;
 const MAX_CHANGE_GROUPS: u32 = 256;
 const MAX_WAIT: Duration = Duration::from_secs(30);
@@ -107,8 +104,7 @@ pub(crate) fn is_action(name: &str) -> bool {
 }
 
 pub(crate) fn requests_funded_offer(name: &str) -> bool {
-    matches!(name, OFFER_DECISION_CLOCK | appointment::PREPARE | appointment::ACTIVATE
-        | crate::owned_actions::OFFER_FUNDED_MUTATION_CLOCK_V1)
+    matches!(name, OFFER_DECISION_CLOCK | appointment::PREPARE | appointment::ACTIVATE)
 }
 
 fn requires_live_funding(request: &proto::TransactRequest) -> bool {
@@ -214,17 +210,6 @@ impl Service {
             CAPABILITIES => Box::pin(async {
                 decode::<proto::CapabilitiesRequest>(action.body)?;
                 let mut features = Vec::new();
-                if !self.follower_only() {
-                    if self.supports_hosted_upload(&call) && self.0.config.owned_world_host.is_some() {
-                        features.push(OWNED_HOSTED_FEATURE.into());
-                    }
-                    if self.supports_retired_original_family(&call) {
-                        features.push(RETIRED_ORIGINAL_FAMILY_FEATURE.into());
-                        if self.supports_hosted_upload(&call) {
-                            features.push(RETIRED_ORIGINAL_FAMILY_RECOVERY_FEATURE.into());
-                        }
-                    }
-                }
                 if self.follower_only() {
                     features.extend(["query", "query.track", "query.page", APPLIED_POSITION, FOLLOWER_PROGRESS].map(str::to_owned));
                     features.push(exact_read::FEATURE.into());

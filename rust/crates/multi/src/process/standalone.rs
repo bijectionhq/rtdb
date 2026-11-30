@@ -1,6 +1,5 @@
 //! One local deployment using the same directory, log and gateway as a cell.
 
-use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read as _, Write as _};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
@@ -10,7 +9,6 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use rtdb_directory::{Directory, Lifecycle, MemberId, MemberPool, MemberRole, MemoryDirectory};
-use rtdb_flight_sql::HostedControlConfig;
 use rtdb_logkeeper::{LocalListener, PreparedJournal, ServerOptions};
 use rtdb_server::config::{FlightSettings, NodeConfiguration, parse_custody_provider_config};
 use rtdb_types::{Anomaly, Result};
@@ -33,7 +31,7 @@ use crate::gateway::{self, GatewayOptions};
 use crate::keys::{KeyService, LocalKeyService};
 use crate::lease::{LeaseOptions, MemberLease, Registration};
 
-pub const STANDALONE_PROTOCOL: u32 = 2;
+pub const STANDALONE_PROTOCOL: u32 = 3;
 const AUTHORITY_FORMAT: u32 = 2;
 const AUTHORITY: &str = "authority.json";
 const DIRECTORY: &str = "directory";
@@ -110,8 +108,7 @@ pub struct StandaloneSettings {
     pub private_key: PathBuf,
     pub password_file: PathBuf,
     pub ready_file: PathBuf,
-    pub owned_flight: bool,
-    pub flight_control_relations: Option<BTreeSet<String>>,
+    pub store_flight: bool,
     pub custody_provider_config: Option<PathBuf>,
 }
 
@@ -123,7 +120,7 @@ struct Ready<'a> {
     host: std::net::IpAddr,
     port: u16,
     #[serde(skip_serializing_if = "Option::is_none")]
-    owned_flight_port: Option<u16>,
+    store_flight_port: Option<u16>,
 }
 
 pub async fn serve_standalone(
@@ -179,8 +176,8 @@ pub async fn serve_standalone_with_sync(
         "server:\n  host: 127.0.0.1\n  port: 0\nauthn: !SingleRootUser\n  password: \"{password}\"\n"
     ))?;
     configuration.apple_sync = apple_sync;
-    if let Some(flight) = owned_flight_settings(
-        settings.owned_flight, settings.flight_control_relations,
+    if let Some(flight) = store_flight_settings(
+        settings.store_flight,
         settings.custody_provider_config.as_deref(), &settings.name,
     )? {
         configuration.flight_sql = Some(flight);
@@ -188,12 +185,12 @@ pub async fn serve_standalone_with_sync(
     let tls = gateway_tls(&settings.certificate, &settings.private_key)?;
     let gateway = TcpListener::bind(LOOPBACK).await.map_err(io)?;
     let address = gateway.local_addr().map_err(io)?;
-    let flight = if settings.owned_flight {
+    let flight = if settings.store_flight {
         Some(TcpListener::bind(LOOPBACK).await.map_err(io)?)
     } else {
         None
     };
-    let owned_flight_port = flight.as_ref().map(|listener| {
+    let store_flight_port = flight.as_ref().map(|listener| {
         listener.local_addr().map(|address| address.port()).map_err(io)
     }).transpose()?;
     let capabilities = Arc::new(CellSecret::generate()?);
@@ -258,7 +255,6 @@ pub async fn serve_standalone_with_sync(
                 cache_dir: settings.root.join(CACHE),
                 local_compaction: true,
                 capabilities: Some(Arc::clone(&capabilities)),
-                classic_retained_flight_key: None,
             },
         )
         .await?;
@@ -274,7 +270,7 @@ pub async fn serve_standalone_with_sync(
             if cancellation.is_cancelled() { return Ok(()); }
             write_private(&settings.ready_file, &Ready {
                 format: STANDALONE_PROTOCOL, database: &settings.name, installation: settings.id,
-                host: address.ip(), port: address.port(), owned_flight_port,
+                host: address.ip(), port: address.port(), store_flight_port,
             }, false)?;
             let options = GatewayOptions { tls: Some(tls), capabilities: Some(capabilities), ..Default::default() };
             let journal_lost = lease.lost();
@@ -325,37 +321,28 @@ pub async fn serve_standalone_with_sync(
     result.and(lease.retire().await)
 }
 
-fn owned_flight_settings(
+fn store_flight_settings(
     enabled: bool,
-    relations: Option<BTreeSet<String>>,
     provider_config: Option<&Path>,
     database: &str,
 ) -> Result<Option<FlightSettings>> {
-    if provider_config.is_some() && (!enabled || relations.is_none()) {
-        return Err(invalid("A custody provider requires the installed Flight control owner"));
-    }
     if !enabled {
-        if relations.is_some() {
-            return Err(invalid("Flight control relations require --owned-flight"));
+        if provider_config.is_some() {
+            return Err(invalid("A custody provider requires --store-flight"));
         }
         return Ok(None);
     }
     let custody_providers = if let Some(path) = provider_config {
         let providers = parse_custody_provider_config(&read_bounded(path, 64 * 1024)?)?;
-        if providers.len() != 1 || providers[0].database != database {
-            return Err(invalid("A standalone custody provider must identify the original database"));
+        if providers.len() != 1 || providers[0].database != database || providers[0].owner.as_deref() != Some("xtdb") {
+            return Err(invalid("A Classic standalone custody provider must identify the original database and the xtdb owner"));
         }
         providers
     } else {
         Vec::new()
     };
     Ok(Some(FlightSettings {
-        owned_native_actions: true,
         store_only: true,
-        hosted_controls: relations.map(|relations| HostedControlConfig {
-            owner: "xtdb".to_owned(),
-            relations,
-        }),
         custody_providers,
         ..FlightSettings::default()
     }))
@@ -482,18 +469,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn standalone_owned_flight_requires_opt_in_and_scopes_control_relations() {
-        let relations = BTreeSet::from(["bj_installation".to_owned()]);
-        assert!(owned_flight_settings(false, None, None, "xtdb").unwrap().is_none());
-        assert!(owned_flight_settings(false, Some(relations.clone()), None, "xtdb").is_err());
-        assert!(owned_flight_settings(true, None, Some(Path::new("unused")), "xtdb").is_err());
-        let ordinary = owned_flight_settings(true, None, None, "xtdb").unwrap().unwrap();
-        assert!(ordinary.owned_native_actions);
-        assert!(ordinary.hosted_controls.is_none());
-        let owned = owned_flight_settings(true, Some(relations.clone()), None, "xtdb").unwrap().unwrap();
-        let controls = owned.hosted_controls.unwrap();
-        assert_eq!(controls.owner, "xtdb");
-        assert_eq!(controls.relations, relations);
+    fn standalone_store_flight_requires_opt_in() {
+        assert!(store_flight_settings(false, None, "xtdb").unwrap().is_none());
+        assert!(store_flight_settings(false, Some(Path::new("unused")), "xtdb").is_err());
+        let flight = store_flight_settings(true, None, "xtdb").unwrap().unwrap();
+        assert!(flight.store_only);
+        assert!(flight.custody_providers.is_empty());
     }
 
     #[tokio::test]

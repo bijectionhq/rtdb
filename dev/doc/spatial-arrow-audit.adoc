@@ -149,9 +149,6 @@ Ordered clock holds and hosted Flight commits confirm the durable source and the
 RTDB checks the original writer's quorum before acknowledging the sampled position in Arrow.
 The hosted image label `io.rtdb.held-root-catalog=true` and the standalone build-info field `held_root_catalog` attest both Flight actions.
 
-== Bijection and RTDB Flight integration tests
+== Historical integration coverage
 
-`rust/conformance/run_hosted_spatial_pair.py` starts isolated standalone and placed RTDB databases and uses a loopback TLS relay for the Bijection client.
-Give it the `rtdb-flight-sql` `flight` integration test executable and the Bijection `native_store_runtime` library test executable, in that order.
-The standalone test checks held pagination, empty and projected results, nearest distance ties, and visibility across concurrent replacement and delete.
-The placed test checks durable postings over pre-existing data, a concurrent replacement, refusal before readiness, and one commit for the program and hook write.
+The original held-read fixtures exercised the retired owned Flight surface.

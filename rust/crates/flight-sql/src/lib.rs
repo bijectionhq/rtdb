@@ -18,19 +18,10 @@ mod follower;
 #[cfg(feature = "multi")]
 pub use follower::NativeFollowerAssignment;
 
-pub use config::{FORWARDED_PEER_HEADER, ClassicFlightExclusion, ClassicRetainedAdmission, ClassicRetainedRead, FlightConfig, FlightPeerVerifier, HostedControlConfig, TimedStoreWriter};
-pub use actions::classic_retained_action;
+pub use config::{FORWARDED_PEER_HEADER, ClassicFlightExclusion, FlightConfig, FlightPeerVerifier, TimedStoreWriter};
 pub use server::{FlightEgress, FlightEgressIo, ServerDriver, ServerHandle, ServerStatus};
 pub use service::store_drain::{REQUEST_STORE_DRAIN_HEADER, STORE_DRAIN_PROOF_HEADER};
 pub use store_release::{HEADER as STORE_RELEASE_HEADER, LINKED_RELEASE as LINKED_STORE_RELEASE};
-
-mod owned_actions;
-mod owned_landing_wire;
-
-mod owned_world;
-mod owned_family;
-pub use owned_family::{FamilyReleaseInputWire, FamilyReleaseRegistrationWire, FamilyReleaseRequest, FamilyDerivedRow, FamilyFenceReply, FamilyOccurrenceWire, FamilyReply, FamilyRequest, FamilyReservationWire, FamilyStage, RetiredFamilyRequest, RetiredFamilyOperation, RetiredWorldRankRequest, WorldRowAuthoring};
-pub use owned_world::{FrozenWorldWinner, OwnedWorldHost, OwnedWorldRead, PreparedReplayParent, PreparedWorldOverlay, RetainedReplayWorld, WorldCall, WorldIdentityPage, WorldIdentityPageOutput, WorldParentVersion, WorldParentVersions, WorldPointResult, WorldPointRow};
 
 /// Private Flight gateway request marker and response cutoff.
 pub const GATEWAY_ANSWER_DEADLINE_HEADER: &str = "x-rtdb-answer-deadline";
@@ -48,7 +39,7 @@ pub use admin::{DeploymentAdminAction, DeploymentAdminAuthority};
 #[cfg(feature = "multi")]
 pub mod admin_client;
 pub use v1::custody::{CustodyProviderRoute, OriginalFamilyReadbackLayout};
-pub use v1::{OWNED_HOSTED_FEATURE, RETIRED_ORIGINAL_FAMILY_FEATURE, RETIRED_ORIGINAL_FAMILY_RECOVERY_FEATURE, STORE_API, STORE_SCOPED_GRANTS_FEATURE};
+pub use v1::{STORE_API, STORE_SCOPED_GRANTS_FEATURE};
 
 pub mod rtdb {
     pub mod v1 {

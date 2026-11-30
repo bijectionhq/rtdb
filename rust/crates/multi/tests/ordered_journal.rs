@@ -784,7 +784,7 @@ async fn start_disposal_node(
     );
     let pgwire_port = pgwire_address.port();
     let configuration = rtdb_server::config::NodeConfiguration::from_yaml(&format!(
-        "authn: !SingleRootUser\n  password: cell-test\nserver:\n  port: {pgwire_port}\n  numThreads: 4\nflightSql: {{port: 0, ownedNativeActions: true}}\n",
+        "authn: !SingleRootUser\n  password: cell-test\nserver:\n  port: {pgwire_port}\n  numThreads: 4\nflightSql: {{port: 0}}\n",
     )).unwrap();
     let mut agent = AgentOptions::new(storage);
     agent.installed_journal_manifest = Some(manifest);
@@ -804,7 +804,7 @@ async fn start_disposal_node(
         keys,
         cache_dir: root.join("cache"),
         local_compaction: false,
-        capabilities: Some(common::secret()), classic_retained_flight_key: None,
+        capabilities: Some(common::secret()),
     };
     drop(pgwire);
     drop(control);
@@ -828,17 +828,17 @@ fn run_with_worker_stack<F: std::future::Future<Output = ()>>(test: impl FnOnce(
 }
 
 #[test]
-fn installed_owned_reads_hold_their_cut_and_retry_a_discarded_reply() {
+fn installed_assertion_reader_requires_the_exact_floor_and_fence() {
     const WORKFLOW_DEADLINE: Duration = Duration::from_secs(60);
     run_with_worker_stack(|| async {
-        tokio::time::timeout(WORKFLOW_DEADLINE, exercise_installed_owned_reads()).await
-            .expect("installed owned reads and node shutdown should finish within the workflow deadline");
+        tokio::time::timeout(WORKFLOW_DEADLINE, exercise_installed_assertion_reader()).await
+            .expect("installed assertion reads and node shutdown should finish within the workflow deadline");
     });
 }
 
-async fn exercise_installed_owned_reads() {
+async fn exercise_installed_assertion_reader() {
     use arrow_flight::{Action, flight_service_client::FlightServiceClient};
-    use tonic::{Code, transport::Channel};
+    use tonic::transport::Channel;
 
     struct Reader;
     #[async_trait::async_trait]
@@ -851,12 +851,12 @@ async fn exercise_installed_owned_reads() {
     let record = DeploymentRecord::new("shop", "acceptance", Vec::new(), now_ms());
     let deployment = record.id.parse().unwrap();
     let authority = Authority::new(deployment, 1 << 20, 24 << 20, 16);
-    let mut cohort = authority.start("owned-reads").await;
+    let mut cohort = authority.start("assertion-reader").await;
     let keys = LocalKeyService::new(authority.data.path().join("keys")).unwrap();
     keys.key(&record.key_id()).await.unwrap();
     keys.provision_journal_key(rtdb_multi::keys::JournalKey::new(authority.placement, 1)).await.unwrap();
     let node = start_disposal_node(&authority, &cohort, record.clone(), false).await;
-    let manifest = authority.data.path().join("owned-gateway.json");
+    let manifest = authority.data.path().join("assertion-gateway.json");
     write_json(&manifest, &json!([{
         "name": "shop",
         "deployment": deployment,
@@ -889,42 +889,6 @@ async fn exercise_installed_owned_reads() {
         request.metadata_mut().insert("authorization", format!("Bearer {}", session.token().unwrap()).parse().unwrap());
         request
     };
-    let open = client.do_action(action("rtdb.owned.OpenRead.v3", vec![])).await.unwrap()
-        .into_inner().message().await.unwrap().unwrap().body;
-    assert_eq!(open.len(), 40);
-    let mut fresh = deployment.as_bytes().to_vec();
-    fresh.push(0);
-    let lost = client.do_action(action("rtdb.owned.OpenFreshRead.v2", fresh.clone())).await.unwrap();
-    drop(lost);
-    let retained = client.do_action(action("rtdb.owned.OpenFreshRead.v2", fresh)).await.unwrap()
-        .into_inner().message().await.unwrap().unwrap().body;
-    assert_ne!(&open[..16], &retained[..16]);
-    assert_eq!(&open[16..32], &retained[16..32]);
-
-    let mut floor = deployment.as_bytes().to_vec();
-    floor.push(1);
-    floor.extend_from_slice(&retained[24..32]);
-    floor.extend_from_slice(&retained[16..24]);
-    floor.extend_from_slice(&0_u64.to_be_bytes());
-    let applied = client.do_action(action("rtdb.owned.OpenAppliedRead.v5", floor)).await.unwrap()
-        .into_inner().message().await.unwrap().unwrap().body;
-    assert_eq!(&applied[16..32], &retained[16..32]);
-    let mut usage = retained[..16].to_vec();
-    usage.extend_from_slice(&1_u16.to_be_bytes());
-    usage.extend_from_slice(&6_u16.to_be_bytes());
-    usage.extend_from_slice(b"orders");
-    let usage = client.do_action(action("rtdb.owned.ReadHeldStorageUsage.v1", usage)).await.unwrap()
-        .into_inner().message().await.unwrap().unwrap();
-    assert!(!usage.body.is_empty());
-    let mut closed = client.do_action(action("rtdb.owned.CloseRead.v1", open[..16].to_vec())).await.unwrap().into_inner();
-    assert!(closed.message().await.unwrap().is_none());
-    let error = match client.do_action(action("rtdb.owned.OpenWorldRead.v6", Uuid::new_v4().as_bytes().to_vec())).await {
-        Ok(reply) => reply.into_inner().message().await.unwrap_err(),
-        Err(error) => error,
-    };
-    assert_eq!(error.code(), Code::Unimplemented);
-    assert!(String::from_utf8_lossy(&error.metadata().get_bin("xtdb-anomaly-bin").unwrap().to_bytes().unwrap())
-        .contains("rtdb.owned/ordered-world-unheld"));
     let mut closed = client.do_action(action("CloseSession", vec![])).await.unwrap().into_inner();
     assert!(closed.message().await.unwrap().is_some());
 
@@ -1626,7 +1590,7 @@ async fn recover_after_writer_loss(prepare_before_loss: bool, coverage: Recovery
             keys: keys.clone(),
             cache_dir: authority.data.path().join(format!("cache-{index}")),
             local_compaction: false,
-            capabilities: Some(common::secret()), classic_retained_flight_key: None,
+            capabilities: Some(common::secret()),
         };
         if !prepare_before_loss && index == 1 {
             standby = Some((settings, pgwire, control));
@@ -2381,7 +2345,7 @@ async fn runtime_install_serves_two_tenants_after_voter_and_worker_restart() {
             keys: keys.clone(),
             cache_dir: root.join("runtime-cache"),
             local_compaction: false,
-            capabilities: Some(common::secret()), classic_retained_flight_key: None,
+            capabilities: Some(common::secret()),
         }
     };
     drop(control_port);

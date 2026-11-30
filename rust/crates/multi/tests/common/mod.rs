@@ -52,14 +52,14 @@ async fn start_node(directory: &Arc<dyn Directory>, data: &std::path::Path, agen
     let keys: Arc<dyn rtdb_multi::keys::KeyService> = Arc::new(rtdb_multi::keys::LocalKeyService::new(data.join("keys")).unwrap());
     let claim_wait = std::env::var("RTDB_TEST_PLACED_CLAIM_WAIT_MS").ok().map_or(2, |ms| ms.parse().unwrap());
     let connections = pgwire_connections();
-    let mut configuration = NodeConfiguration::from_yaml(&format!("authn: !SingleRootUser\n  password: cell-test\nserver:\n  port: 0\n  numThreads: {connections}\nflightSql: {{port: 0, ownedNativeActions: true}}\n")).unwrap();
+    let mut configuration = NodeConfiguration::from_yaml(&format!("authn: !SingleRootUser\n  password: cell-test\nserver:\n  port: 0\n  numThreads: {connections}\nflightSql: {{port: 0}}\n")).unwrap();
     if let Some(format) = search_format { configuration.search.write_format = format; }
     process::start_node(Arc::clone(directory), process::NodeSettings {
         hosted_task: None,
         advertise_host: None,
         configuration, allocation_limit_bytes: 1 << 30,
         control: "127.0.0.1:0".parse().unwrap(), availability_zone: format!("zone-{index}"), engine_version, agent, lease: lease(), claim_wait: Duration::from_millis(claim_wait), pool,
-        keys, cache_dir: data.join(format!("cache-{index}")), local_compaction: !compaction_workers, capabilities: Some(secret()), classic_retained_flight_key: None,
+        keys, cache_dir: data.join(format!("cache-{index}")), local_compaction: !compaction_workers, capabilities: Some(secret()),
     }).await.unwrap()
 }
 

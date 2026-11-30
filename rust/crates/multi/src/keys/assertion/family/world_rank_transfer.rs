@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::{family_custody::framed_digest, keys::KeyService};
+use crate::{archive::framed_digest, keys::KeyService};
 
 mod landed;
 mod wire;

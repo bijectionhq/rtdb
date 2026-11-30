@@ -11,21 +11,6 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{config::NodeConfiguration, health::{HealthConfig, HealthDriver, HealthHandle}};
 
-struct HostedTransactionAuthority {
-    auth: Arc<Authenticator>,
-    owner: String,
-}
-
-impl TransactionAuthorization for HostedTransactionAuthority {
-    fn check_role_membership(&self, database: &str, principal: Option<&str>) -> Result<()> {
-        self.auth.check_role_membership(database, principal)
-    }
-
-    fn is_hosted_control_owner(&self, principal: &str) -> bool {
-        principal == self.owner
-    }
-}
-
 /// What a node placed by an outside authority needs beyond its configuration.
 pub struct PlacedOptions {
     pub decision_clock: Option<Arc<dyn rtdb_tx::DecisionClock>>,
@@ -45,8 +30,6 @@ pub struct PlacedOptions {
     pub capabilities: Option<Arc<dyn rtdb_pgwire::CapabilityVerifier>>,
     pub flight_peer: Option<Arc<dyn rtdb_flight_sql::FlightPeerVerifier>>,
     pub classic_flight_exclusion: Option<Arc<dyn rtdb_flight_sql::ClassicFlightExclusion>>,
-    pub flight_owned_worlds: Option<Arc<dyn rtdb_flight_sql::OwnedWorldHost>>,
-    pub world_constraints: Option<Arc<dyn rtdb_node::WorldConstraintArchive>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -299,17 +282,6 @@ impl ServerDriver {
         if config.funded_receiver_clock.is_some() {
             return Err(rtdb_tx::transact::funding_kernel_unavailable());
         }
-        let native_application = match &backend {
-            Backend::Configured(Some(_), _) => true,
-            #[cfg(feature = "multi")]
-            Backend::PlacedApplication(_) => true,
-            _ => false,
-        };
-        if native_application && config.flight_sql.as_ref()
-            .is_some_and(|flight| flight.owned_native_actions || flight.hosted_controls.is_some())
-        {
-            return Err(Anomaly::incorrect("rtdb.flight-sql/configuration", "Native Multi requires flightSql.ownedNativeActions and flightSql.hostedControls to be disabled"));
-        }
         let _timed_store_writer = kernel_timed_store_writer(&config, &backend, certified_clock.as_ref())?;
         if matches!(&config.auth, AuthConfig::ManagedWorkloadOidc(_))
             && !matches!(&backend, Backend::Configured(Some(_), _))
@@ -317,7 +289,6 @@ impl ServerDriver {
             return Err(Anomaly::incorrect("rtdb.auth/managed-workload-oidc-config", "Managed workload OIDC requires a native Multi runtime"));
         }
         let mut options = config.node_options(allocation_limit_bytes)?;
-        options.owned_relations = config.flight_sql.as_ref().is_some_and(|flight| flight.port >= 0 && flight.owned_native_actions);
         if let Some(placed) = &placed {
             if options.replication.activate_classic_utf16_relation_oids {
                 return Err(Anomaly::incorrect("rtdb.config/classic-relation-oid-order",
@@ -341,14 +312,7 @@ impl ServerDriver {
         let auth = Authenticator::open_native(
             config.auth.clone(), Arc::clone(&memory), Arc::new(SystemClock), Duration::from_secs(30), 4 * 1024 * 1024,
         ).await?;
-        let authority: Arc<dyn TransactionAuthorization> = match config.flight_sql.as_ref()
-            .filter(|flight| flight.port >= 0 && flight.owned_native_actions)
-            .and_then(|flight| flight.hosted_controls.as_ref())
-            .filter(|policy| policy.relations.contains("bj_installation"))
-        {
-            Some(policy) => Arc::new(HostedTransactionAuthority { auth: auth.clone(), owner: policy.owner.clone() }),
-            None => auth.clone(),
-        };
+        let authority: Arc<dyn TransactionAuthorization> = auth.clone();
         let (resources, external_sources, mut registrations, override_resources, development_tls, installed_tls) = match backend {
             Backend::Configured(install, tls) => {
                 let (resources, sources, registrations) = crate::resources::open(&config, &memory, &metrics)?;
@@ -378,8 +342,6 @@ impl ServerDriver {
         let capabilities = placed.as_ref().and_then(|placed| placed.capabilities.clone());
         let flight_peer = placed.as_ref().and_then(|placed| placed.flight_peer.clone());
         let classic_flight_exclusion = placed.as_ref().and_then(|placed| placed.classic_flight_exclusion.clone());
-        let flight_owned_worlds = placed.as_ref().and_then(|placed| placed.flight_owned_worlds.clone());
-        let world_constraints = placed.as_ref().and_then(|placed| placed.world_constraints.clone());
         let gateway_session_state = placed.is_some();
         if let Some(placed) = placed {
             for (protobuf_type, factory) in placed.log_factories { resources = resources.register_log(protobuf_type, factory)?; }
@@ -392,7 +354,7 @@ impl ServerDriver {
         if resources.journal_native_sql() && let rtdb_node::Membership::Fixed(initial) = &mut options.membership {
             options.membership = rtdb_node::Membership::Managed(std::mem::take(initial));
         }
-        let mut services = NodeServices { resources, external_sources, execution_observer: Some(metrics.clone()), tracer, compaction_relay, world_constraints, read_fence, scan_fragmenter, decision_clock,
+        let mut services = NodeServices { resources, external_sources, execution_observer: Some(metrics.clone()), tracer, compaction_relay, read_fence, scan_fragmenter, decision_clock,
             ..NodeServices::local_with_search_format(authority, metrics.clone(), auth.clone(), metrics.clone(), config.search.write_format) };
         if !config.search.enabled { services.scan_accelerators.clear(); }
         let (node, driver) = Node::open_with_memory(options, services, memory).await?;
@@ -461,8 +423,7 @@ impl ServerDriver {
             let ordinary = rtdb_flight_sql::FlightConfig { address: address(&settings.host, settings.port).await?,
                 transaction_idle_timeout: settings.transaction_idle_timeout, prepared_statement_idle_timeout: settings.prepared_statement_idle_timeout,
                 session_idle_timeout: settings.session_idle_timeout, session_unclaimed_timeout: settings.session_unclaimed_timeout, playground: config.playground,
-                forwarded_peer: flight_peer, classic_flight_exclusion, owned_world_host: flight_owned_worlds, owned_native_actions: settings.owned_native_actions, store_only: settings.store_only,
-                hosted_controls: settings.hosted_controls.clone(), custody_providers,
+                forwarded_peer: flight_peer, classic_flight_exclusion, store_only: settings.store_only, custody_providers,
                 #[cfg(feature = "multi")]
                 timed_store_writer: _timed_store_writer,
                 #[cfg(feature = "multi")]

@@ -541,7 +541,6 @@ The rebind changes only the selected transfer intent and keeps every enrollment 
 An exact commissioning retry can recover the same acknowledgement after a lost reply.
 An ambiguous old seal, a missing old scratch record, or an already fenced Original cannot authorize a replacement.
 The commissioned Original accepts a transfer fence only for its currently selected intent.
-New retained Flight grants use the rebound capture and manifest.
 
 `join_classic_migration_ordinary_flight_owner` uses the same recovery envelope after observing its exact paired fence.
 Its `disposition` object has `fence_sha256`, `generation`, `role` and `disposal_sha256` in order, and the request carries a base64url unpadded `signature`.
@@ -552,23 +551,7 @@ Delivery evidence includes downstream HTTP/2 and pending socket output, includin
 For a lost generation the transport owner must prove that the exact stopped generation can no longer deliver that output.
 Neither the recovery endpoint nor the directory can derive this evidence from a process lease, a stop request, absent counters, an expired handle, or a catalog drain.
 
-For live retained-only Flight, mount `--classic-retained-flight-key FILE` on the Original's placed holder and ordinary gateway.
-The file is a JSON array containing the 32-byte Ed25519 verification key of the independent Original read authority.
-The consumer uses an ordinary holder-directed placed handshake with verified credentials and omits the ordinary fresh-routing header.
-Each retained DoAction presents `x-rtdb-classic-retained-proof` as unpadded base64url of the compact grant JSON, a dot, and unpadded base64url of the 64-byte signature.
-The authority signs compact JSON `["rtdb.multi/classic-retained-flight-read/v1", grant]`.
-The grant has fields `scope`, `principal`, `action`, `body_sha256` and `expires_at_ms` in order.
-The digest covers the exact Flight action body and the signed expiry is at most 30 seconds in the future.
-The scope has fields `name`, `authority`, `capture`, `source_manifest_sha256`, `holder`, `source`, `snapshot`, `begin_sha256`, `original_catalog_sha256`, `custody_sha256`, `application_selection_sha256` and `retained_path_sha256` in order.
-The typed `source` is the observer's `{incarnation,log_epoch,writer_epoch}`.
-The issuer owns current held Begin and positive application selection and custody checks before approving specific reads.
-The receiver verifies the signature, login principal, current Original holder and capture, directory coordinates and commissioned Begin, catalog and retained path when present.
-The supported actions cover fresh open and close, held catalog and control, scoped and publication-derived handles, and held point and range reads.
-Fresh open retains a handle only if the snapshot's transaction key equals the signed `snapshot`.
-Each handle and its descendants can be used only under the same exact retained scope, with an independently authorized body on each call.
-The delivery cutoff is forwarded through the gateway and applied to the socket by the existing Flight egress guard.
-The live holder route ends at the exact directory transfer fence.
-Post-fence retained continuation requires the corresponding independent certified replay read or other retained owner.
+Retained reads during and after the fence use the independently commissioned archive path for the exact held capture.
 
 The positive owner contract requires all of the following.
 

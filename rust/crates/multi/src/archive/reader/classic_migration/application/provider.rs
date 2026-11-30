@@ -1,5 +1,5 @@
 use crate::{
-    family_custody::framed_digest,
+    archive::framed_digest,
     recovery::classic_provider::{locator_digest, mismatch},
 };
 

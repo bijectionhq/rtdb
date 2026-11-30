@@ -96,12 +96,6 @@ pub(crate) mod table_history;
 mod replay_handoff;
 pub(crate) use replica_suffix::{capture as capture_replica_suffix, find_held_publication};
 mod read_world;
-mod writable_world;
-pub(crate) use writable_world::prepare_checkpoint_world_overlay;
-pub(crate) use writable_world::{finish_checkpoint_replay_parents, prepare_checkpoint_replay_parent};
-pub(crate) use writable_world::retain_replayed_checkpoint_world;
-pub(crate) use writable_world::{commit_checkpoint_world_batch, fork_checkpoint_world_selected, HeldCheckpointWorld, WorldArchive, open_held_checkpoint_world};
-pub(crate) use writable_world::{WorldFact, WorldPoint, matches_retention};
 pub use read_world::{CheckpointPoint, CheckpointReadResources, CheckpointReadWorld, read_checkpoint_owned_point};
 pub(crate) use read_world::reopen_checkpoint_world_archive;
 pub(crate) use retirement::{capture_retirement_receipt, commit_capture_revocation, prepare_capture_retirement, finish_capture_retirement, obsolete_fork_input, obsolete_world_suffix, require_capture_open, retire_capture, retire_obsolete_fork_input, schedule_capture_revocation, retire_world_suffix};
@@ -962,14 +956,6 @@ fn same_storage(storage: &CellStorage, destination: &CellStorage) -> bool {
         (CellStorage::S3 { .. }, CellStorage::Local { .. })
         | (CellStorage::Local { .. }, CellStorage::S3 { .. }) => false,
     }
-}
-
-pub(crate) fn require_independent_world_archive(source: &CellStorage, archive: &CellStorage) -> Result<()> {
-    if same_storage(source, archive) || source.overlaps(archive)? {
-        return Err(inconsistent("Hosted forks require an independent archive"));
-    }
-    archive_binding(archive)?;
-    Ok(())
 }
 
 fn archive_binding(archive: &CellStorage) -> Result<String> {
@@ -2550,6 +2536,13 @@ pub(crate) struct RemoteArchive {
     pub witness_size: u64,
     pub witness_sha256: [u8; 32],
     pub inventory: [u8; 32],
+}
+
+pub(crate) fn framed_digest(domain: &[u8], fields: &[&[u8]]) -> [u8; 32] {
+    let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
+    hash.update(domain);
+    for field in fields { hash.update(field); }
+    hash.finish().as_ref().try_into().expect("SHA-256 commitment")
 }
 
 pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {

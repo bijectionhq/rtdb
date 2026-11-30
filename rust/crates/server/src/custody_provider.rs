@@ -21,7 +21,7 @@ const MAX_RESPONSE: usize = 512 * 1024;
 #[derive(Clone, Debug)]
 pub struct Settings {
     pub database: String,
-    pub(crate) owner: Option<String>,
+    pub owner: Option<String>,
     pub(crate) original_family_vault: Option<std::path::PathBuf>,
     pub(crate) original_family_line_registry: Option<TableRef>,
     pub(crate) original_family_authoring_key: Option<[u8; 32]>,
