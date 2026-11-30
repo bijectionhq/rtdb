@@ -161,17 +161,11 @@ impl RankedAdmission {
         let (initial, _) = self.root().await?;
         let mut checked = 0;
         if !initial.closed {
-            if let Some(prior) = self.legacy_claim(attempt).await? {
-                if prior != catalogue {
-                    return Err(conflicting());
-                }
-            } else {
-                let claim = self.claim_path(attempt);
-                if self.create(&claim, encoded.clone()).await? {
-                    checked = initial.count;
-                } else if self.read_catalogue(&claim).await? != catalogue {
-                    return Err(conflicting());
-                }
+            let claim = self.claim_path(attempt);
+            if self.create(&claim, encoded.clone()).await? {
+                checked = initial.count;
+            } else if self.read_catalogue(&claim).await? != catalogue {
+                return Err(conflicting());
             }
         }
 
@@ -215,18 +209,13 @@ impl RankedAdmission {
         match self.optional_catalogue(&self.claim_path(attempt)).await? {
             Some(catalogue) if RankedAttempt::from(catalogue) == attempt => Ok(Some(catalogue)),
             Some(_) => Err(invalid()),
-            None => self.legacy_claim(attempt).await,
+            None => Ok(None),
         }
     }
 
     fn claim_path(&self, attempt: RankedAttempt) -> Path {
         self.path.clone().join("claims").join(format!("{:016x}", attempt.epoch))
             .join(cut_key(attempt))
-    }
-
-    async fn legacy_claim(&self, attempt: RankedAttempt) -> Result<Option<RankedCatalog>> {
-        let path = self.path.clone().join("claims").join(cut_key(attempt));
-        Ok(self.optional_catalogue(&path).await?.filter(|catalogue| RankedAttempt::from(*catalogue) == attempt))
     }
 
     async fn optional_catalogue(&self, path: &Path) -> Result<Option<RankedCatalog>> {
@@ -582,11 +571,14 @@ mod tests {
         writer.commission().await.unwrap();
         let first = catalogue(scope, 1);
         let attempt = RankedAttempt::from(first);
-        let legacy = writer.path.clone().join("claims").join(cut_key(attempt));
-        let encoded = Bytes::from(Record::RankedCatalog(first).encode().unwrap());
-        assert!(writer.create(&legacy, encoded).await.unwrap());
-        assert_eq!(writer.prepared(attempt).await.unwrap(), Some(first));
+        let unscoped = writer.path.clone().join("claims").join(cut_key(attempt));
+        let mut obsolete = first;
+        obsolete.manifest.digest = [8; 32];
+        let encoded = Bytes::from(Record::RankedCatalog(obsolete).encode().unwrap());
+        assert!(writer.create(&unscoped, encoded).await.unwrap());
+        assert_eq!(writer.prepared(attempt).await.unwrap(), None);
         assert_eq!(writer.publish(first).await.unwrap(), 1);
+        assert_eq!(writer.prepared(attempt).await.unwrap(), Some(first));
         let mut replacement = first;
         replacement.manifest.epoch += 1;
         replacement.manifest.digest = [9; 32];
