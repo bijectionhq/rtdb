@@ -25,7 +25,6 @@ import xtdb.api.SchemaName
 import xtdb.api.TableName
 import xtdb.util.asIid
 import xtdb.util.writeIid
-import java.nio.channels.Channels
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -255,7 +254,7 @@ fun serializeUserMetadata(al: BufferAllocator, metadata: Map<*, *>): ByteString 
 internal fun <T> withUserMetadata(al: BufferAllocator, bytes: ByteString?, useMetadata: (Vector?) -> T): T {
     if (bytes == null) return useMetadata(null)
 
-    return Channels.newChannel(bytes.newInput()).use { ch ->
+    return bytes.asChannel.use { ch ->
         Relation.StreamLoader(al, ch).use { loader ->
             Relation(al, loader.schema).use { rel ->
                 loader.loadNextPage(rel)

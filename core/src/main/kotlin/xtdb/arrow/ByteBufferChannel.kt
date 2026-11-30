@@ -1,6 +1,8 @@
 package xtdb.arrow
 
+import com.google.protobuf.ByteString
 import java.nio.ByteBuffer
+import java.nio.channels.ReadableByteChannel
 import java.nio.channels.SeekableByteChannel
 import java.nio.channels.WritableByteChannel
 
@@ -25,6 +27,28 @@ private class ByteBufferChannel(private val buf: ByteBuffer) : SeekableByteChann
     override fun truncate(size: Long) = throw UnsupportedOperationException()
 }
 
+private class ByteStringChannel(bytes: ByteString) : ReadableByteChannel {
+    private val pieces = bytes.asReadOnlyByteBufferList().iterator()
+    private var piece: ByteBuffer? = null
+
+    override fun read(dst: ByteBuffer): Int {
+        if (!dst.hasRemaining()) return 0
+
+        var count = 0
+        while (dst.hasRemaining()) {
+            val src = piece?.takeIf { it.hasRemaining() } ?: if (pieces.hasNext()) pieces.next().also { piece = it } else break
+            val len = minOf(src.remaining(), dst.remaining())
+            dst.put(src.slice(src.position(), len))
+            src.position(src.position() + len)
+            count += len
+        }
+        return if (count == 0) -1 else count
+    }
+
+    override fun isOpen() = true
+    override fun close() {}
+}
+
 internal class ByteArrayChannel : WritableByteChannel {
     private var buf = ByteArray(1024)
     private var size = 0
@@ -45,3 +69,6 @@ internal class ByteArrayChannel : WritableByteChannel {
 
 internal val ByteBuffer.asChannel get(): SeekableByteChannel = ByteBufferChannel(this)
 internal val ByteArray.asChannel get(): SeekableByteChannel = ByteBuffer.wrap(this).asChannel
+
+/** Reads the string's own buffers without copying them first. */
+internal val ByteString.asChannel get(): ReadableByteChannel = ByteStringChannel(this)

@@ -1,5 +1,6 @@
 package xtdb.arrow
 
+import com.google.protobuf.ByteString
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import org.apache.arrow.memory.BufferAllocator
@@ -23,8 +24,8 @@ import org.apache.arrow.vector.complex.ListVector as ArrowListVector
 @ExtendWith(AllocatorResolver::class)
 class ArrowStreamTest {
 
-    private fun BufferAllocator.reload(rel: RelationReader, startIdx: Int, len: Int) =
-        Relation.StreamLoader(this, Channels.newChannel(rel.toArrowStream(startIdx, len).newInput())).use { loader ->
+    private fun BufferAllocator.reload(rel: RelationReader, startIdx: Int, len: Int, flat: Boolean = false) =
+        Relation.StreamLoader(this, rel.toArrowStream(startIdx, len).let { if (flat) ByteString.copyFrom(it.toByteArray()) else it }.asChannel).use { loader ->
             Relation(this, loader.schema).use { out ->
                 loader.loadNextPage(out) shouldBe true
                 out.rowCount shouldBe len
@@ -39,6 +40,14 @@ class ArrowStreamTest {
                     reload(rel, startIdx, len) shouldBe rel.select(startIdx, len).asMaps
                 }
             }
+        }
+    }
+
+    @Test
+    fun `a stream reloads from flat bytes as from the rope it was written as`(allocator: BufferAllocator) {
+        Relation.openFromRows(allocator, listOf(mapOf("i" to 1L, "s" to "one"), mapOf("i" to 2L, "s" to "two"))).use { rel ->
+            allocator.reload(rel, 0, 2, flat = true) shouldBe rel.asMaps
+            allocator.reload(rel, 0, 2) shouldBe rel.asMaps
         }
     }
 
