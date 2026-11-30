@@ -20,6 +20,12 @@ impl HostedPredecessorHandoff {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HostedPredecessorPlacement {
+    pub install_attempt: NonZeroU64,
+    pub wake: HostedWakeOrder,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PredecessorDisposalPlan {
@@ -76,6 +82,29 @@ impl State {
 }
 
 impl ActivationAuthority {
+    pub async fn recovered_source_placement(
+        &self, name: &str, deployment: Uuid, org: &str, order: HostedPredecessorHandoff,
+        journal: &JournalTrustAnchor, media: HostedDurability,
+    ) -> Result<HostedPredecessorPlacement> {
+        let source = self.serving_cell.ok_or_else(configuration)?;
+        self.require_independent_application(name, journal)?;
+        if !order.valid(source) { return Err(conflict()); }
+        let (head, state) = self.read(name).await?;
+        let state = state.ok_or_else(unavailable)?;
+        let install_attempt = state.hosted_reservation(deployment, org)?.attempt;
+        let (_, publication, predecessor) = self.verified_handoff(name, order, head).await?;
+        if !publication.predecessor_was_sealed() || predecessor.serving_cell() != Some(source)
+            || predecessor.destination_cell() == Some(source)
+            || predecessor.current_durability() != Some(media)
+        {
+            return Err(conflict());
+        }
+        let selected = predecessor.selected_application(journal)?.ok_or_else(conflict)?;
+        require_restored_prefix(selected, publication.signed_segment.source, order.predecessor, journal.journal().0)?;
+        let Some(placement::Placement::Assigned { wake, .. }) = predecessor.placement else { return Err(corrupt()); };
+        Ok(HostedPredecessorPlacement { install_attempt, wake })
+    }
+
     /// Commits the permanent exclusion of the predecessor's residence from later recovery.
     pub async fn schedule_predecessor_retirement(
         &self, name: &str, deployment: Uuid, org: &str, order: HostedPredecessorHandoff, application: &StreamJournal,
@@ -94,26 +123,10 @@ impl ActivationAuthority {
             }
             return Ok(());
         }
-        let (stream, at, publication, bytes) = self.publication_record(name, order.predecessor).await?.ok_or_else(unavailable)?;
-        let publication = publication.publication.ok_or_else(corrupt)?;
-        if at > head || publication.operation != order.operation_id || publication.signed_segment.successor != order.successor
-            || publication.destination_cell != Some(order.destination_cell) || !publication.has_hosted_custody()
-        {
-            return Err(conflict());
-        }
-        self.control_proof(name, stream, at, &bytes).await?;
-        let predecessor_at = Lsn(at.0.checked_sub(1).filter(|position| *position > 0).ok_or_else(corrupt)?);
-        let (predecessor, bytes) = self.record_at(name, stream, predecessor_at, head).await?;
-        predecessor.require(order.predecessor)?;
+        let (at, publication, predecessor) = self.verified_handoff(name, order, head).await?;
         let selected = predecessor.commissioned_hosted_application(order.predecessor.incarnation, source, application.anchor())?;
-        self.control_proof(name, stream, predecessor_at, &bytes).await?;
         let restored = publication.signed_segment.source;
-        if selected.binding != order.predecessor || selected.stream != restored.stream
-            || restored.journal != application.anchor().journal().0 || restored.stream.0 != order.predecessor.incarnation.as_u128()
-            || restored.through < selected.minimum_head
-        {
-            return Err(conflict());
-        }
+        require_restored_prefix(selected, restored, order.predecessor, application.anchor().journal().0)?;
         let retirement = PredecessorRetirement {
             handoff: order, install_attempt, restored, sealed: publication.predecessor_was_sealed(), plan: None, receipt: None,
         };
@@ -135,6 +148,24 @@ impl ActivationAuthority {
             next.predecessor_retirement = Some(PredecessorRetirementRecord { source, retirement });
             Ok(Some(next))
         }, |_| Ok(None)).await.map(drop)
+    }
+
+    async fn verified_handoff(
+        &self, name: &str, order: HostedPredecessorHandoff, head: Lsn,
+    ) -> Result<(Lsn, Publication, State)> {
+        let (stream, at, state, bytes) = self.publication_record(name, order.predecessor).await?.ok_or_else(unavailable)?;
+        let publication = state.publication.ok_or_else(corrupt)?;
+        if at > head || publication.operation != order.operation_id || publication.signed_segment.successor != order.successor
+            || publication.destination_cell != Some(order.destination_cell) || !publication.has_hosted_custody()
+        {
+            return Err(conflict());
+        }
+        self.control_proof(name, stream, at, &bytes).await?;
+        let predecessor_at = Lsn(at.0.checked_sub(1).filter(|position| *position > 0).ok_or_else(corrupt)?);
+        let (predecessor, bytes) = self.record_at(name, stream, predecessor_at, head).await?;
+        predecessor.require(order.predecessor)?;
+        self.control_proof(name, stream, predecessor_at, &bytes).await?;
+        Ok((at, publication, predecessor))
     }
 
     pub async fn predecessor_retirement(&self, name: &str, deployment: Uuid, org: &str, application: &StreamJournal) -> Result<Option<PredecessorRetirement>> {
@@ -218,4 +249,13 @@ impl ActivationAuthority {
             Ok(Some(next))
         }, |_| Ok(None)).await.map(drop)
     }
+}
+
+fn require_restored_prefix(selected: ServingApplication, restored: SignedApplicationCut, predecessor: Binding, journal: Uuid) -> Result<()> {
+    if selected.binding != predecessor || selected.stream != restored.stream || restored.journal != journal
+        || restored.stream.0 != predecessor.incarnation.as_u128() || restored.through < selected.minimum_head
+    {
+        return Err(conflict());
+    }
+    Ok(())
 }

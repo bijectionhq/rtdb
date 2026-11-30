@@ -79,6 +79,7 @@ enum Operation {
     ParkState,
     WakeRegional,
     MoveRegional,
+    ReleaseRecoveredPlacement,
     SettlePredecessor,
     InspectPredecessor,
     ScheduleDisposal,
@@ -125,6 +126,13 @@ enum Reply {
         cell: Uuid,
         recovery_operation: Uuid,
         predecessor: Binding,
+    },
+    RecoveredPlacementReleased {
+        name: String,
+        authority: Uuid,
+        org: String,
+        cell: Uuid,
+        handoff: HostedPredecessorHandoff,
     },
     PredecessorSettled {
         name: String,
@@ -256,7 +264,8 @@ impl Installer {
     async fn dispatch(&self, directory: &dyn Directory, request: Request) -> Result<Reply> {
         let token = match request.operation {
             Operation::Install | Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery
-            | Operation::ParkRegional | Operation::ParkState | Operation::WakeRegional | Operation::MoveRegional => Some(&self.install),
+            | Operation::ParkRegional | Operation::ParkState | Operation::WakeRegional | Operation::MoveRegional
+            | Operation::ReleaseRecoveredPlacement => Some(&self.install),
             Operation::ScheduleDisposal | Operation::InspectDisposal
             | Operation::SettlePredecessor | Operation::InspectPredecessor
             | Operation::ScheduleRecoveryDisposal | Operation::ConfirmRecoveryArchive => self.disposal.as_ref(),
@@ -269,13 +278,14 @@ impl Installer {
             || request.recovery.is_some() != matches!(request.operation, Operation::PrepareRecovery)
             || request.park.is_some() != matches!(request.operation, Operation::ParkRegional)
             || request.wake.is_some() != matches!(request.operation, Operation::WakeRegional | Operation::MoveRegional)
-            || request.handoff.is_some() != matches!(request.operation, Operation::SettlePredecessor | Operation::InspectPredecessor)
+            || request.handoff.is_some() != matches!(request.operation,
+                Operation::ReleaseRecoveredPlacement | Operation::SettlePredecessor | Operation::InspectPredecessor)
         {
             return Ok(Reply::Refused);
         }
         if request.incarnation != 1 { return Ok(Reply::Refused); }
         let regional = matches!(request.operation, Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery
-            | Operation::SettlePredecessor | Operation::InspectPredecessor
+            | Operation::ReleaseRecoveredPlacement | Operation::SettlePredecessor | Operation::InspectPredecessor
             | Operation::ParkRegional | Operation::ParkState | Operation::WakeRegional | Operation::MoveRegional);
         if regional {
             if self.install_capacity.is_none() || request.org.as_deref() != Some(self.org.as_str()) {
@@ -377,6 +387,14 @@ impl Installer {
                     name: request.name, authority: request.authority, org: self.org.clone(), incarnation: request.incarnation,
                     cell, handoff, receipt_id: receipt.iter().map(|byte| format!("{byte:02x}")).collect(),
                     permanently_fenced: true, duties_settled_or_transferred: true,
+                })
+            }
+            Operation::ReleaseRecoveredPlacement => {
+                let (Some(cell), Some(handoff)) = (request.cell, request.handoff) else { return Ok(Reply::Refused); };
+                if request.attempt.is_some() { return Ok(Reply::Refused); }
+                self.application.release_recovered_placement(directory, &request.name, request.authority, &self.org, handoff).await?;
+                Ok(Reply::RecoveredPlacementReleased {
+                    name: request.name, authority: request.authority, org: self.org.clone(), cell, handoff,
                 })
             }
             Operation::ScheduleDisposal => {

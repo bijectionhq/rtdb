@@ -221,6 +221,11 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
   Offline source quorum leaves the request pending until the custodian can verify the terminal cut.
   `inspect_predecessor` can read that same signed outcome from another cell using its own disposal token and the same authority and organization.
   `predecessor_settled` echoes the exact source cell and handoff, with a lowercase hexadecimal SHA-256 `receipt_id`, `permanently_fenced` and `duties_settled_or_transferred`.
+- `release_recovered_placement` uses the former compute gateway's installer token, its `cell`, and the same `handoff` after lossless recovery publishes.
+  Use this operation when the predecessor was serving from a cell other than its durability custodian.
+  The gateway verifies the signed publication and releases the exact previous wake assignment.
+  `recovered_placement_released` echoes the installation, cell and handoff, and an exact retry preserves any newer assignment.
+  Send `settle_predecessor` to the custodian for physical disposal.
 
 A regional gateway takes initial installations through `admit_install`.
 The commissioning record binds the journal trust anchor, the object namespace and the generation vault namespace to the initial incarnation.

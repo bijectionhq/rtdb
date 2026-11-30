@@ -232,6 +232,9 @@ contract HostedMulti {
         -- Its custodian retires the exact departed stream only after its committed handoff, holder drain and certified terminal history.
         -- A charged predecessor's slot is settled after observed provider disposal and a signed receipt tied to its exact handoff.
         -- A predecessor that released its slot at a certified park keeps the slot vacant while its custodian settles provider disposal.
+        -- After lossless recovery publishes, the former compute cell can release its exact signed wake placement when custody belonged to a different cell.
+        -- The release orders the original installation attempt and wake assignment against the directory slot and preserves later assignments on retry.
+        -- The custodian retains responsibility for retiring the predecessor's journal, objects and keys.
         -- The activation head addresses each source cell's last serving assignment and predecessor receipt by its exact cell identity.
         -- Predecessor retirement checks the source's last serving assignment at the head it seals.
         -- Quorum loss closes writes on the affected stream.

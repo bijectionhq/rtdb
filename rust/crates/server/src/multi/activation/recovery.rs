@@ -1079,7 +1079,8 @@ mod tests {
     async fn hosted_regional_admission_preserves_the_original_identity_across_cells() {
         use std::num::NonZeroU64;
         use rtdb_stream_journal::{Journal as _, StreamJournal, testing::{Cluster, Options}};
-        use super::super::{HostedActiveBinding, HostedPredecessorHandoff, HostedPreparation, HostedRecoveryPlacement, HostedReservation, PredecessorDisposalPlan};
+        use super::super::{HostedActiveBinding, HostedParkOrder, HostedPredecessorHandoff, HostedPredecessorPlacement,
+            HostedPreparation, HostedRecoveryPlacement, HostedReservation, HostedWakeOrder, PredecessorDisposalPlan};
 
         const NAME: &str = "regional";
         const ORG: &str = "shop";
@@ -1135,6 +1136,16 @@ mod tests {
             binding, cell: source_cell.unwrap(), install_attempt: reservation.attempt, recovery_operation: None, serving_epoch: 0,
         }));
 
+        let compute_cell = Uuid::new_v4();
+        let mut compute = testing::fast(control.authority(identity).await);
+        Arc::get_mut(&mut compute).unwrap().serving_cell = Some(compute_cell);
+        let source_media = HostedDurability::fixture(journal.anchor());
+        let park = HostedParkOrder { operation_id: Uuid::new_v4(), binding, cell: source_cell.unwrap(), serving_epoch: 0 };
+        source.park_hosted(NAME, install, ORG, park, journal, source_media).await.unwrap();
+        let wake = HostedWakeOrder { operation_id: Uuid::new_v4(), park, cell: compute_cell };
+        assert_eq!(compute.wake_hosted(NAME, install, ORG, wake, journal, source_media).await.unwrap(), 1);
+        assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap().unwrap().cell, compute_cell);
+
         let operation = Operation { predecessor: binding, operation_id: Uuid::new_v4() };
         let intent = Intent { operation, destination_cell: target_cell, loss_policy: LossPolicy::Lossless };
         let Status::Pending { candidate: None, .. } = source.begin_recovery(NAME, intent, None).await.unwrap()
@@ -1182,6 +1193,7 @@ mod tests {
             successor: Binding { incarnation: candidate, revision: 2 }, destination_cell: target_cell.unwrap(),
         };
         assert!(source.schedule_predecessor_retirement(NAME, install, ORG, handoff, journal).await.is_err());
+        assert!(compute.recovered_source_placement(NAME, install, ORG, handoff, journal.anchor(), source_media).await.is_err());
         let Status::Published { binding: successor, .. } = source.publish_recovery(NAME, operation).await.unwrap()
             else { panic!("expected a published successor"); };
         assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap(), Some(HostedActiveBinding {
@@ -1189,13 +1201,19 @@ mod tests {
             recovery_operation: Some(operation.operation_id), serving_epoch: 0,
         }));
         assert_eq!(destination.hosted_recovery_placement(NAME, install, ORG, operation).await.unwrap(), HostedRecoveryPlacement {
-            reservation, published: Some(successor),
+            reservation: reservation.clone(), published: Some(successor),
         });
         assert_eq!(successor.revision, 2);
         assert_eq!(reader.active_hosted_binding(NAME, candidate, ORG).await.unwrap_err().code, "rtdb/activation-conflict");
         assert_eq!(reader.active_hosted_binding(NAME, install, "other").await.unwrap_err().code, "rtdb/activation-conflict");
 
         let wrong = HostedPredecessorHandoff { operation_id: Uuid::new_v4(), ..handoff };
+        let expected = HostedPredecessorPlacement { install_attempt: reservation.attempt, wake };
+        assert_eq!(compute.recovered_source_placement(NAME, install, ORG, handoff, journal.anchor(), source_media).await.unwrap(), expected);
+        assert!(compute.recovered_source_placement(NAME, install, ORG, wrong, journal.anchor(), source_media).await.is_err());
+        assert!(compute.recovered_source_placement(NAME, install, ORG, handoff, target.anchor(), destination_media).await.is_err());
+        assert!(source.recovered_source_placement(NAME, install, ORG, handoff, journal.anchor(), source_media).await.is_err());
+        assert!(compute.schedule_predecessor_retirement(NAME, install, ORG, handoff, journal).await.is_err());
         assert!(source.schedule_predecessor_retirement(NAME, install, ORG, wrong, journal).await.is_err());
         assert!(destination.schedule_predecessor_retirement(NAME, install, ORG, handoff, target).await.is_err());
         let reroute = Intent {
@@ -1222,6 +1240,7 @@ mod tests {
             loss_policy: LossPolicy::Lossless,
         };
         destination.begin_recovery(NAME, onward, None).await.unwrap();
+        assert_eq!(compute.recovered_source_placement(NAME, install, ORG, handoff, journal.anchor(), source_media).await.unwrap(), expected);
         assert!(destination.read(NAME).await.unwrap().1.unwrap().predecessor_retirement.is_none());
         let restarted = control.reader(identity).await;
         assert_eq!(restarted.inspect_predecessor_receipt(NAME, install, ORG, source_cell.unwrap(), handoff).await.unwrap(), Some([3; 32]));

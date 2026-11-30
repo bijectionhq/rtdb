@@ -42,7 +42,7 @@ pub use retirement::{ApplicationRetirementEvidence, HostedDisposalPlan};
 mod writer_retirement;
 pub use writer_retirement::WriterRetirementStream;
 mod predecessor;
-pub use predecessor::{HostedPredecessorHandoff, PredecessorDisposalPlan, PredecessorRetirement};
+pub use predecessor::{HostedPredecessorHandoff, HostedPredecessorPlacement, PredecessorDisposalPlan, PredecessorRetirement};
 #[cfg(test)]
 pub(super) mod testing;
 pub use control::ControlJournal;
