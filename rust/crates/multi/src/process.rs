@@ -72,9 +72,6 @@ pub struct RunningNode {
 }
 
 pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSettings) -> Result<RunningNode> {
-    if (settings.agent.installed_journal_manifest.is_some() || settings.agent.installed_cell.is_some()) && settings.capabilities.is_none() {
-        return Err(Anomaly::incorrect("rtdb.multi/ordered-worker", "Installed journal workers require a cell route credential"));
-    }
     let engine_version = settings.engine_version.take().unwrap_or_else(|| ENGINE_VERSION.into());
     crate::admin::validate_engine_version(&engine_version)?;
     if settings.configuration.journal.is_some() && settings.agent.s3_write_role.is_some() {
@@ -93,9 +90,6 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
     settings.agent.apple_sync = apple_sync;
     let (application, storage_namespaces) = match (&settings.configuration.journal, &settings.classic_keys) {
         (Some(binding), None) => {
-            if settings.agent.installed_journal_manifest.is_some() || settings.agent.installed_cell.is_some() {
-                return Err(Anomaly::incorrect("rtdb.multi/application-journal", "Configure a single application journal"));
-            }
             let application = Arc::new(crate::application::CellApplication::connect(
                 binding, &settings.configuration, settings.agent.storage.clone(),
             ).await?);
@@ -115,15 +109,7 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
         }
         _ => return Err(Anomaly::incorrect("rtdb.multi/node-key-authority", "Configure an application journal or a Classic key service")),
     };
-    let ordered = Arc::new(match (&settings.agent.installed_journal_manifest, &settings.agent.installed_cell) {
-        (Some(_), Some(_)) => return Err(Anomaly::incorrect("rtdb.multi/installed-cell", "Choose one installed journal configuration")),
-        (None, Some(cell)) => crate::journal::hosted::Routes::runtime(
-            Arc::clone(cell), settings.agent.storage.clone(),
-        )?,
-        (Some(path), None) => crate::journal::hosted::Routes::read(path, &settings.agent.storage, settings.agent.replay_broker.as_ref())?,
-        (None, None) => crate::journal::hosted::Routes::default(),
-    });
-    ordered.reserve_deployments(directory.as_ref()).await?;
+    let ordered = Arc::new(crate::journal::hosted::Routes::default());
     if settings.configuration.disk_cache.is_none() {
         settings.configuration.disk_cache = Some(rtdb_server::config::DiskCacheSettings { path: settings.cache_dir.clone(), maximum_bytes: Some(1 << 30), maximum_ratio: 0.5 });
     }

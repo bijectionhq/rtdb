@@ -38,7 +38,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::{
-    admin, application::{CellApplication, NativeDisposal}, deployment::CellStorage, journal::cell::CellAccess, keys::KeyService,
+    admin, application::{CellApplication, NativeDisposal}, deployment::CellStorage,
 };
 use rtdb_server::config::NodeConfiguration;
 
@@ -121,7 +121,6 @@ pub struct Installer {
     org: String,
     replicas: usize,
     application: Option<CellApplication>,
-    installed: Option<(Arc<CellAccess>, Arc<dyn KeyService>)>,
 }
 
 pub(crate) struct Token {
@@ -178,18 +177,11 @@ impl Installer {
             org,
             replicas,
             application: None,
-            installed: None,
         })
-    }
-
-    pub fn with_installed_cell(mut self, cell: Arc<CellAccess>, keys: Arc<dyn KeyService>) -> Self {
-        self.installed = Some((cell, keys));
-        self
     }
 
     pub async fn with_application_journal(mut self, settings: &NodeConfiguration, storage: CellStorage) -> Result<Self> {
         let journal = settings.journal.as_ref().ok_or_else(|| invalid("The installation requires an application journal"))?;
-        if self.installed.is_some() { return Err(invalid("Configure a single installation journal")); }
         self.application = Some(CellApplication::connect_installer(journal, settings, storage).await?);
         Ok(self)
     }
@@ -242,27 +234,6 @@ impl Installer {
                         Some(installation) => native_disposal_reply(installation, request.name, request.authority),
                         None => Ok(Reply::Deferred),
                     }
-                }
-                Operation::ScheduleRecoveryDisposal | Operation::ConfirmRecoveryArchive => Ok(Reply::Deferred),
-            };
-        }
-        if let Some((cell, keys)) = &self.installed {
-            if request.incarnation != 1 {
-                return Ok(Reply::Refused);
-            }
-            let Request { operation, name, authority, .. } = request;
-            return match operation {
-                Operation::Install => {
-                    cell.install(directory, keys.as_ref(), authority, &name, &self.org).await?;
-                    Ok(Reply::Installed { name, authority })
-                }
-                Operation::ScheduleDisposal => {
-                    let epoch = cell.retire(authority, &name, &self.org).await?;
-                    Ok(epoch.map_or(Reply::Deferred, |epoch| Reply::Scheduled { name, authority, epoch }))
-                }
-                Operation::InspectDisposal => {
-                    let epoch = cell.retired(authority, &name, &self.org).await?;
-                    Ok(epoch.map_or(Reply::Deferred, |epoch| Reply::Scheduled { name, authority, epoch }))
                 }
                 Operation::ScheduleRecoveryDisposal | Operation::ConfirmRecoveryArchive => Ok(Reply::Deferred),
             };
@@ -475,7 +446,6 @@ mod tests {
             org: "cell".into(),
             replicas: 3,
             application: None,
-            installed: None,
         };
         let installed = Uuid::new_v4();
         directory.reserve_installed_journal(installed).await.unwrap();
@@ -501,7 +471,6 @@ mod tests {
             org: "cell".into(),
             replicas: 3,
             application: None,
-            installed: None,
         };
         let authority = Uuid::new_v4();
         let request = |operation: &str, token: &str, authority: Uuid| {

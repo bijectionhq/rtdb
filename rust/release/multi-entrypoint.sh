@@ -61,7 +61,7 @@ case "${1:-}" in
     reaper)
         shift
         bind_hosted_task "$@"
-        if [ -n "${RTDB_RECOVERY_TOKEN:-}${RTDB_CELL_SECRET:-}" ]; then
+        if [ -n "${RTDB_RECOVERY_TOKEN:-}${RTDB_CELL_SECRET:-}${RTDB_CONFIGURATION:-}" ]; then
             cd "$(mktemp -d /tmp/rtdb-recovery.XXXXXXXX)"
         fi
         if [ -n "${RTDB_CELL_SECRET:-}" ]; then
@@ -79,6 +79,9 @@ case "${1:-}" in
                 set -- --replay-broker-ca replay-ca.pem --replay-broker-token-file replay.token \
                     --replay-broker-transfer-token-file replay-transfer.token "$@"
             fi
+        elif [ -n "${RTDB_CONFIGURATION:-}" ]; then
+            printf '%s' "$RTDB_CONFIGURATION" > config.yaml
+            set -- --config config.yaml "$@"
         fi
         unset RTDB_CONFIGURATION RTDB_TLS_KEYSTORE RTDB_RECOVERY_TOKEN RTDB_CELL_SECRET RTDB_REPLAY_TRANSFER_TOKEN
         exec /usr/local/bin/rtdb-multi reaper "$@"

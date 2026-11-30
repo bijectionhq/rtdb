@@ -101,67 +101,6 @@ struct RuntimeRoutes {
     opened: parking_lot::RwLock<BTreeMap<String, Arc<Placement>>>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct GatewayDefinition {
-    name: String,
-    deployment: Uuid,
-    journal: InstalledRoute,
-    endpoints: Vec<WorkerEndpoint>,
-}
-
-pub struct GatewayRoutes(BTreeMap<String, GatewayPlacement>);
-
-#[derive(Clone)]
-pub(crate) struct GatewayPlacement {
-    pub deployment: Uuid,
-    pub journal: Arc<InstalledJournal>,
-    pub endpoints: BTreeMap<Enrollment, WorkerEndpoint>,
-}
-
-impl GatewayRoutes {
-    pub fn read(path: &Path) -> Result<Self> {
-        let entries: Vec<GatewayDefinition> = read_manifest(path)?;
-        let mut routes = BTreeMap::new();
-        for entry in entries {
-            let journal = InstalledJournal::open(entry.journal)?;
-            if !matches!(journal.authority(), Authority::Routing)
-                || journal.deployment() != entry.deployment
-            {
-                return Err(invalid(
-                    "A gateway route requires an exact read-only journal credential",
-                ));
-            }
-            let endpoints = worker_endpoints(entry.endpoints)?;
-            if routes
-                .insert(
-                    entry.name,
-                    GatewayPlacement {
-                        deployment: entry.deployment,
-                        journal,
-                        endpoints,
-                    },
-                )
-                .is_some()
-            {
-                return Err(invalid("An installed gateway name occurs twice"));
-            }
-        }
-        Ok(Self(routes))
-    }
-
-    pub(crate) fn by_name(&self, name: &str) -> Option<&GatewayPlacement> {
-        self.0.get(name)
-    }
-
-    pub async fn reserve_deployments(&self, directory: &dyn rtdb_directory::Directory) -> Result<()> {
-        for placement in self.0.values() {
-            directory.reserve_installed_journal(placement.deployment).await?;
-        }
-        Ok(())
-    }
-}
-
 #[derive(Clone, Copy, Serialize, Deserialize)]
 struct Base {
     checkpoint: Option<RtdbCheckpoint>,

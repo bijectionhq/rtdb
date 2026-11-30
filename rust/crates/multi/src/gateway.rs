@@ -42,8 +42,6 @@ pub(crate) fn database_selector(selector: &str) -> Result<(&str, Option<Uuid>)> 
 pub struct GatewayOptions {
     /// The cell map and this gateway's cell, so a connection for a deployment living elsewhere is forwarded there.
     pub cells: Option<(Arc<dyn crate::cells::CellMap>, String)>,
-    pub installed_journals: Option<Arc<crate::journal::hosted::GatewayRoutes>>,
-    pub installed_cell: Option<Arc<crate::journal::cell::CellAccess>>,
     pub control_timeout: Duration,
     /// When set, every frontend must negotiate TLS before startup.
     pub tls: Option<Arc<rustls::ServerConfig>>,
@@ -62,22 +60,11 @@ pub struct GatewayOptions {
 impl Default for GatewayOptions {
     fn default() -> Self {
         Self {
-            cells: None, installed_journals: None, installed_cell: None, tls: None, startup_timeout: crate::session::STARTUP_WITHIN, shutdown_grace: Duration::ZERO,
+            cells: None, tls: None, startup_timeout: crate::session::STARTUP_WITHIN, shutdown_grace: Duration::ZERO,
             control_timeout: Duration::from_secs(35), touch_interval: Duration::from_secs(10),
             maximum_connections: 4096, maximum_connections_per_deployment: 256,
             maximum_buffered_bytes: crate::session::DEFAULT_GATEWAY_FRAME_BYTES, capabilities: None,
         }
-    }
-}
-
-impl GatewayOptions {
-    pub(crate) async fn ordered_placement(&self, name: &str)
-        -> Result<Option<crate::journal::hosted::GatewayPlacement>>
-    {
-        if let Some(cell) = &self.installed_cell {
-            return cell.gateway_placement(name).await;
-        }
-        Ok(self.installed_journals.as_ref().and_then(|routes| routes.by_name(name)).cloned())
     }
 }
 
@@ -207,11 +194,7 @@ async fn connection(client: TcpStream, directory: Arc<dyn Directory>, options: G
     let Some(_deployment_connection) = deployments.admit(&name) else {
         return refuse(&mut client, "53300", "This deployment has reached its gateway connection limit").await;
     };
-    let ordered = options.installed_cell.is_some()
-        || options.installed_journals.as_ref().and_then(|routes| routes.by_name(&name)).is_some();
-    let remote_gateway = match tokio::time::timeout_at(startup_deadline, async {
-        if ordered { Ok(None) } else { elsewhere(&directory, &name, &options).await }
-    }).await {
+    let remote_gateway = match tokio::time::timeout_at(startup_deadline, elsewhere(&directory, &name, &options)).await {
         Ok(Ok(gateway)) => gateway,
         Ok(Err(error)) => return refuse(&mut client, "57P03", error.message.as_deref().unwrap_or(error.code.as_ref())).await,
         Err(_) => return refuse(&mut client, "57P03", "Timed out looking up the deployment's cell").await,
@@ -259,11 +242,8 @@ async fn connection(client: TcpStream, directory: Arc<dyn Directory>, options: G
     let router = Arc::new(router);
     let grants = options.capabilities.clone().map(|secret| crate::session::Grants { secret, parameters: startup.parameters.clone(), read_only: startup.read_only() });
     let keyed = !startup.read_only();
-    let session = if ordered {
-        crate::session::Session::new_ordered(Bytes::from(startup.bytes), router, grants, keyed)
-    } else {
-        crate::session::Session::new(Bytes::from(startup.bytes), router, directory, deployment, grants, keyed)
-    }.with_frame_memory(frame_memory).with_installation(expected);
+    let session = crate::session::Session::new(Bytes::from(startup.bytes), router, directory, deployment, grants, keyed)
+        .with_frame_memory(frame_memory).with_installation(expected);
     tokio::select! {
         _ = cancellation.cancelled() => Ok(()),
         outcome = session.run_before(client, server, control, epoch, startup_deadline, forward_stamp) => outcome,
@@ -372,28 +352,6 @@ async fn route(router: &GatewayRouter, prefer_holder: bool) -> Result<(TcpStream
     let directory = &router.directory;
     let name = router.name.as_str();
     let options = &router.options;
-    if let Some(installed) = options.ordered_placement(name).await? {
-        if router.snapshot {
-            return Err(Anomaly::unsupported("rtdb.multi/ordered-pgwire-checkpoint-unheld",
-                "The installed PGWire checkpoint selector cannot bind a connection to an exact protected checkpoint"));
-        }
-        if router.deployment.as_deref().is_some_and(|id| Uuid::parse_str(id).ok() != Some(installed.deployment)) {
-            return Err(Anomaly::incorrect("rtdb.multi/install-identity", format!("Database {name} has another installation ID")));
-        }
-        if router.read_only && !prefer_holder
-            && let Ok(read) = route_ordered_reader(name, &installed, options, false).await
-        {
-            let server = connect_serving(&read.worker.pgwire, &read.worker.control, read.probe, options).await?;
-            return Ok((server, Some(read.worker.control), read.epoch, installed.deployment.to_string()));
-        }
-        let (server, worker, epoch) = route_ordered(name, &installed, options, !router.read_only || prefer_holder, |worker, probe| async move {
-            connect_serving(&worker.pgwire, &worker.control, probe, options).await
-        }).await?;
-        return Ok((server, Some(worker.control), epoch, installed.deployment.to_string()));
-    }
-    if options.installed_cell.is_some() {
-        return Err(Anomaly::incorrect("rtdb.multi/unknown-deployment", format!("No installed deployment is named {name}")));
-    }
     let record = directory.deployment_by_name(name).await?
         .ok_or_else(|| Anomaly::incorrect("rtdb.multi/unknown-deployment", format!("No deployment is named {name}")))?;
     if router.deployment.as_deref().is_some_and(|id| id != record.id.as_str()) {
@@ -464,101 +422,6 @@ async fn route(router: &GatewayRouter, prefer_holder: bool) -> Result<(TcpStream
     }
     Err(refused.or(retryable).or(last).unwrap_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/no-node", "No node can serve this deployment")))
 }
-
-pub(crate) struct OrderedReaderRoute {
-    pub worker: crate::journal::hosted::WorkerEndpoint,
-    pub placement: ordered_logkeeper::ordered::Placement,
-    pub epoch: u64,
-    pub flight: Option<String>,
-    probe: Option<u64>,
-}
-
-pub(crate) async fn route_ordered_reader(
-    name: &str, installed: &crate::journal::hosted::GatewayPlacement, options: &GatewayOptions, require_flight: bool,
-) -> Result<OrderedReaderRoute> {
-    let view = installed.journal.route().await?;
-    let incumbent = view.writer.grant.map(|grant| grant.enrollment);
-    let secret = options.capabilities.as_ref().ok_or_else(|| Anomaly::incorrect(
-        "rtdb.multi/ordered-gateway", "An ordered reader needs its cell route credential"))?;
-    let key = control::ControlKey(options.capabilities.clone());
-    for worker in installed.endpoints.values().filter(|worker| Some(worker.enrollment) != incumbent) {
-        let request = Request::SubscribeOrderedFresh {
-            name: name.into(), placement: view.placement, enrollment: worker.enrollment, epoch: view.writer.epoch,
-        };
-        let Ok((Response::OrderedRead { address, flight, proof }, probe)) =
-            control::call_with_pgwire_probe(&worker.control, request, options.control_timeout, &key).await else { continue; };
-        if address == worker.pgwire && (!require_flight || flight.is_some()) && secret.verify_route(&control::ordered_read_binding(
-            name, view.placement, worker.enrollment, view.writer.epoch, &address, flight.as_deref(),
-        ), &proof) {
-            return Ok(OrderedReaderRoute {
-                worker: worker.clone(), placement: view.placement, epoch: view.writer.epoch, flight, probe,
-            });
-        }
-    }
-    Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/ordered-reader",
-        "No enrolled worker could open the ordered read basis"))
-}
-
-pub(crate) async fn route_ordered<T, Open>(
-    name: &str,
-    installed: &crate::journal::hosted::GatewayPlacement,
-    options: &GatewayOptions,
-    allow_takeover: bool,
-    open: impl Fn(crate::journal::hosted::WorkerEndpoint, Option<u64>) -> Open + Send,
-) -> Result<(T, crate::journal::hosted::WorkerEndpoint, u64)>
-where
-    Open: Future<Output = Result<T>> + Send,
-{
-    let view = installed.journal.route().await?;
-    let incumbent = view.writer.grant.map(|grant| grant.enrollment);
-    if !allow_takeover {
-        let grant = view.writer.grant.ok_or_else(writer_unreachable)?;
-        let worker = installed.endpoints.get(&grant.enrollment).ok_or_else(writer_unreachable)?;
-        let key = control::ControlKey(options.capabilities.clone());
-        let probe = control::ping(&worker.control, options.control_timeout.min(WRITER_DIAL_TIMEOUT), &key).await?;
-        let frontend = open(worker.clone(), probe).await?;
-        if installed.journal.route().await?.writer.grant != Some(grant) {
-            return Err(writer_unreachable());
-        }
-        return Ok((frontend, worker.clone(), grant.epoch));
-    }
-    let predecessor = control::OrderedPredecessor { epoch: view.writer.epoch, enrollment: incumbent };
-    let secret = options.capabilities.as_ref().ok_or_else(|| Anomaly::incorrect(
-        "rtdb.multi/ordered-gateway", "The installed gateway needs a cell route credential"))?;
-    let key = control::ControlKey(options.capabilities.clone());
-    let installed_incumbent = incumbent.and_then(|owner| installed.endpoints.get(&owner));
-    let candidates = installed_incumbent.into_iter()
-        .chain(installed.endpoints.values().filter(|worker| Some(worker.enrollment) != incumbent));
-    let mut refused = None;
-    for worker in candidates {
-        let takeover = Some(worker.enrollment) != incumbent;
-        let activation = control::OrderedActivation::issue(secret, name, view.placement, predecessor, worker.enrollment, takeover);
-        let request = Request::ActivateOrdered { name: name.to_owned(), activation };
-        let timeout = if takeover { options.control_timeout } else { options.control_timeout.min(WRITER_DIAL_TIMEOUT) };
-        match control::call_with_pgwire_probe(&worker.control, request, timeout, &key).await {
-            Ok((Response::OrderedHeld { address, epoch, proof }, probe)) if address == worker.pgwire
-                && (takeover || epoch == view.writer.epoch)
-                && secret.verify_route(&activation.reply_binding(view.placement, epoch, &address), &proof) => {
-                let current = installed.journal.route().await?;
-                if current.writer.grant.is_none_or(|grant| grant.epoch != epoch || grant.enrollment != worker.enrollment) {
-                    return Err(Anomaly::new(AnomalyCategory::Conflict, control::CLAIM_CONTENDED,
-                        "The installed journal selected a different writer"));
-                }
-                match open(worker.clone(), probe).await {
-                    Ok(frontend) => return Ok((frontend, worker.clone(), epoch)),
-                    Err(error) => refused = Some(error),
-                }
-            }
-            Ok((Response::Refused { code, message }, _)) => {
-                refused = Some(Anomaly::new(AnomalyCategory::Unavailable, code, message));
-            }
-            _ => {}
-        }
-    }
-    Err(refused.unwrap_or_else(|| Anomaly::new(AnomalyCategory::Unavailable,
-        control::WRITER_CONTROL_UNREACHABLE, "No exact enrolled worker could take the journal grant")))
-}
-
 
 async fn confirm_writer(directory: &dyn Directory, record: &DeploymentRecord, control_address: &str, options: &GatewayOptions) -> Result<(Response, String, Option<u64>)> {
     let key = control::ControlKey(options.capabilities.clone());

@@ -56,8 +56,6 @@ impl SuffixCut<'_> {
 #[derive(Clone, Debug)]
 pub struct AgentOptions {
     pub storage: CellStorage,
-    pub installed_journal_manifest: Option<std::path::PathBuf>,
-    pub installed_cell: Option<Arc<crate::journal::cell::InstalledCell>>,
     pub s3_write_role: Option<S3WriteRole>,
     pub replay_broker: Option<crate::replay_broker::Client>,
     /// How long an activation may take to reach a confirmed leadership before it is abandoned.
@@ -95,7 +93,7 @@ pub struct S3WriteRole { pub arn: String, pub sts_endpoint: Option<String>, pub 
 
 impl AgentOptions {
     pub fn new(storage: CellStorage) -> Self {
-        Self { storage, installed_journal_manifest: None, installed_cell: None, s3_write_role: None, replay_broker: None, activation_timeout: Duration::from_secs(30), activations_per_second: NonZeroUsize::new(200).unwrap(),
+        Self { storage, s3_write_role: None, replay_broker: None, activation_timeout: Duration::from_secs(30), activations_per_second: NonZeroUsize::new(200).unwrap(),
             watch_interval: Duration::from_millis(250), clean_after_idle: Duration::from_secs(60), park_after: None, resident_idle_after: None, min_residency: Duration::ZERO,
             unsubscribe_after: Duration::from_secs(60), max_active: None, quarantine_after: 2, compaction_worker: false, max_tail_rows: None, snapshot_lifetime: SNAPSHOT_LIFETIME,
             fragments: crate::fragments::FragmentOptions::default(), apple_sync: rtdb_storage::AppleSync::Full }

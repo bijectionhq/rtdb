@@ -22,7 +22,7 @@ use uuid::Uuid;
 
 use super::{
     Authority, InstalledRoute,
-    hosted::{GatewayPlacement, WorkerEndpoint},
+    hosted::WorkerEndpoint,
 };
 use crate::{
     deployment::CellStorage,
@@ -486,28 +486,6 @@ impl CellAccess {
                 ))
             })
             .transpose()
-    }
-
-    pub(crate) async fn gateway_placement(&self, name: &str) -> Result<Option<GatewayPlacement>> {
-        let Some(published) = self.by_name(name).await? else {
-            return Ok(None);
-        };
-        let deployment = published.route.placement.deployment;
-        let journal = super::InstalledJournal::open(installed_route(
-            published.route,
-            Authority::Routing,
-            self.credentials.clone(),
-        ))?;
-        Ok(Some(GatewayPlacement {
-            deployment,
-            journal,
-            endpoints: self
-                .cell
-                .worker_endpoints()
-                .into_iter()
-                .map(|worker| (worker.enrollment, worker))
-                .collect(),
-        }))
     }
 
     pub async fn install(

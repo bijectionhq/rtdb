@@ -32,16 +32,14 @@ const MAXIMUM_HEADER_BYTES: u32 = 8 * 1024;
 const MAXIMUM_ROUTE_BYTES: usize = 4096;
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Target {
     name: String,
     deployment: String,
     holder: MemberId,
     epoch: u64,
     address: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    enrollment: Option<ordered_logkeeper::ordered::Enrollment>,
     replica: Option<FreshReplica>,
-    ordered_reader: Option<ordered_logkeeper::ordered::Placement>,
     fresh: bool,
 }
 
@@ -86,7 +84,6 @@ struct Router {
     isolated_watch_transport: Client<HttpConnector, RequestBody>,
     calls: Arc<Semaphore>,
     deployments: Arc<DeploymentConnections>,
-    options: GatewayOptions,
     timeout: Duration,
 }
 
@@ -152,7 +149,7 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
         secret: Arc::clone(secret), routes: secret.flight_session_cipher()?, transport, isolated_watch_transport,
         calls: Arc::new(Semaphore::new(limit)),
         deployments: Arc::new(DeploymentConnections::new(options.maximum_connections_per_deployment)),
-        timeout: options.startup_timeout, options });
+        timeout: options.startup_timeout });
     let connections = Arc::new(Semaphore::new(limit));
     loop {
         let (stream, remote) = tokio::select! {
@@ -219,26 +216,6 @@ impl Router {
         if fresh {
             return self.fresh_target(name, installation).await;
         }
-        if let Some(installed) = self.options.ordered_placement(name).await.map_err(directory_error)? {
-            if installation.is_some_and(|id| id != installed.deployment) {
-                return Err(Status::not_found("No matching installed Flight SQL deployment"));
-            }
-            let (address, worker, epoch) = crate::gateway::route_ordered(name, &installed, &self.options, true, |worker, _| async move {
-                let reply = control::call(&worker.control, &control::Request::FlightEndpoint,
-                    self.timeout, &self.control).await?;
-                match reply {
-                    control::Response::FlightEndpoint { address } => Ok(address),
-                    _ => Err(Anomaly::incorrect("rtdb.multi/flight-route", "The installed writer has no Flight SQL endpoint")),
-                }
-            }).await.map_err(|_| moved())?;
-            let target = Target { name: name.to_owned(), deployment: installed.deployment.to_string(),
-                holder: MemberId(worker.enrollment.worker.to_string()), epoch, address, enrollment: Some(worker.enrollment), replica: None, ordered_reader: None, fresh: false };
-            self.validate(&target).await?;
-            return Ok(target);
-        }
-        if self.options.installed_cell.is_some() {
-            return Err(Status::not_found("No matching installed Flight SQL deployment"));
-        }
         let record = self.directory.deployment_by_name(name).await.map_err(directory_error)?
             .filter(|record| installation.is_none_or(|expected| expected.to_string() == record.id))
             .ok_or_else(|| Status::not_found("No matching local Flight SQL deployment"))?;
@@ -253,40 +230,12 @@ impl Router {
             .map_err(|_| Status::unavailable("The holder did not report a Flight SQL endpoint"))?;
         let control::Response::FlightEndpoint { address } = reply else { return Err(Status::unavailable("The holder has no Flight SQL endpoint")); };
         let target = Target { name: current.name.clone(), deployment: current.id.clone(), holder, epoch: current.epoch,
-            address, enrollment: None, replica: None, ordered_reader: None, fresh: false };
+            address, replica: None, fresh: false };
         Ok(target)
     }
 
     /// Resolve an eligible subscriber and let the receiver establish its own cut.
     async fn fresh_target(&self, name: &str, installation: Option<Uuid>) -> std::result::Result<Target, Status> {
-        if let Some(installed) = self.options.ordered_placement(name).await.map_err(directory_error)? {
-            if installation.is_some_and(|id| id != installed.deployment) {
-                return Err(Status::not_found("No matching installed Flight SQL deployment"));
-            }
-            let target = if let Ok(read) = crate::gateway::route_ordered_reader(name, &installed, &self.options, true).await {
-                Target {
-                    name: name.into(), deployment: installed.deployment.to_string(),
-                    holder: MemberId(read.worker.enrollment.worker.to_string()),
-                    address: read.flight.ok_or_else(moved)?, epoch: read.epoch,
-                    enrollment: Some(read.worker.enrollment), replica: None, ordered_reader: Some(read.placement), fresh: true,
-                }
-            } else {
-                let route = installed.journal.route().await.map_err(|_| moved())?;
-                let grant = route.writer.grant.ok_or_else(moved)?;
-                let worker = installed.endpoints.get(&grant.enrollment).ok_or_else(moved)?;
-                let address = self.reported_flight_endpoint(&worker.control).await?;
-                Target {
-                    name: name.into(), deployment: installed.deployment.to_string(),
-                    holder: MemberId(grant.enrollment.worker.to_string()), epoch: grant.epoch,
-                    address, enrollment: Some(grant.enrollment), replica: None, ordered_reader: None, fresh: true,
-                }
-            };
-            self.validate(&target).await?;
-            return Ok(target);
-        }
-        if self.options.installed_cell.is_some() {
-            return Err(Status::not_found("No matching installed Flight SQL deployment"));
-        }
         let record = self.directory.deployment_by_name(name).await.map_err(directory_error)?
             .filter(|record| installation.is_none_or(|expected| expected.to_string() == record.id))
             .ok_or_else(|| Status::not_found("No matching local Flight SQL deployment"))?;
@@ -309,8 +258,7 @@ impl Router {
             ).await else { continue; };
             let target = Target {
                 name: record.name.clone(), deployment: record.id.clone(),
-                holder: replica.id.clone(), epoch: record.epoch, address, enrollment: None,
-                ordered_reader: None, fresh: true,
+                holder: replica.id.clone(), epoch: record.epoch, address, fresh: true,
                 replica: Some(FreshReplica {
                     stream: record.stream("replica"), log_epoch: record.log_epoch,
                     storage_prefix: record.storage_prefix(),
@@ -323,8 +271,7 @@ impl Router {
         let control = holder.control_address.as_deref().ok_or_else(moved)?;
         let target = Target {
             name: record.name, deployment: record.id, holder: holder.id.clone(), epoch: record.epoch,
-            address: self.reported_flight_endpoint(control).await?, enrollment: None,
-            replica: None, ordered_reader: None, fresh: true,
+            address: self.reported_flight_endpoint(control).await?, replica: None, fresh: true,
         };
         self.validate(&target).await?;
         Ok(target)
@@ -338,17 +285,6 @@ impl Router {
     }
 
     async fn validate(&self, target: &Target) -> std::result::Result<(), Status> {
-        if let Some(installed) = self.options.ordered_placement(&target.name).await.map_err(directory_error)? {
-            let Some(enrollment) = target.enrollment.filter(|id| installed.endpoints.contains_key(id)) else { return Err(moved()); };
-            let route = installed.journal.route().await.map_err(|_| moved())?;
-            if target.deployment != installed.deployment.to_string() || route.writer.epoch != target.epoch {
-                return Err(moved());
-            }
-            return if target.ordered_reader.is_some_and(|scope| scope == route.placement)
-                || target.ordered_reader.is_none() && route.writer.grant.is_some_and(|grant| grant.enrollment == enrollment)
-            { Ok(()) } else { Err(moved()) };
-        }
-        if self.options.installed_cell.is_some() { return Err(moved()); }
         if let Some(replica) = &target.replica {
             let Some(record) = self.directory.deployment(&target.deployment).await.map_err(directory_error)? else { return Err(moved()); };
             if rtdb_directory::classic_flight::excludes_unclassified(&record) { return Err(classic_flight_refusal()); }
@@ -363,7 +299,6 @@ impl Router {
             return if crate::deployment::read_replicas(&record, &members, now_ms())
                 .iter().any(|member| member.id == target.holder) { Ok(()) } else { Err(moved()) };
         }
-        if target.enrollment.is_some() || target.ordered_reader.is_some() { return Err(moved()); }
         let (record, member) = tokio::try_join!(self.directory.deployment(&target.deployment), self.directory.member(&target.holder)).map_err(directory_error)?;
         if target.fresh && record.as_ref().is_some_and(rtdb_directory::classic_flight::excludes_unclassified) {
             return Err(classic_flight_refusal());
@@ -378,19 +313,9 @@ impl Router {
     /// A worker can still drain its session after it loses placement eligibility.
     /// The endpoint check and the worker's session proof remain mandatory.
     async fn validate_drain_target(&self, target: &Target) -> std::result::Result<(), Status> {
-        let control = if let Some(installed) = self.options.ordered_placement(&target.name).await.map_err(directory_error)? {
-            let enrollment = target.enrollment.filter(|enrollment| enrollment.worker.to_string() == target.holder.0)
-                .ok_or_else(moved)?;
-            if target.deployment != installed.deployment.to_string() { return Err(moved()); }
-            installed.endpoints.get(&enrollment).ok_or_else(moved)?.control.clone()
-        } else {
-            if self.options.installed_cell.is_some() || target.enrollment.is_some() || target.ordered_reader.is_some() {
-                return Err(moved());
-            }
-            self.directory.member(&target.holder).await.map_err(directory_error)?
-                .filter(|member| member.id == target.holder && member.role == MemberRole::Node)
-                .and_then(|member| member.control_address).ok_or_else(moved)?
-        };
+        let control = self.directory.member(&target.holder).await.map_err(directory_error)?
+            .filter(|member| member.id == target.holder && member.role == MemberRole::Node)
+            .and_then(|member| member.control_address).ok_or_else(moved)?;
         target.confirm_drain_endpoint(&self.reported_flight_endpoint(&control).await?)
     }
 
@@ -490,15 +415,11 @@ impl Router {
             headers.insert(header::COOKIE, header_value(&format!("{COOKIE}={session}"))?);
             if has_bearer { headers.insert(header::AUTHORIZATION, header_value(&format!("Bearer {session}"))?); }
         } else {
-            let peer = match (&target.replica, target.ordered_reader) {
-                (Some(replica), None) => self.secret.fresh_flight_peer(
+            let peer = match &target.replica {
+                Some(replica) => self.secret.fresh_flight_peer(
                     &target.deployment, target.epoch, replica.log_epoch, &replica.stream, &replica.storage_prefix, remote,
                 ),
-                (None, Some(placement)) => self.secret.ordered_reader_peer(
-                    placement, target.epoch, target.enrollment.ok_or_else(moved)?, remote,
-                ),
-                (None, None) => self.secret.flight_peer(&target.deployment, target.epoch, target.fresh, remote),
-                (Some(_), Some(_)) => return Err(moved()),
+                None => self.secret.flight_peer(&target.deployment, target.epoch, target.fresh, remote),
             };
             headers.insert(FORWARDED_PEER_HEADER, header_value(&peer)?);
         }
@@ -619,7 +540,7 @@ fn a_fresh_writer_fallback_acknowledges_the_requested_read_route() {
     for fresh in [false, true] {
         let target = Target {
             name: "db".into(), deployment: "deployment".into(), holder: MemberId("writer".into()),
-            epoch: 1, address: "127.0.0.1:5432".into(), enrollment: None, replica: None, ordered_reader: None, fresh,
+            epoch: 1, address: "127.0.0.1:5432".into(), replica: None, fresh,
         };
         let mut headers = HeaderMap::new();
         target.acknowledge_fresh(&mut headers);
@@ -646,11 +567,31 @@ async fn drain_tickets_admit_only_one_canonical_close_action() {
 fn a_close_only_route_keeps_its_original_endpoint() {
     let ticket = Target {
         name: "db".into(), deployment: "deployment".into(), holder: MemberId("original".into()),
-        epoch: 3, address: "127.0.0.1:3000".into(), enrollment: None, replica: None,
-        ordered_reader: None, fresh: false,
+        epoch: 3, address: "127.0.0.1:3000".into(), replica: None, fresh: false,
     };
     assert!(ticket.confirm_drain_endpoint("127.0.0.1:3000").is_ok());
     assert!(ticket.confirm_drain_endpoint("127.0.0.1:3001").is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn flight_routes_reject_retired_ordered_placement_fields() {
+    let target = serde_json::json!({
+        "name": "db",
+        "deployment": "deployment",
+        "holder": "node",
+        "epoch": 3,
+        "address": "127.0.0.1:3000",
+        "replica": null,
+        "fresh": false,
+    });
+    assert!(serde_json::from_value::<Target>(target.clone()).is_ok());
+
+    for field in ["enrollment", "ordered_reader"] {
+        let mut retired = target.clone();
+        retired[field] = serde_json::Value::Null;
+        assert!(serde_json::from_value::<Target>(retired).is_err());
+    }
 }
 
 #[cfg(test)]

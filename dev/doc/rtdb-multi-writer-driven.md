@@ -3,7 +3,8 @@
 2026-11-29. Design spec, branch `writer-driven-spec`, from RTDB `origin/main` `b4375da8d8`.
 Status: native startup, signed recovery, and the seven-verb journal path are implemented.
 The Classic deployment fork and owned Flight entry points are retired.
-The Classic cell still owns the ordered keeper paths, and some shared engine and archive code still uses the old data model.
+Hosted nodes, gateways and the installer have dropped the preview ordered-serving configuration.
+The Classic cell still exposes offline ordered keeper operations and uses the old data model in some shared engine and archive code.
 
 This document says how RTDB Multi runs on Logkeeper's writer-driven stream journal. RTDB owns every feature the journal no longer provides.
 
@@ -856,6 +857,7 @@ was published.
 
 Run the application reaper with `rtdb-multi reaper --config FILE --directory DIR --storage-root STORAGE --cell-secret FILE`.
 Give the reaper the cell's operator binding for the independent activation authority.
+When starting the application reaper in the hosted image, supply the YAML via `RTDB_CONFIGURATION` and the control credential via `RTDB_CELL_SECRET`.
 It reads the same application binding and key-vault namespace.
 It takes up to 64 due probes per pass from the directory and requests maintenance when the parked application's retained journal reaches the record threshold.
 A probe becomes due again after a minute if the placement stays parked, including when the reaper stops after taking the batch.
