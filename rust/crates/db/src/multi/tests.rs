@@ -2507,6 +2507,23 @@ async fn a_writer_does_not_acknowledge_a_commit_after_its_serving_grant_expires(
 }
 
 #[tokio::test]
+async fn a_quiet_successor_seal_fences_a_linearizable_read_at_the_same_head() {
+    let journal = MemoryJournal::default();
+    let cluster = Cluster::new();
+    let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
+    writer.create().await.unwrap();
+    assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    let before = writer.confirm_linearizable().await.unwrap();
+
+    let successor = journal.handle(NODE_2_IDENTITY);
+    let stream = crate::legacy_stream(DATABASE);
+    assert_eq!(successor.seal(stream, Epoch(2)).await, Ok(before));
+    assert_eq!(successor.head(stream).await, Ok(before));
+    assert_eq!(writer.confirm_linearizable().await.unwrap_err().code, no_writer().code);
+    assert_eq!(writer.confirm_linearizable().await.unwrap_err().code, no_writer().code);
+}
+
+#[tokio::test]
 async fn multi_driver_resolves_a_dependent_write_before_its_predecessor_is_durable() {
     exercise_pipeline(PipelineOutcome::Commit).await;
 }

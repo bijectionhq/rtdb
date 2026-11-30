@@ -328,6 +328,10 @@ after ATTEMPTS                                 -> Unavailable
 
 **Exactness.** A committed record at position `x` is immutable and its ID is never reused, so any page's record at `x` is the committed record. `through` is only a freshness bound. A caller that needs "the state as of now" calls `head()` once and reads through it. This holds for activation `read_record`, `certify_checkpoint`, commissioning checks and the attester. Signed history adds proof for third parties (section 4.11), and RTDB's own reads never need it.
 
+A linearizable read admitted by the writer confirms its sealed epoch on a fresh quorum before serving its acknowledged head.
+A higher seal fences the old writer even when both epochs have the same committed LSN.
+A follower obtains an observer head and applies through it before serving a linearizable read.
+
 | G | Mapping |
 | --- | --- |
 | G3 | Immutability plus a linearizable `head()` bound. |

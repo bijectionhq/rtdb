@@ -1,17 +1,15 @@
 //! The read fence (F8): what a linearizable read needs from the journal.
 
-use legacy_journal::Lsn;
+use legacy_journal::{JournalError, Lsn};
 use rtdb_types::Result;
 
-use super::{MultiDatabase, no_writer};
+use super::{MultiDatabase, journal_error, no_writer};
 
 impl MultiDatabase {
     /// Makes this residence's state cover every commit up to now, or refuses.
     ///
-    /// - **On the writer**, `head()` must equal the writer's own last committed
-    ///   LSN. Another writer's seal or record moves the head past it, and the
-    ///   writer, or one whose lease has lapsed, then refuses with `no-writer`
-    ///   rather than serve a state a successor has overtaken.
+    /// - **On the writer**, the confirmed epoch must still be held and its
+    ///   head must equal the writer's own last committed LSN.
     /// - **Elsewhere**, the residence reads through `head()`, so `applied >= head()`
     ///   when this returns.
     ///
@@ -21,13 +19,30 @@ impl MultiDatabase {
     /// acknowledged prefix.
     pub(super) async fn confirm_linearizable(&mut self) -> Result<Lsn> {
         self.require_active()?;
-        let head = self.stream.head().await?;
         if let Some(writer) = self.writer.as_ref().filter(|writer| !writer.recovering) {
-            if head != writer.acknowledged || !self.before(writer.lease.until) {
+            let lease = writer.lease;
+            let acknowledged = writer.acknowledged;
+            if !self.before(lease.until) {
+                return Err(no_writer());
+            }
+            // A same-epoch seal on the bound journal confirms the original
+            // proposer and returns its current head, even if a quiet takeover
+            // has left the LSN unchanged.
+            let head = match self.stream.seal(lease.epoch).await {
+                Ok(_) if self.stream.immutable_history() => self.stream.head().await?,
+                Ok(head) => head,
+                Err(JournalError::Fenced { current }) => {
+                    self.note_competing_seal(current);
+                    return Err(no_writer());
+                }
+                Err(error) => return Err(journal_error(error)),
+            };
+            if head != acknowledged || !self.before(lease.until) {
                 return Err(no_writer());
             }
             return Ok(head);
         }
+        let head = self.stream.head().await?;
         self.catch_up(head).await?;
         self.require_active()?;
         Ok(head)

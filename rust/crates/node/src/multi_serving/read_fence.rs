@@ -4,8 +4,8 @@
 //! overtaken. The journal decides, through the engine's fence
 //! (`MultiDatabase::confirm_linearizable`):
 //!
-//! - **the writer** serves only while `head()` equals its own last committed
-//!   LSN, and answers `NOT_HELD` once a successor's seal or record moves it;
+//! - **the writer** confirms its epoch and serves only at its own last
+//!   committed LSN. A successor's seal fences the writer at the same LSN too;
 //! - **a follower** reads through `head()` first, so `applied >= head()`; if the
 //!   head cannot be read it refuses rather than pin the basis it has.
 //!
