@@ -437,6 +437,32 @@ fn nullable_scalar_wrapping_reuses_the_declared_nullable_value_leg() {
 }
 
 #[test]
+fn nullable_scalar_wrapping_populates_only_the_matching_named_leg() {
+    let memory = MemoryBudget::new(1 << 22);
+    let values = Int64Array::from(vec![Some(7), None, Some(9)]);
+    let source = RecordBatch::try_from_iter([("value", Arc::new(values) as arrow_array::ArrayRef)]).unwrap();
+    let fields = UnionFields::try_new([3, 31, 9, 12], [
+        Field::new("earlier", DataType::Int64, false),
+        Field::new("value", DataType::Int64, false),
+        Field::new("later", DataType::Int64, false),
+        Field::new("null", DataType::Null, true),
+    ]).unwrap();
+    let target = Schema::new(vec![Field::new("value", DataType::Union(fields, UnionMode::Dense), false)]);
+
+    let page = conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).unwrap();
+
+    assert_eq!(page.batch().schema_ref().as_ref(), &target);
+    let union = page.batch().column(0).as_any().downcast_ref::<UnionArray>().unwrap();
+    assert_eq!(union.type_ids().as_ref(), &[31, 12, 31]);
+    assert!(union.child(3).is_empty());
+    assert!(union.child(9).is_empty());
+    assert_eq!((0..3).map(|row| read_value(target.field(0), union, row).unwrap()).collect::<Vec<_>>(),
+        [Value::I64(7), Value::Null, Value::I64(9)]);
+    drop(page);
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
 fn nested_list_layout_keeps_child_names_metadata_and_retained_buffers() {
     let memory = MemoryBudget::new(1 << 23);
     let value = Value::list(vec![Value::Struct(StructFields::from([("a".into(), Value::I64(5)), ("z".into(), Value::Utf8("nested".into()))]))]);
