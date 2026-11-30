@@ -419,11 +419,16 @@ impl EncryptingStore {
         }.bytes()?;
         let start = range.start as usize % FRAME_BYTES;
         let end = start + (range.end - range.start) as usize;
-        let bytes = plaintext
-            .get(start..end)
-            .ok_or_else(|| Error::ConflictingObject(key.to_string()))?;
+        let value = if start == 0 && end == plaintext.len() {
+            plaintext
+        } else {
+            let bytes = plaintext
+                .get(start..end)
+                .ok_or_else(|| Error::ConflictingObject(key.to_string()))?;
+            Bytes::copy_from_slice(bytes)
+        };
         Ok(ObjectObservation {
-            value: Bytes::copy_from_slice(bytes),
+            value,
             version: sealed.version,
         })
     }
@@ -920,6 +925,51 @@ mod tests {
         async fn delete(&self, key: &ObjectKey) -> crate::Result<()> {
             self.inner.delete(key).await
         }
+    }
+
+    struct MeasuredCipher {
+        cipher: Cipher,
+        last_frames: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl ObjectCipher for MeasuredCipher {
+        async fn operate(&self, name: &ObjectKey, operation: UnitOperation) -> crate::Result<UnitOutput> {
+            let opens_frames = matches!(&operation, UnitOperation::Frames(..));
+            let result = operation.apply(&self.cipher, name)?;
+            if opens_frames && let UnitOutput::Bytes(bytes) = &result {
+                self.last_frames.store(bytes.as_ptr() as usize, Ordering::Relaxed);
+            }
+            Ok(result)
+        }
+    }
+
+    #[tokio::test]
+    async fn sealed_ranges_reuse_exact_decrypted_buffers_and_charge_only_requested_bytes() -> Result<()> {
+        const FRAME: usize = object::FRAME_BYTES;
+        let cipher = Arc::new(MeasuredCipher {
+            cipher: Cipher::new(&[7; 32])?,
+            last_frames: AtomicUsize::new(0),
+        });
+        let store = EncryptingStore::with_units(Arc::new(MemoryStore::default()), cipher.clone());
+        let body = Bytes::from((0..2 * FRAME + 7).map(|offset| (offset % 251) as u8).collect::<Vec<_>>());
+        let key = ObjectKey::new("tables/orders/data/l00-rc-b00.arrow")?;
+        store.put(&key, body.clone()).await?;
+        let memory = rtdb_types::MemoryBudget::new(4 << 20);
+
+        for (range, exact) in [(FRAME..2 * FRAME, true), (2 * FRAME..body.len(), true), (FRAME - 1..FRAME + 1, false)] {
+            let allocation = store.scan_range_allocation(&key, range.len())?;
+            let retained = memory.reserve(allocation.retained_bytes)?;
+            let scratch = memory.reserve(allocation.scratch_bytes)?;
+            let reservation = ReadReservation::funded(range.len(), retained, Some(scratch));
+            let opened = store.get_reserved_scan_range(&key, range.start as u64..range.end as u64, reservation).await?;
+            assert_eq!(opened.as_slice(), &body[range.clone()]);
+            assert_eq!(opened.as_slice().as_ptr() as usize == cipher.last_frames.load(Ordering::Relaxed), exact);
+            assert_eq!(memory.used_bytes(), range.len());
+            drop(opened);
+            assert_eq!(memory.used_bytes(), 0);
+        }
+        Ok(())
     }
 
     #[tokio::test]

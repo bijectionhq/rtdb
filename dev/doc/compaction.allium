@@ -7,6 +7,7 @@
 -- A compaction job reads its captured catalog without registering with collection.
 -- Where a hosted journal grants per-read custody, the job admits its captured catalog through that custody before opening its inputs, and that custody follows admitted provider requests through cancellation.
 -- Native compaction reserves the temporary buffers for each authenticated input range or for a whole-object input before downloading it.
+-- An authenticated input range that covers all of its decrypted frames can keep their buffer under its read reservation.
 -- Native compaction spools to the filesystem by default.
 -- With an explicit temporary byte limit, each input pair's admitted lengths count against the job's cumulative temporary input allowance before reading it.
 -- An input too large to retain, from a store that keeps its scan ranges on the node (the disk cache), is read in aligned windows through that store instead of being downloaded.
