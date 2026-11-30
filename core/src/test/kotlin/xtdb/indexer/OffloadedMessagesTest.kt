@@ -31,8 +31,9 @@ class OffloadedMessagesTest {
         val appended = mutableListOf<ReplicaMessage>()
 
         override suspend fun enqueueToReplica(msg: ReplicaMessage): Deferred<Log.MessageMetadata> {
-            if (msg.encode().size > maxBytes)
-                throw Log.MessageTooLargeException("${msg.encode().size} bytes is over $maxBytes")
+            val encoded = msg.encode()
+            if (encoded.size > maxBytes)
+                throw Log.MessageTooLargeException("${encoded.size} bytes is over $maxBytes", encoded)
 
             appended += msg
             return CompletableDeferred(Log.MessageMetadata(0, appended.size - 1L, Instant.EPOCH))

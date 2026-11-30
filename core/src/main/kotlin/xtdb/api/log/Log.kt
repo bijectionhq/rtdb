@@ -147,7 +147,10 @@ interface Log<M> : AutoCloseable {
         val msgId: MessageId get() = offsetToMsgId(epoch, logOffset)
     }
 
-    class MessageTooLargeException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+    /** [encoded] is the log's encoding of the declined message, where it made one, so that an offload needn't encode it again. */
+    class MessageTooLargeException(message: String, val encoded: ByteArray?, cause: Throwable? = null) : RuntimeException(message, cause) {
+        constructor(message: String, cause: Throwable? = null) : this(message, null, cause)
+    }
 
     /**
      * Appends [message], returning once its place in this partition's order is fixed - the [Deferred]

@@ -35,7 +35,7 @@ internal class OffloadingLogsDriver(
         } catch (e: Log.MessageTooLargeException) {
             val bufferPool = partitionStorage.bufferPoolOrNull ?: throw e
 
-            val bytes = msg.encode()
+            val bytes = e.encoded ?: msg.encode()
             val ref = ReplicaMessage.OversizedMessage(
                 Storage.VERSION, bufferPool.epoch,
                 (partitionState.tableCatalog.snap().blockIdx ?: -1) + 1,

@@ -268,7 +268,8 @@ class KafkaCluster(
 
             // `send` fixes this record's order by handing it to the per-partition accumulator before returning.
             // The offset isn't known until the callback, so the handle carries it rather than this call.
-            val sent = producer.send(ProducerRecord(topic, null, Unit, codec.encode(message))) { recordMetadata, e ->
+            val encoded = codec.encode(message)
+            val sent = producer.send(ProducerRecord(topic, null, Unit, encoded)) { recordMetadata, e ->
                 if (e == null) {
                     val metadata = Log.MessageMetadata(epoch, recordMetadata.offset(), ofEpochMilli(recordMetadata.timestamp()))
                     latestSubmittedOffset0.updateAndGet { it.coerceAtLeast(metadata.logOffset) }
@@ -284,7 +285,7 @@ class KafkaCluster(
                 } catch (e: ExecutionException) {
                     val cause = e.cause
                     if (cause is RecordTooLargeException)
-                        throw Log.MessageTooLargeException(cause.message ?: "Kafka record too large", cause)
+                        throw Log.MessageTooLargeException(cause.message ?: "Kafka record too large", encoded, cause)
                 }
             }
 
