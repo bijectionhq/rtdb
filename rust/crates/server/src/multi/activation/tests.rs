@@ -23,6 +23,49 @@ fn manual_clock(micros: Arc<AtomicU64>, sampled: Arc<Notify>) -> Arc<ElapsedCloc
     })
 }
 
+#[tokio::test]
+async fn a_retirement_fence_is_terminal_for_its_exact_binding() {
+    let control = Control::start().await;
+    let identity = Uuid::new_v4();
+    let cell = Uuid::new_v4();
+    let mut operator = control.authority(identity).await;
+    Arc::get_mut(&mut operator).unwrap().serving_cell = Some(cell);
+    let binding = operator.bootstrap_bound_cell(NAME, Uuid::new_v4()).await.unwrap();
+    assert!(operator.grant(NAME, binding.incarnation, Some(cell)).await.is_ok());
+    let epoch = NonZeroU64::new(7).unwrap();
+    let wrong = Binding { revision: binding.revision + 1, ..binding };
+    assert!(operator.schedule_retirement(NAME, wrong, epoch).await.is_err());
+    let wrong_cell = control.authority_as(PEER, identity).await;
+    assert!(wrong_cell.schedule_retirement(NAME, binding, epoch).await.is_err());
+    assert_eq!(operator.scheduled_retirement(NAME, binding).await.unwrap(), None);
+    assert_eq!(operator.schedule_retirement(NAME, binding, epoch).await.unwrap(), epoch);
+    drop(operator);
+
+    let mut operator = control.authority_as(PEER, identity).await;
+    Arc::get_mut(&mut operator).unwrap().serving_cell = Some(cell);
+    let status = operator.status(NAME).await.unwrap();
+    assert_eq!(status.binding, binding);
+    assert!(status.grants_closed);
+    assert_eq!(operator.scheduled_retirement(NAME, binding).await.unwrap(), Some(epoch));
+    let later = NonZeroU64::new(13).unwrap();
+    assert_eq!(operator.schedule_retirement(NAME, binding, later).await.unwrap(), epoch);
+    assert_eq!(history(&operator, NAME).await.len(), 2);
+    let intent = |predecessor| Intent {
+        operation: Operation { predecessor, operation_id: Uuid::new_v4() },
+        destination_cell: Some(cell),
+        loss_policy: LossPolicy::AcceptUnknownTail,
+    };
+    assert_eq!(operator.begin_recovery(NAME, intent(binding), None).await.unwrap_err().code, "rtdb/activation-conflict");
+    assert_eq!(operator.grant(NAME, binding.incarnation, Some(cell)).await.unwrap_err().code, "rtdb/activation-fenced");
+
+    let recovering = operator.bootstrap_bound_cell("recovering", Uuid::new_v4()).await.unwrap();
+    operator.begin_recovery("recovering", intent(recovering), None).await.unwrap();
+    assert!(operator.schedule_retirement("recovering", recovering, epoch).await.is_err());
+    let status = operator.status("recovering").await.unwrap();
+    assert!(!status.grants_closed);
+    assert_eq!(operator.scheduled_retirement("recovering", recovering).await.unwrap(), None);
+}
+
 /// Every record of a control stream, decoded, from position 1.
 async fn history(authority: &ActivationAuthority, name: &str) -> Vec<State> {
     let stream = authority.commissioning_stream_id(name).await.unwrap();

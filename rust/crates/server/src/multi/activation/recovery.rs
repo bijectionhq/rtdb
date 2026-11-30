@@ -360,9 +360,8 @@ impl ActivationAuthority {
                     return Ok(None);
                 }
                 state.require(operation.predecessor)?;
-                if state
-                    .superseded_recoveries
-                    .contains(&operation.operation_id)
+                if state.retirement_epoch.is_some()
+                    || state.superseded_recoveries.contains(&operation.operation_id)
                 {
                     return Err(conflict());
                 }

@@ -86,6 +86,14 @@ impl FileKms {
             .await.map_err(vault_task_error)?
     }
 
+    /// Reads the identity of an enrolled vault.
+    pub async fn recovery_vault_identity(&self) -> Result<Uuid> {
+        let root = self.root.clone();
+        tokio::task::spawn_blocking(move || {
+            read_vault_identity(&root.join("recovery-vault-id"))?.ok_or_else(invalid_vault)
+        }).await.map_err(vault_task_error)?
+    }
+
     pub async fn require_recovery_key_custody(&self, hold: RecoveryKeyHold) -> Result<()> {
         validate_hold(hold)?;
         self.access(hold.generation, move |slot, state, _| {

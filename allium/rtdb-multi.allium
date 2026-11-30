@@ -455,6 +455,12 @@ contract CellMap {
         -- The append result requires that dispatch grant to remain valid through acknowledgement.
         -- If the grant expires after durability, a subsequent authorized status lookup resolves the original attempt from replay.
         -- A retained follower or writer handle acquires only grants for its own incarnation.
+
+    @invariant SignedApplicationRetirement
+        -- The hosted disposal credential authorizes scheduling for the exact original application residence, activation binding and provider namespaces.
+        -- The activation journal permanently closes serving grants and retains the scheduled retirement epoch in one record.
+        -- A pending custody recovery and an application retirement exclude each other in the control journal.
+        -- Scheduling and inspection return the original pending epoch after observing the committed record.
 }
 
 contract RecoveryGenerationCustody {

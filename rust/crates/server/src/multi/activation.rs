@@ -1,5 +1,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
+    num::NonZeroU64,
     path::Path,
     sync::{Arc, Mutex as StdMutex, RwLock},
     time::Duration,
@@ -139,6 +140,7 @@ struct State {
     binding: Binding,
     initial_cell: Option<Uuid>,
     grants_closed: bool,
+    retirement_epoch: Option<NonZeroU64>,
     retired: BTreeSet<Uuid>,
     custody: Custody,
     ranked: Option<ranked::RankedState>,
@@ -157,6 +159,8 @@ struct StateRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     initial_cell: Option<Uuid>,
     grants_closed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retirement_epoch: Option<NonZeroU64>,
     retired: BTreeSet<Uuid>,
     #[serde(default, skip_serializing_if = "is_unused")]
     custody: Custody,
@@ -186,6 +190,7 @@ impl TryFrom<StateRecord> for State {
             binding: record.binding,
             initial_cell: record.initial_cell,
             grants_closed: record.grants_closed,
+            retirement_epoch: record.retirement_epoch,
             retired: record.retired,
             custody: record.custody,
             ranked: record.ranked,
@@ -204,6 +209,7 @@ impl From<State> for StateRecord {
             binding: state.binding,
             initial_cell: state.initial_cell,
             grants_closed: state.grants_closed,
+            retirement_epoch: state.retirement_epoch,
             retired: state.retired,
             custody: state.custody,
             ranked: state.ranked,
@@ -224,6 +230,7 @@ impl State {
             },
             initial_cell,
             grants_closed: false,
+            retirement_epoch: None,
             retired: BTreeSet::new(),
             custody: Custody::Unused,
             ranked: None,
@@ -506,6 +513,43 @@ impl ActivationAuthority {
         .map(drop)
     }
 
+    /// Permanently closes serving grants for the exact binding. Retries recover the
+    /// original residence epoch even if its directory assignment has since advanced.
+    pub async fn schedule_retirement(
+        &self, name: &str, expected: Binding, residence_epoch: NonZeroU64,
+    ) -> Result<NonZeroU64> {
+        let state = self.change(name, |state| {
+            let state = state.ok_or_else(unavailable)?;
+            self.require_retirement_binding(state, expected)?;
+            if state.custody != Custody::Unused || state.ranked.is_some() {
+                return Err(conflict());
+            }
+            if state.retirement_epoch.is_some() {
+                return Ok(None);
+            }
+            let mut next = state.clone();
+            next.grants_closed = true;
+            next.retirement_epoch = Some(residence_epoch);
+            Ok(Some(next))
+        }).await?;
+        state.retirement_epoch.ok_or_else(corrupt)
+    }
+
+    pub async fn scheduled_retirement(&self, name: &str, expected: Binding) -> Result<Option<NonZeroU64>> {
+        let (_, state) = self.read(name).await?;
+        let state = state.ok_or_else(unavailable)?;
+        self.require_retirement_binding(&state, expected)?;
+        Ok(state.retirement_epoch)
+    }
+
+    fn require_retirement_binding(&self, state: &State, expected: Binding) -> Result<()> {
+        state.require(expected)?;
+        if state.destination_cell() != self.serving_cell {
+            return Err(conflict());
+        }
+        Ok(())
+    }
+
     fn install_binding(
         &self,
         name: &str,
@@ -646,6 +690,8 @@ impl ActivationAuthority {
             || state.binding.incarnation.is_nil()
             || state.binding.revision == 0
             || state.retired.contains(&state.binding.incarnation)
+            || state.retirement_epoch.is_some()
+                && (!state.grants_closed || state.custody != Custody::Unused || state.ranked.is_some())
             || !state.valid_ranked()
             || !state.valid_recovery()
         {

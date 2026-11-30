@@ -233,7 +233,17 @@ impl Installer {
                     application.install(directory, &request.name, &self.org, request.authority).await?;
                     Ok(Reply::Installed { name: request.name, authority: request.authority })
                 }
-                _ => Ok(Reply::Deferred),
+                Operation::ScheduleDisposal => {
+                    let epoch = application.schedule_disposal(directory, &request.name, &self.org, request.authority).await?;
+                    Ok(Reply::Scheduled { name: request.name, authority: request.authority, epoch: epoch.get() })
+                }
+                Operation::InspectDisposal => {
+                    let epoch = application.inspect_disposal(directory, &request.name, &self.org, request.authority).await?;
+                    Ok(epoch.map_or(Reply::Deferred, |epoch| Reply::Scheduled {
+                        name: request.name, authority: request.authority, epoch: epoch.get(),
+                    }))
+                }
+                Operation::ScheduleRecoveryDisposal | Operation::ConfirmRecoveryArchive => Ok(Reply::Deferred),
             };
         }
         if let Some((cell, keys)) = &self.installed {
