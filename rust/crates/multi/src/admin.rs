@@ -380,7 +380,7 @@ pub async fn audience_writer_handoff(
         };
         let (expected_lo, expected_hi) = digest_halves(&command.plan.identity.encode());
         let (observed_lo, observed_hi) = digest_halves(&witness[..width]);
-        if !crate::journal::adapter_command::exact_writer_settlement(
+        if !holder_handoff::exact_writer_settlement(
             expected_lo, expected_hi, observed_lo, observed_hi,
             coordinate(width), coordinate(width + 16), coordinate(width + 24),
         ) {

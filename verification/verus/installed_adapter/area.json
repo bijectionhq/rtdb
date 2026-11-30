@@ -365,14 +365,14 @@
       "defect": "A foreign handoff digest can confirm readiness.",
       "mutate": [
         {
-          "file": "rust/crates/multi/src/journal/adapter_command.rs",
+          "file": "rust/crates/multi/src/admin/holder_handoff.rs",
           "find": "    expected_lo == observed_lo && expected_hi == observed_hi\n        && prepared > 0 && prepared < fence && fence < opening",
           "replace": "    expected_hi == observed_hi\n        && prepared > 0 && prepared < fence && fence < opening"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/multi/src/journal/adapter_command.rs",
+          "file": "rust/crates/multi/src/admin/holder_handoff.rs",
           "function": "exact_writer_settlement",
           "category": "postcondition not satisfied"
         }
@@ -383,14 +383,14 @@
       "defect": "The successor opening can use the predecessor fence coordinate.",
       "mutate": [
         {
-          "file": "rust/crates/multi/src/journal/adapter_command.rs",
+          "file": "rust/crates/multi/src/admin/holder_handoff.rs",
           "find": "    expected_lo == observed_lo && expected_hi == observed_hi\n        && prepared > 0 && prepared < fence && fence < opening",
           "replace": "    expected_lo == observed_lo && expected_hi == observed_hi\n        && prepared > 0 && prepared < fence && fence <= opening"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/multi/src/journal/adapter_command.rs",
+          "file": "rust/crates/multi/src/admin/holder_handoff.rs",
           "function": "exact_writer_settlement",
           "category": "postcondition not satisfied"
         }
@@ -401,14 +401,14 @@
       "defect": "A fence can occupy the preparation coordinate.",
       "mutate": [
         {
-          "file": "rust/crates/multi/src/journal/adapter_command.rs",
+          "file": "rust/crates/multi/src/admin/holder_handoff.rs",
           "find": "    expected_lo == observed_lo && expected_hi == observed_hi\n        && prepared > 0 && prepared < fence && fence < opening",
           "replace": "    expected_lo == observed_lo && expected_hi == observed_hi\n        && prepared > 0 && prepared <= fence && fence < opening"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/multi/src/journal/adapter_command.rs",
+          "file": "rust/crates/multi/src/admin/holder_handoff.rs",
           "function": "exact_writer_settlement",
           "category": "postcondition not satisfied"
         }

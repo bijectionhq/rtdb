@@ -22,8 +22,6 @@ mod assertion;
 pub mod assertion_deadline;
 mod occurrence;
 pub use occurrence::{AssertionMintKey, AssertionRoute, AssertionRouteKey};
-mod journal;
-mod journal_identity;
 mod unit;
 pub use rtdb_storage::sealing::{UnitOperation, UnitOutput};
 pub use unit::{UnitScope, UnitSlot};
@@ -43,7 +41,6 @@ pub use assertion::family::{
 };
 pub use assertion::issuer::{AssertionIngressTicket, AssertionIssuerScope, AssertionIssuers};
 pub use assertion::{AssertionAuthoring, AssertionBackup, AssertionEnvelope, AssertionKeyService, AssertionStage};
-pub use journal::JournalKey;
 pub use archive::ArchiveKey;
 pub use crate::cipher::object::FramedObject;
 pub(crate) use archive::legacy_archive_key;
@@ -112,6 +109,13 @@ pub struct ArchiveRevocationPage {
     pub next_after: Option<uuid::Uuid>,
 }
 
+fn key_error(error: Anomaly) -> rtdb_storage::Error {
+    match error.code.as_ref() {
+        "rtdb.multi/key-destroyed" | "rtdb.multi/archive-revoked" | "rtdb/erased-under-view" => rtdb_storage::Error::ErasedUnderView,
+        _ => rtdb_storage::Error::Remote { key: "journal payload key".into(), message: error.to_string() },
+    }
+}
+
 #[async_trait::async_trait]
 pub trait KeyService: Send + Sync {
     async fn namespace_id(&self) -> Result<[u8; KEY_BYTES]> { self.key(NAMESPACE_KEY_ID).await }
@@ -151,7 +155,7 @@ pub trait KeyService: Send + Sync {
 
     async fn use_unit_key(&self, _slot: UnitSlot, _name: rtdb_storage::ObjectKey, _operation: UnitOperation,
         _io: &Arc<IoRegion>) -> rtdb_storage::Result<UnitOutput> {
-        Err(journal::key_error(unit::unsupported()))
+        Err(key_error(unit::unsupported()))
     }
 
     async fn withdraw_unit_key(&self, _slot: UnitSlot, _io: &Arc<IoRegion>) -> Result<()> {
@@ -164,26 +168,6 @@ pub trait KeyService: Send + Sync {
 
     fn retained_unit_ledger(&self, _scope: UnitScope, _io: Arc<IoRegion>) -> Result<Arc<dyn rtdb_storage::sealing::ObjectCipher>> {
         Err(unit::unsupported())
-    }
-
-    async fn provision_journal_key(&self, key: JournalKey) -> Result<()> {
-        self.key(&key.id()).await.map(|_| ())
-    }
-
-    async fn seal_journal_payload(&self, key: JournalKey, _io: &Arc<IoRegion>, plaintext: Bytes) -> rtdb_storage::Result<Bytes> {
-        let id = key.id();
-        let deadline = Instant::now() + unit::OPERATION_LIMIT;
-        let material = tokio::time::timeout_at(deadline.into(), self.existing(&id))
-            .await.map_err(|_| unit::expired())?.map_err(journal::key_error)?;
-        unit::with_material(material, deadline, |cipher| cipher.seal(&id, &plaintext))
-    }
-
-    async fn open_journal_payload(&self, key: JournalKey, _io: &Arc<IoRegion>, ciphertext: Bytes) -> rtdb_storage::Result<Bytes> {
-        let id = key.id();
-        let deadline = Instant::now() + unit::OPERATION_LIMIT;
-        let material = tokio::time::timeout_at(deadline.into(), self.existing(&id))
-            .await.map_err(|_| unit::expired())?.map_err(journal::key_error)?;
-        unit::with_material(material, deadline, |cipher| cipher.open(&id, &ciphertext))
     }
 
     async fn archive_key(&self, id: &str, provision: bool, _region: Arc<IoRegion>) -> Result<Arc<dyn ArchiveKey>> {
@@ -427,7 +411,7 @@ impl KeyService for LocalKeyService {
         let vault = self.clone();
         let id = id.to_owned();
         IoRegion::new().run_blocking(move || {
-            let map = journal::key_error;
+            let map = key_error;
             let path = vault.path(&id).map_err(map)?;
             let custody = Arc::new(vault.lock_key_shared(&path).map_err(map)?);
             vault.require_raw_key(&id).map_err(map)?;
@@ -530,20 +514,6 @@ impl KeyService for LocalKeyService {
 
     async fn withdraw_unit_scope(&self, scope: UnitScope, io: &Arc<IoRegion>) -> Result<()> {
         self.withdraw_local_scope(scope, io).await
-    }
-
-    async fn provision_journal_key(&self, key: JournalKey) -> Result<()> {
-        let vault = self.clone();
-        tokio::task::spawn_blocking(move || vault.provision_journal(key)).await
-            .map_err(|error| Anomaly::fault("rtdb.multi/local-key-task", error.to_string()))?
-    }
-
-    async fn seal_journal_payload(&self, key: JournalKey, io: &Arc<IoRegion>, plaintext: Bytes) -> rtdb_storage::Result<Bytes> {
-        self.journal_payload(key, io, move |cipher, id| cipher.seal(id, &plaintext)).await
-    }
-
-    async fn open_journal_payload(&self, key: JournalKey, io: &Arc<IoRegion>, ciphertext: Bytes) -> rtdb_storage::Result<Bytes> {
-        self.journal_payload(key, io, move |cipher, id| cipher.open(id, &ciphertext)).await
     }
 
     async fn archive_key(&self, id: &str, provision: bool, region: Arc<IoRegion>) -> Result<Arc<dyn ArchiveKey>> {

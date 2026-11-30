@@ -14,13 +14,28 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::History;
-use crate::journal::hosted::erasure::CustodyWork;
 
 const MAX_RECORD_BYTES: u64 = 1 << 20;
 const MAX_ATTEMPTS: usize = 8;
 pub(crate) const DUTY_LEASE: Duration = Duration::from_secs(60);
 pub(crate) const DUTY_RENEW_INTERVAL: Duration = Duration::from_secs(20);
 const DUTY_LEASE_MS: i64 = 60_000;
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
+#[repr(u8)]
+pub enum CustodyWork {
+    Plaintext = 1,
+    Egress = 2,
+    Copy = 3,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct CustodyPlacement {
+    pub deployment: Uuid,
+    pub incarnation: Uuid,
+    pub group: Uuid,
+    pub generation: u64,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -51,7 +66,7 @@ pub struct Operation {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SqlIntent {
-    pub placement: ordered_logkeeper::ordered::Placement,
+    pub placement: CustodyPlacement,
     pub transaction: rtdb_types::TransactionKey,
     pub position: rtdb_types::ReplicaPosition,
 }
@@ -70,7 +85,7 @@ impl SqlIntent {
 #[serde(deny_unknown_fields)]
 pub struct SourceErasure {
     pub operation: Operation,
-    pub placement: ordered_logkeeper::ordered::Placement,
+    pub placement: CustodyPlacement,
     pub history: [u8; 32],
     pub original_head: [u8; 32],
     pub selectors: [u8; 32],
@@ -835,13 +850,13 @@ pub(super) fn directory_history(history: History) -> Result<[u8; 32]> {
 }
 
 pub(crate) fn installed_history(
-    placement: ordered_logkeeper::ordered::Placement,
+    placement: CustodyPlacement,
 ) -> Result<[u8; 32]> {
     fingerprint(b"rtdb.custody/installed-root/v1\0", &placement)
 }
 
 pub fn sql_target(
-    placement: ordered_logkeeper::ordered::Placement,
+    placement: CustodyPlacement,
     transaction: rtdb_types::TransactionKey,
     position: rtdb_types::ReplicaPosition,
 ) -> Result<[u8; 32]> {
@@ -986,13 +1001,20 @@ pub(super) async fn execute(store: &dyn ObjectStore, domain: Uuid, action: Actio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn custody_placement_preserves_the_signed_record_encoding() {
+        let encoded = br#"{"deployment":"00000000-0000-0000-0000-000000000001","incarnation":"00000000-0000-0000-0000-000000000002","group":"00000000-0000-0000-0000-000000000003","generation":4}"#;
+        let placement: CustodyPlacement = serde_json::from_slice(encoded).unwrap();
+        assert_eq!(serde_json::to_vec(&placement).unwrap(), encoded);
+    }
     use ring::signature::{Ed25519KeyPair, KeyPair};
 
     #[test]
     fn first_sql_intent_requires_the_enrolled_history_and_generation() {
         let mut state = State::new(Uuid::new_v4());
         let admission = Ed25519KeyPair::from_seed_unchecked(&[16; 32]).unwrap();
-        let placement = ordered_logkeeper::ordered::Placement {
+        let placement = CustodyPlacement {
             deployment: Uuid::new_v4(), incarnation: Uuid::new_v4(),
             group: Uuid::new_v4(), generation: 1,
         };

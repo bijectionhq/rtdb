@@ -5,7 +5,8 @@ Status: native startup, signed recovery, and the seven-verb journal path are imp
 The Classic deployment fork and owned Flight entry points are retired.
 Hosted nodes, gateways and the installer have dropped the preview ordered-serving configuration and control messages.
 Hosted nodes attach database streams through the directory and the signed application journal.
-Legacy journal types remain in archive, custody and verification code.
+The build links the signed Logkeeper release.
+Classic archive and custody readers retain their existing evidence formats.
 
 This document says how RTDB Multi runs on Logkeeper's writer-driven stream journal. RTDB owns every feature the journal no longer provides.
 

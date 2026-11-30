@@ -414,7 +414,7 @@ impl CaptureCryptography for LocalArchiveKey {
         let slot = UnitScope::archive(&id).slot(name);
         // A grant can be confirmed after the archive's object region has drained.
         IoRegion::new().run_blocking(move || {
-            let map = super::journal::key_error;
+            let map = super::key_error;
             let path = vault.path(&id).map_err(map)?;
             let authority = vault.lock_key_shared(&path).map_err(map)?;
             let mut secret = read_key(&path, fs::read(&path).map_err(io).map_err(map)?).map_err(map)?;
@@ -446,7 +446,7 @@ impl CaptureCryptography for LocalArchiveKey {
                     })?,
                 )
             },
-            super::journal::key_error,
+            super::key_error,
         );
         let result = tokio::time::timeout_at(deadline.into(), work)
             .await

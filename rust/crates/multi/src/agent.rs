@@ -18,7 +18,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, StorageEpoch, TransactionKey,
 use tokio_util::sync::CancellationToken;
 
 use crate::application::{ApplicationResidence, CellApplication, DirectoryAssignment, HoldingPlacement};
-use crate::journal::hosted::checkpoint_for_block;
+use crate::deployment::checkpoint_for_block;
 use crate::control::{ACTIVATION_RATE_LIMITED, CLAIM_CONTENDED, Handler, MoveTicket, NODE_UNDER_PRESSURE, ParkedApplication, NOT_CLAIMABLE, Request, Response};
 use crate::deployment::{CellStorage, Role, database_config, ensemble_servers, journal_endpoint, select_logkeepers};
 use crate::member_roster::MemberRoster;

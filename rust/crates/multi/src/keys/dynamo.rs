@@ -15,7 +15,7 @@ use super::{
         ArchiveKey, CaptureCryptography, apply_archive_unit, matches_authority_key,
         tracked_archive_key,
     },
-    journal::key_error,
+    key_error,
     malformed, new_key,
     unit::{self, OPERATION_LIMIT},
 };
@@ -204,7 +204,7 @@ impl KeyService for DynamoKeyService {
         let material = self
             .existing_key(id)
             .await
-            .map_err(super::journal::key_error)?;
+            .map_err(super::key_error)?;
         super::delivery::require_deployment_key(material, binding)?;
         Ok(super::UnitOutput::Granted)
     }

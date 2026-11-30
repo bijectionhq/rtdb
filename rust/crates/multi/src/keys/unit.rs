@@ -14,7 +14,7 @@ use rtdb_types::{Anomaly, Result};
 
 use crate::cipher::Cipher;
 
-use super::{KEY_BYTES, KeyService, LocalKeyService, UnitOperation, UnitOutput, journal::key_error};
+use super::{KEY_BYTES, KeyService, LocalKeyService, UnitOperation, UnitOutput, key_error};
 
 pub(super) const SLOT_PREFIX: &str = "unit-";
 const NAMESPACE_CLOSED: &[u8] = b"RTDB-unit-namespace-closed-v1";
@@ -27,23 +27,6 @@ pub struct UnitScope([u8; 32], UnitRouting);
 enum UnitRouting { Exact, Publication }
 
 impl UnitScope {
-    pub(crate) fn new(
-        placement: ordered_logkeeper::ordered::Placement,
-        purpose: &'static [u8],
-        residence: &[u8],
-    ) -> Self {
-        let mut digest = Context::new(&SHA256);
-        digest.update(b"rtdb.multi/unit-scope/v2\0");
-        digest.update(placement.deployment.as_bytes());
-        digest.update(placement.incarnation.as_bytes());
-        digest.update(placement.group.as_bytes());
-        digest.update(&placement.generation.to_be_bytes());
-        digest.update(purpose);
-        digest.update(b"\0");
-        digest.update(residence);
-        Self(digest.finish().as_ref().try_into().expect("SHA-256 width"), UnitRouting::Exact)
-    }
-
     pub(super) fn namespace(self) -> String {
         format!("{SLOT_PREFIX}{}", hex(&self.0))
     }
@@ -443,14 +426,8 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let io = IoRegion::new();
         let keys: Arc<dyn KeyService> = Arc::new(LocalKeyService::new(directory.path())?);
-        let placement = ordered_logkeeper::ordered::Placement {
-            deployment: Uuid::new_v4(),
-            incarnation: Uuid::new_v4(),
-            group: Uuid::new_v4(),
-            generation: 1,
-        };
-        let original_scope = UnitScope::new(placement, b"serving", b"epoch-1");
-        let successor_scope = UnitScope::new(placement, b"checkpoint", b"revision-2");
+        let original_scope = UnitScope::archive("serving/epoch-1");
+        let successor_scope = UnitScope::archive("checkpoint/revision-2");
         let original_ledger = UnitLedger::new(Arc::clone(&keys), original_scope, Arc::clone(&io));
         let successor_ledger = UnitLedger::new(keys, successor_scope, Arc::clone(&io));
         let original_media: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());

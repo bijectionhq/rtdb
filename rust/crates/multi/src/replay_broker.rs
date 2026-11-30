@@ -616,8 +616,8 @@ impl Service {
         if matches!(action, Action::Domain { .. }) { return Err(refused()); }
         let duty = if self.custody_token.is_some() {
             let kind = match action {
-                Action::Read { .. } => crate::journal::hosted::erasure::CustodyWork::Egress,
-                _ => crate::journal::hosted::erasure::CustodyWork::Copy,
+                Action::Read { .. } => domain::CustodyWork::Egress,
+                _ => domain::CustodyWork::Copy,
             };
             Some(self.admit_domain_work(history, kind).await?)
         } else {
@@ -692,7 +692,7 @@ impl Service {
     }
 
     async fn admit_domain_work(
-        &self, history: History, kind: crate::journal::hosted::erasure::CustodyWork,
+        &self, history: History, kind: domain::CustodyWork,
     ) -> Result<BrokerDuty> {
         use ring::signature::KeyPair;
 

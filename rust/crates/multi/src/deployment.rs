@@ -368,6 +368,27 @@ pub fn moving_config(record: &DeploymentRecord, servers: Vec<JournalEndpoint>, p
     }
 }
 
+pub(crate) fn checkpoint_for_block(
+    block: &rtdb_format::catalog::BlockCatalog,
+    log_epoch: rtdb_types::StorageEpoch,
+) -> Option<rtdb_directory::Checkpoint> {
+    let boundary = block.boundary_replica_position()?.after_offset(log_epoch);
+    if boundary < 0 {
+        return None;
+    }
+    Some(rtdb_directory::Checkpoint {
+        block: block.block_index().0,
+        boundary,
+        source: block
+            .latest_source_position()
+            .map_or(-1, |position| position.after_offset(log_epoch)),
+        system_time: block
+            .latest_completed_tx()
+            .map_or(i64::MIN, |tx| tx.system_time.0),
+        root_sha256: Some(block.publication_sha256()?),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

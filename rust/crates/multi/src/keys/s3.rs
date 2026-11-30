@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::{
     ArchiveKey, ArchiveKeyWithdrawal, AssertionAuthoring, AssertionFamilies, AssertionEnvelope, AssertionIssuers, AssertionKeyService, AssertionStage, DELETION_SIGNING_KEY_ID, KEY_BYTES,
     KeyService, NAMESPACE_KEY_ID, UnitOperation, UnitOutput, UnitScope, UnitSlot, malformed, new_key,
-    require_matching_key, journal::key_error, unit::{self, OPERATION_LIMIT},
+    require_matching_key, key_error, unit::{self, OPERATION_LIMIT},
 };
 
 use super::assertion::{MAX_CAPABILITY_BYTES, StagedCapability, stage_used};
@@ -195,7 +195,7 @@ impl KeyService for S3KeyService {
         Ok(Arc::new(super::UnitLedger::new(Arc::new(self.clone()), scope, io)))
     }
     async fn grant_deployment_key(&self, id: &str, binding: [u8; KEY_BYTES]) -> rtdb_storage::Result<super::UnitOutput> {
-        let material = self.existing_key(id).await.map_err(super::journal::key_error)?;
+        let material = self.existing_key(id).await.map_err(super::key_error)?;
         super::delivery::require_deployment_key(material, binding)?;
         Ok(super::UnitOutput::Granted)
     }
