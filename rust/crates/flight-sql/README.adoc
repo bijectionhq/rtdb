@@ -1200,6 +1200,7 @@ Action bodies and replies are serialized protobuf messages.
 For `Query` and `Changes`, put the request in a `google.protobuf.Any` and use its serialized bytes as a `DoGet` ticket.
 Flight sends the Arrow IPC schema and batches first, then one metadata-only `FlightData` carrying the corresponding protobuf trailer.
 A failed call carries a protobuf `Error` in the `rtdb-error-bin` status detail.
+`Query` returns gRPC `Unauthenticated` for an unknown bearer session so clients can request a new handshake.
 
 `Query` accepts a read-only SQL statement and an optional Arrow IPC stream containing one positional parameter row.
 Use a deterministic total `ORDER BY` for queries whose results span pages and repeat the request with the returned continuation and the desired page limit.

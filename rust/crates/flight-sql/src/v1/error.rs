@@ -64,7 +64,11 @@ fn as_status(detail: Error) -> Status {
         Category::Interrupted => Code::Cancelled,
         Category::Fault | Category::Unspecified => Code::Internal,
     };
-    let mut status = Status::new(grpc, &detail.message);
+    let status = Status::new(grpc, &detail.message);
+    with_error_detail(status, detail)
+}
+
+fn with_error_detail(mut status: Status, detail: Error) -> Status {
     status.metadata_mut().insert_bin(
         "rtdb-error-bin",
         MetadataValue::from_bytes(&detail.encode_to_vec()),
@@ -186,6 +190,23 @@ struct FlightAnomaly {
     message: Option<String>,
     #[serde(default)]
     data: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+pub(crate) fn map_read_status(status: Status) -> Status {
+    if status.code() != Code::Unauthenticated {
+        return map_status(status);
+    }
+    if status.metadata().get_bin("rtdb-error-bin").is_some() {
+        return status;
+    }
+    let detail = Error {
+        category: Category::Forbidden as i32,
+        code: code(Category::Forbidden).into(),
+        message: status.message().into(),
+        feature: None,
+        retry_after_millis: None,
+    };
+    with_error_detail(status, detail)
 }
 
 pub fn map_status(status: Status) -> Status {

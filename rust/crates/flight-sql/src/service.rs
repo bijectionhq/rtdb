@@ -927,7 +927,7 @@ impl FlightService for Service {
                 crate::v1::Ticket::Changes(_) => CallKind::V1Changes,
             };
             let call = self.call_with_kind(&request, request.get_ref().encoded_len(), kind)
-                .await.map_err(crate::v1::error::map_status)?;
+                .await.map_err(crate::v1::error::map_read_status)?;
             return self.v1_get(call, command, request.metadata()).await;
         }
         let call = self.call(&request, request.get_ref().encoded_len()).await?;

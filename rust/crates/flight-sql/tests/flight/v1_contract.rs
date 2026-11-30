@@ -1245,6 +1245,7 @@ async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
     client.headers.insert("authorization", "Bearer unknown-session".parse().unwrap());
     let refusal = get::<_, v1::QueryTrailer>(&mut client, bound).await.unwrap_err();
     assert_eq!(refusal.code(), tonic::Code::Unauthenticated);
+    assert_eq!(error(refusal, v1::AnomalyCategory::Forbidden, "rtdb/forbidden").message, "unknown session");
     running.stop().await;
 }
 
