@@ -1140,6 +1140,8 @@ config {
 --      The metadata writer aligns those arrays to the joined schema and writes the existing node tags and page order.
 --      Each L0 page uses the table's captured column schema and the order of the leaf's rows.
 --      A Classic Local checkpoint can reuse statistics prepared while its matching leaf was live.
+--      A Classic Local checkpoint can place a prepared IPC frame at its final page offset when the sealed leaf and schema match.
+--      Prepared and freshly encoded leaves yield the same logical files and catalog digests.
 --      Child statistics offsets reflect the leaf's position in the finished metadata file.
 --      The native live trie writer declares its event fields under a schema reservation before gathering any leaf.
 --      The live trie writer aligns compatible Arrow chunk layouts to the captured schema before gathering the leaf's selected positions.

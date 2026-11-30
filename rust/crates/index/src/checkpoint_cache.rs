@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Weak};
 
 use arrow_schema::SchemaRef;
-use rtdb_format::{hll::EventSketches, ipc::schema_translation_bound, metadata::PreparedLeafMetadata};
+use rtdb_format::{hll::EventSketches, ipc::{PreparedArrowPage, schema_translation_bound}, metadata::PreparedLeafMetadata};
 use rtdb_trie::TrieNode;
 use rtdb_types::{Anomaly, BlockIndex, MemoryBudget, MemoryReservation, Result, TableRef};
 
@@ -29,6 +29,7 @@ struct PreparedLeaf {
     node: Weak<TrieNode>,
     last_row: u32,
     metadata: PreparedLeafMetadata,
+    encoded: Option<PreparedArrowPage>,
 }
 
 pub struct PreparedPages<'a> {
@@ -93,15 +94,17 @@ impl PreparedLiveTable {
                 }
             }
             TrieNode::Leaf(leaf) => {
-                let (last_row, metadata) = if let Some(prepared) = previous.and_then(|previous| previous.leaf(node)) {
-                    (prepared.last_row, prepared.metadata.clone())
+                let (last_row, metadata, encoded) = if let Some(prepared) = previous.and_then(|previous| previous.leaf(node)) {
+                    (prepared.last_row, prepared.metadata.clone(), prepared.encoded.clone())
                 } else {
                     let (rows, _order) = leaf.sorted_rows_in(pages.live_table(), memory)?;
                     let Some(&last_row) = rows.iter().max() else { return Ok(()); };
                     let batch = pages.copy(&rows)?;
-                    (last_row, PreparedLeafMetadata::new(batch.batch(), memory)?)
+                    let metadata = PreparedLeafMetadata::new(batch.batch(), memory)?;
+                    let encoded = PreparedArrowPage::encode(batch.batch(), memory).ok();
+                    (last_row, metadata, encoded)
                 };
-                leaves.insert(Arc::as_ptr(node) as usize, PreparedLeaf { node: Arc::downgrade(node), last_row, metadata });
+                leaves.insert(Arc::as_ptr(node) as usize, PreparedLeaf { node: Arc::downgrade(node), last_row, metadata, encoded });
             }
         }
         Ok(())
@@ -141,6 +144,11 @@ impl PreparedPages<'_> {
 
     pub fn metadata(&self, node: &Arc<TrieNode>) -> Option<&PreparedLeafMetadata> {
         self.leaf(node).map(|leaf| &leaf.metadata)
+    }
+
+    pub fn encoded(&self, node: &Arc<TrieNode>) -> Option<(&PreparedArrowPage, &PreparedLeafMetadata)> {
+        let leaf = self.leaf(node)?;
+        Some((leaf.encoded.as_ref()?, &leaf.metadata))
     }
 }
 

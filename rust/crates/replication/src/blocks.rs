@@ -6,7 +6,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_format::{block::proto as block_pb, catalog::{BlockCatalog, CheckpointContents, RelationOidOrder, TableBlock, legacy_table_ref}, database::proto::DatabaseConfig, envelope::ReplicaBody, ipc::{ArrowFileBuffer, ArrowFileEncoder, ArrowFileWriter, file_footer_size_from_bytes, read_file_footer_size}, keys::{block_index_from_key, block_key, TrieKey}, log::proto, metadata::MetadataBuilder};
+use rtdb_format::{block::proto as block_pb, catalog::{BlockCatalog, CheckpointContents, RelationOidOrder, TableBlock, legacy_table_ref}, database::proto::DatabaseConfig, envelope::ReplicaBody, ipc::{ArrowFileBuffer, ArrowFileEncoder, ArrowFileWriter, PreparedArrowPage, file_footer_size_from_bytes, read_file_footer_size}, keys::{block_index_from_key, block_key, TrieKey}, log::proto, metadata::MetadataBuilder};
 use rtdb_index::{BlockPages, BlockPreparation, CatalogTrie, PartitionState, PartitionValue, PreparedLiveTable, PreparedPages, TableCatalog, TrieCatalog};
 use rtdb_format::journal::{ObjectId, ObjectKind};
 use rtdb_storage::{IoRegion, ObjectKey, ObjectStore, cache::BufferPool};
@@ -798,7 +798,7 @@ impl BlockStore {
             }.map_err(io_error)?;
             let mut writer = None;
             let pages = live.block_pages(&self.memory)?;
-            let mut write = |page: &arrow_array::RecordBatch| write_file_page(&mut writer, &temporary, &self.memory, page, false);
+            let mut write = |page: CheckpointPage<'_>| write_file_page(&mut writer, &temporary, &self.memory, page, false);
             write_node(live.trie().root(), &pages, None, &self.memory, &mut write, &mut metadata, &mut reservations, cancellation).await?;
             let file = writer.ok_or_else(|| invalid("Nonempty live table produced no pages"))?.finish()?;
             let size = i64::try_from(file.metadata().map_err(io_error)?.len()).map_err(io_error)?;
@@ -1125,7 +1125,12 @@ fn decode_staged_table_artefacts(
     Ok(staged.artefacts)
 }
 
-fn write_node<'a>(node: &'a Arc<TrieNode>, pages: &'a BlockPages<'a>, prepared: Option<&'a PreparedPages<'a>>, memory: &'a Arc<MemoryBudget>, write: &'a mut (impl FnMut(&arrow_array::RecordBatch) -> Result<()> + Send), metadata: &'a mut MetadataBuilder, retained: &'a mut Vec<Arc<MemoryReservation>>, cancellation: &'a CancellationToken) -> BoxFuture<'a, Result<usize>> {
+enum CheckpointPage<'a> {
+    Batch(&'a arrow_array::RecordBatch),
+    Encoded(&'a PreparedArrowPage),
+}
+
+fn write_node<'a>(node: &'a Arc<TrieNode>, pages: &'a BlockPages<'a>, prepared: Option<&'a PreparedPages<'a>>, memory: &'a Arc<MemoryBudget>, write: &'a mut (impl FnMut(CheckpointPage<'_>) -> Result<()> + Send), metadata: &'a mut MetadataBuilder, retained: &'a mut Vec<Arc<MemoryReservation>>, cancellation: &'a CancellationToken) -> BoxFuture<'a, Result<usize>> {
     Box::pin(async move {
     check_cancelled(cancellation)?;
     match node.as_ref() {
@@ -1137,15 +1142,19 @@ fn write_node<'a>(node: &'a Arc<TrieNode>, pages: &'a BlockPages<'a>, prepared: 
             metadata.write_iid_branch(offsets)
         }
         TrieNode::Leaf(leaf) => {
-            let rows = leaf.sorted_rows(pages.live_table())?;
-            let batch = pages.copy(&rows)?;
-            write(batch.batch())?;
-            let (node, metadata_charge) = match prepared.and_then(|prepared| prepared.metadata(node)) {
-                Some(earlier) => metadata.write_prepared_leaf(earlier, memory)?,
-                None => metadata.write_leaf_reserved(batch.batch(), memory)?,
+            let (node, metadata_charge) = if let Some((encoded, statistics)) = prepared.and_then(|prepared| prepared.encoded(node)) {
+                write(CheckpointPage::Encoded(encoded))?;
+                metadata.write_prepared_leaf(statistics, memory)?
+            } else {
+                let rows = leaf.sorted_rows(pages.live_table())?;
+                let batch = pages.copy(&rows)?;
+                write(CheckpointPage::Batch(batch.batch()))?;
+                match prepared.and_then(|prepared| prepared.metadata(node)) {
+                    Some(earlier) => metadata.write_prepared_leaf(earlier, memory)?,
+                    None => metadata.write_leaf_reserved(batch.batch(), memory)?,
+                }
             };
             retained.push(metadata_charge);
-            drop(batch);
             tokio::task::yield_now().await;
             Ok(node)
         }
@@ -1153,7 +1162,8 @@ fn write_node<'a>(node: &'a Arc<TrieNode>, pages: &'a BlockPages<'a>, prepared: 
     })
 }
 
-fn write_file_page(writer: &mut Option<ArrowFileWriter>, temporary: &std::fs::File, memory: &Arc<MemoryBudget>, page: &arrow_array::RecordBatch, buffered: bool) -> Result<()> {
+fn write_file_page(writer: &mut Option<ArrowFileWriter>, temporary: &std::fs::File, memory: &Arc<MemoryBudget>, page: CheckpointPage<'_>, buffered: bool) -> Result<()> {
+    let CheckpointPage::Batch(page) = page else { return Err(invalid("File staging received a prepared segment page")); };
     if writer.is_none() {
         let file = temporary.try_clone().map_err(io_error)?;
         let schema = page.schema_ref();
@@ -1181,7 +1191,7 @@ async fn stage_live_primary_at(
     let mut metadata = MetadataBuilder::new(false, false);
     let mut retained = Vec::new();
     let pages = live.block_pages(memory)?;
-    let mut write = |page: &arrow_array::RecordBatch| write_file_page(&mut writer, temporary, memory, page, buffered);
+    let mut write = |page: CheckpointPage<'_>| write_file_page(&mut writer, temporary, memory, page, buffered);
     write_node(live.trie().root(), &pages, None, memory, &mut write, &mut metadata, &mut retained, cancellation).await?;
     let file = writer.ok_or_else(|| invalid("Nonempty primary produced no pages"))?.finish()?;
     let size = i64::try_from(file.metadata().map_err(io_error)?.len()).map_err(io_error)?;
@@ -1202,12 +1212,15 @@ async fn stage_segment_primary(live: &rtdb_index::LiveTable, prepared: Option<&P
         let pages = live.block_pages(memory)?;
         let earlier = prepared.and_then(|prepared| prepared.pages_for(&pages));
         let mut writer = ArrowFileEncoder::new(&mut data, pages.schema(), memory)?;
-        let mut write = |page: &arrow_array::RecordBatch| writer.write(page);
+        let mut write = |page: CheckpointPage<'_>| match page {
+            CheckpointPage::Batch(batch) => writer.write(batch),
+            CheckpointPage::Encoded(page) => writer.write_prepared(page),
+        };
         write_node(live.trie().root(), &pages, earlier.as_ref(), memory, &mut write, &mut metadata, &mut retained, cancellation).await?;
         writer.finish()?;
         Ok(())
     }.await;
-    let data = data.finish(encoded)?;
+    let (data, ()) = data.finish(encoded)?;
     let mut charge = memory.reserve(metadata.serialization_bound()?)?;
     let (metadata, summary) = metadata.finish()?;
     let bytes = metadata.write()?;
@@ -1243,6 +1256,58 @@ async fn stage_checkpoint_bytes(
         None => batch.stage_bytes(key, Bytes::from(bytes)).await?,
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn segment_checkpoint_reuses_unchanged_pages_and_matches_file_staging() {
+    use std::io::{Read, Seek};
+
+    use rtdb_index::{PreparedLiveBlock, TransactionBuffer};
+    use rtdb_types::{Interval, StructFields, TableRef, TransactionKey, TxId, Value};
+
+    let memory = MemoryBudget::new(128 << 20);
+    let state = PartitionState::empty(TrieConfig::new(4, 12).unwrap()).unwrap();
+    let table = TableRef::new("public", "checkpoint_docs");
+    let append = |tx_id, ids: std::ops::Range<i64>| {
+        let key = TransactionKey { tx_id: TxId(tx_id), system_time: Timestamp(tx_id + 100) };
+        let mut tx = TransactionBuffer::new(state.value().snapshot(), key, Arc::clone(&memory)).unwrap();
+        for id in ids {
+            let nested = Value::Struct(StructFields::from([("value".into(), Value::I64(id))]));
+            tx.put(table.clone(), StructFields::from([("_id".into(), Value::I64(id)), ("nested".into(), nested)]), Interval::ALL).unwrap();
+        }
+        state.apply(&tx.stage().unwrap()).unwrap();
+    };
+    append(0, 0..64);
+    let old = state.value();
+    let warm = PreparedLiveBlock::prepare(old.live(), None, &memory, || false);
+    drop(old);
+    append(1, 64..65);
+    let value = state.value();
+    let live = &value.live().tables()[&table];
+    let prepared = warm.table(&table).unwrap();
+    let pages = live.block_pages(&memory).unwrap();
+    let earlier = prepared.pages_for(&pages).unwrap();
+    fn count(node: &Arc<TrieNode>, cache: &PreparedPages<'_>) -> (usize, usize) {
+        match node.as_ref() {
+            TrieNode::Branch { children, .. } => children.iter().flatten().map(|child| count(child, cache))
+                .fold((0, 0), |(cached, fresh), (c, f)| (cached + c, fresh + f)),
+            TrieNode::Leaf(_) if cache.encoded(node).is_some() => (1, 0),
+            TrieNode::Leaf(_) => (0, 1),
+        }
+    }
+    let (cached, fresh) = count(live.trie().root(), &earlier);
+    assert!(cached > 0 && fresh > 0);
+
+    let cancellation = CancellationToken::new();
+    let (notice, data, metadata) = stage_segment_primary(live, Some(prepared), &memory, &cancellation).await.unwrap();
+    let (expected_notice, mut file, expected_metadata) = stage_live_primary(live, &memory, &cancellation).await.unwrap();
+    file.rewind().unwrap();
+    let mut expected_data = Vec::new();
+    file.read_to_end(&mut expected_data).unwrap();
+    assert_eq!(data.as_ref(), expected_data);
+    assert_eq!(metadata, expected_metadata);
+    assert_eq!(notice, expected_notice);
 }
 
 impl AsRef<[u8]> for PrimaryMetadata {

@@ -765,8 +765,8 @@ rule FinishBlock {
     -- By log order the live index now holds exactly this block's transactions, so its durable contents are written to block storage.
     -- Rows remain in memory until NextBlock.
     -- The native block preparation holds the table cardinality sketches and their register reservations together until the preparation is released.
-    -- A Classic Local writer using checkpoint segments may prepare funded page statistics from its applied live tables before the cut.
-    -- Prepared page statistics apply only to the same immutable trie leaf under the captured page schema.
+    -- A Classic Local writer using checkpoint segments may prepare funded IPC frames and page statistics from its applied live tables before the cut.
+    -- Prepared frames and statistics apply only to the same immutable trie leaf under the captured page schema.
     -- A prepared sketch can advance only over an attested extension of the same live table's rows.
     -- The writer releases preparation at the generation boundary or term end.
     -- The cut computes any missing page or sketch from the sealed live value.

@@ -1741,10 +1741,10 @@ impl ArrowFileBuffer {
         Ok(Self { bytes: Vec::new(), reservation: memory.reserve(0)?, failure: None })
     }
 
-    pub fn finish(self, result: Result<()>) -> Result<bytes::Bytes> {
+    pub fn finish<T>(self, result: Result<T>) -> Result<(bytes::Bytes, T)> {
         if let Some(error) = &self.failure { return Err(error.clone()); }
-        result?;
-        Ok(bytes::Bytes::from_owner(self))
+        let value = result?;
+        Ok((bytes::Bytes::from_owner(self), value))
     }
 
     fn extend(&mut self, bytes: &[u8]) -> Result<()> {
@@ -1778,6 +1778,29 @@ impl Write for ArrowFileBuffer {
     fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
 }
 
+/// A JVM-layout record-batch frame that can be placed at any position in a file of the same schema.
+#[derive(Clone)]
+pub struct PreparedArrowPage {
+    schema: SchemaRef,
+    metadata_length: i32,
+    body_length: i64,
+    frame: bytes::Bytes,
+    _schema: Arc<MemoryReservation>,
+}
+
+impl PreparedArrowPage {
+    pub fn encode(page: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let schema = page.schema();
+        let schema_charge = memory.reserve(schema_translation_bound(&schema)?)?;
+        let scratch = allocation_add(schema_charge.bytes(), allocation_mul(page.get_array_memory_size(), 4)?)?;
+        let _scratch = memory.reserve(scratch)?;
+        let mut frame = ArrowFileBuffer::new(memory)?;
+        let encoded = java_stream::encode_record_batch(&schema, &undefined::undefine(page)?, &mut frame);
+        let (frame, (metadata_length, body_length)) = frame.finish(encoded)?;
+        Ok(Self { schema, metadata_length, body_length, frame, _schema: schema_charge })
+    }
+}
+
 impl<W: Write> ArrowFileEncoder<W> {
     pub fn new(sink: W, schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let grant = memory.reserve(schema_translation_bound(schema)?)?;
@@ -1790,9 +1813,18 @@ impl<W: Write> ArrowFileEncoder<W> {
     pub fn write(&mut self, page: &RecordBatch) -> Result<()> {
         let scratch = allocation_add(self.schema.bytes(), allocation_mul(page.get_array_memory_size(), 4)?)?;
         let _scratch = self.schema.budget().reserve(scratch)?;
-        let retained = allocation_add(self.blocks.bytes(), self.per_page)?;
-        Arc::get_mut(&mut self.blocks).expect("Encoder owns its footer blocks").grow_to(retained)?;
+        self.reserve_block()?;
         self.file.write(page)
+    }
+
+    pub fn write_prepared(&mut self, page: &PreparedArrowPage) -> Result<()> {
+        self.reserve_block()?;
+        self.file.writer.write_prepared(&page.schema, &page.frame, page.metadata_length, page.body_length)
+    }
+
+    fn reserve_block(&mut self) -> Result<()> {
+        let retained = allocation_add(self.blocks.bytes(), self.per_page)?;
+        Arc::get_mut(&mut self.blocks).expect("Encoder owns its footer blocks").grow_to(retained)
     }
 
     pub fn finish(self) -> Result<W> {
