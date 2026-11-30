@@ -1793,6 +1793,7 @@ mod tests {
                 objects_sha256: None,
                 source_head: Some(source),
                 installation_anchor: Some(anchor),
+                signed_authentication: None,
                 activation_scope: Some(rtdb_db::ActivationScope::new(identity, "xtdb").unwrap()),
                 source_cut: SourceCut {
                     lsn,
