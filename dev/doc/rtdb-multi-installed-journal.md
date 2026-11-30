@@ -8,17 +8,13 @@ The ordered command and compact image admit reads as fresh invocations and relea
 They retain exact mutation receipts, custodian-owned checkpoint and trim commands, and exact trim credits.
 Application wire version 9 adds the custodian's bounded query of withdrawn hold owners and their eligibility for expiry disposal.
 An existing RTDB directory record and its log offsets do not certify a Logkeeper history.
-Route the installation through the installed manifest when the initial group, storage and keys are ready.
+The ordered custodian operates on an existing installation's explicit control manifests.
 
-## Install hosted tenants at runtime
+## Ordered custodian configuration
 
-Start the gateway and nodes with `--installed-cell FILE` and the cell route secret.
-Runtime-installed nodes rebuild derived ordered-index checkpoints from captured sources when the new layout has no checkpoint. [Ordered-index layout](ordered-index.adoc)
-Use workers that agree on the ordered-index layout throughout the cutover.
-Use the gateway's existing installation listener and lifecycle credentials.
-Initialize each voter's media before it starts with an empty `groups` list.
-Give the voters a common `management` array of administrator, route reader and worker certificate pins using the same role objects as the group `clients` array.
-The voter binds management and application connections to their authenticated TLS identities.
+The cell file supplies the independent custody and administrator credentials for ordered control operations.
+See the [application journal design](rtdb-multi-writer-driven.md#412-one-multi-engine-server-multi-and-the-hosted-cell)
+for the hosted install listener, node and gateway.
 
 The cell file contains the following fields.
 
@@ -41,20 +37,8 @@ When a role has no credential entry, supply the `_CERTIFICATE` and `_KEY` path v
 A node's certificate selects its configured worker slot.
 Keep worker profiles and voter settings stable across an in-progress installation.
 
-For incarnation 1, send `Install` with the tenant's deployment UUID and name.
-The gateway derives stable placement coordinates from the UUID and sends the exact group definition to every voter.
-A strict majority must persist the definition before the gateway reserves the deployment UUID and provisions the serving key and journal key generation 1.
-The gateway enrolls the configured worker slots and publishes the name binding on a strict majority before returning the existing `Installed` reply.
-Retry a lost reply with the same UUID, name and organization.
-The gateway uses a matching voter majority for name discovery, and a node obtains the published route by deployment UUID when it first receives a matching activation.
-The installed-cell gateway and node serve through this journal authority.
-Custodian controls accept static journal manifests for a provisioned group.
-
-`ScheduleDisposal` waits for the selected checkpoint to cover the journal head.
-It withdraws the configured enrollments and retires the group after its holds and any checkpoint preparation have drained.
-A matching voter majority persists the terminal retirement and the lifecycle endpoint returns `Scheduled`.
-The retired route stays unavailable to workers and serving gateways.
-The journal seal retains the voter media and does not supply a physical disposal receipt.
+The custodian reads static journal manifests for configured groups. It can finish an ordered checkpoint or retire a
+group while the writer is vacant. The retained journal seal remains available as the terminal evidence.
 
 ## Provision the journal and storage
 
@@ -99,7 +83,7 @@ The journal seal retains the voter media and does not supply a physical disposal
 ## Ordered control manifests
 
 The `rtdb-multi custodian` command reads static route manifests for existing ordered journal controls. Serving nodes and gateways
-use their configured [application journal](rtdb-multi-writer-driven.md#412-one-engine), with the Directory assigning compute nodes.
+use their configured [application journal](rtdb-multi-writer-driven.md#412-one-multi-engine-server-multi-and-the-hosted-cell), with the Directory assigning compute nodes.
 The [installed-journal bypass audit](../../verification/redesign/installed-journal-bypass.md) traces the original ordered authorities.
 
 The manifests contain arrays. A node entry includes:

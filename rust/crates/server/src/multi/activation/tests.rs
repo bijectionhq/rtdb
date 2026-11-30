@@ -59,6 +59,7 @@ async fn commissioned_initial_grants_are_bound_to_the_hosted_cell() {
     assert!(authority.bootstrap(NAME, incarnation).await.is_err());
     assert!(authority.serving_authority(NAME, incarnation).unwrap().acquire().await.is_ok());
 
+    drop(authority);
     let peer = ActivationAuthority::open_local(&path, identity).await.unwrap();
     assert_eq!(peer.status(NAME).await.unwrap().destination_cell, Some(cell));
     assert!(peer.serving_authority(NAME, incarnation).unwrap().acquire().await.is_err());
