@@ -309,6 +309,14 @@ impl NodeAgent {
             next.storage_namespaces = Some(self.storage_namespaces);
             match self.claim_application(next).await {
                 ReplaceOutcome::Applied(held) => {
+                    if let Some(previous) = record.holder.as_ref().filter(|holder| *holder != &me)
+                        && let Some(previous_member) = members.get(previous)
+                    {
+                        tracing::debug!(target: "rtdb_multi::failover", deployment = %held.id, member = %me,
+                            predecessor = %previous, directory_epoch = held.epoch, predecessor_state = ?previous_member.state,
+                            predecessor_lease_expires_at_ms = previous_member.lease_expires_at_ms,
+                            "Claimed placement after a holder became unavailable");
+                    }
                     self.cancel_resident_deadline(&record);
                     self.stop_running(&held.name).await;
                     let result = self.open_application(&held, permit).await;
@@ -346,16 +354,20 @@ impl NodeAgent {
     }
 
     async fn open_application(&self, record: &DeploymentRecord, permit: PlacedOpenPermit) -> Result<Response> {
+        let started = Instant::now();
         let residence = Arc::new(self.application.open(record, self.node.memory().clone(), self.work_gate.clone()).await?);
+        let prepared = Instant::now();
         let ready = async {
             self.await_application_writer(&residence).await?;
+            let writer_ready = Instant::now();
             self.application_assignment(&residence).await?;
             let installation = uuid::Uuid::parse_str(&record.id).map_err(|_| crate::application::not_held())?;
-            self.node.attach_multi(record.name.clone(), residence.driver.clone(), rtdb_node::ApplicationPlacement {
+            let database = self.node.attach_multi(record.name.clone(), residence.driver.clone(), rtdb_node::ApplicationPlacement {
                 installation, directory_epoch: record.epoch,
-            }, permit).await
+            }, permit).await?;
+            Ok((database, writer_ready))
         }.await;
-        let database = match ready {
+        let (database, writer_ready) = match ready {
             Ok(database) => database,
             Err(error) => { let _ = residence.close().await; return Err(error); }
         };
@@ -367,6 +379,11 @@ impl NodeAgent {
             application: residence,
             claimed_version: record.version, placement,
         });
+        tracing::debug!(target: "rtdb_multi::failover", deployment = %record.id, member = %self.member(), directory_epoch = record.epoch,
+            prepare_ms = (prepared - started).as_secs_f64()*1000.0,
+            signed_writer_ms = (writer_ready - prepared).as_secs_f64()*1000.0,
+            attach_ms = (opened - writer_ready).as_secs_f64()*1000.0,
+            "Installed a serving writer");
         Ok(Response::Held { epoch: record.epoch, address: self.address.clone() })
     }
 
@@ -377,14 +394,25 @@ impl NodeAgent {
     async fn await_writer<F>(&self, residence: &ApplicationResidence, assignment: impl Fn() -> F) -> Result<()>
     where F: std::future::Future<Output = Result<DirectoryAssignment>> {
         tokio::time::timeout(self.options.activation_timeout, async {
+            let started = Instant::now();
+            let mut attempts = 0;
+            let mut waiting = Duration::ZERO;
             loop {
                 let assignment = assignment().await?;
+                attempts += 1;
                 if matches!(residence.driver.tick(&assignment).await?, rtdb_db::Role::Writer(_)) {
+                    let elapsed = started.elapsed();
+                    tracing::debug!(target: "rtdb_multi::failover", incarnation = %residence.incarnation(), attempts,
+                        grant_wait_ms = waiting.as_secs_f64()*1000.0,
+                        replay_and_grant_ms = elapsed.saturating_sub(waiting).as_secs_f64()*1000.0,
+                        "Acquired the signed application writer grant");
                     return Ok(());
                 }
                 let delay = residence.driver.next_deadline(&assignment).await
                     .unwrap_or(self.options.watch_interval).min(self.options.watch_interval);
+                let before_sleep = Instant::now();
                 tokio::time::sleep(delay.max(Duration::from_millis(10))).await;
+                waiting += before_sleep.elapsed();
             }
         }).await.map_err(|_| crate::application::not_held())?
     }

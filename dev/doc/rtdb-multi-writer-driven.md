@@ -386,11 +386,13 @@ The recorded `h` is compared on retry, and a mismatch fails closed (`rtdb/activa
 | G7 | `Fenced` or `Unavailable` withdraws the writer (`mutation_failed`). Nothing is acknowledged without the journal's acknowledgement. |
 
 **Failures.**
-- Writer crash: its lease lapses and a successor seals.
+- After a writer crash, its two-second Directory membership lease lapses and another node can claim the placement. The successor confirms the independent three-second application writer grant before it serves. The clock drift allowance is 250 ms.
 - A keeper is lost under a live writer: the writer reconfigures the stream after 5 s. There is no fence and no RTDB action, and admission waits about one round trip at the barrier.
 - The repairer seals a quiet stream (idle 60 s) that still has a live RTDB writer (D10): the writer's next append gets `Fenced`, it withdraws, and the lease rule decides the next writer. It is usually the same node at a higher epoch.
 - Restarted process at the same epoch: `Fenced`, so it picks a higher epoch (A7).
 - An append during a reconfiguration barrier waits about one round trip. A `Reconfigure` waits for outstanding timed reservations.
+
+Set `XTDB_LOGGING_LEVEL_MULTI_FAILOVER=DEBUG` to trace the previous member's lease at placement claim, time spent waiting for the signed grant, work during replay and grant acquisition, and time to attach the new writer.
 
 ### 4.3 Checkpoints
 

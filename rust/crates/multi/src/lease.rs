@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 pub struct LeaseOptions { pub lease: Duration, pub heartbeat: Duration }
 
 impl Default for LeaseOptions {
-    fn default() -> Self { Self { lease: Duration::from_secs(3), heartbeat: Duration::from_millis(500) } }
+    fn default() -> Self { Self { lease: Duration::from_secs(2), heartbeat: Duration::from_millis(500) } }
 }
 
 pub struct MemberLease {

@@ -25,6 +25,9 @@ use uuid::Uuid;
 use crate::deployment::{CellStorage, existing_storage_namespace, storage_namespace};
 
 const WRITER_DRIFT_MICROS: i64 = 250_000;
+// Keep the application grant close to the Directory failure-detection window.
+// The signed grant still expires independently of the Directory lease.
+const APPLICATION_WRITER_LEASE_MICROS: i64 = 3_000_000;
 
 /// The application journal, storage allocation and key provider of a cell.
 pub(crate) struct CellApplication {
@@ -299,7 +302,8 @@ impl CellApplication {
         let journal = self.journal.clone();
         Ok(MultiDatabase::new(
             MultiOptions {
-                database: incarnation, stream, node: local_address(), lease_micros: 5_000_000, drift_micros: WRITER_DRIFT_MICROS,
+                database: incarnation, stream, node: local_address(), lease_micros: APPLICATION_WRITER_LEASE_MICROS,
+                drift_micros: WRITER_DRIFT_MICROS,
             },
             journal, store, self.kms.clone(), Arc::new(|| SystemClock.now()),
         )?.with_history_journal(self.journal.clone())
