@@ -225,3 +225,37 @@ fn interleave_distinct_rows_bounds_reservation_by_selected_rows_not_full_sources
     assert!(OwnedBatch::interleave_distinct_rows(&[&source], &[(0, 1), (0, 1)], &copy_budget).is_err());
     assert_eq!(copy_budget.used_bytes(), 0);
 }
+
+#[test]
+fn indexed_selection_reserves_only_the_active_dense_union_children() {
+    use arrow_array::{Array, Int64Array, StringArray, UnionArray};
+    use arrow_schema::{DataType, Field, UnionFields};
+    use rtdb_columnar::{Selection, read_value};
+
+    let fields = UnionFields::try_new([5, 13], [
+        Field::new("i64", DataType::Int64, false),
+        Field::new("utf8", DataType::Utf8, false),
+    ]).unwrap();
+    let union = UnionArray::try_new(fields, vec![5, 13, 5].into(), Some(vec![0, 0, 1].into()), vec![
+        Arc::new(Int64Array::from(vec![1, 3])),
+        Arc::new(StringArray::from(vec!["x".repeat(1 << 20)])),
+    ]).unwrap();
+    let field = Field::new("value", union.data_type().clone(), false);
+    let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field.clone()])), vec![Arc::new(union)]).unwrap();
+    let headroom = 32 << 10;
+    let budget = MemoryBudget::new(batch.get_array_memory_size() + headroom);
+    let source = OwnedBatch::new(batch, &budget).unwrap();
+
+    let selected = source.select(&Selection::Indices(vec![2, 0, 2])).unwrap();
+    let used = budget.used_bytes();
+    assert!(source.select(&Selection::Indices(vec![1])).is_err());
+    assert_eq!(budget.used_bytes(), used);
+    drop(source);
+
+    let array = selected.batch().column(0).as_ref();
+    let values = (0..array.len()).map(|row| read_value(&field, array, row).unwrap()).collect::<Vec<_>>();
+    assert_eq!(values, vec![Value::I64(3), Value::I64(1), Value::I64(3)]);
+    assert!(budget.used_bytes() < headroom);
+    drop(selected);
+    assert_eq!(budget.used_bytes(), 0);
+}

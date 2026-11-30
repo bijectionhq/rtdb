@@ -83,6 +83,7 @@
 -- Result buffers that share operator backing carry its admission for as long as their Arrow views retain it.
 -- Declared result adaptation keeps compatible Arrow buffers under their source charge and reserves new layout buffers separately.
 -- Declared result conformance retains nullable dense-union children when rewriting their tags and order.
+-- Indexed selections of top-level dense-union columns reserve the payload bytes of the selected child positions.
 -- Arrow result layout adaptation reserves its scratch space against the client operation's budget.
 -- A Flight SQL world point reply retains a compatible selected Arrow value and publishes its concrete cell type.
 -- An Arrow client result union of one data leg and nullable null legs conforms to that leg's declared plain field by Arrow position.

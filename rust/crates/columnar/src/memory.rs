@@ -1,6 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::Range, sync::Arc};
 
-use arrow_array::{Array, ArrayRef, RecordBatch, RecordBatchOptions, UInt32Array, make_array};
+use arrow_array::{Array, ArrayRef, RecordBatch, RecordBatchOptions, UInt32Array, UnionArray, make_array};
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer};
 use arrow_data::ArrayData;
 use arrow_schema::DataType;
@@ -720,10 +720,16 @@ fn selection_bound(batch: &RecordBatch, indices: &[u32]) -> Result<usize> {
         let data = array.to_data();
         let overhead = allocation_overhead(&data)?;
         bound = bound.checked_add(overhead).ok_or_else(allocation_overflow)?;
+        let dense_union = array.as_any().downcast_ref::<UnionArray>().filter(|union| union.offsets().is_some());
         for index in indices {
-            let slice = array.slice(*index as usize, 1).to_data();
+            let row = *index as usize;
+            let (array, row, union_bytes) = match dense_union {
+                Some(union) => (union.child(union.type_id(row)), union.value_offset(row), size_of::<i8>() + size_of::<i32>()),
+                None => (array, row, 0),
+            };
+            let slice = array.slice(row, 1).to_data();
             let bytes = slice.get_slice_memory_size().map_err(super::arrow_error)?;
-            bound = bound.checked_add(bytes).and_then(|n| n.checked_add(overhead)).ok_or_else(allocation_overflow)?;
+            bound = sum(sum(bound, sum(bytes, union_bytes)?)?, overhead)?;
         }
     }
     bound.checked_mul(4).ok_or_else(allocation_overflow)
