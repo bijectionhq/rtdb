@@ -611,11 +611,15 @@ impl MultiDatabase {
         let Some(at) = self.restored_base().map(|base| base.announced) else {
             return Err(invalid_backup());
         };
-        let state = self.state();
-        if state.holds.contains(id) || state.head != at {
+        if self.state().head == at {
+            return self.hold_journal(id, at, None).await;
+        }
+        if self.state().holds.contains(id)
+            && self.installed_hold().await?.is_some_and(|hold| hold.id == operation)
+        {
             return Ok(());
         }
-        self.hold_journal(id, at, None).await
+        Err(invalid_backup())
     }
 
     /// The custody `Hold` an installer wrote beside the restored checkpoint, or
@@ -650,9 +654,16 @@ impl MultiDatabase {
             Record::Hold(hold) if hold.from <= checkpoint_at.0 && hold.from >= floor.0 && hold.until.is_none() => hold,
             _ => return Ok(None),
         };
-        if let Some(journal) = &self.stream.authenticated_journal {
-            // P0 shim: removed by P9, which proves inclusion against the journal's trust anchor.
-            let stream = self.journal_stream();
+        let stream = self.journal_stream();
+        if let Some(journal) = &self.stream.history {
+            for (at, bytes) in [(checkpoint_at, checkpoint_bytes), (hold_at, hold_bytes)] {
+                let inclusion = journal.inclusion(stream, at, head).await.map_err(|error| journal_error(legacy_journal::legacy_error(error)))?;
+                let leaf = inclusion.verify(journal.anchor()).map_err(|_| invalid_backup())?;
+                if leaf.at != at || leaf.stream != stream || leaf.payload_sha256 != <[u8; 32]>::from(Sha256::digest(bytes)) {
+                    return Err(invalid_backup());
+                }
+            }
+        } else if let Some(journal) = &self.stream.authenticated_journal {
             let root = journal.catalog_history().await.map_err(journal_error)?.genesis.root();
             for (at, bytes) in [(checkpoint_at, checkpoint_bytes), (hold_at, hold_bytes)] {
                 let inclusion = journal.inclusion(stream, at, Some(head.0)).await.map_err(journal_error)?;

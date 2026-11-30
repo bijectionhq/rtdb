@@ -1610,6 +1610,7 @@ async fn a_restore_holds_its_checkpoint_until_the_hold_is_released_and_a_newer_b
     // A retry installs nothing more, and a hold kept by a reader that only reads is the same hold.
     let head = successor.stream.head().await.unwrap();
     successor.install_portable_backup_holding_journal(verify().await.unwrap(), operation).await.unwrap();
+    assert!(successor.install_portable_backup_holding_journal(verify().await.unwrap(), Uuid::from_u128(78)).await.is_err());
     assert_eq!(successor.stream.head().await.unwrap(), head);
     let mut reader = open(held, 3, NODE_3_IDENTITY);
     assert_eq!(reader.installed_hold().await.unwrap(), Some(hold));
