@@ -664,8 +664,9 @@ impl MultiServing {
         Ok(())
     }
 
-    pub async fn tick(&self, live_nodes: &BTreeSet<IpAddr>) -> Result<Role> {
-        self.writes.tick(live_nodes.clone()).await
+    pub async fn tick(&self, assignment: &dyn rtdb_db::WriterAssignment) -> Result<Role> {
+        let database = uuid::Uuid::from_bytes(self.incarnation);
+        self.writes.tick(rtdb_db::Assigned::resolve(assignment, database)).await
     }
 
     pub async fn shutdown_writer(&self) -> Result<()> {
@@ -683,8 +684,8 @@ impl MultiServing {
         self.database.lock().await.watch_applied()
     }
 
-    pub async fn next_deadline(&self, live_nodes: &BTreeSet<IpAddr>) -> Option<Duration> {
-        self.database.lock().await.next_deadline(live_nodes)
+    pub async fn next_deadline(&self, assignment: &dyn rtdb_db::WriterAssignment) -> Option<Duration> {
+        self.database.lock().await.next_deadline(assignment)
     }
 
     pub async fn is_writer(&self) -> bool {

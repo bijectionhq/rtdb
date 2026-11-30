@@ -688,10 +688,12 @@ The default mode (`rtdb_node::Database` over Kafka or the local log) is untouche
 /// Names the node that should hold a database's writer role. The journal
 /// (seal + Lease records, section 4.2) still decides who actually writes.
 pub trait WriterAssignment: Send + Sync {
-    fn preferred(&self, database: Uuid) -> Option<NodeId>;
+    fn preferred(&self, database: Uuid) -> Option<IpAddr>;
+    /// False while no live node is known: a writer then keeps its role.
+    fn is_known(&self) -> bool { true }
 }
-pub struct Rendezvous { live_nodes: BTreeSet<NodeId> }  // server Multi: today's `preferred(database, live_nodes)`
-pub struct DirectoryAssignment { directory: Directory } // cell: the directory's holder for the deployment
+pub type Rendezvous = BTreeSet<IpAddr>;                  // server Multi: today's `preferred(database, live_nodes)`; the live set is the assignment
+pub struct DirectoryAssignment { directory: Directory } // cell: the directory's holder for the deployment (M4)
 ```
 
 `MultiServing::tick(&dyn WriterAssignment)` replaces `tick(&live_nodes)`. The directory's holder epoch stops being a writer epoch: the writer epoch is always the sealed journal epoch, and the S07 lease rule governs takeover. A directory reassignment makes the old holder append `WriterRelease` and the new holder seal. That is exactly server Multi's handoff to a newly preferred node.

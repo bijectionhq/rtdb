@@ -55,7 +55,7 @@ enum Command {
         reply: Reply<Receipt>,
     },
     Workload(workload::Request, Reply<workload::Reply>),
-    Tick(BTreeSet<IpAddr>, Reply<Role>),
+    Tick(crate::Assigned, Reply<Role>),
     Shutdown(Reply<()>),
     PublishRanked {
         build: super::RankedBuild,
@@ -285,8 +285,8 @@ impl WritePipeline {
         }).await
     }
 
-    pub async fn tick(&self, live: BTreeSet<IpAddr>) -> Result<Role> {
-        self.request(|reply| Command::Tick(live, reply)).await
+    pub async fn tick(&self, assigned: crate::Assigned) -> Result<Role> {
+        self.request(|reply| Command::Tick(assigned, reply)).await
     }
 
     pub async fn shutdown(&self) -> Result<()> {
@@ -496,8 +496,8 @@ async fn run(
                 }).await;
                 let _ = reply.send(result);
             }
-            Command::Tick(live, reply) => {
-                let result = Box::pin(async { database.lock().await.tick(&live).await }).await;
+            Command::Tick(assigned, reply) => {
+                let result = Box::pin(async { database.lock().await.tick(&assigned).await }).await;
                 let _ = reply.send(result);
             }
             Command::Shutdown(reply) => {

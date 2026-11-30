@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use crate::{
     journal::{Entry, JournalBatchAppender, Stream, journal_error, next},
-    placement::preferred,
+    placement::WriterAssignment,
     replay::{ChangeHistory, Committed, JournalCoordinates, ReplayBase, ReplayError},
 };
 
@@ -294,13 +294,13 @@ impl MultiDatabase {
             .map_or(Role::Follower, |writer| Role::Writer(writer.lease.epoch))
     }
 
-    pub async fn tick(&mut self, live_nodes: &BTreeSet<IpAddr>) -> Result<Role> {
+    pub async fn tick(&mut self, assignment: &dyn WriterAssignment) -> Result<Role> {
         Box::pin(async move {
         if self.assigned_follower.strong_count() != 0 {
             self.refresh().await?;
             return Ok(Role::Follower);
         }
-        let selected = preferred(self.options.database, live_nodes) == Some(self.options.node);
+        let selected = assignment.preferred(self.options.database) == Some(self.options.node);
         self.recover_writer().await?;
         if let Err(error) = self.refresh().await {
             if selected
@@ -318,7 +318,7 @@ impl MultiDatabase {
             let lease = writer.lease;
             self.refuse_pending(lease).await?;
             self.finish_pending_erasure().await?;
-            if !selected && !live_nodes.is_empty() {
+            if !selected && assignment.is_known() {
                 self.append_writer_release(lease).await?;
                 self.withdraw_writer();
                 return Ok(Role::Follower);
@@ -696,7 +696,7 @@ impl MultiDatabase {
 
     /// Duration until the next lease renewal, predecessor or competing-seal lapse,
     /// or armed key-rotation destruction deadline, relative to this residence's clock.
-    pub fn next_deadline(&self, live_nodes: &BTreeSet<IpAddr>) -> Option<Duration> {
+    pub fn next_deadline(&self, assignment: &dyn WriterAssignment) -> Option<Duration> {
         if self.assigned_follower.strong_count() != 0
             || self.committed.as_ref().is_some_and(|state| state.retired.is_some())
         {
@@ -717,7 +717,7 @@ impl MultiDatabase {
             if let Some(destroy_at) = writer.rotation.and_then(|armed| armed.pending_destruction_at()) {
                 consider(destroy_at);
             }
-        } else if preferred(self.options.database, live_nodes) == Some(self.options.node)
+        } else if assignment.preferred(self.options.database) == Some(self.options.node)
             && let Some(state) = &self.committed
         {
             if let Some((_, until)) = state.lease

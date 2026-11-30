@@ -12,7 +12,7 @@ pub use multi::{
 pub use multi::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 pub use multi::StoreReadTurn;
 pub use stream_logkeeper::stream::consensus::authenticated::CatalogRoot;
-pub use placement::{discover_nodes, preferred};
+pub use placement::{Assigned, Rendezvous, WriterAssignment, discover_nodes, preferred};
 pub use replay::{AppliedEffects, ChangeHistory, CheckpointSource};
 
 /// P0 shim: removed by P3 and P8. The stream a consensus or reference journal

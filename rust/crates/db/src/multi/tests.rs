@@ -226,6 +226,43 @@ async fn ranked_catalog_replays_at_the_built_cut_after_later_writes() {
     }).is_none());
 }
 
+/// An assignment an operator can repoint, as a directory would.
+struct Repointed(std::sync::Mutex<Option<IpAddr>>);
+
+impl crate::WriterAssignment for Repointed {
+    fn preferred(&self, _: uuid::Uuid) -> Option<IpAddr> {
+        *self.0.lock().unwrap()
+    }
+}
+
+#[tokio::test]
+async fn an_assignment_change_releases_the_writer_and_the_new_holder_seals_without_waiting() {
+    let journal = journals().await;
+    let cluster = Cluster::new();
+    let mut first = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
+    let mut second = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
+    first.create().await.unwrap();
+    let assignment = Repointed(std::sync::Mutex::new(Some(ip(1))));
+
+    let Role::Writer(old) = first.tick(&assignment).await.unwrap() else { panic!("assigned node writes") };
+    assert_eq!(second.tick(&assignment).await.unwrap(), Role::Follower);
+    first.transact(&put(1, 1, "before")).await.unwrap();
+
+    // The directory moves the deployment. The clock does not advance, so the
+    // old lease is live: only `WriterRelease` lets the new holder seal.
+    *assignment.0.lock().unwrap() = Some(ip(2));
+    assert_eq!(second.tick(&assignment).await.unwrap(), Role::Follower);
+    assert_eq!(first.tick(&assignment).await.unwrap(), Role::Follower);
+    assert_eq!(first.transact(&put(2, 2, "denied")).await.unwrap_err().code, "rtdb/no-writer");
+    let Role::Writer(new) = second.tick(&assignment).await.unwrap() else { panic!("new holder seals") };
+    assert!(new > old, "the writer epoch is the sealed journal epoch");
+    second.transact(&put(3, 3, "after")).await.unwrap();
+
+    // Parked: no node is assigned, and the holder releases.
+    *assignment.0.lock().unwrap() = None;
+    assert_eq!(second.tick(&assignment).await.unwrap(), Role::Follower);
+}
+
 #[tokio::test]
 async fn assigned_follower_observes_settled_writer_progress_without_admitting_writes() {
     let journal = journals().await;
