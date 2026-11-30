@@ -874,7 +874,8 @@ was published.
 
 Run the application reaper with `rtdb-multi reaper --config FILE --directory DIR --storage-root STORAGE --cell-secret FILE`.
 Give the reaper the cell's operator binding for the independent activation authority.
-When starting the application reaper in the hosted image, supply the YAML via `RTDB_CONFIGURATION` and the control credential via `RTDB_CELL_SECRET`.
+Mount the reaper YAML in the hosted image and pass its path through `--config`.
+Supply the control credential through `RTDB_CELL_SECRET`.
 It reads the same application binding and key-vault namespace.
 It takes up to 64 due probes per pass from the directory and requests maintenance when the parked application's retained journal reaches the record threshold.
 A probe becomes due again after a minute if the placement stays parked, including when the reaper stops after taking the batch.
@@ -888,13 +889,14 @@ An unfinished request becomes due again after a minute.
 The reaper needs `Query` on both indexes and `UpdateItem` on the deployments table to defer exact observations.
 
 For S3 recovery, supply `--application-recovery-config FILE` to the destination reaper.
-The JSON file names `authority_socket`, `source_cell`, `destination_cell`, `source_journal`, `source_key_vault`, `source_objects`, `attester_journal` and `attestation_signing_key`.
-Use absolute paths, enroll the attester and the destination's journal and object allocation in the activation broker, and authorize the reaper's Unix UID on that socket.
+The JSON file names `activation_broker`, `source_cell`, `destination_cell`, `source_journal`, `source_key_vault`, `source_objects`, `attester_journal` and `attestation_signing_key`.
+Use absolute paths and mount the profile and private broker policy on the reaper credential volume.
+The `activation_broker` policy pins the independent control journal, the attestor, and the destination journal reader and object namespace.
 `source_objects` uses the S3 storage configuration.
 The optional `archives` map keys entries by recovery operation UUID and gives each entry the absolute `portable` and `root_proof` paths.
 The destination must have the installation registered in its directory and use its commissioned application storage and journal.
-The reaper advances a matching frozen recovery, acquires exact object custody and submits the attestation to the broker before publishing.
-A restart resumes the durable operation, including publication if the broker already recorded the installation.
+The reaper advances a matching frozen recovery, acquires exact object custody and verifies the attestation against its broker policy before publishing in-process.
+A restart resumes the durable operation, including publication when the control journal already records the installation.
 The operator declares loss before freezing the recovery.
 
 A gateway with a disposal token accepts authenticated `schedule_disposal` and `inspect_disposal` for its original native installation and provider namespaces.
