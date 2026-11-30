@@ -354,6 +354,25 @@ async fn published_length_reads_only_needed_blocks_and_joins_adjacent_extents() 
 }
 
 #[tokio::test]
+async fn a_published_fetch_survives_cancellation_of_its_first_reader() {
+    let directory = tempfile::tempdir().unwrap();
+    let cache = open(directory.path(), 8 << 20, &MemoryBudget::new(8 << 20));
+    let (bytes, key) = fixture();
+    let remote = Arc::new(ObservedStore::new(true));
+    remote.put(&key, bytes.clone().into()).await.unwrap();
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    let mut first = Box::pin(store.get_reserved_scan_range_with_length(&key, 4000, 10..20, ReadReservation::new(10, ())));
+    assert_pending(first.as_mut()).await;
+    remote.entered.acquire().await.unwrap().forget();
+    let mut waiting = Box::pin(store.get_reserved_scan_range_with_length(&key, 4000, 20..30, ReadReservation::new(10, ())));
+    assert_pending(waiting.as_mut()).await;
+    drop(first);
+    remote.release.add_permits(1);
+    assert_eq!(waiting.await.unwrap().as_slice(), &bytes[20..30]);
+    assert_eq!(remote.requested(), [0..256]);
+}
+
+#[tokio::test]
 async fn versioned_ranges_survive_restart_and_invalidation_excludes_all_versions() {
     let directory = tempfile::tempdir().unwrap();
     let memory = MemoryBudget::new(8 << 20);

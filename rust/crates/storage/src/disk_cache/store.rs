@@ -30,7 +30,7 @@ impl CachedStore {
             Some(length) => length,
             None => self.cache.size(self.remote.as_ref(), key, &cache_key).await?,
         };
-        self.cache.read(self.remote.as_ref(), key, &cache_key, size, range, reservation, admission, length.is_some(), version).await
+        self.cache.read(&self.remote, key, &cache_key, size, range, reservation, admission, length.is_some(), version).await
     }
 }
 

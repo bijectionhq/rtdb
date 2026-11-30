@@ -1,5 +1,5 @@
 //! Where every kept extent of every object is, held under the cache's lock.
-//! An extent is a run of an object's blocks fetched by one request and kept as one record; extents of an object never overlap.
+//! An extent is a run of an object's blocks kept as one record; extents of an object never overlap.
 
 use std::{collections::{BTreeMap, BTreeSet, HashMap, VecDeque}, ops::Range, sync::Arc};
 

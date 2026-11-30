@@ -2556,6 +2556,7 @@ surface QueryAccess {
         -- Several missing block runs can share a provider request under the read's range and memory limits.
         -- When the admitted store matches a recorded provider publication, scan bytes and cached blocks are bound to that exact version.
         -- Object invalidation removes cached ranges for every version of that object, including across cache restart.
+        -- A claimed fetch of a known-length object retains its read authority through completion when its first reader cancels.
         -- An ordinary persisted scan can decode only the needed put children when a full page lacks cache admission and its IPC layout supports projection.
         -- A persisted page body that lands at an unaligned address in its storage buffer uses aligned storage during Arrow decoding.
         -- A reserved projected decode charges that aligned storage with its page.
