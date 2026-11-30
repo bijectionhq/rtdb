@@ -82,6 +82,10 @@ impl RecoveryBackup {
         self.backup
     }
 
+    pub fn into_parts(self) -> (AuthenticatedCut, VerifiedBackup) {
+        (self.cut, self.backup)
+    }
+
     /// Chooses the greatest restorable cut shared by the source's trust domain.
     pub async fn select(source: &SalvageSource<'_>, lineage_floor: Lsn, portable: Vec<Self>) -> Result<Self> {
         require_durable_custody(source.kms.as_ref())?;
@@ -755,6 +759,9 @@ mod tests {
         assert!(PortableBackup::verify_history(&altered, &source).await.is_err());
         let foreign = SalvageSource { stream: StreamId(stream.0 + 1), kms: Arc::clone(&source.kms), ..source };
         assert!(PortableBackup::verify_history(&portable, &foreign).await.is_err());
+        let wrong_incarnation = SalvageSource { database: Uuid::new_v4(), kms: Arc::clone(&source.kms), ..source };
+        let recovered = PortableBackup::verify_history(&portable, &source).await.unwrap();
+        assert!(RecoveryBackup::select(&wrong_incarnation, earlier, vec![recovered]).await.is_err());
         let newer_backup = PortableBackup::verify_history(&portable, &source).await.unwrap();
         let expected_digest = newer_backup.backup.manifest_sha256();
         let recovered = RecoveryBackup::select(&source, earlier, vec![newer_backup]).await.unwrap();

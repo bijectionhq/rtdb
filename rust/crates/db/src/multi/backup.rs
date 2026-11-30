@@ -319,7 +319,11 @@ impl MultiDatabase {
             require_durable_custody(self.stream.kms.as_ref())?;
             self.refresh().await?;
             self.require_active()?;
-            let writer_lease = if self.stream.immutable_history() { None } else { Some(self.authority()?) };
+            let writer_lease = if history.is_some() || self.stream.immutable_history() {
+                None
+            } else {
+                Some(self.authority()?)
+            };
             self.require_destroyed_generation()?;
             let state = self.state();
             let through_lsn = state.head;

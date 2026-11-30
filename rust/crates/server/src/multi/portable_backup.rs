@@ -1,6 +1,6 @@
 use std::io::Read;
 
-use rtdb_db::{PortableBackup, VerifiedBackup};
+use rtdb_db::{PortableBackup, RecoveryBackup, SalvageSource, VerifiedBackup};
 use rtdb_stream_journal::authenticated::CatalogRoot;
 use serde_json::{Value, json};
 
@@ -18,7 +18,10 @@ mod staged;
 mod settle_objects;
 
 pub const MULTI_BACKUP_HELP: &str = "\
-Usage: rtdb multi-backup export --data DIR --archive FILE [--journal-url URL --tls-dir DIR] [--immutable-streams] [--authority-id UUID [--cell-id UUID]]
+Usage: rtdb multi-backup export --data DIR --archive FILE [--journal FILE]
+       rtdb multi-backup restore --data DIR --incarnation UUID --source-data DIR --source-journal FILE
+                                 [--archive FILE] [--journal FILE]
+       rtdb multi-backup export --data DIR --archive FILE --journal-url URL --tls-dir DIR [--immutable-streams] [--authority-id UUID [--cell-id UUID]]
        rtdb multi-backup restore --data DIR --archive FILE --incarnation UUID --source-key-vault DIR
                                  [--journal-url URL --tls-dir DIR] [--immutable-streams] [--authority-id UUID [--cell-id UUID]]
        rtdb multi-backup lineage-inclusion --archive FILE --catalog-root HEX --position N
@@ -50,6 +53,7 @@ Usage: rtdb multi-backup export --data DIR --archive FILE [--journal-url URL --t
                     --journal-url URL --journal-custodian-tls-dir DIR --key-vault DIR
                     --bucket BUCKET [--region REGION] [--s3-endpoint URL]
 Export and restore operate on stopped, local RTDB Multi development data.
+Writer-driven restore selects the greatest restorable cut from certified survivors and the optional archive.
 Export-hosted reads one commissioned immutable source and its original S3 allocation.
 Stage installs a pending activation's backup in S3 and holds its destination key.
 Verify-object-holds reads a staged immutable journal and an S3 allocation.
@@ -66,15 +70,22 @@ These commands run without a serving listener.
 #[derive(Clone, Debug)]
 enum Operation {
     Export,
-    Restore { incarnation: Uuid, source_key_vault: PathBuf },
+    Restore { incarnation: Uuid, source: RestoreFrom },
+}
+
+#[derive(Clone, Debug)]
+enum RestoreFrom {
+    Portable { source_key_vault: PathBuf },
+    Bound { data: PathBuf, journal: PathBuf },
 }
 
 #[derive(Clone, Debug)]
 struct LocalBackupOptions {
     operation: Operation,
     data: PathBuf,
-    archive: PathBuf,
+    archive: Option<PathBuf>,
     journal: Option<(String, PathBuf)>,
+    journal_binding: Option<PathBuf>,
     immutable_streams: bool,
     activation_scope: Option<ActivationScope>,
 }
@@ -162,12 +173,16 @@ impl MultiBackupOptions {
             return Err(Anomaly::unsupported("rtdb/backup-object-holds", "Hosted backup commands require the backup-object-holds build feature"));
         }
         let data = fields.remove("--data").ok_or_else(arguments_error)?.into();
-        let archive = fields.remove("--archive").ok_or_else(arguments_error)?.into();
+        let archive = fields.remove("--archive").map(PathBuf::from);
+        let journal_binding = fields.remove("--journal").map(PathBuf::from);
         let journal = match (fields.remove("--journal-url"), fields.remove("--tls-dir")) {
             (Some(url), Some(directory)) => Some((url, directory.into())),
             (None, None) => None,
             _ => return Err(arguments_error()),
         };
+        if journal_binding.is_some() && journal.is_some() {
+            return Err(arguments_error());
+        }
         if immutable_streams && !journal.as_ref().is_some_and(|(url, _)| url.starts_with(CONSENSUS_SCHEME)) {
             return Err(arguments_error());
         }
@@ -185,19 +200,31 @@ impl MultiBackupOptions {
             return Err(arguments_error());
         }
         let operation = match operation.as_str() {
-            "export" => Operation::Export,
+            "export" if archive.is_some() => Operation::Export,
             "restore" => {
                 let incarnation = fields.remove("--incarnation")
                     .and_then(|value| Uuid::parse_str(&value).ok())
                     .filter(|id| !id.is_nil())
                     .ok_or_else(arguments_error)?;
-                let source_key_vault = fields.remove("--source-key-vault").ok_or_else(arguments_error)?.into();
-                Operation::Restore { incarnation, source_key_vault }
+                let source = match (
+                    fields.remove("--source-journal"),
+                    fields.remove("--source-data"),
+                    fields.remove("--source-key-vault"),
+                ) {
+                    (Some(source_journal), Some(source_data), None) if journal.is_none() => {
+                        RestoreFrom::Bound { data: source_data.into(), journal: source_journal.into() }
+                    }
+                    (None, None, Some(source_key_vault)) if archive.is_some() && journal_binding.is_none() => {
+                        RestoreFrom::Portable { source_key_vault: source_key_vault.into() }
+                    }
+                    _ => return Err(arguments_error()),
+                };
+                Operation::Restore { incarnation, source }
             }
             _ => return Err(arguments_error()),
         };
         if !fields.is_empty() { return Err(arguments_error()); }
-        Ok(Self(BackupCommand::Local(LocalBackupOptions { operation, data, archive, journal, immutable_streams, activation_scope })))
+        Ok(Self(BackupCommand::Local(LocalBackupOptions { operation, data, archive, journal, journal_binding, immutable_streams, activation_scope })))
     }
 
     pub async fn run(self, apple_sync: rtdb_storage::AppleSync) -> Result<Value> {
@@ -279,24 +306,42 @@ fn backup_uuid(value: &str) -> Result<Uuid> {
     Uuid::parse_str(value).ok().filter(|id| !id.is_nil()).ok_or_else(arguments_error)
 }
 
+struct RestoreInput {
+    backup: VerifiedBackup,
+    cut: Option<rtdb_stream_journal::AuthenticatedCut>,
+}
+
 impl LocalBackupOptions {
     async fn run(self, apple_sync: rtdb_storage::AppleSync) -> Result<Value> {
+        let binding = self.journal_binding.as_deref().map(crate::config::JournalFile::read).transpose()?;
         let (incarnation, backup) = match &self.operation {
-            Operation::Restore { incarnation, source_key_vault } => {
-                let keys = Arc::new(FileKms::open(source_key_vault, || SystemClock.now().0)?);
-                let archive = read_archive(&self.archive)?;
-                let backup = PortableBackup::verify(&archive, keys).await?;
-                if backup.source_basis().incarnation() == *incarnation.as_bytes() {
+            Operation::Restore { incarnation, source } => {
+                let selected = match source {
+                    RestoreFrom::Portable { source_key_vault } => {
+                        let keys = Arc::new(FileKms::open(source_key_vault, || SystemClock.now().0)?);
+                        let archive = read_archive(self.archive_path()?)?;
+                        RestoreInput { backup: PortableBackup::verify(&archive, keys).await?, cut: None }
+                    }
+                    RestoreFrom::Bound { data, journal } => {
+                        let selected = self.select_bound_backup(data, &crate::config::JournalFile::read(journal)?, apple_sync).await?;
+                        let (cut, backup) = selected.into_parts();
+                        RestoreInput { backup, cut: Some(cut) }
+                    }
+                };
+                if selected.backup.source_basis().incarnation() == *incarnation.as_bytes() {
                     return Err(Anomaly::incorrect("rtdb/restore-same-deployment", "Restore needs a fresh deployment identity"));
                 }
-                (Some(*incarnation), Some(backup))
+                (Some(*incarnation), Some(selected))
             }
             Operation::Export => {
-                if self.archive.try_exists().map_err(io_error)? {
+                if self.archive_path()?.try_exists().map_err(io_error)? {
                     return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/backup-exists", "The portable backup path is already occupied"));
                 }
                 if !self.data.join("database-id").is_file() || !self.data.join("journal").is_file() {
                     return Err(backup_source());
+                }
+                if let Some(binding) = &binding {
+                    return self.export_bound(binding, apple_sync).await;
                 }
                 if self.immutable_streams {
                     let (url, directory) = self.journal.as_ref().ok_or_else(arguments_error)?;
@@ -308,11 +353,14 @@ impl LocalBackupOptions {
         };
         let mut configuration = NodeConfiguration::from_yaml_with_environment("", &|_| None, false)?;
         configuration.apple_sync = apple_sync;
-        let journal = self.journal.as_ref()
-            .map(|(url, directory)| crate::cli::development_stream_journal(url, directory, self.immutable_streams))
-            .transpose()?;
+        let journal = match binding {
+            Some(binding) => Some(DevelopmentStreamJournal::bound(binding)),
+            None => self.journal.as_ref()
+                .map(|(url, directory)| crate::cli::development_stream_journal(url, directory, self.immutable_streams))
+                .transpose()?,
+        };
         let offline_scope = self.activation_scope.map(|scope| {
-            let lineage = backup.as_ref().and_then(|backup| backup.authenticated_cut()).is_some();
+            let lineage = backup.as_ref().and_then(|input| input.backup.authenticated_cut()).is_some();
             (scope, rtdb_db::NewStream::settling_lineage(lineage))
         });
         let runtime = MultiRuntime::development_with_access(
@@ -329,26 +377,58 @@ impl LocalBackupOptions {
         result
     }
 
+    fn archive_path(&self) -> Result<&Path> {
+        self.archive.as_deref().ok_or_else(arguments_error)
+    }
+
+    async fn export_bound(&self, binding: &crate::config::JournalFile, apple_sync: rtdb_storage::AppleSync) -> Result<Value> {
+        let (_lock, incarnation, objects) = stopped_source(&self.data, &binding.url)?;
+        let (history, root) = root_stream::connect_binding(binding).await?;
+        let stream = root.lookup(&BindingKey::Incarnation { incarnation }).await?.ok_or_else(backup_source)?;
+        let keys = Arc::new(FileKms::open(&self.data.join("keys"), || SystemClock.now().0)?);
+        let io = IoRegion::new();
+        let store = Arc::new(LocalStore::open_in(objects, Arc::clone(&io))?.with_apple_sync(apple_sync));
+        let journal = Arc::new(legacy_journal::ContractAsLegacy::bound((*history).clone()));
+        let backup = async {
+            let mut database = MultiDatabase::new(
+                MultiOptions {
+                    database: incarnation, stream, node: Ipv4Addr::LOCALHOST.into(),
+                    lease_micros: WRITER_LEASE_MICROS, drift_micros: CLOCK_DRIFT_MICROS,
+                },
+                journal, store, keys, Arc::new(|| SystemClock.now()),
+            )?.with_manifest_budget(MemoryBudget::new(PortableBackup::MAX_BYTES));
+            database.portable_backup_with_history(&history).await
+        }.await;
+        io.close_and_wait().await;
+        self.publish(backup?, apple_sync)
+    }
+
+    async fn select_bound_backup(
+        &self, data: &Path, binding: &crate::config::JournalFile, apple_sync: rtdb_storage::AppleSync,
+    ) -> Result<RecoveryBackup> {
+        let (_lock, incarnation, objects) = stopped_source(data, &binding.url)?;
+        let (history, root) = root_stream::connect_binding(binding).await?;
+        let stream = root.lookup(&BindingKey::Incarnation { incarnation }).await?.ok_or_else(backup_source)?;
+        let keys = Arc::new(FileKms::open(&data.join("keys"), || SystemClock.now().0)?);
+        let io = IoRegion::new();
+        let store = LocalStore::open_in(objects, Arc::clone(&io))?.with_apple_sync(apple_sync);
+        let chosen = async {
+            let source = SalvageSource {
+                journal: &history, stream, database: incarnation, activation_scope: None,
+                kms: keys, store: &store,
+            };
+            let portable = match &self.archive {
+                Some(archive) => vec![PortableBackup::verify_history(&read_archive(archive)?, &source).await?],
+                None => Vec::new(),
+            };
+            RecoveryBackup::select(&source, legacy_journal::Lsn(0), portable).await
+        }.await;
+        io.close_and_wait().await;
+        chosen
+    }
+
     async fn export_immutable(&self, connection: DevelopmentStreamJournal, apple_sync: rtdb_storage::AppleSync) -> Result<Value> {
-        let mut journal_marker = File::open(self.data.join("journal")).map_err(io_error)?;
-        match fs2::FileExt::try_lock_exclusive(&journal_marker) {
-            Ok(()) => (),
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/development-journal",
-                    "Multi development data already has a local writer"));
-            }
-            Err(error) => return Err(io_error(error)),
-        }
-        let expected: [u8; 32] = Sha256::digest(connection.url.as_bytes()).into();
-        if read_marker::<32>(&mut journal_marker)? != expected {
-            return Err(invalid("Multi development data belongs to another journal URL"));
-        }
-        let mut database_marker = File::open(self.data.join("database-id")).map_err(io_error)?;
-        let incarnation = Uuid::from_bytes(read_marker(&mut database_marker)?);
-        let objects = self.data.join("objects");
-        if incarnation.is_nil() || !objects.is_dir() {
-            return Err(backup_source());
-        }
+        let (_lock, incarnation, objects) = stopped_source(&self.data, &connection.url)?;
         let keys = Arc::new(FileKms::open(&self.data.join("keys"), || SystemClock.now().0)?);
         let JournalBackend { journal, batch, authenticated, .. } =
             connect_consensus_journal(&connection.url, &connection.credentials)?;
@@ -390,7 +470,7 @@ impl LocalBackupOptions {
         self.publish(backup?, apple_sync)
     }
 
-    async fn transfer(&self, runtime: &MultiRuntime, backup: Option<VerifiedBackup>) -> Result<Value> {
+    async fn transfer(&self, runtime: &MultiRuntime, backup: Option<RestoreInput>) -> Result<Value> {
         let database = runtime.ensure_driver(DEVELOPMENT_DATABASE, runtime.bootstrap[DEVELOPMENT_DATABASE]).await?;
         let live = BTreeSet::from([runtime.backends.node]);
         tokio::time::timeout(Duration::from_secs(12), async {
@@ -401,24 +481,60 @@ impl LocalBackupOptions {
         }).await.map_err(|_| Anomaly::new(AnomalyCategory::Busy, "rtdb/backup-writer", "The local Multi writer lease did not become available"))??;
 
         match backup {
-            Some(backup) => {
+            Some(RestoreInput { backup, cut }) => {
+                let manifest = backup.manifest_sha256();
                 let installed = database.install_portable_backup(backup).await?;
-                Ok(json!({
+                let mut reply = json!({
                     "source_incarnation": installed.source_incarnation(),
                     "source_lsn": installed.source_lsn().0,
                     "source_position": installed.source_basis().position(),
                     "destination_incarnation": Uuid::from_bytes(installed.destination_basis().incarnation()),
                     "destination_position": installed.destination_basis().position(),
                     "manifest_sha256": digest_hex(&installed.manifest_sha256()),
-                }))
+                });
+                if let Some(cut) = cut {
+                    if installed.source_lsn() != cut.end() || installed.manifest_sha256() != manifest {
+                        return Err(Anomaly::fault("rtdb/backup-cut-mismatch", "The destination installed another recovery cut"));
+                    }
+                    reply["source_cut"] = json!({
+                        "stream": rtdb_stream_journal::text::stream_to_text(cut.stream()),
+                        "through": cut.end().0,
+                        "root": digest_hex(&cut.root()),
+                    });
+                }
+                Ok(reply)
             }
             None => self.publish(database.portable_backup().await?, runtime.backends.store.apple_sync()),
         }
     }
 
     fn publish(&self, backup: PortableBackup, apple_sync: rtdb_storage::AppleSync) -> Result<Value> {
-        export_archive(&self.archive, backup, apple_sync)
+        export_archive(self.archive_path()?, backup, apple_sync)
     }
+}
+
+
+fn stopped_source(data: &Path, url: &str) -> Result<(File, Uuid, PathBuf)> {
+    let mut journal_marker = File::open(data.join("journal")).map_err(io_error)?;
+    match fs2::FileExt::try_lock_exclusive(&journal_marker) {
+        Ok(()) => (),
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/development-journal",
+                "Multi development data already has a local writer"));
+        }
+        Err(error) => return Err(io_error(error)),
+    }
+    let expected: [u8; 32] = Sha256::digest(url.as_bytes()).into();
+    if read_marker::<32>(&mut journal_marker)? != expected {
+        return Err(invalid("Multi development data belongs to another journal URL"));
+    }
+    let mut database_marker = File::open(data.join("database-id")).map_err(io_error)?;
+    let incarnation = Uuid::from_bytes(read_marker(&mut database_marker)?);
+    let objects = data.join("objects");
+    if incarnation.is_nil() || !objects.is_dir() {
+        return Err(backup_source());
+    }
+    Ok((journal_marker, incarnation, objects))
 }
 
 fn export_archive(path: &Path, backup: PortableBackup, apple_sync: rtdb_storage::AppleSync) -> Result<Value> {
@@ -474,6 +590,69 @@ mod tests {
     use stream_logkeeper::stream::consensus::{CLUSTER_VERSION_CURRENT, Config, testing::LocalCluster};
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn bound_backup_commands_export_and_restore_the_same_certified_cut() {
+        use rtdb_stream_journal::{Journal as _, StreamJournal, text::{genesis_to_text, stream_to_text}};
+        use stream_logkeeper::stream::testing::{Cluster, Options};
+
+        const PRINCIPAL: &str = "urn:logkeeper:client:bound-backup";
+        let mut cluster = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
+        let history = StreamJournal::for_cluster(&cluster, PRINCIPAL).unwrap();
+        let genesis = cluster.genesis(77);
+        let root = history.create(genesis.clone()).await.unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let binding_path = home.path().join("journal.json");
+        fs::write(&binding_path, json!({
+            "url": cluster.url(),
+            "anchor": cluster.anchor_file(),
+            "tls_dir": cluster.credentials_dir(PRINCIPAL),
+            "root": stream_to_text(root),
+            "root_genesis": genesis_to_text(&genesis),
+        }).to_string()).unwrap();
+        let binding = crate::config::JournalFile::read(&binding_path).unwrap();
+        let (_, retained) = root_stream::connect_binding(&binding).await.unwrap();
+        let source = home.path().join("source");
+        let successor = home.path().join("successor");
+        let archive = home.path().join("backup");
+        let incarnation = Uuid::new_v4();
+        let successor_incarnation = Uuid::new_v4();
+        let mut config = NodeConfiguration::from_yaml_with_environment("", &|_| None, false).unwrap();
+        let runtime = MultiRuntime::development_with_access(
+            &source, &mut config, MemoryBudget::new(PortableBackup::MAX_BYTES),
+            Some(incarnation), Some(DevelopmentStreamJournal::bound(binding)), None, None,
+        ).await.unwrap();
+        runtime.ensure_driver(DEVELOPMENT_DATABASE, incarnation).await.unwrap();
+        runtime.close().await;
+        let stream = retained.lookup(&BindingKey::Incarnation { incarnation }).await.unwrap().unwrap();
+        let head = history.head(stream).await.unwrap();
+        assert!(head.0 > 0);
+
+        let apple_sync = rtdb_storage::AppleSync::Full;
+        let export = format!(
+            "export --data {} --archive {} --journal {}",
+            source.display(), archive.display(), binding_path.display(),
+        );
+        let exported = MultiBackupOptions::parse(export.split_whitespace().map(str::to_owned))
+            .unwrap().run(apple_sync).await.unwrap();
+        assert_eq!(history.head(stream).await.unwrap(), head);
+
+        let restore = format!(
+            "restore --incarnation {successor_incarnation} --data {} --source-data {} --source-journal {} --archive {} --journal {}",
+            successor.display(), source.display(), binding_path.display(), archive.display(), binding_path.display(),
+        );
+        let restored = MultiBackupOptions::parse(restore.split_whitespace().map(str::to_owned))
+            .unwrap().run(apple_sync).await.unwrap();
+        assert_eq!(restored["manifest_sha256"], exported["manifest_sha256"]);
+        assert_eq!(restored["source_lsn"], head.0);
+        assert_eq!(restored["source_cut"]["stream"], stream_to_text(stream));
+        assert_eq!(restored["source_cut"]["through"], head.0);
+        assert_eq!(restored["source_cut"]["root"], digest_hex(&history.cut(stream, head).await.unwrap().root()));
+        assert_eq!(restored["source_incarnation"], incarnation.to_string());
+        assert_eq!(restored["destination_incarnation"], successor_incarnation.to_string());
+        assert_ne!(retained.lookup(&BindingKey::Incarnation { incarnation: successor_incarnation }).await.unwrap(), Some(stream));
+        cluster.shutdown().await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn commissioned_backup_exports_without_creating_a_catalog() {
         const PRINCIPAL: &str = "urn:logkeeper:client:commissioned-backup";
         const READER: &str = "urn:logkeeper:client:commissioned-backup-reader";
@@ -526,25 +705,26 @@ mod tests {
         let mut options = LocalBackupOptions {
             operation: Operation::Export,
             data,
-            archive: home.path().join("cut"),
+            archive: Some(home.path().join("cut")),
             journal: None,
+            journal_binding: None,
             immutable_streams: true,
             activation_scope: Some(scope),
         };
         assert!(reader.create_immutable(stream).await.is_err());
         assert_eq!(options.export_immutable(connection(), rtdb_storage::AppleSync::Full).await.unwrap_err().code, "rtdb/backup-source");
         assert_eq!(journal.head(stream).await, Err(JournalError::NotFound));
-        assert!(!options.archive.exists());
+        assert!(!options.archive_path().unwrap().exists());
 
         database.create().await.unwrap();
         let head = journal.head(stream).await.unwrap();
         options.activation_scope = Some(ActivationScope::new(Uuid::new_v4(), DEVELOPMENT_DATABASE).unwrap());
         assert_eq!(options.export_immutable(connection(), rtdb_storage::AppleSync::Full).await.unwrap_err().code, "rtdb/activation-scope");
-        assert!(!options.archive.exists());
+        assert!(!options.archive_path().unwrap().exists());
 
         options.activation_scope = Some(scope);
         options.export_immutable(connection(), rtdb_storage::AppleSync::Full).await.unwrap();
-        let backup = PortableBackup::verify(&fs::read(options.archive).unwrap(), keys).await.unwrap();
+        let backup = PortableBackup::verify(&fs::read(options.archive_path().unwrap()).unwrap(), keys).await.unwrap();
         assert_eq!(backup.source_basis().incarnation(), *incarnation.as_bytes());
         assert_eq!(backup.source_lsn(), head);
         assert_eq!(journal.head(stream).await.unwrap(), head);
