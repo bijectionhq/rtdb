@@ -7,6 +7,14 @@ import io.kotest.property.checkAll
 import kotlinx.coroutines.test.runTest
 import org.apache.arrow.memory.BufferAllocator
 import org.apache.arrow.memory.RootAllocator
+import org.apache.arrow.vector.BigIntVector
+import org.apache.arrow.vector.VarCharVector
+import org.apache.arrow.vector.VectorSchemaRoot
+import org.apache.arrow.vector.types.UnionMode
+import org.apache.arrow.vector.types.pojo.ArrowType
+import org.apache.arrow.vector.types.pojo.Field
+import org.apache.arrow.vector.types.pojo.FieldType
+import org.apache.arrow.vector.types.pojo.Schema
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -15,6 +23,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import xtdb.arrow.metadata.MetadataFlavour
 import xtdb.util.Hasher
+import org.apache.arrow.vector.complex.DenseUnionVector as ArrowDenseUnionVector
+import org.apache.arrow.vector.complex.StructVector as ArrowStructVector
 
 class DenseUnionVectorTest {
     private lateinit var allocator: BufferAllocator
@@ -54,6 +64,55 @@ class DenseUnionVectorTest {
 
             assertEquals(listOf(0, 1, 1, 0, 1).map { it.toByte() }, duv.typeIds())
             assertEquals(listOf(0, 0, 1, 1, 2), duv.offsets())
+        }
+    }
+
+    @Test
+    fun `Arrow Java imports remap nested union tags by leg name before IPC round trip`() {
+        val unionField = Field(
+            "value", FieldType.notNullable(ArrowType.Union(UnionMode.Dense, intArrayOf(42, 3, 97))),
+            listOf(
+                Field("i64", FieldType.notNullable(I64_TYPE), emptyList()),
+                Field("utf8", FieldType.notNullable(UTF8_TYPE), emptyList()),
+                Field("null", FieldType.nullable(NULL_TYPE), emptyList())
+            )
+        )
+        val structField = Field("record", FieldType.nullable(STRUCT_TYPE), listOf(unionField))
+        VectorSchemaRoot.create(Schema(listOf(structField)), allocator).use { root ->
+            root.allocateNew()
+            val struct = root.getVector("record") as ArrowStructVector
+            val union = struct.getChild("value") as ArrowDenseUnionVector
+            val longs = union.getChild("i64") as BigIntVector
+            longs.setSafe(0, 11L)
+            longs.setSafe(1, 22L)
+            (union.getChild("utf8") as VarCharVector).setSafe(0, "text".toByteArray())
+
+            val tags = listOf<Byte>(42, 3, 97, 42)
+            val offsets = listOf(0, 0, 0, 1)
+            for (row in tags.indices) {
+                struct.setIndexDefined(row)
+                union.setTypeId(row, tags[row])
+                union.setOffset(row, offsets[row])
+            }
+            root.rowCount = tags.size + 1
+
+            val expected = listOf<Map<String, Any>?>(
+                mapOf("value" to 11L), mapOf("value" to "text"), emptyMap(), mapOf("value" to 22L), null
+            )
+            Relation.fromRoot(allocator, root).use { rel ->
+                assertEquals(expected, rel["record"].asList)
+
+                Relation.openFromArrowStream(allocator, rel.asArrowStream).use { roundTrip ->
+                    assertEquals(expected, roundTrip["record"].asList)
+                }
+            }
+
+            Relation(allocator, root.schema).use { rel ->
+                rel.loadFromArrow(root)
+                assertEquals(expected, rel["record"].asList)
+            }
+
+            assertEquals(tags, tags.indices.map(union::getTypeId))
         }
     }
 

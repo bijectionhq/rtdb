@@ -106,6 +106,7 @@
 -- With includeSchema, GetTables finishes reading the ordered catalog pages before looking up and serializing each matched table's Arrow schema.
 -- Embedded prepared statements infer their result schema from caller-supplied Arrow parameter fields by position without replacing bound arguments.
 -- Embedded JVM schema inference accepts union parameter fields with implicit child IDs and treats an empty union as an unknown parameter type.
+-- Importing an Arrow Java batch aligns dense union tags, including nested tags, to the destination's named child order and retains the offsets and child buffers.
 -- JSON Bind preserves the spelling of numeric tokens through native type inference.
 -- The decoder borrows tokens while visiting nested input.
 -- A prepared Flight SQL query that only projects compatible bindings selects the first row from their Arrow columns.
