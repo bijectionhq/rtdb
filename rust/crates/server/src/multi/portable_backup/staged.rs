@@ -529,5 +529,5 @@ mod envelope_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

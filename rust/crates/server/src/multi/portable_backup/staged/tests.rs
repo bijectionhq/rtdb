@@ -1,5 +1,6 @@
-use std::path::Path;
+use std::{io::Write as _, os::unix::fs::OpenOptionsExt as _, path::Path};
 
+use ring::{rand::SystemRandom, signature::Ed25519KeyPair};
 use rtdb_stream_journal::{Journal as _, StreamJournal, text::{genesis_to_text, stream_to_text}};
 use stream_logkeeper::stream::testing::{Cluster, Options};
 
@@ -136,6 +137,46 @@ async fn stage_round_trip() {
     let retried = options().run_with_authority(&authority).await.unwrap();
     assert_eq!(retried, installed);
     assert_eq!(destination.head(target).await.unwrap(), destination_head);
+
+    let stage_receipt = files.path().join("stage-receipt.json");
+    fs::write(&stage_receipt, serde_json::to_vec(&installed).unwrap()).unwrap();
+    let evidence = BTreeMap::from([
+        ("--database".into(), DATABASE.into()),
+        ("--incarnation".into(), candidate.to_string()),
+        ("--authority-id".into(), identity.to_string()),
+        ("--cell-id".into(), destination_cell.to_string()),
+        ("--journal".into(), destination_file.display().to_string()),
+        ("--key-vault".into(), destination_vault.display().to_string()),
+        ("--bucket".into(), destination_objects.bucket.clone()),
+        ("--region".into(), "us-east-1".into()),
+        ("--s3-endpoint".into(), endpoint),
+        ("--stage-receipt".into(), stage_receipt.display().to_string()),
+    ]);
+    let observed = super::super::held_objects::Acquirer::parse(evidence.clone()).unwrap()
+        .run_with_authority(&authority).await.unwrap();
+    assert_eq!(observed["archive_sha256"], installed["manifest_sha256"]);
+    assert_eq!(observed["object_holds_verified"], true);
+    assert_eq!(observed["hold"]["id"], operation.operation_id.to_string());
+    assert!(observed["lineage"]["version"].is_object());
+
+    let readback = files.path().join("readback.json");
+    fs::write(&readback, serde_json::to_vec(&observed).unwrap()).unwrap();
+    let signing_key = files.path().join("attester.pkcs8");
+    let generated = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
+    fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&signing_key).unwrap()
+        .write_all(generated.as_ref()).unwrap();
+    let mut evidence = evidence;
+    evidence.insert("--readback".into(), readback.display().to_string());
+    evidence.insert("--attestation-signing-key".into(), signing_key.display().to_string());
+    let attestation = super::super::held_objects::Attester::parse(evidence).unwrap()
+        .run_with_authority(&authority).await.unwrap();
+    assert_eq!(attestation["evidence"]["signed_source"]["stream"], stream_to_text(source_stream));
+    assert_eq!(attestation["evidence"]["signed_installation_anchor"]["stream"], stream_to_text(target));
+    assert_eq!(attestation["evidence"]["hold"]["id"], operation.operation_id.to_string());
+    assert_eq!(attestation["signature"].as_array().unwrap().len(), 64);
+    let attestation: activation::operator::attestation::Attestation = serde_json::from_value(attestation).unwrap();
+    let (_, key_hold) = attestation.held_key().unwrap();
+    assert_eq!(serde_json::to_value(key_hold).unwrap(), installed["key_hold"]);
 
     source_cluster.shutdown().await.unwrap();
     destination_cluster.shutdown().await.unwrap();

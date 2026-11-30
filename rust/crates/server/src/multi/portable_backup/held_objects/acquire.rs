@@ -62,7 +62,7 @@ impl Acquirer {
         self.run_with_authority(&authority).await
     }
 
-    pub(super) async fn run_with_authority(self, authority: &ActivationAuthority) -> Result<Value> {
+    pub(in super::super) async fn run_with_authority(self, authority: &ActivationAuthority) -> Result<Value> {
         let staged = self.0.staged_backup()?;
         let root = ObjectKey::new("multi")?;
         let remotes = BTreeMap::new();
