@@ -885,6 +885,13 @@ Moves are invisible to clients only if the gateway owns connections and session 
    A storage-close reply during handoff requires a newer writer epoch for the next replay.
    A gateway routing directly to a known writer reads that member by ID before considering other candidates.
    A redirect is followed through the replacement node’s control endpoint so pgwire connects after the replacement confirms its endpoint and epoch.
+   On directory-backed pgwire routes, the gateway and each replica agent reuse their member roster for one second.
+   A gateway starts with the current holder or the highest-ranked eligible fallback and allows up to four fallback attempts to overlap.
+   During fallback, a pending reply gives the next rank a turn after 100 milliseconds for writer candidates or one second for readers.
+   Each directory-backed writer activation call waits at most two seconds for a control reply.
+   Snapshot routing tries the holder only after the other snapshot candidates have failed.
+   The holder and a reserved move target come from keyed directory reads.
+   The gateway rechecks a writer’s identity, epoch and eligibility against the directory after opening its socket.
    The writer checks its own membership by ID when it reuses a running placement.
    If a placed database detaches or changes while a query checks authority, the node refuses before planning so the gateway can retry.
    A direct Flight SQL session on a placed node supplies `x-xtdb-database` on its first authenticated request.

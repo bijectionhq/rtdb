@@ -2912,7 +2912,9 @@ rule Park {
 }
 
 rule ActivateOnDemand {
-    -- A request for an unheld deployment claims it on the highest-ranked eligible, unpressured member.
+    -- A request for an unheld deployment first attempts the highest-ranked eligible, unpressured member.
+    -- A directory-backed pgwire gateway starts with the preferred candidate and may advance in rank order while an earlier attempt awaits a reply.
+    -- The first successful conditional claim establishes the writer.
     -- Activations are admitted at most activations_per_node_per_second per node; others queue at the gateway with a deadline, interactive before background.
     -- The local window covers one rolling second and a rate refusal leaves the placement unchanged.
     -- An existing reservation admits its handoff independently of the cold activation budget.
@@ -4511,6 +4513,13 @@ surface ClientAccess {
         -- A failed dial to a confirmed writer is retryable within the enclosing startup or replay window.
         -- A gateway attempt follows placement changes while that window remains open.
 
+    @guarantee PgwireCandidateDiscovery
+        -- Directory-backed pgwire routes share a time-bounded view of membership for candidate discovery.
+        -- Each route bounds the number of pending candidate attempts.
+        -- Checkpoint routes give snapshot candidates their own attempt window before consulting the writer.
+        -- The gateway verifies that the confirmed writer still holds the deployment at the reported epoch and may hold it when the backend attaches.
+        -- A replica uses current deployment and member eligibility when admitting a subscription.
+
     @guarantee ReadYourWrites
         -- Within a session, every read sees every transaction the session was acknowledged.
 
@@ -4642,7 +4651,8 @@ surface ControlPlane {
         -- No deployment record is written for it, and only deployments with demand or an open tail are claimed.
 
     @guarantee PlacementFollowsLoad
-        -- A deployment is claimed by the highest-ranked eligible, unpressured member, and moved only to a next rank when a node is over a watermark.
+        -- Rendezvous rank orders placement attempts among eligible, unpressured members.
+        -- When a node is over a watermark, a move targets a next rank.
 }
 
 surface StorageAccess {

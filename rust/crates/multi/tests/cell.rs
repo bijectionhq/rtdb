@@ -324,6 +324,55 @@ async fn routing_to_a_current_writer_does_not_scan_the_member_inventory() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pgwire_cold_routes_share_member_discovery() {
+    let directory = ObservedDirectory::new();
+    let cell = Cell::start_with_directory(directory.clone()).await;
+    let names = ["shop-a", "shop-b", "shop-c", "shop-d"];
+    for name in names {
+        admin::create_deployment(directory.as_ref(), name, "acme", 3).await.unwrap();
+    }
+    let before = directory.membership_scans.load(Ordering::Relaxed);
+    let clients = futures::future::join_all(names.iter().map(|name| cell.connect(name))).await;
+    assert_eq!(directory.membership_scans.load(Ordering::Relaxed) - before, 1);
+    for client in &clients {
+        assert_eq!(values(client, "SELECT 13").await, ["13"]);
+    }
+    drop(clients);
+    cell.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pgwire_cold_route_reaches_next_rank_while_the_first_stalls() {
+    let cell = Cell::start(2, None).await;
+    let deployment = admin::create_deployment(cell.directory.as_ref(), "shop", "acme", 3).await.unwrap();
+    let preferred = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let key = deployment.storage_identity();
+    let mut ranked = [0, 1];
+    ranked.sort_by_cached_key(|&node| std::cmp::Reverse(rtdb_affinity::score(&key, cell.node(node).lease.id().as_str())));
+    let next = cell.node(ranked[0]).lease.id();
+    let score = rtdb_affinity::score(&key, next.as_str());
+    let slow_id = (0..).map(|n| format!("slow-{n}")).find(|id| rtdb_affinity::score(&key, id) > score).unwrap();
+    let mut slow = cell.directory.member(&next).await.unwrap().unwrap();
+    slow.id = MemberId(slow_id);
+    slow.lease_expires_at_ms = rtdb_directory::now_ms() + 60_000;
+    slow.control_address = Some(preferred.local_addr().unwrap().to_string());
+    cell.directory.register_member(slow).await.unwrap();
+    let (clients, stalled) = tokio::time::timeout(Duration::from_millis(1800), async {
+        tokio::join!(futures::future::join_all((0..4).map(|_| cell.connect("shop"))), preferred.accept())
+    }).await.expect("the next rank should attach before the preferred candidate's control timeout");
+    let _stalled = stalled.unwrap();
+    let held = cell.directory.deployment(&deployment.id).await.unwrap().unwrap();
+    assert_eq!(held.holder, Some(next));
+    assert_eq!(held.epoch, deployment.epoch + 1);
+    assert_eq!(cell.node(ranked[0]).agent.held().get("shop"), Some(&held.epoch));
+    assert!(!cell.node(ranked[1]).agent.held().contains_key("shop"));
+    clients[0].simple_query("INSERT INTO orders (_id, total) VALUES (1, 13)").await.unwrap();
+    assert_eq!(values(&clients[1], "SELECT total FROM orders").await, ["13"]);
+    drop(clients);
+    cell.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn resource_rebalancing_moves_the_largest_tail_toward_an_eligible_node() {
     let cell = Cell::start(2, None).await;
     let directory = cell.directory.as_ref();
@@ -1427,28 +1476,39 @@ async fn the_controller_widens_for_read_sessions_and_retires_replicas_when_they_
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_read_only_session_is_served_by_a_log_fed_replica() {
-    let cell = Cell::start(2, None).await;
+    let directory = ObservedDirectory::new();
+    let cell = Cell::start_configured_with_directory(directory.clone(), None, vec![MemberPool::General; 2], None,
+        Some(Duration::from_secs(30)), None, true, |_| {}).await;
     admin::create_deployment(cell.directory.as_ref(), "shop", "acme", 3).await.unwrap();
     let writer = cell.connect("shop").await;
     writer.simple_query("INSERT INTO orders (_id, total) VALUES (1, 10)").await.unwrap();
     admin::set_read_width(cell.directory.as_ref(), "shop", 2).await.unwrap();
+    admin::set_linearizable_reads(cell.directory.as_ref(), "shop", true).await.unwrap();
     let holder = cell.holder("shop").await.unwrap();
 
-    let (reader, connection) = tokio_postgres::Config::new().host("127.0.0.1").port(cell.gateway.port()).user("xtdb").password("cell-test").dbname("shop")
-        .options("-c default_transaction_read_only=on").connect(NoTls).await.unwrap();
-    tokio::spawn(connection);
+    let mut config = tokio_postgres::Config::new();
+    config.host("127.0.0.1").port(cell.gateway.port()).user("xtdb").password("cell-test").dbname("shop")
+        .options("-c default_transaction_read_only=on");
+    let before = directory.membership_scans.load(Ordering::Relaxed);
+    let readers = futures::future::join_all((0..4).map(|_| async {
+        let (reader, connection) = config.connect(NoTls).await.unwrap();
+        tokio::spawn(connection);
+        reader
+    })).await;
+    assert!(directory.membership_scans.load(Ordering::Relaxed) - before <= 2);
+    let reader = &readers[0];
     let replica = 1 - holder;
     assert_eq!(cell.node(replica).agent.subscribed(), ["shop"], "the read is routed to the node beside the holder");
     let mut seen = Vec::new();
     for _ in 0..100 {
         // Until the replica has replayed the table's creation, the table is unknown there.
-        if reader.simple_query("SELECT total FROM orders").await.is_ok() { seen = values(&reader, "SELECT total FROM orders").await; }
+        if reader.simple_query("SELECT total FROM orders").await.is_ok() { seen = values(reader, "SELECT total FROM orders").await; }
         if seen == ["10"] { break; }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert_eq!(seen, ["10"], "the replica catches up from the log");
     assert!(reader.simple_query("INSERT INTO orders (_id, total) VALUES (2, 20)").await.is_err(), "a replica refuses writes");
-    drop((writer, reader));
+    drop((writer, readers));
     cell.stop().await;
 }
 

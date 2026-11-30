@@ -63,7 +63,7 @@ pub enum Request {
     /// A client is using the deployment through a gateway.
     Touch { name: String },
     /// Serve the deployment's reads from a log-fed replica on this node.
-    Subscribe { name: String },
+    SubscribePgwire { name: String, fresh: bool },
     /// Serve a deployment using a read index before capturing an implicit basis.
     SubscribeFresh { name: String },
     /// Serve the deployment's reads as of its checkpoint, from object storage alone.
@@ -310,7 +310,7 @@ async fn serve_on(listener: TcpListener, handler: Arc<dyn Handler>, key: Control
                                 }
                             }
                         }
-                        let reports_probe = matches!(request, Request::Ping | Request::Activate { .. } | Request::Subscribe { .. }
+                        let reports_probe = matches!(request, Request::Ping | Request::Activate { .. } | Request::SubscribePgwire { .. }
                             | Request::SubscribeFresh { .. } | Request::Snapshot { .. });
                         let response = handler.handle(request).await;
                         if reports_probe {

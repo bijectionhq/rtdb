@@ -33,6 +33,7 @@ pub mod packing;
 pub mod read_width;
 mod replay_deadline;
 mod member_probe;
+mod member_roster;
 mod replay_admission;
 pub mod recovery;
 pub mod replay_broker;

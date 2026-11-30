@@ -20,6 +20,7 @@ use tokio_util::sync::CancellationToken;
 use crate::application::{ApplicationResidence, CellApplication, DirectoryAssignment, HoldingPlacement};
 use crate::control::{ACTIVATION_RATE_LIMITED, CLAIM_CONTENDED, Handler, MoveTicket, NODE_UNDER_PRESSURE, ParkedApplication, NOT_CLAIMABLE, Request, Response};
 use crate::deployment::{CellStorage, Role, database_config, ensemble_servers, journal_endpoint, select_logkeepers};
+use crate::member_roster::MemberRoster;
 use crate::lease::MemberLease;
 use crate::hosted_recovery::{ReplicaTrimPlan, ReplicaTrimWitness, advance_body_fence, capture_replay_start};
 use crate::directory_bypass::{directory_move_park_allowed, directory_route_allowed, pressure_candidate};
@@ -244,7 +245,7 @@ struct LocalSubscription {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum SubscriptionUse { Query, FreshQuery, Fragment }
+enum SubscriptionUse { Pgwire { fresh: bool }, FreshQuery, Fragment }
 
 pub struct NodeAgent {
     storage_namespaces: rtdb_directory::StorageNamespaces,
@@ -266,6 +267,7 @@ pub struct NodeAgent {
     ordered_releases: tokio_util::task::TaskTracker,
     ordered_release_stop: CancellationToken,
     subscriptions: Mutex<BTreeMap<String, LocalSubscription>>,
+    replica_roster: MemberRoster,
     /// One activation, subscription or park at a time per deployment name.
     turns: Turns,
     activations: Mutex<ActivationWindow>,
@@ -288,7 +290,7 @@ impl NodeAgent {
 
     pub(crate) fn new(directory: Arc<dyn Directory>, classic_keys: Option<Arc<dyn crate::keys::KeyService>>, node: Node, lease: Arc<MemberLease>, address: String, flight_endpoint: Option<String>, options: AgentOptions, storage_namespaces: rtdb_directory::StorageNamespaces, writers: crate::logs::Writers, ordered: Arc<crate::journal::hosted::Routes>, ordered_releases: tokio_util::task::TaskTracker, ordered_release_stop: CancellationToken, secret: Option<Arc<crate::capability::CellSecret>>,
                       application: Option<Arc<CellApplication>>) -> Arc<Self> {
-        Arc::new(Self { directory, classic_keys, node, lease, address, flight_endpoint, options, application, storage_namespaces, secret, warming: Mutex::new(BTreeSet::new()), holdings: Mutex::new(BTreeMap::new()), writers, ordered, ordered_releases, ordered_release_stop, subscriptions: Mutex::new(BTreeMap::new()), turns: Mutex::new(HashMap::new()), activations: Default::default(), resident_deadlines: Mutex::default(), memory_relief: Default::default(), fragments_read: Mutex::new(BTreeMap::new()) })
+        Arc::new(Self { directory, classic_keys, node, lease, address, flight_endpoint, options, application, storage_namespaces, secret, warming: Mutex::new(BTreeSet::new()), holdings: Mutex::new(BTreeMap::new()), writers, ordered, ordered_releases, ordered_release_stop, subscriptions: Mutex::new(BTreeMap::new()), replica_roster: MemberRoster::default(), turns: Mutex::new(HashMap::new()), activations: Default::default(), resident_deadlines: Mutex::default(), memory_relief: Default::default(), fragments_read: Mutex::new(BTreeMap::new()) })
     }
 
     pub fn member(&self) -> MemberId { self.lease.id() }
@@ -1408,37 +1410,56 @@ impl NodeAgent {
         }
     }
 
-    pub async fn subscribe(&self, name: &str) -> Result<Response> { self.subscribe_for(name, SubscriptionUse::Query).await }
+    pub async fn subscribe(&self, name: &str) -> Result<Response> { self.subscribe_for(name, SubscriptionUse::Pgwire { fresh: false }).await }
 
     async fn subscribe_for(&self, name: &str, usage: SubscriptionUse) -> Result<Response> {
         let turn = self.turn(name);
         let _turn = turn.lock().await;
         let record = self.record(name).await?;
         if record.lifecycle != Lifecycle::Live { return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/not-live", format!("{name} is not live"))); }
-        if usage == SubscriptionUse::FreshQuery && rtdb_directory::classic_flight::excludes_unclassified(&record) {
+        let fresh = matches!(usage, SubscriptionUse::FreshQuery | SubscriptionUse::Pgwire { fresh: true });
+        if fresh && rtdb_directory::classic_flight::excludes_unclassified(&record) {
             return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/classic-flight-order",
                 "The Classic Original excludes unclassified FreshFlight subscriptions"));
         }
-        if usage == SubscriptionUse::FreshQuery && !record.linearizable_reads {
+        if fresh && !record.linearizable_reads {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/read-policy-changed", format!("The read policy of {name} changed")));
         }
         if record.move_from.is_some() {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/log-move-pending", format!("{name}'s holder has yet to adopt its log")));
         }
-        if let Some(holding) = self.holdings.lock().get_mut(name).filter(|holding| holding.id == record.id && holding.epoch == record.epoch) {
+        let fragments = usage == SubscriptionUse::Fragment;
+        let pgwire = matches!(usage, SubscriptionUse::Pgwire { .. });
+        let me = self.member();
+        let member = if pgwire { self.directory.member(&me).await? } else { None };
+        if (!pgwire || record.holder.as_ref() == Some(&me) && member.as_ref().is_some_and(|member| record.may_hold_on(member, now_ms())))
+            && let Some(holding) = self.holdings.lock().get_mut(name).filter(|holding| holding.id == record.id && holding.epoch == record.epoch)
+        {
             holding.linearizable = record.linearizable_reads;
             return Ok(Response::Subscribed { address: self.address.clone() });
         }
-        let fragments = usage == SubscriptionUse::Fragment;
-        let members = self.members().await?;
-        if !fragments && !crate::deployment::read_replicas(&record, &members, now_ms()).iter().any(|member| member.id == self.member()) {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/read-width", format!("This node is outside the read width of {name}")));
+        let members = if pgwire { self.replica_roster.read(&self.directory).await? } else { Arc::new(self.members().await?) };
+        if !fragments {
+            let now = now_ms();
+            let eligible = !pgwire || record.holder.as_ref() != Some(&me) && member.as_ref().is_some_and(|member| {
+                record.may_place_on(member, now)
+                    && record.storage_namespaces.is_none_or(|namespaces| member.storage_namespaces == Some(namespaces))
+            });
+            if !eligible || !crate::deployment::read_replicas(&record, &members, now).iter().any(|member| member.id == me) {
+                return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/read-width", format!("This node is outside the read width of {name}")));
+            }
         }
         if self.application.is_some() {
             // An unassigned native follower needs a separate read admission.
             return Err(crate::application::not_held());
         }
-        let configuration = database_config(&record, ensemble_servers(&record, &members)?, &self.options.storage, Role::Subscriber);
+        let journals = if pgwire {
+            let records = futures::future::try_join_all(record.ensemble.iter().map(|id| self.directory.member(id))).await?;
+            Arc::new(records.into_iter().flatten().map(|member| (member.id.clone(), member)).collect())
+        } else {
+            members
+        };
+        let configuration = database_config(&record, ensemble_servers(&record, &journals)?, &self.options.storage, Role::Subscriber);
         if let Some(subscription) = self.subscriptions.lock().get_mut(name) {
             if subscription.id == record.id && !matches!(subscription.role, Role::Snapshot(_))
                 && self.node.catalog().database(name).is_ok_and(|database| {
@@ -2059,7 +2080,7 @@ impl Handler for NodeAgent {
             Request::ReadLoads => Ok(Response::ReadLoads { loads: self.read_loads() }),
             Request::FlightEndpoint => self.flight_endpoint.clone().map(|address| Response::FlightEndpoint { address })
                 .ok_or_else(|| Anomaly::incorrect("rtdb.multi/no-flight-endpoint", "The holder does not have a Flight SQL endpoint")),
-            Request::Subscribe { name } => self.subscribe(&name).await,
+            Request::SubscribePgwire { name, fresh } => self.subscribe_for(&name, SubscriptionUse::Pgwire { fresh }).await,
             Request::SubscribeFresh { name } => self.subscribe_for(&name, SubscriptionUse::FreshQuery).await,
             Request::Snapshot { name } => self.snapshot(&name).await,
             Request::MaintainApplication { name, parked } => self.maintain_application(&name, parked).await,
