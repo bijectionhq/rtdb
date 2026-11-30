@@ -94,8 +94,8 @@ contract HostedMulti {
 
     @invariant GatewayReplayHandshake
         -- The Pgwire gateway requires the bounded replay permit protocol on its first and replacement backend connections.
-        -- Only a single unanswered simple query with an unexpired permit or non-executing setup frames can be replayed.
-        -- The replacement acknowledges the command's original key before the gateway forwards the pending command.
+        -- After an ambiguous holder failure, only a single unanswered simple query with an unexpired permit or non-executing setup frames can be replayed.
+        -- The replacement acknowledges the original key before the gateway forwards a keyed pending command.
 
     @invariant OrderedDurability
         -- The writer acknowledges a transaction after its effects commit to a quorum.
