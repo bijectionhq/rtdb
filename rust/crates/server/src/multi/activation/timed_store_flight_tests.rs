@@ -224,7 +224,7 @@ async fn tls_round_trip() {
     let (send, mut output) = exchange(&mut client, &bearer, begin.clone()).await;
     let challenge = prepared(&mut output).await;
     assert_eq!(challenge.journal.as_slice(), application_journal.0.as_bytes());
-    assert_eq!(challenge.stream.as_slice(), incarnation.as_bytes());
+    assert_eq!(challenge.stream.as_slice(), journal_stream.0.to_be_bytes());
     assert!(challenge.writer_epoch > 0);
     assert_eq!(challenge.lsn, before.0 + 2);
     assert_eq!(challenge.journal_before_micros, begin.journal_before_micros);
