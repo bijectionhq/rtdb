@@ -92,19 +92,17 @@ impl CellApplication {
     }
 
     pub(crate) async fn maintenance_incarnation(&self, name: &str) -> Result<Option<uuid::Uuid>> {
-        let status = self.authority.status(name).await?;
-        Ok((!status.grants_closed).then_some(status.binding.incarnation))
+        Ok(self.serving_application(name).await?.map(|selected| selected.binding.incarnation))
     }
 
     async fn checkpoint_parked(
         &self, record: &DeploymentRecord, node: &str, control: &ControlKey,
     ) -> Result<()> {
-        let Some(incarnation) = self.maintenance_incarnation(&record.name).await? else { return Ok(()); };
-        let Some(placement) = ParkedApplication::observe(record, now_ms(), incarnation) else { return Ok(()); };
-        let Some(stream) = self.root.lookup(&rtdb_server::multi::root_stream::BindingKey::Incarnation { incarnation }).await?
-        else { return Ok(()); };
+        let Some(selected) = self.serving_application(&record.name).await? else { return Ok(()); };
+        let Some(placement) = ParkedApplication::observe(record, now_ms(), selected.binding.incarnation) else { return Ok(()); };
+        let stream = selected.stream;
         let head = self.journal.head(stream).await.map_err(journal_error)?;
-        if head.0 < JOURNAL_CHECKPOINT_RECORDS { return Ok(()); }
+        if head < selected.minimum_head || head.0 < JOURNAL_CHECKPOINT_RECORDS { return Ok(()); }
         let page = self.journal.read(stream, head, 1, Duration::ZERO).await.map_err(journal_error)?;
         if !checkpoint_due(page.head, page.floor) { return Ok(()); }
         let request = Request::MaintainApplication { name: record.name.clone(), parked: Some(placement) };

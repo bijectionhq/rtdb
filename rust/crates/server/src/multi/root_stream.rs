@@ -134,7 +134,7 @@ impl RootStream {
         Self::read_existing(journal, root).await
     }
 
-    async fn read_existing(journal: Arc<dyn Minting>, root: StreamId) -> Result<Arc<Self>> {
+    pub async fn read_existing(journal: Arc<dyn Minting>, root: StreamId) -> Result<Arc<Self>> {
         let snapshot = Snapshot::default().refresh(journal.as_ref(), root).await?;
         Ok(Arc::new(Self {
             journal, stream: root, epoch: Epoch(1).into(),
@@ -342,14 +342,14 @@ pub async fn initialize(file: &Path) -> Result<StreamId> {
 
 /// Connects the journal and the root stream a binding file names.
 pub async fn connect_binding(binding: &JournalFile) -> Result<(Arc<StreamJournal>, Arc<RootStream>)> {
-    let journal = binding_journal(binding).await?;
+    let journal = connect_journal(binding).await?;
     let root = RootStream::connect(journal.clone(), binding.root, binding.root_genesis.clone()).await?;
     Ok((journal, root))
 }
 
 /// Resolves a root binding with credentials that can only read the journal.
 pub async fn connect_reader_binding(binding: &JournalFile) -> Result<(Arc<StreamJournal>, Arc<RootStream>)> {
-    let journal = binding_journal(binding).await?;
+    let journal = connect_journal(binding).await?;
     let root = RootStream::read_existing(journal.clone(), binding.root).await?;
     Ok((journal, root))
 }
@@ -406,7 +406,7 @@ pub(super) async fn connect_recovery_journal(binding: &JournalFile) -> Result<Ar
     StreamJournal::connect_for_recovery(&binding.binding(), DEADLINE).await.map(Arc::new).map_err(connect_error)
 }
 
-async fn binding_journal(binding: &JournalFile) -> Result<Arc<StreamJournal>> {
+pub async fn connect_journal(binding: &JournalFile) -> Result<Arc<StreamJournal>> {
     StreamJournal::connect(&binding.binding(), DEADLINE)
         .await
         .map(Arc::new)

@@ -465,6 +465,12 @@ contract CellMap {
         -- If the grant expires after durability, a subsequent authorized status lookup resolves the original attempt from replay.
         -- A retained follower or writer handle acquires only grants for its own incarnation.
 
+    @invariant HostedServingStreamSelectedByActivation
+        -- A hosted opener or parked maintenance probe reads the current activation record for the deployment.
+        -- The first commissioned incarnation uses its signed lineage floor, and a published successor uses its signed installation anchor or a newer floor extending that anchor.
+        -- The selected application journal matches the local journal and is independent of the activation journal.
+        -- Opening requires eligible grants for the local cell and a head covering the selected position.
+
     @invariant SignedApplicationRetirement
         -- A hosted installation commits the first certified application cut as its lineage floor before confirming installation.
         -- The hosted disposal credential authorizes scheduling for the exact original application residence, activation binding and provider namespaces.
@@ -1345,7 +1351,7 @@ contract RootBindingDiscovery {
         -- Creation uses the committed genesis, and the bound journal enforces permanent deletion.
 
     @invariant LiveRootDiscoveryUsesVerifiedSnapshots
-        -- A live worker opens the index at a quorum-confirmed head and verifies its boundary against certified journal history.
+        -- A root reader opens the index at a quorum-confirmed head and verifies its boundary against certified journal history.
         -- A point read verifies its addressed journal records and preserves the original binding record for proofs.
         -- A worker may use an observed binding at a later revision.
         -- A worker reports absence only from a fresh quorum-confirmed head.

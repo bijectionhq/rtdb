@@ -10,7 +10,7 @@ use bytes::Bytes;
 use rtdb_db::{ServingAuthority, ServingPermit};
 pub use rtdb_lineage::Binding;
 use rtdb_lineage::{ACTIVATION_RECORD_VERSION, SignedApplicationCut, validate_deployment_name};
-use rtdb_stream_journal::{BoxFuture, Epoch, Genesis, JournalError, Lsn, StreamId};
+use rtdb_stream_journal::{BoxFuture, Epoch, Genesis, JournalError, JournalTrustAnchor, Lsn, StreamId};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -88,6 +88,13 @@ pub struct ActivationStatus {
     pub binding: Binding,
     pub destination_cell: Option<Uuid>,
     pub grants_closed: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ServingApplication {
+    pub binding: Binding,
+    pub stream: StreamId,
+    pub minimum_head: Lsn,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -515,6 +522,34 @@ impl ActivationAuthority {
     pub async fn status(&self, name: &str) -> Result<ActivationStatus> {
         let (_, state) = self.read(name).await?;
         Ok(state.ok_or_else(unavailable)?.status())
+    }
+
+    pub async fn serving_application(
+        &self, name: &str, application: &JournalTrustAnchor,
+    ) -> Result<Option<ServingApplication>> {
+        let (_, state) = self.read(name).await?;
+        let state = state.ok_or_else(unavailable)?;
+        if state.grants_closed || state.destination_cell() != self.serving_cell {
+            return Ok(None);
+        }
+
+        let (journal, stream, minimum_head) = match (&state.floor, state.signed_installation_anchor()) {
+            (Some(floor), installation) => {
+                let cut = floor.source;
+                if installation.is_some_and(|anchor| !anchor.is_in(cut)) {
+                    return Err(corrupt());
+                }
+                (cut.journal, cut.stream, cut.through)
+            }
+            (None, Some(anchor)) => (anchor.journal, anchor.stream, anchor.position),
+            (None, None) => return Ok(None),
+        };
+        if journal != application.journal().0
+            || !self.control_anchor().ok_or_else(unavailable)?.independent_of(application)
+        {
+            return Err(conflict());
+        }
+        Ok(Some(ServingApplication { binding: state.binding, stream, minimum_head }))
     }
 
     fn require_cell_binding(&self, state: &State, expected: Binding) -> Result<()> {

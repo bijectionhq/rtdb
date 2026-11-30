@@ -829,10 +829,10 @@ pub struct DirectoryAssignment { directory: Directory } // cell: the directory's
 
 | Concept | Ordered / classic cell | One engine |
 | --- | --- | --- |
-| Where a deployment's log lives | `Placement` (a group of voters) + published routes | The stream bound to `Incarnation { deployment incarnation }` in the **cell's root stream**. The cell descriptor carries one journal binding (URL, anchor, root, credentials). The directory record keeps no journal placement. Nodes resolve streams from the root stream, cached and tailed. |
+| Where a deployment's log lives | `Placement` (a group of voters) + published routes | Activation directly selects the stream for hosted serving and parked maintenance. Installation binds the incarnation in the application's root before creating its stream. |
 | Creating a deployment | `InstallGroup` + route discovery | `MultiDatabase::create` at install (gateway `--install-listen` path): `root.bind(Incarnation)` + commissioning. Two gateways installing the same deployment race on the binding. The loser created nothing. |
 | Routing a client | `service::Route`, `ApplicationRoute`, `PublishedRoute`, `VoterRoute`, `ordered-route` | Gateways route to the directory's assigned node, unchanged. Journal routing needs nothing: every node reaches every stream through the cell URL, and Logkeeper's writer follows ensemble moves. |
-| Who may write | `Enrollment`, `Principal`, `Grant`, `ordered-enroll/-withdraw/-dispose-*` | `WriterAssignment` + seal + lease. The keepers' `writers` list admits the cell's node, custodian and reaper identities. |
+| Who may write | `Enrollment`, `Principal`, `Grant`, `ordered-enroll/-withdraw/-dispose-*` | `WriterAssignment` + serving grant + seal + lease. The keepers' `writers` list admits the cell's node, custodian and reaper identities. |
 | Checkpoints, retention, trim | cell modules over the log provider | `MultiDatabase` checkpoints + the trim rule (sections 4.3–4.4) |
 | Protected reads, read tiers | ordered read barrier, cell read selection | `MultiServing` follower reads (`assign_follower`, `retained_view`, `check_delivery`) + `read_through`. `Hold` covers long reads. |
 | Object custody | ordered `Custody`, `ObjectFence`, `ObjectWithdrawal` | `Pin`/`Unpin`, epoch-scoped keys, reachability (engine) |
@@ -842,6 +842,10 @@ pub struct DirectoryAssignment { directory: Directory } // cell: the directory's
 **Hosted serving configuration.** The node and the private installation gateway read the application binding from
 `journal: FILE` in their respective `--config` documents. The configured activation journal is independent of that application
 journal. Set `RTDB_ACTIVATION_JOURNAL`, `RTDB_ACTIVATION_AUTHORITY_ID` and `RTDB_ACTIVATION_CELL_ID` on both processes.
+
+A hosted worker opens the stream named by the selected incarnation's signed lineage floor or recovery installation anchor.
+Its configured application journal must match that selection, and its head must cover the selected position before the activation scope is checked.
+Parked maintenance uses the same selection, and the worker loads the application root only when a root operation is requested.
 The gateway needs credentials for binding and commissioning. Node credentials can read activation control and obtain a writer
 epoch on the application journal. The installer and all candidate nodes share the generation key vault at
 `RTDB_V1_CHECKPOINT_KEY_VAULT` and the same `--storage-root` as hosted recovery. The S3 application prefix, relative to the configured

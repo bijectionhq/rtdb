@@ -865,6 +865,7 @@ fn same_installation(prior: Installation, supplied: Installation) -> Result<Opti
 
 #[cfg(test)]
 mod tests {
+    use super::super::ServingApplication;
     use super::super::testing::{self, Control};
     use super::*;
     use bytes::Bytes;
@@ -977,6 +978,10 @@ mod tests {
             Status::Published { installation, .. } if installation == recorded));
 
         let reopened = control.reader(identity).await;
+        assert_eq!(
+            reopened.serving_application(NAME, journal.anchor()).await.unwrap(),
+            Some(ServingApplication { binding: successor, stream: successor_stream, minimum_head: anchor.position }),
+        );
         assert!(matches!(reopened.require_custody_release(NAME, initial, None, abandoned).await.unwrap(),
             CustodySettlement::Abandoned));
         assert!(matches!(reopened.recovery_status_for_predecessor(NAME, predecessor).await.unwrap(),

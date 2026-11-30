@@ -19,6 +19,44 @@ use super::{
 
 const NAME: &str = "xtdb";
 
+#[tokio::test]
+async fn serving_application_uses_the_commissioned_stream_without_the_application_root() {
+    use rtdb_stream_journal::{StreamJournal, testing::{Cluster, Options, genesis}};
+
+    const PRINCIPAL: &str = "urn:logkeeper:client:serving-application";
+    let control = Control::start().await;
+    let identity = Uuid::new_v4();
+    let cell = Uuid::new_v4();
+    let mut operator = control.authority(identity).await;
+    Arc::get_mut(&mut operator).unwrap().serving_cell = Some(cell);
+    let binding = operator.bootstrap_bound_cell(NAME, Uuid::new_v4()).await.unwrap();
+
+    let cluster = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
+    let journal = Arc::new(StreamJournal::for_cluster(&cluster, PRINCIPAL).unwrap());
+    let configured = genesis(&cluster, 21);
+    let root_id = configured.stream_id();
+    let root = RootStream::connect(journal.clone(), root_id, configured).await.unwrap();
+    let stream = root.bind(BindingKey::Incarnation { incarnation: binding.incarnation }).await.unwrap();
+    journal.seal(stream, Epoch(1)).await.unwrap();
+    journal.append(stream, Epoch(1), Lsn(1), vec![Bytes::from_static(b"commissioned")]).await.unwrap();
+
+    assert_eq!(operator.serving_application(NAME, journal.anchor()).await.unwrap(), None);
+    operator.commission_bound_application(NAME, binding, &journal, &root).await.unwrap();
+    journal.delete(root_id).await.unwrap();
+    assert_eq!(journal.head(root_id).await, Err(JournalError::Deleted));
+
+    let mut reader = control.reader(identity).await;
+    assert_eq!(reader.serving_application(NAME, journal.anchor()).await.unwrap(), None);
+    Arc::get_mut(&mut reader).unwrap().serving_cell = Some(cell);
+    assert_eq!(
+        reader.serving_application(NAME, journal.anchor()).await.unwrap(),
+        Some(ServingApplication { binding, stream, minimum_head: Lsn(1) }),
+    );
+    assert!(reader.serving_application(NAME, &control.anchor()).await.is_err());
+    operator.close_grants(NAME, binding).await.unwrap();
+    assert_eq!(reader.serving_application(NAME, journal.anchor()).await.unwrap(), None);
+}
+
 fn manual_clock(micros: Arc<AtomicU64>, sampled: Arc<Notify>) -> Arc<ElapsedClock> {
     Arc::new(move || {
         let time = micros.load(Ordering::SeqCst);
