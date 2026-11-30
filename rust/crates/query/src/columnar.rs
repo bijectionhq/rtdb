@@ -7697,7 +7697,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn case_record_with_mixed_child_types_keeps_the_checked_run_layouts() {
+    async fn text_case_record_with_mixed_nulls_keeps_a_nullable_arrow_child() {
         let memory = MemoryBudget::new(1 << 20);
         let input = field(0, ScalarType::Utf8);
         let schema = Schema::new(vec![input.clone()]).unwrap();
@@ -7712,11 +7712,13 @@ mod tests {
         let mut cursor = record_projection_cursor(batch, schema, vec![expression], &memory);
         cursor.scalar_fallbacks = Some(0);
         let page = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(cursor.scalar_fallbacks, Some(1));
+        assert_eq!(cursor.scalar_fallbacks, Some(0));
+        let Column::Arrow { array, .. } = &page.columns[0] else { panic!("Expected an Arrow record"); };
+        let record = array.as_any().downcast_ref::<StructArray>().unwrap();
+        assert!(record.fields()[0].is_nullable());
+        let child = record.column(0).as_any().downcast_ref::<StringArray>().unwrap();
+        assert_eq!(child.iter().collect::<Vec<_>>(), [Some("ABC"), None]);
         for (row, label) in [Value::Utf8("ABC".into()), Value::Null].into_iter().enumerate() {
-            let (array, _, _, _) = page.columns[0].arrow_cell(row).unwrap().unwrap();
-            let record = array.as_any().downcast_ref::<StructArray>().unwrap();
-            assert_eq!(*record.column(0).data_type(), if row == 0 { DataType::Utf8 } else { DataType::Null });
             assert_eq!(page.columns[0].value(row).unwrap(), Value::Struct(rtdb_types::StructFields::from([("label".into(), label)])));
         }
     }
