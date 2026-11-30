@@ -108,6 +108,7 @@ pub(in crate::multi) fn installed(
         key_hold: None,
         hold: None,
         objects_sha256: None,
+        durability: None,
         signed_authentication: signed_authentication(predecessor.incarnation, candidate, lsn),
         source: super::recovery::InstallationSource::Backup,
         source_cut: super::recovery::SourceCut {

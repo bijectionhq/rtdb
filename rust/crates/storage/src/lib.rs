@@ -35,3 +35,5 @@ pub use io_region::{HeldView, IoRegion};
 pub use read_lease::ReadLease;
 pub use publication_batch::{LocalPublicationBatch, PreparedLocalObject};
 pub use object_store::{FrameRange, LocalFile, LocalFileReader, LocalStore, MemoryStore, ObjectKey, ObjectObservation, ObjectStore, ObjectVersionHold, ReadPriority, ReadReservation, RetainedBytes, StoredObject, ObjectReadAllocation};
+
+pub const CELL_STORAGE_NAMESPACE_MARKER: &str = "~cell-namespace";

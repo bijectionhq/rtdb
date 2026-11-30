@@ -18,7 +18,7 @@ use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::super::{Binding, VerifiedSuccessor, recovery::{InstallationSource, SourceCut}};
+use super::super::{Binding, HostedDurability, VerifiedSuccessor, recovery::{InstallationSource, SourceCut}};
 
 const HELD_KEY_VERSION: u8 = 4;
 const HOSTED_CUSTODY_VERSION: u8 = 5;
@@ -61,6 +61,7 @@ impl Intent {
             key,
             hold,
             objects_sha256: None,
+            durability: None,
             signed_source,
             signed_installation_anchor,
             source: InstallationSource::Backup,
@@ -131,6 +132,8 @@ struct Evidence {
     hold: Option<HoldRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     objects_sha256: Option<[u8; 32]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    durability: Option<HostedDurability>,
     signed_source: SignedApplicationCut,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     signed_installation_anchor: Option<SignedInstallationAnchor>,
@@ -175,9 +178,12 @@ impl Evidence {
         }
         bytes.extend_from_slice(&self.key.generation.to_be_bytes());
         bytes.extend_from_slice(&self.key.authority_sha256);
-        match (self.version, self.objects_sha256) {
-            (HELD_KEY_VERSION, None) => (),
-            (HOSTED_CUSTODY_VERSION, Some(objects)) if objects != [0; 32] => bytes.extend_from_slice(&objects),
+        match (self.version, self.objects_sha256, self.durability) {
+            (HELD_KEY_VERSION, None, None) => (),
+            (HOSTED_CUSTODY_VERSION, Some(objects), Some(durability)) if objects != [0; 32] && durability.valid() => {
+                bytes.extend_from_slice(&objects);
+                durability.append_identity(&mut bytes);
+            }
             _ => return Err(invalid()),
         }
         let source = self.signed_source;
@@ -233,7 +239,7 @@ impl Evidence {
         // The key hold names the archive before installation, using a fixed
         // source tag independent of where staging obtained the archive.
         let key_message = Self {
-            version: HELD_KEY_VERSION, objects_sha256: None,
+            version: HELD_KEY_VERSION, objects_sha256: None, durability: None,
             signed_installation_anchor: None, hold: None, source: InstallationSource::Backup, ..self.clone()
         }.message()?;
         let digest = ring::digest::digest(&ring::digest::SHA256, &key_message);
@@ -280,6 +286,7 @@ impl Attestation {
         hold: RecoveryKeyHold,
         journal_hold: HoldRef,
         objects_sha256: [u8; 32],
+        durability: HostedDurability,
         source: InstallationSource,
         signing_key: &Ed25519KeyPair,
     ) -> Result<Self> {
@@ -303,6 +310,7 @@ impl Attestation {
                             && sealed_source == Some(evidence.signed_source))
                     && installation.is_none_or(|prior| {
                         prior.manifest_digest == evidence.manifest_sha256 && prior.key_hold == Some(hold)
+                            && prior.durability == Some(durability)
                             && prior.hold == Some(journal_hold) && prior.source == source
                             && prior.signed_source() == evidence.signed_source
                             && Some(prior.signed_authentication.anchor) == evidence.signed_installation_anchor
@@ -316,6 +324,7 @@ impl Attestation {
         }
         evidence.version = HOSTED_CUSTODY_VERSION;
         evidence.objects_sha256 = Some(objects_sha256);
+        evidence.durability = Some(durability);
         evidence.source = source;
         Self::signed(evidence, signing_key)
     }
@@ -394,6 +403,7 @@ impl Attestation {
             key_hold: Some(key_hold),
             hold: evidence.hold,
             objects_sha256: evidence.objects_sha256,
+            durability: evidence.durability,
             signed_authentication: authentication,
             source: evidence.source,
             source_cut: SourceCut {
@@ -546,6 +556,7 @@ mod tests {
                 key: KeyEvidence { generation: 1, authority_sha256: fingerprint },
                 hold: Some(held(operation_id, anchor.position)),
                 objects_sha256: None,
+                durability: None,
                 signed_source: authentication.source,
                 signed_installation_anchor: Some(anchor),
                 source: InstallationSource::Backup,
@@ -608,8 +619,8 @@ mod tests {
         destination.shutdown().await.unwrap();
     }
 
-    #[test]
-    fn exact_intent_archive_cut_and_destination_are_authenticated() {
+    #[tokio::test]
+    async fn exact_intent_archive_cut_and_destination_are_authenticated() {
         let intent = intent();
         let cell = intent.cell.unwrap();
         let key = key(7);
@@ -628,6 +639,7 @@ mod tests {
                 key: KeyEvidence { generation: 1, authority_sha256: [5; 32] },
                 hold: Some(held(intent.operation_id, authentication.anchor.position)),
                 objects_sha256: None,
+                durability: None,
                 signed_source: authentication.source,
                 signed_installation_anchor: Some(authentication.anchor),
                 source: InstallationSource::Backup,
@@ -652,7 +664,12 @@ mod tests {
         let mut hosted = proof.evidence.clone();
         hosted.version = HOSTED_CUSTODY_VERSION;
         hosted.objects_sha256 = Some([3; 32]);
+        let control = super::super::super::testing::Control::start().await;
+        hosted.durability = Some(HostedDurability::fixture(&control.anchor()));
         let hosted_backup = Attestation::signed(hosted.clone(), &key).unwrap();
+        let mut substituted_media = hosted_backup.clone();
+        substituted_media.evidence.durability = Some(HostedDurability::new(&control.anchor(), Uuid::new_v4(), [7; 32]).unwrap());
+        assert!(substituted_media.verify(&intent, manifest_sha256, &trusted).is_err());
         hosted.source = InstallationSource::Salvage { keeper: Uuid::new_v4() };
         let hosted_salvage = Attestation::signed(hosted, &key).unwrap();
         assert_eq!(hosted_backup.held_key().unwrap().1, hosted_salvage.held_key().unwrap().1);

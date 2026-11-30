@@ -21,7 +21,7 @@ use crate::config::JournalFile;
 mod clock;
 mod control;
 mod durability;
-pub use durability::HostedDurability;
+pub use durability::{HostedDurability, commission_storage_namespace, read_storage_namespace};
 mod history;
 mod index;
 mod installation;
@@ -148,6 +148,7 @@ pub struct VerifiedSuccessor {
     key_hold: Option<rtdb_crypt::RecoveryKeyHold>,
     hold: Option<rtdb_db::HoldRef>,
     objects_sha256: Option<[u8; 32]>,
+    durability: Option<HostedDurability>,
     signed_authentication: recovery::SignedAuthentication,
     source_cut: recovery::SourceCut,
     source: recovery::InstallationSource,
@@ -345,7 +346,7 @@ impl State {
         if expected != journal.journal().0 {
             return Err(conflict());
         }
-        let durability = self.initial_durability();
+        let durability = self.current_durability();
         if let Some(durability) = durability {
             durability.require_anchor(journal)?;
         }

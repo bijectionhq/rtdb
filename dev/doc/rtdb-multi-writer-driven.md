@@ -228,6 +228,8 @@ The installer resumes commissioning only with these exact resources.
 When a worker opens the application, it checks the directory's storage namespaces against the signed record and opens the stream under its recorded custody scope.
 Only a returned `admission_closed` permits the controller to advance an unpublished reservation to another cell.
 Recovery publishes a new active incarnation under the same retained original installation identity.
+The hosted recovery attestation binds the successor's journal anchor, object namespace and generation vault namespace.
+Once published, that incarnation can park and wake within its own commissioned durability domain.
 The regional controller uses `active_binding` to resolve the serving cell and connects the client directly to that cell's gateway.
 The Pgwire gateway routes reads and writes to an eligible holder in its own directory, and the node checks the selected binding and serving grant.
 The holder renews grants for the exact activation revision, serving epoch and cell it originally opened.

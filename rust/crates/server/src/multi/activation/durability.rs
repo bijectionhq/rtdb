@@ -1,5 +1,5 @@
 use rtdb_stream_journal::JournalTrustAnchor;
-use rtdb_types::Result;
+use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -40,10 +40,53 @@ impl HostedDurability {
         Ok(())
     }
 
+    pub fn vault_namespace(vault: Uuid) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        hash.update(b"rtdb.multi/application-key-vault/v1\0");
+        hash.update(vault.as_bytes());
+        hash.finalize().into()
+    }
+
+    pub(super) fn distinct_custody(self, other: Self) -> bool {
+        self.journal_anchor_sha256 != other.journal_anchor_sha256
+            && self.object_namespace != other.object_namespace && self.key_namespace != other.key_namespace
+    }
+
+    pub(super) fn append_identity(self, bytes: &mut Vec<u8>) {
+        bytes.extend_from_slice(&self.journal_anchor_sha256);
+        bytes.extend_from_slice(self.object_namespace.as_bytes());
+        bytes.extend_from_slice(&self.key_namespace);
+    }
+
     #[cfg(test)]
     pub(super) fn fixture(anchor: &JournalTrustAnchor) -> Self {
         Self::new(anchor, Uuid::from_u128(1), [1; 32]).unwrap()
     }
+}
+
+pub async fn read_storage_namespace(store: &dyn rtdb_storage::ObjectStore) -> Result<Option<Uuid>> {
+    let marker = rtdb_storage::ObjectKey::new(rtdb_storage::CELL_STORAGE_NAMESPACE_MARKER)?;
+    match store.get_fresh(&marker).await {
+        Ok(bytes) => Ok(Some(namespace_id(&bytes)?)),
+        Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub async fn commission_storage_namespace(store: &dyn rtdb_storage::ObjectStore) -> Result<Uuid> {
+    if let Some(namespace) = read_storage_namespace(store).await? { return Ok(namespace); }
+    let marker = rtdb_storage::ObjectKey::new(rtdb_storage::CELL_STORAGE_NAMESPACE_MARKER)?;
+    let namespace = Uuid::new_v4();
+    match store.put(&marker, bytes::Bytes::copy_from_slice(namespace.as_bytes())).await {
+        Ok(()) => Ok(namespace),
+        Err(rtdb_storage::Error::ConflictingObject(_)) => namespace_id(&store.get_fresh(&marker).await?),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn namespace_id(bytes: &[u8]) -> Result<Uuid> {
+    Uuid::from_slice(bytes).ok().filter(|id| !id.is_nil())
+        .ok_or_else(|| Anomaly::fault("rtdb.multi/storage-namespace", "The cell storage has an invalid namespace marker"))
 }
 
 fn anchor_digest(anchor: &JournalTrustAnchor) -> Result<[u8; 32]> {

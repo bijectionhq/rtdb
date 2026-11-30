@@ -19,7 +19,7 @@ use rtdb_types::PhysicalObjectVersion;
 
 use super::super::held_objects::{Acquirer, Attester, Readback, Verifier};
 use super::*;
-use crate::multi::activation::{ActivationOptions, HostedDurability, HostedParkOrder, HostedPreparation, HostedReservation};
+use crate::multi::activation::{ActivationOptions, HostedDurability, HostedParkOrder, HostedPreparation, HostedReservation, HostedWakeOrder};
 
 const PRINCIPAL: &str = "urn:logkeeper:client:signed-hosted-stage";
 const DATABASE: &str = "xtdb";
@@ -730,6 +730,27 @@ async fn stage_round_trip(source_state: SourceState) {
         assert_eq!(published["installation"]["source_cut"]["lsn"], through.0);
         let target = StreamId(candidate.as_u128());
         assert!(destination.head(target).await.unwrap().0 > 1);
+        if parked {
+            let objects = activation::read_storage_namespace(destination_store.as_ref()).await.unwrap().unwrap();
+            let key_namespace = HostedDurability::vault_namespace(destination_keys.recovery_vault_identity().await.unwrap());
+            let durability = HostedDurability::new(destination.anchor(), objects, key_namespace).unwrap();
+            let reopened = operator.serving_application(DATABASE, destination.anchor()).await.unwrap().unwrap();
+            reopened.require_commissioned_namespaces(objects, key_namespace).unwrap();
+            assert!(reopened.require_commissioned_namespaces(objects, [3; 32]).is_err());
+            let order = HostedParkOrder {
+                operation_id: Uuid::new_v4(), binding: reopened.binding, cell: destination_cell, serving_epoch: 0,
+            };
+            let cut = operator.park_hosted(DATABASE, source_deployment, "acme", order, &destination, durability).await.unwrap();
+            assert_eq!(cut.stream, target);
+            let compute_cell = Uuid::new_v4();
+            let compute = ActivationAuthority::hosted_operator_fixture(&control_binding, identity, compute_cell).await.unwrap();
+            let wake = HostedWakeOrder { operation_id: Uuid::new_v4(), park: order, cell: compute_cell };
+            assert!(compute.wake_hosted(DATABASE, source_deployment, "acme", wake, &destination, media).await.is_err());
+            assert_eq!(compute.wake_hosted(DATABASE, source_deployment, "acme", wake, &destination, durability).await.unwrap(), 1);
+            assert!(operator.serving_application(DATABASE, destination.anchor()).await.unwrap().is_none());
+            let awakened = compute.serving_application(DATABASE, destination.anchor()).await.unwrap().unwrap();
+            assert_eq!((awakened.binding, awakened.stream, awakened.custody_cell), (reopened.binding, target, Some(destination_cell)));
+        }
         source_cluster.shutdown().await.unwrap();
         control_cluster.shutdown().await.unwrap();
         destination_cluster.shutdown().await.unwrap();

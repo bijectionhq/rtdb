@@ -94,7 +94,7 @@ impl State {
     pub(super) fn valid_placement(&self) -> bool {
         let Some(placement) = self.placement else { return true; };
         let park = placement.park();
-        if park.binding != self.binding || park.next_epoch().is_err() || self.initial_durability().is_none() {
+        if park.binding != self.binding || park.next_epoch().is_err() || self.current_durability().is_none() {
             return false;
         }
         if self.placement_is_unassigned() && (self.grants_closed || self.recovery.is_some() || self.retirement.is_some()) {
@@ -129,10 +129,9 @@ impl ActivationAuthority {
         &self, state: &State, installation: Uuid, org: &str, journal: &StreamJournal, media: HostedDurability,
     ) -> Result<HostedReservation> {
         let reservation = state.hosted_reservation(installation, org)?.clone();
-        if state.initial_durability() != Some(media) || state.floor.is_none() {
+        if state.current_durability() != Some(media) || state.selected_application(journal.anchor())?.is_none() {
             return Err(conflict());
         }
-        media.require_anchor(journal.anchor())?;
         Ok(reservation)
     }
 
@@ -194,6 +193,18 @@ impl ActivationAuthority {
         if !observed.matches_park(order) && observed.placement.is_none_or(|placement| placement.park() != order) {
             return Err(conflict());
         }
+        let floor = match &observed.floor {
+            Some(floor) => floor.clone(),
+            None => {
+                let anchor = observed.signed_installation_anchor().ok_or_else(corrupt)?;
+                let proof = journal.cut(anchor.stream, anchor.position).await.map_err(journal_error)?;
+                let cut = SignedApplicationCut::verify(&proof, ApplicationStream { stream: anchor.stream, anchor: journal.anchor() })?;
+                if cut.through != anchor.position || !anchor.is_in(cut) { return Err(conflict()); }
+                rtdb_lineage::SignedLineageFloor {
+                    authority: self.identity(), database: name.to_owned(), binding: order.binding, source: cut,
+                }
+            }
+        };
         let mut state = self.change_with_preparation(name, read, |state, retirement| {
             let state = state.ok_or_else(unavailable)?;
             if retirement.is_some() { return Err(conflict()); }
@@ -201,6 +212,7 @@ impl ActivationAuthority {
             if state.placement.is_some_and(|placement| placement.park() == order) { return Ok(None); }
             if !state.matches_park(order) { return Err(conflict()); }
             let mut next = state.clone();
+            if next.floor.is_none() { next.floor = Some(floor.clone()); }
             next.placement = Some(Placement::Draining { park: order, seal_epoch: None });
             Ok(Some(next))
         }, |_| Ok(None)).await?;

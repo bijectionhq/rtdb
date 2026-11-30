@@ -197,6 +197,9 @@ impl Stage {
     }
 
     async fn install(self, authority: &ActivationAuthority) -> Result<StageReceipt> {
+        if !self.source.journal.anchor.independent_of(&self.destination.journal.anchor) {
+            return Err(stage_source());
+        }
         let journal = root_stream::connect_journal(&self.destination.journal)?;
         let destination = authority.prepare_hosted_destination(&self.destination.name, self.operation, &journal).await?;
         let candidate = Candidate::load(authority, &self.destination.name, self.operation).await?;
@@ -218,6 +221,7 @@ impl Stage {
         let mut writer_io = IoRegion::new();
         let installed = async {
             let store = self.destination.objects.open(&root, &remotes, Arc::clone(&io)).await?;
+            activation::commission_storage_namespace(store.as_ref()).await?;
             let uploads = inventory.staging_uploads(authority.identity(), candidate.incarnation)?;
             let selected = phase(self.operation.operation_id, "select_source",
                 Box::pin(self.select_backup(authority, &candidate, &target, &uploads, store.as_ref())),

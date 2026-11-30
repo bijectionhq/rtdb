@@ -19,7 +19,8 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
 use super::{CellApplication, application_keys, namespaces};
-use crate::{admin, deployment::{CellStorage, existing_storage_namespace}};
+use crate::{admin, deployment::CellStorage};
+use rtdb_server::multi::activation::read_storage_namespace;
 
 pub(crate) enum NativeDisposal {
     Scheduled(NonZeroU64),
@@ -191,7 +192,7 @@ impl CellApplication {
         let media = async {
             let store = self.objects(io.clone()).await?;
             let vault = self.kms.recovery_vault_identity().await?;
-            let objects = existing_storage_namespace(store.as_ref()).await?.ok_or_else(identity)?;
+            let objects = read_storage_namespace(store.as_ref()).await?.ok_or_else(identity)?;
             require_installation(record, deployment, org, namespaces(objects, vault))?;
             let plan = if let Some(plan) = retirement.plan {
                 plan
@@ -224,7 +225,7 @@ impl CellApplication {
         let media = async {
             let store = self.objects(io.clone()).await?;
             let vault = self.kms.recovery_vault_identity().await?;
-            let objects = existing_storage_namespace(store.as_ref()).await?.ok_or_else(identity)?;
+            let objects = read_storage_namespace(store.as_ref()).await?.ok_or_else(identity)?;
             require_installation(record, id, &record.org, namespaces(objects, vault))?;
             let plan = self
                 .disposal_plan(record, id, scheduled, store.clone())

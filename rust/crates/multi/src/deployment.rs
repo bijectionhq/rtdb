@@ -8,8 +8,7 @@ use futures::StreamExt;
 use futures::future::BoxFuture;
 use futures::stream::FuturesUnordered;
 use rtdb_directory::{DeploymentRecord, Directory, MemberId, MemberRecord};
-use rtdb_s3::CELL_STORAGE_NAMESPACE_MARKER as STORAGE_NAMESPACE_MARKER;
-use rtdb_storage::{Error as StoreError, ObjectKey, ObjectStore};
+use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
@@ -76,30 +75,6 @@ impl CellStorage {
         config.object_prefix(&ObjectKey::new("multi")?)?;
         Ok(CellStorage::S3 { config })
     }
-}
-
-pub(crate) async fn storage_namespace(bucket: &dyn ObjectStore) -> Result<uuid::Uuid> {
-    if let Some(id) = existing_storage_namespace(bucket).await? { return Ok(id); }
-    let marker = ObjectKey::new(STORAGE_NAMESPACE_MARKER)?;
-    let id = uuid::Uuid::new_v4();
-    let bytes = match bucket.put(&marker, bytes::Bytes::copy_from_slice(id.as_bytes())).await {
-        Ok(()) => return Ok(id),
-        Err(StoreError::ConflictingObject(_)) => bucket.get(&marker).await?,
-        Err(error) => return Err(error.into()),
-    };
-    namespace_id(&bytes)
-}
-
-pub(crate) async fn existing_storage_namespace(bucket: &dyn ObjectStore) -> Result<Option<uuid::Uuid>> {
-    match bucket.get(&ObjectKey::new(STORAGE_NAMESPACE_MARKER)?).await {
-        Ok(bytes) => namespace_id(&bytes).map(Some),
-        Err(StoreError::MissingObject(_)) => Ok(None),
-        Err(error) => Err(error.into()),
-    }
-}
-
-fn namespace_id(bytes: &[u8]) -> Result<uuid::Uuid> {
-    uuid::Uuid::from_slice(bytes).map_err(|_| Anomaly::fault("rtdb.multi/storage-namespace", "The cell storage has an invalid namespace marker"))
 }
 
 pub(crate) fn require_storage_namespaces(record: &DeploymentRecord, namespaces: rtdb_directory::StorageNamespaces) -> Result<()> {

@@ -75,7 +75,7 @@ impl CellApplication {
                 }) else { return Ok(false); };
                 match record.lifecycle {
                     Lifecycle::Live | Lifecycle::Quarantined => Ok(true),
-                    Lifecycle::Restoring if record.holder.is_none() && record.install_attempt.is_some() => {
+                    Lifecycle::Restoring if record.holder.is_none() && record.install_attempt.is_some() && record.regional_placement.is_none() => {
                         let installation = record.id.parse().map_err(|_| super::install_conflict())?;
                         let selection = self.authority.hosted_recovery_placement(&name, installation, &record.org, order).await?;
                         Ok(selection.published.is_none() && record.install_attempt == Some(selection.reservation.attempt))
@@ -125,6 +125,7 @@ impl CellApplication {
             }) else { return Err(pending()); };
             let rearmed = record.rearm_application_checkpoint(binding.revision);
             if record.lifecycle == Lifecycle::Restoring {
+                if record.regional_placement.is_some() { return Ok(()); }
                 let installation = record.id.parse().map_err(|_| pending())?;
                 let Some(active) = self.authority.active_hosted_binding(name, installation, &record.org).await? else { return Err(pending()); };
                 if active.binding != binding || active.recovery_operation.is_none()

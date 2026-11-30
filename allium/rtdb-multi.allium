@@ -80,7 +80,9 @@ contract HostedMulti {
         -- The deployment identity survives a change of incarnation.
         -- Activation records the exact initial genesis, journal trust anchor digest, object namespace and generation vault namespace before the installer creates its stream.
         -- A retry adopts the genesis selected for the exact installation and durability media.
-        -- Serving the initial incarnation verifies the journal anchor and directory storage namespaces against this record.
+        -- Hosted recovery attests the destination journal anchor and both storage namespaces before publication.
+        -- A recovery with independent custody changes the journal anchor, object namespace and generation vault namespace.
+        -- Serving verifies the journal anchor and directory storage namespaces against the current incarnation's signed durability record.
         -- The authenticated application scope uses the custody cell selected for the stream.
 
     @invariant RegionalInstallationAdmission

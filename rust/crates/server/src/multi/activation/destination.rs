@@ -7,7 +7,7 @@ use rtdb_stream_journal::{Journal as _, JournalError, StreamJournal};
 use rtdb_types::Result;
 use sha2::{Digest, Sha256};
 
-use super::{HostedGenesis, conflict, journal_error};
+use super::{HostedDurability, HostedGenesis, conflict, journal_error};
 use crate::{config::JournalFile, multi::{
     io_error, root_stream,
 }};
@@ -31,6 +31,10 @@ impl DestinationJournal {
     pub(in crate::multi) async fn connect_bound(binding: &JournalFile) -> Result<Self> {
         let journal = root_stream::connect_journal(binding)?;
         Ok(Self { journal, connection_sha256: Self::bound_digest(binding)? })
+    }
+
+    pub(super) fn require_durability(&self, durability: HostedDurability) -> Result<()> {
+        durability.require_anchor(self.journal.anchor())
     }
 
     fn require_signed_binding(

@@ -1,5 +1,5 @@
 use super::{
-    ActivationAuthority, Binding, Custody, HostedGenesis, Publication, ServingApplication, State, VerifiedSuccessor,
+    ActivationAuthority, Binding, Custody, HostedDurability, HostedGenesis, Publication, ServingApplication, State, VerifiedSuccessor,
     clock, conflict, corrupt, recovery_work::RecoveryPreparation, unavailable,
 };
 
@@ -76,6 +76,7 @@ pub(crate) struct Installation {
     pub(super) hold: Option<HoldRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) objects_sha256: Option<[u8; 32]>,
+    pub(super) durability: Option<HostedDurability>,
     pub(super) signed_authentication: SignedAuthentication,
     pub(super) source: InstallationSource,
 }
@@ -152,6 +153,7 @@ pub(super) struct Completed {
     hold: Option<HoldRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     objects_sha256: Option<[u8; 32]>,
+    pub(super) durability: Option<HostedDurability>,
     #[serde(rename = "signed_installation_anchor")]
     signed_anchor: SignedInstallationAnchor,
     source: InstallationSource,
@@ -347,6 +349,7 @@ impl Publication {
             key_hold: completed.key_hold,
             hold: completed.hold,
             objects_sha256: completed.objects_sha256,
+            durability: completed.durability,
             signed_authentication: SignedAuthentication { source: self.signed_segment.source, anchor: completed.signed_anchor },
             source: completed.source,
         }
@@ -371,6 +374,8 @@ impl Installation {
             InstallationSource::Salvage { keeper } => hosted && !keeper.is_nil() && self.objects_sha256.is_some(),
         };
         source_valid && source.valid() && source.through == Lsn(self.source_cut.lsn)
+            && self.objects_sha256.is_some() == self.durability.is_some()
+            && self.durability.is_none_or(|media| media.valid() && hosted)
             && anchor.valid() && (anchor.journal != source.journal || anchor.stream != source.stream)
             && self.hold.map_or(!hosted, |hold| hold.checkpoint.at == anchor.position)
             && inherited.is_none_or(|anchor| anchor.is_in(source))
@@ -659,6 +664,7 @@ impl ActivationAuthority {
             key_hold: installed.key_hold,
             hold: installed.hold,
             objects_sha256: installed.objects_sha256,
+            durability: installed.durability,
             signed_authentication: installed.signed_authentication,
             source: installed.source,
         };
@@ -697,6 +703,11 @@ impl ActivationAuthority {
             }
             if let Some(Status::Published { installation: prior, .. }) = published {
                 return same_installation(prior, installation);
+            }
+            if let (Some(source), Some(destination)) = (state.current_durability(), installation.durability)
+                && !source.distinct_custody(destination)
+            {
+                return Err(conflict());
             }
             if state.custody >= Custody::Journal && custody < state.custody {
                 return Err(conflict());
@@ -908,6 +919,7 @@ impl ActivationAuthority {
                 key_hold: installation.key_hold,
                 hold: installation.hold,
                 objects_sha256: installation.objects_sha256,
+                durability: installation.durability,
                 signed_anchor: installation.signed_authentication.anchor,
                 source: installation.source,
             },
@@ -1155,6 +1167,10 @@ mod tests {
             checkpoint: rtdb_db::CheckpointRef { at: Lsn(1), through: Lsn(0), record_sha256: [4; 32] },
         });
         installation.objects_sha256 = Some([6; 32]);
+        installation.durability = Some(HostedDurability::new(target.anchor(), Uuid::from_u128(2), [2; 32]).unwrap());
+        let mut wrong_custody = installation;
+        wrong_custody.durability = Some(HostedDurability::new(target.anchor(), Uuid::from_u128(1), [2; 32]).unwrap());
+        assert!(source.record_recovery_installation(NAME, operation, wrong_custody).await.is_err());
         source.record_recovery_installation(NAME, operation, installation).await.unwrap();
         let handoff = HostedPredecessorHandoff {
             operation_id: operation.operation_id, predecessor: binding,

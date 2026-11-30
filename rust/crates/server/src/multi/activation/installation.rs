@@ -79,6 +79,13 @@ impl State {
         Some(self.hosted.as_ref()?.application.as_ref()?.durability)
     }
 
+    pub(super) fn current_durability(&self) -> Option<HostedDurability> {
+        match &self.publication {
+            Some(published) => published.recovery.durability,
+            None => self.initial_durability(),
+        }
+    }
+
     pub(super) fn hosted_reservation(&self, installation: Uuid, org: &str) -> Result<&HostedReservation> {
         self.hosted.as_ref().and_then(|hosted| hosted.reservation.as_ref())
             .filter(|reservation| reservation.installation == installation && reservation.org == org)

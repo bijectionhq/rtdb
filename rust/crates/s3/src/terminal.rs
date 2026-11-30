@@ -7,7 +7,8 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, S3ObjectNamespace};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{CELL_STORAGE_NAMESPACE_MARKER, S3Config, S3CredentialResolver, TerminalS3Scope};
+use rtdb_storage::CELL_STORAGE_NAMESPACE_MARKER;
+use crate::{S3Config, S3CredentialResolver, TerminalS3Scope};
 
 const QUALIFICATION: &str = "~terminal-enrollment";
 const DOMAIN: &[u8] = b"rtdb.s3/terminal-enrollment/v1\0";

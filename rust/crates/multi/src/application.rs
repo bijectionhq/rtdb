@@ -22,7 +22,8 @@ use rtdb_stream_journal::{Journal, StreamId, StreamJournal};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
-use crate::deployment::{CellStorage, existing_storage_namespace, storage_namespace};
+use crate::deployment::CellStorage;
+use rtdb_server::multi::activation::{commission_storage_namespace, read_storage_namespace};
 
 const WRITER_DRIFT_MICROS: i64 = 250_000;
 // Keep the application grant close to the Directory failure-detection window.
@@ -112,7 +113,7 @@ impl CellApplication {
     pub(crate) async fn storage_namespaces(&self) -> Result<StorageNamespaces> {
         let io = IoRegion::new();
         let identity = async {
-            let objects = storage_namespace(self.objects(io.clone()).await?.as_ref()).await?;
+            let objects = commission_storage_namespace(self.objects(io.clone()).await?.as_ref()).await?;
             let vault = self.kms.enroll_recovery_vault().await?;
             Ok(namespaces(objects, vault))
         }.await;
@@ -123,7 +124,7 @@ impl CellApplication {
     async fn retirement_namespaces(&self) -> Result<StorageNamespaces> {
         let io = IoRegion::new();
         let identity = async {
-            let objects = existing_storage_namespace(self.objects(io.clone()).await?.as_ref()).await?
+            let objects = read_storage_namespace(self.objects(io.clone()).await?.as_ref()).await?
                 .ok_or_else(disposal::identity)?;
             let vault = self.kms.recovery_vault_identity().await?;
             Ok(namespaces(objects, vault))
@@ -324,10 +325,7 @@ fn install_conflict() -> Anomaly {
 }
 
 fn namespaces(objects: Uuid, vault: Uuid) -> StorageNamespaces {
-    let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
-    hash.update(b"rtdb.multi/application-key-vault/v1\0");
-    hash.update(vault.as_bytes());
-    StorageNamespaces { objects, keys: hash.finish().as_ref().try_into().expect("a SHA-256 digest has 32 bytes") }
+    StorageNamespaces { objects, keys: HostedDurability::vault_namespace(vault) }
 }
 
 fn application_keys(settings: &NodeConfiguration) -> Result<Arc<FileKms>> {

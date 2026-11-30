@@ -70,6 +70,8 @@ struct VerifiedReadback {
     intent: Intent,
     #[cfg(unix)]
     source: crate::multi::activation::recovery::InstallationSource,
+    #[cfg(unix)]
+    durability: Option<activation::HostedDurability>,
 }
 
 struct StagedBackup {
@@ -230,7 +232,22 @@ impl Verifier {
         let io = IoRegion::new();
         let result = async {
             let provider = self.destination.objects.open(&root, &remotes, Arc::clone(&io)).await?;
-            let lineage = staged.staging_order(provider.as_ref()).await?.lineage;
+            let order = staged.staging_order(provider.as_ref()).await?;
+            let durability: Option<activation::HostedDurability> = match source {
+                #[cfg(unix)]
+                ReadSource::ServingNames => {
+                    if order.destination_journal_sha256 != activation::destination::DestinationJournal::bound_digest(&self.destination.journal)? {
+                        return Err(invalid_readback());
+                    }
+                    let objects = activation::read_storage_namespace(provider.as_ref()).await?.ok_or_else(invalid_readback)?;
+                    let keys = FileKms::open(&self.destination.key_vault, || SystemClock.now().0)?;
+                    keys.require_recovery_vault(order.vault_identity).await?;
+                    Some(activation::HostedDurability::new(
+                        &self.destination.journal.anchor, objects, activation::HostedDurability::vault_namespace(order.vault_identity),
+                    )?)
+                }
+                ReadSource::SavedVersions => None,
+            };
             let store = match (&requested, source) {
                 (Some(readback), ReadSource::SavedVersions) => inventory.pinned_read_store(&readback.pinned_versions())?,
                 _ => provider,
@@ -240,12 +257,12 @@ impl Verifier {
                 let readback = requested.as_ref().ok_or_else(invalid_readback)?;
                 acquire::require_attestation_plan(store.as_ref(), &staged.receipt, readback).await?;
             }
-            let held_lineage = staged.held_lineage(self.incarnation, lineage, store.as_ref(), Some(&inventory)).await?;
+            let held_lineage = staged.held_lineage(self.incarnation, order.lineage, store.as_ref(), Some(&inventory)).await?;
             let (checked, key_hold) = self.inspect(&staged, store, Some(&inventory)).await?;
-            Ok::<_, Anomaly>((checked, key_hold, held_lineage))
+            Ok::<_, Anomaly>((checked, key_hold, held_lineage, durability))
         }.await;
         io.close_and_wait().await;
-        let (checked, key_hold, held_lineage) = result?;
+        let (checked, key_hold, held_lineage, _durability) = result?;
         #[cfg(unix)]
         let installation = checked.installation;
         let current = Readback::confirmed(self.incarnation, checked, Some(key_hold), Some(held_lineage));
@@ -260,6 +277,8 @@ impl Verifier {
             intent: staged.receipt.intent,
             #[cfg(unix)]
             source: staged.receipt.source,
+            #[cfg(unix)]
+            durability: _durability,
         })
     }
 
@@ -328,9 +347,10 @@ impl Attester {
         let key_hold = checked.report.key_hold.ok_or_else(invalid_readback)?;
         let hold = checked.report.hold.filter(|hold| hold.id == key_hold.operation)
             .ok_or_else(crate::multi::activation::operator::missing_hold)?;
+        let durability = checked.durability.ok_or_else(invalid_readback)?;
         let key = signing_key(&self.signing_key)?;
         Attestation::sign_hosted_installation(
-            authority, checked.intent, &checked.installation, key_hold, hold, checked.report.digest()?, checked.source, &key,
+            authority, checked.intent, &checked.installation, key_hold, hold, checked.report.digest()?, durability, checked.source, &key,
         ).await
     }
 }

@@ -22,7 +22,6 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub const LEGACY_CELL_ROOT: &str = "cell";
-pub const CELL_STORAGE_NAMESPACE_MARKER: &str = "~cell-namespace";
 const TERMINAL_CELL_PREFIX: &str = "cell-terminal-";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -753,7 +753,11 @@ async fn verify_recovery_installation(
         ));
     }
     if !published {
-        reader.connect(authority).await?.require_signed_installation(authentication.anchor, hold).await?;
+        let destination = reader.connect(authority).await?;
+        if let Some(durability) = verified.durability {
+            destination.require_durability(durability)?;
+        }
+        destination.require_signed_installation(authentication.anchor, hold).await?;
     }
     Ok(verified)
 }
