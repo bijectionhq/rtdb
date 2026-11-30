@@ -30,4 +30,19 @@ class ByteArrayChannelTest {
     fun `an unwritten channel yields no bytes`() {
         assertArrayEquals(ByteArray(0), ByteArrayChannel().toByteArray())
     }
+
+    @Test
+    fun `byte-array reads return a partial tail then report EOF`() {
+        byteArrayOf(9, 2, 7).asChannel.use { ch ->
+            val dst = ByteBuffer.allocate(4)
+            val empty = ByteBuffer.allocate(0)
+            ch.position(1)
+
+            assertEquals(0, ch.read(empty))
+            assertEquals(2, ch.read(dst))
+            assertArrayEquals(byteArrayOf(2, 7, 0, 0), dst.array())
+            assertEquals(-1, ch.read(dst))
+            assertEquals(0, ch.read(empty))
+        }
+    }
 }

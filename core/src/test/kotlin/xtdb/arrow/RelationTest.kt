@@ -922,6 +922,22 @@ class RelationTest {
     }
 
     @Test
+    fun `byte-array Arrow IPC streams can end after the last complete batch`() {
+        val bytes = Relation(allocator, "i32" ofType VectorType.I32).use { rel ->
+            rel.writeRows(mapOf("i32" to 4), mapOf("i32" to 8))
+            rel.asArrowStream
+        }
+
+        Relation.streamLoader(allocator, bytes.copyOf(bytes.size - Int.SIZE_BYTES)).use { loader ->
+            Relation(allocator, loader.schema).use { rel ->
+                assertTrue(loader.loadNextPage(rel))
+                assertEquals(listOf(4, 8), rel["i32"].asList)
+                assertFalse(loader.loadNextPage(rel))
+            }
+        }
+    }
+
+    @Test
     fun testPromotion() {
         Relation(allocator).use { rel ->
             val intVec = rel.vectorFor("foo", I32_TYPE, false)

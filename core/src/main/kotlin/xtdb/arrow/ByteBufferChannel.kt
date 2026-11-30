@@ -6,11 +6,13 @@ import java.nio.channels.WritableByteChannel
 
 private class ByteBufferChannel(private val buf: ByteBuffer) : SeekableByteChannel {
     override fun read(dst: ByteBuffer): Int {
-        val src = buf.slice().limit(dst.remaining())
-        dst.put(src)
-        val srcPosition = src.position()
-        buf.position(buf.position() + srcPosition)
-        return srcPosition
+        if (!dst.hasRemaining()) return 0
+        if (!buf.hasRemaining()) return -1
+
+        val count = minOf(buf.remaining(), dst.remaining())
+        dst.put(buf.slice(buf.position(), count))
+        buf.position(buf.position() + count)
+        return count
     }
 
     override fun write(src: ByteBuffer) = throw UnsupportedOperationException()
