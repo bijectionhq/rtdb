@@ -2208,9 +2208,7 @@ pub(crate) fn write_java_schema_message(schema: &Schema) -> Result<Vec<u8>> {
 /// Encodes a framed schema using the caller's Arrow alignment and legacy framing options.
 /// The caller reserves codec scratch and retains the returned bytes' allocation charge.
 pub fn write_schema_message_with_options(schema: &Schema, options: &IpcWriteOptions) -> Result<Vec<u8>> {
-    let decimal_schema = crate::ipc_decimal::DecimalSchema::new(schema)?;
-    let mut encoded = IpcDataGenerator::default().schema_to_bytes_with_dictionary_tracker(&decimal_schema.wire, &mut DictionaryTracker::new(true), options);
-    decimal_schema.patch_message(&mut encoded.ipc_message)?;
+    let encoded = encode_schema_message(schema, &mut DictionaryTracker::new(true), options)?;
     let mut bytes = Vec::new();
     write_message(&mut bytes, encoded, options).map_err(invalid)?;
     Ok(bytes)
@@ -2225,10 +2223,16 @@ pub fn write_schema_header(schema: &Schema) -> Result<Vec<u8>> {
 /// Encodes an unframed schema using the caller's Arrow metadata version.
 /// The caller reserves codec scratch and retains the returned bytes' allocation charge.
 pub fn write_schema_header_with_options(schema: &Schema, options: &IpcWriteOptions) -> Result<Vec<u8>> {
+    Ok(encode_schema_message(schema, &mut DictionaryTracker::new(true), options)?.ipc_message)
+}
+
+/// Encodes an unframed schema with signed decimal parameters and assigns IDs in the stream's dictionary tracker.
+/// The caller reserves codec scratch and retains the returned bytes' allocation charge.
+pub fn encode_schema_message(schema: &Schema, tracker: &mut DictionaryTracker, options: &IpcWriteOptions) -> Result<EncodedData> {
     let decimal_schema = crate::ipc_decimal::DecimalSchema::new(schema)?;
-    let mut encoded = IpcDataGenerator::default().schema_to_bytes_with_dictionary_tracker(&decimal_schema.wire, &mut DictionaryTracker::new(true), options);
+    let mut encoded = IpcDataGenerator::default().schema_to_bytes_with_dictionary_tracker(&decimal_schema.wire, tracker, options);
     decimal_schema.patch_message(&mut encoded.ipc_message)?;
-    Ok(encoded.ipc_message)
+    Ok(encoded)
 }
 
 fn patch_schema_frame(bytes: &mut [u8], schema: &crate::ipc_decimal::DecimalSchema) -> Result<()> {

@@ -101,7 +101,7 @@ impl CopyArrowEncoder {
         let options = IpcWriteOptions::try_new(COPY_IPC_ALIGNMENT, false, MetadataVersion::V5)
             .map_err(arrow_output_error)?;
         let mut tracker = DictionaryTracker::new(false);
-        let message = IpcDataGenerator::default().schema_to_bytes_with_dictionary_tracker(schema, &mut tracker, &options);
+        let message = rtdb_format::ipc::encode_schema_message(schema, &mut tracker, &options)?;
         Ok((Self { options, tracker }, CopyArrowMessage::new(message)?))
     }
 
@@ -826,6 +826,38 @@ mod tests {
         let error = copy.arrow_reader(&memory, true).err().unwrap();
         assert_eq!(error, super::protocol("IPC body exceeds file"));
         assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn copy_to_arrow_stream_round_trips_wide_decimal_parameters_through_copy_in() {
+        use rtdb_types::{DecimalValue, LogicalType, ScalarType};
+
+        let memory = MemoryBudget::new(1 << 24);
+        let ty = LogicalType::Scalar(ScalarType::Decimal { precision: 256, scale: -130, bit_width: 128 }).maybe();
+        let values = [Value::Decimal(DecimalValue::new((-123i128).to_be_bytes().to_vec(), 256, -130, 128).unwrap()), Value::Null];
+        let schema = Arc::new(arrow_schema::Schema::new(vec![rtdb_columnar::to_field("amount", &ty).unwrap()]));
+        let batch = RecordBatch::try_new(schema.clone(), vec![rtdb_columnar::copy_array(&ty, &values).unwrap()]).unwrap();
+        let (mut encoder, header) = CopyArrowEncoder::new(&schema).unwrap();
+        let page = encoder.write(&batch, false, memory.reserve(1 << 20).unwrap()).unwrap();
+        let mut wire = Writer::new(Vec::new(), Arc::clone(&memory));
+        send_copy_arrow(&mut wire, &[header], usize::MAX).await.unwrap();
+        send_copy_arrow(&mut wire, &page.messages, 113).await.unwrap();
+        wire.send(b'd', &COPY_ARROW_END).await.unwrap();
+        let frames = wire.into_inner();
+        drop(page);
+
+        let table = vec![Identifier { text: "docs".into(), quoted: false }];
+        let mut copy = CopyInput::new(table, Some(CopyFormat::ArrowStream), &memory, frames.len() as u64, true).unwrap();
+        let mut wire = crate::wire::Reader::new(frames.as_slice(), Arc::clone(&memory));
+        while let Some(frame) = wire.read(1 << 20).await.unwrap() { copy.append(frame).unwrap(); }
+        let mut input = copy.arrow_reader(&memory, true).unwrap();
+        let decoded = input.batches.next().unwrap().unwrap();
+        assert_eq!(decoded, batch);
+        for (row, value) in values.into_iter().enumerate() {
+            let cell = rtdb_columnar::read_value(decoded.schema_ref().field(0), decoded.column(0).as_ref(), row).unwrap();
+            assert_eq!(cell, value);
+        }
+        assert!(input.batches.next().is_none());
     }
 
     pub(super) fn assert_copy_data_frames<'a>(mut actual: &[u8], expected: impl IntoIterator<Item = &'a [u8]>) {
