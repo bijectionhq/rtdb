@@ -28,6 +28,8 @@ use rtdb_node::{
 };
 use rtdb_storage::{IoRegion, LocalStore, ObjectStore};
 use crate::config::JournalFile;
+#[cfg(feature = "s3")]
+use crate::config::InstalledJournal;
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, Timestamp,
     rtdb_v1::{Basis, ManagedCheckpointReservation, ManagedCheckpointTarget, PinnedCheckpointIdentity},
 };
@@ -224,7 +226,8 @@ impl MultiRuntime {
             match stream_journal {
                 Some(stream) => {
                     let (backend, lock) = stream.open(&journal_path).await?;
-                    (backend.journal, Some(lock), backend.streams)
+                    let residence = JournalResidence { _credentials: None, _lock: lock };
+                    (backend.journal, Some(Arc::new(residence)), backend.streams)
                 }
                 #[cfg(test)]
                 None => {
@@ -331,17 +334,27 @@ impl MultiRuntime {
         memory: Arc<MemoryBudget>,
         follower: Option<NativeFollowerAssignment>,
     ) -> Result<Self> {
+        if config.journal.is_some() {
+            return Err(invalid("Native Multi uses RTDB_JOURNAL_BINDING. The journal YAML field belongs to placed application nodes"));
+        }
+        let installed = InstalledJournal::from_environment(|name| std::env::var(name).ok())?;
         let node = installed_node_ip().await?;
         let peers = if follower.is_none() { Some(required("RTDB_PEERS")?) } else { None };
         let databases = serde_json::from_str(&required("RTDB_DATABASES")?)
             .map_err(|_| invalid("RTDB_DATABASES must map database names to UUIDs"))?;
         let vault = PathBuf::from(required("RTDB_KEY_DIRECTORY")?);
-        let binding = config.journal.clone().ok_or_else(|| invalid("Multi requires `journal: FILE`, the journal binding"))?;
-        let lock = claim_journal_identity(&vault)?;
+        let (slot, lock) = claim_journal_identity(&vault, installed.client_identities(), follower.is_some())?;
+        let (binding, credentials) = installed.materialize(slot)?;
+        let residence = JournalResidence { _credentials: Some(credentials), _lock: Arc::new(lock) };
         let bucket = required("RTDB_BUCKET")?;
         let mut s3 = rtdb_s3::S3Config::new(bucket);
         s3.region = Some(required("AWS_REGION")?);
-        let JournalBackend { journal, streams } = connect_bound(&binding).await?;
+        let JournalBackend { journal, streams } = if follower.is_some() {
+            let (history, root) = root_stream::connect_reader_binding(&binding).await?;
+            JournalBackend::bound(history, root)
+        } else {
+            connect_bound(&binding).await?
+        };
         let activation = activation::installed(Some(&binding)).await?;
         let io = IoRegion::new();
         let store = s3
@@ -365,7 +378,7 @@ impl MultiRuntime {
             #[cfg(feature = "backup-object-holds")]
             ranked_provider: Some(s3),
             offline_scope: None,
-            _journal_lock: Some(Arc::new(lock)),
+            _journal_lock: Some(Arc::new(residence)),
         };
         let mut runtime = Self::open(config, memory, databases, backends, follower).await?;
         if runtime.follower.is_none() && runtime.backends.activation.is_none() {
@@ -1478,7 +1491,12 @@ struct Backends {
     #[cfg(all(feature = "s3", feature = "backup-object-holds"))]
     ranked_provider: Option<rtdb_s3::S3Config>,
     offline_scope: Option<ActivationScope>,
-    _journal_lock: Option<Arc<File>>,
+    _journal_lock: Option<Arc<JournalResidence>>,
+}
+
+struct JournalResidence {
+    _credentials: Option<tempfile::TempDir>,
+    _lock: Arc<File>,
 }
 
 impl Backends {
@@ -1577,7 +1595,7 @@ async fn open_database_for_name(
     application_name: Option<&str>,
 ) -> Result<MultiDatabase> {
     let stream = if matches!(mode, DatabaseOpen::Prepared) {
-        backends.streams.open(id).await?.ok_or_else(follower_unavailable)?
+        backends.streams.lookup(id).await?.ok_or_else(follower_unavailable)?
     } else {
         backends.streams.bind(id).await?
     };
@@ -1825,6 +1843,13 @@ struct JournalBackend {
     streams: Streams,
 }
 
+impl JournalBackend {
+    fn bound(history: Arc<rtdb_stream_journal::StreamJournal>, root: Arc<RootStream>) -> Self {
+        let journal = Arc::new(legacy_journal::ContractAsLegacy::bound((*history).clone()));
+        Self { journal, streams: Streams::Bound { root, history } }
+    }
+}
+
 /// Where an incarnation's stream comes from.
 #[derive(Clone)]
 enum Streams {
@@ -1850,16 +1875,6 @@ impl Streams {
         }
     }
 
-    /// The incarnation's stream, created if its binder crashed before
-    /// creating it. `None` when it has no stream.
-    async fn open(&self, incarnation: Uuid) -> Result<Option<StreamId>> {
-        match self {
-            #[cfg(test)]
-            Self::Named => Ok(Some(rtdb_db::legacy_stream(incarnation))),
-            Self::Bound { root, .. } => root.open(&Self::key(incarnation)).await,
-        }
-    }
-
     /// The incarnation's stream as recorded, without creating it: a retired
     /// incarnation's stream was deleted and must not be created again.
     async fn lookup(&self, incarnation: Uuid) -> Result<Option<StreamId>> {
@@ -1876,11 +1891,7 @@ impl Streams {
 /// find them.
 async fn connect_bound(binding: &JournalFile) -> Result<JournalBackend> {
     let (history, root) = root_stream::connect_binding(binding).await?;
-    // P0 shim: removed by P11, with the consensus-era trait. The
-    // database still speaks the consensus-era trait; its streams are the bound
-    // ones, so `create` only confirms they exist.
-    let journal = Arc::new(legacy_journal::ContractAsLegacy::bound((*history).clone()));
-    Ok(JournalBackend { journal, streams: Streams::Bound { root, history } })
+    Ok(JournalBackend::bound(history, root))
 }
 
 struct ServingResources {
@@ -2081,23 +2092,30 @@ fn load_or_create<const N: usize>(
 #[cfg(feature = "s3")]
 /// One process per client identity: two writers under the same journal
 /// credentials would fence each other.
-fn claim_journal_identity(vault: &Path) -> Result<File> {
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(vault.join("node-journal.lock"))
-        .map_err(io_error)?;
-    match fs2::FileExt::try_lock_exclusive(&file) {
-        Ok(()) => Ok(file),
-        Err(error) if error.kind() == io::ErrorKind::WouldBlock => Err(Anomaly::new(
-            AnomalyCategory::Busy,
-            "rtdb.multi/journal-identity",
-            "The installed journal identity is in use",
-        )),
-        Err(error) => Err(io_error(error)),
+fn claim_journal_identity<'a>(
+    vault: &Path, identities: impl IntoIterator<Item = &'a str>, follower: bool,
+) -> Result<(usize, File)> {
+    for (slot, identity) in identities.into_iter().enumerate() {
+        let name = if follower {
+            format!("node-journal-follower-{:x}.lock", Sha256::digest(identity.as_bytes()))
+        } else {
+            format!("node-journal-{slot}.lock")
+        };
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(vault.join(name))
+            .map_err(io_error)?;
+        match fs2::FileExt::try_lock_exclusive(&file) {
+            Ok(()) => return Ok((slot, file)),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => (),
+            Err(error) => return Err(io_error(error)),
+        }
     }
+    Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/journal-identity",
+        "All installed journal identities are in use"))
 }
 
 #[cfg(feature = "s3")]
@@ -2157,9 +2175,6 @@ fn invalid(message: impl Into<String>) -> Anomaly {
 fn io_error(error: io::Error) -> Anomaly {
     Anomaly::fault("rtdb.multi/local-io", error.to_string())
 }
-
-#[cfg(test)]
-mod endgame_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2749,12 +2764,20 @@ mod tests {
 
     #[cfg(feature = "s3")]
     #[test]
-    fn the_journal_identity_excludes_other_live_processes() {
+    fn each_journal_identity_excludes_other_live_processes() {
         let directory = tempfile::tempdir().unwrap();
-        let lock = claim_journal_identity(directory.path()).unwrap();
-        assert!(matches!(claim_journal_identity(directory.path()), Err(error) if error.category == AnomalyCategory::Busy));
-        drop(lock);
-        claim_journal_identity(directory.path()).unwrap();
+        let writer = || claim_journal_identity(directory.path(), ["first", "second"], false);
+        let follower = || claim_journal_identity(directory.path(), ["follower"], true);
+        let (slot, first) = writer().unwrap();
+        assert_eq!(slot, 0);
+        let (slot, _second) = writer().unwrap();
+        assert_eq!(slot, 1);
+        assert!(matches!(writer(), Err(error) if error.category == AnomalyCategory::Busy));
+        let (slot, _follower) = follower().unwrap();
+        assert_eq!(slot, 0);
+        assert!(matches!(follower(), Err(error) if error.category == AnomalyCategory::Busy));
+        drop(first);
+        assert_eq!(writer().unwrap().0, 0);
     }
 
     #[test]

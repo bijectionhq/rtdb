@@ -3,9 +3,9 @@ use super::{
     clock, conflict, unavailable,
 };
 
-use legacy_journal::{Epoch, Lsn, StreamId};
-use rtdb_db::{AuthenticatedCut, HoldRef, InstallationAnchor};
-use rtdb_lineage::{LineageSegment, SignedApplicationCut, SignedInstallationAnchor, SignedLineageSegment};
+use rtdb_stream_journal::{Epoch, Lsn, StreamId};
+use rtdb_db::HoldRef;
+use rtdb_lineage::{SignedApplicationCut, SignedInstallationAnchor, SignedLineageSegment};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -40,24 +40,6 @@ pub(crate) struct SourceCut {
     pub(super) system_time: i64,
 }
 
-/// The authenticated source cut a lineage installation inherits, and the
-/// committed installation that anchors it in the destination journal.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct Authentication {
-    pub(super) source: AuthenticatedCut,
-    pub(super) anchor: InstallationAnchor,
-}
-
-impl Authentication {
-    fn from_parts(source: Option<AuthenticatedCut>, anchor: Option<InstallationAnchor>) -> Option<Option<Self>> {
-        match (source, anchor) {
-            (Some(source), Some(anchor)) => Some(Some(Self { source, anchor })),
-            (None, None) => Some(None),
-            _ => None,
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SignedAuthentication {
@@ -66,73 +48,18 @@ pub(super) struct SignedAuthentication {
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(try_from = "InstallationRecord", into = "InstallationRecord")]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Installation {
     pub(super) manifest_digest: [u8; 32],
     pub(super) source_cut: SourceCut,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) key_hold: Option<rtdb_crypt::RecoveryKeyHold>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) hold: Option<HoldRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) objects_sha256: Option<[u8; 32]>,
-    pub(super) authentication: Option<Authentication>,
-    pub(super) signed_authentication: Option<SignedAuthentication>,
+    pub(super) signed_authentication: SignedAuthentication,
 }
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct InstallationRecord {
-    manifest_digest: [u8; 32],
-    source_cut: SourceCut,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    key_hold: Option<rtdb_crypt::RecoveryKeyHold>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    hold: Option<HoldRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    objects_sha256: Option<[u8; 32]>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    source_head: Option<AuthenticatedCut>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    installation_anchor: Option<InstallationAnchor>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    signed_authentication: Option<SignedAuthentication>,
-}
-
-impl TryFrom<InstallationRecord> for Installation {
-    type Error = &'static str;
-
-    fn try_from(record: InstallationRecord) -> std::result::Result<Self, Self::Error> {
-        let authentication = Authentication::from_parts(record.source_head, record.installation_anchor)
-            .ok_or(UNPAIRED_AUTHENTICATION)?;
-        if authentication.is_some() && record.signed_authentication.is_some() {
-            return Err("the installation carries two application proof domains");
-        }
-        Ok(Self {
-            manifest_digest: record.manifest_digest,
-            source_cut: record.source_cut,
-            key_hold: record.key_hold,
-            hold: record.hold,
-            objects_sha256: record.objects_sha256,
-            authentication,
-            signed_authentication: record.signed_authentication,
-        })
-    }
-}
-
-impl From<Installation> for InstallationRecord {
-    fn from(installation: Installation) -> Self {
-        Self {
-            manifest_digest: installation.manifest_digest,
-            source_cut: installation.source_cut,
-            key_hold: installation.key_hold,
-            hold: installation.hold,
-            objects_sha256: installation.objects_sha256,
-            source_head: installation.authentication.map(|authentication| authentication.source),
-            installation_anchor: installation.authentication.map(|authentication| authentication.anchor),
-            signed_authentication: installation.signed_authentication,
-        }
-    }
-}
-
-const UNPAIRED_AUTHENTICATION: &str = "an installation names its source cut without its anchor, or the reverse";
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(try_from = "PendingRecord", into = "PendingRecord")]
@@ -147,7 +74,6 @@ pub(super) struct Pending {
 struct PendingRecord {
     intent: Intent,
     installation: Option<Installation>,
-    #[serde(rename = "final_source_lsn")]
     sealed_segment_end: Option<Lsn>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sealed_source: Option<SignedApplicationCut>,
@@ -179,125 +105,22 @@ impl From<Pending> for PendingRecord {
 
 /// A published recovery. Its source cut is the publication's lineage
 /// segment's, so it keeps only the anchor of its installation.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Completed {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) ranked_closure: Option<super::ranked::RankedClosure>,
     loss_policy: LossPolicy,
     source_cut: SourceCut,
     sealed_segment_end: Option<Lsn>,
-    key_hold: Option<rtdb_crypt::RecoveryKeyHold>,
-    hold: Option<HoldRef>,
-    objects_sha256: Option<[u8; 32]>,
-    anchor: Option<InstallationAnchor>,
-    signed_anchor: Option<SignedInstallationAnchor>,
-}
-
-/// The persisted form of a publication, which older activation readers
-/// parse: its recovery repeats the segment's source cut as `source_head`.
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct PublicationRecord {
-    operation: Uuid,
-    predecessor: Binding,
-    manifest_digest: [u8; 32],
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    destination_cell: Option<Uuid>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    recovery: Option<CompletedRecord>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    segment: Option<LineageSegment>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    signed_segment: Option<SignedLineageSegment>,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct CompletedRecord {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    ranked_closure: Option<super::ranked::RankedClosure>,
-    loss_policy: LossPolicy,
-    source_cut: SourceCut,
-    #[serde(rename = "final_source_lsn")]
-    sealed_segment_end: Option<Lsn>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     key_hold: Option<rtdb_crypt::RecoveryKeyHold>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hold: Option<HoldRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     objects_sha256: Option<[u8; 32]>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    source_head: Option<AuthenticatedCut>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    installation_anchor: Option<InstallationAnchor>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    signed_installation_anchor: Option<SignedInstallationAnchor>,
-}
-
-impl TryFrom<PublicationRecord> for Publication {
-    type Error = &'static str;
-
-    fn try_from(record: PublicationRecord) -> std::result::Result<Self, Self::Error> {
-        if record.segment.is_some() && record.signed_segment.is_some() {
-            return Err("the publication carries two application proof domains");
-        }
-        let source = record.segment.as_ref().map(|segment| segment.source);
-        let recovery = record.recovery.map(|completed| {
-            if completed.source_head != source {
-                return Err("a recovery's source cut differs from its lineage segment's");
-            }
-            if Authentication::from_parts(completed.source_head, completed.installation_anchor).is_none()
-                || completed.signed_installation_anchor.is_some() != record.signed_segment.is_some()
-            {
-                return Err(UNPAIRED_AUTHENTICATION);
-            }
-            Ok(Completed {
-                ranked_closure: completed.ranked_closure,
-                loss_policy: completed.loss_policy,
-                source_cut: completed.source_cut,
-                sealed_segment_end: completed.sealed_segment_end,
-                key_hold: completed.key_hold,
-                hold: completed.hold,
-                objects_sha256: completed.objects_sha256,
-                anchor: completed.installation_anchor,
-                signed_anchor: completed.signed_installation_anchor,
-            })
-        }).transpose()?;
-        Ok(Self {
-            operation: record.operation,
-            predecessor: record.predecessor,
-            manifest_digest: record.manifest_digest,
-            destination_cell: record.destination_cell,
-            recovery,
-            segment: record.segment,
-            signed_segment: record.signed_segment,
-        })
-    }
-}
-
-impl From<Publication> for PublicationRecord {
-    fn from(publication: Publication) -> Self {
-        let source_head = publication.segment.as_ref().map(|segment| segment.source);
-        Self {
-            operation: publication.operation,
-            predecessor: publication.predecessor,
-            manifest_digest: publication.manifest_digest,
-            destination_cell: publication.destination_cell,
-            recovery: publication.recovery.map(|completed| CompletedRecord {
-                ranked_closure: completed.ranked_closure,
-                loss_policy: completed.loss_policy,
-                source_cut: completed.source_cut,
-                sealed_segment_end: completed.sealed_segment_end,
-                key_hold: completed.key_hold,
-                hold: completed.hold,
-                objects_sha256: completed.objects_sha256,
-                source_head,
-                installation_anchor: completed.anchor,
-                signed_installation_anchor: completed.signed_anchor,
-            }),
-            segment: publication.segment,
-            signed_segment: publication.signed_segment,
-        }
-    }
+    #[serde(rename = "signed_installation_anchor")]
+    signed_anchor: SignedInstallationAnchor,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -308,7 +131,6 @@ pub(crate) enum Status {
         candidate: Uuid,
         grants_closed: bool,
         installation: Option<Installation>,
-        #[serde(rename = "final_source_lsn")]
         sealed_segment_end: Option<Lsn>,
         #[serde(skip_serializing_if = "Option::is_none")]
         sealed_source: Option<SignedApplicationCut>,
@@ -319,7 +141,6 @@ pub(crate) enum Status {
         intent: Intent,
         binding: Binding,
         installation: Installation,
-        #[serde(rename = "final_source_lsn")]
         sealed_segment_end: Option<Lsn>,
         #[serde(skip_serializing_if = "Option::is_none")]
         ranked_closure: Option<super::ranked::RankedClosure>,
@@ -330,7 +151,6 @@ pub(crate) enum Status {
 pub(super) enum CustodySettlement {
     Abandoned,
     Published(Installation),
-    Unrecorded { hosted_custody: bool },
 }
 
 /// The custody an installation's holds amount to, or `None` when they are
@@ -342,7 +162,6 @@ fn installation_custody(
 ) -> Option<Custody> {
     match (key_hold, hold, objects_sha256) {
         (None, None, None) => Some(Custody::Intent),
-        (Some(_), None, None) => Some(Custody::Key),
         (Some(_), Some(_), None) => Some(Custody::Journal),
         (Some(_), Some(_), Some(digest)) if digest != [0; 32] => Some(Custody::Hosted),
         _ => None,
@@ -350,12 +169,8 @@ fn installation_custody(
 }
 
 impl State {
-    fn installation_anchor(&self) -> Option<InstallationAnchor> {
-        self.publication.as_ref()?.recovery.as_ref()?.anchor
-    }
-
     pub(super) fn signed_installation_anchor(&self) -> Option<SignedInstallationAnchor> {
-        self.publication.as_ref()?.recovery.as_ref()?.signed_anchor
+        Some(self.publication.as_ref()?.recovery.signed_anchor)
     }
 
     /// Whether a cut through `end` keeps every append the serving
@@ -366,10 +181,11 @@ impl State {
 
     fn keeps_application_floor(&self, installation: Installation) -> bool {
         self.keeps_lineage_floor(Lsn(installation.source_cut.lsn)) && match self.floor.as_ref() {
-            Some(floor) => installation.signed_source().is_some_and(|source| {
+            Some(floor) => {
+                let source = installation.signed_source();
                 source.journal == floor.source.journal && source.stream == floor.source.stream
                     && (source.through > floor.source.through || source.root == floor.source.root)
-            }),
+            },
             None => true,
         }
     }
@@ -378,10 +194,7 @@ impl State {
         if self.custody < Custody::Intent {
             return self.recovery.is_none()
                 && self.superseded_recoveries.is_empty()
-                && self
-                    .publication
-                    .as_ref()
-                    .is_none_or(|publication| publication.recovery.is_none());
+                && self.publication.is_none();
         }
         let pending_valid = self.recovery.is_some_and(|pending| {
             pending.intent.operation.predecessor == self.binding
@@ -394,48 +207,38 @@ impl State {
                     .destination_cell
                     .is_none_or(|cell| !cell.is_nil())
                 && pending.seal.is_none_or(|cut| {
-                    self.grants_closed && self.installation_anchor().is_none() && cut.valid()
+                    self.grants_closed && cut.valid()
                         && self.signed_installation_anchor().is_none_or(|anchor| anchor.is_in(cut))
                 })
                 && pending.installation.is_none_or(|installation| {
                     installation.source_cut.lsn != 0
-                        && installation.valid_authentication(self.binding, self.installation_anchor(), self.signed_installation_anchor())
+                        && installation.valid_authentication(self.signed_installation_anchor(), pending.intent.destination_cell.is_some())
                         && installation_custody(installation.key_hold, installation.hold, installation.objects_sha256)
                             .is_some_and(|custody| self.custody >= custody)
                         && match pending.intent.loss_policy {
-                            LossPolicy::Lossless => pending.seal.is_some_and(|cut| installation.signed_source() == Some(cut)),
+                            LossPolicy::Lossless => pending.seal == Some(installation.signed_source()),
                             LossPolicy::AcceptUnknownTail => pending.seal.is_none(),
                         }
                 })
         });
         let publication_valid = self.publication.as_ref().is_some_and(|publication| {
-            if let Some(completed) = &publication.recovery {
-                completed.source_cut.lsn != 0
-                    && publication.installation()
-                        .is_some_and(|installation| installation.valid_authentication(publication.predecessor, None, None))
-                    && (publication.segment.as_ref().is_some_and(|segment| {
-                        segment.predecessor == publication.predecessor && segment.successor == self.binding
-                            && segment.end() == Lsn(completed.source_cut.lsn)
-                    }) || publication.signed_segment.as_ref().is_some_and(|segment| {
-                        segment.predecessor == publication.predecessor && segment.successor == self.binding
-                            && segment.source.through == Lsn(completed.source_cut.lsn)
-                    }))
-                    && installation_custody(completed.key_hold, completed.hold, completed.objects_sha256)
-                        .is_some_and(|custody| self.custody >= custody)
-                    && completed.ranked_closure.is_none_or(|closure| {
-                        self.ranked.is_some() && closure.valid_for(publication.predecessor.incarnation)
-                    })
-                    && publication.predecessor.revision.checked_add(1)
-                        == Some(self.binding.revision)
-                    && match completed.loss_policy {
-                        LossPolicy::Lossless => {
-                            completed.sealed_segment_end == Some(Lsn(completed.source_cut.lsn))
-                        }
-                        LossPolicy::AcceptUnknownTail => completed.sealed_segment_end.is_none(),
-                    }
-            } else {
-                false
-            }
+            let completed = &publication.recovery;
+            let segment = &publication.signed_segment;
+            completed.source_cut.lsn != 0
+                && publication.installation().valid_authentication(None, publication.destination_cell.is_some())
+                && segment.predecessor == publication.predecessor
+                && segment.successor == self.binding
+                && segment.source.through == Lsn(completed.source_cut.lsn)
+                && installation_custody(completed.key_hold, completed.hold, completed.objects_sha256)
+                    .is_some_and(|custody| self.custody >= custody)
+                && completed.ranked_closure.is_none_or(|closure| {
+                    self.ranked.is_some() && closure.valid_for(publication.predecessor.incarnation)
+                })
+                && publication.predecessor.revision.checked_add(1) == Some(self.binding.revision)
+                && match completed.loss_policy {
+                    LossPolicy::Lossless => completed.sealed_segment_end == Some(Lsn(completed.source_cut.lsn)),
+                    LossPolicy::AcceptUnknownTail => completed.sealed_segment_end.is_none(),
+                }
         });
         (self.recovery.is_none() || pending_valid)
             && (self.recovery.is_some() || self.superseded_recoveries.is_empty())
@@ -461,74 +264,59 @@ impl State {
         if operation.predecessor != publication.predecessor {
             return Err(conflict());
         }
-        publication.recovery_status(self.binding).map(Some)
+        Ok(Some(publication.recovery_status(self.binding)))
     }
 }
 
 impl Publication {
-    fn recovery_status(&self, binding: Binding) -> Result<Status> {
-        let completed = self.recovery.as_ref().ok_or_else(conflict)?;
-        Ok(Status::Published {
+    fn recovery_status(&self, binding: Binding) -> Status {
+        let completed = &self.recovery;
+        Status::Published {
             intent: Intent {
                 operation: Operation { predecessor: self.predecessor, operation_id: self.operation },
                 destination_cell: self.destination_cell,
                 loss_policy: completed.loss_policy,
             },
             binding,
-            installation: self.installation().ok_or_else(conflict)?,
+            installation: self.installation(),
             sealed_segment_end: completed.sealed_segment_end,
             ranked_closure: completed.ranked_closure,
-        })
+        }
     }
 }
 
 impl Publication {
-    fn installation(&self) -> Option<Installation> {
-        let completed = self.recovery.as_ref()?;
-        Some(Installation {
+    fn installation(&self) -> Installation {
+        let completed = &self.recovery;
+        Installation {
             manifest_digest: self.manifest_digest,
             source_cut: completed.source_cut,
             key_hold: completed.key_hold,
             hold: completed.hold,
             objects_sha256: completed.objects_sha256,
-            authentication: self.segment.as_ref().zip(completed.anchor)
-                .map(|(segment, anchor)| Authentication { source: segment.source, anchor }),
-            signed_authentication: self.signed_segment.as_ref().zip(completed.signed_anchor)
-                .map(|(segment, anchor)| SignedAuthentication { source: segment.source, anchor }),
-        })
+            signed_authentication: SignedAuthentication { source: self.signed_segment.source, anchor: completed.signed_anchor },
+        }
     }
 }
 
 impl Installation {
-    pub(super) fn signed_source(&self) -> Option<SignedApplicationCut> {
-        self.signed_authentication.map(|authentication| authentication.source)
+    pub(super) fn signed_source(&self) -> SignedApplicationCut {
+        self.signed_authentication.source
     }
 
     #[cfg(feature = "backup-object-holds")]
     pub(in crate::multi) fn signed_lineage_custody(self) -> Option<([u8; 32], rtdb_crypt::RecoveryKeyHold, [u8; 32], SignedApplicationCut)> {
         self.hold?;
-        Some((self.manifest_digest, self.key_hold?, self.objects_sha256?, self.signed_source()?))
+        Some((self.manifest_digest, self.key_hold?, self.objects_sha256?, self.signed_source()))
     }
 
-    /// An installation carries the source cut and the coordinate that commits it in the destination.
-    fn valid_authentication(
-        self, predecessor: Binding, inherited: Option<InstallationAnchor>,
-        signed_inherited: Option<SignedInstallationAnchor>,
-    ) -> bool {
-        match (self.authentication, self.signed_authentication) {
-            (Some(Authentication { source, anchor }), None) => signed_inherited.is_none() && anchor.valid()
-                && source.matches(*predecessor.incarnation.as_bytes(), Lsn(self.source_cut.lsn))
-                && inherited.is_none_or(|anchor| anchor.is_in(source)),
-            (None, Some(SignedAuthentication { source, anchor })) => {
-                inherited.is_none() && source.valid() && source.through == Lsn(self.source_cut.lsn)
-                    && anchor.valid() && (anchor.journal != source.journal || anchor.stream != source.stream)
-                    && self.hold.is_some_and(|hold| hold.checkpoint.at == anchor.position)
-                    && signed_inherited.is_none_or(|anchor| anchor.is_in(source))
-            }
-            _ => false,
-        }
+    fn valid_authentication(self, inherited: Option<SignedInstallationAnchor>, hosted: bool) -> bool {
+        let SignedAuthentication { source, anchor } = self.signed_authentication;
+        source.valid() && source.through == Lsn(self.source_cut.lsn)
+            && anchor.valid() && (anchor.journal != source.journal || anchor.stream != source.stream)
+            && self.hold.map_or(!hosted, |hold| hold.checkpoint.at == anchor.position)
+            && inherited.is_none_or(|anchor| anchor.is_in(source))
     }
-
 }
 
 impl ActivationAuthority {
@@ -615,7 +403,6 @@ impl ActivationAuthority {
         Ok(state
             .filter(|state| state.binding.incarnation == incarnation)
             .and_then(|state| state.publication)
-            .filter(|publication| publication.recovery.is_some())
             .map(|publication| publication.operation))
     }
 
@@ -639,7 +426,7 @@ impl ActivationAuthority {
             return self.recovery_status_at(name, &state, pending.intent.operation);
         }
         if let Some(publication) = state.publication.as_ref().filter(|publication| publication.predecessor == predecessor) {
-            return publication.recovery_status(state.binding);
+            return Ok(publication.recovery_status(state.binding));
         }
         let revision = predecessor.revision.checked_add(1).ok_or_else(conflict)?;
         if revision >= state.binding.revision {
@@ -649,7 +436,7 @@ impl ActivationAuthority {
         let incarnation = self.successor_incarnation_in_cell(
             name, predecessor, publication.operation, publication.destination_cell,
         )?;
-        publication.recovery_status(Binding { incarnation, revision })
+        Ok(publication.recovery_status(Binding { incarnation, revision }))
     }
 
     #[cfg(unix)]
@@ -662,8 +449,7 @@ impl ActivationAuthority {
         if derived != candidate { return Err(conflict()); }
         let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
-        let custody = state.custody;
-        if custody < Custody::Intent {
+        if state.custody < Custody::Intent {
             return Err(conflict());
         }
         let selected_revision = operation.predecessor.revision.checked_add(1).ok_or_else(conflict)?;
@@ -672,26 +458,19 @@ impl ActivationAuthority {
         {
             return Ok(CustodySettlement::Abandoned);
         }
-        let unrecorded = CustodySettlement::Unrecorded {
-            hosted_custody: custody >= Custody::Hosted,
-        };
         let publication = match state.binding.revision.cmp(&selected_revision) {
-            std::cmp::Ordering::Greater => match self.archived_publication(name, operation.predecessor).await? {
-                Some(publication) => Some(publication),
-                None => return Ok(unrecorded),
-            },
+            std::cmp::Ordering::Greater => self.archived_publication(name, operation.predecessor).await?,
             std::cmp::Ordering::Equal => state.publication.filter(|publication| publication.predecessor == operation.predecessor),
             std::cmp::Ordering::Less => None,
         };
         if let Some(publication) = publication {
             if publication.operation != operation.operation_id {
-                return Ok(if publication.recovery.is_some() { CustodySettlement::Abandoned } else { unrecorded });
+                return Ok(CustodySettlement::Abandoned);
             }
             if publication.destination_cell == cell
                 && (state.binding.revision > selected_revision || state.binding.incarnation == candidate)
-                && let Some(installation) = publication.installation()
             {
-                return Ok(CustodySettlement::Published(installation));
+                return Ok(CustodySettlement::Published(publication.installation()));
             }
         }
         Err(Anomaly::new(
@@ -708,7 +487,6 @@ impl ActivationAuthority {
         match self.require_custody_release(name, operation, cell, candidate).await {
             Ok(CustodySettlement::Abandoned) => return Ok(None),
             Ok(CustodySettlement::Published(installation)) => return Ok(Some(installation)),
-            Ok(CustodySettlement::Unrecorded { .. }) => (),
             Err(error) if error.code == "rtdb/activation-custody-pending" => (),
             Err(error) => return Err(error),
         }
@@ -771,11 +549,9 @@ impl ActivationAuthority {
             key_hold: installed.key_hold,
             hold: installed.hold,
             objects_sha256: installed.objects_sha256,
-            authentication: Authentication::from_parts(installed.source_head, installed.installation_anchor)
-                .ok_or_else(conflict)?,
             signed_authentication: installed.signed_authentication,
         };
-        if installation.source_cut.lsn == 0 || !installation.valid_authentication(operation.predecessor, None, None) {
+        if installation.source_cut.lsn == 0 || !installation.valid_authentication(None, installed.destination_cell.is_some()) {
             return Err(conflict());
         }
         let custody = installation_custody(installation.key_hold, installation.hold, installation.objects_sha256)
@@ -815,9 +591,9 @@ impl ActivationAuthority {
                 return Err(below_lineage_floor());
             }
             if !state.keeps_application_floor(installation)
-                || !installation.valid_authentication(operation.predecessor, state.installation_anchor(), state.signed_installation_anchor())
+                || !installation.valid_authentication(state.signed_installation_anchor(), intent.destination_cell.is_some())
                 || match pending.intent.loss_policy {
-                    LossPolicy::Lossless => !pending.seal.is_some_and(|cut| installation.signed_source() == Some(cut)),
+                    LossPolicy::Lossless => pending.seal != Some(installation.signed_source()),
                     LossPolicy::AcceptUnknownTail => pending.seal.is_some(),
                 }
             {
@@ -856,7 +632,6 @@ impl ActivationAuthority {
         if !state.grants_closed || pending.intent.loss_policy != LossPolicy::Lossless
             || state.destination_cell() != source_cell
             || !self.control_anchor().ok_or_else(unavailable)?.independent_of(source.anchor())
-            || state.installation_anchor().is_some()
             || floor.is_some_and(|cut| cut.journal != source.anchor().journal().0 || cut.stream != stream)
             || state.signed_installation_anchor().is_some_and(|anchor| {
                 anchor.journal != source.anchor().journal().0 || anchor.stream != stream
@@ -906,7 +681,7 @@ impl ActivationAuthority {
         let state = self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             if let Some(Status::Published { installation, .. }) = state.publication_status(operation)? {
-                return if installation.signed_source() == Some(sealed) { Ok(None) } else { Err(conflict()) };
+                return if installation.signed_source() == sealed { Ok(None) } else { Err(conflict()) };
             }
             let mut pending = state.pending(operation)?;
             if !state.grants_closed || pending.intent.loss_policy != LossPolicy::Lossless
@@ -949,7 +724,7 @@ impl ActivationAuthority {
                 "Recovery requires a verified installation recorded by the authority",
             )
         })?;
-        if !installation.valid_authentication(operation.predecessor, frozen.installation_anchor(), frozen.signed_installation_anchor()) {
+        if !installation.valid_authentication(frozen.signed_installation_anchor(), pending.intent.destination_cell.is_some()) {
             return Err(conflict());
         }
         if !frozen.keeps_application_floor(installation) {
@@ -961,30 +736,21 @@ impl ActivationAuthority {
             incarnation: successor,
             revision: operation.predecessor.revision.checked_add(1).ok_or_else(conflict)?,
         };
-        let segment = installation.authentication.map(|Authentication { source, .. }| rtdb_lineage::LineageSegment {
+        let signed_segment = SignedLineageSegment {
             authority: self.identity,
             database: name.to_owned(),
             predecessor: operation.predecessor,
             successor: successor_binding,
-            source,
-            previous: frozen.publication.as_ref().and_then(|prior| prior.segment.as_ref()).map(|segment| segment.digest()),
-        });
-        if segment.as_ref().is_some_and(|segment| !segment.valid()) { return Err(conflict()); }
-        let signed_segment = installation.signed_source().map(|source| SignedLineageSegment {
-            authority: self.identity,
-            database: name.to_owned(),
-            predecessor: operation.predecessor,
-            successor: successor_binding,
-            source,
-            previous: frozen.publication.as_ref().and_then(|prior| prior.signed_segment.as_ref()).map(SignedLineageSegment::digest),
-        });
-        if signed_segment.as_ref().is_some_and(|segment| !segment.valid()) { return Err(conflict()); }
+            source: installation.signed_source(),
+            previous: frozen.publication.as_ref().map(|prior| prior.signed_segment.digest()),
+        };
+        if !signed_segment.valid() { return Err(conflict()); }
         let publication = Publication {
             operation: operation.operation_id,
             predecessor: operation.predecessor,
             manifest_digest: installation.manifest_digest,
             destination_cell: pending.intent.destination_cell,
-            recovery: Some(Completed {
+            recovery: Completed {
                 ranked_closure,
                 loss_policy: pending.intent.loss_policy,
                 source_cut: installation.source_cut,
@@ -992,10 +758,8 @@ impl ActivationAuthority {
                 key_hold: installation.key_hold,
                 hold: installation.hold,
                 objects_sha256: installation.objects_sha256,
-                anchor: installation.authentication.map(|authentication| authentication.anchor),
-                signed_anchor: installation.signed_authentication.map(|authentication| authentication.anchor),
-            }),
-            segment,
+                signed_anchor: installation.signed_authentication.anchor,
+            },
             signed_segment,
         };
         clock::wait_out(
@@ -1052,84 +816,24 @@ fn same_installation(prior: Installation, supplied: Installation) -> Result<Opti
 
 #[cfg(test)]
 mod tests {
-    use legacy_journal::Journal;
-    use rtdb_stream_journal::ConsensusJournal;
     use super::super::testing::{self, Control};
     use super::*;
     use bytes::Bytes;
     use std::{sync::Arc, time::Duration};
-    use stream_logkeeper::stream::consensus::{CLUSTER_VERSION_CURRENT, testing::LocalCluster};
-
-    fn recorded_installation() -> serde_json::Value {
-        let head = rtdb_stream_journal::authenticated::Head {
-            catalog: Uuid::from_u128(1),
-            stream: StreamId(2),
-            size: 3,
-            root: [4; 32],
-            timestamp_micros: 5,
-            authority_sha256: [6; 32],
-        };
-        serde_json::json!({
-            "manifest_digest": Some([7u8; 32]),
-            "source_cut": SourceCut { lsn: 3, position: 1, system_time: 8 },
-            "source_head": AuthenticatedCut { head, catalog_root: rtdb_db::CatalogRoot([9; 32]) },
-            "installation_anchor": InstallationAnchor {
-                catalog: Uuid::from_u128(10), catalog_root: rtdb_db::CatalogRoot([11; 32]), position: Lsn(12),
-            },
-        })
-    }
 
     #[test]
-    fn published_recovery_repeats_its_segments_source_cut() {
-        let installation = recorded_installation();
-        let source: AuthenticatedCut = serde_json::from_value(installation["source_head"].clone()).unwrap();
-        let segment = LineageSegment {
-            authority: Uuid::from_u128(13),
-            database: "xtdb".into(),
-            predecessor: Binding { incarnation: Uuid::from_u128(2), revision: 1 },
-            successor: Binding { incarnation: Uuid::from_u128(14), revision: 2 },
-            source,
-            previous: None,
-        };
-        let recorded = serde_json::json!({
-            "operation": Uuid::from_u128(15),
-            "predecessor": segment.predecessor,
-            "manifest_digest": installation["manifest_digest"],
-            "recovery": {
-                "loss_policy": "lossless",
-                "source_cut": installation["source_cut"],
-                "final_source_lsn": 3,
-                "source_head": source,
-                "installation_anchor": installation["installation_anchor"],
-            },
-            "segment": segment,
-        });
-        let publication: Publication = serde_json::from_value(recorded.clone()).unwrap();
-        assert_eq!(serde_json::to_value(&publication.installation().unwrap()).unwrap(), installation);
-        assert_eq!(serde_json::to_value(&publication).unwrap(), recorded);
-
-        let mut diverged = recorded.clone();
-        diverged["recovery"]["source_head"]["catalog_root"] = serde_json::to_value([16u8; 32]).unwrap();
-        assert!(serde_json::from_value::<Publication>(diverged).is_err());
-        let mut unpaired = recorded;
-        unpaired["recovery"].as_object_mut().unwrap().remove("installation_anchor");
-        assert!(serde_json::from_value::<Publication>(unpaired).is_err());
-    }
-
-    #[test]
-    fn pending_recovery_seals_at_its_heads_end() {
-        let source = SignedApplicationCut {
-            journal: Uuid::from_u128(8), stream: StreamId(2), through: Lsn(3), root: [9; 32],
-        };
+    fn pending_recovery_seals_at_its_signed_cuts_end() {
+        let predecessor = Binding { incarnation: Uuid::from_u128(2), revision: 1 };
         let intent = Intent {
-            operation: Operation { predecessor: Binding { incarnation: Uuid::from_u128(2), revision: 1 }, operation_id: Uuid::from_u128(3) },
+            operation: Operation { predecessor, operation_id: Uuid::from_u128(3) },
             destination_cell: None,
             loss_policy: LossPolicy::Lossless,
         };
+        let source = testing::signed_authentication(predecessor.incarnation, Uuid::from_u128(4), 3).source;
         let recorded = serde_json::json!({
             "intent": intent,
             "installation": null,
-            "final_source_lsn": 3,
+            "sealed_segment_end": 3,
             "sealed_source": source,
         });
         let pending: Pending = serde_json::from_value(recorded.clone()).unwrap();
@@ -1137,27 +841,18 @@ mod tests {
         assert_eq!(serde_json::to_value(pending).unwrap(), recorded);
 
         let mut unsealed = recorded.clone();
-        unsealed["final_source_lsn"] = serde_json::Value::Null;
+        unsealed["sealed_segment_end"] = serde_json::Value::Null;
         unsealed.as_object_mut().unwrap().remove("sealed_source");
         assert_eq!(serde_json::from_value::<Pending>(unsealed).unwrap().seal, None);
+
         for end in [serde_json::Value::Null, serde_json::json!(4)] {
             let mut misplaced = recorded.clone();
-            misplaced["final_source_lsn"] = end;
+            misplaced["sealed_segment_end"] = end;
             assert!(serde_json::from_value::<Pending>(misplaced).is_err());
         }
-    }
-
-    #[test]
-    fn recorded_installation_pairs_its_source_cut_with_its_anchor() {
-        let recorded = recorded_installation();
-        let installation: Installation = serde_json::from_value(recorded.clone()).unwrap();
-        assert!(installation.authentication.is_some());
-        assert_eq!(serde_json::to_value(installation).unwrap(), recorded);
-        for field in ["source_head", "installation_anchor"] {
-            let mut unpaired = recorded.clone();
-            unpaired.as_object_mut().unwrap().remove(field);
-            assert!(serde_json::from_value::<Installation>(unpaired).is_err(), "{field}");
-        }
+        let mut retired = recorded;
+        retired.as_object_mut().unwrap().insert("sealed_head".into(), serde_json::Value::Null);
+        assert!(serde_json::from_value::<Pending>(retired).is_err());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1218,19 +913,17 @@ mod tests {
             generation: rtdb_crypt::Generation { database: candidate, number: 1 }, installation_sha256: [5; 32],
         };
         let mut installation = testing::installed(&authority, NAME, predecessor, candidate, through.0);
-        installation.source_head = None;
-        installation.installation_anchor = None;
         installation.hold = Some(hold);
         installation.key_hold = Some(key_hold);
         let anchor = SignedInstallationAnchor { journal: source.journal, stream: successor_stream, position: hold.checkpoint.at };
-        installation.signed_authentication = Some(SignedAuthentication { source: SignedApplicationCut { root: [6; 32], ..source }, anchor });
+        installation.signed_authentication = SignedAuthentication { source: SignedApplicationCut { root: [6; 32], ..source }, anchor };
         assert!(authority.record_recovery_installation(NAME, operation, installation).await.is_err());
-        installation.signed_authentication = Some(SignedAuthentication { source, anchor });
+        installation.signed_authentication = SignedAuthentication { source, anchor };
         authority.record_recovery_installation(NAME, operation, installation).await.unwrap();
         let first = authority.publish_recovery(NAME, operation).await.unwrap();
         let Status::Published { binding: successor, installation: recorded, .. } = first
             else { panic!("the exact sealed cut must publish") };
-        assert_eq!(recorded.signed_source(), Some(source));
+        assert_eq!(recorded.signed_source(), source);
         assert!(matches!(authority.publish_recovery(NAME, operation).await.unwrap(),
             Status::Published { installation, .. } if installation == recorded));
 
@@ -1327,300 +1020,4 @@ mod tests {
         assert!(state.keeps_lineage_floor(through));
         assert!(!state.keeps_lineage_floor(Lsn(through.0 - 1)));
     }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn lineage_database_names_an_unauthenticated_application_catalog() {
-        use rtdb_crypt::FileKms;
-        use rtdb_db::{MultiDatabase, MultiOptions};
-        use rtdb_node::{Clock, SystemClock};
-        use rtdb_storage::MemoryStore;
-
-        const PRINCIPAL: &str = "urn:logkeeper:client:lineage-legacy-application";
-        let keepers = LocalCluster::start_replicated_catalog(&[PRINCIPAL]).await.unwrap();
-        let journal = Arc::new(keepers.journal(PRINCIPAL, &keepers.journal_config(64 << 20, 4 << 20)).unwrap());
-        journal.finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap();
-        let directory = tempfile::tempdir().unwrap();
-        let vault = directory.path().join("keys");
-        FileKms::create_directory(&vault).unwrap();
-        let keys = Arc::new(FileKms::open(&vault, || SystemClock.now().0).unwrap());
-        let unbound = Uuid::new_v4();
-        let database = MultiDatabase::new(
-            MultiOptions { database: unbound, stream: rtdb_db::legacy_stream(unbound), node: std::net::Ipv4Addr::LOCALHOST.into(), lease_micros: 60_000_000, drift_micros: 0 },
-            journal.clone(), Arc::new(MemoryStore::default()), keys, Arc::new(|| SystemClock.now()),
-        ).unwrap().with_immutable_journal().with_authenticated_journal(journal, rtdb_db::NewStream::Authenticated);
-        assert_eq!(database.create().await.unwrap_err().code, "rtdb/lineage-application-catalog");
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn lineage_recovery_publishes_a_cut_after_source_loss_and_proves_it_from_the_control_history() {
-        use std::{collections::BTreeSet, net::Ipv4Addr};
-        use rtdb_crypt::FileKms;
-        use rtdb_db::{ActivationScope, MultiDatabase, MultiOptions, PortableBackup, Role};
-        use rtdb_lineage::ControlStream;
-        use rtdb_node::{Clock, SystemClock};
-        use rtdb_storage::MemoryStore;
-
-        const NAME: &str = "lineage";
-        const PRINCIPAL: &str = "urn:logkeeper:client:lineage-recovery";
-        let control = Control::start().await;
-        let mut source = LocalCluster::start_authenticated(&[PRINCIPAL]).await.unwrap();
-        let mut destination = LocalCluster::start_authenticated(&[PRINCIPAL]).await.unwrap();
-        let open = |cluster: &LocalCluster| {
-            Arc::new(cluster.journal(PRINCIPAL, &cluster.journal_config(64 << 20, 4 << 20)).unwrap())
-        };
-        let source_journal = open(&source);
-        let destination_journal = open(&destination);
-        for journal in [&source_journal, &destination_journal] {
-            journal.finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap();
-        }
-        let source_root = source_journal.catalog_history().await.unwrap().genesis.root();
-        let identity = Uuid::new_v4();
-        let authority = testing::fast(control.authority(identity).await);
-        let anchor = control.anchor();
-
-        let directory = tempfile::tempdir().unwrap();
-        let vault = |name| {
-            let path = directory.path().join(name);
-            FileKms::create_directory(&path).unwrap();
-            Arc::new(FileKms::open(&path, || SystemClock.now().0).unwrap())
-        };
-        let source_vault = vault("source");
-        let destination_vault = vault("destination");
-        let node = Ipv4Addr::LOCALHOST.into();
-        let scope = ActivationScope::new(identity, NAME).unwrap();
-        let database = |incarnation, journal: Arc<ConsensusJournal>, keys: Arc<FileKms>| {
-            MultiDatabase::new(
-                MultiOptions { database: incarnation, stream: rtdb_db::legacy_stream(incarnation), node, lease_micros: 60_000_000, drift_micros: 0 },
-                journal.clone(), Arc::new(MemoryStore::default()), keys, Arc::new(|| SystemClock.now()),
-            ).unwrap().with_immutable_journal().with_authenticated_journal(journal, rtdb_db::NewStream::Authenticated)
-                .with_activation_scope(scope).unwrap()
-        };
-        let predecessor = authority.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
-        let mut original = database(predecessor.incarnation, source_journal, source_vault.clone());
-        original.create().await.unwrap();
-        assert!(matches!(original.tick(&BTreeSet::from([node])).await.unwrap(), Role::Writer(_)));
-        let backup = original.portable_backup().await.unwrap().into_bytes();
-        drop(original);
-        source.shutdown().await.unwrap();
-
-        let operation = Operation { predecessor, operation_id: Uuid::new_v4() };
-        let intent = Intent { operation, destination_cell: None, loss_policy: LossPolicy::AcceptUnknownTail };
-        let Status::Pending { candidate, .. } = authority.begin_recovery(NAME, intent, None).await.unwrap()
-            else { panic!("expected a pending recovery") };
-        let mut successor = database(candidate, destination_journal, destination_vault.clone());
-        successor.create().await.unwrap();
-        assert!(matches!(successor.tick(&BTreeSet::from([node])).await.unwrap(), Role::Writer(_)));
-        let before_restore = successor.portable_backup().await.unwrap().into_bytes();
-        let verified = PortableBackup::verify(&backup, source_vault).await.unwrap();
-        let mut detached = verified.lineage_proof_bytes(&backup).unwrap().unwrap();
-        let archive = rtdb_stream_journal::authenticated::Archive::read_from(&mut detached).unwrap();
-        assert!(detached.is_empty());
-        assert_eq!(archive.signed_head.head, verified.authenticated_cut().unwrap().head);
-        archive.inclusion(verified.source_lsn()).unwrap().verify(source_root).unwrap();
-        let mut different_backup = backup.clone();
-        *different_backup.last_mut().unwrap() ^= 1;
-        assert!(verified.lineage_proof_bytes(&different_backup).is_err());
-        let installed = successor.install_portable_backup(verified).await.unwrap();
-        let ready = VerifiedSuccessor::from_installation(&installed);
-        for incomplete in [
-            VerifiedSuccessor { source_head: None, ..ready },
-            VerifiedSuccessor { installation_anchor: None, ..ready },
-        ] {
-            assert_eq!(authority.record_recovery_installation(NAME, operation, incomplete).await.unwrap_err().code,
-                "rtdb/activation-conflict");
-        }
-        authority.record_recovery_installation(NAME, operation, ready).await.unwrap();
-        authority.freeze_recovery(NAME, operation).await.unwrap();
-        let Status::Published { binding, .. } = authority.publish_recovery(NAME, operation).await.unwrap()
-            else { panic!("expected a published recovery") };
-        let (control_stream, proof) = authority.catalog_lineage_publication_proof(NAME, predecessor).await.unwrap();
-
-        let next = Operation { predecessor: binding, operation_id: Uuid::new_v4() };
-        let Status::Pending { candidate, .. } = authority.begin_recovery(NAME, Intent { operation: next, ..intent }, None).await.unwrap()
-            else { panic!("expected a second pending recovery") };
-        let before_restore = PortableBackup::verify(&before_restore, destination_vault).await.unwrap();
-        assert_eq!(authority.record_recovery_installation(NAME, next, VerifiedSuccessor {
-            predecessor: binding.incarnation,
-            successor: candidate,
-            manifest_digest: before_restore.manifest_sha256(),
-            source_head: before_restore.authenticated_cut(),
-            source_cut: SourceCut {
-                lsn: before_restore.source_lsn().0,
-                position: before_restore.source_basis().position(),
-                system_time: before_restore.source_system_time().0,
-            },
-            ..ready
-        }).await.unwrap_err().code, "rtdb/activation-conflict");
-
-        // The control stream is never trimmed: the record that published the
-        // first recovery is still in it, and its proof is the same later.
-        let stream = authority.commissioning_stream_id(NAME).await.unwrap();
-        let at = proof.control_inclusion.verify(&anchor).unwrap().at;
-        let kept = authority.control.read(stream, at, 1, Duration::ZERO).await.unwrap();
-        assert_eq!(kept.records, vec![(at, Bytes::from(proof.control_record.clone()))]);
-        let (archived_stream, archived) = authority.catalog_lineage_publication_proof(NAME, predecessor).await.unwrap();
-        assert_eq!(control_stream, stream);
-        assert_eq!(archived_stream, stream);
-        assert_eq!(proof.control_record, archived.control_record);
-        assert_eq!(at, archived.control_inclusion.verify(&anchor).unwrap().at);
-        destination.shutdown().await.unwrap();
-
-        let segment = archived.verify(identity, NAME, ControlStream { stream, anchor: &anchor }).unwrap();
-        assert_eq!(segment.successor, binding);
-        let application = PortableBackup::lineage_archive(&backup, source_root).unwrap().unwrap();
-        assert_eq!(application.signed_head.head, segment.source.head);
-        assert_eq!(application.inclusion(segment.end()).unwrap().verify(source_root).unwrap().at, segment.end());
-    }
-
-    /// Recovery custody is records in the candidate's own stream. The installer writes a
-    /// `Hold` beside the restored checkpoint, the attester reads it and proves it included
-    /// and writes nothing, the serving writer releases it once the authority publishes, and
-    /// custody is over when a newer base replaces the restored one.
-    #[cfg(unix)]
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn recovery_custody_is_a_hold_the_attester_reads_and_the_serving_writer_releases() {
-        use std::{collections::{BTreeMap, BTreeSet}, net::Ipv4Addr};
-        use ring::signature::{Ed25519KeyPair, KeyPair};
-        use rtdb_crypt::{FileKms, Generation, RecoveryKeyHold};
-        use rtdb_db::{ActivationScope, MultiDatabase, MultiOptions, PortableBackup, Role};
-        use rtdb_node::{Clock, SystemClock};
-        use rtdb_storage::MemoryStore;
-        use super::super::operator::{attest_database, attestation::{Attestation, Intent as Attested}};
-
-        const NAME: &str = "custody";
-        const PRINCIPAL: &str = "urn:logkeeper:client:recovery-custody";
-        let control = Control::start().await;
-        let mut source = LocalCluster::start_authenticated(&[PRINCIPAL]).await.unwrap();
-        let mut destination = LocalCluster::start_authenticated(&[PRINCIPAL]).await.unwrap();
-        let open = |cluster: &LocalCluster| {
-            Arc::new(cluster.journal(PRINCIPAL, &cluster.journal_config(64 << 20, 4 << 20)).unwrap())
-        };
-        let (source_journal, destination_journal) = (open(&source), open(&destination));
-        for journal in [&source_journal, &destination_journal] {
-            journal.finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap();
-        }
-        let identity = Uuid::new_v4();
-        let cell = Uuid::new_v4();
-        let fingerprint = [4; 32];
-        let authority = testing::connected(testing::fast(control.authority(identity).await), fingerprint);
-
-        let directory = tempfile::tempdir().unwrap();
-        let vault = |name| {
-            let path = directory.path().join(name);
-            FileKms::create_directory(&path).unwrap();
-            Arc::new(FileKms::open(&path, || SystemClock.now().0).unwrap())
-        };
-        let (source_vault, destination_vault) = (vault("source"), vault("destination"));
-        let node = Ipv4Addr::LOCALHOST.into();
-        let scope = ActivationScope::for_cell(identity, NAME, Some(cell)).unwrap();
-        let store = Arc::new(MemoryStore::default());
-        // Every handle on one candidate shares its object store, as one deployment does.
-        let database = |incarnation, journal: Arc<ConsensusJournal>, keys: Arc<FileKms>, store: Arc<MemoryStore>| {
-            MultiDatabase::new(
-                MultiOptions { database: incarnation, stream: rtdb_db::legacy_stream(incarnation), node, lease_micros: 60_000_000, drift_micros: 0 },
-                journal.clone(), store, keys, Arc::new(|| SystemClock.now()),
-            ).unwrap().with_immutable_journal().with_authenticated_journal(journal, rtdb_db::NewStream::Authenticated)
-                .with_activation_scope(scope).unwrap()
-        };
-        let predecessor = authority.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
-        let mut original = database(predecessor.incarnation, source_journal, source_vault.clone(), Arc::new(MemoryStore::default()));
-        original.create().await.unwrap();
-        assert!(matches!(original.tick(&BTreeSet::from([node])).await.unwrap(), Role::Writer(_)));
-        let backup = original.portable_backup().await.unwrap().into_bytes();
-        drop(original);
-
-        let signer = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
-        let attestors: BTreeMap<Uuid, [u8; 32]> = BTreeMap::from([(cell, signer.public_key().as_ref().try_into().unwrap())]);
-        let recover = |operation_id| {
-            let operation = Operation { predecessor, operation_id };
-            let intent = Intent { operation, destination_cell: Some(cell), loss_policy: LossPolicy::AcceptUnknownTail };
-            let attested = Attested {
-                authority_id: identity, database: NAME.into(), expected: predecessor, operation_id, cell: Some(cell),
-            };
-            (operation, intent, attested)
-        };
-
-        // An installer that wrote no hold leaves nothing for the attester to read, so it refuses.
-        let (bare, bare_intent, bare_attested) = recover(Uuid::new_v4());
-        let Status::Pending { candidate: bare_candidate, .. } = authority.begin_recovery(NAME, bare_intent, None).await.unwrap()
-            else { panic!("expected a pending recovery") };
-        let mut bare_successor = database(bare_candidate, destination_journal.clone(), destination_vault.clone(), store.clone());
-        bare_successor.create().await.unwrap();
-        assert!(matches!(bare_successor.tick(&BTreeSet::from([node])).await.unwrap(), Role::Writer(_)));
-        let verified = PortableBackup::verify(&backup, source_vault.clone()).await.unwrap();
-        let manifest = verified.manifest_sha256();
-        bare_successor.install_portable_backup(verified).await.unwrap();
-        assert_eq!(bare_successor.installed_hold().await.unwrap(), None);
-        let bare_head = destination_journal.head(StreamId(bare_candidate.as_u128())).await.unwrap();
-        let refused = attest_database(&mut bare_successor, bare_attested, manifest, &signer, Some(&authority)).await.unwrap_err();
-        assert_eq!(refused.code, "rtdb/activation-journal-hold");
-        assert_eq!(destination_journal.head(StreamId(bare_candidate.as_u128())).await.unwrap(), bare_head);
-        drop(bare_successor);
-
-        // The installer writes the `Hold` right after the restored checkpoint.
-        let (operation, intent, attested) = recover(Uuid::new_v4());
-        let Status::Pending { candidate, .. } = authority.begin_recovery(NAME, intent, Some(bare.operation_id)).await.unwrap()
-            else { panic!("expected a pending recovery") };
-        let stream = StreamId(candidate.as_u128());
-        let mut successor = database(candidate, destination_journal.clone(), destination_vault.clone(), store.clone());
-        successor.create().await.unwrap();
-        assert!(matches!(successor.tick(&BTreeSet::from([node])).await.unwrap(), Role::Writer(_)));
-        let key_hold = RecoveryKeyHold {
-            authority: identity, authority_sha256: fingerprint, operation: operation.operation_id,
-            generation: Generation { database: candidate, number: 1 }, installation_sha256: [11; 32],
-        };
-        let verified = PortableBackup::verify(&backup, source_vault.clone()).await.unwrap();
-        let installed = successor.install_portable_backup_holding_key(verified, key_hold).await.unwrap();
-        let head = destination_journal.head(stream).await.unwrap();
-
-        // The attester has reader credentials only: it reads the hold, proves it, and writes nothing.
-        let mut attester = database(candidate, destination_journal.clone(), destination_vault.clone(), store.clone());
-        let attestation = attest_database(&mut attester, attested.clone(), manifest, &signer, Some(&authority)).await.unwrap();
-        assert_eq!(destination_journal.head(stream).await.unwrap(), head);
-        let hold = attester.installed_hold().await.unwrap().unwrap();
-        assert_eq!(hold.id, operation.operation_id);
-        assert_eq!(hold.at, Lsn(hold.checkpoint.at.0 + 1));
-        assert!(!attester.hold_released(&hold).await.unwrap());
-        assert_eq!(attestation.held_journal().unwrap(), hold);
-        let wrong_operation = Attested { operation_id: Uuid::new_v4(), ..attested.clone() };
-        assert_eq!(attest_database(&mut attester, wrong_operation, manifest, &signer, Some(&authority)).await.unwrap_err().code,
-            "rtdb/activation-journal-hold");
-        drop(attester);
-
-        // The attestation names the hold, and the authority records it with the installation.
-        let verified = attestation.verify(&attested, manifest, &attestors).unwrap();
-        assert_eq!(verified.hold, Some(hold));
-        let mut unheld = serde_json::to_value(&attestation).unwrap();
-        unheld["evidence"].as_object_mut().unwrap().remove("hold");
-        let unheld: Attestation = serde_json::from_value(unheld).unwrap();
-        assert!(unheld.verify(&attested, manifest, &attestors).is_err(), "a hold is signed");
-        assert_eq!(installed.source_lsn().0, verified.source_cut.lsn);
-        authority.record_recovery_installation(NAME, operation, verified).await.unwrap();
-        authority.freeze_recovery(NAME, operation).await.unwrap();
-        assert_eq!(authority.published_recovery(NAME, candidate).await.unwrap(), None);
-        let Status::Published { binding, installation, .. } = authority.publish_recovery(NAME, operation).await.unwrap()
-            else { panic!("expected a published recovery") };
-        assert_eq!(installation.hold, Some(hold));
-        assert_eq!(binding.incarnation, candidate);
-        assert_eq!(authority.published_recovery(NAME, candidate).await.unwrap(), Some(operation.operation_id));
-        assert_eq!(authority.published_recovery(NAME, predecessor.incarnation).await.unwrap(), None);
-
-        // The serving writer holds the restored checkpoint until it releases the hold,
-        // and custody is over only once a newer base replaces the restored one.
-        assert_eq!(successor.checkpoint(Vec::new()).await.unwrap_err().code, "rtdb/journal-held");
-        assert!(!successor.hold_released(&hold).await.unwrap());
-        assert!(successor.release_journal_hold(*operation.operation_id.as_bytes()).await.unwrap());
-        assert!(!successor.release_journal_hold(*operation.operation_id.as_bytes()).await.unwrap());
-        assert!(!successor.hold_released(&hold).await.unwrap(), "released, but the restored checkpoint is still the base");
-        successor.checkpoint(Vec::new()).await.unwrap();
-        assert!(successor.hold_released(&hold).await.unwrap());
-        assert_eq!(successor.installed_hold().await.unwrap(), None);
-
-        // A reader of the released journal sees the same, from the floor alone.
-        let mut reader = database(candidate, destination_journal, destination_vault, store);
-        assert!(reader.hold_released(&hold).await.unwrap());
-        destination.shutdown().await.unwrap();
-        source.shutdown().await.unwrap();
-    }
-
 }

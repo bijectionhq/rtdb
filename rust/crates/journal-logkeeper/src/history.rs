@@ -96,7 +96,12 @@ pub struct JournalTrustAnchor(pub(crate) Anchor);
 impl JournalTrustAnchor {
     /// Reads an anchor file.
     pub fn read(path: &Path) -> io::Result<Self> {
-        Anchor::read(&mut File::open(path)?).map(Self)
+        Self::read_from(&mut File::open(path)?)
+    }
+
+    /// Reads the same anchor representation from an in-memory binding.
+    pub fn read_from(input: &mut impl io::Read) -> io::Result<Self> {
+        Anchor::read(input).map(Self)
     }
 
     /// Writes the anchor file `read` reads.

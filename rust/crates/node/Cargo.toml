@@ -76,7 +76,6 @@ tracing.workspace = true
 [dev-dependencies]
 legacy-journal.workspace = true
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper", features = ["testing"] }
-stream-logkeeper = { workspace = true, features = ["testing"] }
 
 [[example]]
 name = "fts_architecture_bench"

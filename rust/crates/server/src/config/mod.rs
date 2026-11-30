@@ -25,6 +25,8 @@ pub use host_zone::host_timezone_from;
 pub use multi_checkpoints::MultiCheckpointSettings;
 #[cfg(feature = "multi")]
 pub use journal::JournalFile;
+#[cfg(all(feature = "multi", feature = "s3"))]
+pub(crate) use journal::InstalledJournal;
 #[cfg(feature = "multi")]
 pub(crate) use journal::JournalSite;
 
@@ -146,7 +148,7 @@ pub struct NodeConfiguration {
     /// Whether Classic Local publishes each checkpoint as segment files.
     pub checkpoint_segments: bool,
     pub multi_checkpoints: MultiCheckpointSettings,
-    /// `journal: FILE`: the binding of the Logkeeper journal Multi writes to.
+    /// `journal: FILE`: the signed journal binding of a placed application node.
     #[cfg(feature = "multi")]
     pub journal: Option<JournalFile>,
 }

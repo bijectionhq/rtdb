@@ -23,6 +23,10 @@ pub use history::{
     JournalTrustAnchor, KeeperRef, Survivor, Timing, VerifiedLeaf,
 };
 
+pub fn validate_named_url(url: &str) -> io::Result<()> {
+    transport::journal_url_entries(url).map(|_| ())
+}
+
 /// The writer-driven journal: the seven-verb contract over a `Writer`, with
 /// signed history (`history`) and timed originals.
 #[derive(Clone)]
@@ -45,9 +49,6 @@ impl StreamJournal {
     /// The transport checks each connected keeper's identity against its route,
     /// and the anchor governs the writer's verification of certified history.
     pub async fn connect_for_recovery(binding: &JournalBinding, deadline: Duration) -> io::Result<Self> {
-        if binding.url.split(',').any(|entry| !entry.contains('@')) {
-            return Self::connect(binding, deadline).await;
-        }
         Self::check_root(binding)?;
         let credentials = SignedCredentials::from_directory(&binding.tls_dir);
         let (transport, keepers) = TcpTransport::open(&binding.url, &credentials, deadline)?;
@@ -61,7 +62,7 @@ impl StreamJournal {
                 "the journal binding's root stream is not the ID of its root genesis",
             ));
         }
-        Ok(())
+        validate_named_url(&binding.url)
     }
 
     /// Opens a writer before the deployment has a root stream, which is only

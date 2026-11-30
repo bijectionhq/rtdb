@@ -37,25 +37,19 @@
 -- Status: target design, ahead of the implementation.
 -- EpochScopedStorage describes the storage shared by default and Multi mode.
 -- The directory-managed storage and reaper rules describe the deployment path still in service.
--- The opt-in stream driver uses the Logkeeper `journal-contract` boundary specified in Logkeeper's verification/target-journal.md.
--- A `logkeeper-consensus://` journal URL selects keeper-hosted consensus streams behind the same boundary, as described in dev/doc/rtdb-multi-consensus-keeper.md.
--- With immutable stream history, a stream ID names one committed history and remains bound to that mode.
--- A journal seal binds its writer epoch to the claimant's session and records the sealed head.
--- Appends and trims require that session's current fence.
+-- The installed stream driver uses the Logkeeper `journal-contract` boundary specified in Logkeeper's verification/target-journal.md.
+-- A signed journal binding names the keepers, the trust anchor and the commissioned root stream.
+-- A stream ID names one immutable history.
+-- A journal seal advances the writer epoch and records the sealed head.
+-- Appends and trims carry the current writer epoch.
 -- Recovery past a lost quorum restores a new incarnation and journals under a fresh stream ID.
--- Consensus streams place each stream on three keepers in distinct failure domains and move one voter at a time off draining keepers.
--- Authenticated consensus streams prove the exact records committed by the original quorum, including the durability bound of a timed original.
--- The Multi writer checkpoints and trims before its retained journal suffix reaches the consensus stream's record bound.
+-- Logkeeper owns placement and repair.
+-- Signed stream history proves the exact records committed by the original quorum, including the durability bound of a timed original.
 -- With deferred checkpoints the writer captures that checkpoint under its database lock, builds and uploads it without the lock, and announces it later, so commits continue while it builds.
 -- The writer pipeline owns the build and cancels its upload future when the pipeline stops.
 -- The stream driver submits contiguous append groups in LSN order and acknowledges the group after every record in it commits.
 -- An unavailable append can leave a committed prefix, which the driver recovers from the journal before resuming writes.
--- After an operator recovery cuts a legacy consensus stream back to its survivor's head, the next writer acknowledges the recovery, records it in the journal before any transaction, and resumes, unless its node is configured to hold writes until someone else acknowledges it.
--- A candidate's process counts an acknowledgement when the journal confirms that candidate's atomic recovery marker.
--- A typed keeper recovery occupies the original fence's next position, and replay authenticates an application marker against that fence when the entry carries one.
--- A typed administrator acknowledgement supplies the recovery boundary directly from the keeper metadata.
--- A node whose replayed state the recovered journal no longer holds rebuilds it from the journal floor.
--- A cluster of the opt-in stream driver runs one node role per process and takes one journal URL with a client identity and trust bundle.
+-- A cluster of the stream driver runs one node role per process and takes one commissioned journal binding with a client identity per node slot.
 -- A Multi development process opens an explicitly rooted Logkeeper journal and a filesystem object store under its selected data directory.
 -- Reopening the directory requires its persisted database identity and journal root. The root binds the incarnation to its stream.
 -- Each installed node takes an exclusive credential slot before opening its Logkeeper transport.

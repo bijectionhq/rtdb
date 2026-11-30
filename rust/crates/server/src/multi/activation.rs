@@ -6,7 +6,6 @@ use std::{
 };
 
 use bytes::Bytes;
-use legacy_journal::JournalError as LegacyJournalError;
 use rtdb_db::{ServingAuthority, ServingPermit};
 pub use rtdb_lineage::Binding;
 use rtdb_lineage::{ACTIVATION_RECORD_VERSION, validate_deployment_name};
@@ -89,18 +88,15 @@ pub struct ActivationStatus {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(
-    try_from = "recovery::PublicationRecord",
-    into = "recovery::PublicationRecord"
-)]
+#[serde(deny_unknown_fields)]
 struct Publication {
     operation: Uuid,
     predecessor: Binding,
     manifest_digest: [u8; 32],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     destination_cell: Option<Uuid>,
-    recovery: Option<recovery::Completed>,
-    segment: Option<rtdb_lineage::LineageSegment>,
-    signed_segment: Option<rtdb_lineage::SignedLineageSegment>,
+    recovery: recovery::Completed,
+    signed_segment: rtdb_lineage::SignedLineageSegment,
 }
 
 /// Produced by the destination installer after its reconstruction is committed.
@@ -114,34 +110,8 @@ pub struct VerifiedSuccessor {
     key_hold: Option<rtdb_crypt::RecoveryKeyHold>,
     hold: Option<rtdb_db::HoldRef>,
     objects_sha256: Option<[u8; 32]>,
-    source_head: Option<rtdb_db::AuthenticatedCut>,
-    installation_anchor: Option<rtdb_db::InstallationAnchor>,
-    signed_authentication: Option<recovery::SignedAuthentication>,
+    signed_authentication: recovery::SignedAuthentication,
     source_cut: recovery::SourceCut,
-}
-
-impl VerifiedSuccessor {
-    pub fn from_installation(installed: &rtdb_db::InstalledBackup) -> Self {
-        Self {
-            predecessor: installed.source_incarnation(),
-            successor: Uuid::from_bytes(installed.destination_basis().incarnation()),
-            manifest_digest: installed.manifest_sha256(),
-            activation_scope: installed.activation_scope(),
-            destination_cell: None,
-            key_hold: None,
-            hold: None,
-            objects_sha256: None,
-            source_head: installed.authenticated_cut(),
-            installation_anchor: installed.installation_anchor(),
-            signed_authentication: installed.signed_source_cut().zip(installed.signed_installation_anchor())
-                .map(|(source, anchor)| recovery::SignedAuthentication { source, anchor }),
-            source_cut: recovery::SourceCut {
-                lsn: installed.source_lsn().0,
-                position: installed.source_basis().position(),
-                system_time: installed.source_system_time().0,
-            },
-        }
-    }
 }
 
 /// The strongest custody any recovery of this database has recorded. It only
@@ -154,9 +124,7 @@ enum Custody {
     Unused,
     /// A recovery intent, with no custody.
     Intent,
-    /// The destination's key generation is held.
-    Key,
-    /// The restored checkpoint is held by a journal `Hold` too.
+    /// The key generation and restored checkpoint are held.
     Journal,
     /// Its objects are held too.
     Hosted,
@@ -667,15 +635,8 @@ impl ActivationAuthority {
     }
 
     fn validate(&self, name: &str, state: &State) -> Result<()> {
-        if state
-            .publication
-            .as_ref()
-            .and_then(|publication| publication.segment.as_ref())
-            .is_some_and(|segment| {
-                !segment.valid() || segment.authority != self.identity || segment.database != name
-            })
-            || state.publication.as_ref().and_then(|publication| publication.signed_segment.as_ref())
-                .is_some_and(|segment| !segment.valid() || segment.authority != self.identity || segment.database != name)
+        if state.publication.as_ref().map(|publication| &publication.signed_segment)
+            .is_some_and(|segment| !segment.valid() || segment.authority != self.identity || segment.database != name)
             || state
                 .floor
                 .as_ref()
@@ -890,18 +851,8 @@ fn journal_error(error: JournalError) -> Anomaly {
     }
 }
 
-/// P0 shim: removed by P9. A failed call on a consensus stream: the source
-/// stream of a recovery, or a destination journal.
-fn legacy_journal_error(error: LegacyJournalError) -> Anomaly {
-    match error {
-        LegacyJournalError::Recovered { .. } | LegacyJournalError::Deleted => corrupt(),
-        _ => unavailable(),
-    }
-}
-
-/// The installed authority: a reader of the journal binding the environment
-/// names. A database journal that is writer-driven must be independent of it;
-/// consensus database journals are independent by construction.
+/// A reader of the installed control journal. A supplied application binding
+/// must name an independent journal.
 #[cfg(any(feature = "s3", feature = "backup-object-holds"))]
 pub(super) async fn installed(
     database: Option<&JournalFile>,

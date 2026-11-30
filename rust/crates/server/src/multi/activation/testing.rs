@@ -78,32 +78,18 @@ impl Control {
     }
 }
 
-/// An authenticated cut of `incarnation` through `lsn` and the anchor that
-/// commits it, shaped as a verified installation reports them. The authority
-/// checks their shape and their agreement, not a catalog's signatures.
-pub(in crate::multi) fn authenticated(
-    incarnation: Uuid,
-    lsn: u64,
-) -> (rtdb_db::AuthenticatedCut, rtdb_db::InstallationAnchor) {
-    use rtdb_stream_journal::authenticated::{CatalogRoot, Head};
+pub(super) fn signed_authentication(
+    predecessor: Uuid, candidate: Uuid, lsn: u64,
+) -> super::recovery::SignedAuthentication {
+    use rtdb_lineage::{SignedApplicationCut, SignedInstallationAnchor};
+    use rtdb_stream_journal::{Lsn, StreamId};
 
-    let (catalog, catalog_root) = (Uuid::from_u128(0xca7a109), CatalogRoot([9; 32]));
-    let head = Head {
-        catalog,
-        stream: rtdb_stream_journal::StreamId(incarnation.as_u128()),
-        size: lsn,
-        root: [7; 32],
-        timestamp_micros: 1,
-        authority_sha256: [8; 32],
-    };
-    (
-        rtdb_db::AuthenticatedCut { head, catalog_root },
-        rtdb_db::InstallationAnchor {
-            catalog,
-            catalog_root,
-            position: rtdb_stream_journal::Lsn(lsn),
-        },
-    )
+    let journal = Uuid::from_u128(0xa9911ca710);
+    let stream = |incarnation: Uuid| StreamId(incarnation.as_u128().rotate_left(63));
+    super::recovery::SignedAuthentication {
+        source: SignedApplicationCut { journal, stream: stream(predecessor), through: Lsn(lsn), root: [7; 32] },
+        anchor: SignedInstallationAnchor { journal, stream: stream(candidate), position: Lsn(1) },
+    }
 }
 
 /// The installation of `candidate` that replaces `predecessor` at `lsn`.
@@ -114,7 +100,6 @@ pub(in crate::multi) fn installed(
     candidate: Uuid,
     lsn: u64,
 ) -> super::VerifiedSuccessor {
-    let (source_head, installation_anchor) = authenticated(predecessor.incarnation, lsn);
     super::VerifiedSuccessor {
         predecessor: predecessor.incarnation,
         successor: candidate,
@@ -123,9 +108,7 @@ pub(in crate::multi) fn installed(
         key_hold: None,
         hold: None,
         objects_sha256: None,
-        source_head: Some(source_head),
-        installation_anchor: Some(installation_anchor),
-        signed_authentication: None,
+        signed_authentication: signed_authentication(predecessor.incarnation, candidate, lsn),
         source_cut: super::recovery::SourceCut {
             lsn,
             position: lsn,

@@ -222,7 +222,7 @@ impl ActivationAuthority {
             if operation_id.is_some_and(|operation_id| operation_id != publication.operation) {
                 return Err(conflict());
             }
-            publication.recovery.and_then(|recovery| recovery.ranked_closure)
+            publication.recovery.ranked_closure
         };
         closure.filter(|closure| closure.valid_for(predecessor.incarnation)).ok_or_else(missing_closure)
     }
@@ -600,7 +600,8 @@ mod tests {
         use rtdb_node::{Clock, MultiServing, SystemClock};
         use rtdb_tx::transact::{Cell, Declaration, Op, Outcome, Row, Transact};
         use rtdb_types::{EntityId, Interval, MemoryBudget, TableRef, rtdb_v1::MAIN_BRANCH};
-        use stream_logkeeper::stream::consensus::{CLUSTER_VERSION_CURRENT, testing::LocalCluster};
+        use rtdb_stream_journal::{Journal as _, StreamJournal};
+        use rtdb_stream_journal::testing::{self, Cluster, Options};
         use tokio_util::sync::CancellationToken;
 
         let config = test_provider();
@@ -618,19 +619,18 @@ mod tests {
         FileKms::create_directory(&vault).unwrap();
         let keys: Arc<dyn rtdb_crypt::Kms> = Arc::new(FileKms::open(&vault, || SystemClock.now().0).unwrap());
         const PRINCIPAL: &str = "urn:logkeeper:client:ranked-writer";
-        let mut keepers = LocalCluster::start_replicated_catalog(&[PRINCIPAL]).await.unwrap();
-        let placement = keepers.journal_config(64 << 20, 4 << 20);
-        let journal = Arc::new(keepers.journal(PRINCIPAL, &placement).unwrap());
-        journal.finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap();
+        let mut keepers = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
+        let journal = Arc::new(StreamJournal::for_cluster(&keepers, PRINCIPAL).unwrap());
+        let stream = journal.create(testing::genesis(&keepers, 44)).await.unwrap();
         let node = Ipv4Addr::LOCALHOST.into();
         let database = MultiDatabase::new(MultiOptions {
             database: binding.incarnation,
-            stream: rtdb_db::legacy_stream(binding.incarnation),
+            stream,
             node,
             lease_micros: 10_000_000,
             drift_micros: 1_000,
-        }, journal, store, keys.clone(), Arc::new(|| SystemClock.now())).unwrap()
-            .with_immutable_journal()
+        }, Arc::new(legacy_journal::ContractAsLegacy::bound((*journal).clone())), store, keys.clone(), Arc::new(|| SystemClock.now())).unwrap()
+            .with_history_journal(journal)
             .with_activation_scope(authority.scope("xtdb").unwrap()).unwrap()
             .with_serving_authority(authority.serving_authority("xtdb", binding.incarnation).unwrap())
             .with_ranked_admission(ranked).unwrap();

@@ -34,10 +34,10 @@ Usage: rtdb multi-backup export --data DIR --archive FILE --journal FILE [--auth
                     --expected-incarnation UUID --expected-revision REVISION [--database NAME]
                     --journal FILE --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
                     [--source-region REGION] [--source-s3-endpoint URL]
-       rtdb multi-backup verify-object-holds [--archive FILE] --incarnation UUID --authority-id UUID [--cell-id UUID]
+       rtdb multi-backup verify-object-holds [--archive FILE] --incarnation UUID --authority-id UUID --cell-id UUID
                     [--database NAME]
                     --journal FILE --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
-                    [--readback FILE] [--stage-receipt FILE]
+                    [--readback FILE] --stage-receipt FILE
        rtdb multi-backup acquire-object-holds [--archive FILE] --incarnation UUID --authority-id UUID --cell-id UUID
                     [--database NAME]
                     --journal FILE --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
@@ -407,27 +407,24 @@ impl LocalBackupOptions {
             }
         }).await.map_err(|_| Anomaly::new(AnomalyCategory::Busy, "rtdb/backup-writer", "The local Multi writer lease did not become available"))??;
 
-        let cut = backup.signed_source_cut();
+        let cut = backup.signed_source_cut().ok_or_else(backup_source)?;
         let manifest = backup.manifest_sha256();
         let installed = match self.hold_operation {
             Some(operation) => database.install_portable_backup_holding_journal(backup, operation).await?,
             None => database.install_portable_backup(backup).await?,
         };
-        let mut reply = json!({
+        if installed.signed_source_cut() != Some(cut) || installed.manifest_sha256() != manifest {
+            return Err(Anomaly::fault("rtdb/backup-cut-mismatch", "The destination installed another recovery cut"));
+        }
+        Ok(json!({
             "source_incarnation": installed.source_incarnation(),
             "source_lsn": installed.source_lsn().0,
             "source_position": installed.source_basis().position(),
             "destination_incarnation": Uuid::from_bytes(installed.destination_basis().incarnation()),
             "destination_position": installed.destination_basis().position(),
             "manifest_sha256": digest_hex(&installed.manifest_sha256()),
-        });
-        if let Some(cut) = cut {
-            if installed.signed_source_cut() != Some(cut) || installed.manifest_sha256() != manifest {
-                return Err(Anomaly::fault("rtdb/backup-cut-mismatch", "The destination installed another recovery cut"));
-            }
-            reply["source_cut"] = json!(cut);
-        }
-        Ok(reply)
+            "source_cut": cut,
+        }))
     }
 
     fn publish(&self, backup: PortableBackup, apple_sync: rtdb_storage::AppleSync) -> Result<Value> {
@@ -583,6 +580,8 @@ mod tests {
             "export --data {} --archive {} --journal {}",
             source.display(), archive.display(), binding_path.display(),
         );
+        let retired = export.replace("--journal ", "--journal-url ");
+        assert!(MultiBackupOptions::parse(retired.split_whitespace().map(str::to_owned)).is_err());
         let exported = MultiBackupOptions::parse(export.split_whitespace().map(str::to_owned))
             .unwrap().run(apple_sync).await.unwrap();
         assert_eq!(history.head(stream).await.unwrap(), head);

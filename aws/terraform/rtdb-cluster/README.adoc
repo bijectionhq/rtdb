@@ -16,8 +16,8 @@ Allow the task role to use the key in the key policy, and allow the ECS executio
 Keep sessions on their Flight connection and establish a new Flight session after a disconnect.
 
 Pass `root_password_secret` as a Secrets Manager selector for the root password.
-Use Secrets Manager selectors for journal client PEM values in Multi mode.
-Terraform stores these selectors rather than the credential values.
+Use a version-pinned Secrets Manager selector for the complete signed journal binding in Multi mode.
+Terraform stores these selectors. ECS retrieves their values at task startup.
 
 == Default mode
 
@@ -35,19 +35,24 @@ Tracked queries, page continuations and claim guards require a shared token-key 
 == Multi mode
 
 The `all-backends` runtime image launches `rtdb node --multi` with the same serving driver as `rtdb dev --multi`.
-Use the separate Logkeeper cluster module to supply `journal_url` unchanged.
-Attach an existing Logkeeper client security group through `journal_client_security_group_id` and pass the same ID in Logkeeper's `client_security_group_ids`.
-This lets both modules plan before any new security group ID exists.
-Set `journal_credentials` to a map with a certificate, private key and CA selector for each node slot, starting at zero.
-Issue a distinct client identity per slot and authorize each for reads and writes.
-RTDB leases a credential slot for the lifetime of its process and discovers the live nodes through private DNS.
-The Multi pool supports up to eight nodes, the size of a private DNS multivalue answer.
+Commission the Logkeeper journal before starting the node service.
+Use Logkeeper's journal initializer to obtain the named keeper URL and binary trust anchor, then run `rtdb multi-journal init --journal FILE` once with a writer's journal binding.
+Record the `root` and `root_genesis` it writes in the shared journal binding secret.
+Attach an existing Logkeeper client security group through `journal_client_security_group_id` and admit it through the keeper module's `client_security_group_ids`.
+
+The JSON secret contains `url` (the named `logkeeper+tls://UUID@HOST:PORT,...`), `anchor` (the binary anchor encoded as standard base64), `root`, `root_genesis`, and a `clients` array.
+Each client contains `certificate`, `private_key`, and `ca` as PEM strings.
+Issue one distinct read-write identity per node in slot order.
+Set `journal_binding_secret` to the whole secret version, using `<secret ARN>:::<version ID>`.
+The module projects it as `RTDB_JOURNAL_BINDING` and sets `RTDB_JOURNAL_CLIENT_COUNT` from the desired node count.
+RTDB leases one slot for the lifetime of the process and discovers live nodes through private DNS.
+A Multi pool can have up to eight nodes.
 
 ECS mounts an IAM-restricted, KMS-encrypted EFS access point for durable database generation keys and credential slot leases.
 Multi stores its immutable objects in the S3 bucket.
 Supply permanent database UUIDs in `databases` to run an explicitly provisioned catalog, or use the generated UUID for the initial `xtdb` database.
 Keep the same bucket, cluster name and catalog across node replacement.
-See the https://github.com/bijectionhq/logkeeper/blob/896ed7818780d86e435ebf25c467ac179a1023fb/deploy/README.md[Logkeeper deployment guide] for client issuance and named credentials.
+See the https://github.com/bijectionhq/logkeeper/blob/90eb4251f2885910af25c56e0ad14573737c2f2e/deploy/README.md[Logkeeper deployment guide] for client issuance and named credentials.
 
 The bundled Multi configuration grants no deployment administration access.
 To supply a deployment administrator, store the complete node YAML in an operator-owned secret and set `multi_configuration_secret` to its ECS Secrets Manager selector.
@@ -55,18 +60,6 @@ Use the bundled `rust/release/cluster-multi.yaml` as the starting configuration 
 Configure the authentication provider that verifies the deployment administrator, and list its exact authenticated principal name under `deploymentAdminPrincipals`.
 Use `deploymentCreatePrincipals` for identities that need only `CreateDeployment`, such as an assigned cell provisioning new databases.
 The ECS execution role receives read access to the selected secret and needs access to its encryption key.
-
-=== Consensus keeper journal
-
-To journal through Logkeeper's consensus keepers instead of the stream keeper, set `consensus_journal` and leave `journal_url` unset.
-The object supplies the commissioned encrypted EFS `file_system_arn`, a dedicated `access_point_arn`, the `mount_target_security_group_id` and an optional `file`, `journal.json` by default.
-Write the keepers' client `JournalConfig` JSON to that file under the access point's root, readable by UID and GID 20000.
-It lists the keepers, the catalog keeper and the placement domains, as in the Logkeeper deployment guide.
-ECS mounts the access point read-only at `/run/rtdb/journal`, and the module sets `RTDB_JOURNAL_URL` to `logkeeper-consensus:///run/rtdb/journal/<file>`.
-An explicit `journal_url` must name that same file.
-The module allows NFS from the node security group to the mount targets and grants the node role TLS-only `ClientMount` at that access point.
-Each node rereads the file every few seconds, so placement changes such as draining or retiring a keeper reach running nodes without a restart.
-The per-slot `journal_credentials` and `journal_client_security_group_id` work as for the stream keeper; admit the client group on the keepers' application port.
 
 === Private Classic recovery relay
 
@@ -82,7 +75,6 @@ The ECS secret holds JSON with `certificate_pem`, `private_key_pem`, `approval_p
 The two public Ed25519 keys use distinct 32-element JSON byte arrays.
 The approval signer and Original source signer keep their private keys in their own custody.
 The ECS selector gives the native task only its candidate TLS identity and the two verifier keys.
-The deployment's journal client credentials keep their existing slot-based projection.
 
 === Private native dependent custody
 

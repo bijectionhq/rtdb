@@ -268,7 +268,7 @@ async fn archived_publication_reads_the_control_history() {
         (first, false)
     );
     assert_eq!(
-        first_publication.segment.as_ref().unwrap().successor,
+        first_publication.signed_segment.successor,
         second
     );
     let second_publication = authority
@@ -277,7 +277,7 @@ async fn archived_publication_reads_the_control_history() {
         .unwrap()
         .unwrap();
     assert_eq!(
-        second_publication.segment.as_ref().unwrap().successor,
+        second_publication.signed_segment.successor,
         third
     );
     assert!(matches!(
@@ -316,80 +316,28 @@ async fn archived_publication_reads_the_control_history() {
 
     // Its proof is the inclusion of that record's own position, whatever
     // follows it, and verifies against the control stream and journal anchor.
-    assert_eq!(
-        authority.lineage_publication_proof(NAME, first).await.unwrap_err().code,
-        "rtdb/activation-conflict"
-    );
-    let (proof_stream, proof) = authority
-        .catalog_lineage_publication_proof(NAME, first)
-        .await
-        .unwrap();
+    let (proof_stream, proof) = authority.lineage_publication_proof(NAME, first).await.unwrap();
     let stream = authority.commissioning_stream_id(NAME).await.unwrap();
     let anchor = control.anchor();
+    let leaf = proof.control_inclusion.verify(&anchor).unwrap();
     assert_eq!(proof_stream, stream);
-    let at = proof.control_inclusion.verify(&anchor).unwrap().at;
-    assert_eq!(at.0 as usize, published + 1);
-    let segment = proof
-        .verify(
-            identity,
-            NAME,
-            rtdb_lineage::ControlStream {
-                stream,
-                anchor: &anchor,
-            },
-        )
-        .unwrap();
-    assert_eq!((segment.predecessor, segment.successor), (first, second));
-    assert_eq!(segment.end(), Lsn(5));
-    let (later_stream, later) = authority
-        .catalog_lineage_publication_proof(NAME, second)
-        .await
-        .unwrap();
+    assert_eq!(leaf.stream, stream);
+    assert_eq!(leaf.at.0 as usize, published + 1);
+    assert_eq!(leaf.payload_sha256, <[u8; 32]>::from(Sha256::digest(&proof.control_record)));
+    let state: State = serde_json::from_slice(&proof.control_record).unwrap();
+    assert_eq!(state.publication.as_ref(), Some(&first_publication));
+    assert_eq!(state.publication.unwrap().signed_segment.source.through, Lsn(5));
+    assert!(proof.control_inclusion.verify(&Control::start().await.anchor()).is_err());
+
+    let (later_stream, later) = authority.lineage_publication_proof(NAME, second).await.unwrap();
     assert_eq!(later_stream, stream);
-    let segment = later
-        .verify(
-            identity,
-            NAME,
-            rtdb_lineage::ControlStream {
-                stream,
-                anchor: &anchor,
-            },
-        )
-        .unwrap();
-    assert_eq!(
-        (segment.predecessor, segment.successor, segment.end()),
-        (second, third, Lsn(9))
-    );
-    assert_eq!(
-        segment.previous,
-        Some(first_publication.segment.as_ref().unwrap().digest())
-    );
-    // A proof opened under another stream or anchor is refused.
-    assert!(
-        proof
-            .verify(
-                identity,
-                NAME,
-                rtdb_lineage::ControlStream {
-                    stream: StreamId(stream.0 ^ 1),
-                    anchor: &anchor
-                }
-            )
-            .is_err()
-    );
-    let other = Control::start().await.anchor();
-    assert!(
-        proof
-            .verify(
-                identity,
-                NAME,
-                rtdb_lineage::ControlStream {
-                    stream,
-                    anchor: &other
-                }
-            )
-            .is_err()
-    );
+    let leaf = later.control_inclusion.verify(&anchor).unwrap();
+    assert_eq!(leaf.payload_sha256, <[u8; 32]>::from(Sha256::digest(&later.control_record)));
+    let state: State = serde_json::from_slice(&later.control_record).unwrap();
+    assert_eq!(state.publication.as_ref(), Some(&second_publication));
+    let segment = state.publication.unwrap().signed_segment;
+    assert_eq!((segment.predecessor, segment.successor, segment.source.through), (second, third, Lsn(9)));
+    assert_eq!(segment.previous, Some(first_publication.signed_segment.digest()));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -491,15 +439,15 @@ fn a_record_has_one_version() {
 
 #[test]
 fn custody_only_rises() {
-    assert!(Custody::Unused < Custody::Intent && Custody::Intent < Custody::Key);
-    assert!(Custody::Key < Custody::Journal && Custody::Journal < Custody::Hosted);
-    let mut state = State::initial(Uuid::new_v4(), None);
-    state.custody = Custody::Key;
+    assert!(Custody::Unused < Custody::Intent && Custody::Intent < Custody::Journal);
+    assert!(Custody::Journal < Custody::Hosted);
+    let mut state = State::initial(Uuid::new_v4());
+    state.custody = Custody::Journal;
     let recorded = serde_json::to_value(&state).unwrap();
-    assert_eq!(recorded["custody"], "key");
+    assert_eq!(recorded["custody"], "journal");
     assert_eq!(serde_json::from_value::<State>(recorded).unwrap(), state);
     assert!(
-        serde_json::to_value(State::initial(Uuid::new_v4(), None))
+        serde_json::to_value(State::initial(Uuid::new_v4()))
             .unwrap()
             .get("custody")
             .is_none()

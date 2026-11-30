@@ -41,38 +41,32 @@ run "default_uses_kafka_and_only_the_root_secret" {
   }
 }
 
-run "multi_passes_the_logkeeper_url_and_credential_selectors" {
+run "multi_projects_the_versioned_signed_journal_binding" {
   command = plan
   variables {
-    mode        = "multi"
-    journal_url = "logkeeper+tls://keeper-1.example.internal:5448,keeper-2.example.internal:5448,keeper-3.example.internal:5448"
-    journal_credentials = {
-      "0" = {
-        ca_certificate = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:ca-Abcdef"
-        certificate    = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:crt-Abcdef"
-        private_key    = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:key-Abcdef"
-      }
-    }
+    mode                             = "multi"
+    journal_binding_secret           = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:journal-Abcdef:::11111111-1111-1111-1111-111111111111"
     journal_client_security_group_id = "sg-22222222"
   }
   assert {
     condition = (
-      local.environment.RTDB_JOURNAL_URL == var.journal_url &&
-      local.secrets.RTDB_JOURNAL_0_PRIVATE_KEY == var.journal_credentials["0"].private_key &&
+      local.environment.RTDB_JOURNAL_CLIENT_COUNT == "1" &&
+      local.secrets.RTDB_JOURNAL_BINDING == var.journal_binding_secret &&
+      length(local.secrets) == 2 &&
       local.environment.RTDB_KEY_DIRECTORY == "/var/lib/rtdb/keys" &&
       jsondecode(aws_ecs_task_definition.node.container_definitions)[0].command == ["node", "--multi", "--file", "/etc/rtdb/cluster-multi.yaml"] &&
       !contains(keys(local.environment), "RTDB_KAFKA_BOOTSTRAP")
     )
-    error_message = "The Multi cluster must pass Logkeeper's URL and client references unchanged."
+    error_message = "The Multi cluster must project a single signed journal binding and the slot count."
   }
 }
 
-run "default_rejects_a_journal_url" {
+run "default_rejects_a_multi_journal_binding" {
   command = plan
   variables {
-    kafka_bootstrap = "kafka.internal:9092"
-    kafka_topic     = "rtdb"
-    journal_url     = "logkeeper+tls://keeper.internal:5448"
+    kafka_bootstrap        = "kafka.internal:9092"
+    kafka_topic            = "rtdb"
+    journal_binding_secret = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:journal-Abcdef:::11111111-1111-1111-1111-111111111111"
   }
   expect_failures = [aws_ecs_task_definition.node]
 }
@@ -80,15 +74,8 @@ run "default_rejects_a_journal_url" {
 run "multi_can_use_an_operator_owned_configuration" {
   command = plan
   variables {
-    mode        = "multi"
-    journal_url = "logkeeper+tls://keeper-1.example.internal:5448,keeper-2.example.internal:5448,keeper-3.example.internal:5448"
-    journal_credentials = {
-      "0" = {
-        ca_certificate = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:ca-Abcdef"
-        certificate    = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:crt-Abcdef"
-        private_key    = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:key-Abcdef"
-      }
-    }
+    mode                             = "multi"
+    journal_binding_secret           = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:journal-Abcdef:::11111111-1111-1111-1111-111111111111"
     journal_client_security_group_id = "sg-22222222"
     multi_configuration_secret       = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:node-config-Abcdef"
   }
@@ -115,15 +102,8 @@ run "default_rejects_a_multi_configuration_secret" {
 run "multi_admits_classic_relays_on_the_dedicated_private_port" {
   command = plan
   variables {
-    mode        = "multi"
-    journal_url = "logkeeper+tls://keeper-1.example.internal:5448,keeper-2.example.internal:5448,keeper-3.example.internal:5448"
-    journal_credentials = {
-      "0" = {
-        ca_certificate = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:ca-Abcdef"
-        certificate    = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:crt-Abcdef"
-        private_key    = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:key-Abcdef"
-      }
-    }
+    mode                             = "multi"
+    journal_binding_secret           = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:journal-Abcdef:::11111111-1111-1111-1111-111111111111"
     journal_client_security_group_id = "sg-22222222"
     classic_candidate_ingress = {
       port                     = 7443
@@ -157,114 +137,21 @@ run "default_rejects_classic_candidate_ingress" {
   expect_failures = [aws_ecs_task_definition.node]
 }
 
-run "multi_mounts_the_consensus_keeper_journal_file" {
+run "multi_requires_a_signed_journal_binding" {
   command = plan
   variables {
-    mode = "multi"
-    journal_credentials = {
-      "0" = {
-        ca_certificate = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:ca-Abcdef"
-        certificate    = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:crt-Abcdef"
-        private_key    = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:key-Abcdef"
-      }
-    }
-    journal_client_security_group_id = "sg-22222222"
-    consensus_journal = {
-      file_system_arn                = "arn:aws:elasticfilesystem:eu-north-1:123456789012:file-system/fs-0123456789abcdef0"
-      access_point_arn               = "arn:aws:elasticfilesystem:eu-north-1:123456789012:access-point/fsap-0123456789abcdef0"
-      mount_target_security_group_id = "sg-44444444"
-    }
-  }
-  assert {
-    condition = (
-      local.environment.RTDB_JOURNAL_URL == "logkeeper-consensus:///run/rtdb/journal/journal.json" &&
-      local.secrets.RTDB_JOURNAL_0_CERTIFICATE == var.journal_credentials["0"].certificate &&
-      contains(jsondecode(aws_ecs_task_definition.node.container_definitions)[0].mountPoints, {
-        sourceVolume = "consensus-journal", containerPath = "/run/rtdb/journal", readOnly = true
-      }) &&
-      aws_vpc_security_group_ingress_rule.consensus_journal[0].security_group_id == "sg-44444444" &&
-      aws_vpc_security_group_ingress_rule.consensus_journal[0].from_port == 2049 &&
-      length(aws_iam_role_policy.consensus_journal) == 1
-    )
-    error_message = "The consensus keeper JournalConfig must be mounted read-only and named by the journal URL."
-  }
-}
-
-run "multi_accepts_a_matching_consensus_journal_url" {
-  command = plan
-  variables {
-    mode        = "multi"
-    journal_url = "logkeeper-consensus:///run/rtdb/journal/keepers.json"
-    journal_credentials = {
-      "0" = {
-        ca_certificate = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:ca-Abcdef"
-        certificate    = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:crt-Abcdef"
-        private_key    = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:key-Abcdef"
-      }
-    }
-    journal_client_security_group_id = "sg-22222222"
-    consensus_journal = {
-      file_system_arn                = "arn:aws:elasticfilesystem:eu-north-1:123456789012:file-system/fs-0123456789abcdef0"
-      access_point_arn               = "arn:aws:elasticfilesystem:eu-north-1:123456789012:access-point/fsap-0123456789abcdef0"
-      mount_target_security_group_id = "sg-44444444"
-      file                           = "keepers.json"
-    }
-  }
-  assert {
-    condition     = local.environment.RTDB_JOURNAL_URL == var.journal_url
-    error_message = "A consensus URL naming the mounted file must pass unchanged."
-  }
-}
-
-run "multi_rejects_a_consensus_url_without_its_mounted_file" {
-  command = plan
-  variables {
-    mode        = "multi"
-    journal_url = "logkeeper-consensus:///run/rtdb/journal/journal.json"
-    journal_credentials = {
-      "0" = {
-        ca_certificate = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:ca-Abcdef"
-        certificate    = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:crt-Abcdef"
-        private_key    = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:key-Abcdef"
-      }
-    }
+    mode                             = "multi"
     journal_client_security_group_id = "sg-22222222"
   }
   expect_failures = [aws_ecs_task_definition.node]
 }
 
-run "multi_rejects_a_consensus_url_outside_the_mount" {
+run "multi_rejects_an_unversioned_journal_binding" {
   command = plan
   variables {
-    mode        = "multi"
-    journal_url = "logkeeper-consensus:///etc/journal.json"
-    journal_credentials = {
-      "0" = {
-        ca_certificate = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:ca-Abcdef"
-        certificate    = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:crt-Abcdef"
-        private_key    = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:key-Abcdef"
-      }
-    }
+    mode                             = "multi"
+    journal_binding_secret           = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:journal-Abcdef"
     journal_client_security_group_id = "sg-22222222"
-    consensus_journal = {
-      file_system_arn                = "arn:aws:elasticfilesystem:eu-north-1:123456789012:file-system/fs-0123456789abcdef0"
-      access_point_arn               = "arn:aws:elasticfilesystem:eu-north-1:123456789012:access-point/fsap-0123456789abcdef0"
-      mount_target_security_group_id = "sg-44444444"
-    }
   }
-  expect_failures = [aws_ecs_task_definition.node]
-}
-
-run "default_rejects_a_consensus_journal" {
-  command = plan
-  variables {
-    kafka_bootstrap = "kafka.internal:9092"
-    kafka_topic     = "rtdb"
-    consensus_journal = {
-      file_system_arn                = "arn:aws:elasticfilesystem:eu-north-1:123456789012:file-system/fs-0123456789abcdef0"
-      access_point_arn               = "arn:aws:elasticfilesystem:eu-north-1:123456789012:access-point/fsap-0123456789abcdef0"
-      mount_target_security_group_id = "sg-44444444"
-    }
-  }
-  expect_failures = [aws_ecs_task_definition.node]
+  expect_failures = [var.journal_binding_secret]
 }

@@ -38,11 +38,11 @@ struct StageTarget {
 }
 
 impl StageTarget {
-    fn order(&self, candidate: &Candidate, backup: &VerifiedBackup, proof: Option<&[u8]>) -> Result<StagingOrder> {
+    fn order(&self, candidate: &Candidate, backup: &VerifiedBackup, proof: &[u8]) -> Result<StagingOrder> {
         Ok(StagingOrder {
             intent: candidate.intent.clone(), key_hold: candidate.intent.archive_key_hold(backup, self.evidence)?,
             destination_journal_sha256: self.journal_sha256, vault_identity: self.vault_identity,
-            tracked_uploads: true, lineage: proof.map(LineageObject::describe),
+            lineage: LineageObject::describe(proof),
         })
     }
 }
@@ -70,8 +70,7 @@ pub(super) struct StageReceipt {
     pub(super) manifest_sha256: String,
     pub(super) intent: Intent,
     pub(super) key_hold: RecoveryKeyHold,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) object_namespace: Option<S3ObjectNamespace>,
+    pub(super) object_namespace: S3ObjectNamespace,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -81,13 +80,8 @@ pub(super) struct StagingOrder {
     pub(super) key_hold: RecoveryKeyHold,
     pub(super) destination_journal_sha256: [u8; 32],
     pub(super) vault_identity: Uuid,
-    #[serde(default, skip_serializing_if = "untracked_uploads")]
-    pub(super) tracked_uploads: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) lineage: Option<LineageObject>,
+    pub(super) lineage: LineageObject,
 }
-
-fn untracked_uploads(tracked: &bool) -> bool { !*tracked }
 
 fn staging_key(authority: Uuid, candidate: Uuid) -> Result<rtdb_storage::ObjectKey> {
     Ok(rtdb_storage::ObjectKey::new(format!("recovery-custody/{authority}/{candidate}/staging"))?)
@@ -134,7 +128,8 @@ pub(super) async fn save_staging_order(store: &dyn ObjectStore, uploads: &rtdb_s
 impl StageReceipt {
     pub(super) async fn require_pending(&self, authority: &ActivationAuthority, installed: &rtdb_db::InstalledBackup) -> Result<()> {
         let operation = Operation { predecessor: self.intent.expected, operation_id: self.intent.operation_id };
-        let candidate = Candidate::pending(authority, &self.intent.database, operation, installed.source_lsn(), installed.signed_source_cut()).await?;
+        let source = installed.signed_source_cut().ok_or_else(stage_source)?;
+        let candidate = Candidate::pending(authority, &self.intent.database, operation, source).await?;
         if candidate.intent != self.intent || authority.connection_digest()? != self.key_hold.authority_sha256 {
             return Err(stage_source());
         }
@@ -193,39 +188,27 @@ impl Stage {
             let uploads = inventory.staging_uploads(authority.identity(), candidate.incarnation)?;
             let (backup, proof) = self.select_backup(authority, &candidate, &target, &uploads, store.as_ref()).await?;
             let manifest = backup.manifest_sha256();
-            let source_lsn = backup.source_lsn();
-            let signed_source = backup.signed_source_cut();
+            let signed_source = backup.signed_source_cut().ok_or_else(stage_source)?;
             if backup.source_basis().incarnation() != *self.operation.predecessor.incarnation.as_bytes() {
                 return Err(stage_source());
             }
-            candidate.check_cut(source_lsn, signed_source)?;
-            let mut order = target.order(&candidate, &backup, proof.as_deref())?;
+            candidate.check_cut(signed_source)?;
+            let order = target.order(&candidate, &backup, &proof)?;
             let hold = order.key_hold;
-            if let Some(prior) = read_saved_order(store.as_ref(), hold.authority, candidate.incarnation).await? {
-                order.tracked_uploads = prior.tracked_uploads;
-            }
             save_staging_order(store.as_ref(), &uploads, &order).await?;
-            Candidate::pending(authority, &self.destination.name, self.operation, source_lsn, signed_source).await?;
+            Candidate::pending(authority, &self.destination.name, self.operation, signed_source).await?;
             super::held_objects::require_staging_open(store.as_ref(), hold).await?;
-            let uploads = order.tracked_uploads.then_some(uploads);
-            let (store, can_write): (Arc<dyn ObjectStore>, bool) = if let Some(uploads) = &uploads {
-                match uploads.begin().await? {
-                    Some(writer) => {
-                        Arc::get_mut(&mut writer_io).expect("the staging region is private").track_publications(writer);
-                        (self.destination.objects.open_cell(&root, &remotes, Arc::clone(&writer_io)).await?, true)
-                    }
-                    None => (store, false),
+            let (store, can_write): (Arc<dyn ObjectStore>, bool) = match uploads.begin().await? {
+                Some(writer) => {
+                    Arc::get_mut(&mut writer_io).expect("the staging region is private").track_publications(writer);
+                    (self.destination.objects.open_cell(&root, &remotes, Arc::clone(&writer_io)).await?, true)
                 }
-            } else {
-                (store, true)
+                None => (store, false),
             };
-            if let Some(lineage) = order.lineage {
-                if can_write {
-                    let bytes = proof.as_ref().ok_or_else(stage_source)?.clone();
-                    store.put(&lineage.key(candidate.incarnation, manifest)?, bytes).await?;
-                }
-                lineage.read(candidate.incarnation, manifest, store.as_ref(), None).await?;
+            if can_write {
+                store.put(&order.lineage.key(candidate.incarnation, manifest)?, proof).await?;
             }
+            order.lineage.read(candidate.incarnation, manifest, store.as_ref(), None).await?;
             let (mut database, journal) = self.destination.open(candidate.incarnation, candidate.scope, store, keys.clone(), can_write).await?;
             match journal.head(database.journal_stream()).await {
                 Ok(Lsn(0)) | Err(JournalError::NotFound) if can_write => database.create().await?,
@@ -245,23 +228,17 @@ impl Stage {
             let stopped = database.shutdown_writer().await;
             let installed = installed?;
             stopped?;
-            if signed_source.is_some() {
-                // The release is itself an append. Verify the hold at the final
-                // published head while this connection still has the writer epoch.
-                let held = database.installed_hold().await?.filter(|held| held.id == self.operation.operation_id)
-                    .ok_or_else(stage_source)?;
-                if installed.signed_installation_anchor().is_none_or(|anchor| anchor.position != held.checkpoint.at) {
-                    return Err(stage_source());
-                }
+            let held = database.installed_hold().await?.filter(|held| held.id == self.operation.operation_id)
+                .ok_or_else(stage_source)?;
+            if installed.signed_installation_anchor().is_none_or(|anchor| anchor.position != held.checkpoint.at) {
+                return Err(stage_source());
             }
             if candidate.intent.installed_key_hold(&installed, evidence)? != hold {
                 return Err(stage_source());
             }
             keys.require_recovery_key(hold).await?;
-            if let Some(uploads) = uploads {
-                uploads.close().await?;
-            }
-            Candidate::pending(authority, &self.destination.name, self.operation, source_lsn, signed_source).await?;
+            uploads.close().await?;
+            Candidate::pending(authority, &self.destination.name, self.operation, signed_source).await?;
             Ok::<_, Anomaly>((installed, hold))
         }.await;
         writer_io.close_and_wait().await;
@@ -277,14 +254,14 @@ impl Stage {
             manifest_sha256: digest_hex(&installed.manifest_sha256()),
             intent: candidate.intent,
             key_hold: hold,
-            object_namespace: Some(inventory.namespace().clone()),
+            object_namespace: inventory.namespace().clone(),
         }).map_err(|error| Anomaly::fault("rtdb/backup-stage-receipt", error.to_string()))
     }
 
     async fn select_backup(
         &self, authority: &ActivationAuthority, candidate: &Candidate, target: &StageTarget,
         uploads: &rtdb_s3::StagingUploads, store: &dyn ObjectStore,
-    ) -> Result<(VerifiedBackup, Option<Bytes>)> {
+    ) -> Result<(VerifiedBackup, Bytes)> {
         let keys = Arc::new(FileKms::open(&self.source_key_vault, || SystemClock.now().0)?);
         let source = &self.source;
         let name = &self.destination.name;
@@ -338,7 +315,7 @@ impl Stage {
         io.close_and_wait().await;
         let bytes = selected?;
         let (backup, proof) = verify_staged_source(bytes.clone(), incarnation, application, keys.clone(), candidate, floor).await?;
-        let order = target.order(candidate, &backup, proof.as_deref())?;
+        let order = target.order(candidate, &backup, &proof)?;
         drop((backup, proof));
         let envelope = encode_staged_source(&order, bytes)?;
         Candidate::load(authority, name, self.operation).await?;
@@ -383,23 +360,23 @@ fn encode_staged_source(order: &StagingOrder, backup: Bytes) -> Result<Bytes> {
 async fn open_staged_source(
     bytes: Bytes, incarnation: Uuid, application: ApplicationStream<'_>, keys: Arc<FileKms>,
     candidate: &Candidate, target: &StageTarget, floor: Option<SignedApplicationCut>,
-) -> Result<(VerifiedBackup, Option<Bytes>)> {
+) -> Result<(VerifiedBackup, Bytes)> {
     let size = order_size(bytes.get(..4).ok_or_else(stage_source)?)?;
     let order: StagingOrder = serde_json::from_slice(bytes.get(4..(4 + size)).ok_or_else(stage_source)?)
         .map_err(|_| stage_source())?;
     let (backup, proof) = verify_staged_source(bytes.slice((4 + size)..), incarnation, application, keys, candidate, floor).await?;
-    if order != target.order(candidate, &backup, proof.as_deref())? { return Err(stage_source()); }
+    if order != target.order(candidate, &backup, &proof)? { return Err(stage_source()); }
     Ok((backup, proof))
 }
 
 async fn verify_staged_source(
     bytes: Bytes, incarnation: Uuid, application: ApplicationStream<'_>, keys: Arc<FileKms>,
     candidate: &Candidate, floor: Option<SignedApplicationCut>,
-) -> Result<(VerifiedBackup, Option<Bytes>)> {
+) -> Result<(VerifiedBackup, Bytes)> {
     let chosen = PortableBackup::verify_history_for(&bytes, incarnation, application, keys).await?;
     verify_selected_cut(&chosen, application, candidate, floor)?;
     let backup = chosen.into_backup();
-    let proof = backup.lineage_proof_bytes(&bytes)?.map(Bytes::copy_from_slice);
+    let proof = Bytes::copy_from_slice(backup.lineage_proof_bytes(&bytes)?.ok_or_else(stage_source)?);
     Ok((backup, proof))
 }
 
@@ -408,7 +385,7 @@ fn verify_selected_cut(
     floor: Option<SignedApplicationCut>,
 ) -> Result<()> {
     let cut = SignedApplicationCut::verify(chosen.cut(), application)?;
-    candidate.check_cut(cut.through, Some(cut))?;
+    candidate.check_cut(cut)?;
     if let Some(floor) = floor {
         let root = chosen.archive().prefix_root(floor.through).map_err(|_| stage_source())?;
         if floor.journal != cut.journal || floor.stream != cut.stream || floor.root != root {
@@ -420,11 +397,10 @@ fn verify_selected_cut(
 
 impl Candidate {
     async fn pending(
-        authority: &ActivationAuthority, name: &str, operation: Operation, source_lsn: Lsn,
-        signed_source: Option<SignedApplicationCut>,
+        authority: &ActivationAuthority, name: &str, operation: Operation, source: SignedApplicationCut,
     ) -> Result<Self> {
         let candidate = Self::load(authority, name, operation).await?;
-        candidate.check_cut(source_lsn, signed_source)?;
+        candidate.check_cut(source)?;
         Ok(candidate)
     }
 
@@ -449,9 +425,9 @@ impl Candidate {
         Ok(Candidate { incarnation, cell, scope, intent, grants_closed, loss_policy, sealed_end: sealed_segment_end, sealed_source })
     }
 
-    fn check_cut(&self, source_lsn: Lsn, signed_source: Option<SignedApplicationCut>) -> Result<()> {
-        if (signed_source.is_some() && !self.grants_closed)
-            || (self.loss_policy == LossPolicy::Lossless && (self.sealed_end != Some(source_lsn) || self.sealed_source != signed_source))
+    fn check_cut(&self, source: SignedApplicationCut) -> Result<()> {
+        if !self.grants_closed
+            || (self.loss_policy == LossPolicy::Lossless && (self.sealed_end != Some(source.through) || self.sealed_source != Some(source)))
         {
             return Err(stage_source());
         }
@@ -502,8 +478,14 @@ mod envelope_tests {
                 generation: Generation { database: candidate, number: 1 }, installation_sha256: [2; 32],
             },
             intent, destination_journal_sha256: [3; 32], vault_identity: Uuid::new_v4(),
-            tracked_uploads: true, lineage: Some(LineageObject::describe(b"certified history")),
+            lineage: LineageObject::describe(b"certified history"),
         };
+        let mut retired = serde_json::to_value(&order).unwrap();
+        retired.as_object_mut().unwrap().remove("lineage");
+        assert!(serde_json::from_value::<StagingOrder>(retired).is_err());
+        let mut retired = serde_json::to_value(&order).unwrap();
+        retired["tracked_uploads"] = json!(false);
+        assert!(serde_json::from_value::<StagingOrder>(retired).is_err());
         let store = rtdb_storage::MemoryStore::default();
         assert!(read_staging_order(&store, authority, candidate).await.unwrap().is_none());
         let key = rtdb_s3::StagingUploads::archive_key(authority, candidate).unwrap();

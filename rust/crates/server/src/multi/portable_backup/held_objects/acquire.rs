@@ -20,15 +20,13 @@ pub(in super::super) struct Acquirer(Verifier);
 #[serde(deny_unknown_fields)]
 struct HoldPlan {
     key_hold: RecoveryKeyHold,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    intent: Option<attestation::Intent>,
+    intent: attestation::Intent,
     journal_head: u64,
     /// The custody hold the installer wrote beside the restored checkpoint.
     hold: HoldRef,
     checkpoint: String,
     versions: Vec<PhysicalObjectVersion>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    lineage: Option<HeldLineage>,
+    lineage: HeldLineage,
 }
 
 #[derive(serde::Deserialize)]
@@ -46,11 +44,8 @@ struct ClosedAcquisition {
 
 impl Acquirer {
     pub(in super::super) fn parse(fields: BTreeMap<String, String>) -> Result<Self> {
-        if !fields.contains_key("--cell-id") {
-            return Err(arguments_error());
-        }
         let verifier = Verifier::parse(fields)?;
-        if verifier.stage_receipt.is_none() || verifier.readback.is_some() {
+        if verifier.readback.is_some() {
             return Err(arguments_error());
         }
         Ok(Self(verifier))
@@ -83,18 +78,14 @@ impl Acquirer {
         &self, authority: &ActivationAuthority, staged: &StagedBackup,
         store: Arc<dyn ObjectStore>, inventory: &VersionedInventory,
     ) -> Result<Readback> {
-        let receipt = staged.receipt.as_ref().ok_or_else(invalid_plan)?;
-        if receipt.object_namespace.as_ref() != Some(inventory.namespace()) {
+        let receipt = &staged.receipt;
+        if &receipt.object_namespace != inventory.namespace() {
             return Err(invalid_plan());
         }
         let key_hold = receipt.key_hold;
         let order = staged.staging_order(store.as_ref()).await?;
-        if let Some(order) = &order {
-            if order.tracked_uploads {
-                inventory.staging_uploads(key_hold.authority, key_hold.generation.database)?.require_closed().await?;
-            }
-        }
-        let lineage = order.and_then(|order| order.lineage);
+        inventory.staging_uploads(key_hold.authority, key_hold.generation.database)?.require_closed().await?;
+        let lineage = order.lineage;
         let plan_key = acquisition_key(key_hold.authority, key_hold.generation.database)?;
         let saved = match read_acquisition(store.as_ref(), &plan_key).await? {
             Some(Acquisition::Planned(plan)) => Some(plan),
@@ -111,13 +102,13 @@ impl Acquirer {
         };
         let observed_lineage = staged.held_lineage(self.0.incarnation, lineage, selected.as_ref(), None).await?;
         let (observed, observed_key) = self.0.inspect(staged, selected, None).await?;
-        if observed_key != Some(key_hold) {
+        if observed_key != key_hold {
             return Err(invalid_plan());
         }
         let hold = observed.hold.filter(|hold| hold.id == key_hold.operation).ok_or_else(invalid_plan)?;
         let plan = HoldPlan {
             key_hold,
-            intent: saved.as_ref().is_none_or(|plan| plan.intent.is_some()).then(|| receipt.intent.clone()),
+            intent: receipt.intent.clone(),
             journal_head: observed.journal_head.0,
             hold,
             checkpoint: observed.checkpoint.to_string(),
@@ -150,7 +141,7 @@ impl Acquirer {
         let pinned = inventory.pinned_read_store(&plan.pinned_versions())?;
         let checked_lineage = staged.held_lineage(self.0.incarnation, lineage, pinned.as_ref(), Some(inventory)).await?;
         let (checked, checked_key) = self.0.inspect(staged, pinned, Some(inventory)).await?;
-        if checked_key != Some(plan.key_hold) || checked.journal_head.0 != plan.journal_head
+        if checked_key != plan.key_hold || checked.journal_head.0 != plan.journal_head
             || checked.hold != Some(plan.hold)
             || checked.checkpoint.to_string() != plan.checkpoint || checked.versions != plan.versions
             || checked_lineage != plan.lineage
@@ -158,13 +149,13 @@ impl Acquirer {
             return Err(invalid_plan());
         }
         receipt.require_pending(authority, &checked.installation).await?;
-        Ok(Readback::confirmed(self.0.incarnation, checked, checked_key, checked_lineage))
+        Ok(Readback::confirmed(self.0.incarnation, checked, Some(checked_key), Some(checked_lineage)))
     }
 }
 
 impl HoldPlan {
     fn pinned_versions(&self) -> Vec<PhysicalObjectVersion> {
-        self.versions.iter().chain(self.lineage.iter().map(|proof| &proof.version)).cloned().collect()
+        self.versions.iter().chain(std::iter::once(&self.lineage.version)).cloned().collect()
     }
 
     fn targets(&self, inventory: &VersionedInventory) -> Result<Vec<(ObjectKey, &PhysicalObjectVersion)>> {
@@ -195,11 +186,9 @@ impl HoldPlan {
         if !seen.contains(&ObjectKey::new(token)?) || !seen.contains(&ObjectKey::new(self.checkpoint.as_str())?) {
             return Err(invalid_plan());
         }
-        if let Some(lineage) = &self.lineage {
-            let key = lineage.object.key(generation.database, lineage.manifest)?;
-            inventory.check_legal_hold_target(&key, &lineage.version)?;
-            targets.push((key, &lineage.version));
-        }
+        let key = self.lineage.object.key(generation.database, self.lineage.manifest)?;
+        inventory.check_legal_hold_target(&key, &self.lineage.version)?;
+        targets.push((key, &self.lineage.version));
         Ok(targets)
     }
 }
@@ -218,8 +207,8 @@ pub(in crate::multi::portable_backup) async fn read_published_lineage(
     let candidate = intent.candidate()?;
     let key = acquisition_key(intent.authority_id, candidate)?;
     let Some(Acquisition::Planned(plan)) = read_acquisition(store, &key).await? else { return Err(lineage::unavailable()); };
-    let lineage = plan.lineage.ok_or_else(lineage::unavailable)?;
-    if plan.intent.as_ref() != Some(intent) || plan.key_hold != key_hold || lineage.manifest != manifest {
+    let lineage = plan.lineage;
+    if &plan.intent != intent || plan.key_hold != key_hold || lineage.manifest != manifest {
         return Err(lineage::invalid());
     }
     let readback = Readback {
@@ -246,16 +235,13 @@ pub(super) async fn require_attestation_plan(
     store: &dyn ObjectStore, receipt: &staged::StageReceipt, readback: &Readback,
 ) -> Result<()> {
     let hold = receipt.key_hold;
-    if staged::read_staging_order(store, hold.authority, hold.generation.database).await?.is_none() {
-        return Ok(());
-    }
     let key = acquisition_key(hold.authority, hold.generation.database)?;
     match read_acquisition(store, &key).await? {
         Some(Acquisition::Planned(plan)) if plan.key_hold == hold
-            && plan.intent.as_ref().is_none_or(|intent| *intent == receipt.intent)
+            && plan.intent == receipt.intent
             && plan.checkpoint == readback.checkpoint
             && plan.versions == readback.held_versions
-            && plan.lineage == readback.lineage
+            && Some(&plan.lineage) == readback.lineage.as_ref()
             && Some(plan.hold) == readback.hold
             && plan.journal_head == readback.journal_head => Ok(()),
         _ => Err(invalid_plan()),
@@ -299,8 +285,8 @@ mod tests {
             checkpoint: rtdb_db::CheckpointRef { at: legacy_journal::Lsn(3), through: legacy_journal::Lsn(2), record_sha256: [5; 32] },
         };
         let mut plan = HoldPlan {
-            key_hold, intent: Some(intent.clone()), journal_head: 10, hold: sample_hold,
-            checkpoint: "checkpoint".into(), versions: vec![], lineage: Some(held.clone()),
+            key_hold, intent: intent.clone(), journal_head: 10, hold: sample_hold,
+            checkpoint: "checkpoint".into(), versions: vec![], lineage: held.clone(),
         };
         let readback = Readback {
             incarnation: candidate, archive_sha256: digest_hex(&manifest), journal_head: plan.journal_head,
@@ -313,7 +299,7 @@ mod tests {
         store.put(&key, Bytes::from(serde_json::to_vec(&plan).unwrap())).await.unwrap();
         assert_eq!(read_published_lineage(&store, &intent, manifest, key_hold, digest).await.unwrap(), held);
         assert!(read_published_lineage(&store, &intent, [4; 32], key_hold, digest).await.is_err());
-        plan.lineage.as_mut().unwrap().version.version = "replacement".into();
+        plan.lineage.version.version = "replacement".into();
         let replacement = MemoryStore::default();
         replacement.put(&key, Bytes::from(serde_json::to_vec(&plan).unwrap())).await.unwrap();
         assert!(read_published_lineage(&replacement, &intent, manifest, key_hold, digest).await.is_err());

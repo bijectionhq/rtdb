@@ -575,7 +575,7 @@ RTDB does no placement. Configuration is the **journal binding**:
 - `root`: the root stream ID (section 3);
 - `tls_dir`: client credentials.
 
-Server Multi reads it as `journal: FILE`. The cell reads it from its descriptor.
+Multi development reads the file through `--multi-journal FILE`. Installed Multi receives the same rooted journal and its client identities from the commissioned `RTDB_JOURNAL_BINDING` secret. The cell reads its binding from its descriptor.
 
 **Where streams go.**
 - `Writer::genesis` takes its ensemble from the **journal roster** in the journal chain, by rendezvous on the stream, one keeper per zone. The URL is only for discovery.

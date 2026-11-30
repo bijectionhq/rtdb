@@ -91,6 +91,8 @@ async fn init_records_the_root_and_is_idempotent() {
     let recorded_only = JournalSite::read(&other).unwrap();
     let genesis = journal.genesis().await.unwrap();
     recorded_only.record_root(&other, genesis.stream_id(), &genesis).unwrap();
+    let unfinished = JournalFile::read(&other).unwrap();
+    assert!(root_stream::connect_reader_binding(&unfinished).await.is_err());
     assert_eq!(journal.head(genesis.stream_id()).await, Err(rtdb_stream_journal::JournalError::NotFound));
     assert_eq!(root_stream::initialize(&other).await.unwrap(), genesis.stream_id());
     assert_eq!(journal.head(genesis.stream_id()).await, Ok(rtdb_stream_journal::Lsn(0)));

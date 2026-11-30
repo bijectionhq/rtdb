@@ -73,7 +73,7 @@ impl Config {
                 != config.destination_attestors.len()
             || !config.authority_journal.is_absolute()
             || config.destination_journal_readers.iter().any(|(cell, reader)| {
-                !config.destination_attestors.contains_key(cell) || !reader.journal_binding.is_absolute()
+                !config.destination_attestors.contains_key(cell) || !reader.valid_location()
             })
             || config.source.as_ref().is_some_and(|source| {
                 source.incarnation.is_nil() || source.cell.is_some_and(|cell| cell.is_nil())
@@ -398,26 +398,6 @@ mod tests {
         assert!(BoundSocket::bind(&path).is_err());
         assert_eq!(fs::read(&path).unwrap(), b"keep");
     }
-}
-
-#[cfg(test)]
-pub(super) async fn call_test_peer(
-    authority: &ActivationAuthority,
-    attestors: &Attestors,
-    journals: &JournalReaders,
-    request: &Request,
-) -> Result<Value> {
-    let (mut client, server) = UnixStream::pair().unwrap();
-    let mut config = test_config(authority, BTreeSet::from([effective_uid()]), attestors.clone());
-    config.destination_journal_readers = journals.clone();
-    let (_, result) = tokio::join!(
-        handle_peer(server, authority, &config),
-        async {
-            write_frame(&mut client, request).await?;
-            read_frame::<Result<Value>>(&mut client).await?
-        },
-    );
-    result
 }
 
 #[cfg(test)]

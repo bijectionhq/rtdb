@@ -22,7 +22,7 @@ enum Selection {
 
 enum StagingSettlement {
     Acquired(HoldPlan),
-    Retired { objects_purged: bool },
+    Retired,
 }
 
 impl Abandon {
@@ -57,7 +57,7 @@ impl Abandon {
         let remotes = BTreeMap::new();
         let inventory = self.objects.versioned_inventory(&root, &remotes).await?;
         inventory.require_versioned().await?;
-        if receipt.as_ref().is_some_and(|receipt| receipt.object_namespace.as_ref() != Some(inventory.namespace())) {
+        if receipt.as_ref().is_some_and(|receipt| &receipt.object_namespace != inventory.namespace()) {
             return Err(invalid_plan());
         }
         let destination = DestinationJournal::connect_bound(&self.journal).await?;
@@ -80,19 +80,19 @@ impl Abandon {
                     let closed = self.close_staging(store.as_ref(), &key, &inventory, &destination, &keys, order).await?;
                     match closed {
                         StagingSettlement::Acquired(plan) => plan,
-                        StagingSettlement::Retired { objects_purged } => return Ok(json!({
+                        StagingSettlement::Retired => return Ok(json!({
                             "incarnation": candidate, "operation_id": operation, "retired_versions": 0,
-                            "journal_retired": true, "generation_destroyed": true, "objects_purged": objects_purged,
+                            "journal_retired": true, "generation_destroyed": true, "objects_purged": true,
                         })),
                     }
                 }
             };
             let hold = plan.key_hold;
-            let (intent, namespace) = match receipt {
-                Some(receipt) if receipt.key_hold == hold && plan.intent.as_ref().is_none_or(|intent| *intent == receipt.intent) =>
-                    (receipt.intent, None),
+            let intent = match receipt {
+                Some(receipt) if receipt.key_hold == hold && plan.intent == receipt.intent =>
+                    receipt.intent,
                 Some(_) => return Err(invalid_plan()),
-                None => (plan.intent.clone().ok_or_else(invalid_plan)?, Some(inventory.namespace().clone())),
+                None => plan.intent.clone(),
             };
             if hold.generation.database != candidate || hold.authority != authority || intent.authority_id != authority
                 || intent.candidate()? != candidate || intent.operation_id != hold.operation || intent.cell.is_none()
@@ -108,7 +108,7 @@ impl Abandon {
             keys.require_recovery_key_custody(hold).await?;
             let targets = plan.targets(&inventory)?;
             let retired_versions = targets.len();
-            authorize_abandoned_acquisition(&self.authority_socket, intent, hold, namespace).await?;
+            authorize_abandoned_acquisition(&self.authority_socket, intent, hold, inventory.namespace().clone()).await?;
             destination.delete_candidate(candidate).await?;
             for (key, version) in targets {
                 if inventory.exact_retirement_absent(&key, version).await? {
@@ -147,7 +147,6 @@ impl Abandon {
         keys.require_recovery_vault(order.vault_identity).await?;
         let uploads = inventory.staging_uploads(hold.authority, hold.generation.database)?;
         staged::save_staging_order(store, &uploads, &order).await?;
-        let uploads = order.tracked_uploads.then_some(uploads);
         let closed = ClosedAcquisition { abandoned_before_acquisition: hold };
         let bytes = serde_json::to_vec(&closed).map_err(|_| invalid_plan())?;
         let written = store.put(key, Bytes::from(bytes)).await;
@@ -159,14 +158,10 @@ impl Abandon {
                 return Err(invalid_plan());
             }
         }
-        if let Some(uploads) = &uploads {
-            uploads.close().await?;
-        }
+        uploads.close().await?;
         destination.delete_candidate(hold.generation.database).await?;
         keys.abandon_recovery_key(order.vault_identity, hold).await?;
-        if let Some(uploads) = &uploads {
-            uploads.purge_abandoned().await?;
-        }
-        Ok(StagingSettlement::Retired { objects_purged: uploads.is_some() })
+        uploads.purge_abandoned().await?;
+        Ok(StagingSettlement::Retired)
     }
 }

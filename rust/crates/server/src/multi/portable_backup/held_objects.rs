@@ -67,31 +67,30 @@ struct VerifiedReadback {
     #[cfg(unix)]
     installation: rtdb_db::InstalledBackup,
     #[cfg(unix)]
-    intent: Option<Intent>,
+    intent: Intent,
 }
 
 struct StagedBackup {
     archive_sha256: [u8; 32],
-    receipt: Option<staged::StageReceipt>,
+    receipt: staged::StageReceipt,
 }
 
 impl StagedBackup {
-    async fn staging_order(&self, store: &dyn ObjectStore) -> Result<Option<staged::StagingOrder>> {
-        let Some(receipt) = &self.receipt else { return Ok(None); };
-        let hold = receipt.key_hold;
-        let order = staged::read_staging_order(store, hold.authority, hold.generation.database).await?;
-        if order.as_ref().is_some_and(|order| order.key_hold != hold || order.intent != receipt.intent) {
+    async fn staging_order(&self, store: &dyn ObjectStore) -> Result<staged::StagingOrder> {
+        let hold = self.receipt.key_hold;
+        let order = staged::read_staging_order(store, hold.authority, hold.generation.database).await?
+            .ok_or_else(invalid_readback)?;
+        if order.key_hold != hold || order.intent != self.receipt.intent {
             return Err(invalid_readback());
         }
         Ok(order)
     }
 
     async fn held_lineage(
-        &self, incarnation: Uuid, lineage: Option<LineageObject>, store: &dyn ObjectStore, holds: Option<&dyn ObjectVersionHold>,
-    ) -> Result<Option<HeldLineage>> {
-        let Some(lineage) = lineage else { return Ok(None); };
+        &self, incarnation: Uuid, lineage: LineageObject, store: &dyn ObjectStore, holds: Option<&dyn ObjectVersionHold>,
+    ) -> Result<HeldLineage> {
         let (proof, _) = lineage.read(incarnation, self.archive_sha256, store, holds).await?;
-        Ok(Some(proof))
+        Ok(proof)
     }
 }
 
@@ -131,7 +130,7 @@ pub(super) async fn read_provider_record<T: serde::de::DeserializeOwned>(
 pub(super) struct Verifier {
     archive: Option<PathBuf>,
     readback: Option<PathBuf>,
-    stage_receipt: Option<PathBuf>,
+    stage_receipt: PathBuf,
     incarnation: Uuid,
     authority: Uuid,
     scope: ActivationScope,
@@ -145,10 +144,10 @@ impl Verifier {
         let authority = backup_uuid(&backup_field(&mut fields, "--authority-id")?)?;
         let destination = HostedDatabase::parse(&mut fields)?;
         let readback = fields.remove("--readback").map(PathBuf::from);
-        let stage_receipt = fields.remove("--stage-receipt").map(PathBuf::from);
-        let cell = fields.remove("--cell-id").as_deref().map(backup_uuid).transpose()?;
-        let scope = ActivationScope::for_cell(authority, &destination.name, cell)?;
-        if !fields.is_empty() || (archive.is_none() && stage_receipt.is_none()) {
+        let stage_receipt = backup_field(&mut fields, "--stage-receipt")?.into();
+        let cell = backup_uuid(&backup_field(&mut fields, "--cell-id")?)?;
+        let scope = ActivationScope::for_cell(authority, &destination.name, Some(cell))?;
+        if !fields.is_empty() {
             return Err(arguments_error());
         }
         Ok(Self { archive, readback, stage_receipt, incarnation, authority, scope, destination })
@@ -160,12 +159,11 @@ impl Verifier {
     }
 
     fn staged_backup(&self) -> Result<StagedBackup> {
-        let receipt = self.stage_receipt.as_deref()
-            .map(|path| read_receipt::<staged::StageReceipt>(path, 4096)).transpose()?;
+        let receipt: staged::StageReceipt = read_receipt(&self.stage_receipt, 4096)?;
         let archive_sha256 = match &self.archive {
             Some(path) => Sha256::digest(read_archive(path)?).into(),
             None => {
-                let encoded = &receipt.as_ref().ok_or_else(invalid_readback)?.manifest_sha256;
+                let encoded = &receipt.manifest_sha256;
                 if encoded.len() != 64 || !encoded.is_ascii() { return Err(invalid_readback()); }
                 let mut digest = [0; 32];
                 for (at, byte) in digest.iter_mut().enumerate() {
@@ -174,12 +172,10 @@ impl Verifier {
                 digest
             }
         };
-        if let Some(receipt) = &receipt {
-            if receipt.intent.authority_id != self.authority || receipt.intent.scope()? != self.scope
-                || receipt.intent.candidate()? != self.incarnation || receipt.manifest_sha256 != digest_hex(&archive_sha256)
-            {
-                return Err(invalid_readback());
-            }
+        if receipt.intent.authority_id != self.authority || receipt.intent.scope()? != self.scope
+            || receipt.intent.candidate()? != self.incarnation || receipt.manifest_sha256 != digest_hex(&archive_sha256)
+        {
+            return Err(invalid_readback());
         }
         Ok(StagedBackup { archive_sha256, receipt })
     }
@@ -190,7 +186,7 @@ impl Verifier {
         if requested.as_ref().is_some_and(|readback| {
             readback.incarnation != self.incarnation || readback.archive_sha256 != digest_hex(&staged.archive_sha256)
                 || !readback.object_holds_verified || readback.held_versions.is_empty()
-                || readback.key_hold != staged.receipt.as_ref().map(|receipt| receipt.key_hold)
+                || readback.key_hold != Some(staged.receipt.key_hold)
         }) {
             return Err(invalid_readback());
         }
@@ -198,19 +194,21 @@ impl Verifier {
         let remotes = BTreeMap::new();
         let inventory = self.destination.objects.versioned_inventory(&root, &remotes).await?;
         inventory.require_versioned().await?;
+        if &staged.receipt.object_namespace != inventory.namespace() {
+            return Err(invalid_readback());
+        }
         let io = IoRegion::new();
         let result = async {
             let provider = self.destination.objects.open(&root, &remotes, Arc::clone(&io)).await?;
-            let lineage = staged.staging_order(provider.as_ref()).await?.and_then(|order| order.lineage);
+            let lineage = staged.staging_order(provider.as_ref()).await?.lineage;
             let store = match (&requested, source) {
                 (Some(readback), ReadSource::SavedVersions) => inventory.pinned_read_store(&readback.pinned_versions())?,
                 _ => provider,
             };
             #[cfg(unix)]
-            if matches!(source, ReadSource::ServingNames)
-                && let (Some(receipt), Some(readback)) = (&staged.receipt, &requested)
-            {
-                acquire::require_attestation_plan(store.as_ref(), receipt, readback).await?;
+            if matches!(source, ReadSource::ServingNames) {
+                let readback = requested.as_ref().ok_or_else(invalid_readback)?;
+                acquire::require_attestation_plan(store.as_ref(), &staged.receipt, readback).await?;
             }
             let held_lineage = staged.held_lineage(self.incarnation, lineage, store.as_ref(), Some(&inventory)).await?;
             let (checked, key_hold) = self.inspect(&staged, store, Some(&inventory)).await?;
@@ -220,7 +218,7 @@ impl Verifier {
         let (checked, key_hold, held_lineage) = result?;
         #[cfg(unix)]
         let installation = checked.installation;
-        let current = Readback::confirmed(self.incarnation, checked, key_hold, held_lineage);
+        let current = Readback::confirmed(self.incarnation, checked, Some(key_hold), Some(held_lineage));
         if requested.is_some_and(|previous| previous != current) {
             return Err(invalid_readback());
         }
@@ -229,29 +227,27 @@ impl Verifier {
             #[cfg(unix)]
             installation,
             #[cfg(unix)]
-            intent: staged.receipt.map(|receipt| receipt.intent),
+            intent: staged.receipt.intent,
         })
     }
 
     async fn inspect(
         &self, staged: &StagedBackup, store: Arc<dyn ObjectStore>, holds: Option<&dyn ObjectVersionHold>,
-    ) -> Result<(BackupObjectReadback, Option<RecoveryKeyHold>)> {
+    ) -> Result<(BackupObjectReadback, RecoveryKeyHold)> {
         let keys = Arc::new(FileKms::open(&self.destination.key_vault, || SystemClock.now().0)?);
         let (mut database, _) = self.destination.open(self.incarnation, self.scope, store, keys.clone(), false).await?;
         let checked = match holds {
             Some(holds) => database.check_installed_backup_object_holds(staged.archive_sha256, holds).await?,
             None => database.observe_installed_backup_object_versions(staged.archive_sha256).await?,
         };
-        let key_hold = if let Some(receipt) = &staged.receipt {
-            let key = KeyEvidence { generation: checked.generation.number, authority_sha256: receipt.key_hold.authority_sha256 };
-            let hold = receipt.intent.installed_key_hold(&checked.installation, key)?;
-            if hold != receipt.key_hold || hold.generation != checked.generation {
-                return Err(invalid_readback());
-            }
-            keys.require_recovery_key(hold).await?;
-            Some(hold)
-        } else { None };
-        Ok((checked, key_hold))
+        let receipt = &staged.receipt;
+        let key = KeyEvidence { generation: checked.generation.number, authority_sha256: receipt.key_hold.authority_sha256 };
+        let hold = receipt.intent.installed_key_hold(&checked.installation, key)?;
+        if hold != receipt.key_hold || hold.generation != checked.generation {
+            return Err(invalid_readback());
+        }
+        keys.require_recovery_key(hold).await?;
+        Ok((checked, hold))
     }
 }
 
@@ -271,7 +267,7 @@ impl Attester {
     pub(super) fn parse(mut fields: BTreeMap<String, String>) -> Result<Self> {
         let signing_key = backup_field(&mut fields, "--attestation-signing-key")?.into();
         let verifier = Verifier::parse(fields)?;
-        if verifier.readback.is_none() || verifier.stage_receipt.is_none() {
+        if verifier.readback.is_none() {
             return Err(arguments_error());
         }
         Ok(Self { verifier, signing_key })
@@ -287,12 +283,12 @@ impl Attester {
         use crate::multi::activation::operator::attestation::{Attestation, signing_key};
 
         let checked = self.verifier.verify(ReadSource::ServingNames).await?;
-        let (intent, key_hold) = checked.intent.zip(checked.report.key_hold).ok_or_else(invalid_readback)?;
+        let key_hold = checked.report.key_hold.ok_or_else(invalid_readback)?;
         let hold = checked.report.hold.filter(|hold| hold.id == key_hold.operation)
             .ok_or_else(crate::multi::activation::operator::missing_hold)?;
         let key = signing_key(&self.signing_key)?;
         let proof = Attestation::sign_hosted_installation(
-            authority, intent, &checked.installation, key_hold, hold, checked.report.digest()?, &key,
+            authority, checked.intent, &checked.installation, key_hold, hold, checked.report.digest()?, &key,
         ).await?;
         serde_json::to_value(proof)
             .map_err(|error| Anomaly::fault("rtdb/backup-attestation", error.to_string()))

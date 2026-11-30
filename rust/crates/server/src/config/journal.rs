@@ -13,10 +13,14 @@ use serde::Deserialize;
 
 use super::invalid;
 
-const MAX_BINDING_BYTES: u64 = 64 * 1024;
-const SCHEME: &str = "logkeeper+tls://";
+#[cfg(feature = "s3")]
+mod installed;
+#[cfg(feature = "s3")]
+pub(crate) use installed::InstalledJournal;
 
-/// The journal binding file named by `journal: FILE`: where Multi's
+const MAX_BINDING_BYTES: u64 = 64 * 1024;
+
+/// The journal binding supplied to Multi describes where its
 /// Logkeeper journal is, what it trusts and which stream is its root. RTDB
 /// does no placement, so the URL only discovers keepers; streams go where
 /// Logkeeper's roster puts them.
@@ -68,9 +72,7 @@ impl JournalSite {
         let bytes = read_limited(path)?;
         let raw: Raw = serde_json::from_slice(&bytes).map_err(|error| invalid(format!("Invalid journal binding {}: {error}", path.display())))?;
         let base = path.parent().unwrap_or_else(|| Path::new("."));
-        if !raw.url.strip_prefix(SCHEME).is_some_and(|entries| entries.split(',').all(|entry| !entry.is_empty())) {
-            return Err(invalid("A journal binding url is logkeeper+tls://HOST:PORT,..."));
-        }
+        validate_url(&raw.url)?;
         let anchor_path = base.join(&raw.anchor);
         let anchor = JournalTrustAnchor::read(&anchor_path)
             .map_err(|error| invalid(format!("Invalid journal anchor {}: {error}", anchor_path.display())))?;
@@ -80,15 +82,7 @@ impl JournalSite {
         }
         let root = match (raw.root, raw.root_genesis) {
             (None, None) => None,
-            (Some(root), Some(genesis)) => {
-                let (Some(root), Some(genesis)) = (stream_from_text(&root), genesis_from_text(&genesis)) else {
-                    return Err(invalid("A journal binding root is 32 hex digits and its root_genesis is hex"));
-                };
-                if genesis.stream_id() != root {
-                    return Err(invalid("A journal binding root is not the ID of its root_genesis"));
-                }
-                Some((root, genesis))
-            }
+            (Some(root), Some(genesis)) => Some(parse_root(&root, &genesis)?),
             _ => return Err(invalid("A journal binding records root and root_genesis together")),
         };
         Ok(Self { url: raw.url, anchor, tls_dir, root })
@@ -159,6 +153,21 @@ impl JournalFile {
     }
 }
 
+fn validate_url(url: &str) -> Result<()> {
+    rtdb_stream_journal::validate_named_url(url)
+        .map_err(|_| invalid("A journal binding requires named keepers in logkeeper+tls://UUID@HOST:PORT,..."))
+}
+
+fn parse_root(root: &str, genesis: &str) -> Result<(StreamId, Genesis)> {
+    let (Some(root), Some(genesis)) = (stream_from_text(root), genesis_from_text(genesis)) else {
+        return Err(invalid("A journal binding root is 32 hex digits and its root_genesis is hex"));
+    };
+    if genesis.stream_id() != root {
+        return Err(invalid("A journal binding root is not the ID of its root_genesis"));
+    }
+    Ok((root, genesis))
+}
+
 fn read_limited(path: &Path) -> Result<Vec<u8>> {
     let unreadable = |error: std::io::Error| Anomaly::incorrect("rtdb/journal-binding", format!("Read journal binding {}: {error}", path.display()));
     let mut bytes = Vec::new();
@@ -175,12 +184,18 @@ mod tests {
 
     use super::*;
 
+    const URL: &str = concat!(
+        "logkeeper+tls://00000000-0000-0000-0000-000000000001@127.0.0.1:7001,",
+        "00000000-0000-0000-0000-000000000002@127.0.0.1:7002,",
+        "00000000-0000-0000-0000-000000000003@127.0.0.1:7003",
+    );
+
     /// A binding in a fresh directory whose anchor is `anchor` (None omits the key).
     fn write(directory: &Path, anchor: Option<&str>, extra: &str) -> PathBuf {
         std::fs::create_dir_all(directory.join("tls")).unwrap();
         let anchor = anchor.map(|name| format!(r#""anchor": "{name}","#)).unwrap_or_default();
         let path = directory.join("journal.json");
-        std::fs::write(&path, format!(r#"{{ "url": "logkeeper+tls://127.0.0.1:7001,127.0.0.1:7002", {anchor} {extra} "tls_dir": "tls" }}"#)).unwrap();
+        std::fs::write(&path, format!(r#"{{ "url": "{URL}", {anchor} {extra} "tls_dir": "tls" }}"#)).unwrap();
         path
     }
 
@@ -207,13 +222,13 @@ mod tests {
         assert!(JournalSite::read(&path).err().unwrap().to_string().contains("consensus"));
         std::fs::write(&path, r#"{ "url": "logkeeper-consensus:///journal.json", "anchor": "anchor", "tls_dir": "tls" }"#).unwrap();
         assert!(JournalSite::read(&path).err().unwrap().to_string().contains("logkeeper+tls"));
-        std::fs::write(&path, r#"{ "url": "logkeeper+tls://127.0.0.1:7001", "anchor": "anchor", "tls_dir": "absent" }"#).unwrap();
+        std::fs::write(&path, format!(r#"{{ "url": "{URL}", "anchor": "anchor", "tls_dir": "absent" }}"#)).unwrap();
         assert!(JournalSite::read(&path).is_err());
     }
 
     #[tokio::test]
     async fn the_root_is_required_by_multi_and_checked_against_its_genesis() {
-        use stream_logkeeper::stream::testing::{Cluster, Options};
+        use rtdb_stream_journal::testing::{Cluster, Options};
 
         let directory = tempfile::tempdir().unwrap();
         let cluster = Cluster::in_memory(Options::new(["urn:logkeeper:client:test"])).await.unwrap();

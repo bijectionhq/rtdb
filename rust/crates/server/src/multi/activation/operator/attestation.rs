@@ -13,14 +13,13 @@ use std::{
 use ring::signature::Ed25519KeyPair;
 use ring::signature::{ED25519, UnparsedPublicKey};
 use rtdb_crypt::{Generation, RecoveryKeyHold};
-use rtdb_db::{ActivationScope, AuthenticatedCut, HoldRef, InstallationAnchor};
+use rtdb_db::{ActivationScope, HoldRef};
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::super::{Binding, VerifiedSuccessor, recovery::SourceCut, successor_incarnation};
 
-const VERSION: u8 = 1;
 const HELD_KEY_VERSION: u8 = 2;
 const HOSTED_CUSTODY_VERSION: u8 = 3;
 
@@ -52,11 +51,11 @@ impl Intent {
     }
 
     fn evidence(
-        &self, cut: SourceCut, manifest_sha256: [u8; 32], key: Option<KeyEvidence>, hold: Option<HoldRef>,
-        source_head: Option<AuthenticatedCut>, installation_anchor: Option<InstallationAnchor>,
+        &self, cut: SourceCut, manifest_sha256: [u8; 32], key: KeyEvidence, hold: Option<HoldRef>,
+        signed_source: SignedApplicationCut, signed_installation_anchor: Option<SignedInstallationAnchor>,
     ) -> Result<Evidence> {
         Ok(Evidence {
-            version: if key.is_some() { HELD_KEY_VERSION } else { VERSION },
+            version: HELD_KEY_VERSION,
             intent: self.clone(),
             candidate: self.candidate()?,
             source_position: cut.position,
@@ -66,10 +65,8 @@ impl Intent {
             key,
             hold,
             objects_sha256: None,
-            source_head,
-            installation_anchor,
-            signed_source: None,
-            signed_installation_anchor: None,
+            signed_source,
+            signed_installation_anchor,
         })
     }
 
@@ -83,18 +80,17 @@ impl Intent {
             position: archive.source_basis().position(),
             system_time: archive.source_system_time().0,
         };
-        let mut evidence = self.evidence(cut, archive.manifest_sha256(), Some(key), None, archive.authenticated_cut(), None)?;
-        evidence.signed_source = archive.signed_source_cut();
-        evidence.key_hold()?.ok_or_else(invalid)
+        let source = archive.signed_source_cut().ok_or_else(invalid)?;
+        self.evidence(cut, archive.manifest_sha256(), key, None, source, None)?.key_hold()
     }
 
     #[cfg(feature = "backup-object-holds")]
     pub(in crate::multi) fn installed_key_hold(&self, installed: &rtdb_db::InstalledBackup, key: KeyEvidence) -> Result<RecoveryKeyHold> {
-        self.installed_evidence(installed.manifest_sha256(), installed, Some(key), None)?.key_hold()?.ok_or_else(invalid)
+        self.installed_evidence(installed.manifest_sha256(), installed, key, None)?.key_hold()
     }
 
     fn installed_evidence(
-        &self, manifest_sha256: [u8; 32], installed: &rtdb_db::InstalledBackup, key: Option<KeyEvidence>,
+        &self, manifest_sha256: [u8; 32], installed: &rtdb_db::InstalledBackup, key: KeyEvidence,
         hold: Option<HoldRef>,
     ) -> Result<Evidence> {
         let candidate = self.candidate()?;
@@ -112,10 +108,9 @@ impl Intent {
             position: installed.source_basis().position(),
             system_time: installed.source_system_time().0,
         };
-        let mut evidence = self.evidence(cut, manifest_sha256, key, hold, installed.authenticated_cut(), installed.installation_anchor())?;
-        evidence.signed_source = installed.signed_source_cut();
-        evidence.signed_installation_anchor = installed.signed_installation_anchor();
-        Ok(evidence)
+        let source = installed.signed_source_cut().ok_or_else(invalid)?;
+        let anchor = installed.signed_installation_anchor().ok_or_else(invalid)?;
+        self.evidence(cut, manifest_sha256, key, hold, source, Some(anchor))
     }
 }
 
@@ -131,8 +126,7 @@ struct Evidence {
     source_system_time: i64,
     source_lsn: u64,
     manifest_sha256: [u8; 32],
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    key: Option<KeyEvidence>,
+    key: KeyEvidence,
     /// The custody `Hold` the attester read beside the restored checkpoint and
     /// proved included in the destination's history. It follows the key: a
     /// destination's custody is its key, then its journal hold, then its objects.
@@ -140,12 +134,7 @@ struct Evidence {
     hold: Option<HoldRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     objects_sha256: Option<[u8; 32]>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    source_head: Option<AuthenticatedCut>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    installation_anchor: Option<InstallationAnchor>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    signed_source: Option<SignedApplicationCut>,
+    signed_source: SignedApplicationCut,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     signed_installation_anchor: Option<SignedInstallationAnchor>,
 }
@@ -158,6 +147,15 @@ pub(in crate::multi) struct KeyEvidence {
 }
 
 impl Evidence {
+    fn authentication(&self) -> Result<super::super::recovery::SignedAuthentication> {
+        let anchor = self.signed_installation_anchor.ok_or_else(invalid)?;
+        let hold = self.hold.ok_or_else(invalid)?;
+        if hold.checkpoint.at != anchor.position {
+            return Err(invalid());
+        }
+        Ok(super::super::recovery::SignedAuthentication { source: self.signed_source, anchor })
+    }
+
     fn message(&self) -> Result<Vec<u8>> {
         super::super::super::validate_deployment_name(&self.intent.database)?;
         let mut bytes = b"rtdb.activation.installation-attestation\0".to_vec();
@@ -174,48 +172,27 @@ impl Evidence {
         bytes.extend_from_slice(&self.source_system_time.to_be_bytes());
         bytes.extend_from_slice(&self.source_lsn.to_be_bytes());
         bytes.extend_from_slice(&self.manifest_sha256);
-        match (self.version, self.key, self.objects_sha256) {
-            (VERSION, None, None) => (),
-            (HELD_KEY_VERSION, Some(key), None) if key.authority_sha256 != [0; 32] => {
-                bytes.extend_from_slice(&key.generation.to_be_bytes());
-                bytes.extend_from_slice(&key.authority_sha256);
-            }
-            (HOSTED_CUSTODY_VERSION, Some(key), Some(objects)) if key.authority_sha256 != [0; 32] && objects != [0; 32] => {
-                bytes.extend_from_slice(&key.generation.to_be_bytes());
-                bytes.extend_from_slice(&key.authority_sha256);
-                bytes.extend_from_slice(&objects);
-            }
+        if self.key.authority_sha256 == [0; 32] || self.key.generation == 0 {
+            return Err(invalid());
+        }
+        bytes.extend_from_slice(&self.key.generation.to_be_bytes());
+        bytes.extend_from_slice(&self.key.authority_sha256);
+        match (self.version, self.objects_sha256) {
+            (HELD_KEY_VERSION, None) => (),
+            (HOSTED_CUSTODY_VERSION, Some(objects)) if objects != [0; 32] => bytes.extend_from_slice(&objects),
             _ => return Err(invalid()),
         }
-        if let Some(source) = self.source_head {
-            if !source.matches(*self.intent.expected.incarnation.as_bytes(), legacy_journal::Lsn(self.source_lsn)) {
-                return Err(invalid());
-            }
-            bytes.extend_from_slice(b"source-head\0");
-            bytes.extend_from_slice(&source.catalog_root.0);
-            bytes.extend_from_slice(&source.head.statement());
+        let source = self.signed_source;
+        if !source.valid() || source.through.0 != self.source_lsn {
+            return Err(invalid());
         }
-        if let Some(anchor) = self.installation_anchor {
-            if !anchor.valid() { return Err(invalid()); }
-            bytes.extend_from_slice(b"installation-anchor\0");
-            bytes.extend_from_slice(anchor.catalog.as_bytes());
-            bytes.extend_from_slice(&anchor.catalog_root.0);
-            bytes.extend_from_slice(&anchor.position.0.to_be_bytes());
-        }
-        if let Some(source) = self.signed_source {
-            if !source.valid() || source.through.0 != self.source_lsn
-                || self.source_head.is_some() || self.installation_anchor.is_some()
-            {
-                return Err(invalid());
-            }
-            bytes.extend_from_slice(b"signed-source\0");
-            bytes.extend_from_slice(source.journal.as_bytes());
-            bytes.extend_from_slice(&source.stream.0.to_be_bytes());
-            bytes.extend_from_slice(&source.through.0.to_be_bytes());
-            bytes.extend_from_slice(&source.root);
-        }
+        bytes.extend_from_slice(b"signed-source\0");
+        bytes.extend_from_slice(source.journal.as_bytes());
+        bytes.extend_from_slice(&source.stream.0.to_be_bytes());
+        bytes.extend_from_slice(&source.through.0.to_be_bytes());
+        bytes.extend_from_slice(&source.root);
         if let Some(anchor) = self.signed_installation_anchor {
-            if !anchor.valid() || self.signed_source.is_none()
+            if !anchor.valid() || (anchor.journal == source.journal && anchor.stream == source.stream)
                 || self.hold.is_none_or(|hold| hold.checkpoint.at != anchor.position)
             {
                 return Err(invalid());
@@ -226,8 +203,8 @@ impl Evidence {
             bytes.extend_from_slice(&anchor.position.0.to_be_bytes());
         }
         if let Some(hold) = self.hold {
-            if self.key.is_none() || hold.id != self.intent.operation_id || hold.checkpoint.at.0 == 0
-                || hold.at.0 != hold.checkpoint.at.0 + 1 || hold.checkpoint.through >= hold.checkpoint.at
+            if hold.id != self.intent.operation_id || hold.checkpoint.at.0 == 0
+                || hold.checkpoint.at.0.checked_add(1) != Some(hold.at.0) || hold.checkpoint.through >= hold.checkpoint.at
                 || hold.checkpoint.record_sha256 == [0; 32]
             {
                 return Err(invalid());
@@ -242,22 +219,22 @@ impl Evidence {
         Ok(bytes)
     }
 
-    fn key_hold(&self) -> Result<Option<RecoveryKeyHold>> {
-        let Some(key) = self.key else { return Ok(None); };
+    fn key_hold(&self) -> Result<RecoveryKeyHold> {
+        let key = self.key;
         // The key is held before the installation exists, so its digest names only
         // what an archive determines: not the anchor, the journal hold or the objects.
         let key_message = Self {
-            version: HELD_KEY_VERSION, objects_sha256: None, installation_anchor: None,
+            version: HELD_KEY_VERSION, objects_sha256: None,
             signed_installation_anchor: None, hold: None, ..self.clone()
         }.message()?;
         let digest = ring::digest::digest(&ring::digest::SHA256, &key_message);
-        Ok(Some(RecoveryKeyHold {
+        Ok(RecoveryKeyHold {
             authority: self.intent.authority_id,
             authority_sha256: key.authority_sha256,
             operation: self.intent.operation_id,
             generation: Generation { database: self.candidate, number: key.generation },
             installation_sha256: digest.as_ref().try_into().expect("SHA-256 width"),
-        }))
+        })
     }
 }
 
@@ -270,25 +247,15 @@ pub(in crate::multi) struct Attestation {
 
 impl Attestation {
     #[cfg(unix)]
-    pub(super) fn sign(
-        intent: Intent,
-        manifest_sha256: [u8; 32],
-        installed: &rtdb_db::InstalledBackup,
-        key: &Ed25519KeyPair,
-    ) -> Result<Self> {
-        Self::sign_installation(intent, manifest_sha256, installed, None, None, key)
-    }
-
-    #[cfg(unix)]
     pub(in crate::multi) fn sign_installation(
         intent: Intent,
         manifest_sha256: [u8; 32],
         installed: &rtdb_db::InstalledBackup,
-        key_custody: Option<KeyEvidence>,
-        hold: Option<HoldRef>,
+        key_custody: KeyEvidence,
+        hold: HoldRef,
         signing_key: &Ed25519KeyPair,
     ) -> Result<Self> {
-        Self::signed(intent.installed_evidence(manifest_sha256, installed, key_custody, hold)?, signing_key)
+        Self::signed(intent.installed_evidence(manifest_sha256, installed, key_custody, Some(hold))?, signing_key)
     }
 
     #[cfg(all(unix, feature = "backup-object-holds"))]
@@ -308,8 +275,8 @@ impl Attestation {
             generation: hold.generation.number,
             authority_sha256: authority.connection_digest()?,
         };
-        let mut evidence = intent.installed_evidence(installed.manifest_sha256(), installed, Some(key), Some(journal_hold))?;
-        if evidence.key_hold()? != Some(hold) || intent.authority_id != authority.identity() {
+        let mut evidence = intent.installed_evidence(installed.manifest_sha256(), installed, key, Some(journal_hold))?;
+        if evidence.key_hold()? != hold || intent.authority_id != authority.identity() {
             return Err(invalid());
         }
         let operation = Operation { predecessor: intent.expected, operation_id: intent.operation_id };
@@ -317,14 +284,12 @@ impl Attestation {
             Status::Pending { intent: selected, candidate, installation, sealed_segment_end, sealed_source, .. }
                 if selected.destination_cell == intent.cell && candidate == evidence.candidate
                     && (selected.loss_policy != LossPolicy::Lossless
-                        || sealed_segment_end == Some(Lsn(evidence.source_lsn)) && sealed_source == evidence.signed_source)
+                        || sealed_segment_end == Some(Lsn(evidence.source_lsn)) && sealed_source == Some(evidence.signed_source))
                     && installation.is_none_or(|prior| {
                         prior.manifest_digest == evidence.manifest_sha256 && prior.key_hold == Some(hold)
                             && prior.hold == Some(journal_hold)
-                            && prior.authentication.map(|authentication| authentication.source) == evidence.source_head
-                            && prior.authentication.map(|authentication| authentication.anchor) == evidence.installation_anchor
                             && prior.signed_source() == evidence.signed_source
-                            && prior.signed_authentication.map(|authentication| authentication.anchor) == evidence.signed_installation_anchor
+                            && Some(prior.signed_authentication.anchor) == evidence.signed_installation_anchor
                             && prior.source_cut == SourceCut {
                                 lsn: evidence.source_lsn,
                                 position: evidence.source_position,
@@ -340,6 +305,7 @@ impl Attestation {
 
     #[cfg(unix)]
     fn signed(evidence: Evidence, key: &Ed25519KeyPair) -> Result<Self> {
+        evidence.authentication()?;
         let signature = key.sign(&evidence.message()?).as_ref().to_vec();
         Ok(Self { evidence, signature })
     }
@@ -368,7 +334,9 @@ impl Attestation {
         if self.evidence.candidate != self.evidence.intent.candidate()? {
             return Err(invalid());
         }
-        let hold = self.evidence.key_hold()?.ok_or_else(invalid)?;
+        self.evidence.authentication()?;
+        self.evidence.message()?;
+        let hold = self.evidence.key_hold()?;
         Ok((&self.evidence.intent, hold))
     }
 
@@ -398,6 +366,7 @@ impl Attestation {
         UnparsedPublicKey::new(&ED25519, key)
             .verify(&evidence.message()?, &self.signature)
             .map_err(|_| invalid())?;
+        let authentication = evidence.authentication()?;
         let key_hold = evidence.key_hold()?;
         Ok(VerifiedSuccessor {
             predecessor: intent.expected.incarnation,
@@ -405,13 +374,10 @@ impl Attestation {
             manifest_digest: evidence.manifest_sha256,
             activation_scope: Some(intent.scope()?),
             destination_cell: Some(cell),
-            key_hold,
+            key_hold: Some(key_hold),
             hold: evidence.hold,
             objects_sha256: evidence.objects_sha256,
-            source_head: evidence.source_head,
-            installation_anchor: evidence.installation_anchor,
-            signed_authentication: evidence.signed_source.zip(evidence.signed_installation_anchor)
-                .map(|(source, anchor)| super::super::recovery::SignedAuthentication { source, anchor }),
+            signed_authentication: authentication,
             source_cut: SourceCut {
                 lsn: evidence.source_lsn,
                 position: evidence.source_position,
@@ -485,14 +451,29 @@ mod tests {
         key.public_key().as_ref().try_into().unwrap()
     }
 
+    fn held(operation_id: Uuid, checkpoint_at: legacy_journal::Lsn) -> HoldRef {
+        HoldRef {
+            id: operation_id,
+            at: legacy_journal::Lsn(checkpoint_at.0 + 1),
+            checkpoint: rtdb_db::CheckpointRef {
+                at: checkpoint_at,
+                through: legacy_journal::Lsn(0),
+                record_sha256: [6; 32],
+            },
+        }
+    }
+
     #[tokio::test]
     async fn recovery_key_custody_releases_only_after_exact_authority_settlement() {
-        use crate::multi::activation::{
-            ActivationAuthority,
-            recovery::{Intent as RecoveryIntent, LossPolicy, Operation, Status},
+        use bytes::Bytes;
+        use crate::multi::{
+            activation::{ActivationAuthority, recovery::{Intent as RecoveryIntent, LossPolicy, Operation, Status}},
+            root_stream::{BindingKey, RootStream},
         };
         use rtdb_crypt::{FileKms, Kms};
+        use rtdb_stream_journal::{Epoch, Journal as _, Lsn, StreamJournal, text::{genesis_to_text, stream_to_text}};
         use std::{sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Duration};
+        use rtdb_stream_journal::testing::{self, Cluster, Options};
 
         let directory = tempfile::tempdir().unwrap();
         let authority_path = directory.path().join("authority");
@@ -514,25 +495,39 @@ mod tests {
         let kms = FileKms::open(&path, || 0).unwrap();
         let signer = key(7);
         let trusted = Attestors::from([(cell, public_key(&signer))]);
-        let (source_cut, anchor) = crate::multi::activation::testing::authenticated(predecessor.incarnation, 17);
-        let make = |operation_id| {
+        const PRINCIPAL: &str = "urn:logkeeper:client:recovery-key-custody";
+        let mut destination = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
+        let journal = Arc::new(StreamJournal::for_cluster(&destination, PRINCIPAL).unwrap());
+        let genesis = testing::genesis(&destination, 42);
+        let root = RootStream::connect(journal.clone(), genesis.stream_id(), genesis.clone()).await.unwrap();
+        let binding_file = directory.path().join("destination.json");
+        std::fs::write(&binding_file, serde_json::json!({
+            "url": destination.url(),
+            "anchor": destination.anchor_file(),
+            "tls_dir": destination.credentials_dir(PRINCIPAL),
+            "root": stream_to_text(genesis.stream_id()),
+            "root_genesis": genesis_to_text(&genesis),
+        }).to_string()).unwrap();
+        let make = async |operation_id| {
             let intent = Intent {
                 authority_id: identity, database: "xtdb".to_owned(), expected: predecessor,
                 operation_id, cell: Some(cell),
             };
+            let candidate = intent.candidate().unwrap();
+            let stream = root.bind(BindingKey::Incarnation { incarnation: candidate }).await.unwrap();
+            let authentication = crate::multi::activation::testing::signed_authentication(predecessor.incarnation, candidate, 17);
+            let anchor = SignedInstallationAnchor { journal: journal.anchor().journal().0, stream, position: Lsn(1) };
             Attestation::signed(Evidence {
                 version: HELD_KEY_VERSION,
-                candidate: intent.candidate().unwrap(),
+                candidate,
                 intent,
                 source_position: 11, source_system_time: 13, source_lsn: 17,
                 manifest_sha256: [5; 32],
-                key: Some(KeyEvidence { generation: 1, authority_sha256: fingerprint }),
-                hold: None,
+                key: KeyEvidence { generation: 1, authority_sha256: fingerprint },
+                hold: Some(held(operation_id, anchor.position)),
                 objects_sha256: None,
-                source_head: Some(source_cut),
-                installation_anchor: Some(anchor),
-                signed_source: None,
-                signed_installation_anchor: None,
+                signed_source: authentication.source,
+                signed_installation_anchor: Some(anchor),
             }, &signer).unwrap()
         };
         let recovery = |operation_id| RecoveryIntent {
@@ -542,7 +537,7 @@ mod tests {
         };
         let first = recovery(Uuid::new_v4());
         authority.begin_recovery("xtdb", first, None).await.unwrap();
-        let old_proof = make(first.operation.operation_id);
+        let old_proof = make(first.operation.operation_id).await;
         let (_, old_hold) = old_proof.held_key().unwrap();
         kms.create(old_hold.generation).await.unwrap();
         kms.retain_recovery_key(old_hold).await.unwrap();
@@ -552,7 +547,7 @@ mod tests {
         let selected = recovery(Uuid::new_v4());
         authority.begin_recovery("xtdb", selected, Some(first.operation.operation_id)).await.unwrap();
         assert_eq!(super::super::release_recovery_key(&authority, "xtdb", &old_proof, &kms, None).await.unwrap(), old_hold);
-        let proof = make(selected.operation.operation_id);
+        let proof = make(selected.operation.operation_id).await;
         let (intent, hold) = proof.held_key().unwrap();
         kms.create(hold.generation).await.unwrap();
         kms.retain_recovery_key(hold).await.unwrap();
@@ -561,6 +556,13 @@ mod tests {
         authority.freeze_recovery("xtdb", selected.operation).await.unwrap();
         assert!(super::super::release_recovery_key(&authority, "xtdb", &proof, &kms, None).await.is_err());
         assert!(kms.retire(hold.generation, 1).await.is_err());
+        let stream = proof.evidence.signed_installation_anchor.unwrap().stream;
+        journal.seal(stream, Epoch(1)).await.unwrap();
+        journal.append(stream, Epoch(1), Lsn(1), vec![
+            Bytes::from_static(b"original checkpoint"),
+            Bytes::from_static(b"hold"),
+            Bytes::from_static(b"replacement checkpoint"),
+        ]).await.unwrap();
         authority.publish_recovery("xtdb", selected.operation).await.unwrap();
         drop(authority);
         drop(kms);
@@ -570,12 +572,19 @@ mod tests {
         let published = authority.recovery_status("xtdb", selected.operation).await.unwrap();
         assert!(matches!(published, Status::Published { installation, .. } if installation.key_hold == Some(hold)));
         let mut substituted = proof.clone();
-        substituted.evidence.key.as_mut().unwrap().authority_sha256 = [22; 32];
+        substituted.evidence.key.authority_sha256 = [22; 32];
         assert!(super::super::release_recovery_key(&authority, "xtdb", &substituted, &kms, None).await.is_err());
         kms.require_recovery_key(hold).await.unwrap();
-        assert_eq!(super::super::release_recovery_key(&authority, "xtdb", &proof, &kms, None).await.unwrap(), hold);
-        assert_eq!(super::super::release_recovery_key(&authority, "xtdb", &proof, &kms, None).await.unwrap(), hold);
+        let journal_reader = Some(binding_file.as_path());
+        assert_eq!(
+            super::super::release_recovery_key(&authority, "xtdb", &proof, &kms, journal_reader).await.unwrap_err().code,
+            "rtdb/activation-custody-replacement",
+        );
+        journal.trim(stream, Epoch(1), Lsn(1)).await.unwrap();
+        assert_eq!(super::super::release_recovery_key(&authority, "xtdb", &proof, &kms, journal_reader).await.unwrap(), hold);
+        assert_eq!(super::super::release_recovery_key(&authority, "xtdb", &proof, &kms, journal_reader).await.unwrap(), hold);
         kms.retire(hold.generation, 1).await.unwrap();
+        destination.shutdown().await.unwrap();
     }
 
     #[test]
@@ -584,22 +593,22 @@ mod tests {
         let cell = intent.cell.unwrap();
         let key = key(7);
         let manifest_sha256 = [1; 32];
+        let candidate = intent.candidate().unwrap();
+        let authentication = crate::multi::activation::testing::signed_authentication(intent.expected.incarnation, candidate, 605);
         let proof = Attestation::signed(
             Evidence {
-                version: VERSION,
-                candidate: intent.candidate().unwrap(),
+                version: HELD_KEY_VERSION,
+                candidate,
                 intent: intent.clone(),
                 source_position: 71,
                 source_system_time: 364100,
                 source_lsn: 605,
                 manifest_sha256,
-                key: None,
-                hold: None,
+                key: KeyEvidence { generation: 1, authority_sha256: [5; 32] },
+                hold: Some(held(intent.operation_id, authentication.anchor.position)),
                 objects_sha256: None,
-                source_head: None,
-                installation_anchor: None,
-                signed_source: None,
-                signed_installation_anchor: None,
+                signed_source: authentication.source,
+                signed_installation_anchor: Some(authentication.anchor),
             },
             &key,
         )
@@ -617,6 +626,9 @@ mod tests {
         let mut legacy_funded = serde_json::to_value(&proof).unwrap();
         legacy_funded["evidence"]["funded_inventory_sha256"] = serde_json::json!(vec![17_u8; 32]);
         assert!(serde_json::from_value::<Attestation>(legacy_funded).is_err());
+        let mut retired_source = serde_json::to_value(&proof).unwrap();
+        retired_source["evidence"]["source_head"] = serde_json::Value::Null;
+        assert!(serde_json::from_value::<Attestation>(retired_source).is_err());
         assert!(proof.verify(&intent, [2; 32], &trusted).is_err());
         assert!(
             proof

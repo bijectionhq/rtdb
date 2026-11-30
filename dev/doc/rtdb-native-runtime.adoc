@@ -41,6 +41,17 @@ The Java foreign-memory adapter implements ADBC and the existing Clojure connect
 Applications depending on concrete JVM `Xtdb.Connection` or `RelationReader` classes need the migration described in link:../../rust/crates/ffi/README.adoc[the embedded binding reference].
 Native buffer owners survive statement closure until the foreign consumer releases them.
 
+== Installed Multi journal
+
+`rtdb node --multi` reads `RTDB_JOURNAL_BINDING`, a commissioned JSON secret of at most 64 KiB.
+The binding contains `url` (a named `logkeeper+tls://UUID@HOST:PORT,...` URL), `anchor` (standard base64 of the Logkeeper trust anchor), `root` (32 hexadecimal digits), `root_genesis` (the root genesis in hex), and `clients`.
+Each client contains the PEM strings `certificate`, `private_key` and `ca`.
+`RTDB_JOURNAL_CLIENT_COUNT` must match the number of clients, from one through eight.
+Each leaf certificate must name a distinct Logkeeper client URI.
+Writers keep the same client order across secret rotations and claim one identity per process using numbered locks under their shared `RTDB_KEY_DIRECTORY`.
+A native follower uses its dedicated read-only identity under a separate lock keyed by its client URI and opens existing root bindings.
+Development uses `rtdb dev --multi --multi-journal FILE`.
+
 [[funded-decision-clock-receiver]]
 == Certified receiver clock
 
