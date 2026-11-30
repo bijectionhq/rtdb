@@ -427,6 +427,7 @@ pub(crate) struct RangedInput {
 struct InputWindow {
     start: u64,
     bytes: Bytes,
+    retained_bytes: usize,
     lent: Option<Bytes>,
 }
 
@@ -455,9 +456,14 @@ impl RangedInput {
         if self.window.as_ref().is_none_or(|window| window.start != start) {
             self.window = None;
             let count = (self.size - start).min(INPUT_WINDOW_BYTES) as usize;
+            let retained_bytes = if count as u64 == self.size.min(INPUT_WINDOW_BYTES) {
+                self.reusable.bytes()
+            } else {
+                self.store.scan_range_allocation(&self.key, count)?.retained_bytes.max(count)
+            };
             let reservation = ReadReservation::funded(count, Arc::clone(&self.reusable), self.scratch.clone());
             let bytes = futures::executor::block_on(read_input_bytes(self.store.as_ref(), &self.key, start, true, reservation, &self.cancellation))?;
-            self.window = Some(InputWindow { start, bytes: Bytes::from_owner(InputBytes(bytes)), lent: None });
+            self.window = Some(InputWindow { start, bytes: Bytes::from_owner(InputBytes(bytes)), retained_bytes, lent: None });
         }
         Ok(self.window.as_mut().expect("the window was fetched above"))
     }
@@ -468,11 +474,10 @@ impl RangedInput {
         if self.cancellation.is_cancelled() { return Err(crate::closed()); }
         let offset = (range.start - start) as usize..(range.end - start) as usize;
         let retention = Arc::clone(&self.retention);
-        let window_charge = self.reusable.bytes();
         let window = self.window_at(start)?;
         if window.bytes[offset.clone()].as_ptr().align_offset(std::mem::align_of::<u128>()) != 0 { return Ok(None); }
         if window.lent.is_none() {
-            let Some(charge) = retention.try_reserve(window_charge) else { return Ok(None); };
+            let Some(charge) = retention.try_reserve(window.retained_bytes) else { return Ok(None); };
             window.lent = Some(Bytes::from_owner(LentWindow { bytes: window.bytes.clone(), _charge: charge }));
         }
         Ok(window.lent.as_ref().map(|bytes| bytes.slice(offset)))
@@ -1273,11 +1278,13 @@ mod tests {
         let first = page("first")?;
         let second = page("second")?;
         let crossing = page(&"x".repeat(INPUT_WINDOW_BYTES as usize))?;
+        let last = page("last")?;
         let options = arrow_ipc::writer::IpcWriteOptions::try_new(64, false, arrow_ipc::MetadataVersion::V5).map_err(crate::invalid)?;
         let mut writer = arrow_ipc::writer::FileWriter::try_new_with_options(Vec::new(), first.schema_ref(), options).map_err(crate::invalid)?;
-        for page in [&first, &second, &crossing] { writer.write(page).map_err(crate::invalid)?; }
+        for page in [&first, &second, &crossing, &last] { writer.write(page).map_err(crate::invalid)?; }
         let bytes = Bytes::from(writer.into_inner().map_err(crate::invalid)?);
         let size = bytes.len() as u64;
+        let tail_bytes = (size - INPUT_WINDOW_BYTES) as usize;
         let key = ObjectKey::new("data.arrow")?;
         let remote = Arc::new(rtdb_storage::MemoryStore::default());
         remote.put(&key, bytes).await?;
@@ -1290,30 +1297,37 @@ mod tests {
         let cancellation = CancellationToken::new();
         let spill = directory.path().join("input.arrow");
 
-        for retention_refused in [false, true] {
-            let refusal = retention_refused.then(|| retained.reserve(1)).transpose()?;
-            let expected_retained = if retention_refused { 1 } else { window_bytes };
+        for full_window_declined in [false, true] {
+            let occupied = full_window_declined.then(|| retained.reserve(1)).transpose()?;
+            let earlier_pages_retained = if full_window_declined { 0 } else { window_bytes };
+            let last_page_retained = if full_window_declined { tail_bytes } else { 0 };
+            let occupied_bytes = usize::from(full_window_declined);
             let data = PrimaryData::cached(&store, &key, spill.clone(), size, &memory, &retained, &cancellation).await?;
             assert!(matches!(data, PrimaryData::Ranged(_)));
-            let (first_read, second_read, crossing_read) = {
+            let (first_read, second_read, crossing_read, last_read) = {
                 let memory = Arc::clone(&memory);
                 let cancellation = cancellation.clone();
                 tokio::task::spawn_blocking(move || data.read(&memory, &cancellation, |mut input| {
                     let first = read_page(&mut input.reader, 0, &memory)?;
                     let second = read_page(&mut input.reader, 1, &memory)?;
                     let crossing = read_page(&mut input.reader, 2, &memory)?;
-                    Ok((first, second, crossing))
+                    let last = read_page(&mut input.reader, 3, &memory)?;
+                    Ok((first, second, crossing, last))
                 })).await.map_err(crate::invalid)??
             };
+            let expected_retained = earlier_pages_retained + last_page_retained + occupied_bytes;
             assert_eq!(retained.used_bytes(), expected_retained);
             assert_eq!(first_read.batch(), &first);
             assert_eq!(second_read.batch(), &second);
             assert_eq!(crossing_read.batch(), &crossing);
+            assert_eq!(last_read.batch(), &last);
             drop(first_read);
             assert_eq!(retained.used_bytes(), expected_retained);
             drop(second_read);
-            assert_eq!(retained.used_bytes(), usize::from(retention_refused));
-            drop((crossing_read, refusal));
+            assert_eq!(retained.used_bytes(), last_page_retained + occupied_bytes);
+            drop(last_read);
+            assert_eq!(retained.used_bytes(), occupied_bytes);
+            drop((crossing_read, occupied));
             assert_eq!(memory.used_bytes(), 0);
         }
         assert!(!spill.exists());
