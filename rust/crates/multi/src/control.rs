@@ -78,7 +78,7 @@ pub enum Request {
     Snapshot { name: String },
     /// Flush the deployment this node holds and wait for the block's adoption, keeping the holding.
     Flush { name: String },
-    MaintainApplication { name: String },
+    MaintainApplication { name: String, parked: Option<ParkedApplication> },
     FenceClassicMigration { name: String, stage: Box<rtdb_directory::CheckpointStage> },
     StageSqlErasure { name: String, request: crate::journal::hosted::erasure::SqlErasureRequest },
     EnrollInstalledFork { parent: String, child: String },
@@ -180,6 +180,33 @@ impl WriterHandoffCommand {
 pub struct MoveTicket {
     pub deployment: String,
     pub request: uuid::Uuid,
+}
+
+/// The exact parked directory residence observed by the maintenance scheduler.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParkedApplication {
+    pub deployment: String,
+    pub incarnation: u64,
+    pub version: u64,
+    pub application: uuid::Uuid,
+}
+
+impl ParkedApplication {
+    pub(crate) fn eligible(record: &rtdb_directory::DeploymentRecord, now: i64) -> bool {
+        record.holder.is_none() && record.active_move(now).is_none() && record.ensemble.is_empty()
+            && record.writer_pool().is_some()
+    }
+
+    pub(crate) fn observe(record: &rtdb_directory::DeploymentRecord, now: i64, application: uuid::Uuid) -> Option<Self> {
+        Self::eligible(record, now).then(|| Self {
+            deployment: record.id.clone(), incarnation: record.incarnation, version: record.version, application,
+        })
+    }
+
+    pub(crate) fn matches(&self, record: &rtdb_directory::DeploymentRecord, now: i64) -> bool {
+        Self::eligible(record, now) && self.deployment == record.id
+            && self.incarnation == record.incarnation && self.version == record.version
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

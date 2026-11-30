@@ -1,3 +1,5 @@
+mod maintenance;
+
 use std::{collections::BTreeMap, net::{IpAddr, Ipv4Addr}, sync::Arc};
 
 use rtdb_columnar::MemoryBudget;
@@ -119,8 +121,9 @@ impl CellApplication {
 
     pub(crate) async fn open(&self, placement: &DeploymentRecord, memory: Arc<MemoryBudget>) -> Result<ApplicationResidence> {
         let name = &placement.name;
-        let published = self.authority.binding(name).await?;
-        let incarnation = published.incarnation;
+        let published = self.authority.status(name).await?;
+        if published.grants_closed { return Err(not_held()); }
+        let incarnation = published.binding.incarnation;
         let key = BindingKey::Incarnation { incarnation };
         let stream = self.root.lookup(&key).await?.ok_or_else(not_held)?;
         let head = self.journal.head(stream).await.map_err(|error| {

@@ -29,7 +29,7 @@ use crate::{Database, DatabaseCatalog};
 
 mod ranked;
 mod read_fence;
-pub use ranked::MaintenanceSchedule;
+pub use ranked::{JOURNAL_CHECKPOINT_RECORDS, MaintenanceSchedule};
 
 pub(crate) struct MultiSqlDelivery {
     pub(crate) catalog: Arc<DatabaseCatalog>,

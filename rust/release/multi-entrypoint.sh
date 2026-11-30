@@ -65,16 +65,18 @@ case "${1:-}" in
     reaper)
         shift
         bind_hosted_task "$@"
-        if [ -n "${RTDB_RECOVERY_TOKEN:-}" ]; then
+        if [ -n "${RTDB_RECOVERY_TOKEN:-}${RTDB_CELL_SECRET:-}" ]; then
             cd "$(mktemp -d /tmp/rtdb-recovery.XXXXXXXX)"
+        fi
+        if [ -n "${RTDB_CELL_SECRET:-}" ]; then
+            printf '%s' "$RTDB_CELL_SECRET" > cell.secret
+            set -- --cell-secret cell.secret "$@"
+        fi
+        if [ -n "${RTDB_RECOVERY_TOKEN:-}" ]; then
             printf '%s' "${RTDB_TLS_KEYSTORE:?Missing recovery TLS keystore}" | base64 --decode > recovery.p12
             printf '%s' "$RTDB_RECOVERY_TOKEN" > recovery.token
             printf '%s' "${RTDB_CONFIGURATION:?Missing recovery configuration}" > config.yaml
             set -- --recovery-config config.yaml --recovery-token-file recovery.token "$@"
-            if [ -n "${RTDB_CELL_SECRET:-}" ]; then
-                printf '%s' "$RTDB_CELL_SECRET" > cell.secret
-                set -- --cell-secret cell.secret "$@"
-            fi
             if [ -n "${RTDB_REPLAY_BROKER_CA:-}" ]; then
                 write_replay_client
                 printf '%s' "${RTDB_REPLAY_TRANSFER_TOKEN:?Missing replay transfer token}" > replay-transfer.token

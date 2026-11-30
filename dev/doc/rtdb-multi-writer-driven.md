@@ -780,6 +780,11 @@ An assigned holder checkpoints through its normal ordered pipeline. A parked dep
 through the same pipeline and released before it is parked again. The result carries the checkpoint manifest identity when one
 was published.
 
+Run the application reaper with `rtdb-multi reaper --config FILE --directory DIR --storage-root STORAGE --cell-secret FILE`.
+It reads the same application binding and key-vault namespace. It requests maintenance only when the parked application's
+retained journal reaches the engine checkpoint threshold. The node compares the exact directory placement and signed
+application incarnation before taking the journal writer role for maintenance.
+
 **Feature parity.** The cell serves features that are built on `rtdb_node::Database` and do not yet exist in `MultiServing`. Appendix A (piece M1) is the complete inventory. It corrects the first list (forks, owned search/text, world clock, merged changes, read fences, recovered partitions) in four ways:
 - The six are parts of one larger feature, the **owned surface**: 173 `rtdb.owned.*` Flight actions, served on the cell through `rtdb_flight_sql::OwnedWorldHost`. It covers owned relations, worlds, world clocks, Proposal settlement, held reads and **assertion families**.
 - **Deployment forks** and **world forks** are different features.

@@ -18,7 +18,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, StorageEpoch, TransactionKey,
 use tokio_util::sync::CancellationToken;
 
 use crate::application::{ApplicationResidence, CellApplication, DirectoryAssignment};
-use crate::control::{ACTIVATION_RATE_LIMITED, CLAIM_CONTENDED, Handler, MoveTicket, NODE_UNDER_PRESSURE, NOT_CLAIMABLE, Request, Response};
+use crate::control::{ACTIVATION_RATE_LIMITED, CLAIM_CONTENDED, Handler, MoveTicket, NODE_UNDER_PRESSURE, ParkedApplication, NOT_CLAIMABLE, Request, Response};
 use crate::deployment::{CellStorage, Role, database_config, ensemble_servers, journal_endpoint, select_logkeepers};
 use crate::lease::MemberLease;
 use crate::hosted_recovery::{ReplicaTrimPlan, ReplicaTrimWitness, advance_body_fence, capture_replay_start};
@@ -960,15 +960,19 @@ impl NodeAgent {
         Ok(Response::SqlErasureStaged { checkpoint })
     }
 
-    async fn maintain_application(&self, name: &str) -> Result<Response> {
+    async fn maintain_application(&self, name: &str, parked: Option<ParkedApplication>) -> Result<Response> {
         let application = self.application.as_ref().ok_or_else(crate::application::not_held)?;
         let turn = self.turn(name);
         let _turn = turn.lock().await;
         let record = self.record(name).await?;
+        if parked.as_ref().is_some_and(|expected| !expected.matches(&record, now_ms())) {
+            return Err(crate::application::not_held());
+        }
+        let minimum_retained = if parked.is_some() { rtdb_node::JOURNAL_CHECKPOINT_RECORDS } else { 2 };
         let attached = self.holdings.lock().get(name).and_then(|holding| holding.application.clone());
         if let Some(attached) = attached {
             self.application_assignment(&attached).await?;
-            let manifest = attached.driver.checkpoint_journal().await?.map(|id| id.to_string());
+            let manifest = attached.driver.checkpoint_journal(minimum_retained).await?.map(|id| id.to_string());
             return Ok(Response::ApplicationMaintained { manifest });
         }
         if record.holder.is_some() { return Err(crate::application::not_held()); }
@@ -984,9 +988,14 @@ impl NodeAgent {
                 return Err(error);
             }
         };
+        if parked.as_ref().is_some_and(|expected| expected.application != residence.incarnation()) {
+            residence.close().await?;
+            self.release_failed_holding(&held.id, held.epoch, false).await;
+            return Err(crate::application::not_held());
+        }
         let checkpoint = async {
             self.await_application_writer(&residence).await?;
-            residence.driver.checkpoint_journal().await
+            residence.driver.checkpoint_journal(minimum_retained).await
         }.await;
         residence.close().await?;
 
@@ -2195,7 +2204,7 @@ impl Handler for NodeAgent {
             Request::SubscribeOrderedFresh { name, placement, enrollment, epoch } =>
                 self.subscribe_ordered_fresh(&name, placement, enrollment, epoch).await,
             Request::Snapshot { name } => self.snapshot(&name).await,
-            Request::MaintainApplication { name } => self.maintain_application(&name).await,
+            Request::MaintainApplication { name, parked } => self.maintain_application(&name, parked).await,
             Request::Flush { name } => match self.require_directory_route(&name) {
                 Ok(()) => self.flush(&name).await,
                 Err(error) => Err(error),

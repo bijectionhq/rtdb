@@ -279,6 +279,21 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
     Ok(RunningNode { server, agent, fragmenter, lease, control_address, pgwire_address, cancellation, lease_cancellation, storage_regions, release_cancellation, tasks, _stop_clock_on_drop })
 }
 
+/// Polls parked native application deployments and commissions checkpoint maintenance through their node agents.
+pub async fn run_application_reaper(
+    directory: Arc<dyn Directory>, configuration: NodeConfiguration, storage: crate::deployment::CellStorage,
+    control: crate::control::ControlKey, cancellation: CancellationToken,
+) -> Result<()> {
+    let binding = configuration.journal.as_ref().ok_or_else(|| {
+        Anomaly::incorrect("rtdb.multi/application-journal", "The application reaper requires a bound journal")
+    })?;
+    if control.0.is_none() {
+        return Err(Anomaly::incorrect("rtdb.multi/no-cell-secret", "The application reaper requires the cell control credential"));
+    }
+    let application = crate::application::CellApplication::connect(binding, &configuration, storage).await?;
+    application.reap(directory, control, cancellation).await
+}
+
 impl RunningNode {
     /// Withdraws from placement, parks its holdings within a drain budget, leaves the cell and stops.
     pub async fn shutdown(mut self) -> Result<()> {
