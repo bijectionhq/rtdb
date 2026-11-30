@@ -1361,6 +1361,11 @@ fn direct_primitive(ty: PgType, format: Format, field: &arrow_schema::Field, arr
                 out.cell(value.to_string().as_bytes())?;
             }
         }
+        DataType::Float32 if ty == PgType::Float4 => {
+            let value = array.as_primitive::<Float32Type>().value(row);
+            if binary { out.cell(&value.to_be_bytes())?; }
+            else { out.cell(rtdb_types::java_f32_text(value).as_bytes())?; }
+        }
         DataType::Float32 | DataType::Float64 => {
             let value = if data_type == &DataType::Float32 {
                 f64::from(array.as_primitive::<Float32Type>().value(row))

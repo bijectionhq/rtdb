@@ -299,7 +299,7 @@ class DenseUnionVector private constructor(
             val leg = legVectors[i]
             if (leg.name == name) {
                 if (leg.arrowType != arrowType) throw Unsupported("cannot promote DUV leg")
-                leg.nullable = leg.nullable || nullable
+                if (nullable && !leg.nullable) leg.nullable = true
 
                 return LegVector(i.toByte(), leg)
             }
@@ -475,6 +475,9 @@ class DenseUnionVector private constructor(
 
     override fun rowCopier(dest: VectorWriter) =
         when {
+            dest is DenseUnionVector && field == dest.field -> super.rowCopier(dest)
+            dest is LegVector && dest.inner is DenseUnionVector && field == dest.inner.field -> super.rowCopier(dest)
+
             legVectors.size == 1 -> LegVector(0, legVectors.first()).rowCopier(dest)
 
             legVectors.size == 2 && legVectors.filter { it.arrowType == NULL_TYPE }.size == 1 -> {
@@ -533,22 +536,17 @@ class DenseUnionVector private constructor(
 
     @InternalApi
     override fun write(out: PageOutput, startIdx: Int, len: Int) {
-        out.writeNode(len, -1)
-
-        typeBuffer.writePage(out, startIdx.toLong(), len.toLong())
-
-        // the whole vector is every leg's whole self, so it needs none of the scan below - worth the branch
-        // because this is the common case and the scan is per-row where the rest of a page is per-buffer
         if (startIdx == 0 && len == valueCount) {
+            out.writeNode(len, -1)
+            typeBuffer.writePage(out, 0, len.toLong())
             offsetBuffer.writePage(out)
             legVectors.forEach { it.write(out) }
             return
         }
 
-        // every write to a leg appends to it (`LegVector.writeValueThen`), so a leg's offsets ascend by one
-        // each time it appears, and its rows within a row range are themselves a row range of that leg
         val legStarts = IntArray(legVectors.size) { -1 }
         val legLens = IntArray(legVectors.size)
+        val gappedLegs = BooleanArray(legVectors.size)
 
         for (idx in startIdx until startIdx + len) {
             val typeId = getTypeId(idx).toInt()
@@ -557,30 +555,42 @@ class DenseUnionVector private constructor(
             val offset = getOffset(idx)
             if (legStarts[typeId] < 0) legStarts[typeId] = offset
 
-            check(offset == legStarts[typeId] + legLens[typeId]) {
-                "non-contiguous DUV leg offsets: leg ${legVectors[typeId].name}, row $idx"
-            }
+            if (offset != legStarts[typeId] + legLens[typeId]) gappedLegs[typeId] = true
 
             legLens[typeId]++
         }
 
         val offsetBytes = len.toLong() * Int.SIZE_BYTES
+        val selections = if (gappedLegs.any { it }) {
+            Array(legVectors.size) { typeId -> if (gappedLegs[typeId]) IntArray(legLens[typeId]) else null }
+        } else null
+        out.writeNode(len, -1)
+        typeBuffer.writePage(out, startIdx.toLong(), len.toLong())
 
-        // a range starting at row zero starts every leg at its own row zero, and an absent row already
-        // holds the zero this would write (`writeUndefined`), so the offsets are already what we'd rebase to
-        if (startIdx == 0)
+        if (startIdx == 0 && selections == null && legStarts.all { it <= 0 })
             offsetBuffer.writePage(out, 0, offsetBytes)
         else
             out.writeBuffer(offsetBytes) { dst ->
+                val nextLegOffset = IntArray(legVectors.size)
                 for (i in 0 until len) {
-                    val typeId = getTypeId(startIdx + i).toInt()
-                    val rebased = if (typeId < 0) 0 else getOffset(startIdx + i) - legStarts[typeId]
-                    dst.setIntLE(i * Int.SIZE_BYTES, rebased)
+                    val row = startIdx + i
+                    val typeId = getTypeId(row).toInt()
+                    val offset = if (typeId < 0) 0 else nextLegOffset[typeId]++
+                    if (typeId >= 0) selections?.get(typeId)?.set(offset, getOffset(row))
+                    dst.setIntLE(i * Int.SIZE_BYTES, offset)
                 }
             }
 
         legVectors.forEachIndexed { typeId, leg ->
-            leg.write(out, legStarts[typeId].coerceAtLeast(0), legLens[typeId])
+            val selection = selections?.get(typeId)
+            if (selection == null) {
+                leg.write(out, legStarts[typeId].coerceAtLeast(0), legLens[typeId])
+            } else {
+                allocator.openVector(leg.field).use { compact ->
+                    compact.rowCopier0(leg).copyRows(selection)
+                    compact.write(out)
+                }
+            }
         }
     }
 

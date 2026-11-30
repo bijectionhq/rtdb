@@ -282,7 +282,7 @@ fn message_bound(
     });
 
     let flat_schema = schema.filter(|schema| {
-        message.header_type() == arrow_ipc::MessageHeader::RecordBatch && !schema.fields().is_empty()
+        message.header_type() == arrow_ipc::MessageHeader::RecordBatch
             && schema.fields().iter().all(|field| flat_layout(field.data_type()).is_some())
     });
     let descriptor_bound = if let Some(schema) = flat_schema {
@@ -297,12 +297,19 @@ fn message_bound(
             {
                 return Err(invalid("Arrow flat field node does not match its batch length"));
             }
+            let layout = flat_layout(field.data_type()).expect("flat schema checked above");
             let bitmap = rows.div_ceil(8);
-            let validity = require_buffer(&mut lengths, if nulls > 0 { bitmap } else { 0 })?;
-            if nulls == -1 && validity != 0 && validity < bitmap {
-                return Err(invalid("Arrow flat buffer is shorter than its layout requires"));
+            if !matches!(layout, FlatLayout::Null) {
+                let validity = require_buffer(&mut lengths, if nulls > 0 { bitmap } else { 0 })?;
+                if nulls == -1 && validity != 0 && validity < bitmap {
+                    return Err(invalid("Arrow flat buffer is shorter than its layout requires"));
+                }
             }
-            match flat_layout(field.data_type()).expect("flat schema checked above") {
+            match layout {
+                FlatLayout::Null if nulls != -1 && nulls != node.length() => {
+                    return Err(invalid("Arrow Null field must have one null for each row"));
+                }
+                FlatLayout::Null => {}
                 FlatLayout::Bits => { require_buffer(&mut lengths, bitmap)?; }
                 FlatLayout::Fixed(width) => { require_buffer(&mut lengths, mul(rows, width)?)?; }
                 FlatLayout::Offsets(width) => {
@@ -327,10 +334,11 @@ fn message_bound(
     Ok((add(bound, descriptor_bound)?, codec))
 }
 
-enum FlatLayout { Bits, Fixed(usize), Offsets(usize) }
+enum FlatLayout { Null, Bits, Fixed(usize), Offsets(usize) }
 
 fn flat_layout(data_type: &DataType) -> Option<FlatLayout> {
     match data_type {
+        DataType::Null => Some(FlatLayout::Null),
         DataType::Boolean => Some(FlatLayout::Bits),
         DataType::Binary | DataType::Utf8 => Some(FlatLayout::Offsets(4)),
         DataType::LargeBinary | DataType::LargeUtf8 => Some(FlatLayout::Offsets(8)),
@@ -953,6 +961,36 @@ mod tests {
         let decoded = decoder.decode(data).unwrap().unwrap();
 
         assert_eq!(decoded.batch(), &batch);
+    }
+
+    #[test]
+    fn flight_upload_admits_bufferless_batches_without_row_sized_reservations() {
+        use arrow_array::{NullArray, RecordBatchOptions};
+
+        let rows = 65_536;
+        let empty = RecordBatch::try_new_with_options(
+            Arc::new(Schema::empty()), Vec::new(), &RecordBatchOptions::new().with_row_count(Some(rows)),
+        ).unwrap();
+        let nulls = RecordBatch::try_from_iter_with_nullable([
+            ("value", Arc::new(NullArray::new(rows)) as ArrayRef, true),
+        ]).unwrap();
+        let encoding = MemoryBudget::new(1 << 20);
+        for batch in [&empty, &nulls] {
+            let memory = MemoryBudget::new(64 << 10);
+            let mut encoder = Encoder::new(batch.schema_ref(), &encoding).unwrap();
+            let data = encoder.batch(batch, &encoding).unwrap().pop().unwrap();
+            assert!(data.data_body.is_empty());
+            let mut decoder = Decoder::new(Arc::clone(&memory));
+            decoder.decode(schema_data(batch.schema_ref(), &encoding).unwrap()).unwrap();
+
+            let decoded = decoder.decode(data).unwrap().unwrap();
+
+            assert_eq!(decoded.batch(), batch);
+            assert_eq!(decoded.batch().num_rows(), rows);
+        }
+        let bytes = parameter_ipc(&nulls, &encoding).unwrap().unwrap();
+        let memory = MemoryBudget::new(64 << 10);
+        assert_eq!(parameter_batch(&bytes, &memory).unwrap().batch(), &nulls);
     }
 
     #[test]

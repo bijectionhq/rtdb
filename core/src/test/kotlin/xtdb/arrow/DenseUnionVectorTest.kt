@@ -117,6 +117,113 @@ class DenseUnionVectorTest {
     }
 
     @Test
+    fun `IPC slices compact the selected child offsets of an imported dense union`() {
+        val unionField = Field(
+            "value", FieldType.notNullable(ArrowType.Union(UnionMode.Dense, intArrayOf(42, 3))),
+            listOf(
+                Field("i64", FieldType.nullable(I64_TYPE), emptyList()),
+                Field("utf8", FieldType.notNullable(UTF8_TYPE), emptyList())
+            )
+        )
+        val structField = Field("record", FieldType.nullable(STRUCT_TYPE), listOf(unionField))
+        VectorSchemaRoot.create(Schema(listOf(structField)), allocator).use { root ->
+            root.allocateNew()
+            val struct = root.getVector("record") as ArrowStructVector
+            val union = struct.getChild("value") as ArrowDenseUnionVector
+            val longs = union.getChild("i64") as BigIntVector
+            repeat(7) { idx -> longs.setSafe(idx, (idx + 100).toLong()) }
+            longs.setNull(4)
+            val strings = union.getChild("utf8") as VarCharVector
+            strings.setSafe(0, "first".toByteArray())
+            strings.setSafe(1, "second".toByteArray())
+
+            val tags = listOf<Byte>(42, 3, 42, 3, 42)
+            val childOffsets = listOf(1, 0, 4, 1, 5)
+            for (row in tags.indices) {
+                struct.setIndexDefined(row)
+                union.setTypeId(row, tags[row])
+                union.setOffset(row, childOffsets[row])
+            }
+            root.rowCount = tags.size
+            longs.valueCount = 7
+
+            Relation.fromRoot(allocator, root).use { rel ->
+                fun assertRange(start: Int, len: Int, offsets: List<Int>, expectedLongs: List<Long?>) {
+                    val bytes = rel.toArrowStream(start, len).toByteArray()
+                    Relation.openFromArrowStream(allocator, bytes).use { roundTrip ->
+                        assertEquals(rel.select(start, len).asMaps, roundTrip.asMaps)
+                        assertEquals(rel.schema, roundTrip.schema)
+
+                        val child = roundTrip["record"].vectorFor("value") as DenseUnionVector
+                        assertEquals(offsets, child.offsets())
+                        assertEquals(expectedLongs, child.vectors.single { it.name == "i64" }.asList)
+                    }
+                }
+
+                assertRange(0, 2, listOf(0, 0), listOf(101L))
+                assertRange(0, 4, listOf(0, 0, 1, 1), listOf(101L, null))
+                assertRange(2, 3, listOf(0, 0, 1), listOf(null, 105L))
+            }
+        }
+    }
+
+    @Test
+    fun `IPC slices preserve typed null tags inside a gapped struct leg`() {
+        val typed = Field(
+            "union", FieldType.notNullable(ArrowType.Union(UnionMode.Dense, intArrayOf(42, 3))),
+            listOf(
+                Field("i64", FieldType.nullable(I64_TYPE), emptyList()),
+                Field("untyped", FieldType.nullable(NULL_TYPE), emptyList())
+            )
+        )
+        val wrapped = Field("wrapped", FieldType.notNullable(ArrowType.Union(UnionMode.Dense, intArrayOf(9))), listOf(typed))
+        val record = Field("struct", FieldType.nullable(STRUCT_TYPE), listOf(wrapped))
+        val outer = Field("outer", FieldType.notNullable(ArrowType.Union(UnionMode.Dense, intArrayOf(7))), listOf(record))
+        VectorSchemaRoot.create(Schema(listOf(outer)), allocator).use { root ->
+            root.allocateNew()
+            val source = root.getVector("outer") as ArrowDenseUnionVector
+            val records = source.getChild("struct") as ArrowStructVector
+            val wrappers = records.getChild("wrapped") as ArrowDenseUnionVector
+            val values = wrappers.getChild("union") as ArrowDenseUnionVector
+            val longs = values.getChild("i64") as BigIntVector
+            longs.setSafe(0, 10L)
+            longs.setNull(1)
+            longs.setSafe(2, 20L)
+            longs.setSafe(3, 30L)
+            val typeIds = listOf<Byte>(42, 42, 42, 3, 42)
+            val offsets = listOf(0, 1, 2, 0, 3)
+            for (row in typeIds.indices) {
+                records.setIndexDefined(row)
+                wrappers.setTypeId(row, 9)
+                wrappers.setOffset(row, row)
+                values.setTypeId(row, typeIds[row])
+                values.setOffset(row, offsets[row])
+            }
+            listOf(1, 3, 4).forEachIndexed { row, offset ->
+                source.setTypeId(row, 7)
+                source.setOffset(row, offset)
+            }
+            root.rowCount = 3
+            records.valueCount = typeIds.size
+            wrappers.valueCount = typeIds.size
+            values.valueCount = typeIds.size
+
+            Relation.fromRoot(allocator, root).use { rel ->
+                val bytes = rel.toArrowStream(0, 2).toByteArray()
+                Relation.openFromArrowStream(allocator, bytes).use { roundTrip ->
+                    assertEquals(rel.schema, roundTrip.schema)
+                    val compact = (roundTrip["outer"] as DenseUnionVector).vectors.single()
+                    val union = (compact.vectorFor("wrapped") as DenseUnionVector).vectors.single() as DenseUnionVector
+                    assertEquals(2, compact.valueCount)
+                    assertEquals(listOf("i64", "untyped"), List(union.valueCount, union::getLeg))
+                    assertEquals(listOf(0, 0), union.offsets())
+                    assertEquals(listOf(true, true), List(union.valueCount, union::isNull))
+                }
+            }
+        }
+    }
+
+    @Test
     fun `a bytes leg's metadata hashes the union rows a selection picks from that leg, in selection order`() {
         DenseUnionVector(
             allocator, "duv",

@@ -2342,6 +2342,9 @@ contract XtdbRefusesRtdbExtensionRecords {
         -- Every Arrow stream RTDB writes into a log record, transaction operations and SQL arguments included, is in the layouts XTDB writes:
         -- a dictionary, view, list-view or run-end column is written in the plain layout holding the same values, so no layout frames a record.
         -- Both list-view widths become ordinary Arrow lists.
+        -- A dictionary of run-end values expands to one plain row per key, regardless of the run-end width.
+        -- The plain field carries the run value field's metadata.
+        -- A top-level dictionary's plain field is nullable when its keys or run values are nullable.
         -- A view whose expanded offsets exceed the plain layout's range is rejected.
         -- Flight SQL ingest refuses dictionary and view columns before they reach the log.
 
@@ -2884,6 +2887,8 @@ surface QueryAccess {
         -- Event payload projection preserves the selected top-level Arrow file columns in their requested order while narrowing the put children.
         -- A JVM Arrow IPC row slice zeroes the padding after its last selected Boolean or validity bit.
         -- A JVM Arrow IPC row slice keeps the run-end width and writes only reached run values, with exclusive ends rebased to the slice.
+        -- When a JVM Arrow IPC slice selects part of a dense union, it rebases the child offsets and writes the selected child rows.
+        -- Gathering a gapped child preserves the tags of nested dense unions, including nulls carried by typed legs.
         -- Composed contiguous JVM Arrow row slices serialize only the rows in the final window.
         -- When selected cells need layout alignment before they can share one array, the scan retains their source vectors and positions.
         -- Reading a selected struct during evaluation preserves which keys its source has.

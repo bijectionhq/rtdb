@@ -36,6 +36,8 @@
 -- Embedded Clojure SQL plans bind compatible positional arguments as one C Data row with their native widths and nulls.
 -- Flight SQL uploads retain the message body as backing storage for compatible record and dictionary buffers.
 -- Flight SQL uploads recover unknown Arrow null counts from the admitted validity buffers, including in dictionary values.
+-- Flight SQL decodes flat uploads and ticket parameters with Arrow Null columns using a reservation that reflects their bufferless layout.
+-- The Flight SQL IPC decoder preserves the row count of a record batch with zero columns.
 -- Flight SQL admits command decoding from the descriptor and releases its grant as the decoded fields are consumed.
 -- Scalar evaluation reads a bound parameter from its Arrow column when the expression reaches it.
 -- A prepared Flight SQL query binds the first row of a multi-row parameter batch for the streaming cursor.
@@ -90,6 +92,7 @@
 -- Transit chooses its simple or compound map representation from supported Arrow key layouts, validating URI keys in the order they are reached.
 -- Pgwire accepts one-dimensional real and double precision arrays with nullable elements in text and binary format.
 -- Pgwire emits floating-point list results from Arrow components with PostgreSQL array framing.
+-- Binary pgwire real and double precision results preserve the bits of same-width Arrow scalars.
 -- Transit JSON and MessagePack readers collect floating-point components in typed buffers and resolve tags and cache references in wire order.
 -- Embedded Transit SQL binds and transaction arguments retain compatible parameters in Arrow with the row writer's source layout.
 -- Embedded Transit deletes and erases bind string, keyword, UUID and signed integer IDs from typed Arrow columns.

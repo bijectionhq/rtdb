@@ -724,6 +724,33 @@ async fn binary_bind_parameters_and_result_formats_use_declared_oids() {
 }
 
 #[tokio::test]
+async fn binary_float_bind_and_result_preserve_same_width_bits() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    client.parse("floats", "SELECT $1 AS real_value, $2 AS double_value", &[700, 701]).await;
+
+    let real = 0x7fa0_0042u32.to_be_bytes();
+    let double = 0xfff0_0000_0000_0042u64.to_be_bytes();
+    let mut bind = cstring("p");
+    bind.extend_from_slice(&cstring("floats"));
+    bind.extend_from_slice(&[0, 1, 0, 1, 0, 2]);
+    for payload in [real.as_slice(), double.as_slice()] {
+        bind.extend_from_slice(&(payload.len() as i32).to_be_bytes());
+        bind.extend_from_slice(payload);
+    }
+    bind.extend_from_slice(&[0, 1, 0, 1]);
+    client.send(b'B', &bind).await;
+    client.execute("p", 0).await;
+    client.send(b'S', &[]).await;
+
+    let frames = client.through(b'Z').await;
+    assert_eq!(tags(&frames), b"12DCZ", "{frames:?}");
+    assert_eq!(rows(&frames), [vec![Some(real.to_vec()), Some(double.to_vec())]]);
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn bind_reports_a_result_format_count_mismatch_and_leaves_the_statement_available() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;

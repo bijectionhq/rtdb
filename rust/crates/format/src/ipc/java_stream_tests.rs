@@ -365,6 +365,68 @@ fn layouts_xtdb_does_not_write_are_written_in_their_plain_layout() {
 }
 
 #[test]
+fn plain_stream_flattens_run_end_dictionary_keys_beyond_the_run_width() {
+    use arrow_array::{DictionaryArray, Int8Array, Int16Array, Int64Array, RunArray, types::{Int8Type, Int16Type}};
+
+    let runs = RunArray::<Int16Type>::try_new(
+        &Int16Array::from(vec![2, 4, 6]),
+        &Int64Array::from(vec![Some(17), Some(42), None]),
+    ).unwrap().slice(1, 4);
+    let rows = 40_000;
+    let keys: Int8Array = [Some(3), Some(0), None, Some(1)].into_iter().cycle().take(rows).collect();
+    let dictionary = DictionaryArray::<Int8Type>::try_new(keys, Arc::new(runs)).unwrap();
+    let page = RecordBatch::try_from_iter([("v", Arc::new(dictionary) as ArrayRef)]).unwrap();
+
+    let runs = RunArray::<Int16Type>::try_new(&Int16Array::from(Vec::<i16>::new()), &Int64Array::from(Vec::<i64>::new())).unwrap();
+    let keys = Int8Array::new(vec![-1, -8].into(), Some(vec![false, false].into()));
+    let dictionary = DictionaryArray::<Int8Type>::try_new(keys, Arc::new(runs)).unwrap();
+    let all_null = RecordBatch::try_from_iter([("v", Arc::new(dictionary) as ArrayRef)]).unwrap();
+
+    let expected: Int64Array = [None, Some(17), None, Some(42)].into_iter().cycle().take(rows).collect();
+    let expected = RecordBatch::try_from_iter([("v", Arc::new(expected) as ArrayRef)]).unwrap();
+    let expected_null = RecordBatch::try_from_iter([("v", Arc::new(Int64Array::new_null(2)) as ArrayRef)]).unwrap();
+    let bytes = write_stream_to(page.schema_ref(), [&page, &all_null], Vec::new()).unwrap();
+    let (_, decoded) = crate::ipc::read_stream(bytes.into()).unwrap();
+    assert_eq!(decoded, [expected, expected_null]);
+}
+
+#[test]
+fn plain_stream_flattens_run_end_dictionary_value_metadata_and_nulls() {
+    use arrow_array::{Decimal128Array, DictionaryArray, Int8Array, Int16Array, RunArray, StructArray, types::{Int8Type, Int16Type}};
+    use rtdb_columnar::{DecimalParameters, with_decimal_parameters};
+
+    let coefficients = Decimal128Array::from(vec![Some(2), None]).with_precision_and_scale(1, 1).unwrap();
+    let runs = RunArray::<Int16Type>::try_new(&Int16Array::from(vec![2, 3]), &coefficients).unwrap();
+    let DataType::RunEndEncoded(ends, values) = runs.data_type() else { unreachable!() };
+    let parameters = DecimalParameters { precision: 300, scale: -400, bit_width: 128 };
+    let values = with_decimal_parameters(values.as_ref().clone(), parameters).unwrap();
+    let data_type = DataType::RunEndEncoded(Arc::clone(ends), Arc::new(values.clone()));
+    let runs = make_array(runs.to_data().into_builder().data_type(data_type).build().unwrap());
+    let keys = Int8Array::from(vec![2, 0, 1]);
+    let dictionary = Arc::new(DictionaryArray::<Int8Type>::try_new(keys, runs).unwrap()) as ArrayRef;
+    let metadata = HashMap::from([("source".into(), "dictionary".into())]);
+    let field = Field::new("decimal", dictionary.data_type().clone(), false).with_metadata(metadata.clone());
+    let structure = Arc::new(StructArray::from(vec![(Arc::new(field.clone().with_nullable(true)), Arc::clone(&dictionary))])) as ArrayRef;
+    let struct_field = Field::new("record", structure.data_type().clone(), false);
+    let schema = Arc::new(Schema::new(vec![field, struct_field]));
+    let batch = RecordBatch::try_new(Arc::clone(&schema), vec![dictionary, structure]).unwrap();
+
+    let bytes = write_stream_to(&schema, [&batch], Vec::new()).unwrap();
+    let (decoded_schema, decoded) = crate::ipc::read_stream(bytes.into()).unwrap();
+    let expected_field = with_decimal_parameters(
+        Field::new("decimal", DataType::Decimal128(1, 1), true).with_metadata(metadata),
+        parameters,
+    ).unwrap();
+    assert_eq!(decoded_schema.field(0), &expected_field);
+    let DataType::Struct(children) = decoded_schema.field(1).data_type() else { panic!("Expected record") };
+    assert_eq!(children[0].as_ref(), &expected_field);
+    let expected = Arc::new(Decimal128Array::from(vec![None, Some(2), Some(2)]).with_precision_and_scale(1, 1).unwrap()) as ArrayRef;
+    assert_eq!(decoded[0].column(0).as_ref(), expected.as_ref());
+    let record = decoded[0].column(1).as_any().downcast_ref::<StructArray>().unwrap();
+    assert_eq!(record.column(0).as_ref(), expected.as_ref());
+}
+
+#[test]
 fn large_list_view_expands_small_run_ends_into_an_ordinary_list() {
     use arrow_array::{Int16Array, Int64Array, LargeListViewArray, ListArray, RunArray, cast::AsArray, types::Int16Type};
     use arrow_buffer::ScalarBuffer;
