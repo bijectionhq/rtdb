@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::num::NonZeroU64;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use async_trait::async_trait;
@@ -104,6 +105,15 @@ struct InputBytes(RetainedBytes);
 
 impl AsRef<[u8]> for InputBytes {
     fn as_ref(&self) -> &[u8] { self.0.as_slice() }
+}
+
+struct LentWindow {
+    bytes: Bytes,
+    _charge: Arc<MemoryReservation>,
+}
+
+impl AsRef<[u8]> for LentWindow {
+    fn as_ref(&self) -> &[u8] { &self.bytes }
 }
 
 const RETAINED_INPUT_METADATA_BYTES: usize = 1024 * 1024;
@@ -332,10 +342,10 @@ async fn open_metadata(
         file.write_all(bytes.as_slice()).map_err(crate::invalid)?;
         (file, inspected)
     } else if store.keeps_scan_ranges(key) {
-        let mut ranged = RangedInput::new(shared, key, size, memory, cancellation)?;
+        let mut ranged = RangedInput::new(shared, key, size, memory, retained_memory, cancellation)?;
         let layout = inspect_file_reserved(&mut ranged, |bytes| memory.reserve(bytes))?;
         let reservation = memory.reserve(layout.full_allocation_bound()?)?;
-        let file = ArrowFile::from_inspected_reader(ranged, None, layout)?;
+        let file = ranged.open(layout)?;
         return Ok(InputMetadata { file: MetadataFile::read_file(file)?, _reservation: reservation });
     } else {
         (download_sized(store, memory, key, path, size, cancellation).await?, None)
@@ -366,10 +376,10 @@ fn open_local_arrow(
     // SAFETY: inspection and every mapped view use the same open immutable object.
     unsafe {
         ArrowFile::from_inspected_reader_with_retained_ranges(file, None, layout, move |file, range| {
-            let length = usize::try_from(range.end - range.start).ok()?;
-            let reservation = ReadReservation::funded(length, retained.try_reserve(length)?, None);
-            let bytes = file.map_reserved_range(range, reservation).ok()?;
-            Some(Bytes::from_owner(InputBytes(bytes)))
+            let length = usize::try_from(range.end - range.start).map_err(crate::invalid)?;
+            let Some(charge) = retained.try_reserve(length) else { return Ok(None); };
+            let reservation = ReadReservation::funded(length, charge, None);
+            Ok(file.map_reserved_range(range, reservation).ok().map(|bytes| Bytes::from_owner(InputBytes(bytes))))
         })
     }
 }
@@ -400,33 +410,72 @@ pub(crate) enum PrimaryData {
 const INPUT_WINDOW_BYTES: u64 = 1024 * 1024;
 
 /// An object read in aligned windows from a store that keeps its scan ranges, so that the store's cache is the input's spill.
-/// One window's charge is held for the reader's life and reused by every window, so a read never fails for memory.
+/// Holds a reusable read reservation, with separate funding for a window held by a decoded page.
 /// Windows are fetched synchronously on the segment compactor's blocking worker.
 pub(crate) struct RangedInput {
     store: Arc<dyn ObjectStore>,
     key: ObjectKey,
     size: u64,
     position: u64,
-    window: Option<(u64, RetainedBytes)>,
-    retained: Arc<MemoryReservation>,
+    window: Option<InputWindow>,
+    reusable: Arc<MemoryReservation>,
+    retention: Arc<MemoryBudget>,
     scratch: Option<Arc<MemoryReservation>>,
     cancellation: CancellationToken,
 }
 
+struct InputWindow {
+    start: u64,
+    bytes: Bytes,
+    lent: Option<Bytes>,
+}
+
 impl RangedInput {
-    fn new(store: &Arc<dyn ObjectStore>, key: &ObjectKey, size: u64, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Self> {
+    fn new(
+        store: &Arc<dyn ObjectStore>, key: &ObjectKey, size: u64, memory: &Arc<MemoryBudget>,
+        retention: &Arc<MemoryBudget>, cancellation: &CancellationToken,
+    ) -> Result<Self> {
         let window = usize::try_from(size.min(INPUT_WINDOW_BYTES)).map_err(crate::invalid)?;
         let allocation = store.scan_range_allocation(key, window)?;
-        let retained = memory.reserve(allocation.retained_bytes.max(window))?;
+        let reusable = memory.reserve(allocation.retained_bytes.max(window))?;
         let scratch = (allocation.scratch_bytes > 0).then(|| memory.reserve(allocation.scratch_bytes)).transpose()?;
-        Ok(Self { store: Arc::clone(store), key: key.clone(), size, position: 0, window: None, retained, scratch, cancellation: cancellation.clone() })
+        Ok(Self { store: Arc::clone(store), key: key.clone(), size, position: 0, window: None, reusable,
+            retention: Arc::clone(retention), scratch, cancellation: cancellation.clone() })
     }
 
-    fn fetch(&self, start: u64) -> std::io::Result<RetainedBytes> {
-        let count = (self.size - start).min(INPUT_WINDOW_BYTES) as usize;
-        let reservation = ReadReservation::funded(count, Arc::clone(&self.retained), self.scratch.clone());
-        futures::executor::block_on(read_input_bytes(self.store.as_ref(), &self.key, start, true, reservation, &self.cancellation))
-            .map_err(std::io::Error::other)
+    fn open(self, layout: rtdb_format::ipc::FileLayout) -> Result<ArrowFile> {
+        if !layout.uncompressed || self.retention.limit_bytes() == 0 {
+            return ArrowFile::from_inspected_reader(self, None, layout);
+        }
+        // SAFETY: the view and the reader use the same immutable window returned by the object's scan read.
+        unsafe { ArrowFile::from_inspected_reader_with_retained_ranges(self, None, layout, Self::lend) }
+    }
+
+    fn window_at(&mut self, start: u64) -> Result<&mut InputWindow> {
+        if self.window.as_ref().is_none_or(|window| window.start != start) {
+            self.window = None;
+            let count = (self.size - start).min(INPUT_WINDOW_BYTES) as usize;
+            let reservation = ReadReservation::funded(count, Arc::clone(&self.reusable), self.scratch.clone());
+            let bytes = futures::executor::block_on(read_input_bytes(self.store.as_ref(), &self.key, start, true, reservation, &self.cancellation))?;
+            self.window = Some(InputWindow { start, bytes: Bytes::from_owner(InputBytes(bytes)), lent: None });
+        }
+        Ok(self.window.as_mut().expect("the window was fetched above"))
+    }
+
+    fn lend(&mut self, range: Range<u64>) -> Result<Option<Bytes>> {
+        let start = range.start / INPUT_WINDOW_BYTES * INPUT_WINDOW_BYTES;
+        if range.end > self.size || range.end - start > INPUT_WINDOW_BYTES { return Ok(None); }
+        if self.cancellation.is_cancelled() { return Err(crate::closed()); }
+        let offset = (range.start - start) as usize..(range.end - start) as usize;
+        let retention = Arc::clone(&self.retention);
+        let window_charge = self.reusable.bytes();
+        let window = self.window_at(start)?;
+        if window.bytes[offset.clone()].as_ptr().align_offset(std::mem::align_of::<u128>()) != 0 { return Ok(None); }
+        if window.lent.is_none() {
+            let Some(charge) = retention.try_reserve(window_charge) else { return Ok(None); };
+            window.lent = Some(Bytes::from_owner(LentWindow { bytes: window.bytes.clone(), _charge: charge }));
+        }
+        Ok(window.lent.as_ref().map(|bytes| bytes.slice(offset)))
     }
 }
 
@@ -434,14 +483,10 @@ impl Read for RangedInput {
     fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
         if out.is_empty() || self.position >= self.size { return Ok(0); }
         let start = self.position / INPUT_WINDOW_BYTES * INPUT_WINDOW_BYTES;
-        if self.window.as_ref().is_none_or(|(at, _)| *at != start) {
-            self.window = None;
-            self.window = Some((start, self.fetch(start)?));
-        }
-        let Some((at, bytes)) = &self.window else { unreachable!("the window was fetched above") };
-        let offset = (self.position - at) as usize;
-        let count = out.len().min(bytes.len() - offset);
-        out[..count].copy_from_slice(&bytes.as_slice()[offset..offset + count]);
+        let offset = (self.position - start) as usize;
+        let window = self.window_at(start).map_err(std::io::Error::other)?;
+        let count = out.len().min(window.bytes.len() - offset);
+        out[..count].copy_from_slice(&window.bytes[offset..offset + count]);
         self.position += count as u64;
         Ok(count)
     }
@@ -483,7 +528,7 @@ impl PrimaryData {
         memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     ) -> Result<Self> {
         if let Some(input) = Self::retained(store.as_ref(), key, &spill, size, memory, retained, cancellation).await? { return Ok(input); }
-        if store.keeps_scan_ranges(key) { return Ok(Self::Ranged(RangedInput::new(store, key, size, memory, cancellation)?)); }
+        if store.keeps_scan_ranges(key) { return Ok(Self::Ranged(RangedInput::new(store, key, size, memory, retained, cancellation)?)); }
         Ok(Self::File(download_sized(store.as_ref(), memory, key, &spill, size, cancellation).await?))
     }
 
@@ -519,8 +564,10 @@ impl PrimaryData {
                 let reader = open_local_arrow(file, layout, &retained)?;
                 return consume(PrimaryReader { reader, _opening: opening });
             }
-            Self::Ranged(ranged) => {
-                let (reader, opening) = open_input(ranged, memory)?;
+            Self::Ranged(mut ranged) => {
+                let layout = inspect_file_reserved(&mut ranged, |bytes| memory.reserve(bytes))?;
+                let opening = memory.reserve(layout.opening_allocation_bound()?)?;
+                let reader = ranged.open(layout)?;
                 return consume(PrimaryReader { reader, _opening: opening });
             }
             Self::Retained { bytes, spill } => {
@@ -1215,6 +1262,62 @@ mod tests {
             assert_eq!(memory.used_bytes(), 0);
         }
         store.close_and_wait().await;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn cached_compaction_pages_retain_one_funded_window_after_refill() -> Result<()> {
+        use arrow_array::{ArrayRef, RecordBatch, StringArray};
+
+        let page = |value: &str| RecordBatch::try_from_iter([("value", Arc::new(StringArray::from(vec![value])) as ArrayRef)]).map_err(crate::invalid);
+        let first = page("first")?;
+        let second = page("second")?;
+        let crossing = page(&"x".repeat(INPUT_WINDOW_BYTES as usize))?;
+        let options = arrow_ipc::writer::IpcWriteOptions::try_new(64, false, arrow_ipc::MetadataVersion::V5).map_err(crate::invalid)?;
+        let mut writer = arrow_ipc::writer::FileWriter::try_new_with_options(Vec::new(), first.schema_ref(), options).map_err(crate::invalid)?;
+        for page in [&first, &second, &crossing] { writer.write(page).map_err(crate::invalid)?; }
+        let bytes = Bytes::from(writer.into_inner().map_err(crate::invalid)?);
+        let size = bytes.len() as u64;
+        let key = ObjectKey::new("data.arrow")?;
+        let remote = Arc::new(rtdb_storage::MemoryStore::default());
+        remote.put(&key, bytes).await?;
+        let directory = tempfile::tempdir().map_err(crate::invalid)?;
+        let cache = rtdb_storage::disk_cache::DiskCache::open(directory.path().join("cache"), 16 << 20, MemoryBudget::new(16 << 20))?;
+        let store = cache.scope(ObjectKey::new("db")?, remote)?;
+        let memory = MemoryBudget::new(32 << 20);
+        let window_bytes = INPUT_WINDOW_BYTES as usize;
+        let retained = primary_data_budget(&memory);
+        let cancellation = CancellationToken::new();
+        let spill = directory.path().join("input.arrow");
+
+        for retention_refused in [false, true] {
+            let refusal = retention_refused.then(|| retained.reserve(1)).transpose()?;
+            let expected_retained = if retention_refused { 1 } else { window_bytes };
+            let data = PrimaryData::cached(&store, &key, spill.clone(), size, &memory, &retained, &cancellation).await?;
+            assert!(matches!(data, PrimaryData::Ranged(_)));
+            let (first_read, second_read, crossing_read) = {
+                let memory = Arc::clone(&memory);
+                let cancellation = cancellation.clone();
+                tokio::task::spawn_blocking(move || data.read(&memory, &cancellation, |mut input| {
+                    let first = read_page(&mut input.reader, 0, &memory)?;
+                    let second = read_page(&mut input.reader, 1, &memory)?;
+                    let crossing = read_page(&mut input.reader, 2, &memory)?;
+                    Ok((first, second, crossing))
+                })).await.map_err(crate::invalid)??
+            };
+            assert_eq!(retained.used_bytes(), expected_retained);
+            assert_eq!(first_read.batch(), &first);
+            assert_eq!(second_read.batch(), &second);
+            assert_eq!(crossing_read.batch(), &crossing);
+            drop(first_read);
+            assert_eq!(retained.used_bytes(), expected_retained);
+            drop(second_read);
+            assert_eq!(retained.used_bytes(), usize::from(retention_refused));
+            drop((crossing_read, refusal));
+            assert_eq!(memory.used_bytes(), 0);
+        }
+        assert!(!spill.exists());
+        cache.close_and_wait().await;
         Ok(())
     }
 

@@ -101,7 +101,7 @@ impl Seek for SparseFile {
 }
 
 trait RetainedReader: Read + Seek + Send {
-    fn block_slice(&mut self, _range: Range<usize>, _record: bool) -> Option<Buffer> { None }
+    fn block_slice(&mut self, _range: Range<usize>, _record: bool) -> Result<Option<Buffer>> { Ok(None) }
 }
 
 struct StreamReader<R>(R);
@@ -129,15 +129,15 @@ impl<R: Seek, F> Seek for RangeReader<R, F> {
 impl<R, F> RetainedReader for RangeReader<R, F>
 where
     R: Read + Seek + Send,
-    F: FnMut(&R, Range<u64>) -> Option<Bytes> + Send,
+    F: FnMut(&mut R, Range<u64>) -> Result<Option<Bytes>> + Send,
 {
-    fn block_slice(&mut self, range: Range<usize>, record: bool) -> Option<Buffer> {
-        if !record || range.is_empty() { return None; }
-        let bytes = (self.retain)(&self.reader.0, range.start as u64..range.end as u64)?;
+    fn block_slice(&mut self, range: Range<usize>, record: bool) -> Result<Option<Buffer>> {
+        if !record || range.is_empty() { return Ok(None); }
+        let Some(bytes) = (self.retain)(&mut self.reader.0, range.start as u64..range.end as u64)? else { return Ok(None); };
         if bytes.len() != range.len() || bytes.as_ptr().align_offset(std::mem::align_of::<u128>()) != 0 {
-            return None;
+            return Ok(None);
         }
-        Some(Buffer::from(bytes))
+        Ok(Some(Buffer::from(bytes)))
     }
 }
 
@@ -163,11 +163,11 @@ impl Seek for BufferedReader {
     }
 }
 impl RetainedReader for BufferedReader {
-    fn block_slice(&mut self, range: Range<usize>, _record: bool) -> Option<Buffer> {
-        (range.end <= self.buffer.len()).then(|| {
+    fn block_slice(&mut self, range: Range<usize>, _record: bool) -> Result<Option<Buffer>> {
+        Ok((range.end <= self.buffer.len()).then(|| {
             let view = self.buffer.slice_with_length(range.start, range.len());
             rtdb_columnar::retain_buffer_with_owner(&view, Arc::new(()))
-        })
+        }))
     }
 }
 
@@ -205,7 +205,7 @@ impl ArrowFile {
     ) -> Result<Self> {
         let layout = inspect_file(&mut reader)?;
         // SAFETY: the callback has the same immutable-byte requirement as this method.
-        unsafe { Self::from_inspected_reader_with_retained_ranges(reader, projection, layout, move |_, range| retain(range)) }
+        unsafe { Self::from_inspected_reader_with_retained_ranges(reader, projection, layout, move |_, range| Ok(retain(range))) }
     }
 
     /// Opens an inspected file with optional retained record blocks. Returned bytes own their allocation charge.
@@ -214,7 +214,7 @@ impl ArrowFile {
     /// The layout, reader, and every supplied view must describe the same immutable file bytes.
     pub unsafe fn from_inspected_reader_with_retained_ranges<R: Read + Seek + Send + 'static>(
         reader: R, projection: Option<Vec<usize>>, layout: FileLayout,
-        retain: impl FnMut(&R, Range<u64>) -> Option<Bytes> + Send + 'static,
+        retain: impl FnMut(&mut R, Range<u64>) -> Result<Option<Bytes>> + Send + 'static,
     ) -> Result<Self> {
         Self::open_inspected(Box::new(RangeReader { reader: StreamReader(reader), retain }), projection, layout)
     }
@@ -294,7 +294,7 @@ impl ArrowFile {
         let range = self.pages.page_range(page)?;
         let start = usize::try_from(range.start).map_err(invalid)?;
         let end = usize::try_from(range.end).map_err(invalid)?;
-        let wire = match self.reader.block_slice(start..end, true) {
+        let wire = match self.reader.block_slice(start..end, true)? {
             Some(buffer) => {
                 // arrow-flow: rtdb.event.projected/wire-slice stored-page retained-ipc borrow event-page retained - | Slice a page from storage backing already held by its reader.
                 if let Some(flow) = flow {
@@ -657,7 +657,7 @@ fn read_block(reader: &mut dyn RetainedReader, block: &arrow_ipc::Block, record:
     let range = block_range(block)?;
     let start = usize::try_from(range.start).map_err(invalid)?;
     let end = usize::try_from(range.end).map_err(invalid)?;
-    if let Some(buffer) = reader.block_slice(start..end, record) { return Ok(buffer); }
+    if let Some(buffer) = reader.block_slice(start..end, record)? { return Ok(buffer); }
     read_block_copy(reader, range)
 }
 
@@ -809,7 +809,7 @@ impl<R: Read> StreamInput<R> {
                 if record && length != 0 {
                     let start = reader.stream_position().map_err(invalid)?;
                     if let Ok(start) = usize::try_from(start) && let Some(end) = start.checked_add(length) {
-                        if let Some(body) = reader.block_slice(start..end, true) {
+                        if let Some(body) = reader.block_slice(start..end, true)? {
                             reader.seek(SeekFrom::Start(end as u64)).map_err(invalid)?;
                             return Ok(Some((Cow::Owned(metadata), body)));
                         }
@@ -863,7 +863,7 @@ impl ArrowStream<Cursor<Arc<[u8]>>> {
         reader: R, projection: Option<Vec<usize>>,
         mut retain: impl FnMut(Range<u64>) -> Option<Bytes> + Send + 'static,
     ) -> Result<Self> {
-        let retain = move |_: &R, range| retain(range);
+        let retain = move |_: &mut R, range| Ok(retain(range));
         Self::from_input(StreamInput::Ranges(Box::new(RangeReader { reader: StreamReader(reader), retain })), projection)
     }
 }
