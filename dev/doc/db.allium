@@ -2927,6 +2927,7 @@ surface QueryAccess {
         -- JVM Arrow conformance puts nulls from a plain column into the declared nullable Null child when the corresponding typed union child is required.
         -- JVM Arrow conformance also moves a reached typed null into that child when exporting a dense union whose corresponding typed child is required.
         -- A missing JVM Arrow dense union column uses a declared Null child, preferring a nullable one.
+        -- JVM Arrow conformance fills a struct page's missing required child with placeholder rows only when no row of that struct is valid and the child holds no union, and otherwise treats the child as it would under a valid row.
         -- When a JVM Arrow IPC slice selects part of a dense union, it rebases the child offsets and writes the selected child rows.
         -- Gathering a gapped child preserves the tags of nested dense unions, including nulls carried by typed legs.
         -- A JVM Arrow import retains the full fixed-width payload through IPC.

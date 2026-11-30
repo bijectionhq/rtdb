@@ -287,8 +287,10 @@ class StructVector private constructor(
 
         unloadOwnPage(unloader.nodes, unloader.buffers)
 
+        val observed = (0..<valueCount).any { !isNull(it) }
         for (child in target.children)
-            childWriters[child.name]?.let { unloader.unload(it, child) } ?: unloader.nulls(child, valueCount)
+            childWriters[child.name]?.let { unloader.unload(it, child) }
+                ?: if (observed) unloader.nulls(child, valueCount) else unloader.unobserved(child, valueCount)
     }
 
     @InternalApi

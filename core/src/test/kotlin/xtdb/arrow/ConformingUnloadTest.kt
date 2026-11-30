@@ -307,6 +307,46 @@ class ConformingUnloadTest {
     }
 
     @Test
+    fun `a required field of an all-null struct is filled in`(al: BufferAllocator) {
+        val schema = Schema(listOf(Field("s", FieldType.nullable(STRUCT_TYPE), listOf(Field.notNullable("required", I32_TYPE)))))
+        Relation(al, Field.nullable("s", STRUCT_TYPE)).use { rel ->
+            rel.endRows(2)
+            rel.openArrowRecordBatch(al, schema).use { batch ->
+                VectorSchemaRoot.create(schema, al).use { loaded ->
+                    VectorLoader(loaded).load(batch)
+                    ValueVectorUtility.validateFull(loaded)
+                    val s = loaded.getVector("s")
+                    assertEquals(listOf(null, null), (0..<loaded.rowCount).map(s::getObject))
+                    assertEquals(2, s.getChildrenFromFields().single().valueCount)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a required field a struct's valid row lacks is rejected`(al: BufferAllocator) {
+        val schema = Schema(listOf(Field("s", FieldType.nullable(STRUCT_TYPE), listOf(Field.notNullable("required", I32_TYPE)))))
+        Relation(al, Field.nullable("s", STRUCT_TYPE)).use { rel ->
+            rel["s"].writeNull()
+            rel["s"].endStruct()
+            rel.endRows(2)
+            val fault = assertThrows<Fault> { rel.openArrowRecordBatch(al, schema).close() }
+            assertEquals(Keyword.intern("xtdb/page-missing-non-nullable"), fault.data.valAt(Keyword.intern("xtdb.error", "code")))
+        }
+    }
+
+    @Test
+    fun `an all-null struct still rejects a missing required child holding a union without a null leg`(al: BufferAllocator) {
+        val union = Field("u", FieldType.notNullable(ArrowType.Union(UnionMode.Dense, intArrayOf(3))), listOf(Field.notNullable("i64", I64_TYPE)))
+        val schema = Schema(listOf(Field("s", FieldType.nullable(STRUCT_TYPE), listOf(Field("inner", FieldType.notNullable(STRUCT_TYPE), listOf(union))))))
+        Relation(al, Field.nullable("s", STRUCT_TYPE)).use { rel ->
+            rel.endRows(2)
+            val fault = assertThrows<Fault> { rel.openArrowRecordBatch(al, schema).close() }
+            assertEquals(Keyword.intern("xtdb/page-missing-non-nullable"), fault.data.valAt(Keyword.intern("xtdb.error", "code")))
+        }
+    }
+
+    @Test
     fun `an all-null column, into a typed one`(al: BufferAllocator) =
         assertBothUnloadAsMerged(al, listOf(mapOf("v" to null)), listOf(mapOf("v" to 1L)))
 

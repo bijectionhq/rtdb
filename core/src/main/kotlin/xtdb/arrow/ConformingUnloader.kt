@@ -97,6 +97,22 @@ internal class ConformingUnloader(private val al: BufferAllocator) : AutoCloseab
         out.unloadPage(nodes, buffers)
     }
 
+    /**
+     * Fills a field no reader can reach, because its parent has no valid row:
+     * a required field gets placeholder values rather than the nulls its type can't hold.
+     */
+    fun unobserved(target: Field, valueCount: Int) {
+        if (target.isNullable || target.type == NULL_TYPE || holdsUnion(target))
+            return nulls(target, valueCount)
+
+        val out = generated(al.openVector(target))
+        repeat(valueCount) { out.writeUndefined() }
+        out.unloadPage(nodes, buffers)
+    }
+
+    // a placeholder union row would carry no declared type id
+    private fun holdsUnion(field: Field): Boolean = field.type is ArrowType.Union || field.children.any(::holdsUnion)
+
     fun empty(target: Field) = generated(al.openVector(target)).unloadPage(nodes, buffers)
 
     fun notInTarget(vec: VectorReader, target: Any): Nothing =
