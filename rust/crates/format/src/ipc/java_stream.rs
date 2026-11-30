@@ -435,8 +435,25 @@ impl Body {
                 self.column(ends_field, &run_ends, run_ends.null_count())?;
                 self.column(values_field, &values, values.null_count())
             }
-            DataType::Struct(_) | DataType::Union(..) | DataType::Null => {
-                for buffer in data.buffers() { self.push(Part::Bytes(buffer.clone()))?; }
+            DataType::Union(_, mode) => {
+                let offset = data.offset();
+                self.push(Part::Bytes(data.buffers()[0].slice_with_length(offset, rows)))?;
+                if *mode == UnionMode::Dense {
+                    let width = size_of::<i32>();
+                    self.push(Part::Bytes(data.buffers()[1].slice_with_length(offset * width, rows * width)))?;
+                }
+                if fields.len() != data.child_data().len() { return Err(invalid("Arrow column differs from its field's children")); }
+                for (field, child) in fields.into_iter().zip(data.child_data()) {
+                    if *mode == UnionMode::Sparse {
+                        let child = child.slice(offset, rows);
+                        self.column(field, &child, child.null_count())?;
+                    } else {
+                        self.column(field, child, child.null_count())?;
+                    }
+                }
+                Ok(())
+            }
+            DataType::Struct(_) | DataType::Null => {
                 if fields.len() != data.child_data().len() { return Err(invalid("Arrow column differs from its field's children")); }
                 for (field, child) in fields.into_iter().zip(data.child_data()) { self.column(field, child, child.null_count())?; }
                 Ok(())
