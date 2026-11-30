@@ -122,9 +122,17 @@ impl DevelopmentStreamJournal {
     }
 
     async fn open(&self, path: &Path) -> Result<(JournalBackend, Arc<File>)> {
-        let expected: [u8; 32] = Sha256::digest(self.url.as_bytes()).into();
-        if load_or_create(path, || expected)? != expected {
-            return Err(invalid("Multi development data belongs to another journal URL"));
+        let expected = match &self.binding {
+            Some(binding) => {
+                let mut digest = Sha256::new();
+                digest.update(binding.anchor.journal().0.as_bytes());
+                digest.update(binding.root.0.to_be_bytes());
+                digest.finalize().into()
+            }
+            None => Sha256::digest(self.url.as_bytes()).into(),
+        };
+        if load_or_create::<32>(path, || expected)? != expected {
+            return Err(invalid("Multi development data belongs to another journal root"));
         }
         let lock = OpenOptions::new().read(true).write(true).open(path).map_err(io_error)?;
         match fs2::FileExt::try_lock_exclusive(&lock) {
@@ -187,25 +195,39 @@ impl MultiRuntime {
         rtdb_flight_sql::ServerDriver::bind_follower(address, node.clone(), authenticator, tls, assignment, &attachment, reader).await
     }
 
-    pub async fn development(
-        path: &Path,
-        config: &mut NodeConfiguration,
-        memory: Arc<MemoryBudget>,
-    ) -> Result<Self> {
-        Self::development_with_incarnation(path, config, memory, None, None).await
-    }
-
-    pub async fn development_with_incarnation(
+    pub async fn development_with_journal(
         path: &Path,
         config: &mut NodeConfiguration,
         memory: Arc<MemoryBudget>,
         expected: Option<Uuid>,
-        stream_journal: Option<DevelopmentStreamJournal>,
+        journal: JournalFile,
     ) -> Result<Self> {
-        Self::development_with_activation(path, config, memory, expected, stream_journal, None).await
+        let journal = DevelopmentStreamJournal::bound(journal);
+        let activation = ActivationAuthority::for_development(Some(&journal)).await?;
+        Self::development_with_access(path, config, memory, expected, Some(journal), activation, None).await
     }
 
-    pub async fn development_with_activation(
+    #[cfg(test)]
+    async fn development(
+        path: &Path,
+        config: &mut NodeConfiguration,
+        memory: Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        Self::development_with_incarnation(path, config, memory, None).await
+    }
+
+    #[cfg(test)]
+    async fn development_with_incarnation(
+        path: &Path,
+        config: &mut NodeConfiguration,
+        memory: Arc<MemoryBudget>,
+        expected: Option<Uuid>,
+    ) -> Result<Self> {
+        Self::development_with_access(path, config, memory, expected, None, None, None).await
+    }
+
+    #[cfg(test)]
+    async fn development_with_activation(
         path: &Path,
         config: &mut NodeConfiguration,
         memory: Arc<MemoryBudget>,
@@ -229,8 +251,9 @@ impl MultiRuntime {
             return Err(invalid("Multi development requires a nonzero incarnation"));
         }
         let immutable_streams = stream_journal.as_ref().is_some_and(|stream| stream.immutable_streams);
-        if (activation.is_some() || offline_scope.is_some()) && !immutable_streams {
-            return Err(invalid("Activation commissioning requires an immutable consensus journal"));
+        let rooted_journal = stream_journal.as_ref().and_then(DevelopmentStreamJournal::binding).is_some();
+        if (activation.is_some() || offline_scope.is_some()) && !rooted_journal && !immutable_streams {
+            return Err(invalid("Activation commissioning requires a journal with authenticated history"));
         }
         fs::create_dir_all(path).map_err(io_error)?;
         let vault = path.join("keys");
@@ -2344,100 +2367,6 @@ mod tests {
         assert!(!backends.vault.join(format!("bootstrap-{incarnation}.lock")).exists());
     }
 
-    #[test]
-    fn multi_dev_serves_and_reopens_on_consensus_keepers() {
-        std::thread::Builder::new()
-            .stack_size(rtdb_node::WORKER_STACK_BYTES)
-            .spawn(|| {
-                tokio::runtime::Builder::new_multi_thread()
-                    .thread_stack_size(rtdb_node::WORKER_STACK_BYTES)
-                    .enable_all()
-                    .build()
-                    .unwrap()
-                    .block_on(consensus_development_writer());
-            })
-            .unwrap()
-            .join()
-            .unwrap();
-    }
-
-    /// Runs the development Multi runtime on real keeper-hosted consensus
-    /// streams, then reopens it on the same keepers after they restart.
-    async fn consensus_development_writer() {
-        use stream_logkeeper::stream::consensus::testing::LocalCluster;
-
-        const PRINCIPAL: &str = "urn:logkeeper:client:rtdb-dev";
-        let mut keepers = LocalCluster::start(&[PRINCIPAL]).await.unwrap();
-        let config_file = tempfile::tempdir().unwrap();
-        let path = config_file.path().join("journal.json");
-        let journal = keepers.journal_config(8 << 30, 4 << 20);
-        fs::write(&path, serde_json::to_vec(&serde_json::json!({
-            "keepers": journal.keepers,
-            "catalog": journal.catalog,
-            "voters": journal.voters,
-            "quota_bytes": journal.quota_bytes,
-            "max_record_bytes": journal.max_record_bytes,
-        })).unwrap()).unwrap();
-        let url = format!("{CONSENSUS_SCHEME}{}", path.display());
-        let credentials = keepers.credentials(PRINCIPAL).unwrap();
-        assert!(DevelopmentStreamJournal::new("logkeeper-consensus://relative.json", credentials.clone()).is_err());
-
-        let data = tempfile::tempdir().unwrap();
-        let limit = 256 << 20;
-        let incarnation = Uuid::from_u128(1);
-        let group = [23; 16];
-        for reopen in [false, true] {
-            let mut config = NodeConfiguration::from_yaml_with_environment("", &|_| None, false).unwrap();
-            config.flight_sql = None;
-            let memory = MemoryBudget::new(config.node_options(limit).unwrap().execution_memory_bytes);
-            let stream = DevelopmentStreamJournal::new(&url, credentials.clone()).unwrap();
-            let runtime = MultiRuntime::development_with_incarnation(
-                data.path(), &mut config, memory.clone(), Some(incarnation), Some(stream),
-            ).await.unwrap();
-            assert!(!runtime.timed_original_writes_configured());
-            let (handle, driver) = crate::ServerDriver::open_with_multi(config, limit, memory, &runtime).await.unwrap();
-            let server = tokio::spawn(driver.run());
-            let stop = CancellationToken::new();
-            let epoch = tokio::select! {
-                result = runtime.await_development_writer(handle.node(), incarnation) => result.unwrap(),
-                result = runtime.drive(handle.node(), &stop) => panic!("Multi stopped before readiness: {result:?}"),
-            };
-            assert!(epoch > 0);
-            let attachment = handle.node().catalog().database(DEVELOPMENT_DATABASE).unwrap();
-            let driver = attachment.serving_driver().unwrap();
-            if !reopen {
-                let feature = rtdb_tx::transact::ROW_CUSTODY;
-                let receipt = driver.transact(Transact {
-                    custody_request_digest: None,
-                    request_memory: None,
-                    key: vec![29; 16],
-                    require: vec![feature.into()],
-                    window: Default::default(),
-                    guards: vec![],
-                    requires: vec![],
-                    otherwise: vec![],
-                    ops: vec![Op::CreateCustodyGroup { group }],
-                }, &stop).await.unwrap();
-                assert_eq!(receipt.outcome, Outcome::Then);
-            }
-            // The group written before the restart is live after it.
-            assert!(driver.current_custody(&stop).await.unwrap().custody_group_live(group).unwrap());
-            drop(attachment);
-            handle.shutdown();
-            server.await.unwrap().unwrap();
-            drop(handle);
-            runtime.close().await;
-            if !reopen {
-                // Every keeper stops, keeps its media and starts again.
-                keepers.shutdown().await.unwrap();
-                for keeper in keepers.voters().into_iter().chain([keepers.catalog()]) {
-                    keepers.restart(keeper).await.unwrap();
-                }
-            }
-        }
-        keepers.shutdown().await.unwrap();
-    }
-
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn consensus_batch_proves_funded_timed_originals() {
         use sha2::Digest as _;
@@ -2642,7 +2571,7 @@ mod tests {
         let incarnation = Uuid::from_u128(1);
         let wrong = Uuid::from_u128(2);
         let runtime = MultiRuntime::development_with_incarnation(
-            data.path(), &mut config, memory.clone(), Some(incarnation), None,
+            data.path(), &mut config, memory.clone(), Some(incarnation),
         ).await.unwrap();
         let (handle, driver) = crate::ServerDriver::open_with_multi(
             config, limit, memory.clone(), &runtime,
@@ -2687,7 +2616,7 @@ mod tests {
 
         let mut config = NodeConfiguration::from_yaml_with_environment("", &|_| None, false).unwrap();
         let rejected = MultiRuntime::development_with_incarnation(
-            data.path(), &mut config, memory, Some(wrong), None,
+            data.path(), &mut config, memory, Some(wrong),
         ).await;
         assert!(rejected.is_err());
         assert_eq!(fs::read(&identity).unwrap().as_slice(), incarnation.as_bytes());

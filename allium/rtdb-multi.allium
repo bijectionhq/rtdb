@@ -47,7 +47,6 @@
 -- Authenticated consensus streams prove the exact records committed by the original quorum, including the durability bound of a timed original.
 -- The Multi writer checkpoints and trims before its retained journal suffix reaches the consensus stream's record bound.
 -- With deferred checkpoints the writer captures that checkpoint under its database lock, builds and uploads it without the lock, and announces it later, so commits continue while it builds.
--- The standalone FileJournal enables deferred checkpoints by default.
 -- The writer pipeline owns the build and cancels its upload future when the pipeline stops.
 -- The stream driver submits contiguous append groups in LSN order and acknowledges the group after every record in it commits.
 -- An unavailable append can leave a committed prefix, which the driver recovers from the journal before resuming writes.
@@ -57,9 +56,8 @@
 -- A typed administrator acknowledgement supplies the recovery boundary directly from the keeper metadata.
 -- A node whose replayed state the recovered journal no longer holds rebuilds it from the journal floor.
 -- A cluster of the opt-in stream driver runs one node role per process and takes one journal URL with a client identity and trust bundle.
--- A development process opens FileJournal and a filesystem object store under its selected data directory.
--- The node uses the persisted database identity and key generations to recover the same journal after reopening the directory.
--- FileJournal requires the URI identity record format for development journal replay.
+-- A Multi development process opens an explicitly rooted Logkeeper journal and a filesystem object store under its selected data directory.
+-- Reopening the directory requires its persisted database identity and journal root. The root binds the incarnation to its stream.
 -- Each installed node takes an exclusive credential slot before opening its Logkeeper transport.
 -- The same node image runs the default driver with Kafka source and replica logs when the cluster selects default mode.
 -- dev/doc/rtdb-v1.allium defines the stateless consumer surface shared with default mode.

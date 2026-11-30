@@ -185,12 +185,9 @@ async fn run() -> Result<()> {
                         options.server_tls().map(|tls| (options.incarnation, tls))
                     }).transpose()?;
                     let expected = qualification.as_ref().map(|(incarnation, _)| *incarnation);
-                    let stream_journal = options.stream_journal()?;
-                    let activation = rtdb_server::multi::activation::ActivationAuthority::for_development(
-                        stream_journal.as_ref(),
-                    ).await?;
-                    let multi = rtdb_server::multi::MultiRuntime::development_with_activation(
-                        &options.data, &mut config, memory.clone(), expected, stream_journal, activation,
+                    let journal = options.journal()?;
+                    let multi = rtdb_server::multi::MultiRuntime::development_with_journal(
+                        &options.data, &mut config, memory.clone(), expected, journal,
                     ).await?;
                     return serve_multi(config, limit, memory, multi, qualification).await;
                 }

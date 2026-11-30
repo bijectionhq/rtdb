@@ -103,7 +103,7 @@ async fn init_records_the_root_and_is_idempotent() {
 async fn development_writer() {
     let mut cluster = development_cluster().await;
     assert_eq!((cluster.keepers().len(), cluster.spares().len()), (4, 1));
-    let binding = binding(&cluster).await;
+    let application_journal = binding(&cluster).await;
 
     let data = tempfile::tempdir().unwrap();
     let limit = 256 << 20;
@@ -113,9 +113,8 @@ async fn development_writer() {
         let mut config = NodeConfiguration::from_yaml_with_environment("", &|_| None, false).unwrap();
         config.flight_sql = None;
         let memory = MemoryBudget::new(config.node_options(limit).unwrap().execution_memory_bytes);
-        let journal = DevelopmentStreamJournal::bound(binding.clone());
-        let runtime = MultiRuntime::development_with_incarnation(
-            data.path(), &mut config, memory.clone(), Some(incarnation), Some(journal),
+        let runtime = MultiRuntime::development_with_journal(
+            data.path(), &mut config, memory.clone(), Some(incarnation), application_journal.clone(),
         ).await.unwrap();
         let (handle, driver) = crate::ServerDriver::open_with_multi(config, limit, memory, &runtime).await.unwrap();
         let server = tokio::spawn(driver.run());
@@ -157,6 +156,16 @@ async fn development_writer() {
             }
         }
     }
+    let replacement = binding(&cluster).await;
+    assert_ne!(replacement.root, application_journal.root);
+    let mut config = NodeConfiguration::from_yaml_with_environment("", &|_| None, false).unwrap();
+    let memory = MemoryBudget::new(config.node_options(limit).unwrap().execution_memory_bytes);
+    let result = MultiRuntime::development_with_journal(
+        data.path(), &mut config, memory, Some(incarnation), replacement,
+    ).await;
+    let error = result.err().expect("local writer state is held to its original root");
+    assert!(error.message.as_deref().is_some_and(|message| message.contains("another journal root")), "{error:?}");
+
     cluster.shutdown().await.unwrap();
 }
 

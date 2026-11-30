@@ -1,12 +1,12 @@
 # Local Multi qualification
 
 Use the selected prebuilt `rtdb` with the `multi` feature and the corresponding `bijection-backend`.
-The fixture uses the native Multi engine with a durable local FileJournal, filesystem object store and local generation keys.
+The fixture uses the native Multi engine with three durable loopback Logkeeper keepers, a filesystem object store and local generation keys.
 It serves the `xtdb` attachment over password-authenticated Flight on IPv4 loopback.
 
 ## Start RTDB
 
-Set `RTDB` and `BIJECTION_BACKEND` to the absolute paths of the two binaries.
+Set `RTDB`, `BIJECTION_BACKEND` and `LOGKEEPER` to the absolute paths of the binaries. Use the pinned Logkeeper revision with the `stream` and `testing` features for its development command.
 Run the following in a disposable shell with OpenSSL, Python and `jq`.
 
 ```bash
@@ -17,6 +17,20 @@ tls="$work/tls"
 mkdir "$tls" "$work/bijection" "$work/bijection-keys"
 id=$(python3 -c 'import uuid; print(uuid.uuid4())')
 assignment=$(python3 -c 'import uuid; print(uuid.uuid4())')
+
+"$LOGKEEPER" dev --keepers 3 --dir "$work/keepers" --principal urn:logkeeper:client:rtdb \
+  >"$work/journal.url" 2>"$work/logkeeper.log" &
+keepers_pid=$!
+for attempt in $(seq 1 100); do
+  test -s "$work/journal.url" && break
+  kill -0 "$keepers_pid" || { cat "$work/logkeeper.log" >&2; exit 1; }
+  sleep 0.1
+done
+test -s "$work/journal.url"
+journal="$work/journal.json"
+jq -n --arg url "$(cat "$work/journal.url")" \
+  '{url: $url, anchor: "keepers/anchor", tls_dir: "keepers/clients/rtdb"}' >"$journal"
+"$RTDB" multi-journal init --journal "$journal"
 
 cat >"$tls/ca.cnf" <<'EOF'
 [req]
@@ -44,7 +58,7 @@ openssl x509 -req -sha256 -days 2 -in "$tls/server.csr" -CA "$tls/ca.pem" \
   -out "$tls/certificate.pem"
 printf '%s' "$(openssl rand -hex 32)" >"$tls/password"
 
-"$RTDB" dev --multi --data "$work/rtdb" --multi-tls-dir "$tls" \
+"$RTDB" dev --multi --multi-journal "$journal" --data "$work/rtdb" --multi-tls-dir "$tls" \
   --incarnation "$id" --flight-sql-port 0 >"$work/rtdb-ready.json" 2>"$work/rtdb.log" &
 rtdb_pid=$!
 ```
@@ -121,7 +135,7 @@ export BIJECTION_INSTANCE_SECRET BIJECTION_ENGINE_CUSTODY_SECRET
 From a second terminal, check that `curl --fail --silent --show-error http://127.0.0.1:3210/instance_name` returns `multi-local-qualification`.
 Use the chosen API port if it differs.
 The backend binds HTTP after it authenticates the native Original, validates the incarnation in the returned v1 Basis, applies or reopens the Root writer claim, and completes the held startup reads.
-Stop the backend with Ctrl-C, then use `kill -TERM "$rtdb_pid"` and `wait "$rtdb_pid"` in the launch shell.
+Stop the backend with Ctrl-C, then use `kill -TERM "$rtdb_pid"` and `wait "$rtdb_pid"` in the launch shell. Stop the keepers with `kill -TERM "$keepers_pid"` when the journal is no longer needed.
 
 ## Qualification cases
 
@@ -141,7 +155,7 @@ The Bijection transport cases `startup_catalog_checks_only_after_declaration_acc
 Start a separate Multi process with the password-authenticated `xtdb` profile, its own data directory and the Bijection Original custody provider mounted.
 
 ```bash
-"$RTDB" dev --multi --data "$data" --multi-tls-dir "$tls" \
+"$RTDB" dev --multi --multi-journal "$journal" --data "$data" --multi-tls-dir "$tls" \
   --incarnation "$id" --custody-provider-config "$providers" --flight-sql-port 0
 ```
 
@@ -157,7 +171,7 @@ Start two processes with separate fresh data directories and bootstrap UUIDs.
 Pass a private UTF-8 YAML file of at most 128 KiB to each process.
 
 ```bash
-"$RTDB" dev --multi --data "$data" --multi-tls-dir "$tls" \
+"$RTDB" dev --multi --multi-journal "$journal" --data "$data" --multi-tls-dir "$tls" \
   --incarnation "$bootstrap_id" --multi-authn "$profile" --flight-sql-port 0
 ```
 
@@ -249,7 +263,7 @@ For an existing application Original, configure the application's exact register
 ```bash
 RTDB_LOCAL_CREATE_OIDC_CA=$(cat "$work/create-oidc-ca.pem") \
 RTDB_LOCAL_ASSIGNMENT_OIDC_CA=$(cat "$work/assignment-oidc-ca.pem") \
-  "$RTDB" dev --multi --data "$work/rtdb-combined" --multi-tls-dir "$combined_tls" \
+  "$RTDB" dev --multi --multi-journal "$journal" --data "$work/rtdb-combined" --multi-tls-dir "$combined_tls" \
   --incarnation "$combined_bootstrap_id" --multi-authn "$work/combined.yaml" \
   --flight-sql-port 0 >"$work/combined.ready" 2>"$work/combined.stderr" &
 combined_pid=$!
@@ -302,61 +316,9 @@ The assignment credential receives `PermissionDenied` for Create of its own exac
 Both rejections follow successful `Client` handshakes and present the database of the credential being checked.
 Retain the accepted INSTALL, the stamped v2 first intent and attempt, the exact source revisions and the probe result as separate evidence.
 
-## One Multi writer and three durable keepers
+## Durable keeper qualification
 
-Use a prebuilt Logkeeper executable with the `stream` feature and the protocol revision pinned by the RTDB source.
-Use the same loopback Flight TLS setup above, including the `password` file, and a fresh RTDB data path.
-The development writer keeps object storage and keys on the local filesystem.
-With `--multi-journal-url`, it connects through the production StreamJournal and sends ordered transaction batches through the shared stream writer.
-
-Each keeper needs its own nonzero UUID, loopback address, persistent directory and server certificate.
-Use the same journal CA for the three server certificates and the writer's client certificate.
-Set the keeper's URI SAN to `urn:logkeeper:keeper:<keeper-uuid>` and the writer's URI SAN to `urn:logkeeper:client:rtdb-local-w14`.
-The server certificates need `serverAuth` and the writer certificate needs `clientAuth`.
-The normal journal transport verifies the chain and keeper URI identities.
-The separate Flight endpoint still uses the IP-SAN and CA verification above.
-
-Use the following keeper JSON shape for each process.
-Give the other two keepers their own UUID, paths, zone and port, such as 5449 and 5450.
-
-```json
-{
-  "keeper": "0688c510-835e-4d3a-8b3e-0ff6ce533f01",
-  "listen": "127.0.0.1:5448",
-  "data": "/private/w14/keeper-1",
-  "zone": "local-1",
-  "tls": {
-    "certificate": "/private/w14/keeper-1.pem",
-    "private_key": "/private/w14/keeper-1-key.pem",
-    "ca": "/private/w14/journal-ca.pem"
-  },
-  "clients": ["urn:logkeeper:client:rtdb-local-w14"],
-  "writers": ["urn:logkeeper:client:rtdb-local-w14"],
-  "limits": {
-    "stream_quota_bytes": 8589934592,
-    "max_record_bytes": 33554432,
-    "round_bytes_per_stream": 4194304,
-    "round_requests": 64
-  }
-}
-```
-
-Run `logkeeper keeper --config KEEPER.json` once per keeper.
-Keep all three processes and their durable media available before RTDB starts.
-Place the private writer PEM files at `journal-certificate.pem`, `journal-key.pem` and `journal-ca.pem` in the Flight TLS directory.
-Here `journal-ca.pem` is the journal CA, and `ca.pem` in the earlier Flight commands is the Flight CA.
-
-```bash
-journal_url=logkeeper+tls://127.0.0.1:5448,127.0.0.1:5449,127.0.0.1:5450
-"$RTDB" dev --multi --data "$work/rtdb-w14" --multi-tls-dir "$tls" \
-  --incarnation "$id" --multi-journal-url "$journal_url" --flight-sql-port 0
-```
-
-The selector accepts exactly three distinct loopback socket addresses.
-Reuse the same data path only with the same URL order, keeper identities and keeper media.
-For a fresh trial, choose a fresh bootstrap UUID and data path.
-Wait for the exact writer readiness JSON and verify Flight TLS before beginning the authorized W14 run.
-Use the verified Flight URL with the `grpc+tls://` scheme expected by the benchmark driver.
+Use the rooted journal from the startup instructions and run the Flight benchmark after the writer announces readiness. Convert the verified Flight URL to the `grpc+tls://` scheme expected by the benchmark driver.
 
 ```bash
 python3 rust/bench/v1_transact_commits.py "$output" --clients 32 \
@@ -364,54 +326,13 @@ python3 rust/bench/v1_transact_commits.py "$output" --clients 32 \
   --password-file "$tls/password" --ca-file "$tls/ca.pem"
 ```
 
-Record the selected keeper limits and storage layout with the comparison.
-The three local processes have separate durable journals and share the test host.
-
-## One Multi writer on consensus keepers
-
-`rust/bench/v1_consensus_keepers.py` runs the consensus variant end to end.
-It provisions three voter keepers in distinct domains and a catalog keeper as separate processes, writes a `JournalConfig` and starts `rtdb dev --multi --multi-journal-url logkeeper-consensus://CONFIG`.
-It then drives rtdb.v1 commits through a voter loss and restart, an RTDB kill and reopen, and a full keeper restart, and rechecks every acknowledged key with TxStatus.
-See [rtdb-multi-consensus-keeper.md](rtdb-multi-consensus-keeper.md) for the configuration.
-
-```bash
-python3 rust/bench/v1_consensus_keepers.py --rtdb "$RTDB" --logkeeper "$LOGKEEPER" "$output"
-```
+Record the selected keeper limits and storage layout with the comparison. The three local processes have separate durable journals and share the test host. Keep the journal binding and its keeper data together when restarting the fixture.
 
 ## Certified timed original StreamJournal
 
-The native Multi journal connection can load an independent keeper verifier with
-`RTDB_TIMED_ORIGINAL_TRUST_FILE`. Set it to an absolute path to a bounded
-JSON object with `keepers` and optional `maximum_payload_bytes`. Each keeper
-entry contains `identity` (the installed keeper UUID) and `verification_key`
-(the exact 32-byte Ed25519 public key as a JSON array). Distinct keeper identities
-require distinct attestation keys. Retain the keys for original proofs while
-the corresponding journal records are retained. A trust profile with no
-payload limit can verify retained records and provides no timed append capacity.
+Use the [native receiver installation](rtdb-native-runtime.adoc#funded-decision-clock-receiver) and mount the matching commissioned original-clock authority on each keeper. The journal's signed history authenticates the keeper attestation keys. Write the single top-level `fundedReceiverClock` mapping to a private YAML file, then add `--multi-receiver-clock "$receiver_profile"` to the local TLS command with that commissioned journal binding.
 
-Use the matching keeper's commissioned original-clock authority and configure the independent receiver on the same attachment using the [native receiver installation](rtdb-native-runtime.adoc#funded-decision-clock-receiver).
-The keeper trust file and the receiver installation are supplied independently.
-Write the single top-level `fundedReceiverClock` mapping to a private YAML file, then add `--multi-receiver-clock "$receiver_profile"` to the local TLS StreamJournal command above.
-Use the exact original database incarnation for the receiver binding and keep the receiver socket and keeper clocks on the same commissioned scale.
-Confirm the original keeper signers cover the certificate's guarded journal clock scale and the configured payload limit.
-The RTDB adapter checks the original stream, epoch, LSN, sealed-payload digest, exclusive cutoff and certificate digest in the returned proof before the fold applies effects.
-
-For a fresh loopback-only trial, `rust/bench/v1_timed_original_fixture.py` can commission the signed receiver and keeper clock sockets using OpenSSL 3.
-Give it three fresh keeper configuration files from the preceding TLS fixture, the RTDB incarnation and a new short path for the Unix sockets.
-It writes new keeper profiles and keeps the original input files intact.
-
-```bash
-clock_fixture=/tmp/rt-clock-example
-python3 rust/bench/v1_timed_original_fixture.py --openssl "$OPENSSL3" initialize "$clock_fixture" \
-  --source "$id" --keeper "$work/keeper-1.json" --keeper "$work/keeper-2.json" --keeper "$work/keeper-3.json"
-python3 rust/bench/v1_timed_original_fixture.py --openssl "$OPENSSL3" serve "$clock_fixture"
-```
-
-Start Logkeeper with the three resulting `keeper-*.json` files after both Unix sockets are listening.
-Set `RTDB_TIMED_ORIGINAL_TRUST_FILE` to `timed-trust.json` in the fixture directory and pass its `receiver-profile.yaml` to `--multi-receiver-clock` when starting RTDB.
-Reuse the fixture directory when restarting its receiver so it retains the durably advanced sample sequence.
-This fixture exercises the actual signed transports and positive original-quorum path on the shared local clock.
-Deployed clock authorities use externally commissioned bounds and independent custody.
+Use the exact original database incarnation for the receiver binding and keep the receiver socket and keeper clocks on the same commissioned scale. The RTDB adapter checks the journal, original stream, epoch, LSN, sealed-payload digest, exclusive cutoff and certificate digest in the returned proof before the fold applies effects.
 
 Run the activation gate regression from `rust/` with Python 3 and OpenSSL 3 available.
 

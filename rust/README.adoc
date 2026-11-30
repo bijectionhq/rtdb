@@ -45,10 +45,10 @@ Ordinary SQL uses the Classic partition, which has its own history.
 An applied Classic transaction makes the v1 branch route unavailable for that database.
 Use separate development directories when exercising Classic writes and v1 writes.
 
-Run `rtdb dev --multi --data .rtdb-multi` with a Multi-enabled runtime to develop against the fenced Journal driver.
+Start the Logkeeper development cluster and initialize its binding with `rtdb multi-journal init --journal FILE`. Run `rtdb dev --multi --multi-journal FILE --data .rtdb-multi` with a Multi-enabled runtime.
 Multi binds Flight SQL to loopback on port 3000 and accepts writes through `rtdb.v1.Transact`.
-The selected directory holds the FileJournal, filesystem objects, database identity and generation keys.
-Reuse that directory to recover the same Multi database on restart.
+The data directory holds the filesystem objects, database identity and generation keys. Its application streams live in the journal named by the binding.
+Reuse the same data directory and rooted journal to recover the Multi database on restart.
 
 For the loopback TLS profile and Bijection HTTP startup, see link:../dev/doc/rtdb-multi-local-qualification.md[Local Multi qualification].
 

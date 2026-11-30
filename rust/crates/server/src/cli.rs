@@ -27,7 +27,7 @@ pub const NATIVE_DEPENDENT_CUSTODY_HELP: &str = "Usage: rtdb native-dependent-cu
 
 pub const ADMIN_HELP: &str = "Usage: rtdb admin create NAME [--incarnation UUID]\n       rtdb admin delete NAME\n       rtdb admin export NAME BASIS_HEX PIN_UUID\n       rtdb admin fork NAME SOURCE BASIS_HEX PIN_UUID\n       rtdb admin restore NAME SOURCE CHECKPOINT_HEX\n\nUse --endpoint URL and --authorization-file PATH, or set RTDB_ADMIN_ENDPOINT and RTDB_ADMIN_AUTHORIZATION_FILE. Export and fork also accept --retain-until-micros TIME.\n";
 
-pub const HELP: &str = "RTDB\n\nUsage: rtdb --build-info\n       rtdb dev [--multi] [--data PATH] [--port PORT] [--flight-sql-port PORT] [--memory-limit BYTES]\n       rtdb dev --multi --data PATH --multi-tls-dir DIR --incarnation UUID [--multi-authn FILE] [--multi-journal FILE] [--multi-journal-url URL] [--multi-immutable-streams] [--multi-receiver-clock FILE] [--custody-provider-config FILE] [--flight-sql-port PORT]\n       rtdb initialize-standalone --state STAGE --name NAME --id UUID\n       rtdb standalone --state PATH --name NAME --id UUID --certificate PEM --private-key PEM\n                       --password-file FILE --ready-file FILE --parent-stdin [--custody-provider-config FILE]\n       rtdb admin --help\n       rtdb multi-activation --help\n       rtdb multi-backup --help\n       rtdb multi-journal init --journal FILE\n       rtdb classic-opening --help\n       rtdb native-dependent-custody --help\n       rtdb node --multi [-f FILE | --config-env NAME] [--native-follower FILE] [--memory-limit BYTES]\n       rtdb [node|ingest|playground|compactor] [-f FILE] [--memory-limit BYTES]\n       rtdb [export-snapshot|reset-compactor] DATABASE [-f FILE] [--dry-run] [--memory-limit BYTES]\n       rtdb reset-compactor DATABASE --retained-base PATH [-f FILE] [--dry-run]\n       rtdb repair-checkpoint STORAGE REPLICA_LOG OUTPUT_PARENT BASE@SHA256 THROUGH@SHA256 [--base-storage PATH] [--checkpoint-key-vault PATH] [--memory-limit BYTES]\n       rtdb repair-checkpoint STORAGE REPLICA_LOG OUTPUT_PARENT THROUGH@SHA256 --retained-base --base-storage PATH [--checkpoint-key-vault PATH] [--memory-limit BYTES]\n       rtdb retain-repair-base STORAGE REPLICA_LOG EXPORTED_STORAGE BASE@SHA256 [--reclaim-receipts] [--memory-limit BYTES]\n       rtdb hash-password [--argon2id|--bcrypt] [PASSWORD]\n\nNode defaults to xtdb.yaml, xtdb.yml or xtdb.edn in the working directory.\nIngest configuration uses YAML.\nDev stores data in .rtdb by default and binds to loopback.\nPlayground accepts --port PORT and --flight-sql-port PORT.\nStartup accepts -Djava.util.Arrays.useLegacyMergeSort=true before or after the command.\nPasswords may be read from standard input.\nFile inspection: read-arrow-file, read-arrow-stream-file, read-hash-trie-file,\n                 read-table-block-file, read-block-file PATH [--memory-limit BYTES].\nClassic relation OID preflight: read-block-file PATH --classic-oid-preflight [--allocate SCHEMA/TABLE]...\nInspection output is typed JSON.\nMemory defaults to RTDB_MEMORY_LIMIT_BYTES, else half the available physical or cgroup memory. If both are unknown, it defaults to 1073741824 bytes.\n";
+pub const HELP: &str = "RTDB\n\nUsage: rtdb --build-info\n       rtdb dev [--data PATH] [--port PORT] [--flight-sql-port PORT] [--memory-limit BYTES]\n       rtdb dev --multi --multi-journal FILE [--data PATH] [--flight-sql-port PORT] [--memory-limit BYTES]\n       rtdb dev --multi --multi-journal FILE --data PATH --multi-tls-dir DIR --incarnation UUID [--multi-authn FILE] [--multi-receiver-clock FILE] [--custody-provider-config FILE] [--flight-sql-port PORT]\n       rtdb initialize-standalone --state STAGE --name NAME --id UUID\n       rtdb standalone --state PATH --name NAME --id UUID --certificate PEM --private-key PEM\n                       --password-file FILE --ready-file FILE --parent-stdin [--custody-provider-config FILE]\n       rtdb admin --help\n       rtdb multi-activation --help\n       rtdb multi-backup --help\n       rtdb multi-journal init --journal FILE\n       rtdb classic-opening --help\n       rtdb native-dependent-custody --help\n       rtdb node --multi [-f FILE | --config-env NAME] [--native-follower FILE] [--memory-limit BYTES]\n       rtdb [node|ingest|playground|compactor] [-f FILE] [--memory-limit BYTES]\n       rtdb [export-snapshot|reset-compactor] DATABASE [-f FILE] [--dry-run] [--memory-limit BYTES]\n       rtdb reset-compactor DATABASE --retained-base PATH [-f FILE] [--dry-run]\n       rtdb repair-checkpoint STORAGE REPLICA_LOG OUTPUT_PARENT BASE@SHA256 THROUGH@SHA256 [--base-storage PATH] [--checkpoint-key-vault PATH] [--memory-limit BYTES]\n       rtdb repair-checkpoint STORAGE REPLICA_LOG OUTPUT_PARENT THROUGH@SHA256 --retained-base --base-storage PATH [--checkpoint-key-vault PATH] [--memory-limit BYTES]\n       rtdb retain-repair-base STORAGE REPLICA_LOG EXPORTED_STORAGE BASE@SHA256 [--reclaim-receipts] [--memory-limit BYTES]\n       rtdb hash-password [--argon2id|--bcrypt] [PASSWORD]\n\nNode defaults to xtdb.yaml, xtdb.yml or xtdb.edn in the working directory.\nIngest configuration uses YAML.\nDev stores data in .rtdb by default and binds to loopback.\nPlayground accepts --port PORT and --flight-sql-port PORT.\nStartup accepts -Djava.util.Arrays.useLegacyMergeSort=true before or after the command.\nPasswords may be read from standard input.\nFile inspection: read-arrow-file, read-arrow-stream-file, read-hash-trie-file,\n                 read-table-block-file, read-block-file PATH [--memory-limit BYTES].\nClassic relation OID preflight: read-block-file PATH --classic-oid-preflight [--allocate SCHEMA/TABLE]...\nInspection output is typed JSON.\nMemory defaults to RTDB_MEMORY_LIMIT_BYTES, else half the available physical or cgroup memory. If both are unknown, it defaults to 1073741824 bytes.\n";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeMode { Node, Ingest, Playground, Compactor }
@@ -37,7 +37,7 @@ pub struct StartOptions { pub mode: NodeMode, pub file: Option<PathBuf>, pub all
 pub struct DevOptions {
     pub data: PathBuf,
     pub multi: bool,
-    immutable_streams: bool,
+    journal: Option<PathBuf>,
     pub allocation_limit_bytes: usize,
     pub multi_tls: Option<MultiDevTls>,
     pgwire_port: i32,
@@ -45,21 +45,11 @@ pub struct DevOptions {
     object_sort: rtdb_types::ObjectSort,
 }
 
-/// The journal a Multi development process writes to.
-#[derive(Clone, Debug)]
-enum DevJournal {
-    /// The writer-driven journal named by a binding file, as `logkeeper dev` writes it.
-    Binding(PathBuf),
-    /// P0 shim: removed by P9. A consensus journal URL.
-    Consensus(String),
-}
-
 #[derive(Clone, Debug)]
 pub struct MultiDevTls {
     pub incarnation: uuid::Uuid,
     directory: PathBuf,
     authn: Option<PathBuf>,
-    journal: Option<DevJournal>,
     receiver_clock: Option<PathBuf>,
     custody_provider_config: Option<PathBuf>,
 }
@@ -311,7 +301,7 @@ pub fn parse(arguments: impl IntoIterator<Item = String>, environment: &impl Fn(
         let mut options = DevOptions {
             data: ".rtdb".into(),
             multi: false,
-            immutable_streams: false,
+            journal: None,
             allocation_limit_bytes: memory_limit(environment)?,
             multi_tls: None,
             pgwire_port: 5432,
@@ -322,7 +312,6 @@ pub fn parse(arguments: impl IntoIterator<Item = String>, environment: &impl Fn(
         let mut data_requested = false;
         let mut tls_directory = None;
         let mut authn = None;
-        let mut journal = None;
         let mut receiver_clock = None;
         let mut custody_provider_config = None;
         let mut incarnation = None;
@@ -336,9 +325,6 @@ pub fn parse(arguments: impl IntoIterator<Item = String>, environment: &impl Fn(
                     data_requested = true;
                 }
                 "--multi" => options.multi = true,
-                "--multi-immutable-streams" if !options.immutable_streams => {
-                    options.immutable_streams = true;
-                }
                 "--multi-tls-dir" if tls_directory.is_none() => {
                     let directory = arguments.next().filter(|path| !path.is_empty() && !path.starts_with('-'))
                         .ok_or_else(|| invalid("--multi-tls-dir requires a directory"))?;
@@ -349,15 +335,10 @@ pub fn parse(arguments: impl IntoIterator<Item = String>, environment: &impl Fn(
                         .ok_or_else(|| invalid("--multi-authn requires a YAML file"))?;
                     authn = Some(PathBuf::from(path));
                 }
-                "--multi-journal" if journal.is_none() => {
+                "--multi-journal" if options.journal.is_none() => {
                     let file = arguments.next().filter(|file| !file.is_empty() && !file.starts_with('-'))
                         .ok_or_else(|| invalid("--multi-journal requires a journal binding file"))?;
-                    journal = Some(DevJournal::Binding(PathBuf::from(file)));
-                }
-                "--multi-journal-url" if journal.is_none() => {
-                    let url = arguments.next().filter(|url| !url.is_empty() && !url.starts_with('-'))
-                        .ok_or_else(|| invalid("--multi-journal-url requires a Logkeeper TLS URL"))?;
-                    journal = Some(DevJournal::Consensus(url));
+                    options.journal = Some(PathBuf::from(file));
                 }
                 "--multi-receiver-clock" if receiver_clock.is_none() => {
                     let file = arguments.next().filter(|file| !file.is_empty() && !file.starts_with('-'))
@@ -386,27 +367,26 @@ pub fn parse(arguments: impl IntoIterator<Item = String>, environment: &impl Fn(
             }
         }
         if options.multi && pgwire_requested { return Err(invalid("Multi development serves Flight SQL; use --flight-sql-port")); }
-        options.multi_tls = match (tls_directory, incarnation, authn, journal, receiver_clock, custody_provider_config) {
-            (None, None, None, None, None, None) => None,
-            (_, _, Some(_), _, _, Some(_)) => {
+        match (options.multi, &options.journal) {
+            (true, None) => return Err(invalid("Multi development requires --multi-journal FILE")),
+            (false, Some(_)) => return Err(invalid("--multi-journal requires --multi")),
+            _ => (),
+        }
+        options.multi_tls = match (tls_directory, incarnation, authn, receiver_clock, custody_provider_config) {
+            (None, None, None, None, None) => None,
+            (_, _, Some(_), _, Some(_)) => {
                 return Err(invalid("Development custody uses the loopback xtdb password profile"));
             }
-            (Some(directory), Some(incarnation), authn, journal, receiver_clock, custody_provider_config)
+            (Some(directory), Some(incarnation), authn, receiver_clock, custody_provider_config)
                 if options.multi && data_requested && options.flight_sql_port >= 0 =>
             {
-                Some(MultiDevTls { directory, incarnation, authn, journal, receiver_clock, custody_provider_config })
+                Some(MultiDevTls { directory, incarnation, authn, receiver_clock, custody_provider_config })
             }
-            (_, _, Some(_), _, _, _) | (_, _, _, Some(_), _, _) | (_, _, _, _, Some(_), _) | (_, _, _, _, _, Some(_)) => {
-                return Err(invalid("Authentication, journal, receiver clock and custody options require the complete Multi TLS development profile"));
+            (_, _, Some(_), _, _) | (_, _, _, Some(_), _) | (_, _, _, _, Some(_)) => {
+                return Err(invalid("Authentication, receiver clock and custody options require the complete Multi TLS development profile"));
             }
             _ => return Err(invalid("--multi-tls-dir and --incarnation require --multi, explicit --data and an enabled Flight SQL listener")),
         };
-        if options.immutable_streams && !options.multi_tls.as_ref()
-            .and_then(|tls| tls.journal.as_ref())
-            .is_some_and(|journal| matches!(journal, DevJournal::Consensus(url) if url.starts_with("logkeeper-consensus://")))
-        {
-            return Err(invalid("--multi-immutable-streams requires a Multi consensus journal"));
-        }
         return Ok(Command::Dev(options));
     }
     let mode = match arguments.peek().map(String::as_str) {
@@ -509,20 +489,14 @@ fn standalone(initialize: bool, mut arguments: impl Iterator<Item = String>) -> 
 }
 
 impl DevOptions {
-    /// The journal `--multi-journal` or `--multi-journal-url` names, if any.
+    /// The application journal for Multi development.
     #[cfg(feature = "multi")]
-    pub fn stream_journal(&self) -> Result<Option<crate::multi::DevelopmentStreamJournal>> {
-        match &self.multi_tls {
-            Some(tls) => tls.stream_journal(self.immutable_streams),
-            None => Ok(None),
-        }
+    pub fn journal(&self) -> Result<crate::config::JournalFile> {
+        let file = self.journal.as_deref().ok_or_else(|| invalid("Multi development requires --multi-journal FILE"))?;
+        crate::config::JournalFile::read(file)
     }
 
     pub fn load_reserved(&self) -> Result<ParsedConfiguration> {
-        #[cfg(not(feature = "multi"))]
-        if self.multi_tls.as_ref().is_some_and(|tls| tls.journal.is_some()) {
-            return Err(Anomaly::unsupported("rtdb.multi/backend", "A development StreamJournal requires the multi feature"));
-        }
         let memory = MemoryBudget::new(self.allocation_limit_bytes);
         let authn = self.multi_tls.as_ref().and_then(|tls| tls.authn.as_deref());
         let mut parsed = match authn {
@@ -617,17 +591,6 @@ fn load_multi_dev_authn(path: &Path, memory: &std::sync::Arc<MemoryBudget>) -> R
 impl MultiDevTls {
     pub fn server_tls(&self) -> Result<tokio_rustls::rustls::ServerConfig> {
         private_flight_tls(&self.directory)
-    }
-
-    #[cfg(feature = "multi")]
-    fn stream_journal(&self, immutable_streams: bool) -> Result<Option<crate::multi::DevelopmentStreamJournal>> {
-        Ok(match &self.journal {
-            None => None,
-            Some(DevJournal::Binding(file)) => {
-                Some(crate::multi::DevelopmentStreamJournal::bound(crate::config::JournalFile::read(file)?))
-            }
-            Some(DevJournal::Consensus(url)) => Some(development_stream_journal(url, &self.directory, immutable_streams)?),
-        })
     }
 
     fn password(&self) -> Result<Secret> {

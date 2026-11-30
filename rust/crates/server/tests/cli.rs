@@ -62,42 +62,49 @@ async fn dev_restart() {
 
 #[test]
 fn multi_is_explicit_in_development_and_cluster_startup() {
-    let Command::Dev(development) = parse(&["dev", "--multi", "--data", "data"]) else { panic!("expected development startup") };
+    let Command::Dev(development) = parse(&["dev", "--multi", "--multi-journal", "journal.json", "--data", "data"]) else { panic!("expected development startup") };
     assert!(development.multi);
     assert_eq!(development.data, std::path::Path::new("data"));
     assert!(matches!(
         parse(&["node", "--multi", "-f", "cluster.yaml"]),
         Command::StartMulti { config_env: None, .. }
     ));
-    assert!(cli::parse(["dev", "--multi", "--port", "5432"].map(str::to_owned), &|_| None).is_err());
+    for arguments in [
+        &["dev", "--multi"][..],
+        &["dev", "--multi-journal", "journal.json"],
+        &["dev", "--multi", "--multi-journal"],
+        &["dev", "--multi", "--multi-journal", "journal.json", "--port", "5432"],
+        &["dev", "--multi", "--multi-journal", "journal.json", "--multi-immutable-streams"],
+        &["dev", "--multi", "--multi-journal-url", "logkeeper-consensus:///tmp/journal.json"],
+    ] {
+        assert!(cli::parse(arguments.iter().copied().map(str::to_owned), &|_| None).is_err(), "{arguments:?}");
+    }
 }
 
 #[test]
 fn multi_development_tls_requires_an_exact_incarnation_and_explicit_local_data() {
     let id = "01234567-89ab-4def-8000-000000000001";
     let Command::Dev(options) = parse(&[
-        "dev", "--multi", "--data", "fresh", "--multi-tls-dir", "tls",
+        "dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--multi-tls-dir", "tls",
         "--incarnation", id, "--flight-sql-port", "0",
     ]) else { panic!("expected Multi development startup") };
     assert_eq!(options.multi_tls.unwrap().incarnation.to_string(), id);
 
-    let journal = "logkeeper+tls://127.0.0.1:5448,127.0.0.1:5449,127.0.0.1:5450";
     let Command::Dev(options) = parse(&[
-        "dev", "--multi", "--data", "fresh", "--multi-tls-dir", "tls",
-        "--incarnation", id, "--multi-journal-url", journal, "--multi-receiver-clock", "receiver.yaml",
+        "dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--multi-tls-dir", "tls",
+        "--incarnation", id, "--multi-receiver-clock", "receiver.yaml",
     ]) else { panic!("expected Multi development startup") };
     assert_eq!(options.multi_tls.unwrap().incarnation.to_string(), id);
 
     let invalid: &[&[&str]] = &[
-        &["dev", "--multi", "--data", "fresh", "--multi-journal-url", journal],
-        &["dev", "--multi", "--data", "fresh", "--multi-receiver-clock", "receiver.yaml"],
-        &["dev", "--multi", "--data", "fresh", "--multi-tls-dir", "tls", "--incarnation", id, "--multi-receiver-clock"],
+        &["dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--multi-receiver-clock", "receiver.yaml"],
+        &["dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--multi-tls-dir", "tls", "--incarnation", id, "--multi-receiver-clock"],
         &["dev", "--data", "fresh", "--multi-tls-dir", "tls", "--incarnation", id],
-        &["dev", "--multi", "--multi-tls-dir", "tls", "--incarnation", id],
-        &["dev", "--multi", "--data", "fresh", "--multi-tls-dir", "tls"],
-        &["dev", "--multi", "--data", "fresh", "--incarnation", id],
-        &["dev", "--multi", "--data", "fresh", "--multi-tls-dir", "tls", "--incarnation", "00000000-0000-0000-0000-000000000000"],
-        &["dev", "--multi", "--data", "fresh", "--multi-tls-dir", "tls", "--incarnation", id, "--flight-sql-port", "-1"],
+        &["dev", "--multi", "--multi-journal", "journal.json", "--multi-tls-dir", "tls", "--incarnation", id],
+        &["dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--multi-tls-dir", "tls"],
+        &["dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--incarnation", id],
+        &["dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--multi-tls-dir", "tls", "--incarnation", "00000000-0000-0000-0000-000000000000"],
+        &["dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--multi-tls-dir", "tls", "--incarnation", id, "--flight-sql-port", "-1"],
     ];
     for arguments in invalid {
         assert!(cli::parse(arguments.iter().copied().map(str::to_owned), &|_| None).is_err(), "{arguments:?}");
@@ -115,7 +122,7 @@ fn multi_tls_development_mounts_custody_only_for_the_exact_original() {
     let provider = provider.path().to_str().unwrap();
     let id = "01234567-89ab-4def-8000-000000000001";
     let arguments = [
-        "dev", "--multi", "--data", "fresh", "--incarnation", id,
+        "dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--incarnation", id,
         "--multi-tls-dir", directory, "--custody-provider-config", provider,
     ];
     let Command::Dev(options) = parse(&arguments) else { panic!("expected development TLS"); };
@@ -148,7 +155,7 @@ fn multi_tls_development_mounts_custody_only_for_the_exact_original() {
         std::fs::write(provider, wrong).unwrap();
         assert!(options.load_reserved().is_err());
     }
-    let no_tls = ["dev", "--multi", "--data", "fresh", "--custody-provider-config", provider];
+    let no_tls = ["dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--custody-provider-config", provider];
     assert!(cli::parse(no_tls.map(str::to_owned), &|_| None).is_err());
     let mixed_auth = arguments.into_iter().chain(["--multi-authn", provider]).map(str::to_owned);
     assert!(cli::parse(mixed_auth, &|_| None).is_err());
@@ -162,7 +169,7 @@ fn multi_tls_development_authn_preserves_separate_oidc_and_user_list_profiles() 
     let path = path.as_str();
     let id = "01234567-89ab-4def-8000-000000000001";
     let valid = [
-        "dev", "--multi", "--data", "fresh", "--incarnation", id,
+        "dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--incarnation", id,
         "--multi-tls-dir", "tls", "--multi-authn", path,
     ];
     let Command::Dev(options) = parse(&valid) else { panic!("expected development TLS"); };
@@ -218,7 +225,7 @@ fn multi_tls_development_authn_preserves_separate_oidc_and_user_list_profiles() 
         std::fs::write(path, format!("{user_list}deploymentCreatePrincipals: [placement]\n")).unwrap();
         assert!(options.load_reserved().is_ok());
     }
-    assert!(cli::parse(["dev", "--multi", "--multi-authn", path].map(str::to_owned), &|_| None).is_err());
+    assert!(cli::parse(["dev", "--multi", "--multi-journal", "journal.json", "--multi-authn", path].map(str::to_owned), &|_| None).is_err());
 }
 
 #[test]
@@ -228,7 +235,7 @@ fn multi_tls_development_admits_a_separate_loopback_managed_workload_oidc_profil
     let mut input = tempfile::NamedTempFile::new().unwrap();
     let path = input.path().to_str().unwrap().to_owned();
     let arguments = [
-        "dev", "--multi", "--data", "fresh", "--incarnation", "01234567-89ab-4def-8000-000000000001",
+        "dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--incarnation", "01234567-89ab-4def-8000-000000000001",
         "--multi-tls-dir", "tls", "--multi-authn", &path,
     ];
     let Command::Dev(options) = parse(&arguments) else { panic!("expected development TLS"); };
