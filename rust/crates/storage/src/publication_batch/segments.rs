@@ -5,7 +5,7 @@ use std::{fs::{self, File}, io::{BufWriter, Read}, path::PathBuf};
 
 use bytes::Bytes;
 
-use crate::{AppleSync, Error, ObjectKey, Result, pack::PackWriter, segments::{SegmentFile, Segments}, sync_file};
+use crate::{AppleSync, Error, ObjectKey, Result, pack::{PackWriter, write_buffered_pack}, segments::{SegmentFile, Segments}, sync_file};
 
 use super::{Directory, StagedObject};
 
@@ -35,6 +35,8 @@ pub(super) fn publish(root: &Directory, segments: &Segments, staged: Vec<StagedO
     let started = std::time::Instant::now();
     let mut sync_ns = 0;
     let mut pack_ns = 0;
+    #[cfg(feature = "checkpoint-bench")]
+    let mut vectored_packs = 0;
     let _publishing = segments.publishing();
     let mut data = Vec::new();
     let mut collected = Vec::new();
@@ -61,7 +63,18 @@ pub(super) fn publish(root: &Directory, segments: &Segments, staged: Vec<StagedO
     let result = (|| {
         for (position, group) in groups.into_iter().enumerate() {
             let (upload, index) = measure(&mut pack_ns, || {
-                let upload = tempfile::NamedTempFile::new_in(&scratch).map_err(|error| Error::io(&scratch, error))?;
+                let mut upload = tempfile::NamedTempFile::new_in(&scratch).map_err(|error| Error::io(&scratch, error))?;
+                if vectored_packing_enabled()
+                    && let Some(members) = group.iter().map(|(key, payload)| match payload {
+                        Payload::Bytes(bytes) => Some((key.as_str(), bytes.as_ref())),
+                        Payload::File(_) => None,
+                    }).collect::<Option<Vec<_>>>()
+                {
+                    let index = write_buffered_pack(upload.as_file_mut(), &members).map_err(|error| Error::io(upload.path(), error))?;
+                    #[cfg(feature = "checkpoint-bench")]
+                    { vectored_packs += 1; }
+                    return Ok((upload, index));
+                }
                 let mut writer = PackWriter::new(BufWriter::new(upload));
                 for (key, payload) in group {
                     writer.append(key.as_str(), &mut payload.reader()?).map_err(|error| Error::io(&directory, error))?;
@@ -100,11 +113,21 @@ pub(super) fn publish(root: &Directory, segments: &Segments, staged: Vec<StagedO
             "block": block.0,
             "pack_ns": pack_ns,
             "sync_ns": sync_ns,
+            "vectored_packs": vectored_packs,
             "storage_wall_ns": started.elapsed().as_nanos() as u64,
         }));
     }
     result
 }
+
+#[cfg(feature = "checkpoint-bench")]
+fn vectored_packing_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("RTDB_BENCH_SEGMENT_WRITEV").as_deref() != Ok("false"))
+}
+
+#[cfg(not(feature = "checkpoint-bench"))]
+fn vectored_packing_enabled() -> bool { true }
 
 fn measure<T>(_elapsed_ns: &mut u64, operation: impl FnOnce() -> T) -> T {
     #[cfg(feature = "checkpoint-bench")]

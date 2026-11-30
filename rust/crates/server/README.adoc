@@ -110,6 +110,7 @@ A node reads members of existing segments whatever the setting.
 With segments enabled, a Classic Local writer can prepare L0 statistics and Arrow pages from applied rows while the block fills.
 Preparation is bounded by the node memory budget, and the writer builds any remaining pages at the cut.
 In a `checkpoint-bench` build, `RTDB_BENCH_IPC_CACHE=false` disables background IPC encoding while retaining preparation of page statistics and table sketches.
+In the same build, `RTDB_BENCH_SEGMENT_WRITEV=false` selects streaming writes for memory-backed checkpoint segments.
 The benchmark build reports per-block IPC hits and worker timings for deferred segment production, along with segment sync and replica append timings.
 It also reports catalog assembly, encoding, and staging wall times, with thread CPU time for the synchronous work on Linux and macOS.
 One process owns a storage root's segments at a time, so offline repair and restore commands run against a stopped node.

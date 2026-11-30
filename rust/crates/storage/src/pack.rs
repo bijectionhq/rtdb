@@ -1,12 +1,14 @@
 //! The pack encoding: immutable objects back to back, a JSON index of each object's offset and length, and the index's length as eight big-endian bytes.
 
 use std::collections::BTreeMap;
+use std::io::{self, IoSlice, Write};
 use std::ops::Range;
 
-use bytes::{BufMut, Bytes, BytesMut};
+use bytes::{Bytes, BytesMut};
 use serde::{Deserialize, Serialize};
 
 use crate::{Error, ObjectKey};
+use crate::write_vectored::write_all_vectored;
 
 mod extent;
 pub use extent::entry_fits;
@@ -33,9 +35,9 @@ pub fn encode_pack(objects: &BTreeMap<String, Bytes>, previous: Vec<String>, wri
         index.entries.insert(key.clone(), PackEntry { offset: bytes.len() as u64, length: object.len() as u64 });
         bytes.extend_from_slice(object);
     }
-    let encoded = serde_json::to_vec(&index).expect("an index serializes");
+    let (encoded, length) = pack_trailer(&index);
     bytes.extend_from_slice(&encoded);
-    bytes.put_u64(encoded.len() as u64);
+    bytes.extend_from_slice(&length);
     (bytes.freeze(), index)
 }
 
@@ -67,7 +69,7 @@ where
 /// Writes a pack incrementally: each member is copied in as it is appended, and the index follows the last one.
 pub struct PackWriter<W> { writer: W, position: u64, index: PackIndex }
 
-impl<W: std::io::Write> PackWriter<W> {
+impl<W: Write> PackWriter<W> {
     pub fn new(writer: W) -> Self {
         Self { writer, position: 0, index: PackIndex { entries: BTreeMap::new(), previous: Vec::new(), written_at_ms: None } }
     }
@@ -75,7 +77,7 @@ impl<W: std::io::Write> PackWriter<W> {
     /// Copies `member` in under `key`; a key appended twice is refused.
     pub fn append(&mut self, key: &str, member: &mut impl std::io::Read) -> std::io::Result<()> {
         if self.index.entries.contains_key(key) {
-            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("{key} is already in the pack")));
+            return Err(duplicate_member(key));
         }
         let length = std::io::copy(member, &mut self.writer)?;
         self.index.entries.insert(key.to_owned(), PackEntry { offset: self.position, length });
@@ -85,16 +87,68 @@ impl<W: std::io::Write> PackWriter<W> {
 
     /// Writes the index and its length, returning the writer and the index.
     pub fn finish(mut self) -> std::io::Result<(W, PackIndex)> {
-        let encoded = serde_json::to_vec(&self.index).expect("an index serializes");
+        let (encoded, length) = pack_trailer(&self.index);
         self.writer.write_all(&encoded)?;
-        self.writer.write_all(&(encoded.len() as u64).to_be_bytes())?;
+        self.writer.write_all(&length)?;
         Ok((self.writer, self.index))
     }
+}
+
+pub(crate) fn write_buffered_pack(writer: &mut impl Write, members: &[(&str, &[u8])]) -> io::Result<PackIndex> {
+    let mut index = PackIndex::default();
+    let mut position = 0_u64;
+    let mut slices = Vec::with_capacity(members.len() + 2);
+    for &(key, bytes) in members {
+        let length = bytes.len() as u64;
+        if index.entries.insert(key.to_owned(), PackEntry { offset: position, length }).is_some() {
+            return Err(duplicate_member(key));
+        }
+        position = position.checked_add(length).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "pack payload is too long"))?;
+        if !bytes.is_empty() { slices.push(IoSlice::new(bytes)); }
+    }
+    let (encoded, length) = pack_trailer(&index);
+    slices.push(IoSlice::new(&encoded));
+    slices.push(IoSlice::new(&length));
+    write_all_vectored(writer, &mut slices)?;
+    Ok(index)
+}
+
+fn pack_trailer(index: &PackIndex) -> (Vec<u8>, [u8; 8]) {
+    let encoded = serde_json::to_vec(index).expect("an index serializes");
+    let length = (encoded.len() as u64).to_be_bytes();
+    (encoded, length)
+}
+
+fn duplicate_member(key: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, format!("{key} is already in the pack"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn buffered_pack_preserves_streamed_bytes_and_offsets() {
+        let large = vec![3; 80 * 1024];
+        let members = [("z/large", large.as_slice()), ("a/empty", &b""[..]), ("m/small", &b"small"[..])];
+        let mut streamed = PackWriter::new(Vec::new());
+        for (key, mut bytes) in members { streamed.append(key, &mut bytes).unwrap(); }
+        let (expected, expected_index) = streamed.finish().unwrap();
+
+        let mut actual = Vec::new();
+        let index = write_buffered_pack(&mut actual, &members).unwrap();
+        assert_eq!(index, expected_index);
+        assert_eq!(actual, expected);
+        assert_eq!(index.entries["a/empty"], PackEntry { offset: large.len() as u64, length: 0 });
+    }
+
+    #[test]
+    fn buffered_pack_rejects_duplicate_keys_before_writing() {
+        let mut bytes = Vec::new();
+        let error = write_buffered_pack(&mut bytes, &[("a", b"first"), ("a", b"again")]).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(bytes.is_empty());
+    }
 
     #[test]
     fn a_streamed_pack_decodes_like_an_encoded_one() {

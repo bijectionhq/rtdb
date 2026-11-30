@@ -683,3 +683,28 @@ async fn checkpoint_segment_byte_members_stage_without_object_files() {
     assert_eq!(store.get(&key).await.unwrap().as_ref(), b"arrow");
     assert_eq!(segment_files(location.path()).len(), 1);
 }
+
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+#[tokio::test]
+async fn checkpoint_segment_accepts_file_and_buffer_members_together() {
+    use std::io::Write;
+
+    let location = tempfile::tempdir().unwrap();
+    let store = LocalStore::open(location.path()).unwrap().with_checkpoint_segments(true);
+    let data = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
+    let meta = ObjectKey::new("tables/public$test/meta/l00-rc-b00.arrow").unwrap();
+    let mut batch = store.begin_checkpoint_publication().await.unwrap().unwrap();
+    let staged = batch.prepare_file(data.clone()).await.unwrap();
+    staged.file().try_clone().unwrap().write_all(b"data").unwrap();
+    staged.stage();
+    batch.stage_segment_bytes([(meta.clone(), Bytes::from_static(b"metadata"))]).unwrap();
+    batch.finish().await.unwrap();
+    assert_eq!(segment_files(location.path()).len(), 1);
+    store.close_and_wait().await;
+    drop(store);
+
+    let reopened = LocalStore::open(location.path()).unwrap();
+    assert_eq!(reopened.get(&data).await.unwrap().as_ref(), b"data");
+    assert_eq!(reopened.get(&meta).await.unwrap().as_ref(), b"metadata");
+    reopened.close_and_wait().await;
+}
