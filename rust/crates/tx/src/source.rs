@@ -309,6 +309,10 @@ impl SourceTransaction {
             user_metadata: tx.user_metadata.as_ref().filter(|bytes| !bytes.is_empty())
                 .map(|bytes| decode_metadata(bytes, memory)).transpose()?,
         };
+        let metadata_retry = BoundedRetry::from_metadata(options.user_metadata.as_ref())?;
+        if metadata_retry.is_some() && tx.bounded_retry.is_none() {
+            return Err(invalid("Bounded retry metadata requires its recorded guard"));
+        }
         let guard = match (&tx.idempotency_guard, &tx.replay_submission, &tx.bounded_retry) {
             (Some(guard), None, None) => {
                 let submitted_at = Timestamp(guard.submitted_at_micros.ok_or_else(|| invalid("Idempotency guard has no submission timestamp"))?);
@@ -327,7 +331,7 @@ impl SourceTransaction {
                 let nonce = retry.nonce.as_deref().ok_or_else(|| invalid("Bounded retry has no nonce"))?;
                 let cutoff = retry.not_after_micros.ok_or_else(|| invalid("Bounded retry has no cutoff"))?;
                 let identity = BoundedRetry::new(nonce, cutoff)?;
-                if BoundedRetry::from_metadata(options.user_metadata.as_ref())? != Some(identity) {
+                if metadata_retry != Some(identity) {
                     return Err(invalid("Bounded retry disagrees with transaction metadata"));
                 }
                 Some(SourceGuard::Bounded(identity))

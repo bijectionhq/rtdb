@@ -21,6 +21,7 @@ import xtdb.api.tx.ExternalSourceToken
 import xtdb.api.tx.OpenTx
 import xtdb.api.tx.TxIndexer.TxResult
 import xtdb.arrow.Relation
+import xtdb.arrow.StructVector
 import xtdb.arrow.VectorReader
 import xtdb.arrow.VectorWriter
 import xtdb.arrow.asChannel
@@ -285,6 +286,11 @@ internal class TxResolver(
                     loader.loadNextPage(rel)
 
                     withUserMetadata(allocator, msg.userMetadata) { userMetadata ->
+                        val boundedRetry = when (userMetadata) {
+                            is StructVector -> "rtdb_retry_v1" in userMetadata.keyNames
+                            else -> (userMetadata?.getObject(0) as? Map<*, *>)?.containsKey("rtdb_retry_v1") == true
+                        }
+                        require(!boundedRetry) { "Bounded retries require a source resolver that supports their guard" }
                         indexSourceLogTx(
                             msgId, msgTimestamp,
                             rel["tx-ops"],

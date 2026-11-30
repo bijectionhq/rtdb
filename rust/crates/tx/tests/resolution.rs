@@ -1004,12 +1004,11 @@ async fn owned_time_advances_while_replica_receipts_preserve_the_original_append
     }
 }
 
-#[tokio::test]
-async fn a_legacy_resolver_cannot_execute_a_bounded_retry_record() {
+#[test]
+fn replay_rejects_an_omitted_bounded_retry_guard() {
     use rtdb_format::envelope::{SourceBody, SourceMessage};
 
     let context = context();
-    let state = PartitionState::empty(Default::default()).unwrap();
     let metadata = UserMetadata::new(Value::Struct(StructFields::from([
         ("rtdb_retry_v1".into(), Value::Struct(StructFields::from([
             ("nonce".into(), Value::Utf8("a0000000000000000000000000000001".into())),
@@ -1024,11 +1023,10 @@ async fn a_legacy_resolver_cannot_execute_a_bounded_retry_record() {
         panic!("expected a source transaction");
     };
     assert!(command.bounded_retry.take().is_some());
-    let legacy = SourceTransaction::decode(&SourceMessage::Protobuf(SourceBody::Tx(command)), &context.memory).unwrap();
-    let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory).unwrap();
-    let resolved = resolver.resolve_source(state.snapshot(), SourcePosition(0), Timestamp(100), legacy, &context).await.unwrap();
-    assert_eq!(resolved.result().error().unwrap().code, "xtdb/assert-failed");
-    assert!(!resolved.writes().tables().contains_key(&table()));
+    let error = SourceTransaction::decode(&SourceMessage::Protobuf(SourceBody::Tx(command)), &context.memory)
+        .err().expect("replay must reject bounded retry metadata without the guard");
+    assert_eq!(error.code, "rtdb.tx/invalid-source-transaction");
+    assert_eq!(error.message.as_deref(), Some("Bounded retry metadata requires its recorded guard"));
 }
 
 #[tokio::test]
