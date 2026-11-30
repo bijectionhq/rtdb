@@ -6,6 +6,7 @@ use rtdb_crypt::{Generation, Kms, tokens::VerifiedClaims};
 use rtdb_format::journal::ObjectId;
 use rtdb_format::{envelope::{SourceBody, SourceMessage}, log::proto};
 use rtdb_index::{Snapshot, StagedWrite, branches::{BranchCut, BranchEffect, BranchIndex, BranchWrite}};
+use rtdb_index::branches::store::watch::{StoreWatchIndex, store_key};
 use rtdb_tx::transact::{
     COUNT_RANGE_CONSTRAINT, Decision, Erasure, GROUPED_COUNT_CONSTRAINT, InstalledReceipt, LINEARIZABLE, RELATIVE_VALID_TIME, ROW_CUSTODY, PHYSICAL_ERASURE, Receipt, Resolution, ScopedTransact,
     TIMED_TRANSACT, TRANSACT_REQUIRES, Transact, TransactPipeline, TransactState,
@@ -13,7 +14,7 @@ use rtdb_tx::transact::{
 };
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_store::{Reachability, WriterObjects};
-use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, ReplicaPosition, Result, SourcePosition, Term, Timestamp, rtdb_v1::{At, Basis, LabelScope, QUERY_WRITTEN_BASIS}};
+use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, ReplicaPosition, Result, SourcePosition, Term, Timestamp, rtdb_v1::{At, Basis, LabelScope, MAIN_BRANCH, QUERY_WRITTEN_BASIS}};
 use parking_lot::Mutex as ReplyLock;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -152,11 +153,16 @@ pub struct NativeServingView {
     pub index: BranchIndex,
     pub floor: Basis,
     pub changes: Arc<VecDeque<(BranchCut, Vec<BranchWrite>)>>,
+    pub store_touches: StoreWatchIndex,
     pub key_generation: Option<u64>,
     pub read_custody: Option<Arc<crate::LocalErasureRead>>,
     compatible: bool,
     classic_head: Option<ReplicaPosition>,
     ranked_catalog: Option<(BranchCut, CatalogCut)>,
+}
+
+fn store_change_keys(writes: &[BranchWrite]) -> impl Iterator<Item = &[u8]> {
+    writes.iter().filter(|write| write.branch == MAIN_BRANCH).filter_map(|write| store_key(&write.table, &write.id))
 }
 
 #[derive(Clone)]
@@ -612,7 +618,8 @@ impl NativeServing {
             floor: fold.index().head().basis,
             key_generation,
             read_custody: None,
-            changes: Arc::default(), compatible: true, classic_head: None, ranked_catalog: None,
+            changes: Arc::default(), store_touches: StoreWatchIndex::default(),
+            compatible: true, classic_head: None, ranked_catalog: None,
         });
         let source_authority = Arc::new(SourceAuthority::new(store, authority.incarnation));
         Ok((Self {
@@ -674,6 +681,7 @@ impl NativeServing {
             view.key_generation = Some(generation);
             view.floor = view.index.head().basis;
             view.changes = Arc::default();
+            view.store_touches = StoreWatchIndex::default();
         });
     }
 
@@ -899,7 +907,14 @@ impl NativeServing {
             if changes.is_empty() { return; }
             let retained = Arc::make_mut(&mut view.changes);
             if retained.len() == MAX_CHANGE_GROUPS {
-                view.floor = retained.pop_front().expect("full retained groups").0.basis;
+                let (cut, writes) = retained.pop_front().expect("full retained groups");
+                view.floor = cut.basis;
+                for key in store_change_keys(&writes) {
+                    view.store_touches.forget(key, cut.basis.position());
+                }
+            }
+            for key in store_change_keys(&changes) {
+                view.store_touches.record(key, cut.basis.position());
             }
             retained.push_back((cut, changes));
         });
@@ -989,6 +1004,7 @@ impl NativeServing {
                     self.view.send_modify(|view| {
                         view.floor = floor;
                         view.changes = Arc::default();
+                        view.store_touches = StoreWatchIndex::default();
                     });
                     return Ok(());
                 }

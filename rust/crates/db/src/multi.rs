@@ -683,6 +683,7 @@ impl MultiDatabase {
             through: state.coordinates.position(state.head)?,
             generation: state.generation,
             groups: &state.effects,
+            store_touches: &state.store_touches,
             now: (self.clock)(),
         })
     }

@@ -24,18 +24,18 @@ use bytes::Bytes;
 use prost::Message;
 use rtdb_index::branches::store::{
     KeyRange, MAX_PAGE_ENTRIES, Projection, StoreBound, StorePage, StoreRead, StoreWrite, ValueFilter, check_bounds,
-    check_derives, check_placeholders, store_table,
+    check_derives, check_placeholders,
 };
-use rtdb_node::{DatabaseAccess, SessionIdentity, serving::{ChangeImages, ChangeOrder, Changes}};
+use rtdb_node::{DatabaseAccess, SessionIdentity, serving::StoreWatch};
 use rtdb_tx::transact::{
     Guard, Op, Outcome, STORE_BOUND, STORE_CLAIM, STORE_OUTSIDE_EARLY, STORE_OUTSIDE_LATE,
     StoreAppend, StoreDenial, StoreDenialCheck, Transact, Window,
 };
 use rtdb_auth::StoreScope;
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Timestamp, rtdb_v1::{At, Basis, MAIN_BRANCH}};
+use rtdb_types::{Anomaly, AnomalyCategory, Timestamp, rtdb_v1::{At, Basis}};
 use tonic::Status;
 
-use super::{MAX_CHANGE_GROUPS, MAX_WAIT, check_key, error};
+use super::{MAX_WAIT, check_key, error};
 use crate::{rtdb::store::v1 as proto, service::{Call, Service}};
 
 pub(crate) mod access;
@@ -658,8 +658,7 @@ impl Service {
         let driver = database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
         let wait = Duration::from_millis(request.wait_millis).min(MAX_WAIT);
         let deadline = tokio::time::Instant::now() + wait;
-        let mut after = Basis::new(incarnation, request.after);
-        let original = after;
+        let original = Basis::new(incarnation, request.after);
         #[cfg(feature = "multi")]
         let (hold, retention) = match request.retention {
             Some(retention) => {
@@ -685,61 +684,29 @@ impl Service {
         #[cfg(feature = "multi")]
         let cutoff = hold.as_ref().and_then(|turn| turn.delivery_deadline());
         #[cfg(feature = "multi")]
-        let mut delivery = None;
-        let touched = loop {
-            #[cfg(feature = "multi")]
-            if cutoff.is_some() {
-                self.check_local_store_reply(driver, original, &call.cancellation, hold.as_ref()).await?;
+        let deadline = if let Some(cutoff) = cutoff {
+            self.check_local_store_reply(driver, original, &call.cancellation, hold.as_ref()).await?;
+            if !cutoff.is_live() {
+                return Err(error::not_found("rtdb/cursor-expired", "The exact Store watch has no current retention receipt"));
             }
-            let now = tokio::time::Instant::now();
-            let remaining = deadline.saturating_duration_since(now);
-            #[cfg(feature = "multi")]
-            let remaining = if let Some(cutoff) = cutoff {
-                if !cutoff.is_live() {
-                    return Err(error::not_found("rtdb/cursor-expired", "The exact Store watch has no current retention receipt"));
-                }
-                remaining.min(tokio::time::Instant::from_std(cutoff.instant()).saturating_duration_since(now))
-            } else {
-                remaining
-            };
-            let request = Changes {
-                branch: MAIN_BRANCH.into(),
-                tables: [store_table()].into(),
-                after: Some(after),
-                until: None,
-                order: ChangeOrder::Ascending,
-                images: ChangeImages::Keys,
-                limit: MAX_CHANGE_GROUPS as usize,
-                wait: remaining,
-            };
-            #[cfg(feature = "multi")]
-            let page = if let Some(follower) = self.follower() {
-                let (page, received) = follower.reader.store_changes(request, &call.cancellation).await.map_err(error::follower)?;
-                include_delivery(&mut delivery, received)?;
-                page
-            } else {
-                driver.changes(request, &call.cancellation).await.map_err(error::anomaly)?
-            };
-            #[cfg(not(feature = "multi"))]
-            let page = driver.changes(request, &call.cancellation).await.map_err(error::anomaly)?;
-            let hit = page.groups.iter().find(|group| group.rows.iter().any(|row| match &row.id {
-                EntityId::Binary(key) => watched.iter().any(|range| range.contains(key)),
-                _ => false,
-            })).map(|group| group.cut.basis);
-            if let Some(hit) = hit {
-                after = hit;
-                break Some(hit.position());
-            }
-            let progressed = page.through > after;
-            after = after.max(page.through);
-            if remaining.is_zero() || !progressed && page.complete {
-                break None;
-            }
+            deadline.min(tokio::time::Instant::from_std(cutoff.instant()))
+        } else {
+            deadline
         };
+        let watch = StoreWatch { ranges: watched, after: original, deadline };
+        #[cfg(feature = "multi")]
+        let (result, delivery) = if let Some(follower) = self.follower() {
+            let (result, delivery) = follower.reader.watch_store(&watch, &call.cancellation).await.map_err(error::follower)?;
+            (result, Some(delivery))
+        } else {
+            (driver.watch_store(&watch, &call.cancellation).await.map_err(error::anomaly)?, None)
+        };
+        #[cfg(not(feature = "multi"))]
+        let result = driver.watch_store(&watch, &call.cancellation).await.map_err(error::anomaly)?;
         let reply = proto::WatchReply {
             incarnation: incarnation.to_vec(),
-            touched,
-            through: after.position(),
+            touched: result.touched.map(|basis| basis.position()),
+            through: result.through.position(),
             #[cfg(feature = "multi")]
             retention,
             #[cfg(not(feature = "multi"))]

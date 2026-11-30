@@ -867,6 +867,9 @@ async fn store_watch_receipt_survives_trim_of_controls_after_its_cut() {
     writer.tick(&live(1)).await.unwrap();
     let old = writer.transact(&store_write(1, b"a", Some(b"old"))).await.unwrap().basis;
     let current = writer.transact(&store_write(2, b"a", Some(b"new"))).await.unwrap().basis;
+    let watched = [rtdb_index::branches::store::KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
+    let history = writer.fresh_history().await.unwrap();
+    assert_eq!(history.store_touches.first_touch(&watched, old.position()).unwrap(), Some(current.position()));
 
     let reader = [1; 32];
     let acquire = StoreVersionHoldRequest::Retain { basis: current, expires_at: Timestamp(1_000), change_history: true };
@@ -876,7 +879,9 @@ async fn store_watch_receipt_survives_trim_of_controls_after_its_cut() {
     assert!(control > current.position());
     let active = writer.enter_held_store_watch(current, reader, hold.key, [9; 16], watch_receiver(8)).await.unwrap();
     writer.checkpoint(Vec::new()).await.unwrap();
-    assert_eq!(writer.fresh_history().await.unwrap().after_floor, current.position());
+    let history = writer.fresh_history().await.unwrap();
+    assert_eq!(history.after_floor, current.position());
+    assert_eq!(history.store_touches.first_touch(&watched, 0).unwrap(), None);
     writer.check_local_store_basis(current, Some(&active)).await.unwrap();
     drop(active);
     writer.finish_held_store_watch(StoreVersionHoldKey { basis: current, id: [9; 16] }, reader, watch_receiver(8)).await.unwrap();
@@ -892,6 +897,7 @@ async fn store_watch_receipt_survives_trim_of_controls_after_its_cut() {
     let history = successor.fresh_history().await.unwrap();
     assert_eq!(history.groups.len(), 1);
     assert_eq!(history.groups[0].cut.basis, new);
+    assert_eq!(history.store_touches.first_touch(&watched, current.position()).unwrap(), Some(new.position()));
     let _turn = successor.enter_held_store_watch(current, reader, hold.key, [9; 16], watch_receiver(8)).await.unwrap();
     assert!(successor.checkpoint_retained_suffix(1).await.unwrap().is_none());
 }

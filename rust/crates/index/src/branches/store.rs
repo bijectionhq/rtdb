@@ -17,6 +17,7 @@ use rtdb_types::{Anomaly, EntityId, Result, TableRef, Value, rtdb_v1::Basis};
 use super::{BranchCut, BranchEvent, BranchView};
 
 pub mod sizes;
+pub mod watch;
 mod writer;
 pub use writer::{StoreWriterClaim, StoreWriterFence};
 pub(super) use writer::StoreWriterState;

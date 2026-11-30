@@ -127,7 +127,8 @@ The store decodes no value and knows no index.
 The listener runs the linked Derive and Rank engines after the session has agreed to their contract version.
 
 `rtdb.store.v1.Watch`:: Reports the first version after `after` that wrote into one of its ranges, waiting up to a bounded time.
-It always reports how far it inspected, so a caller resumes from there.
+A touch reply covers through that version.
+A reply without a touch covers all requested ranges through the reported position in the applied prefix, so the caller can resume there.
 
 == Invariants
 
@@ -190,7 +191,9 @@ Today one holder bounds ordering, resolution and its resident set (object storag
 RTDB's target splits an ordering tier from place-sharded resolvers and storage, with epoch-fenced place handoff and no change to commit order (`verification/tla/ShardedOrder.tla`).
 A conflict and a validation record the raw sample alongside their SQL coordinate and return their ordinary reply shape.
 A write-free append is therefore not a v1 validation (`Transact::validates_only`), which answers at the acquired basis without a record: it is ordered and appended like a commit, so every append needs write access.
-`Read` reads a branch view at the selected cut, and `Watch` filters the v1 change feed by key range.
+`Read` reads a branch view at the selected cut.
+`Watch` seeks into a key-ordered index of retained Store touches and takes the earliest matching commit after the cursor.
+The index follows the serving view's change floor and is rebuilt from the retained effect suffix on replay.
 
 Scan pushdown, columnar projection and batching are mechanism under this contract.
 The host's contract suite (`fact_store::persistence::contract` in Bijection) runs one case list against this store and against its reference store.

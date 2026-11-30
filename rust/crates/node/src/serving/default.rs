@@ -6,11 +6,11 @@ use rtdb_crypt::tokens::VerifiedClaims;
 use rtdb_index::{Snapshot, branches::{BranchIndex, BranchView, RankedIndexKind, store::{StorePage, StoreRead, sizes::StorageSizes}}};
 use rtdb_replication::{NATIVE_READ_FEATURES, NativeServingHandle, NativeServingScope, NativeServingView};
 use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, ROW_CUSTODY, Receipt, Transact, TrustedCustodyCommand};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::{At, Basis, ClaimEvidence, ClaimScope, Layer}};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::{At, Basis, ClaimEvidence, ClaimScope, Layer, MAIN_BRANCH}};
 use tokio_util::sync::CancellationToken;
 
 use super::{ChangeGroup, ChangeOrder, ChangePage, Changes, QuerySource, QueryView, ServingDriver,
-    ServingScope, append_change_rows, ranked_ivf};
+    ServingScope, StoreWatch, StoreWatchResult, append_change_rows, ranked_ivf};
 use crate::Clock;
 
 pub(crate) struct DefaultServing {
@@ -361,6 +361,24 @@ impl ServingDriver for DefaultServing {
             match tokio::time::timeout_at(deadline, self.handle.after(snapshot.index.head().basis, cancellation)).await {
                 Ok(result) => result?,
                 Err(_) => return self.open_change_page(&snapshot, page).await,
+            }
+        }
+    }
+
+    async fn watch_store(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<StoreWatchResult> {
+        loop {
+            let view = self.handle.view(At::Latest, cancellation).await?;
+            let head = view.index.head().basis;
+            let result = watch.inspect(&view.store_touches, view.floor, head)?;
+            view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, self.clock.now())?;
+            if result.touched.is_some() || tokio::time::Instant::now() >= watch.deadline {
+                return Ok(result);
+            }
+            let _read_custody = view.read_custody.clone();
+            drop(view);
+            match tokio::time::timeout_at(watch.deadline, self.handle.after(head, cancellation)).await {
+                Ok(result) => result?,
+                Err(_) => return Ok(result),
             }
         }
     }

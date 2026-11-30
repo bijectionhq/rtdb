@@ -6,14 +6,16 @@ use rtdb_index::{
     Snapshot,
     branches::{BranchCut, BranchIndex, BranchView, BranchWrite, RowImage, store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, sizes::StorageSizes}},
 };
+use rtdb_index::branches::store::watch::StoreWatchIndex;
 use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, Receipt, Transact, TrustedCustodyCommand, workload};
 #[cfg(feature = "multi")]
 pub use rtdb_db::{JournalId, TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 pub use rtdb_replication::{NativeCheckpointAuthority, NativeServingAuthority};
 use rtdb_types::{
-    EntityId, Interval, MemoryReservation, Result, TableRef, Timestamp,
+    Anomaly, AnomalyCategory, EntityId, Interval, MemoryReservation, Result, TableRef, Timestamp,
     rtdb_v1::{At, Basis, Branch, Claim, Layer},
 };
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 pub(crate) mod custody;
@@ -78,6 +80,32 @@ pub struct Changes {
     pub images: ChangeImages,
     pub limit: usize,
     pub wait: Duration,
+}
+
+pub struct StoreWatch {
+    pub ranges: Vec<KeyRange>,
+    pub after: Basis,
+    pub deadline: Instant,
+}
+
+#[derive(Debug)]
+pub struct StoreWatchResult {
+    pub touched: Option<Basis>,
+    pub through: Basis,
+}
+
+impl StoreWatch {
+    pub(crate) fn inspect(&self, watches: &StoreWatchIndex, floor: Basis, through: Basis) -> Result<StoreWatchResult> {
+        if self.after.incarnation() != through.incarnation() || self.after < floor {
+            return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired", "The Store watch cursor is below the retained floor"));
+        }
+        if self.after > through {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead", "The requested basis has not applied"));
+        }
+        let touched = watches.first_touch(&self.ranges, self.after.position())?
+            .map(|position| Basis::new(through.incarnation(), position));
+        Ok(StoreWatchResult { touched, through: touched.unwrap_or(through) })
+    }
 }
 
 pub struct ChangePage {
@@ -472,6 +500,10 @@ pub trait ServingDriver: Send + Sync {
 
     async fn store_sizes(&self, _epoch: Option<u64>, _now: Timestamp, _cancellation: &CancellationToken) -> Result<StorageSizes> {
         Err(rtdb_types::Anomaly::unsupported("rtdb.store/unsupported", "This route does not serve the ordered-bytes store"))
+    }
+
+    async fn watch_store(&self, _watch: &StoreWatch, _cancellation: &CancellationToken) -> Result<StoreWatchResult> {
+        Err(Anomaly::unsupported("rtdb.store/unsupported", "This route does not serve the ordered-bytes store"))
     }
 
     async fn supports_store_purge_floor(&self) -> bool { false }

@@ -12,7 +12,7 @@ use rtdb_tx::transact::{
 use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
     rtdb_v1::{
-        At, Basis, ClaimEvidence, ClaimScope, Layer, ManagedCheckpointReservation, ManagedCheckpointTarget,
+        At, Basis, ClaimEvidence, ClaimScope, Layer, MAIN_BRANCH, ManagedCheckpointReservation, ManagedCheckpointTarget,
         NativeCheckpointCustody, NativeCheckpointMember, NativeCustodyFence, NativeDependentCustodyDisposition,
         NativeDependentCustodyEnrollment, NativeDependentCustodyOrder, NativeDependentCustodyScope, NativeDependentRead, NativeDependentSourceGeneration, PinnedCheckpointIdentity,
     },
@@ -22,7 +22,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::serving::{
     ChangeGroup, ChangeOrder, ChangePage, Changes, FamilyReviewSelection, QuerySource, QueryView, ROW_VISIBILITY,
-    ServingDriver, ServingScope, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, TimedStoreAppend, TimedStoreReceipt,
+    ServingDriver, ServingScope, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
+    StoreWatch, StoreWatchResult, TimedStoreAppend, TimedStoreReceipt,
     WorkloadReadCut, append_change_rows,
 };
 use crate::{Database, DatabaseCatalog};
@@ -156,24 +157,15 @@ impl MultiFollower {
         }).await
     }
 
-    pub async fn store_changes(&self, request: Changes, cancellation: &CancellationToken) -> Result<(ChangePage, FollowerStoreDelivery)> {
-        let after = request.after.ok_or_else(|| Anomaly::incorrect("rtdb/follower-source", "A byte-store watch requires its resume basis"))?;
-        if request.branch != rtdb_types::rtdb_v1::MAIN_BRANCH
-            || request.tables.len() != 1
-            || !request.tables.contains(&rtdb_index::branches::store::store_table())
-            || !matches!(request.images, crate::serving::ChangeImages::Keys)
-        {
-            return Err(Anomaly::unsupported("rtdb/follower-source", "A byte-store watch selects keys from the store table"));
-        }
+    pub async fn watch_store(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<(StoreWatchResult, FollowerStoreDelivery)> {
         {
             let (index, _) = self.serving.database.lock().await.follower_view(&self.owner)?;
             require_plain_follower(&index)?;
         }
-        let page = self.serving.changes(request, cancellation).await?;
-        let generation = page.key_generation.ok_or_else(interrupted)?;
-        let delivery = FollowerStoreDelivery { basis: after, generation, owner: Arc::downgrade(&self.owner) };
+        let (result, generation) = self.serving.watch_store_with_generation(watch, cancellation).await?;
+        let delivery = FollowerStoreDelivery { basis: watch.after, generation, owner: Arc::downgrade(&self.owner) };
         self.check_store_delivery(&delivery, cancellation).await?;
-        Ok((page, delivery))
+        Ok((result, delivery))
     }
 
     pub async fn query_ranked_ivf(&self, source: QuerySource, target: &crate::serving::ranked_ivf::Target,
@@ -331,6 +323,33 @@ pub enum MultiWriteAdmission<'a> {
 }
 
 impl MultiServing {
+    async fn watch_store_with_generation(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<(StoreWatchResult, u64)> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                let mut applied = self.database.lock().await.watch_applied();
+                loop {
+                    applied.mark_seen();
+                    {
+                        let mut database = self.database.lock().await;
+                        let history = database.fresh_history().await?;
+                        history.index.require_local_custody()?;
+                        if history.index.has_custody_groups() || history.index.has_visibility_history() {
+                            return Err(Anomaly::unsupported("rtdb.store/unsupported", "The ordered-bytes store serves only an unlabelled database"));
+                        }
+                        let floor = Basis::new(self.incarnation, history.after_floor);
+                        let through = Basis::new(self.incarnation, history.through);
+                        let result = watch.inspect(history.store_touches, floor, through)?;
+                        history.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, history.now)?;
+                        if result.touched.is_some() || Instant::now() >= watch.deadline {
+                            return Ok((result, history.generation));
+                        }
+                    }
+                    applied.changed(watch.deadline).await?;
+                }
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
     async fn serve<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {
         let permit = match &self.access {
             ServingAccess::Activated(authority) => Some(authority.acquire().await?),
@@ -1339,6 +1358,10 @@ impl ServingDriver for MultiServing {
         }).await
     }
 
+    async fn watch_store(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<StoreWatchResult> {
+        self.watch_store_with_generation(watch, cancellation).await.map(|(result, _)| result)
+    }
+
     async fn changes(
         &self,
         request: Changes,
@@ -1591,7 +1614,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_multi_writer_fences_purge_and_older_follower_reads() {
+    async fn store_watch_and_read_delivery_are_fenced_by_multi_purge() {
         use rtdb_index::branches::store::{Projection, StoreWriterFence};
         use rtdb_tx::transact::{Guard, StoreAppend, StoreWrite};
 
@@ -1652,13 +1675,13 @@ mod tests {
         let (original, delivery) = assigned.read_store(read(), At::Exactly(first), Timestamp(100), &cancellation).await.unwrap();
         assert_eq!(original.entries[0].value.as_deref(), Some(b"original".as_slice()));
         assigned.check_store_delivery(&delivery, &cancellation).await.unwrap();
-        let (changes, watch_delivery) = assigned.store_changes(Changes {
-            branch: MAIN_BRANCH.into(),
-            tables: [rtdb_index::branches::store::store_table()].into(),
-            after: Some(first), until: None, order: ChangeOrder::Ascending,
-            images: ChangeImages::Keys, limit: 16, wait: Duration::ZERO,
-        }, &cancellation).await.unwrap();
-        assert!(changes.through >= floor);
+        let watch = StoreWatch { ranges: vec![read().range], after: first, deadline: Instant::now() };
+        let (changes, watch_delivery) = assigned.watch_store(&watch, &cancellation).await.unwrap();
+        assert_eq!(changes.touched, Some(floor));
+        assert_eq!(changes.through, floor);
+        let (disjoint, _) = assigned.watch_store(&StoreWatch { ranges: guards(), ..watch }, &cancellation).await.unwrap();
+        assert_eq!(disjoint.touched, None);
+        assert_eq!(disjoint.through, first_claim);
 
         assert!(!follower.supports_store_purge_floor().await);
         let refusal = follower.publish_store_purge_floor(floor, floor.position(), 0, guards(), first_writer, reserve(), &cancellation)
@@ -1687,6 +1710,8 @@ mod tests {
         let expired = assigned.check_store_delivery(&delivery, &cancellation).await.unwrap_err();
         assert_eq!(expired.code, "rtdb/cursor-expired");
         let expired = assigned.check_store_delivery(&watch_delivery, &cancellation).await.unwrap_err();
+        assert_eq!(expired.code, "rtdb/cursor-expired");
+        let expired = writer.watch_store(&watch, &cancellation).await.unwrap_err();
         assert_eq!(expired.code, "rtdb/cursor-expired");
 
         let second_attempt = [4; 16];

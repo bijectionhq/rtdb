@@ -1,4 +1,56 @@
 use super::*;
+
+#[tokio::test]
+async fn store_watch_returns_the_first_touch_and_resumes_across_disjoint_writes() {
+    use rtdb_flight_sql::rtdb::store::v1 as store;
+    use rtdb_node::serving::NativeServingAuthority;
+
+    let incarnation = [53; 16];
+    let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
+        .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
+    let running = Running::start_with_clocked_resources(
+        Some("secret"), FlightConfig { store_only: true, ..Default::default() },
+        &[], None, Default::default(), None, Some(resources),
+    ).await;
+    let mut status = running.node.catalog().database("xtdb").unwrap().watch_status();
+    tokio::time::timeout(Duration::from_secs(5), status.wait_for(|status| {
+        matches!(status.role, rtdb_replication::Role::Leading(_))
+    })).await.unwrap().unwrap();
+    let mut writer = connect_linked_store(&running.server).await;
+    let mut reader = connect_linked_store(&running.server).await;
+
+    let mut positions = Vec::new();
+    for (ordinal, (key, value)) in [(b"m", Some(vec![1])), (b"z", Some(vec![2])), (b"m", Some(vec![3])),
+        (b"a", Some(vec![4])), (b"z", None), (b"m", Some(vec![6]))].into_iter().enumerate()
+    {
+        let append = store::AppendRequest {
+            key: vec![ordinal as u8 + 1; 16], incarnation: incarnation.to_vec(),
+            writes: vec![store::Write { key: key.to_vec(), value, ..Default::default() }],
+            ..Default::default()
+        };
+        let replies = writer.action("rtdb.store.v1.Append", append.encode_to_vec().into()).await.unwrap();
+        let reply = store::AppendReply::decode(replies[0].body.clone()).unwrap();
+        let Some(store::append_reply::Outcome::Committed(stamp)) = reply.outcome else { panic!("{reply:?}"); };
+        positions.push(stamp.version);
+    }
+
+    let range = |start, end| store::KeyRange { start: vec![start], end: Some(vec![end]) };
+    let watched = vec![range(b'a', b'b'), range(b'z', b'{')];
+    let mut after = positions[0];
+    for touched in [Some(positions[1]), Some(positions[3]), Some(positions[4]), None] {
+        let request = store::WatchRequest {
+            incarnation: incarnation.to_vec(), ranges: watched.clone(), after,
+            wait_millis: if touched.is_some() { 0 } else { 10 }, retention: None,
+        };
+        let replies = reader.action("rtdb.store.v1.Watch", request.encode_to_vec().into()).await.unwrap();
+        let reply = store::WatchReply::decode(replies[0].body.clone()).unwrap();
+        assert_eq!(reply.incarnation, incarnation);
+        assert_eq!(reply.touched, touched);
+        assert_eq!(reply.through, touched.unwrap_or(positions[5]));
+        after = reply.through;
+    }
+    running.stop().await;
+}
 use arrow_array::ArrayRef;
 use arrow_flight::{FlightData, Ticket};
 use prost::Name;

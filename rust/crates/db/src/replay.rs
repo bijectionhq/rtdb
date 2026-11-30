@@ -5,10 +5,11 @@ use std::{
 
 use rtdb_format::journal::{Checkpoint, ObjectId, ObjectKind, Record, StoreHoldChange};
 use rtdb_index::branches::{BranchCut, BranchEffect, BranchIndex};
+use rtdb_index::branches::store::watch::{StoreWatchIndex, store_key};
 use rtdb_store::{ObjectStore, Reachability, VerifiedManifest, read_manifest};
 use rtdb_stream_journal::{Epoch, JournalError, Lsn, Page};
 use rtdb_tx::transact::{Receipt, TransactState, TransactionRecord};
-use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, Timestamp, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, Timestamp, rtdb_v1::{Basis, MAIN_BRANCH}};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -30,12 +31,25 @@ pub struct AppliedEffects {
     pub effects: Vec<BranchEffect>,
 }
 
+impl AppliedEffects {
+    fn store_keys(&self) -> impl Iterator<Item = &[u8]> {
+        self.effects.iter().filter_map(|effect| match effect {
+            BranchEffect::Write { branch, table, event } if branch == MAIN_BRANCH => store_key(table, &event.id),
+            BranchEffect::Erase { branch, table, id } if branch.as_deref().is_none_or(|branch| branch == MAIN_BRANCH) => {
+                store_key(table, id)
+            }
+            _ => None,
+        })
+    }
+}
+
 pub struct ChangeHistory<'a> {
     pub index: &'a BranchIndex,
     pub after_floor: u64,
     pub through: u64,
     pub generation: u64,
     pub groups: &'a [AppliedEffects],
+    pub store_touches: &'a StoreWatchIndex,
     pub now: Timestamp,
 }
 
@@ -246,6 +260,7 @@ pub(crate) struct Committed {
     retained_bytes: u64,
     retained_bytes_complete: bool,
     pub(crate) effects: Vec<AppliedEffects>,
+    pub(crate) store_touches: StoreWatchIndex,
     pub(crate) rotation: Option<Rotation>,
     pub(crate) coordinates: JournalCoordinates,
     pub(crate) store_purge_floor: u64,
@@ -274,6 +289,7 @@ impl Committed {
             retained_bytes: 0,
             retained_bytes_complete: true,
             effects: Vec::new(),
+            store_touches: StoreWatchIndex::default(),
             rotation: None,
             coordinates: JournalCoordinates::default(),
             store_purge_floor: 0,
@@ -811,14 +827,18 @@ impl Committed {
         if let (Some(receipt), Some(effects)) = (&receipt, effects)
             && !effects.is_empty()
         {
-            self.effects.push(AppliedEffects {
+            let group = AppliedEffects {
                 cut: BranchCut {
                     basis: receipt.basis,
                     system_time: receipt.system_time,
                 },
                 previous,
                 effects,
-            });
+            };
+            for key in group.store_keys() {
+                self.store_touches.record(key, receipt.basis.position());
+            }
+            self.effects.push(group);
         }
         Ok(receipt)
     }
@@ -1156,7 +1176,12 @@ impl Committed {
         self.records.drain(..removed);
         self.retained_bytes -= self.record_charges.drain(..removed).sum::<u64>();
         self.retained_bytes_complete = true;
-        self.effects.retain(|group| group.cut.basis.position() >= position);
+        let trimmed = self.effects.partition_point(|group| group.cut.basis.position() < position);
+        for group in self.effects.drain(..trimmed) {
+            for key in group.store_keys() {
+                self.store_touches.forget(key, group.cut.basis.position());
+            }
+        }
         self.floor = floor;
         self.base = Some(base);
         self.checkpointed_store_history_floor = store_history_floor;
