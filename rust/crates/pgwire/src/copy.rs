@@ -120,9 +120,11 @@ impl CopyArrowEncoder {
         } else {
             &mut self.tracker
         };
+        let normalized = rtdb_format::ipc::normalize_stream_slices(batch)?;
         let (dictionaries, record) = IpcDataGenerator::default()
-            .encode(batch, tracker, &self.options, &mut CompressionContext::default())
+            .encode(&normalized, tracker, &self.options, &mut CompressionContext::default())
             .map_err(arrow_output_error)?;
+        drop(normalized);
         let mut messages = Vec::with_capacity(dictionaries.len() + 1);
         for data in dictionaries.into_iter().chain([record]) {
             messages.push(CopyArrowMessage::new(data)?);
@@ -858,6 +860,49 @@ mod tests {
             assert_eq!(cell, value);
         }
         assert!(input.batches.next().is_none());
+    }
+
+    #[tokio::test]
+    async fn copy_to_arrow_stream_round_trips_sliced_lists_of_unions() {
+        use arrow_array::{ArrayRef, builder::{ListBuilder, UnionBuilder}, cast::AsArray, types::{Float64Type, Int64Type}};
+
+        let memory = MemoryBudget::new(1 << 24);
+        for union in [UnionBuilder::new_dense(), UnionBuilder::new_sparse()] {
+            let mut lists = ListBuilder::new(union);
+            lists.values().append::<Int64Type>("integer", 10).unwrap();
+            lists.values().append::<Int64Type>("integer", 11).unwrap();
+            lists.append(true);
+            lists.values().append::<Float64Type>("float", 3.5).unwrap();
+            lists.values().append::<Int64Type>("integer", 20).unwrap();
+            lists.append(true);
+            lists.values().append::<Float64Type>("float", -1.25).unwrap();
+            lists.append(true);
+
+            let batch = RecordBatch::try_from_iter([("items", Arc::new(lists.finish()) as ArrayRef)]).unwrap().slice(1, 1);
+            let (mut encoder, header) = CopyArrowEncoder::new(batch.schema_ref()).unwrap();
+            let page = encoder.write(&batch, false, memory.reserve(1 << 20).unwrap()).unwrap();
+            let mut wire = Writer::new(Vec::new(), Arc::clone(&memory));
+            send_copy_arrow(&mut wire, &[header], usize::MAX).await.unwrap();
+            send_copy_arrow(&mut wire, &page.messages, 47).await.unwrap();
+            wire.send(b'd', &COPY_ARROW_END).await.unwrap();
+            let frames = wire.into_inner();
+            drop(page);
+
+            let table = vec![Identifier { text: "docs".into(), quoted: false }];
+            let mut copy = CopyInput::new(table, Some(CopyFormat::ArrowStream), &memory, frames.len() as u64, true).unwrap();
+            let mut wire = crate::wire::Reader::new(frames.as_slice(), Arc::clone(&memory));
+            while let Some(frame) = wire.read(1 << 20).await.unwrap() { copy.append(frame).unwrap(); }
+            let mut input = copy.arrow_reader(&memory, true).unwrap();
+            let decoded = input.batches.next().unwrap().unwrap();
+            assert_eq!(decoded.num_rows(), 1);
+            let selected = decoded.column(0).as_list::<i32>().value(0);
+            let selected = selected.as_union();
+            assert_eq!(selected.type_ids().as_ref(), &[1, 0]);
+            assert_eq!(selected.value(0).as_primitive::<Float64Type>().value(0), 3.5);
+            assert_eq!(selected.value(1).as_primitive::<Int64Type>().value(0), 20);
+            assert!(input.batches.next().is_none());
+        }
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     pub(super) fn assert_copy_data_frames<'a>(mut actual: &[u8], expected: impl IntoIterator<Item = &'a [u8]>) {
