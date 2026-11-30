@@ -24,12 +24,21 @@ fn heap_profiler() -> Option<dhat::Profiler> {
 fn main() -> ExitCode {
     #[cfg(feature = "dhat-heap")]
     let _heap_profiler = heap_profiler();
+    let point_trace = match rtdb_types::point_trace::Output::from_environment() {
+        Ok(output) => output,
+        Err(error) => { eprintln!("Could not open point timings: {error}"); return ExitCode::FAILURE; }
+    };
     let runtime = match tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_node::WORKER_STACK_BYTES).enable_all().build() {
         Ok(runtime) => runtime,
         Err(error) => { eprintln!("{error}"); return ExitCode::FAILURE; }
     };
     let result = runtime.block_on(run());
     runtime.shutdown_timeout(Duration::ZERO);
+    let point_trace = point_trace.map(rtdb_types::point_trace::Output::finish).transpose();
+    if let Err(error) = point_trace {
+        eprintln!("Could not export point timings: {error}");
+        if result.is_ok() { return ExitCode::FAILURE; }
+    }
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => { eprintln!("{error}"); ExitCode::from(if error.code == "rtdb.cli/arguments" { 2 } else { 1 }) }

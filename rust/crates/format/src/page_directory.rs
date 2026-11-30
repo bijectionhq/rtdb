@@ -89,14 +89,26 @@ impl PageDirectory {
     }
 
     pub(crate) fn encode(&self) -> Result<String> {
+        let mut bytes = Vec::with_capacity(self.encoded_len()?);
+        self.encode_into(&mut bytes)?;
+        Ok(STANDARD.encode(bytes))
+    }
+
+    pub(crate) fn encoded_len(&self) -> Result<usize> {
+        self.digests.len().checked_mul(DIGEST_LEN)
+            .and_then(|bytes| bytes.checked_add(self.footer.len()))
+            .and_then(|bytes| bytes.checked_add(HEADER_LEN))
+            .ok_or_else(|| invalid("Page directory serialization exceeds addressable memory"))
+    }
+
+    pub(crate) fn encode_into(&self, bytes: &mut Vec<u8>) -> Result<()> {
         let footer_length = u32::try_from(self.footer.len()).map_err(invalid)?;
-        let mut bytes = Vec::with_capacity(self.serialization_bound()? / 8);
         bytes.extend_from_slice(MAGIC);
         bytes.extend_from_slice(&self.footer_start.to_le_bytes());
         bytes.extend_from_slice(&footer_length.to_le_bytes());
         bytes.extend_from_slice(&self.footer);
         for digest in &self.digests { bytes.extend_from_slice(digest); }
-        Ok(STANDARD.encode(bytes))
+        Ok(())
     }
 
     pub(crate) fn decode(
@@ -104,6 +116,10 @@ impl PageDirectory {
     ) -> Result<(Self, PageDecoder)> {
         let charge = reserve(allocation_bound(encoded.len())?)?;
         let bytes = STANDARD.decode(encoded).map_err(invalid)?;
+        Self::decode_bytes(&bytes, charge)
+    }
+
+    pub(crate) fn decode_bytes(bytes: &[u8], charge: Arc<MemoryReservation>) -> Result<(Self, PageDecoder)> {
         let Some(header) = bytes.get(..HEADER_LEN).filter(|header| header.starts_with(MAGIC)) else {
             return Err(invalid("Unknown page directory format"));
         };
@@ -139,8 +155,7 @@ impl PageDirectory {
     }
 
     pub fn serialization_bound(&self) -> Result<usize> {
-        self.digests.len().checked_mul(DIGEST_LEN).and_then(|bytes| bytes.checked_add(self.footer.len()))
-            .and_then(|bytes| bytes.checked_add(HEADER_LEN)).and_then(|bytes| bytes.checked_mul(8))
+        self.encoded_len()?.checked_mul(8)
             .ok_or_else(|| invalid("Page directory serialization exceeds addressable memory"))
     }
 

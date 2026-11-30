@@ -1,7 +1,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::Bound::{Excluded, Included}, sync::Arc};
 
 use rtdb_types::CivilDate;
-use rtdb_format::{block::proto as block_pb, catalog::TableBlock, keys::{BRANCH_FACTOR, PartGroup, TrieKey}, log::proto as log_pb};
+use rtdb_format::{block::proto as block_pb, catalog::TableBlock, keys::{BRANCH_FACTOR, PartGroup, TrieKey}, log::proto as log_pb, run_index::RunIndexRef};
 use rtdb_types::{Anomaly, BlockIndex, Result, TableRef, Timestamp};
 
 #[path = "replayed_reset_epochs.rs"]
@@ -23,13 +23,14 @@ pub struct CatalogTrie {
     /// The provider's version for each file at publication, retained when the trie becomes garbage.
     pub published_files: Option<log_pb::TrieFileVersions>,
     pub metadata_file_size: Option<u64>,
+    pub run_index: Option<RunIndexRef>,
 }
 
 impl CatalogTrie {
     pub fn notification(key: TrieKey, data_file_size: i64, metadata: Option<log_pb::TrieMetadata>) -> Result<Self> {
         if data_file_size < 0 { return Err(invalid("Trie file size is negative")); }
         Ok(Self { key, data_file_size, metadata, state: TrieState::Nascent, artefacts: Vec::new(),
-            published_files: None, metadata_file_size: None })
+            published_files: None, metadata_file_size: None, run_index: None })
     }
 
     pub fn from_proto(value: &log_pb::TrieDetails) -> Result<Self> {
@@ -42,9 +43,12 @@ impl CatalogTrie {
         };
         let data_file_size = value.data_file_size.unwrap_or_default();
         if data_file_size < 0 { return Err(invalid("Trie file size is negative")); }
+        let metadata_file_size = value.metadata_file_size.filter(|size| *size > 0);
+        let run_index = value.run_index.as_ref().map(RunIndexRef::try_from).transpose()?;
+        if let Some(index) = &run_index { index.validate_length(metadata_file_size.unwrap_or_default())?; }
         Ok(Self { key, data_file_size, metadata: value.trie_metadata.clone(), state, artefacts: value.artefacts.clone(),
             published_files: value.published_files.clone(),
-            metadata_file_size: value.metadata_file_size.filter(|size| *size > 0) })
+            metadata_file_size, run_index })
     }
 
     pub fn to_proto(&self, table: &TableRef) -> log_pb::TrieDetails {
@@ -56,7 +60,7 @@ impl CatalogTrie {
             table_name: Some(table.schema_and_table()), trie_key: Some(self.key.to_string()),
             data_file_size: Some(self.data_file_size), trie_metadata: self.metadata.clone(),
             trie_state: Some(state), garbage_as_of, artefacts: self.artefacts.clone(), published_files: self.published_files.clone(),
-            metadata_file_size: self.metadata_file_size,
+            metadata_file_size: self.metadata_file_size, run_index: self.run_index.map(Into::into),
         }
     }
 

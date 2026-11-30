@@ -1409,11 +1409,15 @@ async fn source_transaction_reads_back_applies_flushes_and_recovers() {
     let data = blocks.object_store().get(&ObjectKey::new(slug.data_key(&trie.key)).unwrap()).await.unwrap();
     let metadata = blocks.object_store().get(&ObjectKey::new(slug.metadata_key(&trie.key)).unwrap()).await.unwrap();
     assert_eq!(trie.metadata_file_size, Some(metadata.len() as u64));
-    let metadata = rtdb_format::metadata::MetadataFile::read(metadata.as_ref().into()).unwrap();
-    let (directory, decoder) = metadata.page_directory(|bound| fixture.memory.reserve(bound)).unwrap().unwrap();
-    assert_eq!(directory.file_size(), data.len() as u64);
-    let frame = decoder.page_range(0).unwrap();
-    directory.verify(0, &data[frame.start as usize..frame.end as usize]).unwrap();
+    let index = trie.run_index.as_ref().unwrap();
+    let length = metadata.len() as u64;
+    let opened = rtdb_format::metadata::MetadataFile::read_reserved(
+        std::io::Cursor::new(metadata), Some((index, length)), &fixture.memory,
+    ).unwrap();
+    let point = opened.point.unwrap().directory;
+    assert_eq!(point.pages.file_size(), data.len() as u64);
+    let frame = point.decoder.page_range(0).unwrap();
+    point.pages.verify(0, &data[frame.start as usize..frame.end as usize]).unwrap();
 }
 
 #[tokio::test]

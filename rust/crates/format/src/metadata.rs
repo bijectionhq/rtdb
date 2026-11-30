@@ -1,5 +1,5 @@
 use rtdb_types::StructFields;
-use std::{collections::HashSet, sync::Arc};
+use std::{collections::HashSet, io::{Cursor, Read, Seek, SeekFrom, Write}, sync::Arc};
 
 use arrow_array::{
     Array, ArrayRef, BooleanArray, Int32Array, ListArray, NullArray, RecordBatch, StructArray,
@@ -14,7 +14,11 @@ use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef, TimeUnit as Arrow
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
 use rtdb_types::{Anomaly, Interval, LogicalType, Result, TimeUnit, Timestamp, Value};
 
-use crate::{ipc::{ArrowFile, PageDecoder}, page_directory::PageDirectory};
+use crate::{
+    ipc::{ArrowFile, PageDecoder, inspect_file_reserved},
+    page_directory::{PageDirectory, frame_digest},
+    run_index::{self, IndexWriter, PointDirectory, PointNode, RunIndexRef, StatisticsReader},
+};
 
 const PAGE_DIRECTORY: &str = "rtdb.page_directory";
 
@@ -198,6 +202,17 @@ pub struct MetadataFile {
     nodes: Vec<MetadataNode>,
     schema: SchemaRef,
     stored_bytes: usize,
+}
+
+pub struct OpenedMetadata {
+    pub file: MetadataFile,
+    pub point: Option<OpenedPointDirectory>,
+    pub reservation: Arc<MemoryReservation>,
+}
+
+pub struct OpenedPointDirectory {
+    pub directory: Arc<PointDirectory>,
+    pub reservation: Arc<MemoryReservation>,
 }
 
 pub struct MetadataBuilder {
@@ -405,12 +420,91 @@ fn merge_temporal(
 }
 
 impl MetadataFile {
-    pub fn read(bytes: Arc<[u8]>) -> Result<Self> {
-        Self::read_file(ArrowFile::open(bytes, None)?)
+    pub fn read(bytes: Arc<[u8]>) -> Result<Self> { Self::read_reader(Cursor::new(bytes)) }
+
+    pub fn read_reader(reader: impl Read + Seek + Send + 'static) -> Result<Self> {
+        Ok(Self::read_reserved(reader, None, &MemoryBudget::new(usize::MAX))?.file)
     }
 
-    pub fn read_reader(reader: impl std::io::Read + std::io::Seek + Send + 'static) -> Result<Self> {
-        Self::read_file(ArrowFile::from_reader(reader, None)?)
+    pub fn has_point_prefix(reader: &mut (impl Read + Seek)) -> Result<bool> {
+        let mut magic = [0; 8];
+        reader.seek(SeekFrom::Start(0)).map_err(invalid)?;
+        reader.read_exact(&mut magic).map_err(invalid)?;
+        reader.seek(SeekFrom::Start(0)).map_err(invalid)?;
+        Ok(&magic == run_index::MAGIC)
+    }
+
+    pub fn read_reserved(
+        reader: impl Read + Seek + Send + 'static, publication: Option<(&RunIndexRef, u64)>, memory: &Arc<MemoryBudget>,
+    ) -> Result<OpenedMetadata> {
+        Self::read_with_directory_cache(reader, publication, memory, |_| None)
+    }
+
+    pub fn read_with_directory_cache(
+        mut reader: impl Read + Seek + Send + 'static,
+        publication: Option<(&RunIndexRef, u64)>, memory: &Arc<MemoryBudget>,
+        cache_directory: impl FnOnce(usize) -> Option<Arc<MemoryReservation>>,
+    ) -> Result<OpenedMetadata> {
+        if let Some((index, length)) = publication { index.verify(&mut reader, length)?; }
+        if !Self::has_point_prefix(&mut reader)? {
+            if publication.is_some() { return Err(invalid("Published run index lacks its point prefix")); }
+            let layout = inspect_file_reserved(&mut reader, |bytes| memory.reserve(bytes))?;
+            let reservation = memory.reserve(layout.full_allocation_bound()?)?;
+            let file = Self::read_file(ArrowFile::from_inspected_reader(reader, None, layout)?)?;
+            return Ok(OpenedMetadata { file, point: None, reservation });
+        }
+        let length = reader.seek(SeekFrom::End(0)).map_err(invalid)?;
+        reader.seek(SeekFrom::Start(0)).map_err(invalid)?;
+        let mut header = [0; 12];
+        reader.read_exact(&mut header).map_err(invalid)?;
+        let prefix_length = run_index::prefix_length(&header)?;
+        if prefix_length as u64 >= length { return Err(invalid("Run index has no statistics suffix")); }
+        let bound = PointDirectory::allocation_bound(prefix_length)?;
+        let opening = memory.reserve(bound)?;
+        let charge = cache_directory(bound).unwrap_or_else(|| Arc::clone(&opening));
+        let mut prefix = vec![0; prefix_length];
+        prefix[..header.len()].copy_from_slice(&header);
+        reader.read_exact(&mut prefix[header.len()..]).map_err(invalid)?;
+        if let Some((index, length)) = publication { index.verify_prefix(&prefix, length)?; }
+        let point = Arc::new(PointDirectory::decode(&prefix, charge)?);
+        drop(prefix);
+
+        let mut suffix = StatisticsReader::new(reader, prefix_length as u64).map_err(invalid)?;
+        let layout = inspect_file_reserved(&mut suffix, |bytes| memory.reserve(bytes))?;
+        let reservation = memory.reserve(layout.full_allocation_bound()?.checked_add(point.metadata_inventory_bound()?).ok_or_else(metadata_size)?)?;
+        let mut stats = ArrowFile::from_inspected_reader(suffix, None, layout)?;
+        if stats.page_count() != 1 { return Err(invalid("Run statistics must contain exactly one Arrow record batch")); }
+        let file = Self::from_run_statistics(stats.read_page(0)?, &point)?;
+        Ok(OpenedMetadata { file, point: Some(OpenedPointDirectory { directory: point, reservation: opening }), reservation })
+    }
+
+    fn from_run_statistics(batch: RecordBatch, point: &PointDirectory) -> Result<Self> {
+        let schema = batch.schema();
+        let [field] = schema.fields().as_ref() else { return Err(invalid("Run statistics require one columns list")); };
+        let columns = batch.column(0);
+        let list = columns.as_any().downcast_ref::<ListArray>().ok_or_else(|| invalid("Run statistics column must be a list"))?;
+        if field.name() != "columns" || list.null_count() != 0 || batch.num_rows() != point.decoder.page_count() {
+            return Err(invalid("Run statistics must cover the leaves in topology order"));
+        }
+        let typed = typed_statistics_layout(field);
+        let mut leaf = 0;
+        let mut recency = false;
+        let nodes = point.nodes().iter().map(|node| match node {
+            PointNode::Nil => MetadataNode::Nil,
+            PointNode::IidBranch(children) => MetadataNode::IidBranch(children.to_vec()),
+            PointNode::RecencyBranch(children) => {
+                recency = true;
+                MetadataNode::RecencyBranch(children.clone())
+            }
+            PointNode::Leaf { page, .. } => {
+                let columns = stored_columns(field, columns, leaf, typed);
+                leaf += 1;
+                MetadataNode::Leaf { data_page_index: *page, columns }
+            }
+        }).collect::<Vec<_>>();
+        let stored_bytes = rtdb_columnar::shared_allocation_size(&batch)?
+            .checked_add(point.metadata_inventory_bound()?).ok_or_else(metadata_size)?;
+        Ok(Self { nodes, schema: metadata_schema(field.as_ref().clone(), recency), stored_bytes })
     }
 
     pub fn read_file(mut file: ArrowFile) -> Result<Self> {
@@ -508,20 +602,8 @@ impl MetadataFile {
                 if !columns.iter().any(|field| field.name() == &name) { columns.push(column_stat_field(&name, &ty)?); }
             }
         }
-        let list = |name: &str, element: Field| Field::new(name, DataType::List(Arc::new(element)), false);
-        let mut legs = vec![Field::new("nil", DataType::Null, true), list("branch-iid", Field::new("$data$", DataType::Int32, true))];
-        if recency_branches {
-            legs.push(list("branch-recency", Field::new("$data$", DataType::Struct(vec![
-                Field::new("max-recency", DataType::Timestamp(ArrowTimeUnit::Microsecond, Some("UTC".into())), false),
-                Field::new("idx", DataType::Int32, false),
-            ].into()), false)));
-        }
-        legs.push(Field::new("leaf", DataType::Struct(vec![
-            Field::new("data-page-idx", DataType::Int32, false),
-            list("columns", Field::new("$data$", DataType::Struct(columns.into()), false)),
-        ].into()), false));
-        let fields = UnionFields::new(0..legs.len() as i8, legs);
-        Ok(Self { nodes, schema: Arc::new(Schema::new(vec![Field::new("nodes", DataType::Union(fields, UnionMode::Dense), false)])), stored_bytes: 0 })
+        let columns = Field::new("columns", DataType::List(Arc::new(Field::new("$data$", DataType::Struct(columns.into()), false))), false);
+        Ok(Self { nodes, schema: metadata_schema(columns, recency_branches), stored_bytes: 0 })
     }
 
     pub fn with_page_directory(mut self, directory: &PageDirectory) -> Result<Self> {
@@ -546,6 +628,31 @@ impl MetadataFile {
     pub fn write_to<W: std::io::Write>(&self, sink: W) -> Result<W> {
         let batch = if self.stored_bytes != 0 { self.imported_batch()? } else { self.native_batch()? };
         crate::ipc::write_file_pages_to(&self.schema, [&batch], sink)
+    }
+
+    /// Writes a native run index into a caller-funded sink, authenticating both its prefix and complete contents.
+    pub fn write_run_index<W: Write>(&self, directory: &PageDirectory, sink: W) -> Result<(W, RunIndexRef)> {
+        let prefix = PointDirectory::encode(&self.nodes, directory)?;
+        let prefix_length = u32::try_from(prefix.len()).map_err(invalid)?;
+        let prefix_sha256 = frame_digest([prefix.as_slice()]);
+        let mut sink = IndexWriter::new(sink);
+        sink.write_all(&prefix).map_err(invalid)?;
+        drop(prefix);
+
+        let node_field = self.schema.field_with_name("nodes").map_err(invalid)?;
+        let DataType::Union(legs, UnionMode::Dense) = node_field.data_type() else { return Err(invalid("Metadata requires a dense node union")); };
+        let leaf = legs.iter().find_map(|(_, field)| (field.name() == "leaf").then_some(field)).ok_or_else(|| invalid("Metadata lacks a leaf leg"))?;
+        let DataType::Struct(fields) = leaf.data_type() else { return Err(invalid("Metadata leaf is not a struct")); };
+        let field = Arc::clone(fields.find("columns").ok_or_else(|| invalid("Missing metadata field: columns"))?.1);
+        let columns = self.nodes.iter().filter_map(|node| match node {
+            MetadataNode::Leaf { columns, .. } => Some(columns),
+            _ => None,
+        }).collect::<Vec<_>>();
+        let values = build_leaf_columns(&field, &columns)?;
+        let schema = Arc::new(Schema::new(vec![field]));
+        let batch = RecordBatch::try_new(Arc::clone(&schema), vec![values]).map_err(invalid)?;
+        let (sink, sha256) = crate::ipc::write_file_pages_to(&schema, [&batch], sink)?.finish();
+        Ok((sink, RunIndexRef { prefix_length, prefix_sha256, sha256 }))
     }
 
     fn native_batch(&self) -> Result<RecordBatch> {
@@ -657,6 +764,22 @@ impl MetadataFile {
         }
         leaves
     }
+}
+
+fn metadata_schema(columns: Field, recency_branches: bool) -> SchemaRef {
+    let list = |name: &str, element: Field| Field::new(name, DataType::List(Arc::new(element)), false);
+    let mut legs = vec![Field::new("nil", DataType::Null, true), list("branch-iid", Field::new("$data$", DataType::Int32, true))];
+    if recency_branches {
+        legs.push(list("branch-recency", Field::new("$data$", DataType::Struct(vec![
+            Field::new("max-recency", DataType::Timestamp(ArrowTimeUnit::Microsecond, Some("UTC".into())), false),
+            Field::new("idx", DataType::Int32, false),
+        ].into()), false)));
+    }
+    legs.push(Field::new("leaf", DataType::Struct(vec![
+        Field::new("data-page-idx", DataType::Int32, false), columns,
+    ].into()), false));
+    let fields = UnionFields::new(0..legs.len() as i8, legs);
+    Arc::new(Schema::new(vec![Field::new("nodes", DataType::Union(fields, UnionMode::Dense), false)]))
 }
 
 fn read_branch(cell: ArrowCell<'_>, parent: usize) -> Option<Result<MetadataNode>> {
@@ -965,10 +1088,15 @@ fn stored_leaf(field: &Field, leaves: &ArrayRef, offset: usize, typed_columns: b
     if pages.is_null(offset) { return Err(invalid("Metadata leaf has no page index")); }
     let columns = child("columns")?;
     Ok(MetadataNode::Leaf { data_page_index: usize::try_from(pages.value(offset)).map_err(invalid)?,
-        columns: LeafColumns(Arc::new(LeafSource::Stored {
-            field: Arc::clone(&fields[columns]), columns: Arc::clone(leaves.column(columns)), offset,
-            statistics: typed_columns.then(|| stored_statistics(&fields[columns], leaves.column(columns).as_ref(), offset)).flatten(),
-        })) })
+        columns: stored_columns(&fields[columns], leaves.column(columns), offset, typed_columns),
+    })
+}
+
+fn stored_columns(field: &Arc<Field>, columns: &ArrayRef, offset: usize, typed: bool) -> LeafColumns {
+    LeafColumns(Arc::new(LeafSource::Stored {
+        field: Arc::clone(field), columns: Arc::clone(columns), offset,
+        statistics: typed.then(|| stored_statistics(field, columns.as_ref(), offset)).flatten(),
+    }))
 }
 
 fn typed_statistics_layout(field: &Field) -> bool {

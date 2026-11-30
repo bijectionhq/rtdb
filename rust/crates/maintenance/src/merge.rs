@@ -1,3 +1,4 @@
+use rtdb_format::run_index::RunIndexRef;
 mod layout;
 mod planner;
 mod row_heap;
@@ -302,6 +303,7 @@ fn if_memory_available<T>(result: Result<T>) -> Result<Option<T>> {
 async fn open_metadata(
     shared: &Arc<dyn ObjectStore>, key: &ObjectKey, path: &Path, size: u64,
     memory: &Arc<MemoryBudget>, retained_memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
+    publication: Option<(RunIndexRef, u64)>,
 ) -> Result<InputMetadata> {
     if cancellation.is_cancelled() { return Err(crate::closed()); }
     let store = shared.as_ref();
@@ -312,6 +314,9 @@ async fn open_metadata(
     {
         let bytes = read_input_bytes(store, key, 0, ranges, reservation, cancellation).await?;
         let mut cursor = Cursor::new(bytes.as_slice());
+        if publication.is_some() || MetadataFile::has_point_prefix(&mut cursor)? {
+            return open_run_metadata(Cursor::new(InputBytes(bytes)), memory, publication);
+        }
         let inspected = match if_memory_available(inspect_file_reserved(&mut cursor, |bytes| memory.reserve(bytes)))? {
             Some(layout) => {
                 if let Some(reservation) = memory.try_reserve(layout.full_allocation_bound()?) {
@@ -330,6 +335,9 @@ async fn open_metadata(
         (file, inspected)
     } else if store.keeps_scan_ranges(key) {
         let mut ranged = RangedInput::new(shared, key, size, memory, retained_memory, cancellation)?;
+        if publication.is_some() || MetadataFile::has_point_prefix(&mut ranged)? {
+            return open_run_metadata(ranged, memory, publication);
+        }
         let layout = inspect_file_reserved(&mut ranged, |bytes| memory.reserve(bytes))?;
         let reservation = memory.reserve(layout.full_allocation_bound()?)?;
         let file = ranged.open(layout)?;
@@ -338,6 +346,9 @@ async fn open_metadata(
         (download_sized(store, memory, key, path, size, cancellation).await?, None)
     };
     if cancellation.is_cancelled() { return Err(crate::closed()); }
+    if publication.is_some() || MetadataFile::has_point_prefix(&mut file)? {
+        return open_run_metadata(file, memory, publication);
+    }
     let layout = match inspected {
         Some(layout) => layout,
         None => inspect_file_reserved(&mut file, |bytes| memory.reserve(bytes))?,
@@ -347,8 +358,20 @@ async fn open_metadata(
     Ok(InputMetadata { file: MetadataFile::read_file(file)?, _reservation: reservation })
 }
 
-fn open_local_metadata(local: LocalFile, memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>) -> Result<InputMetadata> {
+fn open_run_metadata(
+    reader: impl Read + Seek + Send + 'static, memory: &Arc<MemoryBudget>, publication: Option<(RunIndexRef, u64)>,
+) -> Result<InputMetadata> {
+    let opened = MetadataFile::read_reserved(reader, publication.as_ref().map(|(index, length)| (index, *length)), memory)?;
+    Ok(InputMetadata { file: opened.file, _reservation: opened.reservation })
+}
+
+fn open_local_metadata(local: LocalFile, memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>,
+    publication: Option<(RunIndexRef, u64)>,
+) -> Result<InputMetadata> {
     let mut file = local.into_reader();
+    if publication.is_some() || MetadataFile::has_point_prefix(&mut file)? {
+        return open_run_metadata(file, memory, publication);
+    }
     let layout = inspect_file_reserved(&mut file, |bytes| memory.reserve(bytes))?;
     let reservation = memory.reserve(layout.full_allocation_bound()?)?;
     let file = open_local_arrow(file, layout, retained)?;
@@ -755,7 +778,7 @@ impl SegmentCompactor {
         let mut retained_metadata = self.memory.scope_with_limit(RETAINED_INPUT_METADATA_BYTES.min(self.memory.limit_bytes() / 8));
         let (directory, mut outputs) = loop {
             let directory = tempfile::Builder::new().prefix("rtdb-compaction-").tempdir_in(&self.config.temporary_directory).map_err(crate::invalid)?;
-            match self.merge_inputs(job, &entry.slug, directory.path(), &retained_data, &retained_metadata, cancellation).await {
+            match self.merge_inputs(job, &snapshot, &entry.slug, directory.path(), &retained_data, &retained_metadata, cancellation).await {
                 Err(error) if error.is(AnomalyKind::ResourceExhausted)
                     && (retained_data.peak_bytes() > 0 || retained_metadata.peak_bytes() > 0) => {
                     if cancellation.is_cancelled() { return Err(crate::closed()); }
@@ -775,7 +798,7 @@ impl SegmentCompactor {
             let key = TrieKey::new(job.output.level(), output.recency, job.output.part().to_vec(), job.output.block_index())?.with_epoch(job.output.epoch());
             let data_path = directory.path().join(format!("output-{index}.arrow"));
             let meta_path = directory.path().join(format!("output-{index}.meta.arrow"));
-            let (size, metadata) = output.normalize(&self.config, &self.memory, &data_path, &meta_path, cancellation)?;
+            let (size, metadata, run_index) = output.normalize(&self.config, &self.memory, &data_path, &meta_path, cancellation)?;
             let metadata_file_size = std::fs::metadata(&meta_path).map_err(crate::invalid)?.len();
             drop(output);
             check_disk(directory.path(), self.config.temporary_byte_limit, 0)?;
@@ -792,12 +815,12 @@ impl SegmentCompactor {
                 Some(TrieFileVersions { data: data.map(Into::into), metadata: meta.map(Into::into) })
             } else { None };
             tries.push(TrieDetails { table_name: Some(entry.table.schema_and_table()), trie_key: Some(key.to_string()), data_file_size: Some(i64::try_from(size).map_err(crate::invalid)?), trie_metadata: Some(metadata), artefacts, published_files,
-                metadata_file_size: Some(metadata_file_size), ..Default::default() });
+                metadata_file_size: Some(metadata_file_size), run_index: Some(run_index.into()), ..Default::default() });
         }
         Ok(TriesAdded { storage_version: Some(self.version.0), storage_epoch: Some(self.epoch.0), tries, ..Default::default() })
     }
 
-    async fn merge_inputs(&self, job: &CompactionJob, slug: &rtdb_format::keys::TableSlug, directory: &Path,
+    async fn merge_inputs(&self, job: &CompactionJob, snapshot: &PartitionValue, slug: &rtdb_format::keys::TableSlug, directory: &Path,
         retained_data: &Arc<MemoryBudget>, retained_metadata: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Vec<MergeOutput>> {
         let mut inputs = Vec::new();
         let mut metadata = Vec::new();
@@ -808,6 +831,7 @@ impl SegmentCompactor {
             let meta_key = ObjectKey::new(slug.metadata_key(key)).map_err(crate::invalid)?;
             let data_local = self.store.cached_local_file(&data_key).await.map_err(crate::invalid)?;
             let metadata_local = self.store.cached_local_file(&meta_key).await.map_err(crate::invalid)?;
+            let publication = snapshot.trie_catalog().trie(&job.table, key).and_then(|trie| trie.run_index.zip(trie.metadata_file_size));
             let data_size = if data_local.is_some() { 0 } else { self.store.head(&data_key).await.map_err(crate::invalid)?.size };
             let metadata_size = if metadata_local.is_some() { 0 } else { self.store.head(&meta_key).await.map_err(crate::invalid)?.size };
             if self.config.temporary_byte_limit != u64::MAX {
@@ -825,9 +849,9 @@ impl SegmentCompactor {
                     data_size, &self.memory, retained_data, cancellation).await?,
             };
             metadata.push(match metadata_local {
-                Some(local) => open_local_metadata(local, &self.memory, retained_metadata)?,
+                Some(local) => open_local_metadata(local, &self.memory, retained_metadata, publication)?,
                 None => open_metadata(&self.store, &meta_key, &directory.join(format!("meta-{index}.arrow")),
-                    metadata_size, &self.memory, retained_metadata, cancellation).await?,
+                    metadata_size, &self.memory, retained_metadata, cancellation, publication).await?,
             });
             let data = data.read(&self.memory, cancellation, Ok)?;
             inputs.push(InputSegment { key: key.clone(), data });
@@ -1055,7 +1079,7 @@ impl MergeOutput {
     }
 
     fn normalize(&mut self, config: &MergeConfig, memory: &Arc<MemoryBudget>, data: &Path, meta: &Path,
-        cancellation: &CancellationToken) -> Result<(u64, rtdb_format::log::proto::TrieMetadata)> {
+        cancellation: &CancellationToken) -> Result<(u64, rtdb_format::log::proto::TrieMetadata, RunIndexRef)> {
         let result = layout::normalize(self, config, memory, data, meta, cancellation);
         if !matches!(self.pages, MergePages::Retained(_)) || !result.as_ref().is_err_and(|error| error.is(AnomalyKind::ResourceExhausted)) {
             return result;
@@ -1384,11 +1408,11 @@ mod tests {
         let cancellation = CancellationToken::new();
         let first_path = directory.path().join("first.arrow");
         let second_path = directory.path().join("second.arrow");
-        let first = open_metadata(&store, &key, &first_path, size as u64, &memory, &retained, &cancellation).await?;
+        let first = open_metadata(&store, &key, &first_path, size as u64, &memory, &retained, &cancellation, None).await?;
         assert!(!first_path.exists());
         assert_eq!(retained.used_bytes(), size);
 
-        let second = open_metadata(&store, &key, &second_path, size as u64, &memory, &retained, &cancellation).await?;
+        let second = open_metadata(&store, &key, &second_path, size as u64, &memory, &retained, &cancellation, None).await?;
         assert_eq!(std::fs::read(second_path).map_err(crate::invalid)?.as_slice(), bytes.as_ref());
         assert_eq!(retained.used_bytes(), size);
 
@@ -1446,7 +1470,7 @@ mod tests {
             let mut primary = input.read(&memory, &cancellation, Ok)?;
             let batch = read_page(&mut primary.reader, 0, &memory)?;
             let metadata = open_metadata(&metadata_store, &key, &metadata_spill, metadata_len as u64,
-                &memory, &metadata_budget, &cancellation).await?;
+                &memory, &metadata_budget, &cancellation, None).await?;
             let tasks = planner::plan(std::slice::from_ref(&metadata), &[])?;
             assert_eq!(tasks.len(), 1);
             assert_eq!(tasks[0].pages[0].page, 0);
@@ -1595,7 +1619,7 @@ mod tests {
             let normalize = |output: &mut MergeOutput, name| {
                 let data = directory.join(format!("{name}.arrow"));
                 let meta = directory.join(format!("{name}.meta.arrow"));
-                let (size, details) = output.normalize(&config, &memory, &data, &meta, &cancellation).unwrap();
+                let (size, details, _) = output.normalize(&config, &memory, &data, &meta, &cancellation).unwrap();
                 (std::fs::read(data).unwrap(), std::fs::read(meta).unwrap(), size, details)
             };
             let result = normalize(&mut retained, "retained");
@@ -1785,7 +1809,7 @@ mod tests {
 
         let data = directory.path().join("data.arrow");
         let meta = directory.path().join("meta.arrow");
-        let (data_size, _) = output.normalize(&config, &memory, &data, &meta, &cancellation).unwrap();
+        let (data_size, _, _) = output.normalize(&config, &memory, &data, &meta, &cancellation).unwrap();
         let expected = std::fs::read(&meta).unwrap();
         remove_temporary_file(&data).unwrap();
         remove_temporary_file(&meta).unwrap();
@@ -1856,8 +1880,9 @@ mod tests {
         let (metadata, _) = metadata.finish().unwrap();
 
         layout::normalize(&spill, &config, &memory, &data, &meta, &CancellationToken::new()).unwrap();
-        assert_eq!(std::fs::read(data).unwrap(), std::fs::read(reference).unwrap());
-        assert_eq!(std::fs::read(meta).unwrap(), metadata.write().unwrap());
+        assert_eq!(std::fs::read(data).unwrap(), std::fs::read(&reference).unwrap());
+        let directory = rtdb_format::page_directory::PageDirectory::capture(&mut File::open(reference).unwrap(), &memory).unwrap();
+        assert_eq!(std::fs::read(meta).unwrap(), metadata.write_run_index(&directory, Vec::new()).unwrap().0);
     }
 
     #[test]
@@ -1924,8 +1949,9 @@ mod tests {
             writer.finish().unwrap();
 
             layout::normalize(&spill, &config, &memory, &data, &meta, &CancellationToken::new()).unwrap();
-            assert_eq!(std::fs::read(data).unwrap(), std::fs::read(reference).unwrap());
-            assert_eq!(std::fs::read(meta).unwrap(), metadata.write().unwrap());
+            assert_eq!(std::fs::read(data).unwrap(), std::fs::read(&reference).unwrap());
+            let directory = rtdb_format::page_directory::PageDirectory::capture(&mut File::open(reference).unwrap(), &memory).unwrap();
+            assert_eq!(std::fs::read(meta).unwrap(), metadata.write_run_index(&directory, Vec::new()).unwrap().0);
         }
         assert_eq!(memory.used_bytes(), 0);
     }

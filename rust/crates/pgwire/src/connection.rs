@@ -8,7 +8,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, PgType, Result};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
-use crate::{CAPABILITY_PARAMETER, DELEGABLE_PARAMETER, GATEWAY_AWAIT_TOKEN_PARAMETER, GATEWAY_REPLAY_VERSION, GATEWAY_SETTINGS_PARAMETER, REQUIRED_INSTALLATION_PARAMETER, ServerConfig, VERIFIED_INSTALLATION_PARAMETER, error::{network, protocol}, server::CancellationRegistry, wire::{Input, Reader, Writer, STARTUP_LIMIT}};
+use crate::{CAPABILITY_PARAMETER, DELEGABLE_PARAMETER, GATEWAY_AWAIT_TOKEN_PARAMETER, GATEWAY_REPLAY_VERSION, GATEWAY_SETTINGS_PARAMETER, REQUIRED_INSTALLATION_PARAMETER, ServerConfig, VERIFIED_INSTALLATION_PARAMETER, error::{network, protocol}, server::CancellationRegistry, wire::{FlushTiming, Input, Reader, Writer, STARTUP_LIMIT}};
 
 trait Socket: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Socket for T {}
@@ -26,6 +26,8 @@ impl ConnectionDriver {
         Self { process, stream: Box::new(rtdb_query::DeliveryIo::new(stream)), address, encrypted, node, auth, config, registry, cancellation, draining }
     }
     pub async fn run(self) -> Result<()> {
+        use rtdb_types::point_trace;
+
         let memory = Arc::clone(self.node.memory());
         let _region = memory.reserve(32 * 1024)?;
         let mut stream = Some(self.stream);
@@ -39,6 +41,7 @@ impl ConnectionDriver {
         let stream = stream.take().ok_or_else(|| protocol("Connection transport is absent after authentication"))?;
         let registration = self.registry.register(self.process);
         if let Some(observer) = self.node.execution_observer() { observer.connection_event(rtdb_plan::ConnectionEvent::Opened); }
+        let sample = point_trace::selects_application(settings.parameters.get("application_name").map(String::as_str));
         let gateway = settings.gateway_session_state;
         let mut protocol = crate::protocol::ProtocolSession::new(session, self.node, self.config.clone(), settings, Arc::clone(&registration.slot));
         let (read, write) = tokio::io::split(rtdb_query::DeliveryIo::new(stream));
@@ -51,7 +54,8 @@ impl ConnectionDriver {
                 loop {
                     let Some(frame) = reader.read(limit).await? else { return Ok(()); };
                     let terminate = frame.tag == b'X'; if terminate { slot.peer_closed(); }
-                    if sender.send(frame).await.is_err() || terminate { return Ok(()); }
+                    let arrived = (sample && matches!(frame.tag, b'B' | b'E' | b'S' | b'Q')).then(point_trace::now_ns);
+                    if sender.send((frame, arrived)).await.is_err() || terminate { return Ok(()); }
                 }
             }).await.unwrap_or(Ok(()));
             slot.peer_closed(); result
@@ -59,7 +63,7 @@ impl ConnectionDriver {
         let outcome = loop {
             if self.draining.is_cancelled() && !protocol.extended() { break Ok(()); }
             let expire = protocol.portal_deadline();
-            let frame = tokio::select! {
+            let (frame, arrived) = tokio::select! {
                 biased;
                 _ = self.cancellation.cancelled() => break Ok(()),
                 _ = async {
@@ -75,8 +79,19 @@ impl ConnectionDriver {
                 frame = receiver.recv() => match frame { Some(frame) => frame, None => break Ok(()) },
             };
             if frame.tag == b'X' { break Ok(()); }
+            let tag = char::from(frame.tag);
+            let started = arrived.map(|_| {
+                writer.timing = Some(FlushTiming::default());
+                point_trace::now_ns()
+            });
             let work = protocol.handle(frame, &mut writer);
             let result = tokio::select! { biased; _ = self.cancellation.cancelled() => None, result = work => Some(result) };
+            if let (Some(arrived_ns), Some(started_ns), Some(timing)) = (arrived, started, writer.timing.take()) {
+                point_trace::record(point_trace::Event::Pgwire {
+                    port: self.address.port(), tag, arrived_ns, started_ns, ended_ns: point_trace::now_ns(),
+                    flush_started_ns: timing.started_ns, flush_ended_ns: timing.ended_ns,
+                });
+            }
             match result { None => break Ok(()), Some(Err(error)) => break Err(error), Some(Ok(())) => () }
         };
         reader_stop.cancel(); protocol.close(); drop(writer); drop(receiver);

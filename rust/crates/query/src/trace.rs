@@ -56,6 +56,50 @@ pub(crate) fn operator_evidence_enabled(context: &QueryContext) -> bool {
     context.trace_parent.is_some() && context.tracer.as_ref().is_some_and(|tracer| tracer.query_enabled())
 }
 
+pub(crate) fn observed_wall_nanos() -> u64 {
+    SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64
+}
+
+pub(crate) async fn observe_point_scheduling<T>(point: impl std::future::Future<Output = T>) -> T {
+    use std::{future::poll_fn, pin::pin, sync::atomic::{AtomicU64, Ordering}, task::Context};
+    use futures::task::{ArcWake, AtomicWaker, waker_ref};
+
+    struct ReadWake {
+        start: Instant,
+        ready: AtomicU64,
+        parent: AtomicWaker,
+    }
+
+    impl ArcWake for ReadWake {
+        fn wake_by_ref(wake: &Arc<Self>) {
+            let now = (wake.start.elapsed().as_nanos() as u64).saturating_add(1);
+            let _ = wake.ready.compare_exchange(0, now, Ordering::AcqRel, Ordering::Relaxed);
+            wake.parent.wake();
+        }
+    }
+
+    let started_ns = observed_wall_nanos();
+    let wake = Arc::new(ReadWake { start: Instant::now(), ready: AtomicU64::new(0), parent: AtomicWaker::new() });
+    let mut point = pin!(point);
+    let mut poll_ended = 0;
+    let mut execution_wait_ns = 0u64;
+    let output = poll_fn(|context| {
+        wake.parent.register(context.waker());
+        let ready = wake.ready.swap(0, Ordering::AcqRel);
+        let now = wake.start.elapsed().as_nanos() as u64;
+        if ready != 0 { execution_wait_ns = execution_wait_ns.saturating_add(now.saturating_sub(ready.max(poll_ended))); }
+        let waker = waker_ref(&wake);
+        let result = point.as_mut().poll(&mut Context::from_waker(&waker));
+        poll_ended = wake.start.elapsed().as_nanos() as u64;
+        result
+    }).await;
+    let end_ns = observed_wall_nanos();
+    rtdb_types::residence_trace::record("point-execution", || serde_json::json!({
+        "start_ns": started_ns, "end_ns": end_ns, "execution_wait_ns": execution_wait_ns,
+    }));
+    output
+}
+
 pub(crate) struct QueryTrace {
     span: Box<dyn TraceSpan>,
     memory: Arc<rtdb_columnar::MemoryBudget>,

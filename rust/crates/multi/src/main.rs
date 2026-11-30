@@ -48,16 +48,32 @@ DIR is HOST:PORT of a directory server, or dynamodb:PREFIX for DynamoDB tables n
 DynamoDB requires the `dynamodb` feature. RTDB_DYNAMODB_ENDPOINT points at DynamoDB Local.\n\
 ";
 
-fn main() {
+fn main() -> std::process::ExitCode {
+    use std::process::ExitCode;
+    let point_trace = match rtdb_types::point_trace::Output::from_environment() {
+        Ok(trace) => trace,
+        Err(error) => {
+            eprintln!("Could not open point timings: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let runtime = match tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_node::WORKER_STACK_BYTES).enable_all().build() {
         Ok(runtime) => runtime,
-        Err(error) => { eprintln!("{error}"); std::process::exit(1); }
+        Err(error) => { eprintln!("{error}"); return ExitCode::FAILURE; }
     };
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    if let Err(error) = runtime.block_on(run(arguments)) {
+    let result = runtime.block_on(run(arguments));
+    runtime.shutdown_timeout(Duration::ZERO);
+    let exported = point_trace.map(rtdb_types::point_trace::Output::finish).transpose();
+    if let Err(error) = result {
         eprintln!("{}: {}", error.code, error.message.as_deref().unwrap_or(""));
-        std::process::exit(1);
+        return ExitCode::FAILURE;
     }
+    if let Err(error) = exported {
+        eprintln!("Could not export point timings: {error}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
 }
 
 struct Arguments { flags: BTreeMap<String, Option<String>> }

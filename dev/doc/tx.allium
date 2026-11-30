@@ -102,6 +102,8 @@
 -- Query output aligns selected floating-point components and compatible scalar aliases with the declared Arrow field.
 -- Ordinary native SQL and XTQL queries and pgwire result portals retain compatible Arrow query batches while gathering the configured number of output rows.
 -- A pgwire query portal validates each new result schema before writing its rows.
+-- Opt-in point timing captures pgwire receipt, dispatch and flush alongside query and interactive storage phases.
+-- The capture bounds retained events, counts events it cannot retain and exports after serving stops.
 -- Equal result schemas within a pgwire query portal reuse its last admitted logical layout, including across Execute suspension.
 -- A pgwire portal writes supported primitive, temporal, interval, duration, range, and PostgreSQL reference cells from their Arrow positions into DataRow.
 -- Pgwire writes keyword names from their Arrow string buffers and validates unsigned integers against the declared PostgreSQL width.

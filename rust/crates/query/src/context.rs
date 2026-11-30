@@ -526,7 +526,7 @@ impl QueryContext {
     }
 
     pub fn with_application_name(mut self: Arc<Self>, name: Option<&str>) -> Arc<Self> {
-        if self.tracer.as_ref().is_some_and(|tracer| tracer.query_enabled()) {
+        if rtdb_types::point_trace::selects_application(name) || self.tracer.as_ref().is_some_and(|tracer| tracer.query_enabled()) {
             let application_name = name.and_then(|name| {
                 let reservation = self.memory.reserve(name.len().checked_add(64)?).ok()?;
                 Some((Arc::from(name), reservation))

@@ -202,6 +202,12 @@ impl PublicationSealing {
         .bytes()
     }
 
+    pub(crate) async fn open_framed_prefix(&self, name: &ObjectKey, length: usize, end: usize, sealed: Bytes) -> Result<Bytes> {
+        let publication = Self::identity(name, &sealed)?;
+        let operation = UnitOperation::OpenFramedPrefix { length, end, sealed: sealed.slice(PUBLICATION_ID_BYTES..) };
+        self.operate(name, publication, operation).await?.bytes()
+    }
+
     pub async fn header(
         &self,
         name: &ObjectKey,

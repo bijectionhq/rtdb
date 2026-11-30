@@ -58,6 +58,10 @@ pub enum Error {
     LocalAttachmentUnsupported,
     #[error("cache requires {requested} bytes; limit is {limit} with {retained} retained")]
     MemoryLimit { requested: usize, limit: usize, retained: usize },
+    #[error("the provider read queue is full")]
+    ReadQueueFull,
+    #[error("a provider read of {bytes} bytes exceeds the transfer limit of {limit} bytes")]
+    ReadTransferLimit { bytes: usize, limit: usize },
     #[error("storage task failed: {0}")]
     Task(String),
     #[error("the storage I/O lane has too many waiting requests")]
@@ -115,6 +119,8 @@ impl From<Error> for rtdb_types::Anomaly {
             Error::LocalAttachmentUnsupported => (Category::Unsupported, "rtdb.storage/local-attachment-unsupported", serde_json::json!({})),
             Error::MemoryLimit { requested, limit, retained } => (Category::Busy, "rtdb.storage/memory-limit", serde_json::json!({"requested": requested, "limit": limit, "retained": retained})),
             Error::IoLaneFull => (Category::Busy, "rtdb.storage/io-lane-full", serde_json::json!({})),
+            Error::ReadQueueFull => (Category::Busy, "rtdb.storage/read-queue-full", serde_json::json!({})),
+            Error::ReadTransferLimit { bytes, limit } => (Category::Busy, "rtdb.storage/read-transfer-limit", serde_json::json!({"bytes": bytes, "limit": limit})),
             Error::Task(_) | Error::ImmutableLength { .. } => (Category::Fault, "rtdb.storage/task", serde_json::json!({})),
             Error::Remote { key, .. } => (Category::Unavailable, "rtdb.storage/remote", serde_json::json!({"key": key})),
             Error::Deposed { epoch, promised } => (Category::Conflict, "rtdb.storage/deposed", serde_json::json!({"epoch": epoch, "promised": promised})),

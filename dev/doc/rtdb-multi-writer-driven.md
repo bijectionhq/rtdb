@@ -32,7 +32,9 @@ The control stream retains its publication history.
 
 **Writers.** A writer seals its epoch with `seal(epoch)`. The Logkeeper `Writer` instance's proposal ID is the session. Takeover stays RTDB's lease rule: the `Lease`, `WriterRelease` and `DeploymentRetirement` records that already exist. `WriterFence`, `WriterSessionId`, `seal_session` and `append_session_batch` are deleted.
 
-**Checkpoints.** A checkpoint is announced by the existing `Checkpoint` record and installed by a plain `trim(epoch, through)`. Every reader uses one deterministic rule to find the base: the first `Checkpoint` at or after the floor whose `through` is `floor - 1`. Keeper-side install, selection and anchors are deleted.
+**Checkpoints.** RTDB commits a `Checkpoint` announcement before trimming through its covered position.
+The signed journal view carries the first retained position and the opaque announcement bookmark.
+RTDB verifies that the announcement covers exactly `floor - 1` and verifies the manifest before applying the retained suffix.
 
 **Holds.** Two new records, `Hold { id, from, until }` and `Unhold { id }`, protect journal positions. They mirror `Pin`/`Unpin`, which protect objects. The stream's sealed writer is the only party that trims, and only under the trim rule in section 4.4. Recovery custody becomes a `Hold` that the installer writes beside the restored checkpoint. The attester verifies it by reading and an inclusion proof, and writes nothing. The separate custodian identity is deleted.
 
@@ -87,7 +89,7 @@ The contract is aligned with Logkeeper `writer-driven/endgame-spec`, `verificati
 | `append(stream, epoch, at, records: Vec<Bytes>) -> Lsn` | Every write. A single record is `vec![payload]`. A group commit is `at = head + 1` with up to 4,096 records and 4 MiB. On `Unavailable` it commits a **prefix** (D7). An identical retry completes it, and an overlap with different bytes returns `Conflict`. |
 | `read(stream, from, max, wait) -> Page` | Replay, tailing and exact reads. `Page { floor, records, head }`. |
 | `head(stream) -> Lsn` | Linearizable freshness bound. |
-| `trim(stream, epoch, through)` | Checkpoint installation under the trim rule. |
+| `trim_with_bookmark(stream, epoch, through, announced)` | Advances the retained floor and records the opaque announcement position in the same journal operation. |
 | `delete(stream)` | Abandoned candidates and retired incarnations. It commits a terminal `Delete` link. |
 | `Writer::append_timed_original` / `prove_timed_original -> Inclusion` | Timed Store effects. The proof is a history inclusion whose leaf carries the timing (D11, section 4.9). |
 | `History`: `cut`, `inclusion`, `consistency`, `archive`, `survivors`, `salvage_read`, `salvage_archive` | Signed history (section 4.11) and salvage (section 4.8). |

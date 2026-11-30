@@ -1,4 +1,4 @@
-//! Native trie data uses fixed, independently authenticated frames.
+//! Native trie files use fixed, independently authenticated frames.
 //! An authenticated header binds the length and digest of the entire plaintext.
 //! Each frame binds that identity, the logical object key and its frame index.
 
@@ -24,12 +24,30 @@ pub const SEALED_HEADER_BYTES: usize = HEADER_BYTES + SEALED_OVERHEAD;
 
 pub fn framed(key: &ObjectKey) -> bool {
     let key = key.as_str();
-    (key.starts_with("tables/") && key.contains("/data/") && key.ends_with(".arrow"))
+    primary_data(key) || run_index(key)
         || rtdb_format::entity_history::is_ranged_artefact(key)
         || rtdb_format::keys::is_ranged_spatial_artefact(key)
         || rtdb_format::search_manifest::is_ranged_run(key)
         || rtdb_format::entity_directory::page_digest(key).is_some()
         || rtdb_format::term_directory::page_digest(key).is_some()
+}
+
+pub fn primary_data(key: &str) -> bool {
+    key.starts_with("tables/") && key.contains("/data/") && key.ends_with(".arrow")
+}
+
+pub fn run_index(key: &str) -> bool {
+    key.starts_with("tables/") && key.contains("/meta/") && key.ends_with(".arrow")
+}
+
+pub fn sealed_prefix_end(key: &ObjectKey, length: usize, prefix_length: usize) -> Result<usize> {
+    sealed_size(key, length)?;
+    let frames = prefix_length.div_ceil(FRAME_BYTES);
+    Ok(frame_boundary(length, frames))
+}
+
+fn frame_boundary(length: usize, index: usize) -> usize {
+    SEALED_HEADER_BYTES + index * SEALED_OVERHEAD + length.min(index.saturating_mul(FRAME_BYTES))
 }
 
 fn invalid(key: &ObjectKey) -> Error {
@@ -150,9 +168,7 @@ impl FramedObject {
     }
 
     fn boundary(&self, index: usize) -> usize {
-        SEALED_HEADER_BYTES
-            + index * SEALED_OVERHEAD
-            + self.length.min(index.saturating_mul(FRAME_BYTES))
+        frame_boundary(self.length, index)
     }
 
     pub fn physical_range(&self, frames: &Range<usize>) -> Range<u64> {

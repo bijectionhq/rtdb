@@ -511,8 +511,16 @@ async fn l0_merge_splits_one_history_across_recency_files_and_pages() {
         }
         counts.insert(key.recency(), count);
         let metadata = store.get(&ObjectKey::new(slug.metadata_key(&key)).unwrap()).await.unwrap();
-        let reopened = MetadataFile::read(Arc::from(metadata.as_ref())).unwrap();
-        assert_eq!(reopened.write().unwrap().as_slice(), metadata.as_ref());
+        let index = rtdb_format::run_index::RunIndexRef::try_from(detail.run_index.as_ref().unwrap()).unwrap();
+        let extent = detail.metadata_file_size.unwrap();
+        let opened = MetadataFile::read_reserved(std::io::Cursor::new(metadata), Some((&index, extent)), &memory).unwrap();
+        let reopened = &opened.file;
+        let point = &opened.point.as_ref().unwrap().directory;
+        assert_eq!(point.decoder.page_count(), reader.page_count());
+        assert_eq!(point.nodes().iter().filter_map(|node| match node {
+            rtdb_format::run_index::PointNode::Leaf { rows, .. } => Some(*rows),
+            _ => None,
+        }).sum::<usize>(), count);
         if key.recency().is_some() {
             assert!(reader.page_count() >= 3);
             assert!(reopened.nodes().iter().any(|node| matches!(node, MetadataNode::RecencyBranch(_))));

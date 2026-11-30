@@ -501,7 +501,7 @@ fn mount(
         if data.0.len() as i64 != trie.data_file_size {
             return Err(ranked_ivf::uncovered());
         }
-        verify_primary(&data.0, &metadata.0, memory)?;
+        verify_primary(&data.0, &metadata.0, &trie, memory)?;
         actual.insert(ObjectKey::new(entry.slug.data_key(&trie.key))?, data);
         actual.insert(
             ObjectKey::new(entry.slug.metadata_key(&trie.key))?,
@@ -568,14 +568,25 @@ fn mount(
     })
 }
 
-fn verify_primary(data: &Bytes, metadata: &Bytes, memory: &Arc<MemoryBudget>) -> Result<()> {
-    let layout = inspect_file_reserved(&mut Cursor::new(metadata.as_ref()), |bytes| memory.reserve(bytes))?;
-    let _metadata = memory.reserve(layout.full_allocation_bound()?)?;
-    let tree = MetadataFile::read_file(if layout.uncompressed && layout.dictionary_encoded_bytes == 0 {
-        ArrowFile::from_inspected_buffer(arrow_buffer::Buffer::from(metadata.clone()), None, layout)?
+fn verify_primary(data: &Bytes, metadata: &Bytes, trie: &CatalogTrie, memory: &Arc<MemoryBudget>) -> Result<()> {
+    let publication = trie.run_index.as_ref().zip(trie.metadata_file_size);
+    let mut reader = Cursor::new(metadata.clone());
+    let (tree, _reservation) = if publication.is_some() || MetadataFile::has_point_prefix(&mut reader)? {
+        let opened = MetadataFile::read_reserved(reader, publication, memory)?;
+        if opened.point.as_ref().is_some_and(|point| point.directory.pages.file_size() != data.len() as u64) {
+            return Err(ranked_ivf::uncovered());
+        }
+        (opened.file, opened.reservation)
     } else {
-        ArrowFile::from_inspected_reader(Cursor::new(metadata.clone()), None, layout)?
-    })?;
+        let layout = inspect_file_reserved(&mut reader, |bytes| memory.reserve(bytes))?;
+        let reservation = memory.reserve(layout.full_allocation_bound()?)?;
+        let file = if layout.uncompressed && layout.dictionary_encoded_bytes == 0 {
+            ArrowFile::from_inspected_buffer(arrow_buffer::Buffer::from(metadata.clone()), None, layout)?
+        } else {
+            ArrowFile::from_inspected_reader(reader, None, layout)?
+        };
+        (MetadataFile::read_file(file)?, reservation)
+    };
     let mut data = Cursor::new(data.clone());
     let layout = inspect_file_reserved(&mut data, |bytes| memory.reserve(bytes))?;
     let _data = memory.reserve(layout.opening_allocation_bound()?)?;

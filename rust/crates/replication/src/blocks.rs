@@ -851,7 +851,7 @@ impl BlockStore {
             check_cancelled(cancellation)?;
             let _metadata_serialization = self.memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
             let (metadata_file, summary) = metadata.finish()?;
-            let bytes = metadata_file.with_page_directory(&directory)?.write()?;
+            let (bytes, run_index) = metadata_file.write_run_index(&directory, Vec::new())?;
             let metadata_file_size = bytes.len() as u64;
             let metadata_key = ObjectKey::new(entry.slug.metadata_key(&trie))?;
             let metadata = if let Some(batch) = batch {
@@ -867,6 +867,7 @@ impl BlockStore {
             };
             let mut notification = CatalogTrie::notification(trie, size, Some(summary))?;
             notification.metadata_file_size = Some(metadata_file_size);
+            notification.run_index = Some(run_index);
             notification.artefacts = artefacts;
             let data = if release_receipt_l0 && data.is_none() { self.store.retirement_publication(&data_key).await? } else { data };
             let metadata = if release_receipt_l0 && metadata.is_none() { self.store.retirement_publication(&metadata_key).await? } else { metadata };
@@ -1275,8 +1276,9 @@ async fn stage_live_primary_at(
     let charge = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
     let (metadata, summary) = metadata.finish()?;
     let mut trie = CatalogTrie::notification(TrieKey::l0(live.block_index())?, size, Some(summary))?;
-    let bytes = metadata.with_page_directory(&directory)?.write()?;
+    let (bytes, run_index) = metadata.write_run_index(&directory, Vec::new())?;
     trie.metadata_file_size = Some(bytes.len() as u64);
+    trie.run_index = Some(run_index);
     Ok((trie, file, Bytes::from_owner(PrimaryMetadata { bytes, _charge: charge })))
 }
 
@@ -1323,11 +1325,11 @@ async fn stage_segment_primary(live: &rtdb_index::LiveTable, prepared: Option<&P
         }
         PageDirectory::capture_bytes(data.as_ref(), memory)
     })?;
-    let (mut charge, bytes, summary) = probe.measure(PrimaryPhase::MetadataEncode, || {
+    let (mut charge, bytes, summary, run_index) = probe.measure(PrimaryPhase::MetadataEncode, || {
         let charge = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
         let (metadata, summary) = metadata.finish()?;
-        let bytes = metadata.with_page_directory(&directory)?.write()?;
-        Ok::<_, Anomaly>((charge, bytes, summary))
+        let (bytes, run_index) = metadata.write_run_index(&directory, Vec::new())?;
+        Ok::<_, Anomaly>((charge, bytes, summary, run_index))
     })?;
     probe.wrote_metadata(metadata_started);
     let charge_mut = Arc::get_mut(&mut charge).expect("Segment writer owns its metadata bytes");
@@ -1336,6 +1338,7 @@ async fn stage_segment_primary(live: &rtdb_index::LiveTable, prepared: Option<&P
     let size = i64::try_from(data.len()).map_err(io_error)?;
     let mut notice = CatalogTrie::notification(TrieKey::l0(live.block_index())?, size, Some(summary))?;
     notice.metadata_file_size = Some(bytes.len() as u64);
+    notice.run_index = Some(run_index);
     Ok((notice, data, Bytes::from_owner(PrimaryMetadata { bytes, _charge: charge })))
 }
 
@@ -1445,6 +1448,7 @@ pub(crate) fn l0_tries(index: BlockIndex, tables: &BTreeMap<rtdb_types::TableRef
             });
             let mut trie = CatalogTrie::notification(key.clone(), detail.data_file_size.unwrap_or_default(), summary)?;
             trie.metadata_file_size = detail.metadata_file_size.filter(|size| *size > 0);
+            trie.run_index = CatalogTrie::from_proto(detail)?.run_index;
             trie.published_files = detail.published_files.clone();
             trie.artefacts = detail.artefacts.clone();
             if let Some(root) = block.as_proto().entity_directory.as_ref().filter(|root| root.through_block() == index.0) {

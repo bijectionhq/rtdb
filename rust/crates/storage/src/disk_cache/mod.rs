@@ -28,7 +28,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{Error, IoRegion, ObjectKey, ObjectStore, ReadPriority, ReadReservation, Result, RetainedBytes};
 use index::{Index, Piece, Stored};
 use region::Region;
-use scheduler::{Permit, Scheduler};
+use scheduler::Scheduler;
 use tombstones::Tombstones;
 use writer::{Command, Writer};
 
@@ -197,7 +197,9 @@ impl DiskCache {
             }
         };
         let minimum_fetch_bytes = keeping.as_ref().map_or(1, |keeping| keeping.shared.geometry.block_bytes as usize);
-        let fetches = Scheduler::new(MAX_CONCURRENT_FETCHES, (memory.limit_bytes() / 4).max(minimum_fetch_bytes));
+        let scan_bytes = (memory.limit_bytes() / 4).max(minimum_fetch_bytes);
+        let transfer_bytes = memory.limit_bytes().max(scan_bytes.saturating_add(minimum_fetch_bytes));
+        let fetches = Scheduler::new(MAX_CONCURRENT_FETCHES, transfer_bytes, scan_bytes);
         Ok(Arc::new(Self { maximum_bytes, memory, keeping, operations: IoRegion::new(), cancellation: CancellationToken::new(),
             fetches, fetch_cost: ranges::FetchCost::default(), traffic: Traffic::default(), _lock: lock }))
     }
@@ -282,21 +284,19 @@ impl DiskCache {
     /// A ranged provider is asked for the object's last extent, which answers the size and keeps the footer readers fetch next.
     async fn size(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, key: &ObjectKey) -> Result<u64> {
         let Some(keeping) = &self.keeping else {
-            let _slot = self.fetch_slot().await?;
-            return Ok(self.cancelled(remote.head(remote_key)).await?.size);
+            return Ok(self.transfer(remote, 0, remote.head(remote_key)).await?.size);
         };
         if let Some(size) = keeping.shared.index.lock().known_size(key) { return Ok(size); }
-        let _slot = self.fetch_slot().await?;
         if !remote.supports_scan_ranges(remote_key) {
-            let size = self.cancelled(remote.head(remote_key)).await?.size;
+            let size = self.transfer(remote, 0, remote.head(remote_key)).await?.size;
             keeping.shared.index.lock().note_size(key, size);
             return Ok(size);
         }
         let geometry = keeping.shared.geometry;
         let Ok(reservation) = self.reserve(geometry.extent_bytes as usize) else {
-            return Ok(self.cancelled(remote.head(remote_key)).await?.size);
+            return Ok(self.transfer(remote, 0, remote.head(remote_key)).await?.size);
         };
-        let (size, tail) = self.cancelled(remote.get_tail(remote_key, geometry.extent_bytes)).await?;
+        let (size, tail) = self.transfer(remote, geometry.extent_bytes as usize, remote.get_tail(remote_key, geometry.extent_bytes)).await?;
         self.fetched(tail.len() as u64);
         let Some(tail_start) = size.checked_sub(tail.len() as u64).filter(|_| tail.len() as u64 <= geometry.extent_bytes) else {
             return Err(Error::Remote { key: remote_key.to_string(), message: "provider returned a tail longer than asked or than its object".into() });
@@ -316,9 +316,10 @@ impl DiskCache {
         self.cancellation.run_until_cancelled(work).await.ok_or_else(cache_closed)?
     }
 
-    async fn fetch_slot(&self) -> Result<Permit> {
-        self.cancellation.run_until_cancelled(self.fetches.acquire(0, 0, None)).await
-            .flatten().ok_or_else(cache_closed)
+    async fn transfer<T>(&self, remote: &dyn ObjectStore, bytes: usize, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+        if remote.has_provider_admission() { return self.cancelled(work).await; }
+        let permit = self.cancelled(self.fetches.acquire(0, bytes, None)).await?;
+        self.cancelled(IoRegion::retaining(Arc::new(permit), work)).await
     }
 
     /// Hands a fetched extent to the writer where the index kept it.
@@ -336,7 +337,7 @@ impl DiskCache {
     /// An extent another read is fetching is waited for; where blocks cannot be funded, read or reached, the range is read from the provider without the cache.
     async fn read(self: &Arc<Self>, remote: &Arc<dyn ObjectStore>, remote_key: &ObjectKey, key: &ObjectKey, size: u64, range: Range<u64>,
         reservation: ReadReservation, admission: crate::io_region::IoAdmission, known_length: bool,
-        version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<RetainedBytes> {
+        version: Option<&rtdb_types::PhysicalObjectVersion>, exact: bool, priority: ReadPriority) -> Result<RetainedBytes> {
         reservation.check_range(&range)?;
         if range.end > size { return Err(Error::InvalidRange { key: remote_key.to_string(), start: range.start, end: range.end, length: size }); }
         if range.is_empty() { return reservation.finish(Bytes::new()); }
@@ -345,8 +346,8 @@ impl DiskCache {
         let ranged = remote.supports_scan_ranges(remote_key);
         if known_length && ranged {
             let object = Arc::new(ranges::ScanObject {
-                priority: ReadPriority::Interactive, key: key.clone(), remote_key: remote_key.clone(), length: size, version: version.cloned(), remote: Arc::clone(remote),
-                query_memory: None, frames: Vec::new(),
+                priority, key: key.clone(), remote_key: remote_key.clone(), length: size, version: version.cloned(), remote: Arc::clone(remote),
+                query_memory: None, frames: Vec::new(), exact,
             });
             let parts = self.plan_ranges(&object, std::slice::from_ref(&range), &admission)?;
             return self.read_scan_range(object, range, reservation, admission, parts).await;
@@ -495,10 +496,9 @@ impl DiskCache {
         if !ranged {
             let length = usize::try_from(size).map_err(|error| Error::Task(error.to_string()))?;
             let reservation = crate::cache::reserve_read(length, remote.whole_object_allocation(remote_key, length)?, |bytes| self.reserve(bytes))?;
-            let _slot = self.fetch_slot().await?;
             let object = match version {
-                Some(version) => self.cancelled(remote.get_reserved_versioned_scan_range(remote_key, version, size, 0..size, reservation)).await?,
-                None => self.cancelled(remote.get_reserved_object(remote_key, reservation)).await?,
+                Some(version) => self.transfer(remote, length, remote.get_reserved_versioned_scan_range(remote_key, version, size, 0..size, reservation)).await?,
+                None => self.transfer(remote, length, remote.get_reserved_object(remote_key, reservation)).await?,
             };
             self.fetched(size);
             return Ok(fetch.iter().map(|range| object.slice(range.start as usize..range.end as usize)).collect());
@@ -516,10 +516,10 @@ impl DiskCache {
 
     async fn fetch_range(&self, remote: &dyn ObjectStore, key: &ObjectKey, size: u64, range: Range<u64>, reservation: ReadReservation,
         version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<RetainedBytes> {
-        let _slot = self.fetch_slot().await?;
+        let length = reservation.length();
         match version {
-            Some(version) => self.cancelled(remote.get_reserved_versioned_scan_range(key, version, size, range, reservation)).await,
-            None => self.cancelled(remote.get_reserved_scan_range(key, range, reservation)).await,
+            Some(version) => self.transfer(remote, length, remote.get_reserved_versioned_scan_range(key, version, size, range, reservation)).await,
+            None => self.transfer(remote, length, remote.get_reserved_scan_range_with_length(key, size, range, reservation)).await,
         }
     }
 
@@ -529,8 +529,7 @@ impl DiskCache {
         let bytes = if version.is_some() || remote.supports_scan_ranges(remote_key) {
             self.fetch_range(remote, remote_key, size, range, reservation, version).await?
         } else {
-            let _slot = self.fetch_slot().await?;
-            self.cancelled(remote.get_reserved_range(remote_key, range, reservation)).await?
+            self.transfer(remote, reservation.length(), remote.get_reserved_range(remote_key, range, reservation)).await?
         };
         self.fetched(length);
         self.unkept(length);

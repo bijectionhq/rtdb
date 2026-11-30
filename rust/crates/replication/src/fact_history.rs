@@ -127,22 +127,28 @@ async fn visit(
     let publications = trie.published_files.as_ref();
     let extent = u64::try_from(trie.data_file_size).map_err(|_| uncovered("A selected trie has an invalid size"))?;
     let (data, _data) = open(store, &data, publications.and_then(|files| files.data.as_ref()), Some(extent), memory).await?;
-    let (metadata, _metadata) = open(store, &metadata, publications.and_then(|files| files.metadata.as_ref()), None, memory).await?;
-    let metadata_layout = inspect_file_reserved(&mut Cursor::new(metadata.clone()), |bytes| memory.reserve(bytes))?;
-    let _metadata_decode = memory.reserve(metadata_layout.full_allocation_bound()?)?;
-    let metadata = MetadataFile::read_file(open_in_place(metadata, metadata_layout)?)?;
+    let (metadata, _metadata) = open(store, &metadata, publications.and_then(|files| files.metadata.as_ref()), trie.metadata_file_size, memory).await?;
+    let publication = trie.run_index.as_ref().zip(trie.metadata_file_size);
+    let (tree, _metadata_decode) = if publication.is_some() || MetadataFile::has_point_prefix(&mut Cursor::new(metadata.as_ref()))? {
+        let opened = MetadataFile::read_reserved(Cursor::new(metadata), publication, memory)?;
+        (opened.file, opened.reservation)
+    } else {
+        let layout = inspect_file_reserved(&mut Cursor::new(metadata.as_ref()), |bytes| memory.reserve(bytes))?;
+        let reservation = memory.reserve(layout.full_allocation_bound()?)?;
+        (MetadataFile::read_file(open_in_place(metadata, layout)?)?, reservation)
+    };
     let data_layout = inspect_file_reserved(&mut Cursor::new(data.as_ref()), |bytes| memory.reserve(bytes))?;
     let _data_open = memory.reserve(data_layout.opening_allocation_bound()?)?;
     let mut reader = open_in_place(data, data_layout)?;
 
     let pages = reader.page_count();
-    let charge = pages.checked_mul(160).and_then(|bytes| metadata.nodes().len().checked_mul(160).and_then(|nodes| bytes.checked_add(nodes)))
+    let charge = pages.checked_mul(160).and_then(|bytes| tree.nodes().len().checked_mul(160).and_then(|nodes| bytes.checked_add(nodes)))
         .ok_or_else(|| uncovered("The metadata route inventory exceeds its bound"))?;
     let _routes = memory.reserve(charge)?;
     let maximum = trie.key.recency().map_or(Ok(Timestamp::MAX), |date| {
         date.epoch_day().checked_mul(86_400_000_000).map(Timestamp).ok_or_else(|| uncovered("Invalid trie recency"))
     })?;
-    let routes = page_routes(&metadata, pages, trie.key.part(), maximum)?;
+    let routes = page_routes(&tree, pages, trie.key.part(), maximum)?;
     let mut remaining = row_count(trie)?;
     for (page, (path, route)) in routes.into_iter().enumerate() {
         if cancellation.is_cancelled() { return Err(uncovered("The receiver's history census was interrupted")); }

@@ -10,7 +10,7 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 /// A decoded form of an object, which a pool holds beside or instead of the object's bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum View { File, Layout, Page(usize) }
+pub enum View { File, Layout, Page(usize), PointIndex([u8; 32]), RunMetadata([u8; 32]) }
 
 /// A decoded view held by a pool; it retains the reservation `BufferPool::admit` gave for it.
 pub trait Cached: Any + Send + Sync {

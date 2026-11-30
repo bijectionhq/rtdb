@@ -16,8 +16,9 @@ use async_trait::async_trait;
 use futures::{StreamExt, future::BoxFuture, stream::{BoxStream, FuturesOrdered}};
 use rtdb_columnar::{BufferIdentity, IidView, MemoryBudget, MemoryReservation, OwnedBatch, estimate_builder_bytes, from_field};
 use rtdb_columnar::arrow_flow;
-use rtdb_format::{data::{EventBatch, PutText}, ipc::{PageDecoder, PageProjection, inspect_file_reserved}, keys::{TableSlug, TrieKey}, metadata::{MetadataFile, MetadataNode}};
+use rtdb_format::{data::{EventBatch, PutText}, ipc::{PageDecoder, PageProjection, inspect_file_reserved}, keys::{TableSlug, TrieKey}, metadata::{MetadataFile, MetadataNode, OpenedPointDirectory}};
 use rtdb_format::page_directory::PageDirectory;
+use rtdb_format::run_index::{PointDirectory, PointNode};
 use rtdb_index::{CatalogTrie, IndexBatch, LiveTable, LocatedRows, RowSource, Snapshot, TrieState};
 use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
 use rtdb_storage::{FrameRange, ObjectKey, ReadPriority, cache::{BufferPool, CacheLease, Cached, View}};
@@ -125,14 +126,32 @@ impl DataFileReader {
         let file_size = directory.file_size();
         self.check_directory_length(file_size)?;
         let layout = Arc::new(CachedLayout {
-            decoder, file_size, builder_bound: OnceLock::new(), _reservation: Arc::clone(directory.reservation()),
-            _dictionaries: Vec::new(), directory: Some(directory),
+            decoder: Arc::new(decoder), file_size, builder_bound: OnceLock::new(), _reservation: Arc::clone(directory.reservation()),
+            _dictionaries: Vec::new(), directory: Some(Arc::new(directory)),
         });
         if shared { self.storage.insert_view(self.view_key(), View::Layout, Arc::clone(&layout)); }
         self.opened = Some(OpenedLayout {
             layout, _opening: query_charge.expect("the directory reserves its layout"), whole: None,
         });
         Ok(self)
+    }
+
+    fn with_point_directory(mut self, point: &PointDirectory, opening: Arc<MemoryReservation>) -> Result<Self> {
+        let file_size = point.pages.file_size();
+        self.check_directory_length(file_size)?;
+        let layout = Arc::new(CachedLayout {
+            decoder: Arc::clone(&point.decoder), file_size, builder_bound: OnceLock::new(),
+            _reservation: Arc::clone(point.reservation()), _dictionaries: Vec::new(), directory: Some(Arc::clone(&point.pages)),
+        });
+        self.opened = Some(OpenedLayout { layout, _opening: opening, whole: None });
+        Ok(self)
+    }
+
+    fn with_metadata(self, metadata: &OpenedTrieMetadata, required: bool, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        match &metadata.point {
+            Some(point) => self.with_point_directory(&point.directory, Arc::clone(&point.reservation)),
+            None => self.with_page_directory(&metadata.file, required, memory),
+        }
     }
 
     fn check_directory_length(&self, file_size: u64) -> Result<()> {
@@ -276,13 +295,19 @@ impl DataFileReader {
 
     /// A primary page for a point read, cached whole for later point reads and row loads where the pool admits it.
     async fn decode_point_page(
-        &self, page: usize, (lower, upper): (Iid, Iid), owned_event_data: bool, memory: &Arc<MemoryBudget>,
+        &self, page: usize, (lower, upper): (Iid, Iid), owned_event_data: bool, put_columns: &[String],
+        priority: ReadPriority, memory: &Arc<MemoryBudget>,
     ) -> Result<(EventBatch, Arc<MemoryReservation>, Option<Arc<CachedPage>>)> {
         let opened = self.opened.as_ref().expect("the data file is open");
         let reader = &opened.layout.decoder;
-        let wire = self.read_page(page, ReadPriority::Interactive, memory).await?;
+        use rtdb_types::point_trace::{self, QueryStage};
+        let read_started = point_trace::enabled().then(point_trace::now_ns);
+        let wire = self.read_page(page, priority, memory).await?;
+        point_trace::finish_query(QueryStage::ReadPage, read_started);
+        let decode_started = read_started.map(|_| point_trace::now_ns());
+        let started = rtdb_types::residence_trace::enabled().then(std::time::Instant::now);
         let bound = opened.layout.page_decode_bound(page, &wire, true)?;
-        match self.decode_admitted_page(page, wire, bound, memory)? {
+        let decoded = match self.decode_admitted_page(page, wire, bound, memory)? {
             Ok((batch, charged)) => {
                 if batch.view().has_entity_keys() != owned_event_data {
                     return Ok((batch.view().clone(), charged, None));
@@ -294,10 +319,19 @@ impl DataFileReader {
             }
             Err(wire) => {
                 let charged = memory.reserve(bound)?;
-                let batch = reader.decode_event_page(page, page_buffer(wire), &[])?;
+                let batch = reader.decode_event_page(page, page_buffer(wire), put_columns)?;
                 Ok((EventBatch::new(batch)?, charged, None))
             }
+        };
+        point_trace::finish_query(QueryStage::DecodePage, decode_started);
+        if let Some(started) = started {
+            let elapsed_ns = started.elapsed().as_nanos() as u64;
+            let end_ns = crate::trace::observed_wall_nanos();
+            rtdb_types::residence_trace::record("point-page-decode", || serde_json::json!({
+                "end_ns": end_ns, "elapsed_ns": elapsed_ns,
+            }));
         }
+        decoded
     }
 
     async fn decode_spatial_page(&mut self, page: usize, memory: &Arc<MemoryBudget>, projection: PageProjection<'_>, expected_metadata: Option<&[u8]>) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
@@ -369,13 +403,13 @@ impl DataFileReader {
         // Dictionary buffers are charged to this query. Cache only directories that do not retain those buffers.
         if dictionaries.is_empty() && let Some(reservation) = self.storage.admit(bound) {
             let layout = Arc::new(CachedLayout {
-                decoder, file_size, builder_bound: OnceLock::new(), _reservation: reservation, _dictionaries: dictionaries, directory: None,
+                decoder: Arc::new(decoder), file_size, builder_bound: OnceLock::new(), _reservation: reservation, _dictionaries: dictionaries, directory: None,
             });
             self.storage.insert_view(self.view_key(), View::Layout, Arc::clone(&layout));
             return Ok((layout, opening));
         }
         let layout = Arc::new(CachedLayout {
-            decoder, file_size, builder_bound: OnceLock::new(), _reservation: Arc::clone(&opening), _dictionaries: dictionaries, directory: None,
+            decoder: Arc::new(decoder), file_size, builder_bound: OnceLock::new(), _reservation: Arc::clone(&opening), _dictionaries: dictionaries, directory: None,
         });
         Ok((layout, opening))
     }
@@ -542,20 +576,66 @@ fn visit_iids(context: &crate::QueryContext, iids: IidView<'_>, visit: &mut impl
     Ok(())
 }
 
-async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Option<&CatalogTrie>, priority: ReadPriority,
-    memory: &Arc<MemoryBudget>)
-    -> Result<(Arc<MetadataFile>, Arc<MemoryReservation>, ObjectKey)> {
-    let length = trie.and_then(|trie| trie.metadata_file_size);
-    let publication = if length.is_some() {
-        VersionedFile::for_key(storage, &key, trie.and_then(|trie| trie.published_files.as_ref()).and_then(|files| files.metadata.as_ref()))?
-    } else { None };
-    let view_key = publication.as_ref().map_or(&key, |publication| &publication.view_key);
-    if let Some(cached) = storage.view::<CachedMetadata>(view_key, View::File) {
-        return Ok((Arc::clone(&cached.metadata), memory.reserve(cached.bound)?, view_key.clone()));
+struct OpenedTrieMetadata {
+    file: Arc<MetadataFile>,
+    point: Option<OpenedPointDirectory>,
+    _reservation: Arc<MemoryReservation>,
+    key: ObjectKey,
+    view: View,
+}
+
+fn metadata_publication(storage: &BufferPool, key: &ObjectKey, trie: Option<&CatalogTrie>) -> Result<Option<VersionedFile>> {
+    let published = trie.and_then(|trie| trie.published_files.as_ref()).and_then(|files| files.metadata.as_ref());
+    VersionedFile::for_key(storage, key, published)
+}
+
+async fn read_point_directory(
+    storage: &Arc<BufferPool>, key: &ObjectKey, trie: Option<&CatalogTrie>, memory: &Arc<MemoryBudget>,
+) -> Result<Option<(Arc<PointDirectory>, Arc<MemoryReservation>)>> {
+    let Some((index, length)) = trie.and_then(|trie| trie.run_index.zip(trie.metadata_file_size)) else { return Ok(None); };
+    index.validate_length(length)?;
+    let publication = metadata_publication(storage, key, trie)?;
+    let view_key = publication.as_ref().map_or(key, |publication| &publication.view_key);
+    let view = View::PointIndex(index.prefix_sha256);
+    if let Some(cached) = storage.view::<CachedPointIndex>(view_key, view) {
+        let charge = memory.reserve(cached.0.reservation().bytes())?;
+        return Ok(Some((Arc::clone(&cached.0), charge)));
     }
-    let (lease, cache_owned) = match (length, &publication) {
-        (Some(length), version) if version.is_some() || storage.object_store().supports_scan_ranges(&key) => (
-            storage.scan_known_range(&key, length, version.as_ref().map(|publication| &publication.version), 0..length, priority, memory).await?, false),
+    if publication.is_none() && !storage.object_store().supports_scan_ranges(key) { return Ok(None); }
+    let frame = FrameRange { range: 0..u64::from(index.prefix_length), digest: index.prefix_sha256 };
+    let bound = PointDirectory::allocation_bound(index.prefix_length as usize)?;
+    let charge = memory.reserve(bound)?;
+    let bytes = storage.scan_frame(key, length, publication.as_ref().map(|file| &file.version), frame, ReadPriority::Interactive, memory).await?;
+    index.verify_prefix(bytes.as_slice(), length)?;
+    let shared = storage.admit(bound);
+    let point = Arc::new(PointDirectory::decode(bytes.as_slice(), shared.clone().unwrap_or_else(|| Arc::clone(&charge)))?);
+    if shared.is_some() { storage.insert_view(view_key, view, Arc::new(CachedPointIndex(Arc::clone(&point)))); }
+    Ok(Some((point, charge)))
+}
+
+async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Option<&CatalogTrie>, priority: ReadPriority,
+    memory: &Arc<MemoryBudget>) -> Result<OpenedTrieMetadata> {
+    let length = trie.and_then(|trie| trie.metadata_file_size);
+    let index = trie.and_then(|trie| trie.run_index.as_ref());
+    let publication = metadata_publication(storage, &key, trie)?;
+    let view_key = publication.as_ref().map_or(&key, |publication| &publication.view_key);
+    let view = index.map_or(View::File, |index| View::RunMetadata(index.sha256));
+    if let Some(cached) = storage.view::<CachedMetadata>(view_key, view) {
+        let point = cached.point.as_ref().map(|point| -> Result<_> {
+            Ok(OpenedPointDirectory { directory: Arc::clone(point), reservation: memory.reserve(point.reservation().bytes())? })
+        }).transpose()?;
+        return Ok(OpenedTrieMetadata { file: Arc::clone(&cached.metadata), point,
+            _reservation: memory.reserve(cached.bound)?, key: view_key.clone(), view });
+    }
+    let (lease, cache_owned) = match (length, &publication, index) {
+        (Some(length), version, Some(index)) if version.is_some() || storage.object_store().supports_scan_ranges(&key) => {
+            let frame = FrameRange { range: 0..length, digest: index.sha256 };
+            (storage.scan_frame(&key, length, version.as_ref().map(|file| &file.version), frame, priority, memory).await?, false)
+        }
+        (Some(length), _, Some(_)) => (
+            storage.get_exact_or(&key, usize::try_from(length).map_err(|error| invalid("file-size", error))?, memory).await?, false),
+        (Some(length), version, None) if version.is_some() || storage.object_store().supports_scan_ranges(&key) => (
+            storage.scan_known_range(&key, length, version.as_ref().map(|file| &file.version), 0..length, priority, memory).await?, false),
         _ => match storage.get(&key).await {
             Ok(lease) => (lease, true),
             Err(rtdb_storage::Error::MemoryLimit { .. }) => (storage.get_or(&key, memory).await?, false),
@@ -563,56 +643,162 @@ async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Option<&
         },
     };
     let mut cursor = Cursor::new(lease);
-    let layout = inspect_file_reserved(&mut cursor, |bytes| memory.reserve(bytes))?;
-    let bound = layout.full_allocation_bound()?;
-    let reservation = memory.reserve(bound)?;
-    let file = if cache_owned {
-        rtdb_format::ipc::ArrowFile::from_inspected_buffer(page_buffer(cursor.into_inner()), None, layout)?
+    let (metadata, point, reservation, shareable) = if index.is_some() || MetadataFile::has_point_prefix(&mut cursor)? {
+        let mut is_shared = false;
+        let opened = MetadataFile::read_with_directory_cache(cursor, index.zip(length), memory, |bound| {
+            let charge = storage.admit(bound);
+            is_shared = charge.is_some();
+            charge
+        })?;
+        if is_shared && let (Some(index), Some(point)) = (index, &opened.point) {
+            storage.insert_view(view_key, View::PointIndex(index.prefix_sha256), Arc::new(CachedPointIndex(Arc::clone(&point.directory))));
+        }
+        (opened.file, opened.point, opened.reservation, is_shared)
     } else {
-        rtdb_format::ipc::ArrowFile::from_inspected_reader(cursor, None, layout)?
+        let layout = inspect_file_reserved(&mut cursor, |bytes| memory.reserve(bytes))?;
+        let reservation = memory.reserve(layout.full_allocation_bound()?)?;
+        let file = if cache_owned {
+            rtdb_format::ipc::ArrowFile::from_inspected_buffer(page_buffer(cursor.into_inner()), None, layout)?
+        } else {
+            rtdb_format::ipc::ArrowFile::from_inspected_reader(cursor, None, layout)?
+        };
+        (MetadataFile::read_file(file)?, None, reservation, true)
     };
-    let metadata = Arc::new(MetadataFile::read_file(file)?);
-    if let Some(retained) = storage.admit(metadata.stored_bytes())
-        && storage.insert_view(view_key, View::File, Arc::new(CachedMetadata { metadata: Arc::clone(&metadata), bound, _reservation: retained })) {
-        if cache_owned { storage.evict(&key); }
+    let metadata = Arc::new(metadata);
+    if shareable && let Some(retained) = storage.admit(metadata.stored_bytes())
+        && storage.insert_view(view_key, view, Arc::new(CachedMetadata {
+            metadata: Arc::clone(&metadata), point: point.as_ref().map(|point| Arc::clone(&point.directory)), bound: reservation.bytes(), _reservation: retained,
+        }))
+        && cache_owned {
+        storage.evict(&key);
     }
-    Ok((metadata, reservation, view_key.clone()))
+    Ok(OpenedTrieMetadata { file: metadata, point, _reservation: reservation, key: view_key.clone(), view })
+}
+
+enum PointRoute<'a> {
+    Nil,
+    IidBranch(&'a [Option<usize>]),
+    RecencyBranch(&'a [(Timestamp, usize)]),
+    Leaf { page: usize, rows: Option<usize> },
+}
+
+impl<'a> From<&'a PointNode> for PointRoute<'a> {
+    fn from(node: &'a PointNode) -> Self {
+        match node {
+            PointNode::Nil => Self::Nil,
+            PointNode::IidBranch(children) => Self::IidBranch(children),
+            PointNode::RecencyBranch(children) => Self::RecencyBranch(children),
+            PointNode::Leaf { page, rows } => Self::Leaf { page: *page, rows: Some(*rows) },
+        }
+    }
+}
+
+impl<'a> From<&'a MetadataNode> for PointRoute<'a> {
+    fn from(node: &'a MetadataNode) -> Self {
+        match node {
+            MetadataNode::Nil => Self::Nil,
+            MetadataNode::IidBranch(children) => Self::IidBranch(children),
+            MetadataNode::RecencyBranch(children) => Self::RecencyBranch(children),
+            MetadataNode::Leaf { data_page_index, .. } => Self::Leaf { page: *data_page_index, rows: None },
+        }
+    }
+}
+
+type PointPageKey = (TrieKey, u32);
+
+pub(crate) struct PointPages {
+    put_columns: Vec<String>,
+    pages: parking_lot::Mutex<BTreeMap<PointPageKey, PointPage>>,
+}
+
+struct PointPage {
+    batch: EventBatch,
+    charge: Arc<MemoryReservation>,
+}
+
+impl PointPages {
+    fn new(scan: &Scan) -> Self {
+        let put_columns = scan.columns.iter().map(|field| field.name.clone())
+            .chain(scan.matches.iter().map(|matched| matched.column.clone())).collect();
+        Self { put_columns, pages: parking_lot::Mutex::new(BTreeMap::new()) }
+    }
+
+    fn keep(&self, key: PointPageKey, batch: &EventBatch, charge: Arc<MemoryReservation>) {
+        let mut pages = self.pages.lock();
+        let bytes = pages.values().fold(charge.bytes(), |bytes, page| bytes.saturating_add(page.charge.bytes()));
+        if bytes <= charge.budget().limit_bytes() / 8 {
+            pages.insert(key, PointPage { batch: batch.clone(), charge });
+        }
+    }
+
+    fn keep_selected(&self, inputs: &BTreeMap<TrieKey, BTreeSet<u32>>) {
+        self.pages.lock().retain(|(trie, page), _| inputs.get(trie).is_some_and(|pages| pages.contains(page)));
+    }
+
+    fn take(&self, trie: &TrieKey, page: u32) -> Result<Option<Arc<IndexBatch>>> {
+        let Some(held) = self.pages.lock().remove(&(trie.clone(), page)) else { return Ok(None); };
+        IndexBatch::from_owned(OwnedBatch::with_reservation(held.batch.arrow().clone(), held.charge)?).map(Some)
+    }
+
+    pub(crate) fn clear(&self) { self.pages.lock().clear(); }
 }
 
 /// The events of `keys`, or of every entity, in one primary trie, read from the data pages whose metadata path covers them.
 /// `None` once more than `max_rows` rows would be inspected.
 pub(crate) async fn primary_point_events(
     request: &crate::ScanRequest<'_>, slug: &TableSlug, trie: &TrieKey, keys: Option<crate::IidScope<'_>>, max_rows: usize,
-    read_ahead: bool,
+    read_ahead: bool, reuse: Option<&PointPages>,
     mut visit: impl FnMut(crate::LocatedHistoryEvent<()>, Option<&[u8]>) -> Result<bool>,
 ) -> Result<Option<usize>> {
     let memory = request.memory;
     let record = request.snapshot.trie_catalog().trie(&request.scan.table.name.table, trie);
     let metadata_key = ObjectKey::new(slug.metadata_key(trie))?;
-    let (metadata, _metadata, _) = read_metadata(request.storage, metadata_key, record, ReadPriority::Interactive, memory).await?;
+    let mut file = match record {
+        Some(record) => DataFileReader::for_trie(request.storage, slug, record)?,
+        None => DataFileReader::new(request.storage, ObjectKey::new(slug.data_key(trie))?),
+    };
+    let compact = read_point_directory(request.storage, &metadata_key, record, memory).await?;
+    let full = match &compact {
+        Some((point, charge)) => {
+            file = file.with_point_directory(point, Arc::clone(charge))?;
+            None
+        }
+        None => {
+            let metadata = read_metadata(request.storage, metadata_key, record, ReadPriority::Interactive, memory).await?;
+            file = file.with_metadata(&metadata, record.is_some_and(|trie| trie.metadata_file_size.is_some()), memory)?;
+            Some(metadata)
+        }
+    };
+    let point = compact.as_ref().map(|(point, _)| point).or_else(|| full.as_ref().and_then(|full| full.point.as_ref()).map(|point| &point.directory));
+    let root = match point {
+        Some(point) => point.root_index(),
+        None => full.as_ref().and_then(|full| full.file.root_index()),
+    };
     let mut pages = BTreeMap::new();
-    let mut pending = metadata.root_index().map(|root| vec![(root, Vec::<u8>::new())]).unwrap_or_default();
+    let mut pending = root.map(|root| vec![(root, Vec::<u8>::new())]).unwrap_or_default();
     while let Some((node, path)) = pending.pop() {
         if request.cancellation.is_cancelled() { return Err(point_cancelled()); }
         let (lower, upper) = path_range(&path)?;
         if keys.is_some_and(|keys| !keys.intersects(lower, upper)) { continue; }
-        match &metadata.nodes()[node] {
-            MetadataNode::Nil => {}
-            MetadataNode::Leaf { data_page_index, .. } => { pages.entry(*data_page_index).or_insert((lower, upper)); }
-            MetadataNode::IidBranch(children) => for (bucket, child) in children.iter().enumerate() {
+        let node = match point {
+            Some(point) => PointRoute::from(&point.nodes()[node]),
+            None => PointRoute::from(&full.as_ref().expect("legacy metadata is open").file.nodes()[node]),
+        };
+        match node {
+            PointRoute::Nil => {}
+            PointRoute::Leaf { page, rows } => { pages.entry(page).or_insert(((lower, upper), rows)); }
+            PointRoute::IidBranch(children) => for (bucket, child) in children.iter().enumerate() {
                 if let Some(child) = child { pending.push((*child, [path.as_slice(), &[bucket as u8]].concat())); }
             },
-            MetadataNode::RecencyBranch(children) => for (_, child) in children { pending.push((*child, path.clone())); },
+            PointRoute::RecencyBranch(children) => for (_, child) in children { pending.push((*child, path.clone())); },
         }
     }
-    let mut file = match record {
-        Some(record) => DataFileReader::for_trie(request.storage, slug, record)?,
-        None => DataFileReader::new(request.storage, ObjectKey::new(slug.data_key(trie))?),
-    }.with_page_directory(&metadata, record.is_some_and(|trie| trie.metadata_file_size.is_some()), memory)?;
     let owned_event_data = request.scan.table.name.table.is_owned_event_data();
     let point_iid = keys.filter(|keys| keys.len() == 1).and_then(|keys| keys.iter().next());
+    let priority = if point_iid.is_some() && pages.len() == 1 { ReadPriority::Interactive } else { ReadPriority::Scan };
     let mut inspected = 0usize;
-    let mut visit_page = |page: usize, batch: &EventBatch, cached: Option<&CachedPage>| -> Result<bool> {
+    let put_columns = reuse.map_or(&[][..], |reuse| reuse.put_columns.as_slice());
+    let mut visit_page = |page: usize, batch: &EventBatch, charge: Arc<MemoryReservation>, cached: Option<&CachedPage>| -> Result<bool> {
         let page = u32::try_from(page).map_err(|error| invalid("point-page", error))?;
         if batch.is_empty() { return Ok(true); }
         let (ordinals, filter) = match cached.zip(point_iid) {
@@ -620,14 +806,19 @@ pub(crate) async fn primary_point_events(
             None => (0..batch.len(), keys),
         };
         let iids = batch.iids()?;
+        let mut matched_put = false;
         for row in ordinals {
             if let Some(filter) = filter
                 && !filter.contains(&iids.get(row)?) { continue; }
             let header = match cached { Some(cached) => cached.batch.header(row)?, None => batch.header(row)? };
+            matched_put |= header.op == EventOp::Put;
             let event = crate::LocatedHistoryEvent { header, origin: batch.origin(row)?, witness: None,
                 location: crate::SearchRowLocation::Persisted { trie: trie.clone(), page,
                     row: u32::try_from(row).map_err(|error| invalid("point-row", error))? } };
             if !visit(event, batch.entity_key(row)?)? { return Ok(false); }
+        }
+        if matched_put && let Some(reuse) = reuse {
+            reuse.keep((trie.clone(), page), batch, charge);
         }
         Ok(true)
     };
@@ -643,28 +834,32 @@ pub(crate) async fn primary_point_events(
             if let Some(held) = file.storage.view::<CachedPage>(file.view_key(), View::Page(page)) {
                 return Ok((held.batch.view().clone(), memory.reserve(held.bound)?, Some(held)));
             }
-            file.decode_point_page(page, pages[&page], owned_event_data, memory).await
-        }), |page, (batch, _charge, held)| {
+            file.decode_point_page(page, pages[&page].0, owned_event_data, put_columns, priority, memory).await
+        }), |page, (batch, charge, held)| {
             if request.cancellation.is_cancelled() { return Err(point_cancelled()); }
+            if pages[&page].1.is_some_and(|rows| rows != batch.len()) {
+                return Err(Anomaly::fault("rtdb.query/point-page-rows", "Primary page row count differs from its metadata"));
+            }
             inspected = inspected.saturating_add(batch.len());
-            visit_page(page, &batch, held.as_deref())
+            visit_page(page, &batch, charge, held.as_deref())
         }).await?;
         return Ok(complete.then_some(inspected));
     }
-    for (page, bounds) in pages {
+    for (page, (bounds, published_rows)) in pages {
         if request.cancellation.is_cancelled() { return Err(point_cancelled()); }
         let remaining = max_rows - inspected;
         let mut held = file.storage.view::<CachedPage>(file.view_key(), View::Page(page));
-        let preflight_rows = match &held {
-            Some(held) => Some(held.batch.view().len()),
-            None if max_rows != usize::MAX => Some(file.page_rows(page, memory).await?),
-            None => None,
+        let preflight_rows = match (published_rows, &held) {
+            (Some(rows), _) => Some(rows),
+            (None, Some(held)) => Some(held.batch.view().len()),
+            (None, None) if max_rows != usize::MAX => Some(file.page_rows(page, memory).await?),
+            (None, None) => None,
         };
         if let Some(rows) = preflight_rows {
             if request.cancellation.is_cancelled() { return Err(point_cancelled()); }
             if rows > remaining { return Ok(None); }
         }
-        let (batch, _charged) = match &held {
+        let (batch, charge) = match &held {
             Some(held) => {
                 file.storage.record_batch_requested();
                 (held.batch.view().clone(), memory.reserve(held.bound)?)
@@ -672,7 +867,7 @@ pub(crate) async fn primary_point_events(
             None => {
                 file.storage.record_batch_requested();
                 file.open(memory).await?;
-                let (batch, charge, decoded) = file.decode_point_page(page, bounds, owned_event_data, memory).await?;
+                let (batch, charge, decoded) = file.decode_point_page(page, bounds, owned_event_data, put_columns, priority, memory).await?;
                 held = decoded;
                 (batch, charge)
             }
@@ -688,7 +883,7 @@ pub(crate) async fn primary_point_events(
             }
         }
         inspected += rows;
-        if !visit_page(page, &batch, held.as_deref())? { return Ok(None); }
+        if !visit_page(page, &batch, charge, held.as_deref())? { return Ok(None); }
     }
     Ok(Some(inspected))
 }
@@ -704,7 +899,7 @@ fn page_buffer(bytes: CacheLease) -> Buffer {
 struct DataFile {
     reader: DataFileReader,
     /// The trie's metadata file, where an ordered scan finds the statistics of the leaves it comes to.
-    metadata: ObjectKey,
+    metadata: (ObjectKey, View),
 }
 
 #[derive(Default)]
@@ -2202,13 +2397,33 @@ fn ranked_key(column: &crate::columnar::Column, row: usize, score: f64) -> Resul
 impl ScanVerifier<'_> {
     async fn point_batch(&self, scan: &Scan, bounds: TemporalBounds, partitions: &[Snapshot],
         iids: &BTreeSet<Iid>) -> Result<Option<Option<crate::columnar::ColumnBatch>>> {
+        use rtdb_types::point_trace::{self, QueryStage};
+        let context = &self.execution.context;
+        let sampled = iids.len() == 1 && point_trace::selects_application(context.application_name.as_ref().map(|(name, _)| name.as_ref()));
+        let started = sampled.then(point_trace::now_ns);
+        let point = self.resolve_point_batch(scan, bounds, partitions, iids, sampled);
+        let result = if rtdb_types::residence_trace::enabled() {
+            crate::trace::observe_point_scheduling(point).await
+        } else {
+            point.await
+        };
+        point_trace::finish_query(QueryStage::Point, started);
+        result
+    }
+
+    async fn resolve_point_batch(&self, scan: &Scan, bounds: TemporalBounds, partitions: &[Snapshot],
+        iids: &BTreeSet<Iid>, sampled: bool) -> Result<Option<Option<crate::columnar::ColumnBatch>>> {
+        use rtdb_types::point_trace::{self, QueryStage};
         let execution = self.execution;
         let request = crate::ScanRequest { database: &scan.table.name.database, scan, candidate_iids: None, snapshot: self.partition, storage: self.storage,
             bounds, memory: &execution.context.memory, current_time: execution.context.current_time,
             cancellation: &execution.context.cancellation, constants: self.constants,
             verifier: self, partitions };
-        let mut resolved = crate::table_point_rows(&request, iids).await?;
+        let pages = (iids.len() == 1 && !self.storage.object_store().permits_shared_read_cache())
+            .then(|| PointPages::new(scan));
+        let mut resolved = crate::entity_history::table_point_rows_with_pages(&request, iids, pages.as_ref()).await?;
         if resolved.is_none() {
+            if let Some(pages) = &pages { pages.clear(); }
             for accelerator in execution.context.accelerators.iter() {
                 resolved = accelerator.point_rows(&request, iids).await?;
                 if resolved.is_some() { break; }
@@ -2216,7 +2431,15 @@ impl ScanVerifier<'_> {
         }
         let Some(rows) = resolved else { return Ok(None); };
         if rows.is_empty() { return Ok(Some(None)); }
-        let mut batch = self.gather_search_rows(scan, &rows, None).await?;
+        let gather_started = sampled.then(point_trace::now_ns);
+        let mut batch = match self.gather_search_rows(scan, &rows, None, pages.as_ref()).await {
+            Err(error) if error.is(AnomalyKind::ResourceExhausted) && pages.is_some() => {
+                pages.as_ref().expect("point reuse is active").clear();
+                self.gather_search_rows(scan, &rows, None, None).await?
+            }
+            result => result?,
+        };
+        point_trace::finish_query(QueryStage::Gather, gather_started);
         if let Some(predicate) = scan.predicates.iter().cloned().reduce(|a, b| Expr::binary(rtdb_plan::BinaryOp::And, a, b)) {
             let schema = Schema::new(scan.columns.clone())?;
             let selection = crate::columnar::predicate_selection(&batch, &predicate, &schema, execution).await?;
@@ -2333,7 +2556,7 @@ impl ScanVerifier<'_> {
     async fn gather_ranked_group(&self, scan: &Scan, rows: &[crate::ResolvedSearchRow], reuse: Option<&RankedGather<'_>>)
         -> Result<BTreeMap<Iid, crate::SnapshotRow>> {
         if rows.is_empty() { return Ok(BTreeMap::new()); }
-        let batch = Arc::new(self.gather_search_rows(scan, rows, reuse).await?);
+        let batch = Arc::new(self.gather_search_rows(scan, rows, reuse, None).await?);
         Ok(rows.iter().enumerate().map(|(row, resolved)| {
             (resolved.version.iid, crate::SnapshotRow { batch: Arc::clone(&batch), row })
         }).collect())
@@ -2397,7 +2620,7 @@ impl ScanVerifier<'_> {
         let position = scan.columns.iter().position(|field| field.id == column)
             .ok_or_else(|| invalid("verifier-column", "Verified column is not projected by the scan"))?;
         let id = ascending_id.and_then(|id| scan.columns.iter().position(|field| field.id == id));
-        let batch = self.gather_search_rows(&scan, &rows, None).await?;
+        let batch = self.gather_search_rows(&scan, &rows, None, None).await?;
         let reuse = self.ranked_projection_memory.filter(|_| rows.iter().any(|row| row.location.persisted_page().is_some())).and_then(|memory| {
             let score = self.scan.top_k.as_ref().and_then(|top| top.score);
             let (positions, columns): (Vec<_>, Vec<_>) = scan.columns.iter().enumerate()
@@ -2503,7 +2726,8 @@ impl ScanVerifier<'_> {
             .with_ids(ranked_ids.map(|mut ids| ids.finish())))
     }
 
-    async fn gather_search_rows(&self, scan: &Scan, rows: &[crate::ResolvedSearchRow], reuse: Option<&RankedGather<'_>>)
+    async fn gather_search_rows(&self, scan: &Scan, rows: &[crate::ResolvedSearchRow], reuse: Option<&RankedGather<'_>>,
+        point_pages: Option<&PointPages>)
         -> Result<crate::columnar::ColumnBatch> {
         use crate::SearchRowLocation;
         use futures::TryStreamExt;
@@ -2523,20 +2747,38 @@ impl ScanVerifier<'_> {
                 inputs.entry(trie.clone()).or_default().insert(*page);
             }
         }
+        if let Some(point_pages) = point_pages { point_pages.keep_selected(&inputs); }
         let put_columns: Vec<_> = scan.columns.iter().filter(|field| reused_position(field.id).is_none()).map(|field| field.name.clone())
             .chain(scan.matches.iter().filter(|matched| reused_position(matched.id).is_none()).map(|matched| matched.column.clone())).collect();
         let put_columns = put_columns.as_slice();
         let entry = self.partition.table_entry(table);
-        let files = futures::stream::iter(inputs).map(|(trie, pages)| async move {
+        let files = futures::stream::iter(inputs).map(|(trie, mut pages)| async move {
             self.execution.context.check_cancelled()?;
+            let mut loaded = Vec::with_capacity(pages.len());
+            if let Some(point_pages) = point_pages {
+                let mut missing = BTreeSet::new();
+                for page in pages {
+                    match point_pages.take(&trie, page)? {
+                        Some(batch) => loaded.push(((trie.clone(), page), batch)),
+                        None => { missing.insert(page); }
+                    }
+                }
+                pages = missing;
+                if pages.is_empty() { return Ok(loaded); }
+            }
+            let reused_pages = loaded.len();
             let entry = entry.ok_or_else(|| invalid("search-row", "Resolved search row has no table entry"))?;
             let record = self.partition.trie_catalog().trie(table, &trie).filter(|entry| entry.state == TrieState::Live)
                 .ok_or_else(|| invalid("search-row", "Resolved search row has no live source in this snapshot"))?;
             let metadata_key = ObjectKey::new(entry.slug.metadata_key(&trie))?;
-            let (metadata, _reservation, _) = read_metadata(self.storage, metadata_key, Some(record), ReadPriority::Interactive, memory).await?;
-            let mut file = DataFileReader::for_trie(self.storage, &entry.slug, record)?
-                .with_page_directory(&metadata, record.metadata_file_size.is_some(), memory)?;
-            let mut loaded = Vec::with_capacity(pages.len());
+            let mut file = DataFileReader::for_trie(self.storage, &entry.slug, record)?;
+            file = match read_point_directory(self.storage, &metadata_key, Some(record), memory).await? {
+                Some((point, charge)) => file.with_point_directory(&point, charge)?,
+                None => {
+                    let metadata = read_metadata(self.storage, metadata_key, Some(record), ReadPriority::Interactive, memory).await?;
+                    file.with_metadata(&metadata, record.metadata_file_size.is_some(), memory)?
+                }
+            };
             if pages.len() > 1 && memory.snapshot_budget().is_some()
                 && let Ok(buffering) = memory.reserve(POINT_READ_AHEAD_WORKSPACE) && file.open_cached_layout(memory)
             {
@@ -2556,7 +2798,7 @@ impl ScanVerifier<'_> {
                 drop(buffering);
                 match result {
                     Err(error) if error.is(AnomalyKind::ResourceExhausted) => {
-                        loaded.clear();
+                        loaded.truncate(reused_pages);
                         file.opened = None;
                     }
                     result => { result?; return Ok(loaded); }
@@ -2829,13 +3071,14 @@ impl PartitionScan {
             if !self.path_matches(lower, upper) { continue; }
             let slug = slug.as_ref().ok_or_else(|| invalid("missing-table-slug", "Persisted trie has no recorded table registry entry"))?;
             let key = ObjectKey::new(slug.metadata_key(&trie.key))?;
-            let (metadata, _reservation, metadata_key) = read_metadata(&self.storage, key, Some(trie), ReadPriority::Scan, &self.execution.context.memory).await?;
+            let opened = read_metadata(&self.storage, key, Some(trie), ReadPriority::Scan, &self.execution.context.memory).await?;
+            let metadata = &opened.file;
             files.admit(file_count, &self.execution.context.memory)?;
             let file = files.entries.len();
             files.entries.push(DataFile {
                 reader: DataFileReader::for_trie(&self.storage, slug, trie)?
-                    .with_page_directory(&metadata, trie.metadata_file_size.is_some(), &self.execution.context.memory)?,
-                metadata: metadata_key,
+                    .with_metadata(&opened, trie.metadata_file_size.is_some(), &self.execution.context.memory)?,
+                metadata: (opened.key, opened.view),
             });
             let trie_recency = recency(trie.key.recency())?;
             let trie_key = Arc::new(trie.key.clone());
@@ -2902,7 +3145,7 @@ impl PartitionScan {
             let page = &self.pages.entries[*index];
             let (Some(node), PageSource::File { file, .. }) = (page.unread, &page.source) else { continue };
             let file = &self.files.entries[*file];
-            let read = match file.reader.storage.view::<CachedMetadata>(&file.metadata, View::File) {
+            let read = match file.reader.storage.view::<CachedMetadata>(&file.metadata.0, file.metadata.1) {
                 Some(cached) => {
                     let _charge = self.execution.context.memory.reserve(cached.bound)?;
                     let Some(MetadataNode::Leaf { columns, .. }) = cached.metadata.nodes().get(node) else { return Err(invalid("metadata-node", "A page's metadata node is not a leaf")) };
@@ -3635,16 +3878,24 @@ async fn dimension(filter: &TemporalFilter, default: rtdb_types::Instant, execut
 /// lookup otherwise spends most of its time decoding the same files again. A query still admits the decoded size of
 /// every file it reads. Bounded by file count and decoded size.
 /// A decoded trie metadata file, and the bound a query admits for it, as it would to decode it.
-struct CachedMetadata { metadata: Arc<MetadataFile>, bound: usize, _reservation: Arc<MemoryReservation> }
+struct CachedPointIndex(Arc<PointDirectory>);
+impl Cached for CachedPointIndex {}
+
+struct CachedMetadata {
+    metadata: Arc<MetadataFile>,
+    point: Option<Arc<PointDirectory>>,
+    bound: usize,
+    _reservation: Arc<MemoryReservation>,
+}
 impl Cached for CachedMetadata { fn in_use(&self) -> bool { Arc::strong_count(&self.metadata) > 1 } }
 
 struct CachedLayout {
-    decoder: PageDecoder,
+    decoder: Arc<PageDecoder>,
     file_size: u64,
     builder_bound: OnceLock<Option<usize>>,
     _reservation: Arc<MemoryReservation>,
     _dictionaries: Vec<Arc<MemoryReservation>>,
-    directory: Option<PageDirectory>,
+    directory: Option<Arc<PageDirectory>>,
 }
 
 impl CachedLayout {
@@ -4993,20 +5244,21 @@ mod tests {
         if misplaced { pages[0] = pages[1].clone(); }
         let data = write_file(pages[0].schema().as_ref(), &pages).unwrap();
         let probe = MemoryBudget::new(1 << 24);
-        let metadata = if publish_directory {
+        let (meta, run_index) = if publish_directory {
             let directory = PageDirectory::capture(&mut Cursor::new(data.as_slice()), &probe).unwrap();
-            metadata.with_page_directory(&directory).unwrap()
-        } else { metadata };
-        let meta = metadata.write().unwrap();
-        let layout = inspect_file_reserved(&mut Cursor::new(meta.as_slice()), |bytes| probe.reserve(bytes)).unwrap();
-        let metadata_charge = layout.full_allocation_bound().unwrap();
-        assert!(probe.peak_bytes() <= metadata_charge);
+            let (bytes, index) = metadata.write_run_index(&directory, Vec::new()).unwrap();
+            (bytes, Some(index))
+        } else { (metadata.write().unwrap(), None) };
+        let opened = MetadataFile::read_reserved(Cursor::new(meta.clone()), run_index.as_ref().map(|index| (index, meta.len() as u64)), &probe).unwrap();
+        let metadata_charge = opened.reservation.bytes();
+        drop(opened);
         assert_eq!(probe.used_bytes(), 0);
 
         let store = Arc::new(MemoryStore::default());
         let mut addition = CatalogTrie::notification(trie.clone(), data.len() as i64, Some(statistics)).unwrap();
         if publish_directory {
             addition.metadata_file_size = Some(meta.len() as u64);
+            addition.run_index = run_index;
         }
         let nascent = CatalogTrie::notification("l01-r20200101-b00".parse().unwrap(), 0, None).unwrap();
         store.put(&ObjectKey::new(table_entry.slug.metadata_key(&trie)).unwrap(), meta.into()).await.unwrap();
@@ -5109,6 +5361,7 @@ mod tests {
         inner: Arc<MemoryStore>,
         data: ObjectKey,
         ranged: bool,
+        shares_plaintext: bool,
         reject_data_head: bool,
         reads: std::sync::Mutex<Vec<Range<u64>>>,
     }
@@ -5116,7 +5369,7 @@ mod tests {
     #[async_trait]
     impl ObjectStore for ScanStore {
         fn supports_scan_ranges(&self, key: &ObjectKey) -> bool { key != &self.data || self.ranged }
-        fn permits_shared_read_cache(&self) -> bool { self.inner.permits_shared_read_cache() }
+        fn permits_shared_read_cache(&self) -> bool { self.shares_plaintext && self.inner.permits_shared_read_cache() }
         async fn head(&self, key: &ObjectKey) -> StorageResult<StoredObject> {
             assert!(!self.reject_data_head || key != &self.data);
             self.inner.head(key).await
@@ -5142,7 +5395,7 @@ mod tests {
         let footer = tail - arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
         let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
         for ranged in [true, false] {
-            let store = Arc::new(ScanStore { inner: Arc::clone(&store), data: data.clone(), ranged, reject_data_head: false, reads: Default::default() });
+            let store = Arc::new(ScanStore { inner: Arc::clone(&store), data: data.clone(), ranged, shares_plaintext: true, reject_data_head: false, reads: Default::default() });
             let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20));
             let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table.clone(), storage);
             scan.iids = Some([events[1].iid].into());
@@ -5176,7 +5429,7 @@ mod tests {
         let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
 
         for point in [true, false] {
-            let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: data.clone(), ranged: true,
+            let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: data.clone(), ranged: true, shares_plaintext: true,
                 reject_data_head: true, reads: Default::default() });
             let storage = Arc::new(BufferPool::new(observed.clone(), 1 << 20));
             let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table.clone(), storage);
@@ -5191,6 +5444,76 @@ mod tests {
                 assert_eq!(reads.len(), events.len());
                 assert!(reads.iter().all(|range| range.end <= footer as u64));
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn run_index_point_reads_only_the_prefix_and_reuses_it_for_gathering() {
+        let (state, table, events, inner, _) = persisted_pages_with_directory(false, true).await;
+        let snapshot = state.value().snapshot();
+        let record = snapshot.trie_catalog().iter_tries(&table).find(|trie| trie.state == TrieState::Live).unwrap();
+        let index = record.run_index.unwrap();
+        let key = ObjectKey::new(snapshot.table_entry(&table).unwrap().slug.metadata_key(&record.key)).unwrap();
+        let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: key.clone(), ranged: true, shares_plaintext: true,
+            reject_data_head: true, reads: Default::default() });
+        let storage = Arc::new(BufferPool::new(observed.clone(), 8 << 20));
+        let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
+        let constants = ExecutionConstants { execution: &execution, search_queries: &SearchQueries::default() };
+        let verifier = ScanVerifier { scan: &scan, execution: &execution, constants: &constants, pushdowns: None,
+            partition: &snapshot, storage: &storage, canonical_entity_iids: false, counts: Default::default(), ranked_projection_memory: None };
+        let at = Interval::at(Timestamp(150)).unwrap();
+        let keys = [events[1].iid].into();
+        let (trie, slug) = (&record.key, &snapshot.table_entry(&scan.table.name.table).unwrap().slug);
+        let request = crate::ScanRequest { database: "xtdb", scan: &scan, candidate_iids: None, snapshot: &snapshot,
+            storage: &storage, bounds: TemporalBounds { valid_time: at, system_time: at }, memory: &memory,
+            current_time: execution.context.current_time, cancellation: &execution.context.cancellation,
+            constants: &constants, verifier: &verifier, partitions: std::slice::from_ref(&snapshot) };
+        assert_eq!(primary_point_events(&request, slug, trie, Some(crate::IidScope::Set(&keys)), 0, false, None,
+            |_, _| panic!("An over-budget page must not be opened")).await.unwrap(), None);
+        let rows = crate::table_point_rows(&request, &keys).await.unwrap().unwrap();
+        let columns = verifier.gather_search_rows(&scan, &rows, None, None).await.unwrap();
+        assert_eq!(columns.columns[0].value(0).unwrap(), Value::I64(2));
+        assert_eq!(observed.reads.lock().unwrap().as_slice(), [0..u64::from(index.prefix_length)]);
+
+        let original = inner.get(&key).await.unwrap();
+        let mut damaged = original.to_vec();
+        damaged[index.prefix_length as usize] ^= 1;
+        inner.delete(&key).await.unwrap();
+        inner.put(&key, damaged.into()).await.unwrap();
+        let storage = Arc::new(BufferPool::new(observed.clone(), 8 << 20));
+        assert!(read_point_directory(&storage, &key, Some(record), &memory).await.unwrap().is_some());
+        let err = read_metadata(&storage, key.clone(), Some(record), ReadPriority::Scan, &memory).await.err().unwrap();
+        assert_eq!(err.code, "rtdb.format/run-index-digest");
+
+        let mut damaged = original.to_vec();
+        damaged[0] ^= 1;
+        inner.delete(&key).await.unwrap();
+        inner.put(&key, damaged.into()).await.unwrap();
+        let storage = Arc::new(BufferPool::new(observed, 8 << 20));
+        let err = read_point_directory(&storage, &key, Some(record), &memory).await.err().unwrap();
+        assert_eq!(err.code, "rtdb.format/run-index-prefix");
+    }
+
+    #[tokio::test]
+    async fn a_point_reuses_its_projected_page_without_a_shared_plaintext_cache() {
+        let (state, table, events, inner, _) = persisted_pages_with_directory(false, true).await;
+        let snapshot = state.value().snapshot();
+        let data = inner.list(None).await.unwrap().into_iter()
+            .find(|object| object.key.as_str().contains("/data/")).unwrap().key;
+        let observed = Arc::new(ScanStore { inner, data, ranged: true, shares_plaintext: false,
+            reject_data_head: true, reads: Default::default() });
+        let storage = Arc::new(BufferPool::new(observed.clone(), 8 << 20));
+        let (scan, execution, _) = descriptor_scan(snapshot.clone(), table, storage.clone());
+        let constants = ExecutionConstants { execution: &execution, search_queries: &SearchQueries::default() };
+        let verifier = ScanVerifier { scan: &scan, execution: &execution, constants: &constants, pushdowns: None,
+            partition: &snapshot, storage: &storage, canonical_entity_iids: false, counts: Default::default(), ranked_projection_memory: None };
+        let at = Interval::at(Timestamp(150)).unwrap();
+        let keys = [events[1].iid].into();
+        for reads in 1..=2 {
+            let batch = verifier.point_batch(&scan, TemporalBounds { valid_time: at, system_time: at },
+                std::slice::from_ref(&snapshot), &keys).await.unwrap().unwrap().unwrap();
+            assert_eq!(batch.columns[0].value(0).unwrap(), Value::I64(2));
+            assert_eq!(observed.reads.lock().unwrap().len(), reads);
         }
     }
 
@@ -5214,7 +5537,7 @@ mod tests {
                 inner.delete(&key).await.unwrap();
                 inner.put(&key, damaged.into()).await.unwrap();
             }
-            let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: key.clone(), ranged: true,
+            let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: key.clone(), ranged: true, shares_plaintext: true,
                 reject_data_head: true, reads: Default::default() });
             let directory = tempfile::tempdir().unwrap();
             let cache = rtdb_storage::disk_cache::DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(64 << 20)).unwrap();
@@ -5326,7 +5649,7 @@ mod tests {
             }
             for (continue_after_first, read_ahead) in [(false, true), (true, true), (true, false)] {
                 let mut visited = Vec::new();
-                let result = primary_point_events(&request, &entry.slug, &trie, scope, usize::MAX, read_ahead,
+                let result = primary_point_events(&request, &entry.slug, &trie, scope, usize::MAX, read_ahead, None,
                     |event, _| { visited.push(event.header.iid); Ok(continue_after_first) }).await;
                 assert_eq!(visited, [events[0].iid]);
                 if continue_after_first { assert!(result.is_err()); } else { assert_eq!(result.unwrap(), None); }
@@ -5405,11 +5728,11 @@ mod tests {
                 let bound = charge.unwrap().bytes();
                 assert!(storage.insert_view(&key, View::Page(0), Arc::new(CachedPage { batch, bound })));
             }
-            assert_eq!(primary_point_events(&request, &entry.slug, &trie, scope, 2, false, |_, _| {
+            assert_eq!(primary_point_events(&request, &entry.slug, &trie, scope, 2, false, None, |_, _| {
                 panic!("The entire page must fit before it visits any rows")
             }).await.unwrap(), None);
             let mut recorded = Vec::new();
-            assert_eq!(primary_point_events(&request, &entry.slug, &trie, scope, usize::MAX, false, |event, key| {
+            assert_eq!(primary_point_events(&request, &entry.slug, &trie, scope, usize::MAX, false, None, |event, key| {
                 let crate::SearchRowLocation::Persisted { trie: actual, page, row } = event.location else {
                     panic!("Expected a persisted point location");
                 };
@@ -5464,7 +5787,7 @@ mod tests {
             let keys = [events[0].iid].into();
             let read = || async {
                 let mut visited = Vec::new();
-                primary_point_events(&request, &entry.slug, &trie, Some(crate::IidScope::Set(&keys)), usize::MAX, read_ahead, |event, _| {
+                primary_point_events(&request, &entry.slug, &trie, Some(crate::IidScope::Set(&keys)), usize::MAX, read_ahead, None, |event, _| {
                     let crate::SearchRowLocation::Persisted { page, row, .. } = event.location else { panic!("Expected a persisted point location") };
                     visited.push((event.header.iid, page, row));
                     Ok(true)
@@ -5526,7 +5849,7 @@ mod tests {
             constants, verifier: &verifier, partitions: std::slice::from_ref(&snapshot) };
         let before = memory.used_bytes();
         let mut visited = Vec::new();
-        assert_eq!(primary_point_events(&request, &entry.slug, &trie, None, 2, false, |event, _| {
+        assert_eq!(primary_point_events(&request, &entry.slug, &trie, None, 2, false, None, |event, _| {
             assert!(memory.used_bytes() > before);
             if event.header.iid == events[0].iid { visited.push(event.header.iid); }
             Ok(true)
@@ -5563,7 +5886,7 @@ mod tests {
         inner.put(&ObjectKey::new(entry.slug.metadata_key(&trie)).unwrap(), metadata.write().unwrap().into()).await.unwrap();
         state.add_tries(&BTreeMap::from([(table.clone(), vec![addition])]), Timestamp(200)).unwrap();
 
-        let store = Arc::new(ScanStore { inner, data, ranged: true, reject_data_head: false, reads: Default::default() });
+        let store = Arc::new(ScanStore { inner, data, ranged: true, shares_plaintext: true, reject_data_head: false, reads: Default::default() });
         let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20));
         let snapshot = state.value().snapshot();
         let live_trie = snapshot.trie_catalog().trie(&table, &trie).unwrap();

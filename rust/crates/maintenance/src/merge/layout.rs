@@ -1,3 +1,4 @@
+use rtdb_format::run_index::RunIndexRef;
 use rtdb_format::page_directory::PageDirectory;
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -264,7 +265,7 @@ impl StreamingTrie {
 }
 
 pub(super) fn normalize(input: &MergeOutput, config: &MergeConfig, memory: &Arc<MemoryBudget>,
-    data_path: &Path, meta_path: &Path, cancellation: &CancellationToken) -> Result<(u64, rtdb_format::log::proto::TrieMetadata)> {
+    data_path: &Path, meta_path: &Path, cancellation: &CancellationToken) -> Result<(u64, rtdb_format::log::proto::TrieMetadata, RunIndexRef)> {
     if cancellation.is_cancelled() { return Err(crate::closed()); }
     match &input.pages {
         MergePages::Retained(retained) => normalize_to_files(&input.schema, config, memory, data_path, meta_path, cancellation, |output| {
@@ -283,7 +284,7 @@ pub(super) fn normalize(input: &MergeOutput, config: &MergeConfig, memory: &Arc<
 
 fn normalize_to_files(schema: &OutputSchema, config: &MergeConfig, memory: &Arc<MemoryBudget>, data_path: &Path,
     meta_path: &Path, cancellation: &CancellationToken, pages: impl FnOnce(&mut FinalWriter<'_>) -> Result<()>,
-) -> Result<(u64, rtdb_format::log::proto::TrieMetadata)> {
+) -> Result<(u64, rtdb_format::log::proto::TrieMetadata, RunIndexRef)> {
     let directory = data_path.parent().ok_or_else(|| crate::invalid("Output path has no parent"))?;
     let arrow_schema = schema.schema()?;
     let mut output = FinalWriter { data: ArrowFileWriter::new_bounded_reserved(create_file(data_path)?, &arrow_schema, disk_remaining(directory, config.temporary_byte_limit)?, memory)?, metadata: MetadataBuilder::new(schema.recency, true), schema, arrow_schema, memory, metadata_charges: Vec::new(), cancellation, directory, disk_limit: config.temporary_byte_limit };
@@ -299,12 +300,16 @@ fn normalize_to_files(schema: &OutputSchema, config: &MergeConfig, memory: &Arc<
     let remaining = disk_remaining(directory, config.temporary_byte_limit)?;
     let (file, temporary) = tempfile::NamedTempFile::new_in(directory).map_err(crate::invalid)?.into_parts();
     let mut sink = MetadataSink { file: BufWriter::with_capacity(8 * 1024, file), remaining, exhausted: false };
-    if let Err(error) = metadata.with_page_directory(&directory_pages)?.write_to(&mut sink) {
-        return Err(if sink.exhausted { crate::invalid("Compaction temporary disk budget exceeded") } else { error });
-    }
+    let written = metadata.write_run_index(&directory_pages, &mut sink).map(|(_, run_index)| run_index);
+    let run_index = match written {
+        Ok(run_index) => run_index,
+        Err(_) if sink.exhausted => return Err(crate::invalid("Compaction temporary disk budget exceeded")),
+        Err(error) => return Err(error),
+    };
+    sink.flush().map_err(crate::invalid)?;
     drop(sink);
     temporary.persist_noclobber(meta_path).map_err(crate::invalid)?;
-    Ok((size, details))
+    Ok((size, details, run_index))
 }
 
 struct MetadataSink {

@@ -120,8 +120,15 @@ message TrieDetails {
     repeated ArtefactRecord artefacts = 1000;
     TrieFileVersions published_files = 1001;
     uint64 metadata_file_size = 1003;
+    RunIndex run_index = 1004;
     reserved 7, 8, 1002;
     reserved data_footer_size;
+}
+
+message RunIndex {
+    uint32 prefix_length = 1;
+    bytes prefix_sha256 = 2;
+    bytes sha256 = 3;
 }
 
 // Physical identities returned when the immutable files were published.

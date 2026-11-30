@@ -2558,10 +2558,16 @@ surface QueryAccess {
         -- Byte equality probes read supported Bloom containers in place and validate the reached filter even when a required position is absent.
         -- The checked decoder interprets other layouts with its existing validation and compatibility rules.
         -- Metadata read from a cache-owned immutable object retains its Arrow buffers from that object.
-        -- Native primary publications include the page directory in the trie metadata object also used for pruning.
-        -- The directory supplies a schema, exact frame locations and per-frame digests for the published data object.
-        -- A serving read of a native published trie checks the directory against its recorded data length and verifies each reached frame before decoding.
-        -- A point or scan holding that directory supplies exact page ranges without reading the data object's footer.
+        -- A native primary run publishes one index with a point prefix followed by the scan statistics.
+        -- The prefix carries the run topology and the physical row count of each leaf.
+        -- Its page directory supplies the schema, exact frame locations and per-frame digests for the published data object.
+        -- A primary point read fetches the certified prefix and uses its row counts to enforce the read limit before opening a page.
+        -- A known-page gather can use the same certified prefix.
+        -- A point lookup can retain the requested columns of a primary page through visibility resolution and reuse the page when it gathers a winning row.
+        -- The retained page belongs to the active read and stays charged until gathering or release.
+        -- A scan verifies the complete index and pairs the statistics with the leaves in topology order.
+        -- A serving read checks the directory against the published data length and authenticates each reached frame before decoding.
+        -- The directory supplies exact page ranges for both access paths.
         -- An unordered scan without an IID restriction can offer a bounded window of adjacent selected frames from consecutive single-page tasks after its first page.
         -- The cursor consumes window frames in task order and drops unused subscriptions when it closes.
         -- The coverage index uses byte offsets for both published frames and other stored ranges.
@@ -2576,9 +2582,13 @@ surface QueryAccess {
         -- When a provider fetch covers a published frame in full, the cache verifies its digest before publishing its bytes.
         -- A failure in the remainder of the response leaves earlier verified frames available to their subscribers.
         -- A stored extent that fails validation is discarded and the affected blocks are planned again.
-        -- Provider fetches from the disk cache share a bounded scheduler that rotates among query groups and dispatches demand before queued read-ahead.
+        -- Unscheduled providers use a bounded cache scheduler that rotates among query groups and dispatches demand before queued read-ahead.
+        -- Hosted providers admit cache misses through their existing provider lane.
         -- A query waiting on a shared read-ahead request promotes that request to demand.
-        -- The scheduler reserves provider capacity for interactive reads and accounts for dispatched scan bytes when choosing among query groups.
+        -- The scheduler accounts for active request count and transfer bytes.
+        -- Bulk and speculative requests leave headroom for interactive demand in both dimensions.
+        -- Pending requests and bytes are bounded, with dedicated headroom for demand.
+        -- The scheduler accounts for dispatched bytes when choosing among query groups.
         -- An interactive subscriber can promote a queued scan fetch into the interactive capacity.
         -- A fetch retains its read authority when its first reader cancels and another subscriber is waiting.
         -- Losing the last subscriber removes a queued request or requests cancellation of a running provider read, whose admission remains held while the provider work drains.

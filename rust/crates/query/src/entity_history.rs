@@ -42,6 +42,12 @@ impl<'a> HistoryObject<'a> {
 }
 
 pub async fn table_point_rows(request: &ScanRequest<'_>, keys: &BTreeSet<Iid>) -> Result<Option<Vec<ResolvedSearchRow>>> {
+    table_point_rows_with_pages(request, keys, None).await
+}
+
+pub(crate) async fn table_point_rows_with_pages(
+    request: &ScanRequest<'_>, keys: &BTreeSet<Iid>, pages: Option<&crate::scan::PointPages>,
+) -> Result<Option<Vec<ResolvedSearchRow>>> {
     let table = &request.scan.table.name.table;
     if table.is_owned_event_data() || rtdb_types::TableRef::owned_schema(&table.schema)
         || !request.bounds.system_time.is_point() || !request.bounds.valid_time.is_point() {
@@ -49,13 +55,18 @@ pub async fn table_point_rows(request: &ScanRequest<'_>, keys: &BTreeSet<Iid>) -
     }
     if let Some(rows) = crate::entity_directory::resolve_points(request, keys).await? { return Ok(Some(rows)); }
     let read_ahead = request.memory.snapshot_budget().is_some();
-    match read_history(request, keys, read_ahead).await {
-        Err(error) if read_ahead && error.is(AnomalyKind::ResourceExhausted) => read_history(request, keys, false).await,
+    match read_history(request, keys, read_ahead, pages).await {
+        Err(error) if (read_ahead || pages.is_some()) && error.is(AnomalyKind::ResourceExhausted) => {
+            if let Some(pages) = pages { pages.clear(); }
+            read_history(request, keys, false, None).await
+        }
         result => result,
     }
 }
 
-async fn read_history(request: &ScanRequest<'_>, keys: &BTreeSet<Iid>, read_ahead: bool) -> Result<Option<Vec<ResolvedSearchRow>>> {
+async fn read_history(
+    request: &ScanRequest<'_>, keys: &BTreeSet<Iid>, read_ahead: bool, pages: Option<&crate::scan::PointPages>,
+) -> Result<Option<Vec<ResolvedSearchRow>>> {
     let table = &request.scan.table.name.table;
     let mut charge = request.memory.reserve(4096usize.saturating_add(keys.len().saturating_mul(480)))?;
     let mut histories = BTreeMap::<Iid, Vec<LocatedHistoryEvent<()>>>::new();
@@ -83,7 +94,7 @@ async fn read_history(request: &ScanRequest<'_>, keys: &BTreeSet<Iid>, read_ahea
                     Ok(true)
                 };
                 let Some(record) = record else {
-                    crate::scan::primary_point_events(request, &table.slug, &trie.key, Some(crate::IidScope::Set(keys)), usize::MAX, read_ahead, visit).await?;
+                    crate::scan::primary_point_events(request, &table.slug, &trie.key, Some(crate::IidScope::Set(keys)), usize::MAX, read_ahead, pages, visit).await?;
                     return Ok::<_, Anomaly>((rows, reservation, key_bytes));
                 };
                 let root = HistoryRoot::decode(record.stats(), record.file_size())?;
@@ -178,7 +189,7 @@ pub(crate) async fn visit_trie_events(request: &ScanRequest<'_>, slug: &rtdb_for
     trie: &CatalogTrie, scope: Option<crate::IidScope<'_>>, max_rows: usize,
     mut visit: impl FnMut(LocatedHistoryEvent<()>, Option<&[u8]>) -> Result<bool>) -> Result<Option<usize>> {
     let Some(record) = trie.artefact(entity_history::KIND, entity_history::ID, entity_history::VERSION) else {
-        return crate::scan::primary_point_events(request, slug, &trie.key, scope, max_rows, false, visit).await;
+        return crate::scan::primary_point_events(request, slug, &trie.key, scope, max_rows, false, None, visit).await;
     };
     let key = ObjectKey::new(slug.recorded_artefact_key(&trie.key, record)?)?;
     let root = HistoryRoot::decode(record.stats(), record.file_size())?;

@@ -17,7 +17,7 @@ use rtdb_server::{
         root_stream::connect_journal,
     },
 };
-use rtdb_storage::{IoClass, IoLane, IoRegion, ObjectStore};
+use rtdb_storage::{IoClass, IoLane, IoRegion, ObjectKey, ObjectStore, disk_cache::DiskCache};
 use rtdb_stream_journal::{Journal, StreamId, StreamJournal};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
@@ -32,6 +32,7 @@ pub(crate) struct CellApplication {
     authority: Arc<ActivationAuthority>,
     kms: Arc<FileKms>,
     storage: CellStorage,
+    cached: Option<(Arc<DiskCache>, ObjectKey)>,
     apple_sync: rtdb_storage::AppleSync,
     object_io: Arc<IoLane>,
 }
@@ -62,7 +63,7 @@ impl CellApplication {
         let authority = ActivationAuthority::for_bound_cell(binding).await?;
         let journal = connect_journal(binding)?;
         Ok(Self {
-            journal, authority, kms, storage,
+            journal, authority, kms, storage, cached: None,
             apple_sync: settings.apple_sync,
             object_io: IoLane::cell(),
         })
@@ -75,7 +76,7 @@ impl CellApplication {
         let authority = ActivationAuthority::for_bound_cell_operator(binding).await?;
         let journal = connect_journal(binding)?;
         Ok(Self {
-            journal, authority, kms, storage,
+            journal, authority, kms, storage, cached: None,
             apple_sync: settings.apple_sync,
             object_io: IoLane::cell(),
         })
@@ -88,6 +89,21 @@ impl CellApplication {
     async fn objects(&self, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
         let io = io.child_in_lane(self.object_io.clone());
         self.storage.open(io, self.apple_sync).await
+    }
+
+    pub(crate) fn with_disk_cache(mut self, cache: Arc<DiskCache>, namespace: Uuid) -> Result<Self> {
+        if matches!(self.storage, CellStorage::S3 { .. }) {
+            self.cached = Some((cache, ObjectKey::new(format!("cell/{namespace}"))?));
+        }
+        Ok(self)
+    }
+
+    async fn serving_objects(&self, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
+        let store = self.objects(Arc::clone(&io)).await?;
+        match &self.cached {
+            Some((cache, namespace)) => Ok(cache.scope_in(namespace.clone(), store, io)?),
+            None => Ok(store),
+        }
     }
 
     pub(crate) async fn storage_namespaces(&self) -> Result<StorageNamespaces> {
@@ -257,7 +273,7 @@ impl CellApplication {
         let io = IoRegion::new();
         let opened = IoRegion::in_class(IoClass::Replay, async {
             let database = self.database(
-                name, selected.binding, selected.serving_epoch, stream, scope, self.objects(io.clone()).await?,
+                name, selected.binding, selected.serving_epoch, stream, scope, self.serving_objects(io.clone()).await?,
             )?;
             database.check_activation_scope(head).await?;
             Ok(Arc::new(MultiServing::new(database, memory).with_writer_work_gate(work_gate)))

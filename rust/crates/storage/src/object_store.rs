@@ -154,16 +154,21 @@ impl ReadReservation {
             && self.scratch.as_ref().map_or(0, |(bytes, _)| *bytes) >= allocation.scratch_bytes
     }
 
-    /// Transfers scratch capacity to a nested read whose bytes are temporary to this read.
-    pub fn take_scratch_read(&mut self, length: usize, allocation: ObjectReadAllocation) -> Result<Self> {
+    /// Funds one nested read from the scratch reservation.
+    pub(crate) fn scratch_read(&self, length: usize, allocation: ObjectReadAllocation) -> Result<Self> {
         let required = allocation.retained_bytes.checked_add(allocation.scratch_bytes)
             .filter(|_| allocation.retained_bytes >= length);
-        if required.is_none_or(|required| self.scratch.as_ref().is_none_or(|(bytes, _)| *bytes < required)) {
-            return Err(Error::Closed("Nested read exceeds its scratch reservation".into()));
-        }
-        let (_, charge) = self.scratch.take().ok_or_else(|| Error::Closed("The read has no scratch reservation".into()))?;
-        let scratch = (allocation.scratch_bytes > 0).then(|| (allocation.scratch_bytes, Arc::clone(&charge)));
-        Ok(Self { length, retention: charge, retained_bytes: allocation.retained_bytes, scratch })
+        let (_, charge) = self.scratch.as_ref().filter(|(bytes, _)| required.is_some_and(|required| required <= *bytes))
+            .ok_or_else(|| Error::Closed("Nested read exceeds its scratch reservation".into()))?;
+        let scratch = (allocation.scratch_bytes > 0).then(|| (allocation.scratch_bytes, Arc::clone(charge)));
+        Ok(Self { length, retention: Arc::clone(charge) as Arc<dyn Send + Sync>, retained_bytes: allocation.retained_bytes, scratch })
+    }
+
+    /// Transfers scratch capacity to a nested read whose bytes are temporary to this read.
+    pub fn take_scratch_read(&mut self, length: usize, allocation: ObjectReadAllocation) -> Result<Self> {
+        let read = self.scratch_read(length, allocation)?;
+        self.scratch.take();
+        Ok(read)
     }
 
     pub fn length(&self) -> usize { self.length }
@@ -205,6 +210,10 @@ impl ReadReservation {
 pub struct RetainedBytes {
     bytes: Bytes,
     _retention: Arc<dyn Send + Sync>,
+}
+
+impl AsRef<[u8]> for RetainedBytes {
+    fn as_ref(&self) -> &[u8] { self.as_slice() }
 }
 
 impl RetainedBytes {
@@ -251,6 +260,8 @@ pub trait ObjectStore: Send + Sync {
     }
     /// Whether returned bytes may be reused across reads without returning to this owner.
     fn permits_shared_read_cache(&self) -> bool { false }
+    /// Whether physical transfers already acquire provider capacity.
+    fn has_provider_admission(&self) -> bool { false }
     /// The durability policy used for local filesystem syncs on Apple platforms.
     fn apple_sync(&self) -> AppleSync {
         self.local_maintenance_store().map_or(AppleSync::Full, LocalStore::apple_sync)
@@ -496,6 +507,16 @@ pub trait ObjectStore: Send + Sync {
         }
         reservation.finish(observed.value)
     }
+    /// Reads exactly the requested provider extent while allowing reuse of cached coverage.
+    async fn get_reserved_exact_scan_range(
+        &self, key: &ObjectKey, length: u64, version: Option<&rtdb_types::PhysicalObjectVersion>,
+        range: Range<u64>, reservation: ReadReservation, _priority: ReadPriority,
+    ) -> Result<RetainedBytes> {
+        match version {
+            Some(version) => self.get_reserved_versioned_scan_range(key, version, length, range, reservation).await,
+            None => self.get_reserved_scan_range_with_length(key, length, range, reservation).await,
+        }
+    }
     async fn get_reserved_scan_chunks(&self, fetch: ScanFetch, mut publish: ScanSink) -> Result<()> {
         fetch.validate()?;
         let ScanFetch { key, length, version, range, ends, reservation } = fetch;
@@ -522,10 +543,7 @@ pub trait ObjectStore: Send + Sync {
             let version = read.version.clone();
             let store = Arc::clone(&self);
             async move {
-                match version {
-                    Some(version) => store.get_reserved_versioned_scan_range(&key, &version, read.length, range, reservation).await,
-                    None => store.get_reserved_scan_range_with_length(&key, read.length, range, reservation).await,
-                }
+                store.get_reserved_exact_scan_range(&key, read.length, version.as_ref(), range, reservation, read.priority).await
             }
         }).boxed()
     }

@@ -31,9 +31,13 @@ pub struct ServerHandle {
     addresses: ListenerAddresses,
     primary_pgwire: Option<rtdb_pgwire::ServerHandle>,
     cancellation: CancellationToken,
+    #[cfg(feature = "multi")]
+    disk_cache: Option<Arc<rtdb_storage::disk_cache::DiskCache>>,
 }
 impl ServerHandle {
     pub fn node(&self) -> &Node { &self.node }
+    #[cfg(feature = "multi")]
+    pub fn disk_cache(&self) -> Option<&Arc<rtdb_storage::disk_cache::DiskCache>> { self.disk_cache.as_ref() }
     pub async fn mount_original_custody_provider(
         &self, database: &str, installation: rtdb_node::serving::custody_release::CustodyProviderInstallation,
     ) -> Result<rtdb_node::serving::custody_release::CustodyProviderMount> {
@@ -313,6 +317,8 @@ impl ServerDriver {
         let capabilities = placed.as_ref().and_then(|placed| placed.capabilities.clone());
         let flight_peer = placed.as_ref().and_then(|placed| placed.flight_peer.clone());
         let gateway_session_state = placed.is_some();
+        #[cfg(feature = "multi")]
+        let disk_cache = resources.disk_cache().cloned();
         let resources = match override_resources {
             Some(install) => install(resources),
             None => Arc::new(resources) as Arc<dyn ResourceFactory>,
@@ -424,7 +430,11 @@ impl ServerDriver {
         };
         let primary_pgwire = pgwire.iter().find(|(listener, _)| Some(listener.address()) == addresses.pgwire)
             .map(|(listener, _)| listener.clone());
-        let handle = ServerHandle { node, auth, metrics, addresses, primary_pgwire, cancellation };
+        let handle = ServerHandle {
+            node, auth, metrics, addresses, primary_pgwire, cancellation,
+            #[cfg(feature = "multi")]
+            disk_cache,
+        };
         Ok((handle.clone(), Self { handle, node: driver, pgwire, flight, health, registrations, tracing, metric_export }))
     }
 

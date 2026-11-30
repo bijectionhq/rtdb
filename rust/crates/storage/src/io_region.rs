@@ -156,6 +156,9 @@ impl IoRegion {
         Self::region(Some(self.clone()), None, Some(lane))
     }
 
+    #[cfg(feature = "remote")]
+    pub(crate) fn has_provider_admission(&self) -> bool { self.lane.is_some() }
+
     fn region(parent: Option<Arc<IoRegion>>, lifetime: Option<Arc<dyn Send + Sync>>, lane: Option<Arc<IoLane>>) -> Arc<Self> {
         Arc::new(Self {
             closed: Mutex::new(false), tasks: TaskTracker::new(), parent, lifetime, lane,

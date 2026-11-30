@@ -222,3 +222,48 @@ fn a_read_metadata_file_retains_its_stored_nodes_rather_than_their_decoded_stati
     }).collect::<Vec<_>>();
     assert_eq!(decoded.iter().map(|columns| present(columns)).collect::<Vec<_>>(), written.iter().map(|columns| present(columns)).collect::<Vec<_>>(), "a statistic a page lacks reads back as null");
 }
+
+#[test]
+fn run_index_admits_its_prefix_before_allocating_and_checks_the_recorded_extent() {
+    use std::io::Cursor;
+
+    use rtdb_columnar::MemoryBudget;
+    use rtdb_format::{data::{StoredEvent, StoredOperation, copy_event_batch_with_recency}, ipc::write_file,
+        metadata::MetadataBuilder, page_directory::PageDirectory, run_index::{PointDirectory, PointNode}};
+    use rtdb_types::{AnomalyKind, Iid, Interval};
+
+    let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
+        iid: Iid::MIN, system_from: Timestamp(100), valid_time: Interval::ALL,
+        operation: StoredOperation::Delete, recency: Some(Timestamp(100)) };
+    let batch = copy_event_batch_with_recency(&[event], None, None, true).unwrap();
+    let data = write_file(&batch.schema(), &[batch.clone(), batch.clone()]).unwrap();
+    let memory = MemoryBudget::new(16 << 20);
+    let mut metadata = MetadataBuilder::new(true, true);
+    let first = metadata.write_leaf(&batch).unwrap();
+    let second = metadata.write_leaf(&batch).unwrap();
+    metadata.write_recency_branch(vec![(Timestamp(100), first), (Timestamp::MAX, second)]).unwrap();
+    let metadata = metadata.finish().unwrap().0;
+    let directory = PageDirectory::capture_bytes(&data, &memory).unwrap();
+    let (index, published) = metadata.write_run_index(&directory, Vec::new()).unwrap();
+    let prefix = &index[..published.prefix_length as usize];
+    published.verify_prefix(prefix, index.len() as u64).unwrap();
+    assert!(published.verify_prefix(prefix, prefix.len() as u64).is_err());
+    assert!(prefix.len() < index.len());
+
+    let bound = PointDirectory::allocation_bound(prefix.len()).unwrap();
+    let tight = MemoryBudget::new(bound - 1);
+    let denied = MetadataFile::read_reserved(Cursor::new(index.clone()), Some((&published, index.len() as u64)), &tight).err().unwrap();
+    assert!(denied.is(AnomalyKind::ResourceExhausted));
+    assert_eq!(tight.used_bytes(), 0);
+
+    let point = PointDirectory::decode(prefix, memory.reserve(bound).unwrap()).unwrap();
+    assert!(matches!(point.nodes(), [
+        PointNode::Leaf { page: 0, rows: 1 },
+        PointNode::Leaf { page: 1, rows: 1 },
+        PointNode::RecencyBranch(edges),
+    ] if edges == &[(Timestamp(100), first), (Timestamp::MAX, second)]));
+    let length = index.len() as u64;
+    let opened = MetadataFile::read_reserved(Cursor::new(index), Some((&published, length)), &memory).unwrap();
+    let legacy = MetadataFile::read(metadata.write().unwrap().into()).unwrap();
+    assert_eq!(opened.file.nodes(), legacy.nodes());
+}

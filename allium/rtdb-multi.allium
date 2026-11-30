@@ -198,7 +198,10 @@ contract HostedMulti {
         -- Foreground operations, replay and checkpoint builds each have reserved request and byte credits.
         -- A class can use shared credits and its own remaining reserve.
         -- In shared capacity eligible queued requests are selected by weighted service of their charged work.
+        -- Each class has bounded pending requests and byte credits.
+        -- Scan and speculative cache misses use the background class.
         -- An admitted operation retains its credits until its provider task ends.
+        -- Cached ciphertext remains subject to each application's existing read authority and verification.
 
     @invariant RecoveryPublishesApplicationHistory
         -- A regional destination reserves capacity only for the exact frozen recovery operation and original installation.

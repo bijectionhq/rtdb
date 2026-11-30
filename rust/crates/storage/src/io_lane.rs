@@ -95,7 +95,11 @@ impl IoLane {
                 return Ok(Admission { lane: Some(self.clone()), class, charge });
             }
             let queue = &mut state.classes[class].waiting;
-            if queue.len() == MAX_WAITING { return Err(Error::IoLaneFull); }
+            let waiting_bytes = queue.iter().filter(|request| !request.ready.is_closed())
+                .fold(0u64, |bytes, request| bytes.saturating_add(request.charge));
+            if queue.len() == MAX_WAITING || waiting_bytes.saturating_add(charge) > maximum.bytes.saturating_mul(2) {
+                return Err(Error::IoLaneFull);
+            }
             let (send, ready) = oneshot::channel();
             queue.push_back(Request { bytes, charge, arrived, ready: send });
             ready
@@ -196,6 +200,22 @@ impl Drop for Waiting<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn queued_byte_credits_are_bounded_without_consuming_another_class_reserve() {
+        let lane = IoLane::new(Capacity::new(4, 40), [Capacity::new(1, 10); 3]);
+        let active = lane.admit(IoClass::Background, 20).await.unwrap();
+        let mut first = Box::pin(lane.admit(IoClass::Background, 20));
+        let mut second = Box::pin(lane.admit(IoClass::Background, 20));
+        assert!(futures::poll!(&mut first).is_pending());
+        assert!(futures::poll!(&mut second).is_pending());
+        assert!(matches!(lane.admit(IoClass::Background, 1).await, Err(Error::IoLaneFull)));
+        let foreground = lane.admit(IoClass::Foreground, 10).await.unwrap();
+        drop(active);
+        drop(first.await.unwrap());
+        drop(second.await.unwrap());
+        drop(foreground);
+    }
 
     #[tokio::test]
     async fn foreground_and_background_keep_capacity_during_a_replay_burst() {

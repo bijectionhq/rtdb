@@ -198,3 +198,16 @@ Fixture and evidence regression tests need no server artifacts.
 cd "$RTDB_CHECKOUT"
 python3 -B -m unittest discover -s rust/bench -p test_query_matrix_benchmark.py
 ----
+
+== Local point-read phase timing
+
+Set `RTDB_POINT_TRACE_PATH` to a new file when starting the native node and connect the point client with startup `application_name=rtdb-point-benchmark`.
+The capture records complete frontend frame arrival, dispatch, handler completion, and the first start and last completion of socket flush within the message.
+It records the single-IID query and gathering intervals, point-page reads and decodes, and the interactive cache fetches observed while the capture runs.
+The reported clock is Unix nanoseconds, shared with the local client and MinIO proxy.
+Object identities are process-local hashes and the capture includes half-open byte ranges.
+
+The process keeps at most 32,768 events and exports one JSON document on graceful exit.
+The document includes the number of events lost to contention or capacity.
+Provider and query events are correlated by their timestamps and the provider ranges, with one active point connection in the qualification run.
+Compare capture-on and capture-off runs with the same offered point rate, fixture and scan clients before using phase timings to diagnose a p99 regression.

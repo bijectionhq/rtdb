@@ -60,9 +60,9 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
     let binding = settings.configuration.journal.as_ref().ok_or_else(|| {
         Anomaly::incorrect("rtdb.multi/application-journal", "The cell node requires a bound application journal")
     })?;
-    let application = Arc::new(crate::application::CellApplication::connect(
+    let application = crate::application::CellApplication::connect(
         binding, &settings.configuration, settings.agent.storage.clone(),
-    ).await?);
+    ).await?;
     if let Some(assignment) = &settings.writer_assignment {
         assignment.validate()?;
         application.require_install_authority(assignment.authority, assignment.control_connection_sha256, Some(assignment.cell))?;
@@ -98,6 +98,10 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
     let (server, driver) = Box::pin(ServerDriver::open_placed_application(
         settings.configuration, settings.allocation_limit_bytes, memory, placed,
     )).await?;
+    let application = match server.disk_cache() {
+        Some(cache) => application.with_disk_cache(Arc::clone(cache), storage_namespaces.objects)?,
+        None => application,
+    };
     let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::incorrect("rtdb.multi/no-pgwire", "A cell node needs a pgwire listener"))?;
     let pgwire_address = pgwire.address();
     let control = TcpListener::bind(settings.control).await.map_err(io)?;
@@ -112,7 +116,7 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
     }, settings.lease).await?;
     let agent = NodeAgent::new(
         directory, server.node().clone(), Arc::clone(&lease), pgwire_endpoint, flight_endpoint,
-        settings.agent, storage_namespaces, settings.capabilities.clone(), application,
+        settings.agent, storage_namespaces, settings.capabilities.clone(), Arc::new(application),
     );
     let _ = fence.agent.set(Arc::downgrade(&agent));
     let cancellation = CancellationToken::new();

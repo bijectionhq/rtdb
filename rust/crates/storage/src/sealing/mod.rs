@@ -64,6 +64,7 @@ pub enum UnitOperation {
     OpenRetained(RetainedBytes),
     Header(Bytes),
     Frames(FramedObject, Range<usize>, Bytes),
+    OpenFramedPrefix { length: usize, end: usize, sealed: Bytes },
     SealValue(String, Bytes),
     SealPrefixedValue { associated: String, prefix: Bytes, body: Bytes },
     OpenValue(String, Bytes),
@@ -105,6 +106,17 @@ impl UnitOperation {
             Self::Frames(layout, frames, sealed) => layout
                 .open_frames(key, name, frames, &sealed)
                 .map(UnitOutput::Bytes),
+            Self::OpenFramedPrefix { length, end, sealed } => {
+                let (header, frames) = sealed.split_at_checked(object::SEALED_HEADER_BYTES)
+                    .ok_or_else(|| Error::ConflictingObject(name.to_string()))?;
+                let layout = FramedObject::open_header(key, name, header)?;
+                if layout.length() != length { return Err(Error::ConflictingObject(name.to_string())); }
+                let covering = layout.covering_frames(name, &(0..end as u64))?;
+                let plaintext = layout.open_frames(key, name, covering, frames)?;
+                if plaintext.len() == end { return Ok(UnitOutput::Bytes(plaintext)); }
+                let wanted = plaintext.get(..end).ok_or_else(|| Error::ConflictingObject(name.to_string()))?;
+                Ok(UnitOutput::Bytes(Bytes::copy_from_slice(wanted)))
+            }
             Self::SealValue(associated, body) => key
                 .seal_deterministic(&associated, &body)
                 .map(UnitOutput::Bytes),
@@ -371,12 +383,70 @@ impl EncryptingStore {
         if with_publication { self.inner.retirement_publication(key).await } else { Ok(None) }
     }
 
+    async fn read_published_frames(
+        &self, key: &ObjectKey, length: u64, version: Option<&rtdb_types::PhysicalObjectVersion>,
+        range: Range<u64>, reservation: ReadReservation, priority: crate::ReadPriority,
+    ) -> crate::Result<RetainedBytes> {
+        reservation.check_range(&range)?;
+        if range.end > length {
+            return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
+        }
+        if range.is_empty() { return reservation.finish(Bytes::new()); }
+        if !self.supports_scan_ranges(key)
+            || !reservation.covers(&self.scan_range_allocation(key, reservation.length())?)
+        {
+            return Err(Error::Closed("Encrypted scan range has no scratch reservation".into()));
+        }
+        let length = usize::try_from(length).map_err(|_| Error::Task("Encrypted object length overflow".into()))?;
+        let publication = self.publication(key);
+        let prefix = publication.map_or(0, |_| PUBLICATION_ID_BYTES);
+        let sealed_length = self.sealed_size(key, length)? as u64;
+        let read = |extent: Range<u64>| async {
+            let size = usize::try_from(extent.end - extent.start)
+                .map_err(|_| Error::Task("Encrypted range exceeds addressable memory".into()))?;
+            let source = reservation.scratch_read(size, self.inner.scan_range_allocation(key, size)?)?;
+            let sealed = reservation.retaining_io(self.inner.get_reserved_exact_scan_range(
+                key, sealed_length, version, extent, source, priority,
+            )).await?;
+            Ok::<_, Error>(Bytes::from_owner(sealed))
+        };
+        let plaintext = if range.start == 0 {
+            let end = reservation.length();
+            let sealed_end = prefix + object::sealed_prefix_end(key, length, end)?;
+            let sealed = read(0..sealed_end as u64).await?;
+            match publication {
+                Some(publication) => publication.open_framed_prefix(key, length, end, sealed).await?,
+                None => self.crypt(key, UnitOperation::OpenFramedPrefix { length, end, sealed }).await?.bytes()?,
+            }
+        } else {
+            let header = read(0..(prefix + object::SEALED_HEADER_BYTES) as u64).await?;
+            let (layout, origin) = match publication {
+                Some(publication) => {
+                    let (layout, origin) = publication.header(key, header).await?;
+                    (layout, Some((publication, origin)))
+                }
+                None => (self.crypt(key, UnitOperation::Header(header)).await?.header()?, None),
+            };
+            if layout.length() != length { return Err(Error::ConflictingObject(key.to_string())); }
+            let frames = layout.covering_frames(key, &range)?;
+            let physical = layout.physical_range(&frames);
+            let sealed = read(prefix as u64 + physical.start..prefix as u64 + physical.end).await?;
+            let operation = UnitOperation::Frames(layout, frames, sealed);
+            let plaintext = match origin {
+                Some((publication, origin)) => publication.operate(key, origin, operation).await?,
+                None => self.crypt(key, operation).await?,
+            }.bytes()?;
+            frame_window(key, plaintext, &range)?
+        };
+        reservation.finish(plaintext)
+    }
+
     async fn read_frames(
         &self,
         key: &ObjectKey,
         range: Range<u64>,
     ) -> crate::Result<ObjectObservation<Bytes>> {
-        use object::{FRAME_BYTES, SEALED_HEADER_BYTES};
+        use object::SEALED_HEADER_BYTES;
 
         let head = self.inner.observe_head(key).await?;
         let publication = self.publication(key);
@@ -417,21 +487,19 @@ impl EncryptingStore {
             Some((publication, origin)) => publication.operate(key, origin, operation).await?,
             None => self.crypt(key, operation).await?,
         }.bytes()?;
-        let start = range.start as usize % FRAME_BYTES;
-        let end = start + (range.end - range.start) as usize;
-        let value = if start == 0 && end == plaintext.len() {
-            plaintext
-        } else {
-            let bytes = plaintext
-                .get(start..end)
-                .ok_or_else(|| Error::ConflictingObject(key.to_string()))?;
-            Bytes::copy_from_slice(bytes)
-        };
         Ok(ObjectObservation {
-            value,
+            value: frame_window(key, plaintext, &range)?,
             version: sealed.version,
         })
     }
+}
+
+fn frame_window(key: &ObjectKey, plaintext: Bytes, range: &Range<u64>) -> crate::Result<Bytes> {
+    let start = range.start as usize % object::FRAME_BYTES;
+    let end = start + (range.end - range.start) as usize;
+    if start == 0 && end == plaintext.len() { return Ok(plaintext); }
+    let wanted = plaintext.get(start..end).ok_or_else(|| Error::ConflictingObject(key.to_string()))?;
+    Ok(Bytes::copy_from_slice(wanted))
 }
 
 #[async_trait]
@@ -798,6 +866,46 @@ impl ObjectStore for EncryptingStore {
         let plaintext = reservation.retaining_io(self.get_range(key, range)).await?;
         reservation.finish(plaintext)
     }
+    async fn get_reserved_scan_range_with_length(
+        &self, key: &ObjectKey, length: u64, range: Range<u64>, reservation: ReadReservation,
+    ) -> crate::Result<RetainedBytes> {
+        if object::primary_data(key.as_str()) || range.start == 0 && object::run_index(key.as_str()) {
+            return self.read_published_frames(key, length, None, range, reservation, crate::ReadPriority::Interactive).await;
+        }
+        if range.end > length {
+            return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
+        }
+        self.get_reserved_scan_range(key, range, reservation).await
+    }
+    async fn get_reserved_versioned_scan_range(
+        &self, key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion, length: u64,
+        range: Range<u64>, reservation: ReadReservation,
+    ) -> crate::Result<RetainedBytes> {
+        if object::primary_data(key.as_str()) || range.start == 0 && object::run_index(key.as_str()) {
+            return self.read_published_frames(key, length, Some(version), range, reservation, crate::ReadPriority::Interactive).await;
+        }
+        reservation.check_range(&range)?;
+        if range.end > length {
+            return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
+        }
+        let observed = reservation.retaining_io(self.observe_range(key, range)).await?;
+        if observed.version.as_ref() != Some(version) {
+            return Err(Error::ConflictingObject(key.to_string()));
+        }
+        reservation.finish(observed.value)
+    }
+    async fn get_reserved_exact_scan_range(
+        &self, key: &ObjectKey, length: u64, version: Option<&rtdb_types::PhysicalObjectVersion>,
+        range: Range<u64>, reservation: ReadReservation, priority: crate::ReadPriority,
+    ) -> crate::Result<RetainedBytes> {
+        if object::primary_data(key.as_str()) || range.start == 0 && object::run_index(key.as_str()) {
+            return self.read_published_frames(key, length, version, range, reservation, priority).await;
+        }
+        match version {
+            Some(version) => self.get_reserved_versioned_scan_range(key, version, length, range, reservation).await,
+            None => self.get_reserved_scan_range_with_length(key, length, range, reservation).await,
+        }
+    }
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> crate::Result<()> {
         let sealed = match self.seal_missing(key, bytes.clone()).await? {
             Some(sealed) => sealed,
@@ -893,12 +1001,16 @@ mod tests {
     struct MeasuredStore {
         inner: MemoryStore,
         gets: AtomicUsize,
+        heads: AtomicUsize,
+        ranges: std::sync::Mutex<Vec<Range<u64>>>,
         racing_body: std::sync::Mutex<Option<Bytes>>,
     }
 
     #[async_trait]
     impl ObjectStore for MeasuredStore {
+        fn permits_shared_read_cache(&self) -> bool { self.inner.permits_shared_read_cache() }
         async fn head(&self, key: &ObjectKey) -> crate::Result<StoredObject> {
+            self.heads.fetch_add(1, Ordering::Relaxed);
             self.inner.head(key).await
         }
         async fn get(&self, key: &ObjectKey) -> crate::Result<Bytes> {
@@ -906,6 +1018,7 @@ mod tests {
             self.inner.get(key).await
         }
         async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> crate::Result<Bytes> {
+            self.ranges.lock().unwrap().push(range.clone());
             self.inner.get_range(key, range).await
         }
         async fn put(&self, key: &ObjectKey, bytes: Bytes) -> crate::Result<()> {
@@ -942,6 +1055,94 @@ mod tests {
             }
             Ok(result)
         }
+    }
+
+    #[tokio::test]
+    async fn sealed_run_index_prefix_uses_one_range_and_checks_the_authenticated_length() -> Result<()> {
+        let raw = Arc::new(MeasuredStore::default());
+        let store = EncryptingStore::new(raw.clone(), &[7; 32])?;
+        let key = ObjectKey::new("tables/orders/meta/l00-rc-b00.arrow")?;
+        let body = Bytes::from(vec![19; object::FRAME_BYTES + 100]);
+        store.put(&key, body.clone()).await?;
+        let memory = rtdb_types::MemoryBudget::new(4 << 20);
+        let length = body.len() as u64;
+        let heads_before_read = raw.heads.load(Ordering::Relaxed);
+        let read = |bytes: usize| -> Result<ReadReservation> {
+            let allocation = store.scan_range_allocation(&key, bytes)?;
+            Ok(ReadReservation::funded(bytes, memory.reserve(allocation.retained_bytes)?, Some(memory.reserve(allocation.scratch_bytes)?)))
+        };
+
+        for end in [1024, object::FRAME_BYTES + 1, body.len()] {
+            raw.ranges.lock().unwrap().clear();
+            let value = store.get_reserved_scan_range_with_length(&key, length, 0..end as u64, read(end)?).await?;
+            let expected_end = object::sealed_prefix_end(&key, body.len(), end)? as u64;
+            assert_eq!(raw.ranges.lock().unwrap().as_slice(), [0..expected_end]);
+            assert_eq!(value.as_slice(), &body[..end]);
+            assert_eq!(memory.used_bytes(), end);
+            drop(value);
+            assert_eq!(memory.used_bytes(), 0);
+        }
+        assert_eq!(raw.heads.load(Ordering::Relaxed), heads_before_read);
+        let mismatched = store.get_reserved_scan_range_with_length(&key, length + 1, 0..1024, read(1024)?).await;
+        assert!(matches!(mismatched, Err(Error::ConflictingObject(_))));
+        assert_eq!(memory.used_bytes(), 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn sealed_run_index_prefix_keeps_its_exact_ciphertext_extent_in_the_disk_cache() -> Result<()> {
+        let raw = Arc::new(MeasuredStore::default());
+        let directory = tempfile::tempdir().unwrap();
+        let memory = rtdb_types::MemoryBudget::new(8 << 20);
+        let cache = crate::disk_cache::DiskCache::open(directory.path(), 8 << 20, Arc::clone(&memory))?;
+        let cached = cache.scope(ObjectKey::new("residence")?, raw.clone())?;
+        let store = EncryptingStore::new(cached, &[7; 32])?;
+        let key = ObjectKey::new("tables/orders/meta/l00-rc-b00.arrow")?;
+        let body = Bytes::from(vec![37; 3 * object::FRAME_BYTES]);
+        store.put(&key, body.clone()).await?;
+        let prefix = 1536;
+        let allocation = store.scan_range_allocation(&key, prefix)?;
+        for _ in 0..2 {
+            let reservation = ReadReservation::funded(prefix, memory.reserve(allocation.retained_bytes)?,
+                Some(memory.reserve(allocation.scratch_bytes)?));
+            let opened = store.get_reserved_scan_range_with_length(&key, body.len() as u64, 0..prefix as u64, reservation).await?;
+            assert_eq!(opened.as_slice(), &body[..prefix]);
+        }
+        let sealed_end = object::sealed_prefix_end(&key, body.len(), prefix)? as u64;
+        assert_eq!(raw.ranges.lock().unwrap().as_slice(), [0..sealed_end]);
+        cache.close_and_wait().await;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn published_primary_range_reuses_its_authenticated_header_and_frames() -> Result<()> {
+        let raw = Arc::new(MeasuredStore::default());
+        let directory = tempfile::tempdir().unwrap();
+        let memory = rtdb_types::MemoryBudget::new(8 << 20);
+        let cache = crate::disk_cache::DiskCache::open(directory.path(), 8 << 20, Arc::clone(&memory))?;
+        let cached = cache.scope(ObjectKey::new("residence")?, raw.clone())?;
+        let store = EncryptingStore::new(cached, &[7; 32])?;
+        let key = ObjectKey::new("tables/orders/data/l00-rc-b00.arrow")?;
+        let frame_bytes = object::FRAME_BYTES;
+        let body = Bytes::from((0..3 * frame_bytes).map(|byte| (byte % 251) as u8).collect::<Vec<_>>());
+        store.put(&key, body.clone()).await?;
+        let before = raw.heads.load(Ordering::Relaxed);
+        let extent = frame_bytes + 19..frame_bytes + 79;
+        let allocation = store.scan_range_allocation(&key, extent.len())?;
+        for _ in 0..2 {
+            let reservation = ReadReservation::funded(extent.len(), memory.reserve(allocation.retained_bytes)?,
+                Some(memory.reserve(allocation.scratch_bytes)?));
+            let opened = store.get_reserved_scan_range_with_length(
+                &key, body.len() as u64, extent.start as u64..extent.end as u64, reservation,
+            ).await?;
+            assert_eq!(opened.as_slice(), &body[extent.clone()]);
+        }
+        let first = object::sealed_prefix_end(&key, body.len(), frame_bytes)? as u64;
+        let last = object::sealed_prefix_end(&key, body.len(), 2 * frame_bytes)? as u64;
+        assert_eq!(raw.ranges.lock().unwrap().as_slice(), [0..object::SEALED_HEADER_BYTES as u64, first..last]);
+        assert_eq!(raw.heads.load(Ordering::Relaxed), before);
+        cache.close_and_wait().await;
+        Ok(())
     }
 
     #[tokio::test]

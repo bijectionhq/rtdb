@@ -594,6 +594,10 @@ surface ScanOperatorAccess {
 
     exposes:
         trie_catalog.currentTries(table)    -- live tries only; see operator/scan.clj
+
+    @guarantee NativeRunIndexPublication
+        -- A native trie records the index byte length, point prefix length, point prefix digest and complete index digest with its file publications.
+        -- Replay and block recovery preserve that evidence with the trie.
 }
 
 ------------------------------------------------------------

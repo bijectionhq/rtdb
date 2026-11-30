@@ -279,6 +279,7 @@ impl ObjectStore for RemoteStore {
     }
 
     fn permits_shared_read_cache(&self) -> bool { true }
+    fn has_provider_admission(&self) -> bool { self.io.has_provider_admission() }
     fn defers_trie_releases(&self) -> bool { self.catalog.is_some() }
 
     async fn advance_catalog_floor(&self, cut: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {

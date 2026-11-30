@@ -29,13 +29,14 @@ impl CachedStore {
     }
 
     async fn read(&self, key: &ObjectKey, length: Option<u64>, range: Range<u64>, reservation: ReadReservation,
-        version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<RetainedBytes> {
+        version: Option<&rtdb_types::PhysicalObjectVersion>, exact: Option<crate::ReadPriority>) -> Result<RetainedBytes> {
         let (cache_key, admission) = self.admit_read(key, version)?;
         let size = match length {
             Some(length) => length,
             None => self.cache.size(self.remote.as_ref(), key, &cache_key).await?,
         };
-        self.cache.read(&self.remote, key, &cache_key, size, range, reservation, admission, length.is_some(), version).await
+        self.cache.read(&self.remote, key, &cache_key, size, range, reservation, admission, length.is_some(), version,
+            exact.is_some(), exact.unwrap_or(crate::ReadPriority::Interactive)).await
     }
 
     fn scan_ranges(self: Arc<Self>, read: crate::object_store::ScanRead)
@@ -46,7 +47,7 @@ impl CachedStore {
                 let store = Arc::clone(&self);
                 let key = read.key.clone();
                 let version = read.version.clone();
-                async move { store.read(&key, Some(read.length), range, reservation, version.as_ref()).await }
+                async move { store.read(&key, Some(read.length), range, reservation, version.as_ref(), None).await }
             }).boxed());
         }
         let (key, admission) = self.admit_read(&read.key, read.version.as_ref())?;
@@ -58,7 +59,7 @@ impl CachedStore {
         }
         let object = Arc::new(super::ranges::ScanObject {
             priority: read.priority, key, remote_key: read.key, length: read.length, version: read.version, remote: Arc::clone(&self.remote),
-            query_memory: read.query_memory,
+            query_memory: read.query_memory, exact: false,
             frames: read.ranges.iter().filter_map(|entry| entry.digest.map(|digest| FrameRange { range: entry.range.clone(), digest })).collect(),
         });
         let ranges = read.ranges.iter().map(|entry| entry.range.clone()).collect::<Vec<_>>();
@@ -171,7 +172,7 @@ impl ObjectStore for CachedStore {
     async fn head_fresh(&self, key: &ObjectKey) -> Result<StoredObject> {
         let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
         let _operation = self.cache.operations.admit()?;
-        self.cache.cancellation.run_until_cancelled(self.remote.head_fresh(key)).await.ok_or_else(cache_closed)?
+        self.cache.transfer(self.remote.as_ref(), 0, self.remote.head_fresh(key)).await
     }
     async fn observe_head(&self, key: &ObjectKey) -> Result<crate::ObjectObservation<StoredObject>> {
         self.remote.observe_head(key).await
@@ -198,13 +199,17 @@ impl ObjectStore for CachedStore {
     async fn get_fresh(&self, key: &ObjectKey) -> Result<Bytes> {
         let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
         let _operation = self.cache.operations.admit()?;
-        self.cache.cancellation.run_until_cancelled(self.remote.get_fresh(key)).await.ok_or_else(cache_closed)?
+        self.cache.transfer(self.remote.as_ref(), 0, self.remote.get_fresh(key)).await
     }
-    async fn get_fresh_exact(&self, key: &ObjectKey, length: usize) -> Result<Bytes> { self.remote.get_fresh_exact(key, length).await }
+    async fn get_fresh_exact(&self, key: &ObjectKey, length: usize) -> Result<Bytes> {
+        let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
+        let _operation = self.cache.operations.admit()?;
+        self.cache.transfer(self.remote.as_ref(), length, self.remote.get_fresh_exact(key, length)).await
+    }
     async fn observe_fresh_exact(&self, key: &ObjectKey, length: usize) -> Result<crate::ObjectObservation<Bytes>> {
         let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
         let _operation = self.cache.operations.admit()?;
-        self.cache.cancellation.run_until_cancelled(self.remote.observe_fresh_exact(key, length)).await.ok_or_else(cache_closed)?
+        self.cache.transfer(self.remote.as_ref(), length, self.remote.observe_fresh_exact(key, length)).await
     }
     async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
         let length = usize::try_from(range.end.checked_sub(range.start).ok_or_else(|| Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length: 0 })?)
@@ -213,10 +218,10 @@ impl ObjectStore for CachedStore {
         self.get_reserved_range(key, range, reservation).await.map(|bytes| Bytes::from_owner(OwnedRead(bytes)))
     }
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
-        self.read(key, None, range, reservation, None).await
+        self.read(key, None, range, reservation, None, None).await
     }
     async fn get_reserved_object(&self, key: &ObjectKey, reservation: ReadReservation) -> Result<RetainedBytes> {
-        self.read(key, None, 0..reservation.length() as u64, reservation, None).await
+        self.read(key, None, 0..reservation.length() as u64, reservation, None, None).await
     }
     async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> {
         let size = self.head(key).await?.size;
@@ -226,18 +231,24 @@ impl ObjectStore for CachedStore {
     fn supports_observed_scan_ranges(&self, key: &ObjectKey) -> bool { self.remote.supports_observed_scan_ranges(key) }
     fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool { self.cache.keeping.is_some() && self.remote.supports_scan_ranges(key) }
     async fn get_reserved_scan_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
-        self.read(key, None, range, reservation, None).await
+        self.read(key, None, range, reservation, None, None).await
     }
     async fn get_reserved_scan_range_with_length(
         &self, key: &ObjectKey, length: u64, range: Range<u64>, reservation: ReadReservation,
     ) -> Result<RetainedBytes> {
-        self.read(key, Some(length), range, reservation, None).await
+        self.read(key, Some(length), range, reservation, None, None).await
     }
     async fn get_reserved_versioned_scan_range(
         &self, key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion, length: u64,
         range: Range<u64>, reservation: ReadReservation,
     ) -> Result<RetainedBytes> {
-        self.read(key, Some(length), range, reservation, Some(version)).await
+        self.read(key, Some(length), range, reservation, Some(version), None).await
+    }
+    async fn get_reserved_exact_scan_range(
+        &self, key: &ObjectKey, length: u64, version: Option<&rtdb_types::PhysicalObjectVersion>,
+        range: Range<u64>, reservation: ReadReservation, priority: crate::ReadPriority,
+    ) -> Result<RetainedBytes> {
+        self.read(key, Some(length), range, reservation, version, Some(priority)).await
     }
     fn get_reserved_scan_ranges(self: Arc<Self>, read: crate::object_store::ScanRead)
         -> futures::stream::BoxStream<'static, Result<RetainedBytes>> {

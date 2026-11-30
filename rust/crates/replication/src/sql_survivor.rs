@@ -733,9 +733,10 @@ impl Candidate<'_> {
             .ok_or_else(|| invalid("The survivor metadata allocation overflows"))?;
         let _encoding = self.memory.reserve(serialization)?;
         let (meta, summary) = metadata.finish()?;
-        let bytes = meta.with_page_directory(&directory)?.write()?;
+        let (bytes, run_index) = meta.write_run_index(&directory, Vec::new())?;
         let mut published = CatalogTrie::notification(trie.clone(), size, Some(summary))?;
         published.metadata_file_size = Some(bytes.len() as u64);
+        published.run_index = Some(run_index);
         self.write(ObjectKey::new(table.slug.metadata_key(trie))?, bytes).await?;
         Ok(Some(published))
     }

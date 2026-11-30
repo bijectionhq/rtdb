@@ -11,7 +11,7 @@ use super::{DiskCache, Geometry, MAX_FETCH_BYTES, cache_closed};
 use super::fetch::{Completion, Fetch};
 use super::index::{Index, ReadSource};
 use super::writer::Command;
-use crate::{Error, FrameRange, IoRegion, ObjectKey, ObjectStore, ReadPriority, ReadReservation, Result, RetainedBytes, io_region::IoAdmission, object_store::ScanFetch};
+use crate::{Error, FrameRange, IoClass, IoRegion, ObjectKey, ObjectStore, ReadPriority, ReadReservation, Result, RetainedBytes, io_region::IoAdmission, object_store::ScanFetch};
 
 #[derive(Default)]
 pub(super) struct FetchCost {
@@ -49,6 +49,7 @@ pub(super) struct ScanObject {
     pub remote: Arc<dyn ObjectStore>,
     pub query_memory: Option<Arc<rtdb_columnar::MemoryBudget>>,
     pub frames: Vec<FrameRange>,
+    pub exact: bool,
 }
 
 impl ScanObject {
@@ -240,6 +241,9 @@ impl DiskCache {
         } else {
             vec![range.end]
         };
+        use rtdb_types::point_trace;
+        let sample = (point_trace::enabled() && object.priority == ReadPriority::Interactive)
+            .then(|| (point_trace::now_ns(), range.start));
         let response_end = range.end;
         let verifier = VerifyFrames {
             key: object.remote_key.clone(), frames: frames.into(), pending: Vec::new(), completion: job.completion.clone(),
@@ -264,16 +268,35 @@ impl DiskCache {
                 self.unkept(queued.buffered.bytes.len() as u64);
             }
         }
+        let ended_ns = sample.map(|_| point_trace::now_ns());
         job.completion.finish(result);
+        if let (Some((started_ns, range_start)), Some(ended_ns)) = (sample, ended_ns) {
+            use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+            let object = BuildHasherDefault::<DefaultHasher>::new().hash_one(object.key.as_str());
+            point_trace::record(point_trace::Event::Storage { object, range_start, range_end: response_end, started_ns, ended_ns });
+        }
     }
 
     async fn dispatch_fetch(
         &self, object: &ScanObject, fetch: &Arc<Fetch>, range: Range<u64>, ends: Vec<u64>, mut verifier: VerifyFrames,
     ) -> Result<()> {
         let length = (range.end - range.start) as usize;
-        let queued = self.fetches.acquire(object.reader_group(), length, Some(Arc::clone(fetch)));
-        let _slot = fetch.idle.run_until_cancelled(queued).await.flatten().ok_or_else(cache_closed)?;
+        let provider_admits = object.remote.has_provider_admission();
+        let queued_at = (!provider_admits && rtdb_types::residence_trace::enabled()).then(Instant::now);
+        let permit = if provider_admits {
+            None
+        } else {
+            let queued = self.fetches.acquire(object.reader_group(), length, Some(Arc::clone(fetch)));
+            Some(fetch.idle.run_until_cancelled(queued).await.ok_or_else(cache_closed)??)
+        };
         if fetch.idle.is_cancelled() { return Err(cache_closed()); }
+        if let Some(queued_at) = queued_at {
+            let elapsed_ns = queued_at.elapsed().as_nanos() as u64;
+            let end_ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64;
+            rtdb_types::residence_trace::record("provider-read-queue", || serde_json::json!({
+                "key": object.remote_key.as_str(), "bytes": length, "elapsed_ns": elapsed_ns, "end_ns": end_ns,
+            }));
+        }
         let allowance = object.remote.scan_range_allocation(&object.remote_key, length)?;
         let reservation = crate::cache::reserve_read(length, allowance, |bytes| self.reserve(bytes))?;
         let started = Instant::now();
@@ -281,7 +304,14 @@ impl DiskCache {
             key: object.remote_key.clone(), length: object.length, version: object.version.clone(), range, ends, reservation,
         };
         let work = object.remote.get_reserved_scan_chunks(request, Box::new(move |range, bytes| verifier.receive(range, bytes)));
-        self.cancelled(IoRegion::cancelling_reads(fetch.idle.clone(), work)).await?;
+        let work = IoRegion::cancelling_reads(fetch.idle.clone(), work);
+        match permit {
+            Some(permit) => self.cancelled(IoRegion::retaining(Arc::new(permit), work)).await?,
+            None => {
+                let class = if fetch.is_interactive() && fetch.is_demand() { IoClass::Foreground } else { IoClass::Background };
+                self.cancelled(IoRegion::in_class(class, work)).await?;
+            }
+        }
         self.fetch_cost.observe(length, started.elapsed());
         self.fetched(length as u64);
         Ok(())
@@ -363,7 +393,7 @@ impl DiskCache {
 
 fn requested_ranges(ranges: &[Range<u64>], geometry: Geometry, object: &ScanObject) -> Vec<Range<u64>> {
     let mut requested: Vec<_> = ranges.iter().filter(|range| !range.is_empty()).map(|range| {
-        if object.has_frames() { range.clone() } else { geometry.align(range, object.length) }
+        if object.exact || object.has_frames() { range.clone() } else { geometry.align(range, object.length) }
     }).collect();
     requested.sort_unstable_by_key(|range| range.start);
     let mut merged: Vec<Range<u64>> = Vec::with_capacity(requested.len());
