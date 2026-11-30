@@ -73,6 +73,7 @@ impl Release {
                     return Err(invalid_release());
                 }
             }
+            inventory.staging_uploads(hold.authority, readback.incarnation)?.retire_source_archive().await?;
             Ok::<(), Anomaly>(())
         }.await;
         io.close_and_wait().await;

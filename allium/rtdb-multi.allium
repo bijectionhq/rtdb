@@ -1332,6 +1332,10 @@ contract PortableApplicationBackup {
         -- A writer-driven archive binds the configured journal, the root-bound source stream and the Merkle root at its exact certified cut.
         -- Recovery selects the greatest restorable cut from signed survivors and an optional portable archive. Authenticated prefixes agree at their common position.
         -- The chosen prefix contains the published lineage floor and, for lossless recovery, matches the exact source seal.
+        -- Hosted staging drains predecessor grants before selecting an unknown-tail cut.
+        -- The destination allocation conditionally stores the first verified encrypted recovery archive under the candidate.
+        -- Staging retries reopen that archive and recover the same authenticated source prefix and installation identity.
+        -- Authorized custody settlement removes the temporary encrypted source archive.
 
     @invariant IndependentInstallation
         -- The destination verifies the archive with independent key custody and requires that generation to remain readable through checkpoint publication.

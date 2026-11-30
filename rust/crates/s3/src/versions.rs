@@ -941,6 +941,42 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "requires a disposable loopback S3 service"]
+    async fn staged_recovery_archive_is_chosen_once_and_cannot_return_after_retirement() {
+        let endpoint = std::env::var("RTDB_S3_ENDPOINT").unwrap();
+        let url = url::Url::parse(&endpoint).unwrap();
+        assert_eq!(url.host_str(), Some("127.0.0.1"));
+        let mut config = S3Config::new(format!("rtdb-recovery-choice-{}", uuid::Uuid::new_v4().simple()));
+        config.endpoint = Some(endpoint);
+        config.region = Some("us-east-1".into());
+        config.path_style_access_enabled = true;
+        let root = ObjectKey::new("cell").unwrap();
+        let remotes = BTreeMap::new();
+        let inventory = config.versioned_inventory(&root, &remotes).await.unwrap();
+        let bucket = &inventory.namespace.bucket;
+        inventory.client.create_bucket().bucket(bucket).send().await.unwrap();
+        inventory.client.put_bucket_versioning().bucket(bucket)
+            .versioning_configuration(VersioningConfiguration::builder().status(BucketVersioningStatus::Enabled).build())
+            .send().await.unwrap();
+        let staging = inventory.staging_uploads(uuid::Uuid::new_v4(), uuid::Uuid::new_v4()).unwrap();
+        let source = staging.source_archive_key().unwrap();
+        let old = Bytes::from_static(b"first exact cut");
+        let retry = Bytes::from_static(b"newer different cut");
+        assert!(staging.choose_source_archive(old.clone()).await.unwrap());
+        assert!(!staging.choose_source_archive(retry.clone()).await.unwrap());
+        let io = IoRegion::new();
+        let store = config.open(&root, &remotes, Arc::clone(&io)).await.unwrap();
+        assert_eq!(store.get_fresh_exact(&source, old.len()).await.unwrap(), old);
+        assert_eq!(inventory.data_versions(&source).await.unwrap().len(), 1);
+        staging.retire_source_archive().await.unwrap();
+        staging.retire_source_archive().await.unwrap();
+        assert!(!staging.choose_source_archive(retry).await.unwrap());
+        assert_eq!(store.head_fresh(&source).await.unwrap().size, 0);
+        assert_eq!(inventory.data_versions(&source).await.unwrap().len(), 1);
+        io.close_and_wait().await;
+    }
+
+    #[tokio::test]
     async fn retiring_one_epoch_prefix_drains_and_purges_only_that_epoch() {
         let Ok(endpoint) = std::env::var("RTDB_S3_ENDPOINT") else { return };
         let endpoint_url = url::Url::parse(&endpoint).unwrap();

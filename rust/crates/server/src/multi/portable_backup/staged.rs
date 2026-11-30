@@ -34,6 +34,10 @@ struct Candidate {
     cell: Uuid,
     scope: ActivationScope,
     intent: Intent,
+    grants_closed: bool,
+    loss_policy: LossPolicy,
+    sealed_end: Option<Lsn>,
+    sealed_source: Option<SignedApplicationCut>,
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -123,44 +127,47 @@ impl Stage {
     }
 
     pub(super) async fn run_with_authority(self, authority: &ActivationAuthority) -> Result<Value> {
-        let (backup, proof) = self.select_backup(authority).await?;
-        let manifest = backup.manifest_sha256();
-        let source_lsn = backup.source_lsn();
-        let signed_source = backup.signed_source_cut();
-        if backup.source_basis().incarnation() != *self.operation.predecessor.incarnation.as_bytes() {
-            return Err(stage_source());
-        }
-        let candidate = Candidate::pending(authority, &self.destination.name, self.operation, source_lsn, signed_source).await?;
+        let candidate = Candidate::load(authority, &self.destination.name, self.operation).await?;
+        if self.source.is_some() && !candidate.grants_closed { return Err(stage_source()); }
         let evidence = KeyEvidence {
             generation: 1,
             authority_sha256: authority.connection_digest()?,
         };
-        let hold = candidate.intent.archive_key_hold(&backup, evidence)?;
         let root = rtdb_storage::ObjectKey::new("multi")?;
         let remotes = BTreeMap::new();
         let inventory = self.destination.objects.versioned_inventory(&root, &remotes).await?;
         inventory.require_versioned().await?;
         let keys = Arc::new(FileKms::open(&self.destination.key_vault, || SystemClock.now().0)?);
-        let mut order = StagingOrder {
-            intent: candidate.intent.clone(), key_hold: hold,
-            destination_journal_sha256: self.destination.journal.connection_digest()?,
-            vault_identity: keys.enroll_recovery_vault().await?,
-            tracked_uploads: true,
-            lineage: proof.as_deref().map(LineageObject::describe),
-        };
+        let destination_journal_sha256 = self.destination.journal.connection_digest()?;
+        let vault_identity = keys.enroll_recovery_vault().await?;
         let io = IoRegion::new();
         let mut writer_io = IoRegion::new();
         let installed = async {
             let store = self.destination.objects.open(&root, &remotes, Arc::clone(&io)).await?;
+            let uploads = inventory.staging_uploads(authority.identity(), candidate.incarnation)?;
+            let (backup, proof) = self.select_backup(authority, &candidate, &uploads, store.as_ref()).await?;
+            let manifest = backup.manifest_sha256();
+            let source_lsn = backup.source_lsn();
+            let signed_source = backup.signed_source_cut();
+            if backup.source_basis().incarnation() != *self.operation.predecessor.incarnation.as_bytes() {
+                return Err(stage_source());
+            }
+            candidate.check_cut(source_lsn, signed_source)?;
+            let hold = candidate.intent.archive_key_hold(&backup, evidence)?;
+            let mut order = StagingOrder {
+                intent: candidate.intent.clone(), key_hold: hold, destination_journal_sha256, vault_identity,
+                tracked_uploads: true, lineage: proof.as_deref().map(LineageObject::describe),
+            };
             if let Some(prior) = read_staging_order(store.as_ref(), hold.authority, candidate.incarnation).await? {
                 order.tracked_uploads = prior.tracked_uploads;
                 if prior != order { return Err(stage_source()); }
+            } else {
+                let encoded = serde_json::to_vec(&order).map_err(|_| stage_source())?;
+                store.put(&staging_key(hold.authority, candidate.incarnation)?, Bytes::from(encoded)).await?;
             }
-            let encoded = serde_json::to_vec(&order).map_err(|_| stage_source())?;
-            store.put(&staging_key(hold.authority, candidate.incarnation)?, Bytes::from(encoded)).await?;
             Candidate::pending(authority, &self.destination.name, self.operation, source_lsn, signed_source).await?;
             super::held_objects::require_staging_open(store.as_ref(), hold).await?;
-            let uploads = order.tracked_uploads.then(|| inventory.staging_uploads(hold.authority, candidate.incarnation)).transpose()?;
+            let uploads = order.tracked_uploads.then_some(uploads);
             let (store, can_write): (Arc<dyn ObjectStore>, bool) = if let Some(uploads) = &uploads {
                 match uploads.begin().await? {
                     Some(writer) => {
@@ -206,11 +213,11 @@ impl Stage {
                 uploads.close().await?;
             }
             Candidate::pending(authority, &self.destination.name, self.operation, source_lsn, signed_source).await?;
-            Ok::<_, Anomaly>(installed)
+            Ok::<_, Anomaly>((installed, hold))
         }.await;
         writer_io.close_and_wait().await;
         io.close_and_wait().await;
-        let installed = installed?;
+        let (installed, hold) = installed?;
         serde_json::to_value(StageReceipt {
             source_incarnation: installed.source_incarnation(),
             source_lsn: installed.source_lsn().0,
@@ -225,7 +232,10 @@ impl Stage {
         }).map_err(|error| Anomaly::fault("rtdb/backup-stage-receipt", error.to_string()))
     }
 
-    async fn select_backup(&self, authority: &ActivationAuthority) -> Result<(VerifiedBackup, Option<Bytes>)> {
+    async fn select_backup(
+        &self, authority: &ActivationAuthority, candidate: &Candidate,
+        uploads: &rtdb_s3::StagingUploads, store: &dyn ObjectStore,
+    ) -> Result<(VerifiedBackup, Option<Bytes>)> {
         let keys = Arc::new(FileKms::open(&self.source_key_vault, || SystemClock.now().0)?);
         let Some(source) = &self.source else {
             let archive = Bytes::from(read_archive(self.archive.as_deref().ok_or_else(arguments_error)?)?);
@@ -242,30 +252,80 @@ impl Stage {
             return Err(stage_source());
         }
         let stream = root.lookup(&BindingKey::Incarnation { incarnation }).await?.ok_or_else(stage_source)?;
+        let application = ApplicationStream { anchor: journal.anchor(), stream };
+        let archive_key = uploads.source_archive_key()?;
+        if let Some(bytes) = read_staged_source(store, &archive_key).await? {
+            return verify_staged_source(bytes, incarnation, application, keys, candidate, floor).await;
+        }
+        if candidate.loss_policy == LossPolicy::AcceptUnknownTail {
+            authority.wait_recovery_grants_drained(name, self.operation).await?;
+        }
         let scope = ActivationScope::for_cell(authority.identity(), name, Some(source.cell))?;
         let io = IoRegion::new();
-        let selected = async {
+        let selected: Result<Bytes> = async {
             let root = rtdb_storage::ObjectKey::new("multi")?;
             let store = source.objects.open(&root, &BTreeMap::new(), Arc::clone(&io)).await?;
-            let source = SalvageSource { journal: &journal, stream, database: incarnation, activation_scope: Some(scope), kms: keys, store: store.as_ref() };
-            let portable = match &self.archive {
-                Some(path) => vec![PortableBackup::verify_history(&read_archive(path)?, &source).await?],
+            let source = SalvageSource { journal: &journal, stream, database: incarnation, activation_scope: Some(scope), kms: keys.clone(), store: store.as_ref() };
+            let supplied = self.archive.as_deref().map(read_archive).transpose()?;
+            let portable = match &supplied {
+                Some(bytes) => vec![PortableBackup::verify_history(bytes, &source).await?],
                 None => Vec::new(),
             };
             let chosen = RecoveryBackup::select(&source, floor.map_or(Lsn(0), |cut| cut.through), portable).await?;
-            if let Some(floor) = floor {
-                let prefix = chosen.archive().prefix_root(floor.through).map_err(|_| stage_source())?;
-                if floor.journal != journal.anchor().journal().0 || floor.stream != stream || prefix != floor.root {
-                    return Err(stage_source());
-                }
+            verify_selected_cut(&chosen, application, candidate, floor)?;
+            match supplied.filter(|bytes| <[u8; 32]>::from(Sha256::digest(bytes)) == chosen.manifest_sha256()) {
+                Some(bytes) => Ok(Bytes::from(bytes)),
+                None => Ok(Bytes::from(chosen.portable_package().await?.into_bytes())),
             }
-            let mut proof = Vec::new();
-            chosen.archive().write_to(&mut proof).map_err(io_error)?;
-            Ok((chosen.into_backup(), Some(Bytes::from(proof))))
         }.await;
         io.close_and_wait().await;
-        selected
+        let bytes = selected?;
+        Candidate::load(authority, name, self.operation).await?;
+        let write = uploads.choose_source_archive(bytes).await;
+        let bytes = match read_staged_source(store, &archive_key).await? {
+            Some(bytes) => bytes,
+            None => { write?; return Err(stage_closed()); }
+        };
+        verify_staged_source(bytes, incarnation, application, keys, candidate, floor).await
     }
+}
+
+async fn read_staged_source(store: &dyn ObjectStore, key: &rtdb_storage::ObjectKey) -> Result<Option<Bytes>> {
+    match store.head_fresh(key).await {
+        Ok(meta) if meta.size == 0 => Err(stage_closed()),
+        Ok(meta) => {
+            let size = usize::try_from(meta.size).ok().filter(|size| *size <= PortableBackup::MAX_BYTES).ok_or_else(stage_source)?;
+            Ok(Some(store.get_fresh_exact(key, size).await?))
+        }
+        Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+async fn verify_staged_source(
+    bytes: Bytes, incarnation: Uuid, application: ApplicationStream<'_>, keys: Arc<FileKms>,
+    candidate: &Candidate, floor: Option<SignedApplicationCut>,
+) -> Result<(VerifiedBackup, Option<Bytes>)> {
+    let chosen = PortableBackup::verify_history_for(&bytes, incarnation, application, keys).await?;
+    verify_selected_cut(&chosen, application, candidate, floor)?;
+    let backup = chosen.into_backup();
+    let proof = backup.lineage_proof_bytes(&bytes)?.map(Bytes::copy_from_slice);
+    Ok((backup, proof))
+}
+
+fn verify_selected_cut(
+    chosen: &RecoveryBackup, application: ApplicationStream<'_>, candidate: &Candidate,
+    floor: Option<SignedApplicationCut>,
+) -> Result<()> {
+    let cut = SignedApplicationCut::verify(chosen.cut(), application)?;
+    candidate.check_cut(cut.through, Some(cut))?;
+    if let Some(floor) = floor {
+        let root = chosen.archive().prefix_root(floor.through).map_err(|_| stage_source())?;
+        if floor.journal != cut.journal || floor.stream != cut.stream || floor.root != root {
+            return Err(stage_source());
+        }
+    }
+    Ok(())
 }
 
 impl Candidate {
@@ -273,16 +333,18 @@ impl Candidate {
         authority: &ActivationAuthority, name: &str, operation: Operation, source_lsn: Lsn,
         signed_source: Option<SignedApplicationCut>,
     ) -> Result<Self> {
-        let Status::Pending { intent, candidate: incarnation, sealed_segment_end, sealed_source, installation: None, .. } =
+        let candidate = Self::load(authority, name, operation).await?;
+        candidate.check_cut(source_lsn, signed_source)?;
+        Ok(candidate)
+    }
+
+    async fn load(authority: &ActivationAuthority, name: &str, operation: Operation) -> Result<Self> {
+        let Status::Pending { intent, candidate: incarnation, grants_closed, sealed_segment_end, sealed_source, installation: None, .. } =
             authority.recovery_status(name, operation).await?
         else {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/backup-stage-intent", "Staging requires a pending recovery before installation is recorded"));
         };
-        if intent.loss_policy == LossPolicy::Lossless
-            && (sealed_segment_end != Some(source_lsn) || sealed_source != signed_source)
-        {
-            return Err(stage_source());
-        }
+        let loss_policy = intent.loss_policy;
         let cell = intent.destination_cell.ok_or_else(|| Anomaly::incorrect(
             "rtdb/backup-stage-cell", "Hosted staging requires a recovery intent with a destination cell",
         ))?;
@@ -294,7 +356,16 @@ impl Candidate {
             cell: Some(cell),
         };
         let scope = intent.scope()?;
-        Ok(Candidate { incarnation, cell, scope, intent })
+        Ok(Candidate { incarnation, cell, scope, intent, grants_closed, loss_policy, sealed_end: sealed_segment_end, sealed_source })
+    }
+
+    fn check_cut(&self, source_lsn: Lsn, signed_source: Option<SignedApplicationCut>) -> Result<()> {
+        if (signed_source.is_some() && !self.grants_closed)
+            || (self.loss_policy == LossPolicy::Lossless && (self.sealed_end != Some(source_lsn) || self.sealed_source != signed_source))
+        {
+            return Err(stage_source());
+        }
+        Ok(())
     }
 }
 

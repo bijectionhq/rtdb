@@ -12,6 +12,7 @@ const MAX_RECORD_BYTES: usize = 8192;
 pub struct StagingUploads {
     provider: VersionedInventory,
     control: String,
+    source_archive: ObjectKey,
     candidate: Uuid,
 }
 
@@ -44,12 +45,49 @@ impl VersionedInventory {
         Ok(StagingUploads {
             provider: self.clone(),
             control: self.object_path(&key)?.to_string(),
+            source_archive: ObjectKey::new(format!("recovery-custody/{authority}/{candidate}/source-archive"))?,
             candidate,
         })
     }
 }
 
 impl StagingUploads {
+    pub fn source_archive_key(&self) -> Result<ObjectKey> {
+        Ok(ObjectKey::new(format!("{}/backup", self.source_archive))?)
+    }
+
+    /// Only one encrypted source archive can be chosen for a candidate.
+    pub async fn choose_source_archive(&self, bytes: bytes::Bytes) -> Result<bool> {
+        let path = self.provider.object_path(&self.source_archive_key()?)?;
+        self.put_control(path.as_ref(), ByteStream::from(bytes), None).await
+    }
+
+    pub async fn retire_source_archive(&self) -> Result<()> {
+        let key = self.source_archive_key()?;
+        let path = self.provider.object_path(&key)?;
+        for _ in 0..ATTEMPTS {
+            let head = self.provider.client.head_object()
+                .bucket(&self.provider.namespace.bucket).key(path.as_ref())
+                .set_request_payer(self.provider.request_payer.clone()).send().await;
+            let tag = match head {
+                Ok(head) if head.content_length() == Some(0) => {
+                    let retired = head.version_id().ok_or_else(invalid)?;
+                    for version in self.provider.data_versions(&key).await? {
+                        if version.version != retired {
+                            self.provider.retire_observed_version(&key, &version).await?;
+                        }
+                    }
+                    return Ok(());
+                }
+                Ok(head) => Some(head.e_tag().filter(|tag| strong_entity_tag(tag)).ok_or_else(invalid)?.to_owned()),
+                Err(error) if error.as_service_error().is_some_and(|error| error.is_not_found()) => None,
+                Err(error) => return Err(unavailable(format!("Reading the staged archive for retirement failed: {error}"))),
+            };
+            self.put_control(path.as_ref(), ByteStream::from_static(b""), tag.as_deref()).await?;
+        }
+        Err(contention())
+    }
+
     pub async fn begin(&self) -> Result<Option<std::sync::Arc<dyn PublicationJournal>>> {
         let owner = Uuid::new_v4();
         if !self.change_owner(Some(owner)).await? {
@@ -72,7 +110,8 @@ impl StagingUploads {
     pub async fn purge_abandoned(&self) -> Result<()> {
         self.require_closed().await?;
         self.provider.purge(&ObjectKey::new(format!("db/{}", self.candidate))?).await?;
-        self.provider.purge(&ObjectKey::new(format!("~rtdb-v1/{}/keys", self.candidate.simple()))?).await
+        self.provider.purge(&ObjectKey::new(format!("~rtdb-v1/{}/keys", self.candidate.simple()))?).await?;
+        self.retire_source_archive().await
     }
 
     async fn change_owner(&self, owner: Option<Uuid>) -> Result<bool> {
@@ -184,9 +223,13 @@ impl StagingUploads {
     async fn write(&self, state: &Ledger, tag: Option<&str>) -> Result<bool> {
         let encoded = serde_json::to_vec(state).map_err(|_| invalid())?;
         if encoded.len() > MAX_RECORD_BYTES { return Err(invalid()); }
+        self.put_control(&self.control, ByteStream::from(encoded), tag).await
+    }
+
+    async fn put_control(&self, key: &str, body: ByteStream, tag: Option<&str>) -> Result<bool> {
         let put = self.provider.client.put_object()
-            .bucket(&self.provider.namespace.bucket).key(&self.control)
-            .set_request_payer(self.provider.request_payer.clone()).body(ByteStream::from(encoded));
+            .bucket(&self.provider.namespace.bucket).key(key)
+            .set_request_payer(self.provider.request_payer.clone()).body(body);
         let reply = match tag {
             Some(tag) => put.if_match(tag),
             None => put.if_none_match("*"),

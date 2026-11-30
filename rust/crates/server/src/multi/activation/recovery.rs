@@ -655,6 +655,14 @@ impl ActivationAuthority {
         self.recovery_status_at(name, &state, operation)
     }
 
+    pub(in crate::multi) async fn wait_recovery_grants_drained(&self, name: &str, operation: Operation) -> Result<()> {
+        let (_, state) = self.read(name).await?;
+        let state = state.ok_or_else(unavailable)?;
+        state.pending(operation)?;
+        if !state.grants_closed { return Err(conflict()); }
+        clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW).await
+    }
+
     pub(in crate::multi) async fn recovery_signed_floor(&self, name: &str, operation: Operation) -> Result<Option<SignedApplicationCut>> {
         let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
