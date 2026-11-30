@@ -120,7 +120,7 @@ impl CellApplication {
         require_installation(&record, id, org, namespaces)?;
         let retirement = match self.authority.predecessor_retirement(name, id, org, &self.journal).await? {
             Some(retirement) => retirement,
-            None if matches!(record.lifecycle, Lifecycle::Live | Lifecycle::Quarantined) => {
+            None if matches!(record.lifecycle, Lifecycle::Live | Lifecycle::Quarantined | Lifecycle::Vacant) => {
                 require_settled_placement(&record)?;
                 self.authority.schedule_predecessor_retirement(name, id, org, order, &self.journal).await?;
                 self.authority.predecessor_retirement(name, id, org, &self.journal).await?.ok_or_else(identity)?
@@ -148,20 +148,21 @@ impl CellApplication {
         let id = Uuid::parse_str(&record.id).map_err(|_| identity())?;
         if !matches!(
             record.lifecycle,
-            Lifecycle::Live | Lifecycle::Quarantined | Lifecycle::Deleting
+            Lifecycle::Live | Lifecycle::Quarantined | Lifecycle::Deleting | Lifecycle::Vacant
         ) || require_installation(record, id, &record.org, namespaces).is_err()
         {
             return Ok(());
         }
         if let Some(retirement) = self.authority.predecessor_retirement(&record.name, id, &record.org, &self.journal).await? {
             if record.install_attempt != Some(retirement.install_attempt) { return Err(identity()); }
-            if record.lifecycle != Lifecycle::Deleting {
+            if !reserves_disposal(record) {
                 reserve_disposal(directory, &record.name, &record.org, id, namespaces).await?;
             } else if record.holder.is_none() {
                 self.finish_predecessor(directory, record, id, retirement).await?;
             }
             return Ok(());
         }
+        if record.lifecycle == Lifecycle::Vacant { return Err(identity()); }
         let signed = self
             .authority
             .scheduled_retirement(&record.name, id)
@@ -405,7 +406,7 @@ async fn complete_disposal(directory: &dyn Directory, record: &DeploymentRecord,
         }
         match current.lifecycle {
             Lifecycle::Deleted if current.disposal.is_some() => Ok(()),
-            Lifecycle::Deleting if current.disposal.is_none() => {
+            _ if reserves_disposal(current) && current.disposal.is_none() => {
                 current.disposal = Some(Box::new(receipt.clone()));
                 current.lifecycle = Lifecycle::Deleted;
                 current.application_retirement_requested = false;
@@ -467,6 +468,12 @@ async fn reserve_disposal(
         }
         match current.lifecycle {
             Lifecycle::Deleting | Lifecycle::Deleted => Ok(()),
+            Lifecycle::Vacant if current.application_retirement_requested => Ok(()),
+            Lifecycle::Vacant => {
+                current.epoch = current.epoch.checked_add(1).ok_or_else(identity)?;
+                current.application_retirement_requested = true;
+                Ok(())
+            }
             Lifecycle::Live | Lifecycle::Quarantined => {
                 require_settled_placement(current)?;
                 let parked_epoch = current.epoch.checked_add(1).ok_or_else(identity)?;
@@ -481,6 +488,11 @@ async fn reserve_disposal(
         }
     })
     .await
+}
+
+fn reserves_disposal(record: &DeploymentRecord) -> bool {
+    record.lifecycle == Lifecycle::Deleting
+        || record.lifecycle == Lifecycle::Vacant && record.application_retirement_requested
 }
 
 fn disposal_status(record: DeploymentRecord, epoch: NonZeroU64) -> Result<NativeDisposal> {
@@ -556,6 +568,42 @@ fn journal_error(error: JournalError) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn vacant_predecessor_custody_is_settled_without_charging_a_slot() {
+        let directory = rtdb_directory::MemoryDirectory::new();
+        let id = Uuid::new_v4();
+        let namespaces = StorageNamespaces { objects: Uuid::new_v4(), keys: [7; 32] };
+        let mut record = admin::installation_record(id, "tenant", "team").unwrap();
+        record.storage_namespaces = Some(namespaces);
+        let mut vacant = directory.admit_deployment(record, 1).await.unwrap();
+        vacant.lifecycle = Lifecycle::Vacant;
+        let vacant = directory.replace_deployment(vacant.clone(), vacant.version).await.applied().unwrap();
+
+        let reserved = reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces).await.unwrap();
+        assert_eq!(reserved.lifecycle, Lifecycle::Vacant);
+        assert_eq!(reserved.epoch, vacant.epoch + 1);
+        assert_eq!(reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces).await.unwrap(), reserved);
+        let other = admin::installation_record(Uuid::new_v4(), "other", "team").unwrap();
+        directory.admit_deployment(other, 1).await.unwrap();
+        assert_eq!(directory.take_application_retirements(namespaces, now_ms()).await.unwrap(), [reserved.clone()]);
+
+        let mut wake = reserved.clone();
+        wake.lifecycle = Lifecycle::Restoring;
+        wake.regional_placement = Some(rtdb_directory::RegionalPlacement { epoch: NonZeroU64::MIN, operation: Uuid::new_v4() });
+        assert!(matches!(directory.admit_replacement(wake, reserved.version, 2).await,
+            rtdb_directory::ReplaceOutcome::Refused(error) if error.code == "rtdb.directory/vacancy"));
+        let receipt = DisposalReceipt {
+            deployment: reserved.id.clone(), incarnation: reserved.incarnation, epoch: reserved.epoch,
+            journals_retired_at_ms: 1, key_withdrawn_at_ms: 1, serving_prefix_observed_empty_at_ms: 1,
+            serving_inventory: ServingInventory::LocalDirectory,
+        };
+        let settled = complete_disposal(directory.as_ref(), &reserved, receipt.clone()).await.unwrap();
+        assert_eq!(settled.lifecycle, Lifecycle::Deleted);
+        assert_eq!(settled.disposal.as_deref(), Some(&receipt));
+        assert!(directory.take_application_retirements(namespaces, now_ms()).await.unwrap().is_empty());
+        assert_eq!(complete_disposal(directory.as_ref(), &reserved, receipt).await.unwrap(), settled);
+    }
 
     #[tokio::test]
     async fn native_disposal_keeps_the_owner_until_the_holder_parks_at_the_signed_epoch() {

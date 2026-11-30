@@ -249,6 +249,7 @@ The activation history indexes each completed park while the same stream continu
 A retry can recover the exact earlier cut to release a delayed source slot.
 Independent-custody recovery can start from an already parked deployment and uses the certified parked cut as its lineage floor.
 Lossless recovery adopts that seal immediately and stages only a successor verified against the exact cut.
+The custodian can settle the departed incarnation's storage and keys while its directory slot remains vacant.
 
 For a planned move between durability domains, begin a lossless recovery and export a portable archive from the live source with `multi-backup export-hosted`.
 Run `multi-backup prestage --archive FILE` with that operation's source and destination bindings while the source still serves.

@@ -230,7 +230,8 @@ contract HostedMulti {
         -- Its directory standby has no holder until a verified signed publication selects this destination.
         -- An original cell with a pending or settled predecessor disposition cannot become active again for that installation.
         -- Its custodian retires the exact departed stream only after its committed handoff, holder drain and certified terminal history.
-        -- The source capacity is settled only after observed provider disposal and a signed receipt tied to its exact handoff.
+        -- A charged predecessor's slot is settled after observed provider disposal and a signed receipt tied to its exact handoff.
+        -- A predecessor that released its slot at a certified park keeps the slot vacant while its custodian settles provider disposal.
         -- The activation head addresses each source cell's last serving assignment and predecessor receipt by its exact cell identity.
         -- Predecessor retirement checks the source's last serving assignment at the head it seals.
         -- Quorum loss closes writes on the affected stream.

@@ -185,7 +185,7 @@ async fn reserve(directory: &dyn Directory, request: &DeploymentRecord, capacity
         if same_slot(request, &record) && matches!(record.lifecycle, Lifecycle::Restoring | Lifecycle::Live | Lifecycle::Quarantined) {
             return Ok(());
         }
-        if record.lifecycle != Lifecycle::Vacant { return Err(install_conflict()); }
+        if record.lifecycle != Lifecycle::Vacant || record.application_retirement_requested { return Err(install_conflict()); }
         record.regional_placement = request.regional_placement;
         record.lifecycle = Lifecycle::Restoring;
         match directory.admit_replacement(record.clone(), record.version, capacity).await {

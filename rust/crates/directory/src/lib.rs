@@ -533,15 +533,21 @@ fn require_deployment_update(current: &DeploymentRecord, next: &DeploymentRecord
             return Err(Anomaly::incorrect("rtdb.directory/regional-placement", "The next regional reservation requires a vacant slot and a newer placement epoch"));
         }
     }
+    if current.lifecycle == Lifecycle::Vacant && current.application_retirement_requested
+        && !(next.lifecycle == Lifecycle::Deleted || next.lifecycle == Lifecycle::Vacant
+            && next.application_retirement_requested && current.regional_placement == next.regional_placement)
+    {
+        return Err(Anomaly::incorrect("rtdb.directory/vacancy", "The vacant placement is reserved for custody settlement"));
+    }
     if current.lifecycle == Lifecycle::Vacant && occupies_slot(next)
         && (next.lifecycle != Lifecycle::Restoring || current.regional_placement == next.regional_placement || write.limit().is_none())
     {
         return Err(replacement_without_new_slot());
     }
     if next.lifecycle == Lifecycle::Vacant && (next.holder.is_some() || next.disposal.is_some()
-        || next.placement_move.is_some() || next.resident_idle.is_some() || next.application_retirement_requested)
+        || next.placement_move.is_some() || next.resident_idle.is_some())
     {
-        return Err(Anomaly::incorrect("rtdb.directory/vacancy", "A vacant placement has no holder, movement or retirement work"));
+        return Err(Anomaly::incorrect("rtdb.directory/vacancy", "A vacant placement has no holder, movement or disposal receipt"));
     }
     let previous = current.writer_handoff_pin.as_ref();
     let proposed = next.writer_handoff_pin.as_ref();
