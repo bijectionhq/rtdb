@@ -142,20 +142,6 @@ pub trait Router: Send + Sync {
     fn start_touching(&self, _address: String) -> Option<Arc<dyn Send + Sync>> { None }
 }
 
-#[derive(Clone, Copy, Default)]
-struct KeyProtocol { guarded: bool, confirmed: bool, replay_permit: bool }
-
-impl KeyProtocol {
-    fn observe(&mut self, body: &[u8]) {
-        match body {
-            [GATEWAY_KEY_KIND] => self.guarded = true,
-            [GATEWAY_KEY_CONFIRM_KIND] => self.confirmed = true,
-            [GATEWAY_REPLAY_PERMIT_KIND] => self.replay_permit = true,
-            _ => {}
-        }
-    }
-}
-
 #[derive(Clone, Copy)]
 enum RestoreKey { None, BeforeDispatch, Replay }
 
@@ -210,7 +196,6 @@ struct Backend {
     _reader: AbortOnDropHandle<()>,
     heartbeat: Option<Arc<dyn Send + Sync>>,
     epoch: u64,
-    keys: KeyProtocol,
     drain_deadline: Option<tokio::time::Instant>,
 }
 
@@ -218,17 +203,13 @@ impl Backend {
     fn new(stream: TcpStream, epoch: u64, memory: Arc<MemoryBudget>) -> Self {
         let (read, writer) = stream.into_split();
         let (frames, reader) = pump(read, memory);
-        Self { writer, frames, _reader: reader, heartbeat: None, epoch, keys: KeyProtocol::default(), drain_deadline: None }
+        Self { writer, frames, _reader: reader, heartbeat: None, epoch, drain_deadline: None }
     }
 
     async fn prepare_key(&mut self, key: &CommandKey) -> bool {
-        if self.keys.guarded {
-            let frame = if self.keys.replay_permit && let Some(frame) = key.replay_frame(GatewayReplayMode::Dispatch) {
-                frame
-            } else { key_frame(GATEWAY_KEY_KIND, &key.nonce.simple().to_string()) };
-            return self.dispatch(&frame).await;
-        }
-        matches!(tokio::time::timeout(RECONNECT_WITHIN, install_key(self, key, RestoreKey::BeforeDispatch)).await, Ok(Ok(())))
+        let frame = key.replay_frame(GatewayReplayMode::Dispatch)
+            .unwrap_or_else(|| key_frame(GATEWAY_KEY_KIND, &key.nonce.simple().to_string()));
+        self.dispatch(&frame).await
     }
 
     async fn forward(&mut self, frame: &Frame, deadline: Option<tokio::time::Instant>) -> Result<()> {
@@ -313,9 +294,6 @@ impl Session {
                 let attempt = async {
                     let mut backend = self.connect_once(supersede).await?;
                     if !matches!(restore_key, RestoreKey::None) && let Some(key) = &self.key {
-                        if matches!(restore_key, RestoreKey::Replay) && (!backend.keys.confirmed || key.permit.is_some() && !backend.keys.replay_permit) {
-                            return Err(Anomaly::unsupported("rtdb.multi/replay-key-unsupported", "The replacement writer cannot protect a replay key"));
-                        }
                         install_key(&mut backend, key, restore_key).await?;
                     }
                     Ok::<_, Anomaly>(backend)
@@ -344,7 +322,7 @@ impl Session {
         stream.write_all(&self.reconnection_startup()).await.map_err(io)?;
         let mut backend = Backend::new(stream, epoch, Arc::clone(&self.frame_memory));
         let features = replay_ready(&mut backend.frames).await?;
-        backend.keys = features.keys;
+        if !features.replay_permit { return Err(replay_handshake_required()); }
         if self.expected_installation.is_some_and(|expected| features.installation != Some(expected)) {
             return Err(Anomaly::incorrect("rtdb.multi/install-identity", "The replacement holder did not verify the requested installation"));
         }
@@ -457,6 +435,9 @@ impl Session {
                             break Ok(());
                         }
                         if !self.greeting.done {
+                            if request.tag != b'p' {
+                                return Err(Anomaly::incorrect("rtdb.multi/startup-request", "Wait for the gateway to finish session startup"));
+                            }
                             tokio::time::timeout_at(startup_deadline, backend.as_mut().expect("greeting backend").writer.write_all(&request.encode()))
                                 .await.map_err(|_| startup_timeout())?.map_err(io)?;
                             continue;
@@ -492,8 +473,8 @@ impl Session {
                     Event::Reply(Some(Ok(frame))) => {
                         if answers.stamp(&frame)? { continue; }
                         if frame.tag == GATEWAY_SESSION_STATE_TAG {
-                            if !self.greeting.done {
-                                backend.as_mut().expect("greeting backend").keys.observe(&frame.body);
+                            if !self.greeting.done && matches!(frame.body.as_ref(), [GATEWAY_REPLAY_PERMIT_KIND]) {
+                                self.greeting.replay_permit = true;
                             }
                             if self.greeting.done && refusal.is_none() {
                                 match frame.body.first().copied() {
@@ -516,12 +497,15 @@ impl Session {
                                     self.greeting.installation = uuid::Uuid::parse_str(value).ok();
                                     continue;
                                 }
-                                if matches!(name, GATEWAY_SETTINGS_PARAMETER | rtdb_pgwire::GATEWAY_REPLICA_READ_PARAMETER | rtdb_pgwire::REQUIRED_INSTALLATION_PARAMETER) { continue; }
+                                if matches!(name, GATEWAY_SETTINGS_PARAMETER | rtdb_pgwire::REQUIRED_INSTALLATION_PARAMETER) { continue; }
                             }
                             if frame.tag == b'Z' && self.expected_installation.is_some_and(|expected| self.greeting.installation != Some(expected)) {
                                 client_write.write_all(&error_frame("3D000", "The holder did not verify the requested installation").encode()).await.map_err(io)?;
                                 client_write.flush().await.map_err(io)?;
                                 break Ok(());
+                            }
+                            if frame.tag == b'Z' && !self.greeting.replay_permit {
+                                return Err(replay_handshake_required());
                             }
                             self.greeting.observe(&frame, &mut self.authenticated);
                             tokio::time::timeout_at(startup_deadline, async {
@@ -544,7 +528,7 @@ impl Session {
                         if !self.pending.is_empty() && refusal.is_none() && frame.tag == b'E' {
                             let code = backend_error_code(&frame);
                             if matches!(code, Some("xtdb/ingestion-stopped" | "rtdb.storage/closed")) {
-                                if self.answered || !backend.as_ref().is_some_and(|current| self.replayable(current.keys)) {
+                                if self.answered || !self.replayable() {
                                     break Err(lost("the holder stopped during the command, whose outcome is unknown"));
                                 }
                                 self.lost_unanswered = true;
@@ -558,7 +542,7 @@ impl Session {
                             }
                         }
                         if !self.pending.is_empty() && !self.answered && refusal.is_none() && frame.tag == b'E' && not_held(&frame) {
-                            if self.keyed && !backend.as_ref().is_some_and(|current| self.replayable(current.keys)) {
+                            if self.keyed && !self.replayable() {
                                 break Err(lost("the command cannot be safely replayed; its outcome is unknown"));
                             }
                             self.lost_unanswered = self.keyed;
@@ -582,7 +566,7 @@ impl Session {
                                     client_write.write_all(&error.encode()).await.map_err(io)?;
                                 }
                                 _ => {
-                                    if self.keyed && !backend.as_ref().is_some_and(|current| self.replayable(current.keys)) {
+                                    if self.keyed && !self.replayable() {
                                         break Err(lost("the command cannot be safely replayed; its outcome is unknown"));
                                     }
                                     backend = Some(self.replay(None, replay_deadline.expect("a refused command has a deadline")).await?);
@@ -629,7 +613,8 @@ impl Session {
                     Event::Reply(Some(Err(_)) | None) => {
                         if answers.next.is_some() { return Err(answer_expired()); }
                         if !self.greeting.done { break Err(lost("the holder closed during session startup")); }
-                        let protected = backend.take().is_some_and(|current| self.replayable(current.keys));
+                        let protected = self.replayable();
+                        drop(backend.take());
                         // A refusal whose ReadyForQuery never came is over with its backend: the resent command's replies are the client's.
                         if matches!(refusal.take(), Some(Refusal::Replica(_))) {
                             break Err(lost("the replica closed before confirming the transaction state"));
@@ -668,12 +653,11 @@ impl Session {
         outcome
     }
 
-    fn replayable(&self, keys: KeyProtocol) -> bool {
+    fn replayable(&self) -> bool {
         let Some(key) = &self.key else { return false };
-        if !keys.confirmed || self.pending.is_empty() { return false; }
+        if self.pending.is_empty() { return false; }
         if matches!(self.pending.as_slice(), [frame] if frame.tag == b'Q') {
-            let before_cutoff = key.permit.as_ref().is_some_and(|permit| tokio::time::Instant::now() < permit.local);
-            crate::replay_admission::may_send_simple_replay(keys.replay_permit, before_cutoff)
+            key.permit.as_ref().is_some_and(|permit| tokio::time::Instant::now() < permit.local)
         } else {
             self.pending.iter().all(|frame| crate::replay_admission::is_setup_frame(frame.tag))
         }
@@ -722,7 +706,7 @@ impl Session {
 }
 
 #[derive(Default)]
-struct ReplayFeatures { await_token: bool, settings: bool, sql_prepare: bool, named_parse: bool, keys: KeyProtocol, installation: Option<uuid::Uuid> }
+struct ReplayFeatures { await_token: bool, settings: bool, sql_prepare: bool, named_parse: bool, replay_permit: bool, installation: Option<uuid::Uuid> }
 
 async fn replay_ready(frames: &mut mpsc::Receiver<std::io::Result<Frame>>) -> Result<ReplayFeatures> {
     let mut features = ReplayFeatures::default();
@@ -736,7 +720,7 @@ async fn replay_ready(frames: &mut mpsc::Receiver<std::io::Result<Frame>>) -> Re
                 Some(GATEWAY_SETTINGS_KIND) => features.settings = true,
                 Some(GATEWAY_SQL_PREPARE_KIND) => features.sql_prepare = true,
                 Some(GATEWAY_NAMED_PARSE_KIND) => features.named_parse = true,
-                Some(GATEWAY_KEY_KIND | GATEWAY_KEY_CONFIRM_KIND | GATEWAY_REPLAY_PERMIT_KIND) => features.keys.observe(&frame.body),
+                Some(GATEWAY_REPLAY_PERMIT_KIND) if frame.body.len() == 1 => features.replay_permit = true,
                 _ => {}
             },
             b'S' => {
@@ -751,16 +735,8 @@ async fn replay_ready(frames: &mut mpsc::Receiver<std::io::Result<Frame>>) -> Re
 }
 
 async fn install_key(backend: &mut Backend, key: &CommandKey, restore: RestoreKey) -> Result<()> {
-    let frame = if backend.keys.replay_permit && let Some(frame) = key.replay_frame(restore.mode()) {
-        frame
-    } else if backend.keys.confirmed {
-        key_frame(GATEWAY_KEY_CONFIRM_KIND, &key.nonce.simple().to_string())
-    } else {
-        let key = key.nonce.simple();
-        let mut body = format!("SET {} = '{key}'", rtdb_node::IDEMPOTENCY_KEY_PARAMETER).into_bytes();
-        body.push(0);
-        Frame { tag: b'Q', body: Bytes::from(body) }
-    };
+    let frame = key.replay_frame(restore.mode())
+        .unwrap_or_else(|| key_frame(GATEWAY_KEY_CONFIRM_KIND, &key.nonce.simple().to_string()));
     if !backend.dispatch(&frame).await {
         return Err(lost("the holder closed while installing the idempotency key"));
     }
@@ -772,6 +748,10 @@ async fn install_key(backend: &mut Backend, key: &CommandKey, restore: RestoreKe
         }
     })?;
     Ok(())
+}
+
+fn replay_handshake_required() -> Anomaly {
+    Anomaly::unsupported("rtdb.multi/replay-handshake", "The holder did not advertise the required gateway replay protocol")
 }
 
 fn parameter_status(frame: &Frame) -> Option<(&str, &str)> {
@@ -824,7 +804,7 @@ fn parse_name(frame: &Frame) -> String {
 /// What the first backend's greeting, everything before its first ReadyForQuery, has reported.
 /// Only the greeting counts: a parameter status later in the session reports a `SET`, which the client chose.
 #[derive(Default)]
-struct Greeting { done: bool, authenticated: bool, user: Option<String>, delegable: bool, installation: Option<uuid::Uuid> }
+struct Greeting { done: bool, replay_permit: bool, authenticated: bool, user: Option<String>, delegable: bool, installation: Option<uuid::Uuid> }
 
 impl Greeting {
     fn observe(&mut self, frame: &Frame, vouched: &mut Option<String>) {
@@ -926,26 +906,39 @@ mod tests {
     }
 
     async fn greet(stream: &mut TcpStream) {
+        greet_with(stream, &[GATEWAY_REPLAY_PERMIT_KIND]).await;
+    }
+
+    async fn greet_with(stream: &mut TcpStream, markers: &[u8]) {
         let mut startup = vec![0; stream.read_i32().await.unwrap() as usize - 4];
         stream.read_exact(&mut startup).await.unwrap();
         send(stream, b'R', &[0, 0, 0, 0]).await;
-        send(stream, GATEWAY_SESSION_STATE_TAG, &[GATEWAY_KEY_CONFIRM_KIND]).await;
-        send(stream, GATEWAY_SESSION_STATE_TAG, &[GATEWAY_REPLAY_PERMIT_KIND]).await;
+        for kind in markers {
+            send(stream, GATEWAY_SESSION_STATE_TAG, &[*kind]).await;
+        }
         send(stream, b'Z', b"I").await;
     }
 
     async fn query(stream: &mut TcpStream) -> String {
         let (tag, body) = receive(stream).await;
-        if tag == GATEWAY_SESSION_STATE_TAG {
-            if let Some(permit) = GatewayReplayPermit::decode(&body) {
-                return format!("SET {} = '{}@{}'", rtdb_node::IDEMPOTENCY_KEY_PARAMETER, permit.nonce.simple(), permit.not_after.0);
-            }
-            assert_eq!(body[0], GATEWAY_KEY_CONFIRM_KIND);
-            let key = std::str::from_utf8(&body[1..]).unwrap();
-            return format!("SET {} = '{key}'", rtdb_node::IDEMPOTENCY_KEY_PARAMETER);
-        }
         assert_eq!(tag, b'Q');
         String::from_utf8(body[..body.len() - 1].to_vec()).unwrap()
+    }
+
+    async fn read_permit(stream: &mut TcpStream, mode: GatewayReplayMode) -> (uuid::Uuid, rtdb_types::Timestamp) {
+        let (tag, body) = receive(stream).await;
+        assert_eq!(tag, GATEWAY_SESSION_STATE_TAG);
+        let permit = GatewayReplayPermit::decode(&body).expect("a bounded replay permit");
+        assert_eq!(permit.mode, mode);
+        (permit.nonce, permit.not_after)
+    }
+
+    async fn read_setup_key(stream: &mut TcpStream, kind: u8) -> Vec<u8> {
+        let (tag, body) = receive(stream).await;
+        assert_eq!(tag, GATEWAY_SESSION_STATE_TAG);
+        assert_eq!(body.len(), 33);
+        assert_eq!(body[0], kind);
+        body[1..].to_vec()
     }
 
     struct Next(tokio::sync::Mutex<Option<TcpStream>>);
@@ -1064,27 +1057,20 @@ mod tests {
             send(&mut client, b'Q', b"UPDATE counters SET n = n + 1\0").await;
             send(&mut client, b'Q', b"UPDATE counters SET n = n + 2\0").await;
 
-            let first_key = query(&mut dying).await;
-            assert!(first_key.starts_with("SET rtdb_idempotency_key = "));
-            send(&mut dying, b'C', b"SET\0").await;
-            send(&mut dying, b'Z', b"I").await;
+            let first_key = read_permit(&mut dying, GatewayReplayMode::Dispatch).await;
             assert_eq!(query(&mut dying).await, "UPDATE counters SET n = n + 1");
             send(&mut dying, b'C', b"UPDATE 1\0").await;
             send(&mut dying, b'Z', b"I").await;
 
-            let second_key = query(&mut dying).await;
-            assert!(second_key.starts_with("SET rtdb_idempotency_key = "), "{second_key}");
+            let second_key = read_permit(&mut dying, GatewayReplayMode::Dispatch).await;
             assert_ne!(second_key, first_key);
-            send(&mut dying, b'C', b"SET\0").await;
-            send(&mut dying, b'Z', b"I").await;
             assert_eq!(query(&mut dying).await, "UPDATE counters SET n = n + 2");
             assert_eq!(receive(&mut client).await, (b'C', b"UPDATE 1\0".to_vec()));
             assert_eq!(receive(&mut client).await.0, b'Z');
             drop(dying);
 
             greet(&mut successor).await;
-            assert_eq!(query(&mut successor).await, second_key);
-            send(&mut successor, b'C', b"SET\0").await;
+            assert_eq!(read_permit(&mut successor, GatewayReplayMode::Replay).await, second_key);
             send(&mut successor, b'Z', b"I").await;
             assert_eq!(query(&mut successor).await, "UPDATE counters SET n = n + 2");
             send(&mut successor, b'C', b"UPDATE 2\0").await;
@@ -1112,10 +1098,7 @@ mod tests {
             assert_eq!(receive(&mut client).await.0, b'R');
             assert_eq!(receive(&mut client).await.0, b'Z');
             send(&mut client, b'Q', b"COPY counters FROM STDIN\0").await;
-            let copy_key = query(&mut backend).await;
-            assert!(copy_key.starts_with("SET rtdb_idempotency_key = "));
-            send(&mut backend, b'C', b"SET\0").await;
-            send(&mut backend, b'Z', b"I").await;
+            let copy_key = read_permit(&mut backend, GatewayReplayMode::Dispatch).await;
             assert_eq!(query(&mut backend).await, "COPY counters FROM STDIN");
             send(&mut backend, b'G', &[0, 0, 1, 0, 0]).await;
             assert_eq!(receive(&mut client).await.0, b'G');
@@ -1130,15 +1113,10 @@ mod tests {
             assert_eq!(receive(&mut client).await, (b'C', b"COPY 1\0".to_vec()));
             assert_eq!(receive(&mut client).await.0, b'Z');
 
-            let update_key = query(&mut backend).await;
-            assert!(update_key.starts_with("SET rtdb_idempotency_key = "), "{update_key}");
+            let update_key = read_permit(&mut backend, GatewayReplayMode::Dispatch).await;
             assert_ne!(update_key, copy_key);
-            send(&mut backend, b'C', b"SET\0").await;
-            send(&mut backend, b'Z', b"I").await;
             assert_eq!(query(&mut backend).await, "UPDATE counters SET n = n + 1");
             send(&mut client, b'X', b"").await;
-            send(&mut backend, b'C', b"SET\0").await;
-            send(&mut backend, b'Z', b"I").await;
             send(&mut backend, b'C', b"UPDATE 1\0").await;
             send(&mut backend, b'Z', b"I").await;
             running.await.unwrap().unwrap();
@@ -1217,16 +1195,12 @@ mod tests {
         assert_eq!(receive(&mut client).await.0, b'R');
         assert_eq!(receive(&mut client).await.0, b'Z');
         send(&mut client, b'Q', b"UPDATE counters SET n = n + 1\0").await;
-        let key = query(&mut dying).await;
-        assert!(key.starts_with(&format!("SET {} = '", rtdb_node::IDEMPOTENCY_KEY_PARAMETER)), "{key}");
-        send(&mut dying, b'C', b"SET\0").await;
-        send(&mut dying, b'Z', b"I").await;
+        let key = read_permit(&mut dying, GatewayReplayMode::Dispatch).await;
         assert_eq!(query(&mut dying).await, "UPDATE counters SET n = n + 1");
         drop(dying);
 
         greet(&mut successor).await;
-        assert_eq!(query(&mut successor).await, key, "the command is resent under the key it was first sent with");
-        send(&mut successor, b'C', b"SET\0").await;
+        assert_eq!(read_permit(&mut successor, GatewayReplayMode::Replay).await, key, "the command is resent under the key it was first sent with");
         send(&mut successor, b'Z', b"I").await;
         assert_eq!(query(&mut successor).await, "UPDATE counters SET n = n + 1");
         send(&mut successor, b'C', b"UPDATE 1\0").await;
@@ -1256,17 +1230,14 @@ mod tests {
         receive(&mut client).await;
         receive(&mut client).await;
         send(&mut client, b'Q', b"UPDATE counters SET n = n + 1\0").await;
-        let key = query(&mut source).await;
-        send(&mut source, b'C', b"SET\0").await;
-        send(&mut source, b'Z', b"I").await;
+        let key = read_permit(&mut source, GatewayReplayMode::Dispatch).await;
         assert_eq!(query(&mut source).await, "UPDATE counters SET n = n + 1");
         let stopped = format!("SERROR\0C57014\0MThe replication driver has stopped\0{}xtdb/ingestion-stopped\0\0", char::from(rtdb_pgwire::ANOMALY_CODE_FIELD));
         send(&mut source, b'E', stopped.as_bytes()).await;
         send(&mut source, b'Z', b"I").await;
 
         greet(&mut target).await;
-        assert_eq!(query(&mut target).await, key);
-        send(&mut target, b'C', b"SET\0").await;
+        assert_eq!(read_permit(&mut target, GatewayReplayMode::Replay).await, key);
         send(&mut target, b'Z', b"I").await;
         assert_eq!(query(&mut target).await, "UPDATE counters SET n = n + 1");
         send(&mut target, b'C', b"UPDATE 1\0").await;
@@ -1296,9 +1267,7 @@ mod tests {
         command.resize(8 << 20, b' ');
         command.push(0);
         send(&mut client, b'Q', &command).await;
-        let key = query(&mut dying).await;
-        send(&mut dying, b'C', b"SET\0").await;
-        send(&mut dying, b'Z', b"I").await;
+        let key = read_permit(&mut dying, GatewayReplayMode::Dispatch).await;
         assert_eq!(dying.read_u8().await.unwrap(), b'Q');
         dying.set_zero_linger().unwrap();
         drop(dying);
@@ -1308,8 +1277,7 @@ mod tests {
             (tag, body) = receive(&mut client) => panic!("client received {tag}: {}", String::from_utf8_lossy(&body)),
             () = tokio::time::sleep(std::time::Duration::from_secs(5)) => panic!("gateway did not reconnect"),
         }
-        assert_eq!(query(&mut successor).await, key);
-        send(&mut successor, b'C', b"SET\0").await;
+        assert_eq!(read_permit(&mut successor, GatewayReplayMode::Replay).await, key);
         send(&mut successor, b'Z', b"I").await;
         let (tag, retried) = receive(&mut successor).await;
         assert_eq!(tag, b'Q');
@@ -1340,16 +1308,13 @@ mod tests {
         let parse = b"stmt\0SELECT 1\0\0\0";
         send(&mut client, b'P', parse).await;
         send(&mut client, b'H', b"").await;
-        let key = query(&mut dying).await;
-        send(&mut dying, b'C', b"SET\0").await;
-        send(&mut dying, b'Z', b"I").await;
+        let key = read_setup_key(&mut dying, GATEWAY_KEY_KIND).await;
         assert_eq!(receive(&mut dying).await, (b'P', parse.to_vec()));
         assert_eq!(receive(&mut dying).await, (b'H', Vec::new()));
         drop(dying);
 
         greet(&mut successor).await;
-        assert_eq!(query(&mut successor).await, key);
-        send(&mut successor, b'C', b"SET\0").await;
+        assert_eq!(read_setup_key(&mut successor, GATEWAY_KEY_CONFIRM_KIND).await, key);
         send(&mut successor, b'Z', b"I").await;
         assert_eq!(receive(&mut successor).await, (b'P', parse.to_vec()));
         let flushed = tokio::time::timeout(std::time::Duration::from_secs(5), receive(&mut successor)).await.unwrap();
@@ -1382,8 +1347,7 @@ mod tests {
             assert_eq!(receive(&mut client).await.0, b'Z');
             let parse = b"stmt\0UPDATE counters SET n = n + 1\0\0\0";
             send(&mut client, b'P', parse).await;
-            assert!(query(&mut refusing).await.starts_with("SET rtdb_idempotency_key"));
-            send(&mut refusing, b'Z', b"I").await;
+            read_setup_key(&mut refusing, GATEWAY_KEY_KIND).await;
             assert_eq!(receive(&mut refusing).await, (b'P', parse.to_vec()));
             send(&mut refusing, b'E', b"SERROR\0C57P03\0yrtdb.node/database-not-held\0\0").await;
             send(&mut client, b'E', b"\0\0\0\0\0").await;
@@ -1398,7 +1362,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_writer_that_advertises_guarded_keys_gets_the_key_and_command_without_an_acknowledgement() {
+    async fn the_current_writer_gets_the_permit_and_command_without_an_acknowledgement() {
         let directory = rtdb_directory::MemoryDirectory::new();
         let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1410,18 +1374,12 @@ mod tests {
         let running = tokio::spawn(session.run(gateway, first, None, 0));
 
         tokio::time::timeout(Duration::from_secs(5), async {
-            writer.read_exact(&mut [0; 8]).await.unwrap();
-            send(&mut writer, b'R', &[0; 4]).await;
-            send(&mut writer, GATEWAY_SESSION_STATE_TAG, &[GATEWAY_KEY_KIND]).await;
-            send(&mut writer, b'Z', b"I").await;
+            greet(&mut writer).await;
             assert_eq!(receive(&mut client).await.0, b'R');
             assert_eq!(receive(&mut client).await.0, b'Z');
 
             send(&mut client, b'Q', b"UPDATE counters SET n = n + 1\0").await;
-            let (tag, key) = receive(&mut writer).await;
-            assert_eq!(tag, GATEWAY_SESSION_STATE_TAG);
-            assert_eq!(key[0], GATEWAY_KEY_KIND);
-            assert_eq!(key.len(), 33);
+            read_permit(&mut writer, GatewayReplayMode::Dispatch).await;
             assert_eq!(query(&mut writer).await, "UPDATE counters SET n = n + 1");
 
             send(&mut writer, b'C', b"UPDATE 1\0").await;
@@ -1468,24 +1426,20 @@ mod tests {
         assert_eq!(receive(&mut client).await.0, b'Z');
         let command = "UPDATE counters SET n = n + 1";
         send(&mut client, b'Q', format!("{command}\0").as_bytes()).await;
-        let key = query(&mut dying).await;
-        send(&mut dying, b'C', b"SET\0").await;
-        send(&mut dying, b'Z', b"I").await;
+        let key = read_permit(&mut dying, GatewayReplayMode::Dispatch).await;
         assert_eq!(query(&mut dying).await, command);
         drop(dying);
 
         let (tag, error) = tokio::time::timeout(Duration::from_secs(5), async {
             greet(&mut replacement).await;
-            assert_eq!(query(&mut replacement).await, key);
-            send(&mut replacement, b'C', b"SET\0").await;
+            assert_eq!(read_permit(&mut replacement, GatewayReplayMode::Replay).await, key);
             send(&mut replacement, b'Z', b"I").await;
             assert_eq!(query(&mut replacement).await, command);
             tokio::time::sleep(Duration::from_millis(1250)).await;
             drop(replacement);
             tokio::time::timeout(Duration::from_millis(1300), async {
                 greet(&mut stalled).await;
-                assert_eq!(query(&mut stalled).await, key);
-                send(&mut stalled, b'C', b"SET\0").await;
+                assert_eq!(read_permit(&mut stalled, GatewayReplayMode::Replay).await, key);
                 send(&mut stalled, b'Z', b"I").await;
                 assert_eq!(query(&mut stalled).await, command);
                 receive(&mut client).await
@@ -1498,7 +1452,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_writer_advertising_the_old_permit_cannot_originate_a_replay() {
+    async fn a_holder_with_the_retired_protocol_is_refused_at_startup() {
         let directory = rtdb_directory::MemoryDirectory::new();
         let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1510,26 +1464,13 @@ mod tests {
         let running = tokio::spawn(session.run(gateway, first, None, 0));
 
         tokio::time::timeout(Duration::from_secs(5), async {
-            legacy.read_exact(&mut [0; 8]).await.unwrap();
-            send(&mut legacy, b'R', &[0; 4]).await;
-            send(&mut legacy, GATEWAY_SESSION_STATE_TAG, &[GATEWAY_KEY_CONFIRM_KIND]).await;
-            send(&mut legacy, GATEWAY_SESSION_STATE_TAG, &[7]).await;
-            send(&mut legacy, b'Z', b"I").await;
+            greet_with(&mut legacy, &[GATEWAY_KEY_KIND, GATEWAY_KEY_CONFIRM_KIND, 7]).await;
             assert_eq!(receive(&mut client).await.0, b'R');
-            assert_eq!(receive(&mut client).await.0, b'Z');
-
-            let command = "UPDATE counters SET n = n + 1";
-            send(&mut client, b'Q', format!("{command}\0").as_bytes()).await;
-            assert!(query(&mut legacy).await.starts_with("SET rtdb_idempotency_key"));
-            send(&mut legacy, b'C', b"SET\0").await;
-            send(&mut legacy, b'Z', b"I").await;
-            assert_eq!(query(&mut legacy).await, command);
-            drop(legacy);
-
             let (tag, error) = receive(&mut client).await;
             assert_eq!(tag, b'E');
-            assert!(String::from_utf8_lossy(&error).contains("outcome is unknown"));
-            assert!(running.await.unwrap().is_err());
+            assert!(String::from_utf8_lossy(&error).contains("required gateway replay protocol"));
+            assert_eq!(legacy.read(&mut [0]).await.unwrap(), 0);
+            assert_eq!(running.await.unwrap().unwrap_err().code, "rtdb.multi/replay-handshake");
         }).await.unwrap();
     }
 
@@ -1596,9 +1537,7 @@ mod tests {
         receive(&mut client).await;
         receive(&mut client).await;
         send(&mut client, b'Q', b"UPDATE counters SET n = n + 1\0").await;
-        let key = query(&mut refusing).await;
-        send(&mut refusing, b'C', b"SET\0").await;
-        send(&mut refusing, b'Z', b"I").await;
+        let key = read_permit(&mut refusing, GatewayReplayMode::Dispatch).await;
         query(&mut refusing).await;
         if let Some(mut stale) = stale {
             send(&mut refusing, b'E', b"SERROR\0CXX000\0MI/O region is closed\0yrtdb.storage/closed\0\0").await;
@@ -1614,16 +1553,13 @@ mod tests {
         drop(refusing);
 
         if matches!(replacement, ReplacementKey::Unsupported | ReplacementKey::WithoutPermit | ReplacementKey::LegacyPermit) {
-            let mut startup = vec![0; successor.read_i32().await.unwrap() as usize - 4];
-            successor.read_exact(&mut startup).await.unwrap();
-            send(&mut successor, b'R', &[0; 4]).await;
-            if matches!(replacement, ReplacementKey::WithoutPermit | ReplacementKey::LegacyPermit) {
-                send(&mut successor, GATEWAY_SESSION_STATE_TAG, &[GATEWAY_KEY_CONFIRM_KIND]).await;
-            }
-            if matches!(replacement, ReplacementKey::LegacyPermit) {
-                send(&mut successor, GATEWAY_SESSION_STATE_TAG, &[7]).await;
-            }
-            send(&mut successor, b'Z', b"I").await;
+            let markers: &[u8] = match replacement {
+                ReplacementKey::Unsupported => &[],
+                ReplacementKey::WithoutPermit => &[GATEWAY_KEY_CONFIRM_KIND],
+                ReplacementKey::LegacyPermit => &[GATEWAY_KEY_CONFIRM_KIND, 7],
+                _ => unreachable!(),
+            };
+            greet_with(&mut successor, markers).await;
             let (tag, body) = receive(&mut client).await;
             assert_eq!(tag, b'E');
             assert!(String::from_utf8_lossy(&body).contains("outcome is unknown"));
@@ -1632,7 +1568,7 @@ mod tests {
             return;
         }
         greet(&mut successor).await;
-        assert_eq!(query(&mut successor).await, key);
+        assert_eq!(read_permit(&mut successor, GatewayReplayMode::Replay).await, key);
         if matches!(replacement, ReplacementKey::Refuse) {
             send(&mut successor, b'E', b"SERROR\0C53200\0MOut of memory\0\0").await;
             let (tag, body) = receive(&mut client).await;
@@ -1642,7 +1578,6 @@ mod tests {
             assert!(running.await.unwrap().is_err());
             return;
         }
-        send(&mut successor, b'C', b"SET\0").await;
         send(&mut successor, b'Z', b"I").await;
         assert_eq!(query(&mut successor).await, "UPDATE counters SET n = n + 1");
         if matches!(replacement, ReplacementKey::Expired) {
@@ -1680,15 +1615,12 @@ mod tests {
         receive(&mut client).await;
         let command = "BEGIN; UPDATE counters SET n = n + 1; COMMIT";
         send(&mut client, b'Q', format!("{command}\0").as_bytes()).await;
-        query(&mut crashing).await;
-        send(&mut crashing, b'C', b"SET\0").await;
-        send(&mut crashing, b'Z', b"I").await;
+        read_permit(&mut crashing, GatewayReplayMode::Dispatch).await;
         assert_eq!(query(&mut crashing).await, command);
         drop(crashing);
 
         greet(&mut successor).await;
-        query(&mut successor).await;
-        send(&mut successor, b'C', b"SET\0").await;
+        read_permit(&mut successor, GatewayReplayMode::Replay).await;
         send(&mut successor, b'Z', b"I").await;
         assert_eq!(query(&mut successor).await, command);
         send(&mut successor, b'E', b"SERROR\0C0A000\0MUnsupported replay command\0\0").await;
@@ -1716,10 +1648,7 @@ mod tests {
             assert_eq!(receive(&mut client).await.0, b'R');
             assert_eq!(receive(&mut client).await.0, b'Z');
             send(&mut client, b'Q', b"UPDATE counters SET n = n + 1\0").await;
-            let (tag, bytes) = receive(&mut dying).await;
-            assert_eq!(tag, GATEWAY_SESSION_STATE_TAG);
-            assert_eq!(GatewayReplayPermit::decode(&bytes).unwrap().mode, GatewayReplayMode::ConfirmDispatch);
-            send(&mut dying, b'Z', b"I").await;
+            read_permit(&mut dying, GatewayReplayMode::Dispatch).await;
             assert_eq!(query(&mut dying).await, "UPDATE counters SET n = n + 1");
             tokio::time::sleep(Duration::from_millis(100)).await;
             drop(dying);
@@ -1742,39 +1671,5 @@ mod tests {
         assert_eq!(greet(vec![status("user", "alice"), status(rtdb_pgwire::DELEGABLE_PARAMETER, "on"), frame(b'Z', b"I")]), None, "nor one never authenticated");
         assert_eq!(greet(vec![ok, status("user", "alice"), status(rtdb_pgwire::DELEGABLE_PARAMETER, "on"), frame(b'Z', b"I"), status("user", "mallory")]).as_deref(), Some("alice"),
             "a user the client sets after the greeting is not the one vouched for");
-    }
-
-    #[tokio::test]
-    async fn a_command_waits_for_a_key_after_the_original_backend_refuses_it() {
-        let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let (mut client, gateway_side) = pair(&listener).await;
-        let (first, mut dying) = pair(&listener).await;
-        let (second, mut successor) = pair(&listener).await;
-        let mut startup = 196608i32.to_be_bytes().to_vec();
-        startup.extend_from_slice(b"user\0xtdb\0database\0shop\0\0");
-        let mut framed = ((startup.len() + 4) as i32).to_be_bytes().to_vec();
-        framed.extend_from_slice(&startup);
-        let session = Session::new(Bytes::from(framed), Arc::new(Next(tokio::sync::Mutex::new(Some(second)))), directory, record.id.clone(), None, true);
-        let running = tokio::spawn(session.run(gateway_side, first, None, 0));
-        greet(&mut dying).await;
-        receive(&mut client).await;
-        receive(&mut client).await;
-        send(&mut client, b'Q', b"UPDATE counters SET n = n + 1\0").await;
-        let key = query(&mut dying).await;
-        send(&mut dying, b'E', b"SERROR\0C53200\0Mout of memory\0\0").await;
-        assert_eq!(dying.read(&mut [0]).await.unwrap(), 0);
-        greet(&mut successor).await;
-        assert_eq!(query(&mut successor).await, key);
-        send(&mut successor, b'C', b"SET\0").await;
-        send(&mut successor, b'Z', b"I").await;
-        assert_eq!(query(&mut successor).await, "UPDATE counters SET n = n + 1");
-        send(&mut successor, b'C', b"UPDATE 1\0").await;
-        send(&mut successor, b'Z', b"I").await;
-        assert_eq!(receive(&mut client).await, (b'C', b"UPDATE 1\0".to_vec()));
-        assert_eq!(receive(&mut client).await.0, b'Z');
-        drop(client);
-        running.await.unwrap().unwrap();
     }
 }

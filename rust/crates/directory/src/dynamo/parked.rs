@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::{CompletedApplicationCheckpoint, DeploymentRecord, Lifecycle, StorageNamespaces, Version};
 
-const WIRE_VERSION: u8 = 6;
+const WIRE_VERSION: u8 = 7;
 
 #[derive(Clone, PartialEq, Message)]
 struct ParkedDeployment {
@@ -18,8 +18,6 @@ struct ParkedDeployment {
     incarnation: u64,
     #[prost(sint64, tag = "4")]
     created_at_ms: i64,
-    #[prost(uint32, tag = "5")]
-    read_width: u32,
     #[prost(uint32, tag = "6")]
     activation_crashes: u32,
     #[prost(bytes = "vec", tag = "7")]
@@ -47,7 +45,7 @@ struct PackedApplicationCheckpoint {
 pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
     let DeploymentRecord {
         id: _, name: _, org, install_attempt, incarnation, lifecycle, epoch: _, holder, resident_idle,
-        read_width, activation_crashes, created_at_ms, placement_move, storage_namespaces,
+        activation_crashes, created_at_ms, placement_move, storage_namespaces,
         engine_pin, disposal, application_retirement_requested, completed_application_checkpoint,
         application_checkpoint_recovery_revision, version: _,
     } = record;
@@ -61,7 +59,6 @@ pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
         install_attempt: install_attempt.map(NonZeroU64::get),
         incarnation: *incarnation,
         created_at_ms: *created_at_ms,
-        read_width: *read_width,
         activation_crashes: *activation_crashes,
         storage_namespaces: storage_namespaces.map_or_else(Vec::new, encode_namespaces),
         quarantined: *lifecycle == Lifecycle::Quarantined,
@@ -128,7 +125,6 @@ pub(super) fn decode(bytes: &[u8], id: &str, name: &str, epoch: u64, version: Ve
         epoch,
         holder: None,
         resident_idle: None,
-        read_width: packed.read_width,
         activation_crashes: packed.activation_crashes,
         created_at_ms: packed.created_at_ms,
         placement_move: None,

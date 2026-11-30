@@ -53,12 +53,23 @@ fn classic_cell_provisioning_and_keeper_commands_are_retired() {
     let binary = env!("CARGO_BIN_EXE_rtdb-multi");
     for command in [
         "create", "install", "cell-map", "logkeeper", "place-journals", "decommission-logkeeper",
-        "release-journal-copy", "init-storage", "replay-broker", "custody-domain",
+        "release-journal-copy", "init-storage", "replay-broker", "custody-domain", "read-width",
     ] {
         let result = Command::new(binary).arg(command).output().unwrap();
         assert!(!result.status.success());
         let stderr = String::from_utf8(result.stderr).unwrap();
         assert!(stderr.contains(&format!("Unknown command {command}")), "{stderr}");
+    }
+}
+
+#[test]
+fn the_controller_rejects_retired_scaling_options() {
+    for flag in ["--read-sessions-per-node", "--max-read-width", "--journal-balance"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_rtdb-multi"))
+            .args(["controller", flag, "2"]).output().unwrap();
+        assert!(!output.status.success());
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains(&format!("Unknown controller option {flag}")), "{stderr}");
     }
 }
 
@@ -93,17 +104,6 @@ fn ordered_preview_control_commands_are_retired() {
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert!(stderr.contains(&format!("Unknown command {command}")), "{stderr}");
     }
-}
-
-#[test]
-fn controller_refuses_classic_journal_placement() {
-    let output = Command::new(env!("CARGO_BIN_EXE_rtdb-multi"))
-        .args(["controller", "--journal-balance", "1"])
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(stderr.contains("Use Logkeeper repair to change journal placement"), "{stderr}");
 }
 
 #[test]

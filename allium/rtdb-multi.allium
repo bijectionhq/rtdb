@@ -82,6 +82,7 @@ contract HostedMulti {
 
     @invariant DirectoryOnlyAssigns
         -- The directory gives preference to one compute member.
+        -- The hosted gateway routes reads and writes to the current holder.
         -- Only a writer with the current sealed epoch and RTDB lease can commit to the stream.
 
     @invariant UnusedOwnedWriterFence
@@ -90,6 +91,11 @@ contract HostedMulti {
         -- Once a placement attempt wins, the member cannot report empty manifests for its lifetime.
         -- Once the unused fence wins, the member drains without taking any application placement.
         -- A retry reports the same seal only for that member, operation, reservation and membership revision.
+
+    @invariant GatewayReplayHandshake
+        -- The Pgwire gateway requires the bounded replay permit protocol on its first and replacement backend connections.
+        -- Only a single unanswered simple query with an unexpired permit or non-executing setup frames can be replayed.
+        -- The replacement acknowledges the command's original key before the gateway forwards the pending command.
 
     @invariant OrderedDurability
         -- The writer acknowledges a transaction after its effects commit to a quorum.

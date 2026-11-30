@@ -16,7 +16,6 @@ pub mod gateway;
 pub mod install;
 pub mod lease;
 pub mod load;
-pub mod read_width;
 mod replay_deadline;
 mod member_probe;
 mod member_roster;

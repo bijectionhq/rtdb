@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::sync::{Arc, atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering}};
+use std::sync::{Arc, atomic::{AtomicI64, AtomicU64, Ordering}};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -22,16 +22,6 @@ use crate::{Clock, DatabaseCatalog, ExternalSource, ExternalSourceFactory, Exter
 pub(crate) mod tokens;
 
 type OrderedIndexCycle = watch::Sender<Option<CycleHandle>>;
-
-struct ReplicaReadSession(std::sync::Weak<Database>);
-
-impl Drop for ReplicaReadSession {
-    fn drop(&mut self) {
-        if let Some(database) = self.0.upgrade() {
-            database.replica_read_sessions.fetch_sub(1, Ordering::Relaxed);
-        }
-    }
-}
 
 /// Cell routing coordinates. The directory epoch identifies the placement
 /// session while the application series acquires its own journal writer epoch.
@@ -72,7 +62,6 @@ pub struct Database {
     pub(crate) await_authority: crate::AwaitAuthority,
     transaction_admission: RwLock<parking_lot::Mutex<Option<SourcePosition>>>,
     submitted_bytes: AtomicU64,
-    replica_read_sessions: AtomicUsize,
     /// The highest block this database has seen in the store, or -1; `block_lag` probes forward from it.
     latest_stored_block: AtomicI64,
     query_cpu: Option<Arc<rtdb_query::QueryCpu>>,
@@ -332,11 +321,6 @@ impl Database {
     pub fn live_rows(&self) -> u64 { self.partition.value().live_row_count() }
     pub fn live_batch_bytes(&self) -> u64 { self.partition.value().live_batch_bytes() }
     pub fn cache_bytes(&self) -> u64 { self.storage.pool_retained_bytes() as u64 }
-    pub fn replica_read_sessions(&self) -> usize { self.replica_read_sessions.load(Ordering::Relaxed) }
-    pub(crate) fn track_replica_read_session(self: &Arc<Self>) -> impl Send + use<> {
-        self.replica_read_sessions.fetch_add(1, Ordering::Relaxed);
-        ReplicaReadSession(Arc::downgrade(self))
-    }
     pub fn observe_query_cpu(&self) -> Option<u64> { self.query_cpu.as_ref()?.observe() }
     pub(crate) fn query_cpu_tracker(&self) -> Option<Arc<rtdb_query::QueryCpu>> {
         self.query_cpu.as_ref().filter(|counter| counter.is_observed()).cloned()
@@ -713,7 +697,7 @@ impl DatabaseFactory {
                 installed_journal: resources.installed_journal, logs, replication, prepares_local_interactive, serving, journal_native_sql, application_placement, native_serving_authority: native_authority, default_native_handle,
                 custody_provider: Default::default(), replica_read_index: opened_logs.replica_read_index,
                 await_authority: opened_logs.await_authority,
-                transaction_admission: RwLock::default(), submitted_bytes: AtomicU64::new(0), replica_read_sessions: AtomicUsize::new(0), latest_stored_block: AtomicI64::new(-1),
+                transaction_admission: RwLock::default(), submitted_bytes: AtomicU64::new(0), latest_stored_block: AtomicI64::new(-1),
                 query_cpu, fragment_residence, compaction, artefacts, ordered_cycle, cancellation: cancellation.clone(), io: Arc::clone(&io) });
             let driver = DatabaseDriver { database: Arc::clone(&database), replication: replica_driver, compactor,
                 artefacts: artefact_drivers, live_artefacts, supervisor, logs: opened_logs.drivers, log_cancellation };

@@ -56,7 +56,6 @@ pub enum Request {
     OpenPgwire,
     FlightEndpoint,
     HoldingLoads { #[serde(default)] measure_query_cpu: bool },
-    ReadLoads,
     /// A client is using the deployment through a gateway.
     Touch { name: String },
     MaintainApplication { name: String, parked: Option<ParkedApplication> },
@@ -103,7 +102,6 @@ pub enum Response {
     Redirect { holder: String, address: String },
     FlightEndpoint { address: String },
     HoldingLoads { holdings: Vec<crate::load::HoldingLoad> },
-    ReadLoads { loads: Vec<crate::read_width::ReadLoad> },
     Done,
     ApplicationMaintained { manifest: Option<String> },
     Refused { code: String, message: String },

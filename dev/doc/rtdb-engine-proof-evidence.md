@@ -541,7 +541,8 @@ Lean proves at most one mutation for an arbitrary finite sequence of attempts an
 TLC covers either writer reaching submission first and checks five counterexamples where a delayed original, older writer, changing application key, early expiry or marker deletion defeats the corresponding safeguard.
 The setup replay checker also exhibits an Execute arriving between an earlier eligibility decision and the end of the refusal drain.
 The gateway rechecks the final pending frames before resending them.
-Verus checks the production gateway's finite cutoff arithmetic, feature and age requirements, and the setup frame classification.
+The Verus sources cover the production gateway's finite cutoff arithmetic and setup frame classification.
+The gateway requires the current protocol at startup and reconnect, and checks the permit cutoff before replay.
 The Rust wire fixture checks the exact nonce and cutoff encoding, while the Pgwire regression checks refusal before executing any replayed batch.
 The live-cell test withholds a committed reply, completes a holder move, and checks that the same client gets a reply and observes one mutation.
 The proof assumes the acknowledged journal prefix, single ordered resolver, and authentic writer capabilities. [Lean proof](../../verification/multi/lean/ReplayPermit.lean) · [TLA+ model](../../verification/multi/tla/RTDBReplayPermit.tla) · [Verus checks](../../verification/verus/replay_admission/area.json) · [Cell tests](../../rust/crates/multi/tests/cell.rs)

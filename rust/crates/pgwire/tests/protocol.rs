@@ -698,6 +698,25 @@ async fn startup_inspection_routes_by_the_first_bytes_however_slow_the_sender_or
 }
 
 #[tokio::test]
+async fn a_placed_server_refuses_the_retired_gateway_startup_protocol() {
+    let running = Running::start(ServerConfig { gateway_session_state: true, ..Default::default() }, None).await;
+    let mut stream = TcpStream::connect(running.server.address()).await.unwrap();
+    let mut startup = 196608i32.to_be_bytes().to_vec();
+    startup.extend_from_slice(b"user\0xtdb\0database\0xtdb\0");
+    startup.extend_from_slice(&cstring(rtdb_pgwire::GATEWAY_AWAIT_TOKEN_PARAMETER));
+    startup.extend_from_slice(b"on\0\0");
+    stream.write_i32((startup.len() + 4) as i32).await.unwrap();
+    stream.write_all(&startup).await.unwrap();
+
+    let mut client = Client { stream, process: 0 };
+    let (tag, body) = client.receive().await;
+    assert_eq!(tag, b'E');
+    assert!(body.split(|byte| *byte == 0).any(|field| field == b"MUnsupported gateway session protocol"));
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn shutdown_joins_connections_waiting_for_authentication_and_extended_sync() {
     let config = ServerConfig { drain_timeout: Duration::from_millis(1), ..Default::default() };
     let running = Running::start(config, None).await;

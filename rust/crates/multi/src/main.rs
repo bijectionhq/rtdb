@@ -25,7 +25,7 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi gateway --directory DIR --listen ADDR --config FILE [--flight-listen ADDR] [--load-listen LOOPBACK:PORT] [--cell-secret FILE] [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
                           [--install-listen ADDR --install-token-file FILE --install-org ORG --storage-root STORAGE [--install-capacity N]]\n\
                           [--disposal-token-file FILE]\n\
-       rtdb-multi controller --directory DIR [--rebalance MOVES] [--rebalance-write-bytes-per-second BYTES] [--rebalance-tail-bytes BYTES] [--rebalance-cache-bytes BYTES] [--rebalance-query-cpu-ms-per-second MS] [--read-sessions-per-node N --max-read-width N] [--cell-secret FILE]\n\
+       rtdb-multi controller --directory DIR [--rebalance MOVES] [--rebalance-write-bytes-per-second BYTES] [--rebalance-tail-bytes BYTES] [--rebalance-cache-bytes BYTES] [--rebalance-query-cpu-ms-per-second MS] [--cell-secret FILE]\n\
        rtdb-multi reaper --directory DIR --storage-root PATH --config FILE --cell-secret FILE [--application-recovery-config FILE]\n\
        rtdb-multi list --directory DIR\n\
        rtdb-multi drain --directory DIR --member ID\n\
@@ -37,7 +37,6 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi move-observed-holder --directory DIR --observation FILE --to MEMBER [--cell-secret FILE]\n\
        rtdb-multi move --directory DIR --name NAME --to MEMBER [--cell-secret FILE]\n\
        rtdb-multi pin-engine --directory DIR --name NAME (--version VERSION | --clear)\n\
-       rtdb-multi read-width --directory DIR --name NAME --width N\n\
        rtdb-multi unquarantine --directory DIR --name NAME\n\
        rtdb-multi disposal --directory DIR --id UUID\n\
 DIR is HOST:PORT of a directory server, or dynamodb:PREFIX for DynamoDB tables named PREFIX-deployments, PREFIX-deployment-names and PREFIX-members\n\
@@ -289,8 +288,12 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             Ok(())
         }
         "controller" => {
-            if arguments.present("journal-balance") {
-                return Err(usage("Use Logkeeper repair to change journal placement".into()));
+            let allowed = [
+                "directory", "rebalance", "rebalance-write-bytes-per-second", "rebalance-tail-bytes",
+                "rebalance-cache-bytes", "rebalance-query-cpu-ms-per-second", "cell-secret",
+            ];
+            if let Some(flag) = arguments.flags.keys().find(|flag| !allowed.contains(&flag.as_str())) {
+                return Err(usage(format!("Unknown controller option --{flag}")));
             }
             let directory = directory(arguments.required("directory")?).await?;
             let limit = |flag| -> Result<Option<std::num::NonZeroU64>> {
@@ -305,15 +308,8 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 cache_bytes: limit("rebalance-cache-bytes")?,
             };
             let default_moves = if load_limits.enabled() { 8 } else { 0 };
-            let read_width = limit("read-sessions-per-node")?.map(|sessions_per_node| -> Result<_> {
-                let max_width = arguments.number("max-read-width", std::num::NonZeroU32::new(8).unwrap())?;
-                Ok(rtdb_multi::read_width::ReadWidthOptions { sessions_per_node, max_width })
-            }).transpose()?;
-            if arguments.present("max-read-width") && read_width.is_none() {
-                return Err(usage("--max-read-width requires --read-sessions-per-node".into()));
-            }
             let options = admin::ControllerOptions { rebalance_moves: arguments.number("rebalance", default_moves)?,
-                load_limits, read_width, control: rtdb_multi::control::ControlKey(cell_secret(&arguments)?),
+                load_limits, control: rtdb_multi::control::ControlKey(cell_secret(&arguments)?),
                 ..Default::default() };
             admin::run_controller(directory, options, cancellation).await;
             Ok(())
@@ -369,10 +365,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let directory = directory(arguments.required("directory")?).await?;
             for member in admin::roll_engine(directory.as_ref(), arguments.required("version")?).await? { println!("{member}"); }
             Ok(())
-        }
-        "read-width" => {
-            let directory = directory(arguments.required("directory")?).await?;
-            admin::set_read_width(directory.as_ref(), arguments.required("name")?, arguments.number("width", 1u32)?).await.map(|_| ())
         }
         "unquarantine" => {
             let directory = directory(arguments.required("directory")?).await?;

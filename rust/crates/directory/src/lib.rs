@@ -167,7 +167,6 @@ pub struct DeploymentRecord {
     pub holder: Option<MemberId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resident_idle: Option<ResidentIdle>,
-    pub read_width: u32,
     pub activation_crashes: u32,
     pub created_at_ms: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -219,7 +218,6 @@ impl DeploymentRecord {
             epoch: 0,
             holder: None,
             resident_idle: None,
-            read_width: 1,
             activation_crashes: 0,
             created_at_ms: now_ms,
             placement_move: None,

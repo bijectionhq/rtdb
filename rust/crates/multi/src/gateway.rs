@@ -207,16 +207,12 @@ async fn connection(client: TcpStream, directory: Arc<dyn Directory>, options: G
         startup.parameters.insert("database".into(), name.clone());
         startup.parameters.insert(rtdb_pgwire::REQUIRED_INSTALLATION_PARAMETER.into(), installation.to_string());
     }
-    startup.parameters.insert(rtdb_pgwire::GATEWAY_AWAIT_TOKEN_PARAMETER.into(), "on".into());
+    startup.parameters.insert(rtdb_pgwire::GATEWAY_AWAIT_TOKEN_PARAMETER.into(), rtdb_pgwire::GATEWAY_REPLAY_VERSION.into());
     startup.parameters.insert(rtdb_pgwire::GATEWAY_SETTINGS_PARAMETER.into(), "on".into());
     if startup.snapshot() {
         return refuse(&mut client, "0A000", "Checkpoint snapshot routing is unavailable for signed applications").await;
     }
     let read_only = startup.read_only();
-    startup.parameters.remove(rtdb_pgwire::GATEWAY_REPLICA_READ_PARAMETER);
-    if read_only {
-        startup.parameters.insert(rtdb_pgwire::GATEWAY_REPLICA_READ_PARAMETER.into(), "on".into());
-    }
     startup.bytes = encode_startup(&startup.parameters);
     let mut router = GatewayRouter {
         directory: Arc::clone(&directory), name,
@@ -231,8 +227,8 @@ async fn connection(client: TcpStream, directory: Arc<dyn Directory>, options: G
     };
     router.deployment = Some(deployment.clone());
     let router = Arc::new(router);
-    let grants = options.capabilities.clone().map(|secret| crate::session::Grants { secret, parameters: startup.parameters.clone(), read_only: startup.read_only() });
-    let keyed = !startup.read_only();
+    let grants = options.capabilities.clone().map(|secret| crate::session::Grants { secret, parameters: startup.parameters.clone(), read_only });
+    let keyed = !read_only;
     let session = crate::session::Session::new(Bytes::from(startup.bytes), router, directory, deployment, grants, keyed)
         .with_frame_memory(frame_memory).with_installation(expected);
     tokio::select! {

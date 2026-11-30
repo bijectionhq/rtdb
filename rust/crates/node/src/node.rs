@@ -3742,9 +3742,6 @@ pub struct NativeSession {
     pub(crate) service: Arc<NativeSessionService>,
 }
 impl NativeSession {
-    pub fn track_replica_read_session(&self) -> Result<impl Send + use<>> {
-        Ok(self.service.database()?.track_replica_read_session())
-    }
     pub fn is_interactive_write(&self) -> bool { self.state.is_interactive_write() }
 
     pub(crate) async fn interactive_query_context(

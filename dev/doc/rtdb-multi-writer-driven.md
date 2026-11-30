@@ -208,8 +208,10 @@ A regional gateway takes initial installations through `admit_install`.
 Only a returned `admission_closed` permits the controller to advance an unpublished reservation to another cell.
 Recovery publishes a new active incarnation under the same retained original installation identity.
 The regional controller uses `active_binding` to resolve the serving cell and connects the client directly to that cell's gateway.
-The Pgwire gateway resolves an eligible holder in its own directory, and the node checks the selected binding and serving grant.
+The Pgwire gateway routes reads and writes to an eligible holder in its own directory, and the node checks the selected binding and serving grant.
 The holder renews grants for the exact activation revision and cell it originally opened.
+The Pgwire gateway requests the current bounded replay protocol on its first and replacement connections.
+The backend rejects other gateway protocol versions, and the gateway waits for the protocol marker before forwarding commands.
 
 Parked installations retain their regional activation binding.
 Releasing that binding and opening the same committed state in any eligible cell requires durability independent of the serving cell, including the checkpoint, journal suffix and recovery key authority.

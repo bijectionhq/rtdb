@@ -11,13 +11,6 @@ pub(crate) fn is_setup_frame(tag: u8) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (original_supports_permit && still_before_cutoff),
-))]
-pub(crate) fn may_send_simple_replay(original_supports_permit: bool, still_before_cutoff: bool) -> bool {
-    original_supports_permit && still_before_cutoff
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if window > 0 && issued_at + window < i64::MAX {
         Some((issued_at + window) as i64)
     } else {

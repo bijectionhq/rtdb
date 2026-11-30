@@ -196,19 +196,6 @@ impl NodeAgent {
             })
         }).collect()
     }
-    fn read_loads(&self) -> Vec<crate::read_width::ReadLoad> {
-        use crate::read_width::{ReadLoad, ReadPlacement};
-        self.holdings.lock().values().filter_map(|holding| {
-            let database = holding.database.upgrade()?;
-            let width = holding.placement.borrow().as_ref()
-                .filter(|record| record.id == holding.id && record.epoch == holding.epoch)?.read_width;
-            Some(ReadLoad {
-                deployment: holding.id.clone(),
-                sessions: database.replica_read_sessions() as u64,
-                placement: ReadPlacement::Writer { epoch: holding.epoch, width },
-            })
-        }).collect()
-    }
 
     fn turn<'a>(&'a self, name: &'a str) -> DeploymentTurn<'a> {
         DeploymentTurn::new(&self.turns, name)
@@ -888,7 +875,6 @@ impl Handler for NodeAgent {
             Request::Ping => Ok(Response::Done),
             Request::OpenPgwire => Err(Anomaly::unsupported("rtdb.multi/control-request", "This control endpoint does not provide Pgwire")),
             Request::HoldingLoads { measure_query_cpu } => Ok(Response::HoldingLoads { holdings: self.holding_loads(measure_query_cpu) }),
-            Request::ReadLoads => Ok(Response::ReadLoads { loads: self.read_loads() }),
             Request::FlightEndpoint => self.flight_endpoint.clone().map(|address| Response::FlightEndpoint { address })
                 .ok_or_else(|| Anomaly::incorrect("rtdb.multi/no-flight-endpoint", "The holder does not have a Flight SQL endpoint")),
             Request::MaintainApplication { name, parked } => self.maintain_application(&name, parked).await,
