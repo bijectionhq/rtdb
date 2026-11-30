@@ -280,68 +280,18 @@ class ReleaseSelectionTests(unittest.TestCase):
 
 
 class DefaultImageConfigurationTests(unittest.TestCase):
-    def test_the_earlier_data_path_configuration_differs_from_the_default_only_in_its_paths(self):
+    def test_the_native_image_starts_rtdb_with_the_standalone_config(self):
+        dockerfile = (HERE / "Dockerfile").read_text()
+        runtime = dockerfile.split("FROM runtime-environment AS runtime\n", 1)[1]
+        self.assertIn("COPY rust/release/default.yaml /usr/local/lib/xtdb/config.yaml\n", runtime)
+        self.assertEqual(runtime.count("COPY rust/release/default.yaml "), 1)
+        self.assertIn("WORKDIR /usr/local/lib/xtdb\n", runtime)
+        self.assertIn("VOLUME /var/lib/xtdb\n", runtime)
+        self.assertIn('ENTRYPOINT ["/usr/local/bin/rtdb"]', runtime)
+        self.assertIn('CMD ["-f", "config.yaml"]', runtime)
         default = (HERE / "default.yaml").read_text()
-        earlier = (HERE / "default-var-lib-rtdb.yaml").read_text()
         self.assertIn("/var/lib/xtdb/log", default)
         self.assertIn("/var/lib/xtdb/buffers", default)
-        self.assertEqual(default.replace("/var/lib/xtdb/buffers", "/var/lib/rtdb/storage").replace("/var/lib/xtdb/", "/var/lib/rtdb/"), earlier)
-
-    def test_the_image_declares_upstreams_volume_and_serves_through_the_path_choosing_entrypoint(self):
-        dockerfile = (HERE / "Dockerfile").read_text()
-        self.assertIn("VOLUME /var/lib/xtdb\n", dockerfile)
-        self.assertNotIn("VOLUME /var/lib/rtdb", dockerfile)
-        self.assertIn('ENTRYPOINT ["/usr/local/bin/rtdb-entrypoint"]', dockerfile)
-        entrypoint = (HERE / "entrypoint.sh").read_text()
-        self.assertIn("/etc/rtdb/config-var-lib-rtdb.yaml", entrypoint)
-        self.assertTrue(entrypoint.rstrip().endswith('exec /usr/local/bin/rtdb "$@"'))
-
-    def test_the_default_command_reads_upstreams_config_path_and_keeps_the_earlier_one(self):
-        dockerfile = (HERE / "Dockerfile").read_text()
-        self.assertIn("COPY rust/release/default.yaml /usr/local/lib/xtdb/config.yaml\n", dockerfile)
-        self.assertIn("COPY rust/release/default.yaml /etc/rtdb/config.yaml\n", dockerfile)
-        self.assertIn("COPY rust/release/default.yaml /usr/share/rtdb/default-config.yaml\n", dockerfile)
-        self.assertIn("WORKDIR /usr/local/lib/xtdb\n", dockerfile)
-        self.assertIn('CMD ["-f", "config.yaml"]', dockerfile)
-        entrypoint = (HERE / "entrypoint.sh").read_text()
-        self.assertIn("set -- -f /usr/local/lib/xtdb/config.yaml", entrypoint)
-        self.assertIn("set -- -f /etc/rtdb/config.yaml", entrypoint)
-
-    def test_the_entrypoint_chooses_the_mounted_configuration(self):
-        import shutil, subprocess
-        if shutil.which("sh") is None:
-            self.skipTest("no POSIX shell")
-        script = (HERE / "entrypoint.sh").read_text()
-        default = (HERE / "default.yaml").read_text()
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            def run(upstream, earlier, *arguments, workdir="/usr/local/lib/xtdb"):
-                for path, text in ((root / "upstream.yaml", upstream), (root / "earlier.yaml", earlier), (root / "default.yaml", default)):
-                    path.write_text(text)
-                rewritten = (script.replace("/usr/local/lib/xtdb/config.yaml", str(root / "upstream.yaml"))
-                             .replace("/etc/rtdb/config.yaml", str(root / "earlier.yaml"))
-                             .replace("/usr/share/rtdb/default-config.yaml", str(root / "default.yaml"))
-                             .replace("/var/lib/", str(root / "var") + "/")
-                             .replace('"$(pwd)" = /usr/local/lib/xtdb', '"$(pwd)" = "' + workdir + '"')
-                             .replace("exec /usr/local/bin/rtdb", "printf '%s\\n'"))
-                return subprocess.run(["sh", "-c", rewritten, "rtdb-entrypoint", *arguments],
-                                      check=True, capture_output=True, text=True, cwd=directory).stdout.split()
-            workdir = str(Path(directory).resolve())
-            self.assertEqual(["-f", str(root / "upstream.yaml")], run(default, default, "-f", "config.yaml", workdir=workdir))
-            self.assertEqual(["-f", str(root / "upstream.yaml")], run("mounted: true\n", default, "-f", "config.yaml", workdir=workdir))
-            self.assertEqual(["-f", str(root / "earlier.yaml")], run(default, "mounted: true\n", "-f", "config.yaml", workdir=workdir))
-            self.assertEqual(["-f", str(root / "upstream.yaml")], run("mounted: new\n", "mounted: earlier\n", "-f", "config.yaml", workdir=workdir))
-            legacy_command = ["node", "--file", str(root / "earlier.yaml")]
-            self.assertEqual(legacy_command, run(default, "mounted: earlier\n", *legacy_command, workdir=workdir))
-            self.assertEqual(legacy_command, run("mounted: new\n", "mounted: earlier\n", *legacy_command, workdir=workdir))
-            self.assertEqual(["node", "--file", "other.yaml"], run("mounted: true\n", default, "node", "--file", "other.yaml", workdir=workdir))
-            (root / "var" / "rtdb" / "storage").mkdir(parents=True)
-            fallback = ["-f", "/etc/rtdb/config-var-lib-rtdb.yaml"]
-            self.assertEqual(fallback, run(default, default, "-f", "config.yaml", workdir=workdir))
-            self.assertEqual(["-f", str(root / "upstream.yaml")], run("mounted: new\n", default, "-f", "config.yaml", workdir=workdir))
-            self.assertEqual(fallback, run("mounted: new\n", default, *legacy_command, workdir=workdir))
-            (root / "var" / "xtdb" / "buffers").mkdir(parents=True)
-            self.assertEqual(legacy_command, run("mounted: new\n", default, *legacy_command, workdir=workdir))
 
 
 if __name__ == "__main__":
