@@ -338,6 +338,47 @@ fn native_streams_reject_what_the_rewritten_stream_rejects() {
 }
 
 #[test]
+fn java_layout_ipc_clears_sliced_boolean_and_validity_tail_bits() {
+    use arrow_array::BooleanArray;
+    use arrow_buffer::BooleanBuffer;
+
+    let source = BooleanArray::new(
+        BooleanBuffer::new(Buffer::from(vec![0x00u8, 0x96, 0xfd]), 0, 24),
+        Some(NullBuffer::new(BooleanBuffer::new(Buffer::from(vec![0xffu8, 0xe7, 0xfb]), 0, 24))),
+    );
+    let expected = BooleanArray::new(
+        BooleanBuffer::new(Buffer::from(vec![0x96u8, 0x05]), 0, 11),
+        Some(NullBuffer::new(BooleanBuffer::new(Buffer::from(vec![0xe7u8, 0x03]), 0, 11))),
+    );
+    let sliced = RecordBatch::try_from_iter([("bits", Arc::new(source) as ArrayRef)]).unwrap().slice(8, 11);
+    let expected = RecordBatch::try_from_iter([("bits", Arc::new(expected) as ArrayRef)]).unwrap();
+    let schema = expected.schema_ref();
+
+    let stream = write_stream_to(schema, [&sliced], Vec::new()).unwrap();
+    assert_eq!(stream, write_rewritten_stream_to(schema, std::slice::from_ref(&sliced), Vec::new()).unwrap());
+    assert_eq!(stream, write_stream_to(schema, [&expected], Vec::new()).unwrap());
+    let mut position = 0;
+    crate::ipc::stream_message(&stream, &mut position).unwrap().unwrap();
+    let frame = crate::ipc::stream_message(&stream, &mut position).unwrap().unwrap();
+    let buffers = frame.message.header_as_record_batch().unwrap().buffers().unwrap();
+    assert_eq!(buffers.len(), 2);
+    let body = &stream[frame.body];
+    for (buffer, expected) in buffers.iter().zip([[0xe7u8, 0x03], [0x96, 0x05]]) {
+        let start = buffer.offset() as usize;
+        let end = start + buffer.length() as usize;
+        assert_eq!(body[start..end], expected);
+    }
+    let mut decoded = ArrowStream::open(stream.into(), None).unwrap();
+    assert_eq!(decoded.next().unwrap().unwrap(), expected);
+    assert!(decoded.next().is_none());
+
+    let file = write_file(schema, std::slice::from_ref(&sliced)).unwrap();
+    assert_eq!(file, write_file(schema, std::slice::from_ref(&expected)).unwrap());
+    let mut decoded = ArrowFile::open(file.into(), None).unwrap();
+    assert_eq!(decoded.read_page(0).unwrap(), expected);
+}
+
+#[test]
 fn stream_and_file_writers_preserve_union_rows_in_sliced_lists() {
     use arrow_array::{Int64Array, ListArray, StringArray, UnionArray, cast::AsArray};
     use arrow_buffer::{OffsetBuffer, ScalarBuffer};

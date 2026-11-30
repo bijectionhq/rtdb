@@ -17,7 +17,7 @@ enum NullCount { Zero, Unknown, Length }
 /// One field's place in a record batch: its node's null rule, its buffer count, whether the first buffer is validity,
 /// and whether the second holds offsets - which the reference writes empty, rather than as one zero offset, for a field with no values.
 #[derive(Clone, Copy)]
-struct FieldLayout { nulls: NullCount, buffers: usize, validity: bool, nullable: bool, offsets: bool }
+struct FieldLayout { nulls: NullCount, buffers: usize, validity: bool, nullable: bool, offsets: bool, boolean: bool }
 
 /// A `Write` adapter that rewrites each framed stream message as it passes.
 /// The end marker and any message it doesn't recognise pass through as written.
@@ -64,7 +64,7 @@ struct BodyPlan {
 struct Segment { start: usize, length: usize, emit: Emit, padding: usize }
 
 enum Emit {
-    Copy,
+    Copy { tail_mask: u8 },
     Drop,
     AllValid { length: usize, last_byte: u8 },
 }
@@ -226,25 +226,25 @@ impl BodyPlan {
         let mut next = 0usize;
         let mut output = 0i64;
         for (node, layout) in input_nodes.iter().zip(layouts) {
+            let rows = usize::try_from(node.length()).ok()?;
             nodes.push(arrow_ipc::FieldNode::new(node.length(), match layout.nulls { NullCount::Zero => 0, NullCount::Unknown => -1, NullCount::Length => node.length() }));
             for index in 0..layout.buffers {
                 let buffer = input_buffers[next]; next += 1;
                 let (start, input_length) = (usize::try_from(buffer.offset()).ok()?, usize::try_from(buffer.length()).ok()?);
                 if start.checked_add(input_length)? > length { return None; }
+                let bitmap = (layout.validity && index == 0) || (layout.boolean && index == 1);
+                let tail_mask = if bitmap && input_length == rows.div_ceil(8) { bitmap_tail_mask(rows) } else { 0xff };
                 let emit = if layout.validity && index == 0 {
                     if !layout.nullable {
                         Emit::Drop
-                    } else if input_length == 0 && node.length() > 0 {
-                        let rows = usize::try_from(node.length()).ok()?;
-                        let remainder = rows % 8;
-                        let last_byte = if remainder == 0 { 0xff } else { (1u8 << remainder) - 1 };
-                        Emit::AllValid { length: rows.div_ceil(8), last_byte }
+                    } else if input_length == 0 && rows > 0 {
+                        Emit::AllValid { length: rows.div_ceil(8), last_byte: bitmap_tail_mask(rows) }
                     } else {
-                        Emit::Copy
+                        Emit::Copy { tail_mask }
                     }
-                } else if layout.offsets && index == 1 && node.length() == 0 { Emit::Drop } else { Emit::Copy };
+                } else if layout.offsets && index == 1 && rows == 0 { Emit::Drop } else { Emit::Copy { tail_mask } };
                 let written = match emit {
-                    Emit::Copy => input_length,
+                    Emit::Copy { .. } => input_length,
                     Emit::Drop => 0,
                     Emit::AllValid { length, .. } => length,
                 };
@@ -270,7 +270,13 @@ impl BodyPlan {
             }
             if self.position < end {
                 let count = (end - self.position).min(bytes.len());
-                if matches!(segment.emit, Emit::Copy) { out.write_all(&bytes[..count])?; }
+                if let Emit::Copy { tail_mask } = segment.emit {
+                    if tail_mask != 0xff && self.position + count == end {
+                        write_masked_tail(out, &bytes[..count], tail_mask)?;
+                    } else {
+                        out.write_all(&bytes[..count])?;
+                    }
+                }
                 self.position += count; bytes = &bytes[count..];
                 if self.position < end { break; }
             }
@@ -287,6 +293,16 @@ impl BodyPlan {
         if self.index < self.segments.len() { self.write(&[], out)?; }
         if self.index == self.segments.len() { Ok(()) } else { Err(io::Error::other("Arrow batch body ended before its buffers")) }
     }
+}
+
+pub(super) fn bitmap_tail_mask(rows: usize) -> u8 {
+    match rows % 8 { 0 => 0xff, tail => (1u8 << tail) - 1 }
+}
+
+pub(super) fn write_masked_tail(out: &mut impl Write, bitmap: &[u8], tail_mask: u8) -> io::Result<()> {
+    let (last_byte, prefix) = bitmap.split_last().expect("bitmap has a tail byte");
+    out.write_all(prefix)?;
+    out.write_all(&[last_byte & tail_mask])
 }
 
 pub(super) fn write_all_valid(out: &mut impl Write, length: usize, last_byte: u8) -> io::Result<()> {
@@ -335,7 +351,8 @@ fn field_layouts(field: &Field<'_>, output: &mut Vec<FieldLayout>) -> Option<()>
         _ => return None,
     };
     let offsets = matches!(field.type_type(), Type::Utf8 | Type::Binary | Type::LargeUtf8 | Type::LargeBinary | Type::List | Type::LargeList | Type::Map);
-    output.push(FieldLayout { nulls, buffers, validity, nullable: field.nullable(), offsets });
+    let boolean = field.type_type() == Type::Bool && field.dictionary().is_none();
+    output.push(FieldLayout { nulls, buffers, validity, nullable: field.nullable(), offsets, boolean });
     for child in field.children().iter().flatten() { field_layouts(&child, output)?; }
     Some(())
 }

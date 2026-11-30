@@ -1,7 +1,7 @@
 //! Writes Arrow streams and files directly in the reference's Java layout (`xtdb.arrow.ArrowUnloader` in `STREAM` and `FILE`
 //! modes), without an arrow-rs stream to rewrite.
-//! Every schema, record-batch and file-footer message is built in the reference's call order, and each body buffer is the slice
-//! arrow-rs would have written, kept, dropped or replaced with an all-valid bitmap exactly as `JavaLayout` plans it.
+//! Schema, record-batch and file-footer messages follow the reference's call order.
+//! Body buffers follow the reference's rules for validity, empty offsets and unused bitmap bits.
 //! Streams leave out dictionaries, views, list views and run-end encoding (`supports` sends those to `plain_layout`); files also
 //! write run-end encoded columns natively as XTDB's `RunEndEncodedVector` does.
 
@@ -19,7 +19,7 @@ use rtdb_columnar::{INTERNAL_DECIMAL_PRECISION_KEY, INTERNAL_DECIMAL_SCALE_KEY, 
 use rtdb_types::{Anomaly, Result};
 
 use super::invalid;
-use super::java_layout::{frame, message, write_all_valid};
+use super::java_layout::{bitmap_tail_mask, frame, message, write_all_valid, write_masked_tail};
 
 const VERSION: i16 = arrow_ipc::MetadataVersion::V5.0;
 pub(super) const FILE_MAGIC: &[u8; 6] = b"ARROW1";
@@ -365,11 +365,24 @@ fn java_type<'b>(builder: &mut FlatBufferBuilder<'b>, field: &Field) -> Result<(
 }
 
 /// One body buffer as the reference writes it, before its padding to eight bytes.
-enum Part { Bytes(Buffer), Empty, AllValid { length: usize, last_byte: u8 } }
+enum Part { Bytes(Buffer), Bitmap { bytes: Buffer, tail_mask: u8 }, Empty, AllValid { length: usize, last_byte: u8 } }
 
 impl Part {
+    fn bitmap(bytes: Buffer, rows: usize) -> Self {
+        let tail_mask = bitmap_tail_mask(rows);
+        if bytes.last().is_some_and(|byte| byte & !tail_mask != 0) {
+            Self::Bitmap { bytes, tail_mask }
+        } else {
+            Self::Bytes(bytes)
+        }
+    }
+
     fn len(&self) -> usize {
-        match self { Part::Bytes(bytes) => bytes.len(), Part::Empty => 0, Part::AllValid { length, .. } => *length }
+        match self {
+            Part::Bytes(bytes) | Part::Bitmap { bytes, .. } => bytes.len(),
+            Part::Empty => 0,
+            Part::AllValid { length, .. } => *length,
+        }
     }
 }
 
@@ -411,8 +424,8 @@ impl Body {
             // arrow-rs writes a bitmap only for a column with nulls; the reference keeps one only for nullable fields, always present.
             let part = match data.nulls() {
                 _ if !field.is_nullable() => Part::Empty,
-                Some(validity) if null_count > 0 => Part::Bytes(validity.inner().sliced()),
-                _ if rows > 0 => Part::AllValid { length: rows.div_ceil(8), last_byte: match rows % 8 { 0 => 0xff, tail => (1u8 << tail) - 1 } },
+                Some(validity) if null_count > 0 => Part::bitmap(validity.inner().sliced(), rows),
+                _ if rows > 0 => Part::AllValid { length: rows.div_ceil(8), last_byte: bitmap_tail_mask(rows) },
                 _ => Part::Empty,
             };
             self.push(part)?;
@@ -421,7 +434,7 @@ impl Body {
         match data.data_type() {
             DataType::Utf8 | DataType::Binary => self.bytes::<i32>(data),
             DataType::LargeUtf8 | DataType::LargeBinary => self.bytes::<i64>(data),
-            DataType::Boolean => self.push(Part::Bytes(data.buffers()[0].bit_slice(data.offset(), rows))),
+            DataType::Boolean => self.push(Part::bitmap(data.buffers()[0].bit_slice(data.offset(), rows), rows)),
             DataType::List(_) | DataType::Map(..) => self.list::<i32>(&fields, data),
             DataType::LargeList(_) => self.list::<i64>(&fields, data),
             DataType::FixedSizeList(_, size) => {
@@ -519,6 +532,7 @@ impl Body {
         for part in &self.parts {
             match part {
                 Part::Bytes(bytes) => sink.write_all(bytes)?,
+                Part::Bitmap { bytes, tail_mask } => write_masked_tail(sink, bytes, *tail_mask)?,
                 Part::Empty => {}
                 Part::AllValid { length, last_byte } => write_all_valid(sink, *length, *last_byte)?,
             }
