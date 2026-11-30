@@ -182,10 +182,10 @@ internal class ExtensibleBuffer private constructor(private val allocator: Buffe
 
     internal fun writeRebasedOffsets(out: PageOutput, startIdx: Int, len: Int) {
         val byteLen = (len + 1).toLong() * Int.SIZE_BYTES
-
-        if (startIdx == 0) return writePage(out, 0, byteLen)
-
         val base = getInt(startIdx)
+
+        if (base == 0) return writePage(out, startIdx.toLong() * Int.SIZE_BYTES, byteLen)
+
         out.writeBuffer(byteLen) { dst ->
             for (i in 0..len) dst.setIntLE(i * Int.SIZE_BYTES, getInt(startIdx + i) - base)
         }

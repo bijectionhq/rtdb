@@ -2896,6 +2896,7 @@ surface QueryAccess {
         -- When a JVM Arrow IPC slice selects part of a dense union, it rebases the child offsets and writes the selected child rows.
         -- Gathering a gapped child preserves the tags of nested dense unions, including nulls carried by typed legs.
         -- A JVM Arrow import retains the full fixed-width payload through IPC.
+        -- JVM Arrow IPC rebases imported list and variable-width offsets to the start of the emitted payload.
         -- Appending to an imported fixed-width vector starts after its last imported value.
         -- Composed contiguous JVM Arrow row slices serialize only the rows in the final window.
         -- When selected cells need layout alignment before they can share one array, the scan retains their source vectors and positions.
