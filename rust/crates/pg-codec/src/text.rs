@@ -85,13 +85,55 @@ fn parse_decimal(text: &str) -> Result<DecimalValue> {
 }
 
 pub(super) fn bytea(text: &str) -> Result<Cow<'_, [u8]>> {
-    let Some(hex) = text.strip_prefix("\\x") else { return Ok(Cow::Borrowed(text.as_bytes())); };
-    if hex.len() % 2 != 0 { return Err(invalid("Odd-length bytea hexadecimal value")); }
-    let bytes = hex.as_bytes().chunks_exact(2).map(|pair| {
-        let text = std::str::from_utf8(pair).map_err(invalid)?;
-        u8::from_str_radix(text, 16).map_err(invalid)
-    }).collect::<Result<_>>()?;
+    if let Some(hex) = text.strip_prefix("\\x") {
+        let digit = |byte| char::from(byte).to_digit(16).map(|value| value as u8)
+            .ok_or_else(|| invalid("Invalid bytea hexadecimal digit"));
+        let mut bytes = Vec::with_capacity(hex.len() / 2);
+        let mut input = hex.bytes();
+        while let Some(high) = input.next() {
+            if matches!(high, b' ' | b'\t' | b'\n' | b'\r') { continue; }
+            let high = digit(high)?;
+            let low = input.next().ok_or_else(|| invalid("Odd-length bytea hexadecimal value"))?;
+            bytes.push((high << 4) | digit(low)?);
+        }
+        return Ok(Cow::Owned(bytes));
+    }
+
+    let mut input = text.as_bytes();
+    if !input.contains(&b'\\') { return Ok(Cow::Borrowed(input)); }
+    let mut bytes = Vec::with_capacity(input.len());
+    loop {
+        let (byte, rest) = match input {
+            [b'\\', b'\\', rest @ ..] => (b'\\', rest),
+            [b'\\', high @ b'0'..=b'3', middle @ b'0'..=b'7', low @ b'0'..=b'7', rest @ ..] =>
+                (((*high - b'0') << 6) | ((*middle - b'0') << 3) | (*low - b'0'), rest),
+            [b'\\', ..] => return Err(invalid("Invalid bytea escape sequence")),
+            [byte, rest @ ..] => (*byte, rest),
+            [] => break,
+        };
+        bytes.push(byte);
+        input = rest;
+    }
     Ok(Cow::Owned(bytes))
+}
+
+#[test]
+fn bytea_text_decode_accepts_postgres_forms_and_rejects_invalid_digits() {
+    let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+    for (text, expected) in [
+        (r"a\000\\\377z", b"a\x00\\\xffz".as_slice()),
+        ("\\x61 00\t5c\nFF\r7A", b"a\x00\\\xffz".as_slice()),
+        ("", b"".as_slice()),
+        (r"\x", b"".as_slice()),
+    ] {
+        let expected = Value::Binary(expected.to_vec());
+        assert_eq!(read_text(17, text).unwrap(), expected);
+        let (field, array, _charge) = crate::decode_argument("bytes", PgType::Bytes, crate::Format::Text, text.as_bytes(), &memory).unwrap();
+        assert_eq!(rtdb_columnar::read_value(&field, array.as_ref(), 0).unwrap(), expected);
+    }
+    for text in [r"a\", r"\37", r"\400", r"\078", r"\q", r"\x+F", r"\x0 F", r"\x0"] {
+        assert_eq!(read_text(17, text).unwrap_err().code, "xtdb.postgres/invalid-column-value", "{text:?}");
+    }
 }
 
 pub(super) fn local_timestamp_micros(text: &str) -> Result<i64> {

@@ -42,6 +42,7 @@
 -- Numeric Bind writes the coefficient at its inferred Decimal128 or Decimal256 width and preserves the logical scale.
 -- Integer and text array Bind write their inferred Arrow child layout, offsets and validity.
 -- Bind writes byte strings, UUIDs and supported temporal arguments directly into the inferred Arrow storage.
+-- Text Bind decodes hexadecimal and escaped bytea arguments to their original octets.
 -- The argument reservation covers those arrays until the portal takes ownership.
 -- Declared query parameters retain compatible argument columns and cast incompatible columns individually.
 -- A representable integer-width conversion writes the declared width directly to the prepared argument batch.

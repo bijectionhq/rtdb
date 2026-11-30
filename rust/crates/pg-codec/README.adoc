@@ -16,6 +16,7 @@ Their output allocations must remain covered until transferred into another char
 == Compatibility
 
 Text input follows `core/src/main/kotlin/xtdb/pgwire/PgType.kt`, `PgTypes.kt`, and the Arrow object writer's value-type choices.
+`bytea` text input decodes the PostgreSQL hexadecimal and escape forms.
 Binary numerics follow `core/src/main/kotlin/xtdb/pg/codec/NumericBin.kt`, including the pinned sign bit for zero.
 The signed-short fields wrap on output, and a zero digit count returns zero before reading the remaining header.
 Numeric text retains the signed 32-bit scale and Java's bounded canonical scientific notation.

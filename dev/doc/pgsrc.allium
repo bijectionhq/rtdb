@@ -355,6 +355,7 @@ surface TargetIngestion {
     @guarantee NativeMirrorPayloads
         -- The native mirror builds Arrow batches for snapshot and WAL fields in their received order.
         -- Bytea, UUID, date, timestamp, interval, and decimal text feeds typed Arrow columns.
+        -- Both PostgreSQL bytea text formats preserve each source octet in the mirrored Arrow Binary column.
         -- Observed decimal scales, time zones, and interval representations determine the field or dense union legs.
         -- One-dimensional float4 and float8 arrays with default bounds use their corresponding Arrow float children and retain component nulls.
         -- Multidimensional arrays and explicitly bounded arrays retain their PostgreSQL text.
