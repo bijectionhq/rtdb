@@ -2146,11 +2146,17 @@ impl RowStreamEncoder {
         for _ in 0..self.dictionaries {
             tracker.next_dict_id();
         }
-        let normalized = decoded_schema::normalize_stream_union_slices(row)?;
+        let normalized = normalize_stream_union_slices(row)?;
         IpcDataGenerator::default()
             .encode(&normalized, &mut tracker, &self.options, &mut CompressionContext::default())
             .map_err(invalid)
     }
+}
+
+/// Prepares union children of sliced lists and maps for standard Arrow IPC encoding.
+/// The caller reserves encoding scratch while the replacement batch is live.
+pub fn normalize_stream_union_slices(batch: &RecordBatch) -> Result<Cow<'_, RecordBatch>> {
+    decoded_schema::normalize_stream_union_slices(batch)
 }
 
 /// Encodes a standard Arrow stream, retaining the caller's alignment and end-marker convention.
@@ -2165,7 +2171,7 @@ pub fn write_prefixed_arrow_stream(schema: &Schema, pages: &[RecordBatch], optio
     for page in pages { decimal_schema.validate_batch(page)?; }
     let mut writer = StreamWriter::try_new_with_options(prefix.to_vec(), &decimal_schema.wire, options).map_err(invalid)?;
     for page in pages {
-        let normalized = decoded_schema::normalize_stream_union_slices(page)?;
+        let normalized = normalize_stream_union_slices(page)?;
         writer.write(&normalized).map_err(invalid)?;
     }
     writer.finish().map_err(invalid)?;

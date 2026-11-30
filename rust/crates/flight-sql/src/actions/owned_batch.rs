@@ -11,7 +11,7 @@ use arrow_schema::{DataType, Schema, SchemaRef};
 use bytes::{Buf, Bytes};
 use prost::Message;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_format::ipc::RecordSpans;
+use rtdb_format::ipc::{RecordSpans, normalize_stream_union_slices};
 use rtdb_storage::sealing::{PlaintextDelivery, PlaintextView};
 use tonic::{Response, Status, metadata::MetadataValue};
 
@@ -421,7 +421,8 @@ fn encode_ipc_frames(
             frames.push(frame.into());
             continue;
         }
-        let (dictionaries, record) = generator.encode(batch, &mut tracker, &options, &mut compression).map_err(arrow)?;
+        let normalized = normalize_stream_union_slices(batch).map_err(status)?;
+        let (dictionaries, record) = generator.encode(&normalized, &mut tracker, &options, &mut compression).map_err(arrow)?;
         for message in dictionaries.into_iter().chain(std::iter::once(record)) {
             let mut frame = Vec::new();
             write_message(&mut frame, message, &options).map_err(arrow)?;
@@ -605,6 +606,58 @@ mod tests {
             };
             assert_eq!(frames, expected);
         }
+    }
+
+    #[test]
+    fn flight_encoders_round_trip_nested_union_slices() {
+        use arrow_array::{Array, ArrayRef, Int64Array, ListArray, StringArray, UnionArray, cast::AsArray, types::Int64Type};
+        use arrow_buffer::{OffsetBuffer, ScalarBuffer};
+        use arrow_schema::{Field, UnionFields, UnionMode};
+
+        let memory = MemoryBudget::new(1 << 20);
+        let fields = UnionFields::try_new([9, 2], [
+            Field::new("integer", DataType::Int64, false),
+            Field::new("text", DataType::Utf8, false),
+        ]).unwrap();
+        for mode in [UnionMode::Dense, UnionMode::Sparse] {
+            let (offsets, integers, strings) = match mode {
+                UnionMode::Dense => (Some(ScalarBuffer::from(vec![0, 1, 0, 2])),
+                    vec![10, 11, 20], vec!["selected"]),
+                UnionMode::Sparse => (None, vec![10, 11, -1, 20],
+                    vec!["unused", "unused", "selected", "unused"]),
+            };
+            let union = UnionArray::try_new(fields.clone(), ScalarBuffer::from(vec![9, 9, 2, 9]), offsets,
+                vec![Arc::new(Int64Array::from(integers)), Arc::new(StringArray::from(strings))]).unwrap();
+            let list = ListArray::new(
+                Arc::new(Field::new("item", union.data_type().clone(), false)),
+                OffsetBuffer::new(vec![0, 2, 4].into()), Arc::new(union), None,
+            );
+            let batch = RecordBatch::try_from_iter([("items", Arc::new(list) as ArrayRef)]).unwrap().slice(1, 1);
+            let schema = batch.schema_ref();
+
+            let mut encoder = wire::Encoder::new(schema, &memory).unwrap();
+            let mut decoder = wire::Decoder::new(Arc::clone(&memory));
+            assert!(decoder.decode(wire::schema_data(schema, &memory).unwrap()).unwrap().is_none());
+            let mut frames = encoder.batch(&batch, &memory).unwrap();
+            assert_eq!(frames.len(), 1);
+            let decoded = decoder.decode(frames.pop().unwrap()).unwrap().unwrap();
+
+            let OwnedIpcReply::Frames(frames) = OwnedIpcReply::encode(&memory, schema, std::slice::from_ref(&batch), true, 1 << 20).unwrap() else {
+                panic!("expected one Flight result per IPC message");
+            };
+            let bytes: Vec<u8> = frames.iter().flat_map(|frame| frame.body.iter().copied()).collect();
+            let (_, pages) = rtdb_format::ipc::read_stream(bytes.into()).unwrap();
+            assert_eq!(pages.len(), 1);
+
+            for actual in [decoded.batch(), &pages[0]] {
+                let union = actual.column(0).as_list::<i32>().value(0);
+                let union = union.as_any().downcast_ref::<UnionArray>().unwrap();
+                assert_eq!(union.type_ids().as_ref(), &[2, 9]);
+                assert_eq!(union.value(0).as_string::<i32>().value(0), "selected");
+                assert_eq!(union.value(1).as_primitive::<Int64Type>().value(0), 20);
+            }
+        }
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]

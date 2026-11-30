@@ -6,6 +6,7 @@ use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator,
 use arrow_schema::{DataType, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_columnar::{BufferIdentity, MemoryBudget, MemoryReservation, OwnedBatch, RetainedArray, from_field};
+use rtdb_format::ipc::normalize_stream_union_slices;
 use rtdb_tx::SqlArguments;
 use rtdb_types::{LogicalType, Value};
 use tokio::sync::OnceCell;
@@ -89,9 +90,12 @@ impl Encoder {
 
         let mut charge = Arc::try_unwrap(charge)
             .map_err(|_| Status::internal("Flight batch encoding requires an exclusive reservation"))?;
-        let (dictionaries, data) = IpcDataGenerator::default()
-            .encode(batch.borrow(), &mut self.dictionaries, &IpcWriteOptions::default(), &mut self.compression)
-            .map_err(arrow)?;
+        let (dictionaries, data) = {
+            let normalized = normalize_stream_union_slices(batch.borrow()).map_err(status)?;
+            IpcDataGenerator::default()
+                .encode(&normalized, &mut self.dictionaries, &IpcWriteOptions::default(), &mut self.compression)
+                .map_err(arrow)?
+        };
         drop(batch);
 
         let reservation = Arc::new(OnceLock::new());
