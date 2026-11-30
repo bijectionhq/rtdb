@@ -96,7 +96,7 @@ def verify_native_build_info(artifacts, metadata, executables=("rtdb", "rtdb-con
         reports.append(report)
     provenance = reports[0]
     if executables[0] == "rtdb":
-        protocols = {"standalone_protocol", "recovery_reader"}
+        protocols = {"standalone_protocol", "recovery_reader", "native_multi_configuration_fields"}
         provenance = {field: value for field, value in provenance.items() if field not in protocols}
     if any(report != provenance for report in reports[1:]):
         raise ValueError("packaged executable build provenance differs")

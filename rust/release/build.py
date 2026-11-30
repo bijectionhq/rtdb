@@ -156,6 +156,14 @@ def verify_hosted_protocol(image, compiled):
         raise ValueError("packaged multi image capabilities differ from its executable")
 
 
+def verify_native_multi_fields(image, compiled):
+    fields = compiled.get("native_multi_configuration_fields")
+    label = image.get("Config", {}).get("Labels", {}).get("io.rtdb.native-multi-config-fields")
+    if (fields is not None or label is not None) and (
+            not isinstance(fields, dict) or label is None or json.loads(label) != fields):
+        raise ValueError("packaged native Multi image configuration fields differ from its executable")
+
+
 def verify_recovery_reader(image, compiled):
     protocol = compiled.get("recovery_reader")
     label = image.get("Config", {}).get("Labels", {}).get("io.rtdb.recovery-reader")
@@ -338,7 +346,12 @@ def build(args):
                     fields = json.loads((source_directory / "rust/crates/server/src/config/hosted-fields.json").read_text())
                     command += ["--label", "io.rtdb.hosted-config-fields=" + json.dumps(fields, separators=(",", ":"))]
                 if "rtdb-server/all-backends" in features:
-                    command += ["--label", "io.rtdb.recovery-reader=signed-journal-v2"]
+                    schema = source_directory / "rust/crates/server/src/config"
+                    fields = json.loads((schema / "hosted-fields.json").read_text())
+                    del fields["journal"]
+                    fields.update(json.loads((schema / "native-multi-fields.json").read_text()))
+                    command += ["--label", "io.rtdb.native-multi-config-fields=" + json.dumps(fields, separators=(",", ":")),
+                                "--label", "io.rtdb.recovery-reader=signed-journal-v2"]
             else:
                 variant = jvm["docker_variant"]
                 commands.run("reference-shadow-jar", [repository / "gradlew", "-p", repository, "--no-daemon", "--console=plain", "-PfullJdk", jvm["gradle_task"]])
@@ -378,6 +391,7 @@ def build(args):
                 if args.variant == "multi":
                     verify_hosted_protocol(image, compiled)
                 else:
+                    verify_native_multi_fields(image, compiled)
                     verify_recovery_reader(image, compiled)
             archive = output / f"rtdb-{args.engine}-{args.variant}-{expected_arch}.docker.tar"
             commands.run("save-server-image", ["docker", "image", "save", "--output", str(archive), image["Id"]])

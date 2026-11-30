@@ -41,12 +41,17 @@ pub struct ParsedYamlDocument {
 impl ParsedYamlDocument {
     /// Parses and expands YAML without constructing services; the document retains all parser charges.
     pub fn from_yaml(text: &str, environment: &impl ConfigurationEnvironment, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Self::parse(text, environment, memory, |_| Ok(()))
+    }
+
+    fn parse(text: &str, environment: &impl ConfigurationEnvironment, memory: &Arc<MemoryBudget>, check: impl FnOnce(&Yaml) -> Result<()>) -> Result<Self> {
         let charges = Charges::new(text, memory)?;
         let parsed = if text.trim().is_empty() { Ok(Yaml::Mapping(Mapping::new())) } else {
             Seed(&charges).deserialize(serde_yaml::Deserializer::from_str(text)).map_err(|error| invalid(format!("Invalid YAML: {error}")))
         };
         charges.check()?;
         let mut value = parsed?;
+        check(&value)?;
         let lookup = |name: &str| charges.environment(name, environment);
         let resolved = resolve_env_vars(&mut value, &lookup);
         charges.check()?;
@@ -66,7 +71,7 @@ impl ParsedYamlDocument {
     }
 }
 impl ParsedConfiguration {
-    pub fn from_yaml_environment(
+    pub fn from_native_multi_environment(
         name: &str,
         environment: &impl ConfigurationEnvironment,
         memory: &Arc<MemoryBudget>,
@@ -77,9 +82,17 @@ impl ParsedConfiguration {
         if input.value.len() > 4 * 1024 * 1024 {
             return Err(invalid("Configuration exceeds 4 MiB"));
         }
-        Self::from_yaml(&input.value, environment, memory, false).map_err(|error| {
+        Self::from_native_multi_yaml(&input.value, environment, memory).map_err(|error| {
             Anomaly::new(error.category, error.code, "Invalid Multi configuration from the environment")
         })
+    }
+
+    pub fn from_native_multi_yaml(text: &str, environment: &impl ConfigurationEnvironment, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        if text.trim().is_empty() {
+            return Err(invalid("Native Multi requires an explicit YAML mapping"));
+        }
+        ParsedYamlDocument::parse(text, environment, memory, super::hosted::check_native_multi)?
+            .into_node_configuration(environment, false)
     }
 
     pub fn from_yaml(text: &str, environment: &impl ConfigurationEnvironment, memory: &Arc<MemoryBudget>, ingest: bool) -> Result<Self> {

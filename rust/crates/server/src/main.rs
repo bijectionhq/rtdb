@@ -96,12 +96,16 @@ async fn run() -> Result<()> {
                 #[serde(flatten)]
                 provenance: rtdb_types::BuildInfo,
                 standalone_protocol: u32,
+                #[cfg(all(feature = "multi", feature = "s3"))]
+                native_multi_configuration_fields: serde_json::Value,
                 #[cfg(all(unix, feature = "backup-object-holds"))]
                 recovery_reader: &'static str,
             }
             let report = BuildInfo {
                 provenance: rtdb_types::compiled_build_info(),
                 standalone_protocol: rtdb_server::standalone::PROTOCOL,
+                #[cfg(all(feature = "multi", feature = "s3"))]
+                native_multi_configuration_fields: rtdb_server::config::native_multi_configuration_fields(),
                 #[cfg(all(unix, feature = "backup-object-holds"))]
                 recovery_reader: "signed-journal-v2",
             };

@@ -371,6 +371,10 @@ fn compiled_build_info_ignores_runtime_version_overrides() {
     let actual: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let mut expected = serde_json::to_value(rtdb_types::compiled_build_info()).unwrap();
     expected["standalone_protocol"] = 3.into();
+    #[cfg(all(feature = "multi", feature = "s3"))]
+    {
+        expected["native_multi_configuration_fields"] = rtdb_server::config::native_multi_configuration_fields();
+    }
     if cfg!(all(unix, feature = "backup-object-holds")) {
         expected["recovery_reader"] = "signed-journal-v2".into();
     }

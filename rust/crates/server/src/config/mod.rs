@@ -5,7 +5,6 @@ mod edn;
 mod bounded;
 mod receiver_clock;
 mod host_zone;
-#[cfg(feature = "multi")]
 mod hosted;
 #[cfg(feature = "multi")]
 mod journal;
@@ -23,6 +22,7 @@ pub use crate::custody_provider::Settings as CustodyProviderSettings;
 pub use bounded::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguration, ParsedYamlDocument, ProcessEnvironment};
 pub use properties::object_sort_properties;
 pub use host_zone::host_timezone_from;
+pub use hosted::native_multi_configuration_fields;
 #[cfg(feature = "multi")]
 pub use hosted::HOSTED_CONFIGURATION_FIELDS;
 #[cfg(feature = "multi")]

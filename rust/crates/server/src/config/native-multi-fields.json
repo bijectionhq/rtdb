@@ -1,0 +1,18 @@
+{
+  "storage": {"$tags": {
+    "!InMemory": {"epoch": true},
+    "!Local": {"epoch": true, "path": true},
+    "!Remote": {"epoch": true, "objectStore": {"$tags": {
+      "!S3": {
+        "bucket": true, "region": true, "prefix": true, "endpoint": true,
+        "pathStyleAccessEnabled": true, "remote": true, "keyLayout": true,
+        "credentials": {"accessKey": true, "secretKey": true}
+      },
+      "!Azure": {
+        "storageAccount": true, "container": true, "prefix": true, "storageAccountKey": true,
+        "userManagedIdentityClientId": true, "storageAccountEndpoint": true, "remote": true
+      },
+      "!GoogleCloud": {"projectId": true, "bucket": true, "prefix": true}
+    }}}
+  }}
+}

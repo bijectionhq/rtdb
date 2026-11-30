@@ -83,7 +83,10 @@ The process receives SIGTERM directly and drains its database and listener owner
 
 An image built with Multi supports `deploymentAdminPrincipals` in the node's YAML.
 Use `node --multi --config-env NAME` to load complete node YAML from a host-injected environment variable.
-Supply either `--config-env` or the configuration file option.
+Supply either `--config-env` or an explicit YAML file.
+Use `remotes` for external sources and `storage` for the native catalog configuration.
+Native Multi reads its commissioned journal binding from `RTDB_JOURNAL_BINDING`.
+The native image attests the configuration contract compiled into the executable.
 List the exact authenticated principal names that may create, delete, export, restore or fork deployments.
 The default configuration grants no deployment administration access.
 Use the ordinary Flight listener with a verified password or client credential.

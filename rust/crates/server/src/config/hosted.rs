@@ -7,14 +7,33 @@ use rtdb_types::Result;
 /// Structural contract shared by the Multi launcher and image release consumers.
 pub const HOSTED_CONFIGURATION_FIELDS: &str = include_str!("hosted-fields.json");
 
+#[cfg(any(feature = "multi", test))]
 pub(super) fn check(document: &Yaml) -> Result<()> {
     let fields = serde_json::from_str(HOSTED_CONFIGURATION_FIELDS)
         .expect("the embedded hosted configuration contract is valid JSON");
     check_value(document, &fields)
 }
 
+pub fn native_multi_configuration_fields() -> Value {
+    let Value::Object(mut fields) = serde_json::from_str(HOSTED_CONFIGURATION_FIELDS)
+        .expect("the embedded hosted configuration contract is valid JSON")
+    else { unreachable!("the hosted configuration contract is a mapping") };
+    let extensions: serde_json::Map<String, Value> = serde_json::from_str(include_str!("native-multi-fields.json"))
+        .expect("the embedded native Multi configuration extension is a valid mapping");
+    fields.remove("journal");
+    fields.extend(extensions);
+    Value::Object(fields)
+}
+
+pub(super) fn check_native_multi(document: &Yaml) -> Result<()> {
+    if !matches!(document, Yaml::Mapping(_)) {
+        return Err(invalid("Native Multi configuration must be a YAML mapping"));
+    }
+    check_value(document, &native_multi_configuration_fields())
+}
+
 fn check_value(value: &Yaml, fields: &Value) -> Result<()> {
-    let rejected = || invalid("Unexpected field, tag, or value shape in hosted RTDB configuration");
+    let rejected = || invalid("Unexpected field, tag, or value shape in Multi RTDB configuration");
     if let Some(tags) = fields.get("$tags") {
         let Yaml::Tagged(value) = value else { return Err(rejected()); };
         let tag = value.tag.to_string();
