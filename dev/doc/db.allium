@@ -2883,6 +2883,7 @@ surface QueryAccess {
         -- A delegated reader can gather unrelated columns after applying an eligible total predicate to its resolved rows.
         -- Its eligible predicates include bound comparisons of resolved UTC microsecond timestamps.
         -- Each fragment frame preserves its source fields and the coordinator can filter its Arrow vectors by position.
+        -- Delegated scan and mixed-layout spill fragment schemas carry decimal precision and scale as signed Arrow IPC parameters.
         -- Each fragment frame builds its own wire field descriptors, and frame boundaries are chosen up front (including at run-end selection width limits) so a memory refusal fails the query.
         -- Compatible contiguous nested selections keep their funded source buffers through reply encoding even across frame splits.
         -- Reply encoding admits the selected nested spans and any rebased offsets before writing the frame.
