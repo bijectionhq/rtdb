@@ -282,20 +282,37 @@ impl OwnedBatch {
 
 /// Counts each buffer base address once, using the largest capacity reported for it.
 pub fn shared_allocation_size(batch: &RecordBatch) -> Result<usize> {
-    allocation_size(std::slice::from_ref(batch), None)
+    allocation_size(std::slice::from_ref(batch), |_| {})
 }
 
 /// Counts retained batch allocations apart from the backing charged by `buffer`'s owner.
 pub fn shared_allocation_size_excluding(batch: &RecordBatch, buffer: &Buffer) -> Result<usize> {
-    allocation_size(std::slice::from_ref(batch), Some(buffer.data_ptr().as_ptr() as usize))
+    allocation_size(std::slice::from_ref(batch), |buffers| {
+        buffers.remove(&(buffer.data_ptr().as_ptr() as usize));
+    })
+}
+
+/// Charges the full input byte range once when retained buffers expose slices of it as distinct allocations.
+pub fn shared_allocation_size_with_backing(batch: &RecordBatch, input: &[u8]) -> Result<usize> {
+    let start = input.as_ptr() as usize;
+    let end = start + input.len();
+    allocation_size(std::slice::from_ref(batch), |buffers| {
+        let count = buffers.len();
+        buffers.retain(|&base, capacity| {
+            !(base >= start && base < end && *capacity <= end - base)
+        });
+        if buffers.len() != count {
+            buffers.insert(start, input.len());
+        }
+    })
 }
 
 /// Counts shared buffer capacity once across all retained batches.
 pub fn shared_batches_allocation_size(batches: &[RecordBatch]) -> Result<usize> {
-    allocation_size(batches, None)
+    allocation_size(batches, |_| {})
 }
 
-fn allocation_size(batches: &[RecordBatch], excluded: Option<usize>) -> Result<usize> {
+fn allocation_size(batches: &[RecordBatch], adjust: impl FnOnce(&mut BTreeMap<usize, usize>)) -> Result<usize> {
     let mut buffers = BTreeMap::new();
     let mut descriptors = std::mem::size_of_val(batches);
     for batch in batches {
@@ -305,7 +322,7 @@ fn allocation_size(batches: &[RecordBatch], excluded: Option<usize>) -> Result<u
             collect_buffers(&array.to_data(), &mut buffers);
         }
     }
-    if let Some(base) = excluded { buffers.remove(&base); }
+    adjust(&mut buffers);
     buffers.values().try_fold(descriptors, |size, capacity| size.checked_add(*capacity).ok_or_else(allocation_overflow))
 }
 

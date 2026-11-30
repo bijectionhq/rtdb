@@ -1,5 +1,4 @@
 use std::{collections::HashMap, sync::Arc};
-use std::io::Cursor;
 use arrow_array::{ArrayRef, RecordBatch};
 use arrow_buffer::Buffer;
 use arrow_flight::FlightData;
@@ -384,12 +383,16 @@ pub(crate) fn parameter_ipc(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> 
 }
 pub(crate) fn parameter_batch(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch, Status> {
     let mut charge = memory.reserve(ipc_bound(bytes)?).map_err(status)?;
-    let mut reader = rtdb_format::ipc::ArrowStream::from_reader(Cursor::new(bytes.as_ref()), None).map_err(status)?;
+    let mut reader = rtdb_format::ipc::ArrowStream::from_bytes(bytes.clone(), None).map_err(status)?;
     let batch = reader.next().transpose().map_err(status)?.unwrap_or_else(|| RecordBatch::new_empty(reader.schema()));
     drop(reader);
-    let retained = add(rtdb_columnar::shared_allocation_size(&batch).map_err(status)?, schema_bound(batch.schema_ref())?)?;
+    let retained = add(rtdb_columnar::shared_allocation_size_with_backing(&batch, bytes).map_err(status)?, schema_bound(batch.schema_ref())?)?;
     let reservation = Arc::get_mut(&mut charge).expect("ticket decoding owns its reservation");
-    reservation.shrink_to(retained.min(reservation.bytes())).map_err(status)?;
+    if retained > reservation.bytes() {
+        reservation.grow_to(retained).map_err(status)?;
+    } else {
+        reservation.shrink_to(retained).map_err(status)?;
+    }
     OwnedBatch::with_reservation(batch, charge).map_err(status)
 }
 
@@ -765,20 +768,33 @@ mod tests {
     }
 
     #[test]
-    fn ticket_arguments_keep_only_the_retained_arrow_allocation_after_decoding() {
+    fn ticket_arguments_reuse_and_charge_the_ipc_backing() {
         let encoded = MemoryBudget::new(1 << 22);
         let schema = Arc::new(Schema::new(vec![Field::new("arg", DataType::Int64, false)]));
         let batch = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![42; 2048]))]).unwrap();
-        let bytes = parameter_ipc(&batch, &encoded).unwrap().unwrap();
+        let encoded_bytes = parameter_ipc(&batch, &encoded).unwrap().unwrap();
+        let bytes = Bytes::copy_from_slice(&encoded_bytes);
+        drop(encoded_bytes);
+        let input = bytes.as_ptr_range();
         let memory = MemoryBudget::new(ipc_bound(&bytes).unwrap());
         let decoded = parameter_batch(&bytes, &memory).unwrap();
 
+        let column = Arc::clone(decoded.batch().column(0));
+        let values = column.as_any().downcast_ref::<Int64Array>().unwrap().values();
+        assert!(values.as_ptr().cast::<u8>() >= input.start);
+        assert!(values.as_ptr_range().end.cast::<u8>() <= input.end);
+        assert!(memory.used_bytes() >= bytes.len());
+
         let args = arguments(&decoded, &memory).unwrap();
+        drop(bytes);
         drop(decoded);
         assert_eq!(args.row_count(), 2048);
         assert_eq!(&*args.rows().next().unwrap().unwrap(), &[Value::I64(42)]);
         assert!(memory.used_bytes() < memory.limit_bytes() / 16);
         drop(args);
+        assert_eq!(values[2047], 42);
+        assert!(memory.used_bytes() > 0);
+        drop(column);
         assert_eq!(memory.used_bytes(), 0);
     }
 
