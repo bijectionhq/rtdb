@@ -50,13 +50,13 @@ fn plain_field(field: &Field, top_level: bool) -> Field {
         DataType::RunEndEncoded(_, values) => plain_field(values, false).with_name(field.name()).with_nullable(field.is_nullable() || values.is_nullable()),
         DataType::Dictionary(_, value) => {
             let DataType::RunEndEncoded(_, values) = value.as_ref() else {
-                return field.clone().with_data_type(plain_type(value)).with_nullable(top_level || field.is_nullable());
+                return field.clone().with_data_type(plain_dictionary_type(value)).with_nullable(top_level || field.is_nullable());
             };
             let values = plain_field(values, false);
             let mut metadata = field.metadata().clone();
             metadata.extend(values.metadata().clone());
             field.clone()
-                .with_data_type(values.data_type().clone())
+                .with_data_type(plain_dictionary_type(value))
                 .with_nullable(field.is_nullable() || (top_level && values.is_nullable()))
                 .with_metadata(metadata)
         }
@@ -68,7 +68,7 @@ fn plain_child(field: &FieldRef) -> FieldRef { Arc::new(plain_field(field, false
 
 fn plain_type(data_type: &DataType) -> DataType {
     match data_type {
-        DataType::Dictionary(_, values) => plain_type(values),
+        DataType::Dictionary(_, values) => plain_dictionary_type(values),
         DataType::Utf8View => DataType::Utf8,
         DataType::BinaryView => DataType::Binary,
         DataType::RunEndEncoded(_, values) => plain_type(values.data_type()),
@@ -84,22 +84,46 @@ fn plain_type(data_type: &DataType) -> DataType {
     }
 }
 
+fn plain_dictionary_type(values: &DataType) -> DataType {
+    match values {
+        DataType::RunEndEncoded(_, field) => plain_dictionary_type(field.data_type()),
+        DataType::Union(fields, mode) => {
+            let fields = dictionary_union_fields(fields);
+            DataType::Union(fields.iter().map(|(id, child)| (id, plain_child(child))).collect(), *mode)
+        }
+        _ => plain_type(values),
+    }
+}
+
+fn nullable_union_leg(fields: &UnionFields) -> Option<(i8, &FieldRef)> {
+    fields.iter().find(|(_, field)| field.data_type() == &DataType::Null && field.is_nullable())
+        .or_else(|| fields.iter().find(|(_, field)| field.is_nullable() && layout(field.data_type()).can_contain_null_mask))
+}
+
+fn dictionary_union_fields(fields: &UnionFields) -> UnionFields {
+    if nullable_union_leg(fields).is_some() { return fields.clone(); }
+    if let Some((nullable_id, _)) = fields.iter().find(|(_, field)| layout(field.data_type()).can_contain_null_mask) {
+        return fields.iter().map(|(id, field)| {
+            let field = if id == nullable_id { Arc::new(field.as_ref().clone().with_nullable(true)) } else { Arc::clone(field) };
+            (id, field)
+        }).collect();
+    }
+    let Some(id) = (0..=i8::MAX).find(|id| fields.find_by_type_id(*id).is_none()) else { return fields.clone(); };
+    let name = std::iter::once("null".to_owned()).chain((1..).map(|suffix| format!("null_{suffix}")))
+        .find(|name| fields.iter().all(|(_, field)| field.name() != name))
+        .expect("a union with finitely many children has an unused field name");
+    fields.iter().map(|(id, field)| (id, Arc::clone(field)))
+        .chain([(id, Arc::new(Field::new(name, DataType::Null, true)))])
+        .collect()
+}
+
 /// The same values with the same length, in `plain_type` of the array's type.
 fn plain_array(array: &ArrayRef) -> Result<ArrayRef> {
     if is_plain(array.data_type()) { return Ok(Arc::clone(array)); }
     let plain = match array.data_type() {
         DataType::Dictionary(..) => {
             let dictionary = array.as_any_dictionary();
-            let values = dictionary.values();
-            let keys = dictionary.keys();
-            if matches!(values.data_type(), DataType::RunEndEncoded(..)) {
-                arrow_array::downcast_integer_array!(
-                    keys => take_run_values(values, keys.iter().map(|key| key.map(|key| key.as_usize()))),
-                    other => Err(invalid(format!("Unsupported dictionary key type {other}")))
-                )?
-            } else {
-                take_plain_values(values, keys)?
-            }
+            take_dictionary_values(dictionary.values(), dictionary.keys())?
         }
         DataType::Utf8View => {
             let views = array.as_string_view();
@@ -111,7 +135,7 @@ fn plain_array(array: &ArrayRef) -> Result<ArrayRef> {
             check_byte_offsets(views.iter().flatten().map(<[u8]>::len))?;
             Arc::new(views.iter().collect::<BinaryArray>()) as ArrayRef
         }
-        DataType::RunEndEncoded(..) => take_run_values(array, (0..array.len()).map(Some))?,
+        DataType::RunEndEncoded(..) => take_run_values(array, (0..array.len()).map(Some), take_plain_values)?,
         DataType::ListView(child) => return list_from_view(array.as_list_view::<i32>(), child),
         DataType::LargeListView(child) => return list_from_view(array.as_list_view::<i64>(), child),
         nested => {
@@ -127,11 +151,39 @@ fn plain_array(array: &ArrayRef) -> Result<ArrayRef> {
     plain_array(&plain)
 }
 
+fn take_dictionary_values(values: &ArrayRef, keys: &dyn Array) -> Result<ArrayRef> {
+    if matches!(values.data_type(), DataType::RunEndEncoded(..)) {
+        return arrow_array::downcast_integer_array!(
+            keys => take_run_values(values, keys.iter().map(|key| key.map(|key| key.as_usize())), take_dictionary_values),
+            other => Err(invalid(format!("Unsupported dictionary key type {other}")))
+        );
+    }
+    if let DataType::Union(fields, mode) = values.data_type() {
+        let output = dictionary_union_fields(fields);
+        if keys.null_count() > 0 && nullable_union_leg(&output).is_none() {
+            return Err(invalid("Arrow dictionary union has no nullable child or free type ID for an absent key"));
+        }
+        if output != *fields {
+            let values = values.as_union();
+            let children = output.iter().map(|(id, _)| {
+                if fields.find_by_type_id(id).is_some() {
+                    Arc::clone(values.child(id))
+                } else {
+                    new_null_array(&DataType::Null, if *mode == UnionMode::Sparse { values.len() } else { 0 })
+                }
+            }).collect();
+            let values = Arc::new(UnionArray::try_new(output, values.type_ids().clone(), values.offsets().cloned(), children)
+                .map_err(invalid)?) as ArrayRef;
+            return take_plain_values(&values, keys);
+        }
+    }
+    take_plain_values(values, keys)
+}
+
 fn take_plain_values(values: &ArrayRef, keys: &dyn Array) -> Result<ArrayRef> {
     if keys.null_count() > 0
         && let DataType::Union(legs, mode) = values.data_type()
-        && let Some((null_tag, null_leg)) = legs.iter().find(|(_, leg)| leg.data_type() == &DataType::Null && leg.is_nullable())
-            .or_else(|| legs.iter().find(|(_, leg)| leg.is_nullable() && layout(leg.data_type()).can_contain_null_mask))
+        && let Some((null_tag, null_leg)) = nullable_union_leg(legs)
     {
         return arrow_array::downcast_integer_array!(keys => match mode {
             UnionMode::Dense if null_leg.data_type() == &DataType::Null => {
@@ -158,19 +210,21 @@ fn take_plain_values(values: &ArrayRef, keys: &dyn Array) -> Result<ArrayRef> {
     take(values.as_ref(), keys, None).map_err(invalid)
 }
 
-fn take_run_values(array: &ArrayRef, rows: impl Iterator<Item = Option<usize>>) -> Result<ArrayRef> {
-    fn gather<R: RunEndIndexType>(array: &RunArray<R>, rows: impl Iterator<Item = Option<usize>>) -> Result<ArrayRef> {
+fn take_run_values(array: &ArrayRef, rows: impl Iterator<Item = Option<usize>>,
+    take_values: fn(&ArrayRef, &dyn Array) -> Result<ArrayRef>) -> Result<ArrayRef> {
+    fn gather<R: RunEndIndexType>(array: &RunArray<R>, rows: impl Iterator<Item = Option<usize>>,
+        take_values: fn(&ArrayRef, &dyn Array) -> Result<ArrayRef>) -> Result<ArrayRef> {
         let indices: UInt64Array = rows.map(|row| row.map(|row| array.get_physical_index(row) as u64)).collect();
-        take_plain_values(array.values(), &indices)
+        take_values(array.values(), &indices)
     }
 
     let DataType::RunEndEncoded(ends, _) = array.data_type() else {
         return Err(invalid("Arrow column has no run ends"));
     };
     match ends.data_type() {
-        DataType::Int16 => gather(array.as_run::<Int16Type>(), rows),
-        DataType::Int32 => gather(array.as_run::<Int32Type>(), rows),
-        DataType::Int64 => gather(array.as_run::<Int64Type>(), rows),
+        DataType::Int16 => gather(array.as_run::<Int16Type>(), rows, take_values),
+        DataType::Int32 => gather(array.as_run::<Int32Type>(), rows, take_values),
+        DataType::Int64 => gather(array.as_run::<Int64Type>(), rows, take_values),
         other => Err(invalid(format!("Unsupported run-end type {other}"))),
     }
 }
@@ -197,7 +251,7 @@ fn list_from_view<O: OffsetSizeTrait>(array: &GenericListViewArray<O>, child: &F
     });
     let values = array.values();
     let selected = if matches!(values.data_type(), DataType::RunEndEncoded(..)) {
-        take_run_values(values, rows.map(Some))?
+        take_run_values(values, rows.map(Some), take_plain_values)?
     } else {
         let indices = UInt64Array::from_iter_values(rows.map(|row| row as u64));
         take(values.as_ref(), &indices, None).map_err(invalid)?
