@@ -499,6 +499,45 @@ fn plain_stream_preserves_null_dictionary_values_with_required_keys() {
 }
 
 #[test]
+fn plain_stream_preserves_null_dictionary_keys_into_dense_unions() {
+    use arrow_array::{DictionaryArray, Int8Array, Int16Array, Int64Array, NullArray, RunArray, StringArray, UnionArray,
+        cast::AsArray, types::{Int8Type, Int16Type, Int64Type}};
+
+    let legs = UnionFields::try_new([14, 9, 3, 6], [
+        Field::new("undefined", DataType::Null, false),
+        Field::new("number", DataType::Int64, false),
+        Field::new("text", DataType::Utf8, false),
+        Field::new("null", DataType::Null, true),
+    ]).unwrap();
+    let values = UnionArray::try_new(legs, vec![9, 3, 6, 14].into(), Some(vec![0, 0, 0, 0].into()), vec![
+        Arc::new(NullArray::new(1)), Arc::new(Int64Array::from(vec![42])),
+        Arc::new(StringArray::from(vec!["selected"])), Arc::new(NullArray::new(1)),
+    ]).unwrap();
+    let validity = NullBuffer::from(vec![true, false, true, false, true, true]);
+    let direct_keys = Int8Array::new(vec![1, 0, 2, 1, 0, 3].into(), Some(validity.clone()));
+    let run_keys = Int8Array::new(vec![1, 0, 3, 1, 0, 4].into(), Some(validity));
+    let runs = RunArray::<Int16Type>::try_new(&Int16Array::from(vec![1, 3, 4, 5]), &values).unwrap();
+    let direct = DictionaryArray::<Int8Type>::try_new(direct_keys, Arc::new(values)).unwrap();
+    let run = DictionaryArray::<Int8Type>::try_new(run_keys, Arc::new(runs)).unwrap();
+    let page = RecordBatch::try_from_iter([
+        ("direct", Arc::new(direct) as ArrayRef), ("run", Arc::new(run) as ArrayRef),
+    ]).unwrap();
+
+    let bytes = write_stream_to(page.schema_ref(), [&page], Vec::new()).unwrap();
+    let (_, decoded) = crate::ipc::read_stream(bytes.into()).unwrap();
+
+    for output in decoded[0].columns().iter().map(|array| array.as_union()) {
+        assert_eq!(output.type_ids().as_ref(), &[3, 6, 6, 6, 9, 14]);
+        assert_eq!(output.logical_nulls().unwrap().iter().collect::<Vec<_>>(), [true, false, false, false, true, false]);
+        let DataType::Union(legs, _) = output.data_type() else { unreachable!() };
+        assert_eq!(legs[0].1.name(), "undefined");
+        assert!(!legs[0].1.is_nullable());
+        assert_eq!(output.value(0).as_string::<i32>().value(0), "selected");
+        assert_eq!(output.value(4).as_primitive::<Int64Type>().value(0), 42);
+    }
+}
+
+#[test]
 fn plain_stream_flattens_run_end_dictionary_keys_beyond_the_run_width() {
     use arrow_array::{DictionaryArray, Int8Array, Int16Array, Int64Array, RunArray, types::{Int8Type, Int16Type}};
 

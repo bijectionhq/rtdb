@@ -10,8 +10,9 @@ use arrow_array::{
     RunArray, StringArray, UInt64Array, make_array,
 };
 use arrow_buffer::{ArrowNativeType, OffsetBuffer};
-use arrow_schema::{DataType, Field, FieldRef, Schema, UnionFields};
+use arrow_schema::{DataType, Field, FieldRef, Schema, UnionFields, UnionMode};
 use arrow_select::take::take;
+use rtdb_columnar::copy_nullable_cells;
 use rtdb_types::Result;
 
 use super::{allocation_add, invalid};
@@ -96,7 +97,7 @@ fn plain_array(array: &ArrayRef) -> Result<ArrayRef> {
                     other => Err(invalid(format!("Unsupported dictionary key type {other}")))
                 )?
             } else {
-                take(values.as_ref(), keys, None).map_err(invalid)?
+                take_plain_values(values, keys)?
             }
         }
         DataType::Utf8View => {
@@ -125,10 +126,23 @@ fn plain_array(array: &ArrayRef) -> Result<ArrayRef> {
     plain_array(&plain)
 }
 
+fn take_plain_values(values: &ArrayRef, keys: &dyn Array) -> Result<ArrayRef> {
+    if keys.null_count() > 0
+        && let DataType::Union(legs, UnionMode::Dense) = values.data_type()
+        && legs.iter().any(|(_, leg)| leg.data_type() == &DataType::Null && leg.is_nullable())
+    {
+        return arrow_array::downcast_integer_array!(keys => {
+            let cells = keys.iter().map(|key| key.map(|row| (0, row.as_usize()))).collect::<Vec<_>>();
+            copy_nullable_cells(&[values.as_ref()], &cells)
+        }, other => Err(invalid(format!("Unsupported dictionary key type {other}"))));
+    }
+    take(values.as_ref(), keys, None).map_err(invalid)
+}
+
 fn take_run_values(array: &ArrayRef, rows: impl Iterator<Item = Option<usize>>) -> Result<ArrayRef> {
     fn gather<R: RunEndIndexType>(array: &RunArray<R>, rows: impl Iterator<Item = Option<usize>>) -> Result<ArrayRef> {
         let indices: UInt64Array = rows.map(|row| row.map(|row| array.get_physical_index(row) as u64)).collect();
-        take(array.values().as_ref(), &indices, None).map_err(invalid)
+        take_plain_values(array.values(), &indices)
     }
 
     let DataType::RunEndEncoded(ends, _) = array.data_type() else {

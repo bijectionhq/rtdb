@@ -177,10 +177,13 @@ impl Padding {
     }
 
     pub(crate) fn union_leg(self, fields: &UnionFields) -> Option<(i8, &Arc<Field>)> {
+        let first_null = || fields.iter().find(|(_, field)| field.data_type() == &DataType::Null);
         match self {
-            Self::Undefined => fields.iter().next(),
-            Self::Null | Self::Event => fields.iter().find(|(_, field)| field.data_type() == &DataType::Null).or_else(|| fields.iter().next()),
-        }
+            Self::Undefined => None,
+            Self::Event => first_null(),
+            Self::Null => fields.iter().find(|(_, field)| field.data_type() == &DataType::Null && field.is_nullable())
+                .or_else(first_null),
+        }.or_else(|| fields.iter().next())
     }
 }
 
