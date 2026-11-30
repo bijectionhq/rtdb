@@ -566,10 +566,11 @@
             (update :batch-bindings (fnil conj []) [box-sym `(ValueBox.)])
             (assoc :continue (fn [f]
                                `(do
-                                  ~(continue (fn [return-type code]
-                                               (if-let [reader (stable-reader code)]
-                                                 `(.writeReader ~box-sym ~(get legs return-type) ~(with-tag reader ValueReader))
-                                                 (write-value-code return-type box-sym (get legs return-type) code))))
+                                  ~(continue (fn [^VectorType$Mono branch-type code]
+                                               (let [leg (types/arrow-type->leg (.getArrowType branch-type))]
+                                                 (if-let [reader (stable-reader code)]
+                                                   `(.writeReader ~box-sym ~leg ~(with-tag reader ValueReader))
+                                                   (write-value-code branch-type box-sym leg code)))))
 
                                   (case (.getLeg ~box-sym)
                                     ~@(->> (for [[ret-type leg] legs]

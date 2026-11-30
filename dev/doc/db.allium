@@ -2508,7 +2508,9 @@ surface QueryAccess {
         -- Computed records with compatible scalar children evaluate all their fields before writing the record.
         -- A nested field read follows the reached child through each valid ancestor and yields null for a null ancestor.
         -- A nullable nested field reuses the reached child position for its null check and read.
-        -- Matching complete positioned structs used by projections and PATCH can copy their reached children in layout order.
+        -- Positioned structs with compatible child layouts can copy their reached children in layout order, including nullable children.
+        -- Copying a positioned scalar into a promoted union uses its canonical Arrow leg.
+        -- CASE and COALESCE retain the selected list value when their branches differ in element layout.
         -- Writing a reached struct field that is already written in the open destination row reports a duplicate-field error.
         -- A compatible PATCH result selects each right-hand field when it supplies a non-null value and otherwise keeps the corresponding left-hand field when present.
         -- Arrow map value writes retain the declared key-order flag and keep the last value of a repeated key at its first position.
@@ -2623,6 +2625,7 @@ surface QueryAccess {
         -- Distinct intersection and difference reuse the first-seen left key and hash for right-side membership.
         -- A charged comparison cache holds only the scalar and timestamp parts of admitted candidate keys and falls back to the retained positions under budget pressure.
         -- Arrow join pushdown retains at most 1024 distinct IID candidates of supported identity cells alongside their Bloom positions.
+        -- A JVM join probing an IID column uses existing 16-byte IID values and keeps the Bloom filter when it cannot derive a complete candidate set.
         -- A captured probe table row estimate limits a candidate set larger than a singleton to fewer IIDs than the estimated rows.
         -- When an additional distinct candidate exceeds the bound, the probe scan uses the Bloom filter and the join still checks exact equality.
         -- The candidate set is stored as a charged sorted slice, and a scan task walks it in the order in which it merges event headers.

@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import xtdb.arrow.Vector.Companion.openVector
 import java.math.BigDecimal
 import java.math.BigInteger
 
@@ -159,7 +160,7 @@ class DecimalVectorTest {
     fun `decimal identity writes follow selected dense union offsets`() {
         val type = ArrowType.Decimal(5, 2, 32)
         val unionType = VectorType.fromLegs(VectorType.Scalar(type), VectorType.I64)
-        Vector.open(allocator, "src", unionType).use { src ->
+        allocator.openVector("src", unionType).use { src ->
             val decimals = src.vectorFor(type.toLeg())
             src.writeObject(7L)
             decimals.writeObject(BigDecimal("-3.75"))

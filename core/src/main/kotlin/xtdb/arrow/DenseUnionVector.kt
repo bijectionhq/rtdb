@@ -276,7 +276,11 @@ class DenseUnionVector private constructor(
 
     // DUV overrides the nullable one because DUVs themselves can't be null.
     override fun writeValue(v: ValueReader) {
-        vectorFor(v.leg!!).writeValue(v)
+        if (v is ValidityWordRows) {
+            if (v.isNull) writeNull() else legWriter(v.arrowType, false).writeValue(v)
+        } else {
+            vectorFor(v.leg!!).writeValue(v)
+        }
     }
 
     override fun writeValue0(v: ValueReader) = throw UnsupportedOperationException()

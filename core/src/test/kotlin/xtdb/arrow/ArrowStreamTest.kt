@@ -151,7 +151,7 @@ class ArrowStreamTest {
                 repeat(3) { selected.writeRow(mapOf("flag" to false, "fsl" to null)) }
 
                 assertArrayEquals(selected.toArrowStream().toByteArray(), source.toArrowStream(8, 3).toByteArray())
-                reload(source, 8, 3) shouldBe selected.asMaps
+                al.reload(source, 8, 3) shouldBe selected.asMaps
             }
         }
     }

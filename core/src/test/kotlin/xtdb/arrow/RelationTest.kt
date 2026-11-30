@@ -22,6 +22,7 @@ import xtdb.arrow.VectorType.Companion.asUnionFieldOf
 import xtdb.arrow.VectorType.Companion.listTypeOf
 import xtdb.arrow.VectorType.Companion.maybe
 import xtdb.arrow.VectorType.Companion.ofType
+import xtdb.arrow.Vector.Companion.openVector
 import java.io.ByteArrayOutputStream
 import java.math.BigDecimal
 import java.nio.ByteBuffer
@@ -57,7 +58,7 @@ class RelationTest {
 
         Relation(allocator, types).use { dst ->
             allocator.newChildAllocator("list-bindings", 0, Long.MAX_VALUE).use { sourceAllocator ->
-                Vector.open(sourceAllocator, "record", VectorType.structOf(types)).use { src ->
+                sourceAllocator.openVector("record", VectorType.structOf(types)).use { src ->
                     src.writeObject(mapOf("items" to listOf(4L, null, -2L)))
                     src.writeObject(mapOf("items" to emptyList<Long>()))
                     src.writeObject(emptyMap<String, Any>())
@@ -85,7 +86,7 @@ class RelationTest {
 
         Relation(allocator, types).use { dst ->
             allocator.newChildAllocator("struct-bindings", 0, Long.MAX_VALUE).use { sourceAllocator ->
-                Vector.open(sourceAllocator, "meta", maybe(structType)).use { src ->
+                sourceAllocator.openVector("meta", maybe(structType)).use { src ->
                     src.writeObject(mapOf("at" to -3L, "by" to "é"))
                     src.writeObject(null)
                     src.writeObject(mapOf("at" to 4L))
@@ -105,7 +106,7 @@ class RelationTest {
     @OptIn(InternalApi::class)
     @Test
     fun `struct cells with different child fields keep the object path`() {
-        Vector.open(allocator, "meta", VectorType.structOf("at" to VectorType.I64)).use { src ->
+        allocator.openVector("meta", VectorType.structOf("at" to VectorType.I64)).use { src ->
             src.writeObject(mapOf("at" to 5L))
 
             Relation(allocator, mapOf("meta" to VectorType.structOf("at" to VectorType.UTF8))).use { dst ->
@@ -117,6 +118,7 @@ class RelationTest {
     }
 
     @Test
+    @OptIn(InternalApi::class)
     fun `exact decimal static params copy into the type their objects infer`() {
         val type = ArrowType.Decimal(32, 2, 128)
         val values = listOf(BigDecimal("-12.34"), BigDecimal("9".repeat(30) + ".99"))
@@ -142,6 +144,7 @@ class RelationTest {
     }
 
     @Test
+    @OptIn(InternalApi::class)
     fun `wide or overflowing decimal params keep the object read`() {
         DecimalVector(allocator, "wide", false, ArrowType.Decimal(64, 2, 256)).use { wide ->
             wide.writeObject(BigDecimal("1.25"))
@@ -188,6 +191,7 @@ class RelationTest {
     }
 
     @Test
+    @OptIn(InternalApi::class)
     fun `interval static params keep their position only where their objects infer the same layout`() {
         val positionedCells = listOf(
             IntervalYearMonthVector(allocator, "year", false) to Interval(14, 0, 0),
@@ -268,7 +272,7 @@ class RelationTest {
         )
         val types = mapOf("meta" to structType)
 
-        Vector.open(allocator, "meta", structType).use { src ->
+        allocator.openVector("meta", structType).use { src ->
             src.writeObject(mapOf("at" to 1L, "inner" to mapOf("x" to 2L)))
             src.writeObject(mapOf("at" to 3L, "by" to "b"))
 
@@ -311,7 +315,7 @@ class RelationTest {
             "v" to VectorType.fromLegs(listOf(VectorType.I64, VectorType.UTF8, VectorType.Null)),
         )
 
-        Vector.open(allocator, "meta", structType).use { src ->
+        allocator.openVector("meta", structType).use { src ->
             src.writeObject(mapOf("at" to 1L, "v" to 2L))
             src.writeObject(mapOf("at" to 3L))
 
@@ -332,7 +336,7 @@ class RelationTest {
         val types = linkedMapOf("a" to VectorType.I64, "meta" to metaType)
         val srcType = VectorType.structOf(types + ("absent" to VectorType.Null))
 
-        Vector.open(allocator, "record", srcType).use { src ->
+        allocator.openVector("record", srcType).use { src ->
             src.writeObject(mapOf("a" to 1L, "meta" to mapOf("at" to 2L)))
 
             Relation(allocator, types).use { copied ->
@@ -357,7 +361,7 @@ class RelationTest {
         val decimalType = ArrowType.Decimal(32, 0, 128)
         val types = linkedMapOf("meta" to structType, "amount" to VectorType.Scalar(decimalType))
 
-        Vector.open(allocator, "meta", structType).use { structs ->
+        allocator.openVector("meta", structType).use { structs ->
             DecimalVector(allocator, "amount", false, decimalType).use { decimals ->
                 structs["at"].writeLong(1L)
                 structs["by"].writeBytes(byteArrayOf(0xff.toByte()))
@@ -396,7 +400,7 @@ class RelationTest {
     fun `record list preflight leaves mismatched children available for promotion`() {
         val types = linkedMapOf("before" to VectorType.I64, "items" to listTypeOf(VectorType.I64))
         val record = linkedMapOf("before" to 3L, "items" to listOf(4L))
-        Vector.open(allocator, "record", VectorType.structOf(types)).use { src ->
+        allocator.openVector("record", VectorType.structOf(types)).use { src ->
             src.writeObject(record)
 
             Relation(allocator, types + ("items" to listTypeOf(VectorType.I32))).use { dst ->
@@ -418,7 +422,7 @@ class RelationTest {
         val types = linkedMapOf("number" to VectorType.I64, "nested" to nestedType)
         val complete = linkedMapOf("number" to 3L, "nested" to linkedMapOf("text" to "é😀", "flag" to false))
         val sparse = linkedMapOf("number" to 4L, "nested" to linkedMapOf("flag" to true))
-        Vector.open(allocator, "arg", VectorType.structOf(types)).use { src ->
+        allocator.openVector("arg", VectorType.structOf(types)).use { src ->
             src.writeObject(complete)
             src.writeObject(sparse)
             src.vectorFor("number").writeLong(5L)
@@ -456,7 +460,7 @@ class RelationTest {
         val nested = mapOf("id" to id, "day" to day)
         val idUnion = VectorType.fromLegs(listOf(VectorType.UUID, VectorType.I64))
 
-        Vector.open(allocator, "src", recordType).use { src ->
+        allocator.openVector("src", recordType).use { src ->
             src.writeObject(nested + ("nested" to nested))
             src.writeObject(mapOf("nested" to nested))
 
@@ -489,7 +493,7 @@ class RelationTest {
             "clock" to maybe(VectorType.TIME_NANO),
         )
 
-        Vector.open(allocator, "src", VectorType.structOf(types)).use { src ->
+        allocator.openVector("src", VectorType.structOf(types)).use { src ->
             src["timestamp"].writeLong(Long.MIN_VALUE)
             src["duration"].writeLong(Long.MAX_VALUE)
             src["clock"].writeLong(LocalTime.MAX.toNanoOfDay())
@@ -514,7 +518,7 @@ class RelationTest {
     @Test
     fun `out of day time ticks retain the object read error`() {
         val types = mapOf("clock" to VectorType.TIME_NANO)
-        Vector.open(allocator, "src", VectorType.structOf(types)).use { src ->
+        allocator.openVector("src", VectorType.structOf(types)).use { src ->
             src["clock"].writeLong(-1L)
             src.endStruct()
             src["clock"].writeLong(LocalTime.MAX.toNanoOfDay() + 1)
@@ -540,7 +544,7 @@ class RelationTest {
             "micros" to maybe(VectorType.TIME_MICRO),
             "day" to VectorType.Scalar(ArrowType.Date(DateUnit.MILLISECOND)),
         )
-        Vector.open(allocator, "record", VectorType.structOf(types)).use { src ->
+        allocator.openVector("record", VectorType.structOf(types)).use { src ->
             src["seconds"].writeInt(86_399)
             src["millis"].writeInt(86_399_999)
             src["micros"].writeLong(86_399_999_999L)

@@ -166,7 +166,7 @@
 
 (t/deftest test-discrete-percentile-date-milli-winner-normalization
   (with-open [^DateMilliVector src (tu/open-vec "v" #xt/type [:date :milli] [])
-              ^DateMilliVector out (tu/open-vec "p" #xt/type [:? [:date :milli]] [])]
+              ^DateMilliVector out (tu/open-vec "p" #xt/type [:? :date :milli] [])]
     (.writeLong src -86400000)
     (.writeLong src -1)
     (#'group-by/copy-percentile-value! out src 0)
@@ -179,7 +179,7 @@
 (t/deftest test-discrete-percentile-decimal-winner-precision
   (let [decimal-type #xt/type [:decimal 5 2 32]]
     (with-open [^DecimalVector src (tu/open-vec "v" decimal-type [-3.75M 999.99M])
-                ^DecimalVector out (tu/open-vec "p" #xt/type [:? [:decimal 5 2 32]] [])]
+                ^DecimalVector out (tu/open-vec "p" #xt/type [:? :decimal 5 2 32] [])]
       (#'group-by/copy-percentile-value! out src 0)
       (#'group-by/copy-percentile-value! out src 1)
       (t/is (= ["-3.75" "999.99"] (mapv #(str (.getDecimal out %)) [0 1])))
@@ -258,8 +258,8 @@
       (t/is (zero? (.getInt millis 0))))))
 
 (t/deftest test-discrete-percentile-second-timestamp-winner-validation
-  (doseq [[src-type dst-type] [[#xt/type [:timestamp-local :second] #xt/type [:? [:timestamp-local :second]]]
-                               [#xt/type [:timestamp-tz :second "UTC"] #xt/type [:? [:timestamp-tz :second "UTC"]]]]]
+  (doseq [[src-type dst-type] [[#xt/type [:timestamp-local :second] #xt/type [:? :timestamp-local :second]]
+                               [#xt/type [:timestamp-tz :second "UTC"] #xt/type [:? :timestamp-tz :second "UTC"]]]]
     (with-open [^Vector src (tu/open-vec "v" src-type [])
                 ^Vector out (tu/open-vec "p" dst-type [])]
       (let [max-local-second (.toEpochSecond LocalDateTime/MAX ZoneOffset/UTC)]

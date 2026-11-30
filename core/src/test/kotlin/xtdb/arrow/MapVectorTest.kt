@@ -22,6 +22,7 @@ import java.math.BigDecimal
 import java.nio.ByteBuffer
 import java.nio.channels.Channels
 import org.apache.arrow.vector.types.pojo.ArrowType.Struct.INSTANCE as STRUCT_TYPE
+import xtdb.arrow.Vector.Companion.openVector
 
 class MapVectorTest {
     private lateinit var allocator: BufferAllocator
@@ -62,7 +63,7 @@ class MapVectorTest {
     fun `value writes copy unique map entries and preserve map decoding`() {
         for (keysSorted in listOf(false, true)) {
             val type = VectorType.mapTypeOf(VectorType.I32, VectorType.maybe(VectorType.UTF8), keysSorted)
-            Vector.open(allocator, "src", type).use { src ->
+            allocator.openVector("src", type).use { src ->
                 src.writeObject(linkedMapOf(1 to "one", 2 to null))
                 val repeated = listOf(3 to "first", 4 to "four", 3 to "last")
                 for ((key, value) in if (keysSorted) repeated.sortedBy { it.first } else repeated) {
@@ -76,7 +77,7 @@ class MapVectorTest {
                 src.listElements.endStruct()
                 src.endList()
 
-                Vector.open(allocator, "dst", type).use { dst ->
+                allocator.openVector("dst", type).use { dst ->
                     val reader = src.valueReader()
                     assertTrue(reader.next().copyIdentityTo(dst))
                     dst.writeValue(reader.next())
@@ -100,7 +101,7 @@ class MapVectorTest {
         )
         for ((keyType, keys) in cases) {
             val type = VectorType.mapTypeOf(keyType, VectorType.UTF8, false)
-            Vector.open(allocator, "src", type).use { src ->
+            allocator.openVector("src", type).use { src ->
                 src.writeObject(linkedMapOf(keys[0] to "début", keys[1] to "🎈"))
                 for ((key, value) in listOf(keys[0] to "old", keys[1] to "other", keys[0] to "new")) {
                     src.mapKeys.writeObject(key)
@@ -109,7 +110,7 @@ class MapVectorTest {
                 }
                 src.endList()
 
-                Vector.open(allocator, "dst", type).use { dst ->
+                allocator.openVector("dst", type).use { dst ->
                     val rows = src.valueReader()
                     assertTrue(rows.next().copyIdentityTo(dst))
                     assertFalse(rows.next().copyIdentityTo(dst))
@@ -124,11 +125,11 @@ class MapVectorTest {
     @Test
     fun `positioned binary map keys keep distinct decoded array identities`() {
         val type = VectorType.mapTypeOf(VectorType.VAR_BINARY, VectorType.UTF8, true)
-        Vector.open(allocator, "src", type).use { src ->
+        allocator.openVector("src", type).use { src ->
             src.writeObject(linkedMapOf(byteArrayOf(1) to "first", byteArrayOf(1) to "second", byteArrayOf(2) to "third"))
             assertEquals(3, (src.getObject(0) as Map<*, *>).size)
 
-            Vector.open(allocator, "dst", type).use { dst ->
+            allocator.openVector("dst", type).use { dst ->
                 assertTrue(src.valueReader().next().copyIdentityTo(dst))
                 assertEquals(ArrowType.Map(true), dst.arrowType)
                 assertEquals(listOf(1, 1, 2), dst.mapKeys.asList.map { (it as ByteArray).single().toInt() })
@@ -146,7 +147,7 @@ class MapVectorTest {
         val underflow = BigDecimal("-1000.00")
         val overflow = BigDecimal("1000.00")
         val first = linkedMapOf(1 to min, 2 to null, 3 to max)
-        Vector.open(allocator, "src", mapType).use { src ->
+        allocator.openVector("src", mapType).use { src ->
             src.writeObject(first)
             src.writeNull()
 
@@ -165,7 +166,7 @@ class MapVectorTest {
             }
             src.endList()
 
-            Vector.open(allocator, "dst", mapType).use { dst ->
+            allocator.openVector("dst", mapType).use { dst ->
                 val reader = src.valueReader()
                 assertTrue(reader.next().copyIdentityTo(dst))
                 dst.writeValue(reader.next())
@@ -193,9 +194,9 @@ class MapVectorTest {
         for ((valueType, interval) in layouts) {
             val mapType = VectorType.mapTypeOf(VectorType.UTF8, VectorType.maybe(valueType), keysSorted = true)
             val row = linkedMapOf("first" to interval, "second" to null)
-            Vector.open(allocator, "src", mapType).use { src ->
+            allocator.openVector("src", mapType).use { src ->
                 src.writeObject(row)
-                Vector.open(allocator, "dst", mapType).use { dst ->
+                allocator.openVector("dst", mapType).use { dst ->
                     assertTrue(src.valueReader().next().copyIdentityTo(dst))
                     assertEquals(ArrowType.Map(true), dst.arrowType)
                     assertEquals(src.childFields, dst.childFields)
@@ -208,7 +209,7 @@ class MapVectorTest {
     @Test
     fun `malformed utf8 keys collapse with their java replacement at the first position`() {
         val type = VectorType.mapTypeOf(VectorType.UTF8, VectorType.UTF8, false)
-        Vector.open(allocator, "src", type).use { src ->
+        allocator.openVector("src", type).use { src ->
             val entries = listOf(
                 "\uFFFD".toByteArray() to "first",
                 "other".toByteArray() to "middle",
@@ -221,7 +222,7 @@ class MapVectorTest {
             }
             src.endList()
 
-            Vector.open(allocator, "dst", type).use { dst ->
+            allocator.openVector("dst", type).use { dst ->
                 val row = src.valueReader().next()
                 assertFalse(row.copyIdentityTo(dst))
                 dst.writeValue(row)
