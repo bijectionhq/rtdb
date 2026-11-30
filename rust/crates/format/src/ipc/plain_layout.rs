@@ -9,7 +9,7 @@ use arrow_array::{
     Array, ArrayRef, BinaryArray, GenericListViewArray, ListArray, OffsetSizeTrait, RecordBatch, RecordBatchOptions,
     RunArray, StringArray, UInt64Array, make_array,
 };
-use arrow_buffer::OffsetBuffer;
+use arrow_buffer::{ArrowNativeType, OffsetBuffer};
 use arrow_schema::{DataType, Field, FieldRef, Schema, UnionFields};
 use arrow_select::take::take;
 use rtdb_types::Result;
@@ -31,7 +31,8 @@ pub(super) fn is_plain(data_type: &DataType) -> bool {
 }
 
 pub(super) fn plain_schema(schema: &Schema) -> Schema {
-    Schema::new_with_metadata(schema.fields().iter().map(|field| plain_field(field)).collect::<Vec<_>>(), schema.metadata().clone())
+    let fields = schema.fields().iter().map(|field| plain_field(field, true)).collect::<Vec<_>>();
+    Schema::new_with_metadata(fields, schema.metadata().clone())
 }
 
 /// `page` in `schema`'s plain layout; `schema` is the plain form of the page's own schema.
@@ -41,15 +42,27 @@ pub(super) fn plain_page(schema: &Arc<Schema>, page: &RecordBatch) -> Result<Rec
     RecordBatch::try_new_with_options(Arc::clone(schema), columns, &options).map_err(invalid)
 }
 
-fn plain_field(field: &Field) -> Field {
+fn plain_field(field: &Field, top_level: bool) -> Field {
     match field.data_type() {
         // A run-end field is never null itself, and its values field carries the nulls and the value metadata (decimal scales).
-        DataType::RunEndEncoded(_, values) => plain_field(values).with_name(field.name()).with_nullable(field.is_nullable() || values.is_nullable()),
+        DataType::RunEndEncoded(_, values) => plain_field(values, false).with_name(field.name()).with_nullable(field.is_nullable() || values.is_nullable()),
+        DataType::Dictionary(_, value) => {
+            let DataType::RunEndEncoded(_, values) = value.as_ref() else {
+                return field.clone().with_data_type(plain_type(value));
+            };
+            let values = plain_field(values, false);
+            let mut metadata = field.metadata().clone();
+            metadata.extend(values.metadata().clone());
+            field.clone()
+                .with_data_type(values.data_type().clone())
+                .with_nullable(field.is_nullable() || (top_level && values.is_nullable()))
+                .with_metadata(metadata)
+        }
         data_type => field.clone().with_data_type(plain_type(data_type)),
     }
 }
 
-fn plain_child(field: &FieldRef) -> FieldRef { Arc::new(plain_field(field)) }
+fn plain_child(field: &FieldRef) -> FieldRef { Arc::new(plain_field(field, false)) }
 
 fn plain_type(data_type: &DataType) -> DataType {
     match data_type {
@@ -75,7 +88,16 @@ fn plain_array(array: &ArrayRef) -> Result<ArrayRef> {
     let plain = match array.data_type() {
         DataType::Dictionary(..) => {
             let dictionary = array.as_any_dictionary();
-            take(dictionary.values().as_ref(), dictionary.keys(), None).map_err(invalid)?
+            let values = dictionary.values();
+            let keys = dictionary.keys();
+            if matches!(values.data_type(), DataType::RunEndEncoded(..)) {
+                arrow_array::downcast_integer_array!(
+                    keys => take_run_values(values, keys.iter().map(|key| key.map(|key| key.as_usize()))),
+                    other => Err(invalid(format!("Unsupported dictionary key type {other}")))
+                )?
+            } else {
+                take(values.as_ref(), keys, None).map_err(invalid)?
+            }
         }
         DataType::Utf8View => {
             let views = array.as_string_view();
@@ -87,7 +109,7 @@ fn plain_array(array: &ArrayRef) -> Result<ArrayRef> {
             check_byte_offsets(views.iter().flatten().map(<[u8]>::len))?;
             Arc::new(views.iter().collect::<BinaryArray>()) as ArrayRef
         }
-        DataType::RunEndEncoded(..) => take_run_values(array, 0..array.len())?,
+        DataType::RunEndEncoded(..) => take_run_values(array, (0..array.len()).map(Some))?,
         DataType::ListView(child) => return list_from_view(array.as_list_view::<i32>(), child),
         DataType::LargeListView(child) => return list_from_view(array.as_list_view::<i64>(), child),
         nested => {
@@ -103,9 +125,9 @@ fn plain_array(array: &ArrayRef) -> Result<ArrayRef> {
     plain_array(&plain)
 }
 
-fn take_run_values(array: &ArrayRef, rows: impl Iterator<Item = usize>) -> Result<ArrayRef> {
-    fn gather<R: RunEndIndexType>(array: &RunArray<R>, rows: impl Iterator<Item = usize>) -> Result<ArrayRef> {
-        let indices = UInt64Array::from_iter_values(rows.map(|row| array.get_physical_index(row) as u64));
+fn take_run_values(array: &ArrayRef, rows: impl Iterator<Item = Option<usize>>) -> Result<ArrayRef> {
+    fn gather<R: RunEndIndexType>(array: &RunArray<R>, rows: impl Iterator<Item = Option<usize>>) -> Result<ArrayRef> {
+        let indices: UInt64Array = rows.map(|row| row.map(|row| array.get_physical_index(row) as u64)).collect();
         take(array.values().as_ref(), &indices, None).map_err(invalid)
     }
 
@@ -142,7 +164,7 @@ fn list_from_view<O: OffsetSizeTrait>(array: &GenericListViewArray<O>, child: &F
     });
     let values = array.values();
     let selected = if matches!(values.data_type(), DataType::RunEndEncoded(..)) {
-        take_run_values(values, rows)?
+        take_run_values(values, rows.map(Some))?
     } else {
         let indices = UInt64Array::from_iter_values(rows.map(|row| row as u64));
         take(values.as_ref(), &indices, None).map_err(invalid)?

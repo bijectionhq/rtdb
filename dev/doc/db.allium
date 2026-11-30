@@ -2342,6 +2342,9 @@ contract XtdbRefusesRtdbExtensionRecords {
         -- Every Arrow stream RTDB writes into a log record, transaction operations and SQL arguments included, is in the layouts XTDB writes:
         -- a dictionary, view, list-view or run-end column is written in the plain layout holding the same values, so no layout frames a record.
         -- Both list-view widths become ordinary Arrow lists.
+        -- A dictionary of run-end values expands to one plain row per key, regardless of the run-end width.
+        -- The plain field carries the run value field's metadata.
+        -- A top-level dictionary's plain field is nullable when its keys or run values are nullable.
         -- A view whose expanded offsets exceed the plain layout's range is rejected.
         -- Flight SQL ingest refuses dictionary and view columns before they reach the log.
 
