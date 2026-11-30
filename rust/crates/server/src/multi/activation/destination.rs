@@ -3,7 +3,7 @@
 
 use std::{path::Path, sync::Arc, time::Duration};
 
-use legacy_journal::{Journal, JournalError, StreamId};
+use legacy_journal::{JournalError, StreamId};
 use rtdb_db::HoldRef;
 use rtdb_stream_journal::{Journal as _, JournalError as BoundError, StreamJournal};
 use rtdb_types::Result;
@@ -117,14 +117,14 @@ impl DestinationJournal {
         let result = match &self.journal {
             JournalConnection::Bound { journal, root } => {
                 let stream = root.lookup(&BindingKey::Incarnation { incarnation: candidate }).await?.ok_or_else(conflict)?;
-                journal.read(stream, at, 1, Duration::ZERO).await.map_err(legacy_journal::legacy_error)
+                journal.read(stream, at, 1, Duration::ZERO).await.map(|page| page.floor).map_err(legacy_journal::legacy_error)
             }
             JournalConnection::Consensus(journal) => {
-                journal.read_page(StreamId(candidate.as_u128()), at, at, 1, Duration::ZERO).await
+                journal.read_page(StreamId(candidate.as_u128()), at, at, 1, Duration::ZERO).await.map(|page| page.floor)
             }
         };
         let floor = match result {
-            Ok(page) => page.floor,
+            Ok(floor) => floor,
             Err(JournalError::Trimmed { floor }) => floor,
             Err(error) => return Err(journal_error(error)),
         };
