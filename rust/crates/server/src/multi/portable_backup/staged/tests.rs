@@ -221,7 +221,7 @@ async fn stage_round_trip(source_state: SourceState) {
     .unwrap();
     let broker = tokio::spawn(broker.run(SYNC));
     tokio::time::timeout(Duration::from_secs(5), async {
-        while !socket.exists() && !broker.is_finished() {
+        while !broker.is_finished() && tokio::net::UnixStream::connect(&socket).await.is_err() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
