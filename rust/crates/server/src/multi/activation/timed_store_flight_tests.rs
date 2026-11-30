@@ -58,7 +58,8 @@ async fn tls_round_trip() {
     let mut keepers = Cluster::start(Options::new([PRINCIPAL]).timed_for_receiver(receiver_digest))
         .await
         .unwrap();
-    let credentials = Credentials::from_directory(&keepers.credentials_dir(PRINCIPAL));
+    let identity = keepers.credentials(PRINCIPAL).unwrap();
+    let credentials = Credentials { certificate: identity.certificate, private_key: identity.private_key, ca: identity.ca };
     let anchor = JournalTrustAnchor::read(&keepers.anchor_file()).unwrap();
     let application = Arc::new(
         StreamJournal::open(&keepers.url(), &credentials, anchor, Duration::from_secs(5))
