@@ -75,6 +75,7 @@
 -- Semantic pages remain Arrow batches through downstream operators and transport batching.
 -- Native Arrow IPC streams built directly from component buffers carry the field's signed decimal precision and scale.
 -- Flight SQL result batches retain the Arrow buffers of columns that already match the declared field, even when other columns require conformance.
+-- Flight SQL sends each result batch's dictionary values under the IDs declared in the stream schema.
 -- Flight SQL result batches and framed owned replies preserve selected union tags and values inside sliced lists and maps.
 -- Result relayout can expand canonical run-end children while retaining compatible sibling buffers under their source admission.
 -- Result relayout between run-end widths rebases the reached runs to the selected rows and retains compatible value buffers.

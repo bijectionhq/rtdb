@@ -66,11 +66,13 @@ impl AsRef<[u8]> for EncodedIpcBytes {
     fn as_ref(&self) -> &[u8] { &self.bytes }
 }
 
-pub(crate) struct Encoder { schema: SchemaRef, _reservation: Arc<MemoryReservation>, dictionaries: DictionaryTracker, compression: CompressionContext }
+pub(crate) struct Encoder { schema: SchemaRef, _reservation: Arc<MemoryReservation>, dictionary_count: usize, compression: CompressionContext }
 impl Encoder {
     pub fn new(schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Self, Status> {
         let reservation = memory.reserve(schema_bound(schema)?).map_err(status)?;
-        Ok(Self { schema: Arc::new(schema.clone()), _reservation: reservation, dictionaries: DictionaryTracker::new(false), compression: CompressionContext::default() })
+        let dictionary_count = schema.flattened_fields().iter()
+            .filter(|field| matches!(field.data_type(), DataType::Dictionary(..))).count();
+        Ok(Self { schema: Arc::new(schema.clone()), _reservation: reservation, dictionary_count, compression: CompressionContext::default() })
     }
     pub fn batch(&mut self, batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Vec<FlightData>, Status> {
         if batch.schema().as_ref() != self.schema.as_ref() { return Err(invalid("Flight batch schema differs from its declared schema")); }
@@ -91,9 +93,11 @@ impl Encoder {
         let mut charge = Arc::try_unwrap(charge)
             .map_err(|_| Status::internal("Flight batch encoding requires an exclusive reservation"))?;
         let (dictionaries, data) = {
+            let mut tracker = DictionaryTracker::new(false);
+            for _ in 0..self.dictionary_count { tracker.next_dict_id(); }
             let normalized = normalize_stream_union_slices(batch.borrow()).map_err(status)?;
             IpcDataGenerator::default()
-                .encode(&normalized, &mut self.dictionaries, &IpcWriteOptions::default(), &mut self.compression)
+                .encode(&normalized, &mut tracker, &IpcWriteOptions::default(), &mut self.compression)
                 .map_err(arrow)?
         };
         drop(batch);
@@ -594,6 +598,45 @@ mod tests {
     use rtdb_columnar::read_value;
     use rtdb_types::Value;
     use arrow_schema::Field;
+
+    #[test]
+    fn flight_results_send_declared_dictionary_ids_for_each_batch() {
+        use arrow_array::{StructArray, builder::StringDictionaryBuilder, types::Int32Type};
+
+        fn dictionary(text: &str) -> ArrayRef {
+            let mut values = StringDictionaryBuilder::<Int32Type>::new();
+            values.append(text).unwrap();
+            Arc::new(values.finish())
+        }
+
+        let make_batch = |nested: &str, top: &str| {
+            let nested = dictionary(nested);
+            let field = Arc::new(Field::new("value", nested.data_type().clone(), false));
+            let record = Arc::new(StructArray::from(vec![(field, nested)])) as ArrayRef;
+            RecordBatch::try_from_iter([("record", record), ("top", dictionary(top))]).unwrap()
+        };
+        let first = make_batch("inside", "outside");
+        let next = make_batch("new inside", "new outside");
+        let memory = MemoryBudget::new(1 << 20);
+        let mut encoder = Encoder::new(first.schema_ref(), &memory).unwrap();
+        let mut decoder = Decoder::new(Arc::clone(&memory));
+        assert!(decoder.decode(schema_data(first.schema_ref(), &memory).unwrap()).unwrap().is_none());
+
+        for batch in [&first, &next, &next] {
+            let mut frames = encoder.batch(batch, &memory).unwrap().into_iter();
+            for id in [0, 1] {
+                let data = frames.next().unwrap();
+                let header = arrow_ipc::root_as_message(&data.data_header).unwrap();
+                assert_eq!(header.header_as_dictionary_batch().unwrap().id(), id);
+                assert!(decoder.decode(data).unwrap().is_none());
+            }
+            assert_eq!(decoder.decode(frames.next().unwrap()).unwrap().unwrap().batch(), batch);
+            assert!(frames.next().is_none());
+        }
+        drop(decoder);
+        drop(encoder);
+        assert_eq!(memory.used_bytes(), 0);
+    }
 
     #[test]
     fn flight_upload_retains_record_and_dictionary_bodies() {
