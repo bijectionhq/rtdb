@@ -210,11 +210,11 @@ pub async fn flush_checkpoint(directory: &dyn Directory, original: &DeploymentRe
     let matches_original = |current: &DeploymentRecord| current.id == original.id && current.org == original.org
         && current.incarnation == original.incarnation && current.log_epoch == original.log_epoch
         && current.holder.as_ref() == Some(&holder);
+    let unavailable = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/capture-flush", "The holder did not publish an exact checkpoint in the original residence");
     if !matches_original(&before) {
-        return Err(fork_unavailable(&original.name));
+        return Err(unavailable());
     }
     let address = control_address(&members(directory).await?, &holder)?;
-    let unavailable = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/capture-flush", "The holder did not publish an exact checkpoint in the original residence");
     let Response::Flushed { checkpoint } = expect(
         &address, Request::Flush { name: original.name.clone() }, control,
     ).await? else { return Err(unavailable()); };

@@ -242,6 +242,13 @@ impl State {
         Ok(())
     }
 
+    fn sql_root(&self, source: Uuid) -> Option<&Root> {
+        if self.roots.len() != 1 {
+            return None;
+        }
+        self.roots.get(&source)
+    }
+
     fn selection(&self) -> Result<Option<[u8; 32]>> {
         if self.sql_trigger.is_some() && self.selections.len() == self.roots.len() {
             return fingerprint(b"rtdb.custody/sql-selection/v1\0", &self.selections).map(Some);
@@ -286,7 +293,7 @@ impl State {
             selection: self.selection()?,
             local_selectors: None,
             automatic_sql_source: self.sql_intents.keys().next().copied()
-                .filter(|source| self.can_start_sql(*source)),
+                .filter(|source| self.sql_root(*source).is_some()),
             successors_ready: self.operation.is_some() && self.root_preparations.len() == self.roots.len(),
             ready_to_complete: self.operation.is_some() && self.destruction.len() == self.roots.len(),
             membership,
@@ -389,7 +396,7 @@ impl State {
             Action::BeginSql { operation, intent, verification_key } => {
                 if operation.target != intent.target()? || operation.domain != self.domain
                     || self.sql_intents.get(&intent.placement.deployment) != Some(intent)
-                    || self.roots.len() != 1 || self.roots.get(&intent.placement.deployment)
+                    || self.sql_root(intent.placement.deployment)
                         .is_none_or(|root| root.verification_key != *verification_key)
                 {
                     return Err(conflict("The committed SQL erase requires its exact installed root"));
@@ -1014,8 +1021,16 @@ mod tests {
         state.apply(&record(1, intent)).unwrap();
         let other = SqlIntent { position: rtdb_types::ReplicaPosition(13), ..intent };
         assert!(state.apply(&record(1, other)).is_err());
-        assert_eq!(state.view().unwrap().next_sql, Some(intent));
+        let view = state.view().unwrap();
+        assert_eq!(view.next_sql, Some(intent));
+        assert_eq!(view.automatic_sql_source, Some(placement.deployment));
         assert!(state.operation.is_none());
+        state.apply(&Action::Enroll {
+            generation: 1, root: Uuid::new_v4(), enrollment: state.roots[&placement.deployment],
+        }).unwrap();
+        let view = state.view().unwrap();
+        assert_eq!(view.next_sql, Some(intent));
+        assert_eq!(view.automatic_sql_source, None);
     }
 
     #[test]

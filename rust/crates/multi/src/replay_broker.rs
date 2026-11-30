@@ -1182,19 +1182,19 @@ async fn read_response(socket: &mut (impl AsyncRead + Unpin)) -> Result<Response
 type ErasureSelectors = BTreeMap<[u8; 32], rtdb_types::EventPosition>;
 
 pub(crate) fn encode_erasure_selectors(source: &rtdb_replication::SqlErasureSource) -> Result<Bytes> {
-    use sha2::{Digest as _, Sha256};
+    use ring::digest::{Context, SHA256};
 
     let mut selected = ErasureSelectors::new();
     for target in source.targets() {
         if target.entity_key.is_some() { return Err(refused()); }
-        let mut hash = Sha256::new();
+        let mut hash = Context::new(&SHA256);
         hash.update(b"rtdb/erasure-subject/v1\0");
         for name in [&target.table.schema, &target.table.table] {
-            hash.update((name.len() as u64).to_be_bytes());
+            hash.update(&(name.len() as u64).to_be_bytes());
             hash.update(name.as_bytes());
         }
-        hash.update(target.iid.0);
-        let subject = hash.finalize().into();
+        hash.update(&target.iid.0);
+        let subject = hash.finish().as_ref().try_into().expect("SHA-256 has 32 bytes");
         selected.entry(subject).and_modify(|cut| *cut = (*cut).max(target.before)).or_insert(target.before);
     }
     let mut encoded = vec![1];
