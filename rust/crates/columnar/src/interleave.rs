@@ -265,10 +265,14 @@ fn copy_nested_cells(arrays: &[&dyn Array], cells: Selection<'_>, padding: Paddi
     }
 }
 
-fn copy_runs<R: RunEndIndexType>(arrays: &[&dyn Array], cells: Selection<'_>, padding: Padding) -> Result<ArrayRef> {
-    let end = |value| R::Native::from_usize(value).ok_or_else(|| {
+pub(crate) fn run_selection_end<R: RunEndIndexType>(length: usize) -> Result<R::Native> {
+    R::Native::from_usize(length).ok_or_else(|| {
         Anomaly::incorrect("rtdb/run-end-selection-width", "Selected rows exceed the run-end width").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded)
-    });
+    })
+}
+
+fn copy_runs<R: RunEndIndexType>(arrays: &[&dyn Array], cells: Selection<'_>, padding: Padding) -> Result<ArrayRef> {
+    let end = run_selection_end::<R>;
     end(cells.len())?;
     let runs = arrays.iter().map(|array| {
         array.as_any().downcast_ref::<RunArray<R>>().ok_or_else(|| invalid("A run-end source is not a run array"))

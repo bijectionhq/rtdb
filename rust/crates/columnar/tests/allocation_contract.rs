@@ -259,3 +259,56 @@ fn indexed_selection_reserves_only_the_active_dense_union_children() {
     drop(selected);
     assert_eq!(budget.used_bytes(), 0);
 }
+
+#[test]
+fn indexed_run_end_selection_reserves_only_reached_runs() {
+    use arrow_array::{Array, Int32Array, RunArray, StringArray, types::Int32Type};
+    use arrow_schema::Field;
+    use rtdb_columnar::Selection;
+
+    let repeated = "a".repeat(8 << 10);
+    let unrelated = "x".repeat(1 << 20);
+    let values = StringArray::from(vec!["before", repeated.as_str(), unrelated.as_str(), "after"]);
+    let ends = Int32Array::from(vec![4, 8, 9, 13]);
+    let run = RunArray::<Int32Type>::try_new(&ends, &values).unwrap().slice(5, 7);
+    let schema = Arc::new(Schema::new(vec![Field::new("value", run.data_type().clone(), false)]));
+    let batch = RecordBatch::try_new(schema, vec![Arc::new(run)]).unwrap();
+    let headroom = 96 << 10;
+    let budget = MemoryBudget::new(batch.get_array_memory_size() + headroom);
+    let source = OwnedBatch::new(batch, &budget).unwrap();
+
+    let selected = source.select(&Selection::Indices(vec![5, 2, 0, 2, 6, 0])).unwrap();
+    let used = budget.used_bytes();
+    let error = source.select(&Selection::Indices(vec![3])).err().unwrap();
+    assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+    assert_eq!(budget.used_bytes(), used);
+    drop(source);
+
+    let run = selected.batch().column(0).as_any().downcast_ref::<RunArray<Int32Type>>().unwrap();
+    let values = run.values().as_any().downcast_ref::<StringArray>().unwrap();
+    assert_eq!(run.run_ends().values(), &[1, 4, 5, 6]);
+    assert_eq!(values.iter().collect::<Vec<_>>(), [Some("after"), Some(repeated.as_str()), Some("after"), Some(repeated.as_str())]);
+    assert!(budget.used_bytes() < headroom);
+    drop(selected);
+    assert_eq!(budget.used_bytes(), 0);
+}
+
+#[test]
+fn indexed_run_end_selection_rejects_output_wider_than_run_ends() {
+    use arrow_array::{Array, Int16Array, Int64Array, RunArray, types::Int16Type};
+    use arrow_schema::Field;
+    use rtdb_columnar::Selection;
+    use rtdb_types::AnomalyKind;
+
+    let run = RunArray::<Int16Type>::try_new(&Int16Array::from(vec![1]), &Int64Array::from(vec![42])).unwrap();
+    let schema = Arc::new(Schema::new(vec![Field::new("value", run.data_type().clone(), false)]));
+    let batch = RecordBatch::try_new(schema, vec![Arc::new(run)]).unwrap();
+    let budget = MemoryBudget::new(512 << 20);
+    let source = OwnedBatch::new(batch, &budget).unwrap();
+    let used = budget.used_bytes();
+
+    let error = source.select(&Selection::Indices(vec![0; i16::MAX as usize + 1])).err().unwrap();
+    assert_eq!(error.code, "rtdb/run-end-selection-width");
+    assert_eq!(error.kind, Some(AnomalyKind::ProgramLimitExceeded));
+    assert_eq!(budget.used_bytes(), used);
+}

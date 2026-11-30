@@ -1,6 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::Range, sync::Arc};
 
-use arrow_array::{Array, ArrayRef, RecordBatch, RecordBatchOptions, UInt32Array, UnionArray, make_array};
+use arrow_array::{Array, ArrayRef, RecordBatch, RecordBatchOptions, RunArray, UInt32Array, UnionArray, make_array, types::RunEndIndexType};
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer};
 use arrow_data::ArrayData;
 use arrow_schema::DataType;
@@ -720,6 +720,17 @@ fn selection_bound(batch: &RecordBatch, indices: &[u32]) -> Result<usize> {
         let data = array.to_data();
         let overhead = allocation_overhead(&data)?;
         bound = bound.checked_add(overhead).ok_or_else(allocation_overflow)?;
+        if matches!(data.data_type(), DataType::RunEndEncoded(..)) {
+            let array = array.as_ref();
+            let run_bound = arrow_array::downcast_run_array! {
+                array => { run_selection_bound(array, indices, overhead) }
+                _ => unreachable!(),
+            }?;
+            if let Some(run_bound) = run_bound {
+                bound = sum(bound, run_bound)?;
+                continue;
+            }
+        }
         let dense_union = array.as_any().downcast_ref::<UnionArray>().filter(|union| union.offsets().is_some());
         for index in indices {
             let row = *index as usize;
@@ -733,6 +744,30 @@ fn selection_bound(batch: &RecordBatch, indices: &[u32]) -> Result<usize> {
         }
     }
     bound.checked_mul(4).ok_or_else(allocation_overflow)
+}
+
+fn run_selection_bound<R: RunEndIndexType>(array: &RunArray<R>, indices: &[u32], overhead: usize) -> Result<Option<usize>> {
+    crate::interleave::run_selection_end::<R>(indices.len())?;
+    let values = array.values();
+    let data_type = values.data_type();
+    if !data_type.is_primitive() && !matches!(data_type,
+        DataType::Boolean | DataType::FixedSizeBinary(_) | DataType::Utf8 | DataType::LargeUtf8 | DataType::Binary | DataType::LargeBinary) {
+        return Ok(None);
+    }
+
+    // Arrow sorts the logical positions and records their physical indexes in two `usize` vectors.
+    let mut bound = indices.len().checked_mul(2 * size_of::<usize>()).ok_or_else(allocation_overflow)?;
+    let run_overhead = sum(overhead, size_of::<R::Native>() + size_of::<u32>())?;
+    let mut previous = None;
+    for &index in indices {
+        let physical = array.get_physical_index(index as usize);
+        if previous != Some(physical) {
+            let bytes = values.slice(physical, 1).to_data().get_slice_memory_size().map_err(super::arrow_error)?;
+            bound = sum(bound, sum(bytes, run_overhead)?)?;
+            previous = Some(physical);
+        }
+    }
+    Ok(Some(bound))
 }
 
 fn allocation_overhead(data: &ArrayData) -> Result<usize> {
