@@ -22,6 +22,10 @@ impl CellApplication {
     pub(crate) async fn reap(
         &self, directory: Arc<dyn Directory>, control: ControlKey, #[cfg(unix)] recovery: Option<HostedRecovery>, cancellation: CancellationToken,
     ) -> Result<()> {
+        #[cfg(unix)]
+        if let Some(recovery) = &recovery {
+            recovery.require_authority(&self.authority)?;
+        }
         let namespaces = self.storage_namespaces().await?;
         #[cfg(unix)]
         let mut next_recovery = 0;

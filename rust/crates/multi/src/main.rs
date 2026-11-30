@@ -333,7 +333,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         #[derive(serde::Serialize)]
         struct HostedCapabilities {
             api: &'static str,
-            features: [&'static str; 3],
+            features: [&'static str; 4],
         }
         #[derive(serde::Serialize)]
         struct MultiBuildInfo {
@@ -358,6 +358,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                     rtdb_flight_sql::STORE_SCOPED_GRANTS_FEATURE,
                     "store.funded-journal-v1",
                     "store.signed-application-v1",
+                    "store.hosted-recovery-v1",
                 ],
             }),
             pgwire_arrow_copy_out: true,

@@ -4,6 +4,7 @@ use std::{
 };
 
 use rtdb_s3::S3Config;
+use rtdb_storage::ObjectKey;
 use rtdb_types::{Anomaly, Result};
 use serde::Deserialize;
 use uuid::Uuid;
@@ -16,14 +17,14 @@ use super::{
 use crate::{
     config::JournalFile,
     multi::activation::{
-        ActivationAuthority, operator::complete_hosted_recovery, recovery::Status,
+        ActivationAuthority, operator::HostedPublisher, recovery::Status,
     },
 };
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Settings {
-    authority_socket: PathBuf,
+    activation_broker: PathBuf,
     source_cell: Uuid,
     destination_cell: Uuid,
     source_journal: PathBuf,
@@ -49,29 +50,21 @@ pub struct HostedRecovery {
     attester: JournalFile,
     key_vault: PathBuf,
     objects: S3Config,
+    publisher: HostedPublisher,
 }
 
 impl HostedRecovery {
-    pub fn read(
+    pub async fn read(
         path: &Path,
         destination: &JournalFile,
         key_vault: &Path,
         objects: &S3Config,
     ) -> Result<Self> {
         let settings: Settings = read_receipt(path, 64 << 10)?;
-        Self::configure(settings, destination, key_vault, objects)
-    }
-
-    fn configure(
-        settings: Settings,
-        destination: &JournalFile,
-        key_vault: &Path,
-        objects: &S3Config,
-    ) -> Result<Self> {
         if settings.source_cell.is_nil()
             || settings.destination_cell.is_nil()
             || [
-                &settings.authority_socket,
+                &settings.activation_broker,
                 &settings.source_journal,
                 &settings.source_key_vault,
                 &settings.attester_journal,
@@ -93,6 +86,10 @@ impl HostedRecovery {
         if attester.root != destination.root || attester.anchor != destination.anchor {
             return Err(configuration());
         }
+        let inventory = objects.versioned_inventory(&ObjectKey::new("multi")?, &BTreeMap::new()).await?;
+        let publisher = HostedPublisher::read(
+            &settings.activation_broker, settings.destination_cell, destination, inventory.namespace(),
+        )?;
         Ok(Self {
             settings,
             source,
@@ -100,10 +97,16 @@ impl HostedRecovery {
             attester,
             key_vault: key_vault.into(),
             objects: objects.clone(),
+            publisher,
         })
     }
 
+    pub fn require_authority(&self, authority: &ActivationAuthority) -> Result<()> {
+        self.publisher.require_authority(authority)
+    }
+
     pub async fn advance(&self, authority: &ActivationAuthority, name: &str) -> Result<bool> {
+        self.require_authority(authority)?;
         let Some((
             source,
             Status::Pending {
@@ -166,14 +169,7 @@ impl HostedRecovery {
             .await?;
             Some((attestation.manifest_sha256(), attestation))
         };
-        complete_hosted_recovery(
-            &settings.authority_socket,
-            name,
-            operation,
-            settings.destination_cell,
-            evidence,
-        )
-        .await?;
+        self.publisher.complete(authority, name, operation, evidence).await?;
         Ok(true)
     }
 }

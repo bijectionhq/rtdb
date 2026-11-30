@@ -235,15 +235,17 @@ pub async fn run_application_reaper(
         return Err(Anomaly::unsupported("rtdb.multi/application-recovery-broker", "The activation broker requires Unix"));
     }
     #[cfg(unix)]
-    let recovery = recovery_config.map(|path| {
+    let recovery = if let Some(path) = recovery_config {
         let crate::deployment::CellStorage::S3 { config } = &storage else {
             return Err(Anomaly::incorrect("rtdb.multi/application-recovery-storage", "Hosted recovery requires versioned S3 storage"));
         };
         let keys = configuration.key_vaults.v1_checkpoint.as_deref().ok_or_else(|| {
             Anomaly::incorrect("rtdb.multi/application-key-vault", "The application reaper requires the original generation key vault")
         })?;
-        rtdb_server::multi::HostedRecovery::read(path, binding, keys, config)
-    }).transpose()?;
+        Some(rtdb_server::multi::HostedRecovery::read(path, binding, keys, config).await?)
+    } else {
+        None
+    };
     let application = crate::application::CellApplication::connect_reaper(binding, &configuration, storage).await?;
     Box::pin(application.reap(directory, control, #[cfg(unix)] recovery, cancellation)).await
 }

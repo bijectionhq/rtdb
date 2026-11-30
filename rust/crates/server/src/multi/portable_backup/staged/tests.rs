@@ -112,7 +112,7 @@ fn signed_hosted_stage_selects_a_newer_portable_cut_over_a_usable_survivor() {
 
 #[test]
 #[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
-fn signed_hosted_stage_reaper_publishes_the_approved_survivor_cut_and_retries() {
+fn signed_hosted_reaper_recovers_offline_source_without_a_broker_socket() {
     run_hosted_stage(SourceState::Reaper);
 }
 
@@ -142,7 +142,7 @@ fn run_hosted_stage(source_state: SourceState) {
 }
 
 async fn stage_round_trip(source_state: SourceState) {
-    let supply_archive = matches!(source_state, SourceState::Offline | SourceState::OlderSurvivor);
+    let supply_archive = source_state != SourceState::CurrentSurvivor;
     let endpoint = std::env::var("RTDB_BACKUP_HOLD_TEST_ENDPOINT").unwrap();
     assert_eq!(url::Url::parse(&endpoint).unwrap().host_str(), Some("127.0.0.1"));
     let source_objects = locked_bucket(&endpoint);
@@ -238,10 +238,10 @@ async fn stage_round_trip(source_state: SourceState) {
         panic!("activation broker failed to start: {:?}", broker.await);
     }
     let control_binding = crate::config::JournalFile::read(&control_file).unwrap();
-    if source_state == SourceState::Reaper {
-        ActivationAuthority::bootstrap_hosted_fixture(
+    let hosted_operator = if source_state == SourceState::Reaper {
+        Some(ActivationAuthority::bootstrap_hosted_fixture(
             &control_binding, identity, DATABASE, source_incarnation, source_cell,
-        ).await.unwrap();
+        ).await.unwrap())
     } else {
         ActivationOptions::parse(
             [
@@ -258,7 +258,8 @@ async fn stage_round_trip(source_state: SourceState) {
         .run(SYNC)
         .await
         .unwrap();
-    }
+        None
+    };
     let authority = ActivationAuthority::connect_reader(&control_binding, identity).await.unwrap();
     let predecessor = authority.binding(DATABASE).await.unwrap();
     let source_stream = source_bindings
@@ -537,7 +538,7 @@ async fn stage_round_trip(source_state: SourceState) {
         source_cluster.stop(keeper).await.unwrap();
     }
     source_cluster.heal();
-    if source_state != SourceState::Offline {
+    if matches!(source_state, SourceState::CurrentSurvivor | SourceState::OlderSurvivor) {
         source_cluster.restart(survivor).await.unwrap();
     }
     if let Some(earlier) = earlier {
@@ -555,9 +556,11 @@ async fn stage_round_trip(source_state: SourceState) {
         io.close_and_wait().await;
     }
     if source_state == SourceState::Reaper {
+        broker.abort();
+        assert!(broker.await.unwrap_err().is_cancelled());
         let recovery_config = files.path().join("reaper.json");
         write_json(&recovery_config, &json!({
-            "authority_socket": socket,
+            "activation_broker": broker_config,
             "source_cell": source_cell,
             "destination_cell": destination_cell,
             "source_journal": source_file,
@@ -565,21 +568,26 @@ async fn stage_round_trip(source_state: SourceState) {
             "source_objects": source_objects,
             "attester_journal": destination_file,
             "attestation_signing_key": signing_key,
+            "archives": { (operation.to_string()): { "portable": archive_file, "root_proof": root_proof_file } },
         }));
         let reaper = crate::multi::HostedRecovery::read(
             &recovery_config, &crate::config::JournalFile::read(&destination_file).unwrap(),
             &destination_vault, &destination_objects,
-        ).unwrap();
-        assert!(reaper.advance(&authority, DATABASE).await.unwrap());
-        assert!(!reaper.advance(&authority, DATABASE).await.unwrap());
-        let published = recover("recovery-status", operation, vec![]).await.unwrap();
+        ).await.unwrap();
+        let unrelated = ActivationAuthority::connect_reader(&control_binding, Uuid::new_v4()).await.unwrap();
+        let error = reaper.advance(&unrelated, DATABASE).await.unwrap_err();
+        assert_eq!(error.code, "rtdb/activation-broker-configuration");
+        let operator = hosted_operator.as_deref().unwrap();
+        assert!(reaper.advance(operator, DATABASE).await.unwrap());
+        assert!(!reaper.advance(operator, DATABASE).await.unwrap());
+        let operation = crate::multi::activation::recovery::Operation { predecessor, operation_id: operation };
+        let published = serde_json::to_value(authority.recovery_status(DATABASE, operation).await.unwrap()).unwrap();
         assert_eq!(published["stage"], "published");
         assert_eq!(published["binding"]["incarnation"], candidate.to_string());
-        assert_eq!(published["installation"]["source"], json!({"salvage": {"keeper": Uuid::from_u128(survivor.0)}}));
+        assert_eq!(published["installation"]["source"], "backup");
         assert_eq!(published["installation"]["source_cut"]["lsn"], through.0);
         let target = destination_bindings.lookup(&BindingKey::Incarnation { incarnation: candidate }).await.unwrap().unwrap();
         assert!(destination.head(target).await.unwrap().0 > 1);
-        broker.abort();
         source_cluster.shutdown().await.unwrap();
         control_cluster.shutdown().await.unwrap();
         destination_cluster.shutdown().await.unwrap();

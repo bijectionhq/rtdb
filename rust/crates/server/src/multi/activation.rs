@@ -319,6 +319,14 @@ impl State {
     }
 }
 
+fn control_connection_digest(binding: &JournalFile) -> [u8; 32] {
+    let mut hashed = Sha256::new();
+    hashed.update(b"rtdb.activation.connection/v1\0");
+    hashed.update(binding.anchor.journal().0.as_bytes());
+    hashed.update(binding.root.0.to_be_bytes());
+    hashed.finalize().into()
+}
+
 impl ActivationAuthority {
     /// The authority of the control journal a binding file names.
     async fn connect(binding: &JournalFile, identity: Uuid, access: Access) -> Result<Arc<Self>> {
@@ -326,14 +334,10 @@ impl ActivationAuthority {
             Access::Operator => super::root_stream::connect_binding(binding).await?,
             Access::Reader => super::root_stream::connect_reader_binding(binding).await?,
         };
-        let mut hashed = Sha256::new();
-        hashed.update(b"rtdb.activation.connection/v1\0");
-        hashed.update(binding.anchor.journal().0.as_bytes());
-        hashed.update(binding.root.0.to_be_bytes());
         let mut authority = Self::assemble(journal, root, identity, access)?;
         Arc::get_mut(&mut authority)
             .expect("just assembled")
-            .connection_sha256 = Some(hashed.finalize().into());
+            .connection_sha256 = Some(control_connection_digest(binding));
         Ok(authority)
     }
 
@@ -510,9 +514,10 @@ impl ActivationAuthority {
     #[cfg(all(test, unix, feature = "backup-object-holds"))]
     pub(super) async fn bootstrap_hosted_fixture(
         control: &JournalFile, identity: Uuid, name: &str, incarnation: Uuid, cell: Uuid,
-    ) -> Result<Binding> {
-        Self::connect(control, identity, Access::Operator).await?
-            .bootstrap_in_cell(name, incarnation, Some(cell)).await
+    ) -> Result<Arc<Self>> {
+        let authority = Self::connect(control, identity, Access::Operator).await?;
+        authority.bootstrap_in_cell(name, incarnation, Some(cell)).await?;
+        Ok(authority)
     }
 
     async fn bootstrap_in_cell(&self, name: &str, incarnation: Uuid, cell: Option<Uuid>) -> Result<Binding> {

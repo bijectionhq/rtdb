@@ -67,9 +67,8 @@ case "${1:-}" in
         bind_hosted_task "$@"
         cd "$(mktemp -d /tmp/rtdb-recovery.XXXXXXXX)"
         printf '%s' "${RTDB_CELL_SECRET:?Missing cell secret}" > cell.secret
-        printf '%s' "${RTDB_CONFIGURATION:?Missing application reaper configuration}" > config.yaml
         unset RTDB_CONFIGURATION RTDB_TLS_KEYSTORE RTDB_RECOVERY_TOKEN RTDB_CELL_SECRET RTDB_REPLAY_TRANSFER_TOKEN
-        exec /usr/local/bin/rtdb-multi reaper --config config.yaml --cell-secret cell.secret "$@"
+        exec /usr/local/bin/rtdb-multi reaper --cell-secret cell.secret "$@"
         ;;
     replay-broker)
         shift

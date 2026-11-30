@@ -94,10 +94,16 @@ Set `defaultCheckpointRestoreDirectory` to an absolute, provisioned Local direct
 The selected destination first installs independent storage and its fresh incarnation. The Default catalog then orders its attachment.
 
 The separate `rtdb-multi` image hosts directory-managed deployments.
-Supply YAML containing `journal: FILE` in `RTDB_CONFIGURATION` for its node, gateway and reaper roles.
+Supply YAML containing `journal: FILE` in `RTDB_CONFIGURATION` for its node and gateway roles.
+Pass the reaper's mounted configuration through `--config FILE`.
 The file names the commissioned application journal binding.
 The gateway's private TLS installation listener commissions each deployment's stream.
 Supply `--application-recovery-config FILE` to the reaper for hosted S3 recovery.
+Set `activation_broker` in that profile to the absolute path of the reaper's private broker policy file.
+The policy pins the independent control journal, the attestor and the destination journal reader and object namespace.
+The reaper verifies the existing frozen recovery and publishes it in-process using that policy.
+Mount the profile and the broker policy on the reaper's credential volume.
+The earlier source journal, generation vault and S3 read credentials must be commissioned for the recovery source.
 Use the Logkeeper keeper image for the journal processes and Logkeeper repair for keeper placement.
 See link:../../dev/doc/rtdb-multi-writer-driven.md[the hosted application journal configuration] for the independent activation binding and generation key vault.
 

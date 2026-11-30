@@ -21,8 +21,12 @@ use tokio::{
 use uuid::Uuid;
 
 use super::{Access, ActivationAuthority, Attestors, Destination, JournalReaders, Request, Source};
+#[cfg(feature = "backup-object-holds")]
+use super::{Attestation, RemoteInstallation, recovery, verify_recovery_installation};
 
 use super::super::{BROKER_FRAME_BYTES, ranked::Providers};
+#[cfg(feature = "backup-object-holds")]
+use super::super::control_connection_digest;
 
 const MAX_CONNECTIONS: usize = 16;
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
@@ -87,11 +91,7 @@ impl Config {
     }
 }
 
-pub(super) async fn serve(
-    path: &Path,
-    config_path: &Path,
-) -> Result<()> {
-    let config = Arc::new(Config::read(config_path)?);
+fn control_binding(config: &Config) -> Result<crate::config::JournalFile> {
     let control = crate::config::JournalFile::read(&config.authority_journal)?;
     let require_independent = |binding: &Path| -> Result<()> {
         let application = validated_journal_binding(binding)?;
@@ -106,12 +106,79 @@ pub(super) async fn serve(
     if let Some(source) = &config.source {
         require_independent(&source.journal_binding)?;
     }
-    let authority = ActivationAuthority::connect(
-        &control,
-        config.authority_id,
-        Access::Operator,
-    )
-    .await?;
+    Ok(control)
+}
+
+#[cfg(feature = "backup-object-holds")]
+pub(in crate::multi) struct HostedPublisher {
+    authority_id: Uuid,
+    control: crate::config::JournalFile,
+    destination: Uuid,
+    attestors: Attestors,
+    readers: JournalReaders,
+}
+
+#[cfg(feature = "backup-object-holds")]
+impl HostedPublisher {
+    pub(in crate::multi) fn read(
+        path: &Path,
+        destination: Uuid,
+        application: &crate::config::JournalFile,
+        namespace: &rtdb_types::S3ObjectNamespace,
+    ) -> Result<Self> {
+        let config = Config::read(path)?;
+        if !config.operator_uids.contains(&effective_uid()) {
+            return Err(configuration());
+        }
+        let reader = config.destination_journal_readers.get(&destination).ok_or_else(configuration)?;
+        reader.require_object_namespace(namespace)?;
+        let binding = validated_journal_binding(&reader.journal_binding)?;
+        if binding.root != application.root || binding.anchor != application.anchor {
+            return Err(configuration());
+        }
+        Ok(Self {
+            authority_id: config.authority_id,
+            control: control_binding(&config)?,
+            destination,
+            attestors: config.destination_attestors,
+            readers: config.destination_journal_readers,
+        })
+    }
+
+    pub(in crate::multi) fn require_authority(&self, authority: &ActivationAuthority) -> Result<()> {
+        if self.authority_id != authority.identity()
+            || control_connection_digest(&self.control) != authority.connection_digest()?
+            || Some(&self.control.anchor) != authority.control_anchor()
+            || authority.serving_cell.is_some_and(|cell| cell != self.destination)
+        {
+            return Err(configuration());
+        }
+        authority.access.require_operator()
+    }
+
+    pub(in crate::multi) async fn complete(
+        &self,
+        authority: &ActivationAuthority,
+        database: &str,
+        operation: recovery::Operation,
+        installation: Option<([u8; 32], Attestation)>,
+    ) -> Result<()> {
+        if let Some((manifest_sha256, attestation)) = installation {
+            let proof = RemoteInstallation { cell: self.destination, manifest_sha256, attestation };
+            let verified = verify_recovery_installation(
+                authority, database, operation, Some(proof), &self.attestors, &self.readers,
+            ).await?;
+            authority.record_recovery_installation(database, operation, verified).await?;
+        }
+        authority.publish_recovery(database, operation).await?;
+        Ok(())
+    }
+}
+
+pub(super) async fn serve(path: &Path, config_path: &Path) -> Result<()> {
+    let config = Arc::new(Config::read(config_path)?);
+    let control = control_binding(&config)?;
+    let authority = ActivationAuthority::connect(&control, config.authority_id, Access::Operator).await?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(io_error)?;
     let mut terminate = signal(SignalKind::terminate()).map_err(io_error)?;
     let socket = BoundSocket::bind(path)?;
