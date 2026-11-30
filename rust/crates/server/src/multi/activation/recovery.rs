@@ -551,12 +551,6 @@ impl Publication {
 }
 
 impl Installation {
-    #[cfg(feature = "backup-object-holds")]
-    pub(in crate::multi) fn lineage_custody(self) -> Option<([u8; 32], rtdb_crypt::RecoveryKeyHold, [u8; 32], AuthenticatedCut)> {
-        self.hold?;
-        Some((self.manifest_digest, self.key_hold?, self.objects_sha256?, self.authentication?.source))
-    }
-
     pub(super) fn signed_source(&self) -> Option<SignedApplicationCut> {
         self.signed_authentication.map(|authentication| authentication.source)
     }

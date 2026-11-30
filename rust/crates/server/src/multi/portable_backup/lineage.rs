@@ -2,7 +2,7 @@ use bytes::Bytes;
 use legacy_journal::Lsn;
 use rtdb_storage::{ObjectKey, ObjectVersionHold};
 use rtdb_types::PhysicalObjectVersion;
-use rtdb_stream_journal::{HistoryArchive, authenticated::Archive};
+use rtdb_stream_journal::HistoryArchive;
 
 use crate::multi::activation::{ActivationAuthority, Binding, recovery::Status};
 
@@ -47,20 +47,6 @@ impl LineageObject {
     }
 }
 
-enum PublishedCut {
-    Catalog(rtdb_db::AuthenticatedCut),
-    Signed(rtdb_lineage::SignedApplicationCut),
-}
-
-impl PublishedCut {
-    fn through(&self) -> Lsn {
-        match self {
-            Self::Catalog(cut) => cut.end(),
-            Self::Signed(cut) => cut.through,
-        }
-    }
-}
-
 #[derive(Clone, Debug)]
 pub(super) struct HeldInclusion {
     database: String,
@@ -80,18 +66,7 @@ impl HeldInclusion {
         let journal = PathBuf::from(backup_field(&mut fields, "--authority-journal")?);
         let incarnation = backup_uuid(&backup_field(&mut fields, "--expected-incarnation")?)?;
         let revision = nonzero(&mut fields, "--expected-revision")?;
-        let source = match (
-            fields.remove("--catalog-root"),
-            fields.remove("--application-anchor"),
-            fields.remove("--application-stream"),
-        ) {
-            (Some(root), None, None) => LineageSource::Catalog(CatalogRoot(activation::operator::hex_digest(root)?)),
-            (None, Some(anchor), Some(stream)) => LineageSource::Signed {
-                anchor: JournalTrustAnchor::read(Path::new(&anchor)).map_err(|_| arguments_error())?,
-                stream: rtdb_stream_journal::text::stream_from_text(&stream).ok_or_else(arguments_error)?,
-            },
-            _ => return Err(arguments_error()),
-        };
+        let source = LineageSource::parse(&mut fields)?;
         let position = Lsn(nonzero(&mut fields, "--position")?);
         let objects = hosted_s3(&mut fields)?;
         if !fields.is_empty() || !journal.is_absolute() {
@@ -109,28 +84,17 @@ impl HeldInclusion {
         let Status::Published { intent, binding, installation, .. } =
             authority.recovery_status_for_predecessor(&self.database, self.predecessor).await?
         else { return Err(unavailable()); };
-        let (manifest, key_hold, objects_sha256, source) = match &self.source {
-            LineageSource::Catalog(root) => {
-                let (manifest, hold, digest, cut) = installation.lineage_custody().ok_or_else(unavailable)?;
-                if cut.catalog_root != *root {
-                    return Err(invalid());
-                }
-                (manifest, hold, digest, PublishedCut::Catalog(cut))
-            }
-            LineageSource::Signed { anchor, stream } => {
-                let (manifest, hold, digest, cut) = installation.signed_lineage_custody().ok_or_else(unavailable)?;
-                if cut.journal != anchor.journal().0 || cut.stream != *stream
-                    || !authority.control_anchor().ok_or_else(unavailable)?.independent_of(anchor)
-                {
-                    return Err(invalid());
-                }
-                (manifest, hold, digest, PublishedCut::Signed(cut))
-            }
-        };
+        let (manifest, key_hold, objects_sha256, source) =
+            installation.signed_lineage_custody().ok_or_else(unavailable)?;
+        if source.journal != self.source.anchor.journal().0 || source.stream != self.source.stream
+            || !authority.control_anchor().ok_or_else(unavailable)?.independent_of(&self.source.anchor)
+        {
+            return Err(invalid());
+        }
         if authority.identity() != self.authority || intent.operation.predecessor != self.predecessor
             || intent.operation.operation_id != key_hold.operation || key_hold.authority != self.authority
             || key_hold.generation.database != binding.incarnation
-            || self.position > source.through()
+            || self.position > source.through
         {
             return Err(invalid());
         }
@@ -149,26 +113,11 @@ impl HeldInclusion {
             let pinned = inventory.pinned_read_store(std::slice::from_ref(&held.version))?;
             let (observed, bytes) = held.object.read(binding.incarnation, manifest, pinned.as_ref(), Some(&inventory)).await?;
             if observed != held { return Err(invalid()); }
-            match (&self.source, source) {
-                (LineageSource::Catalog(_), PublishedCut::Catalog(source)) => checked_inclusion(&bytes, source, self.position),
-                (LineageSource::Signed { anchor, .. }, PublishedCut::Signed(source)) => {
-                    checked_signed_inclusion(&bytes, source, anchor, self.position)
-                }
-                _ => Err(invalid()),
-            }
+            checked_signed_inclusion(&bytes, source, &self.source.anchor, self.position)
         }.await;
         io.close_and_wait().await;
         result
     }
-}
-
-fn checked_inclusion(bytes: &[u8], source: rtdb_db::AuthenticatedCut, position: Lsn) -> Result<Value> {
-    let mut input = bytes;
-    let archive = Archive::read_from(&mut input).map_err(|_| invalid())?;
-    if !input.is_empty() || archive.signed_head.head != source.head { return Err(invalid()); }
-    archive.verify(source.catalog_root).map_err(|_| invalid())?;
-    let proof = archive.inclusion(position).map_err(|_| invalid())?;
-    serde_json::to_value(proof).map_err(|_| invalid())
 }
 
 fn checked_signed_inclusion(

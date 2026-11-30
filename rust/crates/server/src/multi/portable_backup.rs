@@ -2,7 +2,7 @@ use std::io::Read;
 
 use rtdb_db::{PortableBackup, RecoveryBackup, SalvageSource, VerifiedBackup};
 use rtdb_lineage::ApplicationStream;
-use rtdb_stream_journal::{JournalTrustAnchor, authenticated::CatalogRoot};
+use rtdb_stream_journal::JournalTrustAnchor;
 use serde_json::{Value, json};
 
 use super::*;
@@ -101,9 +101,20 @@ struct LocalBackupOptions {
 pub struct MultiBackupOptions(BackupCommand);
 
 #[derive(Clone, Debug)]
-enum LineageSource {
-    Catalog(CatalogRoot),
-    Signed { anchor: JournalTrustAnchor, stream: StreamId },
+struct LineageSource {
+    anchor: JournalTrustAnchor,
+    stream: StreamId,
+}
+
+impl LineageSource {
+    fn parse(fields: &mut BTreeMap<String, String>) -> Result<Self> {
+        let anchor = PathBuf::from(backup_field(fields, "--application-anchor")?);
+        let stream = backup_field(fields, "--application-stream")?;
+        Ok(Self {
+            anchor: JournalTrustAnchor::read(&anchor).map_err(|_| arguments_error())?,
+            stream: rtdb_stream_journal::text::stream_from_text(&stream).ok_or_else(arguments_error)?,
+        })
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -149,18 +160,7 @@ impl MultiBackupOptions {
         }
         if operation == "lineage-inclusion" {
             let archive = fields.remove("--archive").ok_or_else(arguments_error)?.into();
-            let source = match (
-                fields.remove("--catalog-root"),
-                fields.remove("--application-anchor"),
-                fields.remove("--application-stream"),
-            ) {
-                (Some(root), None, None) => LineageSource::Catalog(CatalogRoot(activation::operator::hex_digest(root)?)),
-                (None, Some(anchor), Some(stream)) => LineageSource::Signed {
-                    anchor: JournalTrustAnchor::read(Path::new(&anchor)).map_err(|_| arguments_error())?,
-                    stream: rtdb_stream_journal::text::stream_from_text(&stream).ok_or_else(arguments_error)?,
-                },
-                _ => return Err(arguments_error()),
-            };
+            let source = LineageSource::parse(&mut fields)?;
             let position = fields.remove("--position").and_then(|value| value.parse::<u64>().ok())
                 .filter(|position| *position > 0).ok_or_else(arguments_error)?;
             if immutable_streams || !fields.is_empty() {
@@ -262,18 +262,11 @@ impl MultiBackupOptions {
             BackupCommand::LineageInclusion { archive, source, position } => {
                 let bytes = read_archive(&archive)?;
                 let missing = || Anomaly::incorrect("rtdb/lineage-proof", "The backup does not contain this lineage position");
-                let proof = match source {
-                    LineageSource::Catalog(root) => {
-                        let archive = PortableBackup::lineage_archive(&bytes, root)?.ok_or_else(|| Anomaly::incorrect(
-                            "rtdb/lineage-proof", "The backup carries no authenticated lineage cut",
-                        ))?;
-                        serde_json::to_value(archive.inclusion(position).map_err(|_| missing())?)
-                    }
-                    LineageSource::Signed { anchor, stream } => {
-                        let archive = PortableBackup::history_archive(&bytes, ApplicationStream { stream, anchor: &anchor })?;
-                        serde_json::to_value(archive.inclusion(position).map_err(|_| missing())?)
-                    }
-                };
+                let archive = PortableBackup::history_archive(
+                    &bytes,
+                    ApplicationStream { stream: source.stream, anchor: &source.anchor },
+                )?;
+                let proof = serde_json::to_value(archive.inclusion(position).map_err(|_| missing())?);
                 proof.map_err(|_| Anomaly::incorrect("rtdb/lineage-proof", "The lineage proof could not be encoded"))
             }
             #[cfg(feature = "backup-object-holds")]

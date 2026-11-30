@@ -1,6 +1,6 @@
 use std::{io::Write as _, os::unix::fs::OpenOptionsExt as _, path::Path};
 
-use ring::{rand::SystemRandom, signature::Ed25519KeyPair};
+use ring::{rand::SystemRandom, signature::{Ed25519KeyPair, KeyPair}};
 use rtdb_stream_journal::{Journal as _, StreamJournal, text::{genesis_to_text, stream_to_text}};
 use stream_logkeeper::stream::testing::{Cluster, Options};
 
@@ -132,6 +132,7 @@ async fn stage_round_trip() {
     let target = destination_bindings.lookup(&BindingKey::Incarnation { incarnation: candidate }).await.unwrap().unwrap();
     let destination_head = destination.head(target).await.unwrap();
 
+    let sealed = source.archive(source_stream, through).await.unwrap().cut();
     source.delete(source_stream).await.unwrap();
     assert_eq!(source.head(source_stream).await, Err(rtdb_stream_journal::JournalError::Deleted));
     let retried = options().run_with_authority(&authority).await.unwrap();
@@ -149,7 +150,7 @@ async fn stage_round_trip() {
         ("--key-vault".into(), destination_vault.display().to_string()),
         ("--bucket".into(), destination_objects.bucket.clone()),
         ("--region".into(), "us-east-1".into()),
-        ("--s3-endpoint".into(), endpoint),
+        ("--s3-endpoint".into(), endpoint.clone()),
         ("--stage-receipt".into(), stage_receipt.display().to_string()),
     ]);
     let observed = super::super::held_objects::Acquirer::parse(evidence.clone()).unwrap()
@@ -177,6 +178,39 @@ async fn stage_round_trip() {
     let attestation: activation::operator::attestation::Attestation = serde_json::from_value(attestation).unwrap();
     let (_, key_hold) = attestation.held_key().unwrap();
     assert_eq!(serde_json::to_value(key_hold).unwrap(), installed["key_hold"]);
+
+    let manifest = activation::operator::hex_digest(installed["manifest_sha256"].as_str().unwrap().to_owned()).unwrap();
+    let signer = Ed25519KeyPair::from_pkcs8(generated.as_ref()).unwrap();
+    let verified = activation::testing::verify_hosted_installation(
+        &attestation, manifest, signer.public_key().as_ref().try_into().unwrap(),
+    ).unwrap();
+    authority.record_recovery_installation(DATABASE, operation, verified).await.unwrap();
+
+    let inclusion = || super::super::lineage::HeldInclusion::parse(BTreeMap::from([
+        ("--database".into(), DATABASE.into()),
+        ("--authority-id".into(), identity.to_string()),
+        ("--authority-journal".into(), files.path().join("control.json").display().to_string()),
+        ("--expected-incarnation".into(), predecessor.incarnation.to_string()),
+        ("--expected-revision".into(), predecessor.revision.to_string()),
+        ("--application-anchor".into(), source_cluster.anchor_file().display().to_string()),
+        ("--application-stream".into(), stream_to_text(source_stream)),
+        ("--position".into(), through.0.to_string()),
+        ("--bucket".into(), destination_objects.bucket.clone()),
+        ("--region".into(), "us-east-1".into()),
+        ("--s3-endpoint".into(), endpoint.clone()),
+    ])).unwrap();
+    assert_eq!(
+        inclusion().run_with_authority(&authority).await.unwrap_err().code,
+        "rtdb/held-lineage-proof-unavailable",
+    );
+    let Status::Published { binding, .. } = authority.publish_recovery(DATABASE, operation).await.unwrap()
+    else { panic!("expected the destination to publish") };
+    assert_eq!(binding.incarnation, candidate);
+    let proof = inclusion().run_with_authority(&authority).await.unwrap();
+    let proof: rtdb_stream_journal::HistoryInclusion = serde_json::from_value(proof).unwrap();
+    assert_eq!(proof.cut(), sealed);
+    assert_eq!(proof.verify(source.anchor()).unwrap().at, through);
+
 
     source_cluster.shutdown().await.unwrap();
     destination_cluster.shutdown().await.unwrap();
