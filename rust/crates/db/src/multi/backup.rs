@@ -876,9 +876,19 @@ impl MultiDatabase {
 
     fn staged_backup_checkpoint(&self) -> Result<&Checkpoint> {
         let checkpoint = self.installed_backup_checkpoint()?;
-        if self.state().records.iter().any(|record| !record.permits_fresh_restore()
-            && !matches!(record, Record::Checkpoint(selected) if selected == checkpoint))
-        {
+        let state = self.state();
+        let restored = self.restored_base().map(|base| base.announced.0);
+        let custody_index = restored.and_then(|at| {
+            let offset = at.checked_sub(state.floor.0)?.checked_add(1)?;
+            usize::try_from(offset).ok()
+        });
+        if state.records.iter().enumerate().any(|(index, record)| {
+            !record.permits_fresh_restore() && match record {
+                Record::Checkpoint(selected) if selected == checkpoint => false,
+                Record::Hold(hold) if Some(index) == custody_index && Some(hold.from) == restored && hold.until.is_none() => false,
+                _ => true,
+            }
+        }) {
             return Err(backup_dependencies());
         }
         Ok(checkpoint)
