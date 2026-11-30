@@ -234,8 +234,13 @@ impl OwnedBatch {
             }
         }
         drop(seen);
-        let batches = sources.iter().map(|source| &source.batch).collect::<Vec<_>>();
-        let batch = arrow_select::interleave::interleave_record_batch(&batches, rows).map_err(super::arrow_error)?;
+        let batch = if schema.fields().is_empty() {
+            let options = RecordBatchOptions::new().with_row_count(Some(rows.len()));
+            RecordBatch::try_new_with_options(schema, Vec::new(), &options)
+        } else {
+            let batches = sources.iter().map(|source| &source.batch).collect::<Vec<_>>();
+            arrow_select::interleave::interleave_record_batch(&batches, rows)
+        }.map_err(super::arrow_error)?;
         let size = batch.get_array_memory_size().checked_add(4096).ok_or_else(allocation_overflow)?;
         // Interleaving a dense union can retain more than its sources' selected rows; charge what the copy holds.
         let reserved = Arc::get_mut(&mut reservation).expect("row copying owns its reservation");

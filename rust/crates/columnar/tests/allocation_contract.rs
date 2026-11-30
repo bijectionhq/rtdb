@@ -227,6 +227,33 @@ fn interleave_distinct_rows_bounds_reservation_by_selected_rows_not_full_sources
 }
 
 #[test]
+fn interleave_distinct_rows_preserves_zero_column_row_counts() {
+    use arrow_array::RecordBatchOptions;
+
+    let budget = MemoryBudget::new(32 << 10);
+    let schema = Arc::new(Schema::empty().with_metadata([("source".into(), "test".into())].into()));
+    let batch = |rows| {
+        let options = RecordBatchOptions::new().with_row_count(Some(rows));
+        let batch = RecordBatch::try_new_with_options(Arc::clone(&schema), Vec::new(), &options).unwrap();
+        OwnedBatch::new(batch, &budget).unwrap()
+    };
+    let first = batch(2);
+    let second = batch(3);
+    let sources = [&first, &second];
+    let retained = budget.used_bytes();
+    for positions in [&[(1, 2), (0, 0), (1, 1)][..], &[]] {
+        let copied = OwnedBatch::interleave_distinct_rows(&sources, positions, &budget).unwrap();
+        assert_eq!(copied.batch().num_rows(), positions.len());
+        assert_eq!(copied.batch().schema_ref(), &schema);
+    }
+    for positions in [[(0, 0), (0, 0)], [(0, 0), (1, 3)]] {
+        let error = OwnedBatch::interleave_distinct_rows(&sources, &positions, &budget).unwrap_err();
+        assert_eq!(error.code, "rtdb/interleave");
+    }
+    assert_eq!(budget.used_bytes(), retained);
+}
+
+#[test]
 fn indexed_selection_reserves_only_the_active_dense_union_children() {
     use arrow_array::{Array, Int64Array, StringArray, UnionArray};
     use arrow_schema::{DataType, Field, UnionFields};
