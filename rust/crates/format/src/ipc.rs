@@ -2395,6 +2395,26 @@ fn ordered_index_uncompressed_reader_borrows_retained_ipc_body() {
 }
 
 #[test]
+fn ipc_file_preserves_row_count_with_no_projected_columns() {
+    use arrow_array::{Int64Array, RecordBatchOptions};
+    use arrow_ipc::writer::FileWriter;
+
+    let batch = RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from(vec![11, 22, 33])) as ArrayRef)]).unwrap();
+    let empty = RecordBatch::try_new_with_options(Arc::new(Schema::empty()), vec![],
+        &RecordBatchOptions::new().with_row_count(Some(batch.num_rows()))).unwrap();
+
+    for (source, projection) in [(&batch, Some(vec![])), (&empty, None)] {
+        let mut writer = FileWriter::try_new(Vec::new(), source.schema_ref()).unwrap();
+        writer.write(source).unwrap();
+        let mut file = ArrowFile::open(writer.into_inner().unwrap().into(), projection).unwrap();
+        let page = file.read_page(0).unwrap();
+
+        assert_eq!(page.num_columns(), 0);
+        assert_eq!(page.num_rows(), source.num_rows());
+    }
+}
+
+#[test]
 fn corrupt_persisted_pages_fail_full_decode_validation() {
     use arrow_array::StringArray;
     use arrow_ipc::writer::FileWriter;
