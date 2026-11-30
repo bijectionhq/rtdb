@@ -38,6 +38,13 @@ mod streams;
 
 type Item = HashMap<String, AttributeValue>;
 
+enum PutConditional {
+    Applied,
+    Conflict(Option<Item>),
+    Refused(Anomaly),
+    Unknown(Anomaly),
+}
+
 const NAME: &str = "name";
 const EPOCH: &str = "epoch";
 const HOLDER: &str = "holder";
