@@ -1069,14 +1069,14 @@ impl SourceChoice {
     /// source verifies, nothing installs.
     pub(crate) async fn choose(
         self,
-        salvage: &SalvageSource<'_>,
         lineage_floor: Lsn,
+        salvage: impl AsyncFnOnce(Lsn) -> Result<SalvagedBackup>,
         backup: impl AsyncFnOnce() -> Result<VerifiedBackup>,
     ) -> Result<Chosen> {
         let unusable = match self {
             Self::Backup => return Self::newest(lineage_floor, backup).await,
-            Self::Salvage => return Self::salvaged(salvage, lineage_floor).await,
-            Self::Auto => match Self::salvaged(salvage, lineage_floor).await {
+            Self::Salvage => return Self::salvaged(lineage_floor, salvage).await,
+            Self::Auto => match Self::salvaged(lineage_floor, salvage).await {
                 Err(error) if error.is_unusable_salvage() => error,
                 chosen => return chosen,
             },
@@ -1097,8 +1097,8 @@ impl SourceChoice {
         })
     }
 
-    async fn salvaged(salvage: &SalvageSource<'_>, lineage_floor: Lsn) -> Result<Chosen> {
-        let salvaged = SalvagedBackup::collect(salvage, lineage_floor).await?;
+    async fn salvaged(lineage_floor: Lsn, salvage: impl AsyncFnOnce(Lsn) -> Result<SalvagedBackup>) -> Result<Chosen> {
+        let salvaged = salvage(lineage_floor).await?;
         let source = InstallationSource::Salvage {
             keeper: Uuid::from_u128(salvaged.keeper().keeper().0),
             cut: SalvagedCut { end: salvaged.cut().end(), root: salvaged.cut().root() },
@@ -1162,7 +1162,7 @@ impl ActivationAuthority {
             Status::Pending { .. } => (),
         }
         let floor = state.floor.as_ref().map_or(Lsn(0), |floor| floor.end());
-        choice.choose(salvage, floor, backup).await.map(Selection::Chosen)
+        choice.choose(floor, async |floor| SalvagedBackup::collect(salvage, floor).await, backup).await.map(Selection::Chosen)
     }
 }
 
@@ -1198,6 +1198,7 @@ mod tests {
             "installation_anchor": InstallationAnchor {
                 catalog: Uuid::from_u128(10), catalog_root: rtdb_db::CatalogRoot([11; 32]), position: Lsn(12),
             },
+            "source": InstallationSource::Backup,
         })
     }
 
@@ -2159,10 +2160,11 @@ mod tests {
             let backup_end = lost.backup().await.unwrap().source_lsn();
             let floor = Lsn(lost.head.0 + 1);
             let salvage = lost.source();
+            let collect = async |floor| SalvagedBackup::collect(&salvage, floor).await;
             let backup = async || lost.backup().await;
-            let error = SourceChoice::Auto.choose(&salvage, floor, backup).await.err().unwrap();
+            let error = SourceChoice::Auto.choose(floor, collect, backup).await.err().unwrap();
             assert_eq!(error.code, "rtdb/lineage-floor", "both sources end before the floor");
-            let chosen = SourceChoice::Auto.choose(&salvage, Lsn(backup_end.0), backup).await.unwrap();
+            let chosen = SourceChoice::Auto.choose(Lsn(backup_end.0), collect, backup).await.unwrap();
             assert!(matches!(chosen.source, InstallationSource::Salvage { .. }));
         }
 
@@ -2208,19 +2210,31 @@ mod tests {
         #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
         async fn a_salvage_fault_never_falls_back_to_the_backup() {
             let lost = Lost::new().await;
-            // Records the survivor holds but the keys cannot open are a fault of salvage, not of the survivor's absence.
-            let other = vault(&lost.directory, "unrelated");
-            let salvage = SalvageSource { kms: other, ..lost.source() };
-            let backup = async || lost.backup().await;
-            let error = SourceChoice::Auto.choose(&salvage, Lsn(0), backup).await.err().unwrap();
-            assert_ne!(error.code, "rtdb/recovery-no-verifiable-cut");
-            assert!(!error.is_unusable_salvage(), "{error:?}");
-            // The classification itself: the faults of section 4.8 refuse.
-            for code in ["rtdb/recovery-source-conflict", "rtdb/salvage-records"] {
-                assert!(!Anomaly::fault(code, "x").is_unusable_salvage());
-            }
-            for code in ["rtdb/salvage-no-survivor", "rtdb/salvage-cut", "rtdb/salvage-base", "rtdb/lineage-floor"] {
-                assert!(Anomaly::fault(code, "x").is_unusable_salvage());
+            let asked = std::sync::atomic::AtomicBool::new(false);
+            for (code, falls_back) in [
+                ("rtdb/recovery-source-conflict", false),
+                ("rtdb/salvage-records", false),
+                ("rtdb/salvage-no-survivor", true),
+                ("rtdb/salvage-cut", true),
+                ("rtdb/salvage-base", true),
+                ("rtdb/lineage-floor", true),
+            ] {
+                asked.store(false, std::sync::atomic::Ordering::SeqCst);
+                let result = SourceChoice::Auto
+                    .choose(
+                        Lsn(0),
+                        async |_| Err(Anomaly::fault(code, "injected")),
+                        async || {
+                            asked.store(true, std::sync::atomic::Ordering::SeqCst);
+                            lost.backup().await
+                        },
+                    )
+                    .await;
+                assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), falls_back, "{code}");
+                match result {
+                    Ok(chosen) => assert!(falls_back && chosen.source == InstallationSource::Backup, "{code}"),
+                    Err(error) => assert!(!falls_back && error.code == code, "{code}: {error:?}"),
+                }
             }
         }
 
