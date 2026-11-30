@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::Write;
+use std::io::{self, BufWriter, Write};
 use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
@@ -8,7 +8,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::{data::{EventBatch, PageEvent}, ipc::ArrowFileWriter, metadata::MetadataBuilder};
 use rtdb_types::{AnomalyKind, Iid, Result, Timestamp};
 use tokio_util::sync::CancellationToken;
-use super::{MergeConfig, MergeOutput, MergePages, OutputSchema, check_disk, create_file, disk_remaining, limit_writer, open_input, read_page, row_bytes};
+use super::{MergeConfig, MergeOutput, MergePages, OutputSchema, create_file, disk_remaining, limit_writer, open_input, read_page, row_bytes};
 use super::planner::bucket;
 
 #[derive(Clone, Debug)]
@@ -292,10 +292,35 @@ fn normalize_to_files(schema: &OutputSchema, config: &MergeConfig, memory: &Arc<
     let size = data.metadata().map_err(crate::invalid)?.len();
     let _metadata_serialization = memory.reserve(output.metadata.serialization_bound()?)?;
     let (metadata, details) = output.metadata.finish()?;
-    let encoded = metadata.write()?;
-    check_disk(directory, config.temporary_byte_limit, encoded.len() as u64)?;
-    create_file(meta_path)?.write_all(&encoded).map_err(crate::invalid)?;
+    let remaining = disk_remaining(directory, config.temporary_byte_limit)?;
+    let (file, temporary) = tempfile::NamedTempFile::new_in(directory).map_err(crate::invalid)?.into_parts();
+    let mut sink = MetadataSink { file: BufWriter::with_capacity(8 * 1024, file), remaining, exhausted: false };
+    if let Err(error) = metadata.write_to(&mut sink) {
+        return Err(if sink.exhausted { crate::invalid("Compaction temporary disk budget exceeded") } else { error });
+    }
+    drop(sink);
+    temporary.persist_noclobber(meta_path).map_err(crate::invalid)?;
     Ok((size, details))
+}
+
+struct MetadataSink {
+    file: BufWriter<File>,
+    remaining: u64,
+    exhausted: bool,
+}
+
+impl Write for MetadataSink {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() as u64 > self.remaining {
+            self.exhausted = true;
+            return Err(io::Error::other("Compaction temporary disk budget exceeded"));
+        }
+        let count = self.file.write(bytes)?;
+        self.remaining -= count as u64;
+        Ok(count)
+    }
+
+    fn flush(&mut self) -> io::Result<()> { self.file.flush() }
 }
 
 fn normalize_pages(

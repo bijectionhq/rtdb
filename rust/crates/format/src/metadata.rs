@@ -450,7 +450,17 @@ impl MetadataFile {
     }
 
     pub fn write(&self) -> Result<Vec<u8>> {
-        if self.stored_bytes != 0 { return self.write_imported(); }
+        self.write_to(Vec::new())
+    }
+
+    /// Writes JVM-compatible metadata IPC into the supplied sink.
+    /// The caller reserves metadata assembly and encoding scratch and owns any sink quota.
+    pub fn write_to<W: std::io::Write>(&self, sink: W) -> Result<W> {
+        let batch = if self.stored_bytes != 0 { self.imported_batch()? } else { self.native_batch()? };
+        crate::ipc::write_file_pages_to(&self.schema, [&batch], sink)
+    }
+
+    fn native_batch(&self) -> Result<RecordBatch> {
         let field = self.schema.field_with_name("nodes").map_err(invalid)?;
         let DataType::Union(fields, UnionMode::Dense) = field.data_type() else { return Err(invalid("Metadata schema must use a dense node union")); };
         let mut leg_lengths = vec![0usize; fields.len()];
@@ -515,11 +525,10 @@ impl MetadataFile {
             _ => build_field_values(field, &[]),
         }).collect::<Result<Vec<_>>>()?;
         let nodes: ArrayRef = Arc::new(UnionArray::try_new(fields.clone(), ScalarBuffer::from(ids), Some(ScalarBuffer::from(offsets)), children).map_err(invalid)?);
-        let batch = RecordBatch::try_new(self.schema.clone(), vec![nodes]).map_err(invalid)?;
-        crate::ipc::write_file(&self.schema, &[batch])
+        RecordBatch::try_new(self.schema.clone(), vec![nodes]).map_err(invalid)
     }
 
-    fn write_imported(&self) -> Result<Vec<u8>> {
+    fn imported_batch(&self) -> Result<RecordBatch> {
         let field = self.schema.field_with_name("nodes").map_err(invalid)?;
         let DataType::Union(fields, UnionMode::Dense) = field.data_type() else { return Err(invalid("Metadata schema must use a dense node union")); };
         let mut leg_values: Vec<Vec<Value>> = vec![Vec::new(); fields.len()];
@@ -534,8 +543,7 @@ impl MetadataFile {
         }
         let children = fields.iter().zip(leg_values).map(|((_, field), values)| build_field_values(field, &values)).collect::<Result<Vec<_>>>()?;
         let nodes: ArrayRef = Arc::new(UnionArray::try_new(fields.clone(), ScalarBuffer::from(ids), Some(ScalarBuffer::from(offsets)), children).map_err(invalid)?);
-        let batch = RecordBatch::try_new(self.schema.clone(), vec![nodes]).map_err(invalid)?;
-        crate::ipc::write_file(&self.schema, &[batch])
+        RecordBatch::try_new(self.schema.clone(), vec![nodes]).map_err(invalid)
     }
 
     pub fn nodes(&self) -> &[MetadataNode] { &self.nodes }
@@ -1006,7 +1014,7 @@ mod metadata_wave_tests {
                 let legacy = MetadataFile::from_nodes(old_nodes.clone(), recency).unwrap();
                 assert_eq!(file.schema(), legacy.schema());
                 let bytes = file.write().unwrap();
-                assert_eq!(bytes, legacy.write_imported().unwrap());
+                assert_eq!(bytes, crate::ipc::write_file(legacy.schema(), &[legacy.imported_batch().unwrap()]).unwrap());
                 let mut mixed = old_nodes;
                 mixed[1] = file.nodes[1].clone();
                 mixed[5] = file.nodes[5].clone();

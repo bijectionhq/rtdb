@@ -1675,7 +1675,11 @@ pub fn write_file(schema: &Schema, pages: &[RecordBatch]) -> Result<Vec<u8>> {
 }
 
 pub fn write_file_pages<'a>(schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>) -> Result<Vec<u8>> {
-    let mut writer = JavaFile::new(Vec::new(), schema)?;
+    write_file_pages_to(schema, pages, Vec::new())
+}
+
+pub(crate) fn write_file_pages_to<'a, W: Write>(schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>, sink: W) -> Result<W> {
+    let mut writer = JavaFile::new(sink, schema)?;
     for page in pages { writer.write(page)?; }
     writer.finish()
 }

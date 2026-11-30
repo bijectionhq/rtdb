@@ -1660,6 +1660,49 @@ mod tests {
     }
 
     #[test]
+    fn normalization_streams_metadata_under_the_job_disk_limit() {
+        let directory = tempfile::tempdir().unwrap();
+        let memory = MemoryBudget::new(8 << 20);
+        let config = MergeConfig::default();
+        let cancellation = CancellationToken::new();
+        let schema = OutputSchema {
+            put: None, iid_encoding: None, recency: false, keyed: false, topology: false,
+            include_origins: false, include_positions: false, redacted_leg: false,
+        };
+        let events = [StoredEvent {
+            iid: Iid([1; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
+            entity_key: None, commit_position: 0, origin: None, position: None, recency: None,
+            operation: StoredOperation::Delete,
+        }];
+        let mut output = MergeOutput::pending(directory.path().join("spill.arrow"), None, &[], schema);
+        output.write(&page(&events), vec![], &config, &memory, &cancellation).unwrap();
+        output.finish(&config, &memory, &cancellation).unwrap();
+
+        let data = directory.path().join("data.arrow");
+        let meta = directory.path().join("meta.arrow");
+        let (data_size, _) = output.normalize(&config, &memory, &data, &meta, &cancellation).unwrap();
+        let expected = std::fs::read(&meta).unwrap();
+        remove_temporary_file(&data).unwrap();
+        remove_temporary_file(&meta).unwrap();
+
+        let exact = data_size + expected.len() as u64;
+        let limited = MergeConfig { temporary_byte_limit: exact - 1, ..config.clone() };
+        let error = output.normalize(&limited, &memory, &data, &meta, &cancellation).unwrap_err();
+        assert_eq!(error.message.as_deref(), Some("Compaction temporary disk budget exceeded"));
+        assert!(!meta.exists());
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+        assert_eq!(disk_usage(directory.path()).unwrap(), data_size);
+        remove_temporary_file(&data).unwrap();
+
+        let limited = MergeConfig { temporary_byte_limit: exact, ..config };
+        output.normalize(&limited, &memory, &data, &meta, &cancellation).unwrap();
+        assert_eq!(std::fs::read(&meta).unwrap(), expected);
+        assert_eq!(disk_usage(directory.path()).unwrap(), exact);
+        drop(output);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
     fn normalization_reuses_a_spill_page_with_nullable_union_components() {
         use rtdb_types::{ListKind, ScalarType, Value};
 

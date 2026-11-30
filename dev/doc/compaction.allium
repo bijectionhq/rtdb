@@ -205,6 +205,7 @@ config {
 -- == Stage 2: Normalise page sizes ==
 --
 -- The final writer reads the spill files or admitted retained batches and writes the resulting data and metadata files.
+-- The native writer streams the final metadata IPC into the job's temporary disk allowance and installs the file after its footer is complete.
 -- Ordinary IID normalization uses the same tree of merge pages and row counts for both sources.
 -- Recency normalization uses the same time cells and streaming IID writer for both sources.
 -- The final writer computes page statistics over the normalized output.
