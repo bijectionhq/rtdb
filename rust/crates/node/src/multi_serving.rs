@@ -1756,7 +1756,7 @@ mod tests {
             after: None, limit: 1, projection: rtdb_index::branches::store::Projection::Keys,
             filter: None, reverse: false,
         };
-        assert_eq!(reader.read_store(read(), At::Latest, Timestamp(10), &cancellation).await.unwrap().cut.basis, first.basis);
+        assert_eq!(reader.read_store(read(), At::Latest, Timestamp(10), &cancellation).await.unwrap().0.cut.basis, first.basis);
         assert_eq!(reader.read_store(read(), At::Exactly(second.basis), Timestamp(10), &cancellation).await
             .err().unwrap().code, "rtdb/basis-ahead");
 
