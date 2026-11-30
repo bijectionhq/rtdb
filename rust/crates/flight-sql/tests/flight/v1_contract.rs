@@ -616,6 +616,71 @@ async fn default_store_reads_every_range_at_the_selected_retained_version() {
     running.stop().await;
 }
 
+/// A guarded read of a fact that hides one column reads every field key but
+/// that column's. The store judges it by key intersection alone: a later
+/// write to the omitted key leaves the append valid, and a later write to any
+/// key it reads conflicts.
+#[tokio::test]
+async fn an_append_whose_reads_omit_a_key_ignores_later_writes_to_it() {
+    use rtdb_flight_sql::rtdb::store::v1 as store;
+    use rtdb_node::serving::NativeServingAuthority;
+
+    let incarnation = [53; 16];
+    let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
+        .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
+    let config = FlightConfig { store_only: true, ..Default::default() };
+    let running = Running::start_with_clocked_resources(
+        Some("secret"), config, &[], None, Default::default(), None, Some(resources),
+    ).await;
+    let mut status = running.node.catalog().database("xtdb").unwrap().watch_status();
+    tokio::time::timeout(Duration::from_secs(5), status.wait_for(|status| {
+        matches!(status.role, rtdb_replication::Role::Leading(_))
+    })).await.unwrap().unwrap();
+    let mut client = connect_linked_store(&running.server).await;
+
+    let (open, hidden, other) = (b"fact\x01open".to_vec(), b"fact\x01secret".to_vec(), b"other".to_vec());
+    async fn append(
+        client: &mut Client, incarnation: [u8; 16], serial: u8, since: u64, reads: Vec<store::KeyRange>, key: &[u8],
+    ) -> Option<store::append_reply::Outcome> {
+        let request = store::AppendRequest {
+            key: vec![serial; 16], incarnation: incarnation.to_vec(), since, reads,
+            writes: vec![store::Write { key: key.to_vec(), value: Some(vec![serial]), ..Default::default() }],
+            ..Default::default()
+        };
+        let replies = client.action("rtdb.store.v1.Append", request.encode_to_vec().into()).await.unwrap();
+        store::AppendReply::decode(replies[0].body.clone()).unwrap().outcome
+    }
+    let Some(store::append_reply::Outcome::Committed(base)) = append(&mut client, incarnation, 1, 0, vec![], &open).await else {
+        panic!("expected the fact to commit");
+    };
+    // The reader's field range, and the same range without the hidden key:
+    // everything below it, then everything above it up to the range's end.
+    let fields = store::KeyRange { start: b"fact\x01".to_vec(), end: Some(b"fact\x02".to_vec()) };
+    let visible = vec![
+        store::KeyRange { start: fields.start.clone(), end: Some(hidden.clone()) },
+        store::KeyRange { start: [hidden.clone(), vec![0]].concat(), end: fields.end.clone() },
+    ];
+    assert!(matches!(append(&mut client, incarnation, 2, base.version, vec![], &hidden).await, Some(store::append_reply::Outcome::Committed(_))));
+
+    // The hidden column changed after the read: reading all fields conflicts,
+    // reading all but that column does not.
+    assert!(matches!(
+        append(&mut client, incarnation, 3, base.version, vec![fields], &other).await,
+        Some(store::append_reply::Outcome::Conflict(0))
+    ));
+    assert!(matches!(
+        append(&mut client, incarnation, 4, base.version, visible.clone(), &other).await,
+        Some(store::append_reply::Outcome::Committed(_))
+    ));
+    // A later write to a key it reads does conflict, and names that range.
+    assert!(matches!(append(&mut client, incarnation, 5, base.version, vec![], &open).await, Some(store::append_reply::Outcome::Committed(_))));
+    assert!(matches!(
+        append(&mut client, incarnation, 6, base.version, visible, b"later").await,
+        Some(store::append_reply::Outcome::Conflict(_))
+    ));
+    running.stop().await;
+}
+
 #[cfg(feature = "multi")]
 #[path = "managed_workload_qualification.rs"]
 mod managed_workload_qualification;
