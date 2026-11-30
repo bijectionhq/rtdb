@@ -4,7 +4,7 @@ use rtdb_types::Result;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{ActivationAuthority, Binding, HostedDurability, HostedReservation, State, TransitionRead, clock, conflict, configuration, corrupt, journal_error, unavailable};
+use super::{ActivationAuthority, Binding, HostedDurability, HostedReservation, ServingApplication, State, TransitionRead, clock, conflict, configuration, corrupt, journal_error, unavailable};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -110,13 +110,56 @@ impl ActivationAuthority {
         Ok(reservation)
     }
 
+    pub async fn hosted_move_source(
+        &self, name: &str, installation: Uuid, org: &str, order: HostedWakeOrder, journal: &StreamJournal, media: HostedDurability,
+    ) -> Result<Option<(HostedReservation, ServingApplication)>> {
+        self.require_wake_cell(order)?;
+        order.park.next_epoch()?;
+        if order.cell == order.park.cell { return Err(conflict()); }
+        let (head, state) = self.read(name).await?;
+        let state = state.ok_or_else(unavailable)?;
+        let reservation = self.require_placement_media(&state, installation, org, journal, media)?;
+        if self.indexed_predecessor_retirement(name, order.cell, head).await?.is_some() {
+            return Err(conflict());
+        }
+        match state.placement {
+            Some(Placement::Draining { park, .. } | Placement::Parked { park, .. }) if park == order.park => return Ok(None),
+            Some(Placement::Assigned { wake, .. }) if wake == order => return Ok(None),
+            _ => (),
+        }
+        if state.grants_closed || state.recovery.is_some() || state.retirement.is_some()
+            || state.binding != order.park.binding || state.serving_cell() != Some(order.park.cell)
+            || state.serving_epoch() != order.park.serving_epoch
+        {
+            return Err(conflict());
+        }
+        let application = state.selected_application(journal.anchor())?.ok_or_else(corrupt)?;
+        Ok(Some((reservation, application)))
+    }
+
     pub async fn park_hosted(
         &self, name: &str, installation: Uuid, org: &str, order: HostedParkOrder, journal: &StreamJournal, media: HostedDurability,
     ) -> Result<SignedApplicationCut> {
+        self.park_hosted_at(name, installation, org, order, journal, media, TransitionRead::None).await
+    }
+
+    pub async fn park_hosted_for_move(
+        &self, name: &str, installation: Uuid, org: &str, order: HostedWakeOrder, journal: &StreamJournal, media: HostedDurability,
+    ) -> Result<SignedApplicationCut> {
+        self.require_wake_cell(order)?;
+        let read = TransitionRead::Predecessor { cell: order.cell, publication: None };
+        self.park_hosted_at(name, installation, org, order.park, journal, media, read).await
+    }
+
+    async fn park_hosted_at(
+        &self, name: &str, installation: Uuid, org: &str, order: HostedParkOrder, journal: &StreamJournal,
+        media: HostedDurability, read: TransitionRead,
+    ) -> Result<SignedApplicationCut> {
         order.next_epoch()?;
         let check = |state: &State| self.require_placement_media(state, installation, org, journal, media).map(drop);
-        let mut state = self.change(name, |state| {
+        let mut state = self.change_with_preparation(name, read, |state, retirement| {
             let state = state.ok_or_else(unavailable)?;
+            if retirement.is_some() { return Err(conflict()); }
             check(state)?;
             if state.placement.is_some_and(|placement| placement.park() == order) { return Ok(None); }
             if state.binding != order.binding || state.serving_cell() != Some(order.cell)
@@ -128,7 +171,7 @@ impl ActivationAuthority {
             let mut next = state.clone();
             next.placement = Some(Placement::Draining { park: order, seal_epoch: None });
             Ok(Some(next))
-        }).await?;
+        }, |_| Ok(None)).await?;
 
         for _ in 0..super::ATTEMPTS {
             let Some(Placement::Draining { park, seal_epoch }) = state.placement else {

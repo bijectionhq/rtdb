@@ -63,6 +63,8 @@ contract HostedMulti {
         -- Activation records the application seal epoch before advancing the journal fence after grant drain.
         -- The parked state carries the certified exact committed cut and has no serving cell.
         -- Wake verifies the cut and uses the same commissioned journal anchor, object namespace and generation vault namespace.
+        -- A planned regional move reserves the destination and verifies its replay base while source grants remain open.
+        -- After sealing, the staged replay applies the exact committed suffix through the parked cut before assignment.
         -- The source releases its charged directory slot after the exact signed park certifies the cut.
         -- The destination reserves capacity in Restoring and replays the checkpoint and committed suffix before assignment.
         -- The signed wake assigns one serving cell in the next serving epoch of the same incarnation.

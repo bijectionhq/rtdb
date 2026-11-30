@@ -205,6 +205,11 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
   The destination atomically reserves a slot in `Restoring`, verifies replay through the parked cut, and asks activation to assign the next serving epoch.
   An exact retry promotes the reserved directory row after a successful signed assignment even when the previous reply was lost.
   Regional `active_binding` returns `serving_epoch` once an installation has been reassigned.
+- `move_regional` takes the same order as `wake_regional` for a planned move between two cells with the same commissioned durability media.
+  The destination checks headroom and replays a certified source prefix while the source still serves.
+  After the park seals the journal, the same replay state applies the final suffix through the exact cut before the installer asks activation to assign the destination.
+  The destination worker then takes the writer lease from the shared journal.
+  The controller sends the same `park_regional` order to the original cell to reconcile its slot.
 - `settle_predecessor` uses the source gateway's disposal token, the source `cell`, and a `handoff` containing `operation_id`, the `predecessor` and `successor` bindings, and `destination_cell`.
   The signed control record excludes the departed cell from future placement for this installation before the source directory queues disposal.
   The original custodian waits for holder drain and verifies a terminal application cut, settles the exact object versions, uploads, key generations and stream, and retains the terminal source directory record.

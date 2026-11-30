@@ -77,6 +77,7 @@ enum Operation {
     PrepareRecovery,
     ParkRegional,
     WakeRegional,
+    MoveRegional,
     SettlePredecessor,
     InspectPredecessor,
     ScheduleDisposal,
@@ -253,7 +254,7 @@ impl Installer {
     async fn dispatch(&self, directory: &dyn Directory, request: Request) -> Result<Reply> {
         let token = match request.operation {
             Operation::Install | Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery
-            | Operation::ParkRegional | Operation::WakeRegional => Some(&self.install),
+            | Operation::ParkRegional | Operation::WakeRegional | Operation::MoveRegional => Some(&self.install),
             Operation::ScheduleDisposal | Operation::InspectDisposal
             | Operation::SettlePredecessor | Operation::InspectPredecessor
             | Operation::ScheduleRecoveryDisposal | Operation::ConfirmRecoveryArchive => self.disposal.as_ref(),
@@ -265,14 +266,15 @@ impl Installer {
             || request.observation.is_some() != matches!(request.operation, Operation::ConfirmRecoveryArchive)
             || request.recovery.is_some() != matches!(request.operation, Operation::PrepareRecovery)
             || request.park.is_some() != matches!(request.operation, Operation::ParkRegional)
-            || request.wake.is_some() != matches!(request.operation, Operation::WakeRegional)
+            || request.wake.is_some() != matches!(request.operation, Operation::WakeRegional | Operation::MoveRegional)
             || request.handoff.is_some() != matches!(request.operation, Operation::SettlePredecessor | Operation::InspectPredecessor)
         {
             return Ok(Reply::Refused);
         }
         if request.incarnation != 1 { return Ok(Reply::Refused); }
         let regional = matches!(request.operation, Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery
-            | Operation::SettlePredecessor | Operation::InspectPredecessor | Operation::ParkRegional | Operation::WakeRegional);
+            | Operation::SettlePredecessor | Operation::InspectPredecessor
+            | Operation::ParkRegional | Operation::WakeRegional | Operation::MoveRegional);
         if regional {
             if self.install_capacity.is_none() || request.org.as_deref() != Some(self.org.as_str()) {
                 return Ok(Reply::Refused);
@@ -328,11 +330,15 @@ impl Installer {
                 let through = self.application.park_regional(directory, &request.name, request.authority, &self.org, cell, order).await?;
                 Ok(Reply::RegionalParked { order, through })
             }
-            Operation::WakeRegional => {
+            Operation::WakeRegional | Operation::MoveRegional => {
                 let (Some(cell), Some(order), Some(capacity)) = (request.cell, request.wake, self.install_capacity)
                 else { return Ok(Reply::Refused); };
                 if request.attempt.is_some() || order.cell != cell { return Ok(Reply::Refused); }
-                let serving_epoch = self.application.wake_regional(directory, &request.name, request.authority, &self.org, order, capacity).await?;
+                let serving_epoch = if matches!(request.operation, Operation::MoveRegional) {
+                    self.application.move_regional(directory, &request.name, request.authority, &self.org, order, capacity).await?
+                } else {
+                    self.application.wake_regional(directory, &request.name, request.authority, &self.org, order, capacity).await?
+                };
                 Ok(Reply::RegionalAwake { order, serving_epoch })
             }
             Operation::PrepareRecovery => {

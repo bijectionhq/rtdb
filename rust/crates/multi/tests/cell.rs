@@ -9,7 +9,7 @@ use openssl::{
     asn1::Asn1Time, hash::MessageDigest, pkcs12::Pkcs12, pkey::PKey, rsa::Rsa,
     x509::{X509, X509NameBuilder, extension::SubjectAlternativeName},
 };
-use rtdb_directory::{Directory, Lifecycle, MemberRole, MemberState, MemoryDirectory, WriterAdmission, WriterAssignment};
+use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, MemberRole, MemberState, MemoryDirectory, WriterAdmission, WriterAssignment};
 use prost::Message as _;
 use rtdb_flight_sql::rtdb::v1;
 use rtdb_multi::{admin, control::{self, ControlKey, Request, Response}, flight_gateway, gateway};
@@ -208,10 +208,15 @@ async fn owned_writer_close_preserves_its_original_census_while_holding_moves() 
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn signed_regional_park_and_wake_survives_loss_of_source_workers() {
-    signed_regional_holding(Handoff::Regional).await;
+    signed_regional_holding(Handoff::RegionalPark).await;
 }
 
-enum Handoff { Local, Owned, ClosedWriter, Regional }
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn signed_regional_move_reserves_capacity_before_fencing_the_source() {
+    signed_regional_holding(Handoff::RegionalMove).await;
+}
+
+enum Handoff { Local, Owned, ClosedWriter, RegionalPark, RegionalMove }
 
 async fn signed_regional_holding(handoff: Handoff) {
     let owned = matches!(handoff, Handoff::Owned | Handoff::ClosedWriter);
@@ -336,14 +341,20 @@ async fn signed_regional_holding(handoff: Handoff) {
     assert!(matches!(response, Response::ApplicationMaintained { manifest: Some(_) }), "{response:?}");
 
     let suffix = write_item(flight, authority, 2, "suffix").await;
-    if matches!(handoff, Handoff::Regional) {
+    if matches!(handoff, Handoff::RegionalPark | Handoff::RegionalMove) {
         drop(client);
         connection.await.unwrap().unwrap();
-        for node in &mut nodes { node.kill().await.unwrap(); }
+        let warm = matches!(handoff, Handoff::RegionalMove);
+        if !warm {
+            for node in &mut nodes { node.kill().await.unwrap(); }
+        }
         wake_in_another_cell(
             &environment, &directory, &node_config, &gateway_config, &token_file, install_address, &certificate,
-            route, active_incarnation, [checkpointed, suffix], &stop,
+            route, active_incarnation, [checkpointed, suffix], &stop, warm,
         ).await;
+        if warm {
+            for node in &mut nodes { node.kill().await.unwrap(); }
+        }
         installer.kill().await.unwrap();
         stop.cancel();
         flight_task.await.unwrap().unwrap();
@@ -435,6 +446,7 @@ async fn wake_in_another_cell(
     source: &Environment, source_directory: &MemoryDirectory, node_config: &Path, gateway_config: &Path,
     token_file: &Path, source_installer: std::net::SocketAddr, certificate: &CertificateDer<'static>,
     route: serde_json::Value, incarnation: Uuid, receipts: [v1::Receipt; 2], stop: &CancellationToken,
+    warm: bool,
 ) {
     let target_files = tempfile::tempdir().unwrap();
     let directory = MemoryDirectory::new();
@@ -456,28 +468,37 @@ async fn wake_in_another_cell(
 
     let park = json!({"operation_id": Uuid::new_v4(), "binding": {"incarnation": incarnation, "revision": 1},
         "cell": source.cell, "serving_epoch": 0});
-    let mut request = route.clone();
-    request["operation"] = json!("park_regional");
-    request["cell"] = json!(target.cell);
-    request["park"] = park.clone();
-    let parked = installer_request(target_installer, certificate.clone(), request.clone()).await;
-    assert_eq!(parked["outcome"], "regional_parked", "{parked:?}");
-    assert_eq!(parked["order"], park);
-    assert_eq!(installer_request(target_installer, certificate.clone(), route.clone()).await["outcome"], "inactive");
-
-    request["cell"] = json!(source.cell);
-    assert_eq!(installer_request(source_installer, certificate.clone(), request).await, parked);
-    assert_eq!(source_directory.deployment_occupancy().await.unwrap(), 0);
-    assert_eq!(source_directory.deployment_by_name(DATABASE).await.unwrap().unwrap().lifecycle, Lifecycle::Vacant);
-
+    let mut park_request = route.clone();
+    park_request["operation"] = json!("park_regional");
+    park_request["cell"] = json!(target.cell);
+    park_request["park"] = park.clone();
     let wake = json!({"operation_id": Uuid::new_v4(), "park": park, "cell": target.cell});
     let mut request = route.clone();
-    request["operation"] = json!("wake_regional");
+    request["operation"] = json!(if warm { "move_regional" } else { "wake_regional" });
     request["cell"] = json!(target.cell);
     request["wake"] = wake.clone();
     let expected = json!({"outcome": "regional_awake", "order": wake, "serving_epoch": 1});
+    if warm {
+        let mut occupied = directory.admit_deployment(DeploymentRecord::new("busy", "acme", 0), 1).await.unwrap();
+        assert_eq!(installer_request(target_installer, certificate.clone(), request.clone()).await["outcome"], "deferred");
+        let still_serving = installer_request(target_installer, certificate.clone(), route.clone()).await;
+        assert_eq!(still_serving["cell"], json!(source.cell));
+        assert_eq!(still_serving["active_incarnation"], json!(incarnation));
+        occupied.lifecycle = Lifecycle::Vacant;
+        let version = occupied.version;
+        directory.replace_deployment(occupied, version).await.applied().unwrap();
+    } else {
+        let parked = installer_request(target_installer, certificate.clone(), park_request.clone()).await;
+        assert_eq!(parked["outcome"], "regional_parked", "{parked:?}");
+        assert_eq!(parked["order"], park);
+        assert_eq!(installer_request(target_installer, certificate.clone(), route.clone()).await["outcome"], "inactive");
+    }
     assert_eq!(installer_request(target_installer, certificate.clone(), request.clone()).await, expected);
     assert_eq!(installer_request(target_installer, certificate.clone(), request).await, expected);
+    park_request["cell"] = json!(source.cell);
+    assert_eq!(installer_request(source_installer, certificate.clone(), park_request).await["outcome"], "regional_parked");
+    assert_eq!(source_directory.deployment_occupancy().await.unwrap(), 0);
+    assert_eq!(source_directory.deployment_by_name(DATABASE).await.unwrap().unwrap().lifecycle, Lifecycle::Vacant);
     assert_eq!(directory.deployment_occupancy().await.unwrap(), 1);
     let active = installer_request(source_installer, certificate.clone(), route.clone()).await;
     assert_eq!(active["serving_epoch"], 1);
