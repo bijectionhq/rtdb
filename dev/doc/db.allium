@@ -2883,6 +2883,7 @@ surface QueryAccess {
         -- Cursor output gathers selected floating-point components and compatible interpreted fields into their declared Arrow layouts.
         -- A sparse result selection can compact source rows before aligning their Arrow layouts.
         -- A declared plain scalar result can gather compatible active union cells and nulls from mixed Arrow selections.
+        -- Collapsing a dense union into a plain Arrow result admits each selected payload and its typed null padding before copying.
         -- A mixed result can gather compatible cells from their Arrow positions while adapting the other cells to the same declared layout.
         -- Struct and collection output align selected child fields by position and preserve their validity.
         -- Compatible packed component unions retain the numeric tags and stored bits of selected masked children.
