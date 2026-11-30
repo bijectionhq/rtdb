@@ -252,6 +252,7 @@ impl EntityDirectoryBuilder {
             input.read(&memory, &cancellation, |mut input| {
                 let mut reservation = memory.reserve(4096)?;
                 let mut events = Vec::new();
+                input.reader.project_event_payload(&[]);
                 for page in 0..input.reader.page_count() {
                     if cancellation.is_cancelled() {
                         return Err(crate::closed());

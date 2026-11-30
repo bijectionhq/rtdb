@@ -78,6 +78,7 @@ impl ArtefactBuilder for EntityHistoryBuilder {
             input.read(&memory, &token, |mut input| {
                 let file = File::create(&writer_path).map_err(crate::invalid)?;
                 let mut writer = HistoryWriter::new(BufWriter::new(file), owner, &memory)?;
+                input.reader.project_event_payload(&[]);
                 for page in 0..input.reader.page_count() {
                     if token.is_cancelled() { return Err(crate::closed()); }
                     let batch = read_page(&mut input.reader, page, &memory)?;
