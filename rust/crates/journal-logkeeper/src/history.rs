@@ -254,6 +254,11 @@ impl HistoryArchive {
         self.0.cut().end()
     }
 
+    /// Returns the Merkle root of a prefix of an already verified archive.
+    pub fn prefix_root(&self, through: Lsn) -> std::result::Result<[u8; 32], InvalidProof> {
+        self.0.tree.root_at(through.0).map_err(|_| InvalidProof)
+    }
+
     /// The archives must be verified before comparison.
     /// Merkle roots bind every field of the leaves, including timing.
     pub fn agrees_with(&self, other: &Self) -> std::result::Result<bool, InvalidProof> {

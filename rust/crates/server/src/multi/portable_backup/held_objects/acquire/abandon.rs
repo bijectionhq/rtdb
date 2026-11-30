@@ -10,8 +10,7 @@ pub(in crate::multi::portable_backup) struct Abandon {
     selection: Selection,
     authority_socket: PathBuf,
     objects: rtdb_s3::S3Config,
-    journal_url: String,
-    journal_tls: PathBuf,
+    journal: HostedJournal,
     key_vault: PathBuf,
 }
 
@@ -36,14 +35,17 @@ impl Abandon {
             },
         };
         let authority_socket = PathBuf::from(backup_field(&mut fields, "--authority-socket")?);
-        let journal_url = backup_field(&mut fields, "--journal-url")?;
-        let journal_tls = backup_field(&mut fields, "--journal-tls-dir")?.into();
+        let journal = match (fields.remove("--journal"), fields.remove("--journal-url"), fields.remove("--journal-tls-dir")) {
+            (Some(file), None, None) => HostedJournal::Bound(crate::config::JournalFile::read(Path::new(&file))?),
+            (None, Some(url), Some(tls)) if url.starts_with(CONSENSUS_SCHEME) => HostedJournal::Consensus { url, tls: tls.into() },
+            _ => return Err(arguments_error()),
+        };
         let key_vault = backup_field(&mut fields, "--key-vault")?.into();
         let objects = hosted_s3(&mut fields)?;
         if !authority_socket.is_absolute() || !fields.is_empty() {
             return Err(arguments_error());
         }
-        Ok(Self { selection, authority_socket, objects, journal_url, journal_tls, key_vault })
+        Ok(Self { selection, authority_socket, objects, journal, key_vault })
     }
 
     pub(in crate::multi::portable_backup) async fn run(self) -> Result<Value> {
@@ -61,7 +63,10 @@ impl Abandon {
         if receipt.as_ref().is_some_and(|receipt| receipt.object_namespace.as_ref() != Some(inventory.namespace())) {
             return Err(invalid_plan());
         }
-        let destination = DestinationJournal::connect(&self.journal_url, &crate::cli::journal_credentials(&self.journal_tls)?)?;
+        let destination = match &self.journal {
+            HostedJournal::Bound(binding) => DestinationJournal::connect_bound(binding).await?,
+            HostedJournal::Consensus { url, tls } => DestinationJournal::connect(url, &crate::cli::journal_credentials(tls)?)?,
+        };
         let keys = FileKms::open(&self.key_vault, || SystemClock.now().0)?;
         let io = IoRegion::new();
         let result = async {

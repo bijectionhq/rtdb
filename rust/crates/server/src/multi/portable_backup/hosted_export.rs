@@ -32,8 +32,9 @@ impl Export {
             let objects = hosted_s3(&mut fields)?;
             (SourceJournal::Bound(binding.into()), name, key_vault, objects)
         } else {
-            let HostedDatabase { name, journal_url, journal_tls, key_vault, objects } = HostedDatabase::parse(&mut fields)?;
-            (SourceJournal::Catalog { url: journal_url, tls: journal_tls }, name, key_vault, objects)
+            let HostedDatabase { name, journal, key_vault, objects } = HostedDatabase::parse(&mut fields)?;
+            let HostedJournal::Consensus { url, tls } = journal else { return Err(arguments_error()); };
+            (SourceJournal::Catalog { url, tls }, name, key_vault, objects)
         };
         let scope = ActivationScope::for_cell(authority, &name, cell)?;
         if !fields.is_empty() {

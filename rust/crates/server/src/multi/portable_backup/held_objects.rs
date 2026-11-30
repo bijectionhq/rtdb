@@ -129,7 +129,7 @@ pub(super) async fn read_provider_record<T: serde::de::DeserializeOwned>(
 
 #[derive(Clone, Debug)]
 pub(super) struct Verifier {
-    archive: PathBuf,
+    archive: Option<PathBuf>,
     readback: Option<PathBuf>,
     stage_receipt: Option<PathBuf>,
     incarnation: Uuid,
@@ -140,7 +140,7 @@ pub(super) struct Verifier {
 
 impl Verifier {
     pub(super) fn parse(mut fields: BTreeMap<String, String>) -> Result<Self> {
-        let archive = backup_field(&mut fields, "--archive")?.into();
+        let archive = fields.remove("--archive").map(PathBuf::from);
         let incarnation = backup_uuid(&backup_field(&mut fields, "--incarnation")?)?;
         let authority = backup_uuid(&backup_field(&mut fields, "--authority-id")?)?;
         let destination = HostedDatabase::parse(&mut fields)?;
@@ -148,7 +148,7 @@ impl Verifier {
         let stage_receipt = fields.remove("--stage-receipt").map(PathBuf::from);
         let cell = fields.remove("--cell-id").as_deref().map(backup_uuid).transpose()?;
         let scope = ActivationScope::for_cell(authority, &destination.name, cell)?;
-        if !fields.is_empty() {
+        if !fields.is_empty() || (archive.is_none() && stage_receipt.is_none()) {
             return Err(arguments_error());
         }
         Ok(Self { archive, readback, stage_receipt, incarnation, authority, scope, destination })
@@ -160,9 +160,20 @@ impl Verifier {
     }
 
     fn staged_backup(&self) -> Result<StagedBackup> {
-        let archive_sha256 = Sha256::digest(read_archive(&self.archive)?).into();
         let receipt = self.stage_receipt.as_deref()
             .map(|path| read_receipt::<staged::StageReceipt>(path, 4096)).transpose()?;
+        let archive_sha256 = match &self.archive {
+            Some(path) => Sha256::digest(read_archive(path)?).into(),
+            None => {
+                let encoded = &receipt.as_ref().ok_or_else(invalid_readback)?.manifest_sha256;
+                if encoded.len() != 64 || !encoded.is_ascii() { return Err(invalid_readback()); }
+                let mut digest = [0; 32];
+                for (at, byte) in digest.iter_mut().enumerate() {
+                    *byte = u8::from_str_radix(&encoded[at * 2..at * 2 + 2], 16).map_err(|_| invalid_readback())?;
+                }
+                digest
+            }
+        };
         if let Some(receipt) = &receipt {
             if receipt.intent.authority_id != self.authority || receipt.intent.scope()? != self.scope
                 || receipt.intent.candidate()? != self.incarnation || receipt.manifest_sha256 != digest_hex(&archive_sha256)
@@ -225,22 +236,8 @@ impl Verifier {
     async fn inspect(
         &self, staged: &StagedBackup, store: Arc<dyn ObjectStore>, holds: Option<&dyn ObjectVersionHold>,
     ) -> Result<(BackupObjectReadback, Option<RecoveryKeyHold>)> {
-        let credentials = crate::cli::journal_credentials(&self.destination.journal_tls)?;
-        let JournalBackend { journal, batch, .. } = connect_consensus_journal(&self.destination.journal_url, &credentials)?;
         let keys = Arc::new(FileKms::open(&self.destination.key_vault, || SystemClock.now().0)?);
-        let mut database = MultiDatabase::new(
-            MultiOptions {
-                database: self.incarnation,
-                stream: rtdb_db::legacy_stream(self.incarnation),
-                node: Ipv4Addr::LOCALHOST.into(),
-                lease_micros: WRITER_LEASE_MICROS,
-                drift_micros: CLOCK_DRIFT_MICROS,
-            },
-            journal, store, keys.clone(), Arc::new(|| SystemClock.now()),
-        )?.with_immutable_journal().with_activation_scope(self.scope)?;
-        if let Some(batch) = batch {
-            database = database.with_batch_appender(batch);
-        }
+        let (mut database, _) = self.destination.open(self.incarnation, self.scope, store, keys.clone(), false).await?;
         let checked = match holds {
             Some(holds) => database.check_installed_backup_object_holds(staged.archive_sha256, holds).await?,
             None => database.observe_installed_backup_object_versions(staged.archive_sha256).await?,

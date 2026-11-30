@@ -33,26 +33,31 @@ Usage: rtdb multi-backup export --data DIR --archive FILE [--journal FILE]
        rtdb multi-backup export-hosted --archive FILE --incarnation UUID --authority-id UUID [--cell-id UUID]
                     [--database NAME]
                     --journal FILE --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
+       rtdb multi-backup stage --source-journal FILE --source-cell-id UUID --source-bucket BUCKET
+                    --source-key-vault DIR [--archive FILE] --operation-id UUID
+                    --expected-incarnation UUID --expected-revision REVISION [--database NAME]
+                    --journal FILE --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
+                    [--source-region REGION] [--source-s3-endpoint URL]
        rtdb multi-backup stage --archive FILE --source-key-vault DIR --operation-id UUID
                     --expected-incarnation UUID --expected-revision REVISION [--database NAME]
                     --journal-url URL --tls-dir DIR --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
-       rtdb multi-backup verify-object-holds --archive FILE --incarnation UUID --authority-id UUID [--cell-id UUID]
+       rtdb multi-backup verify-object-holds [--archive FILE] --incarnation UUID --authority-id UUID [--cell-id UUID]
                     [--database NAME]
-                    --journal-url URL --tls-dir DIR --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
+                    --journal FILE --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
                     [--readback FILE] [--stage-receipt FILE]
-       rtdb multi-backup acquire-object-holds --archive FILE --incarnation UUID --authority-id UUID --cell-id UUID
+       rtdb multi-backup acquire-object-holds [--archive FILE] --incarnation UUID --authority-id UUID --cell-id UUID
                     [--database NAME]
-                    --journal-url URL --tls-dir DIR --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
+                    --journal FILE --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
                     --stage-receipt FILE
-       rtdb multi-backup attest --archive FILE --incarnation UUID --authority-id UUID --cell-id UUID
+       rtdb multi-backup attest [--archive FILE] --incarnation UUID --authority-id UUID --cell-id UUID
                     [--database NAME]
-                    --journal-url URL --tls-dir DIR --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
+                    --journal FILE --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
                     --readback FILE --stage-receipt FILE --attestation-signing-key PKCS8
        rtdb multi-backup release-object-holds --readback FILE --installation-proof FILE --authority-socket PATH
                     --bucket BUCKET [--region REGION] [--s3-endpoint URL]
        rtdb multi-backup abandon-object-acquisition --authority-socket PATH
                     (--stage-receipt FILE | --authority-id UUID --incarnation UUID)
-                    --journal-url URL --journal-tls-dir DIR --key-vault DIR
+                    --journal FILE --key-vault DIR
                     --bucket BUCKET [--region REGION] [--s3-endpoint URL]
 Export and restore operate on stopped, local RTDB Multi development data.
 Writer-driven restore selects the greatest restorable cut from certified survivors and the optional archive.
@@ -298,24 +303,81 @@ impl MultiBackupOptions {
 #[derive(Clone, Debug)]
 struct HostedDatabase {
     name: String,
-    journal_url: String,
-    journal_tls: PathBuf,
+    journal: HostedJournal,
     key_vault: PathBuf,
     objects: rtdb_s3::S3Config,
+}
+
+#[cfg(feature = "backup-object-holds")]
+#[derive(Clone, Debug)]
+enum HostedJournal {
+    Bound(crate::config::JournalFile),
+    Consensus { url: String, tls: PathBuf },
+}
+
+#[cfg(feature = "backup-object-holds")]
+impl HostedJournal {
+    fn connection_digest(&self) -> Result<[u8; 32]> {
+        match self {
+            Self::Bound(binding) => activation::destination::DestinationJournal::bound_digest(binding),
+            Self::Consensus { url, tls } => {
+                let credentials = crate::cli::journal_credentials(tls)?;
+                Ok(activation::destination::DestinationJournal::connect(url, &credentials)?.connection_sha256)
+            }
+        }
+    }
 }
 
 #[cfg(feature = "backup-object-holds")]
 impl HostedDatabase {
     fn parse(fields: &mut BTreeMap<String, String>) -> Result<Self> {
         let name = fields.remove("--database").unwrap_or_else(|| DEVELOPMENT_DATABASE.to_owned());
-        let journal_url = backup_field(fields, "--journal-url")?;
-        if name.is_empty() || !journal_url.starts_with(CONSENSUS_SCHEME) {
-            return Err(arguments_error());
-        }
-        let journal_tls = backup_field(fields, "--tls-dir")?.into();
+        if name.is_empty() { return Err(arguments_error()); }
+        let journal = match (fields.remove("--journal"), fields.remove("--journal-url"), fields.remove("--tls-dir")) {
+            (Some(file), None, None) => HostedJournal::Bound(crate::config::JournalFile::read(Path::new(&file))?),
+            (None, Some(url), Some(tls)) if url.starts_with(CONSENSUS_SCHEME) => HostedJournal::Consensus { url, tls: tls.into() },
+            _ => return Err(arguments_error()),
+        };
         let key_vault = backup_field(fields, "--key-vault")?.into();
         let objects = hosted_s3(fields)?;
-        Ok(Self { name, journal_url, journal_tls, key_vault, objects })
+        Ok(Self { name, journal, key_vault, objects })
+    }
+
+    async fn open(
+        &self, incarnation: Uuid, scope: ActivationScope, store: Arc<dyn ObjectStore>, keys: Arc<FileKms>,
+        create: bool,
+    ) -> Result<(MultiDatabase, Arc<dyn Journal>)> {
+        let (journal, stream, history, batch, authenticated) = match &self.journal {
+            HostedJournal::Bound(binding) => {
+                let (history, root) = root_stream::connect_reader_binding(binding).await?;
+                let key = BindingKey::Incarnation { incarnation };
+                let stream = if create { root.bind(key).await? } else { root.lookup(&key).await?.ok_or_else(backup_source)? };
+                let journal: Arc<dyn Journal> = Arc::new(legacy_journal::ContractAsLegacy::bound((*history).clone()));
+                (journal, stream, Some(history), None, None)
+            }
+            HostedJournal::Consensus { url, tls } => {
+                let credentials = crate::cli::journal_credentials(tls)?;
+                let JournalBackend { journal, batch, authenticated, .. } = connect_consensus_journal(url, &credentials)?;
+                (journal, rtdb_db::legacy_stream(incarnation), None, batch, authenticated)
+            }
+        };
+        let mut database = MultiDatabase::new(
+            MultiOptions {
+                database: incarnation, stream, node: Ipv4Addr::LOCALHOST.into(),
+                lease_micros: WRITER_LEASE_MICROS, drift_micros: CLOCK_DRIFT_MICROS,
+            },
+            Arc::clone(&journal), store, keys, Arc::new(|| SystemClock.now()),
+        )?.with_activation_scope(scope)?.with_manifest_budget(MemoryBudget::new(PortableBackup::MAX_BYTES));
+        if let Some(history) = history {
+            database = database.with_history_journal(history);
+        } else {
+            database = database.with_immutable_journal();
+            if let Some(authenticated) = authenticated.filter(|_| create) {
+                database = database.with_authenticated_journal(authenticated, rtdb_db::NewStream::Authenticated);
+            }
+            if let Some(batch) = batch { database = database.with_batch_appender(batch); }
+        }
+        Ok((database, journal))
     }
 }
 

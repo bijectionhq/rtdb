@@ -4,7 +4,7 @@ use rtdb_crypt::RecoveryKeyHold;
 use rtdb_types::S3ObjectNamespace;
 
 use crate::multi::activation::{
-    ActivationAuthority, Binding, destination::DestinationJournal,
+    ActivationAuthority, Binding,
     operator::attestation::{Intent, KeyEvidence},
     recovery::{LossPolicy, Operation, Status},
 };
@@ -14,10 +14,18 @@ use super::lineage::LineageObject;
 
 #[derive(Clone, Debug)]
 pub(super) struct Stage {
-    archive: PathBuf,
+    archive: Option<PathBuf>,
     source_key_vault: PathBuf,
+    source: Option<BoundSource>,
     operation: Operation,
     destination: HostedDatabase,
+}
+
+#[derive(Clone, Debug)]
+struct BoundSource {
+    journal: crate::config::JournalFile,
+    cell: Uuid,
+    objects: rtdb_s3::S3Config,
 }
 
 struct Candidate {
@@ -81,18 +89,30 @@ impl StageReceipt {
 
 impl Stage {
     pub(super) fn parse(mut fields: BTreeMap<String, String>) -> Result<Self> {
-        let archive = backup_field(&mut fields, "--archive")?.into();
+        let archive = fields.remove("--archive").map(PathBuf::from);
         let source_key_vault = backup_field(&mut fields, "--source-key-vault")?.into();
         let operation_id = backup_uuid(&backup_field(&mut fields, "--operation-id")?)?;
         let incarnation = backup_uuid(&backup_field(&mut fields, "--expected-incarnation")?)?;
         let revision = backup_field(&mut fields, "--expected-revision")?.parse::<u64>()
             .ok().filter(|revision| *revision != 0).ok_or_else(arguments_error)?;
         let destination = HostedDatabase::parse(&mut fields)?;
+        let source = match &destination.journal {
+            HostedJournal::Bound(_) => {
+                let journal = backup_field(&mut fields, "--source-journal")?;
+                let cell = backup_uuid(&backup_field(&mut fields, "--source-cell-id")?)?;
+                let mut objects = rtdb_s3::S3Config::new(backup_field(&mut fields, "--source-bucket")?);
+                objects.region = fields.remove("--source-region");
+                objects.endpoint = fields.remove("--source-s3-endpoint");
+                Some(BoundSource { journal: crate::config::JournalFile::read(Path::new(&journal))?, cell, objects })
+            }
+            HostedJournal::Consensus { .. } if archive.is_some() => None,
+            HostedJournal::Consensus { .. } => return Err(arguments_error()),
+        };
         if !fields.is_empty() {
             return Err(arguments_error());
         }
         let operation = Operation { predecessor: Binding { incarnation, revision }, operation_id };
-        Ok(Self { archive, source_key_vault, operation, destination })
+        Ok(Self { archive, source_key_vault, source, operation, destination })
     }
 
     pub(super) async fn run(self) -> Result<Value> {
@@ -102,16 +122,10 @@ impl Stage {
     }
 
     pub(super) async fn run_with_authority(self, authority: &ActivationAuthority) -> Result<Value> {
-        let source_keys = Arc::new(FileKms::open(&self.source_key_vault, || SystemClock.now().0)?);
-        let archive = Bytes::from(read_archive(&self.archive)?);
-        let backup = PortableBackup::verify(&archive, source_keys).await?;
+        let (backup, proof) = self.select_backup(authority).await?;
         let manifest = backup.manifest_sha256();
-        let proof = backup.lineage_proof_bytes(&archive)?.map(|proof| archive.slice_ref(proof));
         let source_lsn = backup.source_lsn();
         if backup.source_basis().incarnation() != *self.operation.predecessor.incarnation.as_bytes() {
-            return Err(stage_source());
-        }
-        if backup.authenticated_cut().is_none() {
             return Err(stage_source());
         }
         let candidate = Candidate::pending(authority, &self.destination.name, self.operation, source_lsn).await?;
@@ -124,15 +138,10 @@ impl Stage {
         let remotes = BTreeMap::new();
         let inventory = self.destination.objects.versioned_inventory(&root, &remotes).await?;
         inventory.require_versioned().await?;
-        let credentials = crate::cli::journal_credentials(&self.destination.journal_tls)?;
-        let JournalBackend { journal, batch, authenticated, .. } =
-            connect_consensus_journal(&self.destination.journal_url, &credentials)?;
-        let authenticated = authenticated.ok_or_else(stage_source)?;
-        let batch = batch.ok_or_else(stage_source)?;
         let keys = Arc::new(FileKms::open(&self.destination.key_vault, || SystemClock.now().0)?);
         let mut order = StagingOrder {
             intent: candidate.intent.clone(), key_hold: hold,
-            destination_journal_sha256: DestinationJournal::connect(&self.destination.journal_url, &credentials)?.connection_sha256,
+            destination_journal_sha256: self.destination.journal.connection_digest()?,
             vault_identity: keys.enroll_recovery_vault().await?,
             tracked_uploads: true,
             lineage: proof.as_deref().map(LineageObject::describe),
@@ -143,7 +152,7 @@ impl Stage {
             let store = self.destination.objects.open(&root, &remotes, Arc::clone(&io)).await?;
             if let Some(prior) = read_staging_order(store.as_ref(), hold.authority, candidate.incarnation).await? {
                 order.tracked_uploads = prior.tracked_uploads;
-                if prior.lineage.is_none() { order.lineage = None; }
+                if prior != order { return Err(stage_source()); }
             }
             let encoded = serde_json::to_vec(&order).map_err(|_| stage_source())?;
             store.put(&staging_key(hold.authority, candidate.incarnation)?, Bytes::from(encoded)).await?;
@@ -168,19 +177,7 @@ impl Stage {
                 }
                 lineage.read(candidate.incarnation, manifest, store.as_ref(), None).await?;
             }
-            let mut database = MultiDatabase::new(
-                MultiOptions {
-                    database: candidate.incarnation,
-                    stream: rtdb_db::legacy_stream(candidate.incarnation),
-                    node: Ipv4Addr::LOCALHOST.into(),
-                    lease_micros: WRITER_LEASE_MICROS,
-                    drift_micros: CLOCK_DRIFT_MICROS,
-                },
-                journal.clone(), store, keys.clone(), Arc::new(|| SystemClock.now()),
-            )?.with_immutable_journal()
-                .with_authenticated_journal(authenticated, rtdb_db::NewStream::Authenticated)
-                .with_batch_appender(batch).with_activation_scope(candidate.scope)?
-                .with_manifest_budget(MemoryBudget::new(PortableBackup::MAX_BYTES));
+            let (mut database, journal) = self.destination.open(candidate.incarnation, candidate.scope, store, keys.clone(), can_write).await?;
             match journal.head(database.journal_stream()).await {
                 Ok(Lsn(0)) | Err(JournalError::NotFound) if can_write => database.create().await?,
                 Ok(Lsn(0)) | Err(JournalError::NotFound) => return Err(stage_closed()),
@@ -226,6 +223,47 @@ impl Stage {
         }).map_err(|error| Anomaly::fault("rtdb/backup-stage-receipt", error.to_string()))
     }
 
+    async fn select_backup(&self, authority: &ActivationAuthority) -> Result<(VerifiedBackup, Option<Bytes>)> {
+        let keys = Arc::new(FileKms::open(&self.source_key_vault, || SystemClock.now().0)?);
+        let Some(source) = &self.source else {
+            let archive = Bytes::from(read_archive(self.archive.as_deref().ok_or_else(arguments_error)?)?);
+            let backup = PortableBackup::verify(&archive, keys).await?;
+            if backup.authenticated_cut().is_none() { return Err(stage_source()); }
+            let proof = backup.lineage_proof_bytes(&archive)?.map(|proof| archive.slice_ref(proof));
+            return Ok((backup, proof));
+        };
+        let name = &self.destination.name;
+        let incarnation = self.operation.predecessor.incarnation;
+        let floor = authority.recovery_signed_floor(name, self.operation).await?;
+        let (journal, root) = root_stream::connect_reader_binding(&source.journal).await?;
+        if !authority.control_anchor().is_some_and(|control| control.independent_of(journal.anchor())) {
+            return Err(stage_source());
+        }
+        let stream = root.lookup(&BindingKey::Incarnation { incarnation }).await?.ok_or_else(stage_source)?;
+        let scope = ActivationScope::for_cell(authority.identity(), name, Some(source.cell))?;
+        let io = IoRegion::new();
+        let selected = async {
+            let root = rtdb_storage::ObjectKey::new("multi")?;
+            let store = source.objects.open(&root, &BTreeMap::new(), Arc::clone(&io)).await?;
+            let source = SalvageSource { journal: &journal, stream, database: incarnation, activation_scope: Some(scope), kms: keys, store: store.as_ref() };
+            let portable = match &self.archive {
+                Some(path) => vec![PortableBackup::verify_history(&read_archive(path)?, &source).await?],
+                None => Vec::new(),
+            };
+            let chosen = RecoveryBackup::select(&source, floor.map_or(Lsn(0), |cut| cut.through), portable).await?;
+            if let Some(floor) = floor {
+                let prefix = chosen.archive().prefix_root(floor.through).map_err(|_| stage_source())?;
+                if floor.journal != journal.anchor().journal().0 || floor.stream != stream || prefix != floor.root {
+                    return Err(stage_source());
+                }
+            }
+            let mut proof = Vec::new();
+            chosen.archive().write_to(&mut proof).map_err(io_error)?;
+            Ok((chosen.into_backup(), Some(Bytes::from(proof))))
+        }.await;
+        io.close_and_wait().await;
+        selected
+    }
 }
 
 impl Candidate {
