@@ -271,7 +271,7 @@ $$"])
           (doseq [i (range 6)]
             (xt/execute-tx node [[:put-docs :foo {:xt/id i}]])
             (tu/flush-block! node)
-            (c/compact-all! node #xt/duration "PT1S"))
+            (c/compact-all! node #xt/duration "PT30S"))
 
           (.gcAll primary)
 
