@@ -91,8 +91,9 @@ fn maintenance_node<'a>(record: &DeploymentRecord, members: &'a [MemberRecord], 
         member.storage_namespaces == record.storage_namespaces
             && member.control_address.is_some() && record.may_place_on(member, now)
     }).collect();
-    rtdb_affinity::rank(&record.storage_identity(), &candidates, |member| member.id.as_str())
-        .first().and_then(|member| member.control_address.as_deref())
+    let member = rtdb_affinity::rank(&record.storage_identity(), &candidates, |member| member.id.as_str())
+        .into_iter().copied().next()?;
+    member.control_address.as_deref()
 }
 
 #[cfg(test)]
