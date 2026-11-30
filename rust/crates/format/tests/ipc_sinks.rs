@@ -33,6 +33,36 @@ fn uncompressed_ipc_refuses_span_lengths_that_differ_from_the_descriptor() {
 }
 
 #[test]
+fn uncompressed_ipc_round_trips_full_decimal_schema_parameters() {
+    use arrow_array::Decimal128Array;
+    use arrow_ipc::{MetadataVersion, writer::IpcWriteOptions};
+    use rtdb_columnar::MemoryBudget;
+    use rtdb_format::ipc::{OwnedStream, UncompressedBuffer::Slice, write_arrow_stream, write_uncompressed_stream_from_buffers};
+    use rtdb_types::{LogicalType, ScalarType};
+
+    let ty = LogicalType::Scalar(ScalarType::Decimal { precision: 256, scale: -130, bit_width: 128 });
+    let decimal = rtdb_columnar::to_field("amount", &ty).unwrap();
+    let options = IpcWriteOptions::try_new(64, false, MetadataVersion::V5).unwrap();
+    let memory = MemoryBudget::new(1 << 20);
+    let decimal_column = Decimal128Array::from(vec![-123i128]).with_data_type(decimal.data_type().clone());
+    for (field, array, bytes) in [
+        (Field::new("amount", DataType::Int64, false), Arc::new(Int64Array::from(vec![-123i64])) as arrow_array::ArrayRef, (-123i64).to_le_bytes().to_vec()),
+        (decimal, Arc::new(decimal_column), (-123i128).to_le_bytes().to_vec()),
+    ] {
+        let logical = rtdb_columnar::from_field(&field).unwrap();
+        let schema = Arc::new(Schema::new(vec![field]));
+        let batch = RecordBatch::try_new(Arc::clone(&schema), vec![array]).unwrap();
+        let mut encoded = Vec::new();
+        write_uncompressed_stream_from_buffers(&mut encoded, &schema, 1, &[1], &mut [Slice(&[]), Slice(&bytes)]).unwrap();
+        assert_eq!(encoded, write_arrow_stream(&schema, std::slice::from_ref(&batch), options.clone()).unwrap());
+
+        let stream = OwnedStream::read(&encoded, &memory).unwrap();
+        assert_eq!(rtdb_columnar::from_field(stream.schema().field(0)).unwrap(), logical);
+        assert_eq!(stream.pages()[0].batch(), &batch);
+    }
+}
+
+#[test]
 fn owned_ipc_reuses_aligned_message_values_and_retains_their_reservation() {
     use arrow_buffer::Buffer;
     use rtdb_columnar::MemoryBudget;

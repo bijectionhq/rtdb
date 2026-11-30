@@ -2077,6 +2077,7 @@ impl UncompressedBuffer<'_, '_> {
 }
 
 /// Writes one null-free, dictionary-free batch as a native Arrow V5 stream with 64-byte alignment.
+/// Decimal fields use their full signed IPC precision and scale.
 /// Supply node lengths in field traversal order and logical buffers in IPC order, including empty validity slots.
 /// A logical buffer's spans must total its declared length and share one padding boundary.
 /// The sink can contain an incomplete stream on error and the caller owns flushing.
@@ -2116,9 +2117,8 @@ pub fn write_uncompressed_stream_from_buffers(
     let message = message.finish();
     builder.finish(message, None);
 
-    let schema = IpcDataGenerator::default().schema_to_bytes_with_dictionary_tracker(
-        schema, &mut DictionaryTracker::new(false), &options,
-    );
+    let schema = encode_schema_message(schema, &mut DictionaryTracker::new(false), &options)
+        .map_err(|error| ArrowError::InvalidArgumentError(error.to_string()))?;
     write_message(&mut output, schema, &options)?;
     let batch_metadata = EncodedData { ipc_message: builder.finished_data().to_vec(), arrow_data: Vec::new() };
     write_message(&mut output, batch_metadata, &options)?;
