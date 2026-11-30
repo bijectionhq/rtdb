@@ -483,3 +483,38 @@ fn stage_source() -> Anomaly {
 fn stage_closed() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, "rtdb/backup-stage-closed", "The original provider has closed staging uploads for this candidate")
 }
+
+#[cfg(test)]
+mod envelope_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn signed_staging_order_survives_a_crash_after_archive_choice() {
+        let authority = Uuid::new_v4();
+        let intent = Intent {
+            authority_id: authority,
+            database: DEVELOPMENT_DATABASE.to_owned(),
+            expected: Binding { incarnation: Uuid::new_v4(), revision: 1 },
+            operation_id: Uuid::new_v4(),
+            cell: Some(Uuid::new_v4()),
+        };
+        let candidate = intent.candidate().unwrap();
+        let order = StagingOrder {
+            key_hold: RecoveryKeyHold {
+                authority, authority_sha256: [1; 32], operation: intent.operation_id,
+                generation: Generation { database: candidate, number: 1 }, installation_sha256: [2; 32],
+            },
+            intent, destination_journal_sha256: [3; 32], vault_identity: Uuid::new_v4(),
+            tracked_uploads: true, lineage: Some(LineageObject::describe(b"certified history")),
+        };
+        let store = rtdb_storage::MemoryStore::default();
+        assert!(read_staging_order(&store, authority, candidate).await.unwrap().is_none());
+        let key = rtdb_s3::StagingUploads::archive_key(authority, candidate).unwrap();
+        let archive = encode_staged_source(&order, Bytes::from_static(b"encrypted backup")).unwrap();
+        store.put(&key, archive).await.unwrap();
+        assert!(read_saved_order(&store, authority, candidate).await.unwrap().is_none());
+        assert_eq!(read_staging_order(&store, authority, candidate).await.unwrap(), Some(order));
+        store.put(&key, Bytes::from_static(b"\xff\xff\xff\xffinvalid header")).await.unwrap();
+        assert!(read_staging_order(&store, authority, candidate).await.is_err());
+    }
+}
