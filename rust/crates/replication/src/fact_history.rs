@@ -130,11 +130,14 @@ async fn visit(
     let (metadata, _metadata) = open(store, &metadata, publications.and_then(|files| files.metadata.as_ref()), None, memory).await?;
     let metadata_layout = inspect_file_reserved(&mut Cursor::new(metadata.clone()), |bytes| memory.reserve(bytes))?;
     let _metadata_decode = memory.reserve(metadata_layout.full_allocation_bound()?)?;
-    let metadata = MetadataFile::read_reader(Cursor::new(metadata))?;
-    let mut data = Cursor::new(data);
-    let data_layout = inspect_file_reserved(&mut data, |bytes| memory.reserve(bytes))?;
+    let metadata = MetadataFile::read_file(ArrowFile::from_inspected_reader(Cursor::new(metadata), None, metadata_layout)?)?;
+    let data_layout = inspect_file_reserved(&mut Cursor::new(data.as_ref()), |bytes| memory.reserve(bytes))?;
     let _data_open = memory.reserve(data_layout.opening_allocation_bound()?)?;
-    let mut reader = ArrowFile::from_inspected_reader(data, None, data_layout)?;
+    let mut reader = if data_layout.uncompressed && data_layout.dictionary_encoded_bytes == 0 {
+        ArrowFile::from_inspected_buffer(arrow_buffer::Buffer::from(data), None, data_layout)?
+    } else {
+        ArrowFile::from_inspected_reader(Cursor::new(data), None, data_layout)?
+    };
 
     let pages = reader.page_count();
     let charge = pages.checked_mul(160).and_then(|bytes| metadata.nodes().len().checked_mul(160).and_then(|nodes| bytes.checked_add(nodes)))
