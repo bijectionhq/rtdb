@@ -24,12 +24,16 @@ impl MultiDatabase {
         }
         let release = self.reserve_control(lease, self.state().generation, Record::HoldingRelease { hold, lease_until: lease.until })?;
         let through = release.at;
-        if let Err(append) = self.commit_one(lease, release).await {
-            if self.refresh().await.is_err() { return Err(append); }
-            let observed = self.read_released_holding(hold).await.map_err(|_| append)?;
-            return exact_release(observed, lease.epoch, through);
-        }
-        exact_release(self.read_released_holding(hold).await?, lease.epoch, through)
+        let observed = match self.commit_one(lease, release).await {
+            Ok(_) => self.read_released_holding(hold).await?,
+            Err(append) => {
+                if self.refresh().await.is_err() { return Err(append); }
+                self.read_released_holding(hold).await.map_err(|_| append)?
+            }
+        };
+        let observed = exact_release(observed, lease.epoch, through)?;
+        self.release_finished_proposer(lease.epoch, through).await;
+        Ok(observed)
     }
 
     /// Reads the certified release previously committed for the same holding operation.

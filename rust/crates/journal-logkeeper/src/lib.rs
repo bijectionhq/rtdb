@@ -144,6 +144,10 @@ impl StreamJournal {
         )
     }
 
+    pub async fn release_finished_writer(&self, stream: StreamId, epoch: Epoch, through: Lsn) -> bool {
+        self.writer.release_finished_writer(stream, epoch, through).await
+    }
+
     /// Establishes a fresh head under this writer's own sealed epoch.
     pub async fn confirm_writer_head(&self, stream: StreamId, epoch: Epoch) -> Result<Lsn> {
         self.writer.confirm_writer_head(stream, epoch).await

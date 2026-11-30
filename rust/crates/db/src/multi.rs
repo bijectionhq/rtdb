@@ -1411,7 +1411,15 @@ impl MultiDatabase {
     }
 
     async fn append_writer_release(&mut self, lease: Lease) -> Result<()> {
-        self.append_control(lease, Record::WriterRelease { lease_until: lease.until }).await
+        self.append_control(lease, Record::WriterRelease { lease_until: lease.until }).await?;
+        self.release_finished_proposer(lease.epoch, self.state().head).await;
+        Ok(())
+    }
+
+    async fn release_finished_proposer(&self, epoch: Epoch, through: Lsn) {
+        if let Some(history) = &self.stream.history {
+            history.release_finished_writer(self.stream.id, epoch, through).await;
+        }
     }
 
     async fn append_control(&mut self, lease: Lease, record: Record) -> Result<()> {
