@@ -664,12 +664,12 @@ mod tests {
         assert_eq!(fault.code, "rtdb/root-binding");
 
         // Records that are not bindings, and a root that is not its genesis.
-        let genesis = cluster.genesis(30);
+        let genesis = testing::genesis(&cluster, 30);
         let garbled = genesis.stream_id();
         a.create(genesis.clone()).await.unwrap();
         commit(&a, garbled, 1, 1, Bytes::from_static(b"not json")).await;
         assert_eq!(RootStream::connect(a.clone(), garbled, genesis).await.err().unwrap().code, "rtdb/root-binding");
-        let wrong = RootStream::connect(a.clone(), StreamId(5), cluster.genesis(31)).await.err().unwrap();
+        let wrong = RootStream::connect(a.clone(), StreamId(5), testing::genesis(&cluster, 31)).await.err().unwrap();
         assert_eq!(wrong.code, "rtdb/root-binding");
     }
 }

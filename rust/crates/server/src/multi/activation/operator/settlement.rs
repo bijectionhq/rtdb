@@ -116,7 +116,7 @@ mod tests {
     use legacy_journal::{Epoch, StreamId};
     use rtdb_lineage::AuthorizedTiming;
     use rtdb_stream_journal::StreamJournal;
-    use stream_logkeeper::stream::testing::{Cluster, Options};
+    use rtdb_stream_journal::testing::{Cluster, Options};
 
     use super::*;
 
@@ -163,7 +163,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn signed_floor_returns_the_exact_control_and_application_proof() {
         use bytes::Bytes;
-        use rtdb_stream_journal::{Journal, StreamJournal, testing::{Cluster, Options, genesis}};
+        use rtdb_stream_journal::{Journal, testing::genesis};
         use crate::multi::activation::testing;
 
         const PRINCIPAL: &str = "urn:logkeeper:client:application";

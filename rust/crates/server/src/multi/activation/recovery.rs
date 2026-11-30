@@ -1384,14 +1384,14 @@ mod tests {
         use rtdb_tx::transact::Transact;
         use rtdb_lineage::{ApplicationStream, AuthorizedTiming, ControlStream, Settlement, SignedAuthorization, verify_signed_settlement};
         use rtdb_stream_journal::{Journal as _, StreamJournal};
-        use stream_logkeeper::stream::testing::{Cluster, Options};
+        use rtdb_stream_journal::testing::{Cluster, Options, genesis};
 
         const NAME: &str = "floor";
         const PRINCIPAL: &str = "urn:logkeeper:client:lineage-floor";
         let control = Control::start().await;
         let source = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
         let source_journal = Arc::new(StreamJournal::for_cluster(&source, PRINCIPAL).unwrap());
-        let stream = source_journal.create(source.genesis(23)).await.unwrap();
+        let stream = source_journal.create(genesis(&source, 23)).await.unwrap();
         let identity = Uuid::new_v4();
         let authority = control.authority(identity).await;
         let anchor = control.anchor();
