@@ -1305,7 +1305,7 @@ mod tests {
         use bytes::Bytes;
         use rtdb_lineage::{ApplicationStream, AuthorizedTiming, ControlStream, Settlement, SettlementCut, SignedAuthorization};
         use rtdb_stream_journal::{Journal as _, StreamJournal};
-        use stream_logkeeper::stream::testing::{Cluster, Options};
+        use rtdb_stream_journal::testing::{self, Cluster, Options};
 
         const NAME: &str = "lineagetest";
         const PRINCIPAL: &str = "urn:logkeeper:client:signed-recovery";
@@ -1316,7 +1316,7 @@ mod tests {
         let predecessor = authority.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
         let application = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
         let journal = StreamJournal::for_cluster(&application, PRINCIPAL).unwrap();
-        let stream = journal.create(application.genesis(21)).await.unwrap();
+        let stream = journal.create(testing::genesis(&application, 21)).await.unwrap();
         journal.seal(stream, Epoch(1)).await.unwrap();
         let through = Lsn(1);
         journal.append(stream, Epoch(1), through, vec![Bytes::from_static(b"restore through here")]).await.unwrap();
@@ -1334,7 +1334,7 @@ mod tests {
         assert_eq!(source.through, through);
         assert_eq!(source.stream, stream);
 
-        let successor_stream = journal.create(application.genesis(22)).await.unwrap();
+        let successor_stream = journal.create(testing::genesis(&application, 22)).await.unwrap();
         let hold = HoldRef {
             id: operation.operation_id, at: Lsn(2),
             checkpoint: rtdb_db::CheckpointRef { at: Lsn(1), through: Lsn(0), record_sha256: [4; 32] },

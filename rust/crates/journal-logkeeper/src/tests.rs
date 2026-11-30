@@ -1,7 +1,8 @@
 use journal_contract::conformance;
-use stream_logkeeper::stream::testing::{Call, Cluster, Fault, FaultJournal, Options};
+use stream_logkeeper::stream::testing::{Call, Fault, FaultJournal};
 
 use super::*;
+use crate::testing::{Cluster, Options};
 
 mod history;
 
@@ -16,10 +17,7 @@ async fn cluster() -> Cluster {
 }
 
 fn journal(cluster: &Cluster, principal: &str) -> StreamJournal {
-    StreamJournal {
-        anchor: JournalTrustAnchor(cluster.anchor().clone()),
-        writer: cluster.journal(principal).unwrap(),
-    }
+    StreamJournal::for_cluster(cluster, principal).unwrap()
 }
 
 #[tokio::test]
@@ -27,7 +25,7 @@ async fn stream_journal_conforms_to_the_contract() {
     let cluster = Cluster::in_memory(Options::conformance()).await.unwrap();
     conformance::run(
         |identity| Arc::new(journal(&cluster, identity.as_str())) as Arc<dyn Journal>,
-        |nonce| cluster.genesis(nonce),
+        |nonce| testing::genesis(&cluster, nonce),
     )
     .await;
 }
@@ -67,7 +65,7 @@ async fn assert_committed_batch(journal: &dyn Journal, stream: StreamId) {
 async fn stream_journal_appends_a_batch_in_order() {
     let cluster = cluster().await;
     let writer = journal(&cluster, WRITER);
-    let stream = writer.create(cluster.genesis(1)).await.unwrap();
+    let stream = writer.create(testing::genesis(&cluster, 1)).await.unwrap();
     assert_eq!(writer.seal(stream, EPOCH).await, Ok(Lsn(0)));
     assert_eq!(
         writer.append(stream, EPOCH, Lsn(1), records()).await,
@@ -81,7 +79,7 @@ async fn stream_journal_completes_a_batch_after_a_lost_reply() {
     let cluster = cluster().await;
     let writer = FaultJournal::new(Arc::new(journal(&cluster, WRITER)));
     let successor = journal(&cluster, SUCCESSOR);
-    let stream = writer.create(cluster.genesis(2)).await.unwrap();
+    let stream = writer.create(testing::genesis(&cluster, 2)).await.unwrap();
     assert_eq!(writer.seal(stream, EPOCH).await, Ok(Lsn(0)));
     writer.inject(Call::Append, Fault::DropReply);
     assert_eq!(

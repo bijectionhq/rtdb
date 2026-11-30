@@ -237,12 +237,11 @@ impl Replay {
     /// Replays an exact certified root prefix from one keeper.
     async fn from_survivor(journal: &StreamJournal, survivor: &Survivor, archive: &HistoryArchive) -> Result<Self> {
         let mut replay = Self::default();
-        let end = survivor.cut.end();
+        let end = survivor.end();
         while replay.head < end {
             let from = Lsn(replay.head.0 + 1);
             let count = (end.0 - replay.head.0).min(PAGE as u64) as usize;
-            let page = journal.salvage_read(survivor.cut.stream(), survivor.keeper, from, count).await.map_err(journal_error)?;
-            // The older salvage API samples the keeper's cut again on each call.
+            let page = journal.salvage_read(survivor, from, count).await.map_err(journal_error)?;
             if page.head != end || page.records.is_empty() {
                 return Err(unavailable());
             }
@@ -328,7 +327,7 @@ async fn surviving_root(journal: &StreamJournal, root: StreamId) -> Result<Repla
     let mut replay = None;
     // Logkeeper verifies these cuts against the anchor and returns them in descending order.
     for survivor in journal.survivors(root).await.map_err(journal_error)? {
-        let cut = &survivor.cut;
+        let cut = survivor.cut();
         if cut.end() == Lsn(0) {
             continue;
         }
@@ -340,9 +339,9 @@ async fn surviving_root(journal: &StreamJournal, root: StreamId) -> Result<Repla
         if replay.is_some() {
             continue;
         }
-        let archive = match journal.salvage_archive(root, survivor.keeper).await {
-            Ok(archive) if archive.cut().same_prefix(cut) => archive,
-            Ok(_) | Err(JournalError::Unavailable) => continue,
+        let archive = match journal.salvage_archive(&survivor).await {
+            Ok(archive) => archive,
+            Err(JournalError::Unavailable) => continue,
             Err(error) => return Err(journal_error(error)),
         };
         match Replay::from_survivor(journal, &survivor, &archive).await {
@@ -392,11 +391,7 @@ mod tests {
         atomic::{AtomicBool, Ordering},
     };
 
-    use rtdb_stream_journal::Page;
-    use stream_logkeeper::stream::{
-        testing::{Cluster, Options},
-        writer::Writer,
-    };
+    use rtdb_stream_journal::{Page, testing::{self, Cluster, Options}};
 
     use super::*;
 
@@ -407,7 +402,7 @@ mod tests {
     /// created, and can refuse to create: a binder that crashed after its
     /// binding committed.
     struct Binder {
-        writer: Writer,
+        writer: StreamJournal,
         minted: Mutex<Vec<Genesis>>,
         created: Mutex<Vec<StreamId>>,
         crashed: AtomicBool,
@@ -416,7 +411,7 @@ mod tests {
     impl Binder {
         fn new(cluster: &Cluster, principal: &str) -> Arc<Self> {
             Arc::new(Self {
-                writer: cluster.journal(principal).unwrap(),
+                writer: StreamJournal::for_cluster(cluster, principal).unwrap(),
                 minted: Mutex::default(),
                 created: Mutex::default(),
                 crashed: AtomicBool::new(false),
@@ -481,7 +476,7 @@ mod tests {
 
     /// The root stream of `nonce`, opened by `binder`.
     async fn root(cluster: &Cluster, binder: &Arc<Binder>, nonce: u128) -> (Arc<RootStream>, StreamId, Genesis) {
-        let genesis = cluster.genesis(nonce);
+        let genesis = testing::genesis(cluster, nonce);
         let stream = genesis.stream_id();
         (RootStream::connect(binder.clone(), stream, genesis.clone()).await.unwrap(), stream, genesis)
     }
@@ -525,14 +520,14 @@ mod tests {
             loop {
                 writer.head(stream).await.unwrap();
                 if journal.survivors(stream).await.unwrap().iter().any(|survivor| {
-                    survivor.keeper.keeper() == keepers[0] && survivor.cut.end() == Lsn(1)
+                    survivor.keeper().keeper() == keepers[0] && survivor.end() == Lsn(1)
                 }) {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(25)).await;
             }
         }).await.unwrap();
-        assert_eq!(cluster.uncertified_tail(stream, 1).await.unwrap(), Lsn(2));
+        assert_eq!(cluster.uncertified_tail(testing::StreamId(stream.0), 1).await.unwrap().0, 2);
         cluster.lose(&keepers[1..]).await.unwrap();
 
         assert!(connect_reader_binding(&binding).await.is_err());
@@ -639,7 +634,7 @@ mod tests {
     }
 
     fn binding(cluster: &Cluster, key: BindingKey, nonce: u128) -> StreamBinding {
-        let genesis = cluster.genesis(nonce);
+        let genesis = testing::genesis(cluster, nonce);
         StreamBinding { key, stream: genesis.stream_id(), genesis }
     }
 
@@ -649,7 +644,7 @@ mod tests {
         let a = Binder::new(&cluster, A);
 
         // The same key bound twice.
-        let genesis = cluster.genesis(10);
+        let genesis = testing::genesis(&cluster, 10);
         let duplicated = genesis.stream_id();
         a.create(genesis.clone()).await.unwrap();
         commit(&a, duplicated, 1, 1, binding(&cluster, incarnation(1), 11).encode()).await;
@@ -659,7 +654,7 @@ mod tests {
         assert!(fault.message.as_deref().is_some_and(|message| message.contains("bound twice")), "{fault:?}");
 
         // A stream that is not the ID of its genesis.
-        let genesis = cluster.genesis(20);
+        let genesis = testing::genesis(&cluster, 20);
         let forged = genesis.stream_id();
         a.create(genesis.clone()).await.unwrap();
         let mut lie = binding(&cluster, incarnation(2), 21);

@@ -123,7 +123,7 @@ mod tests {
         const READER: &str = "urn:logkeeper:client:hosted-export-reader";
         let mut keepers = Cluster::start(Options::new([WRITER, READER])).await.unwrap();
         let journal = Arc::new(StreamJournal::for_cluster(&keepers, WRITER).unwrap());
-        let genesis = keepers.genesis(27);
+        let genesis = genesis(&keepers, 27);
         let root_id = journal.create(genesis.clone()).await.unwrap();
         let bindings = RootStream::connect(journal.clone(), root_id, genesis.clone()).await.unwrap();
         let home = tempfile::tempdir().unwrap();
@@ -151,7 +151,7 @@ mod tests {
 
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {
-                if journal.survivors(stream).await.unwrap().iter().any(|survivor| survivor.cut.end() == head) {
+                if journal.survivors(stream).await.unwrap().iter().any(|survivor| survivor.end() == head) {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(25)).await;

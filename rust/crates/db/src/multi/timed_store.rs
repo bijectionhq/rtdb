@@ -44,7 +44,7 @@ pub struct TimedStoreReceipt {
 
 impl MultiDatabase {
     pub fn supports_timed_store_append(&self) -> bool {
-        self.stream.history.is_some() && self.stream.timed_original_capacity().is_some()
+        self.stream.history.is_some()
             && self.stream.activation_scope.is_some()
             && self.stream.serving_authority.is_some()
             && matches!(self.role(), super::Role::Writer(_))
@@ -66,11 +66,12 @@ impl MultiDatabase {
         let journal = self.stream.history.as_ref()
             .filter(|_| self.stream.activation_scope.is_some() && self.stream.serving_authority.is_some())
             .ok_or_else(funding_unavailable)?;
-        let limit = journal.maximum_timed_original_bytes()
-            .ok_or_else(funding_unavailable)?;
         if journal.anchor().journal() != application_journal {
             return Err(invalid("The writer serves a different application journal"));
         }
+        let limit = journal.timed_original_capacity(self.stream.id).await
+            .map_err(|error| crate::journal::journal_error(legacy_journal::legacy_error(error)))?
+            .ok_or_else(funding_unavailable)?;
         self.refresh().await?;
         self.require_armed_rotation()?;
         let lease = self.authority()?;

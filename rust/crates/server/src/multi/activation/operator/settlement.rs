@@ -163,7 +163,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn signed_floor_returns_the_exact_control_and_application_proof() {
         use bytes::Bytes;
-        use rtdb_stream_journal::Journal;
+        use rtdb_stream_journal::{Journal, StreamJournal, testing::{Cluster, Options, genesis}};
         use crate::multi::activation::testing;
 
         const PRINCIPAL: &str = "urn:logkeeper:client:application";
@@ -174,7 +174,7 @@ mod tests {
         let predecessor = authority.bootstrap(database, Uuid::new_v4()).await.unwrap();
         let application = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
         let journal = StreamJournal::for_cluster(&application, PRINCIPAL).unwrap();
-        let stream = journal.create(application.genesis(0)).await.unwrap();
+        let stream = journal.create(genesis(&application, 0)).await.unwrap();
         journal.seal(stream, Epoch(1)).await.unwrap();
         let at = Lsn(1);
         journal.append(stream, Epoch(1), at, vec![Bytes::from_static(b"one")]).await.unwrap();

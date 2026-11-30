@@ -5,14 +5,17 @@ pub use journal_contract::reference;
 pub use journal_contract::{
     BoxFuture, Epoch, Genesis, Identity, Journal, JournalError, Lsn, Page, Result, StreamId,
 };
-use stream_logkeeper::stream::{
-    transport::{self, TcpTransport},
+use signed_journal_contract::{self as signed, Journal as _};
+use signed_logkeeper::stream::{
+    transport::{self, Credentials as SignedCredentials, TcpTransport},
+    wire::KeeperId as SignedKeeperId,
     writer::Writer,
 };
 
 pub use stream_logkeeper::stream::consensus::{ConsensusJournal, JournalConfig, authenticated};
 pub use stream_logkeeper::stream::transport::Credentials;
 
+mod bridge;
 pub mod history;
 pub mod text;
 pub use history::{
@@ -76,7 +79,7 @@ impl StreamJournal {
             return Self::connect(binding, deadline).await;
         }
         Self::check_root(binding)?;
-        let credentials = Credentials::from_directory(&binding.tls_dir);
+        let credentials = SignedCredentials::from_directory(&binding.tls_dir);
         let (transport, keepers) = TcpTransport::open(&binding.url, &credentials, deadline)?;
         Self::from_transport(transport, keepers, binding.anchor.clone())
     }
@@ -100,16 +103,25 @@ impl StreamJournal {
         anchor: JournalTrustAnchor,
         deadline: Duration,
     ) -> io::Result<Self> {
-        let entries = transport::discover(url, credentials, deadline).await?;
+        let credentials = SignedCredentials {
+            certificate: credentials.certificate.clone(),
+            private_key: credentials.private_key.clone(),
+            ca: credentials.ca.clone(),
+        };
+        let entries = transport::discover(url, &credentials, deadline).await?;
         let keepers = entries
             .iter()
             .map(|(keeper, _)| *keeper)
             .collect::<Vec<_>>();
-        let transport = TcpTransport::new(credentials, entries, deadline)?;
+        let transport = TcpTransport::new(&credentials, entries, deadline)?;
         Self::from_transport(transport, keepers, anchor)
     }
 
-    fn from_transport(transport: TcpTransport, keepers: Vec<KeeperId>, anchor: JournalTrustAnchor) -> io::Result<Self> {
+    fn from_transport(
+        transport: TcpTransport,
+        keepers: Vec<SignedKeeperId>,
+        anchor: JournalTrustAnchor,
+    ) -> io::Result<Self> {
         let writer = Writer::new(Arc::new(transport), keepers, anchor.0.clone())
             .map_err(io::Error::other)?
             // The writer clamps this to what the keepers' wire carries.
@@ -118,9 +130,9 @@ impl StreamJournal {
     }
 
     /// A journal on a testing cluster, acting as `principal`.
-    #[cfg(feature = "testing")]
+    #[cfg(any(test, feature = "testing"))]
     pub fn for_cluster(
-        cluster: &stream_logkeeper::stream::testing::Cluster,
+        cluster: &testing::Cluster,
         principal: &str,
     ) -> io::Result<Self> {
         Ok(Self {
@@ -137,17 +149,32 @@ impl StreamJournal {
     /// A fresh genesis for a new stream, on the newest verified roster. Its
     /// stream ID is known before any I/O. Record it before `create`.
     pub async fn genesis(&self) -> Result<Genesis> {
-        self.writer.genesis().await
+        self.writer.genesis().await.map(bridge::genesis).map_err(bridge::error)
+    }
+
+    /// Establishes a fresh head under this writer's own sealed epoch.
+    pub async fn confirm_writer_head(&self, stream: StreamId, epoch: Epoch) -> Result<Lsn> {
+        self.writer
+            .confirm_writer_head(signed::StreamId(stream.0), signed::Epoch(epoch.0))
+            .await
+            .map(|head| Lsn(head.0))
+            .map_err(bridge::error)
     }
 }
 
 impl Journal for StreamJournal {
     fn create(&self, genesis: Genesis) -> BoxFuture<'_, Result<StreamId>> {
-        self.writer.create(genesis)
+        bridge::call(
+            self.writer.create(signed::Genesis::new(genesis.as_bytes().clone())),
+            |stream| StreamId(stream.0),
+        )
     }
 
     fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, Result<Lsn>> {
-        self.writer.seal(stream, epoch)
+        bridge::call(
+            self.writer.seal(signed::StreamId(stream.0), signed::Epoch(epoch.0)),
+            |head| Lsn(head.0),
+        )
     }
 
     fn append(
@@ -157,7 +184,15 @@ impl Journal for StreamJournal {
         at: Lsn,
         records: Vec<Bytes>,
     ) -> BoxFuture<'_, Result<Lsn>> {
-        self.writer.append(stream, epoch, at, records)
+        bridge::call(
+            self.writer.append(
+                signed::StreamId(stream.0),
+                signed::Epoch(epoch.0),
+                signed::Lsn(at.0),
+                records,
+            ),
+            |head| Lsn(head.0),
+        )
     }
 
     fn read(
@@ -167,33 +202,44 @@ impl Journal for StreamJournal {
         max: usize,
         wait: Duration,
     ) -> BoxFuture<'_, Result<Page>> {
-        self.writer.read(stream, from, max, wait)
+        bridge::call(
+            self.writer.read(signed::StreamId(stream.0), signed::Lsn(from.0), max, wait),
+            bridge::page,
+        )
     }
 
     fn head(&self, stream: StreamId) -> BoxFuture<'_, Result<Lsn>> {
-        self.writer.head(stream)
+        bridge::call(self.writer.head(signed::StreamId(stream.0)), |head| Lsn(head.0))
     }
 
     fn trim(&self, stream: StreamId, epoch: Epoch, through: Lsn) -> BoxFuture<'_, Result<()>> {
-        self.writer.trim(stream, epoch, through)
+        bridge::call(
+            self.writer.trim(signed::StreamId(stream.0), signed::Epoch(epoch.0), signed::Lsn(through.0)),
+            |()| (),
+        )
     }
 
     fn delete(&self, stream: StreamId) -> BoxFuture<'_, Result<()>> {
-        self.writer.delete(stream)
+        bridge::call(self.writer.delete(signed::StreamId(stream.0)), |()| ())
     }
 }
 
 /// More of Logkeeper's public harness for RTDB tests, beside
 /// `StreamJournal::for_cluster`.
-#[cfg(feature = "testing")]
+#[cfg(any(test, feature = "testing"))]
 pub mod testing {
-    use stream_logkeeper::stream::testing::Cluster;
+    pub use signed_journal_contract::StreamId;
+    pub use signed_logkeeper::stream::testing::{Cluster, Options};
 
     use super::JournalTrustAnchor;
 
     /// An anchor of another, independent journal.
     pub fn foreign_anchor(cluster: &Cluster) -> JournalTrustAnchor {
         JournalTrustAnchor(cluster.foreign_anchor())
+    }
+
+    pub fn genesis(cluster: &Cluster, nonce: u128) -> crate::Genesis {
+        crate::bridge::genesis(cluster.genesis(nonce))
     }
 }
 

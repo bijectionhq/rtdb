@@ -2,7 +2,7 @@ use std::{io::Write as _, os::unix::fs::OpenOptionsExt as _, path::Path};
 
 use ring::{rand::SystemRandom, signature::{Ed25519KeyPair, KeyPair}};
 use rtdb_stream_journal::{Journal as _, StreamJournal, text::{genesis_to_text, stream_to_text}};
-use stream_logkeeper::stream::testing::{Cluster, Options};
+use rtdb_stream_journal::testing::{Cluster, Options, genesis};
 
 use super::*;
 
@@ -11,7 +11,7 @@ const DATABASE: &str = "xtdb";
 
 async fn bound_journal(cluster: &Cluster, path: &Path) -> (Arc<StreamJournal>, Arc<root_stream::RootStream>) {
     let journal = Arc::new(StreamJournal::for_cluster(cluster, PRINCIPAL).unwrap());
-    let genesis = cluster.genesis(9);
+    let genesis = genesis(&cluster, 9);
     let root = journal.create(genesis.clone()).await.unwrap();
     fs::write(path, json!({
         "url": cluster.url(),
@@ -96,7 +96,7 @@ async fn stage_round_trip() {
     let through = source.head(source_stream).await.unwrap();
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            if source.survivors(source_stream).await.unwrap().iter().any(|survivor| survivor.cut.end() == through) {
+            if source.survivors(source_stream).await.unwrap().iter().any(|survivor| survivor.end() == through) {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(25)).await;

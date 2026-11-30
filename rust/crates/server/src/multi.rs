@@ -2475,11 +2475,11 @@ mod tests {
 
         const PRINCIPAL: &str = "urn:logkeeper:client:timed-store-pair";
         use rtdb_stream_journal::{Journal as _, StreamJournal};
-        use stream_logkeeper::stream::testing::{Cluster, Options};
+        use rtdb_stream_journal::testing::{self, Cluster, Options};
 
         let mut keepers = Cluster::in_memory(Options::new([PRINCIPAL]).timed()).await.unwrap();
         let application = Arc::new(StreamJournal::for_cluster(&keepers, PRINCIPAL).unwrap());
-        let stream = application.create(keepers.genesis(1)).await.unwrap();
+        let stream = application.create(testing::genesis(&keepers, 1)).await.unwrap();
         let application_journal = application.anchor().journal();
         let control = activation::testing::Control::start().await;
         let authority = control.authority(Uuid::new_v4()).await;

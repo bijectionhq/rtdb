@@ -11,7 +11,7 @@ use std::{
 };
 
 use rtdb_stream_journal::{Genesis, JournalTrustAnchor, StreamJournal};
-use stream_logkeeper::stream::testing::{Cluster, Options};
+use rtdb_stream_journal::testing::{self, Cluster, Options};
 use uuid::Uuid;
 
 use super::{Access, ActivationAuthority};
@@ -44,7 +44,7 @@ impl Control {
     }
 
     pub(in crate::multi) fn root(&self) -> Genesis {
-        self.cluster.genesis(ROOT)
+        testing::genesis(&self.cluster, ROOT)
     }
 
     /// An operator of the control streams, as `principal`.

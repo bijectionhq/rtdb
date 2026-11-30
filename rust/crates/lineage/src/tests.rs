@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use bytes::Bytes;
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use rtdb_stream_journal::{Journal as _, StreamJournal};
-use stream_logkeeper::stream::testing::{Cluster, Options};
+use rtdb_stream_journal::testing::{self, Cluster, Options};
 use rtdb_stream_journal::authenticated::{
     Archive, CatalogAuthority, CatalogHistory, Certification, QuorumSignature, SignedHead,
     SignedStreamAuthority, StreamAuthority, Tree, VoterKeys,
@@ -164,7 +164,7 @@ fn control_proof(control_record: Vec<u8>) -> (PublicationProof, Control) {
     runtime.block_on(async {
         let cluster = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
         let journal = StreamJournal::for_cluster(&cluster, PRINCIPAL).unwrap();
-        let stream = journal.create(cluster.genesis(1)).await.unwrap();
+        let stream = journal.create(testing::genesis(&cluster, 1)).await.unwrap();
         assert_eq!(journal.seal(stream, Epoch(1)).await, Ok(Lsn(0)));
         journal.append(stream, Epoch(1), Lsn(1), vec![Bytes::from(control_record.clone())]).await.unwrap();
         let control_inclusion = journal.inclusion(stream, Lsn(1), Lsn(1)).await.unwrap();
@@ -531,7 +531,7 @@ async fn signed_settlement_verifies_the_root_bound_application_cut() {
 
     let application = Cluster::in_memory(Options::new([PRINCIPAL]).timed()).await.unwrap();
     let application_journal = StreamJournal::for_cluster(&application, PRINCIPAL).unwrap();
-    let stream = application_journal.create(application.genesis(8)).await.unwrap();
+    let stream = application_journal.create(testing::genesis(&application, 8)).await.unwrap();
     assert_ne!(stream, STREAM);
     application_journal.seal(stream, Epoch(1)).await.unwrap();
     let payload = Bytes::from_static(b"timed funded effect");
@@ -566,7 +566,7 @@ async fn signed_settlement_verifies_the_root_bound_application_cut() {
     };
     let control = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
     let control_journal = StreamJournal::for_cluster(&control, PRINCIPAL).unwrap();
-    let control_stream = control_journal.create(control.genesis(9)).await.unwrap();
+    let control_stream = control_journal.create(testing::genesis(&control, 9)).await.unwrap();
     control_journal.seal(control_stream, Epoch(1)).await.unwrap();
     let record = serde_json::to_vec(&serde_json::json!({
         "version": ACTIVATION_RECORD_VERSION,

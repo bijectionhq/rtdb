@@ -61,7 +61,7 @@ mod tests {
     use rtdb_stream_journal::{Journal as _, StreamJournal};
     use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
     use rtdb_types::{EntityId, StructFields, TableRef, Value, rtdb_v1::MAIN_BRANCH};
-    use stream_logkeeper::stream::testing::{Cluster, Options};
+    use rtdb_stream_journal::testing::{self, Cluster, Options};
     use uuid::Uuid;
 
     use super::*;
@@ -132,7 +132,7 @@ mod tests {
                 .unwrap();
             let stream = StreamJournal::for_cluster(&cluster, HOLDER)
                 .unwrap()
-                .create(cluster.genesis(1))
+                .create(testing::genesis(&cluster, 1))
                 .await
                 .unwrap();
             Self {

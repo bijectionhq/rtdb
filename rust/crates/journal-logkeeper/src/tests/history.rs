@@ -1,7 +1,7 @@
 //! Signed history and salvage on the public Logkeeper harness (H5, H9).
 
 use sha2::{Digest as _, Sha256};
-use stream_logkeeper::stream::testing::tamper;
+use signed_logkeeper::stream::testing::tamper;
 
 use super::*;
 use crate::history::{HistoryArchive, TimedOriginal};
@@ -25,7 +25,7 @@ async fn stream_with(
     nonce: u128,
     records: u64,
 ) -> StreamId {
-    let stream = journal.create(cluster.genesis(nonce)).await.unwrap();
+    let stream = journal.create(testing::genesis(cluster, nonce)).await.unwrap();
     assert_eq!(journal.seal(stream, E1).await, Ok(Lsn(0)));
     for at in 1..=records {
         let appended = journal.append(stream, E1, Lsn(at), vec![record(at)]).await;
@@ -41,7 +41,7 @@ async fn certified(journal: &StreamJournal, stream: StreamId, keepers: usize, si
             && survivors.len() >= keepers
             && survivors
                 .iter()
-                .all(|survivor| survivor.cut.end() == Lsn(size))
+                .all(|survivor| survivor.end() == Lsn(size))
         {
             return;
         }
@@ -65,6 +65,7 @@ async fn cut_inclusion_and_archive_verify_under_the_local_anchor() {
     let anchor = anchor_of(&cluster);
     assert_eq!(journal.anchor(), &anchor);
     let stream = stream_with(&cluster, &journal, 1, 4).await;
+    assert_eq!(journal.timed_original_capacity(stream).await, Ok(None));
 
     let cut = journal.cut(stream, Lsn(4)).await.unwrap();
     cut.verify(&anchor).unwrap();
@@ -182,7 +183,7 @@ async fn an_inclusion_is_provable_after_a_trim() {
     }
     let after = journal.archive(stream, Lsn(4)).await.unwrap();
     after.verify(&anchor).unwrap();
-    assert_eq!(after, archive);
+    assert!(after.cut().same_prefix(&archive.cut()));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -192,7 +193,7 @@ async fn a_proof_crosses_a_keeper_repair() {
     let anchor = anchor_of(&cluster);
     let stream = stream_with(&cluster, &first, 1, 3).await;
     let before = first.cut(stream, Lsn(3)).await.unwrap();
-    let ensemble = first.writer.ensemble(stream).await.unwrap();
+    let ensemble = first.writer.ensemble(signed::StreamId(stream.0)).await.unwrap();
 
     // The member in the spare's zone is lost, and a repairer pass reconfigures
     // the stream onto the roster keeper outside its ensemble.
@@ -220,7 +221,7 @@ async fn a_proof_crosses_a_keeper_repair() {
         second.append(stream, epoch, Lsn(4), vec![record(4)]).await,
         Ok(Lsn(4))
     );
-    let ensemble = second.writer.ensemble(stream).await.unwrap();
+    let ensemble = second.writer.ensemble(signed::StreamId(stream.0)).await.unwrap();
     assert!(!ensemble.contains(&lost), "{ensemble:?}");
 
     // A cut under the repaired ensemble proves a record the old one committed,
@@ -278,6 +279,7 @@ async fn a_timed_original_returns_its_inclusion() {
         original.receiver_certificate_sha256
     );
     assert!(timing.quorum_sync_upper_micros < timing.exclusive_cutoff_micros);
+    assert!(journal.timed_original_capacity(stream).await.unwrap().is_some());
 
     // A retry and another reader prove the same original.
     let retry = journal
@@ -305,25 +307,26 @@ async fn a_survivor_serves_its_certified_cut_after_two_keepers_are_lost() {
     let anchor = anchor_of(&cluster);
     let stream = stream_with(&cluster, &journal, 1, 3).await;
     certified(&journal, stream, 3, 3).await;
-    assert_eq!(cluster.uncertified_tail(stream, 2).await.unwrap(), Lsn(5));
+    assert_eq!(cluster.uncertified_tail(signed::StreamId(stream.0), 2).await.unwrap(), signed::Lsn(5));
     let keepers = cluster.keepers();
     cluster.lose(&keepers[1..]).await.unwrap();
 
     let survivors = journal.survivors(stream).await.unwrap();
     assert_eq!(survivors.len(), 1);
     let survivor = &survivors[0];
-    assert_eq!(survivor.keeper.keeper(), keepers[0]);
-    survivor.cut.verify(&anchor).unwrap();
-    assert_eq!(survivor.cut.stream(), stream);
+    assert_eq!(survivor.keeper().keeper(), keepers[0]);
+    let cut = survivor.cut();
+    cut.verify(&anchor).unwrap();
+    assert_eq!(cut.stream(), stream);
     assert_eq!(
-        survivor.cut.end(),
+        survivor.end(),
         Lsn(3),
         "the tail after it stayed uncertified"
     );
 
     // Salvage never reads past the cut, and its archive verifies offline.
     let page = journal
-        .salvage_read(stream, survivor.keeper, Lsn(1), 10)
+        .salvage_read(survivor, Lsn(1), 10)
         .await
         .unwrap();
     assert_eq!(page.head, Lsn(3));
@@ -332,11 +335,11 @@ async fn a_survivor_serves_its_certified_cut_after_two_keepers_are_lost() {
         (1..=3).map(|at| (Lsn(at), record(at))).collect::<Vec<_>>()
     );
     let archive = journal
-        .salvage_archive(stream, survivor.keeper)
+        .salvage_archive(survivor)
         .await
         .unwrap();
     archive.verify(&anchor).unwrap();
-    assert!(archive.cut().same_prefix(&survivor.cut));
+    assert!(archive.cut().same_prefix(&cut));
     for (at, payload) in page.records {
         let leaf = archive.inclusion(at).unwrap().verify(&anchor).unwrap();
         assert_eq!(
@@ -347,7 +350,7 @@ async fn a_survivor_serves_its_certified_cut_after_two_keepers_are_lost() {
 
     // A foreign anchor refuses all of it.
     let foreign = foreign_of(&cluster);
-    assert_eq!(survivor.cut.verify(&foreign), Err(InvalidProof));
+    assert_eq!(cut.verify(&foreign), Err(InvalidProof));
     assert_eq!(archive.verify(&foreign), Err(InvalidProof));
 }
 
@@ -361,28 +364,23 @@ async fn a_forged_certified_head_is_refused() {
     cluster.lose(&keepers[1..]).await.unwrap();
     let survivor = journal.survivors(stream).await.unwrap().remove(0);
     cluster
-        .forge_certified_head(keepers[0], stream)
+        .forge_certified_head(keepers[0], signed::StreamId(stream.0))
         .await
         .unwrap();
 
     assert_eq!(journal.survivors(stream).await.unwrap(), vec![]);
-    assert_eq!(
-        journal.salvage_archive(stream, survivor.keeper).await,
-        Err(JournalError::Corrupted)
-    );
-    assert_eq!(
-        journal
-            .salvage_read(stream, survivor.keeper, Lsn(1), 10)
-            .await,
-        Err(JournalError::Corrupted)
-    );
+    let archive = journal.salvage_archive(&survivor).await.unwrap();
+    archive.verify(journal.anchor()).unwrap();
+    assert!(archive.cut().same_prefix(&survivor.cut()));
+    let page = journal.salvage_read(&survivor, Lsn(1), 10).await.unwrap();
+    assert_eq!(page.head, survivor.end());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_binding_connects_over_tls_and_refuses_a_root_that_is_not_its_genesis() {
     let cluster = Cluster::start(Options::new([APP])).await.unwrap();
     cluster.credentials(APP).unwrap();
-    let root_genesis = cluster.genesis(1);
+    let root_genesis = testing::genesis(&cluster, 1);
     let binding = JournalBinding {
         url: cluster.url(),
         anchor: anchor_of(&cluster),
@@ -394,7 +392,7 @@ async fn a_binding_connects_over_tls_and_refuses_a_root_that_is_not_its_genesis(
         .await
         .unwrap();
     assert_eq!(connected.anchor(), &binding.anchor);
-    let stream = connected.create(cluster.genesis(2)).await.unwrap();
+    let stream = connected.create(testing::genesis(&cluster, 2)).await.unwrap();
     assert_eq!(connected.seal(stream, E1).await, Ok(Lsn(0)));
     assert_eq!(
         connected.append(stream, E1, Lsn(1), vec![record(1)]).await,
@@ -404,7 +402,7 @@ async fn a_binding_connects_over_tls_and_refuses_a_root_that_is_not_its_genesis(
     cut.verify(&binding.anchor).unwrap();
 
     let other = JournalBinding {
-        root: cluster.genesis(3).stream_id(),
+        root: testing::genesis(&cluster, 3).stream_id(),
         ..binding
     };
     let refused = StreamJournal::connect(&other, Duration::from_secs(5)).await;

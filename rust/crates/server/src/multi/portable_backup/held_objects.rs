@@ -317,8 +317,8 @@ mod tests {
     use ring::{rand::SystemRandom, signature::{Ed25519KeyPair, KeyPair}};
     use stream_logkeeper::stream::{
         consensus::{CLUSTER_VERSION_CURRENT, Config, JournalConfig, testing::LocalCluster},
-        testing::{Cluster, Options},
     };
+    use rtdb_stream_journal::testing::{Cluster, Options};
 
     const DATABASE: &str = "hosted-documents";
     const TRANSACTION_KEY: [u8; 16] = [1; 16];

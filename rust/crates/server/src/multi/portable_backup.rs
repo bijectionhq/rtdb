@@ -522,12 +522,12 @@ mod tests {
 
     async fn bound_backup_commands() {
         use rtdb_stream_journal::{Journal as _, StreamJournal, text::{genesis_to_text, stream_to_text}};
-        use stream_logkeeper::stream::testing::{Cluster, Options};
+        use rtdb_stream_journal::testing::{self, Cluster, Options};
 
         const PRINCIPAL: &str = "urn:logkeeper:client:bound-backup";
         let mut cluster = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
         let history = StreamJournal::for_cluster(&cluster, PRINCIPAL).unwrap();
-        let genesis = cluster.genesis(77);
+        let genesis = testing::genesis(&cluster, 77);
         let root = history.create(genesis.clone()).await.unwrap();
         let home = tempfile::tempdir().unwrap();
         let binding_path = home.path().join("journal.json");
@@ -571,7 +571,7 @@ mod tests {
         assert!(head.0 > 0);
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {
-                if history.survivors(stream).await.unwrap().iter().any(|survivor| survivor.cut.end() == head) {
+                if history.survivors(stream).await.unwrap().iter().any(|survivor| survivor.end() == head) {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(25)).await;
@@ -623,12 +623,12 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn commissioned_backup_does_not_create_a_missing_application_stream() {
         use rtdb_stream_journal::{Journal as _, StreamJournal, text::{genesis_to_text, stream_to_text}};
-        use stream_logkeeper::stream::testing::{Cluster, Options};
+        use rtdb_stream_journal::testing::{Cluster, Options, genesis};
 
         const PRINCIPAL: &str = "urn:logkeeper:client:commissioned-backup";
         let mut cluster = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
         let journal = Arc::new(StreamJournal::for_cluster(&cluster, PRINCIPAL).unwrap());
-        let genesis = cluster.genesis(31);
+        let genesis = genesis(&cluster, 31);
         let root_id = journal.create(genesis.clone()).await.unwrap();
         let root = root_stream::RootStream::connect(journal.clone(), root_id, genesis.clone()).await.unwrap();
         let home = tempfile::tempdir().unwrap();

@@ -145,9 +145,9 @@ impl SalvagedBackup {
     }
 
     async fn restore(
-        source: &SalvageSource<'_>, keeper: KeeperRef, archive: &Arc<HistoryArchive>, cut: &AuthenticatedCut,
+        source: &SalvageSource<'_>, survivor: &Survivor, archive: &Arc<HistoryArchive>, cut: &AuthenticatedCut,
     ) -> Result<VerifiedBackup> {
-        let retained = Arc::new(read_retained(source, keeper, cut.end()).await?);
+        let retained = Arc::new(read_retained(source, survivor).await?);
         retained.check_leaves(archive)?;
         let mut stream = retained.stream(source);
         stream.batch = Some(Arc::new(ArchivedTiming(Arc::clone(archive))));
@@ -282,9 +282,10 @@ async fn select_backup(
         }
     }
 
-    survivors.sort_by_key(|survivor| std::cmp::Reverse(survivor.cut.end()));
-    for Survivor { keeper, cut } in survivors {
-        let archive = match source.journal.salvage_archive(source.stream, keeper).await {
+    survivors.sort_by_key(|survivor| std::cmp::Reverse(survivor.end()));
+    for survivor in survivors {
+        let cut = survivor.cut();
+        let archive = match source.journal.salvage_archive(&survivor).await {
             Ok(archive) => Arc::new(archive),
             Err(error) => {
                 first_failure.get_or_insert_with(|| unreadable(error));
@@ -299,8 +300,8 @@ async fn select_backup(
         if cut.end() < lineage_floor {
             first_failure.get_or_insert_with(below_lineage_floor);
         } else if selected.as_ref().is_none_or(|(best, _)| cut.end() > best.cut.end()) {
-            match SalvagedBackup::restore(source, keeper, &archive, &cut).await {
-                Ok(backup) => selected = Some((RecoveryBackup { backup, cut, archive }, Some(keeper))),
+            match SalvagedBackup::restore(source, &survivor, &archive, &cut).await {
+                Ok(backup) => selected = Some((RecoveryBackup { backup, cut, archive }, Some(survivor.keeper()))),
                 Err(error) => { first_failure.get_or_insert(error); }
             }
         }
@@ -357,14 +358,15 @@ struct Retained {
 
 /// Reads every retained record through `end` from one survivor. Salvage never
 /// reads past its certified cut, so an uncertified tail is never here.
-async fn read_retained(source: &SalvageSource<'_>, keeper: KeeperRef, end: Lsn) -> Result<Retained> {
+async fn read_retained(source: &SalvageSource<'_>, survivor: &Survivor) -> Result<Retained> {
+    let end = survivor.end();
     let mut retained = Retained {
         floor: Lsn(0),
         records: Vec::new(),
     };
     let mut from = Lsn(1);
     while retained.records.last().is_none_or(|(at, _)| *at < end) {
-        match source.journal.salvage_read(source.stream, keeper, from, PAGE).await {
+        match source.journal.salvage_read(survivor, from, PAGE).await {
             Ok(page) => {
                 retained.extend(page.floor, page.head, page.records, end)?;
                 from = Lsn(retained.floor.0 + retained.records.len() as u64);
@@ -562,10 +564,9 @@ mod tests {
     use rtdb_crypt::{FileKms, LocalKms};
     use rtdb_format::journal::{ObjectId, ObjectKind};
     use rtdb_store::{MemoryStore, ObjectKey};
-    use rtdb_stream_journal::{InvalidProof, Journal as _, testing};
+    use rtdb_stream_journal::{InvalidProof, Journal as _, testing::{self, Cluster, Options}};
     use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
     use rtdb_types::{EntityId, StructFields, TableRef, Timestamp, Value, rtdb_v1::MAIN_BRANCH};
-    use stream_logkeeper::stream::testing::{Cluster, Options};
     use tempfile::TempDir;
 
     use super::*;
@@ -625,7 +626,7 @@ mod tests {
         for _ in 0..400 {
             if let Ok(survivors) = journal.survivors(stream).await
                 && survivors.len() == 3
-                && survivors.iter().all(|survivor| survivor.cut.end() == size)
+                && survivors.iter().all(|survivor| survivor.end() == size)
             {
                 return;
             }
@@ -652,7 +653,7 @@ mod tests {
         async fn new() -> Self {
             let mut cluster = Cluster::in_memory(Options::new([WRITER])).await.unwrap();
             let journal = StreamJournal::for_cluster(&cluster, WRITER).unwrap();
-            let stream = journal.create(cluster.genesis(1)).await.unwrap();
+            let stream = journal.create(testing::genesis(&cluster, 1)).await.unwrap();
             let vault = tempfile::tempdir().unwrap();
             let kms = keys(&vault, "source");
             let store = Arc::new(MemoryStore::default());
@@ -673,7 +674,7 @@ mod tests {
             writer.transact(&put(4, 4, "four")).await.unwrap();
             let head = writer.stream.head().await.unwrap();
             certified(&journal, stream, head).await;
-            assert!(cluster.uncertified_tail(stream, 2).await.unwrap() > head);
+            assert!(cluster.uncertified_tail(testing::StreamId(stream.0), 2).await.unwrap().0 > head.0);
             let keepers = cluster.keepers();
             cluster.lose(&keepers[1..]).await.unwrap();
             Self {
@@ -738,7 +739,7 @@ mod tests {
         let cluster = Cluster::in_memory(Options::new([WRITER, READER])).await.unwrap();
         let journal = StreamJournal::for_cluster(&cluster, WRITER).unwrap();
         let reader = StreamJournal::for_cluster(&cluster, READER).unwrap();
-        let stream = journal.create(cluster.genesis(1)).await.unwrap();
+        let stream = journal.create(testing::genesis(&cluster, 1)).await.unwrap();
         let directory = tempfile::tempdir().unwrap();
         let kms = keys(&directory, "source");
         let store = Arc::new(MemoryStore::default());
@@ -755,6 +756,7 @@ mod tests {
         writer.checkpoint(Vec::new()).await.unwrap();
         let earlier = writer.stream.head().await.unwrap();
         certified(&reader, stream, earlier).await;
+        let observed_earlier = reader.survivors(stream).await.unwrap();
 
         cluster.partition(WRITER, cluster.keepers()[0]);
         writer.transact(&put(2, 2, "two")).await.unwrap();
@@ -765,8 +767,8 @@ mod tests {
             loop {
                 let survivors = reader.survivors(stream).await.unwrap();
                 if survivors.len() == 3
-                    && survivors.iter().filter(|survivor| survivor.cut.end() == later).count() == 2
-                    && survivors.iter().any(|survivor| survivor.cut.end() == earlier)
+                    && survivors.iter().filter(|survivor| survivor.end() == later).count() == 2
+                    && survivors.iter().any(|survivor| survivor.end() == earlier)
                 {
                     break survivors;
                 }
@@ -777,13 +779,11 @@ mod tests {
             kms, store: store.as_ref() };
         let recovered = SalvagedBackup::collect_survivors(&source, earlier, survivors.clone()).await.unwrap();
         assert_eq!(recovered.cut().end(), later);
-        let earlier_survivor = survivors.iter().find(|survivor| survivor.cut.end() == earlier).unwrap();
-        let later_survivor = survivors.iter().find(|survivor| survivor.cut.end() == later).unwrap();
-        let moved = Survivor { keeper: later_survivor.keeper, cut: earlier_survivor.cut.clone() };
-        assert_eq!(
-            SalvagedBackup::collect_survivors(&source, earlier, vec![moved]).await.err().unwrap().code,
-            "rtdb/salvage-cut",
-        );
+        let advanced = survivors.iter().find(|survivor| survivor.end() == later).unwrap().keeper();
+        let pinned = observed_earlier.into_iter().find(|survivor| survivor.keeper() == advanced).unwrap();
+        let archive = reader.salvage_archive(&pinned).await.unwrap();
+        assert_eq!(archive.end(), earlier);
+        assert!(archive.cut().same_prefix(&pinned.cut()));
 
         store.delete(&ObjectKey::new(later_base.to_string()).unwrap()).await.unwrap();
         let recovered = SalvagedBackup::collect_survivors(&source, earlier, survivors.clone()).await.unwrap();
@@ -846,7 +846,7 @@ mod tests {
     async fn a_forged_certified_head_leaves_no_survivor() {
         let mut lost = Lost::new().await;
         let keeper = lost.cluster.keepers()[0];
-        lost.cluster.forge_certified_head(keeper, lost.stream).await.unwrap();
+        lost.cluster.forge_certified_head(keeper, testing::StreamId(lost.stream.0)).await.unwrap();
         let error = SalvagedBackup::collect(&lost.source(), Lsn(0)).await.err().unwrap();
         assert_eq!(error.code, "rtdb/salvage-no-survivor");
     }
@@ -855,17 +855,18 @@ mod tests {
     async fn a_cut_of_another_anchor_or_stream_is_refused() {
         let lost = Lost::new().await;
         let survivor = lost.journal.survivors(lost.stream).await.unwrap().remove(0);
-        let archive = lost.journal.salvage_archive(lost.stream, survivor.keeper).await.unwrap();
+        let archive = lost.journal.salvage_archive(&survivor).await.unwrap();
+        let cut = survivor.cut();
         let anchor = lost.journal.anchor();
-        check_cut(&survivor.cut, &archive, anchor, lost.stream).unwrap();
+        check_cut(&cut, &archive, anchor, lost.stream).unwrap();
         let foreign = testing::foreign_anchor(&lost.cluster);
         assert_eq!(
-            check_cut(&survivor.cut, &archive, &foreign, lost.stream).unwrap_err().code,
+            check_cut(&cut, &archive, &foreign, lost.stream).unwrap_err().code,
             "rtdb/salvage-cut"
         );
         let other = StreamId(lost.stream.0 + 1);
         assert_eq!(
-            check_cut(&survivor.cut, &archive, anchor, other).unwrap_err().code,
+            check_cut(&cut, &archive, anchor, other).unwrap_err().code,
             "rtdb/salvage-cut"
         );
         // A cut that a stronger archive does not stand on is refused too.
@@ -884,8 +885,8 @@ mod tests {
     async fn a_record_that_is_not_its_leaf_is_caught() {
         let lost = Lost::new().await;
         let survivor = lost.journal.survivors(lost.stream).await.unwrap().remove(0);
-        let archive = lost.journal.salvage_archive(lost.stream, survivor.keeper).await.unwrap();
-        let mut retained = read_retained(&lost.source(), survivor.keeper, lost.head).await.unwrap();
+        let archive = lost.journal.salvage_archive(&survivor).await.unwrap();
+        let mut retained = read_retained(&lost.source(), &survivor).await.unwrap();
         assert!(retained.floor > Lsn(1), "the checkpoint trimmed the journal");
         retained.check_leaves(&archive).unwrap();
         let (at, bytes) = retained.records.last().unwrap().clone();
@@ -996,7 +997,7 @@ mod tests {
         let append = |nonce: u128, texts: [&'static str; 3]| {
             let (cluster, journal) = (&cluster, &journal);
             async move {
-                let stream = journal.create(cluster.genesis(nonce)).await.unwrap();
+                let stream = journal.create(testing::genesis(&cluster, nonce)).await.unwrap();
                 assert_eq!(journal.seal(stream, Epoch(1)).await, Ok(Lsn(0)));
                 for (at, text) in texts.into_iter().enumerate() {
                     assert_eq!(
@@ -1021,7 +1022,7 @@ mod tests {
     async fn archived_timing_binds_the_original_epoch_and_sealed_bytes() {
         let cluster = Cluster::in_memory(Options::new([WRITER]).timed()).await.unwrap();
         let journal = StreamJournal::for_cluster(&cluster, WRITER).unwrap();
-        let stream = journal.create(cluster.genesis(1)).await.unwrap();
+        let stream = journal.create(testing::genesis(&cluster, 1)).await.unwrap();
         journal.seal(stream, Epoch(1)).await.unwrap();
         let payload = Bytes::from_static(b"exact sealed timed record");
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();

@@ -140,12 +140,12 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn abandoning_a_bound_candidate_keeps_its_root_binding_tombstoned() {
-        use stream_logkeeper::stream::testing::{Cluster, Options};
+        use rtdb_stream_journal::testing::{self, Cluster, Options};
 
         const PRINCIPAL: &str = "urn:logkeeper:client:bound-abandon";
         let mut cluster = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
         let journal = Arc::new(StreamJournal::for_cluster(&cluster, PRINCIPAL).unwrap());
-        let genesis = cluster.genesis(101);
+        let genesis = testing::genesis(&cluster, 101);
         let root = RootStream::connect(journal.clone(), genesis.stream_id(), genesis).await.unwrap();
         let destination = DestinationJournal {
             journal: journal.clone(),

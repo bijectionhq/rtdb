@@ -7,7 +7,7 @@ use bytes::Bytes;
 use legacy_journal::{Epoch, JournalError, Lsn, StreamId};
 use rtdb_tx::transact::{Op, Outcome, Transact};
 use serde_json::json;
-use stream_logkeeper::stream::testing::{Cluster, Options};
+use rtdb_stream_journal::testing::{Cluster, Options};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 

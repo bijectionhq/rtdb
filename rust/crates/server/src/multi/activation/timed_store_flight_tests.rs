@@ -13,7 +13,7 @@ use rtdb_node::CertifiedDecisionClock;
 use rtdb_stream_journal::{Credentials, Journal as _, JournalTrustAnchor, StreamJournal};
 use rtdb_tx::{DecisionClock, DecisionObservation};
 use serde_json::json;
-use writer_driven_fixture::stream::testing::{Cluster, Options};
+use rtdb_stream_journal::testing::{Cluster, Options};
 use tokio::sync::mpsc;
 use tonic::{
     Code, Request, Response, Status, Streaming,
