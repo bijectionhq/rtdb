@@ -221,7 +221,7 @@ impl ArtefactBuilder for SearchBuilder {
             let logical = self.runtime.write_format() == crate::file::LOGICAL_FORMAT_VERSION && logical::LogicalIndex::supports(definition);
             let format = if logical { crate::file::LOGICAL_FORMAT_VERSION } else { self.runtime.write_format().min(crate::file::PACKED_FORMAT_VERSION) };
             let id = if logical { forward_id(definition) } else { definition.artefact_id_for(format) };
-            for format in [crate::file::TANTIVY_FORMAT_VERSION, crate::file::LEGACY_FORMAT_VERSION, crate::file::FORMAT_VERSION, crate::file::TREE_FORMAT_VERSION, crate::file::PACKED_FORMAT_VERSION] {
+            for format in [crate::file::LEGACY_FORMAT_VERSION, crate::file::FORMAT_VERSION, crate::file::TREE_FORMAT_VERSION, crate::file::PACKED_FORMAT_VERSION] {
                 columns.insert((definition.table.clone(), definition.artefact_id_for(format), definition.version), (definition.columns.clone(), definition.analyzer));
             }
             for id in [logical::history_id(definition), forward_id(definition)] {
@@ -235,7 +235,7 @@ impl ArtefactBuilder for SearchBuilder {
     fn retained_definitions(&self, definitions: &[ArtefactDefinition]) -> Vec<ArtefactDefinition> {
         definitions.iter().flat_map(|definition| {
             let prefix = definition.id.rsplit_once('f').map_or(definition.id.as_str(), |(prefix, _)| prefix);
-            ["11", "12", "13", "14", "15", "16h", "16w"]
+            ["12", "13", "14", "15", "16h", "16w"]
                 .map(|format| ArtefactDefinition { id: format!("{prefix}f{format}"), ..definition.clone() })
         }).collect()
     }
@@ -273,7 +273,7 @@ impl ArtefactBuilder for SearchBuilder {
         let history = definition.id.ends_with("f16h");
         let format = definition.id.rsplit_once('f').and_then(|(_, format)| {
             if history { Some(crate::file::LOGICAL_FORMAT_VERSION) } else { format.parse::<i32>().ok() }
-        }).filter(|format| matches!(*format, crate::file::TANTIVY_FORMAT_VERSION | crate::file::LEGACY_FORMAT_VERSION | crate::file::FORMAT_VERSION | crate::file::TREE_FORMAT_VERSION | crate::file::PACKED_FORMAT_VERSION | crate::file::LOGICAL_FORMAT_VERSION))
+        }).filter(|format| matches!(*format, crate::file::LEGACY_FORMAT_VERSION | crate::file::FORMAT_VERSION | crate::file::TREE_FORMAT_VERSION | crate::file::PACKED_FORMAT_VERSION | crate::file::LOGICAL_FORMAT_VERSION))
             .ok_or_else(|| fault("Search artefact definition has an unsupported format"))?;
         let record = |stats: Vec<u8>, size: u64| -> Result<ArtefactRecord> {
             Ok(ArtefactRecord {
@@ -323,11 +323,7 @@ impl ArtefactBuilder for SearchBuilder {
             match self.runtime.file_for_repair(&self.database, &self.storage, &key, &columns, locator.as_ref()).await {
                 Ok(file) if file.matches_artefact(&identity, definition.version) && file.verify().is_ok() => {
                     let size = self.store.head_fresh(&key).await?.size;
-                    let stats = if format == crate::file::TANTIVY_FORMAT_VERSION {
-                        crate::file::encode_tantivy_stats(file.sections())
-                    } else {
-                        crate::file::encode_catalog_stats(file.sections(), locator.as_ref())?
-                    };
+                    let stats = crate::file::encode_catalog_stats(file.sections(), locator.as_ref())?;
                     let record = record(stats, size)?;
                     self.runtime.clear(&suspect);
                     return Ok(record);
@@ -406,7 +402,6 @@ impl ArtefactBuilder for SearchBuilder {
                     let mut file = std::fs::File::open(output).map_err(fault)?;
                     crate::file::encode_catalog_stats(&sections, Some(&crate::file::FooterLocator::read(&mut file)?))
                 }
-                crate::file::TANTIVY_FORMAT_VERSION => Ok(crate::file::encode_tantivy_stats(&sections)),
                 _ => crate::file::encode_catalog_stats(&sections, None),
             }
         }).await.map_err(|error| Anomaly::fault("rtdb.search/build", error.to_string()))??;

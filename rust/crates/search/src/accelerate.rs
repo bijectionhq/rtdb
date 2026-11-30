@@ -410,7 +410,7 @@ impl SearchAccelerator {
         definition: &SearchDefinition, prefer_paged: bool) -> Result<Option<Recorded>> {
         let Some(entry) = snapshot.table_entry(table) else { return Ok(None) };
         let formats = [crate::file::PACKED_FORMAT_VERSION, crate::file::TREE_FORMAT_VERSION, crate::file::FORMAT_VERSION,
-            crate::file::LEGACY_FORMAT_VERSION, crate::file::TANTIVY_FORMAT_VERSION];
+            crate::file::LEGACY_FORMAT_VERSION];
         let Some((format, record)) = prefer_paged.then_some(crate::file::FORMAT_VERSION).into_iter().chain(formats).find_map(|format| {
             trie.artefact(KIND, &definition.artefact_id_for(format), definition.version).map(|record| (format, record))
         }) else { return Ok(None) };

@@ -455,7 +455,7 @@ fn search_write_format_defaults_to_paged_arrow_and_accepts_supported_versions() 
     let configured = |yaml| decode(yaml).unwrap().search.write_format;
     assert_eq!(configured("{}"), SearchFileFormat::Paged);
     assert_eq!(configured("search: {threads: 2}"), SearchFileFormat::Paged);
-    assert_eq!(configured("search: {writeFormat: 11}"), SearchFileFormat::Tantivy);
+    assert!(decode("search: {writeFormat: 11}").is_err());
     assert_eq!(configured("search: {writeFormat: 12}"), SearchFileFormat::Arrow);
     assert_eq!(configured("search: {writeFormat: 13}"), SearchFileFormat::Paged);
     assert_eq!(configured("search: {writeFormat: 14}"), SearchFileFormat::Tree);

@@ -223,11 +223,6 @@ async fn owned_search_declaration_is_private_and_builds_real_search_artefacts() 
 }
 
 #[tokio::test]
-async fn an_owned_corpus_reads_a_published_format_eleven_file() {
-    verify_owned_search_artefacts(11, false).await;
-}
-
-#[tokio::test]
 async fn an_owned_corpus_reads_a_published_format_fourteen_tree() {
     verify_owned_search_artefacts(14, false).await;
 }
@@ -250,7 +245,6 @@ async fn verify_owned_search_artefacts(format: u32, wrapped: bool) {
     options.file_size_target = 1;
     options.automatic_artefacts = false;
     let runtime = match format {
-        11 => rtdb_search::SearchRuntime::with_tantivy_files(16 << 20),
         14 => rtdb_search::SearchRuntime::with_tree_files(16 << 20),
         15 => rtdb_search::SearchRuntime::with_search_packs(16 << 20),
         _ => rtdb_search::SearchRuntime::new(16 << 20),
@@ -1255,7 +1249,7 @@ async fn corruption_in_a_scoring_only_page_falls_back_and_queues_repair() {
 }
 
 #[tokio::test]
-async fn compatible_writers_keep_both_search_formats_through_restart() {
+async fn readers_open_arrow_search_formats_through_restart() {
     use rtdb_format::database::proto::{DatabaseConfig, LocalLog, LocalStorage, database_config};
 
     let directory = tempfile::tempdir().unwrap();
@@ -1274,9 +1268,8 @@ async fn compatible_writers_keep_both_search_formats_through_restart() {
     let template = services();
     let table = TableRef::new("public", "docs");
     let mut published = std::collections::BTreeSet::new();
-    for (phase, format) in [11, 14, 12, 13, 15, 11].into_iter().enumerate() {
+    for (phase, format) in [13, 14, 12, 15, 13].into_iter().enumerate() {
         let runtime = match format {
-            11 => rtdb_search::SearchRuntime::with_tantivy_files(16 << 20),
             14 => rtdb_search::SearchRuntime::with_tree_files(16 << 20),
             15 => rtdb_search::SearchRuntime::with_search_packs(16 << 20),
             _ => rtdb_search::SearchRuntime::with_paged_files(16 << 20, format == 13),
@@ -1303,19 +1296,19 @@ async fn compatible_writers_keep_both_search_formats_through_restart() {
             database.compaction().unwrap().compact_all().await.unwrap();
         }
         database.build_artefacts().await.unwrap();
-        published.insert(match format { 11 => "f11", 12 => "f12", 13 => "f13", 14 => "f14", _ => "f15" });
+        published.insert(match format { 12 => "f12", 13 => "f13", 14 => "f14", _ => "f15" });
         let catalog = database.trie_catalog();
         let seen: std::collections::BTreeSet<_> = catalog.current_tries(&table).into_iter()
             .flat_map(|trie| trie.artefacts.iter())
             .filter(|record| record.kind() == "search")
             .map(|record| &record.definition_id()[record.definition_id().len() - 3..]).collect();
         assert_eq!(seen, published, "phase {phase}");
-        let legacy = if format == 14 {
+        let removed = if format == 14 {
             let trie = catalog.current_tries(&table).into_iter().find(|trie| {
-                trie.artefacts.iter().any(|record| record.definition_id().ends_with("f11"))
+                trie.artefacts.iter().any(|record| record.definition_id().ends_with("f13"))
                     && trie.artefacts.iter().any(|record| record.definition_id().ends_with("f14"))
             }).unwrap();
-            let record = trie.artefacts.iter().find(|record| record.definition_id().ends_with("f11")).unwrap();
+            let record = trie.artefacts.iter().find(|record| record.definition_id().ends_with("f13")).unwrap();
             let snapshot = database.snapshot();
             let slug = &snapshot.table_entry(&table).unwrap().slug;
             let key = rtdb_storage::ObjectKey::new(slug.recorded_artefact_key(&trie.key, record).unwrap()).unwrap();
@@ -1327,7 +1320,7 @@ async fn compatible_writers_keep_both_search_formats_through_restart() {
         let statement = "SELECT _id FROM docs WHERE MATCH(body, 'invoice') ORDER BY _id";
         assert_eq!(ids(rows(session.query_sql(statement, vec![]).await.unwrap()).await), [-2, 1]);
         assert!(runtime.suspects("xtdb").is_empty());
-        if let Some((store, key, original)) = legacy { store.put(&key, original).await.unwrap(); }
+        if let Some((store, key, original)) = removed { store.put(&key, original).await.unwrap(); }
         let sql = "SELECT _id, SEARCH_SCORE(body, 'invoice') AS score FROM docs WHERE MATCH(body, 'invoice') ORDER BY score DESC, _id LIMIT 1";
         assert_eq!(ids(rows(session.query_sql(sql, vec![]).await.unwrap()).await), [-2]);
         drop(session);

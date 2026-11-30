@@ -1385,19 +1385,4 @@ mod tests {
         }
         Ok(())
     }
-
-    #[test]
-    fn format_eleven_can_be_read_with_the_arrow_search_api() {
-        let columns = ["body".to_owned()];
-        let row = super::super::SearchRow { position: None, identity: None, iid: [7; 16], system_from: 1, valid_from: 0,
-            valid_to: i64::MAX, op: EventOp::Put, values: vec![Some(tokens("one two one"))] };
-        let mut bytes = Vec::new();
-        super::super::write_versioned_group(&columns, [[Ok(vec![row])]], "legacy", 42, None, &mut bytes, None,
-            super::super::TANTIVY_FORMAT_VERSION).unwrap();
-        let file = super::super::SearchFile::open(bytes, &columns).unwrap();
-        assert!(file.matches_artefact("legacy", 42));
-        let bounds = TemporalBounds { valid_time: Interval::at(Timestamp(2)).unwrap(), system_time: Interval::at(Timestamp(2)).unwrap() };
-        assert_eq!(file.matches("body", &Query::parse("\"two one\""), bounds).unwrap()[0].iid, [7; 16]);
-        assert!(file.matches("body", &Query::parse("\"one one\""), bounds).unwrap().is_empty());
-    }
 }
