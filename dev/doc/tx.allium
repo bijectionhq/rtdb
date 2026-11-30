@@ -47,6 +47,7 @@
 -- Pgwire Bind publishes a portal with one Arrow argument row.
 -- Numeric Bind writes the coefficient at its inferred Decimal128 or Decimal256 width and preserves the logical scale.
 -- Integer and text array Bind write their inferred Arrow child layout, offsets and validity.
+-- Binary text array Bind preserves null elements under both the nullable header flag and the legacy zero flag.
 -- Bind writes byte strings, UUIDs and supported temporal arguments directly into the inferred Arrow storage.
 -- Text Bind decodes hexadecimal and escaped bytea arguments to their original octets.
 -- Text Bind accepts hexadecimal floating-point literals and JVM type suffixes at the declared width of real and double precision scalars and arrays.

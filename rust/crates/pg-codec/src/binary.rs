@@ -54,7 +54,11 @@ fn array_read(ty: PgType, input: &mut Input<'_>) -> Result<Value> {
     let Some((count, element)) = array_header(ty, input)? else { return Ok(Value::list(Vec::new())); };
     let mut values = Vec::with_capacity(count);
     for _ in 0..count {
-        let value = read(element, array_element(input)?)?;
+        let value = if ty == PgType::Texts {
+            array_text_element(input)?.map_or(Value::Null, |text| Value::Utf8(text.to_owned()))
+        } else {
+            read(element, array_element(input)?)?
+        };
         values.push(match (ty, value) { (PgType::Int4s, Value::I64(value)) => Value::I32(value as i32), (PgType::Int8s, Value::I32(value)) => Value::I64(i64::from(value)), (_, value) => value });
     }
     Ok(Value::list(values))
@@ -78,7 +82,7 @@ pub(crate) fn read_array_argument(ty: PgType, bytes: &[u8]) -> Result<ArrayRef> 
             PgType::Texts => {
                 let mut builder = StringBuilder::with_capacity(count, 0);
                 for _ in 0..count {
-                    builder.append_value(std::str::from_utf8(array_element(&mut input)?).map_err(invalid)?);
+                    builder.append_option(array_text_element(&mut input)?);
                 }
                 Arc::new(builder.finish())
             }
@@ -102,7 +106,11 @@ fn array_header(ty: PgType, input: &mut Input<'_>) -> Result<Option<(usize, PgTy
     let flags = input.i32()?;
     let oid = input.i32()?;
     if dimensions == 0 { return Ok(None); }
-    if dimensions != 1 || flags != 0 { return Err(invalid("Binary array requires one dimension and non-null elements")); }
+    let nullable = ty == PgType::Texts;
+    if dimensions != 1 || (flags != 0 && !(nullable && flags == 1)) {
+        return Err(invalid(if nullable { "Binary text array requires one dimension and flags 0 or 1" }
+            else { "Binary array requires one dimension and non-null elements" }));
+    }
     let count = usize::try_from(input.i32()?).map_err(invalid)?;
     let _lower = input.i32()?;
     if count > input.0.len() / 4 { return Err(invalid("Binary array count exceeds remaining bytes")); }
@@ -111,8 +119,18 @@ fn array_header(ty: PgType, input: &mut Input<'_>) -> Result<Option<(usize, PgTy
 }
 
 fn array_element<'a>(input: &mut Input<'a>) -> Result<&'a [u8]> {
-    let length = usize::try_from(input.i32()?).map_err(|_| invalid("Binary array reader does not support null elements"))?;
-    input.take(length)
+    nullable_array_element(input)?.ok_or_else(|| invalid("Binary array reader does not support null elements"))
+}
+
+fn array_text_element<'a>(input: &mut Input<'a>) -> Result<Option<&'a str>> {
+    nullable_array_element(input)?.map(|bytes| std::str::from_utf8(bytes).map_err(invalid)).transpose()
+}
+
+fn nullable_array_element<'a>(input: &mut Input<'a>) -> Result<Option<&'a [u8]>> {
+    let length = input.i32()?;
+    if length == -1 { return Ok(None); }
+    let length = usize::try_from(length).map_err(|_| invalid("Invalid binary array element length"))?;
+    input.take(length).map(Some)
 }
 
 pub(crate) fn read_numeric(bytes: &[u8]) -> Result<Numeric> { numeric_read(&mut Input(bytes)) }

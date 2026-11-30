@@ -2225,6 +2225,35 @@ async fn arrow_copy_vectors_rank_after_flush_for_both_ipc_formats() {
 }
 
 #[tokio::test]
+async fn binary_text_array_bind_round_trips_nullable_elements() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let expected: Vec<u8> = [1i32, 0, 25, 3, 1, -1, 0, 4]
+        .into_iter().flat_map(i32::to_be_bytes).chain(*b"NULL").collect();
+
+    for (portal, flags) in [("legacy", 0i32), ("nullable", 1)] {
+        client.parse(portal, "SELECT $1 AS value", &[1009]).await;
+        let mut payload = expected.clone();
+        payload[4..8].copy_from_slice(&flags.to_be_bytes());
+        let mut bind = cstring(portal);
+        bind.extend_from_slice(&cstring(portal));
+        bind.extend_from_slice(&[0, 1, 0, 1, 0, 1]);
+        bind.extend_from_slice(&(payload.len() as i32).to_be_bytes());
+        bind.extend_from_slice(&payload);
+        bind.extend_from_slice(&[0, 1, 0, 1]);
+        client.send(b'B', &bind).await;
+        client.execute(portal, 0).await;
+        client.send(b'S', &[]).await;
+
+        let frames = client.through(b'Z').await;
+        assert_eq!(tags(&frames), b"12DCZ", "{frames:?}");
+        assert_eq!(rows(&frames), [vec![Some(expected.clone())]]);
+    }
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn float_array_bind_round_trips_through_queries_and_dml() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;

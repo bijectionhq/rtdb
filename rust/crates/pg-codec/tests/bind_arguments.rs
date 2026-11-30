@@ -97,6 +97,26 @@ fn array_bind_retains_canonical_offsets_validity_and_masked_bytes() {
 }
 
 #[test]
+fn binary_text_array_bind_preserves_nullable_elements() {
+    let memory = MemoryBudget::new(1 << 20);
+    for flags in [0, 1] {
+        let bytes: Vec<u8> = [1i32, flags, 25, 3, 1, -1, 0, 4]
+            .into_iter().flat_map(i32::to_be_bytes).chain(*b"NULL").collect();
+
+        let (_, array, _charge) = decode_argument("texts", PgType::Texts, Format::Binary, &bytes, &memory).unwrap();
+        let list = array.as_list::<i32>();
+        assert_eq!(list.value_offsets(), &[0, 3]);
+        assert_eq!(list.values().as_string::<i32>().iter().collect::<Vec<_>>(), [None, Some(""), Some("NULL")]);
+        let decoded = decode(PgType::Texts, Format::Binary, &bytes, &memory).unwrap();
+        assert_eq!(decoded.value(), &Value::list(vec![Value::Null, Value::Utf8(String::new()), Value::Utf8("NULL".into())]));
+    }
+    let invalid: Vec<u8> = [1i32, 1, 25, 1, 1, -2].into_iter().flat_map(i32::to_be_bytes).collect();
+    assert!(decode_argument("texts", PgType::Texts, Format::Binary, &invalid, &memory).is_err());
+    assert!(decode(PgType::Texts, Format::Binary, &invalid, &memory).is_err());
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
 fn typed_bind_keeps_legacy_decode_errors() {
     let memory = MemoryBudget::new(1 << 20);
     let invalid_integer: Vec<u8> = [1i32, 0, 23, 1, 1, -1].into_iter().flat_map(i32::to_be_bytes).collect();
