@@ -416,8 +416,10 @@ async fn signed_regional_holding(handoff: Handoff) {
                 let reply = control::call(source_control, &call, Duration::from_secs(5), &control_key).await.unwrap();
                 assert!(matches!(reply, Response::Refused { code, .. } if code == "rtdb.multi/owned-writer-closing"));
             }
-            let reply = tokio::time::timeout(Duration::from_secs(5), client.simple_query("SELECT 1")).await.unwrap();
-            assert!(reply.is_err(), "an existing client session kept serving after its writer closed");
+            if !resident_idle {
+                let reply = tokio::time::timeout(Duration::from_secs(5), client.simple_query("SELECT 1")).await.unwrap();
+                assert!(reply.is_err(), "an existing client session kept serving after its writer closed");
+            }
             original = census.holdings[0].clone();
             saved_census = Some(census);
         }
@@ -440,8 +442,15 @@ async fn signed_regional_holding(handoff: Handoff) {
         let target_control = members.iter().find(|member| &member.id == destination).unwrap().control_address.as_ref().unwrap();
         let park = control::call(target_control, &Request::Park { name: DATABASE.into() }, Duration::from_secs(5), &control_key).await.unwrap();
         assert!(matches!(park, Response::Refused { code, .. } if code == "rtdb.multi/holding-handoff-pinned"));
-        assert_eq!(admin::move_deployment(directory.as_ref(), DATABASE, &source, &control_key).await.unwrap_err().code,
-                   "rtdb.multi/holding-handoff-pinned");
+        if !close_writer {
+            assert_eq!(admin::move_deployment(directory.as_ref(), DATABASE, &source, &control_key).await.unwrap_err().code,
+                       "rtdb.multi/holding-handoff-pinned");
+        }
+        let unrelated = serde_json::from_value(json!({
+            "moved": {"record": [1], "inclusion": [2]}, "completed": {"record": [3], "inclusion": [4]},
+        })).unwrap();
+        assert!(admin::settle_owned_holding(directory.as_ref(), authority, &unrelated, &control_key).await.is_err());
+        assert!(directory.deployment(&authority.to_string()).await.unwrap().unwrap().has_current_writer_handoff_pin());
         let replayed = admin::move_owned_holding(directory.as_ref(), &request, &control_key).await.unwrap();
         assert_eq!(replayed.release, settled.release);
         assert_eq!(replayed.successor.epoch, settled.successor.epoch);

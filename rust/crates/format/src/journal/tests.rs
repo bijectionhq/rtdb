@@ -72,6 +72,7 @@ fn record_kinds_round_trip_with_fixed_tags() {
         },
         Record::Hold(Hold { id: [6; 16], from: u64::MAX, until: Some(i64::MIN) }),
         Record::Unhold { id: [6; 16] },
+        Record::HoldingRelease { hold: [8; 16], lease_until: i64::MAX },
     ];
     for (i, record) in records.into_iter().enumerate() {
         let encoded = record.encode().unwrap();
@@ -115,10 +116,10 @@ fn malformed_record_envelopes_are_refused() {
     assert!(Record::decode(&bytes).is_err());
 
     let mut unknown = RECORD_HEADER.to_vec();
-    unknown.extend_from_slice(&[0xa2, 0x01, 0]);
+    unknown.extend_from_slice(&[0xaa, 0x01, 0]);
     assert!(Record::decode(&unknown).is_err());
     // A hold names its 16-byte ID.
-    for tag in [0x92, 0x9a] {
+    for tag in [0x92, 0x9a, 0xa2] {
         let mut short = RECORD_HEADER.to_vec();
         short.extend_from_slice(&[tag, 0x01, 3, 0x0a, 1, 7]);
         assert!(Record::decode(&short).is_err(), "{tag:#x}");

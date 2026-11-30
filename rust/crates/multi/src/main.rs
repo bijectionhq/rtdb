@@ -39,6 +39,7 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi move-observed-holder --directory DIR --observation FILE --to MEMBER [--cell-secret FILE]\n\
        rtdb-multi move-owned-holding --directory DIR --request FILE --cell-secret FILE\n\
        rtdb-multi quiesce-owned-writer --directory DIR --request FILE --cell-secret FILE\n\
+       rtdb-multi settle-owned-holding --directory DIR --id UUID --request FILE --cell-secret FILE\n\
        rtdb-multi move --directory DIR --name NAME --to MEMBER [--cell-secret FILE]\n\
        rtdb-multi pin-engine --directory DIR --name NAME (--version VERSION | --clear)\n\
        rtdb-multi unquarantine --directory DIR --name NAME\n\
@@ -99,6 +100,7 @@ impl Arguments {
             "observe-holder" => &["directory", "id", "incarnation"],
             "move-observed-holder" => &["directory", "observation", "to", "cell-secret"],
             "move-owned-holding" | "quiesce-owned-writer" => &["directory", "request", "cell-secret"],
+            "settle-owned-holding" => &["directory", "id", "request", "cell-secret"],
             "move" => &["directory", "name", "to", "cell-secret"],
             "pin-engine" => &["directory", "name", "version", "clear"],
             "unquarantine" => &["directory", "name"],
@@ -430,6 +432,13 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             admin::drain(directory.as_ref(), &rtdb_directory::MemberId(arguments.required("member")?.into())).await?;
             Ok(())
         }
+        "settle-owned-holding" => {
+            let installation = arguments.required("id")?.parse().map_err(|_| usage("--id must be an installation UUID".into()))?;
+            let proof = read_private_json(arguments.required("request")?, 512 * 1024)?;
+            let directory = directory(arguments.required("directory")?).await?;
+            let key = rtdb_multi::control::ControlKey(cell_secret(&arguments)?);
+            admin::settle_owned_holding(directory.as_ref(), installation, &proof, &key).await
+        }
         "quiesce-owned-writer" => {
             let request = read_writer_input(arguments.required("request")?)?;
             let directory = directory(arguments.required("directory")?).await?;
@@ -489,10 +498,13 @@ async fn run(arguments: Vec<String>) -> Result<()> {
 }
 
 fn read_writer_input<T: serde::de::DeserializeOwned>(path: &str) -> Result<T> {
-    const MAXIMUM: u64 = 16 * 1024;
+    read_private_json(path, 16 * 1024)
+}
+
+fn read_private_json<T: serde::de::DeserializeOwned>(path: &str, maximum: u64) -> Result<T> {
     let invalid = || usage("Writer assignment or retirement request must be a bounded private JSON file".into());
     let metadata = std::fs::symlink_metadata(path).map_err(io)?;
-    if !metadata.is_file() || metadata.len() > MAXIMUM { return Err(invalid()); }
+    if !metadata.is_file() || metadata.len() > maximum { return Err(invalid()); }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -500,8 +512,8 @@ fn read_writer_input<T: serde::de::DeserializeOwned>(path: &str) -> Result<T> {
     }
     let file = std::fs::File::open(path).map_err(io)?;
     let mut bytes = Vec::new();
-    file.take(MAXIMUM + 1).read_to_end(&mut bytes).map_err(io)?;
-    if bytes.len() as u64 > MAXIMUM { return Err(invalid()); }
+    file.take(maximum + 1).read_to_end(&mut bytes).map_err(io)?;
+    if bytes.len() as u64 > maximum { return Err(invalid()); }
     serde_json::from_slice(&bytes).map_err(|_| invalid())
 }
 

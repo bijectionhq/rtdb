@@ -204,6 +204,11 @@ pub enum Record {
     WriterRelease {
         lease_until: i64,
     },
+    /// Releases the writer lease while retaining this exact source position.
+    HoldingRelease {
+        hold: [u8; 16],
+        lease_until: i64,
+    },
     /// Permanently closes the stream's RTDB admission under its current writer.
     DeploymentRetirement {
         lease_until: i64,

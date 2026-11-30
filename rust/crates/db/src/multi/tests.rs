@@ -2844,6 +2844,7 @@ async fn exercise_timed_suffix(refuse: bool) {
 struct RecordingJournal {
     journal: Arc<dyn Journal>,
     groups: Mutex<Vec<Vec<Lsn>>>,
+    lose_append_reply: AtomicBool,
 }
 
 impl Journal for RecordingJournal {
@@ -2860,7 +2861,9 @@ impl Journal for RecordingJournal {
     ) -> BoxFuture<'_, JournalResult<Lsn>> {
         Box::pin(async move {
             self.groups.lock().await.push((0..records.len() as u64).map(|offset| Lsn(at.0 + offset)).collect());
-            self.journal.append(stream, epoch, at, records).await
+            let result = self.journal.append(stream, epoch, at, records).await?;
+            if self.lose_append_reply.swap(false, Ordering::SeqCst) { return Err(JournalError::Unavailable); }
+            Ok(result)
         })
     }
 
@@ -2889,6 +2892,7 @@ async fn multi_driver_dispatches_the_decided_batch_in_one_journal_request() {
     let recording = Arc::new(RecordingJournal {
         journal,
         groups: Mutex::new(Vec::new()),
+        lose_append_reply: AtomicBool::new(false),
     });
     let mut database = cluster.node(1, recording.clone());
     database.create().await.unwrap();
@@ -4422,12 +4426,57 @@ async fn signed_holding_handoff_preserves_the_original_release_and_receipt() {
     successor.transact(&put(2, 2, "after handoff")).await.unwrap();
     assert_eq!(successor.confirm_released_holding(hold).await.unwrap(), released);
     assert!(successor.confirm_released_holding([42; 16]).await.is_err());
-    successor.unhold_journal(hold).await.unwrap();
+    let wrong = ReleasedHolding { cut: rtdb_lineage::SignedApplicationCut { root: [43; 32], ..released.cut }, ..released };
+    assert!(successor.settle_released_holding(wrong).await.is_err());
+    assert_eq!(successor.confirm_released_holding(hold).await.unwrap(), released);
+    successor.settle_released_holding(released).await.unwrap();
+    successor.settle_released_holding(released).await.unwrap();
     assert!(successor.confirm_released_holding(hold).await.is_err());
 }
 
 #[tokio::test]
-async fn signed_holding_handoff_refuses_a_hold_without_the_adjacent_release() {
+async fn signed_holding_handoff_recovers_the_atomic_release_after_the_ack_is_lost() {
+    let cluster = Cluster::new();
+    let (keepers, stream) = signed_keepers().await;
+    let scope = crate::ActivationScope::for_cell(Uuid::new_v4(), "example", Some(Uuid::new_v4())).unwrap();
+    let history = Arc::new(StreamJournal::for_cluster(&keepers, SIGNED_PRINCIPALS[0]).unwrap());
+    let recording = Arc::new(RecordingJournal {
+        journal: history.clone(),
+        groups: Mutex::new(Vec::new()),
+        lose_append_reply: AtomicBool::new(false),
+    });
+    let mut source = cluster.node_on(DATABASE, stream, 1, recording.clone())
+        .with_activation_scope(scope).unwrap();
+    source.stream.stream_quota_bytes = Some(history.stream_quota_bytes());
+    source.stream.history = Some(history);
+    source.create().await.unwrap();
+    let Role::Writer(epoch) = source.tick(&live(1)).await.unwrap() else { panic!("expected a live source writer") };
+    let hold = [41; 16];
+    let before = source.state().head;
+    recording.lose_append_reply.store(true, Ordering::SeqCst);
+    let release = source.shutdown_writer_inner(Some(hold)).await.unwrap().unwrap();
+    let through = next(before).unwrap();
+    assert!(!recording.lose_append_reply.load(Ordering::SeqCst));
+    assert_eq!(recording.groups.lock().await.last().map(Vec::as_slice), Some([through].as_slice()));
+    assert_eq!(release.writer_epoch, epoch);
+    assert_eq!(release.cut.through, through);
+    let reader = StreamJournal::for_cluster(&keepers, SIGNED_PRINCIPALS[2]).unwrap();
+    let certified = reader.cut(stream, through).await.unwrap();
+    assert_eq!(release.cut.root, certified.root());
+    assert_eq!(source.shutdown_writer_inner(Some(hold)).await.unwrap(), Some(release));
+    assert_eq!(source.state().head, through);
+
+    let mut reopened = cluster.signed_node(&keepers, stream, 1).with_activation_scope(scope).unwrap();
+    let Role::Writer(reopened_epoch) = reopened.tick(&live(1)).await.unwrap() else { panic!("expected the source to reopen") };
+    assert!(reopened_epoch > epoch);
+    assert_eq!(reopened.shutdown_writer_inner(Some(hold)).await.unwrap(), Some(release));
+    let mut successor = cluster.signed_node(&keepers, stream, 2).with_activation_scope(scope).unwrap();
+    assert!(matches!(successor.tick(&live(2)).await.unwrap(), Role::Writer(later) if later > reopened_epoch));
+    assert_eq!(successor.confirm_released_holding(hold).await.unwrap(), release);
+}
+
+#[tokio::test]
+async fn signed_holding_handoff_refuses_an_ordinary_hold_and_lease_release() {
     let cluster = Cluster::new();
     let (keepers, stream) = signed_keepers().await;
     let scope = crate::ActivationScope::for_cell(Uuid::new_v4(), "example", Some(Uuid::new_v4())).unwrap();
@@ -4437,7 +4486,6 @@ async fn signed_holding_handoff_refuses_a_hold_without_the_adjacent_release() {
     assert!(matches!(source.tick(&live(1)).await.unwrap(), Role::Writer(_)));
     let hold = [41; 16];
     source.hold_journal(hold, next(source.state().head).unwrap(), None).await.unwrap();
-    source.transact(&put(1, 1, "intervening decision")).await.unwrap();
     source.shutdown_writer().await.unwrap();
     assert!(matches!(successor.tick(&live(2)).await.unwrap(), Role::Writer(_)));
     assert_eq!(successor.confirm_released_holding(hold).await.unwrap_err().code, "rtdb/writer-handoff-cut");

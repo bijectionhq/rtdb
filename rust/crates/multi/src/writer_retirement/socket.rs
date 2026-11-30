@@ -24,7 +24,7 @@ use super::authority::Authority;
 const PREFIX: &str = "/v1/writer-owner/";
 const MAX_BODY: usize = 1 << 20;
 const MAX_CONNECTIONS: usize = 16;
-const TIMEOUT: Duration = Duration::from_secs(30);
+const INPUT_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(super) async fn serve(
     path: &Path,
@@ -47,7 +47,7 @@ pub(super) async fn serve(
                     let connection = http1::Builder::new()
                         .keep_alive(false)
                         .timer(TokioTimer::new())
-                        .header_read_timeout(TIMEOUT)
+                        .header_read_timeout(INPUT_TIMEOUT)
                         .serve_connection(TokioIo::new(stream), service_fn(move |request| {
                             let authority = Arc::clone(&authority);
                             async move {
@@ -55,7 +55,7 @@ pub(super) async fn serve(
                                 Ok::<_, std::convert::Infallible>(response)
                             }
                         }));
-                    let _ = timeout(TIMEOUT, connection).await;
+                    let _ = connection.await;
                 });
             }
         }
@@ -85,8 +85,10 @@ async fn request_response(
     else {
         return reply(StatusCode::NOT_FOUND, Bytes::new());
     };
-    let Ok(body) = Limited::new(body, MAX_BODY).collect().await else {
-        return reply(StatusCode::PAYLOAD_TOO_LARGE, Bytes::new());
+    let body = match timeout(INPUT_TIMEOUT, Limited::new(body, MAX_BODY).collect()).await {
+        Ok(Ok(body)) => body,
+        Ok(Err(_)) => return reply(StatusCode::PAYLOAD_TOO_LARGE, Bytes::new()),
+        Err(_) => return reply(StatusCode::REQUEST_TIMEOUT, Bytes::new()),
     };
     match authority.dispatch(method, &body.to_bytes()).await {
         Ok(value) => match serde_json::to_vec(&value) {

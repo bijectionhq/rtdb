@@ -132,18 +132,27 @@ contract HostedMulti {
         -- The replacement acknowledges the original key before the gateway forwards a keyed pending command.
 
     @invariant OccupiedOwnedWriterHandoff
-        -- An exact owned placement move retains a hold identifying the original installation, source and target member, placement epoch, and operation.
-        -- The source appends its writer lease release immediately after that hold under the same signed writer epoch.
+        -- The source commits one signed holding release that closes its writer lease and retains the record identifying the original installation, source and target members, placement epoch, and operation.
         -- The source drains its residence before releasing the directory assignment.
         -- The exact successor confirms the authenticated source cut under its new live writer epoch and the next directory placement.
+        -- The target pins the exact placement before confirming the handoff and remains pinned until signed retirement settlement.
+        -- A genuine member failure can leave the pin as historical evidence without certifying a replacement as the original target.
+        -- A signed completion releases the original application hold before clearing its exact placement pin.
         -- The move does not itself settle other holdings or authorize removal of either member.
+        -- The closed writer's authenticated census is committed in full before any holding moves.
+        -- The role stream records every exact retained source release and successor placement before the occupied fence.
+        -- A pinned native successor must prove its retained source cut and current grant before delivery.
+        -- Replacing the designated slot after independent loss requires the replacement to replay the original cut and hold the exact new placement.
+        -- The new pin preserves the original held cut and source before the journal records the renewed continuation.
+        -- A holder releases custody only from a signed role cut carrying the latest continuation and the exact terminal receipt.
 
     @invariant OwnedWriterQuiescence
         -- The exact closing recipient stops admitting client and ordinary placement work and waits for work already admitted.
         -- It retains one complete census of its Directory holdings before any certified handoff uses that census.
         -- Matching retries return the same census, even after moving a holding.
-        -- The closing writer may reopen an exact charged resident-idle placement only as an unattached source of its scoped release.
+        -- The closing writer may reopen its exact already charged placement only as an unattached source of its scoped release.
         -- The private residence drains provider work before the release advances that same source placement's epoch.
+        -- The source remains charged until the exact signed release has been verified, including on retries after an uncertain reply.
         -- Internal lease maintenance and authenticating the original operation's releases remain possible throughout closure.
 
     @invariant ExactOwnedWriterRetirement

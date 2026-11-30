@@ -3,7 +3,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use rtdb_format::journal::{Checkpoint, ObjectId, ObjectKind, Record, StoreHoldChange};
+use rtdb_format::journal::{Checkpoint, Hold, ObjectId, ObjectKind, Record, StoreHoldChange};
 use rtdb_index::branches::{BranchCut, BranchEffect, BranchIndex};
 use rtdb_index::branches::store::watch::{StoreWatchIndex, store_key};
 use rtdb_store::{ObjectStore, Reachability, VerifiedManifest, read_manifest};
@@ -723,13 +723,16 @@ impl Committed {
                 self.lease = Some((entry.epoch, *until));
                 self.generation
             }
-            Record::WriterRelease { lease_until } => {
+            Record::WriterRelease { lease_until } | Record::HoldingRelease { lease_until, .. } => {
                 if self.lease != Some((entry.epoch, *lease_until))
                     || self.transactions.recover_pending().is_some()
                     || self.transactions.pending_erasure().is_some()
                     || self.rotation.is_some_and(|rotation| !rotation.retirement_armed)
                 {
                     return Err(invalid("Writer release does not close a settled current lease"));
+                }
+                if let Record::HoldingRelease { hold, .. } = &entry.record {
+                    self.holds.hold(Hold { id: *hold, from: lsn.0, until: None }, lsn.0)?;
                 }
                 self.lease = None;
                 self.released = Some(entry.epoch);
@@ -1316,7 +1319,7 @@ impl Committed {
         if !self.records.iter().any(|record| matches!(record, Record::Lease { .. })) {
             self.lease = Some((epoch, until));
         }
-        if !self.records.iter().any(|record| matches!(record, Record::WriterRelease { .. })) {
+        if !self.records.iter().any(|record| matches!(record, Record::WriterRelease { .. } | Record::HoldingRelease { .. })) {
             self.released = None;
         }
         true

@@ -1,10 +1,10 @@
-//! The durable empty-placement fence of an owned writer incarnation.
+//! Signed, exact retirement of one owned writer incarnation.
 
 #[cfg(unix)]
 mod authority;
-#[cfg(unix)]
+mod census;
+pub mod completion;
 mod journal;
-#[cfg(unix)]
 mod protocol;
 #[cfg(unix)]
 mod socket;

@@ -2,7 +2,8 @@
 
 use ring::digest::{Context, SHA256};
 use rtdb_directory::{
-    DeploymentRecord, MemberId, MemberRecord, MemberState, WriterHandoffPin, now_ms,
+    DeploymentRecord, MemberId, MemberRecord, MemberState, WriterAssignment, WriterHandoffPin,
+    now_ms,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
@@ -82,7 +83,9 @@ impl HoldingMove {
         self.owns_installation(current)
             && self.source_epoch.checked_add(1) == Some(current.epoch)
             && current.holder.is_none()
-            && self.reserves_target(current)
+            && current.placement_move.as_ref().is_some_and(|intent| {
+                intent.request == self.operation && intent.target == self.target
+            })
     }
 
     fn reserves_target(&self, current: &DeploymentRecord) -> bool {
@@ -98,6 +101,14 @@ impl HoldingMove {
     }
 }
 
+pub(crate) fn same_writer_owner(left: &WriterAssignment, right: &WriterAssignment) -> bool {
+    left.authority == right.authority
+        && left.control_connection_sha256 == right.control_connection_sha256
+        && left.cell == right.cell
+        && left.service_arn == right.service_arn
+        && left.owner_configuration == right.owner_configuration
+}
+
 pub(crate) fn same_pool(source: &MemberRecord, target: &MemberRecord) -> bool {
     let (Some(source_writer), Some(target_writer)) =
         (&source.assigned_writer, &target.assigned_writer)
@@ -105,14 +116,16 @@ pub(crate) fn same_pool(source: &MemberRecord, target: &MemberRecord) -> bool {
         return false;
     };
     let (left, right) = (&source_writer.assignment, &target_writer.assignment);
-    left.authority == right.authority
-        && left.control_connection_sha256 == right.control_connection_sha256
-        && left.cell == right.cell
-        && left.service_arn == right.service_arn
-        && left.owner_configuration == right.owner_configuration
+    same_writer_owner(left, right)
         && left.slot != right.slot
         && left.task_arn != right.task_arn
         && target.state == MemberState::Eligible
+}
+
+pub(crate) fn repair_confirmation_message(challenge: Uuid, pin: &WriterHandoffPin) -> Vec<u8> {
+    let mut message = b"rtdb.multi/holding-repair-confirmation/v1\0".to_vec();
+    serde_json::to_writer(&mut message, &(challenge, pin)).expect("the holding repair serializes");
+    message
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -155,4 +168,34 @@ pub(crate) fn pinned() -> Anomaly {
         "rtdb.multi/holding-handoff-pinned",
         "The exact successor still holds a provisioned retirement continuation",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn certified_handoff_can_resume_the_exact_persisted_park_after_reservation_expiry() {
+        let holding = HoldingMove {
+            operation: Uuid::new_v4(),
+            installation: Uuid::new_v4(),
+            incarnation: 1,
+            source: MemberId("source".into()),
+            source_epoch: 7,
+            target: MemberId("target".into()),
+        };
+        let mut current = DeploymentRecord::new("tenant", "owner", now_ms());
+        current.id = holding.installation.to_string();
+        current.incarnation = holding.incarnation;
+        current.epoch = holding.source_epoch + 1;
+        current.placement_move = Some(rtdb_directory::PlacementMove {
+            request: holding.operation,
+            target: holding.target.clone(),
+            expires_at_ms: 0,
+        });
+        assert!(current.active_move(now_ms()).is_none());
+        assert!(holding.authorizes_resume(&current));
+        current.placement_move.as_mut().unwrap().request = Uuid::new_v4();
+        assert!(!holding.authorizes_resume(&current));
+    }
 }

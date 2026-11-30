@@ -6,7 +6,7 @@ use super::{ObjectKind, invalid, require_kind};
 
 #[derive(Message)]
 pub(super) struct Record {
-    #[prost(oneof = "Kind", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19")]
+    #[prost(oneof = "Kind", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20")]
     kind: Option<Kind>,
 }
 
@@ -48,6 +48,8 @@ enum Kind {
     Hold(Hold),
     #[prost(message, tag = "19")]
     Unhold(Unhold),
+    #[prost(message, tag = "20")]
+    HoldingRelease(HoldingRelease),
 }
 
 #[derive(Message)]
@@ -64,6 +66,14 @@ struct Hold {
 struct Unhold {
     #[prost(bytes, tag = "1")]
     id: Vec<u8>,
+}
+
+#[derive(Message)]
+struct HoldingRelease {
+    #[prost(bytes, tag = "1")]
+    hold: Vec<u8>,
+    #[prost(sint64, tag = "2")]
+    lease_until: i64,
 }
 
 #[derive(Message)]
@@ -280,6 +290,9 @@ impl TryFrom<&super::Record> for Record {
                 })
             }
             WriterRelease { lease_until } => Kind::WriterRelease(self::Lease { until: *lease_until }),
+            HoldingRelease { hold, lease_until } => Kind::HoldingRelease(self::HoldingRelease {
+                hold: hold.to_vec(), lease_until: *lease_until,
+            }),
             DeploymentRetirement { lease_until } => Kind::DeploymentRetirement(self::Lease { until: *lease_until }),
             Commissioned => Kind::Commissioned(self::Commissioned {}),
             StorePurgeFloor { since, keep_from } => Kind::StorePurgeFloor(self::StorePurgeFloor {
@@ -364,6 +377,10 @@ impl TryFrom<Record> for super::Record {
                     armed: retirement.armed,
                 },
                 Kind::WriterRelease(release) => Self::WriterRelease { lease_until: release.until },
+                Kind::HoldingRelease(release) => Self::HoldingRelease {
+                    hold: release.hold.try_into().map_err(|_| invalid("A journal hold ID has 16 bytes"))?,
+                    lease_until: release.lease_until,
+                },
                 Kind::DeploymentRetirement(retirement) => Self::DeploymentRetirement { lease_until: retirement.until },
                 Kind::Commissioned(_) => Self::Commissioned,
                 Kind::StorePurgeFloor(floor) => Self::StorePurgeFloor {

@@ -620,16 +620,16 @@ impl NodeAgent {
         {
             return Err(conflict());
         }
-        if current.is_resident_idle() {
+        if current.is_resident_idle() || !self.holdings.lock().contains_key(name) {
             let closing = closing.as_ref().ok_or_else(conflict)?;
-            return self.release_idle_holding(&current, holding, closing).await;
+            return self.release_detached_holding(&current, holding, closing).await;
         }
         let ticket = MoveTicket { deployment: holding.installation.to_string(), request: holding.operation };
         self.release_holding(name, Some((holding.source_epoch, &ticket)), Some(holding)).await
     }
 
-    async fn release_idle_holding(&self, record: &DeploymentRecord, holding: &crate::holder_handoff_evidence::HoldingMove,
-                                  closing: &OwnedWriterClose) -> Result<Response> {
+    async fn release_detached_holding(&self, record: &DeploymentRecord, holding: &crate::holder_handoff_evidence::HoldingMove,
+                                      closing: &OwnedWriterClose) -> Result<Response> {
         use crate::holder_handoff_evidence::{conflict, pinned};
         if record.has_current_writer_handoff_pin() { return Err(pinned()); }
         if self.holdings.lock().contains_key(&record.name) { return Err(conflict()); }
@@ -639,10 +639,15 @@ impl NodeAgent {
         let read_assignment = || async {
             let current = self.record(&record.name).await?;
             let member = closing.closing_member(self.directory.as_ref()).await?;
-            residence.placement.assignment_for_idle_handoff(residence.incarnation(), &current, &member, holding, closing, now_ms())
+            residence.placement.assignment_for_detached_handoff(residence.incarnation(), &current, &member, holding, closing, now_ms())
                 .ok_or_else(conflict)
         };
         let result = async {
+            read_assignment().await?;
+            if let Some(release) = residence.driver.previous_holding_release(holding.hold()).await? {
+                residence.driver.shutdown_writer().await?;
+                return Ok(release);
+            }
             self.await_writer(&residence, &read_assignment).await?;
             read_assignment().await?;
             residence.driver.shutdown_writer_for_handoff(holding.hold()).await
@@ -652,14 +657,30 @@ impl NodeAgent {
             Err(error) => { let _ = residence.close().await; return Err(error); }
         };
         closing.closing_member(self.directory.as_ref()).await?;
-        let current = self.record(&record.name).await?;
-        if !current.is_resident_idle() || !holding.authorizes_park(&current) { return Err(conflict()); }
-        let parked = park(&current, &self.member(), holding.source_epoch).ok_or_else(conflict)?;
-        if self.directory.replace_deployment(parked, current.version).await.into_applied()?.is_none() {
-            return Err(conflict());
-        }
-        self.cancel_resident_deadline(&current);
+        self.park_certified_holding(holding, None).await?;
         Ok(Response::HoldingReleased { release })
+    }
+
+    async fn park_certified_holding(&self, holding: &crate::holder_handoff_evidence::HoldingMove,
+                                    completed_activation_revision: Option<u64>) -> Result<()> {
+        use crate::holder_handoff_evidence::conflict;
+        let id = holding.installation.to_string();
+        for _ in 0..8 {
+            let current = self.directory.deployment(&id).await?.ok_or_else(conflict)?;
+            if holding.authorizes_resume(&current) || holding.confirms_target(&current) {
+                self.cancel_resident_deadline(&current);
+                return Ok(());
+            }
+            if !holding.authorizes_park(&current) { return Err(conflict()); }
+            let mut parked = park(&current, &self.member(), holding.source_epoch).ok_or_else(conflict)?;
+            if let Some(revision) = completed_activation_revision { parked.complete_parked_application_checkpoint(revision); }
+            match self.directory.replace_deployment(parked, current.version).await {
+                ReplaceOutcome::Applied(_) => { self.cancel_resident_deadline(&current); return Ok(()); }
+                ReplaceOutcome::Conflict(_) | ReplaceOutcome::Unknown(_) => continue,
+                ReplaceOutcome::Refused(error) => return Err(error),
+            }
+        }
+        Err(conflict())
     }
 
     async fn confirm_holding_handoff(&self, name: &str, holding: &crate::holder_handoff_evidence::HoldingMove, challenge: uuid::Uuid) -> Result<Response> {
@@ -699,6 +720,109 @@ impl NodeAgent {
             let version = observed.version;
             match self.directory.replace_deployment(observed, version).await {
                 ReplaceOutcome::Applied(_) => return Ok(()),
+                ReplaceOutcome::Conflict(_) | ReplaceOutcome::Unknown(_) => continue,
+                ReplaceOutcome::Refused(error) => return Err(error),
+            }
+        }
+        Err(conflict())
+    }
+
+    async fn confirm_repaired_holding(&self, name: &str, epoch: u64,
+        proof: &crate::writer_retirement::completion::HoldingRepairProof, challenge: uuid::Uuid) -> Result<Response> {
+        use crate::holder_handoff_evidence::{conflict, repair_confirmation_message, same_writer_owner};
+        let _admitted = self.work_permit()?;
+        let secret = self.secret.as_ref().ok_or_else(conflict)?;
+        let repaired = self.application.verify_repaired_holding(proof).await?;
+        if challenge.is_nil() || epoch == 0 || repaired.replacement != self.member() || repaired.failed == repaired.replacement {
+            return Err(conflict());
+        }
+        let original = repaired.original;
+        let release = original.release;
+        let placement = original.placement;
+        let member = self.directory.member(&repaired.replacement).await?.filter(|member| member.may_receive_placements(now_ms()))
+            .ok_or_else(conflict)?;
+        let assignment = member.assigned_writer.filter(|writer| writer.assignment.slot == repaired.slot)
+            .ok_or_else(conflict)?.assignment;
+        let turn = self.turn(name);
+        let _turn = turn.lock().await;
+        let record = self.record(name).await?;
+        if !placement.owns_installation(&record) || record.epoch != epoch || record.holder.as_ref() != Some(&repaired.replacement) {
+            return Err(conflict());
+        }
+        let application = self.holdings.lock().get(name).filter(|holding| holding.id == record.id && holding.epoch == epoch)
+            .map(|holding| holding.application.clone()).ok_or_else(conflict)?;
+        self.application_assignment(&application).await?;
+        if application.driver.confirm_released_holding(release.hold).await? != release { return Err(conflict()); }
+        let replacement = rtdb_directory::WriterHandoffPin {
+            operation: placement.operation, source: placement.source.clone(), source_epoch: placement.source_epoch,
+            target: repaired.replacement.clone(), target_epoch: epoch, hold: release.hold,
+        };
+        for _ in 0..8 {
+            self.application_assignment(&application).await?;
+            let current = self.record(name).await?;
+            if !placement.owns_installation(&current) || current.epoch != epoch || current.holder.as_ref() != Some(&repaired.replacement) {
+                return Err(conflict());
+            }
+            let previous = current.writer_handoff_pin.as_ref().filter(|pin| pin.operation == replacement.operation
+                && pin.source == replacement.source && pin.source_epoch == replacement.source_epoch && pin.hold == replacement.hold)
+                .ok_or_else(conflict)?;
+            if previous == &replacement {
+                let proof = secret.sign_route(&repair_confirmation_message(challenge, &replacement));
+                return Ok(Response::HoldingRepinned { pin: replacement, proof });
+            }
+            let prior_member = self.directory.member(&previous.target).await?.ok_or_else(conflict)?;
+            if !prior_member.assigned_writer.as_ref().is_some_and(|writer| writer.assignment.slot == repaired.slot
+                && same_writer_owner(&writer.assignment, &assignment))
+            {
+                return Err(conflict());
+            }
+            match self.directory.repin_writer_handoff(&current.id, current.version, previous, &replacement).await {
+                ReplaceOutcome::Applied(_) | ReplaceOutcome::Conflict(_) | ReplaceOutcome::Unknown(_) => continue,
+                ReplaceOutcome::Refused(error) => return Err(error),
+            }
+        }
+        Err(conflict())
+    }
+
+    async fn settle_owned_holding(&self, name: &str, proof: &crate::writer_retirement::completion::HoldingCompletionProof) -> Result<Response> {
+        use crate::holder_handoff_evidence::conflict;
+        if self.secret.is_none() { return Err(conflict()); }
+        let completed = self.application.verify_holding_completion(proof).await?;
+        let placement = completed.placement;
+        let pin = completed.pin;
+        if completed.release.hold != pin.hold { return Err(conflict()); }
+        let original = self.record(name).await?;
+        if !placement.owns_installation(&original) { return Err(conflict()); }
+        match &original.writer_handoff_pin {
+            None => return Ok(Response::Done),
+            Some(known) if known == &pin => (),
+            Some(_) => return Err(conflict()),
+        }
+        if original.holder.as_ref() != Some(&self.member()) || original.is_resident_idle() {
+            if !matches!(self.activate_holding(name, None).await?, Response::Held { .. }) { return Err(conflict()); }
+        }
+        let turn = self.turn(name);
+        let _turn = turn.lock().await;
+        let record = self.record(name).await?;
+        if !placement.owns_installation(&record) { return Err(conflict()); }
+        if record.writer_handoff_pin.is_none() { return Ok(Response::Done); }
+        if record.writer_handoff_pin.as_ref() != Some(&pin) || record.holder.as_ref() != Some(&self.member()) {
+            return Err(conflict());
+        }
+        let application = self.holdings.lock().get(name).filter(|holding| holding.id == record.id && holding.epoch == record.epoch)
+            .map(|holding| holding.application.clone()).ok_or_else(conflict)?;
+        self.application_assignment(&application).await?;
+        application.driver.settle_released_holding(completed.release).await?;
+        self.application_assignment(&application).await?;
+        for _ in 0..8 {
+            let current = self.record(name).await?;
+            if !placement.owns_installation(&current) { return Err(conflict()); }
+            if current.writer_handoff_pin.is_none() { return Ok(Response::Done); }
+            if current.writer_handoff_pin.as_ref() != Some(&pin) || current.holder != record.holder || current.epoch != record.epoch {
+                return Err(conflict());
+            }
+            match self.directory.clear_writer_handoff_pin(&current.id, current.version, &pin).await {
+                ReplaceOutcome::Applied(_) => return Ok(Response::Done),
                 ReplaceOutcome::Conflict(_) | ReplaceOutcome::Unknown(_) => continue,
                 ReplaceOutcome::Refused(error) => return Err(error),
             }
@@ -754,11 +878,15 @@ impl NodeAgent {
         let released = match released {
             Ok(released) => released,
             Err(error) => {
-                self.release_failed_holding(&id, epoch).await;
+                if certified.is_none() { self.release_failed_holding(&id, epoch).await; }
                 return Err(error);
             }
         };
-        if !self.park_application(&id, epoch, complete, is_requested).await? { return Err(stale_handoff(name)); }
+        if let Some(holding) = certified {
+            self.park_certified_holding(holding, complete).await?;
+        } else if !self.park_application(&id, epoch, complete, is_requested).await? {
+            return Err(stale_handoff(name));
+        }
         Ok(released.map_or(Response::Done, |release| Response::HoldingReleased { release }))
     }
 
@@ -1092,6 +1220,8 @@ impl Handler for NodeAgent {
             Request::ActivateForMove { name, ticket } => self.activate_holding(&name, Some(&ticket)).await,
             Request::Park { name } => self.park(&name).await,
             Request::ParkForMove { name, epoch, ticket } => self.park_holding(&name, Some((epoch, &ticket))).await,
+            Request::ConfirmRepairedHolding { name, epoch, proof, challenge } => self.confirm_repaired_holding(&name, epoch, &proof, challenge).await,
+            Request::SettleOwnedHolding { name, proof } => self.settle_owned_holding(&name, &proof).await,
             Request::QuiesceOwnedWriter { request, challenge } => self.quiesce_owned_writer(request, challenge).await,
             Request::ParkForHoldingHandoff { name, holding } => self.park_for_holding_handoff(&name, &holding).await,
             Request::ConfirmHoldingHandoff { name, holding, challenge } => self.confirm_holding_handoff(&name, &holding, challenge).await,

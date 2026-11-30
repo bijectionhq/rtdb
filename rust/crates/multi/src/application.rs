@@ -113,6 +113,26 @@ impl CellApplication {
         identity
     }
 
+    pub(crate) async fn verify_holding_completion(&self, proof: &crate::writer_retirement::completion::HoldingCompletionProof)
+        -> Result<crate::writer_retirement::completion::CompletedHolding>
+    {
+        let completed = crate::writer_retirement::completion::verify(&self.authority, proof).await?;
+        if self.journal.anchor().journal().0 != completed.release.cut.journal {
+            return Err(crate::holder_handoff_evidence::conflict());
+        }
+        Ok(completed)
+    }
+
+    pub(crate) async fn verify_repaired_holding(&self, proof: &crate::writer_retirement::completion::HoldingRepairProof)
+        -> Result<crate::writer_retirement::completion::RepairedHolding>
+    {
+        let repaired = crate::writer_retirement::completion::verify_repair(&self.authority, proof).await?;
+        if self.journal.anchor().journal().0 != repaired.original.release.cut.journal {
+            return Err(crate::holder_handoff_evidence::conflict());
+        }
+        Ok(repaired)
+    }
+
     pub(crate) fn require_install_authority(&self, authority: Uuid, connection: [u8; 32], cell: Option<Uuid>) -> Result<()> {
         self.authority.require_hosted_authority(authority, connection, cell)
     }
@@ -348,11 +368,11 @@ impl HoldingPlacement {
         self.assignment_for_record(application, record, member, now)
     }
 
-    pub(crate) fn assignment_for_idle_handoff(
+    pub(crate) fn assignment_for_detached_handoff(
         &self, application: Uuid, record: &DeploymentRecord, member: &MemberRecord,
         holding: &crate::holder_handoff_evidence::HoldingMove, closing: &crate::writer_quiescence::OwnedWriterClose, now: i64,
     ) -> Option<DirectoryAssignment> {
-        if !record.is_resident_idle() || !holding.authorizes_park(record) || !closing.matches(member, now)
+        if !holding.authorizes_park(record) || !closing.matches(member, now)
             || holding.operation != closing.operation || holding.target != closing.successor
         {
             return None;

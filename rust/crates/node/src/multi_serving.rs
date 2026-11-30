@@ -720,6 +720,14 @@ impl MultiServing {
         self.writes.shutdown_for_handoff(hold).await
     }
 
+    pub async fn previous_holding_release(&self, hold: [u8; 16]) -> Result<Option<rtdb_db::ReleasedHolding>> {
+        self.database.lock().await.previous_holding_release(hold).await
+    }
+
+    pub async fn settle_released_holding(&self, release: rtdb_db::ReleasedHolding) -> Result<()> {
+        self.writes.settle_released_holding(release).await
+    }
+
     pub async fn confirm_released_holding(&self, hold: [u8; 16]) -> Result<rtdb_db::ReleasedHolding> {
         self.database.lock().await.confirm_released_holding(hold).await
     }

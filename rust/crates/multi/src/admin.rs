@@ -73,10 +73,9 @@ pub async fn ensure_held(directory: &dyn Directory, name: &str, control: &Contro
     if let Some(holder) = holder && !current.is_resident_idle() { return Ok(holder.clone()); }
     let resident = holder.and_then(|id| members.get(id));
 
-    let nodes: Vec<&MemberRecord> = members.values().filter(|member| current.may_place_on(member, now)).collect();
     let mut last = None;
-    let ranked = rtdb_affinity::rank(&current.storage_identity(), &nodes, |member| member.id.as_str());
-    for node in resident.into_iter().chain(ranked.into_iter().copied().filter(|node| resident.is_none_or(|resident| node.id != resident.id))) {
+    let ranked = ranked_placement_members(&current, &members, now);
+    for node in resident.into_iter().chain(ranked.into_iter().filter(|node| resident.is_none_or(|resident| node.id != resident.id))) {
         let Some(address) = &node.control_address else { continue };
         match expect(address, Request::Activate { name: name.to_owned() }, control).await {
             Ok(Response::Held { .. }) => return Ok(node.id.clone()),
@@ -86,6 +85,11 @@ pub async fn ensure_held(directory: &dyn Directory, name: &str, control: &Contro
         }
     }
     Err(last.unwrap_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/no-node", "No node can hold this deployment")))
+}
+
+fn ranked_placement_members<'a>(record: &DeploymentRecord, members: &'a BTreeMap<MemberId, MemberRecord>, now: i64) -> Vec<&'a MemberRecord> {
+    let nodes: Vec<_> = members.values().filter(|member| record.may_place_on(member, now)).collect();
+    rtdb_affinity::rank(&record.storage_identity(), &nodes, |member| member.id.as_str()).into_iter().copied().collect()
 }
 
 /// Ask the original installation's holder to publish through its source and
@@ -170,6 +174,58 @@ pub async fn move_owned_holding(directory: &dyn Directory, request: &HoldingHand
         return Err(conflict());
     }
     Ok(HoldingHandoff { holding, release, successor })
+}
+
+pub async fn confirm_repaired_holding(directory: &dyn Directory, installation: uuid::Uuid, replacement: &MemberId, placement_epoch: u64,
+                                    proof: &crate::writer_retirement::completion::HoldingRepairProof,
+                                    control: &ControlKey) -> Result<rtdb_directory::WriterHandoffPin> {
+    use crate::holder_handoff_evidence::{conflict, repair_confirmation_message};
+    let secret = control.0.as_ref().ok_or_else(conflict)?;
+    let id = installation.to_string();
+    let current = directory.deployment(&id).await?.filter(|record| record.epoch == placement_epoch && record.holder.as_ref() == Some(replacement))
+        .ok_or_else(conflict)?;
+    let member = directory.member(replacement).await?.filter(|member| member.may_receive_placements(now_ms())).ok_or_else(conflict)?;
+    let address = member.control_address.ok_or_else(conflict)?;
+    let challenge = uuid::Uuid::new_v4();
+    let reply = expect(&address, Request::ConfirmRepairedHolding { name: current.name, epoch: placement_epoch, proof: proof.clone(), challenge }, control).await?;
+    let Response::HoldingRepinned { pin, proof } = reply else { return Err(conflict()); };
+    if pin.target != *replacement || pin.target_epoch != placement_epoch
+        || !secret.verify_route(&repair_confirmation_message(challenge, &pin), &proof)
+        || !directory.deployment(&id).await?.is_some_and(|record| record.incarnation == current.incarnation
+            && record.has_current_writer_handoff_pin() && record.writer_handoff_pin.as_ref() == Some(&pin))
+    {
+        return Err(conflict());
+    }
+    Ok(pin)
+}
+
+pub async fn settle_owned_holding(directory: &dyn Directory, installation: uuid::Uuid,
+                                  proof: &crate::writer_retirement::completion::HoldingCompletionProof,
+                                  control: &ControlKey) -> Result<()> {
+    use crate::holder_handoff_evidence::conflict;
+    if control.0.is_none() || installation.is_nil() { return Err(conflict()); }
+    let id = installation.to_string();
+    let current = directory.deployment(&id).await?.ok_or_else(conflict)?;
+    let members = members(directory).await?;
+    let now = now_ms();
+    let routes = match effective_holder(&current, &members, now) {
+        Some(holder) => vec![&members[holder]],
+        None => ranked_placement_members(&current, &members, now),
+    };
+    let mut last = None;
+    for member in routes {
+        if !current.storage_namespaces.is_none_or(|namespaces| member.storage_namespaces == Some(namespaces)) { continue; }
+        let Some(address) = &member.control_address else { continue };
+        let answer = expect(address, Request::SettleOwnedHolding { name: current.name.clone(), proof: proof.clone() }, control).await;
+        match answer {
+            Ok(Response::Done) if directory.deployment(&id).await?.is_some_and(|observed| {
+                observed.incarnation == current.incarnation && observed.writer_handoff_pin.is_none()
+            }) => return Ok(()),
+            Err(error) => last = Some(error),
+            Ok(_) => (),
+        }
+    }
+    Err(last.unwrap_or_else(conflict))
 }
 
 async fn move_placement(directory: &dyn Directory, name: &str, target: &MemberId,

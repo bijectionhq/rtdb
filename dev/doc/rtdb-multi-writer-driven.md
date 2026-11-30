@@ -971,12 +971,18 @@ The commissioned authority must also verify successor coverage and retain its de
 **Occupied owned writer handoff.**
 `rtdb-multi move-owned-holding --directory DIR --request FILE --cell-secret FILE` moves one observed placement between exact commissioned writer members.
 The request binds the operation, original holder observation, and target.
-The source's shutdown turn drains its pipeline, retains the exact move by a journal hold, and appends the lease release immediately after that hold.
+The source's shutdown turn drains its pipeline and commits one signed holding release that closes its writer lease and retains the exact move.
 The source closes its application residence before releasing the directory assignment.
 The exact target reopens the signed application stream and acquires its next writer epoch.
-It authenticates the two retained adjacent records under one signed application cut, then confirms the cut while it still holds the exact new placement.
+It authenticates the retained release record under the signed application cut, then confirms the cut while it still holds the exact new placement.
 A retry independently verifies the same retained cut on the same live target.
-The operation retains the source hold until its authority can settle custody.
+The target retains the handoff pin for that writer and placement epoch before it acknowledges the proof.
+The pinned live target retains its placement until signed settlement.
+A real member or lease failure permits independent failover while preserving the original pin as evidence.
+The repaired designated writer verifies the unchanged signed application cut on its current placement before advancing that exact pin.
+`rtdb-multi settle-owned-holding --directory DIR --id UUID --request FILE --cell-secret FILE` uses the independently verified moved holding and terminal receipt to settle that exact pin.
+The current writer verifies the retained application cut and orders its hold release before clearing the exact Directory pin.
+If no live member holds the installation, an eligible node verifies the terminal proof before taking the exact application through normal placement activation and settlement.
 A per-holding proof covers that placement and does not authorize removal of a writer process.
 
 **Occupied writer admission fence.**
@@ -985,9 +991,10 @@ The recipient closes one gate shared by client and ordinary placement work, wait
 The same operation receives the original census on retries, even after an individual holding moves.
 The authority retains the census before it orders scoped handoffs.
 Internal lease turns and certified releases for that operation can finish while fresh client work and autonomous departures remain closed.
-The closing recipient may reopen its exact already charged resident-idle holding as an unattached control residence.
+The closing recipient may reopen its exact already charged holding as an unattached control residence if it is idle or a previous release attempt detached it.
 It checks the same holder epoch and reserved successor before acquiring the signed lease, and admits only the certified release.
 The private residence drains its provider I/O before parking the already charged placement.
+A retry reads the same signed release before it parks, and the original charge stays in place if the proof remains uncertain.
 A lost original recipient or a holding without a certifiable continuation keeps retirement unresolved.
 
 **Logical Store writer handoff.**
@@ -1121,7 +1128,20 @@ slot. Installing that assignment advances the membership revision. The next
 delivery requires current evidence for the replacement membership and the
 original victim fence.
 The standalone owner performs the exact provider action and supplies the
-receipt. A used assignment requires certified evidence for its holdings.
+receipt.
+
+An occupied writer closes admission and quiesces its local serving lifetime.
+The role stream orders its whole authenticated census before moving any
+holding. Each move retains a signed source release and a pin on the exact
+successor placement. The authority rechecks those pins and the successor's
+live application grants before authorizing removal. After provider completion,
+the live holder verifies signed inclusion of its move and the exact terminal
+receipt before releasing the journal hold and the placement pin.
+After loss of the original successor, its signed same-slot replacement takes
+the current application placement. A live interim holder hands off through
+the ordinary exact move path. The replacement replays and proves the
+original retained release before replacing the pin. The role stream
+commits that renewed continuation before the next delivery.
 
 ### 4.13 Local development
 

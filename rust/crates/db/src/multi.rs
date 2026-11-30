@@ -1286,24 +1286,22 @@ impl MultiDatabase {
 
     async fn shutdown_writer_inner(&mut self, hold: Option<[u8; 16]>) -> Result<Option<ReleasedHolding>> {
         let result = async {
+            let previous = match hold {
+                Some(hold) => self.previous_holding_release(hold).await?,
+                None => None,
+            };
             let lease = match self.authority() {
                 Ok(lease) => lease,
-                Err(_) if hold.is_none() => return Ok(None),
+                Err(_) if hold.is_none() || previous.is_some() => return Ok(previous),
                 Err(error) => return Err(error),
             };
             self.refuse_pending(lease).await?;
             self.finish_pending_erasure().await?;
-            let expected = match hold {
-                Some(hold) => Some(self.hold_writer_release(hold).await?),
-                None => None,
-            };
-            self.append_writer_release(lease).await?;
-            if let (Some(hold), Some(expected)) = (hold, expected) {
-                let release = self.read_released_holding(hold).await?;
-                if release.cut.through != expected || release.writer_epoch != lease.epoch { return Err(handoff::invalid()); }
-                return Ok(Some(release));
+            if let Some(hold) = hold.filter(|_| previous.is_none()) {
+                return self.append_holding_release(lease, hold).await.map(Some);
             }
-            Ok(None)
+            self.append_writer_release(lease).await?;
+            Ok(previous)
         }.await;
         self.candidate = None;
         self.withdraw_writer();

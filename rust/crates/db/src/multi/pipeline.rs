@@ -59,6 +59,7 @@ enum Command {
     Tick(crate::Assigned, Reply<Role>),
     ConfirmRead(Reply<()>),
     Shutdown { hold: Option<[u8; 16]>, reply: Reply<Option<super::ReleasedHolding>> },
+    SettleHolding(super::ReleasedHolding, Reply<()>),
     PublishRanked {
         build: super::RankedBuild,
         inventory: Vec<u8>,
@@ -309,6 +310,10 @@ impl WritePipeline {
         self.request(|reply| Command::Shutdown { hold: None, reply }).await.map(drop)
     }
 
+    pub async fn settle_released_holding(&self, release: super::ReleasedHolding) -> Result<()> {
+        self.request(|reply| Command::SettleHolding(release, reply)).await
+    }
+
     pub async fn shutdown_for_handoff(&self, hold: [u8; 16]) -> Result<super::ReleasedHolding> {
         self.request(|reply| Command::Shutdown { hold: Some(hold), reply }).await?.ok_or_else(super::handoff::invalid)
     }
@@ -555,6 +560,10 @@ async fn run(
             }
             Command::ConfirmRead(reply) => {
                 let result = Box::pin(async { database.lock().await.confirm_linearizable().await.map(|_| ()) }).await;
+                let _ = reply.send(result);
+            }
+            Command::SettleHolding(release, reply) => {
+                let result = Box::pin(async { database.lock().await.settle_released_holding(release).await }).await;
                 let _ = reply.send(result);
             }
             Command::Shutdown { hold, reply } => {

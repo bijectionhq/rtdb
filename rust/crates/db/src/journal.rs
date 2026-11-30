@@ -525,7 +525,7 @@ impl Stream {
         let plaintext = rtdb_crypt::open(self.kms.as_ref(), self.database, context, bytes).await?;
         let (epoch, record) = commissioning::decode_entry(self.activation_scope, &plaintext.bytes)?;
         let record = Record::decode(record)?;
-        if matches!(record, Record::Commissioned) && self.activation_scope.is_none() {
+        if matches!(record, Record::Commissioned | Record::HoldingRelease { .. }) && self.activation_scope.is_none() {
             return Err(commissioning::scope_mismatch());
         }
         Ok(Entry { epoch: Epoch(epoch), generation: plaintext.generation.number, record })

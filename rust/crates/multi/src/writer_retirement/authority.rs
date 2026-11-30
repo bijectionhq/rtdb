@@ -26,6 +26,9 @@ use super::{
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
+mod occupied;
+use occupied::closing;
+
 /// Establishes the owner once in the activation profile's signed role stream.
 pub async fn commission(
     owner: WriterOwnerBinding,
@@ -202,6 +205,15 @@ impl Authority {
                         receipt: receipt.clone(),
                     })
                     .await?;
+                for (installation, proof) in self.records.completion_proofs(&receipt).await? {
+                    crate::admin::settle_owned_holding(
+                        self.directory.as_ref(),
+                        installation,
+                        &proof,
+                        &self.control,
+                    )
+                    .await?;
+                }
                 serde_json::to_value(receipt)
             }
             _ => {
@@ -238,7 +250,9 @@ impl Authority {
         let assigned = victim.assigned_writer.as_ref().ok_or_else(refused)?;
         let expected = seal(&selection);
         match assigned.admission {
-            WriterAdmission::Unused if victim.may_receive_placements(now_ms()) => {
+            WriterAdmission::Unused | WriterAdmission::Used
+                if victim.may_receive_placements(now_ms()) =>
+            {
                 // Refuse an unavailable continuation before closing the original launch.
                 self.check_capacity(
                     &selection,
@@ -247,31 +261,33 @@ impl Authority {
                 )
                 .await?;
             }
-            existing if existing == expected => (),
-            _ => {
-                return Err(Anomaly::new(
-                    AnomalyCategory::Conflict,
-                    "rtdb.multi/writer-retirement-used",
-                    "The writer requires certified per-holding handoff before retirement",
-                ));
-            }
+            existing if existing == expected || existing == closing(&selection) => (),
+            _ => return Err(refused()),
         }
         self.records
             .write(Record::Reserved {
                 selection: selection.clone(),
             })
             .await?;
-        let empty = seal_unused_writer(
-            self.directory.as_ref(),
-            EmptyWriterRequest {
-                assignment: assigned.assignment.clone(),
-                operation: selection.request.operation,
-                reservation: selection.id,
-                membership_revision: selection.membership_revision,
-            },
-        )
-        .await?;
-        let fence = Fence::from(empty);
+        let fence = if matches!(
+            assigned.admission,
+            WriterAdmission::Unused | WriterAdmission::Sealed { .. }
+        ) {
+            let empty = seal_unused_writer(
+                self.directory.as_ref(),
+                EmptyWriterRequest {
+                    assignment: assigned.assignment.clone(),
+                    operation: selection.request.operation,
+                    reservation: selection.id,
+                    membership_revision: selection.membership_revision,
+                },
+            )
+            .await?;
+            Fence::from(empty)
+        } else {
+            self.fence_occupied(&selection, &assigned.assignment)
+                .await?
+        };
         self.records
             .write(Record::Fenced {
                 fence: fence.clone(),
@@ -289,6 +305,8 @@ impl Authority {
             })
             .await?;
         let victim = self.sealed_victim(selection).await?;
+        self.check_occupied(selection, &selection.request.successor)
+            .await?;
         let survivors = self
             .check_capacity(
                 selection,
@@ -354,6 +372,8 @@ impl Authority {
             .successor(selection)
             .ok_or_else(refused)?
             .clone();
+        self.recover_occupied(selection, &successor).await?;
+        self.check_occupied(selection, &successor).await?;
         let mut candidates = self.survivors(&victim).await?;
         candidates.retain(|(_, candidate)| check.membership.survivors.contains(&candidate.node));
         let survivors = self
@@ -446,6 +466,8 @@ impl Authority {
 
     async fn recheck_handoff(&self, selection: &Selection, handoff: &Handoff) -> Result<()> {
         let victim = self.sealed_victim(selection).await?;
+        self.check_occupied(selection, &handoff.installed_by)
+            .await?;
         let candidates = self.survivors(&victim).await?;
         let mut continuations = Vec::with_capacity(handoff.survivors.len());
         for survivor in &handoff.survivors {
@@ -504,12 +526,22 @@ impl Authority {
 
     async fn sealed_victim(&self, selection: &Selection) -> Result<MemberRecord> {
         let victim = self.exact_member(&selection.request.victim).await?;
+        let expected = self
+            .records
+            .read(|state| {
+                Ok(if state.pending(selection)?.occupied.is_some() {
+                    closing(selection)
+                } else {
+                    seal(selection)
+                })
+            })
+            .await?;
         if victim
             .assigned_writer
             .as_ref()
             .ok_or_else(refused)?
             .admission
-            != seal(selection)
+            != expected
             || matches!(victim.state, MemberState::Joining | MemberState::Eligible)
             || self
                 .directory

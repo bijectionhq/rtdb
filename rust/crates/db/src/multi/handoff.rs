@@ -7,7 +7,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{MultiDatabase, journal_error, next};
+use super::{Lease, MultiDatabase, journal_error};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -18,16 +18,25 @@ pub struct ReleasedHolding {
 }
 
 impl MultiDatabase {
-    pub(super) async fn hold_writer_release(&mut self, hold: [u8; 16]) -> Result<Lsn> {
-        if self.stream.activation_scope.is_none() || self.stream.history.is_none() {
+    pub(super) async fn append_holding_release(&mut self, lease: Lease, hold: [u8; 16]) -> Result<ReleasedHolding> {
+        if hold == [0; 16] || self.stream.activation_scope.is_none() || self.stream.history.is_none() {
             return Err(invalid());
         }
-        let at = next(self.state().head)?;
-        self.hold_journal(hold, at, None).await?;
-        if self.state().head != at {
-            return Err(invalid());
+        let release = self.reserve_control(lease, self.state().generation, Record::HoldingRelease { hold, lease_until: lease.until })?;
+        let through = release.at;
+        if let Err(append) = self.commit_one(lease, release).await {
+            if self.refresh().await.is_err() { return Err(append); }
+            let observed = self.read_released_holding(hold).await.map_err(|_| append)?;
+            return exact_release(observed, lease.epoch, through);
         }
-        next(at)
+        exact_release(self.read_released_holding(hold).await?, lease.epoch, through)
+    }
+
+    /// Reads the certified release previously committed for the same holding operation.
+    pub async fn previous_holding_release(&mut self, hold: [u8; 16]) -> Result<Option<ReleasedHolding>> {
+        self.refresh().await?;
+        if !self.state().holds.contains(hold) { return Ok(None); }
+        self.read_released_holding(hold).await.map(Some)
     }
 
     pub(super) async fn read_released_holding(&self, id: [u8; 16]) -> Result<ReleasedHolding> {
@@ -43,63 +52,28 @@ impl MultiDatabase {
             .get(id)
             .filter(|hold| hold.until.is_none())
             .ok_or_else(invalid)?;
-        let from = Lsn(hold.from);
-        let through = next(from)?;
+        let through = Lsn(hold.from);
         if self.state().head < through {
             return Err(invalid());
         }
         let stream = self.journal_stream();
-        let page = self.stream.read(from).await.map_err(journal_error)?;
-        let mut records = page.records.iter();
-        let (Some((first_at, first)), Some((last_at, last))) = (records.next(), records.next())
-        else {
-            return Err(invalid());
-        };
-        if *first_at != from || *last_at != through {
-            return Err(invalid());
-        }
-        let read = |at, hash: [u8; 32]| async move {
-            let proof = journal
-                .inclusion(stream, at, through)
-                .await
-                .map_err(journal_error)?;
-            let leaf = proof.verify(journal.anchor()).map_err(|_| invalid())?;
-            let cut = SignedApplicationCut::verify(
-                &proof.cut(),
-                ApplicationStream {
-                    stream,
-                    anchor: journal.anchor(),
-                },
-            )?;
-            if leaf.at != at
-                || leaf.stream != stream
-                || leaf.payload_sha256 != hash
-                || cut.through != through
-            {
-                return Err(invalid());
-            }
-            Ok((cut, leaf.writer_epoch))
-        };
-        let ((first_cut, first_epoch), (cut, writer_epoch)) = tokio::try_join!(
-            read(from, Sha256::digest(first).into()),
-            read(through, Sha256::digest(last).into()),
-        )?;
-        if first_cut != cut || first_epoch != writer_epoch {
+        let page = self.stream.read(through).await.map_err(journal_error)?;
+        let (_, payload) = page.records.first().filter(|(at, _)| *at == through).ok_or_else(invalid)?;
+        let proof = journal.inclusion(stream, through, through).await.map_err(journal_error)?;
+        let leaf = proof.verify(journal.anchor()).map_err(|_| invalid())?;
+        let cut = SignedApplicationCut::verify(&proof.cut(), ApplicationStream { stream, anchor: journal.anchor() })?;
+        let payload_sha256: [u8; 32] = Sha256::digest(payload).into();
+        if leaf.at != through || leaf.stream != stream || cut.through != through || leaf.payload_sha256 != payload_sha256 {
             return Err(invalid());
         }
-        let first = self.stream.decode_unproven(from, first).await?;
-        let last = self.stream.decode_unproven(through, last).await?;
-        if first.epoch != writer_epoch
-            || last.epoch != writer_epoch
-            || first.generation != last.generation
-            || !matches!(first.record, Record::Hold(held) if held == hold)
-            || !matches!(last.record, Record::WriterRelease { .. })
+        let entry = self.stream.decode_unproven(through, payload).await?;
+        if entry.epoch != leaf.writer_epoch || !matches!(entry.record, Record::HoldingRelease { hold, .. } if hold == id)
         {
             return Err(invalid());
         }
         Ok(ReleasedHolding {
             hold: id,
-            writer_epoch,
+            writer_epoch: leaf.writer_epoch,
             cut,
         })
     }
@@ -115,6 +89,31 @@ impl MultiDatabase {
         self.require_authority(lease)?;
         Ok(release)
     }
+
+    /// Drops the retained source cut only after the installed authority has
+    /// verified the matching completed retirement.
+    pub(crate) async fn settle_released_holding(&mut self, release: ReleasedHolding) -> Result<()> {
+        self.confirm_linearizable().await?;
+        let history = self.stream.history.as_ref().ok_or_else(invalid)?;
+        if !release.cut.valid()
+            || self.stream.id != release.cut.stream
+            || history.anchor().journal().0 != release.cut.journal
+        {
+            return Err(invalid());
+        }
+        if self.state().holds.get(release.hold).is_none() {
+            return Ok(());
+        }
+        if self.read_released_holding(release.hold).await? != release {
+            return Err(invalid());
+        }
+        self.unhold_journal(release.hold).await
+    }
+}
+
+fn exact_release(release: ReleasedHolding, epoch: Epoch, through: Lsn) -> Result<ReleasedHolding> {
+    if release.writer_epoch != epoch || release.cut.through != through { return Err(invalid()); }
+    Ok(release)
 }
 
 pub(super) fn invalid() -> Anomaly {
