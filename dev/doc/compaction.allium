@@ -263,7 +263,7 @@ contract OutputSegmentLayout {
 
     @invariant MergePreservesInputScanPrecedence
         -- The naming epoch selects the tie policy for each native compaction job.
-        -- At or above a configured cutover epoch, the native merge orders equal IID, system time and assertion position by persisted scan precedence, followed by original row ordinal and metadata leaf visitation order.
+        -- The native merge orders equal IID, system time and assertion position by persisted scan precedence, followed by original row ordinal and metadata leaf visitation order.
         -- Splitting or filtering an input event retains its original row ordinal.
         -- A job below the cutover uses the legacy policy and can share existing output names with legacy workers.
 

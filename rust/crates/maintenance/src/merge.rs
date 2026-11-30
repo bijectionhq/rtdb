@@ -6,7 +6,6 @@ use rtdb_types::StructFields;
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
-use std::num::NonZeroU64;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -36,22 +35,11 @@ pub struct MergeConfig {
     pub temporary_directory: PathBuf,
     /// Upper bound on temporary work per job. `u64::MAX` leaves it to the filesystem.
     pub temporary_byte_limit: u64,
-    pub scan_tie_order_from_naming_epoch: Option<NonZeroU64>,
 }
 
 impl Default for MergeConfig {
     fn default() -> Self { Self { page_size: 1024, run_end_encoded_iids: false, within_file_recency_branching: false,
-        recency_partition: RecencyPartition::Week, temporary_directory: std::env::temp_dir(), temporary_byte_limit: u64::MAX,
-        scan_tie_order_from_naming_epoch: None } }
-}
-
-impl MergeConfig {
-    fn tie_order(&self, naming_epoch: u64) -> planner::TieOrder {
-        match self.scan_tie_order_from_naming_epoch {
-            Some(first) if naming_epoch >= first.get() => planner::TieOrder::Scan,
-            _ => planner::TieOrder::Legacy,
-        }
-    }
+        recency_partition: RecencyPartition::Week, temporary_directory: std::env::temp_dir(), temporary_byte_limit: u64::MAX } }
 }
 
 #[derive(Clone)]
@@ -141,7 +129,6 @@ struct RetainedPages {
 
 struct MergePlan {
     tasks: Vec<planner::Task>,
-    tie_order: planner::TieOrder,
     source_precedence: Vec<usize>,
 }
 
@@ -862,7 +849,6 @@ impl SegmentCompactor {
         let carry = self.config.within_file_recency_branching && job.output.recency().is_some() && inputs.iter().all(|input| input.data.reader.schema().index_of("_recency").is_ok());
         let tasks = planner::plan(&metadata, &job.part)?;
         drop(metadata);
-        let tie_order = self.config.tie_order(job.output.epoch());
         let mut sources: Vec<_> = (0..inputs.len()).collect();
         sources.sort_by(|&left, &right| inputs[left].key.scan_precedence().cmp(&inputs[right].key.scan_precedence()));
         let mut source_precedence = vec![0; inputs.len()];
@@ -877,7 +863,7 @@ impl SegmentCompactor {
         let retain_multiple = job.recency_mode == RecencyMode::Preserve
             && (2..=RETAINED_MERGE_TASKS).contains(&tasks.len());
         let mut retain = initial_schema.supports_retention() && (tasks.len() == 1 || retain_multiple);
-        let plan = MergePlan { tasks, tie_order, source_precedence };
+        let plan = MergePlan { tasks, source_precedence };
         let initial_path = directory.join("merged-0.arrow");
         loop {
             let mut initial = MergeOutput::pending(initial_path.clone(), initial_recency, &job.part, initial_schema.clone());
@@ -931,7 +917,7 @@ impl SegmentCompactor {
                 if let Some((_, events)) = erase_times.get_mut(&same_time_key(event)) { *events += 1; }
             }
             erase_times.retain(|_, (_, events)| *events > 1);
-            let mut heap = planner::RowHeap::new(&rows, plan.tie_order)?;
+            let mut heap = planner::RowHeap::new(&rows)?;
             let mut states = EntityStates::new();
             let mut buckets: BTreeMap<usize, Vec<PageEvent>> = BTreeMap::new();
             let mut bucket_charges = Vec::new();
@@ -2158,7 +2144,7 @@ mod tests {
                 let mut expected: Vec<_> = streams.iter().flat_map(|page| page.events.iter()).map(key).collect();
                 expected.sort();
 
-                let mut heap = planner::RowHeap::new(&streams, planner::TieOrder::Scan).unwrap();
+                let mut heap = planner::RowHeap::new(&streams).unwrap();
                 let mut positions = vec![0; streams.len()];
                 let mut observed = Vec::with_capacity(expected.len());
                 while let Some((stream, row)) = heap.next() {
@@ -2173,7 +2159,7 @@ mod tests {
 
         for [later, earlier] in [[&events[1], &events[0]], [&events[2], &events[0]]] {
             let unsorted = [planner::PageRows { source_precedence: 0, events: page(&[later.clone(), earlier.clone()]) }];
-            let error = planner::RowHeap::new(&unsorted, planner::TieOrder::Scan).err().unwrap();
+            let error = planner::RowHeap::new(&unsorted).err().unwrap();
             assert_eq!(error.message.as_deref(), Some("Compaction page is not IID ascending and system-position descending"));
         }
     }

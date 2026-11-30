@@ -323,7 +323,7 @@ async fn mixed_trie_depths_preserve_every_row_in_the_requested_partition() {
 }
 
 #[tokio::test]
-async fn scan_tie_cutover_reuses_existing_legacy_bytes_and_publishes_new_bytes_at_the_new_epoch() {
+async fn compaction_uses_scan_precedence_at_every_naming_epoch() {
     let temporary = tempfile::tempdir().unwrap();
     let store = Arc::new(MemoryStore::default());
     let table = TableRef::new("public", "docs");
@@ -350,24 +350,21 @@ async fn scan_tie_cutover_reuses_existing_legacy_bytes_and_publishes_new_bytes_a
     let tables = TableCatalog::default().with_seeded_table(table.clone(), ["value".into()]).unwrap();
     let state = Arc::new(PartitionState::new(PartitionValue::loaded(TrieCatalog::default(), tables, TrieConfig::default()).unwrap()));
     let memory = MemoryBudget::new(64 * 1024 * 1024);
-    let executor = |cutover| {
-        SegmentCompactor::new(store.clone(), state.clone(), Arc::clone(&memory), StorageVersion(6), StorageEpoch(0), MergeConfig {
-            temporary_directory: temporary.path().into(), scan_tie_order_from_naming_epoch: cutover, ..Default::default()
-        }).unwrap()
-    };
+    let executor = SegmentCompactor::new(
+        store.clone(), state, Arc::clone(&memory), StorageVersion(6), StorageEpoch(0),
+        MergeConfig { temporary_directory: temporary.path().into(), ..Default::default() },
+    ).unwrap();
     let output = TrieKey::new(2, None, Vec::new(), BlockIndex(2)).unwrap();
     let mut job = CompactionJob { table, inputs, part: vec![], output: output.clone(), recency_mode: RecencyMode::Preserve };
     let cancel = CancellationToken::new();
-    executor(None).execute(&job, &cancel).await.unwrap();
-    let legacy = ObjectKey::new(slug.data_key(&output)).unwrap();
-    let before = store.get(&legacy).await.unwrap();
-
-    let upgraded = executor(std::num::NonZeroU64::new(1));
-    upgraded.execute(&job, &cancel).await.unwrap();
-    assert_eq!(store.get(&legacy).await.unwrap(), before);
+    executor.execute(&job, &cancel).await.unwrap();
+    let initial_key = ObjectKey::new(slug.data_key(&output)).unwrap();
+    let initial = store.get(&initial_key).await.unwrap();
+    executor.execute(&job, &cancel).await.unwrap();
+    assert_eq!(store.get(&initial_key).await.unwrap(), initial);
 
     job.output = output.with_epoch(1);
-    upgraded.execute(&job, &cancel).await.unwrap();
+    executor.execute(&job, &cancel).await.unwrap();
     let replacement = store.get(&ObjectKey::new(slug.data_key(&job.output)).unwrap()).await.unwrap();
     let first = |bytes: Bytes| {
         let mut reader = ArrowFile::open(Arc::from(bytes.as_ref()), None).unwrap();
@@ -375,7 +372,7 @@ async fn scan_tie_cutover_reuses_existing_legacy_bytes_and_publishes_new_bytes_a
         let StoredOperation::Put(document) = batch.read_event(0).unwrap().operation else { panic!("expected a put") };
         document.get("value").unwrap().clone()
     };
-    assert_eq!(first(before), Value::I64(2));
+    assert_eq!(first(initial), Value::I64(1));
     assert_eq!(first(replacement), Value::I64(1));
 }
 

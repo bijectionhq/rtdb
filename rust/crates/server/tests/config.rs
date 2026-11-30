@@ -334,14 +334,8 @@ fn durations_keep_fractional_and_component_sign_semantics() {
 }
 
 #[test]
-fn scan_tie_order_uses_an_explicit_positive_naming_epoch() {
-    assert!(decode("").unwrap().compactor.scan_tie_order_from_naming_epoch.is_none());
-    for epoch in [0, -1] {
-        assert!(decode(&format!("compactor: {{scanTieOrderFromNamingEpoch: {epoch}}}")).is_err());
-    }
-    let config = decode("compactor: {scanTieOrderFromNamingEpoch: 7}").unwrap();
-    let options = config.node_options(1 << 20).unwrap();
-    assert_eq!(options.compaction.scan_tie_order_from_naming_epoch.unwrap().get(), 7);
+fn scan_tie_order_is_not_configurable() {
+    assert!(decode("compactor: {scanTieOrderFromNamingEpoch: 7}").is_err());
 }
 
 #[test]
