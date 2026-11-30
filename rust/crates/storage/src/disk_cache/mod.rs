@@ -628,16 +628,15 @@ fn private_directory(path: &Path) -> Result<()> {
 mod tests {
     use super::*;
 
-    fn memory(blocks: u64) -> Hand { Hand::Memory(ReadReservation::new((blocks * 10) as usize, ()).finish(Bytes::from(vec![0; (blocks * 10) as usize])).unwrap()) }
+    fn memory(bytes: usize) -> Hand { Hand::Memory(ReadReservation::new(bytes, ()).finish(Bytes::from(vec![0; bytes])).unwrap()) }
 
     #[test]
     fn hands_cover_a_read_only_without_a_gap() {
-        let geometry = Geometry { block_bytes: 10, extent_bytes: 40 };
-        let hands = BTreeMap::from([(0, memory(1)), (1, memory(3))]);
-        assert!(covers(&hands, &(0..4), &geometry));
-        assert!(covers(&hands, &(2..3), &geometry));
-        let gapped = BTreeMap::from([(0, memory(1)), (2, memory(2))]);
-        assert!(!covers(&gapped, &(0..4), &geometry), "block 1 is in no hand");
-        assert!(covers(&gapped, &(2..4), &geometry));
+        let hands = BTreeMap::from([(0, memory(10)), (10, memory(30))]);
+        assert!(covers(&hands, &(0..40)));
+        assert!(covers(&hands, &(20..30)));
+        let gapped = BTreeMap::from([(0, memory(10)), (20, memory(20))]);
+        assert!(!covers(&gapped, &(0..40)));
+        assert!(covers(&gapped, &(20..40)));
     }
 }
