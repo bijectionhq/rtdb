@@ -360,6 +360,21 @@ These cases require the actual receiver and keeper mounts and remain pending loc
 
 ## Gateway recovery under write load
 
+Run the complete loopback exercise on macOS or Linux with Cargo, PyArrow, MinIO, the AWS CLI, and OpenSSL 3 on the local machine.
+The command builds the native binaries and keeper fixture, starts a scratch MinIO with Object Lock, and provisions fresh journal clusters and gateways for each case.
+
+```sh
+python3 rust/bench/local_gateway_recovery.py --output /tmp/rtdb-recovery-evidence --rounds 2
+```
+
+Each round runs connected, lagging, reconnected, and below-floor in sequence.
+The runner stops its processes and removes its scratch allocations when it exits.
+The output path must be new and retains `comparison.json`, the per-case reports, and the process logs.
+Use `--case` to select a case, or `--no-build --target-dir DIR` to use the three already-built executables from a Cargo target directory.
+The local route hook reuses the public TLS Flight endpoint on the destination after publication.
+
+### Provisioned deployments
+
 Run the drill against a disposable native Multi database with a stable Flight gateway route, source and destination cells, and an independent activation journal.
 For a cross-zone qualification, place the three source voters in distinct availability zones and record their placement with the evidence.
 Use a fresh source database and fresh keeper media for each case.
@@ -382,7 +397,7 @@ Restoring a cut also requires its checkpoint objects, key generation, and comple
 The drill combines these observations with the Flight receipts it actually saw, so its counts of uncovered writes exclude internal journal records.
 The age in seconds is the age of the oldest acknowledgement beyond that keeper's readable cut at the start of each probe.
 
-Pass an explicit plan and select `connected`, `lagging`, or `reconnected`.
+Pass an explicit plan and select `connected`, `lagging`, `reconnected`, or `below-floor`.
 
 ```sh
 python3 rust/bench/gateway_recovery_drill.py \
@@ -439,6 +454,9 @@ The checkpoint hook returns after the source checkpoint is published.
 The partition hook interrupts replication from the source writer to the named survivor while leaving that keeper reachable from the probe.
 The lagging case accumulates the configured number of uncovered acknowledgements before removing quorum.
 The reconnected case restores replication and waits until the survivor can serve a certified cut covering the last acknowledgement observed before reconnection.
+The below-floor case installs the pre-fault quorum head as a signed lineage floor while the surviving keeper is still partitioned.
+It requires staging to refuse the stale cut with `rtdb/lineage-floor` and publication to refuse the missing installation with `rtdb/activation-installation-required`.
+The driver verifies that the activation binding still points to the original incarnation with its grants closed.
 The runner checks the verified voter set again before it invokes the loss hook.
 
 The loss hook receives the exact two keeper UUIDs in `RTDB_RECOVERY_DRILL_LOST_KEEPERS` and returns only after those disposable voters can no longer serve.
@@ -447,7 +465,8 @@ The optional routing hook receives `RTDB_RECOVERY_DRILL_DESTINATION_INCARNATION`
 Omit that hook when the gateway follows the activation publication itself.
 The driver uses the same endpoint and database selector before and after loss.
 
-The runner calls the actual begin, freeze, stage, acquire, attest, record, and publish commands.
+The runner calls the actual begin, freeze, stage, acquire, attest, record, and publish commands for a successful recovery.
+It reports `accept-unknown-tail` with an unknown source tail because the original quorum did not certify a sealed source end.
 It records source acknowledgements, keeper observations, gateway failures, and the first successor receipt.
 It verifies the expected presence and exact values of acknowledged rows through a gateway `rtdb.v1.Query` at or after the greatest acknowledged successor position.
 It reports both fault-injection-to-receipt and confirmed-quorum-loss-to-receipt times.

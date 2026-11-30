@@ -1,0 +1,548 @@
+#!/usr/bin/env python3
+"""Provision and run sequential native gateway recovery drills on loopback."""
+
+import argparse
+from contextlib import ExitStack, suppress
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import resource
+import secrets
+import select
+import shutil
+import socket
+import socketserver
+import ssl
+import statistics
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+
+from gateway_recovery_drill import CASES, Gateway, RETRYABLE
+
+HERE = Path(__file__).resolve().parent
+REGION = "us-east-1"
+
+
+def endpoint():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return f"127.0.0.1:{sock.getsockname()[1]}"
+
+
+def address(value):
+    host, port = value.rsplit(":", 1)
+    if host != "127.0.0.1":
+        raise ValueError("The recovery fixture requires a loopback endpoint")
+    return host, int(port)
+
+
+def wait_until(test, label, timeout=45):
+    end = time.monotonic() + timeout
+    error = None
+    while time.monotonic() < end:
+        try:
+            result = test()
+            if result:
+                return result
+        except OSError as caught:
+            error = caught
+        time.sleep(0.1)
+    raise RuntimeError(f"Timed out waiting for {label}" + (f" ({error})" if error else ""))
+
+
+def exchange(endpoint, payload=None, tls=None):
+    with ExitStack() as stack:
+        if isinstance(endpoint, Path):
+            sock = stack.enter_context(socket.socket(socket.AF_UNIX))
+            sock.settimeout(40)
+            sock.connect(str(endpoint))
+        else:
+            sock = stack.enter_context(socket.create_connection(address(endpoint), timeout=20))
+        if tls is not None:
+            sock = stack.enter_context(tls.wrap_socket(sock, server_hostname="127.0.0.1"))
+        if payload is None:
+            return True
+        sock.sendall(json.dumps(payload).encode() + b"\n")
+        with sock.makefile("rb") as response:
+            return json.loads(response.readline())
+
+
+def directory(endpoint, operation):
+    result = exchange(endpoint, {"id": 1, "op": operation})["result"]
+    if "Ok" not in result:
+        raise RuntimeError(result)
+    return result["Ok"]
+
+
+def write_private(path, value):
+    with open(path, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as target:
+        target.write(value)
+    return path
+
+
+def write_document(path, value):
+    return write_private(path, json.dumps(value).encode())
+
+
+def run_command(args, environment, log, *, timeout=120):
+    with log.open("xb") as output:
+        result = subprocess.run(args, env=environment, stdout=subprocess.PIPE, stderr=output, timeout=timeout)
+    if result.returncode:
+        raise RuntimeError(f"{args[0]} exited {result.returncode}. See {log}")
+    return result.stdout
+
+
+def stop(process):
+    if process is not None and process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(4)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+def run_process(stack, command, environment, log, **streams):
+    with log.open("xb") as output:
+        process = subprocess.Popen(command, env=environment, stderr=output,
+                                   stdout=streams.pop("stdout", output), **streams)
+    stack.callback(stop, process)
+    return process
+
+
+def listener(stack, server_type, location, handle):
+    class Handler(socketserver.BaseRequestHandler):
+        def handle(self):
+            handle(self.request)
+
+    server = server_type(location, Handler)
+    server.daemon_threads = True
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+    thread.start()
+    stack.callback(server.server_close)
+    stack.callback(server.shutdown)
+    return server.server_address
+
+
+class KeeperLink:
+    def __init__(self, stack, target):
+        self.target = address(target)
+        self.lock = threading.Lock()
+        self.paused = False
+        self.links = set()
+        host, port = listener(stack, socketserver.ThreadingTCPServer, ("127.0.0.1", 0), self.forward)
+        self.endpoint = f"{host}:{port}"
+        stack.callback(self.set_paused, True)
+
+    def forward(self, incoming):
+        try:
+            with ExitStack() as stack:
+                with self.lock:
+                    if self.paused:
+                        return
+                    outgoing = stack.enter_context(socket.create_connection(self.target, timeout=2))
+                    self.links.add((incoming, outgoing))
+                try:
+                    peers = {incoming: outgoing, outgoing: incoming}
+                    while True:
+                        readable, _, _ = select.select(tuple(peers), (), (), 0.2)
+                        for source in readable:
+                            data = source.recv(65536)
+                            if not data:
+                                return
+                            peers[source].sendall(data)
+                finally:
+                    with self.lock:
+                        self.links.discard((incoming, outgoing))
+        except OSError:
+            return
+
+    def set_paused(self, paused):
+        with self.lock:
+            self.paused = paused
+            if paused:
+                for link in self.links:
+                    for connection in link:
+                        with suppress(OSError):
+                            connection.shutdown(socket.SHUT_RDWR)
+
+
+def read_keeper_reply(process):
+    ready, _, _ = select.select([process.stdout], (), (), 30)
+    if not ready:
+        raise TimeoutError("The local keeper fixture did not reply")
+    reply = process.stdout.readline()
+    if not reply:
+        raise RuntimeError("The local keeper fixture closed its output")
+    return reply
+
+
+def start_minio(stack, root, output, environment):
+    api, console = endpoint(), endpoint()
+    url = f"http://{api}"
+    environment = {key: value for key, value in environment.items() if not key.startswith("MINIO_")}
+    environment.update(
+        MINIO_ROOT_USER=secrets.token_hex(12), MINIO_ROOT_PASSWORD=secrets.token_hex(24),
+        MINIO_BROWSER="off",
+    )
+    process = run_process(stack, ["minio", "server", root / "objects", "--address", api,
+                                 "--console-address", console], environment, output / "minio.log")
+
+    def ready():
+        if process.poll() is not None:
+            raise RuntimeError(f"MinIO exited. See {output / 'minio.log'}")
+        conn = http.client.HTTPConnection(*address(api), timeout=1)
+        try:
+            conn.request("GET", "/minio/health/ready")
+            return conn.getresponse().status == 200
+        finally:
+            conn.close()
+
+    wait_until(ready, "local MinIO")
+    child_environment = {
+        key: value for key, value in environment.items()
+        if not key.startswith(("AWS_", "XTDB_", "RTDB_", "MINIO_"))
+    }
+    child_environment.update(
+        AWS_ACCESS_KEY_ID=environment["MINIO_ROOT_USER"], AWS_SECRET_ACCESS_KEY=environment["MINIO_ROOT_PASSWORD"],
+        AWS_REGION=REGION, AWS_DEFAULT_REGION=REGION, AWS_CONFIG_FILE=os.devnull,
+        AWS_SHARED_CREDENTIALS_FILE=os.devnull, AWS_EC2_METADATA_DISABLED="true",
+        NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost",
+        TOKIO_WORKER_THREADS="4",
+    )
+    return url, child_environment
+
+
+class LocalCase:
+    def __init__(self, root, output, binaries, object_endpoint, environment, stack):
+        self.root = root
+        self.output = output
+        self.rtdb, self.multi, self.keeper_fixture = binaries
+        self.object_endpoint = object_endpoint
+        self.environment = environment
+        self.stack = stack
+        self.name = "local-recovery"
+        self.incarnation = str(uuid.uuid4())
+        self.authority = str(uuid.uuid4())
+        self.password = write_private(root / "password", secrets.token_hex(24).encode())
+        self.token = write_private(root / "token", secrets.token_hex(32).encode())
+        self.secret = write_private(root / "cell-secret", secrets.token_bytes(32))
+        self.certificate = root / "certificate.pem"
+        self.keystore = root / "gateway.p12"
+        self.broker = root / "authority.sock"
+        self.gateway = None
+        stack.callback(lambda: stop(self.gateway))
+        self.pgwire, self.flight, self.installer = (endpoint() for _ in range(3))
+        self.cells = {
+            name: {"id": str(uuid.uuid4()), "directory": endpoint(), "control": endpoint(),
+                   "bucket": f"rtdb-drill-{uuid.uuid4().hex}", "vault": root / f"{name}-keys"}
+            for name in ("source", "destination")
+        }
+
+    def command(self, name, *command, timeout=120):
+        return run_command(command, self.environment, self.output / f"{name}.log", timeout=timeout)
+
+    def process(self, name, *command, environment=None, **streams):
+        return run_process(self.stack, command, environment or self.environment,
+                           self.output / f"{name}.log", cwd=self.root, **streams)
+
+    def configure_journals(self):
+        self.keepers = self.process("keepers", self.keeper_fixture, self.root / "keepers",
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.stack.callback(self.keepers.stdout.close)
+        self.stack.callback(self.keepers.stdin.close)
+        profiles = json.loads(read_keeper_reply(self.keepers))
+        self.bindings = {}
+        for name, profile in profiles.items():
+            binding = write_document(self.root / f"{name}.json", {k: v for k, v in profile.items() if k != "keepers"})
+            self.command(f"{name}-journal", self.rtdb, "multi-journal", "init", "--journal", binding)
+            self.bindings[name] = binding
+        self.survivor, *self.lost = profiles["source"]["keepers"]
+        profile = json.loads(self.bindings["source"].read_text())
+        route = re.search(rf"{self.survivor}@(127\.0\.0\.1:[0-9]+)", profile["url"])
+        if route is None:
+            raise RuntimeError("The local source has no named loopback route for the survivor")
+        self.link = KeeperLink(self.stack, route[1])
+        profile["url"] = profile["url"].replace(route[0], f"{self.survivor}@{self.link.endpoint}")
+        self.writer_binding = write_document(self.root / "source-writer.json", profile)
+
+    def tls_and_broker(self):
+        key = self.root / "certificate-key.pem"
+        self.command("tls", "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key,
+                     "-out", self.certificate, "-days", "2", "-subj", "/CN=127.0.0.1",
+                     "-addext", "subjectAltName=IP:127.0.0.1")
+        self.command("keystore", "openssl", "pkcs12", "-export", "-inkey", key, "-in", self.certificate,
+                     "-out", self.keystore, "-passout", "pass:local-recovery")
+        self.signing_key = self.root / "attester.pkcs8"
+        self.command("attester", "openssl", "genpkey", "-algorithm", "ED25519", "-outform", "DER",
+                     "-out", self.signing_key)
+        self.signing_key.chmod(0o600)
+        public = self.command("attester-public", "openssl", "pkey", "-inform", "DER", "-in", self.signing_key,
+                              "-pubout", "-outform", "DER")[-32:]
+        destination = self.cells["destination"]
+        config = write_document(self.root / "broker.json", {
+            "authority_id": self.authority, "authority_journal": str(self.bindings["authority"]),
+            "operator_uids": [os.getuid()], "destination_attestors": {destination["id"]: list(public)},
+            "destination_journal_readers": {destination["id"]: {
+                "journal_binding": str(self.bindings["destination"]), "require_object_custody": True,
+                "object_namespace": {"bucket": destination["bucket"], "endpoint": self.object_endpoint,
+                                     "region": REGION},
+            }},
+        })
+        self.process("broker", self.rtdb, "multi-activation", "serve", "--authority-socket", self.broker,
+                     "--broker-config", config)
+        wait_until(lambda: exchange(self.broker), "activation broker")
+
+    def cell_environment(self, cell):
+        return {
+            **self.environment, "RTDB_V1_CHECKPOINT_KEY_VAULT": str(cell["vault"]),
+            "RTDB_ACTIVATION_JOURNAL": str(self.bindings["authority"]),
+            "RTDB_ACTIVATION_AUTHORITY_ID": self.authority, "RTDB_ACTIVATION_CELL_ID": cell["id"],
+        }
+
+    def storage(self, cell):
+        return f"s3://{cell['bucket']}?region={REGION}&endpoint={self.object_endpoint}&path_style=true"
+
+    def start_cell(self, name, binding):
+        cell = self.cells[name]
+        cell["vault"].mkdir(mode=0o700)
+        cache = self.root / f"{name}-cache"
+        cache.mkdir(mode=0o700)
+        self.command(f"{name}-bucket", "aws", "--no-cli-pager", "--endpoint-url", self.object_endpoint,
+                     "--region", REGION, "s3api", "create-bucket", "--bucket", cell["bucket"],
+                     "--object-lock-enabled-for-bucket")
+        state = self.root / f"{name}-directory"
+        state.mkdir(mode=0o700)
+        self.command(f"{name}-directory-init", self.multi, "initialize-directory", "--state", state)
+        self.process(f"{name}-directory", self.multi, "directory", "--state", state, "--listen", cell["directory"])
+        wait_until(lambda: exchange(cell["directory"]), f"{name} directory")
+        config = write_private(self.root / f"{name}-node.yaml", f"""journal: {binding}
+authn: !SingleRootUser
+  password: "{self.password.read_text()}"
+server:
+  host: 127.0.0.1
+  port: 0
+flightSql:
+  host: 127.0.0.1
+  port: {address(endpoint())[1]}
+""".encode())
+        self.process(f"{name}-node", self.multi, "node", "--directory", cell["directory"],
+                     "--storage-root", self.storage(cell), "--cache", cache,
+                     "--config", config, "--control", cell["control"], "--cell-secret", self.secret,
+                     "--zone", f"local-{name}", environment=self.cell_environment(cell))
+        return wait_until(lambda: next(iter(directory(cell["directory"], "members")["members"]), None),
+                          f"{name} node registration")
+
+    def start_gateway(self, name, binding):
+        cell = self.cells[name]
+        config = write_private(self.root / f"{name}-gateway.yaml", f"""journal: {binding}
+server:
+  ssl:
+    keyStore: {self.keystore}
+    keyStorePassword: "local-recovery"
+""".encode())
+        command = [self.multi, "gateway", "--directory", cell["directory"], "--listen", self.pgwire,
+                   "--flight-listen", self.flight, "--cell-secret", self.secret, "--config", config]
+        if name == "source":
+            command.extend(["--install-listen", self.installer, "--install-token-file", self.token,
+                            "--install-org", "drill", "--storage-root", self.storage(cell)])
+        with (self.output / f"{name}-gateway.log").open("xb") as log:
+            self.gateway = subprocess.Popen(command, env=self.cell_environment(cell), cwd=self.root,
+                                            stdout=log, stderr=log)
+        wait_until(lambda: exchange(self.flight), f"{name} Flight gateway")
+
+    def install(self, destination):
+        wait_until(lambda: exchange(self.installer), "source installer")
+        tls = ssl.create_default_context(cafile=str(self.certificate))
+        installed = exchange(self.installer, {"operation": "install", "token": self.token.read_text(),
+                             "name": self.name, "authority": self.incarnation, "incarnation": 1}, tls=tls)
+        if installed["outcome"] != "installed":
+            raise RuntimeError(f"Source installation returned {installed['outcome']}")
+        record = directory(self.cells["source"]["directory"], {"deployment_by_name": {"name": self.name}})
+        record = record["optional_deployment"]
+        record["storage_namespaces"] = destination["storage_namespaces"]
+        directory(self.cells["destination"]["directory"], {"create_deployment": {"record": record}})
+
+    def handle_hook(self, connection):
+        with connection.makefile("rb") as request:
+            try:
+                response = {"ok": self.hook(json.loads(request.readline()))}
+            except Exception as error:
+                response = {"error": str(error)}
+        connection.sendall(json.dumps(response).encode() + b"\n")
+
+    def hook(self, request):
+        name = request["hook"]
+        if request["incarnation"] != self.incarnation:
+            raise ValueError("The hook named a different disposable source")
+        if name == "checkpoint":
+            return json.loads(self.command("checkpoint-command", self.multi, "maintain-application",
+                              "--deployment", self.name, "--node-control", self.cells["source"]["control"],
+                              "--cell-secret", self.secret))
+        if name in ("partition_survivor", "reconnect_survivor"):
+            self.link.set_paused(name == "partition_survivor")
+        elif name == "lose_quorum":
+            if sorted(request["lost_keepers"]) != sorted(self.lost):
+                raise ValueError("The loss request named a different keeper set")
+            self.keepers.stdin.write(b"lose-quorum\n")
+            self.keepers.stdin.flush()
+            if read_keeper_reply(self.keepers) != b"ok\n":
+                raise RuntimeError("The disposable keeper loss was not confirmed")
+            return {"incarnation": self.incarnation, "lost_keepers": self.lost}
+        elif name == "route_successor":
+            stop(self.gateway)
+            self.start_gateway("destination", self.bindings["destination"])
+        else:
+            raise ValueError(f"Unknown recovery hook {name}")
+        return {}
+
+    def plan(self):
+        hook_path = self.root / "hooks.sock"
+        listener(self.stack, socketserver.UnixStreamServer, str(hook_path), self.handle_hook)
+        plan = {
+            "disposable": True, "survivor": self.survivor, "rtdb": str(self.rtdb),
+            "gateway": {"endpoint": f"grpc+tls://{self.flight}", "database": self.name,
+                        "user": "xtdb", "password_file": str(self.password), "ca_file": str(self.certificate)},
+            "activation": {"id": self.authority, "journal": str(self.bindings["authority"]),
+                           "socket": str(self.broker), "attestation_key": str(self.signing_key)},
+            "hooks": {name: [sys.executable, str(Path(__file__).resolve()), "hook", str(hook_path), name] for name in
+                      ("checkpoint", "partition_survivor", "reconnect_survivor", "lose_quorum", "route_successor")},
+        }
+        for name, cell in self.cells.items():
+            plan[name] = {"journal": str(self.bindings[name]), "key_vault": str(cell["vault"]),
+                          "cell": cell["id"], "bucket": cell["bucket"], "region": REGION,
+                          "s3_endpoint": self.object_endpoint}
+        plan["source"].update(incarnation=self.incarnation, revision=1)
+        return plan
+
+    def run(self, case, clients, writes):
+        self.configure_journals()
+        self.tls_and_broker()
+        self.start_cell("source", self.writer_binding)
+        destination = self.start_cell("destination", self.bindings["destination"])
+        self.start_gateway("source", self.writer_binding)
+        self.install(destination)
+        plan = self.plan()
+
+        def warmup():
+            gateway = Gateway(plan["gateway"], 5, uuid.uuid4())
+            try:
+                connection = gateway.connect()
+                try:
+                    receipt = gateway.put(connection, 0, 1)
+                finally:
+                    connection[0].close()
+                if receipt["incarnation"] != self.incarnation:
+                    raise RuntimeError("The warmup did not serve the installed source")
+                return True
+            except RETRYABLE:
+                return False
+
+        wait_until(warmup, "source Flight transaction")
+        receipt = self.command("drill", sys.executable, HERE / "gateway_recovery_drill.py",
+                               "--plan", write_document(self.root / "plan.json", plan),
+                               "--case", case, "--output", self.output / "evidence", "--clients", str(clients),
+                               "--writes-before-loss", str(writes), timeout=480)
+        return json.loads(receipt)
+
+
+def summarize(runs):
+    def distribution(values):
+        return dict(count=len(values), median=statistics.median(values), min=min(values), max=max(values))
+
+    summary = {}
+    for case in CASES:
+        selected = [run for run in runs if run["case"] == case]
+        if not selected:
+            continue
+        phases = {}
+        commands = {}
+        for run in selected:
+            for phase in run["staging_phases"]:
+                phases.setdefault(phase["phase"], []).append(phase["elapsed_ms"])
+            for name, elapsed in run["recovery_commands_seconds"].items():
+                commands.setdefault(name, []).append(elapsed)
+        entry = {"outcomes": [run["outcome"] for run in selected],
+                 "staging_phases_ms": {name: distribution(values) for name, values in phases.items()},
+                 "recovery_commands_seconds": {name: distribution(values) for name, values in commands.items()}}
+        seconds = [run["confirmed_loss_to_gateway_write_seconds"] for run in selected if run["outcome"] == "published"]
+        if seconds:
+            entry["recovery_seconds"] = distribution(seconds)
+            entry["acknowledged_writes_lost"] = [run["source_acknowledged_writes_lost"] for run in selected]
+        summary[case] = entry
+    return summary
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--rounds", type=int, default=2)
+    parser.add_argument("--case", choices=CASES, action="append", dest="cases")
+    parser.add_argument("--clients", type=int, default=8)
+    parser.add_argument("--writes-before-loss", type=int, default=32)
+    parser.add_argument("--target-dir", type=Path, default=Path(os.environ.get("CARGO_TARGET_DIR", HERE.parent / "target")))
+    parser.add_argument("--no-build", action="store_true")
+    args = parser.parse_args()
+    if min(args.rounds, args.clients, args.writes_before_loss) < 1:
+        parser.error("Round, client, and write counts must be positive")
+    commands = ("minio", "aws", "openssl") if args.no_build else ("minio", "aws", "openssl", "cargo")
+    missing = [command for command in commands if shutil.which(command) is None]
+    if missing:
+        parser.error(f"Install the missing executables {', '.join(missing)}")
+    soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
+    stack_size = 32 << 20
+    if hard != resource.RLIM_INFINITY and hard < stack_size:
+        parser.error("The debug recovery CLI requires a stack limit of at least 32 MiB")
+    if soft != resource.RLIM_INFINITY and soft < stack_size:
+        resource.setrlimit(resource.RLIMIT_STACK, (stack_size, hard))
+    args.output = args.output.resolve()
+    args.output.mkdir(mode=0o700)
+    target = args.target_dir.resolve()
+    if not args.no_build:
+        build = ["cargo", "build", "--locked", "--manifest-path", HERE.parent / "Cargo.toml", "--target-dir", target]
+        run_command([*build, "-p", "rtdb-server", "-p", "rtdb-multi", "--features", "rtdb-server/backup-object-holds",
+                     "--bin", "rtdb", "--bin", "rtdb-multi"], os.environ, args.output / "build-rtdb.log", timeout=1800)
+        run_command([*build, "-p", "rtdb-journal-logkeeper", "--features", "testing",
+                     "--example", "recovery-keeper-fixture"], os.environ, args.output / "build-fixture.log", timeout=1800)
+    binaries = tuple(target / "debug" / binary for binary in ("rtdb", "rtdb-multi", "examples/recovery-keeper-fixture"))
+    for binary in binaries:
+        if not os.access(binary, os.X_OK):
+            parser.error(f"Missing executable {binary}")
+
+    runs = []
+    with tempfile.TemporaryDirectory(prefix="rtdb-r-", dir="/tmp") as temp, ExitStack() as services:
+        storage, environment = start_minio(services, Path(temp), args.output, os.environ)
+        for index in range(1, args.rounds + 1):
+            for case in args.cases or CASES:
+                relative = Path(f"round-{index:02}") / case
+                output = args.output / relative
+                output.mkdir(mode=0o700, parents=True, exist_ok=False)
+                with tempfile.TemporaryDirectory(prefix="case-", dir=temp) as work, ExitStack() as case_processes:
+                    print(f"Round {index} {case}", flush=True)
+                    fixture = LocalCase(Path(work).resolve(), output, binaries, storage, environment, case_processes)
+                    result = fixture.run(case, args.clients, args.writes_before_loss)
+                if case == "lagging" and result["source_acknowledged_writes_lost"] == 0:
+                    raise RuntimeError("The deliberately stale survivor did not lose any acknowledged writes")
+                runs.append({**result, "round": index, "evidence": str(relative / "evidence")})
+    report = {"runs": runs, "summary": summarize(runs)}
+    write_document(args.output / "comparison.json", report)
+    print(json.dumps(report["summary"], indent=2))
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["hook"]:
+        reply = exchange(Path(sys.argv[2]), {
+            "hook": sys.argv[3], "incarnation": os.environ["RTDB_RECOVERY_DRILL_SOURCE_INCARNATION"],
+            "lost_keepers": json.loads(os.environ.get("RTDB_RECOVERY_DRILL_LOST_KEEPERS", "[]")),
+        })
+        if "error" in reply:
+            raise RuntimeError(reply["error"])
+        print(json.dumps(reply["ok"]))
+    else:
+        main()

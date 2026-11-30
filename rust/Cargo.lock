@@ -5286,6 +5286,7 @@ dependencies = [
  "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=cdde397b3b19fd4d65b3181b2490a1909bec2c5c)",
  "logkeeper 0.2.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=cdde397b3b19fd4d65b3181b2490a1909bec2c5c)",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
  "tokio",
  "uuid",

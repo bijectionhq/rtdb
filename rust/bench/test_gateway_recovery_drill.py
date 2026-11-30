@@ -1,13 +1,15 @@
 import json
 from pathlib import Path
+import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 import uuid
 
 import pyarrow as pa
 from pyarrow import flight
 
-from gateway_recovery_drill import Gateway, assess_recovery, decode_basis, measure_keeper_lag, retryable_gateway_error, stage_phases
+from gateway_recovery_drill import Drill, Gateway, assess_recovery, decode_basis, measure_keeper_lag, retryable_gateway_error, stage_phases
 from v1_transact_commits import fields, length_delimited
 
 
@@ -71,6 +73,25 @@ class LoopbackFlight(flight.FlightServerBase):
 
 
 class GatewayRecoveryDrillTest(unittest.TestCase):
+    def test_expected_refusal_requires_the_exact_cli_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            password = root / "password"
+            password.write_text("secret")
+            drill = Drill({
+                "source": {"incarnation": SOURCE}, "survivor": SOURCE,
+                "activation": {"id": SOURCE, "journal": str(root / "journal")},
+                "gateway": {"database": "drill", "password_file": str(password)},
+            }, SimpleNamespace(output=root, request_timeout=2, command_timeout=2))
+            for index, (code, status) in enumerate((("rtdb/lineage-floor", 1), ("rtdb/journal-unavailable", 1),
+                                                    ("rtdb/lineage-floor", 0))):
+                command = [sys.executable, "-c", f"import sys; print('{code}: detail', file=sys.stderr); sys.exit({status})"]
+                if index == 0:
+                    self.assertEqual(drill.invoke(f"stage-{index}", command, expected_error="rtdb/lineage-floor"), code)
+                else:
+                    with self.assertRaises(RuntimeError):
+                        drill.invoke(f"stage-{index}", command, expected_error="rtdb/lineage-floor")
+
     def test_gateway_retries_handshake_interruption_and_unmounted_database(self):
         closed = flight.FlightInternalError("Could not finish writing before closing")
         unmounted = pa.ArrowInvalid("Flight returned invalid argument error, with message: Unknown database: drill")
@@ -155,6 +176,19 @@ class GatewayRecoveryDrillTest(unittest.TestCase):
                 {"phase": "fetch_salvage_proof", "elapsed_ms": 14.5, "succeeded": False},
                 {"phase": "stage_total", "elapsed_ms": 18.25, "succeeded": True},
             ])
+
+    def test_stage_timings_can_record_a_refused_stage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "stage.stderr"
+            log.write_text(json.dumps({
+                "logger": "xtdb.recovery", "message": "recovery phase",
+                "context": {"phase": "stage_total", "elapsed_ms": "22", "succeeded": "false"},
+            }) + "\n")
+            self.assertEqual(stage_phases(log, succeeded=False), [
+                {"phase": "stage_total", "elapsed_ms": 22, "succeeded": False},
+            ])
+            with self.assertRaises(RuntimeError):
+                stage_phases(log)
 
 
 if __name__ == "__main__":

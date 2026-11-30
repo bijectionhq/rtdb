@@ -21,6 +21,9 @@ RETRYABLE = (
     flight.FlightUnavailableError, flight.FlightTimedOutError,
     flight.FlightCancelledError, flight.FlightUnauthenticatedError,
 )
+CASES = ("connected", "lagging", "reconnected", "below-floor")
+LOSS_POLICY = "accept-unknown-tail"
+RECOVERY_COMMANDS = ("begin", "freeze", "stage", "acquire", "attest", "record", "publish", "route_successor")
 
 
 def retryable_gateway_error(error, database, handshaking):
@@ -65,7 +68,7 @@ def voter_ids(sample):
     return {keeper for keeper, row in sample["probe"]["keepers"].items() if row["is_voter"] is True}
 
 
-def stage_phases(path):
+def stage_phases(path, *, succeeded=True):
     phases = []
     with path.open() as log:
         for line in log:
@@ -78,8 +81,8 @@ def stage_phases(path):
                     "phase": fields["phase"], "elapsed_ms": float(fields["elapsed_ms"]),
                     "succeeded": fields["succeeded"] == "true",
                 })
-    if not any(phase["phase"] == "stage_total" and phase["succeeded"] for phase in phases):
-        raise RuntimeError("The stage command did not emit successful recovery timings")
+    if not any(phase["phase"] == "stage_total" and phase["succeeded"] == succeeded for phase in phases):
+        raise RuntimeError("The stage command did not emit timings for the expected outcome")
     return phases
 
 
@@ -186,20 +189,27 @@ class Drill:
             json.dump(value, target, indent=2)
             target.write("\n")
 
-    def invoke(self, name, command, *, returns_json=False):
+    def invoke(self, name, command, *, returns_json=False, expected_error=None):
         before = self.now()
-        with (self.args.output / (name + ".stderr")).open("xb") as errors:
+        stderr = self.args.output / (name + ".stderr")
+        with stderr.open("xb") as errors:
             result = subprocess.run(
                 command, env=self.environment, stdout=subprocess.PIPE,
                 stderr=errors, timeout=self.args.command_timeout, check=False,
             )
         (self.args.output / (name + ".stdout")).write_bytes(result.stdout)
         self.timings[name] = [before, self.now()]
+        if expected_error is not None:
+            if result.returncode != 1 or not any(
+                line.startswith(expected_error + ":") for line in stderr.read_text().splitlines()
+            ):
+                raise RuntimeError(f"{name} did not refuse with {expected_error}. See {stderr}")
+            return expected_error
         result.check_returncode()
         return json.loads(result.stdout) if returns_json else None
 
-    def operator(self, name, *arguments):
-        return self.invoke(name, [self.plan["rtdb"], *arguments], returns_json=True)
+    def operator(self, name, *arguments, expected_error=None):
+        return self.invoke(name, [self.plan["rtdb"], *arguments], returns_json=True, expected_error=expected_error)
 
     def hook(self, name, *, returns_json=False):
         return self.invoke(name, self.plan["hooks"][name], returns_json=returns_json)
@@ -272,7 +282,21 @@ class Drill:
             for value in (f"--{prefix}{key.replace('_', '-')}", node[key])
         ]
 
-    def recover(self):
+    def publish_lineage_floor(self, sample):
+        floor = sample["probe"]["published_head_lsn"]
+        survivor = sample["probe"]["keepers"][self.survivor]["readable_lsn"]
+        if floor is None or survivor is None or survivor >= floor:
+            raise RuntimeError("A floor check requires a certified source head ahead of the readable survivor")
+        activation = self.plan["activation"]
+        self.operator(
+            "lineage-floor", "multi-activation", "lineage-floor", self.plan["gateway"]["database"],
+            "--authority-id", activation["id"], "--authority-journal", activation["journal"],
+            "--expected-incarnation", self.source, "--expected-revision", str(self.plan["source"]["revision"]),
+            "--through", str(floor), "--application-journal", self.plan["source"]["journal"],
+        )
+        return floor
+
+    def recover(self, floor):
         activation = self.plan["activation"]
         source = self.plan["source"]
         destination = self.plan["destination"]
@@ -284,18 +308,35 @@ class Drill:
         ]
         control = ["--authority-socket", activation["socket"], *expected]
         begun = self.operator("begin", "multi-activation", "begin-recovery", database, *control,
-                              "--cell-id", destination["cell"], "--loss-policy", "accept-unknown-tail")
+                              "--cell-id", destination["cell"], "--loss-policy", LOSS_POLICY)
         successor = str(uuid.UUID(begun["candidate"]))
-        if successor == self.source:
-            raise RuntimeError("Recovery did not allocate a fresh incarnation")
+        if successor == self.source or begun["intent"]["loss_policy"] != LOSS_POLICY:
+            raise RuntimeError("The authority did not allocate a fresh incarnation under the requested loss policy")
         frozen = self.operator("freeze", "multi-activation", "freeze-recovery", database, *control)
-        if not frozen["grants_closed"]:
-            raise RuntimeError("Predecessor still issues grants")
+        if not frozen["grants_closed"] or frozen["sealed_segment_end"] is not None:
+            raise RuntimeError("Unknown-tail recovery requires closed grants and an unsealed source end")
         target = ["--database", database, *self.node_arguments(destination)]
+        refusal = "rtdb/lineage-floor" if floor is not None else None
         staged = self.operator(
             "stage", "multi-backup", "stage", *target, *expected,
             "--source-cell-id", source["cell"], *self.node_arguments(source, "source-"),
+            expected_error=refusal,
         )
+        if floor is not None:
+            publish_refusal = self.operator(
+                "publish", "multi-activation", "publish-recovery", database, *control,
+                expected_error="rtdb/activation-installation-required",
+            )
+            pending = self.operator("recovery-status", "multi-activation", "recovery-status", database, *control)
+            active = self.operator("activation-status", "multi-activation", "status", database, *control[:2])
+            if (pending["stage"] != "pending" or pending["installation"] is not None
+                    or active["incarnation"] != self.source or active["revision"] != int(source["revision"])
+                    or not active["grants_closed"]):
+                raise RuntimeError("Refused recovery changed the active binding or recorded an installation")
+            return {
+                "outcome": "rejected", "lineage_floor_lsn": floor,
+                "staging_refusal": staged, "publish_refusal": publish_refusal,
+            }
         if staged["destination_incarnation"] != successor or staged["source"] != {"salvage": {"keeper": self.survivor}}:
             raise RuntimeError("Stage did not restore the designated survivor into the candidate")
         custody = [*target, "--authority-id", activation["id"], "--cell-id", destination["cell"],
@@ -314,7 +355,10 @@ class Drill:
             self.environment["RTDB_RECOVERY_DRILL_DESTINATION_INCARNATION"] = successor
             self.environment["RTDB_RECOVERY_DRILL_DESTINATION_CELL"] = destination["cell"]
             self.hook("route_successor")
-        return successor, staged["source_position"], staged["source_lsn"]
+        return {
+            "outcome": "published", "successor": successor,
+            "restored_source_position": staged["source_position"], "restored_source_lsn": staged["source_lsn"],
+        }
 
     def run(self):
         first = self.gateway.connect()
@@ -356,22 +400,25 @@ class Drill:
 
                 if voter_ids(sample) != voters:
                     raise RuntimeError("The source ensemble changed during load")
+                floor = self.publish_lineage_floor(sample) if self.args.case == "below-floor" else None
                 loss = self.hook("lose_quorum", returns_json=True)
                 if loss.get("incarnation") != self.source or sorted(loss.get("lost_keepers", [])) != lost:
                     raise RuntimeError("Fault confirmation does not name the planned source and two keeper identities")
-                successor, cut, lsn = self.recover()
-                with self.condition:
-                    def successor_observed():
-                        return self.worker_error is not None or any(
-                            ack["incarnation"] == successor for ack in self.acknowledgements
+                result = self.recover(floor)
+                if result["outcome"] == "published":
+                    successor = result["successor"]
+                    with self.condition:
+                        def successor_observed():
+                            return self.worker_error is not None or any(
+                                ack["incarnation"] == successor for ack in self.acknowledgements
+                            )
+                        if not self.condition.wait_for(successor_observed, timeout=self.args.wait_timeout):
+                            raise TimeoutError("The gateway never acknowledged a successor write")
+                        if self.worker_error:
+                            raise self.worker_error
+                        first_successor = min(
+                            ack["at"] for ack in self.acknowledgements if ack["incarnation"] == successor
                         )
-                    if not self.condition.wait_for(successor_observed, timeout=self.args.wait_timeout):
-                        raise TimeoutError("The gateway never acknowledged a successor write")
-                    if self.worker_error:
-                        raise self.worker_error
-                    first_successor = min(
-                        ack["at"] for ack in self.acknowledgements if ack["incarnation"] == successor
-                    )
             finally:
                 self.stop.set()
                 try:
@@ -382,23 +429,31 @@ class Drill:
                     self.save("keeper-samples.json", self.samples)
                     self.save("steps.json", self.timings)
 
-        if any(ack["incarnation"] not in (self.source, successor) for ack in self.acknowledgements):
-            raise RuntimeError("The gateway acknowledged a write in an unexpected incarnation")
-        latest_successor = max(
-            (ack for ack in self.acknowledgements if ack["incarnation"] == successor),
-            key=lambda ack: ack["position"],
-        )
-        rows = self.gateway.read_rows(latest_successor)
-        result = assess_recovery(self.acknowledgements, self.source, cut, rows)
+        recovered = result["outcome"] == "published"
         result.update(
-            case=self.args.case, source=self.source, successor=successor, survivor=self.survivor,
-            restored_source_lsn=lsn, restored_source_position=cut,
-            fault_start_to_gateway_write_seconds=first_successor - self.timings["lose_quorum"][0],
-            confirmed_loss_to_gateway_write_seconds=first_successor - self.timings["lose_quorum"][1],
-            observed_reconnect_catch_up_seconds=healed_after,
+            case=self.args.case, source=self.source, survivor=self.survivor, loss_policy=LOSS_POLICY,
+            source_tail="unknown", sealed_source_end_lsn=None,
             retried_gateway_calls=dict(self.failures),
-            staging_phases=stage_phases(self.args.output / "stage.stderr"),
+            staging_phases=stage_phases(self.args.output / "stage.stderr", succeeded=recovered),
+            recovery_commands_seconds={
+                command: self.timings[command][1] - self.timings[command][0]
+                for command in RECOVERY_COMMANDS if command in self.timings
+            },
         )
+        if recovered:
+            if any(ack["incarnation"] not in (self.source, successor) for ack in self.acknowledgements):
+                raise RuntimeError("The gateway acknowledged a write in an unexpected incarnation")
+            latest_successor = max(
+                (ack for ack in self.acknowledgements if ack["incarnation"] == successor),
+                key=lambda ack: ack["position"],
+            )
+            rows = self.gateway.read_rows(latest_successor)
+            result.update(assess_recovery(self.acknowledgements, self.source, result["restored_source_position"], rows))
+            result.update(
+                fault_start_to_gateway_write_seconds=first_successor - self.timings["lose_quorum"][0],
+                confirmed_loss_to_gateway_write_seconds=first_successor - self.timings["lose_quorum"][1],
+                observed_reconnect_catch_up_seconds=healed_after,
+            )
         self.save("report.json", result)
         return result
 
@@ -417,7 +472,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--case", choices=("connected", "lagging", "reconnected"), required=True)
+    parser.add_argument("--case", choices=CASES, required=True)
     parser.add_argument("--clients", type=int, default=8)
     parser.add_argument("--writes-before-loss", type=int, default=256)
     parser.add_argument("--poll-interval", type=float, default=0.25)

@@ -21,8 +21,13 @@ testing = ["signed-logkeeper/testing"]
 [dev-dependencies]
 journal-contract = { workspace = true, features = ["conformance"] }
 signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "cdde397b3b19fd4d65b3181b2490a1909bec2c5c", features = ["testing"] }
+serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true
+
+[[example]]
+name = "recovery-keeper-fixture"
+required-features = ["testing"]
 
 [lints]
 workspace = true
