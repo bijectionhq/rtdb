@@ -3,6 +3,7 @@
             [clojure.test :as t]
             [xtdb.api :as xt]
             [xtdb.arrow-edn-test :as aet]
+            [xtdb.block-catalog :as block-cat]
             [xtdb.check-pbuf :as cpb]
             [xtdb.compactor :as c]
             [xtdb.db-catalog :as db]
@@ -14,6 +15,7 @@
            [org.apache.arrow.memory BufferAllocator]
            (xtdb.api TransactionResult$Committed)
            (xtdb.arrow Relation)
+           (xtdb.block.proto Block)
            (xtdb.database DatabasePartition)
            (xtdb.indexer ResolvedTx)
            (xtdb.trie ArrowHashTrie ArrowHashTrie$Leaf MemoryHashTrie$Leaf)))
@@ -125,11 +127,14 @@
           (xt/execute-tx node [[:put-docs :docs {:xt/id 1 :foo 1}]])
           (tu/flush-block! node)
 
-          ;; sizes include the block boundary's term_id (=1 for a fresh leader, added in #5817 level 1),
-          ;; its position in that term (#6105), and the table registry each block carries (#4037)
-          (t/is (= [(os/->StoredObject (util/->path "blocks/b00.binpb") 169)
-                    (os/->StoredObject (util/->path "blocks/b01.binpb") 170)]
-                   (.listAllObjects bp (util/->path "blocks")))))))))
+          (let [blocks (mapv (comp :key os/<-StoredObject)
+                             (.listAllObjects bp (util/->path "blocks")))]
+            (t/is (= (mapv util/->path ["blocks/b00.binpb" "blocks/b01.binpb"]) blocks))
+            (doseq [[idx path] (map-indexed vector blocks)]
+              (let [block (Block/parseFrom ^bytes (.getByteArray bp path))]
+                (t/is (= idx (.getBlockIndex block)))
+                (t/is (= 1 (.getRelationOidOrder block)))
+                (t/is (contains? (:table-names (block-cat/<-Block block)) "public/docs"))))))))))
 
 (t/deftest staged-empty-create-table-visible-across-a-batch-5507
   ;; A tx that CREATEs a table (columns declared, 0 rows) is read behind by a later tx while still staged

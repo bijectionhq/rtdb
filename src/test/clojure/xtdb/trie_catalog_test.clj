@@ -1,9 +1,7 @@
 (ns xtdb.trie-catalog-test
   (:require [clojure.java.io :as io]
-            [clojure.set :as set]
             [clojure.test :as t]
             [xtdb.api :as xt]
-            [xtdb.block-catalog :as block-cat]
             [xtdb.compactor :as c]
             [xtdb.db-catalog :as db]
             [xtdb.node :as xtn]
@@ -12,11 +10,10 @@
             [xtdb.trie :as trie]
             [xtdb.trie-catalog :as cat]
             [xtdb.util :as util])
-  (:import (java.io File)
-           [java.nio.file Path]
+  (:import [java.nio.file Path]
            (java.time Duration Instant)
+           (xtdb.api.error Incorrect)
            (xtdb.api.storage ObjectStore$StoredObject)
-           (xtdb.block.proto Block)
            (xtdb.log.proto TemporalMetadata TrieMetadata)
            (xtdb.table TableSlug)
            (xtdb.catalog TableCatalog)
@@ -733,43 +730,19 @@
   (let [{:keys [tries] :as _table-trie-cat} (apply-msgs ["l02-r20200203-b00" 10])]
     (t/is (true? (every? (comp int? :max-block-idx) (vals tries))))))
 
-(t/deftest test-protobuf-additions
-  ;; There have been (so far) two changes in the protobuffers that are relevant for the trie-catalog since 2.0.0
-  ;; GCing - and hence trie states in the TrieDetails message
-  ;; Addition of the Partition message - TrieDetails got moved from TableBlock into Partition
-  (binding [cat/*file-size-target* 1024]
-    (letfn [(resource->path [p] (util/->path (io/as-file (io/resource p))))
-            (dir-names [^Path dir] (into #{} (map #(.getName ^File %)) (.listFiles (.toFile dir))))
-            (latest-block [^Path blocks-dir]
-              (with-open [in (io/input-stream (->> (.listFiles (.toFile blocks-dir))
-                                                   (sort-by #(.getName ^File %))
-                                                   last))]
-                (block-cat/<-Block (Block/parseFrom in))))]
-      (doseq [^Path node-root (map resource->path ["xtdb/trie-catalog-test/node-2.0.0"
-                                                   "xtdb/trie-catalog-test/node-fcb7714ea"])]
-        (let [tmp-dir (util/tmp-dir "test-protobuf-addtions")
-              _ (util/copy-dir node-root tmp-dir)
-              storage-dir (.resolve tmp-dir "objects/v06")
-              slugs-on-disk (dir-names (.resolve storage-dir "tables"))]
-          (with-open [node (xtn/start-node {:log [:local {:path (.resolve tmp-dir "log")}]
-                                            :storage [:local {:path (.resolve tmp-dir "objects")}]})]
-            (t/is (= [{:cnt 8000}]
-                     (xt/q node "SELECT COUNT(*) AS CNT FROM docs FOR VALID_TIME ALL")))
-            (tu/flush-block! node))
-
-          ;; a modern node seeds system tables the fixture predates, so the directory set grows —
-          ;; what must not change is where the tables already on disk live.
-          (let [slugs-after (dir-names (.resolve storage-dir "tables"))
-                recorded (into #{} (map :slug) (:tables (latest-block (.resolve storage-dir "blocks"))))]
-
-            (t/is (set/subset? slugs-on-disk slugs-after)
-                  "no table's directory disappears")
-
-            (t/is (set/subset? slugs-on-disk recorded)
-                  "each directory the fixture arrived with is the slug recorded for its table")
-
-            (t/is (set/subset? recorded slugs-after)
-                  "every recorded slug is a directory that exists")))))))
+(t/deftest rejects-checkpoints-without-utf16-relation-ordering
+  (doseq [fixture ["xtdb/trie-catalog-test/node-2.0.0"
+                   "xtdb/trie-catalog-test/node-fcb7714ea"]]
+    (t/testing fixture
+      (tu/with-tmp-dirs #{node-dir}
+        (util/copy-dir (util/->path (io/as-file (io/resource fixture))) node-dir)
+        (let [failure (try
+                        (with-open [node (xtn/start-node {:log [:local {:path (.resolve node-dir "log")}]
+                                                          :storage [:local {:path (.resolve node-dir "objects")}]})]
+                          nil)
+                        (catch Incorrect e e))]
+          (t/is (= "Checkpoint does not record UTF-16 relation ordering"
+                   (some-> failure ex-cause ex-message))))))))
 
 (t/deftest partitions->max-block-idx-test
   (t/is (= {[0 nil []] {:max-block-idx 0}, [1 nil []] {:max-block-idx 0}}

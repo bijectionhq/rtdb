@@ -101,7 +101,7 @@
             (with-open [ldr (Relation/loader al (.getByteArray bp tx-ops-path))
                         rel (.loadPage ldr 0 al)]
               (t/is (= [[{"_id" 3, "version" 0}] [{"_id" 4, "version" 0}]]
-                       (-> (.vectorFor rel "$data$")
+                       (-> (.vectorFor rel "tx-ops")
                            (.vectorFor "put-docs")
                            (.vectorFor "documents")
                            (.vectorFor "public/foo")
