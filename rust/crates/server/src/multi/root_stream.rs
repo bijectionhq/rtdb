@@ -14,11 +14,12 @@ use std::{collections::BTreeMap, path::Path, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use rtdb_stream_journal::{
-    BoxFuture, Epoch, Genesis, Journal, JournalError, Lsn, StreamId, StreamJournal,
+    BoxFuture, Epoch, Genesis, HistoryArchive, Journal, JournalError, Lsn, StreamId, StreamJournal, Survivor,
     text::{genesis_from_text, genesis_to_text, stream_from_text, stream_to_text},
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::config::JournalFile;
@@ -109,6 +110,12 @@ struct Replay {
     bindings: BTreeMap<BindingKey, StreamBinding>,
 }
 
+impl Default for Replay {
+    fn default() -> Self {
+        Self { head: Lsn(0), epoch: Epoch(0), bindings: BTreeMap::new() }
+    }
+}
+
 impl RootStream {
     /// Opens the root stream a binding file names, creating it if its creator
     /// crashed after recording it, and replays its bindings.
@@ -121,9 +128,8 @@ impl RootStream {
     }
 
     async fn read_existing(journal: Arc<dyn Minting>, root: StreamId) -> Result<Arc<Self>> {
-        let replay = Replay { head: Lsn(0), epoch: Epoch(0), bindings: BTreeMap::new() };
-        let this = Arc::new(Self { journal, stream: root, replay: replay.into() });
-        this.replay.lock().await.catch_up(&this).await?;
+        let this = Arc::new(Self { journal, stream: root, replay: Replay::default().into() });
+        this.replay.lock().await.catch_up(this.journal.as_ref(), root).await?;
         Ok(this)
     }
 
@@ -131,7 +137,7 @@ impl RootStream {
     /// creating it. `None` when nothing is bound.
     pub async fn open(&self, key: &BindingKey) -> Result<Option<StreamId>> {
         let mut replay = self.replay.lock().await;
-        replay.catch_up(self).await?;
+        replay.catch_up(self.journal.as_ref(), self.stream).await?;
         match replay.bindings.get(key) {
             Some(binding) => self.create(binding).await.map(Some),
             None => Ok(None),
@@ -143,7 +149,7 @@ impl RootStream {
     /// whoever settles that retirement must not create it again.
     pub async fn lookup(&self, key: &BindingKey) -> Result<Option<StreamId>> {
         let mut replay = self.replay.lock().await;
-        replay.catch_up(self).await?;
+        replay.catch_up(self.journal.as_ref(), self.stream).await?;
         Ok(replay.bindings.get(key).map(|binding| binding.stream))
     }
 
@@ -154,7 +160,7 @@ impl RootStream {
         let mut replay = self.replay.lock().await;
         let mut minted = None;
         for _ in 0..ATTEMPTS {
-            replay.catch_up(self).await?;
+            replay.catch_up(self.journal.as_ref(), self.stream).await?;
             if let Some(binding) = replay.bindings.get(&key) {
                 return self.create(binding).await;
             }
@@ -213,11 +219,11 @@ impl RootStream {
 
 impl Replay {
     /// Applies every root record through the journal's head.
-    async fn catch_up(&mut self, root: &RootStream) -> Result<()> {
-        let head = root.journal.head(root.stream).await.map_err(journal_error)?;
+    async fn catch_up(&mut self, journal: &dyn Journal, root: StreamId) -> Result<()> {
+        let head = journal.head(root).await.map_err(journal_error)?;
         while self.head < head {
             let from = Lsn(self.head.0 + 1);
-            let page = root.journal.read(root.stream, from, PAGE, Duration::ZERO).await.map_err(journal_error)?;
+            let page = journal.read(root, from, PAGE, Duration::ZERO).await.map_err(journal_error)?;
             if page.records.is_empty() {
                 return Err(unavailable());
             }
@@ -226,6 +232,32 @@ impl Replay {
             }
         }
         Ok(())
+    }
+
+    /// Replays an exact certified root prefix from one keeper.
+    async fn from_survivor(journal: &StreamJournal, survivor: &Survivor, archive: &HistoryArchive) -> Result<Self> {
+        let mut replay = Self::default();
+        let end = survivor.cut.end();
+        while replay.head < end {
+            let from = Lsn(replay.head.0 + 1);
+            let count = (end.0 - replay.head.0).min(PAGE as u64) as usize;
+            let page = journal.salvage_read(survivor.cut.stream(), survivor.keeper, from, count).await.map_err(journal_error)?;
+            // The older salvage API samples the keeper's cut again on each call.
+            if page.head != end || page.records.is_empty() {
+                return Err(unavailable());
+            }
+            if page.floor != Lsn(1) || page.records.len() > count {
+                return Err(fault("The survivor did not retain the complete root stream"));
+            }
+            for (at, bytes) in page.records {
+                let leaf = archive.leaf(at).map_err(|_| fault("The certified root archive is missing a record"))?;
+                if leaf.at != at || leaf.payload_sha256 != <[u8; 32]>::from(Sha256::digest(&bytes)) {
+                    return Err(fault("A survivor root record differs from its certified leaf"));
+                }
+                replay.apply(at, StreamBinding::decode(&bytes)?)?;
+            }
+        }
+        Ok(replay)
     }
 
     /// Applies the binding committed at `at`, the next record.
@@ -277,11 +309,61 @@ pub async fn connect_reader_binding(binding: &JournalFile) -> Result<(Arc<Stream
     Ok((journal, root))
 }
 
+/// Resolves an existing source binding for recovery even if only a keeper
+/// with a certified root prefix remains. A binding found there is immutable.
+/// Absence from that prefix says nothing about its unknown tail.
+pub async fn connect_recovery_reader_binding(binding: &JournalFile, key: &BindingKey) -> Result<(Arc<StreamJournal>, Option<StreamId>)> {
+    let journal = Arc::new(StreamJournal::connect_for_recovery(&binding.binding(), DEADLINE).await.map_err(connect_error)?);
+    let mut replay = Replay::default();
+    match replay.catch_up(journal.as_ref(), binding.root).await {
+        Ok(()) => {}
+        Err(error) if error.category == AnomalyCategory::Unavailable => replay = surviving_root(&journal, binding.root).await?,
+        Err(error) => return Err(error),
+    }
+    Ok((journal, replay.bindings.get(key).map(|binding| binding.stream)))
+}
+
+async fn surviving_root(journal: &StreamJournal, root: StreamId) -> Result<Replay> {
+    let mut largest_archive: Option<HistoryArchive> = None;
+    let mut replay = None;
+    // Logkeeper verifies these cuts against the anchor and returns them in descending order.
+    for survivor in journal.survivors(root).await.map_err(journal_error)? {
+        let cut = &survivor.cut;
+        if cut.end() == Lsn(0) {
+            continue;
+        }
+        if let Some(largest) = &largest_archive
+            && largest.prefix_root(cut.end()) != Ok(cut.root())
+        {
+            return Err(fault("Certified root cuts disagree about their shared prefix"));
+        }
+        if replay.is_some() {
+            continue;
+        }
+        let archive = match journal.salvage_archive(root, survivor.keeper).await {
+            Ok(archive) if archive.cut().same_prefix(cut) => archive,
+            Ok(_) | Err(JournalError::Unavailable) => continue,
+            Err(error) => return Err(journal_error(error)),
+        };
+        match Replay::from_survivor(journal, &survivor, &archive).await {
+            Ok(candidate) => replay = Some(candidate),
+            Err(error) if error.category == AnomalyCategory::Unavailable => {}
+            Err(error) => return Err(error),
+        }
+        largest_archive.get_or_insert(archive);
+    }
+    replay.ok_or_else(unavailable)
+}
+
 async fn binding_journal(binding: &JournalFile) -> Result<Arc<StreamJournal>> {
     StreamJournal::connect(&binding.binding(), DEADLINE)
         .await
         .map(Arc::new)
-        .map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-connect", error.to_string()))
+        .map_err(connect_error)
+}
+
+fn connect_error(error: std::io::Error) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-connect", error.to_string())
 }
 
 fn fault(message: &str) -> Anomaly {
@@ -412,6 +494,49 @@ mod tests {
         let root = RootStream::read_existing(reader.clone(), stream).await.unwrap();
         assert_eq!(root.lookup(&key).await.unwrap(), Some(expected));
         assert!(reader.created.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn recovery_resolves_source_binding_after_root_quorum_loss() {
+        let mut cluster = Cluster::start(Options::new([A, B])).await.unwrap();
+        let writer = Binder::new(&cluster, A);
+        let (root, stream, genesis) = root(&cluster, &writer, 1).await;
+        let key = incarnation(7);
+        let expected = root.bind(key.clone()).await.unwrap();
+        cluster.credentials(B).unwrap();
+        let binding = JournalFile {
+            url: cluster.url(),
+            anchor: rtdb_stream_journal::JournalTrustAnchor(cluster.anchor().clone()),
+            tls_dir: cluster.credentials_dir(B),
+            root: stream,
+            root_genesis: genesis,
+        };
+        let (journal, resolved) = connect_recovery_reader_binding(&binding, &key).await.unwrap();
+        assert_eq!(resolved, Some(expected));
+
+        // After the binding is certified, leave an acknowledged but uncertified
+        // tail that would fail root replay if the reader used the live records.
+        let keepers = cluster.keepers();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                writer.head(stream).await.unwrap();
+                if journal.survivors(stream).await.unwrap().iter().any(|survivor| {
+                    survivor.keeper.keeper() == keepers[0] && survivor.cut.end() == Lsn(1)
+                }) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }).await.unwrap();
+        assert_eq!(cluster.uncertified_tail(stream, 1).await.unwrap(), Lsn(2));
+        cluster.lose(&keepers[1..]).await.unwrap();
+
+        assert!(connect_reader_binding(&binding).await.is_err());
+        let (journal, resolved) = connect_recovery_reader_binding(&binding, &key).await.unwrap();
+        assert_eq!(journal.head(stream).await, Err(JournalError::Unavailable));
+        assert_eq!(resolved, Some(expected));
+        assert_eq!(connect_recovery_reader_binding(&binding, &incarnation(8)).await.unwrap().1, None);
+        cluster.shutdown().await.unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

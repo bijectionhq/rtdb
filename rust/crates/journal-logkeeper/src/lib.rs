@@ -63,14 +63,32 @@ impl StreamJournal {
     /// identity in `binding.tls_dir`, verifying everything it acts on against
     /// `binding.anchor`. The root stream is the binding's: `RootStream` owns it.
     pub async fn connect(binding: &JournalBinding, deadline: Duration) -> io::Result<Self> {
+        Self::check_root(binding)?;
+        let credentials = Credentials::from_directory(&binding.tls_dir);
+        Self::open(&binding.url, &credentials, binding.anchor.clone(), deadline).await
+    }
+
+    /// Opens known keeper routes without waiting for every keeper to answer.
+    /// The transport checks each connected keeper's identity against its route,
+    /// and the anchor governs the writer's verification of certified history.
+    pub async fn connect_for_recovery(binding: &JournalBinding, deadline: Duration) -> io::Result<Self> {
+        if binding.url.split(',').any(|entry| !entry.contains('@')) {
+            return Self::connect(binding, deadline).await;
+        }
+        Self::check_root(binding)?;
+        let credentials = Credentials::from_directory(&binding.tls_dir);
+        let (transport, keepers) = TcpTransport::open(&binding.url, &credentials, deadline)?;
+        Self::from_transport(transport, keepers, binding.anchor.clone())
+    }
+
+    fn check_root(binding: &JournalBinding) -> io::Result<()> {
         if binding.root_genesis.stream_id() != binding.root {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "the journal binding's root stream is not the ID of its root genesis",
             ));
         }
-        let credentials = Credentials::from_directory(&binding.tls_dir);
-        Self::open(&binding.url, &credentials, binding.anchor.clone(), deadline).await
+        Ok(())
     }
 
     /// Opens a writer before the deployment has a root stream, which is only
@@ -88,6 +106,10 @@ impl StreamJournal {
             .map(|(keeper, _)| *keeper)
             .collect::<Vec<_>>();
         let transport = TcpTransport::new(credentials, entries, deadline)?;
+        Self::from_transport(transport, keepers, anchor)
+    }
+
+    fn from_transport(transport: TcpTransport, keepers: Vec<KeeperId>, anchor: JournalTrustAnchor) -> io::Result<Self> {
         let writer = Writer::new(Arc::new(transport), keepers, anchor.0.clone())
             .map_err(io::Error::other)?
             // The writer clamps this to what the keepers' wire carries.

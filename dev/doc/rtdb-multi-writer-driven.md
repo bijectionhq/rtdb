@@ -148,7 +148,7 @@ open(binding): create(binding.genesis)                    -- idempotent; confirm
 - Two creators race: one binding wins. The loser's genesis was never recorded or created, so it discards it.
 - A creator crashes after the binding but before `create`: the next `open` creates the stream.
 - `create` returns `Deleted` for a bound stream: the incarnation was retired, which is a fault for any writer and fails closed.
-- Root-stream quorum loss: no new bindings, so nothing can be created, recovered or forked. Existing bindings are cached and also salvageable (section 4.8), and serving continues.
+- Root-stream quorum loss: serving continues with cached bindings. Source recovery can resolve an existing binding from a keeper's certified root prefix and install under a live destination root (section 4.8). The source journal URL must name keeper UUIDs so a surviving route can be opened independently.
 
 ## 4. Features
 

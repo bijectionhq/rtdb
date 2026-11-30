@@ -1318,6 +1318,11 @@ contract PortableApplicationBackup {
         -- It records the observed cut in the encrypted archive without acquiring a source writer session.
         -- Hosted export, staging and attestation use the selected database name in their commissioning scope.
 
+    @invariant RecoverySourceBinding
+        -- After source root quorum loss, recovery may resolve an existing incarnation from a keeper's certified root prefix.
+        -- Replay verifies every binding record through that cut under the source anchor. The unknown tail is outside the recovery lookup.
+        -- Recovery creates its successor under a live destination root.
+
     @invariant AuthenticatedCut
         -- The writer captures one settled applied cut and binds its source incarnation, basis, system time and journal position to the encrypted checkpoint.
         -- An immutable stream can capture its settled application state at a quorum-confirmed head with read authority and without provisioning any source streams.
