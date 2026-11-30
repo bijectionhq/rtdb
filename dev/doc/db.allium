@@ -2928,6 +2928,7 @@ surface QueryAccess {
         -- Appending to an imported fixed-width vector starts after its last imported value.
         -- Composed contiguous JVM Arrow row slices serialize only the rows in the final window.
         -- Channel-backed JVM Arrow IPC file reads assemble the complete trailer and footer across partial reads.
+        -- JVM Arrow IPC file loaders and cursors advance their position after a page loads successfully.
         -- A buffer-backed JVM Arrow IPC file can occupy a readable window within a larger buffer.
         -- Byte-backed JVM Arrow IPC streams can end at EOF after their final complete batch.
         -- A JVM Arrow IPC stream reports an interrupted message prefix as an I/O error.

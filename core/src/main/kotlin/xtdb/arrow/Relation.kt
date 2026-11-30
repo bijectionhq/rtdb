@@ -248,9 +248,10 @@ class Relation(
         }
 
         override fun loadNextPage(rel: Relation): Boolean {
-            if (lastPageIndex + 1 >= pageCount) return false
+            val nextPageIndex = lastPageIndex + 1
+            if (nextPageIndex >= pageCount) return false
 
-            loadPage(++lastPageIndex, rel)
+            loadPage(nextPageIndex, rel)
             return true
         }
 
@@ -261,9 +262,11 @@ class Relation(
             override val childCursors: List<ICursor> get() = emptyList()
 
             override fun tryAdvance(c: Consumer<in RelationReader>): Boolean {
-                if (lastPageIndex + 1 >= pageCount) return false
+                val nextPageIndex = lastPageIndex + 1
+                if (nextPageIndex >= pageCount) return false
 
-                loadPage(++lastPageIndex, rel)
+                loadPage(nextPageIndex, rel)
+                lastPageIndex = nextPageIndex
                 c.accept(rel)
                 return true
             }

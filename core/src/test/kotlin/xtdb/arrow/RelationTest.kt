@@ -917,6 +917,70 @@ class RelationTest {
     }
 
     @Test
+    fun `file loader and cursor retry the same page after a partial read fails`() {
+        val buf = ByteArrayOutputStream()
+        Relation(allocator, "i32" ofType VectorType.I32).use { rel ->
+            rel.startUnload(Channels.newChannel(buf)).use { unloader ->
+                rel.writeRows(mapOf("i32" to 1))
+                unloader.writePage()
+                rel.clear()
+                rel.writeRows(mapOf("i32" to 2))
+                unloader.writePage()
+                unloader.end()
+            }
+        }
+
+        val inner = buf.toByteArray().asChannel
+        var readsBeforeFailure = -1
+        val ch = object : SeekableByteChannel by inner {
+            override fun read(dst: ByteBuffer): Int = when (readsBeforeFailure) {
+                0 -> {
+                    readsBeforeFailure = -1
+                    throw IOException("temporary read failure")
+                }
+
+                1 -> {
+                    readsBeforeFailure = 0
+                    val limit = dst.limit()
+                    dst.limit(minOf(limit, dst.position() + 3))
+                    try {
+                        inner.read(dst)
+                    } finally {
+                        dst.limit(limit)
+                    }
+                }
+
+                else -> inner.read(dst)
+            }
+        }
+
+        loader(allocator, ch).use { loader ->
+            Relation(allocator, loader.schema).use { rel ->
+                readsBeforeFailure = 1
+                assertThrows<IOException> { loader.loadNextPage(rel) }
+                assertEquals(0, allocator.allocatedMemory)
+                for (expected in 1..2) {
+                    assertTrue(loader.loadNextPage(rel))
+                    assertEquals(expected, rel["i32"].getInt(0))
+                }
+                assertFalse(loader.loadNextPage(rel))
+            }
+
+            loader.openCursor(allocator).use { cursor ->
+                readsBeforeFailure = 1
+                assertThrows<IOException> { cursor.tryAdvance { fail<Unit>("unexpected page") } }
+                assertEquals(0, allocator.allocatedMemory)
+                for (expected in 1..2) {
+                    assertTrue(cursor.tryAdvance { rel -> assertEquals(expected, rel["i32"].getInt(0)) })
+                }
+                assertFalse(cursor.tryAdvance { fail<Unit>("unexpected page") })
+            }
+        }
+
+        assertEquals(0, allocator.allocatedMemory)
+    }
+
+    @Test
     fun `fromRecordBatch releases the buffers it loaded when the load throws`() {
         val bytes = Relation(allocator, "i32" ofType VectorType.I32, "i64" ofType VectorType.I64).use { rel ->
             rel.writeRows(mapOf("i32" to 1, "i64" to 2L))
