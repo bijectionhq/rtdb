@@ -249,7 +249,6 @@ pub struct LogkeeperLogConfig {
     pub epoch: u64,
     #[serde(default)]
     pub require_read_index: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     /// A snapshot reader's checkpoint: its logs end there and never advance, so it reads no logkeeper.
     #[serde(default)]
     pub frozen_at: Option<rtdb_directory::Checkpoint>,
@@ -467,7 +466,11 @@ mod tests {
     fn a_holder_opens_its_streams_at_the_record_epoch_under_its_own_prefix() {
         let mut record = DeploymentRecord::new("shop", "acme", vec![], 0);
         record.epoch = 4;
-        let config = database_config(&record, vec!["a".into(), "b".into(), "c".into()], &CellStorage::Local { root: "/cell".into() }, Role::Holder);
+        let servers = (7654_u16..7657).map(|port| JournalEndpoint {
+            address: format!("127.0.0.1:{port}"),
+            journal: uuid::Uuid::from_u128(u128::from(port)).to_string(),
+        }).collect();
+        let config = database_config(&record, servers, &CellStorage::Local { root: "/cell".into() }, Role::Holder);
         let Some(database_config::Log::OtherLog(any)) = &config.log else { panic!("a logkeeper log") };
         let log: LogkeeperLogConfig = serde_json::from_slice(&any.value).unwrap();
         assert_eq!((log.epoch, log.write_quorum, log.replica_stream.as_str()), (4, 2, format!("{}/1/replica", record.id).as_str()));
