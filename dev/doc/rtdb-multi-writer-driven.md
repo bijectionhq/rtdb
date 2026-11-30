@@ -1062,7 +1062,7 @@ The private timed Store listener uses the node's direct HTTPS Flight address wit
 `flightSql.kernelTimedStoreTlsDirectory` and the provisioned `fundedReceiverClock`.
 The timed listener accepts a direct writer handshake and is distinct from the gateway's ordinary HTTP forwarding endpoint.
 
-Run `rtdb-multi maintain-application --deployment NAME --node-control ADDR` with the cell control credential.
+Run `rtdb-multi maintain-application --deployment NAME --node-control ADDR --cell-secret FILE` with the cell control credential.
 An assigned holder checkpoints through its normal ordered pipeline. A parked deployment is claimed for maintenance, checkpointed
 through the same pipeline and released before it is parked again. The result carries the checkpoint manifest identity when one
 was published.

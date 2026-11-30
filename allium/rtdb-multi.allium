@@ -136,6 +136,7 @@ contract HostedMulti {
     @invariant PrivateControlMessages
         -- The node control and directory protocols admit only the declared fields of their envelopes and operations.
         -- Node control requests and replies carry the exact current control protocol.
+        -- Every node control request carries a grant verified against the cell secret.
 
     @invariant OccupiedOwnedWriterHandoff
         -- The source commits one signed holding release that closes its writer lease and retains the record identifying the original installation, source and target members, placement epoch, and operation.

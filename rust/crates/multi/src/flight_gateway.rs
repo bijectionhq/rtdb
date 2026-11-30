@@ -112,7 +112,7 @@ type ProxyBody = Either<Empty<Bytes>, RoutedBody>;
 type RequestBody = UnsyncBoxBody<Bytes, io::Error>;
 
 pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options: GatewayOptions, cancellation: CancellationToken) -> Result<()> {
-    let secret = options.capabilities.as_ref().ok_or_else(|| Anomaly::incorrect("rtdb.multi/flight-secret", "Flight SQL routing requires the cell secret"))?;
+    let secret = &options.capabilities;
     let address = listener.local_addr().map_err(network)?;
     let tls = options.tls.as_ref().map(|config| {
         let mut config = (**config).clone();
@@ -137,7 +137,7 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
     // The writer's cutoff closes its HTTP/2 socket. Keep that socket out
     // of the pool so it cannot fence unrelated requests.
     let isolated_watch_transport = client.pool_max_idle_per_host(0).build(connector);
-    let router = Arc::new(Router { directory, control: control::ControlKey(Some(Arc::clone(secret))),
+    let router = Arc::new(Router { directory, control: control::ControlKey(Arc::clone(secret)),
         secret: Arc::clone(secret), routes: secret.flight_session_cipher()?, transport, isolated_watch_transport,
         calls: Arc::new(Semaphore::new(limit)),
         deployments: Arc::new(DeploymentConnections::new(options.maximum_connections_per_deployment)),

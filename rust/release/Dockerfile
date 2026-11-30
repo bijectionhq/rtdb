@@ -78,7 +78,7 @@ ENV TZ=UTC
 STOPSIGNAL SIGTERM
 
 FROM runtime-environment AS multi
-LABEL io.rtdb.hosted-protocol=228 io.rtdb.pgwire-arrow-copy-out=true
+LABEL io.rtdb.hosted-protocol=229 io.rtdb.pgwire-arrow-copy-out=true
 LABEL io.rtdb.capabilities='{"api":"rtdb.store.v1","features":["store.scoped-grants","store.funded-journal-v1","store.signed-application-v1","store.hosted-recovery-v1","store.writer-handoff-v1"]}'
 RUN apt-get update \
     && apt-get install --no-install-recommends -y curl jq netcat-openbsd \

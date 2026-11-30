@@ -189,7 +189,7 @@ async fn signed_writer_owner_replays_an_exact_empty_retirement_over_unix() {
         .unwrap();
 
     let directory = MemoryDirectory::new();
-    let control = ControlKey(Some(Arc::new(CellSecret::new(&[7; 32]).unwrap())));
+    let control = ControlKey(Arc::new(CellSecret::new(&[7; 32]).unwrap()));
     let namespaces = StorageNamespaces {
         objects: Uuid::new_v4(),
         keys: [8; 32],

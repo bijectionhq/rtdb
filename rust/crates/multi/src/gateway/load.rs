@@ -148,7 +148,7 @@ mod tests {
         let cancellation = CancellationToken::new();
         let options = super::super::GatewayOptions {
             load: Some(load.clone()),
-            ..Default::default()
+            ..super::super::GatewayOptions::new(crate::capability::CellSecret::generate().unwrap().into())
         };
         let serving = tokio::spawn(super::super::serve(
             listener,

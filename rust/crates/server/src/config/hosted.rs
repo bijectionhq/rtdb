@@ -53,15 +53,22 @@ mod tests {
         for yaml in [
             "query: {spillLimitBytes: 123}",
             "authn: !UserList {users: {principal: !BCrypt fixture}}",
-            "storage: !Remote {objectStore: !S3 {bucket: !Env BUCKET}}",
-            "logClusters: {source: !Kafka {propertiesMap: {security.protocol: SSL}}}",
+            "remotes: {source: !Kafka {propertiesMap: {security.protocol: SSL}}}",
+            "journal: !Env JOURNAL",
         ] {
             check(&parse_yaml(yaml).unwrap()).unwrap();
         }
         for yaml in [
             "query: {spillLimitByte: 123}",
             "authn: !UserList {user: {principal: !BCrypt fixture}}",
-            "storage: !Remote {objectStore: !S3 {buckets: fixture}}",
+            "remotes: {source: !Kafka {propertiesTypo: {security.protocol: SSL}}}",
+            "logClusters: {source: !Kafka {propertiesMap: {security.protocol: SSL}}}",
+            "log: !Local {path: /log}",
+            "storage: !Local {path: /objects}",
+            "defaultV1Serving: true",
+            "defaultLocalErasure: true",
+            "defaultKafkaErasure: true",
+            "skipDbs: [fixture]",
             "modules: [!Other {}]",
         ] {
             assert!(check(&parse_yaml(yaml).unwrap()).is_err());

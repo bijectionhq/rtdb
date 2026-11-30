@@ -565,8 +565,8 @@ pub struct ControllerOptions {
     pub control: ControlKey,
 }
 
-impl Default for ControllerOptions {
-    fn default() -> Self { Self { interval: Duration::from_secs(1), grace: Duration::from_secs(5), rebalance_moves: 0, load_limits: Default::default(), suspicion_probes: 2, probe_timeout: Duration::from_millis(300), control: ControlKey::default() } }
+impl ControllerOptions {
+    pub fn new(control: ControlKey) -> Self { Self { interval: Duration::from_secs(1), grace: Duration::from_secs(5), rebalance_moves: 0, load_limits: Default::default(), suspicion_probes: 2, probe_timeout: Duration::from_millis(300), control } }
 }
 
 pub struct FailedMemberProbe { control: String, pgwire: String, consecutive: u32 }

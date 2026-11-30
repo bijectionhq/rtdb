@@ -37,7 +37,7 @@ pub struct NodeSettings {
     /// Whether this node's holders compact their own deployments; off when the cell has compaction workers.
     pub local_compaction: bool,
     /// The cell's secret, so the node accepts the capabilities its gateways mint in place of a password.
-    pub capabilities: Option<Arc<crate::capability::CellSecret>>,
+    pub capabilities: Arc<crate::capability::CellSecret>,
 }
 
 /// A running node. Dropping it does not stop it; call `shutdown` or `kill`.
@@ -80,12 +80,12 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
     let publish_clock = settings.pool == rtdb_directory::MemberPool::General;
     let placed = PlacedOptions {
         decision_clock: Some(decision_clock),
-        capabilities: settings.capabilities.clone().map(|secret| secret as Arc<dyn rtdb_pgwire::CapabilityVerifier>),
-        flight_peer: settings.capabilities.clone().map(|secret| secret as Arc<dyn rtdb_flight_sql::FlightPeerVerifier>),
+        capabilities: Some(settings.capabilities.clone()),
+        flight_peer: Some(settings.capabilities.clone()),
         read_fence: Some(fence.clone() as Arc<dyn rtdb_node::ReadFence>),
     };
     let relay_limit = settings.configuration.server.as_ref()
-        .filter(|_| settings.capabilities.is_some() && !settings.configuration.auth.uses_remote_address())
+        .filter(|_| !settings.configuration.auth.uses_remote_address())
         .map(|server| server.connections);
     if let Some(flight) = settings.configuration.flight_sql.as_mut()
         && flight.kernel_timed_store_principal.is_some() && flight.host == "0.0.0.0"
@@ -277,7 +277,7 @@ mod tests {
             pool: rtdb_directory::MemberPool::General,
             cache_dir: data.path().join("cache"),
             local_compaction: true,
-            capabilities: None,
+            capabilities: crate::capability::CellSecret::generate().unwrap().into(),
         };
         let result = start_node(directory.clone(), settings).await;
         assert_eq!(result.err().unwrap().code, "rtdb.multi/application-journal");

@@ -269,7 +269,7 @@ async fn signed_regional_holding(handoff: Handoff) {
     let cell_secret = root.path().join("cell-secret");
     std::fs::write(&cell_secret, [7; 32]).unwrap();
     let cell_capabilities = Arc::new(rtdb_multi::capability::CellSecret::from_file(&cell_secret).unwrap());
-    let control_key = ControlKey(Some(cell_capabilities.clone()));
+    let control_key = ControlKey(cell_capabilities.clone());
     let environment = Environment {
         directory: directory_address,
         objects: std::env::var_os("RTDB_TEST_CELL_STORAGE_ROOT").map(PathBuf::from)
@@ -339,7 +339,7 @@ async fn signed_regional_holding(handoff: Handoff) {
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let pgwire = listener.local_addr().unwrap();
-    let options = gateway::GatewayOptions { capabilities: Some(cell_capabilities), ..Default::default() };
+    let options = gateway::GatewayOptions::new(cell_capabilities);
     let flight_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let flight = flight_listener.local_addr().unwrap();
     let flight_task = tokio::spawn(flight_gateway::serve(flight_listener, directory.clone(), options.clone(), stop.clone()));
@@ -595,7 +595,7 @@ async fn wake_in_another_cell(
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let flight = listener.local_addr().unwrap();
     let capabilities = Arc::new(rtdb_multi::capability::CellSecret::from_file(&target.cell_secret).unwrap());
-    let options = gateway::GatewayOptions { capabilities: Some(capabilities), ..Default::default() };
+    let options = gateway::GatewayOptions::new(capabilities);
     let flight_task = tokio::spawn(flight_gateway::serve(listener, directory.clone(), options, target_stop.clone()));
     let installation = serde_json::from_value(route["authority"].clone()).unwrap();
     write_item(flight, installation, 3, "target").await;

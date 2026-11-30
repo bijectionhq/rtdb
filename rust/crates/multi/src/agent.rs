@@ -161,7 +161,7 @@ pub struct NodeAgent {
     application: Arc<CellApplication>,
     holdings: Mutex<BTreeMap<String, LocalHolding>>,
     /// The cell's secret, which the requests that read a deployment's data or publish for it must carry a grant under.
-    secret: Option<Arc<crate::capability::CellSecret>>,
+    secret: Arc<crate::capability::CellSecret>,
     /// One activation, subscription or park at a time per deployment name.
     turns: Turns,
     activations: Mutex<ActivationWindow>,
@@ -175,7 +175,7 @@ impl NodeAgent {
     pub(crate) fn new(
         directory: Arc<dyn Directory>, node: Node, lease: Arc<MemberLease>, address: String,
         flight_endpoint: Option<String>, options: AgentOptions, storage_namespaces: rtdb_directory::StorageNamespaces,
-        secret: Option<Arc<crate::capability::CellSecret>>, application: Arc<CellApplication>,
+        secret: Arc<crate::capability::CellSecret>, application: Arc<CellApplication>,
     ) -> Arc<Self> {
         let work_gate = lease.record().assigned_writer.is_some().then(|| Arc::new(rtdb_node::WriterWorkGate::default()));
         Arc::new(Self {
@@ -588,7 +588,7 @@ impl NodeAgent {
 
     async fn quiesce_owned_writer(&self, request: OwnedWriterClose, challenge: uuid::Uuid) -> Result<Response> {
         use crate::writer_quiescence::refused;
-        let secret = self.secret.as_ref().ok_or_else(refused)?;
+        let secret = &self.secret;
         let gate = self.work_gate.as_ref().ok_or_else(refused)?;
         if challenge.is_nil() || request.assignment.member() != self.member() { return Err(refused()); }
         let member = request.closing_member(self.directory.as_ref()).await?;
@@ -643,7 +643,7 @@ impl NodeAgent {
         let turn = self.turn(name);
         let _turn = turn.lock().await;
         let current = self.record(name).await?;
-        if self.secret.is_none() || holding.source != self.member() || self.lease.record().assigned_writer.is_none()
+        if holding.source != self.member() || self.lease.record().assigned_writer.is_none()
             || !holding.authorizes_park(&current)
         {
             return Err(conflict());
@@ -715,7 +715,7 @@ impl NodeAgent {
         use crate::holder_handoff_evidence::{conflict, confirmation_message};
         let turn = self.turn(name);
         let _turn = turn.lock().await;
-        let secret = self.secret.as_ref().ok_or_else(conflict)?;
+        let secret = &self.secret;
         if challenge.is_nil() || holding.target != self.member() || self.lease.record().assigned_writer.is_none()
             || !self.record(name).await.is_ok_and(|record| holding.confirms_target(&record))
         {
@@ -759,7 +759,7 @@ impl NodeAgent {
         proof: &crate::writer_retirement::completion::HoldingRepairProof, challenge: uuid::Uuid) -> Result<Response> {
         use crate::holder_handoff_evidence::{conflict, repair_confirmation_message, same_writer_owner};
         let _admitted = self.work_permit()?;
-        let secret = self.secret.as_ref().ok_or_else(conflict)?;
+        let secret = &self.secret;
         let repaired = self.application.verify_repaired_holding(proof).await?;
         if challenge.is_nil() || epoch == 0 || repaired.replacement != self.member() || repaired.failed == repaired.replacement {
             return Err(conflict());
@@ -814,7 +814,6 @@ impl NodeAgent {
 
     async fn settle_owned_holding(&self, name: &str, proof: &crate::writer_retirement::completion::HoldingCompletionProof) -> Result<Response> {
         use crate::holder_handoff_evidence::conflict;
-        if self.secret.is_none() { return Err(conflict()); }
         let completed = self.application.verify_holding_completion(proof).await?;
         let placement = completed.placement;
         let pin = completed.pin;

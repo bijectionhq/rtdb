@@ -22,10 +22,7 @@ async fn a_restoring_application_refuses_flight_handshakes() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let cancellation = CancellationToken::new();
-    let options = GatewayOptions {
-        capabilities: Some(Arc::new(CellSecret::new(&[7; 32]).unwrap())),
-        ..Default::default()
-    };
+    let options = GatewayOptions::new(Arc::new(CellSecret::new(&[7; 32]).unwrap()));
     let driver = tokio::spawn(flight_gateway::serve(listener, directory, options, cancellation.clone()));
     let mut flight = FlightServiceClient::new(channel(address).await);
     let credentials = base64::engine::general_purpose::STANDARD.encode("xtdb:cell-test");

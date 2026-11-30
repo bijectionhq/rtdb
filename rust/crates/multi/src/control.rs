@@ -118,12 +118,12 @@ pub enum Response {
     Refused { code: String, message: String },
 }
 
-/// The secret a cell's members sign their control requests with; a cell without one sends them unsigned, to nodes that take them unsigned.
-#[derive(Clone, Default)]
-pub struct ControlKey(pub Option<Arc<crate::capability::CellSecret>>);
+/// The secret a cell's members use to sign and verify their control requests.
+#[derive(Clone)]
+pub struct ControlKey(pub Arc<crate::capability::CellSecret>);
 
 impl std::fmt::Debug for ControlKey {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str(if self.0.is_some() { "ControlKey(signed)" } else { "ControlKey(unsigned)" }) }
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("ControlKey") }
 }
 
 const CONTROL_SCOPE: &str = "~control";
@@ -134,27 +134,27 @@ const MAXIMUM_REQUEST_BYTES: u64 = 1 << 20;
 pub const MAXIMUM_RESPONSE_BYTES: u64 = 96 << 20;
 
 impl ControlKey {
-    fn grant(&self) -> Option<String> { self.0.as_ref().map(|secret| secret.mint(CONTROL_SCOPE, "~cell-member", false, Duration::from_secs(30))) }
-    fn admit(&self, grant: Option<&str>) -> Result<()> {
-        let Some(secret) = &self.0 else { return Ok(()) };
-        let grant = grant.ok_or_else(|| Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-unsigned", "This cell's control requests must be signed with its secret"))?;
+    fn grant(&self) -> String {
+        self.0.mint(CONTROL_SCOPE, "~cell-member", false, Duration::from_secs(30))
+    }
+
+    fn admit(&self, grant: &str) -> Result<()> {
         use rtdb_pgwire::CapabilityVerifier;
-        secret.verify(grant, CONTROL_SCOPE).map(|_| ())
+        self.0.verify(grant, CONTROL_SCOPE).map(|_| ())
     }
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 enum Protocol {
-    #[serde(rename = "rtdb-multi-control-v1")]
-    V1,
+    #[serde(rename = "rtdb-multi-control-v2")]
+    V2,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Envelope {
     protocol: Protocol,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    control_grant: Option<String>,
+    control_grant: String,
     request: Request,
 }
 
@@ -223,7 +223,7 @@ async fn serve_on(listener: TcpListener, handler: Arc<dyn Handler>, key: Control
                                 if let Ok(Ok(mut destination)) = tokio::time::timeout(Duration::from_secs(1), TcpStream::connect(address)).await {
                                     let _ = stream.set_nodelay(true);
                                     let _ = destination.set_nodelay(true);
-                                    if write_message(&mut stream, &Reply { protocol: Protocol::V1, startup_probe_overflows: None, response: Response::Done }).await.is_ok() {
+                                    if write_message(&mut stream, &Reply { protocol: Protocol::V2, startup_probe_overflows: None, response: Response::Done }).await.is_ok() {
                                         stop.run_until_cancelled(tokio::io::copy_bidirectional(&mut stream, &mut destination)).await;
                                     }
                                     return;
@@ -243,7 +243,7 @@ async fn serve_on(listener: TcpListener, handler: Arc<dyn Handler>, key: Control
                 },
                 Err(error) => Response::refused(&error),
             };
-            let _ = write_message(&mut stream, &Reply { protocol: Protocol::V1, startup_probe_overflows, response }).await;
+            let _ = write_message(&mut stream, &Reply { protocol: Protocol::V2, startup_probe_overflows, response }).await;
         });
     }
 }
@@ -255,16 +255,16 @@ async fn read_request(stream: &mut TcpStream, key: &ControlKey) -> Result<Reques
     if !line.ends_with('\n') {
         return Err(Anomaly::incorrect("rtdb.multi/control-request", "Invalid control request frame"));
     }
-    let Envelope { protocol: Protocol::V1, control_grant, request } = serde_json::from_str::<Envelope>(&line)
+    let Envelope { protocol: Protocol::V2, control_grant, request } = serde_json::from_str::<Envelope>(&line)
         .map_err(|error| Anomaly::incorrect("rtdb.multi/control-request", error.to_string()))?;
-    key.admit(control_grant.as_deref())?;
+    key.admit(&control_grant)?;
     Ok(request)
 }
 
 async fn exchange(address: &str, request: Request, timeout: Duration, key: &ControlKey) -> Result<(TcpStream, Reply)> {
     let transfer = async {
         let mut stream = TcpStream::connect(address).await.map_err(io)?;
-        write_message(&mut stream, &Envelope { protocol: Protocol::V1, control_grant: key.grant(), request }).await.map_err(io)?;
+        write_message(&mut stream, &Envelope { protocol: Protocol::V2, control_grant: key.grant(), request }).await.map_err(io)?;
         let response = read_reply(&mut BufReader::new(&mut stream), address).await?;
         Ok((stream, response))
     };
@@ -312,7 +312,7 @@ mod tests {
 
     #[test]
     fn control_accepts_activation_and_rejects_retired_commands() {
-        let request = serde_json::from_str::<Envelope>(r#"{"protocol":"rtdb-multi-control-v1","request":{"activate":{"name":"shop"}}}"#);
+        let request = serde_json::from_str::<Envelope>(r#"{"protocol":"rtdb-multi-control-v2","control_grant":"fixture","request":{"activate":{"name":"shop"}}}"#);
         assert!(matches!(request, Ok(Envelope { request: Request::Activate { name }, .. }) if name == "shop"));
 
         for op in ["activate_ordered", "flush", "fence_classic_migration", "scan_scoped_fragment", "writer_handoff"] {
@@ -325,21 +325,23 @@ mod tests {
     #[test]
     fn control_rejects_fields_outside_the_envelope_and_operation() {
         for request in [
-            r#"{"protocol":"rtdb-multi-control-v1","request":"ping","extra":false}"#,
-            r#"{"protocol":"rtdb-multi-control-v1","request":{"ping":{"extra":false}}}"#,
-            r#"{"protocol":"rtdb-multi-control-v1","request":{"activate":{"name":"shop","extra":false}}}"#,
-            r#"{"protocol":"rtdb-multi-control-v1","request":{"holding_loads":{}}}"#,
-            r#"{"protocol":"rtdb-multi-control-v0","request":"ping"}"#,
+            r#"{"protocol":"rtdb-multi-control-v2","control_grant":"fixture","request":"ping","extra":false}"#,
+            r#"{"protocol":"rtdb-multi-control-v2","control_grant":"fixture","request":{"ping":{"extra":false}}}"#,
+            r#"{"protocol":"rtdb-multi-control-v2","control_grant":"fixture","request":{"activate":{"name":"shop","extra":false}}}"#,
+            r#"{"protocol":"rtdb-multi-control-v2","control_grant":"fixture","request":{"holding_loads":{}}}"#,
+            r#"{"protocol":"rtdb-multi-control-v2","request":"ping"}"#,
+            r#"{"protocol":"rtdb-multi-control-v2","control_grant":null,"request":"ping"}"#,
+            r#"{"protocol":"rtdb-multi-control-v1","control_grant":"fixture","request":"ping"}"#,
             r#"{"request":"ping"}"#,
             r#"{"op":"activate","name":"shop"}"#,
         ] {
             assert!(serde_json::from_str::<Envelope>(request).is_err(), "{request}");
         }
         for response in [
-            r#"{"protocol":"rtdb-multi-control-v1","response":"done","extra":false}"#,
-            r#"{"protocol":"rtdb-multi-control-v1","response":{"done":{"extra":false}}}"#,
-            r#"{"protocol":"rtdb-multi-control-v1","response":{"held":{"epoch":1,"address":"127.0.0.1:42","extra":false}}}"#,
-            r#"{"protocol":"rtdb-multi-control-v0","response":"done"}"#,
+            r#"{"protocol":"rtdb-multi-control-v2","response":"done","extra":false}"#,
+            r#"{"protocol":"rtdb-multi-control-v2","response":{"done":{"extra":false}}}"#,
+            r#"{"protocol":"rtdb-multi-control-v2","response":{"held":{"epoch":1,"address":"127.0.0.1:42","extra":false}}}"#,
+            r#"{"protocol":"rtdb-multi-control-v1","response":"done"}"#,
             r#"{"response":"done"}"#,
             r#"{"outcome":"done"}"#,
         ] {
@@ -391,6 +393,14 @@ mod tests {
         task.await.unwrap().unwrap();
     }
 
+    #[test]
+    fn control_grants_require_the_cells_key() {
+        let key = ControlKey(crate::capability::CellSecret::generate().unwrap().into());
+        let other = ControlKey(crate::capability::CellSecret::generate().unwrap().into());
+        assert!(key.admit(&key.grant()).is_ok());
+        assert!(key.admit(&other.grant()).is_err());
+    }
+
     struct Answers;
     #[async_trait]
     impl Handler for Answers { async fn handle(&self, _: Request) -> Response { Response::Done } }
@@ -399,12 +409,13 @@ mod tests {
     async fn a_node_reads_no_more_of_a_request_than_the_largest_it_takes() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        tokio::spawn(serve(listener, Arc::new(Answers), ControlKey::default(), CancellationToken::new()));
+        let key = ControlKey(crate::capability::CellSecret::generate().unwrap().into());
+        tokio::spawn(serve(listener, Arc::new(Answers), key.clone(), CancellationToken::new()));
         let mut stream = TcpStream::connect(address).await.unwrap();
         let _ = stream.write_all(&vec![b'x'; 2 << 20]).await;
         let mut answer = String::new();
         BufReader::new(stream).read_line(&mut answer).await.unwrap();
         assert!(matches!(serde_json::from_str::<Reply>(&answer).unwrap().response, Response::Refused { .. }), "an oversized request is refused, not read whole: {answer}");
-        assert!(matches!(call(&address.to_string(), &Request::Ping, Duration::from_secs(5), &ControlKey::default()).await.unwrap(), Response::Done));
+        assert!(matches!(call(&address.to_string(), &Request::Ping, Duration::from_secs(5), &key).await.unwrap(), Response::Done));
     }
 }

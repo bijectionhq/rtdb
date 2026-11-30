@@ -28,10 +28,7 @@
   }},
   "compactor": {"threads": true, "automatic": true, "optIn221": true},
   "defaultCheckpointRestoreDirectory": true,
-  "defaultKafkaErasure": true,
-  "defaultLocalErasure": true,
   "defaultTz": true,
-  "defaultV1Serving": true,
   "deploymentAdminPrincipals": [true],
   "deploymentCreatePrincipals": [true],
   "diskCache": {"path": true, "maxSizeBytes": true, "maxSizeRatio": true},
@@ -63,22 +60,6 @@
     "skipTxs": [true], "enabled": true, "optimisticConflictLimit": true
   },
   "journal": true,
-  "log": {"$tags": {
-    "!InMemory": {"epoch": true, "replayBufferSize": true},
-    "!Local": {"epoch": true, "path": true, "useInstantSourceForNonTx": true},
-    "!Kafka": {
-      "epoch": true, "cluster": true, "topic": true, "replicaCluster": true,
-      "replicaTopic": true, "autoCreateTopic": true
-    }
-  }},
-  "logClusters": {"*": {"$tags": {
-    "!Kafka": {
-      "bootstrapServers": true, "propertiesMap": {"*": true}, "propertiesFile": true, "schemaRegistryUrl": true
-    },
-    "!S3": {"accessKey": true, "secretKey": true},
-    "!AzureBlob": {"connectionString": true, "storageAccountKey": true},
-    "!Postgres": {"hostname": true, "port": true, "database": true, "username": true, "password": true}
-  }}},
   "memoryCache": {"maxSizeBytes": true, "maxSizeRatio": true},
   "modules": [{"$tags": {
     "!CloudWatch": {"namespace": true},
@@ -100,23 +81,6 @@
     "host": true, "port": true, "readOnlyPort": true, "numThreads": true,
     "ssl": {"keyStore": true, "keyStorePassword": true}
   },
-  "skipDbs": [true],
-  "storage": {"$tags": {
-    "!InMemory": {"epoch": true},
-    "!Local": {"epoch": true, "path": true},
-    "!Remote": {"epoch": true, "objectStore": {"$tags": {
-      "!S3": {
-        "bucket": true, "region": true, "prefix": true, "endpoint": true,
-        "pathStyleAccessEnabled": true, "remote": true, "keyLayout": true,
-        "credentials": {"accessKey": true, "secretKey": true}
-      },
-      "!Azure": {
-        "storageAccount": true, "container": true, "prefix": true, "storageAccountKey": true,
-        "userManagedIdentityClientId": true, "storageAccountEndpoint": true, "remote": true
-      },
-      "!GoogleCloud": {"projectId": true, "bucket": true, "prefix": true}
-    }}}
-  }},
   "tracer": {
     "enabled": true, "endpoint": true, "serviceName": true, "queryTracing": true, "transactionTracing": true
   }

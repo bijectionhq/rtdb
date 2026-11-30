@@ -63,16 +63,16 @@ pub struct GatewayOptions {
     /// How often an open connection tells its holder it is in use.
     pub touch_interval: Duration,
     /// The cell's secret, with which the gateway mints a capability for each reconnection of an authenticated session.
-    pub capabilities: Option<Arc<crate::capability::CellSecret>>,
+    pub capabilities: Arc<crate::capability::CellSecret>,
 }
 
-impl Default for GatewayOptions {
-    fn default() -> Self {
+impl GatewayOptions {
+    pub fn new(capabilities: Arc<crate::capability::CellSecret>) -> Self {
         Self {
             tls: None, startup_timeout: crate::session::STARTUP_WITHIN, shutdown_grace: Duration::ZERO,
             control_timeout: Duration::from_secs(35), touch_interval: Duration::from_secs(10),
             maximum_connections: 4096, maximum_connections_per_deployment: 256,
-            maximum_buffered_bytes: crate::session::DEFAULT_GATEWAY_FRAME_BYTES, capabilities: None, load: None,
+            maximum_buffered_bytes: crate::session::DEFAULT_GATEWAY_FRAME_BYTES, capabilities, load: None,
         }
     }
 }
@@ -227,9 +227,11 @@ async fn connection(client: TcpStream, directory: Arc<dyn Directory>, options: G
     };
     router.deployment = Some(deployment.clone());
     let router = Arc::new(router);
-    let grants = options.capabilities.clone().map(|secret| crate::session::Grants { secret, parameters: startup.parameters.clone(), read_only });
+    let grants = crate::session::Grants {
+        secret: options.capabilities.clone(), parameters: startup.parameters.clone(), read_only,
+    };
     let keyed = !read_only;
-    let session = crate::session::Session::new(Bytes::from(startup.bytes), router, directory, deployment, grants, keyed)
+    let session = crate::session::Session::new(Bytes::from(startup.bytes), router, directory, deployment, Some(grants), keyed)
         .with_frame_memory(frame_memory).with_installation(expected);
     tokio::select! {
         _ = cancellation.cancelled() => Ok(()),
@@ -619,7 +621,7 @@ mod tests {
             directory,
             name: "shop".into(),
             deployment: None,
-            options: GatewayOptions::default(),
+            options: GatewayOptions::new(crate::capability::CellSecret::generate().unwrap().into()),
             heartbeats: Arc::default(),
             roster: Arc::default(),
         };
@@ -632,7 +634,7 @@ mod tests {
         directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let router = GatewayRouter {
             directory, name: "shop".into(), deployment: Some("original".into()),
-            options: GatewayOptions::default(), heartbeats: Arc::new(Heartbeats::default()),
+            options: GatewayOptions::new(crate::capability::CellSecret::generate().unwrap().into()), heartbeats: Arc::new(Heartbeats::default()),
             roster: Arc::default(),
         };
         let result = crate::session::Router::route(&router).await;
@@ -691,17 +693,19 @@ mod tests {
         let moved_epoch = moved.epoch;
 
         let stop = CancellationToken::new();
+        let secret: Arc<_> = crate::capability::CellSecret::generate().unwrap().into();
+        let key = control::ControlKey(secret.clone());
         let source = tokio::spawn(control::serve(source_control, Arc::new(Answer {
             response: Response::Redirect { holder: target.id.to_string(), address: hinted.local_addr().unwrap().to_string() },
             placement: Some((Arc::clone(&directory), moved)),
-        }), control::ControlKey::default(), stop.clone()));
+        }), key.clone(), stop.clone()));
         let target = tokio::spawn(control::serve(target_control, Arc::new(Answer {
             response: Response::Held { address: ready.local_addr().unwrap().to_string(), epoch: moved_epoch },
             placement: None,
-        }), control::ControlKey::default(), stop.clone()));
+        }), key.clone(), stop.clone()));
         let router = GatewayRouter {
             directory, name: deployment.name.clone(), deployment: Some(deployment.id),
-            options: GatewayOptions::default(),
+            options: GatewayOptions::new(secret),
             heartbeats: Arc::new(Heartbeats::default()), roster: Arc::default(),
         };
         let (server, control, epoch, _) = route(&router).await.unwrap();
@@ -756,7 +760,7 @@ mod tests {
     #[tokio::test]
     async fn simultaneous_sessions_share_backend_heartbeats_until_the_last_disconnect() {
         let heartbeats = Arc::new(Heartbeats::default());
-        let options = GatewayOptions::default();
+        let options = GatewayOptions::new(crate::capability::CellSecret::generate().unwrap().into());
         let first = heartbeats.register("shop", "old".to_owned(), &options);
         let second = heartbeats.register("shop", "old".to_owned(), &options);
         let moved = heartbeats.register("shop", "new".to_owned(), &options);

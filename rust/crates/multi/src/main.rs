@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,12 +20,12 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi initialize-directory --state PATH\n\
        rtdb-multi directory --state PATH --listen ADDR\n\
 \
-       rtdb-multi node --directory DIR --storage-root PATH --cache PATH --config FILE [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--writer-assignment FILE] [--engine-version VERSION] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--activations-per-second N] [--isolation] [--no-local-compaction] [--memory-limit BYTES] [--cell-secret FILE]\n\
-       rtdb-multi maintain-application --deployment NAME --node-control ADDR [--cell-secret FILE]\n\
-       rtdb-multi gateway --directory DIR --listen ADDR --config FILE [--flight-listen ADDR] [--load-listen LOOPBACK:PORT] [--cell-secret FILE] [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
+       rtdb-multi node --directory DIR --storage-root PATH --cache PATH --config FILE [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--writer-assignment FILE] [--engine-version VERSION] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--activations-per-second N] [--isolation] [--no-local-compaction] [--memory-limit BYTES] --cell-secret FILE\n\
+       rtdb-multi maintain-application --deployment NAME --node-control ADDR --cell-secret FILE\n\
+       rtdb-multi gateway --directory DIR --listen ADDR --config FILE [--flight-listen ADDR] [--load-listen LOOPBACK:PORT] --cell-secret FILE [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
                           [--install-listen ADDR --install-token-file FILE --install-org ORG --storage-root STORAGE [--install-capacity N]]\n\
                           [--disposal-token-file FILE]\n\
-       rtdb-multi controller --directory DIR [--rebalance MOVES] [--rebalance-write-bytes-per-second BYTES] [--rebalance-tail-bytes BYTES] [--rebalance-cache-bytes BYTES] [--rebalance-query-cpu-ms-per-second MS] [--cell-secret FILE]\n\
+       rtdb-multi controller --directory DIR [--rebalance MOVES] [--rebalance-write-bytes-per-second BYTES] [--rebalance-tail-bytes BYTES] [--rebalance-cache-bytes BYTES] [--rebalance-query-cpu-ms-per-second MS] --cell-secret FILE\n\
        rtdb-multi reaper --directory DIR --storage-root PATH --config FILE --cell-secret FILE [--application-recovery-config FILE]\n\
        rtdb-multi list --directory DIR\n\
        rtdb-multi drain --directory DIR --member ID\n\
@@ -36,11 +36,11 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi roll-engine --directory DIR --version VERSION\n\
        rtdb-multi status --directory DIR [--target-per-node N] [--placements-only]\n\
        rtdb-multi observe-holder --directory DIR --id UUID --incarnation N\n\
-       rtdb-multi move-observed-holder --directory DIR --observation FILE --to MEMBER [--cell-secret FILE]\n\
+       rtdb-multi move-observed-holder --directory DIR --observation FILE --to MEMBER --cell-secret FILE\n\
        rtdb-multi move-owned-holding --directory DIR --request FILE --cell-secret FILE\n\
        rtdb-multi quiesce-owned-writer --directory DIR --request FILE --cell-secret FILE\n\
        rtdb-multi settle-owned-holding --directory DIR --id UUID --request FILE --cell-secret FILE\n\
-       rtdb-multi move --directory DIR --name NAME --to MEMBER [--cell-secret FILE]\n\
+       rtdb-multi move --directory DIR --name NAME --to MEMBER --cell-secret FILE\n\
        rtdb-multi pin-engine --directory DIR --name NAME (--version VERSION | --clear)\n\
        rtdb-multi unquarantine --directory DIR --name NAME\n\
        rtdb-multi disposal --directory DIR --id UUID\n\
@@ -191,7 +191,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         }
         let report = MultiBuildInfo {
             provenance: rtdb_types::compiled_build_info(),
-            hosted_protocol: if cfg!(feature = "dynamodb") { 228 } else { 57 },
+            hosted_protocol: if cfg!(feature = "dynamodb") { 229 } else { 58 },
             hosted_configuration_fields: serde_json::from_str(rtdb_server::config::HOSTED_CONFIGURATION_FIELDS)
                 .expect("the embedded hosted configuration contract is valid JSON"),
             // Bijection speaks only the ordered-bytes store; scoped store
@@ -227,6 +227,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             rtdb_directory::serve(listener, directory, cancellation).await
         }
         "node" => {
+            let capabilities = cell_secret(&arguments)?;
             let configuration = application_configuration(&arguments)?;
             let directory = directory(arguments.required("directory")?).await?;
             let mut agent = AgentOptions::new(CellStorage::parse(arguments.required("storage-root")?)?);
@@ -254,7 +255,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 engine_version: if arguments.present("engine-version") { Some(arguments.required("engine-version")?.to_owned()) } else { None },
                 agent, lease: LeaseOptions::default(),
                 pool: if arguments.present("isolation") { rtdb_directory::MemberPool::Isolation } else { rtdb_directory::MemberPool::General },
-                local_compaction: !arguments.present("no-local-compaction"), capabilities: cell_secret(&arguments)?,
+                local_compaction: !arguments.present("no-local-compaction"), capabilities,
                 cache_dir: PathBuf::from(arguments.required("cache")?),
             }).await?;
             tracing::info!("node {} serving pgwire on {}, control on {}", node.lease.id(), node.pgwire_address, node.control_address);
@@ -279,6 +280,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             }
         }
         "gateway" => {
+            let capabilities = cell_secret(&arguments)?;
             let configuration = application_configuration(&arguments)?;
             let settings = configuration.server.as_ref().and_then(|server| server.ssl.as_ref())
                 .ok_or_else(|| usage("The gateway configuration must provide server.ssl".into()))?;
@@ -287,8 +289,8 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let listener = tokio::net::TcpListener::bind(arguments.address("listen", "127.0.0.1:5432")?).await.map_err(io)?;
             tracing::info!("gateway listening on {}", listener.local_addr().map_err(io)?);
             let mut options = gateway::GatewayOptions {
-                capabilities: cell_secret(&arguments)?, tls: Some(tls.clone()),
-                ..Default::default()
+                tls: Some(tls.clone()),
+                ..gateway::GatewayOptions::new(capabilities)
             };
             options.maximum_connections = arguments.number("max-connections", options.maximum_connections)?;
             options.maximum_connections_per_deployment = arguments.number("max-connections-per-deployment", options.maximum_connections_per_deployment)?;
@@ -349,6 +351,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             Ok(())
         }
         "controller" => {
+            let control = rtdb_multi::control::ControlKey(cell_secret(&arguments)?);
             let directory = directory(arguments.required("directory")?).await?;
             let limit = |flag| -> Result<Option<std::num::NonZeroU64>> {
                 if !arguments.present(flag) { return Ok(None); }
@@ -363,8 +366,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             };
             let default_moves = if load_limits.enabled() { 8 } else { 0 };
             let options = admin::ControllerOptions { rebalance_moves: arguments.number("rebalance", default_moves)?,
-                load_limits, control: rtdb_multi::control::ControlKey(cell_secret(&arguments)?),
-                ..Default::default() };
+                load_limits, ..admin::ControllerOptions::new(control) };
             admin::run_controller(directory, options, cancellation).await;
             Ok(())
         }
@@ -381,8 +383,9 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             }).await.map_err(|error| Anomaly::fault("rtdb.multi/reaper-worker", error.to_string()))?
         }
         "move" => {
+            let control = rtdb_multi::control::ControlKey(cell_secret(&arguments)?);
             let directory = directory(arguments.required("directory")?).await?;
-            admin::move_deployment(directory.as_ref(), arguments.required("name")?, &rtdb_directory::MemberId(arguments.required("to")?.into()), &rtdb_multi::control::ControlKey(cell_secret(&arguments)?)).await
+            admin::move_deployment(directory.as_ref(), arguments.required("name")?, &rtdb_directory::MemberId(arguments.required("to")?.into()), &control).await
         }
         "move-observed-holder" => {
             let file = std::fs::File::open(arguments.required("observation")?).map_err(io)?;
@@ -493,7 +496,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         "commission-writer-retirement" | "writer-retirement-authority" => {
             use rtdb_multi::writer_retirement;
             use rtdb_server::config::JournalFile;
-            use std::path::Path;
 
             let owner = read_writer_input(arguments.required("binding")?)?;
             let profile = Path::new(arguments.required("activation-profile")?);
@@ -552,9 +554,9 @@ async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
-/// The cell secret from `--cell-secret FILE`, shared by a cell's gateways and nodes; without one, reconnection needs nodes that trust the gateway.
-fn cell_secret(arguments: &Arguments) -> Result<Option<Arc<rtdb_multi::capability::CellSecret>>> {
-    arguments.optional("cell-secret").map(|path| rtdb_multi::capability::CellSecret::from_file(std::path::Path::new(path)).map(Arc::new)).transpose()
+fn cell_secret(arguments: &Arguments) -> Result<Arc<rtdb_multi::capability::CellSecret>> {
+    let path = Path::new(arguments.required("cell-secret")?);
+    rtdb_multi::capability::CellSecret::from_file(path).map(Arc::new)
 }
 
 async fn directory(spec: &str) -> Result<Arc<dyn Directory>> {
