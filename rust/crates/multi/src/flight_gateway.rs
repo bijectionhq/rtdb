@@ -13,7 +13,7 @@ use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio::{io::{AsyncRead, AsyncWrite}, net::TcpListener, sync::{OwnedSemaphorePermit, Semaphore}};
 use tokio_rustls::TlsAcceptor;
-use tokio_util::sync::CancellationToken;
+use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use tonic::Status;
 use uuid::Uuid;
 
@@ -142,15 +142,24 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
         calls: Arc::new(Semaphore::new(limit)),
         deployments: Arc::new(DeploymentConnections::new(options.maximum_connections_per_deployment)),
         timeout: options.startup_timeout });
+    if let Some(load) = &options.load {
+        load.observe_flight(limit, router.calls.clone())?;
+    }
     let connections = Arc::new(Semaphore::new(limit));
+    let tasks = TaskTracker::new();
+    let sessions = CancellationToken::new();
+    let _cancel_sessions = sessions.clone().drop_guard();
     loop {
         let (stream, remote) = tokio::select! {
-            _ = cancellation.cancelled() => return Ok(()),
+            biased;
+            _ = cancellation.cancelled() => break,
             result = listener.accept() => result.map_err(network)?,
         };
         let Ok(connection) = Arc::clone(&connections).try_acquire_owned() else { continue };
-        let (tls, router, cancellation) = (tls.clone(), Arc::clone(&router), cancellation.clone());
-        tokio::spawn(async move {
+        let (tls, router) = (tls.clone(), Arc::clone(&router));
+        let shutdown = cancellation.clone();
+        let session = sessions.child_token();
+        tasks.spawn(async move {
             let _connection = connection;
             let egress = Arc::new(FlightEgress::default());
             let stream = FlightEgressIo::new(stream, egress.clone());
@@ -158,18 +167,29 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
                 match tls {
                     Some(tls) => {
                         if let Ok(Ok(stream)) = tokio::time::timeout(router.timeout, tls.accept(stream)).await {
-                            serving(stream, remote.ip(), router, egress).await;
+                            serving(stream, remote.ip(), router, egress, shutdown).await;
                         }
                     }
-                    None => serving(stream, remote.ip(), router, egress).await,
+                    None => serving(stream, remote.ip(), router, egress, shutdown).await,
                 }
             };
-            let _ = cancellation.run_until_cancelled(io).await;
+            let _ = session.run_until_cancelled(io).await;
         });
     }
+    drop(listener);
+    tasks.close();
+    if !options.shutdown_grace.is_zero() && tokio::time::timeout(options.shutdown_grace, tasks.wait()).await.is_ok() {
+        return Ok(());
+    }
+    sessions.cancel();
+    tasks.wait().await;
+    Ok(())
 }
 
-async fn serving(stream: impl AsyncRead + AsyncWrite + Send + Unpin + 'static, remote: IpAddr, router: Arc<Router>, egress: Arc<FlightEgress>) {
+async fn serving(
+    stream: impl AsyncRead + AsyncWrite + Send + Unpin + 'static,
+    remote: IpAddr, router: Arc<Router>, egress: Arc<FlightEgress>, shutdown: CancellationToken,
+) {
     let service = service_fn(move |request| {
         let router = Arc::clone(&router);
         let egress = Arc::clone(&egress);
@@ -183,7 +203,15 @@ async fn serving(stream: impl AsyncRead + AsyncWrite + Send + Unpin + 'static, r
     });
     let mut http = http2::Builder::new(TokioExecutor::new());
     http.max_header_list_size(MAXIMUM_HEADER_BYTES).max_concurrent_streams(256);
-    let _ = http.serve_connection(TokioIo::new(stream), service).await;
+    let connection = http.serve_connection(TokioIo::new(stream), service);
+    tokio::pin!(connection);
+    tokio::select! {
+        _ = &mut connection => {}
+        _ = shutdown.cancelled() => {
+            connection.as_mut().graceful_shutdown();
+            let _ = connection.await;
+        }
+    }
 }
 
 impl Router {

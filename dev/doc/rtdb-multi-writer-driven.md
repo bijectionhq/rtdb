@@ -60,6 +60,13 @@ The control stream retains its publication history.
 
 Local development of Multi uses three loopback writer-driven keepers. Everything else develops on the default mode's local log.
 
+Local fleet scaling uses `rtdb-multi status --directory ADDR --placements-only`
+for live aggregate placements. The general-pool count excludes resident-idle
+holders from writer demand. A gateway started with `--load-listen LOOPBACK:PORT`
+writes one newline-terminated JSON status per connection. It reports occupied
+PostgreSQL session and Flight call admission permits as `pgwire_sessions` and
+`flight_calls`. Before the configured pools start, it reports JSON null.
+
 **Bijection.** Bijection uses `rtdb.store.v1` for the funded-call path.
 The installation config provides the signed RTDB binding, the application anchor, and the commissioned activation shard profile.
 Bijection installs the ordered shard bindings and their private credentials before writing the activation profile.

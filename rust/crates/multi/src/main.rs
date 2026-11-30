@@ -22,7 +22,7 @@ Usage: rtdb-multi --build-info\n\
 \
        rtdb-multi node --directory DIR --storage-root PATH --cache PATH --config FILE [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--engine-version VERSION] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--activations-per-second N] [--isolation] [--no-local-compaction] [--memory-limit BYTES] [--cell-secret FILE]\n\
        rtdb-multi maintain-application --deployment NAME --node-control ADDR [--cell-secret FILE]\n\
-       rtdb-multi gateway --directory DIR --listen ADDR --config FILE [--flight-listen ADDR] [--cell-secret FILE] [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
+       rtdb-multi gateway --directory DIR --listen ADDR --config FILE [--flight-listen ADDR] [--load-listen LOOPBACK:PORT] [--cell-secret FILE] [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
                           [--install-listen ADDR --install-token-file FILE --install-org ORG --storage-root STORAGE [--install-capacity N]]\n\
                           [--disposal-token-file FILE]\n\
        rtdb-multi controller --directory DIR [--rebalance MOVES] [--rebalance-write-bytes-per-second BYTES] [--rebalance-tail-bytes BYTES] [--rebalance-cache-bytes BYTES] [--rebalance-query-cpu-ms-per-second MS] [--read-sessions-per-node N --max-read-width N] [--cell-secret FILE]\n\
@@ -231,6 +231,20 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 tracing::info!("Flight SQL gateway listening on {}", flight.local_addr().map_err(io)?);
                 Some(flight)
             } else { None };
+            let has_flight = flight.is_some();
+            let load_listener = arguments.present("load-listen")
+                .then(|| arguments.address("load-listen", "127.0.0.1:0")).transpose()?;
+            let load = load_listener.map(|address| {
+                let observer = Arc::new(gateway::GatewayLoad::default());
+                options.load = Some(observer.clone());
+                (address, observer)
+            });
+            let serving_load = async {
+                match load {
+                    Some((address, observer)) => observer.serve(address, has_flight, cancellation.clone()).await,
+                    None => Ok(()),
+                }
+            };
             let flight = async {
                 match flight {
                     Some(flight) => rtdb_multi::flight_gateway::serve(flight, Arc::clone(&directory), options.clone(), cancellation.clone()).await,
@@ -258,9 +272,9 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 )).await?;
                 let installs = tokio::net::TcpListener::bind(arguments.address("install-listen", "127.0.0.1:0")?).await.map_err(io)?;
                 let installation = rtdb_multi::install::serve(installs, tls, directory.clone(), Arc::new(installer), cancellation.clone());
-                tokio::try_join!(serving, flight, installation)?;
+                tokio::try_join!(serving, flight, installation, serving_load)?;
             } else {
-                tokio::try_join!(serving, flight)?;
+                tokio::try_join!(serving, flight, serving_load)?;
             }
             Ok(())
         }

@@ -24,6 +24,9 @@ use tokio_util::task::{AbortOnDropHandle, TaskTracker};
 use crate::control::{self, Request, Response};
 use crate::member_roster::{MemberRoster, Members};
 
+mod load;
+pub use load::GatewayLoad;
+
 const SSL_REQUEST: i32 = 80877103;
 const WRITER_DIAL_TIMEOUT: Duration = Duration::from_secs(1);
 const WRITER_STAGGER: Duration = Duration::from_millis(100);
@@ -56,6 +59,7 @@ pub struct GatewayOptions {
     pub maximum_connections: usize,
     pub maximum_connections_per_deployment: usize,
     pub maximum_buffered_bytes: usize,
+    pub load: Option<Arc<GatewayLoad>>,
     /// How often an open connection tells its holder it is in use.
     pub touch_interval: Duration,
     /// The cell's secret, with which the gateway mints a capability for each reconnection of an authenticated session.
@@ -68,7 +72,7 @@ impl Default for GatewayOptions {
             tls: None, startup_timeout: crate::session::STARTUP_WITHIN, shutdown_grace: Duration::ZERO,
             control_timeout: Duration::from_secs(35), touch_interval: Duration::from_secs(10),
             maximum_connections: 4096, maximum_connections_per_deployment: 256,
-            maximum_buffered_bytes: crate::session::DEFAULT_GATEWAY_FRAME_BYTES, capabilities: None,
+            maximum_buffered_bytes: crate::session::DEFAULT_GATEWAY_FRAME_BYTES, capabilities: None, load: None,
         }
     }
 }
@@ -112,6 +116,9 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
     }
     let frame_memory = MemoryBudget::new(options.maximum_buffered_bytes);
     let connections = Arc::new(Semaphore::new(options.maximum_connections));
+    if let Some(load) = &options.load {
+        load.observe_pgwire(options.maximum_connections, connections.clone())?;
+    }
     let deployments = Arc::new(DeploymentConnections::new(options.maximum_connections_per_deployment));
     let heartbeats = Arc::new(Heartbeats::default());
     let roster = Arc::new(MemberRoster::default());
