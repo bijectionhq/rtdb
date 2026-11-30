@@ -120,11 +120,17 @@ impl HostedRecovery {
             let attempted = async {
                 let binding = match self.publisher.prepare(authority, route, &item.work).await? {
                     RecoveryWorkStatus::Pending if can_install(name.clone(), operation).await? => {
+                        tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
+                            "Hosted recovery work picked up");
                         let Some(binding) = self.advance(authority, &name, operation).await? else { return Ok(()); };
                         published += 1;
                         binding
                     }
-                    RecoveryWorkStatus::Published { binding } => binding,
+                    RecoveryWorkStatus::Published { binding } => {
+                        tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
+                            "Hosted recovery directory update started");
+                        binding
+                    }
                     RecoveryWorkStatus::Pending | RecoveryWorkStatus::Finished => return Ok(()),
                 };
                 rearm_checkpoint(name.clone(), binding).await?;

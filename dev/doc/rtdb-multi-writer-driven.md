@@ -258,6 +258,7 @@ Run the regional standby drill with two loopback gateways, an independent activa
 python3 rust/bench/local_gateway_recovery.py --rounds 1 \
   --case regional-standby-reaper --case regional-standby-installer-retry \
   --case regional-standby-no-crash --case regional-standby-directory-retry \
+  --case regional-standby-warm-reaper \
   --output /tmp/rtdb-regional-standby
 ```
 
@@ -274,6 +275,9 @@ The same reaper then retries, activates the original signed revision, and acknow
 Both cases compare publication with the pinned acquisition readback taken before serving starts.
 The comparison reports four observations from confirmed quorum loss through signed publication, directory activation, the first successful successor write, and queue acknowledgement.
 The publication and directory observers poll independently, so near-simultaneous observations can arrive in either order.
+The no-crash and directory-retry cases report the interval from the recorded installation response to the first reaper pickup, including reaper startup.
+The directory-retry case also measures the interval from the refusal to the next directory attempt using the reaper's log timestamps.
+The warm-reaper case observes a prior poll and measures pickup from the moment the waiting reaper can see the prepared placement.
 
 #### Application root bootstrap
 
@@ -597,7 +601,9 @@ It verifies the control record and application inclusion against independent jou
 - `ranked` is present or absent. Its per-state protocol number is gone.
 
 All serving grants use one elapsed-clock contract.
-Recovery drains the same conservative window after observing committed closure.
+An operator observes committed closure, waits the conservative drain window, and records completion for the exact pending operation.
+Staging, sealing and publication reuse the committed evidence after a restart.
+An operation without matching evidence waits the full window, including after supersession.
 
 Every successor is published through a recovery and carries its lineage segment.
 A lossless recovery accepts the cut committed by its seal.

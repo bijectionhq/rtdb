@@ -370,7 +370,7 @@ The command builds the native binaries and keeper fixture, starts a scratch MinI
 python3 rust/bench/local_gateway_recovery.py --output /tmp/rtdb-recovery-evidence --rounds 2
 ```
 
-Each round runs connected, lagging, reconnected, below-floor, three operator interruption cases, and five hosted reaper cases in sequence, followed by the four [regional standby cases](rtdb-multi-writer-driven.md#regional-installer).
+Each round runs connected, lagging, reconnected, below-floor, three operator interruption cases, and five hosted reaper cases in sequence, followed by the five [regional standby cases](rtdb-multi-writer-driven.md#regional-installer).
 The runner stops its processes and removes its scratch allocations when it exits.
 The output path must be new and retains `comparison.json`, the per-case reports, and the process logs.
 Use `--case` to select a case, or `--no-build --target-dir DIR` to use the three already-built executables from a Cargo target directory.
@@ -395,7 +395,7 @@ The broker restarts on its original socket after the observer sees the acknowled
 
 - `reaper-after-stage` kills the operator after staging and starts the reaper.
 - `reaper-after-acquire` also records the verified provider versions before killing the operator.
-- `reaper-after-record` suspends the first reaper when it starts publication, confirms that the recorded installation is still pending, and kills that reaper before starting its replacement.
+- `reaper-after-record` holds the first reaper's placement lookup, confirms that the recorded installation is still pending, and kills that reaper before starting its replacement.
 - `reaper-after-publication` withholds the reaper's checkpoint assessment request from the directory, verifies that publication is durable and that the assessment is absent, then kills the reaper.
 - `reaper-after-checkpoint-assessment` lets the directory commit the assessment and withholds its reply, then verifies the recorded revision and kills the reaper before it can acknowledge the work.
 

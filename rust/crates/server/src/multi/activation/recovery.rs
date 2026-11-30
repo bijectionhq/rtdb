@@ -86,6 +86,7 @@ pub(super) struct Pending {
     pub(super) intent: Intent,
     installation: Option<Installation>,
     seal: Option<SignedApplicationCut>,
+    grants_drained: bool,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -96,6 +97,8 @@ struct PendingRecord {
     sealed_segment_end: Option<Lsn>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sealed_source: Option<SignedApplicationCut>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    grants_drained: bool,
 }
 
 impl Publication {
@@ -117,7 +120,7 @@ impl TryFrom<PendingRecord> for Pending {
         {
             return Err("a pending recovery's sealed cut does not end at its sealed end");
         }
-        Ok(Self { intent: record.intent, installation: record.installation, seal: record.sealed_source })
+        Ok(Self { intent: record.intent, installation: record.installation, seal: record.sealed_source, grants_drained: record.grants_drained })
     }
 }
 
@@ -128,6 +131,7 @@ impl From<Pending> for PendingRecord {
             installation: pending.installation,
             sealed_segment_end: pending.seal.map(|cut| cut.through),
             sealed_source: pending.seal,
+            grants_drained: pending.grants_drained,
         }
     }
 }
@@ -230,6 +234,7 @@ impl State {
         let pending_valid = self.recovery.is_some_and(|pending| {
             pending.intent.operation.predecessor == self.binding
                 && !pending.intent.operation.operation_id.is_nil()
+                && (!pending.grants_drained || self.grants_closed)
                 && pending
                     .intent
                     .destination_cell
@@ -430,9 +435,27 @@ impl ActivationAuthority {
     pub(in crate::multi) async fn wait_recovery_grants_drained(&self, name: &str, operation: Operation) -> Result<()> {
         let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
-        state.pending(operation)?;
-        if !state.grants_closed { return Err(conflict()); }
-        clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW).await
+        self.record_recovery_grant_drain(name, operation, state).await.map(drop)
+    }
+
+    async fn record_recovery_grant_drain(&self, name: &str, operation: Operation, observed: State) -> Result<State> {
+        self.access.require_operator()?;
+        let pending = observed.pending(operation)?;
+        if !observed.grants_closed { return Err(conflict()); }
+        if pending.grants_drained { return Ok(observed); }
+
+        clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW).await?;
+        self.change(name, |state| {
+            let state = state.ok_or_else(unavailable)?;
+            if state.publication_status(operation)?.is_some() { return Ok(None); }
+            let mut pending = state.pending(operation)?;
+            if !state.grants_closed { return Err(conflict()); }
+            if pending.grants_drained { return Ok(None); }
+            pending.grants_drained = true;
+            let mut next = state.clone();
+            next.recovery = Some(pending);
+            Ok(Some(next))
+        }).await
     }
 
     pub(in crate::multi) async fn hosted_recovery_source(
@@ -740,8 +763,13 @@ impl ActivationAuthority {
         if pending.seal.is_some() {
             return self.recovery_status_at(name, &state, operation);
         }
+        let state = self.record_recovery_grant_drain(name, operation, state).await?;
+        if let Some(status) = state.publication_status(operation)? { return Ok(status); }
+        if state.pending(operation)?.seal.is_some() {
+            return self.recovery_status_at(name, &state, operation);
+        }
         let floor = state.floor.as_ref().map(|floor| floor.source);
-        let cut = self.seal_application_prefix(source, stream, floor).await?;
+        let cut = self.fence_application_prefix(source, stream, floor).await?;
         if selected.is_some_and(|application| cut.through < application.minimum_head) {
             return Err(below_lineage_floor());
         }
@@ -752,9 +780,16 @@ impl ActivationAuthority {
         &self, source: &rtdb_stream_journal::StreamJournal, stream: StreamId,
         floor: Option<SignedApplicationCut>,
     ) -> Result<SignedApplicationCut> {
+        clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW).await?;
+        self.fence_application_prefix(source, stream, floor).await
+    }
+
+    async fn fence_application_prefix(
+        &self, source: &rtdb_stream_journal::StreamJournal, stream: StreamId,
+        floor: Option<SignedApplicationCut>,
+    ) -> Result<SignedApplicationCut> {
         use rtdb_stream_journal::Journal as _;
 
-        clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW).await?;
         let application = rtdb_lineage::ApplicationStream { stream, anchor: source.anchor() };
         let observed = source.head(stream).await.map_err(super::journal_error)?;
         let current = source.cut(stream, observed).await.map_err(super::journal_error)?;
@@ -878,11 +913,9 @@ impl ActivationAuthority {
             },
             signed_segment,
         };
-        clock::wait_out(
-            self.clock.as_ref(),
-            clock::DRAIN_WINDOW,
-        )
-        .await?;
+        let drained = self.record_recovery_grant_drain(name, operation, frozen).await?;
+        if let Some(status) = drained.publication_status(operation)? { return Ok(status); }
+        let pending = Pending { grants_drained: true, ..pending };
         let state = self
             .change(name, |state| {
                 let state = state.ok_or_else(unavailable)?;
@@ -963,7 +996,7 @@ pub(super) fn recovery_intent_update(
         if intent.loss_policy == LossPolicy::Lossless { seal = Some(cut); }
     }
     next.custody = next.custody.max(Custody::Intent);
-    next.recovery = Some(Pending { intent, installation: None, seal });
+    next.recovery = Some(Pending { intent, installation: None, seal, grants_drained: false });
     next.recovery_genesis = None;
     Ok(Some(next))
 }

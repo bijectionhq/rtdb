@@ -1086,7 +1086,7 @@ fn custody_only_rises() {
 }
 
 #[tokio::test]
-async fn freeze_waits_from_each_publisher_observation() {
+async fn recovery_grant_drain_survives_restart_only_after_commit() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("activation");
     let micros = Arc::new(AtomicU64::new(1_000_000));
@@ -1186,7 +1186,7 @@ async fn freeze_waits_from_each_publisher_observation() {
     Arc::get_mut(&mut authority).unwrap().clock = manual_clock(micros.clone(), started.clone());
     let restarted = {
         let authority = authority.clone();
-        tokio::spawn(async move { authority.publish_recovery(NAME, operation).await })
+        tokio::spawn(async move { authority.wait_recovery_grants_drained(NAME, operation).await })
     };
     started.notified().await;
     let drain = u64::try_from(clock::DRAIN_WINDOW.as_micros()).unwrap();
@@ -1194,14 +1194,17 @@ async fn freeze_waits_from_each_publisher_observation() {
     assert_eq!(authority.binding(NAME).await.unwrap(), incumbent);
     assert!(!restarted.is_finished());
     micros.store(holder_end + drain, Ordering::SeqCst);
-    let Status::Published {
-        binding: active, ..
-    } = tokio::time::timeout(Duration::from_secs(1), restarted)
+    tokio::time::timeout(Duration::from_secs(1), restarted)
         .await
         .unwrap()
         .unwrap()
-        .unwrap()
-    else {
+        .unwrap();
+    assert_eq!(authority.binding(NAME).await.unwrap(), incumbent);
+    drop(authority);
+
+    let mut authority = ActivationAuthority::open_local(&path, identity).await.unwrap();
+    Arc::get_mut(&mut authority).unwrap().clock = Arc::new(|| None);
+    let Status::Published { binding: active, .. } = authority.publish_recovery(NAME, operation).await.unwrap() else {
         panic!("expected a published recovery")
     };
     assert_eq!(
@@ -1225,12 +1228,50 @@ async fn freeze_waits_from_each_publisher_observation() {
             .code,
         "rtdb/activation-conflict"
     );
+    Arc::get_mut(&mut authority).unwrap().clock = manual_clock(micros, Arc::new(Notify::new()));
     authority
         .serving_authority(NAME, active)
         .unwrap()
         .acquire()
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn recovery_grant_drain_is_scoped_to_the_exact_operation() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("activation");
+    let identity = Uuid::new_v4();
+    let mut authority = ActivationAuthority::open_local(&path, identity).await.unwrap();
+    let predecessor = authority.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
+    let first = Operation { predecessor, operation_id: Uuid::new_v4() };
+    let intent = Intent { operation: first, destination_cell: None, loss_policy: LossPolicy::AcceptUnknownTail };
+    authority.begin_recovery(NAME, intent, None).await.unwrap();
+    assert_eq!(authority.wait_recovery_grants_drained(NAME, first).await.unwrap_err().code, "rtdb/activation-conflict");
+    authority.freeze_recovery(NAME, first).await.unwrap();
+
+    let started = Arc::new(Notify::new());
+    let micros = Arc::new(AtomicU64::new(0));
+    Arc::get_mut(&mut authority).unwrap().clock = manual_clock(micros.clone(), started.clone());
+    let draining = {
+        let authority = authority.clone();
+        tokio::spawn(async move { authority.wait_recovery_grants_drained(NAME, first).await })
+    };
+    started.notified().await;
+    micros.store(clock::DRAIN_WINDOW.as_micros() as u64, Ordering::SeqCst);
+    tokio::time::timeout(Duration::from_secs(1), draining).await.unwrap().unwrap().unwrap();
+
+    let second = Operation { predecessor, operation_id: Uuid::new_v4() };
+    let Status::Pending { candidate: Some(successor), .. } = authority.begin_recovery(
+        NAME, Intent { operation: second, ..intent }, Some(first.operation_id),
+    ).await.unwrap() else { panic!("expected a pending recovery") };
+    authority.record_recovery_installation(
+        NAME, second, testing::installed(&authority, NAME, predecessor, successor, 3),
+    ).await.unwrap();
+    Arc::get_mut(&mut authority).unwrap().clock = Arc::new(|| None);
+    assert_eq!(authority.wait_recovery_grants_drained(NAME, first).await.unwrap_err().code, "rtdb/activation-conflict");
+    assert_eq!(authority.publish_recovery(NAME, second).await.unwrap_err().code, "rtdb/activation-clock");
+    assert_eq!(authority.binding(NAME).await.unwrap(), predecessor);
 }
 
 #[tokio::test]

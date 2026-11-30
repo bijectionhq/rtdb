@@ -124,12 +124,15 @@ A serving grant requires a fresh quorum-confirmed head of the name's control str
 Renewal uses a reader identity and leaves the activation journal unchanged.
 A residence can reuse its validated state when a metadata-only page covers the same control head and reports the position as retained at its source.
 The holder measures its grant from before reading the head, so a delayed reply cannot prolong its authority.
-A successor publication compares the original activation revision, requires closed grant issuance, and waits a full conservative grant window after reading the committed freeze.
-A restarted publication observes the freeze and waits again.
-It rejects a retired incarnation as a successor.
+A successor publication compares the original activation revision and requires closed grant issuance and a completed grant drain for the exact recovery operation.
+The activation authority waits a full conservative grant window after reading the committed freeze, then records completion in signed control history.
+A restarted operator reuses a committed drain for that operation.
+An operator that observes closure without matching drain evidence waits the full window.
+Publication rejects a retired incarnation as a successor.
 The protocol allows at most five seconds in real time per grant and assumes that its suspend-aware monotonic clocks stay within 1,000 parts per million of real time.
 Holders expire early and publication waits late under that rate allowance.
 Linux uses `CLOCK_BOOTTIME` and macOS uses `CLOCK_MONOTONIC_RAW`.
+Earlier binaries reject pending activation records that carry the drain field, so complete the activation reader and operator upgrade before starting recoveries with the new protocol.
 
 Every member serving an activated database name must enforce the same authority.
 Commission a fresh application stream before accepting client traffic.
@@ -306,7 +309,7 @@ Pass the same `--expected-incarnation`, `--expected-revision`, and
    A lossless installation must match the segment end recorded by `seal-source`.
    An accepted unknown tail uses the installed archive cut as the segment end.
 4. Run `publish-recovery`. The broker reopens the recorded installation and
-   freeze from quorum, waits out predecessor authority, and compares the same
+   freeze from quorum, confirms the exact operation's completed grant drain, and compares the same
    intent when committing the successor. The destination and proof file may be
    offline by this point.
 

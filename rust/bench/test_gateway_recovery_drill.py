@@ -17,7 +17,7 @@ from gateway_recovery_drill import (
     recovery_phases, retryable_gateway_error, stage_phases,
 )
 from local_gateway_recovery import (
-    LoopbackLink, address, broker_frame, interrupt_checkpoint_update, listener, lose_publish_reply, summarize, wait_until,
+    LoopbackLink, address, broker_frame, interrupt_reaper_directory, listener, lose_publish_reply, summarize, wait_until,
 )
 from v1_transact_commits import fields, length_delimited
 
@@ -101,16 +101,19 @@ class GatewayRecoveryDrillTest(unittest.TestCase):
                     self.assertEqual(next_session.recv(1), b"d")
 
     def test_regional_summary_keeps_all_four_milestones(self):
-        case = "regional-standby-reaper"
+        case = "regional-standby-directory-retry"
         report = summarize([{
             "case": case, "outcome": "published", "staging_phases": [], "acquisition_phases": [],
             "recovery_commands_seconds": {}, "source_acknowledged_writes_lost": 0,
             "confirmed_loss_to_signed_publication_seconds": 5, "confirmed_loss_to_directory_activation_seconds": 7,
             "confirmed_loss_to_gateway_write_seconds": 8, "confirmed_loss_to_queue_acknowledgement_seconds": 10,
+            "recorded_installation_to_reaper_pickup_seconds": 1, "directory_refusal_to_retry_seconds": 6,
         }])[case]
         self.assertEqual([report[step]["median"] for step in (
             "signed_publication_seconds", "directory_activation_seconds", "recovery_seconds", "queue_acknowledgement_seconds",
         )], [5, 7, 8, 10])
+        self.assertEqual(report["recorded_installation_to_reaper_pickup_seconds"]["median"], 1)
+        self.assertEqual(report["directory_refusal_to_retry_seconds"]["median"], 6)
 
     def test_profile_phases_belong_to_the_requested_operation(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -202,7 +205,7 @@ class GatewayRecoveryDrillTest(unittest.TestCase):
                 reaper, proxy = socket.socketpair()
                 with reaper, proxy:
                     destination = f"127.0.0.1:{listener.getsockname()[1]}"
-                    fault = threading.Thread(target=interrupt_checkpoint_update,
+                    fault = threading.Thread(target=interrupt_reaper_directory,
                                              args=(proxy, destination, "drill", boundary, observed))
                     fault.start()
                     try:
@@ -244,7 +247,7 @@ class GatewayRecoveryDrillTest(unittest.TestCase):
             reaper, proxy = socket.socketpair()
             with reaper, proxy:
                 destination = f"127.0.0.1:{listener.getsockname()[1]}"
-                fault = threading.Thread(target=interrupt_checkpoint_update,
+                fault = threading.Thread(target=interrupt_reaper_directory,
                                          args=(proxy, destination, "drill", "directory-retry", observed, permit_retry))
                 fault.start()
                 try:

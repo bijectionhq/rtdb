@@ -28,6 +28,7 @@ RESTARTS = {"restart-after-stage": "stage", "restart-after-acquire": "acquire", 
 REGIONAL_CASES = {
     "regional-standby-reaper": "publication", "regional-standby-installer-retry": "publication",
     "regional-standby-no-crash": "no-crash", "regional-standby-directory-retry": "directory-retry",
+    "regional-standby-warm-reaper": "warm-reaper",
 }
 REAPER_CASES = {
     "reaper-after-stage": "stage", "reaper-after-acquire": "acquire", "reaper-after-record": "record",
@@ -35,7 +36,7 @@ REAPER_CASES = {
     **REGIONAL_CASES,
 }
 POST_PUBLICATION = {"publication", "checkpoint-assessment"}
-UNINTERRUPTED_REAPER = {"no-crash", "directory-retry"}
+UNINTERRUPTED_REAPER = {"no-crash", "directory-retry", "warm-reaper"}
 CASES = ("connected", "lagging", "reconnected", "below-floor", *RESTARTS, *REAPER_CASES)
 PARTITIONED_CASES = ("lagging", "reconnected", "below-floor")
 LOSS_POLICY = "accept-unknown-tail"
@@ -330,7 +331,7 @@ def recover(commands, operation, floor=None, *, resume=False, interrupt_after=No
     control("record", "record-install", "--cell-id", destination["cell"], "--manifest-sha256", staged["manifest_sha256"],
             "--installation-proof", str(commands.output / "attest.stdout"))
     if stop_after_record:
-        return {"outcome": "recorded"}
+        return {"outcome": "recorded", "recorded_at_unix_seconds": time.time()}
     checkpoint("record")
     checkpoint("publish")
     if interrupt_after == "publish":
@@ -385,6 +386,7 @@ class Drill:
         self.worker_error = None
         self.samples = []
         self.recovery_observer = None
+        self.installation_recorded_at = None
 
     def now(self):
         return self.commands.now()
@@ -489,6 +491,7 @@ class Drill:
             seeded = self.commands.invoke("seed-reaper", command(first, "seed-reaper"), returns_json=True)
             if seeded["result"]["outcome"] != "recorded":
                 raise RuntimeError("The operator did not record exactly one installation for the reaper")
+            self.installation_recorded_at = seeded["result"]["recorded_at_unix_seconds"]
             return self.reap_recovery(operation, after, first, pool, seeded["timings"])
 
         with (first / "worker.stderr").open("xb") as errors, subprocess.Popen(
@@ -648,11 +651,19 @@ class Drill:
                 observed["observed_at_monotonic"] - self.commands.start - self.commands.timings["lose_quorum"][1]
             ),
         )
+        if self.installation_recorded_at is not None and "reaper_pickup_unix_seconds" in observed:
+            result["recorded_installation_to_reaper_pickup_seconds"] = (
+                observed["reaper_pickup_unix_seconds"] - self.installation_recorded_at
+            )
+        if "ready_work_to_reaper_pickup_seconds" in observed:
+            result["ready_work_to_reaper_pickup_seconds"] = observed["ready_work_to_reaper_pickup_seconds"]
         if self.args.case == "regional-standby-directory-retry":
             if (not observed["directory_failure_observed"] or observed["interrupted_publication"] != published
                     or observed["reaper_restarted"]):
                 raise RuntimeError("The same reaper did not retry the original publication after the directory failure")
             result["directory_failure_observed"] = True
+            if "directory_refusal_to_retry_seconds" in observed:
+                result["directory_refusal_to_retry_seconds"] = observed["directory_refusal_to_retry_seconds"]
         if self.args.case in REGIONAL_CASES:
             result.update(
                 regional_standby=observed["regional_standby"],

@@ -3,6 +3,7 @@
 
 import argparse
 from contextlib import ExitStack, suppress
+from datetime import datetime
 import http.client
 import json
 import os
@@ -119,14 +120,26 @@ def lose_publish_reply(connection, broker, observed):
     connection.recv(1)
 
 
-def interrupt_checkpoint_update(connection, destination, database, after, observed, permit_update=None):
+def interrupt_reaper_directory(connection, destination, database, after, observed, permit_update=None):
     connection.settimeout(45)
     with (connection.makefile("rb") as requests,
           socket.create_connection(address(destination), timeout=30) as backend,
           backend.makefile("rb") as replies):
         for request in requests:
             message = json.loads(request)
-            update = message["op"].get("replace_deployment", {}) if isinstance(message["op"], dict) else {}
+            operation = message["op"] if isinstance(message["op"], dict) else {}
+            if operation.get("deployment_by_name", {}).get("name") == database:
+                if after == "record":
+                    write_document(observed.with_suffix(".tmp"), {"database": database}).replace(observed)
+                    connection.recv(1)
+                    return
+                if after == "warm-reaper" and not permit_update.is_set():
+                    if not observed.exists():
+                        write_document(observed.with_suffix(".tmp"), {"database": database}).replace(observed)
+                    reply = {"id": message["id"], "result": {"Ok": {"optional_deployment": None}}}
+                    connection.sendall(json.dumps(reply).encode() + b"\n")
+                    continue
+            update = operation.get("replace_deployment", {})
             record = update.get("record", {})
             revision = record.get("application_checkpoint_recovery_revision") if record.get("name") == database else None
             if revision is not None and after == "directory-retry":
@@ -170,8 +183,12 @@ def reaper_event(process, log, message, operation):
         fields = event.get("context", {})
         if (event.get("logger") == "xtdb.recovery" and event.get("message") == message
                 and fields.get("operation_id") == operation):
-            return fields
+            return event
     return None
+
+
+def reaper_event_time(event):
+    return datetime.fromisoformat(event["timestamp"].replace("Z", "+00:00")).timestamp()
 
 
 def write_private(path, value):
@@ -427,10 +444,14 @@ class LocalCase:
         destination = self.cells["destination"]["directory"]
         report = {}
         if after == "record":
-            original, log = self.start_reaper("reaper-interrupted", destination)
-            wait_until(lambda: reaper_event(original, log, "Hosted recovery publication started", operation),
-                       "reaper publication start", timeout=30)
-            original.send_signal(signal.SIGSTOP)
+            observed = self.output / "interrupted-placement-lookup.json"
+            host, port = listener(self.stack, socketserver.ThreadingTCPServer, ("127.0.0.1", 0),
+                                  lambda connection: interrupt_reaper_directory(
+                                      connection, destination, self.name, after, observed))
+            original, log = self.start_reaper("reaper-interrupted", f"{host}:{port}")
+            wait_until(lambda: observed.exists() or original.poll() is not None, "reaper placement lookup", timeout=30)
+            if not observed.exists():
+                raise RuntimeError(f"The reaper exited before checking placement. See {log}")
             pending = json.loads(self.command(
                 "paused-publication", self.rtdb, "multi-activation", "recovery-status", self.name,
                 "--authority-socket", self.broker, "--expected-incarnation", self.incarnation,
@@ -450,14 +471,17 @@ class LocalCase:
             self.expected_broker_exit = -signal.SIGKILL
         if self.broker_process.wait(timeout=10) != self.expected_broker_exit:
             raise RuntimeError("The operator broker did not stop as planned")
-        if after == "no-crash":
+        if after == "warm-reaper":
+            self.pickup_ready_at = time.time()
+            self.pickup_allowed.set()
+        elif after == "no-crash":
             self.reaper = self.start_reaper("reaper", destination)
         else:
             self.checkpoint_interrupt = self.output / "interrupted-checkpoint-request.json"
             self.permit_checkpoint_update = threading.Event()
             mode = after if after in POST_PUBLICATION | {"directory-retry"} else "verify-custody"
             host, port = listener(self.stack, socketserver.ThreadingTCPServer, ("127.0.0.1", 0),
-                                  lambda connection: interrupt_checkpoint_update(
+                                  lambda connection: interrupt_reaper_directory(
                                       connection, destination, self.name, mode, self.checkpoint_interrupt,
                                       self.permit_checkpoint_update))
             self.reaper = self.start_reaper("reaper-interrupted" if after in POST_PUBLICATION else "reaper", f"{host}:{port}")
@@ -516,7 +540,7 @@ class LocalCase:
             request = json.loads(self.checkpoint_interrupt.read_bytes())
             published = self.published_status(operation)
             if (request != {"revision": 2, "applied": False} or published["stage"] != "published"
-                    or deferred["code"] != "test/checkpoint-directory-refused"
+                    or deferred["context"]["code"] != "test/checkpoint-directory-refused"
                     or published["binding"]["revision"] != 2
                     or self.destination_record().get("application_checkpoint_recovery_revision") is not None
                     or reaper_event(process, log, "Hosted recovery work acknowledged", operation) is not None):
@@ -528,6 +552,17 @@ class LocalCase:
         if after in UNINTERRUPTED_REAPER:
             report["directory_activation_monotonic"] = self.observe_directory_activation(2)
             report.setdefault("regional_standby", {})["live_placement"] = self.require_regional_placement("live")
+            pickup = reaper_event(process, log, "Hosted recovery work picked up", operation)
+            if pickup is None:
+                raise RuntimeError("The reaper did not report pickup of the recorded installation")
+            report["reaper_pickup_unix_seconds"] = reaper_event_time(pickup)
+            if after == "warm-reaper":
+                report["ready_work_to_reaper_pickup_seconds"] = report["reaper_pickup_unix_seconds"] - self.pickup_ready_at
+            if after == "directory-retry":
+                retry = reaper_event(process, log, "Hosted recovery directory update started", operation)
+                if retry is None:
+                    raise RuntimeError("The reaper did not report retry of the directory update")
+                report["directory_refusal_to_retry_seconds"] = reaper_event_time(retry) - reaper_event_time(deferred)
 
         event = wait_until(lambda: reaper_event(process, log, "Hosted recovery work acknowledged", operation),
                            "recovery work acknowledgement", timeout=25)
@@ -535,6 +570,7 @@ class LocalCase:
         revision = self.destination_record().get("application_checkpoint_recovery_revision")
         if self.broker_process.poll() != self.expected_broker_exit:
             raise RuntimeError("The broker was running during reaper completion")
+        event = event["context"]
         return {
             **report, "checkpoint_recovery_revision": revision, "observed_at_monotonic": observed_at,
             "queue_acknowledgement": {**event, "revision": int(event["revision"])},
@@ -668,6 +704,15 @@ server:
         occupancy = directory(self.cells["destination"]["directory"], "deployment_occupancy")["deployment_occupancy"]
         if receipt != repeated or self.destination_record() != record or occupancy != 1:
             raise RuntimeError("Preparing the same recovery changed its standby or charged capacity again")
+        if REAPER_CASES[self.case] == "warm-reaper":
+            observed = self.output / "first-reaper-placement-lookup.json"
+            self.pickup_allowed = threading.Event()
+            destination = self.cells["destination"]["directory"]
+            host, port = listener(self.stack, socketserver.ThreadingTCPServer, ("127.0.0.1", 0),
+                                  lambda connection: interrupt_reaper_directory(
+                                      connection, destination, self.name, "warm-reaper", observed, self.pickup_allowed))
+            self.reaper = self.start_reaper("reaper", f"{host}:{port}")
+            wait_until(observed.exists, "running reaper's first placement lookup", timeout=25)
         return {"receipt": receipt, "standby": record, "occupancy": occupancy, "wrong_operation_refused": True}
 
     def require_regional_placement(self, lifecycle):
@@ -888,6 +933,11 @@ def summarize(runs):
                  if "confirmed_loss_to_queue_acknowledgement_seconds" in run]
         if queue:
             entry["queue_acknowledgement_seconds"] = distribution(queue)
+        for name in ("recorded_installation_to_reaper_pickup_seconds", "ready_work_to_reaper_pickup_seconds",
+                     "directory_refusal_to_retry_seconds"):
+            values = [run[name] for run in selected if name in run]
+            if values:
+                entry[name] = distribution(values)
         if case in REGIONAL_CASES:
             for name in ("signed_publication", "directory_activation"):
                 entry[f"{name}_seconds"] = distribution([
