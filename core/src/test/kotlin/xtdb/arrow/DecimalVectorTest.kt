@@ -196,19 +196,24 @@ class DecimalVectorTest {
         val twoTo53 = BigInteger.ONE.shiftLeft(53)
         val coefficients = listOf(
             BigInteger.ZERO, BigInteger.ONE, BigInteger.valueOf(-1), BigInteger.valueOf(12345), BigInteger.valueOf(-98765),
+            BigInteger.valueOf(Int.MAX_VALUE.toLong()), BigInteger.valueOf(Int.MIN_VALUE.toLong()),
             BigInteger.valueOf(1L shl 52) + BigInteger.ONE,
             twoTo53 - BigInteger.ONE, (twoTo53 - BigInteger.ONE).negate(), twoTo53, twoTo53.negate(),
+            twoTo53 + BigInteger.ONE, (twoTo53 + BigInteger.ONE).negate(),
             BigInteger.valueOf(Long.MAX_VALUE), BigInteger.valueOf(Long.MIN_VALUE),
             BigInteger.ONE.shiftLeft(64) + BigInteger.ONE, BigInteger.ONE.shiftLeft(100).negate(),
         )
 
-        for (scale in listOf(0, 1, 2, 7, 22, 23, 30)) {
-            DecimalVector(allocator, "dec", true, ArrowType.Decimal(38, scale, 128)).use { dec ->
-                coefficients.forEachIndexed { idx, c -> dec.setBigDecimal(idx, BigDecimal(c, scale)) }
-                dec.setNull(coefficients.size)
+        for ((width, precision) in listOf(32 to 9, 64 to 18, 128 to 38, 256 to 76)) {
+            val fitting = coefficients.filter { it.bitLength() < width }
+            for (scale in listOf(-2, 0, 1, 2, 7, 22, 23, 30).filter { it <= precision }) {
+                DecimalVector(allocator, "dec", true, ArrowType.Decimal(precision, scale, width)).use { dec ->
+                    fitting.forEachIndexed { idx, c -> dec.setBigDecimal(idx, BigDecimal(c, scale)) }
+                    dec.setNull(fitting.size)
 
-                coefficients.forEachIndexed { idx, c ->
-                    assertEquals(BigDecimal(c, scale).toDouble(), dec.getAsDouble(idx), "coefficient $c, scale $scale")
+                    fitting.forEachIndexed { idx, c ->
+                        assertEquals(BigDecimal(c, scale).toDouble(), dec.getAsDouble(idx), "coefficient $c, scale $scale, width $width")
+                    }
                 }
             }
         }

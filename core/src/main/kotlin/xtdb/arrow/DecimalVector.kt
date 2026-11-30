@@ -62,14 +62,24 @@ class DecimalVector private constructor(
     fun getDecimal(idx: Int) = dataBuffer.readBigDecimal(idx, scale, byteWidth)
 
     override fun getAsFloat(idx: Int): Float = getDecimal(idx).toFloat()
-    private val exactScaleDivisor = if (byteWidth == 16 && scale in EXACT_DOUBLE_POWERS_OF_TEN.indices) EXACT_DOUBLE_POWERS_OF_TEN[scale] else 0.0
+    private val exactScaleDivisor =
+        if (bitWidth <= 128 && scale in EXACT_DOUBLE_POWERS_OF_TEN.indices) EXACT_DOUBLE_POWERS_OF_TEN[scale] else 0.0
 
     override fun getAsDouble(idx: Int): Double {
         if (exactScaleDivisor != 0.0) {
-            val low = dataBuffer.getLong(idx * 2 + LOW_WORD)
+            val coefficient = when (bitWidth) {
+                32 -> dataBuffer.getInt(idx).toLong()
+                64 -> dataBuffer.getLong(idx)
+                else -> {
+                    val low = dataBuffer.getLong(idx * 2 + LOW_WORD)
+                    if (dataBuffer.getLong(idx * 2 + HIGH_WORD) != (low shr 63)) return getDecimal(idx).toDouble()
+                    low
+                }
+            }
+
             // a coefficient and divisor both exact as doubles: one correctly-rounded division, as `BigDecimal.doubleValue` gives
-            if (dataBuffer.getLong(idx * 2 + HIGH_WORD) == low shr 63 && low > -MAX_EXACT_DOUBLE_INT && low < MAX_EXACT_DOUBLE_INT)
-                return low.toDouble() / exactScaleDivisor
+            if (coefficient in -MAX_EXACT_DOUBLE_INT..MAX_EXACT_DOUBLE_INT)
+                return coefficient.toDouble() / exactScaleDivisor
         }
         return getDecimal(idx).toDouble()
     }
