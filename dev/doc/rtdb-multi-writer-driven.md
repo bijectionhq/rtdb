@@ -841,9 +841,11 @@ pub struct DirectoryAssignment { directory: Directory } // cell: the directory's
 | Certified ranges | `certify_committed_range` and friends | `HistoryArchive`, `HistoryInclusion`, `AuthenticatedCut` |
 | Journal repair | `ordered-*-repair` tickets, controller `--journal-balance` | Logkeeper repair (section 4.10). Quorum loss goes to the reaper's activation recovery with salvage (section 4.8). |
 
-**Hosted serving configuration.** The node and the private installation gateway read the application binding from
-`journal: FILE` in their respective `--config` documents. The configured activation journal is independent of that application
-journal. Set `RTDB_ACTIVATION_JOURNAL`, `RTDB_ACTIVATION_AUTHORITY_ID` and `RTDB_ACTIVATION_CELL_ID` on both processes.
+**Hosted serving configuration.**
+Start each node and gateway with a `--config` document that declares its signed application binding as `journal: FILE`.
+The private TLS installation listener on the gateway commissions deployment streams in that binding.
+Start keeper processes using the Logkeeper keeper image.
+Set `RTDB_ACTIVATION_JOURNAL`, `RTDB_ACTIVATION_AUTHORITY_ID` and `RTDB_ACTIVATION_CELL_ID` on the node and installation gateway for their independent activation journal.
 
 An installed binding loads named keeper routes and authenticates each peer when opening its connection.
 The availability of each stream follows its own quorum.

@@ -46,13 +46,10 @@ class ReaperEntrypointTests(unittest.TestCase):
         self.assertEqual(arguments, ["reaper", "--config", "config.yaml", "--cell-secret", "cell.secret", "--directory", "local"])
         self.assertEqual(files, {"config.yaml": configuration, "cell.secret": "cell-secret"})
 
-    def test_classic_reaper_uses_recovery_configuration(self):
+    def test_reaper_refuses_classic_recovery_credentials(self):
         configuration = "server:\n  port: 7444\n"
-        arguments, files = self.launch(configuration, RTDB_RECOVERY_TOKEN="token", RTDB_TLS_KEYSTORE="dGxz")
-        self.assertEqual(arguments, [
-            "reaper", "--recovery-config", "config.yaml", "--recovery-token-file", "recovery.token",
-            "--cell-secret", "cell.secret", "--directory", "local",
-        ])
-        self.assertEqual(files, {
-            "config.yaml": configuration, "cell.secret": "cell-secret", "recovery.token": "token", "recovery.p12": "tls",
-        })
+        with self.assertRaises(subprocess.CalledProcessError) as raised:
+            self.launch(configuration, RTDB_RECOVERY_TOKEN="token", RTDB_TLS_KEYSTORE="dGxz")
+        self.assertEqual(raised.exception.returncode, 1)
+        self.assertIn("--application-recovery-config", raised.exception.stderr)
+        self.assertNotIn("token", raised.exception.stderr)

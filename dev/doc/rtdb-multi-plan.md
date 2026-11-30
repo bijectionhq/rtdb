@@ -26,7 +26,7 @@ Paths are relative to `rust/crates/` unless they start with another top-level di
 What runs on the `rtdb-multi` branch, stage by stage, and where it still departs from the spec.
 Update this section as work lands.
 
-`rtdb-multi` runs every cell process: `directory`, `cell-map`, `logkeeper`, `node`, `gateway`, `controller`, `reaper`, plus the administrative commands `create`, `list`, `status`, `drain`, `pin-engine`, `roll-engine`, `move`, `move-cell`, `read-width`, `unquarantine`, `decommission-logkeeper`, `delete`, `deletion-key`, `verify-deletion`, `audit` and `audit-log`.
+`rtdb-multi` runs every cell process: `directory`, `cell-map`, `node`, `gateway`, `controller`, `reaper`, plus the administrative commands `list`, `status`, `drain`, `pin-engine`, `roll-engine`, `move`, `move-cell`, `read-width`, `unquarantine`, `decommission-logkeeper`, `delete`, `deletion-key`, `verify-deletion`, `audit` and `audit-log`.
 `crates/multi/tests/cell.rs` drives an in-process cell (or two) through tokio-postgres; `tests/chaos.rs` runs a writer against a seeded sequence of faults and audits the history afterwards; `tests/footprint.rs` measures an idle deployment.
 
 | Stage | Built | Departures and gaps |
@@ -47,13 +47,13 @@ Update this section as work lands.
 | 13 | persistent cell placement with DynamoDB and a local in-memory cell map, gateway forwarding, bounded occupancy-based creation, restartable cell moves that carry the unflushed tail across; the old cell's reaper erases what a move left there once the grace has passed since the move. The destination has a durable object copy and sealed replica tail before cutover. Each residence retains independent storage and key custody. | Local moves into a new residence pre-stage owned checkpoint packs while the source serves. Provider-backed movement and cleanup still require staging qualification. The source reaper needs its key authority. |
 | 14 | the chaos test and the history audit; `crates/simulation` runs one deployment's single-writer protocol from a seed (members claiming through the directory, three logkeeper state machines, a modelled writer, crashes, partitions, broken connections) and checks the epoch and log invariants after every step; it also runs a cell's storage lifecycle from a seed (deployments writing through their real store stacks, releasing, forking now and at a past block, reaper passes, deletions and cell moves, over in-memory buckets on a simulated clock, with injected pack read failures and move cleanup), checking that each deployment reads exactly what it wrote or inherited and has not released and nothing its parent wrote after the fork point, and gateway sessions (the real session over loopback TCP to stub backends that die during startup, before or after executing, between replies, or after preparing a named statement), checking that every command runs at most once, exactly once if the client was told it succeeded, and that the client sees only its own command's replies | three simulations of parts of a cell rather than one of a whole cell: the storage run has no nodes, directory or logkeepers and its admin sequences are modelled around the real calls, the session backends are stubs, with simple commands and extended-protocol prepared reads; combined directory, provider and runtime failures remain to be simulated |
 
-A gateway started with `--config` uses the node YAML's `server.ssl` key store and requires PostgreSQL TLS from clients.
+A gateway uses the `server.ssl` key store in its signed application configuration and requires PostgreSQL TLS from clients.
 It terminates that frontend TLS connection before routing startup.
 The node and cross-cell connections still use the cell's private network transport.
 
-Hosting can install its existing deployment authority with `rtdb-multi install --id UUID --name NAME --org ORG`.
-The directory allocates both name and authority conditionally, and an identical retry returns the same deployment.
-This entry point enables linearizable reads on the holder.
+Hosting installs a deployment authority through the private TLS installation listener.
+The listener reserves the deployment name and UUID in the directory and commissions its signed application stream.
+An identical retry returns the same installation and the holder serves linearizable reads.
 A PostgreSQL startup database of `NAME@UUID`, with the UUID in lowercase 32-digit hexadecimal, requires that installation before connecting.
 The gateway confirms the matched UUID in the startup parameter `rtdb_installation_id` after the backend checks its attached database.
 A replacement backend must verify the same installation before the gateway replays session state.

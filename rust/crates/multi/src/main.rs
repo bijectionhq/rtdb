@@ -24,22 +24,19 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi custody-domain --domain UUID --action FILE --replay-broker HOST:PORT --replay-broker-name DNS --replay-broker-ca FILE --replay-broker-token-file FILE [--replay-broker-custody-token-file FILE]
 \
        rtdb-multi replay-broker --directory DIR --listen ADDR --payload-storage-root PATH --payload-keys PATH --serving-storage-root PATH --token-file FILE [--transfer-token-file FILE] [--custody-token-file FILE] --config FILE [--ecs-cluster ARN]\n\
-       rtdb-multi logkeeper --directory DIR --listen ADDR --data PATH [--advertise-host HOST] [--zone ZONE] [--cache-bytes BYTES] [--no-fsync]\n\
-       rtdb-multi node --directory DIR --storage-root PATH [--keys PATH] --cache PATH [--config FILE] [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--engine-version VERSION] [--ecs-cluster ARN] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--activations-per-second N] [--s3-write-role ARN] [--sts-endpoint URL] [--s3-compat-write-policy] [--replay-broker HOST:PORT --replay-broker-name DNS --replay-broker-ca FILE --replay-broker-token-file FILE] [--max-tail-rows N] [--isolation | --compaction-worker] [--no-local-compaction] [--memory-limit BYTES] [--cell-secret FILE]\n\
+       rtdb-multi node --directory DIR --storage-root PATH --cache PATH --config FILE [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--engine-version VERSION] [--ecs-cluster ARN] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--activations-per-second N] [--replay-broker HOST:PORT --replay-broker-name DNS --replay-broker-ca FILE --replay-broker-token-file FILE] [--max-tail-rows N] [--isolation | --compaction-worker] [--no-local-compaction] [--memory-limit BYTES] [--cell-secret FILE]\n\
        rtdb-multi init-storage --storage-root PATH --keys PATH\n\
        rtdb-multi enroll-terminal-storage --storage-root URL --qualification FILE\n\
        rtdb-multi maintain-application --deployment NAME --node-control ADDR [--cell-secret FILE]\n\
-       rtdb-multi gateway --directory DIR --listen ADDR [--flight-listen ADDR] [--config FILE] [--cell NAME --cell-map ADDR] [--cell-secret FILE] [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
-                          [--install-listen ADDR --install-token-file FILE --install-org ORG --install-replicas N --storage-root STORAGE]\n\
+       rtdb-multi gateway --directory DIR --listen ADDR --config FILE [--flight-listen ADDR] [--cell NAME --cell-map ADDR] [--cell-secret FILE] [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
+                          [--install-listen ADDR --install-token-file FILE --install-org ORG --storage-root STORAGE]\n\
                           [--disposal-token-file FILE]\n\
        rtdb-multi cell-map --listen ADDR [--dynamodb-prefix PREFIX]\n\
        rtdb-multi move-cell --cell-map ADDR --name NAME --from CELL --from-directory DIR --from-storage-root PATH --from-keys PATH --to CELL --to-directory DIR --to-storage-root PATH --to-keys PATH [--ecs-cluster ARN]\n\
        rtdb-multi prepare-cell-transfer [--transfer FILE | --transfer-bucket BUCKET --transfer-digest SHA256] --from CELL --from-directory DIR --from-storage-root PATH --from-keys PATH --to CELL --to-directory DIR --to-storage-root PATH --to-keys PATH [--ecs-cluster ARN]\n\
        rtdb-multi activate-cell-transfer [--transfer FILE | --transfer-bucket BUCKET --transfer-digest SHA256] --from CELL --from-directory DIR --from-storage-root PATH --from-keys PATH --to CELL --to-directory DIR --to-storage-root PATH --to-keys PATH\n\
        rtdb-multi controller --directory DIR [--rebalance MOVES] [--rebalance-write-bytes-per-second BYTES] [--rebalance-tail-bytes BYTES] [--rebalance-cache-bytes BYTES] [--rebalance-query-cpu-ms-per-second MS] [--read-sessions-per-node N --max-read-width N] [--journal-balance MOVES] [--cell-secret FILE]\n\
-       rtdb-multi reaper --directory DIR --storage-root PATH [--config FILE --cell-secret FILE [--application-recovery-config FILE]] [--keys PATH] [--ecs-cluster ARN] [--recovery-listen ADDR --recovery-config FILE --recovery-token-file FILE --recovery-org ORG --archive-root PATH --cell-secret FILE [--recovery-native-destination FILE] [--recovery-classic-application-layout FILE] [--recovery-classic-flight-authority FILE]]\n\
-       rtdb-multi create --directory DIR --name NAME [--org ORG] [--replicas N]\n\
-       rtdb-multi install --directory DIR --id UUID --name NAME --org ORG [--replicas N]\n\
+       rtdb-multi reaper --directory DIR --storage-root PATH --config FILE --cell-secret FILE [--application-recovery-config FILE]\n\
        rtdb-multi list --directory DIR\n\
        rtdb-multi drain --directory DIR --member ID\n\
        rtdb-multi decommission-logkeeper --directory DIR --member ID\n\
@@ -107,6 +104,15 @@ impl Arguments {
     fn number<T: std::str::FromStr>(&self, name: &str, default: T) -> Result<T> {
         self.optional(name).map(|value| value.parse().map_err(|_| usage(format!("--{name} must be a number")))).transpose().map(|value| value.unwrap_or(default))
     }
+}
+
+fn application_configuration(arguments: &Arguments) -> Result<NodeConfiguration> {
+    let yaml = std::fs::read_to_string(arguments.required("config")?).map_err(io)?;
+    let configuration = NodeConfiguration::from_yaml(&yaml)?;
+    if configuration.journal.is_none() {
+        return Err(usage("Configure a signed application journal through --config".into()));
+    }
+    Ok(configuration)
 }
 
 fn hosted_task(arguments: &Arguments) -> Result<Option<rtdb_directory::HostedTask>> {
@@ -318,7 +324,7 @@ fn watch_parent(arguments: &Arguments, cancellation: &CancellationToken) {
 }
 
 async fn run(arguments: Vec<String>) -> Result<()> {
-    let apple_sync = rtdb_server::config::apple_sync(&|key| std::env::var(key).ok())?;
+    rtdb_server::config::apple_sync(&|key| std::env::var(key).ok())?;
     rtdb_server::config::install_process_settings(&|key| std::env::var(key).ok())?;
     rtdb_server::logging::install(rtdb_server::logging::LogConfig::from_environment(rtdb_server::logging::process_environment())?, rtdb_server::logging::LogOutput::Stderr)?;
     let Some((command, rest)) = arguments.split_first() else { print!("{HELP}"); return Ok(()); };
@@ -428,40 +434,16 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             println!("{}", serde_json::to_string(&receipt).map_err(|error| usage(error.to_string()))?);
             Ok(())
         }
-        "logkeeper" => {
-            let directory = directory(arguments.required("directory")?).await?;
-            let logkeeper = process::start_logkeeper_with_sync(directory, process::LogkeeperSettings {
-                advertise_host: arguments.optional("advertise-host").map(str::to_owned),
-                listen: arguments.address("listen", "127.0.0.1:0")?, data_dir: PathBuf::from(arguments.required("data")?), fsync: !arguments.present("no-fsync"),
-                cache_bytes: arguments.number("cache-bytes", rtdb_logkeeper::ServerOptions::DEFAULT_CACHE_BYTES)?,
-                availability_zone: arguments.optional("zone").unwrap_or("local").into(), lease: LeaseOptions::default(),
-            }, apple_sync).await?;
-            tracing::info!("logkeeper {} listening on {}", logkeeper.lease.id(), logkeeper.address);
-            logkeeper.run_until(cancellation).await
-        }
         "node" => {
-            let configuration = match arguments.optional("config") {
-                Some(path) => NodeConfiguration::from_yaml(&std::fs::read_to_string(path).map_err(io)?)?,
-                None => NodeConfiguration::from_yaml("server:\n  port: 0\n")?,
-            };
-            let classic_keys = if configuration.journal.is_some() {
-                if arguments.present("keys") {
-                    return Err(usage("An application journal node uses its configured checkpoint key vault".into()));
+            let configuration = application_configuration(&arguments)?;
+            for flag in ["keys", "s3-write-role", "sts-endpoint", "s3-compat-write-policy"] {
+                if arguments.present(flag) {
+                    return Err(usage(format!("--{flag} is unavailable on an application journal node")));
                 }
-                None
-            } else {
-                Some(key_service(arguments.required("keys")?).await?)
-            };
+            }
             let directory = directory(arguments.required("directory")?).await?;
             let mut agent = AgentOptions::new(CellStorage::parse(arguments.required("storage-root")?)?);
             agent.replay_broker = replay_broker_client(&arguments, "")?;
-            if arguments.present("s3-write-role") {
-                let sts_endpoint = if arguments.present("sts-endpoint") { Some(arguments.required("sts-endpoint")?.to_owned()) } else { None };
-                agent.s3_write_role = Some(rtdb_multi::agent::S3WriteRole { arn: arguments.required("s3-write-role")?.to_owned(),
-                    sts_endpoint, require_conditional_put: !arguments.present("s3-compat-write-policy") });
-            } else if arguments.present("sts-endpoint") || arguments.present("s3-compat-write-policy") {
-                return Err(usage("STS endpoint and compatibility options require --s3-write-role".into()));
-            }
             agent.activations_per_second = arguments.number("activations-per-second", agent.activations_per_second)?;
             agent.max_tail_rows = arguments.optional("max-tail-rows").map(|count| count.parse()).transpose().map_err(|_| usage("--max-tail-rows must be a number".into()))?;
             agent.max_active = arguments.optional("max-active").map(|count| count.parse()).transpose().map_err(|_| usage("--max-active must be a number".into()))?;
@@ -481,7 +463,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 agent, lease: LeaseOptions::default(), claim_wait: Duration::from_millis(2),
                 pool: if arguments.present("isolation") { rtdb_directory::MemberPool::Isolation } else if arguments.present("compaction-worker") { rtdb_directory::MemberPool::Compaction } else { rtdb_directory::MemberPool::General },
                 local_compaction: !arguments.present("no-local-compaction"), capabilities: cell_secret(&arguments)?,
-                classic_keys, cache_dir: PathBuf::from(arguments.required("cache")?),
+                classic_keys: None, cache_dir: PathBuf::from(arguments.required("cache")?),
             }).await?;
             tracing::info!("node {} serving pgwire on {}, control on {}", node.lease.id(), node.pgwire_address, node.control_address);
             cancellation.cancelled().await;
@@ -517,20 +499,15 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             Ok(())
         }
         "gateway" => {
+            let configuration = application_configuration(&arguments)?;
+            let settings = configuration.server.as_ref().and_then(|server| server.ssl.as_ref())
+                .ok_or_else(|| usage("The gateway configuration must provide server.ssl".into()))?;
+            let tls = rtdb_server::tls::load(settings, &rtdb_columnar::MemoryBudget::new(16 << 20))?;
             let directory = directory(arguments.required("directory")?).await?;
             let listener = tokio::net::TcpListener::bind(arguments.address("listen", "127.0.0.1:5432")?).await.map_err(io)?;
             tracing::info!("gateway listening on {}", listener.local_addr().map_err(io)?);
-            let configuration = arguments.optional("config")
-                .map(|path| NodeConfiguration::from_yaml(&std::fs::read_to_string(path).map_err(io)?))
-                .transpose()?;
-            let application = configuration.as_ref().filter(|config| config.journal.is_some());
-            let tls = configuration.as_ref().map(|configuration| {
-                let settings = configuration.server.as_ref().and_then(|server| server.ssl.as_ref())
-                    .ok_or_else(|| usage("The gateway configuration must provide server.ssl".into()))?;
-                rtdb_server::tls::load(settings, &rtdb_columnar::MemoryBudget::new(16 << 20))
-            }).transpose()?;
             let mut options = gateway::GatewayOptions {
-                capabilities: cell_secret(&arguments)?, tls: tls.clone(),
+                capabilities: cell_secret(&arguments)?, tls: Some(tls.clone()), application_only: true,
                 ..Default::default()
             };
             options.maximum_connections = arguments.number("max-connections", options.maximum_connections)?;
@@ -558,17 +535,14 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             };
             let serving = gateway::serve(listener, directory.clone(), options.clone(), cancellation.clone());
             if arguments.present("install-listen") {
-                let tls = tls.ok_or_else(|| usage("The installation listener requires a TLS configuration".into()))?;
-                let installer = rtdb_multi::install::Installer::from_file(
+                let storage = CellStorage::parse(arguments.required("storage-root")?)?;
+                let installer = Box::pin(rtdb_multi::install::Installer::from_file(
                     std::path::Path::new(arguments.required("install-token-file")?),
                     arguments.optional("disposal-token-file").map(std::path::Path::new),
                     arguments.required("install-org")?.to_owned(),
-                    arguments.number("install-replicas", 3usize)?,
-                )?;
-                let installer = if let Some(application) = application {
-                    let storage = CellStorage::parse(arguments.required("storage-root")?)?;
-                    Box::pin(installer.with_application_journal(application, storage)).await?
-                } else { installer };
+                    &configuration,
+                    storage,
+                )).await?;
                 let installs = tokio::net::TcpListener::bind(arguments.address("install-listen", "127.0.0.1:0")?).await.map_err(io)?;
                 let installation = rtdb_multi::install::serve(installs, tls, directory.clone(), Arc::new(installer), cancellation.clone());
                 tokio::try_join!(serving, flight, installation)?;
@@ -638,87 +612,22 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             Ok(())
         }
         "reaper" => {
-            let directory = directory(arguments.required("directory")?).await?;
-            if let Some(path) = arguments.optional("config") {
-                if arguments.present("recovery-listen") {
-                    return Err(usage("The application reaper runs with its own configuration".into()));
-                }
-                let configuration = NodeConfiguration::from_yaml(&std::fs::read_to_string(path).map_err(io)?)?;
-                let storage = CellStorage::parse(arguments.required("storage-root")?)?;
-                let control = rtdb_multi::control::ControlKey(cell_secret(&arguments)?);
-                let recovery = arguments.optional("application-recovery-config").map(PathBuf::from);
-                return tokio::spawn(async move {
-                    Box::pin(rtdb_multi::process::run_application_reaper(
-                        directory, configuration, storage, control, recovery.as_deref(), cancellation,
-                    )).await
-                }).await.map_err(|error| Anomaly::fault("rtdb.multi/reaper-worker", error.to_string()))?;
+            if arguments.present("recovery-listen") || arguments.present("recovery-config") || arguments.present("recovery-token-file") {
+                return Err(usage("Configure signed recovery with --application-recovery-config".into()));
             }
-            if arguments.present("application-recovery-config") {
-                return Err(usage("Application recovery requires --config".into()));
+            let configuration = application_configuration(&arguments)?;
+            if arguments.present("keys") {
+                return Err(usage("The application reaper uses its configured checkpoint key vault".into()));
             }
-            let keys = match arguments.optional("keys") {
-                Some(specification) => Some(key_service(specification).await?),
-                None => None,
-            };
             let storage = CellStorage::parse(arguments.required("storage-root")?)?;
-            let task = hosted_task(&arguments)?;
-            let recovery = if arguments.present("recovery-listen") {
-                let configuration = NodeConfiguration::from_yaml(
-                    &std::fs::read_to_string(arguments.required("recovery-config")?).map_err(io)?,
-                )?;
-                let tls_settings = configuration.server.and_then(|server| server.ssl)
-                    .ok_or_else(|| usage("The recovery configuration must provide server.ssl".into()))?;
-                let tls = rtdb_server::tls::load(&tls_settings, &rtdb_columnar::MemoryBudget::new(16 << 20))?;
-                let control = rtdb_multi::control::ControlKey(cell_secret(&arguments)?);
-                if task.is_some() && control.0.is_none() {
-                    return Err(usage("Hosted recovery requires the installed --cell-secret".into()));
-                }
-                let service = rtdb_multi::recovery::RecoveryService::from_file(
-                    std::path::Path::new(arguments.required("recovery-token-file")?),
-                    arguments.required("recovery-org")?.to_owned(),
-                    storage.clone(),
-                    CellStorage::parse(arguments.required("archive-root")?)?,
-                    keys.clone().ok_or_else(|| usage("The recovery endpoint requires --keys".into()))?,
-                    replay_broker_client(&arguments, "")?,
-                    task.clone(),
-                    control,
-                )?;
-                let service = if arguments.present("recovery-native-destination") {
-                    service.with_classic_destination(std::path::Path::new(arguments.required("recovery-native-destination")?))?
-                } else {
-                    service
-                };
-                let service = if arguments.present("recovery-classic-application-layout") {
-                    service.with_classic_application_layout(std::path::Path::new(arguments.required("recovery-classic-application-layout")?))?
-                } else {
-                    service
-                };
-                let service = if arguments.present("recovery-classic-flight-authority") {
-                    service.with_classic_flight_authority(std::path::Path::new(arguments.required("recovery-classic-flight-authority")?))?
-                } else {
-                    service
-                };
-                let listener = tokio::net::TcpListener::bind(
-                    arguments.address("recovery-listen", "127.0.0.1:0")?,
-                ).await.map_err(io)?;
-                Some((listener, tls, Arc::new(service)))
-            } else {
-                None
-            };
-            let reaper = rtdb_multi::store::run_reaper(
-                directory.clone(), storage, keys, task, Duration::from_secs(10), cancellation.clone(),
-            );
-            if let Some((listener, tls, service)) = recovery {
-                let (_, result) = tokio::join!(reaper, async {
-                    let result = rtdb_multi::recovery::serve(listener, tls, directory, service, cancellation.clone()).await;
-                    cancellation.cancel();
-                    result
-                });
-                result
-            } else {
-                reaper.await;
-                Ok(())
-            }
+            let control = rtdb_multi::control::ControlKey(cell_secret(&arguments)?);
+            let directory = directory(arguments.required("directory")?).await?;
+            let recovery = arguments.optional("application-recovery-config").map(PathBuf::from);
+            tokio::spawn(async move {
+                Box::pin(rtdb_multi::process::run_application_reaper(
+                    directory, configuration, storage, control, recovery.as_deref(), cancellation,
+                )).await
+            }).await.map_err(|error| Anomaly::fault("rtdb.multi/reaper-worker", error.to_string()))?
         }
         "move" => {
             let directory = directory(arguments.required("directory")?).await?;
@@ -935,22 +844,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 installation_id(&arguments)?, required_uuid(&arguments, "operation")?, 4 << 20, hosted_task(&arguments)?.as_ref(),
             ).await?;
             println!("{}", serde_json::to_string_pretty(&recovery).expect("a restore receipt serializes"));
-            Ok(())
-        }
-        "create" => {
-            let directory = directory(arguments.required("directory")?).await?;
-            let record = admin::create_deployment(directory.as_ref(), arguments.required("name")?, arguments.optional("org").unwrap_or("default"), arguments.number("replicas", 3usize)?).await?;
-            println!("{}", serde_json::to_string_pretty(&record).expect("a record serializes"));
-            Ok(())
-        }
-        "install" => {
-            let directory = directory(arguments.required("directory")?).await?;
-            let id = installation_id(&arguments)?;
-            let record = admin::install_deployment(
-                directory.as_ref(), id, arguments.required("name")?, arguments.required("org")?,
-                arguments.number("replicas", 3usize)?,
-            ).await?;
-            println!("{}", serde_json::to_string_pretty(&record).expect("a record serializes"));
             Ok(())
         }
         "status" => {

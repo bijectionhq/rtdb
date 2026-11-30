@@ -60,31 +60,16 @@ case "${1:-}" in
         ;;
     reaper)
         shift
-        bind_hosted_task "$@"
-        if [ -n "${RTDB_RECOVERY_TOKEN:-}${RTDB_CELL_SECRET:-}${RTDB_CONFIGURATION:-}" ]; then
-            cd "$(mktemp -d /tmp/rtdb-recovery.XXXXXXXX)"
-        fi
-        if [ -n "${RTDB_CELL_SECRET:-}" ]; then
-            printf '%s' "$RTDB_CELL_SECRET" > cell.secret
-            set -- --cell-secret cell.secret "$@"
-        fi
         if [ -n "${RTDB_RECOVERY_TOKEN:-}" ]; then
-            printf '%s' "${RTDB_TLS_KEYSTORE:?Missing recovery TLS keystore}" | base64 --decode > recovery.p12
-            printf '%s' "$RTDB_RECOVERY_TOKEN" > recovery.token
-            printf '%s' "${RTDB_CONFIGURATION:?Missing recovery configuration}" > config.yaml
-            set -- --recovery-config config.yaml --recovery-token-file recovery.token "$@"
-            if [ -n "${RTDB_REPLAY_BROKER_CA:-}" ]; then
-                write_replay_client
-                printf '%s' "${RTDB_REPLAY_TRANSFER_TOKEN:?Missing replay transfer token}" > replay-transfer.token
-                set -- --replay-broker-ca replay-ca.pem --replay-broker-token-file replay.token \
-                    --replay-broker-transfer-token-file replay-transfer.token "$@"
-            fi
-        elif [ -n "${RTDB_CONFIGURATION:-}" ]; then
-            printf '%s' "$RTDB_CONFIGURATION" > config.yaml
-            set -- --config config.yaml "$@"
+            printf '%s\n' 'Configure signed recovery with --application-recovery-config' >&2
+            exit 1
         fi
+        bind_hosted_task "$@"
+        cd "$(mktemp -d /tmp/rtdb-recovery.XXXXXXXX)"
+        printf '%s' "${RTDB_CELL_SECRET:?Missing cell secret}" > cell.secret
+        printf '%s' "${RTDB_CONFIGURATION:?Missing application reaper configuration}" > config.yaml
         unset RTDB_CONFIGURATION RTDB_TLS_KEYSTORE RTDB_RECOVERY_TOKEN RTDB_CELL_SECRET RTDB_REPLAY_TRANSFER_TOKEN
-        exec /usr/local/bin/rtdb-multi reaper "$@"
+        exec /usr/local/bin/rtdb-multi reaper --config config.yaml --cell-secret cell.secret "$@"
         ;;
     replay-broker)
         shift

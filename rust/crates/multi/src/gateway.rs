@@ -50,6 +50,7 @@ pub(crate) fn database_selector(selector: &str) -> Result<(&str, Option<Uuid>)> 
 pub struct GatewayOptions {
     /// The cell map and this gateway's cell, so a connection for a deployment living elsewhere is forwarded there.
     pub cells: Option<(Arc<dyn crate::cells::CellMap>, String)>,
+    pub application_only: bool,
     pub control_timeout: Duration,
     /// When set, every frontend must negotiate TLS before startup.
     pub tls: Option<Arc<rustls::ServerConfig>>,
@@ -68,7 +69,7 @@ pub struct GatewayOptions {
 impl Default for GatewayOptions {
     fn default() -> Self {
         Self {
-            cells: None, tls: None, startup_timeout: crate::session::STARTUP_WITHIN, shutdown_grace: Duration::ZERO,
+            cells: None, application_only: false, tls: None, startup_timeout: crate::session::STARTUP_WITHIN, shutdown_grace: Duration::ZERO,
             control_timeout: Duration::from_secs(35), touch_interval: Duration::from_secs(10),
             maximum_connections: 4096, maximum_connections_per_deployment: 256,
             maximum_buffered_bytes: crate::session::DEFAULT_GATEWAY_FRAME_BYTES, capabilities: None,
@@ -366,6 +367,9 @@ async fn route(router: &GatewayRouter, prefer_holder: bool) -> Result<(TcpStream
     let options = &router.options;
     let record = directory.deployment_by_name(name).await?
         .ok_or_else(|| Anomaly::incorrect("rtdb.multi/unknown-deployment", format!("No deployment is named {name}")))?;
+    if options.application_only && !record.ensemble.is_empty() {
+        return Err(Anomaly::unsupported("rtdb.multi/classic-deployment", "The gateway requires a signed application deployment"));
+    }
     if router.deployment.as_deref().is_some_and(|id| id != record.id.as_str()) {
         return Err(Anomaly::incorrect("rtdb.multi/install-identity", format!("Database {name} has another installation ID")));
     }
@@ -528,7 +532,8 @@ async fn attach_writer(directory: &dyn Directory, record: &DeploymentRecord, can
             let stream = connect_serving(&address, &control, probe, options).await?;
             let (fresh, member) = tokio::try_join!(directory.deployment(&record.id), directory.member(&member_id))?;
             if !matches!((fresh, member), (Some(fresh), Some(member))
-                if fresh.epoch == epoch && fresh.holder.as_ref() == Some(&member.id)
+                if (!options.application_only || fresh.ensemble.is_empty())
+                    && fresh.epoch == epoch && fresh.holder.as_ref() == Some(&member.id)
                     && matches!(fresh.lifecycle, Lifecycle::Live | Lifecycle::Quarantined)
                     && fresh.may_hold_on(&member, now_ms()) && member.control_address.as_deref() == Some(control.as_str()))
             {
@@ -712,6 +717,25 @@ mod tests {
         fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
             rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms.supported_schemes()
         }
+    }
+
+    #[tokio::test]
+    async fn an_application_gateway_refuses_classic_placements() {
+        let directory = rtdb_directory::MemoryDirectory::new();
+        let record = DeploymentRecord::new("shop", "acme", vec![MemberId("keeper".into())], 0);
+        directory.create_deployment(record).await.unwrap();
+        let router = GatewayRouter {
+            directory,
+            name: "shop".into(),
+            deployment: None,
+            read_only: false,
+            snapshot: false,
+            options: GatewayOptions { application_only: true, ..GatewayOptions::default() },
+            heartbeats: Arc::default(),
+            roster: Arc::default(),
+            connection_index: 0,
+        };
+        assert_eq!(route(&router, false).await.unwrap_err().code, "rtdb.multi/classic-deployment");
     }
 
     #[tokio::test]

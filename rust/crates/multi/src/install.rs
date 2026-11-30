@@ -7,7 +7,7 @@ use std::{
 };
 
 use ring::hmac;
-use rtdb_directory::{DeploymentRecord, Directory, DisposalReceipt, Lifecycle};
+use rtdb_directory::{Directory, DisposalReceipt};
 use rtdb_types::{
     Anomaly,
     AnomalyCategory,
@@ -38,7 +38,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::{
-    admin, application::{CellApplication, NativeDisposal}, deployment::CellStorage,
+    application::{CellApplication, NativeDisposal}, deployment::CellStorage,
 };
 use rtdb_server::config::NodeConfiguration;
 
@@ -54,15 +54,7 @@ struct Request {
     name: String,
     authority: Uuid,
     incarnation: u64,
-    observation: Option<ArchiveObservation>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ArchiveObservation {
-    epoch: u64,
-    operation: Uuid,
-    inventory: [u8; 32],
+    observation: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -94,23 +86,6 @@ enum Reply {
         serving_inventory: rtdb_directory::ServingInventory,
         evidence: [u8; 32],
     },
-    RecoveryScheduled {
-        name: String,
-        authority: Uuid,
-        epoch: u64,
-    },
-    RecoveryArchive {
-        name: String,
-        authority: Uuid,
-        epoch: u64,
-        archive: crate::archive::RemoteArchive,
-    },
-    RecoveryDisposed {
-        name: String,
-        authority: Uuid,
-        epoch: u64,
-        evidence: [u8; 32],
-    },
     Refused,
     Deferred,
 }
@@ -119,8 +94,7 @@ pub struct Installer {
     install: Token,
     disposal: Option<Token>,
     org: String,
-    replicas: usize,
-    application: Option<CellApplication>,
+    application: CellApplication,
 }
 
 pub(crate) struct Token {
@@ -152,15 +126,15 @@ impl Token {
 }
 
 impl Installer {
-    pub fn from_file(
+    pub async fn from_file(
         path: &Path,
         disposal_path: Option<&Path>,
         org: String,
-        replicas: usize,
+        settings: &NodeConfiguration,
+        storage: CellStorage,
     ) -> Result<Self> {
-        if replicas == 0 {
-            return Err(invalid("Installation requires a positive replica count"));
-        }
+        let journal = settings.journal.as_ref()
+            .ok_or_else(|| invalid("The installation requires an application journal"))?;
         let install = Token::new(&Token::read(path)?)?;
         let disposal = disposal_path
             .map(|path| {
@@ -171,19 +145,13 @@ impl Installer {
                 Token::new(&token)
             })
             .transpose()?;
+        let application = CellApplication::connect_installer(journal, settings, storage).await?;
         Ok(Self {
             install,
             disposal,
             org,
-            replicas,
-            application: None,
+            application,
         })
-    }
-
-    pub async fn with_application_journal(mut self, settings: &NodeConfiguration, storage: CellStorage) -> Result<Self> {
-        let journal = settings.journal.as_ref().ok_or_else(|| invalid("The installation requires an application journal"))?;
-        self.application = Some(CellApplication::connect_installer(journal, settings, storage).await?);
-        Ok(self)
     }
 
     async fn handle(&self, directory: &dyn Directory, line: &str) -> Reply {
@@ -218,132 +186,24 @@ impl Installer {
         {
             return Ok(Reply::Refused);
         }
-        if let Some(application) = &self.application {
-            if request.incarnation != 1 { return Ok(Reply::Refused); }
-            return match request.operation {
-                Operation::Install => {
-                    application.install(directory, &request.name, &self.org, request.authority).await?;
-                    Ok(Reply::Installed { name: request.name, authority: request.authority })
-                }
-                Operation::ScheduleDisposal => {
-                    let installation = application.schedule_disposal(directory, &request.name, &self.org, request.authority).await?;
-                    native_disposal_reply(installation, request.name, request.authority)
-                }
-                Operation::InspectDisposal => {
-                    match application.inspect_disposal(directory, &request.name, &self.org, request.authority).await? {
-                        Some(installation) => native_disposal_reply(installation, request.name, request.authority),
-                        None => Ok(Reply::Deferred),
-                    }
-                }
-                Operation::ScheduleRecoveryDisposal | Operation::ConfirmRecoveryArchive => Ok(Reply::Deferred),
-            };
-        }
-        let existing = directory.deployment_by_name(&request.name).await?;
-        if let Some(installation) = existing.as_ref() {
-            if installation.id != request.authority.to_string() || installation.org != self.org
-                || installation.parent.is_some()
-            {
-                return Ok(Reply::Refused);
-            }
-            if installation.incarnation != request.incarnation {
-                let Some(prior) = installation.retired_residences.get(&request.incarnation) else {
-                    return Ok(Reply::Refused);
-                };
-                return match request.operation {
-                    Operation::ScheduleDisposal | Operation::InspectDisposal => {
-                        disposed_reply(installation.name.clone(), request.authority, &prior.serving)
-                    },
-                    Operation::ScheduleRecoveryDisposal => match &prior.archives {
-                        Some(receipt) => Ok(Reply::RecoveryDisposed {
-                            name: installation.name.clone(),
-                            authority: request.authority,
-                            epoch: receipt.epoch,
-                            evidence: receipt_evidence(receipt)?,
-                        }),
-                        None => Ok(Reply::Deferred),
-                    },
-                    _ => Ok(Reply::Refused),
-                };
-            }
-        }
+        if request.incarnation != 1 { return Ok(Reply::Refused); }
         match request.operation {
             Operation::Install => {
-                let record = if request.incarnation == 1 {
-                    admin::install_deployment(directory, request.authority, &request.name, &self.org, self.replicas).await?
-                } else {
-                    let Some(existing) = existing.filter(|record| record.linearizable_reads
-                        && record.ensemble.len() == self.replicas
-                        && matches!(record.lifecycle, Lifecycle::Live | Lifecycle::Quarantined))
-                    else { return Ok(Reply::Deferred); };
-                    existing
-                };
-                if record.incarnation != request.incarnation {
-                    return Ok(Reply::Refused);
-                }
-                Ok(Reply::Installed { name: record.name, authority: request.authority })
+                self.application.install(directory, &request.name, &self.org, request.authority).await?;
+                Ok(Reply::Installed { name: request.name, authority: request.authority })
             }
             Operation::ScheduleDisposal => {
-                let installation = admin::begin_hosted_disposal(
-                    directory, request.authority, &request.name, &self.org, request.incarnation,
-                ).await?;
-                disposal_reply(installation, request.authority)
+                let installation = self.application.schedule_disposal(directory, &request.name, &self.org, request.authority).await?;
+                native_disposal_reply(installation, request.name, request.authority)
             }
-            Operation::InspectDisposal | Operation::ScheduleRecoveryDisposal | Operation::ConfirmRecoveryArchive => {
-                let Some(installation) = existing else { return Ok(Reply::Deferred); };
-                if let Some(observation) = request.observation {
-                    crate::archive::confirm_remote_archive(
-                        directory,
-                        request.authority,
-                        observation.epoch,
-                        observation.operation,
-                        observation.inventory,
-                    ).await?;
-                    return Ok(Reply::RecoveryScheduled {
-                        name: installation.name, authority: request.authority, epoch: observation.epoch,
-                    });
-                }
-                if matches!(request.operation, Operation::ScheduleRecoveryDisposal) {
-                    let receipt = crate::archive::begin_retirement_at(
-                        directory, request.authority, Some(request.incarnation),
-                    ).await?;
-                    if receipt.observed_empty_at_ms.is_some() {
-                        return Ok(Reply::RecoveryDisposed {
-                            name: installation.name,
-                            authority: request.authority,
-                            epoch: receipt.epoch,
-                            evidence: receipt_evidence(&receipt)?,
-                        });
-                    }
-                    if let Some(archive) = crate::archive::next_remote_archive(directory, request.authority).await? {
-                        return Ok(Reply::RecoveryArchive {
-                            name: installation.name,
-                            authority: request.authority,
-                            epoch: receipt.epoch,
-                            archive,
-                        });
-                    }
-                    Ok(Reply::RecoveryScheduled {
-                        name: installation.name,
-                        authority: request.authority,
-                        epoch: receipt.epoch,
-                    })
-                } else {
-                    disposal_reply(installation, request.authority)
+            Operation::InspectDisposal => {
+                match self.application.inspect_disposal(directory, &request.name, &self.org, request.authority).await? {
+                    Some(installation) => native_disposal_reply(installation, request.name, request.authority),
+                    None => Ok(Reply::Deferred),
                 }
             }
+            Operation::ScheduleRecoveryDisposal | Operation::ConfirmRecoveryArchive => Ok(Reply::Deferred),
         }
-    }
-}
-
-fn disposal_reply(installation: DeploymentRecord, authority: Uuid) -> Result<Reply> {
-    match (installation.lifecycle, installation.disposal) {
-        (Lifecycle::Deleted, Some(receipt)) => disposed_reply(installation.name, authority, &receipt),
-        (Lifecycle::Deleting, None) => Ok(Reply::Scheduled {
-            name: installation.name,
-            authority,
-            epoch: installation.epoch,
-        }),
-        _ => Ok(Reply::Deferred),
     }
 }
 
@@ -352,10 +212,6 @@ fn native_disposal_reply(disposal: NativeDisposal, name: String, authority: Uuid
         NativeDisposal::Scheduled(epoch) => Ok(Reply::Scheduled { name, authority, epoch: epoch.get() }),
         NativeDisposal::Disposed { epoch, receipt } => disposed_reply_at_epoch(name, authority, &receipt, epoch.get()),
     }
-}
-
-fn disposed_reply(name: String, authority: Uuid, receipt: &DisposalReceipt) -> Result<Reply> {
-    disposed_reply_at_epoch(name, authority, receipt, receipt.epoch)
 }
 
 fn disposed_reply_at_epoch(name: String, authority: Uuid, receipt: &DisposalReceipt, epoch: u64) -> Result<Reply> {
@@ -429,95 +285,4 @@ async fn exchange(
 
 fn invalid(message: &'static str) -> Anomaly {
     Anomaly::incorrect("rtdb.multi/installation-endpoint", message)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rtdb_directory::MemoryDirectory;
-
-    #[tokio::test]
-    async fn hosted_retirement_cannot_create_a_tombstone_for_an_installed_journal() {
-        let directory = MemoryDirectory::new();
-        let token = "a".repeat(TOKEN_LENGTH);
-        let installer = Installer {
-            install: Token::new(&token).unwrap(),
-            disposal: Some(Token::new(&token).unwrap()),
-            org: "cell".into(),
-            replicas: 3,
-            application: None,
-        };
-        let installed = Uuid::new_v4();
-        directory.reserve_installed_journal(installed).await.unwrap();
-        let schedule = |authority| serde_json::json!({
-            "operation": "schedule_disposal", "token": token, "name": "tenant", "authority": authority, "incarnation": 1
-        }).to_string();
-
-        assert!(matches!(installer.handle(directory.as_ref(), &schedule(installed)).await, Reply::Refused));
-        assert!(directory.deployments().await.unwrap().is_empty());
-        let legacy = Uuid::new_v4();
-        assert!(matches!(installer.handle(directory.as_ref(), &schedule(legacy)).await,
-            Reply::Scheduled { authority, epoch: 1, .. } if authority == legacy));
-    }
-
-    #[tokio::test]
-    async fn retirement_credentials_fence_the_exact_vacant_installation() {
-        let directory = MemoryDirectory::new();
-        let install = "a".repeat(TOKEN_LENGTH);
-        let disposal = "b".repeat(TOKEN_LENGTH);
-        let installer = Installer {
-            install: Token::new(&install).unwrap(),
-            disposal: Some(Token::new(&disposal).unwrap()),
-            org: "cell".into(),
-            replicas: 3,
-            application: None,
-        };
-        let authority = Uuid::new_v4();
-        let request = |operation: &str, token: &str, authority: Uuid| {
-            serde_json::json!({
-                "operation": operation, "token": token, "name": "tenant", "authority": authority, "incarnation": 1
-            })
-            .to_string()
-        };
-        for (operation, token) in [
-            ("schedule_disposal", install.as_str()),
-            ("install", disposal.as_str()),
-        ] {
-            assert!(matches!(
-                installer.handle(directory.as_ref(), &request(operation, token, authority)).await,
-                Reply::Refused
-            ));
-        }
-        assert!(matches!(
-            installer.handle(directory.as_ref(), &request("inspect_disposal", &disposal, authority)).await,
-            Reply::Deferred
-        ));
-        assert!(directory.deployment_by_name("tenant").await.unwrap().is_none());
-        for operation in ["schedule_disposal", "schedule_disposal", "inspect_disposal"] {
-            assert!(matches!(
-                installer.handle(directory.as_ref(), &request(operation, &disposal, authority)).await,
-                Reply::Scheduled { authority: confirmed, epoch: 1, .. } if confirmed == authority
-            ));
-        }
-        assert!(matches!(
-            installer.handle(directory.as_ref(), &request("schedule_disposal", &disposal, Uuid::new_v4())).await,
-            Reply::Refused
-        ));
-        assert!(matches!(
-            installer.handle(directory.as_ref(), &request("install", &install, authority)).await,
-            Reply::Refused
-        ));
-
-        let first = directory.deployment_by_name("tenant").await.unwrap().unwrap();
-        let mut returned = first.clone();
-        returned.incarnation = 3;
-        returned.epoch = 7;
-        returned.lifecycle = Lifecycle::Live;
-        let returned = directory.replace_deployment(returned, first.version).await.applied().unwrap();
-        assert!(matches!(
-            installer.handle(directory.as_ref(), &request("schedule_disposal", &disposal, authority)).await,
-            Reply::Refused
-        ));
-        assert_eq!(directory.deployment_by_name("tenant").await.unwrap(), Some(returned));
-    }
 }

@@ -27,3 +27,45 @@ fn standalone_is_no_longer_a_cell_command() {
     }
     assert!(state.path().read_dir().unwrap().next().is_none());
 }
+
+#[test]
+fn hosted_roles_require_application_configuration_before_opening_resources() {
+    let binary = env!("CARGO_BIN_EXE_rtdb-multi");
+    let root = tempfile::tempdir().unwrap();
+    let config = root.path().join("classic.yaml");
+    std::fs::write(&config, "server:\n  port: 0\n").unwrap();
+
+    for role in ["node", "gateway", "reaper"] {
+        let missing = Command::new(binary).arg(role).output().unwrap();
+        assert!(!missing.status.success());
+        let stderr = String::from_utf8(missing.stderr).unwrap();
+        assert!(stderr.contains("--config is required"), "{stderr}");
+
+        let classic = Command::new(binary).arg(role).arg("--config").arg(&config).output().unwrap();
+        assert!(!classic.status.success());
+        let stderr = String::from_utf8(classic.stderr).unwrap();
+        assert!(stderr.contains("Configure a signed application journal"), "{stderr}");
+    }
+}
+
+#[test]
+fn classic_cell_provisioning_and_keeper_commands_are_retired() {
+    let binary = env!("CARGO_BIN_EXE_rtdb-multi");
+    for command in ["create", "install", "logkeeper"] {
+        let result = Command::new(binary).arg(command).output().unwrap();
+        assert!(!result.status.success());
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(stderr.contains(&format!("Unknown command {command}")), "{stderr}");
+    }
+}
+
+#[test]
+fn application_reaper_refuses_a_classic_recovery_listener() {
+    let output = Command::new(env!("CARGO_BIN_EXE_rtdb-multi"))
+        .args(["reaper", "--recovery-listen", "127.0.0.1:0"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("Configure signed recovery with --application-recovery-config"), "{stderr}");
+}

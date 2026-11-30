@@ -77,6 +77,7 @@ struct DrainRoute {
 
 struct Router {
     directory: Arc<dyn Directory>,
+    application_only: bool,
     control: control::ControlKey,
     secret: Arc<CellSecret>,
     routes: Cipher,
@@ -145,7 +146,7 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
     // The writer's cutoff closes its HTTP/2 socket. Keep that socket out
     // of the pool so it cannot fence unrelated requests.
     let isolated_watch_transport = client.pool_max_idle_per_host(0).build(connector);
-    let router = Arc::new(Router { directory, control: control::ControlKey(Some(Arc::clone(secret))),
+    let router = Arc::new(Router { directory, application_only: options.application_only, control: control::ControlKey(Some(Arc::clone(secret))),
         secret: Arc::clone(secret), routes: secret.flight_session_cipher()?, transport, isolated_watch_transport,
         calls: Arc::new(Semaphore::new(limit)),
         deployments: Arc::new(DeploymentConnections::new(options.maximum_connections_per_deployment)),
@@ -217,13 +218,14 @@ impl Router {
             return self.fresh_target(name, installation).await;
         }
         let record = self.directory.deployment_by_name(name).await.map_err(directory_error)?
-            .filter(|record| installation.is_none_or(|expected| expected.to_string() == record.id))
+            .filter(|record| (!self.application_only || record.ensemble.is_empty())
+                && installation.is_none_or(|expected| expected.to_string() == record.id))
             .ok_or_else(|| Status::not_found("No matching local Flight SQL deployment"))?;
         if record.writer_pool().is_none() { return Err(moved()); }
         let holder = admin::ensure_held(self.directory.as_ref(), name, &self.control).await
             .map_err(|_| Status::unavailable("The Flight SQL deployment has no available writer"))?;
         let (current, member) = tokio::try_join!(self.directory.deployment(&record.id), self.directory.member(&holder)).map_err(directory_error)?;
-        let current = current.filter(|record| record.writer_pool().is_some() && record.holder.as_ref() == Some(&holder)).ok_or_else(moved)?;
+        let current = current.filter(|record| (!self.application_only || record.ensemble.is_empty()) && record.writer_pool().is_some() && record.holder.as_ref() == Some(&holder)).ok_or_else(moved)?;
         let member = member.filter(|member| holder_is_current(&current, member)).ok_or_else(moved)?;
         let control = member.control_address.as_deref().ok_or_else(moved)?;
         let reply = control::call(control, &control::Request::FlightEndpoint, self.timeout, &self.control).await
@@ -237,7 +239,8 @@ impl Router {
     /// Resolve an eligible subscriber and let the receiver establish its own cut.
     async fn fresh_target(&self, name: &str, installation: Option<Uuid>) -> std::result::Result<Target, Status> {
         let record = self.directory.deployment_by_name(name).await.map_err(directory_error)?
-            .filter(|record| installation.is_none_or(|expected| expected.to_string() == record.id))
+            .filter(|record| (!self.application_only || record.ensemble.is_empty())
+                && installation.is_none_or(|expected| expected.to_string() == record.id))
             .ok_or_else(|| Status::not_found("No matching local Flight SQL deployment"))?;
         if rtdb_directory::classic_flight::excludes_unclassified(&record) { return Err(classic_flight_refusal()); }
         if !record.linearizable_reads || record.lifecycle != Lifecycle::Live || record.move_from.is_some() {
@@ -288,7 +291,7 @@ impl Router {
         if let Some(replica) = &target.replica {
             let Some(record) = self.directory.deployment(&target.deployment).await.map_err(directory_error)? else { return Err(moved()); };
             if rtdb_directory::classic_flight::excludes_unclassified(&record) { return Err(classic_flight_refusal()); }
-            if record.name != target.name || record.epoch != target.epoch || record.log_epoch != replica.log_epoch
+            if (self.application_only && !record.ensemble.is_empty()) || record.name != target.name || record.epoch != target.epoch || record.log_epoch != replica.log_epoch
                 || record.stream("replica") != replica.stream || record.storage_prefix() != replica.storage_prefix
                 || !record.linearizable_reads || record.lifecycle != Lifecycle::Live || record.move_from.is_some()
             {
@@ -304,7 +307,7 @@ impl Router {
             return Err(classic_flight_refusal());
         }
         record.zip(member).filter(|(record, member)| {
-            record.name == target.name && record.epoch == target.epoch && holder_is_current(record, member)
+            (!self.application_only || record.ensemble.is_empty()) && record.name == target.name && record.epoch == target.epoch && holder_is_current(record, member)
         }).ok_or_else(moved)?;
         Ok(())
     }
