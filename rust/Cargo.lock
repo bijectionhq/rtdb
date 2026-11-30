@@ -5295,9 +5295,7 @@ dependencies = [
  "logkeeper 0.2.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=bea1b68fd6abffa69eb4e8bc47501608eaf573c3)",
  "rtdb-legacy-journal",
  "serde",
- "serde_json",
  "sha2 0.10.9",
- "tempfile",
  "tokio",
  "uuid",
 ]

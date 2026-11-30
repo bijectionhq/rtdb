@@ -12,7 +12,7 @@ use signed_logkeeper::stream::{
     writer::Writer,
 };
 
-pub use stream_logkeeper::stream::consensus::{ConsensusJournal, JournalConfig, authenticated};
+pub use stream_logkeeper::stream::consensus::{ConsensusJournal, authenticated};
 pub use stream_logkeeper::stream::transport::Credentials;
 
 mod bridge;
@@ -22,36 +22,6 @@ pub use history::{
     AuthenticatedCut, HistoryArchive, HistoryInclusion, InvalidProof, JournalBinding, JournalId,
     JournalTrustAnchor, KeeperRef, Survivor, Timing, VerifiedLeaf,
 };
-
-/// The URL scheme that selects keeper-hosted consensus streams. The rest of
-/// the URL is the absolute path of a `JournalConfig` JSON file.
-pub const CONSENSUS_SCHEME: &str = "logkeeper-consensus://";
-
-/// Opens the consensus journal named by a `logkeeper-consensus://` URL.
-/// Returns `None` for any other URL.
-pub fn connect_consensus(
-    url: &str,
-    credentials: &Credentials,
-) -> Option<io::Result<ConsensusJournal>> {
-    let path = url.strip_prefix(CONSENSUS_SCHEME)?;
-    Some((|| {
-        let path = std::path::Path::new(path);
-        if !path.is_absolute() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "a consensus journal URL names an absolute configuration path",
-            ));
-        }
-        ConsensusJournal::new(credentials, &JournalConfig::read(path)?)
-    })())
-}
-
-// P0 shim: removed by P9. Timed originals on consensus streams; the
-// writer-driven journal proves them by history inclusion (`history`).
-pub use stream_logkeeper::stream::consensus::original::{
-    TimedOriginal, TimedOriginalProof, TimedOriginalVerifier,
-};
-pub use stream_logkeeper::stream::wire::KeeperId;
 
 /// The writer-driven journal: the seven-verb contract over a `Writer`, with
 /// signed history (`history`) and timed originals.
