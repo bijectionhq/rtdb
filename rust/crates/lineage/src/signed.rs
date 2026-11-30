@@ -37,12 +37,14 @@ impl SignedApplicationCut {
         Self { journal: cut.journal().0, stream: cut.stream(), through: cut.end(), root: cut.root() }
     }
 
+    pub fn valid(self) -> bool {
+        !self.journal.is_nil() && self.stream.0 != 0 && self.through.0 != 0 && self.root != [0; 32]
+    }
+
     fn matches(self, application: ApplicationStream<'_>) -> bool {
         self.journal == application.anchor.journal().0
             && self.stream == application.stream
-            && self.stream.0 != 0
-            && self.through.0 != 0
-            && self.root != [0; 32]
+            && self.valid()
     }
 }
 

@@ -79,11 +79,14 @@ impl RecoveryBackup {
     }
 
     pub fn into_backup(self) -> VerifiedBackup {
-        self.backup
-    }
-
-    pub fn into_parts(self) -> (AuthenticatedCut, VerifiedBackup) {
-        (self.cut, self.backup)
+        let Self { cut, mut backup, .. } = self;
+        backup.source.authentication.signed_source = Some(rtdb_lineage::SignedApplicationCut {
+            journal: cut.journal().0,
+            stream: cut.stream(),
+            through: cut.end(),
+            root: cut.root(),
+        });
+        backup
     }
 
     /// Chooses the greatest restorable cut shared by the source's trust domain.
@@ -195,10 +198,7 @@ impl SalvagedBackup {
         let backup_source = BackupSource {
             cut: cut_basis,
             through_lsn,
-            authentication: BackupAuthentication {
-                source: None,
-                installation: None,
-            },
+            authentication: BackupAuthentication::default(),
         };
         let manifest_sha256 = salvage_digest(source.stream, cut);
         VerifiedBackup::assemble(backup_source, manifest_sha256, transactions, files, source.kms.clone(), generation, true).await

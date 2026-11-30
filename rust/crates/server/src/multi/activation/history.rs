@@ -30,8 +30,7 @@ impl ApplicationFloor {
         self.binding() == binding && match self {
             Self::Catalog(floor) => floor.valid(),
             Self::Signed(floor) => floor.authority == authority && floor.database == name
-                && !floor.source.journal.is_nil() && floor.source.stream.0 != 0
-                && floor.source.through.0 != 0 && floor.source.root != [0; 32],
+                && floor.source.valid(),
         }
     }
 

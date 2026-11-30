@@ -68,6 +68,8 @@ pub(crate) struct BackupSource {
 pub(crate) struct BackupAuthentication {
     pub(crate) source: Option<crate::AuthenticatedCut>,
     pub(crate) installation: Option<crate::InstallationAnchor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) signed_source: Option<rtdb_lineage::SignedApplicationCut>,
 }
 
 /// The original ordered pin and cut, authenticated by the source manifest and retained by the destination.
@@ -930,6 +932,9 @@ impl Committed {
                         .map_err(|_| invalid("The checkpoint has an invalid authenticated backup"))?;
                     if authentication == BackupAuthentication::default()
                         || authentication.source.is_some_and(|source| !source.matches(basis.incarnation(), through_lsn))
+                        || authentication.signed_source.is_some_and(|cut| {
+                            !cut.valid() || cut.through != through_lsn || authentication.source.is_some() || authentication.installation.is_some()
+                        })
                         || authentication.installation.is_some_and(|anchor| {
                             !anchor.valid() || anchor.position > lsn || checkpoint.restore && anchor.position != lsn
                         })

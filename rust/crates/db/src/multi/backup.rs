@@ -142,6 +142,20 @@ impl<'a> BackupHeader<'a> {
         Ok(Some(archive))
     }
 
+    fn history_archive(&self, application: rtdb_lineage::ApplicationStream<'_>) -> Result<HistoryArchive> {
+        let Some((ArchiveEncoding::History, mut proof)) = self.proof else { return Err(invalid_backup()); };
+        let archive = HistoryArchive::read_from(&mut proof).map_err(|_| invalid_backup())?;
+        let cut = archive.cut();
+        if !proof.is_empty()
+            || cut.stream() != application.stream
+            || cut.end() != self.through_lsn
+            || archive.verify(application.anchor).is_err()
+        {
+            return Err(invalid_backup());
+        }
+        Ok(archive)
+    }
+
     async fn open(&self, kms: &dyn Kms) -> Result<(TransactState, Option<ArchivedFiles>, Generation)> {
         let incarnation = Uuid::from_bytes(self.cut.basis.incarnation());
         let plaintext = rtdb_crypt::open(kms, incarnation, backup_context(self.context), self.ciphertext).await?;
@@ -176,6 +190,11 @@ impl PortableBackup {
         Ok(archive)
     }
 
+    /// Opens a portable history proof using the caller's application binding.
+    pub fn history_archive(bytes: &[u8], application: rtdb_lineage::ApplicationStream<'_>) -> Result<HistoryArchive> {
+        BackupHeader::parse(bytes)?.history_archive(application)
+    }
+
     pub async fn verify(bytes: &[u8], source_kms: Arc<dyn Kms>) -> Result<VerifiedBackup> {
         require_durable_custody(source_kms.as_ref())?;
         let header = BackupHeader::parse(bytes)?;
@@ -188,7 +207,7 @@ impl PortableBackup {
         let source = BackupSource {
             cut: header.cut,
             through_lsn: header.through_lsn,
-            authentication: BackupAuthentication { source, installation: None },
+            authentication: BackupAuthentication { source, ..Default::default() },
         };
         VerifiedBackup::assemble(source, Sha256::digest(bytes).into(), transactions, files, source_kms, generation, header.proof.is_some()).await
     }
@@ -197,22 +216,16 @@ impl PortableBackup {
     pub async fn verify_history(bytes: &[u8], source: &SalvageSource<'_>) -> Result<RecoveryBackup> {
         require_durable_custody(source.kms.as_ref())?;
         let header = BackupHeader::parse(bytes)?;
-        let Some((ArchiveEncoding::History, mut proof)) = header.proof else { return Err(invalid_backup()); };
-        let archive = HistoryArchive::read_from(&mut proof).map_err(|_| invalid_backup())?;
-        let cut = archive.cut();
-        if !proof.is_empty()
-            || header.cut.basis.incarnation() != *source.database.as_bytes()
-            || cut.stream() != source.stream
-            || cut.end() != header.through_lsn
-            || archive.verify(source.journal.anchor()).is_err()
-        {
+        if header.cut.basis.incarnation() != *source.database.as_bytes() {
             return Err(invalid_backup());
         }
+        let archive = header.history_archive(rtdb_lineage::ApplicationStream { stream: source.stream, anchor: source.journal.anchor() })?;
+        let cut = archive.cut();
         let (transactions, files, generation) = header.open(source.kms.as_ref()).await?;
         let restore = BackupSource {
             cut: header.cut,
             through_lsn: header.through_lsn,
-            authentication: BackupAuthentication { source: None, installation: None },
+            authentication: BackupAuthentication::default(),
         };
         let backup = VerifiedBackup::assemble(
             restore, Sha256::digest(bytes).into(), transactions, files, source.kms.clone(), generation, true,
@@ -246,6 +259,10 @@ impl VerifiedBackup {
         }
         source_kms.check_readable(source_generation).await?;
         Ok(Self { source, manifest_sha256, transactions, files, source_kms, source_generation })
+    }
+
+    pub fn signed_source_cut(&self) -> Option<rtdb_lineage::SignedApplicationCut> {
+        self.source.authentication.signed_source
     }
 
     pub fn authenticated_cut(&self) -> Option<AuthenticatedCut> {
@@ -300,6 +317,10 @@ pub struct BackupObjectReadback {
 }
 
 impl InstalledBackup {
+    pub fn signed_source_cut(&self) -> Option<rtdb_lineage::SignedApplicationCut> {
+        self.source.authentication.signed_source
+    }
+
     pub fn authenticated_cut(&self) -> Option<AuthenticatedCut> {
         self.source.authentication.source
     }
@@ -517,6 +538,7 @@ impl MultiDatabase {
                 if installed.manifest_sha256 == manifest_sha256 && installed.source.cut == source.cut
                     && installed.source.through_lsn == source.through_lsn
                     && installed.authenticated_cut() == source.authentication.source
+                    && installed.signed_source_cut() == source.authentication.signed_source
                 {
                     self.verify_installed_files().await?;
                     if let Some(hold) = hold {
@@ -562,7 +584,8 @@ impl MultiDatabase {
                 }
                 None => (None, Vec::new()),
             };
-            if let Some(journal) = &self.stream.authenticated_journal
+            if source.authentication.signed_source.is_none()
+                && let Some(journal) = &self.stream.authenticated_journal
                 && has_authentication(journal, self.journal_stream()).await?
             {
                 let history = journal.catalog_history().await.map_err(journal_error)?;

@@ -1,7 +1,8 @@
 use std::io::Read;
 
 use rtdb_db::{PortableBackup, RecoveryBackup, SalvageSource, VerifiedBackup};
-use rtdb_stream_journal::authenticated::CatalogRoot;
+use rtdb_lineage::ApplicationStream;
+use rtdb_stream_journal::{JournalTrustAnchor, authenticated::CatalogRoot};
 use serde_json::{Value, json};
 
 use super::*;
@@ -25,7 +26,7 @@ Usage: rtdb multi-backup export --data DIR --archive FILE [--journal FILE]
        rtdb multi-backup restore --data DIR --archive FILE --incarnation UUID --source-key-vault DIR
                                  [--journal-url URL --tls-dir DIR] [--immutable-streams] [--authority-id UUID [--cell-id UUID]
                                  [--operation-id UUID]]
-       rtdb multi-backup lineage-inclusion --archive FILE --catalog-root HEX --position N
+       rtdb multi-backup lineage-inclusion --archive FILE --application-anchor FILE --application-stream HEX --position N
        rtdb multi-backup lineage-inclusion-held --authority-id UUID --authority-journal FILE
                     --expected-incarnation UUID --expected-revision N [--database NAME]
                     --catalog-root HEX --position N --bucket BUCKET [--region REGION] [--s3-endpoint URL]
@@ -98,11 +99,17 @@ struct LocalBackupOptions {
 pub struct MultiBackupOptions(BackupCommand);
 
 #[derive(Clone, Debug)]
+enum LineageSource {
+    Catalog(CatalogRoot),
+    Signed { anchor: JournalTrustAnchor, stream: StreamId },
+}
+
+#[derive(Clone, Debug)]
 enum BackupCommand {
     Local(LocalBackupOptions),
     LineageInclusion {
         archive: PathBuf,
-        catalog_root: CatalogRoot,
+        source: LineageSource,
         position: legacy_journal::Lsn,
     },
     #[cfg(feature = "backup-object-holds")]
@@ -140,8 +147,18 @@ impl MultiBackupOptions {
         }
         if operation == "lineage-inclusion" {
             let archive = fields.remove("--archive").ok_or_else(arguments_error)?.into();
-            let catalog_root = fields.remove("--catalog-root").ok_or_else(arguments_error)?;
-            let catalog_root = CatalogRoot(activation::operator::hex_digest(catalog_root)?);
+            let source = match (
+                fields.remove("--catalog-root"),
+                fields.remove("--application-anchor"),
+                fields.remove("--application-stream"),
+            ) {
+                (Some(root), None, None) => LineageSource::Catalog(CatalogRoot(activation::operator::hex_digest(root)?)),
+                (None, Some(anchor), Some(stream)) => LineageSource::Signed {
+                    anchor: JournalTrustAnchor::read(Path::new(&anchor)).map_err(|_| arguments_error())?,
+                    stream: rtdb_stream_journal::text::stream_from_text(&stream).ok_or_else(arguments_error)?,
+                },
+                _ => return Err(arguments_error()),
+            };
             let position = fields.remove("--position").and_then(|value| value.parse::<u64>().ok())
                 .filter(|position| *position > 0).ok_or_else(arguments_error)?;
             if immutable_streams || !fields.is_empty() {
@@ -149,7 +166,7 @@ impl MultiBackupOptions {
             }
             return Ok(Self(BackupCommand::LineageInclusion {
                 archive,
-                catalog_root,
+                source,
                 position: legacy_journal::Lsn(position),
             }));
         }
@@ -240,18 +257,22 @@ impl MultiBackupOptions {
     pub async fn run(self, apple_sync: rtdb_storage::AppleSync) -> Result<Value> {
         match self.0 {
             BackupCommand::Local(options) => options.run(apple_sync).await,
-            BackupCommand::LineageInclusion { archive, catalog_root, position } => {
+            BackupCommand::LineageInclusion { archive, source, position } => {
                 let bytes = read_archive(&archive)?;
-                let archive = PortableBackup::lineage_archive(&bytes, catalog_root)?
-                    .ok_or_else(|| Anomaly::incorrect(
-                        "rtdb/lineage-proof", "The backup carries no authenticated lineage cut",
-                    ))?;
-                let proof = archive.inclusion(position).map_err(|_| Anomaly::incorrect(
-                    "rtdb/lineage-proof", "The backup does not contain this lineage position",
-                ))?;
-                serde_json::to_value(proof).map_err(|_| Anomaly::incorrect(
-                    "rtdb/lineage-proof", "The lineage proof could not be encoded",
-                ))
+                let missing = || Anomaly::incorrect("rtdb/lineage-proof", "The backup does not contain this lineage position");
+                let proof = match source {
+                    LineageSource::Catalog(root) => {
+                        let archive = PortableBackup::lineage_archive(&bytes, root)?.ok_or_else(|| Anomaly::incorrect(
+                            "rtdb/lineage-proof", "The backup carries no authenticated lineage cut",
+                        ))?;
+                        serde_json::to_value(archive.inclusion(position).map_err(|_| missing())?)
+                    }
+                    LineageSource::Signed { anchor, stream } => {
+                        let archive = PortableBackup::history_archive(&bytes, ApplicationStream { stream, anchor: &anchor })?;
+                        serde_json::to_value(archive.inclusion(position).map_err(|_| missing())?)
+                    }
+                };
+                proof.map_err(|_| Anomaly::incorrect("rtdb/lineage-proof", "The lineage proof could not be encoded"))
             }
             #[cfg(feature = "backup-object-holds")]
             BackupCommand::HostedExport(export) => export.run(apple_sync).await,
@@ -316,11 +337,6 @@ fn backup_uuid(value: &str) -> Result<Uuid> {
     Uuid::parse_str(value).ok().filter(|id| !id.is_nil()).ok_or_else(arguments_error)
 }
 
-struct RestoreInput {
-    backup: VerifiedBackup,
-    cut: Option<rtdb_stream_journal::AuthenticatedCut>,
-}
-
 impl LocalBackupOptions {
     async fn run(self, apple_sync: rtdb_storage::AppleSync) -> Result<Value> {
         let binding = self.journal_binding.as_deref().map(crate::config::JournalFile::read).transpose()?;
@@ -330,15 +346,14 @@ impl LocalBackupOptions {
                     RestoreFrom::Portable { source_key_vault } => {
                         let keys = Arc::new(FileKms::open(source_key_vault, || SystemClock.now().0)?);
                         let archive = read_archive(self.archive_path()?)?;
-                        RestoreInput { backup: PortableBackup::verify(&archive, keys).await?, cut: None }
+                        PortableBackup::verify(&archive, keys).await?
                     }
                     RestoreFrom::Bound { data, journal } => {
-                        let selected = self.select_bound_backup(data, &crate::config::JournalFile::read(journal)?, apple_sync).await?;
-                        let (cut, backup) = selected.into_parts();
-                        RestoreInput { backup, cut: Some(cut) }
+                        self.select_bound_backup(data, &crate::config::JournalFile::read(journal)?, apple_sync)
+                            .await?.into_backup()
                     }
                 };
-                if selected.backup.source_basis().incarnation() == *incarnation.as_bytes() {
+                if selected.source_basis().incarnation() == *incarnation.as_bytes() {
                     return Err(Anomaly::incorrect("rtdb/restore-same-deployment", "Restore needs a fresh deployment identity"));
                 }
                 (Some(*incarnation), Some(selected))
@@ -370,7 +385,7 @@ impl LocalBackupOptions {
                 .transpose()?,
         };
         let offline_scope = self.activation_scope.map(|scope| {
-            let lineage = backup.as_ref().and_then(|input| input.backup.authenticated_cut()).is_some();
+            let lineage = backup.as_ref().and_then(VerifiedBackup::authenticated_cut).is_some();
             (scope, rtdb_db::NewStream::settling_lineage(lineage))
         });
         let runtime = MultiRuntime::development_with_access(
@@ -393,7 +408,7 @@ impl LocalBackupOptions {
 
     async fn export_bound(&self, binding: &crate::config::JournalFile, apple_sync: rtdb_storage::AppleSync) -> Result<Value> {
         let (_lock, incarnation, objects) = stopped_source(&self.data, &binding.url)?;
-        let (history, root) = root_stream::connect_binding(binding).await?;
+        let (history, root) = root_stream::connect_reader_binding(binding).await?;
         let stream = root.lookup(&BindingKey::Incarnation { incarnation }).await?.ok_or_else(backup_source)?;
         let keys = Arc::new(FileKms::open(&self.data.join("keys"), || SystemClock.now().0)?);
         let io = IoRegion::new();
@@ -418,7 +433,7 @@ impl LocalBackupOptions {
         &self, data: &Path, binding: &crate::config::JournalFile, apple_sync: rtdb_storage::AppleSync,
     ) -> Result<RecoveryBackup> {
         let (_lock, incarnation, objects) = stopped_source(data, &binding.url)?;
-        let (history, root) = root_stream::connect_binding(binding).await?;
+        let (history, root) = root_stream::connect_reader_binding(binding).await?;
         let stream = root.lookup(&BindingKey::Incarnation { incarnation }).await?.ok_or_else(backup_source)?;
         let keys = Arc::new(FileKms::open(&data.join("keys"), || SystemClock.now().0)?);
         let io = IoRegion::new();
@@ -481,7 +496,7 @@ impl LocalBackupOptions {
         self.publish(backup?, apple_sync)
     }
 
-    async fn transfer(&self, runtime: &MultiRuntime, backup: Option<RestoreInput>) -> Result<Value> {
+    async fn transfer(&self, runtime: &MultiRuntime, backup: Option<VerifiedBackup>) -> Result<Value> {
         let database = runtime.ensure_driver(DEVELOPMENT_DATABASE, runtime.bootstrap[DEVELOPMENT_DATABASE]).await?;
         let live = BTreeSet::from([runtime.backends.node]);
         tokio::time::timeout(Duration::from_secs(12), async {
@@ -492,7 +507,8 @@ impl LocalBackupOptions {
         }).await.map_err(|_| Anomaly::new(AnomalyCategory::Busy, "rtdb/backup-writer", "The local Multi writer lease did not become available"))??;
 
         match backup {
-            Some(RestoreInput { backup, cut }) => {
+            Some(backup) => {
+                let cut = backup.signed_source_cut();
                 let manifest = backup.manifest_sha256();
                 let installed = match self.hold_operation {
                     Some(operation) => database.install_portable_backup_holding_journal(backup, operation).await?,
@@ -507,14 +523,10 @@ impl LocalBackupOptions {
                     "manifest_sha256": digest_hex(&installed.manifest_sha256()),
                 });
                 if let Some(cut) = cut {
-                    if installed.source_lsn() != cut.end() || installed.manifest_sha256() != manifest {
+                    if installed.signed_source_cut() != Some(cut) || installed.manifest_sha256() != manifest {
                         return Err(Anomaly::fault("rtdb/backup-cut-mismatch", "The destination installed another recovery cut"));
                     }
-                    reply["source_cut"] = json!({
-                        "stream": rtdb_stream_journal::text::stream_to_text(cut.stream()),
-                        "through": cut.end().0,
-                        "root": digest_hex(&cut.root()),
-                    });
+                    reply["source_cut"] = json!(cut);
                 }
                 Ok(reply)
             }
@@ -670,6 +682,16 @@ mod tests {
             .unwrap().run(apple_sync).await.unwrap();
         assert_eq!(history.head(stream).await.unwrap(), head);
 
+        let inclusion = format!(
+            "lineage-inclusion --archive {} --application-anchor {} --application-stream {} --position {}",
+            archive.display(), cluster.anchor_file().display(), stream_to_text(stream), head.0,
+        );
+        let inclusion = MultiBackupOptions::parse(inclusion.split_whitespace().map(str::to_owned))
+            .unwrap().run(apple_sync).await.unwrap();
+        let inclusion: rtdb_stream_journal::HistoryInclusion = serde_json::from_value(inclusion).unwrap();
+        assert_eq!(inclusion.verify(history.anchor()).unwrap().at, head);
+        assert_eq!(inclusion.cut(), history.cut(stream, head).await.unwrap());
+
         let restore = format!(
             "restore --incarnation {successor_incarnation} --data {} --source-data {} --source-journal {} --archive {} --journal {}",
             successor.display(), source.display(), binding_path.display(), archive.display(), binding_path.display(),
@@ -678,12 +700,16 @@ mod tests {
             .unwrap().run(apple_sync).await.unwrap();
         assert_eq!(restored["manifest_sha256"], exported["manifest_sha256"]);
         assert_eq!(restored["source_lsn"], head.0);
+        assert_eq!(restored["source_cut"]["journal"], history.anchor().journal().0.to_string());
         assert_eq!(restored["source_cut"]["stream"], stream_to_text(stream));
         assert_eq!(restored["source_cut"]["through"], head.0);
         assert_eq!(restored["source_cut"]["root"], digest_hex(&history.cut(stream, head).await.unwrap().root()));
         assert_eq!(restored["source_incarnation"], incarnation.to_string());
         assert_eq!(restored["destination_incarnation"], successor_incarnation.to_string());
         assert_ne!(retained.lookup(&BindingKey::Incarnation { incarnation: successor_incarnation }).await.unwrap(), Some(stream));
+        let retried = MultiBackupOptions::parse(restore.split_whitespace().map(str::to_owned))
+            .unwrap().run(apple_sync).await.unwrap();
+        assert_eq!(retried, restored);
         cluster.shutdown().await.unwrap();
     }
 
