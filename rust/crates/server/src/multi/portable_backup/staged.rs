@@ -131,7 +131,6 @@ pub(super) struct StageReceipt {
     pub(super) intent: Intent,
     pub(super) key_hold: RecoveryKeyHold,
     pub(super) object_namespace: S3ObjectNamespace,
-    #[serde(default, skip_serializing_if = "InstallationSource::is_backup")]
     pub(super) source: InstallationSource,
 }
 
@@ -143,7 +142,6 @@ pub(super) struct StagingOrder {
     pub(super) destination_journal_sha256: [u8; 32],
     pub(super) vault_identity: Uuid,
     pub(super) lineage: LineageObject,
-    #[serde(default, skip_serializing_if = "InstallationSource::is_backup")]
     pub(super) source: InstallationSource,
 }
 
@@ -587,6 +585,9 @@ mod envelope_tests {
         let mut retired = serde_json::to_value(&order).unwrap();
         retired.as_object_mut().unwrap().remove("lineage");
         assert!(serde_json::from_value::<StagingOrder>(retired).is_err());
+        let mut implicit_source = serde_json::to_value(&order).unwrap();
+        implicit_source.as_object_mut().unwrap().remove("source");
+        assert!(serde_json::from_value::<StagingOrder>(implicit_source).is_err());
         let mut retired = serde_json::to_value(&order).unwrap();
         retired["tracked_uploads"] = json!(false);
         assert!(serde_json::from_value::<StagingOrder>(retired).is_err());

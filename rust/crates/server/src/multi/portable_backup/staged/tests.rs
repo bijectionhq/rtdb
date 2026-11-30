@@ -520,7 +520,7 @@ async fn stage_round_trip(offline_backup: bool) {
         source_cluster.restart(survivor).await.unwrap();
     }
     let installed = stage(operation).await.unwrap();
-    let provenance = if offline_backup { Value::Null } else { json!({"salvage": {"keeper": Uuid::from_u128(survivor.0)}}) };
+    let provenance = if offline_backup { json!("backup") } else { json!({"salvage": {"keeper": Uuid::from_u128(survivor.0)}}) };
     assert_eq!(installed["source"], provenance);
     assert_eq!(installed["source_lsn"], through.0);
     assert_eq!(installed["destination_incarnation"], candidate.to_string());
@@ -613,7 +613,7 @@ async fn stage_round_trip(offline_backup: bool) {
         ],
     );
     let mut tampered = attestation.clone();
-    tampered["evidence"]["source"]["salvage"]["keeper"] = json!(Uuid::new_v4());
+    tampered["evidence"]["source"] = json!({"salvage": {"keeper": Uuid::new_v4()}});
     write_json(&proof, &tampered);
     assert!(record().await.is_err());
     write_json(&proof, &attestation);

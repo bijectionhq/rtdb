@@ -20,8 +20,8 @@ use uuid::Uuid;
 
 use super::super::{Binding, VerifiedSuccessor, recovery::{InstallationSource, SourceCut}, successor_incarnation};
 
-const HELD_KEY_VERSION: u8 = 2;
-const HOSTED_CUSTODY_VERSION: u8 = 3;
+const HELD_KEY_VERSION: u8 = 4;
+const HOSTED_CUSTODY_VERSION: u8 = 5;
 
 pub(in crate::multi::activation) type Attestors = BTreeMap<Uuid, [u8; 32]>;
 
@@ -138,7 +138,6 @@ struct Evidence {
     signed_source: SignedApplicationCut,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     signed_installation_anchor: Option<SignedInstallationAnchor>,
-    #[serde(default, skip_serializing_if = "InstallationSource::is_backup")]
     source: InstallationSource,
 }
 
@@ -205,12 +204,16 @@ impl Evidence {
             bytes.extend_from_slice(&anchor.stream.0.to_be_bytes());
             bytes.extend_from_slice(&anchor.position.0.to_be_bytes());
         }
-        if let InstallationSource::Salvage { keeper } = self.source {
-            if keeper.is_nil() || self.version != HOSTED_CUSTODY_VERSION || self.signed_installation_anchor.is_none() {
-                return Err(invalid());
+        bytes.extend_from_slice(b"recovery-source\0");
+        match self.source {
+            InstallationSource::Backup => bytes.extend_from_slice(b"backup\0"),
+            InstallationSource::Salvage { keeper } => {
+                if keeper.is_nil() || self.version != HOSTED_CUSTODY_VERSION || self.signed_installation_anchor.is_none() {
+                    return Err(invalid());
+                }
+                bytes.extend_from_slice(b"salvage\0");
+                bytes.extend_from_slice(keeper.as_bytes());
             }
-            bytes.extend_from_slice(b"salvage-keeper\0");
-            bytes.extend_from_slice(keeper.as_bytes());
         }
         if let Some(hold) = self.hold {
             if hold.id != self.intent.operation_id || hold.checkpoint.at.0 == 0
@@ -231,8 +234,8 @@ impl Evidence {
 
     fn key_hold(&self) -> Result<RecoveryKeyHold> {
         let key = self.key;
-        // The key is held before the installation exists, so its digest names only
-        // what an archive determines: not the anchor, the journal hold or the objects.
+        // The key hold names the archive before installation, using a fixed
+        // source tag independent of where staging obtained the archive.
         let key_message = Self {
             version: HELD_KEY_VERSION, objects_sha256: None,
             signed_installation_anchor: None, hold: None, source: InstallationSource::Backup, ..self.clone()
@@ -631,6 +634,10 @@ mod tests {
         .unwrap();
         let trusted = Attestors::from([(cell, public_key(&key))]);
         let json = serde_json::to_vec_pretty(&proof).unwrap();
+        let mut implicit_source = serde_json::to_value(&proof).unwrap();
+        assert_eq!(implicit_source["evidence"]["source"], "backup");
+        implicit_source["evidence"].as_object_mut().unwrap().remove("source");
+        assert!(serde_json::from_value::<Attestation>(implicit_source).is_err());
         let transported: Attestation = serde_json::from_slice(&json).unwrap();
         assert_eq!(
             transported
@@ -639,6 +646,20 @@ mod tests {
                 .successor,
             intent.candidate().unwrap(),
         );
+        let mut hosted = proof.evidence.clone();
+        hosted.version = HOSTED_CUSTODY_VERSION;
+        hosted.objects_sha256 = Some([3; 32]);
+        let hosted_backup = Attestation::signed(hosted.clone(), &key).unwrap();
+        hosted.source = InstallationSource::Salvage { keeper: Uuid::new_v4() };
+        let hosted_salvage = Attestation::signed(hosted, &key).unwrap();
+        assert_eq!(hosted_backup.held_key().unwrap().1, hosted_salvage.held_key().unwrap().1);
+        assert_eq!(
+            hosted_salvage.verify(&intent, manifest_sha256, &trusted).unwrap().source,
+            hosted_salvage.evidence.source,
+        );
+        let mut substituted = hosted_backup;
+        substituted.evidence.source = hosted_salvage.evidence.source;
+        assert!(substituted.verify(&intent, manifest_sha256, &trusted).is_err());
         let mut legacy_funded = serde_json::to_value(&proof).unwrap();
         legacy_funded["evidence"]["funded_inventory_sha256"] = serde_json::json!(vec![17_u8; 32]);
         assert!(serde_json::from_value::<Attestation>(legacy_funded).is_err());

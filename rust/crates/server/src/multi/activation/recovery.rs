@@ -47,10 +47,9 @@ pub(super) struct SignedAuthentication {
     pub(super) anchor: SignedInstallationAnchor,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub(in crate::multi) enum InstallationSource {
-    #[default]
     Backup,
     Salvage { keeper: Uuid },
 }
@@ -71,7 +70,6 @@ pub(crate) struct Installation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) objects_sha256: Option<[u8; 32]>,
     pub(super) signed_authentication: SignedAuthentication,
-    #[serde(default, skip_serializing_if = "InstallationSource::is_backup")]
     pub(super) source: InstallationSource,
 }
 
@@ -135,7 +133,6 @@ pub(super) struct Completed {
     objects_sha256: Option<[u8; 32]>,
     #[serde(rename = "signed_installation_anchor")]
     signed_anchor: SignedInstallationAnchor,
-    #[serde(default, skip_serializing_if = "InstallationSource::is_backup")]
     source: InstallationSource,
 }
 
