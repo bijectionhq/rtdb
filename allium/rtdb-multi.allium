@@ -89,6 +89,8 @@ contract HostedMulti {
         -- Activation reads, transitions and proofs use the selected shard's control stream and trust anchor.
         -- Each shard bounds its binding and epoch caches and recovers evicted entries from its journal.
         -- A hosted recovery queue is scoped to the deployment's activation shard, source cell and destination cell.
+        -- Reserving or completing a recovery changes its exact work item in the route queue.
+        -- A reaper resumes from a bounded page of active work items, including after a restart.
 
     @invariant DirectoryOnlyAssigns
         -- The directory gives preference to one compute member.

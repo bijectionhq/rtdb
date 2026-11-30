@@ -1,17 +1,17 @@
 use bytes::Bytes;
 use rtdb_lineage::validate_deployment_name;
 use rtdb_stream_journal::{JournalError, Lsn, StreamId};
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_types::Result;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::{
-    ATTEMPTS, CONTENTION_BACKOFF, ActivationAuthority, Binding, BindingKey, ConnectedShard, State, conflict, control,
-    corrupt, journal_error, recovery::{Intent, Operation, Status, recovery_intent_update}, unavailable,
+    ATTEMPTS, CONTENTION_BACKOFF, ActivationAuthority, Binding, BindingKey, ConnectedShard, State, conflict,
+    corrupt, index::{self, Index, Indexed, Key}, journal_error, recovery::{Intent, Operation, Status, recovery_intent_update}, unavailable,
 };
 
 const WORK_PER_PASS: usize = 64;
-const MAX_SNAPSHOT_BYTES: usize = 1 << 20;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::multi) struct RecoveryRoute {
@@ -23,7 +23,7 @@ pub(in crate::multi) struct RecoveryRoute {
 /// A reaper's position in each activation shard's route queue.
 pub struct HostedRecoveryCursor {
     next_shard: usize,
-    positions: Vec<u64>,
+    positions: Vec<Option<Key>>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -53,12 +53,25 @@ impl RecoveryWork {
             && !self.operation().predecessor.incarnation.is_nil()
             && self.operation().predecessor.revision != 0
     }
+
+    fn key(&self) -> Result<Key> {
+        Ok(Sha256::digest(serde_json::to_vec(self).map_err(|_| corrupt())?).into())
+    }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+struct WorkRecord {
+    index: Index,
+    work: Option<RecoveryWork>,
+}
+
+impl Indexed for WorkRecord {
+    fn index(&self) -> &Index { &self.index }
+}
+
 pub(in crate::multi) struct RecoveryWorkItem {
-    pub sequence: u64,
+    key: Key,
     pub work: RecoveryWork,
 }
 
@@ -88,13 +101,7 @@ impl ActivationAuthority {
         if !state.grants_closed || !work.valid_for(route) {
             return Err(conflict());
         }
-        self.change_recovery_work(database, route, |sequence, items| {
-            if items.iter().any(|item| item.work == work) {
-                return false;
-            }
-            items.push(RecoveryWorkItem { sequence, work: work.clone() });
-            true
-        }).await
+        self.change_recovery_work(route, &work, true).await
     }
 
     pub(in crate::multi) async fn hosted_recovery_work(
@@ -102,7 +109,7 @@ impl ActivationAuthority {
     ) -> Result<Vec<RecoveryWorkItem>> {
         self.recovery_work_key(route)?;
         let count = self.shards.len();
-        cursor.positions.resize(count, 0);
+        cursor.positions.resize(count, None);
         for _ in 0..count {
             let index = cursor.next_shard % count;
             cursor.next_shard = (index + 1) % count;
@@ -115,7 +122,7 @@ impl ActivationAuthority {
                 }
             };
             if let Some(last) = items.last() {
-                cursor.positions[index] = last.sequence;
+                cursor.positions[index] = Some(last.key);
                 return Ok(items);
             }
         }
@@ -123,14 +130,27 @@ impl ActivationAuthority {
     }
 
     async fn recovery_work_in_shard(
-        &self, route: RecoveryRoute, index: usize, after: u64,
+        &self, route: RecoveryRoute, index: usize, after: Option<Key>,
     ) -> Result<Vec<RecoveryWorkItem>> {
         let shard = self.shards[index].connect(self.access).await?;
         let key = self.recovery_work_key(route)?;
         let Some(stream) = shard.root.lookup(&key).await? else { return Ok(Vec::new()); };
-        let (_, items) = self.read_recovery_work(route, index, shard, stream).await?;
-        let start = items.partition_point(|item| item.sequence <= after);
-        Ok(items[start..].iter().chain(&items[..start]).take(WORK_PER_PASS).cloned().collect())
+        let head = queue_head(shard, stream).await?;
+        let mut reader = index::Reader::<WorkRecord>::open(shard.journal.as_ref(), stream, head).await?;
+        let mut positions = reader.values_after(after, WORK_PER_PASS).await?;
+        if let Some(after) = after && positions.len() < WORK_PER_PASS {
+            let first = reader.values_after(None, WORK_PER_PASS - positions.len()).await?;
+            positions.extend(first.into_iter().take_while(|(key, _)| *key <= after));
+        }
+        let mut items = Vec::with_capacity(positions.len());
+        for (key, position) in positions {
+            let work = reader.record(position).await?.work.clone().ok_or_else(corrupt)?;
+            if !work.valid_for(route) || self.shard_number(&work.database).ok() != Some(index) || work.key()? != key {
+                return Err(corrupt());
+            }
+            items.push(RecoveryWorkItem { key, work });
+        }
+        Ok(items)
     }
 
     pub(super) async fn resolve_hosted_recovery_work(
@@ -178,16 +198,15 @@ impl ActivationAuthority {
         let shard = self.shards[index].connect(self.access).await?;
         let key = self.recovery_work_key(route)?;
         let Some(stream) = shard.root.lookup(&key).await? else { return Ok(false); };
-        let (_, items) = self.read_recovery_work(route, index, shard, stream).await?;
-        Ok(items.iter().any(|item| &item.work == work))
+        let head = queue_head(shard, stream).await?;
+        let mut reader = index::Reader::<WorkRecord>::open(shard.journal.as_ref(), stream, head).await?;
+        let Some(position) = reader.get(work.key()?).await? else { return Ok(false); };
+        if reader.record(position).await?.work.as_ref() != Some(work) { return Err(corrupt()); }
+        Ok(true)
     }
 
     async fn remove_recovery_work(&self, route: RecoveryRoute, work: &RecoveryWork) -> Result<()> {
-        self.change_recovery_work(&work.database, route, |_, items| {
-            let count = items.len();
-            items.retain(|item| &item.work != work);
-            items.len() != count
-        }).await
+        self.change_recovery_work(route, work, false).await
     }
 
     fn recovery_work_key(&self, route: RecoveryRoute) -> Result<BindingKey> {
@@ -199,69 +218,37 @@ impl ActivationAuthority {
         })
     }
 
-    async fn read_recovery_work(
-        &self, route: RecoveryRoute, index: usize, shard: &ConnectedShard, stream: StreamId,
-    ) -> Result<(Lsn, Vec<RecoveryWorkItem>)> {
-        for _ in 0..ATTEMPTS {
-            let head = match shard.journal.head(stream).await {
-                Ok(head) => head,
-                Err(JournalError::NotFound) => Lsn(0),
-                Err(error) => return Err(journal_error(error)),
-            };
-            if head == Lsn(0) {
-                return Ok((head, Vec::new()));
-            }
-            let page = match control::read_through(shard.journal.as_ref(), stream, head, 1, head, ATTEMPTS).await {
-                Ok(page) => page,
-                Err(JournalError::Trimmed { .. }) => continue,
-                Err(error) => return Err(journal_error(error)),
-            };
-            let [(at, bytes)] = page.records.as_slice() else { return Err(corrupt()); };
-            if *at != head || bytes.len() > MAX_SNAPSHOT_BYTES {
-                return Err(corrupt());
-            }
-            let items: Vec<RecoveryWorkItem> = serde_json::from_slice(bytes).map_err(|_| corrupt())?;
-            if items.iter().any(|item| item.sequence == 0 || item.sequence > head.0 || !item.work.valid_for(route)
-                || self.shard_number(&item.work.database).ok() != Some(index))
-                || !items.windows(2).all(|pair| pair[0].sequence < pair[1].sequence)
-            {
-                return Err(corrupt());
-            }
-            return Ok((head, items));
-        }
-        Err(unavailable())
-    }
-
     async fn change_recovery_work(
-        &self, name: &str, route: RecoveryRoute, mut change: impl FnMut(u64, &mut Vec<RecoveryWorkItem>) -> bool,
+        &self, route: RecoveryRoute, work: &RecoveryWork, reserve: bool,
     ) -> Result<()> {
         self.access.require_operator()?;
-        let index = self.shard_number(name)?;
-        let shard = self.shards[index].connect(self.access).await?;
+        let shard = self.shard(&work.database).await?;
         let stream = shard.root.bind(self.recovery_work_key(route)?).await?;
+        let key = work.key()?;
         for attempt in 0..ATTEMPTS {
             if attempt != 0 {
                 let jitter = (Uuid::new_v4().as_u128() % 4) as u32;
                 tokio::time::sleep(CONTENTION_BACKOFF * (attempt as u32 + jitter)).await;
             }
-            let (head, mut items) = self.read_recovery_work(route, index, shard, stream).await?;
-            let sequence = head.0.checked_add(1).ok_or_else(unavailable)?;
-            if !change(sequence, &mut items) {
-                return Ok(());
-            }
-            let bytes = serde_json::to_vec(&items).map(Bytes::from).map_err(|_| corrupt())?;
-            if bytes.len() > MAX_SNAPSHOT_BYTES {
-                return Err(Anomaly::new(
-                    AnomalyCategory::Busy, "rtdb/hosted-recovery-capacity",
-                    "The hosted recovery route has too much pending work",
-                ));
-            }
-            let discard_through = head.0.checked_sub(1).filter(|through| *through != 0).map(Lsn);
-            if shard.append_control_record(stream, head, bytes, discard_through).await? {
+            let head = queue_head(shard, stream).await?;
+            let mut reader = index::Reader::<WorkRecord>::open(shard.journal.as_ref(), stream, head).await?;
+            let changed = if reserve { reader.insert(key).await? } else { reader.remove(key).await? };
+            let Some(index) = changed else { return Ok(()); };
+            let record = WorkRecord { index, work: reserve.then(|| work.clone()) };
+            let bytes = serde_json::to_vec(&record).map(Bytes::from).map_err(|_| corrupt())?;
+            if shard.append_control_record(stream, head, bytes, reader.discard_through()).await? {
                 return Ok(());
             }
         }
         Err(unavailable())
+    }
+}
+
+async fn queue_head(shard: &ConnectedShard, stream: StreamId) -> Result<Lsn> {
+    match shard.journal.head(stream).await {
+        Ok(head) => Ok(head),
+        Err(JournalError::NotFound) => Ok(Lsn(0)),
+        Err(error) => Err(journal_error(error)),
     }
 }
 
@@ -363,27 +350,27 @@ mod tests {
         let binding = prepare(&mut auth, name, route.source).await;
         let first = intent(binding, route.destination);
         auth.begin_recovery(name, first, None).await.unwrap();
-        assert!(auth.recovery_work_in_shard(route, 0, 0).await.unwrap().is_empty());
+        assert!(auth.recovery_work_in_shard(route, 0, None).await.unwrap().is_empty());
         let mut prepared = auth.read(name).await.unwrap().1.unwrap();
         prepared.grants_closed = true;
         auth.reserve_hosted_recovery(name, &prepared, first, RecoveryPreparation::Freeze).await.unwrap();
         drop(auth);
 
         let auth = control.authority(identity).await;
-        let item = auth.recovery_work_in_shard(route, 0, 0).await.unwrap().pop().unwrap();
+        let item = auth.recovery_work_in_shard(route, 0, None).await.unwrap().pop().unwrap();
         assert_eq!(auth.resolve_hosted_recovery_work(route, &item.work).await.unwrap(), RecoveryWorkStatus::Pending);
         assert!(matches!(auth.recovery_status(name, first.operation).await.unwrap(),
             Status::Pending { grants_closed: false, .. }));
         assert!(auth.acknowledge_hosted_recovery_work(route, &item.work, binding).await.is_err());
         auth.freeze_recovery(name, first.operation).await.unwrap();
-        assert_eq!(auth.recovery_work_in_shard(route, 0, item.sequence).await.unwrap().len(), 1);
+        assert_eq!(auth.recovery_work_in_shard(route, 0, Some(item.key)).await.unwrap().len(), 1);
 
         let redirected = RecoveryRoute { destination: Uuid::new_v4(), ..route };
         let next = intent(binding, redirected.destination);
         auth.begin_recovery(name, next, Some(first.operation.operation_id)).await.unwrap();
         assert_eq!(auth.resolve_hosted_recovery_work(route, &item.work).await.unwrap(), RecoveryWorkStatus::Finished);
-        assert!(auth.recovery_work_in_shard(route, 0, 0).await.unwrap().is_empty());
-        let item = auth.recovery_work_in_shard(redirected, 0, 0).await.unwrap().pop().unwrap();
+        assert!(auth.recovery_work_in_shard(route, 0, None).await.unwrap().is_empty());
+        let item = auth.recovery_work_in_shard(redirected, 0, None).await.unwrap().pop().unwrap();
         assert_eq!(item.work.operation(), next.operation);
         assert_eq!(auth.resolve_hosted_recovery_work(redirected, &item.work).await.unwrap(), RecoveryWorkStatus::Pending);
     }
@@ -405,16 +392,17 @@ mod tests {
         drop(auth);
 
         let auth = control.authority(identity).await;
-        let item = auth.recovery_work_in_shard(route, 0, 0).await.unwrap().pop().unwrap();
+        let item = auth.recovery_work_in_shard(route, 0, None).await.unwrap().pop().unwrap();
         assert_eq!(auth.resolve_hosted_recovery_work(route, &item.work).await.unwrap(), RecoveryWorkStatus::Pending);
         assert!(matches!(auth.recovery_status(name, pending.operation).await.unwrap(),
             Status::Pending { grants_closed: true, .. }));
     }
 
     #[tokio::test]
-    async fn recovery_work_reclaims_old_snapshots_before_the_next_append() {
+    async fn recovery_work_commits_one_operation_and_reclaims_drained_history() {
         let control = Control::start().await;
-        let mut auth = control.authority(Uuid::new_v4()).await;
+        let identity = Uuid::new_v4();
+        let mut auth = control.authority(identity).await;
         let route = RecoveryRoute { source: Uuid::new_v4(), destination: Uuid::new_v4() };
         for name in ["first", "second", "third"] {
             let binding = prepare(&mut auth, name, route.source).await;
@@ -422,11 +410,31 @@ mod tests {
             auth.begin_recovery(name, pending, None).await.unwrap();
             auth.freeze_recovery(name, pending.operation).await.unwrap();
         }
+        drop(auth);
+        let auth = control.authority(identity).await;
         let shard = auth.shard("first").await.unwrap();
         let stream = shard.root.lookup(&auth.recovery_work_key(route).unwrap()).await.unwrap().unwrap();
-        let page = shard.journal.read(stream, Lsn(2), 8, std::time::Duration::ZERO).await.unwrap();
-        assert_eq!(page.floor, Lsn(2));
+        let page = shard.journal.read(stream, Lsn(1), 8, std::time::Duration::ZERO).await.unwrap();
+        assert_eq!(page.floor, Lsn(1));
         assert_eq!(page.head, Lsn(3));
-        assert_eq!(auth.recovery_work_in_shard(route, 0, 0).await.unwrap().len(), 3);
+        for ((_, bytes), name) in page.records.iter().zip(["first", "second", "third"]) {
+            let record: WorkRecord = serde_json::from_slice(bytes).unwrap();
+            assert_eq!(record.work.unwrap().database, name);
+        }
+
+        let items = auth.recovery_work_in_shard(route, 0, None).await.unwrap();
+        assert_eq!(items.len(), 3);
+        let wrapped = auth.recovery_work_in_shard(route, 0, Some(items[0].key)).await.unwrap();
+        assert_eq!(wrapped.iter().map(|item| item.key).collect::<Vec<_>>(), [items[1].key, items[2].key, items[0].key]);
+        for item in &items {
+            auth.remove_recovery_work(route, &item.work).await.unwrap();
+            assert!(!auth.has_recovery_work(route, &item.work).await.unwrap());
+        }
+        assert!(auth.recovery_work_in_shard(route, 0, None).await.unwrap().is_empty());
+
+        auth.change_recovery_work(route, &items[0].work, true).await.unwrap();
+        let page = shard.journal.read(stream, Lsn(6), 8, std::time::Duration::ZERO).await.unwrap();
+        assert_eq!((page.floor, page.head), (Lsn(6), Lsn(7)));
+        assert_eq!(auth.recovery_work_in_shard(route, 0, None).await.unwrap().len(), 1);
     }
 }

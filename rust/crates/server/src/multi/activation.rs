@@ -25,6 +25,7 @@ mod control;
 mod durability;
 pub use durability::HostedDurability;
 mod history;
+mod index;
 mod installation;
 pub use installation::{HostedActiveBinding, HostedRecoveryPlacement, HostedReservation};
 mod placement;
