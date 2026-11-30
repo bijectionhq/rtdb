@@ -27,6 +27,6 @@ message PostgresSourceToken {
     // We track the LSN of the last committed transaction in XT.
     int64 latest_committed_lsn = 1;
     reserved 2;
-    reserved "latest_tx_id";
+    reserved latest_tx_id;
     bool snapshot_completed = 3;
 }
