@@ -620,7 +620,10 @@ mod tests {
             &source, &mut config, MemoryBudget::new(PortableBackup::MAX_BYTES),
             Some(incarnation), Some(DevelopmentStreamJournal::bound(binding)), None, None,
         ).await.unwrap();
-        runtime.ensure_driver(DEVELOPMENT_DATABASE, incarnation).await.unwrap();
+        let driver = runtime.ensure_driver(DEVELOPMENT_DATABASE, incarnation).await.unwrap();
+        let live = BTreeSet::from([runtime.backends.node]);
+        assert!(matches!(driver.tick(&live).await.unwrap(), Role::Writer(_)));
+        drop(driver);
         runtime.close().await;
         let stream = retained.lookup(&BindingKey::Incarnation { incarnation }).await.unwrap().unwrap();
         let head = history.head(stream).await.unwrap();
