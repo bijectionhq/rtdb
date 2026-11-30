@@ -1913,7 +1913,7 @@ mod tests {
         use rtdb_crypt::FileKms;
         use rtdb_db::{ActivationScope, MultiDatabase, MultiOptions, PortableBackup};
         use rtdb_storage::MemoryStore;
-        use rtdb_stream_journal::{Journal as _, StreamJournal};
+        use rtdb_stream_journal::{Journal as _, JournalBinding, JournalTrustAnchor, StreamJournal};
         use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
         use rtdb_types::{EntityId, StructFields, TableRef, Timestamp, Value, rtdb_v1::MAIN_BRANCH};
         use stream_logkeeper::stream::testing::{Cluster, Options};
@@ -1982,7 +1982,55 @@ mod tests {
 
         impl Lost {
             pub(super) async fn new() -> Self {
-                let mut cluster = Cluster::in_memory(Options::new([WRITER])).await.unwrap();
+                let cluster = Cluster::in_memory(Options::new([WRITER])).await.unwrap();
+                let mut source = Self::seed(cluster).await;
+                source.append_uncertified_tail().await;
+                let keepers = source.cluster.keepers();
+                source.cluster.lose(&keepers[1..]).await.unwrap();
+                source
+            }
+
+            async fn restarted_replacement() -> Self {
+                let cluster = Cluster::start(Options::new([WRITER]).spares(1))
+                    .await
+                    .unwrap();
+                let mut source = Self::seed(cluster).await;
+                source.cluster.move_stream(source.stream).await.unwrap();
+                let replacement = source.cluster.spares()[0];
+                tokio::time::timeout(Duration::from_secs(10), async {
+                    loop {
+                        if let Ok(survivors) = source.journal.survivors(source.stream).await
+                            && survivors.iter().any(|survivor| {
+                                survivor.keeper.keeper() == replacement && survivor.cut.end() == source.head
+                            })
+                        {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(25)).await;
+                    }
+                })
+                .await
+                .expect("the replacement never stored the certified cut");
+                source.append_uncertified_tail().await;
+
+                for keeper in source.cluster.keepers() {
+                    source.cluster.stop(keeper).await.unwrap();
+                }
+                source.cluster.restart(replacement).await.unwrap();
+                let binding = JournalBinding {
+                    url: source.cluster.url(),
+                    anchor: JournalTrustAnchor::read(&source.cluster.anchor_file()).unwrap(),
+                    root: source.stream,
+                    root_genesis: source.cluster.genesis(1),
+                    tls_dir: source.cluster.credentials_dir(WRITER),
+                };
+                source.journal = StreamJournal::connect(&binding, Duration::from_secs(5))
+                    .await
+                    .unwrap();
+                source
+            }
+
+            async fn seed(cluster: Cluster) -> Self {
                 let journal = StreamJournal::for_cluster(&cluster, WRITER).unwrap();
                 let stream = journal.create(cluster.genesis(1)).await.unwrap();
                 let directory = tempfile::tempdir().unwrap();
@@ -2015,10 +2063,11 @@ mod tests {
                     }
                     tokio::time::sleep(Duration::from_millis(25)).await;
                 }
-                assert!(cluster.uncertified_tail(stream, 2).await.unwrap() > head);
-                let keepers = cluster.keepers();
-                cluster.lose(&keepers[1..]).await.unwrap();
                 Self { cluster, journal, stream, directory, kms, store, head, backup }
+            }
+
+            async fn append_uncertified_tail(&self) {
+                assert!(self.cluster.uncertified_tail(self.stream, 2).await.unwrap() > self.head);
             }
 
             pub(super) fn source(&self) -> SalvageSource<'_> {
@@ -2109,10 +2158,12 @@ mod tests {
         }
 
         #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-        async fn quorum_loss_salvages_installs_and_publishes_at_the_survivors_cut() {
-            let lost = Lost::new().await;
+        async fn a_fresh_reader_salvages_and_publishes_the_restarted_replacements_cut() {
+            let lost = Lost::restarted_replacement().await;
             let recovering = Recovering::begin().await;
-            let survivor = lost.journal.survivors(lost.stream).await.unwrap().remove(0);
+            let survivors = lost.journal.survivors(lost.stream).await.unwrap();
+            let [survivor] = survivors.as_slice() else { panic!("expected one survivor: {survivors:?}") };
+            assert_eq!(survivor.keeper.keeper(), lost.cluster.spares()[0]);
             if let Err(error) = recovering.choose(&lost, SourceChoice::Salvage).await {
                 panic!("salvage alone failed: {error:?}");
             }
