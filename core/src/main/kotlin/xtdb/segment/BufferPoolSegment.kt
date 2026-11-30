@@ -2,7 +2,6 @@ package xtdb.segment
 
 import kotlinx.coroutines.runBlocking
 import org.apache.arrow.memory.BufferAllocator
-import org.apache.arrow.vector.ipc.message.ArrowFooter
 import org.apache.arrow.vector.types.pojo.Schema
 import xtdb.arrow.Relation
 import xtdb.arrow.RelationReader
@@ -23,7 +22,7 @@ import xtdb.util.closeOnCatch
 class BufferPoolSegment private constructor(
     private val al: BufferAllocator, private val bp: BufferPool, private val mm: PageMetadata.Factory,
     val slug: TableSlug, val trieKey: TrieKey, val metadataPredicate: MetadataPredicate?,
-    private val footer: ArrowFooter,
+    schemaOf: Lazy<Schema>,
 ) : Segment<ArrowHashTrie.Leaf> {
     val dataFilePath = slug.dataFilePath(trieKey)
     private val parsedTrieKey = Trie.parseKey(trieKey)
@@ -34,7 +33,7 @@ class BufferPoolSegment private constructor(
 
     override val sameSystemTimeResolved = parsedTrieKey.level != 0L
 
-    override val schema: Schema = footer.schema
+    override val schema: Schema by schemaOf
 
     private inner class DataPage(private val dataPageIndex: Int) : Segment.Page<ArrowHashTrie.Leaf> {
         private var rel: Relation? = null
@@ -42,7 +41,7 @@ class BufferPoolSegment private constructor(
         override val sameSystemTimeResolved get() = this@BufferPoolSegment.sameSystemTimeResolved
 
         override suspend fun loadDataPage(al: BufferAllocator): RelationReader =
-            rel ?: Relation(this@BufferPoolSegment.al, schema).closeOnCatch { rel ->
+            rel ?: Relation(this@BufferPoolSegment.al, bp.getFooter(dataFilePath).schema).closeOnCatch { rel ->
                 bp.getRecordBatch(dataFilePath, dataPageIndex).use { rb -> rel.load(rb) }
                 rel
             }.also { rel = it }
@@ -53,7 +52,7 @@ class BufferPoolSegment private constructor(
         }
     }
 
-    private val dataPages = List(footer.recordBatches.size) { DataPage(it) }
+    private val dataPages = HashMap<Int, DataPage>()
 
     inner class Metadata(private val pageMetadata: PageMetadata) : Segment.Metadata<ArrowHashTrie.Leaf> {
 
@@ -68,7 +67,7 @@ class BufferPoolSegment private constructor(
 
             return pages[dataPageIndex]
                 ?: pageMeta(
-                    dataPages[dataPageIndex], this, leaf,
+                    dataPages.getOrPut(dataPageIndex) { DataPage(dataPageIndex) }, this, leaf,
                     pageMetadata.temporalMetadata(dataPageIndex),
                     minOf(recency, pageMetadata.maxRecency(dataPageIndex) ?: Long.MAX_VALUE)
                 ).also { pages[dataPageIndex] = it }
@@ -89,12 +88,14 @@ class BufferPoolSegment private constructor(
         suspend fun open(
             al: BufferAllocator, bp: BufferPool, mm: PageMetadata.Factory,
             slug: TableSlug, trieKey: TrieKey, metadataPredicate: MetadataPredicate? = null,
-        ) = BufferPoolSegment(al, bp, mm, slug, trieKey, metadataPredicate, bp.getFooter(slug.dataFilePath(trieKey)))
+        ) = BufferPoolSegment(al, bp, mm, slug, trieKey, metadataPredicate, lazyOf(bp.getFooter(slug.dataFilePath(trieKey)).schema))
 
+        /** For a scan, which may prune the segment unread: the data file's footer waits for a page load. */
         @JvmStatic
         fun openSync(
             al: BufferAllocator, bp: BufferPool, mm: PageMetadata.Factory,
             slug: TableSlug, trieKey: TrieKey, metadataPredicate: MetadataPredicate?,
-        ) = runBlocking { open(al, bp, mm, slug, trieKey, metadataPredicate) }
+        ) = BufferPoolSegment(al, bp, mm, slug, trieKey, metadataPredicate,
+            lazy { runBlocking { bp.getFooter(slug.dataFilePath(trieKey)) }.schema })
     }
 }
