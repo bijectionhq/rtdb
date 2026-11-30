@@ -598,6 +598,7 @@ variant TxMessage : SourceMessage {
     -- Hosted row replacements serialize their admitted document under the existing operation tag and field order for both source and receipt encoding.
     -- SQL source replay decodes the argument stream from the selected Arrow binary cell.
     -- Native SQL source replay can retain an aligned plain Binary run value under the source allocation through nested IPC decoding.
+    -- Borrowed SQL argument IPC uses its source reservation and reserves nested decoding independently.
     -- JVM SQL source replay borrows plain binary argument bytes through nested IPC decoding while the source relation owns the cell buffers.
     -- SQL source replay binds Arrow arguments by position and reads a scalar parameter when evaluation reaches it.
     -- Compatible row-local mutations bind Arrow argument rows as one column table and stage their results in argument order.
