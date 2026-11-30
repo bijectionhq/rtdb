@@ -1094,8 +1094,12 @@ impl MultiDatabase {
         let bytes = self.stream.encode(at, &entry).await?;
         let tail = Sha256::digest(&bytes).into();
         self.require_authority(lease)?;
-        match self.stream.append(lease.epoch, vec![(at, bytes)]).await {
-            Ok(lsn) if lsn == at => {}
+        let clock = Arc::clone(&self.clock);
+        let drift_micros = self.options.drift_micros;
+        let permit = match self.stream.append(lease.epoch, vec![(at, bytes)], || {
+            clock().0.saturating_add(drift_micros) < lease.until
+        }).await {
+            Ok(ack) if ack.value == at => ack.permit,
             Ok(_) => {
                 self.writer = None;
                 self.committed = None;
@@ -1105,7 +1109,7 @@ impl MultiDatabase {
                 ));
             }
             Err(error) => return Err(self.mutation_failed(error)),
-        }
+        };
         let mut state = self
             .committed
             .take()
@@ -1120,6 +1124,12 @@ impl MultiDatabase {
         state.read_back(tail);
         self.install_committed(state);
         self.require_authority(lease)?;
+        if let Some(permit) = permit
+            && let Err(error) = permit.check()
+        {
+            self.withdraw_writer();
+            return Err(error);
+        }
         Ok(receipt)
     }
 

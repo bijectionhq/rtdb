@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use stream_logkeeper::stream::consensus::ConsensusJournal;
 use uuid::Uuid;
 
-use crate::{ActivationScope, commissioning};
+use crate::{ActivationScope, ServingPermit, commissioning};
 
 mod immutable;
 
@@ -151,6 +151,11 @@ pub(crate) struct Stream {
     /// P0 shim: removed by P3 and P8. The writer session of an immutable
     /// consensus stream, which activation still uses.
     session: Option<Arc<immutable::WriterSession>>,
+}
+
+pub(crate) struct JournalAck<T> {
+    pub(crate) value: T,
+    pub(crate) permit: Option<ServingPermit>,
 }
 
 /// A trim position that an exact committed checkpoint announcement covers.
@@ -311,14 +316,22 @@ impl Stream {
     }
 
     pub(crate) async fn require_serving(&self) -> Result<()> {
-        if let Some(authority) = &self.serving_authority {
-            authority.acquire().await?.check()?;
-        }
-        Ok(())
+        self.serving_permit().await.map(drop)
+    }
+
+    async fn serving_permit(&self) -> Result<Option<ServingPermit>> {
+        let Some(authority) = &self.serving_authority else { return Ok(None) };
+        let permit = authority.acquire().await?;
+        permit.check()?;
+        Ok(Some(permit))
+    }
+
+    async fn mutation_permit(&self) -> legacy_journal::Result<Option<ServingPermit>> {
+        self.serving_permit().await.map_err(|_| JournalError::Unavailable)
     }
 
     async fn authorize_mutation(&self) -> legacy_journal::Result<()> {
-        self.require_serving().await.map_err(|_| JournalError::Unavailable)
+        self.mutation_permit().await.map(drop)
     }
 
     /// Fences every lower epoch and returns the sealed head.
@@ -486,7 +499,8 @@ impl Stream {
         &self,
         epoch: Epoch,
         records: Vec<(Lsn, Bytes)>,
-    ) -> legacy_journal::Result<Lsn> {
+        dispatch_is_open: impl Fn() -> bool,
+    ) -> legacy_journal::Result<JournalAck<Lsn>> {
         let fence = self.session_fence(epoch)?;
         let first = records.first().ok_or(JournalError::Unavailable)?.0;
         for (index, (lsn, payload)) in records.iter().enumerate() {
@@ -500,6 +514,7 @@ impl Stream {
         let max_records = if fence.is_some() { immutable::KEEPER_BATCH_RECORDS } else { APPEND_RECORDS };
         let mut records = records.into_iter().peekable();
         let mut head = Lsn(0);
+        let mut permit = None;
         while let Some(&(at, _)) = records.peek() {
             let mut bytes = 0;
             let mut group = Vec::new();
@@ -511,7 +526,10 @@ impl Stream {
                 group.push(records.next().expect("peeked record").1);
             }
             let expected = Lsn(at.0 + (group.len() as u64 - 1));
-            self.authorize_mutation().await?;
+            permit = self.mutation_permit().await?;
+            if !dispatch_is_open() {
+                return Err(JournalError::Unavailable);
+            }
             head = match fence {
                 Some(fence) => self.journal.append_session_batch(fence, at, group).await?,
                 None => self.journal.append_records(self.id, epoch, at, group).await?,
@@ -520,25 +538,26 @@ impl Stream {
                 return Err(JournalError::Unavailable);
             }
         }
-        Ok(head)
+        Ok(JournalAck { value: head, permit })
     }
 
     pub(crate) async fn append_timed_original(
         &self, prepared: PreparedTimedAppend, dispatch_is_open: impl FnOnce() -> bool,
-    ) -> legacy_journal::Result<TimedOriginalProof> {
+    ) -> legacy_journal::Result<JournalAck<TimedOriginalProof>> {
         let PreparedTimedAppend { original, payload } = prepared;
         if original.stream != self.id {
             return Err(JournalError::Corrupted);
         }
-        self.authorize_mutation().await?;
+        let permit = self.mutation_permit().await?;
         if !dispatch_is_open() {
             return Err(JournalError::Unavailable);
         }
         let batch = self.batch.as_ref().ok_or(JournalError::Unsupported)?;
-        match self.session_fence(original.epoch)? {
+        let proof = match self.session_fence(original.epoch)? {
             Some(fence) => batch.append_session_timed_original(fence, original, payload).await,
             None => batch.append_timed_original(original, payload).await,
-        }
+        }?;
+        Ok(JournalAck { value: proof, permit })
     }
 }
 
@@ -622,6 +641,8 @@ mod tests {
     }
 
     mod append {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
         use legacy_journal::{Identity, StreamId, reference::MemoryJournal};
         use rtdb_crypt::LocalKms;
 
@@ -653,14 +674,14 @@ mod tests {
             stream.create().await.unwrap();
             assert_eq!(stream.seal(EPOCH).await, Ok(Lsn(0)));
             let group = vec![record(&stream, 1).await, record(&stream, 2).await, record(&stream, 3).await];
-            assert_eq!(stream.append(EPOCH, group.clone()).await, Ok(Lsn(3)));
+            assert_eq!(stream.append(EPOCH, group.clone(), || true).await.unwrap().value, Lsn(3));
             // A reply lost to `Unavailable` makes the writer resend the identical remainder.
-            assert_eq!(stream.append(EPOCH, group.clone()).await, Ok(Lsn(3)));
-            assert_eq!(stream.append(EPOCH, group[1..].to_vec()).await, Ok(Lsn(3)));
+            assert_eq!(stream.append(EPOCH, group.clone(), || true).await.unwrap().value, Lsn(3));
+            assert_eq!(stream.append(EPOCH, group[1..].to_vec(), || true).await.unwrap().value, Lsn(3));
             assert_eq!(stream.head().await, Ok(Lsn(3)));
             // The same positions with other bytes conflict, and commit nothing.
             let other = vec![(Lsn(3), record(&stream, 3).await.1)];
-            assert_eq!(stream.append(EPOCH, other).await, Err(JournalError::Conflict { head: Lsn(3) }));
+            assert_eq!(stream.append(EPOCH, other, || true).await.map(|ack| ack.value), Err(JournalError::Conflict { head: Lsn(3) }));
             assert_eq!(stream.head().await, Ok(Lsn(3)));
         }
 
@@ -674,9 +695,35 @@ mod tests {
             for at in 1..=(APPEND_RECORDS as u64 + 1) {
                 group.push(record(&stream, at).await);
             }
-            assert_eq!(stream.append(EPOCH, group).await, Ok(Lsn(APPEND_RECORDS as u64 + 1)));
+            assert_eq!(stream.append(EPOCH, group, || true).await.unwrap().value, Lsn(APPEND_RECORDS as u64 + 1));
             let gap = vec![record(&stream, 5000).await, record(&stream, 5002).await];
-            assert_eq!(stream.append(EPOCH, gap).await, Err(JournalError::Unavailable));
+            assert_eq!(stream.append(EPOCH, gap, || true).await.map(|ack| ack.value), Err(JournalError::Unavailable));
+        }
+
+        struct CloseDispatchOnGrant(Arc<AtomicBool>);
+
+        impl crate::ServingAuthority for CloseDispatchOnGrant {
+            fn acquire(&self) -> BoxFuture<'_, Result<ServingPermit>> {
+                Box::pin(async {
+                    self.0.store(false, Ordering::SeqCst);
+                    ServingPermit::bounded(Duration::ZERO, Duration::from_secs(1), Arc::new(|| Some(Duration::ZERO)))
+                })
+            }
+        }
+
+        #[tokio::test]
+        async fn append_rechecks_dispatch_after_acquiring_the_serving_grant() {
+            let journal = MemoryJournal::default();
+            let mut stream = stream(&journal, "urn:rtdb:test:1");
+            stream.create().await.unwrap();
+            assert_eq!(stream.seal(EPOCH).await, Ok(Lsn(0)));
+            let dispatch_open = Arc::new(AtomicBool::new(true));
+            stream.serving_authority = Some(Arc::new(CloseDispatchOnGrant(dispatch_open.clone())));
+            let entry = record(&stream, 1).await;
+
+            assert!(matches!(stream.append(EPOCH, vec![entry], || dispatch_open.load(Ordering::SeqCst)).await,
+                Err(JournalError::Unavailable)));
+            assert_eq!(stream.head().await, Ok(Lsn(0)));
         }
 
         #[tokio::test]

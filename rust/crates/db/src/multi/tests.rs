@@ -2463,6 +2463,49 @@ impl Journal for GateJournal {
     }
 }
 
+struct FixedServingGrant(Arc<AtomicU64>);
+
+impl crate::ServingAuthority for FixedServingGrant {
+    fn acquire(&self) -> BoxFuture<'_, Result<crate::ServingPermit>> {
+        Box::pin(async {
+            let elapsed = self.0.clone();
+            crate::ServingPermit::bounded(Duration::ZERO, Duration::from_secs(1), Arc::new(move || {
+                Some(Duration::from_secs(elapsed.load(Ordering::SeqCst)))
+            }))
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_writer_does_not_acknowledge_a_commit_after_its_serving_grant_expires() {
+    let journal = MemoryJournal::default();
+    let elapsed = Arc::new(AtomicU64::new(0));
+    let gate = Arc::new(GateJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
+    let cluster = Cluster::new();
+    let mut writer = cluster.node(1, gate.clone()).with_serving_authority(Arc::new(FixedServingGrant(elapsed.clone())));
+    writer.create().await.unwrap();
+    assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    let pipeline = WritePipeline::start(Arc::new(Mutex::new(writer)));
+    let observer = journal.handle(NODE_2_IDENTITY);
+    let stream = crate::legacy_stream(DATABASE);
+    let before = observer.head(stream).await.unwrap();
+
+    gate.arm.store(true, Ordering::SeqCst);
+    let write = pipeline.transact(put(1, 1, "first"));
+    tokio::pin!(write);
+    tokio::select! {
+        result = &mut write => panic!("write returned before durability: {result:?}"),
+        entered = tokio::time::timeout(Duration::from_secs(2), gate.entered.notified()) => entered.unwrap(),
+    }
+    elapsed.store(1, Ordering::SeqCst);
+    gate.release.notify_one();
+    let error = tokio::time::timeout(Duration::from_secs(2), write).await.unwrap().unwrap_err();
+
+    assert_eq!(error.category, AnomalyCategory::Interrupted);
+    assert_eq!(error.code, "rtdb/activation-fenced");
+    assert_eq!(observer.head(stream).await.unwrap(), next(before).unwrap());
+}
+
 #[tokio::test]
 async fn multi_driver_resolves_a_dependent_write_before_its_predecessor_is_durable() {
     exercise_pipeline(PipelineOutcome::Commit).await;

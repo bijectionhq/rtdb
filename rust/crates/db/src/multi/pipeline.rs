@@ -21,7 +21,8 @@ use tokio::{
 };
 
 use crate::replay::JournalCoordinates;
-use crate::journal::{PreparedTimedAppend, TimedOriginalProof};
+use crate::journal::{JournalAck, PreparedTimedAppend, TimedOriginalProof};
+use crate::ServingPermit;
 
 use super::{
     Entry, Lease, MultiDatabase, PinnedExport, Role, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply,
@@ -358,7 +359,7 @@ impl Authority {
     async fn append_funded(
         &self, write: &Append, decision_before: Timestamp, cutoff: rtdb_types::TimedJournalCutoff,
         managed: Option<(&workload::ManagedAppointment, &TransactState)>,
-    ) -> std::result::Result<[u8; 32], AttemptError> {
+    ) -> std::result::Result<JournalAck<TimedOriginalProof>, AttemptError> {
         self.stream.batch.as_ref().filter(|batch| batch.maximum_timed_original_bytes().is_some())
             .ok_or_else(|| AttemptError::Local(rtdb_tx::transact::funding_unsupported()))?;
         if self.next != write.at || self.lease.epoch != write.entry.epoch {
@@ -376,14 +377,14 @@ impl Authority {
             return Err(AttemptError::Local(Anomaly::new(AnomalyCategory::Conflict,
                 "rtdb/window-expired", "The original timed append missed its admission bounds")));
         }
-        Ok(self.dispatch_timed(prepared, decision_before).await?.original.payload_sha256)
+        self.dispatch_timed(prepared, decision_before).await
     }
 
     pub(super) async fn dispatch_timed(
         &self,
         prepared: PreparedTimedAppend,
         decision_before: Timestamp,
-    ) -> std::result::Result<TimedOriginalProof, AttemptError> {
+    ) -> std::result::Result<JournalAck<TimedOriginalProof>, AttemptError> {
         let original = prepared.commitment();
         if self.next != original.at || self.lease.epoch != original.epoch {
             return Err(AttemptError::Local(order_error("The timed append no longer follows its writer's acknowledged prefix")));
@@ -391,7 +392,7 @@ impl Authority {
         self.check_timed_window(decision_before, original.cutoff).map_err(AttemptError::Local)?;
         let proof = self.stream.append_timed_original(prepared, || self.upper() < decision_before)
             .await.map_err(AttemptError::Journal)?;
-        proof.verify_exact(original).map_err(AttemptError::Local)?;
+        proof.value.verify_exact(original).map_err(AttemptError::Local)?;
         Ok(proof)
     }
 
@@ -411,7 +412,7 @@ impl Authority {
     pub(super) async fn append(
         &self,
         writes: &[Append],
-    ) -> std::result::Result<(Timestamp, [u8; 32]), AttemptError> {
+    ) -> std::result::Result<JournalAck<(Timestamp, [u8; 32])>, AttemptError> {
         let mut records = Vec::with_capacity(writes.len());
         for (offset, write) in writes.iter().enumerate() {
             if matches!(&write.entry.record, Record::Tx { payload, .. } if TransactionRecord::is_timed_store_record(payload)) {
@@ -433,23 +434,27 @@ impl Authority {
         if upper.0 >= self.lease.until {
             return Err(AttemptError::Local(no_writer()));
         }
-        if writes.iter().any(|write| write.admit_before.is_some_and(|cutoff| upper >= cutoff)) {
+        let cutoff = writes.iter().filter_map(|write| write.admit_before).min();
+        if cutoff.is_some_and(|cutoff| upper >= cutoff) {
             return Err(AttemptError::Local(workload::denied()));
         }
         let expected = writes.last().expect("nonempty append group").at;
         let tail = Sha256::digest(&records.last().expect("nonempty append group").1).into();
         let appended = self
             .stream
-            .append(self.lease.epoch, records)
+            .append(self.lease.epoch, records, || {
+                let upper = self.upper();
+                upper.0 < self.lease.until && cutoff.is_none_or(|cutoff| upper < cutoff)
+            })
             .await
             .map_err(AttemptError::Journal)?;
         let upper = self.upper();
-        if appended != expected {
+        if appended.value != expected {
             return Err(AttemptError::Local(order_error(
                 "The journal acknowledged a different group head",
             )));
         }
-        Ok((upper, tail))
+        Ok(JournalAck { value: (upper, tail), permit: appended.permit })
     }
 }
 
@@ -701,7 +706,7 @@ async fn burst(
                 }
             }
         };
-        let (upper, tail) = match result {
+        let JournalAck { value: (upper, tail), permit } = match result {
             Ok(appended) => appended,
             Err(error) => {
                 fail(database, &mut staged, waiters, error).await;
@@ -710,7 +715,7 @@ async fn burst(
         };
         let positions: Vec<_> = writes.iter().map(|write| write.at).collect();
         let mut database_guard = database.lock().await;
-        let mut receipts = match database_guard.publish_staged(authority.lease, writes, tail).await {
+        let mut receipts = match database_guard.publish_staged(authority.lease, writes, tail, permit.as_ref()).await {
             Ok(receipts) => receipts.into_iter(),
             Err(error) => {
                 drop(database_guard);
@@ -973,15 +978,15 @@ impl MultiDatabase {
         let receipts = if let Some((_, decision_before, cutoff)) = funded {
             let authority = self.append_authority(lease.epoch)?;
             let admission = managed.map(|appointment| (appointment, self.durable_transactions()));
-            let tail = match authority.append_funded(&write, decision_before, cutoff, admission).await {
-                Ok(tail) => tail,
+            let ack = match authority.append_funded(&write, decision_before, cutoff, admission).await {
+                Ok(ack) => ack,
                 Err(error) => {
                     let error = self.begin_write_recovery(error);
                     self.recover_after_failure().await;
                     return Err(error);
                 }
             };
-            self.publish_staged(lease, vec![write], tail).await
+            self.publish_staged(lease, vec![write], ack.value.original.payload_sha256, ack.permit.as_ref()).await
                 .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?
         } else {
             self.commit_one(lease, write).await?.1
@@ -1244,6 +1249,7 @@ impl MultiDatabase {
         lease: Lease,
         writes: Vec<Append>,
         tail: [u8; 32],
+        permit: Option<&ServingPermit>,
     ) -> Result<Vec<Receipt>> {
         let through = writes.last().expect("nonempty append group").at;
         let reload = writes.iter().any(|write| reload_writer_fold(&write.entry.record));
@@ -1265,6 +1271,9 @@ impl MultiDatabase {
         }
         self.install_committed(state);
         self.require_authority(lease)?;
+        if let Some(permit) = permit {
+            permit.check()?;
+        }
         let coordinates = self.state().coordinates;
         let reloaded = reload.then(|| self.new_pipeline()).transpose()?;
         let writer = self
@@ -1419,12 +1428,12 @@ impl MultiDatabase {
         Box::pin(async move {
         let authority = self.append_authority(lease.epoch)?;
         let writes = vec![write];
-        let (upper, tail) = authority
+        let JournalAck { value: (upper, tail), permit } = authority
             .append(&writes)
             .await
             .map_err(|error| self.begin_write_recovery(error))?;
         let receipts = self
-            .publish_staged(lease, writes, tail)
+            .publish_staged(lease, writes, tail, permit.as_ref())
             .await
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         Ok((upper, receipts))
@@ -1459,7 +1468,7 @@ impl MultiDatabase {
                 };
                 let receipt = self.stream.install_checkpoint(lease.epoch, installation).await
                     .map_err(|error| self.begin_write_recovery(AttemptError::Journal(error)))?;
-                if let Some(receipt) = receipt {
+                if let Some(JournalAck { value: receipt, permit }) = receipt {
                     if receipt.checkpoint_lsn != write.at
                         || receipt.covered_through_lsn != covered_through_lsn
                         || next(covered_through_lsn).ok() != Some(receipt.logical_floor_lsn)
@@ -1467,7 +1476,7 @@ impl MultiDatabase {
                         let error = order_error("The journal acknowledged a different checkpoint");
                         return Err(self.begin_write_recovery(AttemptError::Local(error)));
                     }
-                    self.publish_staged(lease, vec![write], tail).await
+                    self.publish_staged(lease, vec![write], tail, permit.as_ref()).await
                         .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
                     return Ok(true);
                 }

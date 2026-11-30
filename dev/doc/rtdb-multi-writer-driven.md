@@ -516,6 +516,12 @@ If neither source satisfies its checks, recovery refuses (`rtdb/recovery-no-veri
 3. It is published as committed.
 4. Replay (`Stream::decode`) re-proves every timed record with `prove_timed_original`, which returns an inclusion verified against the anchor, and refuses a mismatch.
 
+The authorization is an independently durable booking for the hash of the exact sealed effect bytes.
+After ordering that booking, a crash can leave an authorized effect that still needs to be resolved against the original cut.
+A single-record Store contract would need a distinct effect digest and a replacement for that recoverable booking state.
+The writer checks the dispatch deadline after acquiring the serving grant, and the grant used for dispatch must still hold when RTDB acknowledges the committed result.
+If authority expires after durability, the committed occurrence stays available to an authorized retry or status lookup.
+
 **G mapping.**
 - G1: the effect is acknowledged only after quorum commit.
 - G2: only the sealed epoch can stage at `c + 1`.

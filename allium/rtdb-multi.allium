@@ -457,6 +457,9 @@ contract CellMap {
         -- Cross-cell publication informs older readers by advancing the authority protocol to a version those readers refuse.
         -- A restarted publisher observes the committed closure and measures its own grant window.
         -- A serving operation acquires a grant for the incarnation it admitted and checks its deadline before releasing a result.
+        -- An append checks its writer lease and admission deadline after acquiring its serving grant, immediately before journal dispatch.
+        -- The append result requires that dispatch grant to remain valid through acknowledgement.
+        -- If the grant expires after durability, a subsequent authorized status lookup resolves the original attempt from replay.
         -- A retained follower or writer handle acquires only grants for its own incarnation.
 }
 

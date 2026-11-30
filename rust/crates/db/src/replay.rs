@@ -1458,7 +1458,7 @@ mod tests {
             async fn append(&self, at: u64, record: Record) {
                 let entry = Entry { epoch: EPOCH, generation: 1, record };
                 let bytes = self.stream.encode(Lsn(at), &entry).await.unwrap();
-                assert_eq!(self.stream.append(EPOCH, vec![(Lsn(at), bytes)]).await, Ok(Lsn(at)));
+                assert_eq!(self.stream.append(EPOCH, vec![(Lsn(at), bytes)], || true).await.unwrap().value, Lsn(at));
             }
 
             async fn trim(&self, through: u64) {

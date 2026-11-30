@@ -18,7 +18,7 @@ use rtdb_types::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{CertifiedCheckpoint, Entry, NewStream, Stream, StreamAuthentication, journal_error};
+use super::{CertifiedCheckpoint, Entry, JournalAck, NewStream, Stream, StreamAuthentication, journal_error};
 
 pub(super) const KEEPER_BATCH_RECORDS: usize = 256;
 
@@ -198,13 +198,13 @@ impl Stream {
         &self,
         epoch: Epoch,
         checkpoint: CheckpointInstallation,
-    ) -> legacy_journal::Result<Option<CheckpointReceipt>> {
+    ) -> legacy_journal::Result<Option<JournalAck<CheckpointReceipt>>> {
         let Some(fence) = self.session_fence(epoch)? else {
             return Ok(None);
         };
-        self.authorize_mutation().await?;
+        let permit = self.mutation_permit().await?;
         match self.journal.install_checkpoint(fence, checkpoint).await {
-            Ok(receipt) => Ok(Some(receipt)),
+            Ok(receipt) => Ok(Some(JournalAck { value: receipt, permit })),
             // Before the cluster finalizes atomic installation, publish the
             // record and select it with the verified compatibility request.
             Err(JournalError::Unsupported) => Ok(None),

@@ -144,11 +144,11 @@ impl MultiDatabase {
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         let evidence = authority.dispatch_timed(prepared, decision_before).await
             .map_err(|error| self.begin_write_recovery(error))?;
-        let receipts = self.publish_staged(lease, vec![write], evidence.original.payload_sha256).await
+        let receipts = self.publish_staged(lease, vec![write], evidence.value.original.payload_sha256, evidence.permit.as_ref()).await
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         Ok(TimedStoreReceipt {
             receipt: receipt_for(receipts, coordinates.position(candidate.at)?, &effect.key)?,
-            evidence,
+            evidence: evidence.value,
         })
     }
 }
