@@ -510,7 +510,7 @@ mod tests {
         cluster.credentials(B).unwrap();
         let binding = JournalFile {
             url: cluster.url(),
-            anchor: rtdb_stream_journal::JournalTrustAnchor(cluster.anchor().clone()),
+            anchor: rtdb_stream_journal::JournalTrustAnchor::read(&cluster.anchor_file()).unwrap(),
             tls_dir: cluster.credentials_dir(B),
             root: stream,
             root_genesis: genesis,
