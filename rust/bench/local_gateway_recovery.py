@@ -445,7 +445,7 @@ class LocalCase:
             request = json.loads(self.checkpoint_interrupt.read_bytes())
             published = json.loads(self.command(
                 "interrupted-published-status", self.rtdb, "multi-activation", "recovery-status", self.name,
-                "--authority-id", self.authority, "--authority-journal", self.bindings["authority"],
+                "--authority-id", self.authority, "--authority-journal", self.activation_profile,
                 "--expected-incarnation", self.incarnation, "--expected-revision", "1", "--operation-id", operation,
                 timeout=8,
             ))
