@@ -26,7 +26,7 @@ use rtdb_index::branches::store::{
     KeyRange, MAX_PAGE_ENTRIES, Projection, StoreBound, StorePage, StoreRead, StoreWrite, ValueFilter, check_bounds,
     check_derives, check_placeholders,
 };
-use rtdb_node::{DatabaseAccess, SessionIdentity, serving::StoreWatch};
+use rtdb_node::{DatabaseAccess, SessionIdentity, serving::{ServingDriver, StoreChanges, StoreWatch}};
 use rtdb_tx::transact::{
     Guard, Op, Outcome, STORE_BOUND, STORE_CLAIM, STORE_OUTSIDE_EARLY, STORE_OUTSIDE_LATE,
     StoreAppend, StoreDenial, StoreDenialCheck, Transact, Window,
@@ -54,6 +54,7 @@ pub(crate) const TIMED_APPEND_CAPABILITY: &str = "x-rtdb-store-timed-append";
 pub(crate) const STORE_EXCHANGE_HEADER: &str = "x-rtdb-store-exchange";
 pub(crate) const TIMED_APPEND_VERSION: &str = "timed-append-v1";
 pub(crate) const WATCH: &str = "rtdb.store.v1.Watch";
+pub(crate) const CHANGED_KEYS: &str = "rtdb.store.v1.ChangedKeys";
 pub(crate) const RANK: &str = "rtdb.store.v1.Rank";
 pub(crate) use purge::{PURGE_FLOOR, PURGE_WRITER_HEADER};
 pub(crate) use writer::{CLAIM_WRITER, CLOSE_RECEIPT_HEADER, FENCE_WRITER, HANDOFF_WRITER, WRITER_FENCE_HEADER};
@@ -68,7 +69,7 @@ pub(crate) const READ_WINDOW_HEADER: &str = "x-rtdb-store-read-window";
 #[cfg(feature = "multi")]
 pub(crate) const RANK_HOLD_HEADER: &str = "x-rtdb-store-rank-hold";
 pub(crate) const ACTIONS: &[&str] = &[
-    READ, APPEND, WATCH, RANK, STORAGE_SIZES, PURGE_FLOOR, FENCE_WRITER, CLAIM_WRITER, HANDOFF_WRITER,
+    READ, APPEND, WATCH, CHANGED_KEYS, RANK, STORAGE_SIZES, PURGE_FLOOR, FENCE_WRITER, CLAIM_WRITER, HANDOFF_WRITER,
     #[cfg(feature = "multi")]
     HOLD_VERSION,
 ];
@@ -246,6 +247,7 @@ impl Service {
             READ => self.store_read(call, decode(body)?).await,
             APPEND => self.store_append(call, decode(body)?).await,
             WATCH => self.store_watch(call, decode(body)?).await,
+            CHANGED_KEYS => self.store_changed_keys(call, decode(body)?).await,
             RANK => self.store_rank(call, decode(body)?).await,
             STORAGE_SIZES => self.store_storage_sizes(call, decode(body)?).await,
             PURGE_FLOOR => self.store_purge_floor(call, decode(body)?).await,
@@ -646,6 +648,27 @@ fn append_reply(
 }
 
 impl Service {
+    #[cfg(feature = "multi")]
+    async fn store_change_turn(
+        &self, call: &Call, driver: &dyn ServingDriver, basis: Basis, retention: Option<proto::HeldVersionKey>,
+    ) -> Result<(Option<rtdb_node::serving::StoreReadTurn>, Option<proto::HeldVersionKey>), Status> {
+        if let Some(retention) = retention {
+            if self.follower_only() || call.session.fresh_replica {
+                return Err(error::unsupported("Exact retained Store change intervals on this route"));
+            }
+            let (reader, receiver) = hold_version::retained_receiver(call, basis.incarnation())?;
+            let key = hold_version::hold_key(basis.incarnation(), retention)?;
+            let turn = driver.enter_held_store_watch(basis, reader, key, receiver, &call.cancellation)
+                .await.map_err(error::anomaly)?;
+            Ok((Some(turn), Some(hold_version::encode_key(key))))
+        } else if self.follower().is_none() {
+            let hold = driver.enter_local_store_watch(basis, &call.cancellation).await.map_err(error::anomaly)?;
+            Ok((hold, None))
+        } else {
+            Ok((None, None))
+        }
+    }
+
     async fn store_watch(&self, call: &Call, request: proto::WatchRequest) -> Result<Vec<u8>, Status> {
         if request.ranges.is_empty() {
             return Err(error::incorrect("A watch names at least one range"));
@@ -661,23 +684,7 @@ impl Service {
         let deadline = tokio::time::Instant::now() + wait;
         let original = Basis::new(incarnation, request.after);
         #[cfg(feature = "multi")]
-        let (hold, retention) = match request.retention {
-            Some(retention) => {
-                if self.follower_only() || call.session.fresh_replica {
-                    return Err(error::unsupported("rtdb.store.v1.Watch with exact retention"));
-                }
-                let (reader, receiver) = hold_version::retained_receiver(call, incarnation)?;
-                let key = hold_version::hold_key(incarnation, retention)?;
-                let turn = driver.enter_held_store_watch(original, reader, key, receiver, &call.cancellation)
-                    .await.map_err(error::anomaly)?;
-                (Some(turn), Some(hold_version::encode_key(key)))
-            },
-            None if self.follower().is_none() => (
-                driver.enter_local_store_watch(original, &call.cancellation).await.map_err(error::anomaly)?,
-                None,
-            ),
-            None => (None, None),
-        };
+        let (hold, retention) = self.store_change_turn(call, driver, original, request.retention).await?;
         #[cfg(not(feature = "multi"))]
         if request.retention.is_some() {
             return Err(error::unsupported("rtdb.store.v1.Watch with exact retention"));
@@ -727,6 +734,57 @@ impl Service {
         ).await?;
         #[cfg(not(feature = "multi"))]
         self.check_attachment(call, &database)?;
+        Ok(reply)
+    }
+
+    async fn store_changed_keys(&self, call: &Call, request: proto::ChangedKeysRequest) -> Result<Vec<u8>, Status> {
+        if request.incarnation.is_empty() {
+            return Err(error::incorrect("A changed-keys page states its incarnation"));
+        }
+        let (database, incarnation, scope) = self.store_database(call, DatabaseAccess::Read, Some(&request.incarnation)).await?;
+        let ranges = ranges(request.ranges)?;
+        reads_within(scope, &ranges)?;
+        let driver = database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
+        let after = Basis::new(incarnation, request.after);
+        let through = Basis::new(incarnation, request.through);
+        let changes = StoreChanges::new(ranges, after, through, request.after_key, request.limit as usize).map_err(error::anomaly)?;
+        #[cfg(feature = "multi")]
+        let (hold, retention) = self.store_change_turn(call, driver, after, request.retention).await?;
+        #[cfg(not(feature = "multi"))]
+        if request.retention.is_some() {
+            return Err(error::unsupported("rtdb.store.v1.ChangedKeys with exact retention"));
+        }
+        #[cfg(feature = "multi")]
+        let (page, delivery) = if let Some(follower) = self.follower() {
+            let (page, delivery) = follower.reader.changed_store_keys(&changes, &call.cancellation).await.map_err(error::follower)?;
+            (page, Some(delivery))
+        } else {
+            (driver.changed_store_keys(&changes, &call.cancellation).await.map_err(error::anomaly)?, None)
+        };
+        #[cfg(not(feature = "multi"))]
+        let page = driver.changed_store_keys(&changes, &call.cancellation).await.map_err(error::anomaly)?;
+        let reply = proto::ChangedKeysReply {
+            incarnation: incarnation.to_vec(),
+            keys: page.keys,
+            version: page.version.map(|basis| basis.position()),
+            covered_through: page.covered_through.position(),
+            more_in_version: page.more_in_version,
+            #[cfg(feature = "multi")]
+            retention,
+            #[cfg(not(feature = "multi"))]
+            retention: None,
+        }.encode_to_vec();
+        #[cfg(feature = "multi")]
+        {
+            let guard = StoreReplyGuard { database, basis: after, delivery, hold };
+            self.check_store_reply_guard(call, &guard).await?;
+            call.retain_store_reply(guard)?;
+        }
+        #[cfg(not(feature = "multi"))]
+        {
+            self.check_local_store_reply(driver, after, &call.cancellation).await?;
+            self.check_attachment(call, &database)?;
+        }
         Ok(reply)
     }
 

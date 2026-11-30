@@ -92,7 +92,7 @@ pub(crate) fn is_store_action(name: &str) -> bool {
 }
 
 pub(crate) fn is_store_reader_action(name: &str) -> bool {
-    matches!(name, store::READ | store::WATCH | store::RANK)
+    matches!(name, store::READ | store::WATCH | store::CHANGED_KEYS | store::RANK)
 }
 
 pub(crate) fn is_store_writer_action(name: &str) -> bool {
@@ -612,11 +612,11 @@ mod store_only_tests {
     use super::*;
 
     #[test]
-    fn release_checked_readers_admit_only_read_watch_and_rank() {
+    fn release_checked_readers_admit_only_the_store_read_actions() {
         let actions = store::ACTIONS.iter().copied()
             .filter(|name| is_store_reader_action(name))
             .collect::<Vec<_>>();
-        assert_eq!(actions, [store::READ, store::WATCH, store::RANK]);
+        assert_eq!(actions, [store::READ, store::WATCH, store::CHANGED_KEYS, store::RANK]);
     }
 
     #[test]

@@ -130,6 +130,13 @@ The listener runs the linked Derive and Rank engines after the session has agree
 A touch reply covers through that version.
 A reply without a touch covers all requested ranges through the reported position in the applied prefix, so the caller can resume there.
 
+`rtdb.store.v1.ChangedKeys`:: Pages the effects of a fixed `(after, through]` interval under the session's admitted ranges and incarnation.
+Each page returns the sorted distinct keys of at most one matching commit, including keys deleted by that commit.
+An empty page still reports the journal position it completely inspected.
+A split group reports coverage through the preceding position and resumes with that position and the last returned key.
+Consumers advance their whole-commit watermark only after the final slice and may read affected values at the returned version.
+A cursor below the retained floor returns `rtdb/cursor-expired`.
+
 == Invariants
 
 * Keys are compared bytewise and ranges are half-open.

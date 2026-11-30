@@ -23,7 +23,7 @@ use tokio_util::sync::CancellationToken;
 use crate::serving::{
     ChangeGroup, ChangeOrder, ChangePage, Changes, FamilyReviewSelection, QuerySource, QueryView, ROW_VISIBILITY,
     ServingDriver, ServingScope, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
-    StoreWatch, StoreWatchResult, TimedStoreAppend, TimedStoreReceipt,
+    StoreChangedKeys, StoreChanges, StoreWatch, StoreWatchResult, TimedStoreAppend, TimedStoreReceipt,
     WorkloadReadCut, append_change_rows,
 };
 use crate::{Database, DatabaseCatalog};
@@ -168,6 +168,17 @@ impl MultiFollower {
         let delivery = FollowerStoreDelivery { basis: watch.after, generation, owner: Arc::downgrade(&self.owner) };
         self.check_store_delivery(&delivery, cancellation).await?;
         Ok((result, delivery))
+    }
+
+    pub async fn changed_store_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<(StoreChangedKeys, FollowerStoreDelivery)> {
+        {
+            let (index, _) = self.serving.database.lock().await.follower_view(&self.owner)?;
+            require_plain_follower(&index)?;
+        }
+        let (page, generation) = self.serving.changed_store_keys_with_generation(changes, cancellation).await?;
+        let delivery = FollowerStoreDelivery { basis: changes.after, generation, owner: Arc::downgrade(&self.owner) };
+        self.check_store_delivery(&delivery, cancellation).await?;
+        Ok((page, delivery))
     }
 
     pub async fn query_ranked_ivf(&self, source: QuerySource, target: &crate::serving::ranked_ivf::Target,
@@ -325,6 +336,25 @@ pub enum MultiWriteAdmission<'a> {
 }
 
 impl MultiServing {
+    async fn changed_store_keys_with_generation(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<(StoreChangedKeys, u64)> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                let mut database = self.database.lock().await;
+                let history = database.fresh_history().await?;
+                history.index.require_local_custody()?;
+                if history.index.has_custody_groups() || history.index.has_visibility_history() {
+                    return Err(Anomaly::unsupported("rtdb.store/unsupported", "The ordered-bytes store serves only an unlabelled database"));
+                }
+                history.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, history.now)?;
+                let floor = Basis::new(self.incarnation, history.after_floor);
+                let head = Basis::new(self.incarnation, history.through);
+                let start = history.groups.partition_point(|group| group.cut.basis <= changes.after);
+                let groups = history.groups[start..].iter().map(|group| (group.cut.basis, group.effects.len(), group.store_keys()));
+                Ok((changes.page(floor, head, groups)?, history.generation))
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
     async fn watch_store_with_generation(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<(StoreWatchResult, u64)> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
@@ -1304,6 +1334,10 @@ impl ServingDriver for MultiServing {
 
     async fn watch_store(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<StoreWatchResult> {
         self.watch_store_with_generation(watch, cancellation).await.map(|(result, _)| result)
+    }
+
+    async fn changed_store_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<StoreChangedKeys> {
+        self.changed_store_keys_with_generation(changes, cancellation).await.map(|(page, _)| page)
     }
 
     async fn changes(

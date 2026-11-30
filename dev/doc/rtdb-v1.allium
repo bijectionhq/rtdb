@@ -197,14 +197,14 @@ surface StatelessDatabase {
         -- The listener confirms only an exact match and returns its linked release in the handshake metadata.
         -- A release-checked session on a reader route retains the exact admitted database attachment.
         -- The gateway acknowledges a fresh handshake when the writer serves the fresh reader route.
-        -- Read, Watch and Rank are the Store actions admitted on a reader route after agreement.
+        -- Read, Watch, ChangedKeys and Rank are the Store actions admitted on a reader route after agreement.
         -- An assigned follower selects byte-store read and rank pages from its locally applied prefix.
         -- An assigned follower confirms each materialized Store Read or Rank range page against the ordered floor through a current journal observation.
-        -- Before returning the encoded Read, Rank or Watch reply, it confirms that the oldest consulted version remains above or at the floor.
+        -- Before returning the encoded Read, Rank, Watch or ChangedKeys reply, it confirms that the oldest consulted version remains above or at the floor.
         -- A follower Watch retains its original resume basis across every page consulted for the reply.
         -- If the follower cannot authenticate that suffix within its admission bound, it must catch up before it can confirm the floor.
-        -- It rechecks the same replica assignment and observed key generation before returning a Read, Rank or Watch reply.
-        -- Read, Watch and Rank return UNAUTHENTICATED on an admitted route when the Store bearer is unknown or expired, so the caller can start a new handshake.
+        -- It rechecks the same replica assignment and observed key generation before returning a Read, Rank, Watch or ChangedKeys reply.
+        -- Read, Watch, ChangedKeys and Rank return UNAUTHENTICATED on an admitted route when the Store bearer is unknown or expired, so the caller can start a new handshake.
         -- Each Store action requires the session established by that agreement.
         -- A new or renewed Store session repeats the agreement.
 
@@ -212,6 +212,13 @@ surface StatelessDatabase {
         -- A Store Read and each range batch in Store Rank return one page per requested range at one version of the admitted incarnation.
         -- An exact request uses its requested version.
         -- An empty range result carries its page's version.
+
+    @guarantee StoreChangedKeysPage
+        -- ChangedKeys reads at most one matching group in a bounded page over a fixed version interval and the admitted incarnation.
+        -- It yields distinct ascending keys from that version, including deleted keys, under the requested ranges.
+        -- Each complete page certifies coverage through its last fully consulted version even when no key matched.
+        -- A split group reports coverage through the preceding position; the last returned key continues the group strictly after that key.
+        -- The original lower position must remain at or above the retained history floor through delivery.
 
     @guarantee StoreStorageSizes
         -- An installation-wide database read grant admits StorageSizes for the current store incarnation.

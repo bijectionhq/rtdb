@@ -4,13 +4,14 @@ use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
 use rtdb_crypt::tokens::VerifiedClaims;
 use rtdb_index::{Snapshot, branches::{BranchIndex, BranchView, RankedIndexKind, store::{StorePage, StoreRead, sizes::StorageSizes}}};
+use rtdb_index::branches::store::watch::store_key;
 use rtdb_replication::{NATIVE_READ_FEATURES, NativeServingHandle, NativeServingScope, NativeServingView};
 use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, ROW_CUSTODY, Receipt, Transact, TrustedCustodyCommand};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::{At, Basis, ClaimEvidence, ClaimScope, Layer, MAIN_BRANCH}};
 use tokio_util::sync::CancellationToken;
 
 use super::{ChangeGroup, ChangeOrder, ChangePage, Changes, QuerySource, QueryView, ServingDriver,
-    ServingScope, StoreWatch, StoreWatchResult, append_change_rows, ranked_ivf};
+    ServingScope, StoreChangedKeys, StoreChanges, StoreWatch, StoreWatchResult, append_change_rows, ranked_ivf};
 use crate::Clock;
 
 pub(crate) struct DefaultServing {
@@ -381,6 +382,19 @@ impl ServingDriver for DefaultServing {
                 Err(_) => return Ok(result),
             }
         }
+    }
+
+    async fn changed_store_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<StoreChangedKeys> {
+        let view = self.store_snapshot(At::Latest, cancellation).await?;
+        view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, self.clock.now())?;
+        let head = view.index.head().basis;
+        let floor = view.floor.max(Basis::new(head.incarnation(), view.index.store_history_floor()));
+        let start = view.changes.partition_point(|(cut, _)| cut.basis <= changes.after);
+        let groups = view.changes.iter().skip(start).map(|(cut, writes)| {
+            let keys = writes.iter().filter(|write| write.branch == MAIN_BRANCH).filter_map(|write| store_key(&write.table, &write.id));
+            (cut.basis, writes.len(), keys)
+        });
+        changes.page(floor, head, groups)
     }
 
     async fn changes(&self, request: Changes, cancellation: &CancellationToken) -> Result<ChangePage> {

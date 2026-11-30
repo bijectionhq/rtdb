@@ -365,6 +365,27 @@ message WatchReply {
   repeated uint32 matched_ranges = 5;
 }
 
+message ChangedKeysRequest {
+  repeated KeyRange ranges = 1;
+  uint64 after = 2;
+  uint64 through = 3;
+  bytes incarnation = 4;
+  // Continue the group at after + 1 strictly past this key.
+  optional bytes after_key = 5;
+  uint32 limit = 6;
+  HeldVersionKey retention = 7;
+}
+
+message ChangedKeysReply {
+  bytes incarnation = 1;
+  repeated bytes keys = 2;
+  optional uint64 version = 3;
+  uint64 covered_through = 4;
+  // Continue from covered_through using the last returned key as after_key.
+  bool more_in_version = 5;
+  HeldVersionKey retention = 6;
+}
+
 // The linked Store's RankRequest encoding supplies opaque partition prefixes,
 // versions, cuts and the query. The engine refuses sealed partitions.
 message RankRequest {

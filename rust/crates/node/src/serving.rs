@@ -22,8 +22,10 @@ pub(crate) mod custody;
 pub mod custody_release;
 pub(crate) mod default;
 pub mod ranked_ivf;
+mod store_changes;
 mod visibility;
 pub use visibility::{ServingScope, ROW_VISIBILITY};
+pub use store_changes::{StoreChangedKeys, StoreChanges};
 pub use rtdb_index::branches::ScopedHold;
 
 #[derive(Clone)]
@@ -505,6 +507,10 @@ pub trait ServingDriver: Send + Sync {
     }
 
     async fn watch_store(&self, _watch: &StoreWatch, _cancellation: &CancellationToken) -> Result<StoreWatchResult> {
+        Err(Anomaly::unsupported("rtdb.store/unsupported", "This route does not serve the ordered-bytes store"))
+    }
+
+    async fn changed_store_keys(&self, _changes: &StoreChanges, _cancellation: &CancellationToken) -> Result<StoreChangedKeys> {
         Err(Anomaly::unsupported("rtdb.store/unsupported", "This route does not serve the ordered-bytes store"))
     }
 

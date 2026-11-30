@@ -32,7 +32,7 @@ pub struct AppliedEffects {
 }
 
 impl AppliedEffects {
-    fn store_keys(&self) -> impl Iterator<Item = &[u8]> {
+    pub fn store_keys(&self) -> impl Iterator<Item = &[u8]> {
         self.effects.iter().filter_map(|effect| match effect {
             BranchEffect::Write { branch, table, event } if branch == MAIN_BRANCH => store_key(table, &event.id),
             BranchEffect::Erase { branch, table, id } if branch.as_deref().is_none_or(|branch| branch == MAIN_BRANCH) => {

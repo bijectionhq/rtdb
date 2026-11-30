@@ -1,6 +1,66 @@
 use super::*;
 
 #[tokio::test]
+async fn store_changed_keys_resumes_within_one_commit_and_covers_the_quiet_tail() {
+    use rtdb_flight_sql::rtdb::store::v1 as store;
+    use rtdb_node::serving::NativeServingAuthority;
+
+    let incarnation = [54; 16];
+    let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
+        .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
+    let running = Running::start_with_clocked_resources(
+        Some("secret"), FlightConfig { store_only: true, ..Default::default() },
+        &[], None, Default::default(), None, Some(resources),
+    ).await;
+    let mut status = running.node.catalog().database("xtdb").unwrap().watch_status();
+    tokio::time::timeout(Duration::from_secs(5), status.wait_for(|status| {
+        matches!(status.role, rtdb_replication::Role::Leading(_))
+    })).await.unwrap().unwrap();
+    let mut writer = connect_linked_store(&running.server).await;
+    let mut reader = connect_linked_store(&running.server).await;
+
+    let write = |key: &[u8], value| store::Write { key: key.to_vec(), value, ..Default::default() };
+    let mut versions = Vec::new();
+    for (ordinal, writes) in [
+        vec![write(b"k2", Some(vec![2])), write(b"m", Some(vec![3])), write(b"k1", Some(vec![1]))],
+        vec![write(b"k1", None)],
+        vec![write(b"z", Some(vec![4]))],
+    ].into_iter().enumerate() {
+        let append = store::AppendRequest {
+            key: vec![ordinal as u8 + 1; 16], incarnation: incarnation.to_vec(), writes, ..Default::default()
+        };
+        let replies = writer.action("rtdb.store.v1.Append", append.encode_to_vec().into()).await.unwrap();
+        let reply = store::AppendReply::decode(replies[0].body.clone()).unwrap();
+        let Some(store::append_reply::Outcome::Committed(stamp)) = reply.outcome else { panic!("{reply:?}"); };
+        versions.push(stamp.version);
+    }
+
+    let [first, deleted, quiet]: [u64; 3] = versions.try_into().unwrap();
+    let mut request = store::ChangedKeysRequest {
+        incarnation: incarnation.to_vec(),
+        ranges: vec![store::KeyRange { start: b"k".to_vec(), end: Some(b"l".to_vec()) }; 2],
+        after: first - 1, through: quiet, after_key: None, limit: 1, retention: None,
+    };
+    for (version, through, key, more) in [
+        (Some(first), first - 1, Some(b"k1"), true),
+        (Some(first), first, Some(b"k2"), false),
+        (Some(deleted), deleted, Some(b"k1"), false),
+        (None, quiet, None, false),
+    ] {
+        let replies = reader.action("rtdb.store.v1.ChangedKeys", request.encode_to_vec().into()).await.unwrap();
+        let reply = store::ChangedKeysReply::decode(replies[0].body.clone()).unwrap();
+        assert_eq!(reply.incarnation, incarnation);
+        assert_eq!(reply.version, version);
+        assert_eq!(reply.covered_through, through);
+        assert_eq!(reply.keys, key.into_iter().map(|key| key.to_vec()).collect::<Vec<_>>());
+        assert_eq!(reply.more_in_version, more);
+        request.after = through;
+        request.after_key = more.then(|| reply.keys.last().unwrap().clone());
+    }
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn store_watch_returns_the_first_touch_and_resumes_across_disjoint_writes() {
     use rtdb_flight_sql::rtdb::store::v1 as store;
     use rtdb_node::serving::NativeServingAuthority;
@@ -147,7 +207,7 @@ async fn store_reads_on_the_writer_route_request_a_new_handshake_for_an_unknown_
     client.headers.remove("cookie");
     client.headers.insert("authorization", "Bearer unknown-session".parse().unwrap());
 
-    for action in ["rtdb.store.v1.Read", "rtdb.store.v1.Watch", "rtdb.store.v1.Rank"] {
+    for action in ["rtdb.store.v1.Read", "rtdb.store.v1.Watch", "rtdb.store.v1.ChangedKeys", "rtdb.store.v1.Rank"] {
         let status = client.action(action, Bytes::new()).await.unwrap_err();
         assert_eq!(status.code(), tonic::Code::Unauthenticated, "{action}");
         assert_eq!(status.message(), "unknown session");
