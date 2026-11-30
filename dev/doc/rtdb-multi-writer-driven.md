@@ -462,7 +462,7 @@ An authority names its control journal by a journal binding file (`--authority-j
 
 | | Salvage (preferred) | Backup (fallback) |
 | --- | --- | --- |
-| Cut | the highest verified `survivors(stream)` cut, `S` | the newest portable backup's cut |
+| Cut | the highest restorable verified `survivors(stream)` cut, `S` | the newest portable backup's cut |
 | Records | the survivor's base checkpoint `B(F)` (found by the section 4.3 rule) and records `[F, S]`, through `salvage_read` from that survivor | the backup's checkpoint and suffix |
 | Proof | `salvage_archive(stream, keeper)`. `HistoryArchive::verify(&source_anchor)`, and every record's SHA-256 equals its leaf. | `PortableBackup::verify(&source_anchor)` (unchanged) |
 | Built by | `SalvagedBackup::collect(&SalvageSource { journal, stream, database, activation_scope, kms, store }, lineage_floor)` (new, `db/src/multi/backup/salvage.rs`). It returns the cut and survivor with `into_backup() -> VerifiedBackup`, whose `manifest_sha256` names the cut. | `PortableBackup` (unchanged) |
@@ -473,6 +473,11 @@ An authority names its control journal by a journal binding file (`--authority-j
 - **R3.** The survivor returns every record in `[F, S]` contiguously, each matching its leaf.
 - **R4.** `S` is at or above the published lineage floor (`keeps_lineage_floor`).
 - **R5.** No other reachable keeper reports a different record at a position at or below `S`. A certified prefix makes this impossible, so a mismatch is a fault and fails closed (`rtdb/recovery-source-conflict`).
+
+A certified head can outlive its restorable base.
+Salvage checks survivors in descending cut order and tries the next survivor if a base, suffix or proof cannot be restored.
+It compares all verified overlapping prefixes, including any timing evidence in their leaves.
+An archive must match the exact cut discovered on that keeper.
 
 If neither source satisfies its checks, recovery refuses (`rtdb/recovery-no-verifiable-cut`). It never installs an unverified cut.
 

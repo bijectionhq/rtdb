@@ -5,8 +5,8 @@
 //! record. `SalvagedBackup::collect` turns that survivor into the same
 //! [`VerifiedBackup`] a portable backup yields: the base checkpoint `B(F)` of
 //! its floor plus the records `[F, S]`, replayed to `S`. Salvage is usable
-//! only when R1–R5 hold, and each one fails closed, because the caller then
-//! falls back to the newest backup and never installs an unverified cut:
+//! only when R1–R5 hold. Selection considers the greatest cut it can restore
+//! and refuses disagreement between authenticated prefixes:
 //!
 //! - R1: the cut and its archive verify against the source anchor and name the
 //!   predecessor stream.
@@ -66,36 +66,63 @@ pub struct SalvagedBackup {
 }
 
 impl SalvagedBackup {
-    /// Salvages the survivor with the highest certified cut of
-    /// `source.stream`. `lineage_floor` is the end of the cut the serving
-    /// incarnation already published, or `Lsn(0)` for none (R4). Any failed
-    /// rule is an error, and the caller falls back to a backup.
+    /// Selects the greatest restorable certified prefix among the survivors.
+    /// `lineage_floor` is the inclusive minimum already published for this incarnation.
     pub async fn collect(source: &SalvageSource<'_>, lineage_floor: Lsn) -> Result<Self> {
         require_durable_custody(source.kms.as_ref())?;
+        let survivors = source.journal.survivors(source.stream).await.map_err(unreadable)?;
+        Self::collect_survivors(source, lineage_floor, survivors).await
+    }
+
+    async fn collect_survivors(
+        source: &SalvageSource<'_>, lineage_floor: Lsn, mut survivors: Vec<Survivor>,
+    ) -> Result<Self> {
+        survivors.sort_by_key(|survivor| std::cmp::Reverse(survivor.cut.end()));
         let anchor = source.journal.anchor();
-        let mut survivors = source.journal.survivors(source.stream).await.map_err(unreadable)?.into_iter();
-        let Some(Survivor { keeper, cut }) = survivors.next() else {
-            return Err(Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb/salvage-no-survivor",
-                "No keeper holds a certified cut of the lost stream",
-            ));
-        };
-        let archive = source.journal.salvage_archive(source.stream, keeper).await.map_err(unreadable)?;
-        check_cut(&cut, &archive, anchor, source.stream)?;
-        let end = cut.end();
-        if end < lineage_floor {
-            return Err(below_lineage_floor());
+        let mut highest = None;
+        let mut selected = None;
+        let mut first_failure = None;
+        for Survivor { keeper, cut } in survivors {
+            let archive = match source.journal.salvage_archive(source.stream, keeper).await {
+                Ok(archive) => archive,
+                Err(error) => {
+                    first_failure.get_or_insert_with(|| unreadable(error));
+                    continue;
+                }
+            };
+            if let Err(error) = check_cut(&cut, &archive, anchor, source.stream) {
+                first_failure.get_or_insert(error);
+                continue;
+            }
+            if let Some(prior) = &highest {
+                agree(prior, &archive)?;
+            }
+            if selected.is_none() {
+                if cut.end() < lineage_floor {
+                    first_failure.get_or_insert_with(below_lineage_floor);
+                } else {
+                    match Self::restore(source, keeper, &archive, &cut).await {
+                        Ok(backup) => selected = Some(Self { backup, cut, keeper }),
+                        Err(error) => { first_failure.get_or_insert(error); }
+                    }
+                }
+            }
+            if highest.is_none() {
+                highest = Some(archive);
+            }
         }
-        let retained = Arc::new(read_retained(source, keeper, end).await?);
-        retained.check_leaves(&archive)?;
-        for other in survivors {
-            check_agreement(source, &archive, end, other).await?;
-        }
+
+        selected.ok_or_else(|| first_failure.unwrap_or_else(no_survivor))
+    }
+
+    async fn restore(
+        source: &SalvageSource<'_>, keeper: KeeperRef, archive: &HistoryArchive, cut: &AuthenticatedCut,
+    ) -> Result<VerifiedBackup> {
+        let retained = Arc::new(read_retained(source, keeper, cut.end()).await?);
+        retained.check_leaves(archive)?;
         let stream = retained.stream(source);
         retained.check_base(&stream, source.store).await?;
-        let backup = Self::replay(source, &stream, &cut).await?;
-        Ok(Self { backup, cut, keeper })
+        Self::replay(source, &stream, cut).await
     }
 
     /// Replays the retained records over their base to the cut and packs the
@@ -211,30 +238,16 @@ fn check_cut(cut: &AuthenticatedCut, archive: &HistoryArchive, anchor: &JournalT
     Ok(())
 }
 
-/// R5: another keeper that reports a different record at a position this cut
-/// covers contradicts a certified prefix. That is a fault, and recovery stops.
-async fn check_agreement(source: &SalvageSource<'_>, archive: &HistoryArchive, end: Lsn, other: Survivor) -> Result<()> {
-    let anchor = source.journal.anchor();
-    // A keeper that cannot be read, or whose evidence does not verify, reports
-    // nothing.
-    let Ok(theirs) = source.journal.salvage_archive(source.stream, other.keeper).await else {
-        return Ok(());
-    };
-    if other.cut.verify(anchor).is_err() || theirs.verify(anchor).is_err() || theirs.cut().stream() != source.stream {
+/// Both verified archives attest to the same leaves wherever their prefixes overlap.
+fn agree(ours: &HistoryArchive, theirs: &HistoryArchive) -> Result<()> {
+    let ours_cut = ours.cut();
+    let theirs_cut = theirs.cut();
+    if ours_cut.same_prefix(&theirs_cut) {
         return Ok(());
     }
-    if theirs.cut().same_prefix(&archive.cut()) {
-        return Ok(());
-    }
-    agree(archive, &theirs, end)
-}
-
-/// Both archives hold the same record at every position through `end` they
-/// share.
-fn agree(ours: &HistoryArchive, theirs: &HistoryArchive, end: Lsn) -> Result<()> {
-    for at in 1..=end.0.min(theirs.cut().end().0) {
+    for at in 1..=ours_cut.end().0.min(theirs_cut.end().0) {
         match (ours.leaf(Lsn(at)), theirs.leaf(Lsn(at))) {
-            (Ok(a), Ok(b)) if (a.writer_epoch, a.payload_sha256) == (b.writer_epoch, b.payload_sha256) => (),
+            (Ok(ours), Ok(theirs)) if ours == theirs => (),
             _ => {
                 return Err(Anomaly::fault(
                     "rtdb/recovery-source-conflict",
@@ -435,6 +448,14 @@ fn unreplayable(error: &Anomaly) -> Anomaly {
     )
 }
 
+fn no_survivor() -> Anomaly {
+    Anomaly::new(
+        AnomalyCategory::Unavailable,
+        "rtdb/salvage-no-survivor",
+        "No keeper holds a certified cut of the lost stream",
+    )
+}
+
 fn below_lineage_floor() -> Anomaly {
     Anomaly::new(
         AnomalyCategory::Conflict,
@@ -622,6 +643,67 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn chooses_the_greatest_restorable_survivor_cut() {
+        const READER: &str = "urn:logkeeper:client:salvage-reader";
+        let cluster = Cluster::in_memory(Options::new([WRITER, READER])).await.unwrap();
+        let journal = StreamJournal::for_cluster(&cluster, WRITER).unwrap();
+        let reader = StreamJournal::for_cluster(&cluster, READER).unwrap();
+        let stream = journal.create(cluster.genesis(1)).await.unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let kms = keys(&directory, "source");
+        let store = Arc::new(MemoryStore::default());
+        let mut writer = MultiDatabase::new(
+            options(DATABASE, stream, 1),
+            Arc::new(ContractAsLegacy::bound(journal)),
+            store.clone(),
+            kms.clone(),
+            Arc::new(|| Timestamp(10)),
+        ).unwrap();
+        writer.create().await.unwrap();
+        writer.tick(&live(1)).await.unwrap();
+        writer.transact(&put(1, 1, "one")).await.unwrap();
+        writer.checkpoint(Vec::new()).await.unwrap();
+        let earlier = writer.stream.head().await.unwrap();
+        certified(&reader, stream, earlier).await;
+
+        cluster.partition(WRITER, cluster.keepers()[0]);
+        writer.transact(&put(2, 2, "two")).await.unwrap();
+        let later_base = writer.checkpoint(Vec::new()).await.unwrap();
+        let later = writer.stream.head().await.unwrap();
+        let survivors = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let survivors = reader.survivors(stream).await.unwrap();
+                if survivors.len() == 3
+                    && survivors.iter().filter(|survivor| survivor.cut.end() == later).count() == 2
+                    && survivors.iter().any(|survivor| survivor.cut.end() == earlier)
+                {
+                    break survivors;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }).await.unwrap();
+        let source = SalvageSource { journal: &reader, stream, database: DATABASE, activation_scope: None,
+            kms, store: store.as_ref() };
+        let recovered = SalvagedBackup::collect_survivors(&source, earlier, survivors.clone()).await.unwrap();
+        assert_eq!(recovered.cut().end(), later);
+        let earlier_survivor = survivors.iter().find(|survivor| survivor.cut.end() == earlier).unwrap();
+        let later_survivor = survivors.iter().find(|survivor| survivor.cut.end() == later).unwrap();
+        let moved = Survivor { keeper: later_survivor.keeper, cut: earlier_survivor.cut.clone() };
+        assert_eq!(
+            SalvagedBackup::collect_survivors(&source, earlier, vec![moved]).await.err().unwrap().code,
+            "rtdb/salvage-cut",
+        );
+
+        store.delete(&ObjectKey::new(later_base.to_string()).unwrap()).await.unwrap();
+        let recovered = SalvagedBackup::collect_survivors(&source, earlier, survivors.clone()).await.unwrap();
+        assert_eq!(recovered.cut().end(), earlier);
+        assert!(
+            SalvagedBackup::collect_survivors(&source, later, survivors).await.is_err(),
+            "the older complete checkpoint cannot satisfy the newer lineage floor",
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn a_retry_names_the_same_backup() {
         let lost = Lost::new().await;
         let first = SalvagedBackup::collect(&lost.source(), lost.head).await.unwrap().into_backup();
@@ -784,10 +866,10 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn a_keeper_reporting_another_record_is_a_source_conflict() {
+    async fn certified_history_requires_the_same_stream_and_prefix() {
         let cluster = Cluster::in_memory(Options::new([WRITER])).await.unwrap();
         let journal = StreamJournal::for_cluster(&cluster, WRITER).unwrap();
-        let archive = |nonce: u128, texts: [&'static str; 3]| {
+        let append = |nonce: u128, texts: [&'static str; 3]| {
             let (cluster, journal) = (&cluster, &journal);
             async move {
                 let stream = journal.create(cluster.genesis(nonce)).await.unwrap();
@@ -798,14 +880,16 @@ mod tests {
                         Ok(Lsn(at as u64 + 1))
                     );
                 }
-                journal.archive(stream, Lsn(3)).await.unwrap()
+                stream
             }
         };
-        let ours = archive(1, ["a", "b", "c"]).await;
-        agree(&ours, &archive(2, ["a", "b", "c"]).await, Lsn(3)).unwrap();
-        let error = agree(&ours, &archive(3, ["a", "x", "c"]).await, Lsn(3)).unwrap_err();
+        let source = append(1, ["a", "b", "c"]).await;
+        let ours = journal.archive(source, Lsn(3)).await.unwrap();
+        let earlier = journal.archive(source, Lsn(2)).await.unwrap();
+        agree(&ours, &earlier).unwrap();
+        let foreign = append(2, ["a", "b", "c"]).await;
+        let foreign = journal.archive(foreign, Lsn(3)).await.unwrap();
+        let error = agree(&ours, &foreign).unwrap_err();
         assert_eq!(error.code, "rtdb/recovery-source-conflict");
-        // Positions above the cut are not compared.
-        agree(&ours, &archive(4, ["a", "b", "z"]).await, Lsn(2)).unwrap();
     }
 }
