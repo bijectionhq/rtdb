@@ -436,6 +436,28 @@ fn layouts_xtdb_does_not_write_are_written_in_their_plain_layout() {
 }
 
 #[test]
+fn plain_stream_preserves_null_dictionary_values_with_required_keys() {
+    use arrow_array::{DictionaryArray, Int8Array, StringArray, cast::AsArray, types::Int8Type};
+
+    let keys = Int8Array::from(vec![0]);
+    let present = Arc::new(DictionaryArray::<Int8Type>::try_new(keys.clone(), Arc::new(StringArray::from(vec!["value"]))).unwrap());
+    let absent = Arc::new(DictionaryArray::<Int8Type>::try_new(keys, Arc::new(StringArray::from(vec![None::<&str>]))).unwrap());
+    let field = Field::new("v", present.data_type().clone(), false)
+        .with_metadata([("unit".into(), "name".into())].into());
+    let schema = Arc::new(Schema::new(vec![field]));
+    let first = RecordBatch::try_new(Arc::clone(&schema), vec![present]).unwrap();
+    let second = RecordBatch::try_new(Arc::clone(&schema), vec![absent]).unwrap();
+
+    let encoded = write_stream_to(&schema, [&first, &second], Vec::new()).unwrap();
+    let (decoded, pages) = crate::ipc::read_stream(encoded.into()).unwrap();
+
+    assert_eq!(decoded.field(0), &schema.field(0).clone().with_data_type(DataType::Utf8).with_nullable(true));
+    assert_eq!(pages.len(), 2);
+    assert_eq!(pages[0].column(0).as_string::<i32>().iter().collect::<Vec<_>>(), [Some("value")]);
+    assert_eq!(pages[1].column(0).as_string::<i32>().iter().collect::<Vec<_>>(), [None]);
+}
+
+#[test]
 fn plain_stream_flattens_run_end_dictionary_keys_beyond_the_run_width() {
     use arrow_array::{DictionaryArray, Int8Array, Int16Array, Int64Array, RunArray, types::{Int8Type, Int16Type}};
 

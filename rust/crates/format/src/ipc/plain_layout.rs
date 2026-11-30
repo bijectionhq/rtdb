@@ -48,7 +48,7 @@ fn plain_field(field: &Field, top_level: bool) -> Field {
         DataType::RunEndEncoded(_, values) => plain_field(values, false).with_name(field.name()).with_nullable(field.is_nullable() || values.is_nullable()),
         DataType::Dictionary(_, value) => {
             let DataType::RunEndEncoded(_, values) = value.as_ref() else {
-                return field.clone().with_data_type(plain_type(value));
+                return field.clone().with_data_type(plain_type(value)).with_nullable(top_level || field.is_nullable());
             };
             let values = plain_field(values, false);
             let mut metadata = field.metadata().clone();

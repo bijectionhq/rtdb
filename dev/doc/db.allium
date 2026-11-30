@@ -2344,7 +2344,8 @@ contract XtdbRefusesRtdbExtensionRecords {
         -- Both list-view widths become ordinary Arrow lists.
         -- A dictionary of run-end values expands to one plain row per key, regardless of the run-end width.
         -- The plain field carries the run value field's metadata.
-        -- A top-level dictionary's plain field is nullable when its keys or run values are nullable.
+        -- A top-level dictionary without a run-end value field becomes a nullable plain field.
+        -- A top-level dictionary of run-end values becomes nullable when its keys or run values are nullable.
         -- A view whose expanded offsets exceed the plain layout's range is rejected.
         -- Flight SQL ingest refuses dictionary and view columns before they reach the log.
 
