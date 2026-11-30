@@ -1492,10 +1492,9 @@ mod tests {
         child.lineage.clone_from(&parent.lineage);
         child.parent = Some(parent.id.clone());
         child.storage_namespaces = parent.storage_namespaces;
-        directory.stage_fork(child.clone(), preparation).await.unwrap();
         crate::reference::simulate_fork(bucket.as_ref(), &parent.storage_prefix(), &child.storage_prefix(), None).await.unwrap();
-        super::super::release_region(directory.as_ref(), &child.id, preparation.token, false).await.unwrap();
-        let child = directory.publish_fork(child, parent.version, Some(rtdb_directory::ForkPublication::Hosted(preparation))).await.unwrap();
+        directory.change_lineage(&parent.lineage, LineageChange::ReleaseFork { preparation }).await.unwrap();
+        let child = directory.create_deployment(child).await.unwrap();
         reap(directory.as_ref(), bucket.as_ref(), &versions, &parent, None, None).await.unwrap();
         assert_eq!(versions.attempts.load(Ordering::Relaxed), 0);
         let child_store = format!("{}/{root}", child.storage_prefix());

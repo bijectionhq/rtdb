@@ -12,8 +12,8 @@ pub open spec fn dynamo_allows_write(fields: Seq<Seq<char>>, expected: Option<u6
     }
 }
 
-fn reserved_identity_refuses_directory_insert(replacing_stage: bool, exists: bool) {
-    let allowed = memory_allows_insert(true, replacing_stage, exists);
+fn reserved_identity_refuses_directory_insert(exists: bool) {
+    let allowed = memory_allows_insert(true, exists);
     assert(!allowed);
 }
 

@@ -37,8 +37,8 @@ fn durable_handoff(record: &DeploymentRecord) -> Option<&EnsembleHandoff> {
         && handoff.checkpoint_boundary.is_none_or(|boundary| record.checkpoint.is_some_and(|checkpoint| checkpoint.boundary >= boundary)))
 }
 
-/// What could still need `journal`'s copy of `record`'s stream, among the cell's `deployments` and installed-journal reservations.
-pub(crate) fn observe(record: &DeploymentRecord, journal: &MemberRecord, deployments: &[DeploymentRecord], installed: &[uuid::Uuid]) -> CopyObservation {
+/// What could still need `journal`'s copy of `record`'s stream, given the deployment and its installed-journal reservation.
+fn observe(record: &DeploymentRecord, journal: &MemberRecord, installed: &[uuid::Uuid]) -> CopyObservation {
     let checkpoint_decision = match crate::hosted_recovery::checkpoint_decision(record) {
         Ok(None) => false,
         Ok(Some(proof)) => proof.certificate.statement.scope.journals.iter().any(|id| id == journal.id.as_str()),
@@ -60,8 +60,6 @@ pub(crate) fn observe(record: &DeploymentRecord, journal: &MemberRecord, deploym
             || record.serving_replay_capture.is_some() || record.checkpoint_stage.is_some() || record.transfer_replay_namespace.is_some()
             || record.storage_regions.values().any(|region| matches!(region, StorageRegion::ReplicaReplay { .. }))
             || record.replica_payload_trim.as_ref().is_some_and(|trim| !trim.applied) || !record.checkpoint_suffix_pins.is_empty(),
-        fork: record.fork_stage.is_some()
-            || deployments.iter().any(|other| other.parent.as_deref() == Some(record.id.as_str()) && other.fork_stage.is_some()),
         erasure: !matches!(record.lifecycle, Lifecycle::Live | Lifecycle::Quarantined) || record.deletion_record.is_some()
             || record.deletion_observation.is_some() || record.disposal.is_some(),
         installed: uuid::Uuid::parse_str(&record.id).is_ok_and(|id| installed.contains(&id)),
@@ -82,9 +80,8 @@ pub async fn release_journal_copy(directory: &dyn Directory, id: &str, journal: 
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/journal-release-changed",
                 format!("Logkeeper {journal} changed its eligibility while its copy of {id} was being released")));
         }
-        let deployments = directory.deployments().await?;
         let installed = directory.installed_journal_reservations().await?;
-        let observation = observe(&record, &member, &deployments, &installed);
+        let observation = observe(&record, &member, &installed);
         match copy_dependent(&observation) {
             None => {}
             Some(CopyDependent::NotRetained) if record.journal_releases.iter().any(|release| release.journal == member.id) => return Ok(record),
@@ -133,7 +130,7 @@ pub async fn release_journal_copies(directory: &dyn Directory, limit: usize) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_directory::{Checkpoint, CheckpointRecovery, ForkPreparation, ForkStage, JournalPlacement, MemoryDirectory, ReplicaPayloadTrim};
+    use rtdb_directory::{Checkpoint, CheckpointRecovery, JournalPlacement, MemoryDirectory, ReplicaPayloadTrim};
 
     fn logkeeper(id: &str, state: MemberState) -> MemberRecord {
         MemberRecord {
@@ -156,7 +153,7 @@ mod tests {
     }
 
     fn dependent(record: &DeploymentRecord, journal: &MemberRecord) -> Option<CopyDependent> {
-        copy_dependent(&observe(record, journal, std::slice::from_ref(record), &[]))
+        copy_dependent(&observe(record, journal, &[]))
     }
 
     #[test]
@@ -205,14 +202,6 @@ mod tests {
         }));
         assert_eq!(dependent(&trimming, &draining), Some(CopyDependent::RecoveryOrReplay), "an unapplied trim keeps the retained basis");
 
-        let parent = evacuated();
-        let mut child = DeploymentRecord::new("shop-fork", "acme", parent.ensemble.clone(), 0);
-        child.parent = Some(parent.id.clone());
-        let with_child = |child: &DeploymentRecord| copy_dependent(&observe(&parent, &draining, &[parent.clone(), child.clone()], &[]));
-        assert_eq!(with_child(&child), None, "a published fork has its own stream");
-        child.fork_stage = Some(ForkStage { source_lineage: parent.lineage.clone(), preparation: ForkPreparation { token: uuid::Uuid::new_v4(), generation: 0 } });
-        assert_eq!(with_child(&child), Some(CopyDependent::Fork), "a staged fork may still read its parent's stream");
-
         let mut deleting = evacuated();
         deleting.lifecycle = Lifecycle::Deleting;
         assert_eq!(dependent(&deleting, &draining), Some(CopyDependent::Erasure), "disposal retires every retained copy");
@@ -220,7 +209,7 @@ mod tests {
         let installed = uuid::Uuid::new_v4();
         let mut reserved = evacuated();
         reserved.id = installed.to_string();
-        assert_eq!(copy_dependent(&observe(&reserved, &draining, &[], &[installed])), Some(CopyDependent::Installed));
+        assert_eq!(copy_dependent(&observe(&reserved, &draining, &[installed])), Some(CopyDependent::Installed));
     }
 
     #[tokio::test]

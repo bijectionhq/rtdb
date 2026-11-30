@@ -521,7 +521,7 @@ pub async fn pin_engine(directory: &dyn Directory, name: &str, version: Option<&
     if let Some(version) = version { validate_engine_version(version)?; }
     let members = members(directory).await?;
     update(directory, name, |record| {
-        if !record.can_fork() { return Err(Anomaly::incorrect("rtdb.multi/engine-pin", format!("{name} cannot change its engine pin in its current state"))); }
+        if !record.may_pin_engine() { return Err(Anomaly::incorrect("rtdb.multi/engine-pin", format!("{name} cannot change its engine pin in its current state"))); }
         if record.engine_pin.as_deref() == version { return Ok(()); }
         if record.placed_receipt_retirement && (version.is_none() || record.lifecycle != Lifecycle::Live || record.holder.is_some()) {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/placed-receipt-cutover",
@@ -1640,7 +1640,7 @@ async fn finish_disposal_with_lock(
     if let Some(deadline) = wait_until.filter(|&deadline| now_ms() < deadline) {
         return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/storage-lease-active", format!("The storage write lease expires at Unix milliseconds {deadline}")));
     }
-    let mut stream = if fenced.moved_at_ms.is_some() || fenced.fork_stage.is_some() {
+    let mut stream = if fenced.moved_at_ms.is_some() {
         StreamConfig {
             write_quorum: write_quorum(fenced.replica_journals.len()),
             servers: Vec::new(),
@@ -1787,7 +1787,7 @@ async fn erase_and_sign_local_disposal(
     Ok((signed, ServingInventory::LocalDirectory))
 }
 
-/// The current reference-disposal permit closes the lineage to new forks.
+/// The current reference-disposal permit closes the lineage to new preparations.
 /// Older origins can remain live in relocated copies until the last residence
 /// is gone, including origins whose own ciphertext prefix is already empty.
 async fn withdraw_terminal_lineage_slots(
@@ -1798,9 +1798,6 @@ async fn withdraw_terminal_lineage_slots(
     namespaces: StorageNamespaces,
 ) -> Result<()> {
     if !matches!(erasure.0, ErasureAuthority::Disposing(_)) { return Ok(()); }
-    if record.fork_stage.is_some() {
-        return withdraw_unreferenced_publication_origin(keys, record, &record.storage_prefix()).await;
-    }
     let peers = others.iter().filter(|peer| peer.org == record.org && peer.lineage == record.lineage);
     if peers.clone().any(|peer| crate::reclamation_decision::retains_publication_scope(
         peer.lifecycle == Lifecycle::Deleted, peer.disposal.is_some(), peer.storage_regions.is_empty(),

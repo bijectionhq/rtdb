@@ -21,7 +21,7 @@ use tokio::sync::{Semaphore, broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::{Cas, ChangeFeed, DeploymentRecord, Directory, ForkPreparation, ForkPublication, ReferenceDisposal, ReplaceOutcome, LineageChange, LineageRetirement, LineageState, MemberId, MemberRecord, Version};
+use crate::{Cas, ChangeFeed, DeploymentRecord, Directory, ReferenceDisposal, ReplaceOutcome, LineageChange, LineageRetirement, LineageState, MemberId, MemberRecord, Version};
 
 /// A longer line closes the connection rather than growing the buffer without bound.
 const MAX_LINE: u64 = 64 << 20;
@@ -48,9 +48,6 @@ enum Op {
     ReceiverClock { domain: uuid::Uuid },
     PublishReceiverClock { domain: uuid::Uuid, publisher: uuid::Uuid, observation: rtdb_types::Timestamp },
     CreateDeployment { record: DeploymentRecord },
-    StageFork { child: DeploymentRecord, preparation: ForkPreparation },
-    CreateFork { child: DeploymentRecord, expected_parent: Version, #[serde(default)] preparation: Option<ForkPublication> },
-    SharedReferenceRevision { lineage: String },
     LineageState { lineage: String },
     BeginReferenceDisposal { id: String, expected: Version },
     AuthorizeOwnedRetirement { id: String, expected: Version, retirement: LineageRetirement },
@@ -73,7 +70,7 @@ enum Op {
 impl Op {
     /// A read may be resent after a lost connection; a write may already have applied.
     fn is_read(&self) -> bool {
-        matches!(self, Self::ReceiverClock { .. } | Self::InstalledJournalReservations | Self::Deployment { .. } | Self::DeploymentByName { .. } | Self::Deployments | Self::DeploymentsHeldBy { .. } | Self::Member { .. } | Self::Members | Self::SharedReferenceRevision { .. } | Self::LineageState { .. })
+        matches!(self, Self::ReceiverClock { .. } | Self::InstalledJournalReservations | Self::Deployment { .. } | Self::DeploymentByName { .. } | Self::Deployments | Self::DeploymentsHeldBy { .. } | Self::Member { .. } | Self::Members | Self::LineageState { .. })
     }
 }
 
@@ -89,7 +86,6 @@ enum Reply {
     Deployments(Vec<DeploymentRecord>),
     DeploymentCas(Cas<DeploymentRecord>),
     DeploymentReplace(ReplaceOutcome<DeploymentRecord>),
-    SharedReferenceRevision(Version),
     LineageState(LineageState),
     ReferenceDisposal(ReferenceDisposal),
     Member(MemberRecord),
@@ -139,9 +135,6 @@ async fn dispatch(directory: &dyn Directory, op: Op) -> Result<Reply> {
         }
         Op::InstalledJournalReservations => Reply::ReservedJournals(directory.installed_journal_reservations().await?),
         Op::CreateDeployment { record } => Reply::Deployment(directory.create_deployment(record).await?),
-        Op::StageFork { child, preparation } => Reply::Deployment(directory.stage_fork(child, preparation).await?),
-        Op::CreateFork { child, expected_parent, preparation } => Reply::Deployment(directory.publish_fork(child, expected_parent, preparation).await?),
-        Op::SharedReferenceRevision { lineage } => Reply::SharedReferenceRevision(directory.shared_reference_revision(&lineage).await?),
         Op::LineageState { lineage } => Reply::LineageState(directory.lineage_state(&lineage).await?),
         Op::BeginReferenceDisposal { id, expected } => Reply::ReferenceDisposal(directory.begin_reference_disposal(&id, expected).await?),
         Op::AuthorizeOwnedRetirement { id, expected, retirement } => Reply::LineageState(directory.authorize_owned_retirement(&id, expected, retirement).await?),
@@ -584,15 +577,6 @@ impl Directory for RemoteDirectory {
     async fn create_deployment(&self, record: DeploymentRecord) -> Result<DeploymentRecord> {
         match self.call(Op::CreateDeployment { record }).await? { Reply::Deployment(record) => Ok(record), other => Err(protocol(other)) }
     }
-    async fn stage_fork(&self, child: DeploymentRecord, preparation: ForkPreparation) -> Result<DeploymentRecord> {
-        match self.call(Op::StageFork { child, preparation }).await? { Reply::Deployment(record) => Ok(record), other => Err(protocol(other)) }
-    }
-    async fn publish_fork(&self, child: DeploymentRecord, expected_parent: Version, preparation: Option<ForkPublication>) -> Result<DeploymentRecord> {
-        match self.call(Op::CreateFork { child, expected_parent, preparation }).await? { Reply::Deployment(record) => Ok(record), other => Err(protocol(other)) }
-    }
-    async fn shared_reference_revision(&self, lineage: &str) -> Result<Version> {
-        match self.call(Op::SharedReferenceRevision { lineage: lineage.to_owned() }).await? { Reply::SharedReferenceRevision(version) => Ok(version), other => Err(protocol(other)) }
-    }
     async fn lineage_state(&self, lineage: &str) -> Result<LineageState> {
         match self.call(Op::LineageState { lineage: lineage.to_owned() }).await? { Reply::LineageState(state) => Ok(state), other => Err(protocol(other)) }
     }
@@ -663,6 +647,28 @@ impl Directory for RemoteDirectory {
 mod tests {
     use super::*;
     use crate::{contract, MemoryDirectory};
+
+    #[test]
+    fn directory_refuses_retired_fork_requests() {
+        let child = DeploymentRecord::new("child", "acme", Vec::new(), 0);
+        let requests = [
+            serde_json::json!({"stage_fork": {"child": child, "preparation": {"token": uuid::Uuid::new_v4(), "generation": 0}}}),
+            serde_json::json!({"create_fork": {"child": child, "expected_parent": 1}}),
+        ];
+        for request in requests {
+            assert!(serde_json::from_value::<Op>(request).is_err());
+        }
+    }
+
+    #[test]
+    fn deployment_records_reject_retired_fork_stage_metadata() {
+        let mut record = serde_json::to_value(DeploymentRecord::new("child", "acme", Vec::new(), 0)).unwrap();
+        record["fork_stage"] = serde_json::json!({
+            "source_lineage": "parent",
+            "preparation": {"token": uuid::Uuid::new_v4(), "generation": 0},
+        });
+        assert!(serde_json::from_value::<DeploymentRecord>(record).is_err());
+    }
 
     struct Served { address: String, cancellation: CancellationToken, server: tokio::task::JoinHandle<Result<()>> }
 

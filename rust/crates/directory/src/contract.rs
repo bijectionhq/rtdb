@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use rtdb_types::JournalEndpoint;
 
-use crate::{claim, now_ms, park, Cas, DecommissionCertificate, LogkeeperDecommission, DeploymentRecord, Directory, DisposalReceipt, ForkPreparation, ForkPublication, Lifecycle, ReplaceOutcome, ServingInventory, LineageChange, LineageRetirement, MemberId, MemberRecord, MemberRole, MemberState};
+use crate::{claim, now_ms, park, Cas, DecommissionCertificate, LogkeeperDecommission, DeploymentRecord, Directory, DisposalReceipt, ForkPreparation, Lifecycle, ReplaceOutcome, ServingInventory, LineageChange, LineageRetirement, MemberId, MemberRecord, MemberRole, MemberState};
 
 /// Panics on the first violation.
 /// Uses fresh ids and names, so it can run against a shared, non-empty directory.
@@ -45,38 +45,7 @@ pub async fn run(directory: &dyn Directory) {
     renamed.name = format!("{name}-renamed");
     assert!(matches!(directory.replace_deployment(renamed, applied.version).await, ReplaceOutcome::Refused(_)), "a deployment's name never changes");
 
-    let mut child = DeploymentRecord::new(format!("{name}-child"), &applied.org, vec![], 0);
-    child.parent = Some(applied.id.clone());
-    child.lineage = applied.lineage.clone();
-    assert_eq!(directory.shared_reference_revision(&applied.lineage).await.unwrap(), 0);
-    let error = directory.create_fork(child.clone(), created.version).await.unwrap_err();
-    assert_eq!(error.code, "rtdb.directory/fork-parent-changed");
-    assert!(directory.deployment(&child.id).await.unwrap().is_none());
-    assert!(directory.deployment_by_name(&child.name).await.unwrap().is_none());
-    let child = directory.create_fork(child, applied.version).await.unwrap();
-    assert_eq!(directory.deployment_by_name(&child.name).await.unwrap().as_ref(), Some(&child));
-    assert_eq!(directory.shared_reference_revision(&applied.lineage).await.unwrap(), 1, "publishing a shared fork advances its lineage cut");
-    assert!(directory.create_fork(child.clone(), applied.version).await.is_err());
-    assert_eq!(directory.shared_reference_revision(&applied.lineage).await.unwrap(), 1, "a failed publication must leave the lineage cut unchanged");
-
-    let mut grandchild = DeploymentRecord::new(format!("{name}-grandchild"), &applied.org, vec![], 0);
-    grandchild.parent = Some(child.id.clone());
-    grandchild.lineage.clone_from(&child.lineage);
-    let grandchild = directory.create_fork(grandchild, child.version).await.unwrap();
-    assert_eq!(directory.deployment_by_name(&grandchild.name).await.unwrap().as_ref(), Some(&grandchild));
-    assert_eq!(directory.shared_reference_revision(&applied.lineage).await.unwrap(), 2, "a fork of a fork must advance the physical lineage cut");
-
-    let mut external = DeploymentRecord::new(format!("{name}-external"), "other-org", vec![], 0);
-    external.parent = Some(applied.id.clone());
-    let mut foreign_lineage = external.clone();
-    foreign_lineage.lineage.clone_from(&applied.lineage);
-    assert_eq!(directory.create_fork(foreign_lineage, applied.version).await.unwrap_err().code, "rtdb.directory/fork-parent-changed");
-    let external = directory.create_fork(external, applied.version).await.unwrap();
-    assert_eq!(external.lineage, external.id);
-    assert_eq!(directory.deployment_by_name(&external.name).await.unwrap().as_ref(), Some(&external));
-    assert_eq!(directory.shared_reference_revision(&applied.lineage).await.unwrap(), 2, "an independent fork does not change the source's reference inventory");
-    assert_eq!(directory.shared_reference_revision(&external.lineage).await.unwrap(), 0);
-    local_retirement(directory, &applied, &name).await;
+    local_retirement(directory, &applied).await;
     exact_retirement(directory, &applied, false).await;
     exact_retirement(directory, &applied, true).await;
     let applied = directory.deployment(&applied.id).await.unwrap().unwrap();
@@ -85,64 +54,34 @@ pub async fn run(directory: &dyn Directory) {
     let fake = DeploymentRecord::new(&reserved, &applied.org, vec![], 0);
     assert_eq!(directory.create_deployment(fake).await.unwrap_err().code, "rtdb.directory/name");
     assert!(directory.deployment_by_name(&reserved).await.unwrap().is_none());
-    hosted_fork_staging(directory, &applied, &name).await;
-
-    let mut moved = DeploymentRecord::new(format!("{name}-moved"), &applied.org, vec![], 0);
-    moved.incarnation = 2;
-    moved.lineage = uuid::Uuid::new_v4().to_string();
-    let moved = directory.create_deployment(moved).await.unwrap();
-    assert!(directory.deployment(&moved.lineage).await.unwrap().is_none());
-    let mut here = DeploymentRecord::new(format!("{name}-moved-child"), &moved.org, vec![], 0);
-    here.parent = Some(moved.id.clone());
-    here.lineage.clone_from(&moved.lineage);
-    directory.create_fork(here, moved.version).await.unwrap();
-    assert_eq!(directory.shared_reference_revision(&moved.lineage).await.unwrap(), 1, "a moved lineage can publish in a cell without its original root");
-
     let mut deleting = applied.clone();
     deleting.lifecycle = Lifecycle::Deleting;
     deleting.holder = None;
     deleting.epoch += 1;
     let deleting = directory.replace_deployment(deleting, applied.version).await.applied().unwrap();
     assert!(directory.deployments_held_by(&holder).await.unwrap().is_empty());
-    let mut refused = DeploymentRecord::new(format!("{name}-refused"), &deleting.org, vec![], 0);
-    refused.parent = Some(deleting.id.clone());
-    refused.lineage = deleting.lineage.clone();
-    for version in [applied.version, deleting.version] {
-        assert_eq!(directory.create_fork(refused.clone(), version).await.unwrap_err().code, "rtdb.directory/fork-parent-changed");
-        assert!(directory.deployment(&refused.id).await.unwrap().is_none());
-        assert!(directory.deployment_by_name(&refused.name).await.unwrap().is_none());
-    }
-
-    let mut later_fork = DeploymentRecord::new(format!("{name}-after-disposal"), &child.org, vec![], 0);
-    later_fork.parent = Some(child.id.clone());
-    later_fork.lineage.clone_from(&child.lineage);
-    let previous_generation = directory.lineage_state(&child.lineage).await.unwrap().open_generation().unwrap();
-    let stale_cut = ForkPublication::Remote { generation: previous_generation };
-    let next_cut = ForkPublication::Remote { generation: previous_generation + 1 };
+    let lineage = &deleting.lineage;
+    let previous_generation = directory.lineage_state(lineage).await.unwrap().open_generation().unwrap();
     let permit = directory.begin_reference_disposal(&deleting.id, deleting.version).await.unwrap();
     assert_eq!(directory.begin_reference_disposal(&deleting.id, deleting.version).await.unwrap(), permit);
-    assert_eq!(directory.lineage_state(&child.lineage).await.unwrap().open_generation(), None);
-    for cut in [None, Some(stale_cut), Some(next_cut)] {
-        let refused = directory.publish_fork(later_fork.clone(), child.version, cut).await.unwrap_err();
-        assert_eq!(refused.code, "rtdb.directory/lineage-changed");
-    }
-    assert!(directory.deployment_by_name(&later_fork.name).await.unwrap().is_none());
+    assert_eq!(directory.lineage_state(lineage).await.unwrap().open_generation(), None);
+    let preparation = ForkPreparation { token: uuid::Uuid::new_v4(), generation: previous_generation + 1 };
+    let prepare = LineageChange::PrepareHostedFork { preparation, task: None };
+    assert_eq!(directory.change_lineage(lineage, prepare.clone()).await.unwrap_err().code, "rtdb.directory/lineage-changed");
+
     let mut settled = deleting.clone();
     settled.lifecycle = Lifecycle::Deleted;
     assert!(directory.settle_reference_disposal(&permit, settled.clone(), deleting.version).await.is_err());
-    assert_eq!(directory.lineage_state(&child.lineage).await.unwrap().open_generation(), None);
+    assert_eq!(directory.lineage_state(lineage).await.unwrap().open_generation(), None);
     settled.disposal = Some(Box::new(DisposalReceipt {
         deployment: deleting.id.clone(), incarnation: deleting.incarnation, epoch: deleting.epoch,
         journals: Default::default(), journals_retired_at_ms: 0, key_withdrawn_at_ms: 0,
         serving_prefix_observed_empty_at_ms: 0, serving_inventory: ServingInventory::LocalDirectory,
     }));
     directory.settle_reference_disposal(&permit, settled, deleting.version).await.unwrap().applied().unwrap();
-    assert_eq!(directory.lineage_state(&child.lineage).await.unwrap().open_generation(), Some(previous_generation + 1));
-    let stale = directory.publish_fork(later_fork.clone(), child.version, Some(stale_cut)).await.unwrap_err();
-    assert_eq!(stale.code, "rtdb.directory/lineage-changed");
-    assert!(directory.deployment(&later_fork.id).await.unwrap().is_none());
-    assert!(directory.deployment_by_name(&later_fork.name).await.unwrap().is_none());
-    directory.publish_fork(later_fork, child.version, Some(next_cut)).await.unwrap();
+    assert_eq!(directory.lineage_state(lineage).await.unwrap().open_generation(), Some(previous_generation + 1));
+    directory.change_lineage(lineage, prepare).await.unwrap();
+    directory.change_lineage(lineage, LineageChange::ReleaseFork { preparation }).await.unwrap();
 
     let member = MemberRecord { id: MemberId(format!("member-{suffix}")), role: MemberRole::Node, address: "127.0.0.1:1".into(), control_address: Some("127.0.0.1:2".into()),
         availability_zone: "a".into(), engine_version: "0".into(), lease_expires_at_ms: 10, state: MemberState::Joining, drain_target_engine: None, pool: Default::default(), storage_namespaces: None, decommission: None, eligibility_epoch: 0, version: 0 };
@@ -201,58 +140,7 @@ async fn journal_references_are_fenced(directory: &dyn Directory, suffix: &str) 
     directory.replace_deployment(kept, named.version).await.applied().expect("a record that already names the journal may still change");
 }
 
-async fn hosted_fork_staging(directory: &dyn Directory, parent: &DeploymentRecord, name: &str) {
-    let mut child = DeploymentRecord::new(format!("{name}-hosted"), &parent.org, vec![], 0);
-    child.parent = Some(parent.id.clone());
-    child.lineage.clone_from(&parent.lineage);
-    child.storage_namespaces = parent.storage_namespaces;
-    let mut rejected = child.clone();
-    rejected.id = uuid::Uuid::new_v4().to_string();
-    let lineage = directory.lineage_state(&parent.lineage).await.unwrap();
-    let preparation = ForkPreparation { token: uuid::Uuid::new_v4(), generation: lineage.retirement_generation() };
-    let abandoned = ForkPreparation { token: uuid::Uuid::new_v4(), ..preparation };
-    let publication = |preparation| Some(ForkPublication::Hosted(preparation));
-    for preparation in [preparation, abandoned] {
-        directory.change_lineage(&parent.lineage, LineageChange::PrepareHostedFork { preparation, task: None }).await.unwrap();
-    }
-    assert_eq!(directory.publish_fork(child.clone(), parent.version, publication(preparation)).await.unwrap_err().code, "rtdb.directory/fork-stage-changed");
-    let staged = directory.stage_fork(child.clone(), preparation).await.unwrap();
-    let abandoned_stage = directory.stage_fork(rejected.clone(), abandoned).await.unwrap();
-    assert_eq!(directory.deployment(&staged.id).await.unwrap().as_ref(), Some(&staged));
-    assert!(directory.deployment_by_name(&staged.name).await.unwrap().is_none());
-    assert_eq!(directory.create_deployment(child.clone()).await.unwrap_err().code, "rtdb.directory/exists");
-    assert_eq!(directory.replace_deployment(child.clone(), staged.version).await.refused().unwrap().code, "rtdb.directory/fork-stage-changed");
-    let mut altered = child.clone();
-    altered.incarnation += 1;
-    assert_eq!(directory.publish_fork(child.clone(), parent.version, publication(preparation)).await.unwrap_err().code, "rtdb.directory/fork-stage-changed");
-    let mut drained = staged.clone();
-    assert!(drained.storage_regions.remove(&preparation.token).is_some());
-    let drained = directory.replace_deployment(drained, staged.version).await.applied().unwrap();
-    assert_eq!(directory.publish_fork(altered, parent.version, publication(preparation)).await.unwrap_err().code, "rtdb.directory/fork-stage-changed");
-
-    let published = directory.publish_fork(child, parent.version, publication(preparation)).await.unwrap();
-    assert_eq!(published.version, drained.version + 1);
-    assert_eq!(published.fork_stage, None);
-    assert_eq!(directory.deployment_by_name(&published.name).await.unwrap(), Some(published.clone()));
-    let mut stale_close = drained.clone();
-    stale_close.lifecycle = Lifecycle::Deleting;
-    stale_close.epoch += 1;
-    assert_eq!(directory.replace_deployment(stale_close, drained.version).await, ReplaceOutcome::Conflict(Some(published.clone())));
-    let mut drained = abandoned_stage.clone();
-    assert!(drained.storage_regions.remove(&abandoned.token).is_some());
-    let drained = directory.replace_deployment(drained, abandoned_stage.version).await.applied().unwrap();
-    assert_eq!(directory.publish_fork(rejected.clone(), parent.version, publication(abandoned)).await.unwrap_err().code, "rtdb.directory/exists");
-    let mut closed = drained.clone();
-    closed.epoch += 1;
-    closed.lifecycle = Lifecycle::Deleting;
-    let closed = directory.replace_deployment(closed, drained.version).await.applied().unwrap();
-    assert_eq!(directory.publish_fork(rejected, parent.version, publication(abandoned)).await.unwrap_err().code, "rtdb.directory/fork-stage-changed");
-    assert_eq!(directory.deployment_by_name(&closed.name).await.unwrap(), Some(published));
-    directory.change_lineage(&parent.lineage, LineageChange::ReleaseFork { preparation: abandoned }).await.unwrap();
-    assert_eq!(directory.shared_reference_revision(&parent.lineage).await.unwrap(), lineage.reference_revision() + 1);
-}
-
-async fn local_retirement(directory: &dyn Directory, parent: &DeploymentRecord, name: &str) {
+async fn local_retirement(directory: &dyn Directory, parent: &DeploymentRecord) {
     let lineage = &parent.lineage;
     let local_volume = [3; 32];
     let initial = directory.lineage_state(lineage).await.unwrap();
@@ -266,33 +154,16 @@ async fn local_retirement(directory: &dyn Directory, parent: &DeploymentRecord, 
     directory.change_lineage(lineage, prepare.clone()).await.unwrap();
     assert_eq!(directory.change_lineage(lineage, reserve.clone()).await.unwrap_err().code, "rtdb.directory/lineage-changed");
 
-    let mut child = DeploymentRecord::new(format!("{name}-prepared"), &parent.org, vec![], 0);
-    child.parent = Some(parent.id.clone());
-    child.lineage.clone_from(lineage);
-    let stage = directory.stage_fork(child.clone(), preparation).await.unwrap();
-    assert!(stage.storage_regions.is_empty());
-    directory.publish_fork(child, parent.version, Some(crate::ForkPublication::Local(preparation))).await.unwrap();
-    assert_eq!(directory.change_lineage(lineage, reserve).await.unwrap_err().code, "rtdb.directory/lineage-changed");
-
-    let published = directory.lineage_state(lineage).await.unwrap();
-    assert!(published.local_preparations(local_volume).next().is_none());
-    assert_eq!(published.reference_revision(), initial.reference_revision() + 1);
-    directory.change_lineage(lineage, LineageChange::ReserveRetirement {
-        retirement: retirement.clone(), observed_references: published.reference_revision(), generation,
-    }).await.unwrap();
-    let mut late = DeploymentRecord::new(format!("{name}-later"), &parent.org, vec![], 0);
-    late.parent = Some(parent.id.clone());
-    late.lineage.clone_from(lineage);
-    assert_eq!(directory.create_fork(late.clone(), parent.version).await.unwrap_err().code, "rtdb.directory/lineage-changed");
+    let released = directory.change_lineage(lineage, LineageChange::ReleaseFork { preparation }).await.unwrap();
+    assert!(released.local_preparations(local_volume).next().is_none());
+    directory.change_lineage(lineage, reserve).await.unwrap();
+    let current = ForkPreparation { token: uuid::Uuid::new_v4(), generation: generation + 1 };
+    let next_prepare = LineageChange::PrepareFork { preparation: current, local_volume };
+    assert_eq!(directory.change_lineage(lineage, next_prepare.clone()).await.unwrap_err().code, "rtdb.directory/lineage-changed");
     directory.change_lineage(lineage, LineageChange::SettleRetirement { retirement }).await.unwrap();
     assert_eq!(directory.change_lineage(lineage, prepare).await.unwrap_err().code, "rtdb.directory/lineage-changed");
-    assert_eq!(directory.publish_fork(late.clone(), parent.version, Some(crate::ForkPublication::Local(preparation))).await.unwrap_err().code, "rtdb.directory/fork-stage-changed");
-    assert!(directory.deployment(&late.id).await.unwrap().is_none());
-
-    let current = ForkPreparation { token: uuid::Uuid::new_v4(), generation: generation + 1 };
-    directory.change_lineage(lineage, LineageChange::PrepareFork { preparation: current, local_volume }).await.unwrap();
-    directory.stage_fork(late.clone(), current).await.unwrap();
-    directory.publish_fork(late, parent.version, Some(crate::ForkPublication::Local(current))).await.unwrap();
+    directory.change_lineage(lineage, next_prepare).await.unwrap();
+    directory.change_lineage(lineage, LineageChange::ReleaseFork { preparation: current }).await.unwrap();
 }
 
 async fn exact_retirement(directory: &dyn Directory, parent: &DeploymentRecord, tombstones: bool) {

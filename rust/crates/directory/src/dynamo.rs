@@ -24,13 +24,13 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::{Cas, ChangeFeed, DeploymentRecord, Directory, ForkPublication, ReferenceDisposal, ReplaceOutcome, HostedTask, LineageChange, LineageRetirement, LineageState, MemberId, MemberRecord, REFERENCE_REVISION_PREFIX, Version, exists, fork_conflict, fork_parent_id, require_deployment_name, shared_fork_lineage};
+use crate::{Cas, ChangeFeed, DeploymentRecord, Directory, ReferenceDisposal, ReplaceOutcome, HostedTask, LineageChange, LineageRetirement, LineageState, MemberId, MemberRecord, REFERENCE_REVISION_PREFIX, Version, exists, require_deployment_name};
 use crate::lineage::{disposal_changed, lineage_busy};
 use crate::reserved_deployment_name;
 use crate::{
-    CheckpointTransferActivation, CheckpointTransferBootstrap, CheckpointTransferFence, CheckpointTransferReplica, CheckpointTransferSelection, CheckpointTransferTerminal, ForkPreparation, fork_stage_changed,
-    fork_stage_version, prepare_checkpoint_transfer, prepare_checkpoint_transfer_activation, prepare_checkpoint_transfer_bootstrap, prepare_checkpoint_transfer_replica, prepare_checkpoint_transfer_terminal, require_fork_stage_update,
-    classic_flight, installed_journal_id, require_transfer_update, stage_fork_record, transfer_changed,
+    CheckpointTransferActivation, CheckpointTransferBootstrap, CheckpointTransferFence, CheckpointTransferReplica, CheckpointTransferSelection, CheckpointTransferTerminal,
+    prepare_checkpoint_transfer, prepare_checkpoint_transfer_activation, prepare_checkpoint_transfer_bootstrap, prepare_checkpoint_transfer_replica, prepare_checkpoint_transfer_terminal,
+    classic_flight, installed_journal_id, require_transfer_update, transfer_changed,
 };
 
 mod parked;
@@ -52,7 +52,6 @@ const RECORD: &str = "record";
 const LINEAGE_VERSION: &str = "lineage_version";
 const CHECKPOINT_TRANSFER_FENCE: &str = "checkpoint_transfer_fence";
 const CLASSIC_FLIGHT: &str = "classic_flight";
-const FORK_STAGE: &str = "fork_stage";
 const WRITER_HANDOFF: &str = "writer_handoff";
 const ELIGIBILITY_EPOCH: &str = "eligibility_epoch";
 const ELIGIBILITY: &str = "eligibility";
@@ -197,7 +196,6 @@ impl DynamoDirectory {
         let Some(key) = item.get(ID).cloned() else {
             return PutConditional::Refused(Anomaly::fault("rtdb.directory/item", "A directory item has no id"));
         };
-        let staged = item.contains_key(FORK_STAGE);
         let transfer = item.contains_key(CHECKPOINT_TRANSFER_FENCE);
         let writer_handoff = item.contains_key(WRITER_HANDOFF);
         let classic_flight = item.contains_key(CLASSIC_FLIGHT);
@@ -207,13 +205,12 @@ impl DynamoDirectory {
             .return_values_on_condition_check_failure(ReturnValuesOnConditionCheckFailure::AllOld);
         request = match name {
             Some(name) => {
-                let condition = match (staged, transfer) {
-                    (false, false) => "#v = :expected AND #n = :name AND attribute_not_exists(#stage) AND attribute_not_exists(#transfer)",
-                    (true, false) => "#v = :expected AND #n = :name AND attribute_exists(#stage) AND attribute_not_exists(#transfer)",
-                    (false, true) => "#v = :expected AND #n = :name AND attribute_not_exists(#stage) AND attribute_exists(#transfer)",
-                    (true, true) => return PutConditional::Refused(transfer_changed()),
+                let condition = if transfer {
+                    "#v = :expected AND #n = :name AND attribute_exists(#transfer)"
+                } else {
+                    "#v = :expected AND #n = :name AND attribute_not_exists(#transfer)"
                 };
-                request = request.expression_attribute_names("#n", NAME).expression_attribute_names("#stage", FORK_STAGE)
+                request = request.expression_attribute_names("#n", NAME)
                     .expression_attribute_names("#transfer", CHECKPOINT_TRANSFER_FENCE)
                     .expression_attribute_values(":name", AttributeValue::S(name.to_owned()));
                 let mut condition = condition.to_owned();
@@ -399,7 +396,6 @@ fn deployment_item(record: &DeploymentRecord, pack_parked: bool) -> Result<Item>
     ]);
     // Absent rather than null, so an unheld deployment is not in the sparse holder index at all.
     if let Some(holder) = &record.holder { item.insert(HOLDER.to_owned(), AttributeValue::S(holder.0.clone())); }
-    if record.fork_stage.is_some() { item.insert(FORK_STAGE.to_owned(), AttributeValue::Bool(true)); }
     if !record.writer_handoffs.is_empty() { item.insert(WRITER_HANDOFF.to_owned(), AttributeValue::Bool(true)); }
     if record.checkpoint_transfer_fence.is_some() {
         item.insert(CHECKPOINT_TRANSFER_FENCE.to_owned(), AttributeValue::Bool(true));
@@ -425,50 +421,6 @@ fn eligibility(record: &MemberRecord) -> Result<AttributeValue> {
 }
 
 impl DynamoDirectory {
-    async fn insert_deployment(&self, mut record: DeploymentRecord, fork: Vec<TransactWriteItem>,
-        stage_version: Option<Version>) -> Result<DeploymentRecord> {
-        require_deployment_name(&record.name)?;
-        if record.classic_flight.is_some() || record.classic_catalog_drain.is_some() || record.checkpoint_transfer_fence.is_some() || record.checkpoint_transfer_terminal.is_some() || record.checkpoint_transfer_bootstrap.is_some() || record.checkpoint_transfer_replica.is_some() || record.checkpoint_transfer_activation.is_some() { return Err(transfer_changed()); }
-        record.version = stage_version.unwrap_or(0) + 1;
-        let deployment = Put::builder().table_name(&self.tables.deployments).set_item(Some(deployment_item(&record, self.pack_parked_records)?));
-        let deployment = match stage_version {
-            Some(expected) => deployment.condition_expression(EXACT_VERSION).expression_attribute_names("#v", VERSION)
-                .expression_attribute_values(":expected", number(expected)),
-            None => deployment.condition_expression(NEW_ITEM).expression_attribute_names("#id", ID),
-        }.build().map_err(build_fault)?;
-        let name_item = Item::from([(NAME.to_owned(), AttributeValue::S(record.name.clone())), (ID.to_owned(), AttributeValue::S(record.id.clone()))]);
-        let name = Put::builder().table_name(&self.tables.deployment_names).set_item(Some(name_item))
-            .condition_expression("attribute_not_exists(#n)").expression_attribute_names("#n", NAME).build().map_err(build_fault)?;
-        let publishing_fork = !fork.is_empty();
-        let staged = match stage_version { Some(_) => self.deployment(&record.id).await?, None => None };
-        let fence = self.journal_fence(staged.as_ref(), &record).await?;
-        let mut items = vec![TransactWriteItem::builder().put(deployment).build(), TransactWriteItem::builder().put(name).build()];
-        items.extend(fork);
-        let fenced_from = items.len();
-        items.extend(fence);
-        let transaction = self.client.transact_write_items().set_transact_items(Some(items));
-        match transaction.send().await {
-            Ok(_) => Ok(record),
-            Err(error) => {
-                let refused = |index: usize, reasons: &[aws_sdk_dynamodb::types::CancellationReason]| reasons.get(index).and_then(|reason| reason.code()) == Some("ConditionalCheckFailed");
-                if let Some(aws_sdk_dynamodb::operation::transact_write_items::TransactWriteItemsError::TransactionCanceledException(cancelled)) = error.as_service_error() {
-                    let reasons = cancelled.cancellation_reasons();
-                    if refused(0, reasons) {
-                        return Err(if stage_version.is_some() { fork_stage_changed() } else { exists("Deployment", &record.id) });
-                    }
-                    if refused(1, reasons) { return Err(exists("Deployment name", &record.name)); }
-                    if (fenced_from..reasons.len()).any(|index| refused(index, reasons)) { return Err(journal_eligibility_changed(&record.id)); }
-                    if refused(2, reasons) || refused(3, reasons)
-                        || (publishing_fork && reasons.iter().any(|reason| reason.code() == Some("TransactionConflict")))
-                    {
-                        return Err(fork_conflict());
-                    }
-                }
-                Err(sdk_anomaly("TransactWriteItems", error))
-            }
-        }
-    }
-
     fn require_deployment_version(&self, id: &str, expected_parent: Version) -> Result<TransactWriteItem> {
         let condition = ConditionCheck::builder().table_name(&self.tables.deployments)
             .key(ID, AttributeValue::S(id.to_owned()))
@@ -512,7 +464,6 @@ impl DynamoDirectory {
             if current.name != record.name {
                 return Some(ReplaceOutcome::Refused(Anomaly::incorrect("rtdb.directory/rename", "A deployment's name never changes")));
             }
-            if let Err(error) = require_fork_stage_update(&current, record) { return Some(ReplaceOutcome::Refused(error)); }
             if let Err(error) = require_transfer_update(&current, record) { return Some(ReplaceOutcome::Refused(error)); }
             if let Err(error) = crate::require_writer_handoff_update(&current, record) { return Some(ReplaceOutcome::Refused(error)); }
             let mut next = record.clone();
@@ -679,41 +630,31 @@ impl Directory for DynamoDirectory {
         }
     }
 
-    async fn create_deployment(&self, record: DeploymentRecord) -> Result<DeploymentRecord> {
-        if record.fork_stage.is_some() { return Err(fork_stage_changed()); }
-        self.insert_deployment(record, Vec::new(), None).await
-    }
-
-    async fn stage_fork(&self, child: DeploymentRecord, preparation: ForkPreparation) -> Result<DeploymentRecord> {
-        require_deployment_name(&child.name)?;
-        let parent = self.deployment(fork_parent_id(&child)?).await?.ok_or_else(fork_conflict)?;
-        for _ in 0..8 {
-            let (lineage, legacy) = self.read_lineage(&parent.lineage).await?;
-            let mut stage = stage_fork_record(child.clone(), &parent, &lineage, preparation)?;
-            stage.version = 1;
-            let insert = Put::builder().table_name(&self.tables.deployments).set_item(Some(deployment_item(&stage, self.pack_parked_records)?))
-                .condition_expression(NEW_ITEM).expression_attribute_names("#id", ID).build().map_err(build_fault)?;
-            let mut items = vec![TransactWriteItem::builder().put(insert).build(),
-                self.write_lineage(&parent.lineage, &lineage, lineage.version(), legacy)?];
-            items.extend(self.journal_fence(None, &stage).await?);
-            if self.write_retirement(items).await? { return Ok(stage); }
-            if self.deployment(&child.id).await?.is_some() { return Err(exists("Deployment", &child.id)); }
+    async fn create_deployment(&self, mut record: DeploymentRecord) -> Result<DeploymentRecord> {
+        require_deployment_name(&record.name)?;
+        if record.classic_flight.is_some() || record.classic_catalog_drain.is_some() || record.checkpoint_transfer_fence.is_some() || record.checkpoint_transfer_terminal.is_some() || record.checkpoint_transfer_bootstrap.is_some() || record.checkpoint_transfer_replica.is_some() || record.checkpoint_transfer_activation.is_some() { return Err(transfer_changed()); }
+        record.version = 1;
+        let deployment = Put::builder().table_name(&self.tables.deployments).set_item(Some(deployment_item(&record, self.pack_parked_records)?))
+            .condition_expression(NEW_ITEM).expression_attribute_names("#id", ID).build().map_err(build_fault)?;
+        let name_item = Item::from([(NAME.to_owned(), AttributeValue::S(record.name.clone())), (ID.to_owned(), AttributeValue::S(record.id.clone()))]);
+        let name = Put::builder().table_name(&self.tables.deployment_names).set_item(Some(name_item))
+            .condition_expression("attribute_not_exists(#n)").expression_attribute_names("#n", NAME).build().map_err(build_fault)?;
+        let mut items = vec![TransactWriteItem::builder().put(deployment).build(), TransactWriteItem::builder().put(name).build()];
+        items.extend(self.journal_fence(None, &record).await?);
+        let transaction = self.client.transact_write_items().set_transact_items(Some(items));
+        match transaction.send().await {
+            Ok(_) => Ok(record),
+            Err(error) => {
+                let refused = |index: usize, reasons: &[aws_sdk_dynamodb::types::CancellationReason]| reasons.get(index).and_then(|reason| reason.code()) == Some("ConditionalCheckFailed");
+                if let Some(aws_sdk_dynamodb::operation::transact_write_items::TransactWriteItemsError::TransactionCanceledException(cancelled)) = error.as_service_error() {
+                    let reasons = cancelled.cancellation_reasons();
+                    if refused(0, reasons) { return Err(exists("Deployment", &record.id)); }
+                    if refused(1, reasons) { return Err(exists("Deployment name", &record.name)); }
+                    if (2..reasons.len()).any(|index| refused(index, reasons)) { return Err(journal_eligibility_changed(&record.id)); }
+                }
+                Err(sdk_anomaly("TransactWriteItems", error))
+            }
         }
-        Err(lineage_busy())
-    }
-
-    async fn publish_fork(&self, child: DeploymentRecord, expected_parent: Version, preparation: Option<ForkPublication>) -> Result<DeploymentRecord> {
-        let id = fork_parent_id(&child)?;
-        let parent = self.deployment(id).await?.ok_or_else(fork_conflict)?;
-        let shared = shared_fork_lineage(&child, Some(&parent), expected_parent)?.is_some();
-        let staged = if matches!(preparation, Some(ForkPublication::Hosted(_) | ForkPublication::Local(_))) { self.deployment(&child.id).await? } else { None };
-        let stage_version = fork_stage_version(&child, staged.as_ref(), &parent, preparation)?;
-        let mut checks = vec![self.require_deployment_version(id, expected_parent)?];
-        if shared || preparation.is_some() {
-            let (state, legacy) = self.read_lineage(&parent.lineage).await?;
-            checks.push(self.write_lineage(&parent.lineage, &state.published(preparation, shared)?, state.version(), legacy)?);
-        }
-        self.insert_deployment(child, checks, stage_version).await
     }
 
     async fn lineage_state(&self, lineage: &str) -> Result<LineageState> {
@@ -786,7 +727,6 @@ impl Directory for DynamoDirectory {
         if owner.version != expected {
             return Ok(Cas::Conflict(Some(owner)));
         }
-        require_fork_stage_update(&owner, &record)?;
         require_transfer_update(&owner, &record)?;
         let (current, legacy) = self.read_lineage(&permit.lineage).await?;
         let next = current.finish_disposal(permit, &owner, &record)?;
@@ -990,14 +930,13 @@ impl Directory for DynamoDirectory {
     }
 
     async fn replace_deployment(&self, mut record: DeploymentRecord, expected: Version) -> ReplaceOutcome<DeploymentRecord> {
-        if !record.writer_handoffs.is_empty() || record.fork_stage.is_some() || record.classic_flight.is_some() || record.classic_catalog_drain.is_some() || record.checkpoint_transfer_fence.is_some() || record.checkpoint_transfer_terminal.is_some() || record.checkpoint_transfer_bootstrap.is_some() || record.checkpoint_transfer_replica.is_some() || record.checkpoint_transfer_activation.is_some() {
+        if !record.writer_handoffs.is_empty() || record.classic_flight.is_some() || record.classic_catalog_drain.is_some() || record.checkpoint_transfer_fence.is_some() || record.checkpoint_transfer_terminal.is_some() || record.checkpoint_transfer_bootstrap.is_some() || record.checkpoint_transfer_replica.is_some() || record.checkpoint_transfer_activation.is_some() {
             let current = match self.deployment(&record.id).await {
                 Ok(Some(current)) => current,
                 Ok(None) => return ReplaceOutcome::Conflict(None),
                 Err(error) => return ReplaceOutcome::Refused(error),
             };
             if current.version != expected { return ReplaceOutcome::Conflict(Some(current)); }
-            if let Err(error) = require_fork_stage_update(&current, &record) { return ReplaceOutcome::Refused(error); }
             if let Err(error) = require_transfer_update(&current, &record) { return ReplaceOutcome::Refused(error); }
             if let Err(error) = crate::require_writer_handoff_update(&current, &record) { return ReplaceOutcome::Refused(error); }
         }
@@ -1023,7 +962,6 @@ impl Directory for DynamoDirectory {
                     return ReplaceOutcome::Refused(Anomaly::incorrect("rtdb.directory/rename", "A deployment's name never changes"));
                 }
                 if current.version == expected {
-                    if let Err(error) = require_fork_stage_update(&current, &record) { return ReplaceOutcome::Refused(error); }
                     if let Err(error) = require_transfer_update(&current, &record) { return ReplaceOutcome::Refused(error); }
                     if let Err(error) = crate::require_writer_handoff_update(&current, &record) { return ReplaceOutcome::Refused(error); }
                 }
@@ -1117,30 +1055,6 @@ mod tests {
     async fn dynamodb_directory_meets_the_contract() {
         let Some(directory) = local().await else { return };
         contract::run(&directory).await;
-    }
-
-    #[tokio::test]
-    async fn a_stale_lineage_revision_cancels_the_entire_fork_publication() {
-        let Some(directory) = local().await else { return };
-        let parent = directory.create_deployment(DeploymentRecord::new("parent", "acme", Vec::new(), 0)).await.unwrap();
-        let child = |name| {
-            let mut child = DeploymentRecord::new(name, &parent.org, Vec::new(), 0);
-            child.parent = Some(parent.id.clone());
-            child.lineage.clone_from(&parent.lineage);
-            child
-        };
-        let stale = directory.write_lineage(&parent.lineage, &LineageState::default().published(None, true).unwrap(), 0, true).unwrap();
-        directory.create_fork(child("first"), parent.version).await.unwrap();
-
-        let second = child("second");
-        let error = directory.insert_deployment(second.clone(), vec![stale], None).await.expect_err("a stale reference revision cannot publish a child");
-        assert_eq!(error.code, "rtdb.directory/fork-parent-changed");
-        assert!(directory.deployment(&second.id).await.unwrap().is_none());
-        assert!(directory.deployment_by_name(&second.name).await.unwrap().is_none());
-        assert_eq!(directory.shared_reference_revision(&parent.lineage).await.unwrap(), 1);
-
-        directory.create_fork(second, parent.version).await.unwrap();
-        assert_eq!(directory.shared_reference_revision(&parent.lineage).await.unwrap(), 2);
     }
 
     fn parked_record() -> DeploymentRecord {

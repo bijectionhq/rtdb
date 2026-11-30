@@ -37,14 +37,14 @@ fn every_newly_named_journal_is_fenced(observations: &[JournalObservation], j: u
 fn a_released_copy_has_no_dependent(observation: &CopyObservation) -> (out: Option<CopyDependent>)
     ensures out is None ==> observation.journal_draining && observation.retained && !observation.serving && observation.durable_elsewhere
         && !observation.otherwise_named && !observation.checkpoint_decision && !observation.handoff_in_flight
-        && !observation.recovery_or_replay && !observation.fork && !observation.erasure && !observation.installed,
+        && !observation.recovery_or_replay && !observation.erasure && !observation.installed,
 {
     copy_dependent(observation)
 }
 
-/// A copy a pending fork, recovery, replay hold, retained basis, erasure obligation or in-flight handoff depends on stays in custody.
+/// A pending recovery, replay hold, retained basis, erasure obligation or in-flight handoff keeps its copy in custody.
 fn a_depended_on_copy_stays(observation: &CopyObservation) -> (out: Option<CopyDependent>)
-    requires observation.fork || observation.recovery_or_replay || observation.erasure || observation.handoff_in_flight
+    requires observation.recovery_or_replay || observation.erasure || observation.handoff_in_flight
         || observation.checkpoint_decision || observation.installed || observation.otherwise_named,
     ensures out is Some,
 {

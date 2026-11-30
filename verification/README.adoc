@@ -214,7 +214,7 @@ It also exercises the Azure adapter against a loopback provider and separately m
 * `tla/Checkpoint.tla` separates durable object publication, lost replies, listing, and log replay across a restart.
   It checks one root and three dependencies with finite failures, including early publication, loss of an acknowledged dependency, and log trimming followed by a listing omission.
   It compares an acknowledged pending copy with a copy whose completion is checked.
-* `tla/ForkPublication.tla` compares a complete independent checkpoint copy and a coordinated publication of shared references.
+* The historical `tla/ForkPublication.tla` model compares the retired Classic fork policies for independent checkpoint copies and shared references.
   Both variants separate child publication, reaper inventory, deletion authorization and the provider effect.
   The controls check stale inventory, missed admission fencing, early source deletion and incomplete destination publication.
   Apalache checks both policies and the stale-inventory control through eight transitions.
@@ -281,10 +281,9 @@ It also exercises the Azure adapter against a loopback provider and separately m
 * `tla/ExactRetirementRetry.tla` checks settlement with two outstanding requests for one version and up to two replacement versions.
   `lean/ExactRetirementRetry.lean` proves idempotence and preservation of other versions for arbitrary keys and versions.
   A loopback S3 replay checks the version-qualified request, verifies continued listing, and requires an exact negative observation before reporting success.
-* `tla/SharedReferenceRevision.tla` checks whether a referrer inventory can be authorized at its starting revision when a fork or descendant publishes during the scan.
-  `lean/SharedReferenceRevision.lean` proves cut preservation for arbitrary finite publication histories.
-  `verus/shared_reference_revision` checks the parent guard and revision arithmetic used by the directory implementations.
-  The directory contract exercises the observable revision in memory, over TCP and against a configured DynamoDB Local fixture.
+* `verus/shared_reference_revision` checks the lineage revision arithmetic and settlement predicates used by the directory implementations.
+  The directory contract exercises preparation and disposal admission in memory, over TCP and against a configured DynamoDB Local fixture.
+  `tla/SharedReferenceRevision.tla` and `lean/SharedReferenceRevision.lean` record the retired Classic shared-fork publication model.
 * `tla/LineageRetirementAdmission.tla` checks the next authority's preparation generation, provider-read admission, referrer transfer and settlement.
   It separates stale fork preparation from whether the lineage currently admits publication.
 * `tla/MonotoneReferenceManifest.tla` checks a delayed manifest withdrawal, competing withdrawals, lookup during pruning, and the order of withdrawing a fallback and removing its local copy.
@@ -292,7 +291,7 @@ It also exercises the Azure adapter against a loopback provider and separately m
 * `tla/ReferenceReadDisposal.tla` checks whole-residence disposal with two inherited provider reads, including cancellation, owner registration, fencing, drain and copy before erasure.
   `lean/ReferenceReadDisposal.lean` proves the same retention and handoff invariants for arbitrary reader sets. The Verus `reference_read_admission` area checks the serving admission decision and `verify_native_reference_read` replays cancellation and disposal through the local provider.
 * `tla/ReferenceDisposalPublication.tla` checks a persistent lineage close, restart, referrer inventory, stale and fresh preparation, and reopening with the disposal receipt.
-  `lean/ReferenceDisposalPublication.lean` proves generation and residence laws over arbitrary histories. The `shared_reference_revision` Verus area checks the production publication and settlement predicates, and `verify_native_reference_disposal` replays the handoff across a directory restart.
+  `lean/ReferenceDisposalPublication.lean` proves generation and residence laws over arbitrary histories. The `shared_reference_revision` Verus area checks the production settlement predicates, and `verify_native_reference_disposal` replays the handoff across a directory restart.
 * `tla/ExactMarkerSettlement.tla` checks late exact release-marker effects against newer marker versions and the atomic settlement of the physical owner and lineage.
   `verify_native_exact_marker` drives the application reaper and real S3 version adapter through a loopback fixture and a durable directory restart.
   `verus/reference_manifest` checks the production sequence allocator and cleanup threshold.

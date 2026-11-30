@@ -144,7 +144,7 @@ fn exact_scratch<'a>(record: &'a DeploymentRecord, intent: &CheckpointStageInten
             && stage.source_log_epoch == migration.source.log_epoch
             && record.id == intent.destination.to_string() && record.lineage == record.id
             && record.name == intent.name && record.org == intent.org && record.incarnation == 1
-            && record.holder.is_none() && record.parent.is_none() && record.fork_stage.is_none()
+            && record.holder.is_none() && record.parent.is_none()
             && record.checkpoint.is_none() && record.ensemble.is_empty() && record.replica_journals.is_empty()
             && record.move_from.is_none() && record.moved_at_ms.is_none()
             && record.checkpoint_transfer_fence.is_none() && record.checkpoint_transfer_terminal.is_none()

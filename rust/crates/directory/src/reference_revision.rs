@@ -3,13 +3,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(verus_keep_ghost, verus_spec(accepted =>
-    ensures accepted <==> parent == expected && can_fork && lineage_matches,
-))]
-pub(super) fn may_publish_fork(parent: u64, expected: u64, can_fork: bool, lineage_matches: bool) -> bool {
-    parent == expected && can_fork && lineage_matches
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(next =>
     ensures
         current == u64::MAX ==> next.is_none(),
@@ -17,13 +10,6 @@ pub(super) fn may_publish_fork(parent: u64, expected: u64, can_fork: bool, linea
 ))]
 pub(super) fn advance_revision(current: u64) -> Option<u64> {
     if current == u64::MAX { None } else { Some(current + 1) }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(accepted =>
-    ensures accepted <==> open && prepared_at == Some(current),
-))]
-pub(super) fn may_publish_reference(current: u64, open: bool, prepared_at: Option<u64>) -> bool {
-    open && prepared_at == Some(current)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(accepted =>

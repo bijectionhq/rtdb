@@ -1643,23 +1643,6 @@ def verify_exact_retirement_retry(args, scratch):
     verify_lean_model(args, scratch, path, "exact-retirement-retry", controls, 4)
 
 
-def verify_shared_reference_revision(args, scratch):
-    path = Path("verification/lean/SharedReferenceRevision.lean")
-    controls = {
-        "publish-without-advance": (
-            "⟨state.revision + 1, child :: state.referrers⟩", "⟨state.revision, child :: state.referrers⟩",
-            ["shared_publication_advances_with_its_reference", "an_unchanged_cut_preserves_the_reference_inventory"],
-        ),
-        "trust-any-cut": (
-            "  snapshot = state.revision", "  True",
-            ["an_unchanged_cut_preserves_the_reference_inventory"],
-        ),
-    }
-    verify_lean_model(args, scratch, path, "shared-reference-revision", controls, 4)
-
-
-
-
 def verify_reference_disposal_publication(args, scratch):
     path = Path("verification/lean/ReferenceDisposalPublication.lean")
     controls = {
@@ -2220,7 +2203,6 @@ def verify_lean(args, scratch):
             verify_checkpoint_copy_evidence(args, scratch)
             verify_repair_archive_custody(args, scratch)
             verify_exact_retirement_retry(args, scratch)
-            verify_shared_reference_revision(args, scratch)
             verify_monotone_reference_manifest(args, scratch)
             verify_reference_read_disposal(args, scratch)
             verify_reference_disposal_publication(args, scratch)
@@ -2910,19 +2892,6 @@ TLA_CASES = (
      ('Mutation = "none"\nINVARIANT Safety', 'Mutation = "skip_current_version_guard"\nINVARIANT OlderDataStaysHidden'), "OlderDataStaysHidden"),
     ("ExactRetirementRetry", "exact-retirement-late-retry-witness",
      ("INVARIANT Safety", "INVARIANT NeverCompletesAfterSettlement"), "NeverCompletesAfterSettlement"),
-    ("SharedReferenceRevision", "shared-reference-revision", None, None),
-    ("SharedReferenceRevision", "shared-reference-parent-only",
-     ('Mutation = "none"\nINVARIANT Safe', 'Mutation = "parent_only"\nINVARIANT AuthorizationUsesCompleteInventory'), "AuthorizationUsesCompleteInventory"),
-    ("SharedReferenceRevision", "shared-reference-ignore-cut",
-     ('Mutation = "none"\nINVARIANT Safe', 'Mutation = "skip_recheck"\nINVARIANT AuthorizationUsesCompleteInventory'), "AuthorizationUsesCompleteInventory"),
-    ("SharedReferenceRevision", "shared-reference-count-independent",
-     ('Mutation = "none"\nINVARIANT Safe', 'Mutation = "count_independent"\nINVARIANT RevisionCountsSharedPublications'), "RevisionCountsSharedPublications"),
-    ("SharedReferenceRevision", "shared-reference-count-refused",
-     ('Mutation = "none"\nINVARIANT Safe', 'Mutation = "count_refused"\nINVARIANT RevisionCountsSharedPublications'), "RevisionCountsSharedPublications"),
-    ("SharedReferenceRevision", "shared-reference-grandchild-witness",
-     ("INVARIANT Safe", "INVARIANT NeverAcceptsGrandchildInventory"), "NeverAcceptsGrandchildInventory"),
-    ("SharedReferenceRevision", "shared-reference-obsolete-inventory-witness",
-     ("INVARIANT Safe", "INVARIANT NeverSeesObsoleteInventory"), "NeverSeesObsoleteInventory"),
     ("LineageRetirementAdmission", "lineage-retirement-admission", None, None),
     ("LineageRetirementAdmission", "lineage-retirement-open-gate-alone",
      ('Mutation = "none"\nINVARIANT Safe', 'Mutation = "check_only_open_gate"\nINVARIANT PublishedForkHasBytes'), "PublishedForkHasBytes"),
@@ -2937,28 +2906,6 @@ TLA_CASES = (
     ("LineageRetirementAdmission", "lineage-retirement-transfers-and-settles-witness",
      ("INVARIANT Safe", "INVARIANT NeverTransfersAndSettles"), "NeverTransfersAndSettles"),
     ("ReferenceDisposalPublication", "reference-disposal-publication", None, None),
-    ("HostedForkStage", "hosted-fork-stage", None, None),
-    ("HostedForkStage", "hosted-fork-stage-write-before-stage",
-     ('Mutation = "none"', 'Mutation = "write_before_stage"'), "EffectsHaveStage"),
-    ("HostedForkStage", "hosted-fork-stage-claim-name",
-     ('Mutation = "none"', 'Mutation = "claim_name_during_stage"'), "ServingNameHasPublication"),
-    ("HostedForkStage", "hosted-fork-stage-ignore-preparation",
-     ('Mutation = "none"', 'Mutation = "ignore_preparation"'), "RecoveryAfterDrain"),
-    ("HostedForkStage", "hosted-fork-stage-ignore-version",
-     ('Mutation = "none"', 'Mutation = "ignore_stage_version"'), "ServingNameHasPublication"),
-    ("HostedForkStage", "hosted-fork-stage-dispatch-without-journal",
-     ('Mutation = "none"', 'Mutation = "dispatch_without_journal"'), "DisposedPayloadAbsent"),
-    ("HostedForkStage", "hosted-fork-stage-forget-before-abort",
-     ('Mutation = "none"', 'Mutation = "forget_before_abort"'), "DisposedPayloadAbsent"),
-    ("HostedForkStage", "hosted-fork-stage-stale-observation-witness",
-     ("INVARIANTS EffectsHaveStage ServingNameHasPublication RecoveryAfterDrain DisposedPayloadAbsent",
-      "INVARIANT NeverPublishesWithStaleObservation"), "NeverPublishesWithStaleObservation"),
-    ("HostedForkStage", "hosted-fork-stage-name-collision-witness",
-     ("INVARIANTS EffectsHaveStage ServingNameHasPublication RecoveryAfterDrain DisposedPayloadAbsent",
-      "INVARIANT NeverDisposesRejectedCollision"), "NeverDisposesRejectedCollision"),
-    ("HostedForkStage", "hosted-fork-stage-aborted-publication-witness",
-     ("INVARIANTS EffectsHaveStage ServingNameHasPublication RecoveryAfterDrain DisposedPayloadAbsent",
-      "INVARIANT NeverDisposesSubmittedUpload"), "NeverDisposesSubmittedUpload"),
     ("ReferenceDisposalPublication", "reference-disposal-publish-stale",
      ('Mutation = "none"\nINVARIANT Safe', 'Mutation = "publish_stale"\nINVARIANT ForksReadable'), "ForksReadable"),
     ("ReferenceDisposalPublication", "reference-disposal-scan-before-close",
@@ -3351,31 +3298,6 @@ TLA_CASES = (
     ("ReplicaHoldLifecycle", "replica-hold-trim-after-stop-witness",
      ("INVARIANTS ActiveHoldCovered ClosedNeverRegainsHold", "INVARIANT NeverTrimsAfterConfirmedDeath"),
      "NeverTrimsAfterConfirmedDeath"),
-    ("ForkPublication", "fork-stale-inventory",
-     ('Mutation = "none"', 'Mutation = "ignore_new_fork"'), "PublishedChildReadable"),
-    ("ForkPublication", "fork-admit-during-delete",
-     ('Mutation = "none"', 'Mutation = "admit_during_delete"'), "PublishedChildReadable"),
-    ("ForkPublication", "fork-delete-before-copy",
-     ('Mutation = "none"', 'Mutation = "delete_before_copy"'), "PublishedChildReadable"),
-    ("ForkPublication", "fork-publish-partial-copy",
-     ('Policy = "reference"\n  Mutation = "none"', 'Policy = "copy"\n  Mutation = "publish_partial"'), "PublishedChildReadable"),
-    ("ForkPublication", "fork-reference", None, None),
-    ("ForkPublication", "fork-copy",
-     ('Policy = "reference"', 'Policy = "copy"'), None),
-    ("ForkPublication", "fork-reference-survives-witness",
-     ("INVARIANTS TypeOK PublishedChildReadable", "INVARIANT NeverServesAfterSourceCollection"),
-     "NeverServesAfterSourceCollection"),
-    ("ForkPublication", "fork-copy-survives-witness",
-     ('Policy = "reference"\n  Mutation = "none"\nINVARIANTS TypeOK PublishedChildReadable',
-      'Policy = "copy"\n  Mutation = "none"\nINVARIANT NeverServesAfterSourceCollection'),
-     "NeverServesAfterSourceCollection"),
-    ("ForkPublication", "fork-reference-refuses-witness",
-     ("INVARIANTS TypeOK PublishedChildReadable", "INVARIANT NeverRefusesAfterSourceCollection"),
-     "NeverRefusesAfterSourceCollection"),
-    ("ForkPublication", "fork-copy-refuses-witness",
-     ('Policy = "reference"\n  Mutation = "none"\nINVARIANTS TypeOK PublishedChildReadable',
-      'Policy = "copy"\n  Mutation = "none"\nINVARIANT NeverRefusesAfterSourceCollection'),
-     "NeverRefusesAfterSourceCollection"),
     ("RenewedResidenceHold", "renewed-residence-hold", None, None),
     ("RenewedResidenceHold", "renewed-residence-hold-stale-observation",
      ('Mutation = "none"', 'Mutation = "reuse_observation"'), "EntitlementPreservesBytes"),
@@ -3829,15 +3751,6 @@ def verify_apalache(args, scratch):
         args, scratch, "SystemClock", "system-clock-empty-restart", "StrictSystemTime", 8,
         ('Mutation = "none"', 'Mutation = "empty_restart"'), "regressing restart clock",
     )
-    check_apalache(
-        args, scratch, "ForkPublication", "fork-stale-inventory", "PublishedChildReadable", 8,
-        ('Mutation = "none"', 'Mutation = "ignore_new_fork"'), "stale reference inventory",
-    )
-    check_apalache(args, scratch, "ForkPublication", "fork-reference", "PublishedChildReadable", 8)
-    check_apalache(
-        args, scratch, "ForkPublication", "fork-copy", "PublishedChildReadable", 8,
-        ('Policy = "reference"', 'Policy = "copy"'),
-    )
     check_apalache(args, scratch, "CatalogCutPublication", "catalog-cut", "Readable", 8)
     check_apalache(
         args, scratch, "CatalogCutPublication", "catalog-cut-read-status", "Readable", 8,
@@ -3904,10 +3817,6 @@ def verify_apalache(args, scratch):
     check_apalache(args, scratch, "ExactRetirementRetry", "exact-retirement-trust-partial-inventory",
                    "SettlementRequiresExactAbsence", 10, ('Mutation = "none"', 'Mutation = "accept_unfinished_inventory"'),
                    "an incomplete inventory settles an object version that still exists")
-    check_apalache(args, scratch, "SharedReferenceRevision", "shared-reference-revision", "Safe", 9)
-    check_apalache(args, scratch, "SharedReferenceRevision", "shared-reference-parent-only",
-                   "AuthorizationUsesCompleteInventory", 9, ('Mutation = "none"', 'Mutation = "parent_only"'),
-                   "a descendant publishes without invalidating the earlier lineage scan")
     check_apalache(args, scratch, "LineageRetirementAdmission", "lineage-retirement-admission", "Safe", 10)
     check_apalache(args, scratch, "LineageRetirementAdmission", "lineage-retirement-open-gate-alone",
                    "PublishedForkHasBytes", 10, ('Mutation = "none"', 'Mutation = "check_only_open_gate"'),
@@ -4820,50 +4729,6 @@ def verify_s3_exact_retirement(args, source):
         finally:
             adapter.write_bytes(original)
     print("rust-s3-exact-retirement: loopback replay passed and four controls failed as expected")
-
-
-def verify_native_reference_revision(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-    }
-    command = ["cargo", "test", "--locked", "-p", "rtdb-directory", "--features", "dynamodb", "--lib"]
-    cases = [(
-        "memory", "tests::memory_directory_meets_the_contract", "lineage.rs",
-        "if shared { next.references = next_reference_revision(self.references)?; }", "let _ = shared;",
-        "publishing a shared fork advances its lineage cut",
-    )]
-    endpoint = env.get("RTDB_DYNAMODB_ENDPOINT")
-    if endpoint:
-        from urllib.parse import urlsplit
-        if urlsplit(endpoint).hostname not in {"127.0.0.1", "localhost", "::1"}:
-            raise ValueError("the fork publication control requires a loopback DynamoDB fixture")
-        cases.append((
-            "dynamodb", "dynamo::tests::a_stale_lineage_revision_cancels_the_entire_fork_publication", "dynamo.rs",
-            'put.condition_expression("attribute_not_exists(#n)").expression_attribute_names("#n", NAME)\n',
-            "put\n", "a stale reference revision cannot publish a child",
-        ))
-    else:
-        print("rust-lineage-reference-dynamodb: RTDB_DYNAMODB_ENDPOINT was unset; the provider replay was omitted")
-    for name, test, file, before, after, diagnostic in cases:
-        command_for_test = [*command, test, "--", "--exact", "--nocapture"]
-        baseline = run_case(command_for_test, source / "rust", args.evidence, f"rust-lineage-reference-{name}", env)
-        if (baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout
-            or "skipped: set RTDB_DYNAMODB_ENDPOINT" in (baseline.stdout + baseline.stderr)):
-            raise ValueError(f"{name}: the lineage revision replay did not execute successfully")
-        path = source / "rust/crates/directory/src" / file
-        original = path.read_bytes()
-        try:
-            replace_once(path, before, after)
-            checked = run_case(command_for_test, source / "rust", args.evidence, f"rust-lineage-reference-{name}-control", env)
-            if (checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
-                or diagnostic not in (checked.stdout + checked.stderr) or "0 passed; 1 failed" not in checked.stdout):
-                raise ValueError(f"{name}: the lineage revision control did not fail at its declared assertion")
-        finally:
-            path.write_bytes(original)
-        print(f"rust-lineage-reference-{name}: atomic publication passed and its control failed as expected")
-
-
 
 
 def verify_native_exact_marker(args, source):
@@ -6486,7 +6351,6 @@ def main():
             verify_trie_naming_epoch(args, source)
             verify_s3_object_version(args, source)
             verify_s3_exact_retirement(args, source)
-            verify_native_reference_revision(args, source)
             verify_native_reference_manifest(args, source)
             verify_native_reference_read(args, source)
             verify_native_residence_trace(args, source, directory)

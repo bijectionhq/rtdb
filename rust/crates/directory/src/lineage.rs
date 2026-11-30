@@ -152,16 +152,7 @@ pub struct ForkPreparation {
     pub generation: Version,
 }
 
-/// A fork publishes with the lineage authority it acquired before preparing storage.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ForkPublication {
-    Local(ForkPreparation),
-    Hosted(ForkPreparation),
-    Remote { generation: Version },
-}
-
-/// Admission to dispose one physical residence. Settlement consumes it in the
-/// same directory transaction that records the receipt.
+/// Authority to settle disposal for an exact residence.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReferenceDisposal {
     pub(crate) lineage: String,
@@ -442,33 +433,6 @@ impl LineageState {
                 next.admission = Admission::default();
             }
         }
-        next.advance_version()?;
-        Ok(next)
-    }
-
-    pub(crate) fn published(&self, preparation: Option<ForkPublication>, shared: bool) -> Result<Self> {
-        let mut next = self.clone();
-        let open = matches!(self.admission, Admission::Open(_));
-        let preparation_kind = preparation;
-        match preparation {
-            Some(ForkPublication::Local(preparation) | ForkPublication::Hosted(preparation)) => {
-                let Admission::Open(preparations) = &mut next.admission else { return Err(lineage_busy()); };
-                let owner = preparations.get(&preparation.token);
-                let matches_owner = matches!((preparation_kind, owner),
-                    (Some(ForkPublication::Local(_)), Some(PreparationOwner::Local(_)))
-                    | (Some(ForkPublication::Hosted(_)), Some(PreparationOwner::Hosted { .. })));
-                if preparation.generation != self.retirement_generation || !matches_owner { return Err(lineage_busy()); }
-                preparations.remove(&preparation.token);
-            }
-            Some(ForkPublication::Remote { generation }) => {
-                if !reference_revision::may_publish_reference(self.retirement_generation, open, Some(generation)) {
-                    return Err(lineage_busy());
-                }
-            }
-            None if !open || self.retirement_generation != 0 => return Err(lineage_busy()),
-            None => {},
-        }
-        if shared { next.references = next_reference_revision(self.references)?; }
         next.advance_version()?;
         Ok(next)
     }

@@ -1,7 +1,7 @@
 namespace RTDB.InstalledJournalGuards
 
-def memoryAllowsInsert (reserved replacingStage recordExists : Bool) : Bool :=
-  !(reserved || (!replacingStage && recordExists))
+def memoryAllowsInsert (reserved recordExists : Bool) : Bool :=
+  !(reserved || recordExists)
 
 def memoryAllowsReservation (recordExists : Bool) : Bool := !recordExists
 
@@ -19,8 +19,8 @@ def dynamoAllowsWrite (fields : List String) (current expected : Option Nat) : P
   | none => "id" ∉ fields
   | some version => "version" ∈ fields ∧ current = some version
 
-theorem reserved_identity_refuses_directory_insert (replacingStage recordExists : Bool) :
-    memoryAllowsInsert true replacingStage recordExists = false := rfl
+theorem reserved_identity_refuses_directory_insert (recordExists : Bool) :
+    memoryAllowsInsert true recordExists = false := rfl
 
 theorem directory_record_refuses_reservation :
     memoryAllowsReservation true = false := rfl
@@ -38,21 +38,21 @@ theorem journal_holding_is_never_a_pressure_candidate (isProtected resident : Bo
     pressureCandidate false isProtected resident = false := rfl
 
 theorem directory_effect_guards_exclude_installed
-    (replacingStage recordExists moving isProtected resident : Bool)
+    (recordExists moving isProtected resident : Bool)
     (current expected : Option Nat) (isMove : moving = true) :
-    memoryAllowsInsert true replacingStage recordExists = false ∧
+    memoryAllowsInsert true recordExists = false ∧
     (¬ dynamoAllowsWrite reservationFields current expected) ∧
     directoryRouteAllowed true = false ∧
     directoryMoveParkAllowed true moving = false ∧
     pressureCandidate false isProtected resident = false := by
   subst moving
-  exact ⟨reserved_identity_refuses_directory_insert replacingStage recordExists,
+  exact ⟨reserved_identity_refuses_directory_insert recordExists,
     dynamo_reservation_refuses_directory_write current expected,
     installed_name_refuses_directory_route, installed_name_refuses_directory_move_park,
     journal_holding_is_never_a_pressure_candidate isProtected resident⟩
 
 theorem directory_controls_have_counterexamples :
-    memoryAllowsInsert false true true = true ∧
+    memoryAllowsInsert false false = true ∧
     memoryAllowsReservation false = true ∧
     dynamoAllowsWrite [] none none ∧
     dynamoAllowsWrite ["id", "version"] (some 1) (some 1) ∧

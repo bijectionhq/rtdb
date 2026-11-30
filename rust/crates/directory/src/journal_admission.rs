@@ -69,8 +69,6 @@ pub struct CopyObservation {
     pub handoff_in_flight: bool,
     /// A recovery, replay capture, replay region, staged checkpoint, unapplied payload trim or suffix pin is pending.
     pub recovery_or_replay: bool,
-    /// The record is a staged fork, or a staged fork of it is pending.
-    pub fork: bool,
     /// The deployment is being deleted, so its disposal must retire every retained copy.
     pub erasure: bool,
     /// The deployment's journals are in installed-journal custody.
@@ -89,7 +87,6 @@ pub enum CopyDependent {
     CheckpointDecision,
     HandoffInFlight,
     RecoveryOrReplay,
-    Fork,
     Erasure,
     Installed,
 }
@@ -99,7 +96,7 @@ verus! {
 
 pub open spec fn releasable(o: CopyObservation) -> bool {
     o.journal_draining && o.retained && !o.serving && o.durable_elsewhere && !o.otherwise_named && !o.checkpoint_decision
-        && !o.handoff_in_flight && !o.recovery_or_replay && !o.fork && !o.erasure && !o.installed
+        && !o.handoff_in_flight && !o.recovery_or_replay && !o.erasure && !o.installed
 }
 
 }
@@ -117,7 +114,6 @@ pub fn copy_dependent(observation: &CopyObservation) -> Option<CopyDependent> {
     if observation.checkpoint_decision { return Some(CopyDependent::CheckpointDecision); }
     if observation.handoff_in_flight { return Some(CopyDependent::HandoffInFlight); }
     if observation.recovery_or_replay { return Some(CopyDependent::RecoveryOrReplay); }
-    if observation.fork { return Some(CopyDependent::Fork); }
     if observation.erasure { return Some(CopyDependent::Erasure); }
     if observation.installed { return Some(CopyDependent::Installed); }
     None

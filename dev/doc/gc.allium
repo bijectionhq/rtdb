@@ -357,7 +357,7 @@ rule GarbageCollectTries {
     -- A replay checkpoint holds every page reached by each active entity directory.
     -- A replaced term directory with pages is retired in the table block with its supersession time; a recorded root that no longer matches its generation at load is retired at the load time.
     -- Each term-directory build gives newly written pages distinct digests so a rebuild cannot revive a page selected by a concurrent sweep.
-    -- Hosted release of a retired search run, an exact sealed artefact, or a directory page waits for an open lineage, drained fork preparations, and the withdrawal of declared fork references to the publication.
+    -- Hosted release of a retired search run, an exact sealed artefact, or a directory page waits for an open lineage, drained archive preparations, and the withdrawal of declared shared references to the publication.
     -- A hosted directory page release requires an observed immutable provider publication.
     -- An archive copy or admitted reference read retains a publication while its storage region holds it.
     -- A version-scoped archive hold permits release when the publication belongs to the hold's provider namespace and falls outside the hold.

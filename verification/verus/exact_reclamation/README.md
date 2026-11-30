@@ -26,7 +26,7 @@ The proofs use the provider contracts for listing completeness, immutable versio
 Directory per-slot withdrawal uses the exact deletion grant after provider settlement.
 The authorized retirement rechecks the alias census under the lineage reservation before committing its slot identity or pack plan.
 The local orphan census starts after the attempt's region is removed and preserves aliases even in relocated packs.
-Whole-scope withdrawal uses the disposing permit and the last-residence check, with separate authority for a rejected private fork stage.
+Whole-scope withdrawal uses the disposing permit and the last-residence check.
 Completeness and serialization of those censuses and vault execution are call-site premises.
 
 The Lean model has one immutable delete target and one distinct replacement at the same key, one ordered withdrawal state and one reader ticket.

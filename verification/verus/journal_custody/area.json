@@ -63,24 +63,6 @@
       ],
       "min_verified_functions": 13
     },
-    "release-with-a-live-fork": {
-      "defect": "A copy a staged fork depends on is released.",
-      "mutate": [
-        {
-          "file": "rust/crates/directory/src/journal_admission.rs",
-          "find": "    if observation.fork { return Some(CopyDependent::Fork); }\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/directory/src/journal_admission.rs",
-          "function": "copy_dependent",
-          "category": "postcondition not satisfied"
-        }
-      ],
-      "min_verified_functions": 13
-    },
     "release-before-durability": {
       "defect": "A copy is released before a recorded handoff shows the ensemble holds every acknowledged entry.",
       "mutate": [

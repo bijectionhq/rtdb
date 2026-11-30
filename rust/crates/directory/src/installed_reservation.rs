@@ -4,10 +4,10 @@
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == !(reserved || (!replacing_stage && exists)),
+    ensures out == !(reserved || exists),
 ))]
-pub(crate) fn memory_allows_insert(reserved: bool, replacing_stage: bool, exists: bool) -> bool {
-    !(reserved || (!replacing_stage && exists))
+pub(crate) fn memory_allows_insert(reserved: bool, exists: bool) -> bool {
+    !(reserved || exists)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -50,9 +50,10 @@ mod tests {
     use super::memory_allows_insert;
 
     #[test]
-    fn reservation_refuses_even_a_staged_replacement() {
-        assert!(!memory_allows_insert(true, true, true));
-        assert!(memory_allows_insert(false, true, true));
-        assert!(!memory_allows_insert(false, false, true));
+    fn only_free_unreserved_ids_accept_new_records() {
+        assert!(memory_allows_insert(false, false));
+        assert!(!memory_allows_insert(true, false));
+        assert!(!memory_allows_insert(false, true));
+        assert!(!memory_allows_insert(true, true));
     }
 }

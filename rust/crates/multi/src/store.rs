@@ -1029,13 +1029,6 @@ async fn abort_remote_publications(
     let CellStorage::S3 { config } = archive.as_ref().unwrap_or(serving) else {
         return Err(unrecognized());
     };
-    if record.fork_stage.is_some() {
-        let bucket = serving.bucket(IoRegion::new()).await?;
-        let namespace = crate::deployment::existing_storage_namespace(bucket.as_ref()).await?;
-        if namespace.is_none() || namespace != record.storage_namespaces.map(|binding| binding.objects) {
-            return Err(storage_region_error("Hosted fork staging uses different provider custody"));
-        }
-    }
     let inventory = CellStorage::s3_inventory(config).await?;
     for (&attempt, publication) in publications {
         let key = ObjectKey::new(&publication.key)?;
@@ -2490,7 +2483,7 @@ mod tests {
         let source = open_deployment_store(bucket.clone(), &source_prefix, crate::packing::PackDiscovery::List, wall_clock()).await.unwrap();
         source.put(&file, Bytes::from_static(b"original")).await.unwrap();
         crate::reference::simulate_fork(bucket.as_ref(), &parent.storage_prefix(), &child.storage_prefix(), None).await.unwrap();
-        let child = directory.create_fork(child, parent.version).await.unwrap();
+        let child = directory.create_deployment(child).await.unwrap();
 
         let preparation = rtdb_directory::ForkPreparation { token: Uuid::new_v4(), generation: 0 };
         let local_volume = storage.custody_namespace().unwrap();

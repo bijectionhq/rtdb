@@ -13,18 +13,18 @@
   ],
   "min_verified_functions": 18,
   "controls": {
-    "allow-reserved-stage": {
-      "defect": "A staged replacement can publish over an installed UUID.",
+    "allow-reserved-id": {
+      "defect": "A directory record can be created under an installed UUID.",
       "mutate": [
         {
           "file": "rust/crates/directory/src/installed_reservation.rs",
-          "find": "ensures out == !(reserved || (!replacing_stage && exists)),",
-          "replace": "ensures out == !(!replacing_stage && (reserved || exists)), "
+          "find": "ensures out == !(reserved || exists),",
+          "replace": "ensures out == !exists, "
         },
         {
           "file": "rust/crates/directory/src/installed_reservation.rs",
-          "find": "    !(reserved || (!replacing_stage && exists))",
-          "replace": "    !(!replacing_stage && (reserved || exists))"
+          "find": "    !(reserved || exists)",
+          "replace": "    !exists"
         }
       ],
       "expect": [

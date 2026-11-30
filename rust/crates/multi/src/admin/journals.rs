@@ -143,10 +143,10 @@ pub(super) fn record_placement(record: &mut DeploymentRecord, operation: uuid::U
     }
 }
 
-/// A placement changes the journals of a live residence only, outside a transfer, recovery, staged checkpoint or fork.
+/// A placement changes the journals of a live residence only, outside a transfer, recovery or staged checkpoint.
 pub(super) fn require_movable(record: &DeploymentRecord) -> Result<()> {
     if record.writer_pool().is_none() || record.ensemble.is_empty() || record.move_from.is_some() || record.cell_transfer.is_some()
-        || record.checkpoint_recovery.is_some() || record.checkpoint_stage.is_some() || record.fork_stage.is_some()
+        || record.checkpoint_recovery.is_some() || record.checkpoint_stage.is_some()
     {
         return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/journal-placement-unavailable",
             format!("{} cannot change its journals in its current state", record.name)));
