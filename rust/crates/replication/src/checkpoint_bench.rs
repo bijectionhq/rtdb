@@ -44,6 +44,9 @@ pub(crate) struct PrimaryProbe {
     sample: PrimarySample,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum PrimaryMetadataPhase { Directory, Encode }
+
 #[cfg(feature = "checkpoint-bench")]
 #[derive(Clone, Copy, Default, serde::Serialize)]
 struct PrimarySample {
@@ -58,6 +61,8 @@ struct PrimarySample {
     cached_ipc_ns: u64,
     leaf_statistics_ns: u64,
     metadata_ipc_ns: u64,
+    page_directory: PhaseTime,
+    metadata_encode: PhaseTime,
 }
 
 impl PrimaryProbe {
@@ -109,6 +114,21 @@ impl PrimaryProbe {
             self.sample.metadata_ipc_ns += _mark.elapsed_ns();
         }
     }
+
+    pub(crate) fn metadata<T>(&mut self, _phase: PrimaryMetadataPhase, work: impl FnOnce() -> T) -> T {
+        #[cfg(feature = "checkpoint-bench")]
+        if self.enabled {
+            let phase = match _phase {
+                PrimaryMetadataPhase::Directory => &mut self.sample.page_directory,
+                PrimaryMetadataPhase::Encode => &mut self.sample.metadata_encode,
+            };
+            let started = ThreadMark::now();
+            let result = work();
+            phase.record(started, ThreadMark::now());
+            return result;
+        }
+        work()
+    }
 }
 
 pub(crate) struct BlockProbe {
@@ -150,6 +170,8 @@ impl BlockProbe {
             total.cached_ipc_ns += sample.cached_ipc_ns;
             total.leaf_statistics_ns += sample.leaf_statistics_ns;
             total.metadata_ipc_ns += sample.metadata_ipc_ns;
+            total.page_directory.merge(sample.page_directory);
+            total.metadata_encode.merge(sample.metadata_encode);
             if self.last_worker.is_none_or(|(finish, _)| finish < _finished_ns) {
                 self.last_worker = Some((_finished_ns, sample));
             }
@@ -251,7 +273,7 @@ impl CatalogProbe {
 }
 
 #[cfg(feature = "checkpoint-bench")]
-#[derive(Default, serde::Serialize)]
+#[derive(Clone, Copy, Default, serde::Serialize)]
 struct PhaseTime {
     wall_ns: u64,
     thread_cpu_ns: Option<u64>,
@@ -260,13 +282,20 @@ struct PhaseTime {
 #[cfg(feature = "checkpoint-bench")]
 impl PhaseTime {
     fn record(&mut self, start: ThreadMark, end: ThreadMark) {
-        let elapsed = start.cpu.zip(end.cpu).and_then(|(start, end)| end.checked_sub(start));
+        self.merge(Self {
+            wall_ns: end.wall.duration_since(start.wall).as_nanos() as u64,
+            thread_cpu_ns: start.cpu.zip(end.cpu).and_then(|(start, end)| end.checked_sub(start)),
+        });
+    }
+
+    fn merge(&mut self, elapsed: Self) {
+        if elapsed.wall_ns == 0 { return; }
         self.thread_cpu_ns = if self.wall_ns == 0 {
-            elapsed
+            elapsed.thread_cpu_ns
         } else {
-            self.thread_cpu_ns.zip(elapsed).map(|(total, elapsed)| total + elapsed)
+            self.thread_cpu_ns.zip(elapsed.thread_cpu_ns).map(|(total, elapsed)| total + elapsed)
         };
-        self.wall_ns += end.wall.duration_since(start.wall).as_nanos() as u64;
+        self.wall_ns += elapsed.wall_ns;
     }
 }
 

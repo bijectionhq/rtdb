@@ -17,7 +17,7 @@ use rtdb_types::{Anomaly, BlockIndex, ReplicaPosition, Result, SourcePosition, S
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use crate::checkpoint_bench::{BlockProbe, CatalogEncoding, CatalogProbe, Mark, PrimaryProbe};
+use crate::checkpoint_bench::{BlockProbe, CatalogEncoding, CatalogProbe, Mark, PrimaryMetadataPhase, PrimaryProbe};
 use crate::logs::PartitionReplay;
 use crate::serving::{ServingCheckpoint, ServingCheckpointSeal};
 use crate::{AppliedProgress, PartitionLogs, ReplicaRecord, TermFence};
@@ -1274,10 +1274,15 @@ async fn stage_segment_primary(live: &rtdb_index::LiveTable, prepared: Option<&P
     }.await;
     let (data, ()) = data.finish(encoded)?;
     let metadata_started = probe.mark();
-    let directory = PageDirectory::capture(&mut std::io::Cursor::new(data.as_ref()), memory)?;
-    let mut charge = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
-    let (metadata, summary) = metadata.finish()?;
-    let bytes = metadata.with_page_directory(&directory)?.write()?;
+    let directory = probe.metadata(PrimaryMetadataPhase::Directory, || {
+        PageDirectory::capture(&mut std::io::Cursor::new(data.as_ref()), memory)
+    })?;
+    let (mut charge, bytes, summary) = probe.metadata(PrimaryMetadataPhase::Encode, || {
+        let charge = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
+        let (metadata, summary) = metadata.finish()?;
+        let bytes = metadata.with_page_directory(&directory)?.write()?;
+        Ok::<_, Anomaly>((charge, bytes, summary))
+    })?;
     probe.wrote_metadata(metadata_started);
     let charge_mut = Arc::get_mut(&mut charge).expect("Segment writer owns its metadata bytes");
     if bytes.capacity() > charge_mut.bytes() { charge_mut.grow_to(bytes.capacity())?; }

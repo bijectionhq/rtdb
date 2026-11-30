@@ -113,6 +113,7 @@ In a `checkpoint-bench` build, `RTDB_BENCH_IPC_CACHE=false` disables background 
 In the same build, `RTDB_BENCH_SEGMENT_WRITEV=false` selects streaming writes for memory-backed checkpoint segments.
 The benchmark build reports per-block IPC hits and worker timings for deferred segment production, along with segment sync and replica append timings.
 It also reports catalog assembly, encoding, and staging wall times, with thread CPU time for the synchronous work on Linux and macOS.
+Primary worker timings distinguish page-directory capture from metadata assembly and encoding, with the same two clocks.
 One process owns a storage root's segments at a time, so offline repair and restore commands run against a stopped node.
 `RTDB_TZDB_FILE` names an OpenJDK `tzdb.dat` that replaces the bundled time-zone rules without a rebuild, as replacing a JDK's `lib/tzdb.dat` does for XTDB; the server installs it at startup and it is loaded on the first region-zone lookup, and a file that cannot be read or decoded fails every region-zone lookup (see link:../types/data/tzdb/README.adoc[timezone data]).
 The binary validates it from startup configuration and threads it explicitly into local stores, logs, vaults and journals; library code performs no process-global lookup, and direct constructors default to `F_FULLFSYNC`.
