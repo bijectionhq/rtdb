@@ -251,6 +251,15 @@ impl Stage {
             let stopped = database.shutdown_writer().await;
             let installed = installed?;
             stopped?;
+            if signed_source.is_some() {
+                // The release is itself an append. Verify the hold at the final
+                // published head while this connection still has the writer epoch.
+                let held = database.installed_hold().await?.filter(|held| held.id == self.operation.operation_id)
+                    .ok_or_else(stage_source)?;
+                if installed.signed_installation_anchor().is_none_or(|anchor| anchor.position != held.checkpoint.at) {
+                    return Err(stage_source());
+                }
+            }
             if candidate.intent.installed_key_hold(&installed, evidence)? != hold {
                 return Err(stage_source());
             }
