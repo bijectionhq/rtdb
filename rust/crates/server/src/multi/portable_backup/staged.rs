@@ -1,6 +1,7 @@
 use bytes::Bytes;
 use legacy_journal::Lsn;
 use rtdb_crypt::RecoveryKeyHold;
+use rtdb_lineage::SignedApplicationCut;
 use rtdb_types::S3ObjectNamespace;
 
 use crate::multi::activation::{
@@ -77,9 +78,9 @@ pub(super) async fn read_staging_order(
 }
 
 impl StageReceipt {
-    pub(super) async fn require_pending(&self, authority: &ActivationAuthority, source_lsn: Lsn) -> Result<()> {
+    pub(super) async fn require_pending(&self, authority: &ActivationAuthority, installed: &rtdb_db::InstalledBackup) -> Result<()> {
         let operation = Operation { predecessor: self.intent.expected, operation_id: self.intent.operation_id };
-        let candidate = Candidate::pending(authority, &self.intent.database, operation, source_lsn).await?;
+        let candidate = Candidate::pending(authority, &self.intent.database, operation, installed.source_lsn(), installed.signed_source_cut()).await?;
         if candidate.intent != self.intent || authority.connection_digest()? != self.key_hold.authority_sha256 {
             return Err(stage_source());
         }
@@ -125,10 +126,11 @@ impl Stage {
         let (backup, proof) = self.select_backup(authority).await?;
         let manifest = backup.manifest_sha256();
         let source_lsn = backup.source_lsn();
+        let signed_source = backup.signed_source_cut();
         if backup.source_basis().incarnation() != *self.operation.predecessor.incarnation.as_bytes() {
             return Err(stage_source());
         }
-        let candidate = Candidate::pending(authority, &self.destination.name, self.operation, source_lsn).await?;
+        let candidate = Candidate::pending(authority, &self.destination.name, self.operation, source_lsn, signed_source).await?;
         let evidence = KeyEvidence {
             generation: 1,
             authority_sha256: authority.connection_digest()?,
@@ -156,7 +158,7 @@ impl Stage {
             }
             let encoded = serde_json::to_vec(&order).map_err(|_| stage_source())?;
             store.put(&staging_key(hold.authority, candidate.incarnation)?, Bytes::from(encoded)).await?;
-            Candidate::pending(authority, &self.destination.name, self.operation, source_lsn).await?;
+            Candidate::pending(authority, &self.destination.name, self.operation, source_lsn, signed_source).await?;
             super::held_objects::require_staging_open(store.as_ref(), hold).await?;
             let uploads = order.tracked_uploads.then(|| inventory.staging_uploads(hold.authority, candidate.incarnation)).transpose()?;
             let (store, can_write): (Arc<dyn ObjectStore>, bool) = if let Some(uploads) = &uploads {
@@ -203,7 +205,7 @@ impl Stage {
             if let Some(uploads) = uploads {
                 uploads.close().await?;
             }
-            Candidate::pending(authority, &self.destination.name, self.operation, source_lsn).await?;
+            Candidate::pending(authority, &self.destination.name, self.operation, source_lsn, signed_source).await?;
             Ok::<_, Anomaly>(installed)
         }.await;
         writer_io.close_and_wait().await;
@@ -267,13 +269,18 @@ impl Stage {
 }
 
 impl Candidate {
-    async fn pending(authority: &ActivationAuthority, name: &str, operation: Operation, source_lsn: Lsn) -> Result<Self> {
-        let Status::Pending { intent, candidate: incarnation, sealed_segment_end, installation: None, .. } =
+    async fn pending(
+        authority: &ActivationAuthority, name: &str, operation: Operation, source_lsn: Lsn,
+        signed_source: Option<SignedApplicationCut>,
+    ) -> Result<Self> {
+        let Status::Pending { intent, candidate: incarnation, sealed_segment_end, sealed_source, installation: None, .. } =
             authority.recovery_status(name, operation).await?
         else {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/backup-stage-intent", "Staging requires a pending recovery before installation is recorded"));
         };
-        if intent.loss_policy == LossPolicy::Lossless && sealed_segment_end != Some(source_lsn) {
+        if intent.loss_policy == LossPolicy::Lossless
+            && (sealed_segment_end != Some(source_lsn) || sealed_source != signed_source)
+        {
             return Err(stage_source());
         }
         let cell = intent.destination_cell.ok_or_else(|| Anomaly::incorrect(

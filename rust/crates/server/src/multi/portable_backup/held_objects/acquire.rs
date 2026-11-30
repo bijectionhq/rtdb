@@ -125,7 +125,7 @@ impl Acquirer {
             lineage: observed_lineage,
         };
         let targets = plan.targets(inventory)?;
-        receipt.require_pending(authority, observed.installation.source_lsn()).await?;
+        receipt.require_pending(authority, &observed.installation).await?;
         if let Some(saved) = saved {
             if saved != plan {
                 return Err(invalid_plan());
@@ -141,10 +141,10 @@ impl Acquirer {
             {
                 return Err(invalid_plan());
             }
-            receipt.require_pending(authority, observed.installation.source_lsn()).await?;
+            receipt.require_pending(authority, &observed.installation).await?;
         }
         for (key, version) in targets {
-            receipt.require_pending(authority, observed.installation.source_lsn()).await?;
+            receipt.require_pending(authority, &observed.installation).await?;
             inventory.acquire_legal_hold(&key, version).await?;
         }
         let pinned = inventory.pinned_read_store(&plan.pinned_versions())?;
@@ -157,7 +157,7 @@ impl Acquirer {
         {
             return Err(invalid_plan());
         }
-        receipt.require_pending(authority, checked.installation.source_lsn()).await?;
+        receipt.require_pending(authority, &checked.installation).await?;
         Ok(Readback::confirmed(self.0.incarnation, checked, checked_key, checked_lineage))
     }
 }

@@ -66,6 +66,34 @@ impl DestinationJournal {
         })
     }
 
+    pub(in crate::multi) async fn require_signed_installation(
+        &self, candidate: Uuid, anchor: rtdb_lineage::SignedInstallationAnchor, hold: HoldRef,
+    ) -> Result<()> {
+        let JournalConnection::Bound { journal, root } = &self.journal else { return Err(conflict()); };
+        if !anchor.valid() || anchor.journal != journal.anchor().journal().0
+            || hold.checkpoint.at != anchor.position
+            || anchor.position.0.checked_add(1) != Some(hold.at.0)
+            || root.lookup(&BindingKey::Incarnation { incarnation: candidate }).await? != Some(anchor.stream)
+        {
+            return Err(conflict());
+        }
+        let read_error = |error| journal_error(legacy_journal::legacy_error(error));
+        let page = journal.read(anchor.stream, anchor.position, 2, Duration::ZERO).await.map_err(read_error)?;
+        let [(checkpoint_at, checkpoint), (hold_at, held)] = page.records.as_slice() else { return Err(conflict()); };
+        let checkpoint_digest: [u8; 32] = Sha256::digest(checkpoint).into();
+        if *checkpoint_at != anchor.position || *hold_at != hold.at || checkpoint_digest != hold.checkpoint.record_sha256 {
+            return Err(conflict());
+        }
+        for (at, record) in [(*checkpoint_at, checkpoint), (*hold_at, held)] {
+            let proof = journal.inclusion(anchor.stream, at, hold.at).await.map_err(read_error)?;
+            let leaf = proof.verify(journal.anchor()).map_err(|_| conflict())?;
+            if leaf.stream != anchor.stream || leaf.at != at || leaf.payload_sha256 != <[u8; 32]>::from(Sha256::digest(record)) {
+                return Err(conflict());
+            }
+        }
+        Ok(())
+    }
+
     /// Whether custody is over: a newer base moved the candidate's retained
     /// floor above the held checkpoint (`HoldRef::released`). The trim rule
     /// lets nothing reach a held position, so the serving writer's `Unhold`

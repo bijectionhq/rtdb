@@ -1314,7 +1314,7 @@ contract EpochScopedStorage {
 
 contract PortableApplicationBackup {
     @invariant HostedSourceExport
-        -- A hosted export opens the commissioned source by its exact incarnation and reads its original journal, object allocation and generation keys.
+        -- Hosted export resolves the commissioned incarnation through the application root stream and reads its original object allocation and generation keys.
         -- It records the observed cut in the encrypted archive without acquiring a source writer session.
         -- Hosted export, staging and attestation use the selected database name in their commissioning scope.
 
@@ -1329,10 +1329,14 @@ contract PortableApplicationBackup {
         -- The archive authenticates each ordinary checkpoint file under its exact source object identity.
         -- The writer reads each file from the current generation's custody and verifies its stored identity before capture.
         -- Publication follows durable archive creation under the source generation's independently available key custody.
+        -- A writer-driven archive binds the configured journal, the root-bound source stream and the Merkle root at its exact certified cut.
+        -- Recovery selects the greatest restorable cut from signed survivors and an optional portable archive. Authenticated prefixes agree at their common position.
+        -- The chosen prefix contains the published lineage floor and, for lossless recovery, matches the exact source seal.
 
     @invariant IndependentInstallation
         -- The destination verifies the archive with independent key custody and requires that generation to remain readable through checkpoint publication.
         -- A fresh destination installs the authenticated cut under a fresh incarnation and retains its source basis, source journal position and archive digest.
+        -- Its restore checkpoint retains the source journal, stream, end and Merkle root. An installation retry requires the same authenticated cut.
         -- The destination seals each captured file under a new destination identity and includes the relocation index and every relocated file in its committed checkpoint closure.
         -- Later checkpoints retain the installed file closure.
         -- Installation readback reopens the selected replay checkpoint from its backing store and verifies the installed relocation index and every relocated file named by that checkpoint.
@@ -1347,7 +1351,7 @@ contract PortableApplicationBackup {
         -- The retained destination journal selects the checkpoint used to recover the installation receipt.
         -- Installation and activation are separate decisions.
         -- An independent destination verifier checks its scoped committed install and dependency closure before signing the authority, database, predecessor binding, operation, destination cell, candidate, archive digest and exact source cut.
-        -- Verification at the authority uses the registered destination public key and the selected recovery intent. It can complete without reading destination resources.
+        -- Verification at the authority uses the registered destination public key and the selected recovery intent. The bound destination reader checks the authenticated restore checkpoint and its adjacent custody hold under the registered root and anchor.
         -- Destination custody retains the staged journal, objects and keys until activation or an authority decision that supersedes the recovery intent.
         -- An active hosted candidate keeps its temporary object and generation holds until its original journal selects a later serving checkpoint covering the staged announcement.
 
