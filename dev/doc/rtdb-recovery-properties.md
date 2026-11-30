@@ -231,23 +231,11 @@ The journal checks the target identity on bound commands before acting.
 Activation identifies a set of journals and its quorum size, allowing different routes to the same membership.
 Recovery, ordinary appends, serving checks, replica repair and retention use that same connection boundary. [Connection](../../rust/crates/logkeeper/src/client/connection.rs) · [Ensemble](../../rust/crates/logkeeper/src/client/ensemble.rs)
 
-### Upgrading cell journals
+### Journal identity and retirement
 
-Upgrade logkeepers while retaining their journal directories, then quiesce directory writers, holders and cell administration while upgrading the clients that write journal inventories.
-Keep a quorum of logkeepers available within each ensemble during the logkeeper rollout.
-Directory readers accept legacy address inventories.
-Directory clients that predate bound inventories must be upgraded before those inventories are written.
-A serving receipt that omits rebuildable search objects uses its own digest domain, so every holder that may open the deployment must be upgraded before a holder publishes one.
-Reopen held deployments at a higher epoch to install the identity-bound activation.
-Resume an interrupted legacy cell transfer with both source and destination directories available so it can bind the source membership before copying.
-Before retiring or transferring an installation with an address-only inventory, verify each historical journal that received its replica stream.
-Use retained `MEMBER` files and historical placement records to identify the journals, and collect their current routes.
-Run `rtdb-multi list --directory DIR` to obtain the installation ID, inventory and version.
-Supply a JSON object mapping every legacy address to an array of verified objects with `address` and `journal` fields.
-Include all verified journals if more than one used the same legacy address.
-Run `rtdb-multi bind-journal-inventory --directory DIR --id UUID --version N --bindings FILE` to record that inventory at the inspected version.
-The command updates only the directory.
-The next transfer or disposal uses the resulting journal IDs, and disposal waits for all named journals to affirm retirement.
+Deployment records retain the durable journal ID with every serving, copy and transfer route.
+When the directory knows a new route for the same journal, retirement uses that route.
+Each named journal must affirm retirement before disposal can settle.
 
 ## Archive restore and physical replay
 

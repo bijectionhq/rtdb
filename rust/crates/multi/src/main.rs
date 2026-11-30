@@ -75,7 +75,6 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi enable-placed-receipt-retirement --directory DIR --name NAME\n\
        rtdb-multi read-width --directory DIR --name NAME --width N\n\
        rtdb-multi unquarantine --directory DIR --name NAME\n\
-       rtdb-multi bind-journal-inventory --directory DIR --id UUID --version N --bindings FILE\n\
        rtdb-multi delete --directory DIR --storage-root PATH --keys PATH (--name NAME | --id UUID)\n\
        rtdb-multi schedule-disposal --directory DIR --id UUID\n\
        rtdb-multi disposal --directory DIR --id UUID\n\
@@ -895,16 +894,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         "unquarantine" => {
             let directory = directory(arguments.required("directory")?).await?;
             admin::unquarantine(directory.as_ref(), arguments.required("name")?).await.map(|_| ())
-        }
-        "bind-journal-inventory" => {
-            let directory = directory(arguments.required("directory")?).await?;
-            let id = installation_id(&arguments)?;
-            let version = arguments.required("version")?.parse().map_err(|_| usage("--version must be a number".into()))?;
-            let contents = std::fs::read(arguments.required("bindings")?).map_err(io)?;
-            let bindings = serde_json::from_slice(&contents).map_err(|error| usage(format!("Invalid journal bindings: {error}")))?;
-            let record = admin::bind_journal_inventory(directory.as_ref(), &id.to_string(), version, bindings).await?;
-            println!("{}", serde_json::to_string_pretty(&record).expect("a record serializes"));
-            Ok(())
         }
         "delete" => {
             let directory = directory(arguments.required("directory")?).await?;

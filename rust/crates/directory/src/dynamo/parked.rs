@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::{CatalogAdmissionFloor, Checkpoint, DeploymentRecord, JournalAnchor, Lifecycle, MemberId, StorageNamespaces, Version};
 
-const WIRE_VERSION: u8 = 3;
+const WIRE_VERSION: u8 = 4;
 
 #[derive(Clone, PartialEq, Message)]
 struct ParkedDeployment {
@@ -42,8 +42,6 @@ struct ParkedDeployment {
     engine_pin: Option<String>,
     #[prost(bool, tag = "22")]
     placed_receipt_retirement: bool,
-    #[prost(string, repeated, tag = "17")]
-    replica_journals: Vec<String>,
     #[prost(sint64, optional, tag = "18")]
     compaction_replay_cutoff: Option<i64>,
     #[prost(message, optional, tag = "19")]
@@ -151,17 +149,11 @@ pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
         namespaces.extend_from_slice(keys);
     }
 
-    let mut unbound_journals = Vec::new();
     let mut bound_journals = Vec::new();
     for endpoint in replica_journals {
-        match endpoint {
-            JournalEndpoint::Member { address, journal } => {
-                if !valid_journal_identity(journal) { return None; }
-                let id = Uuid::try_parse(journal).ok()?;
-                bound_journals.push(PackedJournal { address: address.clone(), journal: id.as_bytes().to_vec() });
-            }
-            JournalEndpoint::Address(address) => unbound_journals.push(address.clone()),
-        }
+        if !valid_journal_identity(&endpoint.journal) { return None; }
+        let id = Uuid::try_parse(&endpoint.journal).ok()?;
+        bound_journals.push(PackedJournal { address: endpoint.address.clone(), journal: id.as_bytes().to_vec() });
     }
     let packed = ParkedDeployment {
         org: org.clone(),
@@ -194,7 +186,6 @@ pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
             through: floor.cut.through.0,
         }).collect(),
         quarantined: *lifecycle == Lifecycle::Quarantined,
-        replica_journals: unbound_journals,
         bound_journals,
         compaction_replay_cutoff: *compaction_replay_cutoff,
         s3_write_lease_until_ms: *s3_write_lease_until_ms,
@@ -216,11 +207,11 @@ pub(super) fn decode(bytes: &[u8], id: &str, name: &str, epoch: u64, version: Ve
         return Err(invalid("Unknown parked record version"));
     };
     let packed = ParkedDeployment::decode(body).map_err(|error| invalid(error.to_string()))?;
-    let mut replica_journals: std::collections::BTreeSet<_> = packed.replica_journals.into_iter().map(JournalEndpoint::Address).collect();
+    let mut replica_journals = std::collections::BTreeSet::new();
     for journal in packed.bound_journals {
         let id = Uuid::from_slice(&journal.journal).map_err(|_| invalid("Invalid journal identifier"))?;
         if id.is_nil() { return Err(invalid("A bound journal needs a nonzero identifier")); }
-        replica_journals.insert(JournalEndpoint::Member { address: journal.address, journal: id.to_string() });
+        replica_journals.insert(JournalEndpoint { address: journal.address, journal: id.to_string() });
     }
     let (members, trailing) = packed.ensemble.as_chunks::<16>();
     if !trailing.is_empty() { return Err(invalid("The logkeeper list has a partial member identifier")); }
@@ -396,7 +387,7 @@ mod tests {
         let mut bytes = encode(&record).unwrap();
         assert_eq!(bytes[0], WIRE_VERSION);
         assert_eq!(decode(&bytes, &record.id, &record.name, record.epoch, record.version).unwrap(), record);
-        for previous in [1, 2] {
+        for previous in [1, 2, 3] {
             bytes[0] = previous;
             assert!(decode(&bytes, &record.id, &record.name, record.epoch, record.version).is_err());
         }

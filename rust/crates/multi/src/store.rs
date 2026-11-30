@@ -2420,7 +2420,7 @@ mod tests {
         }));
         assert!(!recovery_covers_release(&owner, &release));
         owner.replica_anchor.as_mut().unwrap().interval[1] = 6;
-        owner.replica_journals.insert(JournalEndpoint::Address("unavailable".into()));
+        owner.replica_journals.insert(JournalEndpoint { address: "unavailable".into(), journal: uuid::Uuid::new_v4().to_string() });
         assert!(recovery_covers_release(&owner, &release));
         owner.checkpoint.as_mut().unwrap().boundary = 5;
         assert!(!recovery_covers_release(&owner, &release));
@@ -2858,7 +2858,7 @@ mod tests {
 
         std::fs::remove_file(root.path().join("keys").join(format!("{}.key", record.key_id()))).unwrap();
         crate::admin::update_installation(directory.as_ref(), &record.id, |record| {
-            record.replica_journals.insert("replica".into());
+            record.replica_journals.insert(rtdb_types::JournalEndpoint { address: "replica".into(), journal: uuid::Uuid::new_v4().to_string() });
             Ok(())
         }).await.unwrap();
         let result = factory.wrap_stores(&configuration(Some(2)), cached, None).await;

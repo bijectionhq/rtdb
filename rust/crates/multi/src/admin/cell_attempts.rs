@@ -67,9 +67,7 @@ async fn close(to: &CellHandle<'_>, source: &DeploymentRecord, staged: &Deployme
 fn successor(source: &DeploymentRecord, closed: &DeploymentRecord) -> Result<CellTransferAttempt> {
     let changed = || attempt_changed(&closed.name);
     let journals = closed.move_from.as_ref().ok_or_else(changed)?;
-    let sealed_journals = journals.iter()
-        .map(|endpoint| endpoint.journal().map(str::to_owned).ok_or_else(changed))
-        .collect::<Result<Vec<_>>>()?;
+    let sealed_journals = journals.iter().map(|endpoint| endpoint.journal.clone()).collect();
     let prior = ordinal(closed);
     Ok(CellTransferAttempt {
         ordinal: prior.map_or(Some(1), |prior| prior.checked_add(1)).ok_or_else(changed)?,

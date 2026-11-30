@@ -17,7 +17,7 @@ use prost::Message;
 use rtdb_storage::log::{AppendBuffer, AppendMode, AppendReceipt, GuardedAppend, Log, LogMetadata, LogOffset, LogRange, LogRecord, LogReplayTail, LogTail, ReplayHead};
 use rtdb_storage::object_store::ReadReservation;
 use rtdb_storage::{Error, Result};
-use rtdb_types::{Anomaly, JournalEndpoint, Timestamp, valid_journal_identity};
+use rtdb_types::{Anomaly, Timestamp, valid_journal_identity};
 use std::collections::{BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -31,12 +31,49 @@ pub use audit::{CertifiedRangeReader, JournalSyncObservation, RetainedAudit, aud
 /// Matches the read-side charge `LogRecord::retain` requires beyond the payload.
 const RECORD_OVERHEAD_BYTES: usize = 256;
 
+/// A direct Classic client route with an explicit or discovered journal identity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum JournalEndpoint {
+    Member { address: String, journal: String },
+    Address(String),
+}
+
+impl JournalEndpoint {
+    pub fn address(&self) -> &str {
+        match self { Self::Member { address, .. } | Self::Address(address) => address }
+    }
+
+    pub fn journal(&self) -> Option<&str> {
+        match self { Self::Member { journal, .. } => Some(journal), Self::Address(_) => None }
+    }
+}
+
+impl From<rtdb_types::JournalEndpoint> for JournalEndpoint {
+    fn from(endpoint: rtdb_types::JournalEndpoint) -> Self {
+        Self::Member { address: endpoint.address, journal: endpoint.journal }
+    }
+}
+
+impl From<String> for JournalEndpoint {
+    fn from(address: String) -> Self { Self::Address(address) }
+}
+
+impl From<&str> for JournalEndpoint {
+    fn from(address: &str) -> Self { Self::Address(address.to_owned()) }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StreamConfig {
     pub servers: Vec<JournalEndpoint>,
     pub stream: String,
     pub write_quorum: usize,
     pub maximum_message_bytes: usize,
+}
+
+impl StreamConfig {
+    pub fn bound(servers: Vec<rtdb_types::JournalEndpoint>, stream: String, write_quorum: usize, maximum_message_bytes: usize) -> Self {
+        Self { servers: servers.into_iter().map(Into::into).collect(), stream, write_quorum, maximum_message_bytes }
+    }
 }
 
 /// One ensemble's span of a stream: it holds the stream's lsns from `start_lsn` up to the next loglet's `start_lsn` in a chain.

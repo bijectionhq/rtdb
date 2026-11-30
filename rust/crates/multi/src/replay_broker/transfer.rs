@@ -232,10 +232,10 @@ impl Service {
                     replica.bootstrap.ciphertext_sha256 == bootstrap
                         && replica.bootstrap.terminal.fence.destination.intent.operation == operation
                 }).ok_or_else(refused)?;
-                rtdb_logkeeper::StreamConfig {
-                    stream: record.stream("replica"), write_quorum: crate::deployment::write_quorum(replica.journals.len()),
-                    servers: replica.journals.clone(), maximum_message_bytes,
-                }
+                rtdb_logkeeper::StreamConfig::bound(
+                    replica.journals.clone(), record.stream("replica"), crate::deployment::write_quorum(replica.journals.len()),
+                    maximum_message_bytes,
+                )
             }
             PublishRoute::CellTransfer { generation, .. } if record.storage_generation == Some(generation) =>
                 crate::admin::administration_stream(self.directory.as_ref(), record, maximum_message_bytes).await?,

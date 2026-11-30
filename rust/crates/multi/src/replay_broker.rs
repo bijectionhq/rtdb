@@ -1318,7 +1318,7 @@ mod tests {
             checkpoint, manifest, stable: prost::Message::encode_to_vec(decision),
         }));
         let missing_journal = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        record.replica_journals.insert(rtdb_types::JournalEndpoint::Member {
+        record.replica_journals.insert(rtdb_types::JournalEndpoint {
             address: missing_journal.local_addr().unwrap().to_string(),
             journal: Uuid::new_v4().to_string(),
         });

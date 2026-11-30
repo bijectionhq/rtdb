@@ -589,7 +589,7 @@ A cell needs a quorum log shared by every deployment, with group commit across d
    The balancer never parks a holder, so a placement applies at the deployment's next park, move or failover.
    A drained logkeeper keeps its lease and its draining state across restarts.
    It reads every deployment record on each pass; an indexed or paged scan remains open.
-   Each controller pass certifies a draining logkeeper once no deployment record names its journal identity or address, until the record's disposal receipt is recorded, and withdraws the certificate if a later pass finds a reference.
+   Each controller pass certifies a draining logkeeper once no deployment record names its journal identity, until the record's disposal receipt is recorded, and withdraws the certificate if a later pass finds a reference.
    `rtdb-multi decommission-logkeeper` checks the records again and retires a certified logkeeper for good: its process loses its lease, its journal identity can never register again, and its storage may then be destroyed.
    Each member carries an eligibility epoch that moves on with every change to its state or decommission, and every deployment write that newly names a logkeeper commits only while that logkeeper is uncertified at the epoch the directory observed: atomically under the local directory's lock, and as a DynamoDB condition check in the same transaction.
    A placement, repair or fork planned before a certificate therefore cannot land after it, and the decommission's last check sees every reference.
@@ -1395,12 +1395,11 @@ The JSON column shows the equivalent record size for comparison.
 | --- | ---: | ---: |
 | Pristine root | 695 B | 146 B |
 | Previously active root with checkpoint and storage binding | 945 B | 218 B |
-| Previously active root with three retained IPv4 journal endpoints | 1,020 B | 272 B |
 
 The estimates exclude DynamoDB's 100-byte per-item storage overhead and the separate deployment-name item.
 Numeric attributes use DynamoDB's approximate size formula. [DynamoDB item sizes and formats](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/CapacityUnitCalculations.html)
 
-The DynamoDB directory writes eligible unheld deployments in the current packed format.
+The DynamoDB directory writes eligible unheld deployments in packed format v4, which stores the identity with each retained journal route.
 Held deployments and parked records with state outside the packed layout, such as ordered-index fences, use JSON.
 Both layouts use the same lookup keys and version conditions.
 The directory and its Streams follower enforce the record layout.

@@ -310,7 +310,7 @@ pub(crate) fn read_replicas<'a>(record: &DeploymentRecord, members: &'a BTreeMap
 }
 
 pub(crate) fn journal_endpoint(member: &MemberRecord) -> JournalEndpoint {
-    JournalEndpoint::Member { address: member.address.clone(), journal: member.id.0.clone() }
+    JournalEndpoint { address: member.address.clone(), journal: member.id.0.clone() }
 }
 
 pub(crate) fn ensemble_servers(record: &DeploymentRecord, members: &BTreeMap<MemberId, MemberRecord>) -> Result<Vec<JournalEndpoint>> {

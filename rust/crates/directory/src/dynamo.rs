@@ -1066,7 +1066,10 @@ mod tests {
         reopened.recovery_manifest_sha256 = Some([43; 32]);
         reopened.storage_namespaces = Some(crate::StorageNamespaces { objects: uuid::Uuid::new_v4(), keys: [42; 32] });
         let mut hosted = reopened.clone();
-        hosted.replica_journals.extend(["10.42.0.10:7654", "10.42.1.10:7654", "10.42.2.10:7654"].map(rtdb_types::JournalEndpoint::from));
+        hosted.replica_journals.extend(reopened.ensemble.iter().enumerate().map(|(slot, member)| rtdb_types::JournalEndpoint {
+            address: format!("10.42.{slot}.10:7654"),
+            journal: member.0.clone(),
+        }));
         for (name, record) in [("pristine", &pristine), ("previously active", &reopened), ("with journal custody", &hosted)] {
             let compact = deployment_item(record).unwrap();
             assert!(matches!(compact[RECORD], AttributeValue::B(_)));
@@ -1086,7 +1089,7 @@ mod tests {
             unreceipted.recovery_manifest_sha256 = None;
             let unreceipted = deployment_item(&unreceipted).unwrap();
             let unreceipted_size = item_size(&unreceipted);
-            assert!(unreceipted_size < 300);
+            assert!(unreceipted_size < 350);
             let digest_bytes = if record.checkpoint.is_some_and(|checkpoint| checkpoint.root_sha256.is_some()) { 34 } else { 0 };
             let manifest_bytes = if record.recovery_manifest_sha256.is_some() { 34 } else { 0 };
             assert_eq!(item_size(&compact), unreceipted_size + digest_bytes + manifest_bytes);
@@ -1102,11 +1105,10 @@ mod tests {
     #[test]
     fn a_packed_parked_inventory_preserves_its_journal_identity() {
         let mut record = parked_record();
-        record.replica_journals.insert(rtdb_types::JournalEndpoint::Member {
+        record.replica_journals.insert(rtdb_types::JournalEndpoint {
             address: "10.42.0.10:7654".into(),
             journal: record.ensemble[0].0.clone(),
         });
-        record.replica_journals.insert("10.42.1.10:7654".into());
         let compact = deployment_item(&record).unwrap();
         assert!(matches!(compact[RECORD], AttributeValue::B(_)));
         assert_eq!(decode_deployment(&compact).unwrap(), record);

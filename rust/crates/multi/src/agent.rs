@@ -1250,10 +1250,8 @@ impl NodeAgent {
 
         let members = self.members().await?;
         let servers = ensemble_servers(&record, &members)?;
-        let stream = rtdb_logkeeper::StreamConfig {
-            write_quorum: crate::deployment::write_quorum(servers.len()), servers,
-            stream: record.stream("replica"), maximum_message_bytes: 4 << 20,
-        };
+        let quorum = crate::deployment::write_quorum(servers.len());
+        let stream = rtdb_logkeeper::StreamConfig::bound(servers, record.stream("replica"), quorum, 4 << 20);
         let first_replica = checkpoint.boundary.checked_add(1).ok_or_else(unavailable)?;
         let remaining = expires_at_ms.saturating_sub(now_ms()).max(0) as u64;
         let certify = async {

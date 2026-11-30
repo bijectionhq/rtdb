@@ -1,29 +1,31 @@
 use serde::{Deserialize, Serialize};
 
-/// A route to a durable journal, with its expected identity when the caller knows it.
+/// The durable journal identity and a route that was known to reach it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum JournalEndpoint {
-    Member { address: String, journal: String },
-    Address(String),
+#[serde(deny_unknown_fields)]
+pub struct JournalEndpoint {
+    pub address: String,
+    pub journal: String,
 }
 
 impl JournalEndpoint {
-    pub fn address(&self) -> &str {
-        match self { Self::Member { address, .. } | Self::Address(address) => address }
-    }
-
-    pub fn journal(&self) -> Option<&str> {
-        match self { Self::Member { journal, .. } => Some(journal), Self::Address(_) => None }
-    }
+    pub fn address(&self) -> &str { &self.address }
+    pub fn journal(&self) -> &str { &self.journal }
 }
 
-impl From<String> for JournalEndpoint {
-    fn from(address: String) -> Self { Self::Address(address) }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-impl From<&str> for JournalEndpoint {
-    fn from(address: &str) -> Self { address.to_owned().into() }
+    #[test]
+    fn a_stored_journal_endpoint_requires_its_identity() {
+        let address = "127.0.0.1:7654";
+        let journal = uuid::Uuid::new_v4().to_string();
+        let endpoint = JournalEndpoint { address: address.into(), journal: journal.clone() };
+        assert_eq!(serde_json::from_value::<JournalEndpoint>(serde_json::json!({ "address": address, "journal": journal })).unwrap(), endpoint);
+        assert!(serde_json::from_value::<JournalEndpoint>(serde_json::json!(address)).is_err());
+        assert!(serde_json::from_value::<JournalEndpoint>(serde_json::json!({ "address": address })).is_err());
+    }
 }
 
 pub fn valid_journal_identity(journal: &str) -> bool {

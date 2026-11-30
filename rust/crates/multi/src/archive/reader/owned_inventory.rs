@@ -306,11 +306,10 @@ pub(crate) async fn seed_checkpoint_transfer_target(
             if reserved.bootstrap != *ordered {
                 return Err(inconsistent("The reserved target replica belongs to another bootstrap"));
             }
-            let stream = rtdb_logkeeper::StreamConfig {
-                servers: reserved.journals.clone(), stream: target.stream("replica"),
-                write_quorum: crate::deployment::write_quorum(reserved.journals.len()),
-                maximum_message_bytes: crate::process::MAXIMUM_LOG_MESSAGE_BYTES,
-            };
+            let stream = rtdb_logkeeper::StreamConfig::bound(
+                reserved.journals.clone(), target.stream("replica"),
+                crate::deployment::write_quorum(reserved.journals.len()), crate::process::MAXIMUM_LOG_MESSAGE_BYTES,
+            );
             let epoch = terminal.fence.fenced_writer_epoch;
             let checkpoint = LogOffset(stage.checkpoint.boundary);
             if start > through {

@@ -112,7 +112,7 @@ async fn journal_references_are_fenced(directory: &dyn Directory, suffix: &str) 
         availability_zone: "a".into(), engine_version: "0".into(), lease_expires_at_ms: i64::MAX, state: MemberState::Draining, drain_target_engine: None,
         pool: Default::default(), storage_namespaces: None, decommission: None, eligibility_epoch: 0, version: 0 };
     let journal = directory.register_member(journal).await.unwrap();
-    let endpoint = JournalEndpoint::Member { address: journal.address.clone(), journal: journal.id.0.clone() };
+    let endpoint = JournalEndpoint { address: journal.address.clone(), journal: journal.id.0.clone() };
     let named = directory.create_deployment(DeploymentRecord::new(format!("fenced-{suffix}"), "acme", vec![journal.id.clone()], 0)).await
         .expect("a draining journal that is not certified still accepts references");
     let unnamed = directory.create_deployment(DeploymentRecord::new(format!("unfenced-{suffix}"), "acme", vec![], 0)).await.unwrap();
@@ -127,12 +127,16 @@ async fn journal_references_are_fenced(directory: &dyn Directory, suffix: &str) 
     let refused = directory.create_deployment(DeploymentRecord::new(format!("late-{suffix}"), "acme", vec![journal.id.clone()], 0)).await.unwrap_err();
     assert_eq!(refused.code, "rtdb.directory/journal-retiring", "a new record cannot name a certified journal");
     let mut gaining = unnamed.clone();
-    gaining.replica_journals.insert(JournalEndpoint::Address(journal.address.clone()));
+    gaining.replica_journals.insert(JournalEndpoint { address: "rerouted:7000".into(), journal: journal.id.0.clone() });
     let refused = directory.replace_deployment(gaining, unnamed.version).await.refused().expect("retiring journal is definitely refused");
-    assert_eq!(refused.code, "rtdb.directory/journal-retiring", "a record cannot gain a certified journal's address");
+    assert_eq!(refused.code, "rtdb.directory/journal-retiring", "a record cannot gain a certified journal under a new route");
     let mut gaining = unnamed.clone();
     gaining.log_copy_servers.push(endpoint.clone());
     assert_eq!(directory.replace_deployment(gaining, unnamed.version).await.refused().unwrap().code, "rtdb.directory/journal-retiring");
+
+    let mut reused_route = unnamed.clone();
+    reused_route.replica_journals.insert(JournalEndpoint { address: journal.address.clone(), journal: MemberId::fresh().0 });
+    directory.replace_deployment(reused_route, unnamed.version).await.applied().expect("address reuse does not name the previous journal");
 
     let mut kept = named.clone();
     kept.read_width += 1;

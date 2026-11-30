@@ -991,7 +991,7 @@ contract LogService {
         -- A failed or different identity contributes no vote to recovery, append, repair, read confirmation or retention.
         -- Copy reservation and disposal retain journal identities for the full inventory, including members that have left the serving ensemble.
         -- A live deployment's retained copy leaves that inventory only under JournalCopyLeavesCustodyOnlyByRelease.
-        -- A legacy address inventory requires verified custody recorded at the inspected directory version before it authorizes a cell transfer or retirement.
+        -- A transfer or disposal resolves each retained journal by its durable identity, using its current route when known.
 
     @invariant LocalJournalHasProcessBoundTransport
         -- A standalone authority addresses its journal by the retained journal ID.
@@ -3001,7 +3001,7 @@ rule BalanceJournals {
 
 rule CertifyLogkeeperDecommission {
     -- Each controller pass reads the deployment records once while any logkeeper is draining.
-    -- A record retains custody of a journal while any of its fields names the journal's identity or address, until its disposal receipt is recorded.
+    -- A record retains custody of a journal while any of its fields names the journal's identity, until its disposal receipt is recorded.
     -- That covers its ensemble, a pending journal placement, copy custody, replica journals and staged transfer sources.
     -- The certificate is written conditionally on the member record, and kept across lease renewals while the journal stays draining at the same address and eligibility epoch.
     -- A pass that finds a certified journal still unreferenced keeps its certificate, since no record can have gained it since.
@@ -3018,7 +3018,7 @@ rule CertifyLogkeeperDecommission {
 
 rule JournalReferenceRequiresCurrentEligibility {
     -- The directory has no transaction spanning a member record and a deployment record, so a writer's view of a logkeeper may be stale when its deployment write lands.
-    -- A logkeeper is newly named by a write when the written record names its identity or address and the stored record it replaces does not, by the same matching as RetainsCustody.
+    -- A logkeeper is newly named by a write when the written record names its identity and the stored record it replaces does not, by the same matching as RetainsCustody.
     -- Every deployment write is fenced this way: creation, replacement, fork staging and publication, retirement settlement and checkpoint transfer steps.
     -- That covers initial placement, journal placement, ensemble repair, copy reservation, claims, forks and restores, whichever path wrote the field.
     -- The directory observes each newly named logkeeper's eligibility epoch and commits the write only while the epoch is unchanged, in the same conditional write.

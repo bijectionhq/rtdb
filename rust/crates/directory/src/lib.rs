@@ -1931,7 +1931,7 @@ fn prepare_checkpoint_transfer_replica(
         || replica.ensemble.is_empty() || replica.ensemble.len() != replica.journals.len()
         || replica.ensemble.iter().collect::<BTreeSet<_>>().len() != replica.ensemble.len()
         || replica.journals.iter().collect::<BTreeSet<_>>().len() != replica.journals.len()
-        || replica.journals.iter().any(|endpoint| endpoint.journal().is_none())
+        || replica.ensemble.iter().zip(&replica.journals).any(|(member, endpoint)| member.as_str() != endpoint.journal())
     {
         return Err(transfer_changed());
     }
@@ -2550,10 +2550,11 @@ mod tests {
         let bootstrap = CheckpointTransferBootstrap { terminal, ciphertext_sha256: [5; 32] };
         let staged = prepare_checkpoint_transfer_bootstrap(&sealed, &held, &bootstrap).unwrap();
         assert_eq!(prepare_checkpoint_transfer_bootstrap(&sealed, &staged, &bootstrap).unwrap(), staged);
+        let journal = MemberId::fresh();
         let replica = CheckpointTransferReplica {
-            bootstrap, ensemble: vec![MemberId::fresh()],
-            journals: vec![JournalEndpoint::Member {
-                address: "keeper:5000".into(), journal: uuid::Uuid::new_v4().to_string(),
+            bootstrap, ensemble: vec![journal.clone()],
+            journals: vec![JournalEndpoint {
+                address: "keeper:5000".into(), journal: journal.0,
             }],
         };
         assert!(prepare_checkpoint_transfer_replica(&sealed, &staged, &replica).is_err());

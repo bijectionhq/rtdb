@@ -1354,7 +1354,7 @@ mod tests {
         use crate::client::{Loglet, StreamConfig, certify_committed_range, copy_certified_range, open_writer_on,
             original_sync_observations, timely_original_sync_upper};
         use crate::server::{PreparedJournal, ServerOptions};
-        use rtdb_types::JournalEndpoint;
+        use crate::client::JournalEndpoint;
         use tokio::net::TcpListener;
         use tokio_util::sync::CancellationToken;
 

@@ -41,7 +41,7 @@ impl Mentions {
     }
 
     pub(crate) fn names(&self, journal: &MemberRecord) -> bool {
-        self.0.contains(journal.id.as_str()) || !journal.address.is_empty() && self.0.contains(&journal.address)
+        self.0.contains(journal.id.as_str())
     }
 
     fn adds_to(&self, current: Option<&Self>) -> bool {
@@ -50,7 +50,7 @@ impl Mentions {
 }
 
 impl DeploymentRecord {
-    /// Whether any field of this record names `journal`'s identity or address.
+    /// Whether any field of this record names `journal`'s identity.
     pub fn names_journal(&self, journal: &MemberRecord) -> bool { Mentions::of(self).names(journal) }
 }
 

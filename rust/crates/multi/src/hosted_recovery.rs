@@ -65,7 +65,7 @@ pub(crate) fn checkpoint_decision(record: &DeploymentRecord) -> Result<Option<rt
         || statement.scope.stream != record.stream("replica") || statement.scope.epoch > record.epoch
         || statement.prefix.through < witness.checkpoint.boundary
         || statement.scope.journals.iter().any(|id| {
-            !record.replica_journals.iter().any(|journal| journal.journal() == Some(id.as_str()))
+            !record.replica_journals.iter().any(|journal| journal.journal() == id.as_str())
                 && !record.ensemble.iter().any(|member| member.as_str() == id)
         })
     {
@@ -199,10 +199,8 @@ impl ReplicaTrimPlan {
 
 fn replica_stream(record: &DeploymentRecord, members: &BTreeMap<MemberId, MemberRecord>) -> Result<StreamConfig> {
     let servers = ensemble_servers(record, members)?;
-    Ok(StreamConfig {
-        write_quorum: write_quorum(servers.len()), servers,
-        stream: record.stream("replica"), maximum_message_bytes: 4 << 20,
-    })
+    let quorum = write_quorum(servers.len());
+    Ok(StreamConfig::bound(servers, record.stream("replica"), quorum, 4 << 20))
 }
 
 fn current_work(record: &DeploymentRecord) -> ReplicaPayloadTrim {
@@ -299,7 +297,10 @@ pub(crate) async fn advance_body_fence(
             "previous": anchor, "batch": range.interval, "batch_digest": range.digest_bytes(),
             "checkpoint": stored.checkpoint, "manifest": stored.recovery_manifest_sha256,
             "decision": proof.certificate.statement.fingerprint(),
-            "active_journals": stream.servers, "known_journals": stored.replica_journals,
+            "active_journals": stream.servers.iter().map(|endpoint| serde_json::json!({
+                "address": endpoint.address(), "journal": endpoint.journal().expect("the replica stream has bound journal identities"),
+            })).collect::<Vec<_>>(),
+            "known_journals": stored.replica_journals,
             "holds": stored.storage_regions.iter().filter_map(|(hold, region)| {
                 stored.storage_region_replica_interval(region).map(|interval| serde_json::json!({
                     "hold": hold, "interval": interval,

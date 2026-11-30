@@ -565,7 +565,8 @@ async fn auditing_a_pristine_deployment_does_not_allocate_its_encryption_key() {
 async fn acceptance_audit_matches_one_exact_entry_after_quorum_recovery() {
     use rtdb_format::{envelope::{ReplicaBody, ReplicaEnvelope}, log::proto};
     use rtdb_storage::{Error, log::{GuardedAppend, Log, LogOffset}};
-    use rtdb_types::{JournalEndpoint, PlacedAttemptScope, SourcePosition, Term, TermSequence, Timestamp};
+    use rtdb_logkeeper::JournalEndpoint;
+    use rtdb_types::{PlacedAttemptScope, SourcePosition, Term, TermSequence, Timestamp};
 
     let cell = Cell::start(0, None).await;
     let directory = cell.directory.as_ref();
@@ -1684,45 +1685,50 @@ async fn scheduled_disposal_erases_the_deployment_and_refuses_reopened_sessions(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn an_unopened_root_can_be_deleted_and_a_legacy_fenced_deletion_can_resume() {
+async fn an_unopened_root_can_be_deleted_and_an_opened_root_requires_its_storage_binding() {
     use rtdb_directory::Lifecycle;
     let cell = Cell::start(1, None).await;
     let (storage, keys) = (cell.storage(), cell.keys());
     let unopened = admin::create_deployment(cell.directory.as_ref(), "unopened", "acme", 3).await.unwrap();
     let receipt = admin::delete_deployment(cell.directory.as_ref(), &storage, &keys, "unopened", 4 << 20).await.unwrap();
     assert_eq!((receipt.facts.deployment, receipt.facts.epoch), (unopened.id, 1));
+    let scheduled = admin::create_deployment(cell.directory.as_ref(), "scheduled", "acme", 3).await.unwrap();
+    let scheduled = admin::begin_disposal(cell.directory.as_ref(), &scheduled.id).await.unwrap();
+    assert!(scheduled.storage_namespaces.is_none());
+    let receipt = admin::delete_installation(cell.directory.as_ref(), &storage, &keys, &scheduled.id, 4 << 20).await.unwrap();
+    assert_eq!((receipt.deployment, receipt.epoch), (scheduled.id, 1));
 
-    admin::create_deployment(cell.directory.as_ref(), "legacy", "acme", 3).await.unwrap();
-    let client = cell.connect("legacy").await;
+    admin::create_deployment(cell.directory.as_ref(), "opened", "acme", 3).await.unwrap();
+    let client = cell.connect("opened").await;
     client.simple_query("INSERT INTO orders (_id, total) VALUES (1, 10)").await.unwrap();
     drop(client);
-    cell.node(0).agent.park("legacy").await.unwrap();
-    let legacy = tokio::time::timeout(Duration::from_secs(5), async {
+    cell.node(0).agent.park("opened").await.unwrap();
+    let opened = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let mut legacy = cell.directory.deployment_by_name("legacy").await.unwrap().unwrap();
-            let version = legacy.version;
-            legacy.epoch += 1;
-            legacy.lifecycle = Lifecycle::Deleting;
-            legacy.storage_namespaces = None;
-            if let Some(fenced) = cell.directory.replace_deployment(legacy, version).await.applied() {
+            let mut opened = cell.directory.deployment_by_name("opened").await.unwrap().unwrap();
+            let version = opened.version;
+            opened.epoch += 1;
+            opened.lifecycle = Lifecycle::Deleting;
+            opened.storage_namespaces = None;
+            if let Some(fenced) = cell.directory.replace_deployment(opened, version).await.applied() {
                 break fenced;
             }
             tokio::task::yield_now().await;
         }
-    }).await.expect("the legacy deletion fixture acquired the directory fence");
+    }).await.expect("the opened deletion fixture acquired the directory fence");
     let wrong_root = rtdb_multi::deployment::CellStorage::Local { root: cell.data.path().join("wrong-objects") };
-    let error = admin::delete_deployment(cell.directory.as_ref(), &wrong_root, &keys, "legacy", 4 << 20).await.unwrap_err();
-    assert_eq!(error.code, "rtdb.multi/storage-binding-mismatch");
-    let unchanged = cell.directory.deployment_by_name("legacy").await.unwrap().unwrap();
-    assert_eq!(unchanged.lifecycle, legacy.lifecycle);
-    assert_eq!(unchanged.epoch, legacy.epoch);
-    assert_eq!(unchanged.storage_namespaces, legacy.storage_namespaces);
+    let error = admin::delete_deployment(cell.directory.as_ref(), &wrong_root, &keys, "opened", 4 << 20).await.unwrap_err();
+    assert_eq!(error.code, "rtdb.multi/storage-binding-missing");
+    let unchanged = cell.directory.deployment_by_name("opened").await.unwrap().unwrap();
+    assert_eq!(unchanged.lifecycle, opened.lifecycle);
+    assert_eq!(unchanged.epoch, opened.epoch);
+    assert_eq!(unchanged.storage_namespaces, opened.storage_namespaces);
     assert!(unchanged.disposal.is_none());
     assert!(unchanged.deletion_record.is_none());
 
-    let receipt = admin::delete_deployment(cell.directory.as_ref(), &storage, &keys, "legacy", 4 << 20).await.unwrap();
-    assert_eq!((receipt.facts.deployment, receipt.facts.epoch), (legacy.id, legacy.epoch));
-    assert!(files_under(&cell.data.path().join("objects").join(receipt.facts.storage_prefix)).is_empty());
+    let error = admin::delete_deployment(cell.directory.as_ref(), &storage, &keys, "opened", 4 << 20).await.unwrap_err();
+    assert_eq!(error.code, "rtdb.multi/storage-binding-missing");
+    assert_eq!(cell.directory.deployment(&opened.id).await.unwrap().unwrap().version, opened.version);
     cell.stop().await;
 }
 
@@ -2980,7 +2986,7 @@ async fn a_new_holder_moves_a_degraded_stream_to_live_logkeepers() {
     fn position(cell: &Cell, id: &rtdb_directory::MemberId) -> Option<usize> { cell.logkeepers.iter().position(|logkeeper| logkeeper.lease.id() == *id) }
     let first_dead = position(&cell, &record.ensemble[0]).unwrap();
     let dead_id = record.ensemble[0].clone();
-    let retired = rtdb_types::JournalEndpoint::Member { address: cell.logkeepers[first_dead].address.to_string(), journal: dead_id.0.clone() };
+    let retired = rtdb_types::JournalEndpoint { address: cell.logkeepers[first_dead].address.to_string(), journal: dead_id.0.clone() };
     cell.logkeepers.remove(first_dead).stop().await.unwrap();
     tokio::time::sleep(Duration::from_millis(1700)).await;
     let holder = cell.holder("shop").await.unwrap();
@@ -3161,7 +3167,7 @@ async fn an_evacuated_logkeeper_is_decommissioned_only_once_no_deployment_retain
     drop(client);
     let moved = cell.directory.deployment(&deployment.id).await.unwrap().unwrap();
     assert!(!moved.ensemble.contains(&leaving));
-    assert!(moved.replica_journals.iter().any(|journal| journal.journal() == Some(leaving.as_str())), "the evacuated journal keeps its copy custody");
+    assert!(moved.replica_journals.iter().any(|journal| journal.journal() == leaving.as_str()), "the evacuated journal keeps its copy custody");
     assert_eq!(admin::certify_logkeeper_decommissions(cell.directory.as_ref()).await.unwrap(), 0);
 
     admin::delete_deployment(cell.directory.as_ref(), &cell.storage(), &cell.keys(), "shop", 4 << 20).await.unwrap();
@@ -3206,7 +3212,7 @@ async fn a_drained_logkeeper_is_balanced_off_released_and_decommissioned_while_i
     }
     assert_eq!(admin::release_journal_copies(cell.directory.as_ref(), 8).await.unwrap(), 1);
     let released = cell.directory.deployment(&deployment.id).await.unwrap().unwrap();
-    assert!(!released.replica_journals.iter().chain(&released.log_copy_servers).any(|journal| journal.journal() == Some(leaving.as_str())));
+    assert!(!released.replica_journals.iter().chain(&released.log_copy_servers).any(|journal| journal.journal() == leaving.as_str()));
     assert!(released.journal_releases.iter().any(|release| release.journal == leaving));
     assert_eq!(admin::certify_logkeeper_decommissions(cell.directory.as_ref()).await.unwrap(), 1);
     let retired = admin::decommission_logkeeper(cell.directory.as_ref(), &leaving).await.unwrap();
@@ -3236,10 +3242,10 @@ async fn deletion_drops_a_recorded_copy_outside_the_current_ensemble() {
     drop(client);
     let held = cell.directory.deployment(&deployment.id).await.unwrap().unwrap();
     let extra = cell.logkeepers.iter().find(|keeper| !held.ensemble.contains(&keeper.lease.id())).unwrap();
-    let extra = rtdb_types::JournalEndpoint::Member { address: extra.address.to_string(), journal: extra.lease.id().0 };
-    let stream = rtdb_logkeeper::StreamConfig { servers: vec![extra], stream: held.stream("replica"), write_quorum: 1, maximum_message_bytes: 4 << 20 };
+    let extra = rtdb_types::JournalEndpoint { address: extra.address.to_string(), journal: extra.lease.id().0 };
     let recorder = DirectoryRecorder { directory: cell.directory.clone() };
-    recorder.reserve_copy(&held.id, held.epoch, &stream.servers).await.unwrap();
+    recorder.reserve_copy(&held.id, held.epoch, std::slice::from_ref(&extra)).await.unwrap();
+    let stream = rtdb_logkeeper::StreamConfig::bound(vec![extra], held.stream("replica"), 1, 4 << 20);
     let speculative = rtdb_logkeeper::open_writer(stream.clone(), held.epoch, Default::default()).await.unwrap();
     speculative.enqueue(bytes::Bytes::from_static(b"copied record"), rtdb_types::Timestamp(0)).await.unwrap().durable().await.unwrap();
     assert_eq!(speculative.read_range(LogOffset(0), LogOffset(1)).await.unwrap().len(), 1);

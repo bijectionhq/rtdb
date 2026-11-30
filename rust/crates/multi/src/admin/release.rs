@@ -15,7 +15,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, JournalEndpoint, Result};
 const RETIREMENT_MESSAGE_BYTES: usize = 4 << 20;
 
 fn names(endpoint: &JournalEndpoint, journal: &MemberRecord) -> bool {
-    endpoint.journal() == Some(journal.id.as_str()) || !journal.address.is_empty() && endpoint.address() == journal.address
+    endpoint.journal() == journal.id.as_str()
 }
 
 fn retains_copy(record: &DeploymentRecord, journal: &MemberRecord) -> bool {
@@ -92,8 +92,8 @@ pub async fn release_journal_copy(directory: &dyn Directory, id: &str, journal: 
         let stream = record.stream("replica");
         if retired.as_ref() != Some(&(stream.clone(), record.epoch)) {
             if record.epoch > 0 {
-                let endpoint = JournalEndpoint::Member { address: member.address.clone(), journal: member.id.0.clone() };
-                let config = StreamConfig { servers: vec![endpoint], stream: stream.clone(), write_quorum: 1, maximum_message_bytes: RETIREMENT_MESSAGE_BYTES };
+                let endpoint = JournalEndpoint { address: member.address.clone(), journal: member.id.0.clone() };
+                let config = StreamConfig::bound(vec![endpoint], stream.clone(), 1, RETIREMENT_MESSAGE_BYTES);
                 rtdb_logkeeper::retire(&config, record.epoch).await?;
             }
             retired = Some((stream, record.epoch));
@@ -146,7 +146,7 @@ mod tests {
         let mut record = DeploymentRecord::new("shop", "acme", ids(&["a", "b", "c"]), 0);
         record.epoch = 2;
         for id in ["a", "b", "c", "d"] {
-            record.replica_journals.insert(JournalEndpoint::Member { address: format!("{id}:7000"), journal: id.into() });
+            record.replica_journals.insert(JournalEndpoint { address: format!("{id}:7000"), journal: id.into() });
         }
         record.ensemble_handoff = Some(EnsembleHandoff { epoch: 2, source: ids(&["a", "b", "d"]), destination: ids(&["a", "b", "c"]), first: 0, through: 9, checkpoint_boundary: None });
         record
@@ -182,7 +182,7 @@ mod tests {
         assert_eq!(dependent(&regressed, &draining), Some(CopyDependent::NotDurable), "the checkpoint the handoff relied on is gone");
 
         let mut source = evacuated();
-        source.move_from = Some(vec![JournalEndpoint::Member { address: "d:7000".into(), journal: "d".into() }]);
+        source.move_from = Some(vec![JournalEndpoint { address: "d:7000".into(), journal: "d".into() }]);
         assert_eq!(dependent(&source, &draining), Some(CopyDependent::OtherReference), "a transfer source still reads the copy");
 
         let mut placement = evacuated();
@@ -226,7 +226,7 @@ mod tests {
         assert_eq!(super::super::certify_logkeeper_decommissions(&*directory).await.unwrap(), 0);
 
         let released = release_journal_copy(&*directory, &record.id, &journal).await.unwrap();
-        assert!(!released.replica_journals.iter().any(|endpoint| endpoint.journal() == Some("d")));
+        assert!(!released.replica_journals.iter().any(|endpoint| endpoint.journal() == "d"));
         let [certificate] = released.journal_releases.as_slice() else { panic!("one release certificate") };
         assert_eq!((&certificate.journal, certificate.address.as_str(), certificate.incarnation), (&journal, "d:7000", record.incarnation));
         assert_eq!(release_journal_copy(&*directory, &record.id, &journal).await.unwrap().version, released.version, "a release is idempotent");

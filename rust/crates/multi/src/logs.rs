@@ -354,15 +354,15 @@ impl LogFactory for LogkeeperLogFactory {
             }
             return Ok(logs);
         }
-        let stream = StreamConfig { servers: config.servers.clone(), stream: config.replica_stream.clone(), write_quorum: config.write_quorum, maximum_message_bytes: self.maximum_message_bytes };
+        let stream = StreamConfig::bound(config.servers.clone(), config.replica_stream.clone(), config.write_quorum, self.maximum_message_bytes);
         let scope = (access == LogAccess::ReadWrite || config.epoch != 0).then(|| PlacedAttemptScope::new(&stream.stream, config.epoch)).transpose()?;
         let (quorum, key) = match access {
             LogAccess::ReadWrite => {
                 let key = self.holds.keys.existing(&config.key_id).await?;
                 // An interrupted copy can leave records even if the new
                 // ensemble never becomes the reported serving ensemble.
-                let ensemble = member_ids(&stream.servers)?;
-                self.recorder.reserve_copy(&config.deployment, config.epoch, &stream.servers).await?;
+                let ensemble = member_ids(&config.servers)?;
+                self.recorder.reserve_copy(&config.deployment, config.epoch, &config.servers).await?;
                 let writer = match &config.previous_servers {
                     Some(previous) => {
                         member_ids(previous)?;
@@ -372,7 +372,7 @@ impl LogFactory for LogkeeperLogFactory {
                             .ok_or_else(|| Anomaly::incorrect("rtdb.multi/ensemble-handoff", "The directory has no current predecessor placement"))?;
                         let checkpoint = handoff_checkpoint(&original);
                         let moved = rtdb_logkeeper::open_writer_on_checkpoint(
-                            vec![rtdb_logkeeper::Loglet { servers: previous.clone(), start_lsn: 0,
+                            vec![rtdb_logkeeper::Loglet { servers: previous.iter().cloned().map(Into::into).collect(), start_lsn: 0,
                                 write_quorum: crate::deployment::write_quorum(previous.len()) }],
                             stream, config.epoch, rtdb_logkeeper::CopyFrom::Retained, checkpoint, cancellation.clone(),
                         ).await?;
@@ -389,7 +389,7 @@ impl LogFactory for LogkeeperLogFactory {
             }
             LogAccess::ReadOnly => {
                 let key = self.holds.keys.existing(&config.key_id).await?;
-                member_ids(&stream.servers)?;
+                member_ids(&config.servers)?;
                 (rtdb_logkeeper::open_reader(stream, cancellation.clone()).await?, key)
             }
             LogAccess::SourceWriter => return Err(Anomaly::unsupported("rtdb.multi/source-writer",
@@ -441,9 +441,10 @@ impl LogFactory for LogkeeperLogFactory {
 
 fn member_ids(servers: &[JournalEndpoint]) -> Result<Vec<rtdb_directory::MemberId>> {
     servers.iter().map(|endpoint| {
-        endpoint.journal().filter(|id| rtdb_types::valid_journal_identity(id))
-            .map(|id| rtdb_directory::MemberId(id.to_owned())).ok_or_else(||
-                Anomaly::incorrect("rtdb.multi/journal-identity-missing", format!("No valid journal identity for {}", endpoint.address())))
+        if !rtdb_types::valid_journal_identity(endpoint.journal()) {
+            return Err(Anomaly::incorrect("rtdb.multi/journal-identity", format!("No valid journal identity for {}", endpoint.address())));
+        }
+        Ok(rtdb_directory::MemberId(endpoint.journal.clone()))
     }).collect()
 }
 
@@ -838,7 +839,7 @@ mod tests {
         record.epoch = 1;
         let record = directory.create_deployment(record).await.unwrap();
         let configuration = LogkeeperLogConfig {
-            servers: vec!["127.0.0.1:1".into()],
+            servers: vec![JournalEndpoint { address: "127.0.0.1:1".into(), journal: MemberId::fresh().0 }],
             deployment: record.id.clone(),
             key_id: record.key_id(),
             replica_stream: record.stream("replica"),

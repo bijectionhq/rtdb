@@ -150,9 +150,7 @@ async fn update(directory: &dyn Directory, name: &str, change: impl Fn(&mut Depl
 
 pub(crate) async fn replica_servers(directory: &dyn Directory, record: &DeploymentRecord) -> Result<Vec<JournalEndpoint>> {
     match &record.move_from {
-        Some(previous) if previous.iter().all(|endpoint| endpoint.journal().is_some()) => Ok(previous.clone()),
-        Some(_) => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/journal-identity-missing",
-            "Resume the cell transfer from its source directory to bind the source journal identities")),
+        Some(previous) => Ok(previous.clone()),
         None => ensemble_servers(record, &members(directory).await?),
     }
 }
@@ -165,6 +163,13 @@ fn bind_admin_storage(record: &mut DeploymentRecord, namespaces: StorageNamespac
         record.storage_namespaces = Some(namespaces);
     }
     require_storage_namespaces(record, namespaces)
+}
+
+fn needs_initial_disposal_storage(record: &DeploymentRecord) -> bool {
+    record.storage_namespaces.is_none() && record.lifecycle == Lifecycle::Deleting && record.epoch == 1
+        && record.incarnation == 1 && record.parent.is_none() && record.holder.is_none() && record.checkpoint.is_none()
+        && record.storage_generation.is_none() && record.log_epoch == 0 && record.move_from.is_none()
+        && record.replica_journals.is_empty() && record.log_copy_servers.is_empty() && record.checkpoint_stage.is_none()
 }
 
 fn control_address(members: &BTreeMap<MemberId, MemberRecord>, member: &MemberId) -> Result<String> {
@@ -845,7 +850,7 @@ pub async fn delete_deployment(directory: &dyn Directory, storage: &CellStorage,
     let maintenance = storage.try_local_maintenance()?.map(Arc::new);
     let bucket = storage.bucket(rtdb_storage::IoRegion::new()).await?;
     let namespaces = storage_namespaces(bucket.as_ref(), keys).await?;
-    let legacy_namespace = if current.lifecycle == Lifecycle::Deleting && current.storage_namespaces.is_none() {
+    let initial_namespace = if needs_initial_disposal_storage(&current) {
         Some(configured_cell_storage(directory, name).await?)
     } else { None };
     let fenced = update(directory, name, |record| {
@@ -858,7 +863,7 @@ pub async fn delete_deployment(directory: &dyn Directory, storage: &CellStorage,
                 record.holder = None;
             }
             Lifecycle::Deleting => {
-                if record.storage_namespaces.is_none() { record.storage_namespaces = legacy_namespace; }
+                if needs_initial_disposal_storage(record) { record.storage_namespaces = initial_namespace; }
                 require_storage_namespaces(record, namespaces)?;
             }
             Lifecycle::Moving | Lifecycle::Restoring => return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/move-in-progress", format!("{name} is moving between cells"))),
@@ -882,7 +887,7 @@ async fn configured_cell_storage(directory: &dyn Directory, name: &str) -> Resul
     let mut nodes = members.iter().filter(|member| member.role == MemberRole::Node && member.is_live(now));
     nodes.next().and_then(|member| member.storage_namespaces)
         .filter(|expected| nodes.all(|member| member.storage_namespaces == Some(*expected)))
-        .ok_or_else(|| Anomaly::incorrect("rtdb.multi/storage-binding-missing", format!("Resuming the legacy deletion of {name} requires live nodes that agree on the cell's storage configuration")))
+        .ok_or_else(|| Anomaly::incorrect("rtdb.multi/storage-binding-missing", format!("Binding the unopened installation {name} for disposal requires live nodes that agree on the cell's storage configuration")))
 }
 
 fn deletion_changed(name: &str) -> Anomaly {
@@ -1057,22 +1062,19 @@ async fn prepare_cell_move(
     {
         return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/cell-full", "The destination is at its deployment limit"));
     }
-    let source_stream = administration_stream(from.directory.as_ref(), &current, maximum_message_bytes).await?;
-    let mut target_stream = administration_stream(to.directory.as_ref(), &arrival, maximum_message_bytes).await?;
-    let source_journals = source_stream.servers.iter().chain(&current.replica_journals).chain(&current.log_copy_servers);
-    if let Some(legacy) = source_journals.clone().find(|endpoint| endpoint.journal().is_none()) {
-        return Err(unbound_inventory(legacy.address()));
-    }
+    let source_servers = administration_journals(from.directory.as_ref(), &current).await?;
+    let target_servers = administration_journals(to.directory.as_ref(), &arrival).await?;
+    let source_journals = source_servers.iter().chain(&current.replica_journals).chain(&current.log_copy_servers);
     let source_addresses: HashSet<_> = source_journals.clone().map(JournalEndpoint::address).collect();
-    let source_ids: HashSet<_> = source_journals.filter_map(JournalEndpoint::journal).collect();
-    if target_stream.servers.iter().any(|server| source_addresses.contains(server.address())
-        || server.journal().is_some_and(|id| source_ids.contains(id))) {
+    let source_ids: HashSet<_> = source_journals.map(JournalEndpoint::journal).collect();
+    if target_servers.iter().any(|server| source_addresses.contains(server.address())
+        || source_ids.contains(server.journal())) {
         return Err(Anomaly::incorrect("rtdb.multi/shared-cell-journal", "Cell moves require independent replica journals"));
     }
+    let source_stream = StreamConfig::bound(source_servers.clone(), current.stream("replica"), write_quorum(source_servers.len()), maximum_message_bytes);
+    let mut target_stream = StreamConfig::bound(target_servers.clone(), arrival.stream("replica"), write_quorum(target_servers.len()), maximum_message_bytes);
 
-    let sealed_journals = source_stream.servers.iter()
-        .map(|endpoint| endpoint.journal().map(str::to_owned).ok_or_else(|| unbound_inventory(endpoint.address())))
-        .collect::<Result<Vec<_>>>()?;
+    let sealed_journals = source_servers.iter().map(|endpoint| endpoint.journal.clone()).collect();
     let first_attempt = rtdb_directory::CellTransferAttempt {
         ordinal: 1,
         generation: uuid::Uuid::new_v4(),
@@ -1120,7 +1122,7 @@ async fn prepare_cell_move(
         record.placement_move = None;
         record.journal_placement = None;
         record.storage_namespaces = bound_source.storage_namespaces;
-        record.replica_journals.extend(source_stream.servers.iter().cloned());
+        record.replica_journals.extend(source_servers.iter().cloned());
         record.cell_transfer = Some(Box::new(CellTransfer {
             intent: intent.clone(),
             source_incarnation: record.incarnation,
@@ -1158,8 +1160,8 @@ async fn prepare_cell_move(
         staged.deletion_record = None;
         staged.s3_write_lease_until_ms = None;
         staged.log_copy_servers.clear();
-        staged.replica_journals = target_stream.servers.iter().cloned().collect();
-        staged.move_from = Some(source_stream.servers.clone());
+        staged.replica_journals = target_servers.into_iter().collect();
+        staged.move_from = Some(source_servers.clone());
         staged.storage_regions.clear();
         staged.local_publications.clear();
         staged.catalog_readers.clear();
@@ -1208,9 +1210,9 @@ async fn prepare_cell_move(
         return prepared_cell_move(from, to, intent, Selection::Route).await;
     }
 
-    if staged.move_from.as_ref() != Some(&source_stream.servers) {
+    if staged.move_from.as_ref() != Some(&source_servers) {
         let previous = staged.move_from.as_ref().expect("a pending transfer has source journals");
-        let source_journals = &source_stream.servers;
+        let source_journals = &source_servers;
         if !same_transfer_journals(previous, source_journals) {
             return Err(conflict());
         }
@@ -1271,10 +1273,7 @@ async fn prepare_cell_move(
 
 fn same_transfer_journals(previous: &[JournalEndpoint], source_journals: &[JournalEndpoint]) -> bool {
     previous.len() == source_journals.len() && previous.iter().zip(source_journals).all(|(stored, source)| {
-        match stored.journal() {
-            Some(id) => source.journal() == Some(id),
-            None => stored.address() == source.address(),
-        }
+        stored.journal() == source.journal()
     })
 }
 
@@ -1447,42 +1446,15 @@ async fn change_installation_under_disposal(
 }
 
 pub(crate) async fn administration_stream(directory: &dyn Directory, record: &DeploymentRecord, maximum_message_bytes: usize) -> Result<StreamConfig> {
-    let servers = ensemble_servers(record, &members(directory).await?).map_err(|error| {
+    let servers = administration_journals(directory, record).await?;
+    Ok(StreamConfig::bound(servers, record.stream("replica"), write_quorum(record.ensemble.len()), maximum_message_bytes))
+}
+
+async fn administration_journals(directory: &dyn Directory, record: &DeploymentRecord) -> Result<Vec<JournalEndpoint>> {
+    ensemble_servers(record, &members(directory).await?).map_err(|error| {
         Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/administration-ensemble",
             error.message.unwrap_or_else(|| "The administration ensemble is unavailable".into()))
-    })?;
-    Ok(StreamConfig { write_quorum: write_quorum(record.ensemble.len()), servers, stream: record.stream("replica"), maximum_message_bytes })
-}
-
-fn unbound_inventory(address: &str) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/journal-identity-missing",
-        format!("Bind the verified journal inventory for the legacy address {address}"))
-}
-
-/// Installs operator-verified journal bindings against the inventory version that was inspected.
-pub async fn bind_journal_inventory(
-    directory: &dyn Directory, id: &str, expected: rtdb_directory::Version,
-    bindings: BTreeMap<String, Vec<JournalEndpoint>>,
-) -> Result<DeploymentRecord> {
-    let changed = || Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/journal-inventory-changed",
-        format!("Installation {id} has changed since its journal inventory was inspected"));
-    let mut record = directory.deployment(id).await?.ok_or_else(&changed)?;
-    if record.version != expected || record.disposal.is_some() { return Err(changed()); }
-    let legacy: HashSet<_> = record.replica_journals.iter().chain(&record.log_copy_servers)
-        .filter(|endpoint| endpoint.journal().is_none()).map(JournalEndpoint::address).collect();
-    if bindings.len() != legacy.len() || bindings.is_empty() || !legacy.iter().all(|address| bindings.contains_key(*address))
-        || bindings.values().any(|journals| journals.is_empty() || journals.iter().any(|endpoint|
-            endpoint.address().is_empty() || !endpoint.journal().is_some_and(rtdb_types::valid_journal_identity)))
-    {
-        return Err(Anomaly::incorrect("rtdb.multi/journal-inventory", "Supply the verified journal identities and routes for every legacy address"));
-    }
-    let bind = |endpoint: JournalEndpoint| match endpoint {
-        JournalEndpoint::Address(address) => bindings[&address].clone(),
-        bound => vec![bound],
-    };
-    record.replica_journals = record.replica_journals.into_iter().flat_map(&bind).collect();
-    record.log_copy_servers = record.log_copy_servers.into_iter().flat_map(bind).collect();
-    directory.replace_deployment(record, expected).await.into_cas()?.applied().ok_or_else(changed)
+    })
 }
 
 /// Accepts serving disposal by fencing this installation in the directory.
@@ -1640,27 +1612,20 @@ async fn finish_disposal_with_lock(
     if let Some(deadline) = wait_until.filter(|&deadline| now_ms() < deadline) {
         return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/storage-lease-active", format!("The storage write lease expires at Unix milliseconds {deadline}")));
     }
-    let mut stream = if fenced.moved_at_ms.is_some() {
-        StreamConfig {
-            write_quorum: write_quorum(fenced.replica_journals.len()),
-            servers: Vec::new(),
-            stream: fenced.stream("replica"),
-            maximum_message_bytes,
-        }
-    } else {
-        administration_stream(directory, &fenced, maximum_message_bytes).await?
+    let mut journals = if fenced.moved_at_ms.is_some() { Vec::new() } else {
+        administration_journals(directory, &fenced).await?
     };
     let io = rtdb_storage::IoRegion::new().child_holding(maintenance.map(|lock| lock as Arc<dyn Send + Sync>));
     let bucket = storage.bucket(io.clone()).await?;
     let namespaces = storage_namespaces(bucket.as_ref(), keys).await?;
-    if fenced.storage_namespaces.is_none() {
+    if needs_initial_disposal_storage(&fenced) {
         let configured = configured_cell_storage(directory, &fenced.name).await?;
         let epoch = fenced.epoch;
         fenced = update_installation(directory, id, |record| {
             if record.lifecycle != Lifecycle::Deleting || record.epoch != epoch {
                 return Err(deletion_changed(&record.name));
             }
-            if record.storage_namespaces.is_none() {
+            if needs_initial_disposal_storage(record) {
                 record.storage_namespaces = Some(configured);
             }
             require_storage_namespaces(record, namespaces)
@@ -1669,17 +1634,11 @@ async fn finish_disposal_with_lock(
     }
     require_storage_namespaces(&fenced, namespaces)?;
     let prefix = crate::reference::key(&fenced.storage_prefix())?;
-    stream.servers.extend(fenced.replica_journals.iter().cloned());
-    stream.servers.extend(fenced.log_copy_servers.iter().cloned());
-    if let Some(previous) = &fenced.move_from {
-        if previous.iter().any(|endpoint| endpoint.journal().is_none()) {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/journal-identity-missing",
-                "Resume the cell transfer from its source directory to bind the source journal identities"));
-        }
-        stream.servers.extend(previous.iter().cloned());
-    }
-    if !stream.servers.is_empty() {
-        stream.servers = retirement_journals(stream.servers, &members(directory).await?)?;
+    journals.extend(fenced.replica_journals.iter().cloned());
+    journals.extend(fenced.log_copy_servers.iter().cloned());
+    journals.extend(fenced.move_from.iter().flatten().cloned());
+    if !journals.is_empty() {
+        journals = retirement_journals(journals, &members(directory).await?)?;
     }
     if matches!(storage, CellStorage::Local { .. }) {
         crate::store::recover_local_lineage(directory, &fenced.lineage, storage.custody_namespace()?).await?;
@@ -1690,8 +1649,8 @@ async fn finish_disposal_with_lock(
     let erasure = ResidenceErasure(ErasureAuthority::Disposing(&reference_disposal));
     let others = deletion_neighbors(directory, &fenced).await?;
     crate::reference::require_disjoint_prefix(&prefix, others.iter())?;
-    stream.write_quorum = write_quorum(stream.servers.len());
-    if !stream.servers.is_empty() {
+    if !journals.is_empty() {
+        let stream = StreamConfig::bound(journals.clone(), fenced.stream("replica"), write_quorum(journals.len()), maximum_message_bytes);
         rtdb_logkeeper::retire(&stream, fenced.epoch).await?;
     }
     let journals_retired_at_ms = now_ms();
@@ -1712,7 +1671,7 @@ async fn finish_disposal_with_lock(
         deployment: fenced.id,
         incarnation: fenced.incarnation,
         epoch: fenced.epoch,
-        journals: stream.servers.into_iter().collect(),
+        journals: journals.into_iter().collect(),
         journals_retired_at_ms,
         key_withdrawn_at_ms,
         serving_prefix_observed_empty_at_ms: now_ms().max(key_withdrawn_at_ms),
@@ -1757,7 +1716,7 @@ pub(crate) fn retirement_journals(
 ) -> Result<Vec<JournalEndpoint>> {
     let mut journals = BTreeMap::<String, JournalEndpoint>::new();
     for endpoint in inventory {
-        let id = endpoint.journal().ok_or_else(|| unbound_inventory(endpoint.address()))?.to_owned();
+        let id = endpoint.journal.clone();
         let endpoint = members.get(&MemberId(id.clone())).filter(|member| member.role == MemberRole::Logkeeper)
             .map_or(endpoint, journal_endpoint);
         if let Some(other) = journals.insert(id, endpoint.clone()) && other != endpoint {
@@ -2002,7 +1961,7 @@ pub async fn audit_acceptance_quorum(
         record.id == id && record.incarnation == incarnation && record.log_epoch == log_epoch && record.lifecycle != Lifecycle::Deleted,
     ).ok_or_else(unavailable)?;
     let servers = replica_servers(directory, &current).await?;
-    let stream = StreamConfig { write_quorum: write_quorum(servers.len()), servers, stream: current.stream("replica"), maximum_message_bytes };
+    let stream = StreamConfig::bound(servers.clone(), current.stream("replica"), write_quorum(servers.len()), maximum_message_bytes);
     let (proof, journal_sync_observations) = rtdb_logkeeper::certify_observed_entry(&stream, offset).await?;
     let quorum_observed_clock_upper_micros = chrono::Utc::now().timestamp_micros().checked_add(1)
         .filter(|upper| *upper > 0).ok_or_else(|| Anomaly::fault("rtdb.multi/acceptance-audit-clock", "The audit clock has no valid upper sample"))?;
@@ -2031,14 +1990,13 @@ pub async fn audit_acceptance_quorum(
         Some(origin) => {
             let members = members(directory).await?;
             let mut known = BTreeMap::new();
-            for endpoint in stream.servers.iter().chain(&current.replica_journals).chain(&current.log_copy_servers) {
-                if let Some(journal) = endpoint.journal() {
-                    known.entry(journal).or_insert(endpoint);
-                }
+            for endpoint in servers.iter().chain(&current.replica_journals).chain(&current.log_copy_servers) {
+                known.entry(endpoint.journal()).or_insert(endpoint);
             }
             let endpoints = origin.journals.iter().filter_map(|journal| {
                 members.get(&MemberId(journal.clone())).filter(|member| member.role == MemberRole::Logkeeper)
                     .map(journal_endpoint).or_else(|| known.get(journal.as_str()).map(|endpoint| (**endpoint).clone()))
+                    .map(Into::into)
             }).collect();
             let observations = rtdb_logkeeper::original_sync_observations(&proof, &entry, endpoints, maximum_message_bytes).await?;
             (origin.journals.clone(), Some(origin.write_quorum), observations)
@@ -2050,7 +2008,7 @@ pub async fn audit_acceptance_quorum(
     let after = directory.deployment(&id).await?.filter(|record|
         record.id == id && record.incarnation == incarnation && record.log_epoch == log_epoch && record.lifecycle != Lifecycle::Deleted,
     ).ok_or_else(unavailable)?;
-    if replica_servers(directory, &after).await? != stream.servers { return Err(unavailable()); }
+    if replica_servers(directory, &after).await? != servers { return Err(unavailable()); }
     Ok(AuditAcceptanceQuorum {
         authority, incarnation, log_epoch, replica_stream: proof.stream, replica_digest: proof.digest,
         required_replica_quorum: stream.write_quorum,
@@ -2105,7 +2063,8 @@ pub async fn audit(directory: &dyn Directory, keys: &dyn KeyService, name: &str,
     use rtdb_format::envelope::{ReplicaBody, ReplicaEnvelope};
     let current = record(directory, name).await?;
     let servers = replica_servers(directory, &current).await?;
-    let stream = StreamConfig { write_quorum: write_quorum(servers.len()), servers, stream: current.stream("replica"), maximum_message_bytes };
+    let quorum = write_quorum(servers.len());
+    let stream = StreamConfig::bound(servers, current.stream("replica"), quorum, maximum_message_bytes);
     let reader = rtdb_logkeeper::open_reader(stream.clone(), CancellationToken::new()).await?;
     let latest = reader.latest()?.0;
     let log = if latest >= 0 { Some(crate::logs::SealedLog::new(reader, keys, &current.key_id(), &current.replica_seal_scope(), IoRegion::new()).await?) } else { None };
@@ -2482,9 +2441,9 @@ mod tests {
         assert!(directory.deployments().await.unwrap().is_empty());
     }
 
-    #[tokio::test]
-    async fn retirement_needs_versioned_custody_for_every_legacy_address() {
-        use super::{BTreeMap, JournalEndpoint, MemberId, MemberPool, MemberRecord, MemberRole, MemberState, bind_journal_inventory, retirement_journals};
+    #[test]
+    fn retirement_follows_the_identity_after_an_address_is_reused() {
+        use super::{BTreeMap, JournalEndpoint, MemberId, MemberPool, MemberRecord, MemberRole, MemberState, retirement_journals};
 
         let address = "127.0.0.1:7654";
         let replacement = MemberRecord {
@@ -2493,23 +2452,12 @@ mod tests {
             state: MemberState::Eligible, drain_target_engine: None, pool: MemberPool::default(),
             storage_namespaces: None, decommission: None, eligibility_epoch: 0, version: 1,
         };
-        let members = BTreeMap::from([(replacement.id.clone(), replacement)]);
-        let directory = MemoryDirectory::new();
-        let mut record = DeploymentRecord::new("shop", "acme", vec![], 0);
-        record.replica_journals.insert(address.into());
-        let record = directory.create_deployment(record).await.unwrap();
-        let refused = retirement_journals(record.replica_journals.iter().cloned().collect(), &members).unwrap_err();
-        assert_eq!(refused.code, "rtdb.multi/journal-identity-missing");
-
-        let journals = [7655, 7656].map(|port| JournalEndpoint::Member {
-            address: format!("127.0.0.1:{port}"), journal: MemberId::fresh().0,
-        });
-        let bindings = BTreeMap::from([(address.to_owned(), journals.to_vec())]);
-        let stale = bind_journal_inventory(directory.as_ref(), &record.id, record.version + 1, bindings.clone()).await.unwrap_err();
-        assert_eq!(stale.code, "rtdb.multi/journal-inventory-changed");
-        let bound = bind_journal_inventory(directory.as_ref(), &record.id, record.version, bindings).await.unwrap();
-        let admitted = retirement_journals(bound.replica_journals.into_iter().collect(), &members).unwrap();
-        assert_eq!(admitted.into_iter().collect::<std::collections::BTreeSet<_>>(), journals.into_iter().collect());
+        let mut original = replacement.clone();
+        original.id = MemberId::fresh();
+        original.address = "127.0.0.1:7655".into();
+        let stored = JournalEndpoint { address: address.into(), journal: original.id.0.clone() };
+        let members = BTreeMap::from([(replacement.id.clone(), replacement), (original.id.clone(), original.clone())]);
+        assert_eq!(retirement_journals(vec![stored], &members).unwrap(), [super::journal_endpoint(&original)]);
     }
 
     #[test]
@@ -2517,12 +2465,11 @@ mod tests {
         use super::{JournalEndpoint, MemberId, same_transfer_journals};
 
         let journal = MemberId::fresh().0;
-        let previous = JournalEndpoint::Member { address: "127.0.0.1:7654".into(), journal: journal.clone() };
-        let rerouted = JournalEndpoint::Member { address: "127.0.0.1:7655".into(), journal };
-        let replacement = JournalEndpoint::Member { address: previous.address().into(), journal: MemberId::fresh().0 };
+        let previous = JournalEndpoint { address: "127.0.0.1:7654".into(), journal: journal.clone() };
+        let rerouted = JournalEndpoint { address: "127.0.0.1:7655".into(), journal };
+        let replacement = JournalEndpoint { address: previous.address().into(), journal: MemberId::fresh().0 };
         assert!(same_transfer_journals(&[previous.clone()], &[rerouted.clone()]));
         assert!(!same_transfer_journals(&[previous.clone()], &[replacement]));
-        assert!(!same_transfer_journals(&[previous.address().into()], &[rerouted]));
     }
 
     #[tokio::test]

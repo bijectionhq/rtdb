@@ -5,7 +5,7 @@
 use rtdb_directory::{Cas, DecommissionCertificate, DeploymentRecord, Directory, Lifecycle, LogkeeperDecommission, MemberId, MemberRecord, MemberRole, MemberState, now_ms};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-/// Whether `record` retains custody of `journal`'s stream: any mention of its identity or address, unless the record has finished disposal.
+/// Whether `record` retains custody of `journal`'s stream: any mention of its identity, unless the record has finished disposal.
 /// The directory's journal fence matches the same mentions, so once a certificate is written no record gains one.
 pub(super) fn retains_custody(record: &DeploymentRecord, journal: &MemberRecord) -> bool {
     !(record.lifecycle == Lifecycle::Deleted && record.disposal.is_some()) && record.names_journal(journal)
@@ -143,11 +143,11 @@ mod tests {
         placed.journal_placement = Some(JournalPlacement { operation: uuid::Uuid::new_v4(), destination: vec![MemberId("d".into())] });
         assert!(retains_custody(&placed, &journal));
         let mut copied = deployment("shop", &["a", "b", "c"]);
-        copied.replica_journals.insert(JournalEndpoint::Member { address: "d:7000".into(), journal: "d".into() });
+        copied.replica_journals.insert(JournalEndpoint { address: "d:7000".into(), journal: "d".into() });
         assert!(retains_custody(&copied, &journal));
-        let mut legacy = deployment("shop", &["a", "b", "c"]);
-        legacy.log_copy_servers.push(JournalEndpoint::Address("d:7000".into()));
-        assert!(retains_custody(&legacy, &journal), "an unbound legacy address still names the journal");
+        let mut reused_route = deployment("shop", &["a", "b", "c"]);
+        reused_route.log_copy_servers.push(JournalEndpoint { address: "d:7000".into(), journal: "other".into() });
+        assert!(!retains_custody(&reused_route, &journal));
     }
 
     async fn cell(records: Vec<DeploymentRecord>) -> std::sync::Arc<MemoryDirectory> {
@@ -182,7 +182,7 @@ mod tests {
         let certifying_scan = directory.deployments().await.unwrap();
         let mut current = directory.deployment_by_name("shop").await.unwrap().unwrap();
         let version = current.version;
-        current.log_copy_servers.push(JournalEndpoint::Member { address: "d:7000".into(), journal: "d".into() });
+        current.log_copy_servers.push(JournalEndpoint { address: "d:7000".into(), journal: "d".into() });
         directory.replace_deployment(current, version).await.applied().expect("an uncertified draining journal accepts references");
         let member = directory.member(&MemberId("d".into())).await.unwrap().unwrap();
         assert!(!certifying_scan.iter().any(|record| retains_custody(record, &member)), "the scan predates the reference");
@@ -295,7 +295,7 @@ mod tests {
         disposed.lifecycle = Lifecycle::Deleted;
         disposed.disposal = Some(Box::new(DisposalReceipt {
             deployment: disposed.id.clone(), incarnation: 0, epoch: 0,
-            journals: [JournalEndpoint::Member { address: "d:7000".into(), journal: "d".into() }].into(),
+            journals: [JournalEndpoint { address: "d:7000".into(), journal: "d".into() }].into(),
             journals_retired_at_ms: 1, key_withdrawn_at_ms: 1, serving_prefix_observed_empty_at_ms: 1,
             serving_inventory: ServingInventory::S3VersionsAndUploads,
         }));
