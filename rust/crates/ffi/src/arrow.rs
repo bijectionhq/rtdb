@@ -403,6 +403,10 @@ unsafe fn import_arguments_with_lifetime(
     let schema = std::mem::replace(schema, FFI_ArrowSchema::empty());
     let native_schema = Arc::new(unsafe { import_foreign_schema(&schema) }?);
     let imported = unsafe { from_ffi_and_data_type(array, DataType::Struct(native_schema.fields().clone())) }.map_err(arrow_error)?;
+    let imported = if imported.offset() != 0 || imported.child_data().iter().any(|child| child.len() != imported.len()) {
+        let rows = imported.len();
+        select_foreign_rows(imported, 0, rows)?
+    } else { imported };
     imported.validate_full().map_err(arrow_error)?;
     let array = StructArray::from(imported);
     if array.null_count() > 0 { return Err(super::invalid("The bound record batch may not contain null rows")); }
@@ -424,6 +428,30 @@ unsafe fn import_arguments_with_lifetime(
     drop(array);
     let arguments = SqlArguments::from_admitted_arrow_with_canonical_source(batch, types)?;
     Ok(BoundArguments { arguments, names, _reservation: schema_charge })
+}
+
+fn select_foreign_rows(data: ArrayData, start: usize, len: usize) -> Result<ArrayData> {
+    let (ty, rows, nulls, offset, buffers, children) = data.into_parts();
+    if super::add(start, len)? > rows {
+        return Err(super::invalid("Arrow record selection exceeds a child array"));
+    }
+    let offset = super::add(offset, start)?;
+    let nulls = if start == 0 && len == rows { nulls } else { nulls.map(|nulls| nulls.slice(start, len)) };
+    let child_window = match &ty {
+        DataType::Struct(_) => Some((offset, len)),
+        DataType::FixedSizeList(_, width) => {
+            let width = usize::try_from(*width).map_err(|_| super::invalid("Arrow fixed-size list width is negative"))?;
+            Some((super::mul(offset, width)?, super::mul(len, width)?))
+        }
+        _ => None,
+    };
+    let selected = ArrayData::builder(ty).len(len).nulls(nulls).buffers(buffers);
+    if let Some((start, len)) = child_window {
+        let selected_children = children.into_iter().map(|child| select_foreign_rows(child, start, len)).collect::<Result<_>>()?;
+        selected.child_data(selected_children).build().map_err(arrow_error)
+    } else {
+        selected.offset(offset).child_data(children).build().map_err(arrow_error)
+    }
 }
 
 unsafe fn import_foreign_schema(schema: &FFI_ArrowSchema) -> Result<Schema> {
