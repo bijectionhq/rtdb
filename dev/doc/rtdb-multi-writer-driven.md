@@ -877,7 +877,11 @@ A probe becomes due again after a minute if the placement stays parked, includin
 The node compares the exact directory placement and signed application incarnation before taking the journal writer role for maintenance.
 
 Create the DynamoDB deployments table with an `application-checkpoints` global secondary index using binary partition key `application_checkpoint_scope`, binary sort key `application_checkpoint_due`, and a `KEYS_ONLY` projection.
-The reaper needs `Query` on the index and `UpdateItem` on the deployments table to defer exact probe observations.
+Create an `application-retirements` global secondary index with binary partition key `application_retirement_scope`, binary sort key `application_retirement_due`, and a `KEYS_ONLY` projection.
+Installation control durably marks the exact directory installation before scheduling its signed retirement.
+The reaper takes up to 64 due retirement requests per pass in its storage namespace and checks the matching signed retirement before advancing disposal.
+An unfinished request becomes due again after a minute.
+The reaper needs `Query` on both indexes and `UpdateItem` on the deployments table to defer exact observations.
 
 For S3 recovery, supply `--application-recovery-config FILE` to the destination reaper.
 The JSON file names `authority_socket`, `source_cell`, `destination_cell`, `source_journal`, `source_key_vault`, `source_objects`, `attester_journal` and `attestation_signing_key`.

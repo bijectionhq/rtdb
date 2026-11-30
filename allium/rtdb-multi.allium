@@ -651,6 +651,12 @@ contract Directory {
         -- Parking makes the placement discoverable, and a move reservation defers discovery until the reservation expires or clears.
         -- A placement that remains parked is discoverable again after a missed probe or a reaper restart.
         -- Maintenance claims the exact directory placement that was probed and obtains its writer role for the observed application incarnation.
+
+    @invariant ApplicationRetirementDiscoveryIsBounded
+        -- A hosted disposal request marks its exact directory installation for discovery before scheduling retirement in the activation journal.
+        -- Each retirement pass takes a bounded batch of due requests in the reaper's storage namespace.
+        -- A missed request becomes due again until disposal is settled.
+        -- A discovered request requires the matching signed retirement to begin disposal.
 }
 
 contract LogService {

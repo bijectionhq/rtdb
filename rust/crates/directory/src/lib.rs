@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 
 mod state_file;
 mod installed_reservation;
-mod application_checkpoint;
-use application_checkpoint::ApplicationCheckpointIndex;
+mod application_work;
+use application_work::{ApplicationWork, ApplicationWorkIndex};
 pub mod classic_flight;
 pub mod feed;
 pub mod policy;
@@ -443,6 +443,8 @@ pub struct DeploymentRecord {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub abandoned_generations: BTreeMap<uuid::Uuid, AbandonedCellGeneration>,
     pub disposal: Option<Box<DisposalReceipt>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub application_retirement_requested: bool,
     /// Serving and archive receipts for earlier stays in this same cell.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub retired_residences: BTreeMap<u64, RetiredResidence>,
@@ -1409,7 +1411,7 @@ impl DeploymentRecord {
         let id = uuid::Uuid::new_v4().to_string();
         Self { lineage: id.clone(), id, name: name.into(), org: org.into(), incarnation: 1, lifecycle: Lifecycle::Live, epoch: 0, holder: None, resident_idle: None,
             ensemble, replica_journals: BTreeSet::new(), storage_regions: BTreeMap::new(), local_publications: BTreeMap::new(), catalog_readers: BTreeMap::new(), classic_catalog_drain: None, classic_flight: None, catalog_admission_floors: BTreeMap::new(), ordered_indexes: BTreeMap::new(), ordered_index_catalogs: BTreeMap::new(), read_width: 1, activation_crashes: 0, created_at_ms: now_ms, placement_move: None, journal_placement: None, writer_handoffs: Vec::new(), log_epoch: 0, parent: None, move_from: None, linearizable_reads: false, checkpoint: None, replica_anchor: None, replica_payload_trim: None, moved_at_ms: None, source_cleanup: None, cell_move: None, storage_generation: None, transfer_replay_namespace: None, storage_namespaces: None, deletion_record: None, s3_write_lease_until_ms: None, engine_pin: None, deletion_observation: None,
-            cell_move_prestage: None, cell_transfer: None, cell_transfer_replay: None, abandoned_generations: BTreeMap::new(), disposal: None, retired_residences: BTreeMap::new(), ensemble_handoff: None, journal_releases: Vec::new(), checkpoint_recovery: None, compaction_replay_cutoff: None, checkpoint_stage: None, checkpoint_transfer_fence: None, checkpoint_transfer_terminal: None, checkpoint_transfer_bootstrap: None, checkpoint_transfer_replica: None, checkpoint_transfer_activation: None, checkpoint_repair_receipts: BTreeMap::new(), recovery_manifest_sha256: None, checkpoint_decision: None,
+            cell_move_prestage: None, cell_transfer: None, cell_transfer_replay: None, abandoned_generations: BTreeMap::new(), disposal: None, application_retirement_requested: false, retired_residences: BTreeMap::new(), ensemble_handoff: None, journal_releases: Vec::new(), checkpoint_recovery: None, compaction_replay_cutoff: None, checkpoint_stage: None, checkpoint_transfer_fence: None, checkpoint_transfer_terminal: None, checkpoint_transfer_bootstrap: None, checkpoint_transfer_replica: None, checkpoint_transfer_activation: None, checkpoint_repair_receipts: BTreeMap::new(), recovery_manifest_sha256: None, checkpoint_decision: None,
             checkpoint_captures: BTreeMap::new(), checkpoint_worlds: BTreeMap::new(), checkpoint_suffix_pins: BTreeMap::new(), checkpoint_capture_retirements: BTreeMap::new(), archive_retirement: None, serving_replay_capture: None, version: 0 }
     }
 
@@ -1690,6 +1692,11 @@ pub trait Directory: Send + Sync {
     /// Returned records are observations. A maintenance claim must still compare the exact placement.
     async fn take_application_checkpoint_probes(&self, _namespaces: StorageNamespaces, _now: i64) -> Result<Vec<DeploymentRecord>> {
         Err(Anomaly::unsupported("rtdb.directory/application-checkpoints", "The directory has no application checkpoint schedule"))
+    }
+    /// Takes up to 64 retirement requests in this storage scope and defers their next attempt.
+    /// A returned request still requires a matching signed retirement before any disposal.
+    async fn take_application_retirements(&self, _namespaces: StorageNamespaces, _now: i64) -> Result<Vec<DeploymentRecord>> {
+        Err(Anomaly::unsupported("rtdb.directory/application-retirements", "The directory has no application retirement schedule"))
     }
     /// Every deployment whose holder field names this member, whatever the member's liveness.
     async fn deployments_held_by(&self, member: &MemberId) -> Result<Vec<DeploymentRecord>>;
@@ -2119,7 +2126,7 @@ struct MemoryState {
     #[serde(skip)]
     held: BTreeMap<MemberId, BTreeSet<String>>,
     #[serde(skip)]
-    application_checkpoints: ApplicationCheckpointIndex,
+    application_work: ApplicationWorkIndex,
     members: BTreeMap<MemberId, MemberRecord>,
     #[serde(skip)]
     failed: bool,
@@ -2130,7 +2137,7 @@ impl MemoryState {
         let previous = self.deployments.insert(record.id.clone(), Box::new(record.clone()));
         self.occupancy = self.occupancy.checked_add_signed(occupancy_changed(previous.as_deref(), record))
             .expect("directory occupancy");
-        self.application_checkpoints.replace(previous.as_deref(), record, now_ms());
+        self.application_work.replace(previous.as_deref(), record, now_ms());
     }
 
     /// The fence is checked under the same lock as the write, so the eligibility it observes is the one the write commits under.
@@ -2155,7 +2162,7 @@ impl MemoryDirectory {
             if let Some(holder) = &deployment.holder {
                 state.held.entry(holder.clone()).or_default().insert(deployment.id.clone());
             }
-            state.application_checkpoints.replace(None, deployment, now);
+            state.application_work.replace(None, deployment, now);
         }
         Ok(Arc::new(Self { state: Mutex::new(state), changes: ChangeFeed::default(), file: Some(file) }))
     }
@@ -2348,7 +2355,12 @@ impl Directory for MemoryDirectory {
     async fn deployments(&self) -> Result<Vec<DeploymentRecord>> { Ok(self.state()?.deployments.values().map(Box::as_ref).cloned().collect()) }
     async fn take_application_checkpoint_probes(&self, namespaces: StorageNamespaces, now: i64) -> Result<Vec<DeploymentRecord>> {
         let mut state = self.state()?;
-        let ids = state.application_checkpoints.take_due(namespaces, now);
+        let ids = state.application_work.take_due(ApplicationWork::Checkpoint, namespaces, now);
+        Ok(ids.into_iter().map(|id| state.deployments[&id].as_ref().clone()).collect())
+    }
+    async fn take_application_retirements(&self, namespaces: StorageNamespaces, now: i64) -> Result<Vec<DeploymentRecord>> {
+        let mut state = self.state()?;
+        let ids = state.application_work.take_due(ApplicationWork::Retirement, namespaces, now);
         Ok(ids.into_iter().map(|id| state.deployments[&id].as_ref().clone()).collect())
     }
     async fn deployments_held_by(&self, member: &MemberId) -> Result<Vec<DeploymentRecord>> {

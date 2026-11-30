@@ -1,6 +1,8 @@
 use std::{sync::Arc, time::Duration};
 
-use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, MemberRecord, StorageNamespaces, now_ms};
+use rtdb_directory::{DeploymentRecord, Directory, MemberRecord, StorageNamespaces, now_ms};
+#[cfg(unix)]
+use rtdb_directory::Lifecycle;
 use rtdb_node::JOURNAL_CHECKPOINT_RECORDS;
 #[cfg(unix)]
 use rtdb_server::multi::HostedRecovery;
@@ -12,7 +14,8 @@ use super::CellApplication;
 use crate::control::{self, ControlKey, ParkedApplication, Request, Response};
 
 const INTERVAL: Duration = Duration::from_secs(10);
-const LIFECYCLE_BATCH: usize = 64;
+#[cfg(unix)]
+const RECOVERY_BATCH: usize = 64;
 const MAINTENANCE_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl CellApplication {
@@ -20,7 +23,8 @@ impl CellApplication {
         &self, directory: Arc<dyn Directory>, control: ControlKey, #[cfg(unix)] recovery: Option<HostedRecovery>, cancellation: CancellationToken,
     ) -> Result<()> {
         let namespaces = self.storage_namespaces().await?;
-        let mut next = 0;
+        #[cfg(unix)]
+        let mut next_recovery = 0;
         let mut interval = tokio::time::interval(INTERVAL);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -29,8 +33,14 @@ impl CellApplication {
                 _ = interval.tick() => (),
             }
             let pass = async {
-                if let Err(error) = Box::pin(self.advance_lifecycle(directory.as_ref(), namespaces, #[cfg(unix)] recovery.as_ref(), &mut next)).await {
-                    tracing::warn!(code = %error.code, "Application lifecycle pass deferred");
+                if let Err(error) = Box::pin(self.advance_retirements(directory.as_ref(), namespaces)).await {
+                    tracing::warn!(code = %error.code, "Application retirement pass deferred");
+                }
+                #[cfg(unix)]
+                if let Some(recovery) = &recovery
+                    && let Err(error) = Box::pin(self.advance_recoveries(directory.as_ref(), namespaces, recovery, &mut next_recovery)).await
+                {
+                    tracing::warn!(code = %error.code, "Application recovery pass deferred");
                 }
                 self.maintenance_pass(directory.as_ref(), namespaces, &control).await
             };
@@ -42,34 +52,31 @@ impl CellApplication {
         }
     }
 
-    async fn advance_lifecycle(
-        &self, directory: &dyn Directory, namespaces: StorageNamespaces, #[cfg(unix)] recovery: Option<&HostedRecovery>, next: &mut usize,
+    async fn advance_retirements(&self, directory: &dyn Directory, namespaces: StorageNamespaces) -> Result<()> {
+        for record in directory.take_application_retirements(namespaces, now_ms()).await? {
+            if let Err(error) = Box::pin(self.resume_disposal(directory, &record, namespaces)).await {
+                tracing::warn!(database = record.name, code = %error.code, "Application retirement deferred");
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    async fn advance_recoveries(
+        &self, directory: &dyn Directory, namespaces: StorageNamespaces, recovery: &HostedRecovery, next: &mut usize,
     ) -> Result<()> {
         let mut candidates: Vec<_> = directory.deployments().await?.into_iter()
             .filter(|record| record.storage_namespaces == Some(namespaces)
                 && record.ensemble.is_empty() && record.linearizable_reads
-                && (record.lifecycle == Lifecycle::Deleting
-                    || matches!(record.lifecycle, Lifecycle::Live | Lifecycle::Quarantined)))
+                && matches!(record.lifecycle, Lifecycle::Live | Lifecycle::Quarantined))
             .collect();
         if candidates.is_empty() { return Ok(()); }
         candidates.sort_by(|a, b| a.id.cmp(&b.id));
         let start = *next % candidates.len();
-        let count = candidates.len().min(LIFECYCLE_BATCH);
+        let count = candidates.len().min(RECOVERY_BATCH);
         for record in candidates.iter().cycle().skip(start).take(count) {
-            let resume = async {
-                if Box::pin(self.resume_disposal(directory, record, namespaces)).await? {
-                    return Ok(());
-                }
-                #[cfg(unix)]
-                if let Some(recovery) = recovery
-                    && Box::pin(recovery.advance(&self.authority, &record.name)).await?
-                {
-                    return Ok(());
-                }
-                Ok::<(), Anomaly>(())
-            };
-            if let Err(error) = resume.await {
-                tracing::warn!(database = record.name, code = %error.code, "Application lifecycle work deferred");
+            if let Err(error) = Box::pin(recovery.advance(&self.authority, &record.name)).await {
+                tracing::warn!(database = record.name, code = %error.code, "Application recovery deferred");
             }
         }
         *next = (start + count) % candidates.len();

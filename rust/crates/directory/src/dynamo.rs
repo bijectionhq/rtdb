@@ -33,11 +33,11 @@ use crate::{
     classic_flight, installed_journal_id, require_transfer_update, transfer_changed,
 };
 
-mod application_checkpoint;
+mod application_work;
 mod parked;
 mod streams;
 
-use application_checkpoint::{DUE as CHECKPOINT_DUE, INDEX as CHECKPOINT_INDEX, SCOPE as CHECKPOINT_SCOPE};
+use super::ApplicationWork;
 
 type Item = HashMap<String, AttributeValue>;
 
@@ -151,16 +151,19 @@ impl DynamoDirectory {
             let index = GlobalSecondaryIndex::builder().index_name(HOLDER_INDEX).key_schema(key_schema(HOLDER)?)
                 .projection(Projection::builder().projection_type(ProjectionType::KeysOnly).build())
                 .build().map_err(build_fault)?;
-            let due = KeySchemaElement::builder().attribute_name(CHECKPOINT_DUE).key_type(KeyType::Range).build().map_err(build_fault)?;
-            let checkpoints = GlobalSecondaryIndex::builder().index_name(CHECKPOINT_INDEX)
-                .key_schema(key_schema(CHECKPOINT_SCOPE)?).key_schema(due)
-                .projection(Projection::builder().projection_type(ProjectionType::KeysOnly).build())
-                .build().map_err(build_fault)?;
             let stream = StreamSpecification::builder().stream_enabled(true).stream_view_type(StreamViewType::NewImage).build().map_err(build_fault)?;
             request = request.attribute_definitions(attribute_definition(HOLDER, ScalarAttributeType::S)?)
-                .attribute_definitions(attribute_definition(CHECKPOINT_SCOPE, ScalarAttributeType::B)?)
-                .attribute_definitions(attribute_definition(CHECKPOINT_DUE, ScalarAttributeType::B)?)
-                .global_secondary_indexes(index).global_secondary_indexes(checkpoints).stream_specification(stream);
+                .global_secondary_indexes(index).stream_specification(stream);
+            for work in [application_work::CHECKPOINTS, application_work::RETIREMENTS] {
+                let due = KeySchemaElement::builder().attribute_name(work.due).key_type(KeyType::Range).build().map_err(build_fault)?;
+                let index = GlobalSecondaryIndex::builder().index_name(work.name)
+                    .key_schema(key_schema(work.scope)?).key_schema(due)
+                    .projection(Projection::builder().projection_type(ProjectionType::KeysOnly).build())
+                    .build().map_err(build_fault)?;
+                request = request.attribute_definitions(attribute_definition(work.scope, ScalarAttributeType::B)?)
+                    .attribute_definitions(attribute_definition(work.due, ScalarAttributeType::B)?)
+                    .global_secondary_indexes(index);
+            }
         }
         match request.send().await {
             Ok(_) => Ok(()),
@@ -420,7 +423,7 @@ fn deployment_item(record: &DeploymentRecord) -> Result<Item> {
         item.insert(CHECKPOINT_TRANSFER_FENCE.to_owned(), AttributeValue::Bool(true));
     }
     if record.classic_flight.is_some() { item.insert(CLASSIC_FLIGHT.to_owned(), AttributeValue::Bool(true)); }
-    application_checkpoint::index_placement(&mut item, record);
+    application_work::index_placement(&mut item, record);
     Ok(item)
 }
 
@@ -818,7 +821,11 @@ impl Directory for DynamoDirectory {
     }
 
     async fn take_application_checkpoint_probes(&self, namespaces: crate::StorageNamespaces, now: i64) -> Result<Vec<DeploymentRecord>> {
-        self.take_due_application_checkpoints(namespaces, now).await
+        self.take_due_application_work(ApplicationWork::Checkpoint, namespaces, now).await
+    }
+
+    async fn take_application_retirements(&self, namespaces: crate::StorageNamespaces, now: i64) -> Result<Vec<DeploymentRecord>> {
+        self.take_due_application_work(ApplicationWork::Retirement, namespaces, now).await
     }
 
     /// The index lags writes, so a deployment claimed a moment ago may be missing; every hit is re-read strongly, so none is stale.

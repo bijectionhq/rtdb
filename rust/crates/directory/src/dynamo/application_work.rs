@@ -3,12 +3,35 @@ use aws_sdk_dynamodb::types::{AttributeValue, ReturnValue};
 use rtdb_types::{Anomaly, Result};
 
 use super::{DynamoDirectory, ID, Item, VERSION, decode_deployment, number, sdk_anomaly, string_attribute};
-use crate::application_checkpoint::{PROBES_PER_PASS, retry_at};
+use crate::application_work::{ApplicationWork, WORK_PER_PASS, retry_at};
 use crate::{DeploymentRecord, StorageNamespaces, Version, now_ms};
 
-pub(super) const INDEX: &str = "application-checkpoints";
-pub(super) const SCOPE: &str = "application_checkpoint_scope";
-pub(super) const DUE: &str = "application_checkpoint_due";
+#[derive(Clone, Copy)]
+pub(super) struct Index {
+    pub(super) name: &'static str,
+    pub(super) scope: &'static str,
+    pub(super) due: &'static str,
+}
+
+pub(super) const CHECKPOINTS: Index = Index {
+    name: "application-checkpoints",
+    scope: "application_checkpoint_scope",
+    due: "application_checkpoint_due",
+};
+pub(super) const RETIREMENTS: Index = Index {
+    name: "application-retirements",
+    scope: "application_retirement_scope",
+    due: "application_retirement_due",
+};
+
+impl ApplicationWork {
+    fn index(self) -> Index {
+        match self {
+            Self::Checkpoint => CHECKPOINTS,
+            Self::Retirement => RETIREMENTS,
+        }
+    }
+}
 const CONCURRENT_WRITES: usize = 16;
 
 fn scope(namespaces: StorageNamespaces) -> AttributeValue {
@@ -24,21 +47,28 @@ fn deadline(at: i64, version: Version) -> AttributeValue {
 }
 
 pub(super) fn index_placement(item: &mut Item, record: &DeploymentRecord) {
-    if let Some((namespaces, due)) = record.application_checkpoint_due(now_ms()) {
-        item.insert(SCOPE.to_owned(), scope(namespaces));
-        item.insert(DUE.to_owned(), deadline(due, record.version));
+    let now = now_ms();
+    for work in ApplicationWork::ALL {
+        if let Some((namespaces, due)) = work.due(record, now) {
+            let index = work.index();
+            item.insert(index.scope.to_owned(), scope(namespaces));
+            item.insert(index.due.to_owned(), deadline(due, record.version));
+        }
     }
 }
 
 impl DynamoDirectory {
-    pub(super) async fn take_due_application_checkpoints(&self, namespaces: StorageNamespaces, now: i64) -> Result<Vec<DeploymentRecord>> {
+    pub(super) async fn take_due_application_work(
+        &self, work: ApplicationWork, namespaces: StorageNamespaces, now: i64,
+    ) -> Result<Vec<DeploymentRecord>> {
+        let index = work.index();
         let partition = scope(namespaces);
-        let page = self.client.query().table_name(&self.tables.deployments).index_name(INDEX)
+        let page = self.client.query().table_name(&self.tables.deployments).index_name(index.name)
             .key_condition_expression("#scope = :scope AND #due <= :through")
-            .expression_attribute_names("#scope", SCOPE).expression_attribute_names("#due", DUE)
+            .expression_attribute_names("#scope", index.scope).expression_attribute_names("#due", index.due)
             .expression_attribute_values(":scope", partition.clone())
             .expression_attribute_values(":through", deadline(now, Version::MAX))
-            .limit(PROBES_PER_PASS as i32).send().await.map_err(|error| sdk_anomaly("Query", error))?;
+            .limit(WORK_PER_PASS as i32).send().await.map_err(|error| sdk_anomaly("Query", error))?;
         let mut items = page.items.unwrap_or_default().into_iter();
         let mut claims = tokio::task::JoinSet::new();
         let mut records = Vec::new();
@@ -47,7 +77,7 @@ impl DynamoDirectory {
                 let client = self.client.clone();
                 let table = self.tables.deployments.clone();
                 let partition = partition.clone();
-                claims.spawn(async move { defer_indexed_probe(&client, &table, &item, partition, now).await });
+                claims.spawn(async move { defer_indexed_work(&client, &table, index, &item, partition, now).await });
             }
             let Some(claim) = claims.join_next().await else { break; };
             records.extend(claim.map_err(|error| Anomaly::fault("rtdb.directory/task", error.to_string()))??);
@@ -56,15 +86,15 @@ impl DynamoDirectory {
     }
 }
 
-async fn defer_indexed_probe(client: &Client, table: &str, item: &Item, partition: AttributeValue, now: i64) -> Result<Option<DeploymentRecord>> {
+async fn defer_indexed_work(client: &Client, table: &str, index: Index, item: &Item, partition: AttributeValue, now: i64) -> Result<Option<DeploymentRecord>> {
     let id = string_attribute(item, ID)?;
-    let observed = item.get(DUE).ok_or_else(invalid_due)?;
+    let observed = item.get(index.due).ok_or_else(invalid_due)?;
     let bytes = observed.as_b().map_err(|_| invalid_due())?.as_ref();
     let version = u64::from_be_bytes(bytes.get(8..).and_then(|bytes| bytes.try_into().ok()).ok_or_else(invalid_due)?);
     let update = client.update_item().table_name(table).key(ID, AttributeValue::S(id.to_owned()))
         .condition_expression("#scope = :scope AND #due = :observed AND #version = :version")
         .update_expression("SET #due = :retry")
-        .expression_attribute_names("#scope", SCOPE).expression_attribute_names("#due", DUE)
+        .expression_attribute_names("#scope", index.scope).expression_attribute_names("#due", index.due)
         .expression_attribute_names("#version", VERSION)
         .expression_attribute_values(":scope", partition).expression_attribute_values(":observed", observed.clone())
         .expression_attribute_values(":version", number(version))
@@ -78,7 +108,7 @@ async fn defer_indexed_probe(client: &Client, table: &str, item: &Item, partitio
 }
 
 fn invalid_due() -> Anomaly {
-    Anomaly::fault("rtdb.directory/application-checkpoints", "An application checkpoint index entry has an invalid due key")
+    Anomaly::fault("rtdb.directory/application-work", "An application work index entry has an invalid due key")
 }
 
 #[cfg(test)]
@@ -87,6 +117,34 @@ mod tests {
     use super::super::tests::local;
     use crate::{Directory, MemberId, park};
     use uuid::Uuid;
+
+    #[tokio::test]
+    async fn application_retirements_reopen_and_reject_stale_index_entries() {
+        let Some(directory) = local().await else { return; };
+        let namespaces = StorageNamespaces { objects: Uuid::new_v4(), keys: [1; 32] };
+        let mut app = DeploymentRecord::new("app", "acme", vec![], now_ms());
+        app.storage_namespaces = Some(namespaces);
+        app.linearizable_reads = true;
+        let original = directory.create_deployment(app).await.unwrap();
+        assert!(directory.take_application_retirements(namespaces, now_ms()).await.unwrap().is_empty());
+
+        let mut requested = original.clone();
+        requested.application_retirement_requested = true;
+        let requested = directory.replace_deployment(requested, original.version).await.into_applied().unwrap().unwrap();
+        let table = &directory.tables.deployments;
+        let stale = directory.get(table, ID, &requested.id).await.unwrap().unwrap();
+        let now = now_ms();
+        assert_eq!(directory.take_application_retirements(namespaces, now).await.unwrap(), [requested.clone()]);
+        let reopened = DynamoDirectory::new(directory.client.clone(), directory.streams.clone(), directory.tables.clone());
+        assert!(reopened.take_application_retirements(namespaces, retry_at(now) - 1).await.unwrap().is_empty());
+        assert_eq!(reopened.take_application_retirements(namespaces, retry_at(now)).await.unwrap(), [requested.clone()]);
+        let mut disposed = requested.clone();
+        disposed.lifecycle = crate::Lifecycle::Deleted;
+        directory.replace_deployment(disposed, requested.version).await.into_applied().unwrap().unwrap();
+        let now = retry_at(retry_at(now));
+        assert!(defer_indexed_work(&directory.client, table, RETIREMENTS, &stale, scope(namespaces), now).await.unwrap().is_none());
+        assert!(reopened.take_application_retirements(namespaces, now).await.unwrap().is_empty());
+    }
 
     #[tokio::test]
     async fn application_checkpoint_probes_reopen_and_reject_stale_index_entries() {
@@ -113,7 +171,7 @@ mod tests {
         recreated.incarnation += 1;
         let recreated = directory.replace_deployment(recreated, held.version).await.into_applied().unwrap().unwrap();
         let now = retry_at(retry_at(now)).max(now_ms());
-        assert!(defer_indexed_probe(&directory.client, table, &stale, scope(namespaces), now).await.unwrap().is_none());
+        assert!(defer_indexed_work(&directory.client, table, CHECKPOINTS, &stale, scope(namespaces), now).await.unwrap().is_none());
         assert_eq!(reopened.take_application_checkpoint_probes(namespaces, now).await.unwrap(), [recreated]);
     }
 }

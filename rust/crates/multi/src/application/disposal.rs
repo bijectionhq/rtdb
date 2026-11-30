@@ -67,8 +67,8 @@ impl CellApplication {
         let binding = installation_binding(id);
         let epoch = match record.lifecycle {
             Lifecycle::Live | Lifecycle::Quarantined => {
-                require_settled_placement(&record)?;
-                let proposed = record
+                let requested = request_disposal(directory, name, org, id, namespaces).await?;
+                let proposed = requested
                     .epoch
                     .checked_add(1)
                     .and_then(NonZeroU64::new)
@@ -112,14 +112,14 @@ impl CellApplication {
         directory: &dyn Directory,
         record: &DeploymentRecord,
         namespaces: StorageNamespaces,
-    ) -> Result<bool> {
+    ) -> Result<()> {
         let id = Uuid::parse_str(&record.id).map_err(|_| identity())?;
         if !matches!(
             record.lifecycle,
             Lifecycle::Live | Lifecycle::Quarantined | Lifecycle::Deleting
         ) || require_installation(record, id, &record.org, namespaces).is_err()
         {
-            return Ok(false);
+            return Ok(());
         }
         let signed = self
             .authority
@@ -130,14 +130,14 @@ impl CellApplication {
                 if record.holder.is_none() {
                     self.finish_disposal(directory, record, epoch).await?;
                 }
-                Ok(true)
+                Ok(())
             }
             (Lifecycle::Deleting, None) => Err(identity()),
             (_, Some(_)) => {
                 reserve_disposal(directory, &record.name, &record.org, id, namespaces).await?;
-                Ok(true)
+                Ok(())
             }
-            (_, None) => Ok(false),
+            (_, None) => Ok(()),
         }
     }
 
@@ -247,6 +247,7 @@ impl CellApplication {
                     Lifecycle::Deleting if current.disposal.is_none() => {
                         current.disposal = Some(Box::new(receipt.clone()));
                         current.lifecycle = Lifecycle::Deleted;
+                        current.application_retirement_requested = false;
                         Ok(())
                     }
                     _ => Err(identity()),
@@ -337,6 +338,30 @@ impl CellApplication {
             }
         }
     }
+}
+
+async fn request_disposal(
+    directory: &dyn Directory,
+    name: &str,
+    org: &str,
+    id: Uuid,
+    namespaces: StorageNamespaces,
+) -> Result<DeploymentRecord> {
+    admin::update_installation(directory, &id.to_string(), |current| {
+        require_installation(current, id, org, namespaces)?;
+        if current.name != name {
+            return Err(identity());
+        }
+        match current.lifecycle {
+            Lifecycle::Deleting | Lifecycle::Deleted if current.application_retirement_requested || current.disposal.is_some() => Ok(()),
+            Lifecycle::Live | Lifecycle::Quarantined => {
+                require_settled_placement(current)?;
+                current.application_retirement_requested = true;
+                Ok(())
+            }
+            _ => Err(identity()),
+        }
+    }).await
 }
 
 async fn reserve_disposal(
@@ -492,6 +517,14 @@ mod tests {
                     .is_err()
             );
         }
+        assert!(request_disposal(directory.as_ref(), "tenant", "other", id, namespaces).await.is_err());
+        assert!(directory.take_application_retirements(namespaces, now_ms()).await.unwrap().is_empty());
+        let requested = request_disposal(directory.as_ref(), "tenant", "team", id, namespaces).await.unwrap();
+        assert_eq!(requested.lifecycle, Lifecycle::Live);
+        assert_eq!(requested.holder, record.holder);
+        assert_eq!(requested.epoch, record.epoch);
+        assert_eq!(directory.take_application_retirements(namespaces, now_ms()).await.unwrap(), [requested]);
+
         let reserved = reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces)
             .await
             .unwrap();

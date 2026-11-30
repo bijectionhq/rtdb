@@ -62,6 +62,7 @@ enum Op {
     DeploymentByName { name: String },
     Deployments,
     TakeApplicationCheckpointProbes { namespaces: StorageNamespaces, now: i64 },
+    TakeApplicationRetirements { namespaces: StorageNamespaces, now: i64 },
     DeploymentsHeldBy { member: MemberId },
     ReplaceDeployment { record: DeploymentRecord, expected: Version },
     RegisterMember { record: MemberRecord },
@@ -152,6 +153,9 @@ async fn dispatch(directory: &dyn Directory, op: Op) -> Result<Reply> {
         Op::Deployments => Reply::Deployments(directory.deployments().await?),
         Op::TakeApplicationCheckpointProbes { namespaces, now } => {
             Reply::Deployments(directory.take_application_checkpoint_probes(namespaces, now).await?)
+        }
+        Op::TakeApplicationRetirements { namespaces, now } => {
+            Reply::Deployments(directory.take_application_retirements(namespaces, now).await?)
         }
         Op::DeploymentsHeldBy { member } => Reply::Deployments(directory.deployments_held_by(&member).await?),
         Op::ReplaceDeployment { record, expected } => Reply::DeploymentReplace(directory.replace_deployment(record, expected).await),
@@ -625,6 +629,12 @@ impl Directory for RemoteDirectory {
     }
     async fn take_application_checkpoint_probes(&self, namespaces: StorageNamespaces, now: i64) -> Result<Vec<DeploymentRecord>> {
         match self.call(Op::TakeApplicationCheckpointProbes { namespaces, now }).await? {
+            Reply::Deployments(records) => Ok(records),
+            other => Err(protocol(other)),
+        }
+    }
+    async fn take_application_retirements(&self, namespaces: StorageNamespaces, now: i64) -> Result<Vec<DeploymentRecord>> {
+        match self.call(Op::TakeApplicationRetirements { namespaces, now }).await? {
             Reply::Deployments(records) => Ok(records),
             other => Err(protocol(other)),
         }
