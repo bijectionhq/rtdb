@@ -52,6 +52,7 @@ struct Opened {
     _allocation: Arc<MemoryReservation>,
 }
 
+/// `Verified` holds a whole generation that `verified_directory` has checked cluster by cluster.
 enum GenerationRead { Ranges(ObjectKey), Verified(CacheLease) }
 
 impl Opened {
@@ -216,13 +217,17 @@ fn read_width(cut: Cut<'_>, read: &GenerationRead, clusters: &[Cluster]) -> usiz
 
 async fn read_block(cut: Cut<'_>, read: &GenerationRead, cluster: &Cluster, dimensions: usize) -> Result<Block> {
     if cut.cancellation.is_cancelled() { return Err(crate::kmeans::cancelled()); }
-    let lease = match read {
-        GenerationRead::Ranges(key) => cut.cancellation.run_until_cancelled(
-            cut.storage.get_range_or(key, cluster.range.clone(), cut.memory),
-        ).await.ok_or_else(crate::kmeans::cancelled)??,
-        GenerationRead::Verified(bytes) => bytes.slice(cluster.range.start as usize..cluster.range.end as usize)?,
-    };
-    Block::read(lease, cluster, dimensions, cut.memory)
+    match read {
+        GenerationRead::Ranges(key) => {
+            let lease = cut.cancellation.run_until_cancelled(
+                cut.storage.get_range_or(key, cluster.range.clone(), cut.memory),
+            ).await.ok_or_else(crate::kmeans::cancelled)??;
+            Block::read(lease, cluster, dimensions, cut.memory)
+        }
+        GenerationRead::Verified(bytes) => {
+            Block::read_verified(bytes.slice(cluster.range.start as usize..cluster.range.end as usize)?, cluster, dimensions, cut.memory)
+        }
+    }
 }
 
 fn rank_block(block: &Block, cut: Cut<'_>, probe: &[f32], scope: Option<IidScope<'_>>, scores: &mut Scores) -> Result<()> {

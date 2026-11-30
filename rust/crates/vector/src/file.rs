@@ -540,8 +540,15 @@ pub(crate) struct Block {
 
 impl Block {
     pub(crate) fn read(bytes: impl AsRef<[u8]> + Send + 'static, cluster: &Cluster, dimensions: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        if cluster.range.end.checked_sub(cluster.range.start) != Some(bytes.as_ref().len() as u64)
-            || <[u8; 32]>::from(Sha256::digest(bytes.as_ref())) != cluster.digest {
+        if <[u8; 32]>::from(Sha256::digest(bytes.as_ref())) != cluster.digest {
+            return Err(corrupt("A vector cluster does not match its recorded length or digest"));
+        }
+        Self::read_verified(bytes, cluster, dimensions, memory)
+    }
+
+    /// For bytes [`verified_directory`] has already checked against this cluster's digest.
+    pub(crate) fn read_verified(bytes: impl AsRef<[u8]> + Send + 'static, cluster: &Cluster, dimensions: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        if cluster.range.end.checked_sub(cluster.range.start) != Some(bytes.as_ref().len() as u64) {
             return Err(corrupt("A vector cluster does not match its recorded length or digest"));
         }
         let decoded = decode(bytes, || block_schema(dimensions), Some(cluster.rows as usize), memory)?;
