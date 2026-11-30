@@ -129,6 +129,7 @@ pub type Grants = BTreeMap<String, BTreeMap<String, GrantedAccess>>;
 pub enum GrantedAccess {
     Deny,
     Read,
+    ReadAndHandoffWriter,
     Write,
 }
 
@@ -137,6 +138,7 @@ impl GrantedAccess {
         match self {
             Self::Deny => "DENY",
             Self::Read => "READ",
+            Self::ReadAndHandoffWriter => "READ_AND_HANDOFF_WRITER",
             Self::Write => "READ_WRITE",
         }
     }
@@ -329,6 +331,12 @@ impl Principal {
     pub fn workload_grant(&self) -> Option<&VerifiedWorkloadGrant> {
         match &self.credentials { Credentials::ScopedOidc(Scope::Workload(grant)) => Some(grant), _ => None }
     }
+    pub fn may_handoff_writer(&self, database: &str) -> bool {
+        self.static_grants.as_ref()
+            .and_then(|grants| grants.get(database).or_else(|| grants.get("*")))
+            == Some(&GrantedAccess::ReadAndHandoffWriter)
+    }
+
 }
 #[async_trait]
 impl SessionIdentity for Principal {
@@ -348,10 +356,30 @@ impl SessionIdentity for Principal {
         }
         let Some(grants) = &self.static_grants else { return Ok(()) };
         match (grants.get(database).or_else(|| grants.get("*")), access) {
-            (Some(GrantedAccess::Write), _) | (Some(GrantedAccess::Read), DatabaseAccess::Read) => Ok(()),
-            (Some(GrantedAccess::Read), DatabaseAccess::Write) => Err(forbidden("xtdb.authz/read-only-grant", format!("{} may only read database '{database}'", self.user.as_deref().unwrap_or_default()))),
+            (Some(GrantedAccess::Write), _) | (Some(GrantedAccess::Read | GrantedAccess::ReadAndHandoffWriter), DatabaseAccess::Read) => Ok(()),
+            (Some(GrantedAccess::Read | GrantedAccess::ReadAndHandoffWriter), DatabaseAccess::Write) => Err(forbidden("xtdb.authz/read-only-grant", format!("{} may only read database '{database}'", self.user.as_deref().unwrap_or_default()))),
             (Some(GrantedAccess::Deny) | None, _) => Err(forbidden("xtdb.authz/database-not-granted", format!("{} has no access to database '{database}'", self.user.as_deref().unwrap_or_default()))),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writer_owner_reads_and_handoffs_without_byte_write_access() {
+        let grants = BTreeMap::from([
+            ("*".to_owned(), GrantedAccess::ReadAndHandoffWriter),
+            ("catalog".to_owned(), GrantedAccess::Deny),
+            ("read-only".to_owned(), GrantedAccess::Read),
+        ]);
+        let principal = Principal::static_user(Some("writer-owner"), Some(grants), &MemoryBudget::new(1 << 20)).unwrap();
+        assert!(principal.may_handoff_writer("tenant"));
+        assert!(principal.authorize_database("tenant", DatabaseAccess::Read).is_ok());
+        assert!(principal.authorize_database("tenant", DatabaseAccess::Write).is_err());
+        assert!(!principal.may_handoff_writer("catalog"));
+        assert!(!principal.may_handoff_writer("read-only"));
     }
 }
 

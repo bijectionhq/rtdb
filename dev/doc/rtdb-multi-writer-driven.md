@@ -998,7 +998,9 @@ A retry reads the same signed release before it parks, and the original charge s
 A lost original recipient or a holding without a certifiable continuation keeps retirement unresolved.
 
 **Logical Store writer handoff.**
-`rtdb.store.v1.HandoffWriter` requires the placement owner's exact workload grant for one installation, operation, predecessor handoff, and optional successor assignment.
+`rtdb.store.v1.HandoffWriter` requires an authenticated placement owner.
+A workload credential names one installation, operation, predecessor handoff, and optional successor assignment.
+Hosted fixed-user deployments grant their dedicated owner `READ_AND_HANDOFF_WRITER` on its Original databases and deny that user access to the catalog database.
 The application journal checks the predecessor and allocates its own Store writer epoch.
 The response repeats the order and includes the original close receipt, whose final cut precedes the close and identifies the last admitted writer claim when one existed.
 A retry with the same operation returns that receipt.

@@ -29,6 +29,7 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
                         let access = match scalar_string(&access, "access")?.as_str() {
                             "DENY" => GrantedAccess::Deny,
                             "READ" => GrantedAccess::Read,
+                            "READ_AND_HANDOFF_WRITER" => GrantedAccess::ReadAndHandoffWriter,
                             "READ_WRITE" => GrantedAccess::Write,
                             _ => return Err(invalid("A grant's access is DENY, READ or READ_WRITE")),
                         };

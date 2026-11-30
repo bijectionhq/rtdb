@@ -167,7 +167,8 @@ contract HostedMulti {
         -- Generic administrative drains and engine rolls cannot retire commissioned owned writers.
 
     @invariant LogicalStoreWriterHandoff
-        -- An exact owner grant names the installation, operation, predecessor handoff and optional successor assignment.
+        -- A placement owner authorizes the operation for the stated installation, predecessor handoff and optional successor assignment.
+        -- Its dedicated database grant permits read and exact writer handoff commands.
         -- The application journal orders the next Store writer epoch against that predecessor and retains its exact close receipt.
         -- A vacant decision admits no writer claim.
         -- A reserved decision admits only the named successor at the returned Store epoch.

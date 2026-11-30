@@ -161,7 +161,10 @@ impl Service {
             let (_, attachment) = call.session.resolve_database(Some(&call.database), &self.0.node)?;
             attachment.ok_or_else(|| error::unsupported(FENCE_WRITER))?
         } else if matches!(permission, PlacementFence::Handoff { .. }) {
-            return Err(Status::permission_denied("A writer handoff requires the exact placement owner grant"));
+            if !caller.principal.may_handoff_writer(&call.database) {
+                return Err(Status::permission_denied("A writer handoff requires the placement owner grant"));
+            }
+            self.store_database(call, DatabaseAccess::Read, Some(&expected)).await?.0
         } else {
             self.store_database(call, DatabaseAccess::Write, Some(&expected)).await?.0
         };
