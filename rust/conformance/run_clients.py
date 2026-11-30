@@ -94,8 +94,12 @@ def verify_native_build_info(artifacts, metadata, executables=("rtdb", "rtdb-con
         if not isinstance(report.get("tzdb_version"), str) or not 1 <= len(report["tzdb_version"]) <= 128:
             raise ValueError(f"{executable} does not identify its compiled TZDB version")
         reports.append(report)
-    if any(report != reports[0] for report in reports[1:]):
-        raise ValueError("packaged executable build information differs")
+    provenance = reports[0]
+    if executables[0] == "rtdb":
+        protocols = {"standalone_protocol", "recovery_reader"}
+        provenance = {field: value for field, value in provenance.items() if field not in protocols}
+    if any(report != provenance for report in reports[1:]):
+        raise ValueError("packaged executable build provenance differs")
     return reports[0]
 
 
