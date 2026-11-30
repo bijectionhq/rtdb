@@ -17,7 +17,7 @@ use rtdb_types::{Anomaly, BlockIndex, ReplicaPosition, Result, SourcePosition, S
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use crate::checkpoint_bench::{BlockProbe, Mark, PrimaryProbe};
+use crate::checkpoint_bench::{BlockProbe, CatalogEncoding, CatalogProbe, Mark, PrimaryProbe};
 use crate::logs::PartitionReplay;
 use crate::serving::{ServingCheckpoint, ServingCheckpointSeal};
 use crate::{AppliedProgress, PartitionLogs, ReplicaRecord, TermFence};
@@ -855,6 +855,7 @@ impl BlockStore {
         }
         let primary_wall_ns = primary_started.elapsed_ns();
         let catalog_started = Mark::start(probe.enabled());
+        let mut catalog_probe = CatalogProbe::new(probe.enabled());
         let timestamp = boundary.metadata.timestamp;
         let staged_tables = if let Some(batch) = publication.as_mut().filter(|batch| defer_publication && !batch.uses_segments()) {
             check_cancelled(cancellation)?;
@@ -885,7 +886,7 @@ impl BlockStore {
         let sha256_by_oid = if let Some(digests) = staged_tables {
             digests
         } else {
-            let prepare_tables = async { prepared.table_blocks(&tries, timestamp) };
+            let prepare_tables = async { catalog_probe.assemble(prepared, &tries, timestamp) };
             let table_blocks = match publication.as_mut() {
                 Some(batch) if defer_publication => {
                     check_cancelled(cancellation)?;
@@ -902,13 +903,19 @@ impl BlockStore {
             for entry in table_catalog.entries() {
                 check_cancelled(cancellation)?;
                 let block = table_blocks.get(&entry.table).ok_or_else(|| invalid("Recorded table has no block metadata"))?;
-                let bytes = block.encode();
-                digests.insert(entry.oid, Sha256::digest(&bytes).to_vec());
+                let (bytes, digest) = catalog_probe.encode(CatalogEncoding::Table, || {
+                    let bytes = block.encode();
+                    let digest = Sha256::digest(&bytes).to_vec();
+                    (bytes, digest)
+                });
+                digests.insert(entry.oid, digest);
+                let staging_started = Mark::start(probe.enabled());
                 let key = ObjectKey::new(entry.slug.block_key(index)?)?;
                 match publication.as_mut() {
                     Some(batch) => stage_checkpoint_bytes(batch, key, bytes, segment_memory.as_ref()).await?,
                     None => self.store.put(&key, Bytes::from(bytes)).await?,
                 }
+                catalog_probe.staged_table(staging_started);
             }
             digests
         };
@@ -924,20 +931,22 @@ impl BlockStore {
                 None => (None, None),
             };
             check_cancelled(cancellation)?;
-            let mut catalog = BlockCatalog::from_proto(block_pb::Block {
-                block_index: Some(index.0), latest_completed_tx: tx_key.map(|key| block_pb::TxKey { tx_id: Some(key.tx_id.0), system_time: Some(key.system_time.0) }),
-                latest_processed_msg_id: message.latest_processed_msg_id,
-                table_names: table_catalog.entries().map(|entry| entry.table.schema_and_table()).collect(),
-                tables: table_catalog.entries().map(|entry| entry.to_proto()).collect(), secondary_databases: databases,
-                boundary_replica_msg_id: Some(boundary.metadata.position.0), external_source_token: message.external_source_token.clone(),
-                term_id: Some(boundary.envelope.term.0), boundary_term_seq: boundary.envelope.term_sequence.map(|sequence| sequence.0),
-                naming_epoch: Some(i64::try_from(prepared.value().trie_catalog().naming_epoch()).map_err(|_| invalid("Naming epoch exceeds the block format"))?),
-                table_block_manifest: Some(block_pb::TableBlockManifest { sha256_by_oid }),
-                serving_checkpoint, serving_checkpoint_object,
-                relation_oid_order: relation_oid_order_at_boundary(prepared, message)?.wire_value(),
-            })?;
-            let bytes = catalog.encode_for_publication();
-            Ok::<_, Anomaly>((catalog, bytes))
+            catalog_probe.encode(CatalogEncoding::Root, || {
+                let mut catalog = BlockCatalog::from_proto(block_pb::Block {
+                    block_index: Some(index.0), latest_completed_tx: tx_key.map(|key| block_pb::TxKey { tx_id: Some(key.tx_id.0), system_time: Some(key.system_time.0) }),
+                    latest_processed_msg_id: message.latest_processed_msg_id,
+                    table_names: table_catalog.entries().map(|entry| entry.table.schema_and_table()).collect(),
+                    tables: table_catalog.entries().map(|entry| entry.to_proto()).collect(), secondary_databases: databases,
+                    boundary_replica_msg_id: Some(boundary.metadata.position.0), external_source_token: message.external_source_token.clone(),
+                    term_id: Some(boundary.envelope.term.0), boundary_term_seq: boundary.envelope.term_sequence.map(|sequence| sequence.0),
+                    naming_epoch: Some(i64::try_from(prepared.value().trie_catalog().naming_epoch()).map_err(|_| invalid("Naming epoch exceeds the block format"))?),
+                    table_block_manifest: Some(block_pb::TableBlockManifest { sha256_by_oid }),
+                    serving_checkpoint, serving_checkpoint_object,
+                    relation_oid_order: relation_oid_order_at_boundary(prepared, message)?.wire_value(),
+                })?;
+                let bytes = catalog.encode_for_publication();
+                Ok::<_, Anomaly>((catalog, bytes))
+            })
         };
         let (catalog, bytes) = match publication.as_mut() {
             Some(batch) => {
@@ -955,6 +964,7 @@ impl BlockStore {
             self.store.put(&key, Bytes::from(bytes)).await?;
         }
         probe.emit(index, tries.len(), primary_wall_ns, catalog_wall_ns, publish_started.elapsed_ns());
+        catalog_probe.emit(index);
         Ok(ProducedBlock { catalog, tries })
     }
 

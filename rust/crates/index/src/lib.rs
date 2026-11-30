@@ -15,6 +15,8 @@ mod checkpoint_cache;
 pub use checkpoint_cache::{PreparedLiveBlock, PreparedLiveTable, PreparedPages};
 pub use live::{BlockPages, IndexBatch, LiveIndex, LiveRowLineage, LiveRowProof, LiveTable, LocatedRows, PreparedSearchDelta, RowSource, SearchDelta, ServingSearch, StagedWrite, TableWrite, TransactionBuffer};
 pub use partition::{BlockPreparation, PartitionState, PartitionValue, PreparedTableMetadata, PreparedWrite, TrieCollection};
+#[cfg(feature = "checkpoint-bench")]
+pub use partition::TableBlockStage;
 pub use rtdb_types::CatalogCut;
 pub use snapshot::{OwnedRoutingInventory, Snapshot};
 pub use trie_catalog::{CatalogTrie, Shard, TrieCatalog, TrieState};

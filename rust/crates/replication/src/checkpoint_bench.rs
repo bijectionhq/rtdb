@@ -1,4 +1,10 @@
-use rtdb_types::BlockIndex;
+use std::collections::BTreeMap;
+
+use rtdb_format::catalog::TableBlock;
+use rtdb_index::{BlockPreparation, CatalogTrie};
+#[cfg(feature = "checkpoint-bench")]
+use rtdb_index::TableBlockStage;
+use rtdb_types::{BlockIndex, Result, TableRef, Timestamp};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Mark {
@@ -165,3 +171,124 @@ impl BlockProbe {
         }
     }
 }
+
+#[derive(Default)]
+pub(crate) struct CatalogProbe {
+    #[cfg(feature = "checkpoint-bench")]
+    sample: Option<CatalogSample>,
+}
+
+#[cfg(feature = "checkpoint-bench")]
+#[derive(Default, serde::Serialize)]
+struct CatalogSample {
+    trie_overlay: PhaseTime,
+    table_fold: PhaseTime,
+    block_assembly: PhaseTime,
+    table_encode_and_hash: PhaseTime,
+    table_staging_wall_ns: u64,
+    root_encode: PhaseTime,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum CatalogEncoding { Table, Root }
+
+impl CatalogProbe {
+    pub(crate) fn new(_enabled: bool) -> Self {
+        Self {
+            #[cfg(feature = "checkpoint-bench")]
+            sample: _enabled.then(CatalogSample::default),
+        }
+    }
+
+    pub(crate) fn assemble(
+        &mut self, prepared: &BlockPreparation, tries: &BTreeMap<TableRef, Vec<CatalogTrie>>, timestamp: Timestamp,
+    ) -> Result<BTreeMap<TableRef, TableBlock>> {
+        #[cfg(feature = "checkpoint-bench")]
+        if let Some(sample) = &mut self.sample {
+            let mut started = ThreadMark::now();
+            return prepared.table_blocks_with_stages(tries, timestamp, |stage| {
+                let ended = ThreadMark::now();
+                let phase = match stage {
+                    TableBlockStage::TrieOverlay => &mut sample.trie_overlay,
+                    TableBlockStage::TableFold => &mut sample.table_fold,
+                    TableBlockStage::BlockAssembly => &mut sample.block_assembly,
+                };
+                phase.record(started, ended);
+                started = ended;
+            });
+        }
+        prepared.table_blocks(tries, timestamp)
+    }
+
+    pub(crate) fn encode<T>(&mut self, _encoding: CatalogEncoding, encode: impl FnOnce() -> T) -> T {
+        #[cfg(feature = "checkpoint-bench")]
+        if let Some(sample) = &mut self.sample {
+            let phase = match _encoding {
+                CatalogEncoding::Table => &mut sample.table_encode_and_hash,
+                CatalogEncoding::Root => &mut sample.root_encode,
+            };
+            let started = ThreadMark::now();
+            let encoded = encode();
+            phase.record(started, ThreadMark::now());
+            return encoded;
+        }
+        encode()
+    }
+
+    pub(crate) fn staged_table(&mut self, _started: Mark) {
+        #[cfg(feature = "checkpoint-bench")]
+        if let Some(sample) = &mut self.sample {
+            sample.table_staging_wall_ns += _started.elapsed_ns();
+        }
+    }
+
+    pub(crate) fn emit(&self, _block: BlockIndex) {
+        #[cfg(feature = "checkpoint-bench")]
+        if let Some(sample) = &self.sample {
+            eprintln!("RTDB_CHECKPOINT_CATALOG {}", serde_json::json!({ "block": _block.0, "phases": sample }));
+        }
+    }
+}
+
+#[cfg(feature = "checkpoint-bench")]
+#[derive(Default, serde::Serialize)]
+struct PhaseTime {
+    wall_ns: u64,
+    thread_cpu_ns: Option<u64>,
+}
+
+#[cfg(feature = "checkpoint-bench")]
+impl PhaseTime {
+    fn record(&mut self, start: ThreadMark, end: ThreadMark) {
+        let elapsed = start.cpu.zip(end.cpu).and_then(|(start, end)| end.checked_sub(start));
+        self.thread_cpu_ns = if self.wall_ns == 0 {
+            elapsed
+        } else {
+            self.thread_cpu_ns.zip(elapsed).map(|(total, elapsed)| total + elapsed)
+        };
+        self.wall_ns += end.wall.duration_since(start.wall).as_nanos() as u64;
+    }
+}
+
+#[cfg(feature = "checkpoint-bench")]
+#[derive(Clone, Copy)]
+struct ThreadMark {
+    wall: std::time::Instant,
+    cpu: Option<u64>,
+}
+
+#[cfg(feature = "checkpoint-bench")]
+impl ThreadMark {
+    fn now() -> Self { Self { wall: std::time::Instant::now(), cpu: thread_cpu_ns() } }
+}
+
+#[cfg(all(feature = "checkpoint-bench", any(target_os = "linux", target_os = "macos")))]
+fn thread_cpu_ns() -> Option<u64> {
+    let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // clock_gettime writes to the exclusively borrowed timespec.
+    if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time) } != 0 { return None; }
+    u64::try_from(time.tv_sec).ok()?.checked_mul(1_000_000_000)?.checked_add(u64::try_from(time.tv_nsec).ok()?)
+}
+
+#[cfg(all(feature = "checkpoint-bench", not(any(target_os = "linux", target_os = "macos"))))]
+fn thread_cpu_ns() -> Option<u64> { None }

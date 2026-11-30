@@ -113,6 +113,13 @@ pub struct PreparedTableMetadata {
     reservation: Option<Arc<rtdb_columnar::MemoryReservation>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableBlockStage {
+    TrieOverlay,
+    TableFold,
+    BlockAssembly,
+}
+
 impl BlockPreparation {
     fn capture(captured: Arc<PartitionValue>) -> Self {
         Self { captured, metadata: Arc::new(Mutex::new(None)), prepared: None }
@@ -180,17 +187,36 @@ impl BlockPreparation {
         self.captured.table_catalog.fold(&self.metadata()?.tables)
     }
     pub fn table_blocks(&self, tries: &BTreeMap<TableRef, Vec<CatalogTrie>>, as_of: Timestamp) -> Result<BTreeMap<TableRef, TableBlock>> {
+        self.assemble_table_blocks(tries, as_of, |_| {})
+    }
+
+    #[cfg(feature = "checkpoint-bench")]
+    pub fn table_blocks_with_stages(
+        &self, tries: &BTreeMap<TableRef, Vec<CatalogTrie>>, as_of: Timestamp,
+        stage_finished: impl FnMut(TableBlockStage),
+    ) -> Result<BTreeMap<TableRef, TableBlock>> {
+        self.assemble_table_blocks(tries, as_of, stage_finished)
+    }
+
+    fn assemble_table_blocks(
+        &self, tries: &BTreeMap<TableRef, Vec<CatalogTrie>>, as_of: Timestamp,
+        mut stage_finished: impl FnMut(TableBlockStage),
+    ) -> Result<BTreeMap<TableRef, TableBlock>> {
         let mut trie_catalog = self.captured.trie_catalog.as_ref().clone();
         for (table, tries) in tries { trie_catalog = trie_catalog.with_tries(table.clone(), tries.clone(), as_of)?; }
+        stage_finished(TableBlockStage::TrieOverlay);
         let catalog = self.table_catalog()?;
-        catalog.tables().iter().map(|(table, meta)| {
+        stage_finished(TableBlockStage::TableFold);
+        let blocks = catalog.tables().iter().map(|(table, meta)| {
             let mut partitions = trie_catalog.partitions(table)?;
             preserve_sealed_term_directories(tries.get(table).into_iter().flatten(), &mut partitions);
             let block = meta.to_block(partitions)?;
             let block = trie_catalog.with_entity_directory(table, block);
             let block = trie_catalog.with_search_manifest(table, block);
             Ok((table.clone(), trie_catalog.with_retirement(table, trie_catalog.with_term_directories(table, block))))
-        }).collect()
+        }).collect();
+        stage_finished(TableBlockStage::BlockAssembly);
+        blocks
     }
 }
 
@@ -679,6 +705,13 @@ mod tests {
         prepared.retain_table_metadata([prepared.prepare_table_metadata(&table).unwrap().unwrap()]).unwrap();
 
         let serial = serial.table_blocks(&BTreeMap::new(), Timestamp(10)).unwrap();
+        #[cfg(feature = "checkpoint-bench")]
+        {
+            let mut stages = Vec::new();
+            let measured = prepared.table_blocks_with_stages(&BTreeMap::new(), Timestamp(10), |stage| stages.push(stage)).unwrap();
+            assert_eq!(stages, [TableBlockStage::TrieOverlay, TableBlockStage::TableFold, TableBlockStage::BlockAssembly]);
+            assert_eq!(measured[&table].encode(), serial[&table].encode());
+        }
         let prepared = prepared.table_blocks(&BTreeMap::new(), Timestamp(10)).unwrap();
         assert_eq!(prepared[&table].encode(), serial[&table].encode());
 
