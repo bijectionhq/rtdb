@@ -55,6 +55,16 @@ impl From<rtdb_types::PhysicalObjectPublication> for log::proto::PublishedObject
 }
 
 impl log::proto::PublishedObjectVersion {
+    pub fn physical_version(&self) -> Option<rtdb_types::PhysicalObjectVersion> {
+        if self.terminal.is_some() { return None; }
+        Some(rtdb_types::PhysicalObjectVersion {
+            namespace: rtdb_types::S3ObjectNamespace {
+                bucket: self.bucket.clone()?, endpoint: self.endpoint.clone(), region: self.region.clone(),
+            },
+            key: self.key.clone()?, version: self.version.clone()?,
+        })
+    }
+
     pub fn terminal_publication(&self) -> Option<rtdb_types::TerminalObjectPublication> {
         if self.version.is_some() { return None; }
         let terminal = self.terminal.as_ref()?;

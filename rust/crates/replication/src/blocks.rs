@@ -6,7 +6,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_format::{block::proto as block_pb, catalog::{BlockCatalog, CheckpointContents, RelationOidOrder, TableBlock, legacy_table_ref}, database::proto::DatabaseConfig, envelope::ReplicaBody, ipc::ArrowFileWriter, keys::{block_index_from_key, block_key, TrieKey}, log::proto, metadata::MetadataBuilder};
+use rtdb_format::{block::proto as block_pb, catalog::{BlockCatalog, CheckpointContents, RelationOidOrder, TableBlock, legacy_table_ref}, database::proto::DatabaseConfig, envelope::ReplicaBody, ipc::{ArrowFileWriter, read_file_footer_size}, keys::{block_index_from_key, block_key, TrieKey}, log::proto, metadata::MetadataBuilder};
 use rtdb_index::{BlockPages, BlockPreparation, CatalogTrie, PartitionState, PartitionValue, TableCatalog, TrieCatalog};
 use rtdb_format::journal::{ObjectId, ObjectKind};
 use rtdb_storage::{IoRegion, ObjectKey, ObjectStore, cache::BufferPool};
@@ -786,6 +786,7 @@ impl BlockStore {
             write_node(live.trie().root(), &pages, &self.memory, &temporary, &mut writer, &mut metadata, &mut reservations, cancellation, false).await?;
             let file = writer.ok_or_else(|| invalid("Nonempty live table produced no pages"))?.finish()?;
             let size = i64::try_from(file.metadata().map_err(io_error)?.len()).map_err(io_error)?;
+            let footer_size = read_file_footer_size(&file)?;
             let data = if let Some(staged) = staged {
                 drop(file);
                 drop(temporary);
@@ -795,26 +796,20 @@ impl BlockStore {
                 rtdb_storage::sync_file(&file, self.store.apple_sync()).map_err(io_error)?;
                 match &named {
                     None => self.store.put_private_file(&data_key, file, release_receipt_l0).await?,
-                    Some(temporary) if release_receipt_l0 => self.store.put_file_with_publication(&data_key, temporary.path()).await?,
-                    Some(temporary) => {
-                        self.store.put_file(&data_key, temporary.path()).await?;
-                        None
-                    }
+                    Some(temporary) => self.store.put_file_with_publication(&data_key, temporary.path()).await?,
                 }
             };
             check_cancelled(cancellation)?;
             let _metadata_serialization = self.memory.reserve(metadata.serialization_bound()?)?;
             let (metadata_file, summary) = metadata.finish()?;
             let bytes = metadata_file.write()?;
+            let metadata_file_size = bytes.len() as u64;
             let metadata_key = ObjectKey::new(entry.slug.metadata_key(&trie))?;
             let metadata = if let Some(batch) = batch {
                 batch.stage_bytes(metadata_key.clone(), Bytes::from(bytes)).await?;
                 None
-            } else if release_receipt_l0 {
-                self.store.put_with_publication(&metadata_key, Bytes::from(bytes)).await?
             } else {
-                self.store.put(&metadata_key, Bytes::from(bytes)).await?;
-                None
+                self.store.put_with_publication(&metadata_key, Bytes::from(bytes)).await?
             };
             let artefacts = match (self.staged_table_artefacts(entry, index).await?, search) {
                 (Some(records), _) => records,
@@ -822,21 +817,15 @@ impl BlockStore {
                 (None, None) => Vec::new(),
             };
             let mut notification = CatalogTrie::notification(trie, size, Some(summary))?;
+            notification.data_footer_size = Some(footer_size);
+            notification.metadata_file_size = Some(metadata_file_size);
             notification.artefacts = artefacts;
-            if release_receipt_l0 {
-                let data = match data {
-                    Some(publication) => Some(publication),
-                    None => self.store.retirement_publication(&data_key).await?,
-                };
-                let metadata = match metadata {
-                    Some(publication) => Some(publication),
-                    None => self.store.retirement_publication(&metadata_key).await?,
-                };
-                if data.is_some() || metadata.is_some() {
-                    notification.published_files = Some(proto::TrieFileVersions {
-                        data: data.map(Into::into), metadata: metadata.map(Into::into),
-                    });
-                }
+            let data = if release_receipt_l0 && data.is_none() { self.store.retirement_publication(&data_key).await? } else { data };
+            let metadata = if release_receipt_l0 && metadata.is_none() { self.store.retirement_publication(&metadata_key).await? } else { metadata };
+            if data.is_some() || metadata.is_some() {
+                notification.published_files = Some(proto::TrieFileVersions {
+                    data: data.map(Into::into), metadata: metadata.map(Into::into),
+                });
             }
             tries.insert(table.clone(), vec![notification]);
             tokio::task::yield_now().await;
@@ -1137,8 +1126,10 @@ async fn stage_live_primary_at(
     let size = i64::try_from(file.metadata().map_err(io_error)?.len()).map_err(io_error)?;
     let charge = memory.reserve(metadata.serialization_bound()?)?;
     let (metadata, summary) = metadata.finish()?;
-    let trie = CatalogTrie::notification(TrieKey::l0(live.block_index())?, size, Some(summary))?;
+    let mut trie = CatalogTrie::notification(TrieKey::l0(live.block_index())?, size, Some(summary))?;
+    trie.data_footer_size = Some(read_file_footer_size(&file)?);
     let bytes = metadata.write()?;
+    trie.metadata_file_size = Some(bytes.len() as u64);
     Ok((trie, file, Bytes::from_owner(PrimaryMetadata { bytes, _charge: charge })))
 }
 
@@ -1168,6 +1159,9 @@ pub(crate) fn l0_tries(index: BlockIndex, tables: &BTreeMap<rtdb_types::TableRef
                 temporal_metadata: summary.temporal_metadata.clone(), row_count: summary.row_count, iid_bloom: None,
             });
             let mut trie = CatalogTrie::notification(key.clone(), detail.data_file_size.unwrap_or_default(), summary)?;
+            trie.data_footer_size = detail.data_footer_size.filter(|size| *size > 0);
+            trie.metadata_file_size = detail.metadata_file_size.filter(|size| *size > 0);
+            trie.published_files = detail.published_files.clone();
             trie.artefacts = detail.artefacts.clone();
             if let Some(root) = block.as_proto().entity_directory.as_ref().filter(|root| root.through_block() == index.0) {
                 let previous = block.as_proto().retired_entity_directories.iter().max_by_key(|root| root.through_block());

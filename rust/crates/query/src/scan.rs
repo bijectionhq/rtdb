@@ -30,11 +30,54 @@ use crate::compiled::{Admission, Predicates};
 use crate::{CandidateIids, ConstantEvaluator, PreparedSearchQuery, QueryContext, accelerate::{ExecutionConstants, SearchQueries}, context::Execution, fragment::{ScanFragment, ScanFragmenter}, pages::{OwnedPage,PageBuilder}, scan_tasks::{PageRange,ScanTask,ScanTaskPlan}, invalid};
 
 const POINT_READ_AHEAD_WORKSPACE: usize = 32 << 10;
+const SCAN_WINDOW_PAGES: usize = 4;
+const MAX_SCAN_WINDOW_BYTES: u64 = 4 << 20;
+const MAX_SCAN_GAP_BYTES: u64 = 64 << 10;
 
 struct DataFileReader {
     storage: Arc<BufferPool>,
     key: ObjectKey,
+    published_footer: Option<PublishedFooter>,
+    publication: Option<VersionedFile>,
     opened: Option<OpenedLayout>,
+}
+
+struct VersionedFile {
+    version: rtdb_types::PhysicalObjectVersion,
+    view_key: ObjectKey,
+}
+
+impl VersionedFile {
+    fn for_key(storage: &BufferPool, key: &ObjectKey, published: Option<&rtdb_format::log::proto::PublishedObjectVersion>) -> Result<Option<Self>> {
+        let Some(version) = published.and_then(|version| version.physical_version()) else { return Ok(None) };
+        if !storage.object_store().s3_publication_address(key).is_some_and(|(namespace, key)| {
+            namespace == version.namespace && key == version.key
+        }) {
+            return Ok(None);
+        }
+        Ok(Some(Self { view_key: storage.versioned_view_key(key, &version)?, version }))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PublishedFooter {
+    file_size: u64,
+    footer_size: u32,
+}
+
+struct ScanWindow {
+    file: usize,
+    range: std::ops::Range<u64>,
+    bytes: CacheLease,
+}
+
+impl ScanWindow {
+    fn read(&self, range: &std::ops::Range<u64>) -> Result<Option<CacheLease>> {
+        if range.start < self.range.start || range.end > self.range.end { return Ok(None); }
+        let start = (range.start - self.range.start) as usize;
+        let end = (range.end - self.range.start) as usize;
+        Ok(Some(self.bytes.slice(start..end)?))
+    }
 }
 
 struct OpenedLayout {
@@ -51,7 +94,24 @@ enum DataProjection<'a> {
 
 impl DataFileReader {
     fn new(storage: &Arc<BufferPool>, key: ObjectKey) -> Self {
-        Self { storage: Arc::clone(storage), key, opened: None }
+        Self { storage: Arc::clone(storage), key, published_footer: None, publication: None, opened: None }
+    }
+
+    fn for_trie(storage: &Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie) -> Result<Self> {
+        let mut reader = Self::new(storage, ObjectKey::new(slug.data_key(&trie.key))?);
+        if let Some(footer_size) = trie.data_footer_size {
+            let file_size = u64::try_from(trie.data_file_size).map_err(|error| invalid("file-size", error))?;
+            if footer_size == 0 || u64::from(footer_size) + 10 > file_size {
+                return Err(invalid("file-size", "Published Arrow footer exceeds its file or is empty"));
+            }
+            reader.published_footer = Some(PublishedFooter { file_size, footer_size });
+            reader.publication = VersionedFile::for_key(storage, &reader.key, trie.published_files.as_ref().and_then(|files| files.data.as_ref()))?;
+        }
+        Ok(reader)
+    }
+
+    fn view_key(&self) -> &ObjectKey {
+        self.publication.as_ref().map_or(&self.key, |publication| &publication.view_key)
     }
 
     async fn open(&mut self, memory: &Arc<MemoryBudget>) -> Result<&OpenedLayout> {
@@ -59,7 +119,11 @@ impl DataFileReader {
             let whole = if self.storage.object_store().supports_scan_ranges(&self.key) {
                 None
             } else {
-                Some(self.storage.get_or(&self.key, memory).await?)
+                Some(match (&self.publication, self.published_footer) {
+                    (Some(publication), Some(footer)) => self.storage.scan_versioned_range(
+                        &self.key, &publication.version, footer.file_size, 0..footer.file_size, memory).await?,
+                    _ => self.storage.get_or(&self.key, memory).await?,
+                })
             };
             let (layout, opening) = self.open_layout(whole.as_ref(), memory).await?;
             self.opened = Some(OpenedLayout { layout, _opening: opening, whole });
@@ -69,7 +133,7 @@ impl DataFileReader {
 
     fn open_cached_layout(&mut self, memory: &Arc<MemoryBudget>) -> bool {
         if !self.storage.object_store().supports_scan_ranges(&self.key) { return false; }
-        let Some(layout) = self.storage.view::<CachedLayout>(&self.key, View::Layout) else { return false; };
+        let Some(layout) = self.storage.view::<CachedLayout>(self.view_key(), View::Layout) else { return false; };
         let Some(opening) = memory.try_reserve(layout._reservation.bytes()) else { return false; };
         self.opened = Some(OpenedLayout { layout, _opening: opening, whole: None });
         true
@@ -108,13 +172,18 @@ impl DataFileReader {
     }
 
     async fn decode_scan_page(
-        &mut self, page: usize, memory: &Arc<MemoryBudget>, put_columns: impl FnOnce() -> Vec<String>,
+        &mut self, page: usize, memory: &Arc<MemoryBudget>, window: Option<&ScanWindow>, put_columns: impl FnOnce() -> Vec<String>,
     ) -> Result<(Arc<IndexBatch>, Option<Arc<MemoryReservation>>)> {
         self.storage.record_batch_requested();
         self.open(memory).await?;
         let opened = self.opened.as_ref().expect("the data file is open");
         let reader = &opened.layout.decoder;
-        let wire = self.read_range(opened.whole.as_ref(), reader.page_range(page)?, memory).await?;
+        let range = reader.page_range(page)?;
+        let held = window.map(|window| window.read(&range)).transpose()?.flatten();
+        let wire = match held {
+            Some(wire) => wire,
+            None => self.read_range(opened.whole.as_ref(), range, memory).await?,
+        };
         let bound = opened.layout.page_decode_bound(page, &wire, true)?;
         let wire = match self.decode_admitted_page(page, wire, bound, memory)? {
             Ok((batch, charged)) => return Ok((batch, Some(charged))),
@@ -167,7 +236,7 @@ impl DataFileReader {
                 }
                 ActiveRows::File(Arc::clone(&batch)).check_path_order(lower, upper)?;
                 let cached = Arc::new(CachedPage { batch, bound });
-                self.storage.insert_view(&self.key, View::Page(page), Arc::clone(&cached));
+                self.storage.insert_view(self.view_key(), View::Page(page), Arc::clone(&cached));
                 Ok((cached.batch.view().clone(), charged, Some(cached)))
             }
             Err(wire) => {
@@ -207,21 +276,41 @@ impl DataFileReader {
             let end = usize::try_from(range.end).map_err(|error| invalid("page-range", error))?;
             return Ok(whole.slice(start..end)?);
         }
-        Ok(self.storage.scan_range(&self.key, range, memory).await?)
+        let length = self.published_footer.map(|footer| footer.file_size)
+            .or_else(|| self.opened.as_ref().map(|opened| opened.layout.file_size));
+        Ok(match (length, &self.publication) {
+            (Some(length), Some(publication)) => self.storage.scan_versioned_range(
+                &self.key, &publication.version, length, range, memory).await?,
+            (Some(length), None) => self.storage.scan_range_with_length(&self.key, length, range, memory).await?,
+            (None, _) => self.storage.scan_range(&self.key, range, memory).await?,
+        })
     }
 
     async fn open_layout(&self, whole: Option<&CacheLease>, memory: &Arc<MemoryBudget>) -> Result<(Arc<CachedLayout>, Arc<MemoryReservation>)> {
-        if let Some(cached) = self.storage.view::<CachedLayout>(&self.key, View::Layout) {
+        if let Some(cached) = self.storage.view::<CachedLayout>(self.view_key(), View::Layout) {
             let opening = memory.reserve(cached._reservation.bytes())?;
             return Ok((cached, opening));
         }
-        let size = match whole { Some(bytes) => bytes.as_slice().len() as u64, None => self.storage.scan_length(&self.key).await? };
-        let tail = size.checked_sub(10).ok_or_else(|| invalid("file-size", "Arrow file is shorter than its footer"))?;
-        let trailer = self.read_range(whole, tail..size, memory).await?;
-        let trailer = trailer.as_slice().try_into().map_err(|_| invalid("file-size", "Arrow footer trailer is truncated"))?;
-        let length = arrow_ipc::reader::read_footer_length(trailer).map_err(|error| invalid("file-size", error))?;
-        let footer = tail.checked_sub(length as u64).ok_or_else(|| invalid("file-size", "Arrow footer exceeds its file"))?;
-        let bytes = self.read_range(whole, footer..tail, memory).await?;
+        let (file_size, footer, bytes) = if let Some(published) = self.published_footer {
+            if whole.is_some_and(|bytes| bytes.as_slice().len() as u64 != published.file_size) {
+                return Err(invalid("file-size", "Arrow file differs from its published length"));
+            }
+            let length = published.footer_size as usize;
+            let footer = published.file_size - 10 - u64::from(published.footer_size);
+            let bytes = self.read_range(whole, footer..published.file_size, memory).await?;
+            if arrow_footer_length(&bytes.as_slice()[length..])? != length {
+                return Err(invalid("file-size", "Arrow footer differs from its published length"));
+            }
+            (published.file_size, footer, bytes.slice(0..length)?)
+        } else {
+            let size = match whole { Some(bytes) => bytes.as_slice().len() as u64, None => self.storage.scan_length(&self.key).await? };
+            let tail = size.checked_sub(10).ok_or_else(|| invalid("file-size", "Arrow file is shorter than its footer"))?;
+            let trailer = self.read_range(whole, tail..size, memory).await?;
+            let length = arrow_footer_length(trailer.as_slice())?;
+            let footer = tail.checked_sub(length as u64).ok_or_else(|| invalid("file-size", "Arrow footer exceeds its file"))?;
+            (size, footer, self.read_range(whole, footer..tail, memory).await?)
+        };
+        let length = bytes.as_slice().len();
         let bound = length.checked_mul(16).and_then(|bytes| bytes.checked_add(65_536))
             .ok_or_else(|| invalid("file-layout-size", "Arrow footer allocation exceeds addressable memory"))?;
         let opening = memory.reserve(bound)?;
@@ -236,16 +325,21 @@ impl DataFileReader {
         // Dictionary buffers are charged to this query. Cache only directories that do not retain those buffers.
         if dictionaries.is_empty() && let Some(reservation) = self.storage.admit(bound) {
             let layout = Arc::new(CachedLayout {
-                decoder, builder_bound: OnceLock::new(), _reservation: reservation, _dictionaries: dictionaries,
+                decoder, file_size, builder_bound: OnceLock::new(), _reservation: reservation, _dictionaries: dictionaries,
             });
-            self.storage.insert_view(&self.key, View::Layout, Arc::clone(&layout));
+            self.storage.insert_view(self.view_key(), View::Layout, Arc::clone(&layout));
             return Ok((layout, opening));
         }
         let layout = Arc::new(CachedLayout {
-            decoder, builder_bound: OnceLock::new(), _reservation: Arc::clone(&opening), _dictionaries: dictionaries,
+            decoder, file_size, builder_bound: OnceLock::new(), _reservation: Arc::clone(&opening), _dictionaries: dictionaries,
         });
         Ok((layout, opening))
     }
+}
+
+fn arrow_footer_length(trailer: &[u8]) -> Result<usize> {
+    let trailer = trailer.try_into().map_err(|_| invalid("file-size", "Arrow footer trailer is truncated"))?;
+    arrow_ipc::reader::read_footer_length(trailer).map_err(|error| invalid("file-size", error))
 }
 
 async fn visit_buffered_pages<'a, T: 'a>(
@@ -304,7 +398,7 @@ pub async fn visit_trie_iids(
     let mut rows = 0;
     for page in 0..pages {
         context.check_cancelled()?;
-        if let Some(held) = file.storage.view::<CachedPage>(&file.key, View::Page(page)) {
+        if let Some(held) = file.storage.view::<CachedPage>(file.view_key(), View::Page(page)) {
             file.storage.record_batch_requested();
             let batch = held.batch.view();
             if batch.len() > limit - rows { return Ok(None); }
@@ -404,14 +498,26 @@ fn visit_iids(context: &crate::QueryContext, iids: IidView<'_>, visit: &mut impl
     Ok(())
 }
 
-async fn read_metadata(storage: &Arc<BufferPool>, key: &ObjectKey, memory: &Arc<MemoryBudget>) -> Result<(Arc<MetadataFile>, Arc<MemoryReservation>)> {
-    if let Some(cached) = storage.view::<CachedMetadata>(key, View::File) {
-        return Ok((Arc::clone(&cached.metadata), memory.reserve(cached.bound)?));
+async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Option<&CatalogTrie>, memory: &Arc<MemoryBudget>)
+    -> Result<(Arc<MetadataFile>, Arc<MemoryReservation>, ObjectKey)> {
+    let length = trie.and_then(|trie| trie.metadata_file_size);
+    let publication = if length.is_some() {
+        VersionedFile::for_key(storage, &key, trie.and_then(|trie| trie.published_files.as_ref()).and_then(|files| files.metadata.as_ref()))?
+    } else { None };
+    let view_key = publication.as_ref().map_or(&key, |publication| &publication.view_key);
+    if let Some(cached) = storage.view::<CachedMetadata>(view_key, View::File) {
+        return Ok((Arc::clone(&cached.metadata), memory.reserve(cached.bound)?, view_key.clone()));
     }
-    let (lease, cache_owned) = match storage.get(key).await {
-        Ok(lease) => (lease, true),
-        Err(rtdb_storage::Error::MemoryLimit { .. }) => (storage.get_or(key, memory).await?, false),
-        Err(error) => return Err(error.into()),
+    let (lease, cache_owned) = match (length, &publication) {
+        (Some(length), Some(publication)) => (
+            storage.scan_versioned_range(&key, &publication.version, length, 0..length, memory).await?, false),
+        (Some(length), None) if storage.object_store().supports_scan_ranges(&key) => (
+            storage.scan_range_with_length(&key, length, 0..length, memory).await?, false),
+        _ => match storage.get(&key).await {
+            Ok(lease) => (lease, true),
+            Err(rtdb_storage::Error::MemoryLimit { .. }) => (storage.get_or(&key, memory).await?, false),
+            Err(error) => return Err(error.into()),
+        },
     };
     let mut cursor = Cursor::new(lease);
     let layout = inspect_file_reserved(&mut cursor, |bytes| memory.reserve(bytes))?;
@@ -424,10 +530,10 @@ async fn read_metadata(storage: &Arc<BufferPool>, key: &ObjectKey, memory: &Arc<
     };
     let metadata = Arc::new(MetadataFile::read_file(file)?);
     if let Some(retained) = storage.admit(metadata.stored_bytes())
-        && storage.insert_view(key, View::File, Arc::new(CachedMetadata { metadata: Arc::clone(&metadata), bound, _reservation: retained })) {
-        storage.evict(key);
+        && storage.insert_view(view_key, View::File, Arc::new(CachedMetadata { metadata: Arc::clone(&metadata), bound, _reservation: retained })) {
+        if cache_owned { storage.evict(&key); }
     }
-    Ok((metadata, reservation))
+    Ok((metadata, reservation, view_key.clone()))
 }
 
 /// The events of `keys`, or of every entity, in one primary trie, read from the data pages whose metadata path covers them.
@@ -438,8 +544,9 @@ pub(crate) async fn primary_point_events(
     mut visit: impl FnMut(crate::LocatedHistoryEvent<()>, Option<&[u8]>) -> Result<bool>,
 ) -> Result<Option<usize>> {
     let memory = request.memory;
+    let record = request.snapshot.trie_catalog().trie(&request.scan.table.name.table, trie);
     let metadata_key = ObjectKey::new(slug.metadata_key(trie))?;
-    let (metadata, _metadata) = read_metadata(request.storage, &metadata_key, memory).await?;
+    let (metadata, _metadata, _) = read_metadata(request.storage, metadata_key, record, memory).await?;
     let mut pages = BTreeMap::new();
     let mut pending = metadata.root_index().map(|root| vec![(root, Vec::<u8>::new())]).unwrap_or_default();
     while let Some((node, path)) = pending.pop() {
@@ -455,7 +562,10 @@ pub(crate) async fn primary_point_events(
             MetadataNode::RecencyBranch(children) => for (_, child) in children { pending.push((*child, path.clone())); },
         }
     }
-    let mut file = DataFileReader::new(request.storage, ObjectKey::new(slug.data_key(trie))?);
+    let mut file = match record {
+        Some(record) => DataFileReader::for_trie(request.storage, slug, record)?,
+        None => DataFileReader::new(request.storage, ObjectKey::new(slug.data_key(trie))?),
+    };
     let owned_event_data = request.scan.table.name.table.is_owned_event_data();
     let point_iid = keys.filter(|keys| keys.len() == 1).and_then(|keys| keys.iter().next());
     let mut inspected = 0usize;
@@ -487,7 +597,7 @@ pub(crate) async fn primary_point_events(
         let complete = visit_buffered_pages(pages.keys().copied(), |page| Box::pin(async move {
             if request.cancellation.is_cancelled() { return Err(point_cancelled()); }
             file.storage.record_batch_requested();
-            if let Some(held) = file.storage.view::<CachedPage>(&file.key, View::Page(page)) {
+            if let Some(held) = file.storage.view::<CachedPage>(file.view_key(), View::Page(page)) {
                 return Ok((held.batch.view().clone(), memory.reserve(held.bound)?, Some(held)));
             }
             file.decode_point_page(page, pages[&page], owned_event_data, memory).await
@@ -501,7 +611,7 @@ pub(crate) async fn primary_point_events(
     for (page, bounds) in pages {
         if request.cancellation.is_cancelled() { return Err(point_cancelled()); }
         let remaining = max_rows - inspected;
-        let mut held = file.storage.view::<CachedPage>(&file.key, View::Page(page));
+        let mut held = file.storage.view::<CachedPage>(file.view_key(), View::Page(page));
         let preflight_rows = match &held {
             Some(held) => Some(held.batch.view().len()),
             None if max_rows != usize::MAX => Some(file.page_rows(page, memory).await?),
@@ -2376,10 +2486,9 @@ impl ScanVerifier<'_> {
         let files = futures::stream::iter(inputs).map(|(trie, pages)| async move {
             self.execution.context.check_cancelled()?;
             let entry = entry.ok_or_else(|| invalid("search-row", "Resolved search row has no table entry"))?;
-            if !self.partition.trie_catalog().trie(table, &trie).is_some_and(|entry| entry.state == TrieState::Live) {
-                return Err(invalid("search-row", "Resolved search row has no live source in this snapshot"));
-            }
-            let mut file = DataFileReader::new(self.storage, ObjectKey::new(entry.slug.data_key(&trie))?);
+            let record = self.partition.trie_catalog().trie(table, &trie).filter(|entry| entry.state == TrieState::Live)
+                .ok_or_else(|| invalid("search-row", "Resolved search row has no live source in this snapshot"))?;
+            let mut file = DataFileReader::for_trie(self.storage, &entry.slug, record)?;
             let mut loaded = Vec::with_capacity(pages.len());
             if pages.len() > 1 && memory.snapshot_budget().is_some()
                 && let Ok(buffering) = memory.reserve(POINT_READ_AHEAD_WORKSPACE) && file.open_cached_layout(memory)
@@ -2387,7 +2496,7 @@ impl ScanVerifier<'_> {
                 let opened_file = &file;
                 let result = visit_buffered_pages(pages.iter().map(|page| *page as usize), |page| Box::pin(async move {
                     opened_file.storage.record_batch_requested();
-                    if let Some(cached) = opened_file.storage.view::<CachedPage>(&opened_file.key, View::Page(page)) {
+                    if let Some(cached) = opened_file.storage.view::<CachedPage>(opened_file.view_key(), View::Page(page)) {
                         return Ok(Arc::clone(&cached.batch));
                     }
                     let (batch, lease) = opened_file.decode_opened_event_page(page, memory, DataProjection::PutColumns(put_columns), true).await?;
@@ -2407,7 +2516,7 @@ impl ScanVerifier<'_> {
                 }
             }
             for page in pages {
-                let cached = (!memory.is_prepaid()).then(|| file.storage.view::<CachedPage>(&file.key, View::Page(page as usize))).flatten();
+                let cached = (!memory.is_prepaid()).then(|| file.storage.view::<CachedPage>(file.view_key(), View::Page(page as usize))).flatten();
                 let batch = match cached {
                     Some(cached) => {
                         file.storage.record_batch_requested();
@@ -2672,12 +2781,12 @@ impl PartitionScan {
             if !self.path_matches(lower, upper) { continue; }
             let slug = slug.as_ref().ok_or_else(|| invalid("missing-table-slug", "Persisted trie has no recorded table registry entry"))?;
             let key = ObjectKey::new(slug.metadata_key(&trie.key))?;
-            let (metadata, _reservation) = read_metadata(&self.storage, &key, &self.execution.context.memory).await?;
+            let (metadata, _reservation, metadata_key) = read_metadata(&self.storage, key, Some(trie), &self.execution.context.memory).await?;
             files.admit(file_count, &self.execution.context.memory)?;
             let file = files.entries.len();
             files.entries.push(DataFile {
-                reader: DataFileReader::new(&self.storage, ObjectKey::new(slug.data_key(&trie.key))?),
-                metadata: key,
+                reader: DataFileReader::for_trie(&self.storage, slug, trie)?,
+                metadata: metadata_key,
             });
             let trie_recency = recency(trie.key.recency())?;
             let trie_key = Arc::new(trie.key.clone());
@@ -2759,7 +2868,49 @@ impl PartitionScan {
         }
         Ok(())
     }
-    async fn load(&mut self, index: usize) -> Result<()> {
+    async fn scan_window(&mut self, selected: &[usize]) -> Result<Option<ScanWindow>> {
+        if self.execution.context.spatial_refinement || selected.len() < 2 || self.loaded.contains_key(&selected[0]) {
+            return Ok(None);
+        }
+        let PageSource::File { file, .. } = self.pages.entries[selected[0]].source else { return Ok(None) };
+        let data = &mut self.files.entries[file].reader;
+        if !data.storage.object_store().supports_scan_ranges(&data.key) {
+            return Ok(None);
+        }
+        let mut candidates = [0; SCAN_WINDOW_PAGES];
+        let mut count = 0;
+        for &index in selected.iter().take(SCAN_WINDOW_PAGES) {
+            let PageSource::File { file: candidate, page, .. } = self.pages.entries[index].source else { break };
+            if candidate != file || self.loaded.contains_key(&index) || data.storage.view::<CachedPage>(data.view_key(), View::Page(page)).is_some() {
+                break;
+            }
+            candidates[count] = page;
+            count += 1;
+        }
+        if count < 2 { return Ok(None); }
+        let memory = &self.execution.context.memory;
+        let gap_allowance = data.storage.scan_merge_gap().min(MAX_SCAN_GAP_BYTES);
+        let opened = data.open(memory).await?;
+        let reader = &opened.layout.decoder;
+        let mut range = reader.page_range(candidates[0])?;
+        let first_end = range.end;
+        let mut gap_bytes = 0;
+        for page in &candidates[1..count] {
+            let next = reader.page_range(*page)?;
+            let Some(gap) = next.start.checked_sub(range.end) else { break };
+            if gap > gap_allowance - gap_bytes || next.end - range.start > MAX_SCAN_WINDOW_BYTES { break; }
+            gap_bytes += gap;
+            range.end = next.end;
+        }
+        if range.end == first_end { return Ok(None); }
+        match data.read_range(None, range.clone(), memory).await {
+            Ok(bytes) => Ok(Some(ScanWindow { file, range, bytes })),
+            Err(error) if error.is(AnomalyKind::ResourceExhausted) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn load(&mut self, index: usize, window: Option<&ScanWindow>) -> Result<()> {
         self.execution.context.check_cancelled()?;
         if self.loaded.contains_key(&index) { return Ok(()); }
         let reservation = self.execution.context.memory.reserve(std::mem::size_of::<LoadedPage>() + 256)?;
@@ -2770,7 +2921,7 @@ impl PartitionScan {
         let hit = match &page.source {
             PageSource::File { file, page: page_index, .. } => {
                 let data = &self.files.entries[*file].reader;
-                data.storage.view::<CachedPage>(&data.key, View::Page(*page_index))
+                data.storage.view::<CachedPage>(data.view_key(), View::Page(*page_index))
             }
             PageSource::Live { .. } => None,
         };
@@ -2794,7 +2945,7 @@ impl PartitionScan {
                 } else {
                     let scan = &self.scan;
                     let ranking = &self.ranking;
-                    let (batch, charged) = data.decode_scan_page(*page_index, &context.memory, || {
+                    let (batch, charged) = data.decode_scan_page(*page_index, &context.memory, window.filter(|window| window.file == *file), || {
                         scan.columns.iter().map(|field| &field.name)
                             .chain(scan.matches.iter().map(|matched| &matched.column))
                             .chain(ranking.iter().map(|rank| &rank.source)).cloned().collect()
@@ -2818,7 +2969,7 @@ impl PartitionScan {
         if matches!(rows, ActiveRows::File(_)) && !cached { rows.check_path_order(page.lower, page.upper)?; }
         if let (Some((batch, bound)), PageSource::File { file, page: page_index, .. }) = (admitted, &page.source) {
             let data = &self.files.entries[*file].reader;
-            data.storage.insert_view(&data.key, View::Page(*page_index), Arc::new(CachedPage { batch, bound }));
+            data.storage.insert_view(data.view_key(), View::Page(*page_index), Arc::new(CachedPage { batch, bound }));
         }
         self.loaded.insert(index,LoadedPage { rows,_reservation: reservation,_charge: charge });
         Ok(())
@@ -2853,7 +3004,7 @@ impl PartitionScan {
         if !selected.iter().any(|&index| page_time(index).is_some_and(|summary| summary.max_system_from < newest)) {
             return Ok(());
         }
-        self.load(index).await?;
+        self.load(index, None).await?;
         let rows = &self.loaded[&index].rows;
         let row = rows.seek(0, |header| header.iid < iid || (header.iid == iid && header.system_from > cut))?;
         if row == rows.len() { return Ok(()); }
@@ -2901,8 +3052,21 @@ impl PartitionScan {
         let mut groups = Vec::with_capacity(selected.len());
         let mut group_reservations = Vec::with_capacity(selected.len());
         let mut heads = BinaryHeap::with_capacity(selected.len());
+        let mut window: Option<ScanWindow> = None;
         for (group,index) in selected.iter().copied().enumerate() {
-            self.load(index).await?;
+            if let Some(current) = &window {
+                let covered = match self.pages.entries[index].source {
+                    PageSource::File { file, page, .. } if current.file == file => {
+                        let layout = self.files.entries[file].reader.opened.as_ref().expect("scan window opened its file");
+                        let range = layout.layout.decoder.page_range(page)?;
+                        current.range.start <= range.start && range.end <= current.range.end
+                    }
+                    _ => false,
+                };
+                if !covered { window = None; }
+            }
+            if window.is_none() { window = self.scan_window(&selected[group..]).await?; }
+            self.load(index, window.as_ref()).await?;
             let rows = &self.loaded[&index].rows;
             self.counts.rows_read = self.counts.rows_read.saturating_add(rows.len() as u64);
             groups.push(Vec::new());
@@ -2913,6 +3077,7 @@ impl PartitionScan {
                 if header.iid <= range_upper { heads.push(Head { header,active: group,priority: self.pages.entries[index].priority,ordinal: low }); }
             }
         }
+        drop(window);
         let archive_history = projects_archive_history(&self.scan);
         if archive_history && !self.execution.context.catalog.admits_archive_history(&self.scan.table.name) {
             return Err(invalid("archive-history", "The scan has no frozen archive authority"));
@@ -3351,6 +3516,7 @@ impl Cached for CachedMetadata { fn in_use(&self) -> bool { Arc::strong_count(&s
 
 struct CachedLayout {
     decoder: PageDecoder,
+    file_size: u64,
     builder_bound: OnceLock<Option<usize>>,
     _reservation: Arc<MemoryReservation>,
     _dictionaries: Vec<Arc<MemoryReservation>>,
@@ -4660,7 +4826,7 @@ mod tests {
         assert!(layout.builder_bound.get().is_none());
         let builder_bound = layout.add_builder_bound(0).unwrap();
         for page in 0..2 {
-            let (batch, charged) = reader.decode_scan_page(page, &warmup, Vec::new).await.unwrap();
+            let (batch, charged) = reader.decode_scan_page(page, &warmup, None, Vec::new).await.unwrap();
             assert_eq!(layout.builder_bound.get(), Some(&Some(builder_bound)));
             let bound = charged.unwrap().bytes();
             if page == 1 { assert!(bound > context.memory.limit_bytes()); }
@@ -4675,6 +4841,10 @@ mod tests {
 
     /// Persists one page per event; `misplaced` writes the second event's page in the first one's place too.
     async fn persisted_pages(misplaced: bool) -> (PartitionState, TableRef, Vec<StoredEvent>, Arc<MemoryStore>, usize) {
+        persisted_pages_with_footer(misplaced, false).await
+    }
+
+    async fn persisted_pages_with_footer(misplaced: bool, publish_footer: bool) -> (PartitionState, TableRef, Vec<StoredEvent>, Arc<MemoryStore>, usize) {
         let (state, table, events) = live_table();
         let captured = state.value();
         let table_entry = captured.table_catalog().entry(&table).unwrap();
@@ -4700,7 +4870,11 @@ mod tests {
         assert_eq!(probe.used_bytes(), 0);
 
         let store = Arc::new(MemoryStore::default());
-        let addition = CatalogTrie::notification(trie.clone(), data.len() as i64, Some(statistics)).unwrap();
+        let mut addition = CatalogTrie::notification(trie.clone(), data.len() as i64, Some(statistics)).unwrap();
+        if publish_footer {
+            addition.data_footer_size = Some(arrow_footer_length(&data[data.len() - 10..]).unwrap() as u32);
+            addition.metadata_file_size = Some(meta.len() as u64);
+        }
         let nascent = CatalogTrie::notification("l01-r20200101-b00".parse().unwrap(), 0, None).unwrap();
         store.put(&ObjectKey::new(table_entry.slug.metadata_key(&trie)).unwrap(), meta.into()).await.unwrap();
         store.put(&ObjectKey::new(table_entry.slug.data_key(&trie)).unwrap(), data.into()).await.unwrap();
@@ -4802,13 +4976,17 @@ mod tests {
         inner: Arc<MemoryStore>,
         data: ObjectKey,
         ranged: bool,
+        reject_data_head: bool,
         reads: std::sync::Mutex<Vec<Range<u64>>>,
     }
 
     #[async_trait]
     impl ObjectStore for ScanStore {
         fn supports_scan_ranges(&self, key: &ObjectKey) -> bool { key != &self.data || self.ranged }
-        async fn head(&self, key: &ObjectKey) -> StorageResult<StoredObject> { self.inner.head(key).await }
+        async fn head(&self, key: &ObjectKey) -> StorageResult<StoredObject> {
+            assert!(!self.reject_data_head || key != &self.data);
+            self.inner.head(key).await
+        }
         async fn get(&self, key: &ObjectKey) -> StorageResult<Bytes> { self.get_range(key, 0..self.head(key).await?.size).await }
         async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> StorageResult<Bytes> {
             if key == &self.data { self.reads.lock().unwrap().push(range.clone()); }
@@ -4830,7 +5008,7 @@ mod tests {
         let footer = tail - arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
         let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
         for ranged in [true, false] {
-            let store = Arc::new(ScanStore { inner: Arc::clone(&store), data: data.clone(), ranged, reads: Default::default() });
+            let store = Arc::new(ScanStore { inner: Arc::clone(&store), data: data.clone(), ranged, reject_data_head: false, reads: Default::default() });
             let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20));
             let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table.clone(), storage);
             scan.iids = Some([events[1].iid].into());
@@ -4850,6 +5028,32 @@ mod tests {
                 vec![0..bytes.len() as u64]
             };
             assert_eq!(*store.reads.lock().unwrap(), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn published_footer_opens_cold_point_and_dense_scans_without_size_discovery() {
+        let (state, table, events, inner, _) = persisted_pages_with_footer(false, true).await;
+        let data = inner.list(None).await.unwrap().into_iter()
+            .find(|object| object.key.as_str().contains("/data/")).unwrap().key;
+        let bytes = inner.get(&data).await.unwrap();
+        let tail = bytes.len() - 10;
+        let footer = tail - arrow_footer_length(&bytes[tail..]).unwrap();
+        let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
+
+        for point in [true, false] {
+            let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: data.clone(), ranged: true,
+                reject_data_head: true, reads: Default::default() });
+            let storage = Arc::new(BufferPool::new(observed.clone(), 1 << 20));
+            let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table.clone(), storage);
+            if point { scan.iids = Some([events[1].iid].into()); }
+            let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
+            let mut rows = 0;
+            while let Some(page) = cursor.next_batch().await.unwrap() { rows += page.len; }
+            assert_eq!(rows, if point { 1 } else { events.len() });
+            let reads = observed.reads.lock().unwrap();
+            assert_eq!(reads[0], footer as u64..bytes.len() as u64);
+            if point { assert_eq!(reads[1..], [decoder.page_range(1).unwrap()]); }
         }
     }
 
@@ -4928,7 +5132,7 @@ mod tests {
         for cached in [false, true] {
             if cached {
                 let mut reader = DataFileReader::new(&storage, key.clone());
-                let (batch, charge) = reader.decode_scan_page(0, &memory, Vec::new).await.unwrap();
+                let (batch, charge) = reader.decode_scan_page(0, &memory, None, Vec::new).await.unwrap();
                 let bound = charge.unwrap().bytes();
                 assert!(storage.insert_view(&key, View::Page(0), Arc::new(CachedPage { batch, bound })));
             }
@@ -5009,7 +5213,7 @@ mod tests {
         for cached in [false, true] {
             if cached {
                 let mut reader = DataFileReader::new(&storage, key.clone());
-                let (batch, charge) = reader.decode_scan_page(0, &memory, Vec::new).await.unwrap();
+                let (batch, charge) = reader.decode_scan_page(0, &memory, None, Vec::new).await.unwrap();
                 let bound = charge.unwrap().bytes();
                 assert!(storage.insert_view(&key, View::Page(0), Arc::new(CachedPage { batch, bound })));
             }
@@ -5171,7 +5375,7 @@ mod tests {
         inner.put(&ObjectKey::new(entry.slug.metadata_key(&trie)).unwrap(), metadata.write().unwrap().into()).await.unwrap();
         state.add_tries(&BTreeMap::from([(table.clone(), vec![addition])]), Timestamp(200)).unwrap();
 
-        let store = Arc::new(ScanStore { inner, data, ranged: true, reads: Default::default() });
+        let store = Arc::new(ScanStore { inner, data, ranged: true, reject_data_head: false, reads: Default::default() });
         let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20));
         let snapshot = state.value().snapshot();
         let live_trie = snapshot.trie_catalog().trie(&table, &trie).unwrap();
@@ -6724,7 +6928,7 @@ mod tests {
             let partition = cursor.front_partition_mut().unwrap();
             partition.initialize().await.unwrap();
             assert_eq!(partition.pages.entries.len(), 1);
-            partition.load(0).await.unwrap();
+            partition.load(0, None).await.unwrap();
             let limit = root.limit_bytes();
             let pressure = root.reserve(limit - root.used_bytes() - charged - requested + 1).unwrap();
             let retained = root.used_bytes() + charged;

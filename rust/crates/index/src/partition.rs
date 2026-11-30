@@ -599,7 +599,8 @@ impl PartitionState {
                 let stored = durable_tries.trie(table, &key);
                 let announced = tries.get(table).into_iter().flatten().find(|entry| entry.key == key);
                 if stored.zip(announced).is_none_or(|(stored, announced)| {
-                    stored.data_file_size != announced.data_file_size || stored.published_files != announced.published_files
+                    stored.data_file_size != announced.data_file_size || stored.data_footer_size != announced.data_footer_size
+                        || stored.metadata_file_size != announced.metadata_file_size || stored.published_files != announced.published_files
                 }) {
                     return Err(invalid("Block upload does not install the sealed table's recorded L0"));
                 }

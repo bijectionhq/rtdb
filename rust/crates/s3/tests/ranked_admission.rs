@@ -19,6 +19,36 @@ fn loopback_config() -> S3Config {
 }
 
 #[tokio::test]
+#[ignore = "requires a disposable versioned S3-compatible loopback bucket"]
+async fn versioned_scan_ranges_select_the_published_object() {
+    use rtdb_storage::{ObjectStore, ReadReservation, remote::RemoteStore};
+    use rtdb_types::{PhysicalObjectVersion, S3ObjectNamespace};
+
+    let config = loopback_config();
+    let client = Arc::new(AmazonS3Builder::from_env()
+        .with_bucket_name(&config.bucket)
+        .with_endpoint(config.endpoint.as_deref().unwrap())
+        .with_region("us-east-1")
+        .with_allow_http(true)
+        .with_virtual_hosted_style_request(false)
+        .build()
+        .unwrap());
+    let prefix = ObjectKey::new(format!("versioned-scan-{}", Uuid::new_v4())).unwrap();
+    let key = ObjectKey::new("data.arrow").unwrap();
+    let path = Path::from(format!("{prefix}/{key}"));
+    let first = client.put(&path, "first".into()).await.unwrap().version.unwrap();
+    let second = client.put(&path, "later".into()).await.unwrap().version.unwrap();
+    assert_ne!(first, second);
+    let namespace = S3ObjectNamespace { bucket: config.bucket, endpoint: config.endpoint, region: config.region };
+    let store = RemoteStore::new(client, Some(prefix)).with_s3_versioning(namespace.clone());
+    for (version, bytes) in [(first, b"irs"), (second, b"ate")] {
+        let version = PhysicalObjectVersion { namespace: namespace.clone(), key: path.to_string(), version };
+        let read = store.get_reserved_versioned_scan_range(&key, &version, 5, 1..4, ReadReservation::new(3, ())).await.unwrap();
+        assert_eq!(read.as_slice(), bytes);
+    }
+}
+
+#[tokio::test]
 #[ignore = "requires a disposable S3-compatible loopback bucket"]
 async fn ranked_admission_closure_requires_the_original_s3_inventory() {
     let config = loopback_config();

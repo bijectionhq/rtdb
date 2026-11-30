@@ -14,8 +14,10 @@ mod writer;
 
 use std::{collections::BTreeMap, fs::{self, File, OpenOptions}, ops::Range, path::{Path, PathBuf}, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
 use fs2::FileExt;
+use futures::{StreamExt, TryStreamExt, stream};
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use tokio::sync::watch;
@@ -40,6 +42,28 @@ const INDEX_SHARE: usize = 16;
 const BUFFER_SHARE: usize = 8;
 /// Rounds of waiting for extents other reads are fetching before a read goes to the provider without the cache.
 const WAIT_ROUNDS: usize = 4;
+const FETCH_AHEAD: usize = 4;
+const MAX_FETCH_BYTES: usize = 4 << 20;
+const VERSIONED_KEYS: &str = "~rtdb-versioned";
+
+fn versioned_prefix(key: &ObjectKey) -> ObjectKey {
+    let scope = URL_SAFE_NO_PAD.encode(key.as_str());
+    ObjectKey::new(format!("{VERSIONED_KEYS}/{scope}")).expect("encoded version namespace")
+}
+
+pub(crate) fn versioned_key(key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion) -> Result<ObjectKey> {
+    let encoded = serde_json::to_vec(version).map_err(|error| Error::Task(error.to_string()))?;
+    let identity = URL_SAFE_NO_PAD.encode(ring::digest::digest(&ring::digest::SHA256, &encoded));
+    ObjectKey::new(format!("{}/{identity}", versioned_prefix(key)))
+}
+
+fn unversioned_key(key: &ObjectKey) -> Option<ObjectKey> {
+    let (domain, encoded) = key.as_str().split_once('/')?;
+    if domain != VERSIONED_KEYS { return None; }
+    let (encoded, _) = encoded.split_once('/')?;
+    let bytes = URL_SAFE_NO_PAD.decode(encoded).ok()?;
+    ObjectKey::new(String::from_utf8(bytes).ok()?).ok()
+}
 
 /// The sizes the cache reads, checks and fetches in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,7 +241,7 @@ impl DiskCache {
     /// Drops the kept extents of `key`, so that its next read goes to the provider, and records a tombstone where a restart could otherwise recover them.
     pub fn invalidate(&self, key: &ObjectKey) -> Result<()> {
         let Some(keeping) = &self.keeping else { return Ok(()) };
-        let tombstone = keeping.shared.index.lock().invalidate(key);
+        let tombstone = keeping.shared.index.lock().invalidate(key, &versioned_prefix(key));
         match tombstone {
             Some(seq) => keeping.shared.tombstones.lock().append(key, seq),
             None => Ok(()),
@@ -231,6 +255,9 @@ impl DiskCache {
     /// Gates this store's requests with `io`, including reads served from the cache.
     /// Its owner closes and joins that region after consumers finish; other scopes remain usable.
     pub fn scope_in(self: &Arc<Self>, namespace: ObjectKey, remote: Arc<dyn ObjectStore>, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
+        if namespace.as_str().split('/').next() == Some(VERSIONED_KEYS) {
+            return Err(Error::InvalidKey(namespace.to_string()));
+        }
         if !remote.permits_shared_read_cache() {
             return Err(Error::Closed("The object owner requires a fresh read for each use".into()));
         }
@@ -290,16 +317,24 @@ impl DiskCache {
     /// or the whole object at once from a provider without ranged reads.
     /// An extent another read is fetching is waited for; where blocks cannot be funded, read or reached, the range is read from the provider without the cache.
     async fn read(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, key: &ObjectKey, size: u64, range: Range<u64>,
-        reservation: ReadReservation, admission: crate::io_region::IoAdmission) -> Result<RetainedBytes> {
+        reservation: ReadReservation, admission: crate::io_region::IoAdmission, known_length: bool,
+        version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<RetainedBytes> {
         reservation.check_range(&range)?;
         if range.end > size { return Err(Error::InvalidRange { key: remote_key.to_string(), start: range.start, end: range.end, length: size }); }
         if range.is_empty() { return reservation.finish(Bytes::new()); }
-        let Some(keeping) = &self.keeping else { return self.read_through(remote, remote_key, range, reservation).await };
+        let Some(keeping) = &self.keeping else { return self.read_through(remote, remote_key, size, range, reservation, version).await };
         let geometry = keeping.shared.geometry;
         let ranged = remote.supports_scan_ranges(remote_key);
         let wanted = geometry.covering(&range);
         let count = geometry.blocks_of(size);
-        let span = if ranged { geometry.windows(&wanted, count) } else { 0..count };
+        let span = match (ranged, known_length) {
+            (true, true) => wanted.clone(),
+            (true, false) => geometry.windows(&wanted, count),
+            (false, _) => 0..count,
+        };
+        if known_length && keeping.shared.index.lock().known_size(key).is_some_and(|current| current != size) {
+            return Err(Error::Remote { key: remote_key.to_string(), message: "cached object differs from the published length".into() });
+        }
         let mut claims = Claims::new(&keeping.shared.index, key);
         // Runs this read fetched, by their blocks: a later round reuses one only where it plans exactly the same run.
         let mut fetched: BTreeMap<(u64, u64), RetainedBytes> = BTreeMap::new();
@@ -320,9 +355,9 @@ impl DiskCache {
                 }
             }
             if !fetch.is_empty() {
-                let bytes = match self.fetch(remote, remote_key, size, ranged, &geometry, &fetch).await {
+                let bytes = match self.fetch(remote, remote_key, size, ranged, &geometry, &fetch, known_length, version).await {
                     Ok(bytes) => bytes,
-                    Err(Error::MemoryLimit { .. }) => { drop(claims); return self.read_through(remote, remote_key, range, reservation).await; }
+                    Err(Error::MemoryLimit { .. }) => { drop(claims); return self.read_through(remote, remote_key, size, range, reservation, version).await; }
                     Err(error) => return Err(error),
                 };
                 for (blocks, bytes) in fetch.into_iter().zip(bytes) {
@@ -337,7 +372,7 @@ impl DiskCache {
         }
         drop(claims);
         let Some(hands) = hands.filter(|hands| covers(hands, &wanted, &geometry)) else {
-            return self.read_through(remote, remote_key, range, reservation).await;
+            return self.read_through(remote, remote_key, size, range, reservation, version).await;
         };
         let (shared, key_owned, span) = (Arc::clone(&keeping.shared), key.clone(), range.clone());
         let assembled = IoRegion::run_admitted(admission, move || {
@@ -399,34 +434,53 @@ impl DiskCache {
         }).await?;
         match assembled {
             Ok(bytes) => Ok(bytes),
-            Err(reservation) => self.read_through(remote, remote_key, range, reservation).await,
+            Err(reservation) => self.read_through(remote, remote_key, size, range, reservation, version).await,
         }
     }
 
     /// Fetches the runs of `fetch`, in the cache's memory: one request each, or one for the whole object from a provider without ranged reads.
-    async fn fetch(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, size: u64, ranged: bool, geometry: &Geometry, fetch: &[Range<u64>]) -> Result<Vec<RetainedBytes>> {
+    async fn fetch(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, size: u64, ranged: bool, geometry: &Geometry, fetch: &[Range<u64>],
+        known_length: bool, version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<Vec<RetainedBytes>> {
         if !ranged {
             let length = usize::try_from(size).map_err(|error| Error::Task(error.to_string()))?;
             let reservation = crate::cache::reserve_read(length, remote.whole_object_allocation(remote_key, length)?, |bytes| self.reserve(bytes))?;
-            let object = self.cancelled(remote.get_reserved_object(remote_key, reservation)).await?;
+            let object = match version {
+                Some(version) => self.cancelled(remote.get_reserved_versioned_scan_range(remote_key, version, size, 0..size, reservation)).await?,
+                None => self.cancelled(remote.get_reserved_object(remote_key, reservation)).await?,
+            };
             self.fetched(size);
             return Ok(fetch.iter().map(|blocks| { let bytes = geometry.bytes(blocks.clone(), size); object.slice(bytes.start as usize..bytes.end as usize) }).collect());
         }
-        let mut runs = Vec::with_capacity(fetch.len());
-        for blocks in fetch {
-            let bytes = geometry.bytes(blocks.clone(), size);
-            let length = (bytes.end - bytes.start) as usize;
+        let request_limit = if known_length { (self.memory.limit_bytes() / 8).min(MAX_FETCH_BYTES) as u64 } else { 0 };
+        let gap_limit = if known_length { geometry.block_bytes } else { 0 };
+        let requests = fetch_requests(fetch, geometry, size, request_limit, gap_limit);
+        let concurrency = if known_length { FETCH_AHEAD } else { 1 };
+        let responses: Vec<_> = stream::iter(requests).map(|(pieces, range)| async move {
+            let length = (range.end - range.start) as usize;
             let reservation = crate::cache::reserve_read(length, remote.scan_range_allocation(remote_key, length)?, |bytes| self.reserve(bytes))?;
-            runs.push(self.cancelled(remote.get_reserved_scan_range(remote_key, bytes, reservation)).await?);
+            let response = self.fetch_range(remote, remote_key, size, range.clone(), reservation, version).await?;
             self.fetched(length as u64);
-        }
-        Ok(runs)
+            Ok::<_, Error>((pieces, range.start, response))
+        }).buffered(concurrency).try_collect().await?;
+        Ok(responses.into_iter().flat_map(|(pieces, start, response)| fetch[pieces].iter().map(move |blocks| {
+            let range = geometry.bytes(blocks.clone(), size);
+            response.slice((range.start - start) as usize..(range.end - start) as usize)
+        })).collect())
     }
 
-    async fn read_through(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
+    async fn fetch_range(&self, remote: &dyn ObjectStore, key: &ObjectKey, size: u64, range: Range<u64>, reservation: ReadReservation,
+        version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<RetainedBytes> {
+        match version {
+            Some(version) => self.cancelled(remote.get_reserved_versioned_scan_range(key, version, size, range, reservation)).await,
+            None => self.cancelled(remote.get_reserved_scan_range(key, range, reservation)).await,
+        }
+    }
+
+    async fn read_through(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, size: u64, range: Range<u64>, reservation: ReadReservation,
+        version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<RetainedBytes> {
         let length = reservation.length() as u64;
-        let bytes = if remote.supports_scan_ranges(remote_key) {
-            self.cancelled(remote.get_reserved_scan_range(remote_key, range, reservation)).await?
+        let bytes = if version.is_some() || remote.supports_scan_ranges(remote_key) {
+            self.fetch_range(remote, remote_key, size, range, reservation, version).await?
         } else {
             self.cancelled(remote.get_reserved_range(remote_key, range, reservation)).await?
         };
@@ -469,6 +523,29 @@ fn sync(directory: &Path) -> Result<()> {
 }
 
 /// Whether `hands`, keyed by their first block, hold every block of `wanted`.
+fn fetch_requests(
+    missing: &[Range<u64>], geometry: &Geometry, size: u64, request_limit: u64, gap_limit: u64,
+) -> Vec<(Range<usize>, Range<u64>)> {
+    let mut requests: Vec<(Range<usize>, Range<u64>)> = Vec::new();
+    let mut gap_bytes = 0;
+    for (piece, blocks) in missing.iter().enumerate() {
+        let range = geometry.bytes(blocks.clone(), size);
+        if let Some((pieces, previous)) = requests.last_mut()
+            && let Some(gap) = range.start.checked_sub(previous.end)
+            && gap <= gap_limit - gap_bytes
+            && range.end - previous.start <= request_limit
+        {
+            pieces.end = piece + 1;
+            previous.end = range.end;
+            gap_bytes += gap;
+        } else {
+            requests.push((piece..piece + 1, range));
+            gap_bytes = 0;
+        }
+    }
+    requests
+}
+
 fn covers(hands: &BTreeMap<u64, Hand>, wanted: &Range<u64>, geometry: &Geometry) -> bool {
     let mut next = wanted.start;
     for (first, hand) in hands {
