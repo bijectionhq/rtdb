@@ -17,7 +17,7 @@ use rtdb_types::{Anomaly, BlockIndex, ReplicaPosition, Result, SourcePosition, S
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use crate::checkpoint_bench::{BlockProbe, CatalogEncoding, CatalogProbe, Mark, PrimaryPhase, PrimaryProbe};
+use crate::checkpoint_bench::{BlockProbe, CatalogEncoding, CatalogProbe, Mark, PrimaryPhase, PrimaryProbe, WorkerLaunch};
 #[cfg(feature = "checkpoint-bench")]
 use crate::checkpoint_bench::{PageDirectoryMode, page_directory_mode};
 use crate::logs::PartitionReplay;
@@ -753,6 +753,7 @@ impl BlockStore {
         } else {
             Cow::Owned(prepared.table_catalog()?)
         };
+        probe.prepared_catalog(primary_started.elapsed_ns());
         let mut staged_primaries = match publication.as_mut().filter(|_| defer_publication && cfg!(target_os = "macos")) {
             Some(batch) => self.stage_local_primaries(
                 prepared, &table_catalog, batch, cancellation, matches!(&table_catalog, Cow::Borrowed(_)),
@@ -996,6 +997,7 @@ impl BlockStore {
             keys.push(ObjectKey::new(entry.slug.metadata_key(&trie))?);
             jobs.push(Arc::clone(live));
         }
+        let job_list_ready_ns = primary_started.elapsed_ns();
         if jobs.len() < 4 {
             return Ok(BTreeMap::new());
         }
@@ -1011,6 +1013,7 @@ impl BlockStore {
             let prepared = prepared.clone();
             let measure = probe.enabled();
             let submitted_ns = primary_started.elapsed_ns();
+            probe.prepared_parallel_jobs(job_list_ready_ns, submitted_ns);
             let staged = tokio::task::spawn_blocking(move || {
                 let entered_ns = primary_started.elapsed_ns();
                 let (staged, launched_ns) = std::thread::scope(|scope| {
@@ -1018,13 +1021,16 @@ impl BlockStore {
                     for (tables, keys) in jobs.chunks(tables_per_worker).zip(groups) {
                         let (memory, cancellation, captured) = (&memory, &cancellation, &captured);
                         let prepared = &prepared;
-                        workers.push(std::thread::Builder::new().spawn_scoped(scope, move || {
+                        let builder = std::thread::Builder::new();
+                        let called_ns = primary_started.elapsed_ns();
+                        let worker = builder.spawn_scoped(scope, move || {
                             let started_ns = primary_started.elapsed_ns();
                             futures::executor::block_on(async {
                                 let mut objects = Vec::with_capacity(keys.len());
                                 let mut notices = Vec::with_capacity(tables.len());
                                 let mut keys = keys.into_iter();
                                 let mut worker = PrimaryProbe::new(measure);
+                                let first_table_ns = primary_started.elapsed_ns();
                                 for live in tables {
                                     check_cancelled(cancellation)?;
                                     let metadata = worker.measure(PrimaryPhase::TableSketch, || {
@@ -1035,13 +1041,18 @@ impl BlockStore {
                                     objects.push((keys.next().expect("L0 metadata key"), bytes));
                                     notices.push((live.table().clone(), notice, metadata));
                                 }
-                                Ok((objects, notices, worker, started_ns, primary_started.elapsed_ns()))
+                                Ok::<_, Anomaly>((objects, notices, worker, started_ns, first_table_ns, primary_started.elapsed_ns()))
                             })
-                        }).map_err(io_error)?);
+                        }).map_err(io_error)?;
+                        workers.push((worker, called_ns, primary_started.elapsed_ns()));
                     }
                     let launched_ns = primary_started.elapsed_ns();
-                    let staged = workers.into_iter().map(|worker| worker.join().map_err(|_| invalid("Segment staging worker panicked"))?)
-                        .collect::<Result<Vec<_>>>()?;
+                    let staged = workers.into_iter().map(|(worker, called_ns, returned_ns)| {
+                        let (objects, notices, worker, started_ns, first_table_ns, finished_ns) =
+                            worker.join().map_err(|_| invalid("Segment staging worker panicked"))??;
+                        let launch = WorkerLaunch::new(called_ns, returned_ns, started_ns, first_table_ns, finished_ns);
+                        Ok((objects, notices, worker, started_ns, finished_ns, launch))
+                    }).collect::<Result<Vec<_>>>()?;
                     Ok::<_, Anomaly>((staged, launched_ns))
                 })?;
                 Ok::<_, Anomaly>((staged, entered_ns, launched_ns, primary_started.elapsed_ns()))
@@ -1053,8 +1064,9 @@ impl BlockStore {
                     let handoff_started = Mark::start(measure);
                     let mut objects = Vec::new();
                     let mut notices = Vec::new();
-                    for (group, prepared, worker, started_ns, finished_ns) in staged {
+                    for (group, prepared, worker, started_ns, finished_ns, launch) in staged {
                         probe.record(worker, started_ns, finished_ns);
+                        probe.launched_worker(launch);
                         objects.extend(group);
                         notices.push(prepared);
                     }

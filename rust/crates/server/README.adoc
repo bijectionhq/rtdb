@@ -117,6 +117,7 @@ Primary worker timings distinguish page-directory capture from metadata assembly
 They also report table sketches and Arrow writer setup and finish.
 The per-cut staging trace brackets worker dispatch, the tail after the final worker finishes, buffer handoff and staged artefact lookup.
 Worker launch can overlap workers' measured work.
+The staging trace uses the L0 start as a shared origin for catalog preparation, job enumeration, dispatch submission, and every worker's spawn call, return, entry, and first table.
 `RTDB_BENCH_PAGE_DIRECTORY=legacy` selects streaming page-directory capture with the older SHA-256 backend, and `reader` selects streaming capture with the current backend.
 The default `slice` mode hashes the finalized IPC buffer in place.
 One process owns a storage root's segments at a time, so offline repair and restore commands run against a stopped node.

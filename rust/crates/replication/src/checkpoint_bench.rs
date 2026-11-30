@@ -171,9 +171,46 @@ struct WorkerWindow {
 #[cfg(feature = "checkpoint-bench")]
 #[derive(Default, serde::Serialize)]
 struct PrimaryStaging {
+    catalog_ready_ns: u64,
+    job_list_ready_ns: u64,
+    blocking_submitted_ns: u64,
     parallel: Option<WorkerDispatch>,
+    worker_launches: Vec<WorkerLaunch>,
     buffer_handoff_wall_ns: u64,
     artefact_lookup_wall_ns: u64,
+}
+
+#[cfg_attr(feature = "checkpoint-bench", derive(serde::Serialize))]
+pub(crate) struct WorkerLaunch {
+    #[cfg(feature = "checkpoint-bench")]
+    spawn_called_ns: u64,
+    #[cfg(feature = "checkpoint-bench")]
+    spawn_returned_ns: u64,
+    #[cfg(feature = "checkpoint-bench")]
+    started_ns: u64,
+    #[cfg(feature = "checkpoint-bench")]
+    first_table_ns: u64,
+    #[cfg(feature = "checkpoint-bench")]
+    finished_ns: u64,
+}
+
+impl WorkerLaunch {
+    pub(crate) fn new(_spawn_called_ns: u64, _spawn_returned_ns: u64,
+        _started_ns: u64, _first_table_ns: u64, _finished_ns: u64,
+    ) -> Self {
+        Self {
+            #[cfg(feature = "checkpoint-bench")]
+            spawn_called_ns: _spawn_called_ns,
+            #[cfg(feature = "checkpoint-bench")]
+            spawn_returned_ns: _spawn_returned_ns,
+            #[cfg(feature = "checkpoint-bench")]
+            started_ns: _started_ns,
+            #[cfg(feature = "checkpoint-bench")]
+            first_table_ns: _first_table_ns,
+            #[cfg(feature = "checkpoint-bench")]
+            finished_ns: _finished_ns,
+        }
+    }
 }
 
 #[cfg(feature = "checkpoint-bench")]
@@ -241,6 +278,26 @@ impl BlockProbe {
                 join_tail_wall_ns: _joined.saturating_sub(last_worker.finished_ns),
                 resume_wall_ns: _resumed.saturating_sub(_joined),
             });
+        }
+    }
+
+    pub(crate) fn prepared_catalog(&mut self, _finished_ns: u64) {
+        #[cfg(feature = "checkpoint-bench")]
+        { self.staging.catalog_ready_ns = _finished_ns; }
+    }
+
+    pub(crate) fn prepared_parallel_jobs(&mut self, _listed_ns: u64, _submitted_ns: u64) {
+        #[cfg(feature = "checkpoint-bench")]
+        {
+            self.staging.job_list_ready_ns = _listed_ns;
+            self.staging.blocking_submitted_ns = _submitted_ns;
+        }
+    }
+
+    pub(crate) fn launched_worker(&mut self, _launch: WorkerLaunch) {
+        #[cfg(feature = "checkpoint-bench")]
+        if self.enabled() {
+            self.staging.worker_launches.push(_launch);
         }
     }
 
@@ -405,16 +462,31 @@ fn thread_cpu_ns() -> Option<u64> { None }
 #[test]
 fn checkpoint_staging_probe_excludes_worker_time_from_join_tail() {
     let mut probe = BlockProbe::new(true);
+    probe.prepared_catalog(1);
+    probe.prepared_parallel_jobs(2, 3);
     probe.record(PrimaryProbe::new(true), 7, 30);
+    probe.launched_worker(WorkerLaunch::new(5, 8, 7, 8, 30));
     probe.record(PrimaryProbe::new(true), 13, 25);
-    probe.joined_workers(2, 1, 3, 12, 33, 35);
+    probe.launched_worker(WorkerLaunch::new(9, 12, 13, 14, 25));
+    probe.joined_workers(2, 3, 5, 12, 33, 35);
 
     let (last, _) = probe.last_worker.unwrap();
     assert_eq!((last.started_ns, last.finished_ns), (7, 30));
+    let staging = serde_json::to_value(&probe.staging).unwrap();
+    assert_eq!(staging["catalog_ready_ns"], 1);
+    assert_eq!(staging["job_list_ready_ns"], 2);
+    assert_eq!(staging["blocking_submitted_ns"], 3);
+    let workers = staging["worker_launches"].as_array().unwrap();
+    assert_eq!(workers[0], serde_json::json!({
+        "spawn_called_ns": 5, "spawn_returned_ns": 8, "started_ns": 7, "first_table_ns": 8, "finished_ns": 30,
+    }));
+    assert_eq!(workers[1], serde_json::json!({
+        "spawn_called_ns": 9, "spawn_returned_ns": 12, "started_ns": 13, "first_table_ns": 14, "finished_ns": 25,
+    }));
     let dispatch = probe.staging.parallel.unwrap();
     assert_eq!(dispatch.workers, 2);
     assert_eq!(dispatch.blocking_queue_wall_ns, 2);
-    assert_eq!(dispatch.launch_wall_ns, 9);
+    assert_eq!(dispatch.launch_wall_ns, 7);
     assert_eq!(dispatch.join_tail_wall_ns, 3);
     assert_eq!(dispatch.resume_wall_ns, 2);
 }
