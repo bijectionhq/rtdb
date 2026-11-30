@@ -16,7 +16,7 @@ use rtdb_server::{
         root_stream::connect_journal,
     },
 };
-use rtdb_storage::{IoRegion, ObjectStore};
+use rtdb_storage::{IoClass, IoLane, IoRegion, ObjectStore};
 use rtdb_stream_journal::{Journal, StreamId, StreamJournal};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
@@ -32,6 +32,7 @@ pub(crate) struct CellApplication {
     kms: Arc<FileKms>,
     storage: CellStorage,
     apple_sync: rtdb_storage::AppleSync,
+    object_io: Arc<IoLane>,
 }
 
 pub(crate) struct ApplicationResidence {
@@ -62,6 +63,7 @@ impl CellApplication {
         Ok(Self {
             journal, authority, kms, storage,
             apple_sync: settings.apple_sync,
+            object_io: IoLane::cell(),
         })
     }
 
@@ -74,6 +76,7 @@ impl CellApplication {
         Ok(Self {
             journal, authority, kms, storage,
             apple_sync: settings.apple_sync,
+            object_io: IoLane::cell(),
         })
     }
 
@@ -82,6 +85,7 @@ impl CellApplication {
     }
 
     async fn objects(&self, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
+        let io = io.child_in_lane(self.object_io.clone());
         self.storage.open(io, self.apple_sync).await
     }
 
@@ -221,11 +225,11 @@ impl CellApplication {
         })?;
         if head < selected.minimum_head { return Err(not_held()); }
         let io = IoRegion::new();
-        let opened = async {
+        let opened = IoRegion::in_class(IoClass::Replay, async {
             let database = self.database(name, incarnation, stream, self.objects(io.clone()).await?)?;
             database.check_activation_scope(head).await?;
             Ok(Arc::new(MultiServing::new(database, memory)))
-        }.await;
+        }).await;
         match opened {
             Ok(driver) => Ok(ApplicationResidence {
                 driver, activation_revision: selected.binding.revision, io, placement: HoldingPlacement::new(placement),

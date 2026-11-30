@@ -261,7 +261,7 @@ impl RemoteStore {
             return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
         }
         if range.is_empty() { return reservation.finish(Bytes::new()); }
-        self.io.read_async(self.objects.clone(), (key.clone(), range, version.map(str::to_owned)), move |objects, (key, range, version)| async move {
+        self.io.read_async_sized(reservation.length() as u64, self.objects.clone(), (key.clone(), range, version.map(str::to_owned)), move |objects, (key, range, version)| async move {
             objects.with_read(&key, async {
                 let response = objects.published_scan_response(&key, version, length, range).await?;
                 let mismatch = || Error::Remote { key: key.to_string(), message: "provider returned a different published object range".into() };
@@ -408,13 +408,14 @@ impl ObjectStore for RemoteStore {
     }
     async fn observe_fresh_exact(&self, key: &ObjectKey, length: usize) -> Result<ObjectObservation<Bytes>> {
         let namespace = self.version_namespace.clone();
-        self.io.read_async(self.objects.clone(), (key.clone(), length), move |objects, (key, length)| async move { objects.observe_exact(&key, length, namespace.as_deref()).await }).await
+        self.io.read_async_sized(length as u64, self.objects.clone(), (key.clone(), length), move |objects, (key, length)| async move { objects.observe_exact(&key, length, namespace.as_deref()).await }).await
     }
     async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
-        self.io.read_async(self.objects.clone(), (key.clone(), range), |objects, (key, range)| async move { objects.get_range(&key, range).await }).await
+        let bytes = range.end.saturating_sub(range.start);
+        self.io.read_async_sized(bytes, self.objects.clone(), (key.clone(), range), |objects, (key, range)| async move { objects.get_range(&key, range).await }).await
     }
     async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> {
-        self.io.read_async(self.objects.clone(), (key.clone(), length), |objects, (key, length)| async move { objects.get_tail(&key, length).await }).await
+        self.io.read_async_sized(length, self.objects.clone(), (key.clone(), length), |objects, (key, length)| async move { objects.get_tail(&key, length).await }).await
     }
     async fn observe_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<ObjectObservation<Bytes>> {
         let Some(namespace) = self.version_namespace.clone() else {
@@ -427,7 +428,8 @@ impl ObjectStore for RemoteStore {
             }
             return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length: observed.value.size });
         }
-        self.io.read_async(self.objects.clone(), (key.clone(), range), move |objects, (key, range)| async move {
+        let bytes = range.end - range.start;
+        self.io.read_async_sized(bytes, self.objects.clone(), (key.clone(), range), move |objects, (key, range)| async move {
             let path = objects.path(&key)?;
             let length = usize::try_from(range.end - range.start)
                 .map_err(|_| Error::Task("The reserved provider range exceeds addressable memory".into()))?;
@@ -452,7 +454,8 @@ impl ObjectStore for RemoteStore {
     }
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
         reservation.check_range(&range)?;
-        self.io.read_async(self.objects.clone(), (key.clone(), range), move |objects, (key, range)| async move { reservation.finish(objects.get_range(&key, range).await?) }).await
+        let bytes = range.end - range.start;
+        self.io.read_async_sized(bytes, self.objects.clone(), (key.clone(), range), move |objects, (key, range)| async move { reservation.finish(objects.get_range(&key, range).await?) }).await
     }
     async fn get_reserved_versioned_scan_range(
         &self, key: &ObjectKey, version: &PhysicalObjectVersion, length: u64, range: Range<u64>,
@@ -480,7 +483,8 @@ impl ObjectStore for RemoteStore {
         }
         if range.is_empty() { return Ok(()); }
         let version = version.map(|version| version.version);
-        self.io.read_async(self.objects.clone(), (key, range, version), move |objects, (key, range, version)| async move {
+        let bytes = range.end - range.start;
+        self.io.read_async_sized(bytes, self.objects.clone(), (key, range, version), move |objects, (key, range, version)| async move {
             objects.with_read(&key, async {
                 let response = objects.published_scan_response(&key, version, length, range.clone()).await?;
                 let mut body = response.into_stream();
@@ -522,7 +526,7 @@ impl ObjectStore for RemoteStore {
         let cell = self.cell;
         let namespace = self.version_namespace.clone();
         let terminal_allocation = self.terminal_allocation;
-        self.io.run_async(async move {
+        self.io.run_async_sized(bytes.len() as u64, async move {
             let published = objects.put(&key, bytes, cell.then_some(io.as_ref())).await?;
             let path = objects.path(&key)?;
             let Some(namespace) = namespace.as_deref() else { return Ok(None); };
@@ -547,7 +551,7 @@ impl ObjectStore for RemoteStore {
         if self.cell {
             return Err(Error::Remote { key: key.to_string(), message: "Cell writes must supply the final sealed bytes".into() });
         }
-        let admission = self.io.admit()?;
+        let admission = self.io.admit_scheduled(0).await?;
         let input = std::fs::File::open(source).map_err(|error| Error::io(source, error))?;
         let (objects, key, source, namespace) = (Arc::clone(&self.objects), key.clone(), source.to_owned(), self.version_namespace.clone());
         let inventory = self.classic_versions.clone();

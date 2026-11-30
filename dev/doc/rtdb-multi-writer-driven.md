@@ -320,6 +320,12 @@ This policy covers the application stream's active writer.
 The writer captures the automatic checkpoint under the database lock and builds it outside the lock.
 Multi manifests store transaction state in the current CBOR format.
 
+Each placed node shares one object I/O budget among hosted deployments.
+Foreground operations, replay and checkpoint builds each reserve request slots and byte credits and compete for the remaining credits by weighted service.
+Known object ranges and upload bodies charge their size.
+An unsized request takes a request slot, and a single body larger than its class budget takes that class's full byte allowance.
+Provider tasks retain their credits through completion, including after the caller cancels an admitted request.
+
 **Announce.** The writer uploads and reads back the manifest, then appends `Checkpoint { manifest, through: T, key_generation, restore }` at position `a > T` through the normal append path (`commit_one`). The immutable `commit_checkpoint` branch is deleted.
 
 **Install.** The writer applies the trim rule in section 4.4 and advances the floor with the first committed checkpoint announcement covering `T`.

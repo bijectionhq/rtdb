@@ -4,6 +4,7 @@ use rtdb_crypt::{Generation, Kms, tokens::TokenAuthority};
 use rtdb_format::journal::{Checkpoint, Manifest, ObjectId, ObjectKind, Pin, Record};
 use rtdb_index::branches::{BranchEffect, BranchIndex};
 use rtdb_storage::ranked_admission::RankedAdmissionWriter;
+use rtdb_storage::{IoClass, IoRegion};
 use rtdb_stream_journal::{Epoch, Genesis, Journal, JournalError, Lsn, StreamId};
 use rtdb_store::{
     ObjectKey, ObjectStore, Reachability, StoredTokenKeys, VerifiedManifest, WriterObjects, read_manifest,
@@ -1323,7 +1324,13 @@ impl MultiDatabase {
             return Err(regressed.clone());
         }
         let previous = self.committed.take();
-        let replayed = match Committed::read_through(&self.stream, self.store.as_ref(), end, previous).await {
+        let class = if self.writer.as_ref().is_some_and(|writer| !writer.recovering) {
+            IoClass::Foreground
+        } else {
+            IoClass::Replay
+        };
+        let replay = Committed::read_through(&self.stream, self.store.as_ref(), end, previous);
+        let replayed = match IoRegion::in_class(class, replay).await {
             Ok(replayed) => replayed,
             Err(error) => return Err(self.keep_replayed(error)),
         };

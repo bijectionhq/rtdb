@@ -3,6 +3,7 @@ pub mod cow_pages;
 pub mod cache;
 pub mod disk_cache;
 pub mod error;
+mod io_lane;
 pub mod io_region;
 pub mod log;
 pub mod object_store;
@@ -28,6 +29,7 @@ pub use durability::{AppleSync, sync_directory, sync_file};
 pub mod remote;
 
 pub use error::{Error, LeaseCutoff, Result};
+pub use io_lane::{IoClass, IoLane};
 pub use remote_version_step::valid_object_version;
 pub use io_region::{HeldView, IoRegion};
 pub use read_lease::ReadLease;

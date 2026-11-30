@@ -78,6 +78,13 @@ contract HostedMulti {
         -- Replay verifies the selected manifest and applies the retained suffix in order.
         -- An active hold prevents trim from crossing its protected position.
 
+    @invariant HostedObjectIoPreservesReservedCapacity
+        -- Hosted database residences on one node share provider admission.
+        -- Foreground operations, replay and checkpoint builds each have reserved request and byte credits.
+        -- A class can use shared credits and its own remaining reserve.
+        -- In shared capacity eligible queued requests are selected by weighted service of their charged work.
+        -- An admitted operation retains its credits until its provider task ends.
+
     @invariant RecoveryPublishesApplicationHistory
         -- A regional destination reserves capacity only for the exact frozen recovery operation and original installation.
         -- Its directory standby has no holder until a verified signed publication selects this destination.

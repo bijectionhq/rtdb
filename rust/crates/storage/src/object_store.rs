@@ -1314,7 +1314,7 @@ impl ObjectStore for LocalStore {
 
     async fn get_fresh_exact(&self, key: &ObjectKey, length: usize) -> Result<Bytes> {
         let segments = Arc::clone(&self.segments);
-        self.io.read(self.root.clone(), key.clone(), move |root, key| {
+        self.io.read_sized(length as u64, self.root.clone(), key.clone(), move |root, key| {
             check_key(key)?;
             if let Some(member) = segments.open(key)? {
                 if member.len() != length as u64 { return Err(wrong_size(key, length)); }
@@ -1331,7 +1331,8 @@ impl ObjectStore for LocalStore {
 
     async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
         let segments = Arc::clone(&self.segments);
-        self.io.read(self.root.clone(), (key.clone(), range), move |root, (key, range)| {
+        let bytes = range.end.saturating_sub(range.start);
+        self.io.read_sized(bytes, self.root.clone(), (key.clone(), range), move |root, (key, range)| {
             check_key(key)?;
             if let Some(member) = segments.open(key)? { return member.read_range(key, range.clone()); }
             read_local_range(&root.join(key.as_str()), key, range.clone())
@@ -1341,7 +1342,8 @@ impl ObjectStore for LocalStore {
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
         reservation.check_range(&range)?;
         let segments = Arc::clone(&self.segments);
-        self.io.read(self.root.clone(), (key.clone(), range), move |root, (key, range)| {
+        let bytes = range.end - range.start;
+        self.io.read_sized(bytes, self.root.clone(), (key.clone(), range), move |root, (key, range)| {
             check_key(key)?;
             if let Some(member) = segments.open(key)? { return reservation.finish(member.read_range(key, range.clone())?); }
             reservation.finish(read_local_range(&root.join(key.as_str()), key, range.clone())?)
@@ -1379,7 +1381,7 @@ impl ObjectStore for LocalStore {
         let catalog = self.catalog.clone();
         let apple_sync = self.apple_sync;
         let segments = Arc::clone(&self.segments);
-        self.io.run(move || {
+        self.io.run_sized(bytes.len() as u64, move || {
             check_key(&key)?;
             if let Some(member) = segments.open(&key)? { return same_member_bytes(&member, &key, &bytes); }
             let parent = path.parent().ok_or_else(|| Error::InvalidKey(key.to_string()))?;

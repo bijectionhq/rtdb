@@ -1,13 +1,14 @@
 use std::sync::Arc;
 use parking_lot::Mutex;
 use tokio_util::{sync::CancellationToken, task::{TaskTracker, task_tracker::TaskTrackerToken}};
-use crate::{Error, ReadLease, Result};
+use crate::{Error, IoClass, IoLane, ReadLease, Result};
 
 tokio::task_local! {
     static RETAINED_OWNER: Arc<dyn Send + Sync>;
     static READ_LEASE: Arc<ReadLease>;
     static HELD_VIEW: Arc<HeldView>;
     static READ_CANCELLATION: CancellationToken;
+    static IO_CLASS: IoClass;
 }
 
 /// The owners an execution keeps alive while it reads the physical catalogs it captured: the captured values themselves
@@ -47,6 +48,7 @@ pub struct IoRegion {
     tasks: TaskTracker,
     parent: Option<Arc<IoRegion>>,
     lifetime: Option<Arc<dyn Send + Sync>>,
+    lane: Option<Arc<IoLane>>,
     #[cfg(feature = "remote")]
     publication_journal: Option<Arc<dyn crate::remote::PublicationJournal>>,
 }
@@ -69,7 +71,12 @@ impl IoAdmission {
 }
 impl IoRegion {
     pub fn new() -> Arc<Self> {
-        Self::region(None, None)
+        Self::region(None, None, None)
+    }
+
+    pub fn in_class<F: std::future::Future>(class: IoClass, work: F) -> impl std::future::Future<Output = F::Output> {
+        let class = IO_CLASS.try_with(|current| class.max(*current)).unwrap_or(class);
+        IO_CLASS.scope(class, work)
     }
     /// Extends the owner's lifetime through provider operations admitted while polling the work.
     /// A nested operation inherits the enclosing owners.
@@ -96,7 +103,7 @@ impl IoRegion {
     /// Transfers this read's held authority before spawning work that may admit reads of its own.
     pub fn inherit_reading<F: std::future::Future>(work: F) -> impl std::future::Future<Output = F::Output> {
         let view = HELD_VIEW.try_with(Arc::clone).ok();
-        let work = crate::sealing::PlaintextView::inherit(Self::leased(None, work));
+        let work = Self::in_class(IoClass::Foreground, crate::sealing::PlaintextView::inherit(Self::leased(None, work)));
         async move {
             match view {
                 Some(view) => Self::reading(view, work).await,
@@ -142,11 +149,16 @@ impl IoRegion {
     /// Retain a provider lifetime in every admitted task. An unfinished task
     /// keeps its authority witness even if the async region owner is dropped.
     pub fn child_holding(self: &Arc<Self>, lifetime: Option<Arc<dyn Send + Sync>>) -> Arc<Self> {
-        Self::region(Some(Arc::clone(self)), lifetime)
+        Self::region(Some(Arc::clone(self)), lifetime, self.lane.clone())
     }
-    fn region(parent: Option<Arc<IoRegion>>, lifetime: Option<Arc<dyn Send + Sync>>) -> Arc<Self> {
+
+    pub fn child_in_lane(self: &Arc<Self>, lane: Arc<IoLane>) -> Arc<Self> {
+        Self::region(Some(self.clone()), None, Some(lane))
+    }
+
+    fn region(parent: Option<Arc<IoRegion>>, lifetime: Option<Arc<dyn Send + Sync>>, lane: Option<Arc<IoLane>>) -> Arc<Self> {
         Arc::new(Self {
-            closed: Mutex::new(false), tasks: TaskTracker::new(), parent, lifetime,
+            closed: Mutex::new(false), tasks: TaskTracker::new(), parent, lifetime, lane,
             #[cfg(feature = "remote")]
             publication_journal: None,
         })
@@ -180,6 +192,22 @@ impl IoRegion {
         admission.lifetimes.extend(self.lifetime.iter().cloned());
         Ok(admission)
     }
+
+    pub(crate) async fn admit_scheduled(&self, bytes: u64) -> Result<IoAdmission> {
+        let mut operation = self.admit()?;
+        if let Some(lane) = &self.lane {
+            let class = IO_CLASS.try_with(|class| *class).unwrap_or(IoClass::Foreground);
+            let queued = lane.admit(class, bytes);
+            let admission = match READ_CANCELLATION.try_with(Clone::clone) {
+                Ok(cancellation) => cancellation.run_until_cancelled(queued).await
+                    .ok_or_else(|| Error::Closed("provider read has no subscribers".into()))??,
+                Err(_) => queued.await?,
+            };
+            if let Some(lease) = &operation.lease { lease.check()?; }
+            operation.lifetimes.push(Arc::new(admission));
+        }
+        Ok(operation)
+    }
     pub(crate) fn close(&self) { let mut closed = self.closed.lock(); *closed = true; self.tasks.close(); }
     pub(crate) async fn wait(&self) { self.tasks.wait().await; }
     /// Rejects new work and joins every admitted operation, including tasks whose callers were cancelled.
@@ -202,9 +230,20 @@ impl IoRegion {
         O: Send + Sync + ?Sized + 'static,
         A: Send + Sync + 'static,
     {
+        self.read_sized(0, owner, target, work).await
+    }
+
+    pub(crate) async fn read_sized<T, O, A>(
+        &self, bytes: u64, owner: Arc<O>, target: A, work: impl FnOnce(&O, &A) -> Result<T> + Send + 'static,
+    ) -> Result<T>
+    where
+        T: Send + 'static,
+        O: Send + Sync + ?Sized + 'static,
+        A: Send + Sync + 'static,
+    {
         let selection = Arc::new((owner, target));
         let view = HeldView::recovery(selection.clone());
-        Self::reading(view, self.run(move || work(&selection.0, &selection.1))).await
+        Self::reading(view, self.run_sized(bytes, move || work(&selection.0, &selection.1))).await
     }
 
     /// Runs a short read of bytes the page cache already holds on the caller's thread, under the admission and lease
@@ -243,10 +282,23 @@ impl IoRegion {
         A: Clone + Send + Sync + 'static,
         F: std::future::Future<Output = Result<T>> + Send + 'static,
     {
+        self.read_async_sized(0, owner, target, work).await
+    }
+
+    #[cfg(feature = "remote")]
+    pub(crate) async fn read_async_sized<T, O, A, F>(
+        &self, bytes: u64, owner: Arc<O>, target: A, work: impl FnOnce(Arc<O>, A) -> F + Send + 'static,
+    ) -> Result<T>
+    where
+        T: Send + 'static,
+        O: Send + Sync + ?Sized + 'static,
+        A: Clone + Send + Sync + 'static,
+        F: std::future::Future<Output = Result<T>> + Send + 'static,
+    {
         let selection = Arc::new((owner, target));
         let view = HeldView::recovery(selection.clone());
         let cancellation = READ_CANCELLATION.try_with(Clone::clone).ok();
-        Self::reading(view, self.run_async(async move {
+        Self::reading(view, self.run_async_sized(bytes, async move {
             let read = work(selection.0.clone(), selection.1.clone());
             match cancellation {
                 Some(cancellation) => cancellation.run_until_cancelled(read).await
@@ -257,7 +309,11 @@ impl IoRegion {
     }
 
     pub(crate) async fn run<T: Send + 'static>(&self, work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
-        let operation = self.admit()?;
+        self.run_sized(0, work).await
+    }
+
+    pub(crate) async fn run_sized<T: Send + 'static>(&self, bytes: u64, work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+        let operation = self.admit_scheduled(bytes).await?;
         Self::run_admitted(operation, work).await
     }
     pub(crate) async fn run_admitted<T: Send + 'static>(operation: IoAdmission, work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
@@ -276,7 +332,12 @@ impl IoRegion {
     }
     #[cfg(any(feature = "remote", test))]
     pub(crate) async fn run_async<T: Send + 'static>(&self, work: impl std::future::Future<Output = Result<T>> + Send + 'static) -> Result<T> {
-        Self::run_async_admitted(self.admit()?, work).await
+        self.run_async_sized(0, work).await
+    }
+
+    #[cfg(any(feature = "remote", test))]
+    pub(crate) async fn run_async_sized<T: Send + 'static>(&self, bytes: u64, work: impl std::future::Future<Output = Result<T>> + Send + 'static) -> Result<T> {
+        Self::run_async_admitted(self.admit_scheduled(bytes).await?, work).await
     }
     pub(crate) async fn run_async_admitted<T: Send + 'static>(operation: IoAdmission, work: impl std::future::Future<Output = Result<T>> + Send + 'static) -> Result<T> {
         let lease = operation.lease.clone();
@@ -307,6 +368,23 @@ mod tests {
     }
     impl Drop for HeldDrop {
         fn drop(&mut self) { self.entered.take().unwrap().send(()).unwrap(); self.release.recv().unwrap(); }
+    }
+
+    #[tokio::test]
+    async fn hosted_io_lane_keeps_a_provider_request_available_during_checkpoint_uploads() {
+        let lane = IoLane::cell();
+        let owner = IoRegion::new();
+        let region = owner.child_in_lane(lane.clone());
+        let mut uploads = Vec::new();
+        for _ in 0..13 {
+            uploads.push(lane.admit(IoClass::Background, 1).await.unwrap());
+        }
+        let mut background = Box::pin(IoRegion::in_class(IoClass::Background, region.run_async_sized(1, async { Ok(7) })));
+        assert!(futures::poll!(&mut background).is_pending());
+        assert_eq!(region.run_async(async { Ok(5) }).await.unwrap(), 5);
+        drop(uploads);
+        assert_eq!(background.await.unwrap(), 7);
+        owner.close_and_wait().await;
     }
 
     #[tokio::test]

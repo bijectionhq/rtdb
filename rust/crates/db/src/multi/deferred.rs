@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use rtdb_crypt::Generation;
 use rtdb_format::journal::{OrderedStoreHold, Checkpoint, Manifest, ObjectId};
+use rtdb_storage::{IoClass, IoRegion};
 use rtdb_store::{ObjectStore, ReservedManifest};
 use rtdb_tx::transact::TransactState;
 use rtdb_types::{Anomaly, Result};
@@ -75,6 +76,10 @@ impl CheckpointBuilder {
     /// captured state, seals and uploads the manifest. Runs without the
     /// database lock.
     pub async fn build(&self, capture: CheckpointCapture) -> Result<PreparedCheckpoint> {
+        IoRegion::in_class(IoClass::Background, self.build_checkpoint(capture)).await
+    }
+
+    async fn build_checkpoint(&self, capture: CheckpointCapture) -> Result<PreparedCheckpoint> {
         let mut timing = timing::Phases::start();
         let closure = capture.closure.resolve(&self.stream, self.store.as_ref(), capture.lease.epoch).await?;
         let files = portable_attachment_files(&self.stream, self.store.as_ref(), capture.coordinates.origin).await?;

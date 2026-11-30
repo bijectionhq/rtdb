@@ -44,6 +44,7 @@ impl CellApplication {
             kms,
             storage,
             apple_sync: settings.apple_sync,
+            object_io: rtdb_storage::IoLane::cell(),
         })
     }
 
