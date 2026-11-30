@@ -17,6 +17,12 @@ pub(crate) enum LossPolicy {
     AcceptUnknownTail,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum PredecessorStream {
+    Hosted(Uuid),
+    Standalone(StreamId),
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Operation {
@@ -653,8 +659,7 @@ impl ActivationAuthority {
         name: &str,
         operation: Operation,
         source: &rtdb_stream_journal::StreamJournal,
-        stream: StreamId,
-        source_cell: Option<Uuid>,
+        predecessor: PredecessorStream,
     ) -> Result<Status> {
         self.access.require_operator()?;
         let (_, state) = self.read(name).await?;
@@ -663,21 +668,34 @@ impl ActivationAuthority {
             return Ok(status);
         }
         let pending = state.pending(operation)?;
-        let floor = state.floor.as_ref().map(|floor| floor.source);
+        let source_cell = match predecessor {
+            PredecessorStream::Hosted(cell) => Some(cell),
+            PredecessorStream::Standalone(_) => None,
+        };
         if !state.grants_closed || pending.intent.loss_policy != LossPolicy::Lossless
             || state.destination_cell() != source_cell
             || !self.control_anchor().ok_or_else(unavailable)?.independent_of(source.anchor())
-            || floor.is_some_and(|cut| cut.journal != source.anchor().journal().0 || cut.stream != stream)
-            || state.signed_installation_anchor().is_some_and(|anchor| {
-                anchor.journal != source.anchor().journal().0 || anchor.stream != stream
-            })
         {
             return Err(conflict());
         }
+        let selected = state.selected_application(source.anchor())?;
+        let stream = match predecessor {
+            PredecessorStream::Hosted(_) => selected.ok_or_else(conflict)?.stream,
+            PredecessorStream::Standalone(stream) => {
+                if selected.is_some_and(|application| application.stream != stream) {
+                    return Err(conflict());
+                }
+                stream
+            }
+        };
         if pending.seal.is_some() {
             return self.recovery_status_at(name, &state, operation);
         }
+        let floor = state.floor.as_ref().map(|floor| floor.source);
         let cut = self.seal_application_prefix(source, stream, floor).await?;
+        if selected.is_some_and(|application| cut.through < application.minimum_head) {
+            return Err(below_lineage_floor());
+        }
         self.record_source_seal(name, operation, source_cell, cut).await
     }
 
@@ -931,14 +949,15 @@ mod tests {
         let intent = Intent { operation: initial, destination_cell: None, loss_policy: LossPolicy::Lossless };
         let Status::Pending { candidate: abandoned, .. } = authority.begin_recovery(NAME, intent, None).await.unwrap()
             else { panic!("the recovery must start pending") };
-        assert!(authority.seal_signed_source(NAME, initial, &journal, stream, None).await.is_err());
+        let predecessor_stream = PredecessorStream::Standalone(stream);
+        assert!(authority.seal_signed_source(NAME, initial, &journal, predecessor_stream).await.is_err());
         authority.freeze_recovery(NAME, initial).await.unwrap();
         assert!(authority.publish_recovery(NAME, initial).await.is_err());
         // An admitted write can finish after grants close, until the independent seal.
         let through = Lsn(2);
         journal.append(stream, Epoch(1), through, vec![Bytes::from_static(b"last")]).await.unwrap();
         let Status::Pending { sealed_source: Some(source), .. } =
-            authority.seal_signed_source(NAME, initial, &journal, stream, None).await.unwrap()
+            authority.seal_signed_source(NAME, initial, &journal, predecessor_stream).await.unwrap()
             else { panic!("the source must have a signed seal") };
         assert_eq!(source.through, through);
         assert_eq!(source.stream, stream);

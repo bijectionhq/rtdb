@@ -237,6 +237,8 @@ Control stream: `ActivationRecord`, the current `StateRecord` JSON, with these c
 `Fenced { current }` means that a competitor sealed. The node records `competing_seal = current` and stays a follower until that competitor's lease lapses.
 
 **Predecessor seal** (activation recovery, `LossPolicy::Lossless`):
+For a hosted predecessor, the activation record locates the source stream through its signed lineage floor or signed installation anchor.
+
 1. The activation operator closes grants and waits out the drain window. After that no node holds a serving permit, so no RTDB writer can append.
 2. It calls `seal(e)` on the predecessor stream with `e = current + 1`, learning `current` from `Fenced`.
 3. It records `SourceSeal::End(h)`, or `SourceSeal::Cut(cut at h)` for lineage, in the control stream.

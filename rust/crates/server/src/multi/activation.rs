@@ -275,6 +275,24 @@ impl State {
         }
     }
 
+    fn selected_application(&self, journal: &JournalTrustAnchor) -> Result<Option<ServingApplication>> {
+        let (expected, stream, minimum_head) = match (&self.floor, self.signed_installation_anchor()) {
+            (Some(floor), installation) => {
+                let cut = floor.source;
+                if installation.is_some_and(|anchor| !anchor.is_in(cut)) {
+                    return Err(corrupt());
+                }
+                (cut.journal, cut.stream, cut.through)
+            }
+            (None, Some(anchor)) => (anchor.journal, anchor.stream, anchor.position),
+            (None, None) => return Ok(None),
+        };
+        if expected != journal.journal().0 {
+            return Err(conflict());
+        }
+        Ok(Some(ServingApplication { binding: self.binding, stream, minimum_head }))
+    }
+
     fn require(&self, expected: Binding) -> Result<()> {
         if self.binding != expected {
             return Err(conflict());
@@ -533,23 +551,10 @@ impl ActivationAuthority {
             return Ok(None);
         }
 
-        let (journal, stream, minimum_head) = match (&state.floor, state.signed_installation_anchor()) {
-            (Some(floor), installation) => {
-                let cut = floor.source;
-                if installation.is_some_and(|anchor| !anchor.is_in(cut)) {
-                    return Err(corrupt());
-                }
-                (cut.journal, cut.stream, cut.through)
-            }
-            (None, Some(anchor)) => (anchor.journal, anchor.stream, anchor.position),
-            (None, None) => return Ok(None),
-        };
-        if journal != application.journal().0
-            || !self.control_anchor().ok_or_else(unavailable)?.independent_of(application)
-        {
+        if !self.control_anchor().ok_or_else(unavailable)?.independent_of(application) {
             return Err(conflict());
         }
-        Ok(Some(ServingApplication { binding: state.binding, stream, minimum_head }))
+        state.selected_application(application)
     }
 
     fn require_cell_binding(&self, state: &State, expected: Binding) -> Result<()> {

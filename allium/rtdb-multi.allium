@@ -444,6 +444,7 @@ contract CellMap {
         -- Recovery freezes the exact operation.
         -- Supersession compares its identity and preserves any committed freeze and lossless segment end.
         -- Lossless recovery waits out source serving grants and obtains the segment end from a source quorum seal.
+        -- For a hosted predecessor, the activation record selects the stream to seal by its certified lineage floor or published installation anchor.
         -- A recorded installation must cover that segment end or carry explicit acceptance of an unknown tail at its verified cut.
         -- The authority retains the verified installation and commits publication against that exact frozen operation.
         -- An exact publication retry returns the retained result after later generations publish.

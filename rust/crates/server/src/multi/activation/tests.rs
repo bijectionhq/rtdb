@@ -27,7 +27,7 @@ async fn serving_application_uses_the_commissioned_stream_without_the_applicatio
     let control = Control::start().await;
     let identity = Uuid::new_v4();
     let cell = Uuid::new_v4();
-    let mut operator = control.authority(identity).await;
+    let mut operator = testing::fast(control.authority(identity).await);
     Arc::get_mut(&mut operator).unwrap().serving_cell = Some(cell);
     let binding = operator.bootstrap_bound_cell(NAME, Uuid::new_v4()).await.unwrap();
 
@@ -53,8 +53,25 @@ async fn serving_application_uses_the_commissioned_stream_without_the_applicatio
         Some(ServingApplication { binding, stream, minimum_head: Lsn(1) }),
     );
     assert!(reader.serving_application(NAME, &control.anchor()).await.is_err());
-    operator.close_grants(NAME, binding).await.unwrap();
+    let operation = Operation { predecessor: binding, operation_id: Uuid::new_v4() };
+    let intent = Intent { operation, destination_cell: Some(cell), loss_policy: LossPolicy::Lossless };
+    operator.begin_recovery(NAME, intent, None).await.unwrap();
+    let source = recovery::PredecessorStream::Hosted(cell);
+    assert!(operator.seal_signed_source(NAME, operation, &journal, source).await.is_err());
+    operator.freeze_recovery(NAME, operation).await.unwrap();
     assert_eq!(reader.serving_application(NAME, journal.anchor()).await.unwrap(), None);
+    let wrong_cell = recovery::PredecessorStream::Hosted(Uuid::new_v4());
+    assert!(operator.seal_signed_source(NAME, operation, &journal, wrong_cell).await.is_err());
+
+    let through = Lsn(2);
+    journal.append(stream, Epoch(1), through, vec![Bytes::from_static(b"admitted before freeze")]).await.unwrap();
+    let sealed = operator.seal_signed_source(NAME, operation, &journal, source).await.unwrap();
+    assert!(matches!(sealed, Status::Pending { sealed_source: Some(cut), .. }
+        if cut.stream == stream && cut.through == through));
+    assert!(matches!(
+        journal.append(stream, Epoch(1), Lsn(3), vec![Bytes::from_static(b"late")]).await,
+        Err(JournalError::Fenced { .. }),
+    ));
 }
 
 fn manual_clock(micros: Arc<AtomicU64>, sampled: Arc<Notify>) -> Arc<ElapsedClock> {

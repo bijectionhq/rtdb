@@ -791,11 +791,15 @@ async fn seal_source(
         return Err(super::conflict());
     }
     let binding = broker::validated_journal_binding(&source.journal_binding)?;
-    // The broker can seal with this identity, but the predecessor's root must already exist.
-    let (journal, root) = root_stream::connect_reader_binding(&binding).await?;
-    let stream = root.lookup(&root_stream::BindingKey::Incarnation { incarnation: source.incarnation }).await?
-        .ok_or_else(super::conflict)?;
-    authority.seal_signed_source(database, operation, &journal, stream, source.cell).await
+    let (journal, predecessor) = if let Some(cell) = source.cell {
+        (root_stream::connect_journal(&binding).await?, recovery::PredecessorStream::Hosted(cell))
+    } else {
+        let (journal, root) = root_stream::connect_reader_binding(&binding).await?;
+        let key = root_stream::BindingKey::Incarnation { incarnation: source.incarnation };
+        let stream = root.lookup(&key).await?.ok_or_else(super::conflict)?;
+        (journal, recovery::PredecessorStream::Standalone(stream))
+    };
+    authority.seal_signed_source(database, operation, &journal, predecessor).await
 
 }
 
