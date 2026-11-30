@@ -37,7 +37,7 @@ use super::{
 };
 use crate::{
     ActivationScope,
-    journal::{Entry, Stream, journal_error},
+    journal::{Entry, JournalBatchAppender, Stream, TimedOriginal, TimedOriginalProof, journal_error},
     replay::{Committed, ReplayError},
 };
 
@@ -118,11 +118,12 @@ impl SalvagedBackup {
     }
 
     async fn restore(
-        source: &SalvageSource<'_>, keeper: KeeperRef, archive: &HistoryArchive, cut: &AuthenticatedCut,
+        source: &SalvageSource<'_>, keeper: KeeperRef, archive: &Arc<HistoryArchive>, cut: &AuthenticatedCut,
     ) -> Result<VerifiedBackup> {
         let retained = Arc::new(read_retained(source, keeper, cut.end()).await?);
         retained.check_leaves(archive)?;
-        let stream = retained.stream(source);
+        let mut stream = retained.stream(source);
+        stream.batch = Some(Arc::new(ArchivedTiming(Arc::clone(archive))));
         retained.check_base(&stream, source.store).await?;
         Self::replay(source, &stream, cut).await
     }
@@ -214,6 +215,20 @@ impl SalvagedBackup {
 
     pub fn into_backup(self) -> VerifiedBackup {
         self.recovery.into_backup()
+    }
+}
+
+struct ArchivedTiming(Arc<HistoryArchive>);
+
+impl JournalBatchAppender for ArchivedTiming {
+    fn prove_timed_original(
+        &self,
+        original: TimedOriginal,
+    ) -> BoxFuture<'_, legacy_journal::Result<TimedOriginalProof>> {
+        Box::pin(async move {
+            let leaf = self.0.leaf(original.at).map_err(|_| JournalError::Corrupted)?;
+            TimedOriginalProof::from_verified_leaf(leaf, original)
+        })
     }
 }
 
@@ -960,5 +975,34 @@ mod tests {
         let foreign = append(2, ["a", "b", "c"]).await;
         let foreign = journal.archive(foreign, Lsn(3)).await.unwrap();
         assert_eq!(agree(&later, &foreign).unwrap_err().code, "rtdb/recovery-source-conflict");
+    }
+
+    #[tokio::test]
+    async fn archived_timing_binds_the_original_epoch_and_sealed_bytes() {
+        let cluster = Cluster::in_memory(Options::new([WRITER]).timed()).await.unwrap();
+        let journal = StreamJournal::for_cluster(&cluster, WRITER).unwrap();
+        let stream = journal.create(cluster.genesis(1)).await.unwrap();
+        journal.seal(stream, Epoch(1)).await.unwrap();
+        let payload = Bytes::from_static(b"exact sealed timed record");
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
+        let cutoff = rtdb_types::TimedJournalCutoff::new(
+            rtdb_types::Timestamp(i64::try_from(now.as_micros()).unwrap() + 5_000_000),
+            cluster.receiver_certificate_sha256().unwrap(),
+        ).unwrap();
+        let original = TimedOriginal {
+            stream, epoch: Epoch(1), at: Lsn(1), payload_sha256: Sha256::digest(&payload).into(), cutoff,
+        };
+        journal.append_timed_original(rtdb_stream_journal::history::TimedOriginal {
+            stream, epoch: original.epoch, at: original.at, payload_sha256: original.payload_sha256,
+            exclusive_cutoff_micros: cutoff.before().0, receiver_certificate_sha256: cutoff.certificate_sha256(),
+        }, payload).await.unwrap();
+        let archive = journal.archive(stream, original.at).await.unwrap();
+        archive.verify(journal.anchor()).unwrap();
+        let timing = ArchivedTiming(Arc::new(archive));
+        assert!(timing.prove_timed_original(original).await.is_ok());
+        assert_eq!(timing.prove_timed_original(TimedOriginal { epoch: Epoch(2), ..original }).await,
+            Err(JournalError::Corrupted));
+        assert_eq!(timing.prove_timed_original(TimedOriginal { payload_sha256: [7; 32], ..original }).await,
+            Err(JournalError::Corrupted));
     }
 }

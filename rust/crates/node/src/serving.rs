@@ -8,7 +8,7 @@ use rtdb_index::{
 };
 use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, Receipt, Transact, TrustedCustodyCommand, workload};
 #[cfg(feature = "multi")]
-pub use rtdb_db::{CatalogRoot, TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
+pub use rtdb_db::{CatalogRoot, JournalId, TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 pub use rtdb_replication::{NativeCheckpointAuthority, NativeServingAuthority};
 use rtdb_types::{
     EntityId, Interval, MemoryReservation, Result, TableRef, Timestamp,

@@ -10,6 +10,7 @@ pub use multi::{
     AppliedWatch, AuthenticatedCut, BackupFileRelocation, BackupObjectReadback, ClassicInstallation, DeploymentRetirement, InstallationAnchor, InstalledBackup, MultiDatabase, MultiOptions, NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport, PortableBackup, RankedBuild, RecoveryBackup, SalvageSource, SalvagedBackup, RankedFiles, RankedPublication, Role, RotationReceipt, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, VerifiedBackup, WritePipeline, classic_import_basis,
 };
 pub use multi::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
+pub use rtdb_stream_journal::JournalId;
 pub use multi::StoreReadTurn;
 pub use stream_logkeeper::stream::consensus::authenticated::CatalogRoot;
 pub use placement::{Assigned, Rendezvous, WriterAssignment, discover_nodes, preferred};

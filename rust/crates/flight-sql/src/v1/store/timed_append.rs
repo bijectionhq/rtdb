@@ -5,7 +5,7 @@ use bytes::Bytes;
 use prost::Message as _;
 use rtdb_node::{
     CertifiedDecisionClock, Database, DatabaseAccess, SessionIdentity,
-    serving::{CatalogRoot, TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt},
+    serving::{JournalId, TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt},
 };
 use rtdb_types::{Anomaly, AnomalyCategory, TimedJournalCutoff, Timestamp};
 use tokio::sync::oneshot;
@@ -178,9 +178,9 @@ impl Service {
         if validation || effect_validation {
             return Err(error::incorrect("The timed Store pair requires two appends with effects"));
         }
-        let application_root = CatalogRoot(fixed_bytes(begin.application_root, "application catalog root")?);
-        if application_root.0 == [0; 32] {
-            return Err(error::incorrect("Missing pinned application catalog root"));
+        let application_journal = JournalId(uuid::Uuid::from_bytes(fixed_bytes(begin.application_journal, "application journal ID")?));
+        if application_journal.0.is_nil() {
+            return Err(error::incorrect("Missing pinned application journal ID"));
         }
         let decision_before = Timestamp(begin.decision_before_micros);
         let journal_cutoff = TimedJournalCutoff::new(
@@ -199,7 +199,9 @@ impl Service {
             let service = service.clone();
             Box::new(move |commitment| Box::pin(async move {
                 call.cancellation.run_until_cancelled(async {
-                    if commitment.original.stream.0.to_be_bytes() != incarnation
+                    if commitment.incarnation.as_bytes() != &incarnation
+                        || commitment.journal != application_journal
+                        || commitment.original.stream.0 == 0
                         || commitment.original.cutoff != journal_cutoff
                     {
                         return Err(Anomaly::fault("rtdb/timed-store-authorization", "The prepared effect differs from its Store and clock binding"));
@@ -230,7 +232,7 @@ impl Service {
             let _cancel_on_drop = drop_guard;
             let driver = database.serving_driver().ok_or_else(unavailable)?;
             let append = driver.append_timed_store(
-                TimedStoreAppend { preview, effect, application_root, decision_before, journal_cutoff, authorize },
+                TimedStoreAppend { preview, effect, application_journal, decision_before, journal_cutoff, authorize },
                 &call.cancellation,
             );
             tokio::pin!(append);
@@ -281,7 +283,7 @@ fn fixed_bytes<const N: usize>(bytes: Vec<u8>, field: &str) -> Result<[u8; N], S
 fn wire_commitment(commitment: TimedStoreCommitment) -> proto::TimedAppendCommitment {
     let original = commitment.original;
     proto::TimedAppendCommitment {
-        catalog: commitment.catalog.as_bytes().to_vec(),
+        journal: commitment.journal.0.as_bytes().to_vec(),
         stream: original.stream.0.to_be_bytes().to_vec(),
         writer_epoch: original.epoch.0,
         lsn: original.at.0,

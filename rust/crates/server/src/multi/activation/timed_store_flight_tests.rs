@@ -10,9 +10,10 @@ use ring::signature::{Ed25519KeyPair, KeyPair};
 use rtdb_crypt::receiver_clock::{ReceiverCertificateBinding, VerifiedReceiverCertificate};
 use rtdb_flight_sql::rtdb::{store::v1 as store, v1::Error};
 use rtdb_node::CertifiedDecisionClock;
+use rtdb_stream_journal::{Journal as _, StreamJournal};
 use rtdb_tx::{DecisionClock, DecisionObservation};
 use serde_json::json;
-use stream_logkeeper::stream::consensus::{CLUSTER_VERSION_CURRENT, testing::LocalCluster};
+use stream_logkeeper::stream::testing::{Cluster, Options};
 use tokio::sync::mpsc;
 use tonic::{
     Code, Request, Response, Status, Streaming,
@@ -52,24 +53,17 @@ fn timed_store_round_trips_over_exact_tls_flight() {
 
 async fn tls_round_trip() {
     let incarnation = Uuid::new_v4();
-    let journal_stream = StreamId(incarnation.as_u128());
-    let mut keepers = LocalCluster::start_authenticated(&[PRINCIPAL])
+    let certificate = receiver_certificate(incarnation);
+    let receiver_digest = certificate.digest();
+    let mut keepers = Cluster::start(Options::new([PRINCIPAL]).timed_for_receiver(receiver_digest))
         .await
         .unwrap();
-    let placement = keepers.journal_config(64 << 20, 256 << 10);
-    let application = Arc::new(
-        keepers
-            .journal(PRINCIPAL, &placement)
-            .unwrap()
-            .with_timed_original(keepers.timed_verifier(), Some(64 << 10)),
-    );
-    application
-        .finalize_version(CLUSTER_VERSION_CURRENT)
-        .await
-        .unwrap();
-    let history = application.catalog_history().await.unwrap();
-    let application_root = history.genesis.root();
-    let application_catalog = history.genesis.catalog;
+    let application = Arc::new(StreamJournal::for_cluster(&keepers, PRINCIPAL).unwrap());
+    let genesis = keepers.genesis(1);
+    let root_id = application.create(genesis.clone()).await.unwrap();
+    let root = RootStream::connect(application.clone(), root_id, genesis).await.unwrap();
+    let journal_stream = root.bind(BindingKey::Incarnation { incarnation }).await.unwrap();
+    let application_journal = application.anchor().journal();
     let control = super::testing::Control::start().await;
     let authority = control.authority(Uuid::new_v4()).await;
     authority
@@ -82,11 +76,10 @@ async fn tls_round_trip() {
         data.path(),
         incarnation,
         application.clone(),
+        root,
         authority,
     )
     .await;
-    let certificate = receiver_certificate(incarnation);
-    let receiver_digest = certificate.digest();
     let clock = Arc::new(
         CertifiedDecisionClock::new(
             Arc::new(LiveReceiver(AtomicU64::new(1))),
@@ -198,7 +191,7 @@ async fn tls_round_trip() {
     let begin = append_pair(
         incarnation,
         read.at,
-        application_root.0,
+        *application_journal.0.as_bytes(),
         receiver_digest,
         &writer_fence,
     );
@@ -224,13 +217,13 @@ async fn tls_round_trip() {
     let begin = append_pair(
         incarnation,
         read.at,
-        application_root.0,
+        *application_journal.0.as_bytes(),
         receiver_digest,
         &writer_fence,
     );
     let (send, mut output) = exchange(&mut client, &bearer, begin.clone()).await;
     let challenge = prepared(&mut output).await;
-    assert_eq!(challenge.catalog.as_slice(), application_catalog.as_bytes());
+    assert_eq!(challenge.journal.as_slice(), application_journal.0.as_bytes());
     assert_eq!(challenge.stream.as_slice(), incarnation.as_bytes());
     assert!(challenge.writer_epoch > 0);
     assert_eq!(challenge.lsn, before.0 + 2);
@@ -270,12 +263,8 @@ async fn tls_round_trip() {
     );
     drop(send);
     assert_eq!(application.head(journal_stream).await.unwrap(), at);
-    let archive = application
-        .authenticated_archive(journal_stream, Some(at.0))
-        .await
-        .unwrap();
-    let proof = archive.inclusion(at).unwrap();
-    let leaf = proof.verify(application_root).unwrap();
+    let proof = application.inclusion(journal_stream, at, at).await.unwrap();
+    let leaf = proof.verify(application.anchor()).unwrap();
     assert_eq!(
         leaf.payload_sha256.as_slice(),
         challenge.payload_sha256.as_slice()
@@ -307,7 +296,8 @@ async fn tls_round_trip() {
 async fn open_runtime(
     data: &Path,
     incarnation: Uuid,
-    application: Arc<ConsensusJournal>,
+    application: Arc<StreamJournal>,
+    root: Arc<RootStream>,
     authority: Arc<ActivationAuthority>,
 ) -> (NodeConfiguration, usize, Arc<MemoryBudget>, MultiRuntime) {
     let mut config = NodeConfiguration::from_yaml_with_environment(
@@ -322,17 +312,17 @@ async fn open_runtime(
     let memory = MemoryBudget::new(config.node_options(limit).unwrap().execution_memory_bytes);
     let io = IoRegion::new();
     let backends = Backends {
-        journal: application.clone(),
-        batch: Some(Arc::new(ConsensusJournalBatch(application.clone()))),
-        authenticated: Some(application),
-        streams: Streams::Named,
+        journal: Arc::new(legacy_journal::ContractAsLegacy::bound((*application).clone())),
+        batch: None,
+        authenticated: None,
+        streams: Streams::Bound { root, history: application },
         store: Arc::new(rtdb_storage::MemoryStore::default()),
         io,
         vault: data.join("keys"),
         node: Ipv4Addr::LOCALHOST.into(),
         peers: None,
         checkpoints: config.multi_checkpoints,
-        immutable_streams: true,
+        immutable_streams: false,
         activation: Some(authority),
         #[cfg(all(feature = "s3", feature = "backup-object-holds"))]
         ranked_provider: None,
@@ -496,7 +486,7 @@ fn writer_request<T>(input: T, bearer: &MetadataValue<Ascii>) -> Request<T> {
 fn append_pair(
     incarnation: Uuid,
     since: u64,
-    application_root: [u8; 32],
+    application_journal: [u8; 16],
     certificate: [u8; 32],
     writer_fence: &store::WriterFence,
 ) -> store::TimedAppendBegin {
@@ -522,7 +512,7 @@ fn append_pair(
     store::TimedAppendBegin {
         preview: Some(append(1, AUTHORIZATION_KEY, vec![0; 32], decision_before)),
         effect: Some(append(2, EFFECT_KEY, b"value".to_vec(), journal_before)),
-        application_root: application_root.to_vec(),
+        application_journal: application_journal.to_vec(),
         decision_before_micros: decision_before,
         journal_before_micros: journal_before,
         receiver_certificate_sha256: certificate.to_vec(),

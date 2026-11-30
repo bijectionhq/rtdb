@@ -166,6 +166,9 @@ pub struct MultiRuntime {
 
 impl MultiRuntime {
     pub(crate) fn timed_original_writes_configured(&self) -> bool {
+        if let Streams::Bound { history, .. } = &self.backends.streams {
+            return history.maximum_timed_original_bytes().is_some();
+        }
         self.backends.batch.as_ref()
             .and_then(|batch| batch.maximum_timed_original_bytes()).is_some()
     }
@@ -1602,6 +1605,9 @@ async fn open_database_for_name(
     if let Some(batch) = &backends.batch {
         database = database.with_batch_appender(Arc::clone(batch));
     }
+    if let Streams::Bound { history, .. } = &backends.streams {
+        database = database.with_history_journal(Arc::clone(history));
+    }
     database = database
         .with_deferred_checkpoints(backends.checkpoints.deferred.unwrap_or_default())
         .with_binary_checkpoints(backends.checkpoints.binary);
@@ -1848,7 +1854,7 @@ enum Streams {
     Named,
     /// Writer-driven journal: the root stream binds each incarnation to a
     /// stream before it exists.
-    Bound(Arc<RootStream>),
+    Bound { root: Arc<RootStream>, history: Arc<rtdb_stream_journal::StreamJournal> },
 }
 
 impl Streams {
@@ -1860,7 +1866,7 @@ impl Streams {
     async fn bind(&self, incarnation: Uuid) -> Result<StreamId> {
         match self {
             Self::Named => Ok(rtdb_db::legacy_stream(incarnation)),
-            Self::Bound(root) => root.bind(Self::key(incarnation)).await,
+            Self::Bound { root, .. } => root.bind(Self::key(incarnation)).await,
         }
     }
 
@@ -1869,7 +1875,7 @@ impl Streams {
     async fn open(&self, incarnation: Uuid) -> Result<Option<StreamId>> {
         match self {
             Self::Named => Ok(Some(rtdb_db::legacy_stream(incarnation))),
-            Self::Bound(root) => root.open(&Self::key(incarnation)).await,
+            Self::Bound { root, .. } => root.open(&Self::key(incarnation)).await,
         }
     }
 
@@ -1878,7 +1884,7 @@ impl Streams {
     async fn lookup(&self, incarnation: Uuid) -> Result<Option<StreamId>> {
         match self {
             Self::Named => Ok(Some(rtdb_db::legacy_stream(incarnation))),
-            Self::Bound(root) => root.lookup(&Self::key(incarnation)).await,
+            Self::Bound { root, .. } => root.lookup(&Self::key(incarnation)).await,
         }
     }
 }
@@ -1887,13 +1893,12 @@ impl Streams {
 /// keepers, spares and placement are Logkeeper's: the URL is only where to
 /// find them.
 async fn connect_bound(binding: &JournalFile) -> Result<JournalBackend> {
-    let (journal, root) = root_stream::connect_binding(binding).await?;
+    let (history, root) = root_stream::connect_binding(binding).await?;
     // P0 shim: removed by P11, with the consensus-era trait. The
     // database still speaks the consensus-era trait; its streams are the bound
-    // ones, so `create` only confirms they exist. Timed originals return as
-    // history inclusions (P9) and are not offered here.
-    let journal = Arc::new(legacy_journal::ContractAsLegacy::bound((*journal).clone()));
-    Ok(JournalBackend { journal, batch: None, authenticated: None, streams: Streams::Bound(root) })
+    // ones, so `create` only confirms they exist.
+    let journal = Arc::new(legacy_journal::ContractAsLegacy::bound((*history).clone()));
+    Ok(JournalBackend { journal, batch: None, authenticated: None, streams: Streams::Bound { root, history } })
 }
 
 /// P0 shim: removed by P3 and P8. Opens the keeper-hosted consensus streams
@@ -2509,13 +2514,13 @@ mod tests {
         }
 
         const PRINCIPAL: &str = "urn:logkeeper:client:timed-store-pair";
-        let mut keepers = LocalCluster::start_authenticated(&[PRINCIPAL]).await.unwrap();
-        let application = Arc::new(keepers.journal(PRINCIPAL, &keepers.journal_config(8 << 20, 256 << 10)).unwrap()
-            .with_timed_original(keepers.timed_verifier(), Some(64 << 10)));
-        application.finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap();
-        let history = application.catalog_history().await.unwrap();
-        let root = history.genesis.root();
-        let catalog = history.genesis.catalog;
+        use rtdb_stream_journal::{Journal as _, StreamJournal};
+        use stream_logkeeper::stream::testing::{Cluster, Options};
+
+        let mut keepers = Cluster::in_memory(Options::new([PRINCIPAL]).timed()).await.unwrap();
+        let application = Arc::new(StreamJournal::for_cluster(&keepers, PRINCIPAL).unwrap());
+        let stream = application.create(keepers.genesis(1)).await.unwrap();
+        let application_journal = application.anchor().journal();
         let control = activation::testing::Control::start().await;
         let authority = control.authority(Uuid::new_v4()).await;
         let incarnation = Uuid::new_v4();
@@ -2524,13 +2529,13 @@ mod tests {
         let store = Arc::new(rtdb_storage::MemoryStore::default());
         let keys = Arc::new(rtdb_crypt::LocalKms::new(|| SystemClock.now().0));
         let residence = || MultiDatabase::new(
-            MultiOptions { database: incarnation, stream: rtdb_db::legacy_stream(incarnation), node, lease_micros: 60_000_000, drift_micros: 0 },
-            application.clone(), store.clone(), keys.clone(), Arc::new(|| SystemClock.now()),
-        ).unwrap().with_immutable_journal().with_authenticated_journal(application.clone(), NewStream::Authenticated)
+            MultiOptions { database: incarnation, stream, node, lease_micros: 60_000_000, drift_micros: 0 },
+            Arc::new(legacy_journal::ContractAsLegacy::bound((*application).clone())),
+            store.clone(), keys.clone(), Arc::new(|| SystemClock.now()),
+        ).unwrap().with_history_journal(application.clone())
             .with_activation_scope(ActivationScope::new(authority.identity(), "xtdb").unwrap()).unwrap()
             .with_serving_authority(authority.serving_authority("xtdb", incarnation).unwrap());
-        let batch = || Arc::new(ConsensusJournalBatch(application.clone()));
-        let mut database = residence().with_batch_appender(batch());
+        let mut database = residence();
         database.create().await.unwrap();
         assert!(matches!(database.tick(&BTreeSet::from([node])).await.unwrap(), Role::Writer(_)));
         let stream = database.journal_stream();
@@ -2538,7 +2543,7 @@ mod tests {
         let start = SystemClock.now();
         let decision_before = Timestamp(start.0 + 20_000_000);
         let end = Timestamp(decision_before.0 + 5_000_000);
-        let journal_cutoff = TimedJournalCutoff::new(end, [33; 32]).unwrap();
+        let journal_cutoff = TimedJournalCutoff::new(end, keepers.receiver_certificate_sha256().unwrap()).unwrap();
         let effect = write(1, b"effect", b"value".to_vec(), Window { not_before: Some(start), before: Some(end) });
         let authorization_window = Window { not_before: Some(start), before: Some(decision_before) };
         let preview = write(2, b"authorization", vec![0; 32], authorization_window);
@@ -2546,10 +2551,12 @@ mod tests {
         let pipeline = WritePipeline::start(database.clone());
         let observer = application.clone();
         let result = pipeline.append_timed_store(TimedStoreAppend {
-            preview: preview.clone(), effect: effect.clone(), application_root: root, decision_before, journal_cutoff,
+            preview: preview.clone(), effect: effect.clone(), application_journal, decision_before, journal_cutoff,
             authorize: Box::new(move |commitment| Box::pin(async move {
                 assert_eq!(observer.head(stream).await.unwrap(), before);
-                assert_eq!(commitment.catalog, catalog);
+                assert_eq!(commitment.journal, application_journal);
+                assert_eq!(commitment.incarnation, incarnation);
+                assert_eq!(commitment.original.stream, stream);
                 assert_eq!(commitment.original.at, Lsn(before.0 + 2));
                 Ok(write(2, b"authorization", commitment.original.payload_sha256.to_vec(), authorization_window))
             })),
@@ -2557,9 +2564,8 @@ mod tests {
         let at = result.evidence.original.at;
         assert_eq!(result.receipt.outcome, Outcome::Then);
         assert_eq!(application.head(stream).await.unwrap(), at);
-        let archive = application.authenticated_archive(stream, Some(at.0)).await.unwrap();
-        let inclusion = archive.inclusion(at).unwrap();
-        let leaf = inclusion.verify(root).unwrap();
+        let inclusion = application.inclusion(stream, at, at).await.unwrap();
+        let leaf = inclusion.verify(application.anchor()).unwrap();
         assert_eq!(leaf.payload_sha256, result.evidence.original.payload_sha256);
         assert_eq!(leaf.timing.unwrap().exclusive_cutoff_micros, end.0);
         {
@@ -2571,10 +2577,9 @@ mod tests {
             let view = index.view(MAIN_BRANCH, At::Latest, Layer::Merged, index.head().system_time).unwrap();
             assert_eq!(view.store_value(b"authorization").unwrap(), Some(result.evidence.original.payload_sha256.as_slice()));
         }
-        assert!(residence().tx_status(&effect.key).await.is_err());
-        assert_eq!(residence().with_batch_appender(batch()).tx_status(&effect.key).await.unwrap().basis, result.receipt.basis);
+        assert_eq!(residence().tx_status(&effect.key).await.unwrap().basis, result.receipt.basis);
         let retry = pipeline.append_timed_store(TimedStoreAppend {
-            preview, effect, application_root: root, decision_before, journal_cutoff,
+            preview, effect, application_journal, decision_before, journal_cutoff,
             authorize: Box::new(|_| panic!("An ordered authorization cannot be offered again")),
         }).await;
         assert_eq!(retry.err().unwrap().code, "rtdb.store/timed-append-ordered");

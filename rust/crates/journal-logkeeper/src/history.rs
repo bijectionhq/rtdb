@@ -295,6 +295,11 @@ pub struct Survivor {
 }
 
 impl StreamJournal {
+    pub fn maximum_timed_original_bytes(&self) -> Option<usize> {
+        self.anchor.0.ensemble().iter().all(|member| member.attestation.is_some())
+            .then(|| self.writer.maximum_timed_original_bytes()).flatten()
+    }
+
     /// A verified cut of `stream` at exactly `size`, once some certified head
     /// covers it.
     pub async fn cut(&self, stream: StreamId, size: Lsn) -> Result<AuthenticatedCut> {

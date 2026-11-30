@@ -284,6 +284,11 @@ impl MultiDatabase {
         self
     }
 
+    pub fn with_history_journal(mut self, journal: Arc<rtdb_stream_journal::StreamJournal>) -> Self {
+        self.stream = self.stream.with_history(journal);
+        self
+    }
+
     pub fn incarnation(&self) -> [u8; 16] {
         *self.options.database.as_bytes()
     }

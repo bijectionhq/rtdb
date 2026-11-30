@@ -4,6 +4,7 @@ use bytes::Bytes;
 use legacy_journal::{BoxFuture, CheckpointAnchor, Epoch, Journal, JournalError, Lsn, Page, StreamId, WriterFence};
 use rtdb_crypt::{Context, Generation, Kms};
 use rtdb_format::journal::Record;
+use rtdb_stream_journal::{HistoryInclusion, StreamJournal, VerifiedLeaf};
 use rtdb_tx::transact::TransactionRecord;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TimedJournalCutoff, Timestamp};
 use sha2::{Digest, Sha256};
@@ -28,6 +29,19 @@ pub struct TimedOriginal {
     pub at: Lsn,
     pub payload_sha256: [u8; 32],
     pub cutoff: TimedJournalCutoff,
+}
+
+impl TimedOriginal {
+    fn history_request(self) -> rtdb_stream_journal::history::TimedOriginal {
+        rtdb_stream_journal::history::TimedOriginal {
+            stream: self.stream,
+            epoch: self.epoch,
+            at: self.at,
+            payload_sha256: self.payload_sha256,
+            exclusive_cutoff_micros: self.cutoff.before().0,
+            receiver_certificate_sha256: self.cutoff.certificate_sha256(),
+        }
+    }
 }
 
 /// How a database creates its stream on an authenticated journal.
@@ -87,6 +101,29 @@ pub struct TimedOriginalProof {
 }
 
 impl TimedOriginalProof {
+    fn from_history(
+        journal: &StreamJournal, inclusion: &HistoryInclusion, original: TimedOriginal,
+    ) -> legacy_journal::Result<Self> {
+        let leaf = inclusion.verify(journal.anchor()).map_err(|_| JournalError::Corrupted)?;
+        Self::from_verified_leaf(leaf, original)
+    }
+
+    pub(crate) fn from_verified_leaf(leaf: VerifiedLeaf, original: TimedOriginal) -> legacy_journal::Result<Self> {
+        let timing = leaf.timing.ok_or(JournalError::Corrupted)?;
+        let actual = TimedOriginal {
+            stream: leaf.stream,
+            epoch: leaf.writer_epoch,
+            at: leaf.at,
+            payload_sha256: leaf.payload_sha256,
+            cutoff: TimedJournalCutoff::new(Timestamp(timing.exclusive_cutoff_micros), timing.receiver_certificate_sha256)
+                .map_err(|_| JournalError::Corrupted)?,
+        };
+        let proof = Self { original: actual, quorum_sync_at: Timestamp(timing.quorum_sync_upper_micros),
+            evidence_sha256: timing.evidence_sha256 };
+        proof.verify_exact(original).map_err(|_| JournalError::Corrupted)?;
+        Ok(proof)
+    }
+
     pub(crate) fn verify_exact(self, original: TimedOriginal) -> Result<()> {
         if self.original != original || self.evidence_sha256 == [0; 32]
             || self.quorum_sync_at.0 <= 0 || self.quorum_sync_at >= original.cutoff.before()
@@ -140,6 +177,7 @@ pub(crate) struct Stream {
     /// recorded it.
     pub(crate) id: StreamId,
     journal: Arc<dyn Journal>,
+    pub(crate) history: Option<Arc<StreamJournal>>,
     pub(crate) authenticated_journal: Option<Arc<ConsensusJournal>>,
     new_stream: NewStream,
     pub(crate) serving_authority: Option<Arc<dyn crate::ServingAuthority>>,
@@ -210,6 +248,7 @@ impl Stream {
             database,
             id,
             journal,
+            history: None,
             authenticated_journal: None,
             new_stream: NewStream::Immutable,
             serving_authority: None,
@@ -226,6 +265,12 @@ impl Stream {
         self.journal = journal.clone();
         self.authenticated_journal = Some(journal);
         self.new_stream = new_stream;
+        self
+    }
+
+    pub(crate) fn with_history(mut self, journal: Arc<StreamJournal>) -> Self {
+        self.journal = Arc::new(legacy_journal::ContractAsLegacy::bound((*journal).clone()));
+        self.history = Some(journal);
         self
     }
 
@@ -470,9 +515,15 @@ impl Stream {
         if let Record::Tx { payload, .. } = &entry.record
             && let Some(cutoff) = TransactionRecord::timed_journal_cutoff(payload)?
         {
-            let batch = self.batch.as_ref().ok_or_else(rtdb_tx::transact::funding_unsupported)?;
             let original = self.timed_original(lsn, entry.epoch, bytes, cutoff);
-            batch.prove_timed_original(original).await.map_err(journal_error)?.verify_exact(original)?;
+            if let Some(history) = &self.history {
+                let inclusion = history.prove_timed_original(original.history_request()).await
+                    .map_err(legacy_journal::legacy_error).map_err(journal_error)?;
+                TimedOriginalProof::from_history(history, &inclusion, original).map_err(journal_error)?;
+            } else {
+                let batch = self.batch.as_ref().ok_or_else(rtdb_tx::transact::funding_unsupported)?;
+                batch.prove_timed_original(original).await.map_err(journal_error)?.verify_exact(original)?;
+            }
         }
         Ok(entry)
     }
@@ -551,6 +602,12 @@ impl Stream {
         let permit = self.mutation_permit().await?;
         if !dispatch_is_open() {
             return Err(JournalError::Unavailable);
+        }
+        if let Some(history) = &self.history {
+            let inclusion = history.append_timed_original(original.history_request(), payload).await
+                .map_err(legacy_journal::legacy_error)?;
+            let proof = TimedOriginalProof::from_history(history, &inclusion, original)?;
+            return Ok(JournalAck { value: proof, permit });
         }
         let batch = self.batch.as_ref().ok_or(JournalError::Unsupported)?;
         let proof = match self.session_fence(original.epoch)? {

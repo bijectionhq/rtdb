@@ -213,7 +213,7 @@ message TimedAppendInput {
 message TimedAppendBegin {
   AppendRequest preview = 1;
   AppendRequest effect = 2;
-  bytes application_root = 3;
+  bytes application_journal = 3;
   int64 decision_before_micros = 4;
   int64 journal_before_micros = 5;
   bytes receiver_certificate_sha256 = 6;
@@ -227,7 +227,7 @@ message TimedAppendOutput {
 }
 
 message TimedAppendCommitment {
-  bytes catalog = 1;
+  bytes journal = 1;
   // Exact 16-byte, big-endian journal stream ID.
   bytes stream = 2;
   uint64 writer_epoch = 3;

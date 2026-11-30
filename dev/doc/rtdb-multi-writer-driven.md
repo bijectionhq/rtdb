@@ -544,6 +544,9 @@ After ordering that booking, a crash can leave an authorized effect that still n
 A single-record Store contract would need a distinct effect digest and a replacement for that recoverable booking state.
 The writer checks the dispatch deadline after acquiring the serving grant, and the grant used for dispatch must still hold when RTDB acknowledges the committed result.
 If authority expires after durability, the committed occurrence stays available to an authorized retry or status lookup.
+The Store exchange pins the application journal identity and its authenticated connection pins the database incarnation.
+The returned commitment identifies the bound journal stream separately from the incarnation.
+Offline salvage verifies timing against the exact authenticated archive leaf so replay can proceed with a lost source quorum.
 
 **G mapping.**
 - G1: the effect is acknowledged only after quorum commit.

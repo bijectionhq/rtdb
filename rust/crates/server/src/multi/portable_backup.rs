@@ -396,7 +396,8 @@ impl LocalBackupOptions {
                     lease_micros: WRITER_LEASE_MICROS, drift_micros: CLOCK_DRIFT_MICROS,
                 },
                 journal, store, keys, Arc::new(|| SystemClock.now()),
-            )?.with_manifest_budget(MemoryBudget::new(PortableBackup::MAX_BYTES));
+            )?.with_history_journal(Arc::clone(&history))
+                .with_manifest_budget(MemoryBudget::new(PortableBackup::MAX_BYTES));
             database.portable_backup_with_history(&history).await
         }.await;
         io.close_and_wait().await;

@@ -7,16 +7,17 @@ use rtdb_format::journal::Record;
 use rtdb_index::branches::BranchEffect;
 use rtdb_tx::transact::{Outcome, Receipt, Transact, TransactionRecord};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TimedJournalCutoff, Timestamp};
-use stream_logkeeper::stream::consensus::authenticated::CatalogRoot;
+use rtdb_stream_journal::JournalId;
 use uuid::Uuid;
 
-use super::{MultiDatabase, journal_error, next, no_writer};
+use super::{MultiDatabase, next, no_writer};
 use super::pipeline::{Append, AttemptError, Planned, plan, receipt_for};
 use crate::{TimedOriginal, TimedOriginalProof};
 
 #[derive(Clone, Copy, Debug)]
 pub struct TimedStoreCommitment {
-    pub catalog: Uuid,
+    pub journal: JournalId,
+    pub incarnation: Uuid,
     pub original: TimedOriginal,
 }
 
@@ -30,7 +31,7 @@ pub struct TimedStoreAppend {
     /// placeholder commitment. This request will never be sent to the journal.
     pub preview: Transact,
     pub effect: Transact,
-    pub application_root: CatalogRoot,
+    pub application_journal: JournalId,
     pub decision_before: Timestamp,
     pub journal_cutoff: TimedJournalCutoff,
     pub authorize: TimedStoreAuthorizer,
@@ -43,16 +44,10 @@ pub struct TimedStoreReceipt {
 
 impl MultiDatabase {
     pub fn supports_timed_store_append(&self) -> bool {
-        self.authenticated_store_history()
-            && self.stream.batch.as_ref().and_then(|batch| batch.maximum_timed_original_bytes()).is_some()
-            && matches!(self.role(), super::Role::Writer(_))
-    }
-
-    fn authenticated_store_history(&self) -> bool {
-        self.stream.authenticated_journal.is_some()
-            && self.stream.immutable_history()
+        self.stream.history.as_ref().and_then(|history| history.maximum_timed_original_bytes()).is_some()
             && self.stream.activation_scope.is_some()
             && self.stream.serving_authority.is_some()
+            && matches!(self.role(), super::Role::Writer(_))
     }
 
     pub(super) async fn append_timed_store_serial(&mut self, request: TimedStoreAppend) -> Result<TimedStoreReceipt> {
@@ -64,14 +59,18 @@ impl MultiDatabase {
     }
 
     async fn order_timed_store(&mut self, request: TimedStoreAppend) -> Result<TimedStoreReceipt> {
-        let TimedStoreAppend { preview, effect, application_root, decision_before, journal_cutoff, authorize } = request;
+        let TimedStoreAppend { preview, effect, application_journal, decision_before, journal_cutoff, authorize } = request;
         if decision_before.0 <= 0 || decision_before > journal_cutoff.before() {
             return Err(invalid("The dispatch deadline must be within the certified journal cutoff"));
         }
-        let journal = self.stream.authenticated_journal.as_ref()
-            .filter(|_| self.authenticated_store_history()).cloned().ok_or_else(funding_unavailable)?;
-        let limit = self.stream.batch.as_ref().and_then(|batch| batch.maximum_timed_original_bytes())
+        let journal = self.stream.history.as_ref()
+            .filter(|_| self.stream.activation_scope.is_some() && self.stream.serving_authority.is_some())
             .ok_or_else(funding_unavailable)?;
+        let limit = journal.maximum_timed_original_bytes()
+            .ok_or_else(funding_unavailable)?;
+        if journal.anchor().journal() != application_journal {
+            return Err(invalid("The writer serves a different application journal"));
+        }
         self.refresh().await?;
         self.require_armed_rotation()?;
         let lease = self.authority()?;
@@ -80,11 +79,6 @@ impl MultiDatabase {
         let remaining = decision_before.0.saturating_sub(authority.upper().0).max(0) as u64;
         let local_deadline = tokio::time::Instant::now().checked_add(Duration::from_micros(remaining))
             .ok_or_else(authorization_expired)?;
-        let history = tokio::time::timeout_at(local_deadline, async {
-            journal.require_authenticated(self.journal_stream()).await?;
-            journal.catalog_history().await
-        }).await.map_err(|_| authorization_expired())?.map_err(journal_error)?;
-        history.verify(application_root).map_err(|_| invalid("The writer serves a different application catalog"))?;
 
         let claims = self.tokens.verify_claims_in(std::iter::empty(), None).await;
         let now = self.sample_ordering_clock(&preview).await;
@@ -106,7 +100,8 @@ impl MultiDatabase {
         }
         authority.check_timed_window(decision_before, journal_cutoff)?;
         let confirmed = tokio::time::timeout_at(local_deadline, authorize(TimedStoreCommitment {
-            catalog: history.genesis.catalog,
+            journal: application_journal,
+            incarnation: self.options.database,
             original: prepared.commitment(),
         })).await.map_err(|_| authorization_expired())??;
         if confirmed.key != preview.key {
