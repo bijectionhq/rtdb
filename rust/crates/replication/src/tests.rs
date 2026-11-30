@@ -887,6 +887,45 @@ async fn segment_checkpoints_adopt_and_recover_from_segments_alone() {
 }
 
 #[cfg(target_os = "macos")]
+#[tokio::test]
+async fn segment_checkpoint_uses_file_staging_under_buffer_pressure() {
+    use std::io::{Read, Seek};
+
+    use rtdb_format::{keys::TrieKey, page_directory::PageDirectory};
+
+    let mut fixture = fixture(ReplicationConfig { may_lead: false, ..Default::default() }, 1 << 24).await;
+    let table = TableRef::new("public", "docs");
+    let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };
+    let partition = &fixture.driver.partition;
+    let mut write = TransactionBuffer::new(partition.value().snapshot(), key, Arc::clone(&fixture.memory)).unwrap();
+    write.put(table.clone(), StructFields::from([("_id".into(), Value::I64(1))]), Interval::ALL).unwrap();
+    partition.apply(&write.stage().unwrap()).unwrap();
+    fixture.driver.consume(raw(0, 1, 0, boundary(0, 0))).await.unwrap();
+    let pending = fixture.driver.pending_block.as_ref().unwrap();
+    let live = &pending.prepared.value().live().tables()[&table];
+    let file_memory = MemoryBudget::new(1 << 24);
+    let (_, mut file, metadata) = crate::blocks::stage_live_primary(live, &file_memory, &CancellationToken::new()).await.unwrap();
+    file.rewind().unwrap();
+    let mut data = Vec::new();
+    file.read_to_end(&mut data).unwrap();
+    let directory = PageDirectory::capture_bytes(&data, &fixture.memory).unwrap();
+    let buffered_minimum = data.len() + directory.reservation().bytes() + file_memory.used_bytes();
+    let memory = MemoryBudget::new(2 * buffered_minimum - 1);
+
+    let location = tempfile::tempdir().unwrap();
+    let store: Arc<dyn ObjectStore> = Arc::new(LocalStore::open(location.path()).unwrap().with_checkpoint_segments(true));
+    let cache = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20));
+    let blocks = BlockStore::new(Arc::clone(&store), cache, memory, 100_000_000).unwrap();
+    let produced = blocks.produce(&pending.prepared, &pending.boundary, BTreeMap::new()).await.unwrap();
+    let entry = produced.catalog.table_entries().unwrap().into_iter().find(|entry| entry.table == table).unwrap();
+    let trie = TrieKey::l0(BlockIndex(0)).unwrap();
+    let data_key = ObjectKey::new(entry.slug.data_key(&trie)).unwrap();
+    let meta_key = ObjectKey::new(entry.slug.metadata_key(&trie)).unwrap();
+    assert_eq!(store.get(&data_key).await.unwrap().as_ref(), data);
+    assert_eq!(store.get(&meta_key).await.unwrap(), metadata);
+}
+
+#[cfg(target_os = "macos")]
 async fn check_recorded_table_identity(store: Arc<rtdb_storage::LocalStore>) {
     let config = ReplicationConfig {
         deferred_checkpoints: true, rows_per_block: u64::MAX, assertion_interval: Duration::from_millis(10),
