@@ -332,7 +332,7 @@ Offline repair and active standalone compaction work out of the box without a li
 ### 2.6 Additional log backends and native Kafka Connect plugin model
 
 **What differs.**
-Alongside InMemory, Local, ReadOnlyLocal, and Kafka, RTDB adds Logkeeper quorum logs, `logkeeper-consensus://`, Multi hosted journals, and FileJournal.
+Alongside InMemory, Local, ReadOnlyLocal, and Kafka, RTDB supports Classic Logkeeper quorum logs and commissioned signed Logkeeper streams for native Multi.
 For Kafka, RTDB uses `librdkafka`, translates supported Java client properties, and refuses `transactional.id`.
 The native adapter supports Kerberos login, unsecured OAuthBearer login for development, and client-credentials OIDC with token refresh.
 For OIDC, list the exact token endpoint in `RTDB_KAFKA_OAUTHBEARER_ALLOWED_URLS` before opening a broker client.

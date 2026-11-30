@@ -936,8 +936,7 @@ There are 74 test sites using `consensus::testing::LocalCluster`, plus `rtdb_log
 | `dev/doc/rtdb-multi-plan.md`, `dev/doc/rtdb-multi-bijection.md` | replace ordered, consensus and in-tree logkeeper material with links to this spec |
 | `rust/bench/v1_*` | delete the consensus and ordered arms. Keep only writer-driven-versus-Kafka comparisons. |
 | `verification/results/2026-11-26-consensus-keeper.adoc` | delete |
-| `rust/bench/v1_consensus_keepers.py` | delete |
-| `rust/bench/v1_journal_comparison.py` | drop its consensus arm |
+| Retired consensus and file-journal benchmark harnesses | deleted, with the workload retained in `rust/bench/v1_transact_commits.py` |
 | `dev/doc/rtdb-multi-local-qualification.md` | use a writer-driven cluster and an anchor |
 | `allium/rtdb-multi.allium` | replace consensus mentions with this design |
 | `rust/DESIGN-DIVERGENCES.md` | remove the consensus entries |

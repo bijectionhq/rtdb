@@ -5,9 +5,9 @@ The rtdb.v1 port of placed_commits.py. Each client commits distinct-key single-r
 `Put`s through the `rtdb.v1.Transact` DoAction and waits for its receipt. The
 benchmark reports commits per second and latency percentiles per client count, then
 checks every acknowledged key with `rtdb.v1.TxStatus` and verifies distinct
-opaque bases. By default it starts the official `rtdb dev` binary in the
-selected mode. Use `--endpoint` for a separately prepared local topology,
-including a Multi writer backed by three durable Logkeepers.
+opaque bases. It starts the official `rtdb dev` binary in the selected mode.
+For Multi mode, pass a dedicated commissioned binding with `--multi-journal`.
+Use `--endpoint` for a separately prepared local topology.
 
 Requires PyArrow. Request bodies are hand-encoded protobuf for rust/proto/rtdb.v1.proto,
 so no generated stubs are needed.
@@ -241,9 +241,9 @@ def verify(connect, acknowledged):
 
 
 @contextlib.contextmanager
-def native_deployment(mode, binary, data, logs):
+def native_deployment(binary, journal, data, logs):
     command = [str(binary), "dev", "--data", str(data), "--flight-sql-port", "0"]
-    command += ["--multi"] if mode == "multi" else ["--port", "0"]
+    command += ["--multi", "--multi-journal", str(journal)] if journal else ["--port", "0"]
     logs.mkdir(parents=True, exist_ok=True)
     logfile = logs / "node.log"
     with logfile.open("w") as log, subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT) as process:
@@ -305,6 +305,7 @@ def main():
     parser.add_argument("--password-file", type=pathlib.Path)
     parser.add_argument("--ca-file", type=pathlib.Path)
     parser.add_argument("--mode", choices=["multi", "default"], default="multi")
+    parser.add_argument("--multi-journal", type=pathlib.Path, help="dedicated commissioned journal binding for native Multi dev")
     parser.add_argument("--clients", type=int, nargs="+", default=[1, 4, 16, 32, 64])
     parser.add_argument("--seconds", type=float, default=10)
     parser.add_argument("--warmup", type=float, default=2)
@@ -316,30 +317,33 @@ def main():
         parser.error("--endpoint must name a local grpc:// or grpc+tls:// listener")
     if args.endpoint is None and any((args.database, args.user, args.password_file, args.ca_file)):
         parser.error("database, credentials and CA options require --endpoint")
+    if args.endpoint is None and args.mode == "multi":
+        if args.multi_journal is None or not args.multi_journal.is_file():
+            parser.error("native Multi dev requires --multi-journal FILE")
+    elif args.multi_journal is not None:
+        parser.error("--multi-journal is available for native Multi dev")
     if (args.user is None) != (args.password_file is None):
         parser.error("provide --user and --password-file together")
     password = args.password_file.read_bytes().rstrip(b"\r\n") if args.password_file else None
     ca = args.ca_file.read_bytes() if args.ca_file else None
     args.output.mkdir(parents=True, exist_ok=True)
-    with (args.output / "results.jsonl").open("a") as results:
-        for count in args.clients:
-            with tempfile.TemporaryDirectory(dir=args.output) as scratch:
-                scratch = pathlib.Path(scratch)
-                deployment = (contextlib.nullcontext(args.endpoint) if args.endpoint else native_deployment(
-                    args.mode, args.binary.resolve(), scratch / "data", args.output / f"logs-{count}"))
-                with deployment as endpoint:
-                    connect = connector(endpoint, args.database, args.user, password, ca)
-                    trial = uuid.uuid4()
-                    table = f"public.v1_bench_{trial.hex}"
-                    client, options = connect()
-                    try:
-                        require_transact(client, options, trial, table)
-                    finally:
-                        client.close()
-                    row = dict(mode=args.mode, topology="existing" if args.endpoint else "native-dev",
-                               **measure(connect, trial, table, count, args.seconds, args.warmup, args.rate))
-            print(json.dumps(row), flush=True)
-            results.write(json.dumps(row) + "\n")
+    with (args.output / "results.jsonl").open("a") as results, tempfile.TemporaryDirectory(dir=args.output) as scratch:
+        deployment = (contextlib.nullcontext(args.endpoint) if args.endpoint else native_deployment(
+            args.binary.resolve(), args.multi_journal, pathlib.Path(scratch) / "data", args.output / "logs"))
+        with deployment as endpoint:
+            connect = connector(endpoint, args.database, args.user, password, ca)
+            for count in args.clients:
+                trial = uuid.uuid4()
+                table = f"public.v1_bench_{trial.hex}"
+                client, options = connect()
+                try:
+                    require_transact(client, options, trial, table)
+                finally:
+                    client.close()
+                row = dict(mode=args.mode, topology="existing" if args.endpoint else "native-dev",
+                           **measure(connect, trial, table, count, args.seconds, args.warmup, args.rate))
+                print(json.dumps(row), flush=True)
+                results.write(json.dumps(row) + "\n")
 
 
 if __name__ == "__main__":
