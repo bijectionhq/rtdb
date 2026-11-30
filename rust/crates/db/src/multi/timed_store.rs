@@ -44,7 +44,7 @@ pub struct TimedStoreReceipt {
 
 impl MultiDatabase {
     pub fn supports_timed_store_append(&self) -> bool {
-        self.stream.history.as_ref().and_then(|history| history.maximum_timed_original_bytes()).is_some()
+        self.stream.history.is_some() && self.stream.timed_original_capacity().is_some()
             && self.stream.activation_scope.is_some()
             && self.stream.serving_authority.is_some()
             && matches!(self.role(), super::Role::Writer(_))

@@ -267,6 +267,13 @@ impl Stream {
         self
     }
 
+    pub(crate) fn timed_original_capacity(&self) -> Option<usize> {
+        match &self.history {
+            Some(history) => history.maximum_timed_original_bytes(),
+            None => self.batch.as_ref()?.maximum_timed_original_bytes(),
+        }
+    }
+
     fn timed_original(&self, at: Lsn, epoch: Epoch, payload: &[u8], cutoff: TimedJournalCutoff) -> TimedOriginal {
         TimedOriginal { stream: self.id, epoch, at, payload_sha256: Sha256::digest(payload).into(), cutoff }
     }
