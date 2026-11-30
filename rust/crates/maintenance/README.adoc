@@ -6,7 +6,8 @@ Only live inputs participate, and every recorded output shard contributes its hi
 
 `SegmentCompactor` is a passive capability executing one immutable `CompactionJob` on the caller's task.
 It opens immutable inputs, merges pages by IID and descending system position, resolves L0 same-transaction overlap, partitions historical output by recency, and writes data and metadata files.
-Small uncompressed primary files without dictionaries can supply Arrow buffers directly from admitted object bytes, including local read-only mappings and authenticated remote reads.
+Small primary files without dictionaries and small metadata files can decode directly from admitted object bytes.
+Uncompressed buffers may borrow those bytes, and compressed buffers decode within their admitted bounds.
 Encoded primary bytes shared by a job use at most 1 MiB or one eighth of the shared memory limit, whichever is smaller.
 File-backed inputs use the job's temporary directory, and compaction can retry preparation and merge with file-backed primary inputs under the same catalog hold after memory pressure.
 Temporary files use the filesystem's available space by default.

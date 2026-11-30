@@ -315,7 +315,7 @@ async fn open_metadata(
         let bytes = read_input_bytes(store, key, 0, ranges, reservation, cancellation).await?;
         let mut cursor = Cursor::new(bytes.as_slice());
         let inspected = match if_memory_available(inspect_file_reserved(&mut cursor, |bytes| memory.reserve(bytes)))? {
-            Some(layout) if layout.uncompressed => {
+            Some(layout) => {
                 if let Some(reservation) = memory.try_reserve(layout.full_allocation_bound()?) {
                     if cancellation.is_cancelled() { return Err(crate::closed()); }
                     let buffer = Bytes::from_owner(InputBytes(bytes)).into();
@@ -506,7 +506,7 @@ impl PrimaryData {
             Self::Retained { bytes, spill } => {
                 let inspected = inspect_file_reserved(&mut Cursor::new(bytes.as_ref()), |bytes| memory.reserve(bytes));
                 if let Some(layout) = if_memory_available(inspected)?
-                    && layout.uncompressed && layout.dictionary_encoded_bytes == 0
+                    && layout.dictionary_encoded_bytes == 0
                 {
                     let result = (|| {
                         let opening = memory.reserve(layout.opening_allocation_bound()?)?;
@@ -1215,6 +1215,64 @@ mod tests {
         drop(inputs);
         assert_eq!(retained.used_bytes(), 0);
         assert_eq!(memory.used_bytes(), 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compaction_keeps_small_compressed_primary_and_metadata_inputs_without_a_spill() -> Result<()> {
+        use arrow_array::RecordBatch;
+        use arrow_ipc::{CompressionType, writer::{FileWriter, IpcWriteOptions}};
+        use rtdb_format::metadata::{LeafColumns, MetadataNode};
+
+        let event = StoredEvent {
+            position: None, origin: None, commit_position: 0, iid: Iid([1; 16]), entity_key: None,
+            system_from: Timestamp(10), valid_time: Interval::ALL, recency: None, operation: StoredOperation::Delete,
+        };
+        let page = build_event_batch(&[event], None, None)?;
+        let metadata = MetadataFile::from_nodes(vec![MetadataNode::Leaf {
+            data_page_index: 0,
+            columns: LeafColumns::new(Vec::new()),
+        }], false)?;
+        let mut reader = ArrowFile::open(metadata.write()?.into(), None)?;
+        let metadata_page = reader.read_page(0)?;
+
+        let directory = tempfile::tempdir().unwrap();
+        let memory = MemoryBudget::new(256 << 20);
+        let cancellation = CancellationToken::new();
+        let key = ObjectKey::new("input.arrow")?;
+        for codec in [CompressionType::LZ4_FRAME, CompressionType::ZSTD] {
+            let compress = |batch: &RecordBatch| -> Result<Bytes> {
+                let options = IpcWriteOptions::default().try_with_compression(Some(codec)).map_err(crate::invalid)?;
+                let mut writer = FileWriter::try_new_with_options(Vec::new(), batch.schema_ref(), options).map_err(crate::invalid)?;
+                writer.write(batch).map_err(crate::invalid)?;
+                let bytes = Bytes::from(writer.into_inner().map_err(crate::invalid)?);
+                assert!(!rtdb_format::ipc::inspect_file(&mut Cursor::new(bytes.as_ref()))?.uncompressed);
+                Ok(bytes)
+            };
+            let data = WholeInput(compress(&page)?);
+            let metadata_store: Arc<dyn ObjectStore> = Arc::new(WholeInput(compress(&metadata_page)?));
+            let metadata_len = metadata_store.head(&key).await?.size as usize;
+            let data_budget = memory.scope_with_limit(data.0.len());
+            let metadata_budget = memory.scope_with_limit(metadata_len);
+            let data_spill = directory.path().join("primary.arrow");
+            let metadata_spill = directory.path().join("metadata.arrow");
+
+            let input = PrimaryData::stored(&data, &key, data_spill.clone(), data.0.len() as u64,
+                &memory, &data_budget, &cancellation).await?;
+            let mut primary = input.read(&memory, &cancellation, Ok)?;
+            let batch = read_page(&mut primary.reader, 0, &memory)?;
+            let metadata = open_metadata(&metadata_store, &key, &metadata_spill, metadata_len as u64,
+                &memory, &metadata_budget, &cancellation).await?;
+            let tasks = planner::plan(std::slice::from_ref(&metadata), &[])?;
+            assert_eq!(tasks.len(), 1);
+            assert_eq!(tasks[0].pages[0].page, 0);
+            assert_eq!(batch.batch(), &page);
+            assert!(!data_spill.exists());
+            assert!(!metadata_spill.exists());
+            assert_eq!(data_budget.used_bytes(), data.0.len());
+            drop((batch, primary, metadata));
+            assert_eq!(memory.used_bytes(), 0);
+        }
         Ok(())
     }
 
