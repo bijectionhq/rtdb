@@ -38,7 +38,7 @@ pub(super) fn additional_bytes(data: &ArrayData, source: &Field, target: &Field,
             let children = match source_type {
                 DataType::Union(sources, UnionMode::Dense) => {
                     targets.iter().try_fold(0, |bytes, (_, target)| {
-                        let name = leg_name(&from_field(target)?)?;
+                        let name = physical_leg_name(&from_field(target)?)?;
                         let Some((index, _, source)) = union_leg(sources, &name) else { return Ok(bytes) };
                         super::add(bytes, additional_bytes(&data.child_data()[index], source, target, event)?)
                     })?
@@ -287,7 +287,7 @@ fn gather_result_union(
 
     let mut legs = match targets {
         Some(fields) => fields.iter().map(|(id, field)| {
-            Ok((id, super::leg_name(&from_field(field)?)?, ResultLeg::new(Arc::clone(field))))
+            Ok((id, physical_leg_name(&from_field(field)?)?, ResultLeg::new(Arc::clone(field))))
         }).collect::<Result<Vec<_>>>()?,
         None => {
             let field = target.clone().with_nullable(target.is_nullable() || from_field(source)?.nullable());
@@ -303,7 +303,7 @@ fn gather_result_union(
         }
         let absent = cell.is_null()?;
         let leg = if targets.is_none() { 0 } else {
-            let name = if absent { String::from("null") } else { super::leg_name(&from_field(&cell.field.clone().with_nullable(false))?)? };
+            let name = if absent { String::from("null") } else { physical_leg_name(&from_field(cell.field)?)? };
             legs.iter().position(|(_, target, _)| *target == name).ok_or_else(incompatible)?
         };
         let (id, _, output) = &mut legs[leg];
@@ -403,7 +403,7 @@ fn union(array: ArrayRef, source: &Field, target: &Field, targets: &UnionFields,
     let mut null_id = None;
     for (target_id, target_field) in targets.iter() {
         let logical = from_field(target_field)?;
-        let name = leg_name(&logical)?;
+        let name = physical_leg_name(&logical)?;
         let (source_field, child) = if let Some(sources) = source_fields {
             if let Some((_, source_id, field)) = union_leg(sources, &name) {
                 mappings.push((source_id, target_id));
@@ -453,9 +453,16 @@ fn monomorphic_leg(field: &Field) -> Result<Option<String>> {
     from_field(field)?.legs().into_iter().find(|leg| !matches!(leg, L::Null | L::Nothing)).as_ref().map(leg_name).transpose()
 }
 
+fn physical_leg_name(logical: &L) -> Result<String> {
+    match logical {
+        L::Maybe(value) => leg_name(value),
+        value => leg_name(value),
+    }
+}
+
 fn union_leg<'a>(fields: &'a UnionFields, name: &str) -> Option<(usize, i8, &'a Arc<Field>)> {
     fields.iter().enumerate().find_map(|(index, (id, field))| {
-        from_field(field).and_then(|logical| leg_name(&logical)).is_ok_and(|leg| leg == name).then_some((index, id, field))
+        from_field(field).and_then(|logical| physical_leg_name(&logical)).is_ok_and(|leg| leg == name).then_some((index, id, field))
     })
 }
 

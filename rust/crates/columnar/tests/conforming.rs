@@ -219,6 +219,37 @@ fn dense_union_reordering_remaps_ids_and_preserves_selected_values() {
 }
 
 #[test]
+fn dense_union_reordering_retains_typed_null_children() {
+    let memory = MemoryBudget::new(1 << 22);
+    let i64_field = Field::new("i64", DataType::Int64, false);
+    let text_field = Field::new("utf8", DataType::Utf8, true);
+    let source_fields = UnionFields::try_new([3, 11], [i64_field.clone(), text_field.clone()]).unwrap();
+    let text = StringArray::from(vec![None, Some("kept")]);
+    let text_address = text.value_data().as_ptr();
+    let union = UnionArray::try_new(source_fields, vec![11, 3, 11].into(), Some(vec![0, 0, 1].into()),
+        vec![Arc::new(Int64Array::from(vec![42])), Arc::new(text)]).unwrap();
+    let source_schema = Arc::new(Schema::new(vec![Field::new("v", union.data_type().clone(), false)]));
+    let source = RecordBatch::try_new(source_schema, vec![Arc::new(union)]).unwrap();
+    let target_fields = UnionFields::try_new([19, 9], [text_field, i64_field]).unwrap();
+    let target = Schema::new(vec![Field::new("v", DataType::Union(target_fields, UnionMode::Dense), false)]);
+
+    let page = conform_batch(OwnedBatch::new(source, &memory).unwrap(), &target, &memory).unwrap();
+
+    assert_eq!(page.batch().schema().as_ref(), &target);
+    assert_eq!(page.declared_schema().as_ref(), &target);
+    let output = page.batch().column(0).as_any().downcast_ref::<UnionArray>().unwrap();
+    assert_eq!(output.type_ids().as_ref(), &[19, 9, 19]);
+    assert_eq!(output.offsets().unwrap().as_ref(), &[0, 0, 1]);
+    let text = output.child(19).as_any().downcast_ref::<StringArray>().unwrap();
+    assert!(text.is_null(0));
+    assert_eq!(text.value(1), "kept");
+    assert_eq!(text.value_data().as_ptr(), text_address);
+    assert_eq!(read_value(target.field(0), output, 1).unwrap(), Value::I64(42));
+    drop(page);
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
 fn nullable_scalar_wrapping_selects_the_declared_null_leg() {
     let memory = MemoryBudget::new(1 << 22);
     let source = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("v", DataType::Int64, true)])), vec![Arc::new(Int64Array::from(vec![Some(7), None, Some(9)]))]).unwrap();
