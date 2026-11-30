@@ -328,6 +328,70 @@ fn dense_union_reordering_retains_typed_null_children() {
 }
 
 #[test]
+fn named_dense_union_conformance_keeps_compatible_channels_distinct() {
+    use arrow_array::cast::AsArray;
+
+    let memory = MemoryBudget::new(1 << 22);
+    let left = Field::new("left", DataType::Int64, false);
+    let right = Field::new("right", DataType::Int64, true);
+    let alias = Field::new("unused", DataType::Int64, false);
+    let source_fields = UnionFields::try_new([3, 11], [left.clone(), right.clone()]).unwrap();
+    let left_values = Int64Array::from(vec![11, 33]);
+    let right_values = Int64Array::from(vec![Some(22), None]);
+    let left_address = left_values.values().as_ptr();
+    let right_address = right_values.values().as_ptr();
+    let source = UnionArray::try_new(source_fields, vec![11, 3, 11, 3].into(), Some(vec![0, 1, 1, 0].into()),
+        vec![Arc::new(left_values), Arc::new(right_values)]).unwrap();
+    let batch = RecordBatch::try_from_iter([("v", Arc::new(source) as arrow_array::ArrayRef)]).unwrap();
+    let target_fields = UnionFields::try_new([25, 19, 9], [alias, right, left]).unwrap();
+    let target = Schema::new(vec![Field::new("v", DataType::Union(target_fields, UnionMode::Dense), false)]);
+
+    let page = conform_batch(OwnedBatch::new(batch, &memory).unwrap(), &target, &memory).unwrap();
+
+    assert_eq!(page.batch().schema().as_ref(), &target);
+    let output = page.batch().column(0).as_union();
+    assert_eq!(output.type_ids().as_ref(), &[19, 9, 19, 9]);
+    assert_eq!(output.offsets().unwrap().as_ref(), &[0, 1, 1, 0]);
+    assert!(output.child(25).is_empty());
+    let left = output.child(9).as_primitive::<arrow_array::types::Int64Type>();
+    let right = output.child(19).as_primitive::<arrow_array::types::Int64Type>();
+    assert_eq!(left.values().as_ptr(), left_address);
+    assert_eq!(right.values().as_ptr(), right_address);
+    assert!(right.is_null(1));
+    drop(page);
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
+fn named_dense_union_conformance_keeps_named_children_during_gather() {
+    use arrow_array::cast::AsArray;
+
+    let memory = MemoryBudget::new(1 << 22);
+    let left = Field::new("left", DataType::Int64, false);
+    let right = Field::new("right", DataType::Int64, true);
+    let extra = Field::new("extra", DataType::Int64, true);
+    let source_fields = UnionFields::try_new([3, 11, 15], [left.clone(), right.clone(), extra]).unwrap();
+    let source = UnionArray::try_new(source_fields, vec![11, 15, 11, 3, 15].into(), Some(vec![0, 0, 1, 0, 1].into()),
+        vec![Arc::new(Int64Array::from(vec![11])), Arc::new(Int64Array::from(vec![Some(22), None])),
+             Arc::new(Int64Array::from(vec![Some(33), None]))]).unwrap();
+    let batch = RecordBatch::try_from_iter([("v", Arc::new(source) as arrow_array::ArrayRef)]).unwrap();
+    let target_fields = UnionFields::try_new([9, 19], [left, right]).unwrap();
+    let target = Schema::new(vec![Field::new("v", DataType::Union(target_fields, UnionMode::Dense), false)]);
+
+    let page = conform_batch(OwnedBatch::new(batch, &memory).unwrap(), &target, &memory).unwrap();
+
+    assert_eq!(page.batch().schema().as_ref(), &target);
+    let output = page.batch().column(0).as_union();
+    assert_eq!(output.type_ids().as_ref(), &[19, 9, 19, 9, 19]);
+    assert_eq!(output.offsets().unwrap().as_ref(), &[0, 0, 1, 1, 2]);
+    for (row, expected) in [Value::I64(22), Value::I64(33), Value::Null, Value::I64(11), Value::Null].into_iter().enumerate() {
+        assert_eq!(read_value(target.field(0), output, row).unwrap(), expected);
+    }
+    drop(page);
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
 fn nullable_scalar_wrapping_selects_the_declared_null_leg() {
     let memory = MemoryBudget::new(1 << 22);
     let source = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("v", DataType::Int64, true)])), vec![Arc::new(Int64Array::from(vec![Some(7), None, Some(9)]))]).unwrap();

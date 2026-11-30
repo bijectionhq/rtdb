@@ -44,15 +44,15 @@ pub(super) fn additional_bytes(data: &ArrayData, source: &Field, target: &Field,
             let tags = super::multiply(data.len(), 64)?;
             let children = match source_type {
                 DataType::Union(sources, UnionMode::Dense) => {
-                    targets.iter().try_fold(0, |bytes, (_, target)| {
-                        let name = physical_leg_name(&from_field(target)?)?;
-                        let Some((index, _, source)) = union_leg(sources, &name) else { return Ok(bytes) };
+                    let matches = match_union_legs(sources, targets)?;
+                    targets.iter().try_fold(0, |bytes, (id, target)| {
+                        let Some((index, _, source)) = matches[id as usize] else { return Ok(bytes) };
                         super::add(bytes, additional_bytes(&data.child_data()[index], source, target, event)?)
                     })?
                 }
                 _ => {
                     if let Some(name) = monomorphic_leg(source)?
-                        && let Some((_, _, target)) = union_leg(targets, &name) {
+                        && let Some((_, _, target)) = union_leg(targets, &name, |_, _| true) {
                         let copy = if data.null_count() > 0 {
                             let array = make_array(data.clone());
                             (0..array.len()).filter(|&row| array.is_valid(row)).try_fold(0, |bytes, row| {
@@ -345,6 +345,7 @@ fn gather_result_union(
     };
     let mut ids = Vec::with_capacity(rows);
     let mut offsets = Vec::with_capacity(rows);
+    let mut typed_null_bytes = 0;
     for row in 0..rows {
         let cell = crate::ArrowCell { field: source, array: array.as_ref(), row }.physical()?;
         if cell.is_undefined()? {
@@ -352,10 +353,24 @@ fn gather_result_union(
         }
         let absent = cell.is_null()?;
         let leg = if targets.is_none() { 0 } else {
-            let name = if absent { String::from("null") } else { physical_leg_name(&from_field(cell.field)?)? };
-            legs.iter().position(|(_, target, _)| *target == name).ok_or_else(incompatible)?
+            let kind = physical_leg_name(&from_field(cell.field)?)?;
+            let exact_leg = legs.iter().position(|(_, target_kind, output)| {
+                *target_kind == kind && output.target.name() == cell.field.name() && (!absent || output.target.is_nullable())
+            });
+            let fallback_kind = if absent { "null" } else { kind.as_str() };
+            exact_leg.or_else(|| legs.iter().position(|(_, target_kind, _)| target_kind == fallback_kind))
+                .or_else(|| {
+                    if !absent { return None; }
+                    legs.iter().position(|(_, target_kind, output)| *target_kind == kind && output.target.is_nullable())
+                })
+                .ok_or_else(incompatible)?
         };
         let (id, _, output) = &mut legs[leg];
+        if absent && targets.is_some() && output.target.data_type() != &DataType::Null
+            && output.target.data_type() != cell.field.data_type()
+        {
+            typed_null_bytes = super::add(typed_null_bytes, estimate_null_copy_cell_bytes(&output.target)?)?;
+        }
         ids.push(*id);
         offsets.push(i32::try_from(output.picks.len()).map_err(|_| super::fault("page-allocation-size", "Union child exceeds i32 offsets"))?);
         output.push(cell, absent);
@@ -363,6 +378,7 @@ fn gather_result_union(
     if targets.is_none() {
         return legs.pop().expect("plain output has one leg").2.finish(reserve);
     }
+    if typed_null_bytes > 0 { reserve(super::multiply(typed_null_bytes, 4)?)?; }
     let mut fields = Vec::with_capacity(legs.len());
     let mut children = Vec::with_capacity(legs.len());
     for (id, _, leg) in legs {
@@ -479,8 +495,11 @@ fn unpack_runs<R: RunEndIndexType>(array: &dyn Array, event: bool) -> RelayoutRe
 
 fn union(array: ArrayRef, source: &Field, target: &Field, targets: &UnionFields, event: bool, result: Option<&dyn Fn(usize) -> Result<()>>) -> RelayoutResult<(Field, ArrayRef)> {
     let canonical = array.as_any().downcast_ref::<UnionArray>();
-    let source_fields = match source.data_type() { DataType::Union(fields, UnionMode::Dense) => Some(fields), _ => None };
-    let source_leg = if source_fields.is_none() { monomorphic_leg(source)? } else { None };
+    let matches = match source.data_type() {
+        DataType::Union(fields, UnionMode::Dense) => Some(match_union_legs(fields, targets)?),
+        _ => None,
+    };
+    let source_leg = if matches.is_none() { monomorphic_leg(source)? } else { None };
     let valid = array.nulls().filter(|nulls| source_leg.is_some() && nulls.null_count() > 0);
     let mut fields = Vec::with_capacity(targets.len());
     let mut children = Vec::with_capacity(targets.len());
@@ -490,8 +509,8 @@ fn union(array: ArrayRef, source: &Field, target: &Field, targets: &UnionFields,
     for (target_id, target_field) in targets.iter() {
         let logical = from_field(target_field)?;
         let name = physical_leg_name(&logical)?;
-        let (source_field, child) = if let Some(sources) = source_fields {
-            if let Some((_, source_id, field)) = union_leg(sources, &name) {
+        let (source_field, child) = if let Some(matches) = &matches {
+            if let Some((_, source_id, field)) = matches[target_id as usize] {
                 mappings.push((source_id, target_id));
                 (field.as_ref().clone(), Arc::clone(canonical.ok_or(RelayoutError::Incompatible)?.child(source_id)))
             } else { (target_field.as_ref().clone(), arrow_array::new_empty_array(target_field.data_type())) }
@@ -546,9 +565,33 @@ fn physical_leg_name(logical: &L) -> Result<String> {
     }
 }
 
-fn union_leg<'a>(fields: &'a UnionFields, name: &str) -> Option<(usize, i8, &'a Arc<Field>)> {
+type UnionLeg<'a> = (usize, i8, &'a Arc<Field>);
+
+fn match_union_legs<'a>(sources: &'a UnionFields, targets: &UnionFields) -> Result<[Option<UnionLeg<'a>>; 128]> {
+    let mut matches = [None; 128];
+    let mut used = [false; 128];
+    for by_name in [true, false] {
+        for (id, field) in targets.iter() {
+            let slot = &mut matches[id as usize];
+            if slot.is_some() { continue; }
+            let kind = physical_leg_name(&from_field(field)?)?;
+            if let Some(source) = union_leg(sources, &kind, |id, source| {
+                !used[id as usize] && (!by_name || source.name() == field.name())
+            }) {
+                used[source.1 as usize] = true;
+                *slot = Some(source);
+            }
+        }
+    }
+    Ok(matches)
+}
+
+fn union_leg<'a>(
+    fields: &'a UnionFields, kind: &str, eligible: impl Fn(i8, &Field) -> bool,
+) -> Option<UnionLeg<'a>> {
     fields.iter().enumerate().find_map(|(index, (id, field))| {
-        from_field(field).and_then(|logical| physical_leg_name(&logical)).is_ok_and(|leg| leg == name).then_some((index, id, field))
+        (eligible(id, field) && from_field(field).and_then(|logical| physical_leg_name(&logical)).is_ok_and(|leg| leg == kind))
+            .then_some((index, id, field))
     })
 }
 
