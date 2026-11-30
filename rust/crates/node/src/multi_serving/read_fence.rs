@@ -185,10 +185,20 @@ mod tests {
         /// it still believes its lease holds.
         async fn successor(&self) -> Arc<MultiServing> {
             let successor = self.serving(self.database(SUCCESSOR, 2, &clock(300)));
-            assert!(matches!(
-                successor.tick(&live(2)).await.unwrap(),
-                Role::Writer(_)
-            ));
+        within(async {
+            loop {
+                match successor.tick(&live(2)).await {
+                    Ok(role) => {
+                        assert!(matches!(role, Role::Writer(_)));
+                        break;
+                    }
+                    Err(error) if error.code == "rtdb/journal-unavailable" => {
+                        tokio::time::sleep(Duration::from_millis(1)).await;
+                    }
+                    Err(error) => panic!("the successor could not seal: {error:?}"),
+                }
+            }
+        }).await;
             successor
         }
 
