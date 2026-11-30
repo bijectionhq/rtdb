@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 use arrow_array::{RecordBatch, RecordBatchOptions, make_array};
 use arrow_buffer::{ArrowNativeType, Buffer};
@@ -47,14 +47,40 @@ pub(super) fn normalize_stream_validity(batch: &RecordBatch) -> Result<RecordBat
 pub(super) fn normalize_native_stream(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<RecordBatch> {
     let schema = adapt_schema(batch.schema_ref(), true)?;
     let columns = batch.columns().iter().zip(schema.fields()).map(|(column, field)| {
-        let data = rebase_native_stream(column.to_data(), memory)?;
+        let data = rebase_stream_array(column.to_data(), Some(memory))?;
         retype(data, field.data_type()).map(make_array)
     }).collect::<Result<Vec<_>>>()?;
     let options = RecordBatchOptions::new().with_row_count(Some(batch.num_rows()));
     RecordBatch::try_new_with_options(schema, columns, &options).map_err(invalid)
 }
 
-fn rebase_native_stream(data: ArrayData, memory: &Arc<MemoryBudget>) -> Result<ArrayData> {
+pub(super) fn normalize_stream_union_slices(batch: &RecordBatch) -> Result<Cow<'_, RecordBatch>> {
+    let mut columns = None;
+    for (index, column) in batch.columns().iter().enumerate() {
+        if union_in_list(column.data_type(), false) {
+            columns.get_or_insert_with(|| batch.columns().to_vec())[index] =
+                make_array(rebase_stream_array(column.to_data(), None)?);
+        }
+    }
+    let Some(columns) = columns else { return Ok(Cow::Borrowed(batch)); };
+    let options = RecordBatchOptions::new().with_row_count(Some(batch.num_rows()));
+    RecordBatch::try_new_with_options(batch.schema(), columns, &options).map(Cow::Owned).map_err(invalid)
+}
+
+fn union_in_list(data_type: &DataType, in_list: bool) -> bool {
+    match data_type {
+        DataType::Union(fields, _) => in_list || fields.iter().any(|(_, field)| union_in_list(field.data_type(), in_list)),
+        DataType::Struct(fields) => fields.iter().any(|field| union_in_list(field.data_type(), in_list)),
+        DataType::List(field) | DataType::LargeList(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _) =>
+            union_in_list(field.data_type(), true),
+        DataType::ListView(field) | DataType::LargeListView(field) | DataType::RunEndEncoded(_, field) =>
+            union_in_list(field.data_type(), in_list),
+        DataType::Dictionary(_, values) => union_in_list(values, false),
+        _ => false,
+    }
+}
+
+fn rebase_stream_array(data: ArrayData, memory: Option<&Arc<MemoryBudget>>) -> Result<ArrayData> {
     match data.data_type() {
         DataType::List(_) | DataType::Map(_, _) => return rebase_list::<i32>(data, memory),
         DataType::LargeList(_) => return rebase_list::<i64>(data, memory),
@@ -62,8 +88,25 @@ fn rebase_native_stream(data: ArrayData, memory: &Arc<MemoryBudget>) -> Result<A
             let width = usize::try_from(*width).map_err(invalid)?;
             let start = super::allocation_mul(data.offset(), width)?;
             let length = super::allocation_mul(data.len(), width)?;
-            let child = rebase_native_stream(data.child_data()[0].slice(start, length), memory)?;
+            let child = rebase_stream_array(data.child_data()[0].slice(start, length), memory)?;
             return data.into_builder().offset(0).child_data(vec![child]).build().map_err(invalid);
+        }
+        DataType::Union(_, mode) => {
+            let sparse = *mode == UnionMode::Sparse;
+            let offset = data.offset();
+            let rows = data.len();
+            let mut buffers = vec![data.buffers()[0].slice_with_length(offset, rows)];
+            if !sparse {
+                let width = size_of::<i32>();
+                let start = super::allocation_mul(offset, width)?;
+                let length = super::allocation_mul(rows, width)?;
+                buffers.push(data.buffers()[1].slice_with_length(start, length));
+            }
+            let children = data.child_data().iter().map(|child| {
+                let child = if sparse { child.slice(offset, rows) } else { child.clone() };
+                rebase_stream_array(child, memory)
+            }).collect::<Result<Vec<_>>>()?;
+            return data.into_builder().offset(0).buffers(buffers).child_data(children).build().map_err(invalid);
         }
         DataType::RunEndEncoded(ends, _) => return match ends.data_type() {
             DataType::Int16 => rebase_runs::<i16>(data, memory),
@@ -75,30 +118,35 @@ fn rebase_native_stream(data: ArrayData, memory: &Arc<MemoryBudget>) -> Result<A
         _ => {}
     }
     let offset = if matches!(data.data_type(), DataType::Struct(_)) { 0 } else { data.offset() };
-    let children = data.child_data().iter().map(|child| rebase_native_stream(child.clone(), memory))
+    let children = data.child_data().iter().map(|child| rebase_stream_array(child.clone(), memory))
         .collect::<Result<Vec<_>>>()?;
     data.into_builder().offset(offset).child_data(children).build().map_err(invalid)
 }
 
-fn rebase_list<T: ArrowNativeType>(data: ArrayData, memory: &Arc<MemoryBudget>) -> Result<ArrayData> {
+fn rebase_list<T: ArrowNativeType>(data: ArrayData, memory: Option<&Arc<MemoryBudget>>) -> Result<ArrayData> {
+    if data.is_empty() && data.buffers()[0].is_empty() {
+        let offsets = stream_offsets::<T>(memory, 1, std::iter::once(0))?;
+        let child = rebase_stream_array(data.child_data()[0].slice(0, 0), memory)?;
+        return data.into_builder().offset(0).buffers(vec![offsets]).child_data(vec![child]).build().map_err(invalid);
+    }
     let offset_count = super::allocation_add(data.len(), 1)?;
     let offsets = &data.buffer::<T>(0)[..offset_count];
     let (start, end) = if data.is_empty() { (0, 0) } else {
         (offsets[0].as_usize(), offsets[data.len()].as_usize())
     };
-    let child = rebase_native_stream(data.child_data()[0].slice(start, end - start), memory)?;
+    let child = rebase_stream_array(data.child_data()[0].slice(start, end - start), memory)?;
     let offsets = if offsets[0].as_usize() == 0 {
         let start = super::allocation_mul(data.offset(), size_of::<T>())?;
         let length = super::allocation_mul(offset_count, size_of::<T>())?;
         data.buffers()[0].slice_with_length(start, length)
     } else {
         let start = offsets[0].as_usize();
-        funded_offsets::<T>(memory, offset_count, offsets.iter().map(|offset| offset.as_usize() - start))?
+        stream_offsets::<T>(memory, offset_count, offsets.iter().map(|offset| offset.as_usize() - start))?
     };
     data.into_builder().offset(0).buffers(vec![offsets]).child_data(vec![child]).build().map_err(invalid)
 }
 
-fn rebase_runs<T: ArrowNativeType + Ord>(data: ArrayData, memory: &Arc<MemoryBudget>) -> Result<ArrayData> {
+fn rebase_runs<T: ArrowNativeType + Ord>(data: ArrayData, memory: Option<&Arc<MemoryBudget>>) -> Result<ArrayData> {
     let [ends, values] = data.child_data() else { return Err(invalid("Arrow run layout lacks its children")); };
     let run_ends = &ends.buffer::<T>(0)[..ends.len()];
     let start = data.offset();
@@ -109,27 +157,33 @@ fn rebase_runs<T: ArrowNativeType + Ord>(data: ArrayData, memory: &Arc<MemoryBud
         (first, last + 1 - first)
     };
     let selected = run_ends.get(first..first + count).ok_or_else(|| invalid("Arrow run ends do not cover their slice"))?;
-    let values = rebase_native_stream(values.slice(first, count), memory)?;
+    let values = rebase_stream_array(values.slice(first, count), memory)?;
     let ends = if start == 0 && count == run_ends.len()
         && selected.last().map_or(0, |last| last.as_usize()) == end
     {
         ends.clone()
     } else {
-        let ends_buffer = funded_offsets::<T>(memory, count, selected.iter().map(|run_end| run_end.as_usize().min(end) - start))?;
+        let ends_buffer = stream_offsets::<T>(memory, count, selected.iter().map(|run_end| run_end.as_usize().min(end) - start))?;
         ArrayData::builder(ends.data_type().clone()).len(count).add_buffer(ends_buffer).build().map_err(invalid)?
     };
     data.into_builder().offset(0).child_data(vec![ends, values]).build().map_err(invalid)
 }
 
-fn funded_offsets<T: ArrowNativeType>(memory: &Arc<MemoryBudget>, count: usize, offsets: impl Iterator<Item = usize>) -> Result<Buffer> {
-    let bytes = super::allocation_mul(count, size_of::<T>())?;
-    let charge = memory.reserve(super::allocation_add(bytes, 256)?)?;
+fn stream_offsets<T: ArrowNativeType>(memory: Option<&Arc<MemoryBudget>>, count: usize, offsets: impl Iterator<Item = usize>) -> Result<Buffer> {
+    let charge = memory.map(|memory| {
+        let bytes = super::allocation_mul(count, size_of::<T>())?;
+        memory.reserve(super::allocation_add(bytes, 256)?)
+    }).transpose()?;
     let mut values = Vec::with_capacity(count);
     for offset in offsets {
         let value = T::from_usize(offset).ok_or_else(|| invalid("Arrow offset exceeds its width"))?;
         values.push(value);
     }
-    Ok(retain_buffer(&Buffer::from_vec(values), &charge))
+    let buffer = Buffer::from_vec(values);
+    Ok(match charge {
+        Some(charge) => retain_buffer(&buffer, &charge),
+        None => buffer,
+    })
 }
 
 fn strip_masked_nulls(field: &arrow_schema::Field, data: ArrayData) -> Result<ArrayData> {
