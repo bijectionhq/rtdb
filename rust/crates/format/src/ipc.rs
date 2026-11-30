@@ -1041,7 +1041,7 @@ impl OwnedStream {
     /// Reads a complete IPC stream with each message held in a separate funded buffer.
     pub fn read_frames(frames: &[Buffer], memory: &Arc<MemoryBudget>) -> Result<Self> {
         let (end, frames) = frames.split_last().ok_or_else(|| invalid("Arrow stream has no end marker"))?;
-        if end.as_slice() != [255, 255, 255, 255, 0, 0, 0, 0] {
+        if !matches!(end.as_slice(), [0, 0, 0, 0] | [255, 255, 255, 255, 0, 0, 0, 0]) {
             return Err(invalid("Arrow stream has no end marker"));
         }
         let mut admission = StreamAdmission::new(memory);
@@ -2924,6 +2924,41 @@ fn owned_ipc_decodes_dense_unions_from_an_unaligned_envelope() {
 
     let stream = OwnedStream::read_buffer(bytes, &MemoryBudget::new(1 << 20)).unwrap();
     assert_eq!(stream.pages()[0].batch(), &page);
+}
+
+#[test]
+fn owned_stream_frames_accept_both_ipc_end_markers() {
+    use arrow_array::Int32Array;
+
+    let page = RecordBatch::try_from_iter([("value", Arc::new(Int32Array::from(vec![Some(17), None])) as ArrayRef)]).unwrap();
+    let java = write_stream_to(page.schema_ref(), [&page], Vec::new()).unwrap();
+    let standard = write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page), IpcWriteOptions::default()).unwrap();
+    let memory = MemoryBudget::new(1 << 20);
+
+    for (bytes, expected_end) in [(java, &[0; 4][..]), (standard, &[255, 255, 255, 255, 0, 0, 0, 0][..])] {
+        let mut position = 0;
+        stream_message(&bytes, &mut position).unwrap().unwrap();
+        let schema_end = position;
+        stream_message(&bytes, &mut position).unwrap().unwrap();
+        assert_eq!(&bytes[position..], expected_end);
+        let schema = Buffer::from_slice_ref(&bytes[..schema_end]);
+        let record = Buffer::from_slice_ref(&bytes[schema_end..position]);
+        let end = Buffer::from_slice_ref(expected_end);
+
+        let stream = OwnedStream::read_frames(&[schema.clone(), record.clone(), end.clone()], &memory).unwrap();
+        assert_eq!(stream.pages().len(), 1);
+        assert_eq!(stream.pages()[0].batch(), &page);
+        drop(stream);
+
+        let early_end = [schema.clone(), end.clone(), record.clone(), end.clone()];
+        assert!(OwnedStream::read_frames(&early_end, &memory).is_err());
+        let record_with_end = Buffer::from_slice_ref(&bytes[schema_end..]);
+        assert!(OwnedStream::read_frames(&[schema.clone(), record_with_end, end], &memory).is_err());
+        let mut end_with_trailing_byte = expected_end.to_vec();
+        end_with_trailing_byte.push(0);
+        assert!(OwnedStream::read_frames(&[schema, record, Buffer::from_vec(end_with_trailing_byte)], &memory).is_err());
+        assert_eq!(memory.used_bytes(), 0);
+    }
 }
 
 #[test]

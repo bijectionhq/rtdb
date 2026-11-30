@@ -2902,6 +2902,7 @@ surface QueryAccess {
         -- Arrow IPC file reads preserve the batch's declared row count with an empty file schema or an empty column projection.
         -- Arrow IPC file reads preserve dense-union dictionary values from unaligned buffers.
         -- Arrow IPC file and stream projections keep the requested column order and share one decoded array for repeated column positions.
+        -- A complete Arrow IPC stream held in separate frames accepts either standard end marker as its final frame.
         -- File page admission includes the repeated output references, and event payload projection shares the pruned array across those positions.
         -- Event payload projection preserves the selected top-level Arrow file columns in their requested order while narrowing the put children.
         -- Native IPC streams and files in the JVM Arrow layout emit the selected tags and any value offsets of sliced nested unions.
