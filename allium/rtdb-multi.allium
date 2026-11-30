@@ -534,6 +534,9 @@ contract PublishedLineageEvidence {
         -- When the incarnation ends, the authority publishes the closed segment through its fence or cut.
         -- Each successor's installation anchors the inherited prefix, and any later cut includes that installation.
 
+    @invariant SurvivingKeeperServesCertifiedPrefix
+        -- If the binding identifies every configured keeper and a reachable keeper holds sufficient signed evidence, a recovery reader can verify its certified prefix while the other keepers are unavailable.
+
     @invariant CaptureRequiresPublishedInclusion
         -- The original Kernel captures an authorization exactly once after verifying inclusion of its exact timed leaf in a published floor or closed segment.
         -- The leaf binds a quorum durability bound strictly before the authorized journal cutoff.

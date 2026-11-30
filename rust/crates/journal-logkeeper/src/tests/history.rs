@@ -382,6 +382,38 @@ async fn a_forged_certified_head_is_refused() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_named_binding_opens_with_one_surviving_keeper() {
+    let mut cluster = Cluster::start(Options::new([APP])).await.unwrap();
+    let writer = journal(&cluster, APP);
+    let genesis = cluster.genesis(1);
+    let stream = stream_with(&cluster, &writer, 1, 3).await;
+    certified(&writer, stream, 3, 3).await;
+    let keepers = cluster.keepers();
+    let (survivor, offline) = keepers.split_first().unwrap();
+    for &keeper in offline {
+        cluster.stop(keeper).await.unwrap();
+    }
+
+    let binding = JournalBinding {
+        url: cluster.url(),
+        anchor: anchor_of(&cluster),
+        root: stream,
+        root_genesis: genesis,
+        tls_dir: cluster.credentials_dir(APP),
+    };
+    let reader = StreamJournal::connect(&binding, Duration::from_secs(5))
+        .await
+        .unwrap();
+    let survivors = reader.survivors(stream).await.unwrap();
+    let [available] = survivors.as_slice() else {
+        panic!("expected one survivor, got {survivors:?}");
+    };
+    assert_eq!(available.keeper.keeper(), *survivor);
+    assert_eq!(available.cut.end(), Lsn(3));
+    available.cut.verify(&binding.anchor).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_binding_connects_over_tls_and_refuses_a_root_that_is_not_its_genesis() {
     let cluster = Cluster::start(Options::new([APP])).await.unwrap();
     cluster.credentials(APP).unwrap();

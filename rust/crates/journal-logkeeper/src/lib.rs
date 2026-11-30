@@ -82,12 +82,16 @@ impl StreamJournal {
         anchor: JournalTrustAnchor,
         deadline: Duration,
     ) -> io::Result<Self> {
-        let entries = transport::discover(url, credentials, deadline).await?;
-        let keepers = entries
-            .iter()
-            .map(|(keeper, _)| *keeper)
-            .collect::<Vec<_>>();
-        let transport = TcpTransport::new(credentials, entries, deadline)?;
+        let (transport, keepers) = if url
+            .split_once("://")
+            .is_some_and(|(_, routes)| routes.split(',').all(|route| route.contains('@')))
+        {
+            TcpTransport::open(url, credentials, deadline)?
+        } else {
+            let entries = transport::discover(url, credentials, deadline).await?;
+            let keepers = entries.iter().map(|(keeper, _)| *keeper).collect();
+            (TcpTransport::new(credentials, entries, deadline)?, keepers)
+        };
         let writer = Writer::new(Arc::new(transport), keepers, anchor.0.clone())
             .map_err(io::Error::other)?
             // The writer clamps this to what the keepers' wire carries.
