@@ -178,6 +178,16 @@ impl Decoder {
         if codec == Some(arrow_ipc::CompressionType::LZ4_FRAME) {
             validate_lz4_lengths(&message, &data.data_body)?;
         }
+        let normalized = if let Some(schema) = schema
+            && message_batch(&message).and_then(|batch| batch.nodes())
+                .is_some_and(|nodes| nodes.iter().any(|node| node.null_count() < 0))
+        {
+            Some(rtdb_format::ipc::normalize_message_null_counts(&data.data_header, &data.data_body, schema).map_err(status)?)
+        } else { None };
+        let message = match &normalized {
+            Some(header) => arrow_ipc::root_as_message(header).map_err(arrow)?,
+            None => message,
+        };
         match message.header_type() {
             arrow_ipc::MessageHeader::NONE => Ok(None),
             arrow_ipc::MessageHeader::Schema => {
@@ -195,6 +205,7 @@ impl Decoder {
                 drop(codec_workspace);
                 drop(dictionaries);
                 let incoming = RetainedArray::new(values, grant, |buffer| self.funds(buffer)).map_err(status)?;
+                drop(normalized);
                 drop(data.data_header);
                 drop(charge);
                 let owner = if is_delta {
@@ -280,12 +291,17 @@ fn message_bound(
         }
         let mut descriptors = 0;
         for (field, node) in schema.fields().iter().zip(nodes) {
-            let nulls = usize::try_from(node.null_count()).map_err(arrow)?;
-            if usize::try_from(node.length()).map_err(arrow)? != rows || nulls > rows {
+            let nulls = node.null_count();
+            if usize::try_from(node.length()).map_err(arrow)? != rows
+                || nulls != -1 && usize::try_from(nulls).map_or(true, |nulls| nulls > rows)
+            {
                 return Err(invalid("Arrow flat field node does not match its batch length"));
             }
             let bitmap = rows.div_ceil(8);
-            require_buffer(&mut lengths, if nulls == 0 { 0 } else { bitmap })?;
+            let validity = require_buffer(&mut lengths, if nulls > 0 { bitmap } else { 0 })?;
+            if nulls == -1 && validity != 0 && validity < bitmap {
+                return Err(invalid("Arrow flat buffer is shorter than its layout requires"));
+            }
             match flat_layout(field.data_type()).expect("flat schema checked above") {
                 FlatLayout::Bits => { require_buffer(&mut lengths, bitmap)?; }
                 FlatLayout::Fixed(width) => { require_buffer(&mut lengths, mul(rows, width)?)?; }
@@ -610,6 +626,59 @@ mod tests {
         drop(retained);
         assert_eq!(upload.used_bytes(), 0);
         assert_eq!(response.used_bytes(), 0);
+    }
+
+    #[test]
+    fn flight_upload_recovers_unknown_null_counts_without_copying_arrow_bodies() {
+        use arrow_array::{DictionaryArray, Int32Array, StringArray, types::Int32Type};
+
+        fn with_unknown_null_count(mut frame: FlightData) -> FlightData {
+            let mut header = frame.data_header.to_vec();
+            let message = arrow_ipc::root_as_message(&header).unwrap();
+            let node = message_batch(&message).unwrap().nodes().unwrap().get(0);
+            let offset = node.0.as_ptr() as usize - header.as_ptr() as usize + 8;
+            header[offset..offset + 8].copy_from_slice(&(-1_i64).to_le_bytes());
+            frame.data_header = header.into();
+            frame
+        }
+
+        let dictionary = DictionaryArray::<Int32Type>::try_new(
+            Int32Array::from(vec![Some(0), Some(1), None]),
+            Arc::new(StringArray::from(vec![Some("known"), None])),
+        ).unwrap();
+        let columns: [ArrayRef; 3] = [
+            Arc::new(Int64Array::from(vec![Some(7), None])),
+            Arc::new(Int64Array::from(vec![7, 8])),
+            Arc::new(dictionary),
+        ];
+        for column in columns {
+            let memory = MemoryBudget::new(1 << 20);
+            let batch = RecordBatch::try_from_iter([("arg", column)]).unwrap();
+            let options = IpcWriteOptions::default();
+            let generator = IpcDataGenerator::default();
+            let mut tracker = DictionaryTracker::new(false);
+            let schema = generator.schema_to_bytes_with_dictionary_tracker(batch.schema_ref(), &mut tracker, &options);
+            let (dictionaries, record) = generator.encode(&batch, &mut tracker, &options, &mut CompressionContext::default()).unwrap();
+            let mut decoder = Decoder::new(Arc::clone(&memory));
+            assert!(decoder.decode(schema.into()).unwrap().is_none());
+            let mut dictionary_body = None;
+            for message in dictionaries {
+                let frame = with_unknown_null_count(message.into());
+                dictionary_body = Some(frame.data_body.as_ptr_range());
+                assert!(decoder.decode(frame).unwrap().is_none());
+            }
+            let frame = with_unknown_null_count(record.into());
+            let record_body = frame.data_body.as_ptr_range();
+            let decoded = decoder.decode(frame).unwrap().unwrap();
+            assert_eq!(decoded.batch(), &batch);
+            let array = decoded.batch().column(0).to_data();
+            assert!(record_body.contains(&array.buffers()[0].as_ptr()));
+            if let Some(body) = dictionary_body {
+                assert!(body.contains(&array.child_data()[0].buffers()[1].as_ptr()));
+            }
+            drop((array, decoded, decoder));
+            assert_eq!(memory.used_bytes(), 0);
+        }
     }
 
     #[test]

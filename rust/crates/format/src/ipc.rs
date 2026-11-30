@@ -1408,6 +1408,16 @@ fn stream_batch_needs_normalization(message: &arrow_ipc::Message<'_>, body: &[u8
     Ok(nodes.iter().any(|node| node.null_count() < 0))
 }
 
+/// Repairs legacy null counts in a record or dictionary message header.
+/// The caller preflights the frame and reserves the header copy and codec workspace.
+pub fn normalize_message_null_counts(header: &[u8], body: &[u8], schema: &Schema) -> Result<Vec<u8>> {
+    let original = arrow_ipc::root_as_message(header).map_err(invalid)?;
+    let mut normalized = header.to_vec();
+    nulls::normalize(&mut normalized, body, schema)?;
+    revalidate_normalized_message(original, &normalized)?;
+    Ok(normalized)
+}
+
 fn revalidate_normalized_message<'a>(original: arrow_ipc::Message<'_>, metadata: &'a [u8]) -> Result<arrow_ipc::Message<'a>> {
     let normalized = arrow_ipc::root_as_message(metadata).map_err(invalid)?;
     let changed = || invalid("Arrow null-count normalization changed the admitted batch layout");
