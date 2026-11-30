@@ -887,7 +887,7 @@ impl LocalStore {
         self.checkpoint_segments = enabled;
         self
     }
-    pub(crate) fn checkpoint_segments(&self) -> bool { self.checkpoint_segments }
+    pub fn checkpoint_segments(&self) -> bool { self.checkpoint_segments }
     pub(crate) fn segments(&self) -> &Arc<crate::segments::Segments> { &self.segments }
     /// Joins the retirement and erasure ledger on a shared local filesystem.
     pub fn with_catalog_ledger(mut self, replica_epoch: rtdb_types::StorageEpoch) -> Self {

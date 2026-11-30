@@ -1139,6 +1139,8 @@ config {
 --      Each L0 page retains Arrow statistics for the metadata file and releases temporary allocations for scanning that page.
 --      The metadata writer aligns those arrays to the joined schema and writes the existing node tags and page order.
 --      Each L0 page uses the table's captured column schema and the order of the leaf's rows.
+--      A Classic Local checkpoint can reuse statistics prepared while its matching leaf was live.
+--      Child statistics offsets reflect the leaf's position in the finished metadata file.
 --      The native live trie writer declares its event fields under a schema reservation before gathering any leaf.
 --      The live trie writer aligns compatible Arrow chunk layouts to the captured schema before gathering the leaf's selected positions.
 --      An encoded document column gathers physical run positions and coalesces consecutive values with identical stored representations.
@@ -1150,6 +1152,7 @@ config {
 --   3. Build the per-table block files and upload one for EVERY table the table catalog knows, not only the tables from step 1.
 --      Per-table cardinality sketches hash the captured live Arrow cells in physical field order and exclude logical nulls.
 --      Native block preparation retains one funded sketch per observed put column, including bottom columns and columns whose selected cells are all absent.
+--      Native block preparation can extend a funded sketch over the suffix of a live table whose retained prefix matches the sketch.
 --      Block GC's per-table sweep depends on this — see block-gc.allium, EveryTableBlockAtCurrentIndex.
 --   4. Build and persist the block file, carrying the boundary's term and its position within that term, which are what seed a restarted node's fence and term position, and stamp the database's last-upload time.
 --   5. Append the upload to the replica log and await it.

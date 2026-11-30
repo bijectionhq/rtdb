@@ -759,11 +759,18 @@ impl LiveTable {
         Ok(BlockPages { table: self, sources, schema, include_origins, memory: Arc::clone(memory), _reservation, _schema_reservation })
     }
     pub fn block_metadata(&self) -> Result<(TableMeta, Option<Arc<MemoryReservation>>)> {
+        self.block_metadata_with_sketches(None)
+    }
+
+    pub(crate) fn block_metadata_with_sketches(&self, previous: Option<(&rtdb_format::hll::EventSketches, u32)>) -> Result<(TableMeta, Option<Arc<MemoryReservation>>)> {
         let (hlls, reservation) = if let Some((_, first)) = self.relation.first() {
             let budget = first.arrow_reservation().budget();
-            let mut reservation = budget.snapshot_budget().unwrap_or(budget).reserve(0)?;
-            let batches = self.batches().map(|batch| (batch.arrow(), 0..batch.len()));
-            let hlls = rtdb_format::hll::from_event_batches(batches, Arc::get_mut(&mut reservation).expect("HLL fold owns its reservation"))?;
+            let budget = budget.snapshot_budget().unwrap_or(budget);
+            let sketches = match previous {
+                Some((previous, rows)) => previous.extend(self.batches_from(rows).map(|(batch, start)| (batch.arrow(), start..batch.len())), budget)?,
+                None => rtdb_format::hll::EventSketches::new(self.batches().map(|batch| (batch.arrow(), 0..batch.len())), budget)?,
+            };
+            let (hlls, reservation) = sketches.into_columns();
             (hlls, Some(reservation))
         } else {
             (BTreeMap::new(), None)
@@ -805,6 +812,7 @@ impl BlockPages<'_> {
     pub fn live_table(&self) -> &LiveTable { self.table }
     /// The captured layout every copied page has, which is also the layout of a table with no rows.
     pub fn schema(&self) -> &SchemaRef { &self.schema }
+    pub(crate) fn uses_aligned_sources(&self) -> bool { self.sources.is_some() }
 
     /// Writes a leaf's distinct, ordered rows using the captured table layout.
     pub fn copy(&self, rows: &[u32]) -> Result<OwnedBatch> {

@@ -93,6 +93,30 @@ pub(crate) fn page_statistics(batch: &RecordBatch, calculate_blooms: bool, base:
     build_statistics(&columns)
 }
 
+pub(crate) fn has_child_offsets(columns: &StructArray) -> bool {
+    columns.columns().iter().any(|array| matches!(array.data_type(), DataType::Int32 | DataType::List(_)))
+}
+
+pub(crate) fn offset_page_children(columns: &StructArray, base: i32) -> Result<StructArray> {
+    let shift = |index: i32| index.checked_add(base).ok_or_else(|| invalid("Statistics child offset overflow"));
+    let arrays = columns.columns().iter().map(|array| -> Result<ArrayRef> {
+        if let Some(children) = array.as_any().downcast_ref::<Int32Array>() {
+            let values = children.iter().map(|index| index.map(shift).transpose()).collect::<Result<Int32Array>>()?;
+            return Ok(Arc::new(values));
+        }
+        if let Some(children) = array.as_any().downcast_ref::<ListArray>() {
+            let DataType::List(field) = array.data_type() else { unreachable!() };
+            let indices = downcast::<Int32Array>(children.values().as_ref())?;
+            let values = indices.values().iter().copied().map(shift).collect::<Result<Vec<_>>>()?;
+            let children = ListArray::try_new(field.clone(), children.offsets().clone(),
+                Arc::new(Int32Array::from(values)), children.nulls().cloned()).map_err(invalid)?;
+            return Ok(Arc::new(children));
+        }
+        Ok(Arc::clone(array))
+    }).collect::<Result<Vec<_>>>()?;
+    StructArray::try_new(columns.fields().clone(), arrays, columns.nulls().cloned()).map_err(invalid)
+}
+
 pub fn columns_for_event_page(batch: &RecordBatch, calculate_blooms: bool) -> Result<Vec<Value>> {
     event_statistics(batch, calculate_blooms, 0)?.into_iter().map(column_value).collect()
 }

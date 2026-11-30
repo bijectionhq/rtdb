@@ -208,6 +208,31 @@ pub struct MetadataBuilder {
     calculate_blooms: bool,
 }
 
+struct LeafMetadata {
+    columns: LeafColumns,
+    rows: usize,
+    temporal: crate::log::proto::TemporalMetadata,
+}
+
+/// L0 page statistics with page-relative child offsets and a retained allocation.
+#[derive(Clone)]
+pub struct PreparedLeafMetadata(Arc<(LeafMetadata, Arc<MemoryReservation>)>);
+
+impl PreparedLeafMetadata {
+    pub fn new(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let mut reservation = memory.reserve(page_metadata_reservation(batch)?)?;
+        let page = LeafMetadata::measure(batch, false, false, 0)?;
+        retain_leaf_metadata(&mut reservation, &page.columns)?;
+        Ok(Self(Arc::new((page, reservation))))
+    }
+}
+
+fn retain_leaf_metadata(reservation: &mut Arc<MemoryReservation>, columns: &LeafColumns) -> Result<()> {
+    let retained = retained_node_bytes(&MetadataNode::Leaf { data_page_index: 0, columns: columns.clone() })?;
+    let reserved = Arc::get_mut(reservation).expect("Metadata construction owns its reservation");
+    if retained > reserved.bytes() { reserved.grow_to(retained) } else { reserved.shrink_to(retained) }
+}
+
 fn page_metadata_reservation(page: &RecordBatch) -> Result<usize> {
     let mut bytes = page.get_array_memory_size().checked_mul(4).and_then(|size| size.checked_add(65_536)).ok_or_else(|| invalid("Page metadata reservation overflow"))?;
     let mut arrays: Vec<_> = page.columns().iter().map(|array| array.to_data()).collect();
@@ -269,34 +294,39 @@ impl MetadataBuilder {
     }
 
     pub fn write_leaf(&mut self, batch: &RecordBatch) -> Result<usize> {
-        if batch.schema().index_of("_recency").is_ok() != self.recency_branches { return Err(invalid("Data recency column does not match metadata schema")); }
-        crate::data::EventBatch::new(batch.clone())?;
-        let times = |name: &str| -> Result<&[i64]> {
-            let index = batch.schema().index_of(name).map_err(invalid)?;
-            batch.column(index).as_any().downcast_ref::<arrow_array::TimestampMicrosecondArray>().map(|array| array.values().as_ref()).ok_or_else(|| invalid("Event timestamp array type changed"))
-        };
-        let (valid_from, valid_to, system_from) = (times("_valid_from")?, times("_valid_to")?, times("_system_from")?);
-        let mut temporal = self.temporal.clone();
-        for ((lower, upper), system) in valid_from.iter().zip(valid_to).zip(system_from) {
-            Interval::new(Timestamp(*lower), Timestamp(*upper))?;
-            temporal.min_valid_from = Some(temporal.min_valid_from.unwrap_or(i64::MAX).min(*lower));
-            temporal.max_valid_from = Some(temporal.max_valid_from.unwrap_or(i64::MIN).max(*lower));
-            temporal.min_valid_to = Some(temporal.min_valid_to.unwrap_or(i64::MAX).min(*upper));
-            temporal.max_valid_to = Some(temporal.max_valid_to.unwrap_or(i64::MIN).max(*upper));
-            temporal.min_system_from = Some(temporal.min_system_from.unwrap_or(i64::MAX).min(*system));
-            temporal.max_system_from = Some(temporal.max_system_from.unwrap_or(i64::MIN).max(*system));
-        }
         let base = i32::try_from(self.column_count).map_err(invalid)?;
-        let columns = crate::statistics::page_statistics(batch, self.calculate_blooms, base)?;
-        let column_count = self.column_count.checked_add(columns.len()).ok_or_else(|| invalid("Metadata column count overflow"))?;
+        let page = LeafMetadata::measure(batch, self.recency_branches, self.calculate_blooms, base)?;
+        self.append_leaf(&page, page.columns.clone())
+    }
+
+    /// Installs earlier L0 statistics at their actual position in the metadata file.
+    pub fn write_prepared_leaf(&mut self, prepared: &PreparedLeafMetadata, memory: &Arc<MemoryBudget>) -> Result<(usize, Arc<MemoryReservation>)> {
+        if self.recency_branches || self.calculate_blooms { return Err(invalid("Prepared statistics require L0 metadata")); }
+        let (page, retained) = prepared.0.as_ref();
+        let base = i32::try_from(self.column_count).map_err(invalid)?;
+        let LeafSource::Page(columns) = page.columns.0.as_ref() else { unreachable!("Prepared statistics are constructed from a page"); };
+        if base == 0 || !crate::statistics::has_child_offsets(columns) {
+            return Ok((self.append_leaf(page, page.columns.clone())?, Arc::clone(retained)));
+        }
+        let mut reservation = memory.reserve(retained.bytes())?;
+        let columns = crate::statistics::offset_page_children(columns, base)?;
+        let columns = LeafColumns(Arc::new(LeafSource::Page(columns)));
+        retain_leaf_metadata(&mut reservation, &columns)?;
+        let index = self.append_leaf(page, columns)?;
+        Ok((index, reservation))
+    }
+
+    fn append_leaf(&mut self, page: &LeafMetadata, columns: LeafColumns) -> Result<usize> {
+        let LeafSource::Page(records) = columns.0.as_ref() else { unreachable!("Leaf requires page statistics"); };
+        let column_count = self.column_count.checked_add(records.len()).ok_or_else(|| invalid("Metadata column count overflow"))?;
         i32::try_from(column_count).map_err(invalid)?;
-        let row_count = self.row_count.checked_add(i64::try_from(batch.num_rows()).map_err(invalid)?).ok_or_else(|| invalid("Metadata row count overflow"))?;
+        let row_count = self.row_count.checked_add(i64::try_from(page.rows).map_err(invalid)?).ok_or_else(|| invalid("Metadata row count overflow"))?;
         i32::try_from(self.page_count).map_err(invalid)?;
-        let index = self.push(MetadataNode::Leaf { data_page_index: self.page_count, columns: LeafColumns(Arc::new(LeafSource::Page(columns))) })?;
+        let index = self.push(MetadataNode::Leaf { data_page_index: self.page_count, columns })?;
         self.column_count = column_count;
         self.page_count += 1;
         self.row_count = row_count;
-        self.temporal = temporal;
+        self.temporal = merge_temporal(&self.temporal, &page.temporal);
         Ok(index)
     }
 
@@ -329,6 +359,46 @@ impl MetadataBuilder {
         i32::try_from(index).map_err(invalid)?;
         self.nodes.push(node);
         Ok(index)
+    }
+}
+
+impl LeafMetadata {
+    fn measure(batch: &RecordBatch, recency: bool, blooms: bool, base: i32) -> Result<Self> {
+        if batch.schema().index_of("_recency").is_ok() != recency { return Err(invalid("Data recency column does not match metadata schema")); }
+        crate::data::EventBatch::new(batch.clone())?;
+        let times = |name: &str| -> Result<&[i64]> {
+            let index = batch.schema().index_of(name).map_err(invalid)?;
+            batch.column(index).as_any().downcast_ref::<TimestampMicrosecondArray>()
+                .map(|array| array.values().as_ref()).ok_or_else(|| invalid("Event timestamp array type changed"))
+        };
+        let (valid_from, valid_to, system_from) = (times("_valid_from")?, times("_valid_to")?, times("_system_from")?);
+        let mut temporal = crate::log::proto::TemporalMetadata::default();
+        for ((&lower, &upper), &system) in valid_from.iter().zip(valid_to).zip(system_from) {
+            Interval::new(Timestamp(lower), Timestamp(upper))?;
+            temporal.min_valid_from = Some(temporal.min_valid_from.unwrap_or(i64::MAX).min(lower));
+            temporal.max_valid_from = Some(temporal.max_valid_from.unwrap_or(i64::MIN).max(lower));
+            temporal.min_valid_to = Some(temporal.min_valid_to.unwrap_or(i64::MAX).min(upper));
+            temporal.max_valid_to = Some(temporal.max_valid_to.unwrap_or(i64::MIN).max(upper));
+            temporal.min_system_from = Some(temporal.min_system_from.unwrap_or(i64::MAX).min(system));
+            temporal.max_system_from = Some(temporal.max_system_from.unwrap_or(i64::MIN).max(system));
+        }
+        let columns = crate::statistics::page_statistics(batch, blooms, base)?;
+        Ok(Self { columns: LeafColumns(Arc::new(LeafSource::Page(columns))), rows: batch.num_rows(), temporal })
+    }
+}
+
+fn merge_temporal(
+    left: &crate::log::proto::TemporalMetadata, right: &crate::log::proto::TemporalMetadata,
+) -> crate::log::proto::TemporalMetadata {
+    let min = |left: Option<i64>, right: Option<i64>| left.into_iter().chain(right).min();
+    let max = |left: Option<i64>, right: Option<i64>| left.into_iter().chain(right).max();
+    crate::log::proto::TemporalMetadata {
+        min_valid_from: min(left.min_valid_from, right.min_valid_from),
+        max_valid_from: max(left.max_valid_from, right.max_valid_from),
+        min_valid_to: min(left.min_valid_to, right.min_valid_to),
+        max_valid_to: max(left.max_valid_to, right.max_valid_to),
+        min_system_from: min(left.min_system_from, right.min_system_from),
+        max_system_from: max(left.max_system_from, right.max_system_from),
     }
 }
 

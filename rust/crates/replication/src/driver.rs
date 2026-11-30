@@ -28,6 +28,7 @@ use crate::recovery_promotion::{WriterActivation, publish_installed_prefix, writ
 use crate::state::fail_pending;
 use crate::serving::{self, NativeRequest, NativeServing, NativeServingAuthority, NativeServingHandle, ServingCheckpointSeal, SourceRequest};
 use crate::checkpoint_admin::{PinControl, ReleaseControl};
+use crate::checkpoint_preparation::CheckpointPreparer;
 use rtdb_tx::transact::{Erasure, Outcome as ServingOutcome, Receipt as ServingReceipt};
 use crate::default_erasure::{self, AppliedErasure, DefaultErasure, ErasureCut};
 
@@ -491,6 +492,7 @@ async fn pending_production(production: &mut Option<Production>) -> ProductionRe
 struct LeaderState {
     term: Term, resolver: Option<TxResolver>, resolution: Option<Resolution>, production: Option<Production>, confirmed: bool,
     activation: WriterActivation,
+    checkpoint_preparer: Option<CheckpointPreparer>,
     recovery_write: Option<Arc<PendingWrite>>,
     held: VecDeque<AdmittedReplica>, held_bytes: usize, cycle: BlockCycle, pending: VecDeque<Arc<PendingWrite>>,
     source_tail: Option<PartitionReplay>, source_poll: Option<Poll>, source_batch: VecDeque<LogRecord>, source_head: Option<ReplayHead>,
@@ -911,6 +913,11 @@ impl ReplicationDriver {
             && self.block_needs_cut()
         {
             self.cut().await?;
+        } else if self.pending_block.is_none() && let Some(leader) = &mut self.leader
+            && leader.cycle.accepting() && let Some(preparer) = &mut leader.checkpoint_preparer
+        {
+            let value = self.partition.value();
+            preparer.advance(value.live(), self.config.rows_per_block, &leader.cancellation);
         }
         Ok(())
     }
@@ -1268,9 +1275,12 @@ impl ReplicationDriver {
             tracing::warn!(database = %self.resolve.database, %error, "Interactive receipt clock is unavailable");
         }
         let job = pump.with_heartbeat(self.config.idle_heartbeat).run(recovery_write.clone());
+        let checkpoint_preparer = (self.serving.is_none() && self.serving_search.is_none() && self.default_erasure.is_none()
+            && self.blocks.object_store().checkpoint_publication_store().is_some_and(rtdb_storage::LocalStore::checkpoint_segments))
+            .then(|| CheckpointPreparer::new(&self.resolve.memory));
         self.leader = Some(LeaderState { term, resolver: Some(resolver), resolution: None,
             production: None, confirmed, activation: writer_activation(self.logs.fences_writer_terms()),
-            recovery_write, held: VecDeque::new(), held_bytes: 0, cycle,
+            checkpoint_preparer, recovery_write, held: VecDeque::new(), held_bytes: 0, cycle,
             pending: VecDeque::new(), source_tail, source_poll: None, source_batch: VecDeque::new(), source_head: None, waiting_strict_source: None, awaiting_placed: None, settling_placed: false, appender, job: Some(tokio::spawn(job)), cancellation, deferred_commands: VecDeque::new(), compactor_reset: None, trie_removals: Vec::new(), source_batch_end: None });
         if produce_inherited {
             self.produce_pending()?;
@@ -1297,6 +1307,7 @@ impl ReplicationDriver {
                     Production::AwaitingReadback(..) => {}
                 }
             }
+            if let Some(preparer) = &mut leader.checkpoint_preparer { preparer.close().await; }
             self.publish_status(Role::Following);
             result?;
             return Ok(leader.held);
@@ -1919,10 +1930,11 @@ impl ReplicationDriver {
                     let deferred = message.deferred_checkpoint == Some(true);
                     let prepared = if deferred {
                         self.partition.seal_block()?
-                    } else if cfg!(target_os = "macos") && self.leader.is_some()
+                    } else if self.leader.as_ref().is_some_and(|leader| leader.checkpoint_preparer.is_some())
+                        || (cfg!(target_os = "macos") && self.leader.is_some()
                         && self.serving.is_none() && self.serving_search.is_none() && self.default_erasure.is_none()
                         && self.blocks.object_store().checkpoint_publication_store().is_some_and(|store|
-                            store.apple_sync() == rtdb_storage::AppleSync::Full)
+                            store.apple_sync() == rtdb_storage::AppleSync::Full))
                     {
                         self.partition.capture_block()?
                     } else {
@@ -2151,6 +2163,8 @@ impl ReplicationDriver {
         let search = self.serving_search.clone();
         let leader = self.leader.as_mut().ok_or_else(|| invalid("Follower attempted block production"))?;
         if leader.production.is_some() { return Err(invalid("Block production is already running")); }
+        let warmed = leader.checkpoint_preparer.as_mut().and_then(|preparer| preparer.take(prepared.block_index()));
+        let prepared = prepared.with_live_preparation(warmed);
         let rewrite = match &self.default_erasure {
             Some(DefaultErasure::Applied(captured)) => Some(captured.clone()),
             Some(_) => return Err(default_erasure::invalid()),
