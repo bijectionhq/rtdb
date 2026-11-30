@@ -4,7 +4,7 @@ use rtdb_db::RETAINED_RECORD_CHARGE_UPPER_BOUND;
 use rtdb_directory::{ApplicationCheckpointProbe, DeploymentRecord, Directory, Lifecycle, MemberRecord, StorageNamespaces, now_ms};
 use rtdb_node::{JOURNAL_CHECKPOINT_RECORDS, MultiServing};
 #[cfg(unix)]
-use rtdb_server::multi::HostedRecovery;
+use rtdb_server::multi::{HostedRecovery, HostedRecoveryCursor};
 use rtdb_server::multi::activation::Binding;
 use rtdb_stream_journal::Lsn;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -26,7 +26,7 @@ impl CellApplication {
         }
         let namespaces = self.storage_namespaces().await?;
         #[cfg(unix)]
-        let mut next_recovery = 0;
+        let mut next_recovery = HostedRecoveryCursor::default();
         let mut interval = tokio::time::interval(INTERVAL);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -65,10 +65,10 @@ impl CellApplication {
 
     #[cfg(unix)]
     async fn advance_recoveries(
-        &self, directory: &dyn Directory, namespaces: StorageNamespaces, recovery: &HostedRecovery, after: &mut u64,
+        &self, directory: &dyn Directory, namespaces: StorageNamespaces, recovery: &HostedRecovery, cursor: &mut HostedRecoveryCursor,
     ) -> Result<()> {
         recovery.advance_batch(
-            &self.authority, after,
+            &self.authority, cursor,
             |name, order| async move {
                 let Some(record) = directory.deployment_by_name(&name).await?.filter(|record| {
                     record.storage_namespaces == Some(namespaces)

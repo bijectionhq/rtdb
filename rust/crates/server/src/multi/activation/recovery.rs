@@ -375,7 +375,7 @@ impl ActivationAuthority {
     pub(in crate::multi) async fn hosted_recovery_source(
         &self, name: &str, operation: Operation, cell: Uuid, journal: &JournalTrustAnchor,
     ) -> Result<(ServingApplication, Option<SignedApplicationCut>)> {
-        self.require_independent_application(journal)?;
+        self.require_independent_application(name, journal)?;
         let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
         state.pending(operation)?;
@@ -655,7 +655,7 @@ impl ActivationAuthority {
         };
         if !state.grants_closed || pending.intent.loss_policy != LossPolicy::Lossless
             || state.destination_cell() != source_cell
-            || !self.control_anchor().ok_or_else(unavailable)?.independent_of(source.anchor())
+            || !self.control_anchor(name).ok_or_else(unavailable)?.independent_of(source.anchor())
         {
             return Err(conflict());
         }

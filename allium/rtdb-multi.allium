@@ -64,6 +64,13 @@ contract HostedMulti {
         -- The controller may change the selected cell only after the selected directory proves its attempt was closed without admitting the installation.
         -- Route readback verifies inclusion of the open activation head and associates its current incarnation and destination with the retained original installation.
 
+    @invariant ActivationRouteIsStable
+        -- The activation authority identity commits to the ordered set of its independently commissioned journal anchors and root streams.
+        -- A deployment's canonical name selects its activation shard for the lifetime of the authority, including across application cell moves.
+        -- The selected shard permanently binds the deployment's control stream.
+        -- Activation reads, transitions and proofs use the selected shard's control stream and trust anchor.
+        -- A hosted recovery queue is scoped to the deployment's activation shard, source cell and destination cell.
+
     @invariant DirectoryOnlyAssigns
         -- The directory gives preference to one compute member.
         -- Only a writer with the current sealed epoch and RTDB lease can commit to the stream.

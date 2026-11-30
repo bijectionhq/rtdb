@@ -61,7 +61,7 @@ The control stream retains its publication history.
 Local development of Multi uses three loopback writer-driven keepers. Everything else develops on the default mode's local log.
 
 **Bijection.** Bijection uses `rtdb.store.v1` for the funded-call path.
-The installation config provides the signed RTDB binding and control and application anchors.
+The installation config provides the signed RTDB binding, the application anchor, and the commissioned activation shard profile.
 The deployment evidence records `logkeeper_commit`.
 
 ## 2. What RTDB uses from Logkeeper
@@ -164,12 +164,12 @@ A routing roster, a reaper due-work index and an edge feed each describe their o
 #### Regional installer
 
 Set `rtdb-multi gateway --install-capacity N` to admit installations from a regional controller through the existing private TLS installer port.
-Every eligible cell uses the same activation authority UUID and control journal root, and retains its own application journal, object namespace, and key vault.
+Every eligible cell uses the same commissioned activation shard profile and retains its own application journal, object namespace, and key vault.
 The installer token is scoped to the gateway's configured installation organization.
 
 Use one JSON document followed by a newline for each request.
 The common fields are `token`, `name`, `org`, `authority` (the installation's stable UUID), `incarnation` (the initial physical incarnation, `1`), `activation_authority`, and `control_connection_sha256`.
-Compute `control_connection_sha256` as lower-case hexadecimal SHA-256 over the bytes `rtdb.activation.connection/v1\0`, the control journal UUID bytes, and the 16 big-endian control root stream bytes.
+Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-activation profile-id --authority-journal FILE` for `activation_authority` and `control_connection_sha256`.
 
 - `admit_install` also requires the target `cell` UUID and a positive `attempt` number.
   The gateway returns `admitted` after the exact Directory placement has a commissioned, signed application floor.
@@ -479,7 +479,10 @@ There is no `install_checkpoint`, `trim`, `preserve_publication` or `Fence` enum
 
 **Lineage is always on.** Every Multi journal has a trust anchor (A6) and every stream is authenticated. So `supports_lineage`, `StreamAuthentication` and `NewStream`, the `Protocol::Plain`/`Lineage` split and the lineage base version all collapse. Every publication carries its `LineageSegment`.
 
-The control proof is the `HistoryInclusion` of the publishing record's own position, and it verifies against the control stream and the journal's anchor together (`rtdb_lineage::ControlStream { stream, anchor }`). The stream is the one the root stream bound, so no verifier derives it from a name, and `activation_stream_id` is gone. Offline, `verify-settlement` takes `--control-anchor FILE --control-stream HEX` and `--application-anchor FILE --application-stream HEX`. It verifies the control record and the application inclusion against independent journal anchors.
+The control proof is the inclusion of the publishing record at its exact position.
+The root in the selected shard permanently binds the control stream.
+Offline, `verify-settlement` selects the named deployment's control anchor from `--authority-journal FILE` and uses the exact `--control-stream HEX` from the lineage publication.
+It verifies the control record and application inclusion against independent journal anchors.
 
 **One protocol version.** No activation record was ever written outside tests. The version ladder (`ABSOLUTE_GRANT_PROTOCOL` … `RANKED_RECOVERY_PROTOCOL`, `unstamp_signed_import`, `upgrade_grants`) collapses to one `ActivationRecord` format, `version: 1`. `close_grants`, intents, installation, seal and publication keep their current rules. Two things the ladder carried are kept as data, not as versions:
 - `custody` (`unused < intent < key < journal < hosted`) is the strongest custody any recovery recorded. It only rises, so once a recovery retained a key, every later one must. `close_grants` is refused once it is above `unused` or the record has `ranked` state, because a recovery freezes grants itself.
@@ -496,7 +499,16 @@ The plain, non-recovery publication (`publish_successor`, `Action::Publish`, `up
 
 Both steps are idempotent: a second bootstrap of the same incarnation, or a racing one, finds its work done, and another incarnation is refused with `rtdb/activation-conflict`. The binding of a database never changes (B2), so an authority remembers it and reads need no root-stream round trip.
 
-An authority names its control journal by a journal binding file (`--authority-journal FILE`, `RTDB_ACTIVATION_JOURNAL`), and the authority journal must be independent of the data journal's anchor (`JournalTrustAnchor::independent_of`). A local authority file (`--authority-file`) is the same protocol on the single-file reference journal. It keeps no signed history, so it proves nothing.
+An authority names its control shards with a profile file (`--authority-journal FILE`, `RTDB_ACTIVATION_JOURNAL`).
+Commission a journal root for each shard and list the absolute binding paths in a fixed order, for example `{"shards":["/run/activation/shard-0.json","/run/activation/shard-1.json"]}`.
+Shard anchors must be independent of one another and of the application journal's anchor (`JournalTrustAnchor::independent_of`).
+Commission the shard keepers in independent failure domains to isolate service availability as well as trust.
+Use `rtdb multi-activation profile-id --authority-journal FILE` to obtain the authority UUID and full connection fingerprint from the ordered root streams and trust anchors.
+Every participant selects the shard from that authority UUID and the deployment's canonical name.
+The operator and reader profiles preserve the same shard order, anchors and root streams when their credentials or endpoints differ.
+The authority UUID changes if its commissioned journal or root membership changes.
+A local authority file (`--authority-file`) is the same protocol on the single-file reference journal.
+It keeps no signed history, so it proves nothing.
 
 **Records:**
 - `ActivationRecord` (section 4.1), JSON.
@@ -784,7 +796,7 @@ RTDB never names keepers, ensembles, keys or signatures. Under chained authority
 | `lineage` `LineageSegment { source_catalog, source_root, source_head }` | consensus head | `{ source: AuthenticatedCut }`, digest domain `lineage-segment/v2` |
 | `lineage` `PublicationProof.control_inclusion` | consensus `Inclusion` | `HistoryInclusion` |
 | `lineage` `verify_settlement(.., control_root, application_root, ..)` | roots | `(&control_anchor, &application_anchor)`, requiring `control.independent_of(application)` |
-| `operator/settlement.rs` CLI `--application-root HEX --control-root HEX` | hex roots | `--application-anchor FILE --control-anchor FILE` |
+| `operator/settlement.rs` CLI `--application-root HEX --control-root HEX` | hex roots | `--application-anchor FILE --authority-journal FILE` |
 | `db/lib.rs`, `node/serving.rs` re-export `CatalogRoot` | | re-export `JournalTrustAnchor`, `JournalId` |
 
 **The lineage root without `CatalogRoot`.** `CatalogRoot` was the consensus catalog's genesis digest. Under chained authority it has no equivalent, and RTDB needs **no RTDB-level root**:
@@ -794,7 +806,7 @@ RTDB never names keepers, ensembles, keys or signatures. Under chained authority
 - **The chain's tip** is proved by a `HistoryInclusion` of that control record under the control anchor (`PublicationProof`). So "lineage root" means *the control anchor plus the authority ID*. A settlement verifier needs exactly `(authority, control anchor, application anchor)`, which is what `verify-settlement` takes.
 - **The application pin** in timed Store (`TimedStoreCommitment.journal`) is the application anchor's `JournalId`. It names which anchor a later settlement verifies under. It replaces the 32-byte catalog root, and the 16-byte catalog UUID merges into it.
 
-The signed offline settlement command takes `--application-anchor FILE --application-stream HEX` and `--control-anchor FILE --control-stream HEX`.
+The signed offline settlement command takes `--application-anchor FILE --application-stream HEX` and `--authority-journal FILE --control-stream HEX`.
 Expected predecessor and successor coordinates select one control publication, and the reply includes the digest of its exact control record.
 The signed `lineage-floor --application-journal FILE` command reads a hosted incarnation from its activation selection or a local incarnation from its root binding.
 It authenticates the prefix under the selected application's journal anchor.
@@ -843,7 +855,7 @@ The default RTDB engine continues to serve standalone default deployments.
 Start each node and gateway with a `--config` document that declares its signed application binding as `journal: FILE`.
 The private TLS installation listener on the gateway commissions deployment streams in that binding.
 Start keeper processes using the Logkeeper keeper image.
-Set `RTDB_ACTIVATION_JOURNAL`, `RTDB_ACTIVATION_AUTHORITY_ID` and `RTDB_ACTIVATION_CELL_ID` on the node and installation gateway for their independent activation journal.
+Set `RTDB_ACTIVATION_JOURNAL` to the activation shard profile, `RTDB_ACTIVATION_AUTHORITY_ID` to its derived UUID, and `RTDB_ACTIVATION_CELL_ID` to the local cell's ID on the node and installation gateway.
 
 An installed binding loads named keeper routes and authenticates each peer when opening its connection.
 The availability of each stream follows its own quorum.
@@ -907,8 +919,8 @@ For a custom path-style S3 endpoint with no path, include the trailing `/` in th
 `source_objects` uses the S3 storage configuration.
 The optional `archives` map associates each recovery operation UUID with its absolute portable archive path.
 The destination must have the installation registered in its directory and use its commissioned application storage and journal.
-The authority records the exact recovery preparation in its source and destination work stream before closing grants or selecting a new operation whose grants are already closed.
-The reaper reads pending work for its configured route and checks each matching placement by name.
+The authority records the exact recovery preparation in the deployment's activation shard, in the work stream scoped to the source and destination cells, before closing grants or selecting a new operation whose grants are already closed.
+The reaper polls the route's shard-local queues in round-robin order and checks each matching placement by name.
 The reaper resumes interrupted preparations and removes superseded work once signed control state rules out its operation.
 The reaper advances a matching frozen recovery, acquires exact object custody and verifies the attestation against its broker policy before publishing in-process.
 Publication, including a manual publish through the broker, retains the work item until the reaper for the configured route sees the signed successor.

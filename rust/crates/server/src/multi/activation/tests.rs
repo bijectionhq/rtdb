@@ -156,9 +156,9 @@ async fn a_retirement_fence_is_terminal_for_its_exact_binding() {
 /// Every record of a control stream, decoded, from position 1.
 async fn history(authority: &ActivationAuthority, name: &str) -> Vec<State> {
     let stream = authority.commissioning_stream_id(name).await.unwrap();
-    let head = authority.control.head(stream).await.unwrap();
-    let page = authority
-        .control
+    let journal = &authority.shard(name).await.unwrap().journal;
+    let head = journal.head(stream).await.unwrap();
+    let page = journal
         .read(stream, Lsn(1), 1024, Duration::ZERO)
         .await
         .unwrap();
@@ -255,7 +255,7 @@ async fn bootstrap_binds_the_control_stream_once_and_is_idempotent() {
         }
     );
     let stream = operator.commissioning_stream_id(NAME).await.unwrap();
-    assert_eq!(operator.control.head(stream).await.unwrap(), Lsn(1));
+    assert_eq!(operator.shard(NAME).await.unwrap().journal.head(stream).await.unwrap(), Lsn(1));
 
     // The same bootstrap, by this operator or a racing one, finds its work done.
     let peer = control.authority_as(PEER, identity).await;
@@ -270,7 +270,7 @@ async fn bootstrap_binds_the_control_stream_once_and_is_idempotent() {
         "one binding wins"
     );
     assert_eq!(
-        operator.control.head(stream).await.unwrap(),
+        operator.shard(NAME).await.unwrap().journal.head(stream).await.unwrap(),
         Lsn(1),
         "no second record"
     );
@@ -284,7 +284,7 @@ async fn bootstrap_binds_the_control_stream_once_and_is_idempotent() {
             .code,
         "rtdb/activation-conflict"
     );
-    assert_eq!(operator.control.head(stream).await.unwrap(), Lsn(1));
+    assert_eq!(operator.shard(NAME).await.unwrap().journal.head(stream).await.unwrap(), Lsn(1));
 
     // Racing first bootstraps of a new database agree on one stream and one record.
     let (a, b) = (
@@ -363,18 +363,18 @@ async fn a_crash_between_seal_and_append_is_resealed_by_the_next_change() {
     let operator = control.authority(identity).await;
     operator.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
     let stream = operator.commissioning_stream_id(NAME).await.unwrap();
-    let head = operator.control.head(stream).await.unwrap();
+    let head = operator.shard(NAME).await.unwrap().journal.head(stream).await.unwrap();
 
     // An operator sealed the next epoch and crashed before its append.
     let crashed = control.journal(PEER);
-    let crashed_epoch = Epoch(operator.epoch_hint(stream).0 + 1);
+    let crashed_epoch = Epoch(operator.shard(NAME).await.unwrap().epoch_hint(stream).0 + 1);
     assert_eq!(crashed.seal(stream, crashed_epoch).await, Ok(head));
     assert!(matches!(
-        operator
-            .control
+        operator.shard(NAME).await.unwrap()
+            .journal
             .append(
                 stream,
-                operator.epoch_hint(stream),
+                operator.shard(NAME).await.unwrap().epoch_hint(stream),
                 Lsn(head.0 + 1),
                 vec![Bytes::from_static(b"{}")]
             )
@@ -382,18 +382,18 @@ async fn a_crash_between_seal_and_append_is_resealed_by_the_next_change() {
         Err(JournalError::Fenced { .. })
     ));
     assert_eq!(
-        operator.control.head(stream).await.unwrap(),
+        operator.shard(NAME).await.unwrap().journal.head(stream).await.unwrap(),
         head,
         "the crashed change committed nothing"
     );
 
     // A fresh operator knows no epoch. Its change finds the seal and seals above it.
     let fresh = control.authority_as(PEER, identity).await;
-    assert_eq!(fresh.epoch_hint(stream), Epoch(0));
+    assert_eq!(fresh.shard(NAME).await.unwrap().epoch_hint(stream), Epoch(0));
     let binding = fresh.status(NAME).await.unwrap().binding;
     fresh.close_grants(NAME, binding).await.unwrap();
-    assert!(fresh.epoch_hint(stream) > crashed_epoch);
-    assert_eq!(fresh.control.head(stream).await.unwrap(), Lsn(head.0 + 1));
+    assert!(fresh.shard(NAME).await.unwrap().epoch_hint(stream) > crashed_epoch);
+    assert_eq!(fresh.shard(NAME).await.unwrap().journal.head(stream).await.unwrap(), Lsn(head.0 + 1));
     assert!(fresh.status(NAME).await.unwrap().grants_closed);
 
     // The operator whose epoch was taken over re-seals on its next change too.
@@ -405,7 +405,7 @@ async fn a_crash_between_seal_and_append_is_resealed_by_the_next_change() {
     let status = operator.begin_recovery(NAME, intent, None).await.unwrap();
     assert!(matches!(status, Status::Pending { intent: recorded, .. } if recorded == intent));
     assert_eq!(
-        operator.control.head(stream).await.unwrap(),
+        operator.shard(NAME).await.unwrap().journal.head(stream).await.unwrap(),
         Lsn(head.0 + 2)
     );
 }
@@ -527,7 +527,7 @@ async fn grants_renew_until_closed_and_a_reader_cannot_change_them() {
     serving.acquire().await.unwrap().check().unwrap();
     serving.acquire().await.unwrap().check().unwrap();
     assert_eq!(
-        operator.control.head(stream).await.unwrap(),
+        operator.shard(NAME).await.unwrap().journal.head(stream).await.unwrap(),
         Lsn(1),
         "a grant renews without writing"
     );
@@ -562,7 +562,7 @@ async fn grants_renew_until_closed_and_a_reader_cannot_change_them() {
     operator.close_grants(NAME, binding).await.unwrap();
     operator.close_grants(NAME, binding).await.unwrap();
     assert_eq!(
-        operator.control.head(stream).await.unwrap(),
+        operator.shard(NAME).await.unwrap().journal.head(stream).await.unwrap(),
         Lsn(2),
         "closing twice is one change"
     );
@@ -813,10 +813,10 @@ async fn activation_renewal_refuses_a_trimmed_head_at_the_same_position() {
     serving.acquire().await.unwrap();
 
     let stream = operator.stream_of(NAME).await.unwrap().unwrap();
-    let epoch = operator.epoch_hint(stream);
-    let head = operator.control.head(stream).await.unwrap();
-    operator.control.trim(stream, epoch, head).await.unwrap();
-    assert_eq!(operator.control.head(stream).await.unwrap(), head);
+    let epoch = operator.shard(NAME).await.unwrap().epoch_hint(stream);
+    let head = operator.shard(NAME).await.unwrap().journal.head(stream).await.unwrap();
+    operator.shard(NAME).await.unwrap().journal.trim(stream, epoch, head).await.unwrap();
+    assert_eq!(operator.shard(NAME).await.unwrap().journal.head(stream).await.unwrap(), head);
     micros.store(HOLDER_WINDOW.as_micros() as u64, Ordering::SeqCst);
     assert_eq!(
         serving.acquire().await.unwrap_err().code,
@@ -877,7 +877,7 @@ async fn freeze_waits_from_each_publisher_observation() {
     let serving = authority.serving_authority(NAME, predecessor).unwrap();
     let old_grant = serving.acquire().await.unwrap();
     let stream = authority.commissioning_stream_id(NAME).await.unwrap();
-    assert_eq!(authority.control.head(stream).await.unwrap(), Lsn(1));
+    assert_eq!(authority.shard(NAME).await.unwrap().journal.head(stream).await.unwrap(), Lsn(1));
 
     let operation = Operation {
         predecessor: incumbent,
@@ -1038,7 +1038,7 @@ async fn a_delayed_renewal_cannot_refresh_its_request_timestamp() {
             .code,
         "rtdb/activation-fenced"
     );
-    assert_eq!(authority.control.head(stream).await.unwrap(), Lsn(1));
+    assert_eq!(authority.shard(NAME).await.unwrap().journal.head(stream).await.unwrap(), Lsn(1));
 }
 
 #[tokio::test]

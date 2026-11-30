@@ -31,8 +31,7 @@ struct KeeperObservation {
 pub(super) async fn run(path: &Path, incarnation: Uuid, hosted: Option<HostedSelection>) -> Result<Value> {
     let binding = JournalFile::read(path)?;
     if let Some(hosted) = hosted {
-        let authority = JournalFile::read(&hosted.authority_journal)?;
-        let authority = ActivationAuthority::connect_reader(&authority, hosted.authority).await?;
+        let authority = ActivationAuthority::connect_profile_reader(&hosted.authority_journal, hosted.authority)?;
         let selected = authority.commissioned_hosted_application(
             &hosted.name, incarnation, hosted.cell, &binding.anchor,
         ).await?;

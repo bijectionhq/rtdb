@@ -68,8 +68,7 @@ impl Export {
                 .map(|db| db.with_manifest_budget(MemoryBudget::new(PortableBackup::MAX_BYTES)))
             };
             let binding = crate::config::JournalFile::read(&self.source)?;
-            let authority_binding = crate::config::JournalFile::read(&self.authority_journal)?;
-            let authority = ActivationAuthority::connect_reader(&authority_binding, self.authority).await?;
+            let authority = ActivationAuthority::connect_profile_reader(&self.authority_journal, self.authority)?;
             let selected = authority.commissioned_hosted_application(
                 &self.name, self.incarnation, self.cell, &binding.anchor,
             ).await?;
@@ -147,17 +146,20 @@ mod tests {
         let control = Cluster::start(Options::new([CONTROL])).await.unwrap();
         control.credentials(CONTROL).unwrap();
         let control_root = genesis(&control, 31);
-        let authority_journal = home.path().join("activation.json");
-        fs::write(&authority_journal, json!({
+        let control_journal = home.path().join("control.json");
+        fs::write(&control_journal, json!({
             "url": control.url(), "anchor": control.anchor_file(),
             "tls_dir": control.credentials_dir(CONTROL),
             "root": stream_to_text(control_root.stream_id()), "root_genesis": genesis_to_text(&control_root),
         }).to_string()).unwrap();
-        let control_binding = crate::config::JournalFile::read(&authority_journal).unwrap();
+        let control_binding = crate::config::JournalFile::read(&control_journal).unwrap();
+        let authority_journal = home.path().join("activation.json");
+        fs::write(&authority_journal, json!({"shards": [control_journal]}).to_string()).unwrap();
         let vault = home.path().join("keys");
         FileKms::create_directory(&vault).unwrap();
         let keys = Arc::new(FileKms::open(&vault, || SystemClock.now().0).unwrap());
-        let (authority, cell, incarnation) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let (authority, _) = ActivationAuthority::profile_identity(&authority_journal).unwrap();
+        let (cell, incarnation) = (Uuid::new_v4(), Uuid::new_v4());
         let name = "hosted-records";
         let scope = ActivationScope::for_cell(authority, name, Some(cell)).unwrap();
         let node = Ipv4Addr::LOCALHOST.into();

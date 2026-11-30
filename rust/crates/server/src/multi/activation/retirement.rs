@@ -143,7 +143,7 @@ impl ActivationAuthority {
         let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
         let (retirement, floor) = self.retirement_source(&state, expected, epoch)?;
-        self.require_independent_application(journal.anchor())?;
+        self.require_independent_application(name, journal.anchor())?;
         if floor.journal != journal.anchor().journal().0 {
             return Err(conflict());
         }
@@ -188,7 +188,7 @@ impl ActivationAuthority {
         let state = state.ok_or_else(unavailable)?;
         self.require_cell_binding(&state, expected)?;
         let retirement = state.retirement.ok_or_else(conflict)?;
-        self.require_independent_application(journal.anchor())?;
+        self.require_independent_application(name, journal.anchor())?;
         if state.initial_application().is_some_and(|initial| initial.journal != journal.anchor().journal().0)
         {
             return Err(conflict());

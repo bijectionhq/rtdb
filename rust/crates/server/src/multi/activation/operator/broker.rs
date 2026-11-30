@@ -24,10 +24,10 @@ use super::{Access, ActivationAuthority, Attestors, Destination, JournalReaders,
 #[cfg(feature = "backup-object-holds")]
 use super::{Attestation, RemoteInstallation, recovery, verify_recovery_installation};
 
-use super::super::{BROKER_FRAME_BYTES, ranked::Providers};
+use super::super::{ActivationProfile, BROKER_FRAME_BYTES, ranked::Providers};
 #[cfg(feature = "backup-object-holds")]
 use super::super::{
-    control_connection_digest, recovery_work::{RecoveryRoute, RecoveryWork, RecoveryWorkStatus},
+    recovery_work::{RecoveryRoute, RecoveryWork, RecoveryWorkStatus},
 };
 #[cfg(feature = "backup-object-holds")]
 use super::seal_source;
@@ -39,7 +39,6 @@ const IO_TIMEOUT: Duration = Duration::from_secs(10);
 #[serde(deny_unknown_fields)]
 struct Config {
     authority_id: Uuid,
-    /// The journal binding file of the control journal.
     authority_journal: PathBuf,
     operator_uids: BTreeSet<u32>,
     source: Option<Source>,
@@ -95,11 +94,12 @@ impl Config {
     }
 }
 
-fn control_binding(config: &Config) -> Result<crate::config::JournalFile> {
-    let control = crate::config::JournalFile::read(&config.authority_journal)?;
+fn control_profile(config: &Config) -> Result<ActivationProfile> {
+    let control = ActivationProfile::read(&config.authority_journal)?;
+    control.require_identity(config.authority_id)?;
     let require_independent = |binding: &Path| -> Result<()> {
         let application = validated_journal_binding(binding)?;
-        if !control.anchor.independent_of(&application.anchor) {
+        if !control.independent_of(&application.anchor) {
             return Err(configuration());
         }
         Ok(())
@@ -116,7 +116,7 @@ fn control_binding(config: &Config) -> Result<crate::config::JournalFile> {
 #[cfg(feature = "backup-object-holds")]
 pub(in crate::multi) struct HostedPublisher {
     authority_id: Uuid,
-    control: crate::config::JournalFile,
+    control_digest: [u8; 32],
     destination: Uuid,
     attestors: Attestors,
     readers: JournalReaders,
@@ -144,7 +144,7 @@ impl HostedPublisher {
         }
         Ok(Self {
             authority_id: config.authority_id,
-            control: control_binding(&config)?,
+            control_digest: control_profile(&config)?.digest(),
             destination,
             attestors: config.destination_attestors,
             readers: config.destination_journal_readers,
@@ -155,8 +155,7 @@ impl HostedPublisher {
 
     pub(in crate::multi) fn require_authority(&self, authority: &ActivationAuthority) -> Result<()> {
         if self.authority_id != authority.identity()
-            || control_connection_digest(&self.control) != authority.connection_digest()?
-            || Some(&self.control.anchor) != authority.control_anchor()
+            || self.control_digest != authority.connection_digest()?
             || authority.serving_cell.is_some_and(|cell| cell != self.destination)
         {
             return Err(configuration());
@@ -216,8 +215,8 @@ impl HostedPublisher {
 
 pub(super) async fn serve(path: &Path, config_path: &Path) -> Result<()> {
     let config = Arc::new(Config::read(config_path)?);
-    let control = control_binding(&config)?;
-    let authority = ActivationAuthority::connect(&control, config.authority_id, Access::Operator).await?;
+    let control = control_profile(&config)?;
+    let authority = ActivationAuthority::from_profile(control, config.authority_id, Access::Operator)?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(io_error)?;
     let mut terminate = signal(SignalKind::terminate()).map_err(io_error)?;
     let socket = BoundSocket::bind(path)?;

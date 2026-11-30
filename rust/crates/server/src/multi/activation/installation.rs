@@ -138,7 +138,7 @@ impl ActivationAuthority {
         if incarnation.is_nil() {
             return Err(conflict());
         }
-        self.require_independent_application(application.anchor())?;
+        self.require_independent_application(name, application.anchor())?;
         let expected = Binding { incarnation, revision: 1 };
         let journal = application.anchor().journal().0;
         let prepared = |state: &State| {
@@ -181,7 +181,7 @@ impl ActivationAuthority {
         if state.grants_closed || state.floor.is_none() && state.signed_installation_anchor().is_none() {
             return Ok(None);
         }
-        self.control_proof(self.control_stream(name).await?, head, &bytes).await?;
+        self.control_proof(name, self.control_stream(name).await?, head, &bytes).await?;
         Ok(Some(HostedActiveBinding {
             binding: state.binding,
             cell: state.destination_cell().ok_or_else(corrupt)?,
@@ -216,12 +216,12 @@ impl ActivationAuthority {
             }
             Some(state.binding)
         };
-        self.control_proof(self.control_stream(name).await?, head, &bytes).await?;
+        self.control_proof(name, self.control_stream(name).await?, head, &bytes).await?;
         Ok(HostedRecoveryPlacement { reservation, published })
     }
 
-    pub(super) fn require_independent_application(&self, application: &JournalTrustAnchor) -> Result<()> {
-        if !self.control_anchor().ok_or_else(unavailable)?.independent_of(application) {
+    pub(super) fn require_independent_application(&self, name: &str, application: &JournalTrustAnchor) -> Result<()> {
+        if !self.control_anchor(name).ok_or_else(unavailable)?.independent_of(application) {
             return Err(conflict());
         }
         Ok(())
@@ -230,7 +230,7 @@ impl ActivationAuthority {
     pub(in crate::multi) async fn commissioned_hosted_application(
         &self, name: &str, incarnation: Uuid, cell: Uuid, application: &JournalTrustAnchor,
     ) -> Result<ServingApplication> {
-        self.require_independent_application(application)?;
+        self.require_independent_application(name, application)?;
         let (head, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
         if state.binding.incarnation == incarnation {

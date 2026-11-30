@@ -19,7 +19,7 @@ use crate::{
     config::JournalFile,
     multi::activation::{
         ActivationAuthority, Binding, operator::HostedPublisher, recovery::{Operation, Status},
-        recovery_work::{RecoveryRoute, RecoveryWorkStatus},
+        recovery_work::{HostedRecoveryCursor, RecoveryRoute, RecoveryWorkStatus},
     },
 };
 
@@ -101,7 +101,7 @@ impl HostedRecovery {
     pub async fn advance_batch<Placement, Rearm>(
         &self,
         authority: &ActivationAuthority,
-        after: &mut u64,
+        cursor: &mut HostedRecoveryCursor,
         can_install: impl Fn(String, Operation) -> Placement + Send + Sync,
         rearm_checkpoint: impl Fn(String, Binding) -> Rearm + Send + Sync,
     ) -> Result<usize>
@@ -114,8 +114,7 @@ impl HostedRecovery {
             source: self.settings.source_cell, destination: self.settings.destination_cell,
         };
         let mut published = 0;
-        for item in authority.hosted_recovery_work(route, *after).await? {
-            *after = item.sequence;
+        for item in authority.hosted_recovery_work(route, cursor).await? {
             let name = item.work.database.clone();
             let attempted = async {
                 match self.publisher.prepare(authority, route, &item.work).await? {

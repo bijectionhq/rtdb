@@ -30,10 +30,12 @@ async fn main() -> io::Result<()> {
     let (mut source, source_journal) = start_cluster(&root.join("source")).await?;
     let (mut destination, destination_journal) = start_cluster(&root.join("destination")).await?;
     let (mut authority, authority_journal) = start_cluster(&root.join("authority")).await?;
+    let authority_profile = root.join("activation.json");
+    std::fs::write(&authority_profile, json!({"shards": [authority_journal]}).to_string())?;
     let voters = source.keepers();
     let mut output = io::stdout().lock();
     writeln!(output, "{}", json!({
-        "source": source_journal, "destination": destination_journal, "authority": authority_journal,
+        "source": source_journal, "destination": destination_journal, "authority": authority_profile,
     }))?;
     output.flush()?;
     for line in io::stdin().lock().lines() {

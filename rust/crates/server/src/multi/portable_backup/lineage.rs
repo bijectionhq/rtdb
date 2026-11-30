@@ -76,7 +76,7 @@ impl HeldInclusion {
     }
 
     pub(super) async fn run(self) -> Result<Value> {
-        let authority = ActivationAuthority::connect_reader(&crate::config::JournalFile::read(&self.journal)?, self.authority).await?;
+        let authority = ActivationAuthority::connect_profile_reader(&self.journal, self.authority)?;
         self.run_with_authority(&authority).await
     }
 
@@ -87,7 +87,7 @@ impl HeldInclusion {
         let (manifest, key_hold, objects_sha256, source) =
             installation.signed_lineage_custody().ok_or_else(unavailable)?;
         if source.journal != self.source.anchor.journal().0 || source.stream != self.source.stream
-            || !authority.control_anchor().ok_or_else(unavailable)?.independent_of(&self.source.anchor)
+            || !authority.control_anchor(&self.database).ok_or_else(unavailable)?.independent_of(&self.source.anchor)
         {
             return Err(invalid());
         }

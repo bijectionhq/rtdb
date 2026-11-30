@@ -25,7 +25,7 @@ impl ActivationAuthority {
         let mut end = head.0;
         while end >= 1 {
             let from = end.saturating_sub(SCAN_PAGE - 1).max(1);
-            for (at, bytes) in self.records(stream, from, end).await?.into_iter().rev() {
+            for (at, bytes) in self.records(name, stream, from, end).await?.into_iter().rev() {
                 let state: State = serde_json::from_slice(&bytes).map_err(|_| corrupt())?;
                 self.validate(name, &state)?;
                 if state.binding.incarnation == incarnation {
@@ -37,13 +37,13 @@ impl ActivationAuthority {
                     {
                         return Err(corrupt());
                     }
-                    self.control_proof(stream, at, &bytes).await?;
+                    self.control_proof(name, stream, at, &bytes).await?;
                     return Ok(selected);
                 }
                 if predecessor.is_none()
                     && let Some(publication) = state.publication.filter(|publication| publication.predecessor.incarnation == incarnation)
                 {
-                    self.control_proof(stream, at, &bytes).await?;
+                    self.control_proof(name, stream, at, &bytes).await?;
                     predecessor = Some((publication.predecessor, publication.signed_segment.source));
                 }
             }
@@ -53,13 +53,14 @@ impl ActivationAuthority {
     }
 
     /// The records `[from, to]` of a control stream, read through `to`.
-    async fn records(&self, stream: StreamId, from: u64, to: u64) -> Result<Vec<(Lsn, Bytes)>> {
+    async fn records(&self, name: &str, stream: StreamId, from: u64, to: u64) -> Result<Vec<(Lsn, Bytes)>> {
+        let journal = &self.shard(name).await?.journal;
         let mut records = Vec::new();
         let mut next = from;
         while next <= to {
             let wanted = usize::try_from((to - next + 1).min(SCAN_PAGE)).map_err(|_| corrupt())?;
             let page = control::read_through(
-                self.control.as_ref(),
+                journal.as_ref(),
                 stream,
                 Lsn(next),
                 wanted,
@@ -91,7 +92,7 @@ impl ActivationAuthority {
         let Some(stream) = self.stream_of(name).await? else {
             return Ok(None);
         };
-        let head = match self.control.head(stream).await {
+        let head = match self.shard(name).await?.journal.head(stream).await {
             Ok(head) => head.0,
             Err(JournalError::NotFound) => 0,
             Err(error) => return Err(journal_error(error)),
@@ -100,7 +101,7 @@ impl ActivationAuthority {
         let mut end = head;
         while end >= 1 {
             let from = end.saturating_sub(SCAN_PAGE - 1).max(1);
-            for (at, bytes) in self.records(stream, from, end).await?.into_iter().rev() {
+            for (at, bytes) in self.records(name, stream, from, end).await?.into_iter().rev() {
                 let state: State = serde_json::from_slice(&bytes).map_err(|_| corrupt())?;
                 self.validate(name, &state)?;
                 let publishes = state.publication.as_ref().is_some_and(|publication| {
@@ -139,13 +140,14 @@ impl ActivationAuthority {
     /// against the control journal's anchor.
     pub(super) async fn control_proof(
         &self,
+        name: &str,
         stream: StreamId,
         position: Lsn,
         record: &[u8],
     ) -> Result<rtdb_lineage::PublicationProof> {
-        let anchor = self.control.anchor().ok_or_else(unavailable)?;
-        let inclusion = self
-            .control
+        let journal = &self.shard(name).await?.journal;
+        let anchor = journal.anchor().ok_or_else(unavailable)?;
+        let inclusion = journal
             .inclusion(stream, position, position)
             .await
             .map_err(journal_error)?
@@ -169,8 +171,8 @@ impl ActivationAuthority {
     }
 
     /// The anchor that verifies this authority's control proofs.
-    pub(crate) fn control_anchor(&self) -> Option<&rtdb_stream_journal::JournalTrustAnchor> {
-        self.control.anchor()
+    pub(crate) fn control_anchor(&self, name: &str) -> Option<&rtdb_stream_journal::JournalTrustAnchor> {
+        self.shards.get(self.shard_number(name).ok()?)?.anchor()
     }
 
     pub(crate) async fn lineage_publication_proof(
@@ -182,7 +184,7 @@ impl ActivationAuthority {
             .publication_record(name, predecessor)
             .await?
             .ok_or_else(unavailable)?;
-        let proof = self.control_proof(stream, position, &record).await?;
+        let proof = self.control_proof(name, stream, position, &record).await?;
         Ok((stream, proof))
     }
 
@@ -228,7 +230,7 @@ impl ActivationAuthority {
         }) {
             return Err(unavailable());
         }
-        self.control_proof(stream, position, &record).await
+        self.control_proof(name, stream, position, &record).await
     }
 
     async fn authenticated_floor(
@@ -236,7 +238,7 @@ impl ActivationAuthority {
         stream: StreamId, through: Lsn,
     ) -> Result<SignedLineageFloor> {
         self.access.require_operator()?;
-        let control = self.control_anchor().ok_or_else(unavailable)?;
+        let control = self.control_anchor(name).ok_or_else(unavailable)?;
         if !control.independent_of(application.anchor()) {
             return Err(conflict());
         }

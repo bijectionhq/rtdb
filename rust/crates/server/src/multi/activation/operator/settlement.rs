@@ -46,8 +46,9 @@ impl Verification {
             .map_err(|_| arguments_error())?;
         let application_stream = rtdb_stream_journal::text::stream_from_text(&take(&mut fields, "--application-stream")?)
             .ok_or_else(arguments_error)?;
-        let control_anchor = JournalTrustAnchor::read(std::path::Path::new(&take(&mut fields, "--control-anchor")?))
-            .map_err(|_| arguments_error())?;
+        let profile = super::super::ActivationProfile::read(std::path::Path::new(&take(&mut fields, "--authority-journal")?))?;
+        profile.require_identity(authority)?;
+        let control_anchor = profile.control_anchor(&database)?.clone();
         let control_stream = rtdb_stream_journal::text::stream_from_text(&take(&mut fields, "--control-stream")?)
             .ok_or_else(arguments_error)?;
         let predecessor = binding(&mut fields)?;

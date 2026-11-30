@@ -174,7 +174,6 @@ async fn stage_round_trip(source_state: SourceState) {
     let control_file = files.path().join("control.json");
     let archive_file = files.path().join("portable-backup");
 
-    let identity = Uuid::new_v4();
     let source_cell = Uuid::new_v4();
     let destination_cell = Uuid::new_v4();
     let source_incarnation = Uuid::new_v4();
@@ -182,6 +181,9 @@ async fn stage_round_trip(source_state: SourceState) {
     let mut source_cluster = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
     let mut destination_cluster = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
     bound_journal(&control_cluster, &control_file).await;
+    let control_profile = files.path().join("activation.json");
+    write_json(&control_profile, &json!({"shards": [&control_file]}));
+    let (identity, _) = ActivationAuthority::profile_identity(&control_profile).unwrap();
     let (source, _) = bound_journal(&source_cluster, &source_file).await;
     let (destination, destination_bindings) = bound_journal(&destination_cluster, &destination_file).await;
 
@@ -216,7 +218,7 @@ async fn stage_round_trip(source_state: SourceState) {
         &mut configuration,
         &json!({
             "authority_id": identity,
-            "authority_journal": control_file,
+            "authority_journal": control_profile,
             "operator_uids": [fs::metadata(files.path()).unwrap().uid()],
             "destination_attestors": { (destination_cell.to_string()): signer.public_key().as_ref().to_vec() },
             "destination_journal_readers": { (destination_cell.to_string()): {
@@ -331,7 +333,7 @@ async fn stage_round_trip(source_state: SourceState) {
     let exported_manifest = if supply_archive {
         let export = super::super::hosted_export::Export::parse(BTreeMap::from([
             ("--archive".into(), path_text(&archive_file)),
-            ("--authority-journal".into(), path_text(&control_file)),
+            ("--authority-journal".into(), path_text(&control_profile)),
             ("--incarnation".into(), predecessor.incarnation.to_string()),
             ("--authority-id".into(), identity.to_string()),
             ("--cell-id".into(), source_cell.to_string()),
@@ -622,7 +624,7 @@ async fn stage_round_trip(source_state: SourceState) {
             &recovery_config, &crate::config::JournalFile::read(&destination_file).unwrap(),
             &destination_vault, &destination_objects,
         ).await.unwrap();
-        let mut after = 0;
+        let mut after = crate::multi::HostedRecoveryCursor::default();
         let unrelated = ActivationAuthority::connect_reader(&control_binding, Uuid::new_v4()).await.unwrap();
         let error = reaper.advance_batch(&unrelated, &mut after, |_, _| async { Ok(true) }, |_, _| async { Ok(()) }).await.unwrap_err();
         assert_eq!(error.code, "rtdb/activation-broker-configuration");
@@ -640,7 +642,7 @@ async fn stage_round_trip(source_state: SourceState) {
             &operator, &mut after, |_, _| async { Ok(true) },
             |_, _| async { Err(Anomaly::incorrect("test/checkpoint-rearm", "Injected checkpoint rearm failure")) },
         ).await.unwrap(), 0);
-        assert_eq!(authority.hosted_recovery_work(route, 0).await.unwrap().len(), 1);
+        assert_eq!(authority.hosted_recovery_work(route, &mut crate::multi::HostedRecoveryCursor::default()).await.unwrap().len(), 1);
         assert_eq!(reaper.advance_batch(
             &operator, &mut after, |_, _| async { Ok(true) },
             |name, binding| async move {
@@ -650,7 +652,7 @@ async fn stage_round_trip(source_state: SourceState) {
                 Ok(())
             },
         ).await.unwrap(), 0);
-        assert!(authority.hosted_recovery_work(route, 0).await.unwrap().is_empty());
+        assert!(authority.hosted_recovery_work(route, &mut crate::multi::HostedRecoveryCursor::default()).await.unwrap().is_empty());
         let operation = crate::multi::activation::recovery::Operation { predecessor, operation_id: operation };
         let published = serde_json::to_value(authority.recovery_status(DATABASE, operation).await.unwrap()).unwrap();
         assert_eq!(published["stage"], "published");
@@ -775,7 +777,7 @@ async fn stage_round_trip(source_state: SourceState) {
         args.extend([
             ("--database".into(), DATABASE.into()),
             ("--authority-id".into(), identity.to_string()),
-            ("--authority-journal".into(), path_text(&control_file)),
+            ("--authority-journal".into(), path_text(&control_profile)),
             ("--expected-incarnation".into(), predecessor.incarnation.to_string()),
             ("--expected-revision".into(), predecessor.revision.to_string()),
             ("--application-anchor".into(), path_text(&source_cluster.anchor_file())),
@@ -819,7 +821,7 @@ async fn stage_round_trip(source_state: SourceState) {
                 "--authority-id".into(),
                 identity.to_string(),
                 "--authority-journal".into(),
-                path_text(&control_file),
+                path_text(&control_profile),
                 "--installation-proof".into(),
                 path_text(&proof),
                 "--key-vault".into(),

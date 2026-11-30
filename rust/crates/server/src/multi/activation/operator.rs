@@ -17,12 +17,13 @@ pub(in crate::multi) use broker::HostedPublisher;
 mod settlement;
 
 pub const HELP: &str = "Usage: rtdb multi-activation status DATABASE AUTHORITY
+       rtdb multi-activation profile-id --authority-journal FILE
        rtdb multi-activation lineage-proof DATABASE --authority-id UUID --authority-journal FILE
                  --expected-incarnation UUID --expected-revision N
        rtdb multi-activation lineage-floor DATABASE --authority-id UUID --authority-journal FILE
                  --expected-incarnation UUID --expected-revision N --through N --application-journal FILE
        rtdb multi-activation verify-settlement DATABASE --authority-id UUID --application-anchor FILE --application-stream HEX
-                 --control-anchor FILE --control-stream HEX --expected-incarnation UUID --expected-revision N
+                 --authority-journal FILE --control-stream HEX --expected-incarnation UUID --expected-revision N
                  [--successor-incarnation UUID --successor-revision N --selected-end N] --evidence FILE
        rtdb multi-activation bootstrap DATABASE AUTHORITY --incarnation UUID
        rtdb multi-activation freeze DATABASE AUTHORITY --expected-incarnation UUID --expected-revision N
@@ -51,6 +52,7 @@ pub const HELP: &str = "Usage: rtdb multi-activation status DATABASE AUTHORITY
 
 AUTHORITY is --authority-socket PATH for a local operator broker, or
 --authority-id UUID --authority-journal FILE for direct access.
+FILE contains the commissioned activation shard profile for that UUID.
 The broker verifies a signed installation from a registered destination.
 
 Run attest on the stopped destination with its own protected signing key.
@@ -189,7 +191,7 @@ impl JournalReader {
         let binding = broker::validated_journal_binding(&self.journal_binding)?;
         #[cfg(not(unix))]
         let binding = JournalFile::read(&self.journal_binding)?;
-        if !authority.control_anchor().is_some_and(|control| control.independent_of(&binding.anchor)) {
+        if !authority.independent_of(&binding.anchor) {
             return Err(super::configuration());
         }
         DestinationJournal::connect_bound(&binding).await
@@ -223,6 +225,7 @@ struct ProofFile {
 
 #[derive(Clone, Debug)]
 enum Command {
+    ProfileId { profile: PathBuf },
     LineageProof {
         database: String,
         identity: Uuid,
@@ -275,6 +278,12 @@ pub struct Options(Command);
 impl Options {
     pub(crate) fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Self> {
         let operation = arguments.next().ok_or_else(arguments_error)?;
+        if operation == "profile-id" {
+            let mut fields = fields(arguments)?;
+            let profile = take(&mut fields, "--authority-journal")?.into();
+            if !fields.is_empty() { return Err(arguments_error()); }
+            return Ok(Self(Command::ProfileId { profile }));
+        }
         #[cfg(unix)]
         if operation == "serve" {
             let mut fields = fields(arguments)?;
@@ -454,13 +463,17 @@ impl Options {
 
     pub async fn run(self, apple_sync: rtdb_storage::AppleSync) -> Result<Value> {
         match self.0 {
+            Command::ProfileId { profile } => {
+                let (authority_id, digest) = ActivationAuthority::profile_identity(&profile)?;
+                Ok(json!({ "authority_id": authority_id, "control_connection_sha256": digest_hex(&digest) }))
+            }
             Command::LineageProof { database, identity, journal, predecessor } => {
-                let authority = ActivationAuthority::connect(&JournalFile::read(&journal)?, identity, Access::Reader).await?;
+                let authority = ActivationAuthority::connect_profile_reader(&journal, identity)?;
                 let (stream, proof) = authority.lineage_publication_proof(&database, predecessor).await?;
                 lineage_envelope(stream, proof)
             }
             Command::LineageFloor { database, identity, journal, expected, through, source } => {
-                let authority = ActivationAuthority::connect(&JournalFile::read(&journal)?, identity, Access::Operator).await?;
+                let authority = ActivationAuthority::from_profile(super::ActivationProfile::read(&journal)?, identity, Access::Operator)?;
                 let status = authority.status(&database).await?;
                 if status.binding != expected { return Err(super::conflict()); }
                 let binding = JournalFile::read(&source)?;
@@ -489,9 +502,9 @@ impl Options {
                 } else {
                     Access::Operator
                 };
-                let authority = ActivationAuthority::connect(
-                    &JournalFile::read(&authority.binding)?, authority.identity, access,
-                ).await?;
+                let authority = ActivationAuthority::from_profile(
+                    super::ActivationProfile::read(&authority.binding)?, authority.identity, access,
+                )?;
                 request.execute(
                     &authority, None, &Attestors::new(), &JournalReaders::new(),
                     &super::ranked::Providers::default(),
@@ -522,18 +535,18 @@ impl Options {
             } => {
                 let binding = broker::validate_destination(&destination)?;
                 let key = attestation::signing_key(&signing_key)?;
-                let control = JournalFile::read(&hold_authority)?;
-                if !control.anchor.independent_of(&binding.anchor) {
+                let control = super::ActivationProfile::read(&hold_authority)?;
+                if !control.independent_of(&binding.anchor) {
                     return Err(super::configuration());
                 }
-                let authority = ActivationAuthority::connect(&control, intent.authority_id, Access::Reader).await?;
+                let authority = ActivationAuthority::from_profile(control, intent.authority_id, Access::Reader)?;
                 let proof = attest_installation(&destination, &binding, intent, manifest_sha256, &key, &authority, apple_sync).await?;
                 Ok(json!(proof))
             }
             #[cfg(unix)]
             Command::ReleaseRecoveryKey { database, identity, journal, proof, vault, journal_reader } => {
                 let proof = Attestation::read(&proof)?;
-                let authority = ActivationAuthority::connect(&JournalFile::read(&journal)?, identity, Access::Reader).await?;
+                let authority = ActivationAuthority::connect_profile_reader(&journal, identity)?;
                 let kms = rtdb_crypt::FileKms::open(&vault, || {
                     use rtdb_node::Clock;
                     rtdb_node::SystemClock.now().0
@@ -1000,7 +1013,7 @@ async fn release_recovery_key(
                 return Err(super::conflict());
             }
             let binding = JournalFile::read(journal_reader.ok_or_else(arguments_error)?)?;
-            if authority.control_anchor().is_some_and(|control| !control.independent_of(&binding.anchor)) {
+            if !authority.independent_of(&binding.anchor) {
                 return Err(super::configuration());
             }
             let journal = DestinationJournal::connect_bound(&binding).await?;
@@ -1150,11 +1163,24 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn verify_settlement_arguments_require_the_control_stream_and_a_selected_binding() {
-        let anchor = tempfile::NamedTempFile::new().unwrap();
+        use rtdb_stream_journal::text::{genesis_to_text, stream_to_text};
+
+        let directory = tempfile::tempdir().unwrap();
+        let anchor = directory.path().join("control.anchor");
         let control = super::super::testing::Control::start().await;
-        control.anchor().write_to(&mut anchor.as_file()).unwrap();
+        control.anchor().write_to(&mut std::fs::File::create(&anchor).unwrap()).unwrap();
+        let genesis = control.root();
+        let binding = directory.path().join("control.json");
+        let endpoints = (1..=3).map(|id| format!("{}@127.0.0.1:{}", Uuid::from_u128(id), 8000 + id))
+            .collect::<Vec<_>>().join(",");
+        std::fs::write(&binding, json!({
+            "url": format!("logkeeper+tls://{endpoints}"), "anchor": anchor, "tls_dir": directory.path(),
+            "root": stream_to_text(genesis.stream_id()), "root_genesis": genesis_to_text(&genesis),
+        }).to_string()).unwrap();
+        let profile = directory.path().join("activation.json");
+        std::fs::write(&profile, json!({"shards": [binding]}).to_string()).unwrap();
         let database = "lineagetest";
-        let authority = Uuid::from_u128(1);
+        let (authority, _) = ActivationAuthority::profile_identity(&profile).unwrap();
         let predecessor = Uuid::from_u128(2);
         let successor = Uuid::from_u128(3);
         let application_anchor = tempfile::NamedTempFile::new().unwrap();
@@ -1169,10 +1195,10 @@ mod tests {
         );
         let parse = |arguments: &str| Options::parse(arguments.split_whitespace().map(str::to_owned));
         assert!(parse(&base).is_err());
-        let anchor = anchor.path().display();
-        assert!(parse(&format!("{base} --control-anchor {anchor}")).is_err(), "the control stream is named too");
-        assert!(parse(&format!("{base} --control-stream {stream}")).is_err(), "and so is its anchor");
-        let complete = format!("{base} --control-anchor {anchor} --control-stream {stream}");
+        let profile = profile.display();
+        assert!(parse(&format!("{base} --authority-journal {profile}")).is_err());
+        assert!(parse(&format!("{base} --control-stream {stream}")).is_err());
+        let complete = format!("{base} --authority-journal {profile} --control-stream {stream}");
         assert!(matches!(parse(&complete).unwrap().0, Command::VerifySettlement(_)));
         let obsolete = complete.replace(
             &format!("--application-anchor {application_anchor} --application-stream {stream}"),
@@ -1182,7 +1208,8 @@ mod tests {
         assert!(matches!(parse(&complete.replace("proof.json", "-")).unwrap().0, Command::VerifySettlement(_)));
         assert!(parse(&format!("{complete} --authority-file state.json")).is_err());
         assert!(parse(&complete.replace(&stream, "07")).is_err(), "a stream is 32 hex digits");
-        assert!(parse(&complete.replace(&anchor.to_string(), "/no/such/anchor")).is_err());
+        assert!(parse(&complete.replace(&profile.to_string(), "/no/such/profile")).is_err());
+        assert!(parse(&complete.replace(&authority.to_string(), &Uuid::new_v4().to_string())).is_err());
     }
 
     #[cfg(unix)]

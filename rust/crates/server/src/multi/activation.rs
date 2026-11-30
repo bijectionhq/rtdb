@@ -1,8 +1,8 @@
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     num::NonZeroU64,
     path::Path,
-    sync::{Arc, Mutex as StdMutex, RwLock},
+    sync::{Arc, RwLock},
     time::Duration,
 };
 
@@ -32,6 +32,7 @@ pub(crate) mod operator;
 mod timed_store_flight_tests;
 pub(super) mod recovery;
 pub(super) mod recovery_work;
+mod shards;
 mod ranked;
 mod retirement;
 pub use retirement::{ApplicationRetirementEvidence, HostedDisposalPlan};
@@ -42,6 +43,7 @@ pub use operator::{HELP as ACTIVATION_HELP, Options as ActivationOptions};
 
 use clock::{ElapsedClock, HOLDER_WINDOW};
 use installation::HostedInstallation;
+use shards::{ActivationProfile, ConnectedShard, Shard};
 
 #[cfg(any(unix, feature = "backup-object-holds"))]
 const BROKER_FRAME_BYTES: usize = 16 * 1024;
@@ -54,14 +56,7 @@ const CONTENTION_BACKOFF: Duration = Duration::from_millis(4);
 const SCAN_PAGE: u64 = 32;
 
 pub struct ActivationAuthority {
-    control: Arc<dyn ControlJournal>,
-    root: Arc<RootStream>,
-    /// The epoch this process last sealed each control stream under, so a warm
-    /// operator seals at the right epoch on its first try.
-    epochs: StdMutex<BTreeMap<StreamId, Epoch>>,
-    /// The streams the root stream bound to each database's control. A binding
-    /// never changes, so a found one is remembered.
-    streams: StdMutex<BTreeMap<String, StreamId>>,
+    shards: Vec<Shard>,
     identity: Uuid,
     connection_sha256: Option<[u8; 32]>,
     serving_cell: Option<Uuid>,
@@ -330,42 +325,34 @@ impl State {
     }
 }
 
-fn control_connection_digest(binding: &JournalFile) -> [u8; 32] {
-    let mut hashed = Sha256::new();
-    hashed.update(b"rtdb.activation.connection/v1\0");
-    hashed.update(binding.anchor.journal().0.as_bytes());
-    hashed.update(binding.root.0.to_be_bytes());
-    hashed.finalize().into()
-}
-
 impl ActivationAuthority {
-    /// The authority of the control journal a binding file names.
+    #[cfg(test)]
     async fn connect(binding: &JournalFile, identity: Uuid, access: Access) -> Result<Arc<Self>> {
-        let (journal, root) = match access {
-            Access::Operator => super::root_stream::connect_binding(binding).await?,
-            Access::Reader => super::root_stream::connect_reader_binding(binding).await?,
-        };
-        let mut authority = Self::assemble(journal, root, identity, access)?;
-        Arc::get_mut(&mut authority)
-            .expect("just assembled")
-            .connection_sha256 = Some(control_connection_digest(binding));
-        Ok(authority)
+        let profile = ActivationProfile::new(vec![binding.clone()])?;
+        let digest = profile.digest();
+        Self::assemble(profile.into_shards(), identity, access, Some(digest))
     }
 
-    /// The development authority named by the environment: a reader of the
-    /// journal binding `RTDB_ACTIVATION_JOURNAL`.
+    fn from_profile(profile: ActivationProfile, identity: Uuid, access: Access) -> Result<Arc<Self>> {
+        profile.require_identity(identity)?;
+        let digest = profile.digest();
+        Self::assemble(profile.into_shards(), identity, access, Some(digest))
+    }
+
+    pub(super) fn profile_identity(path: &Path) -> Result<(Uuid, [u8; 32])> {
+        let profile = ActivationProfile::read(path)?;
+        Ok((profile.authority_id(), profile.digest()))
+    }
+
+    pub(super) fn connect_profile_reader(path: &Path, identity: Uuid) -> Result<Arc<Self>> {
+        Self::from_profile(ActivationProfile::read(path)?, identity, Access::Reader)
+    }
+
+    /// Reads the authority profile selected by `RTDB_ACTIVATION_JOURNAL`.
     pub async fn for_development(
         data_journal: &JournalFile,
     ) -> Result<Option<Arc<Self>>> {
-        let Some((binding, identity, cell)) = environment()? else {
-            return Ok(None);
-        };
-        require_journal_independence(&binding, data_journal)?;
-        let mut authority = Self::connect(&binding, identity, Access::Reader).await?;
-        Arc::get_mut(&mut authority)
-            .expect("just connected")
-            .serving_cell = cell;
-        Ok(Some(authority))
+        configured_authority(Some(data_journal), Access::Reader).await
     }
 
     /// An operator of the control streams on `journal`, whose root stream is
@@ -387,27 +374,24 @@ impl ActivationAuthority {
         access: Access,
     ) -> Result<Arc<Self>> {
         let root = RootStream::connect(journal.clone(), root, root_genesis).await?;
-        Self::assemble(journal, root, identity, access)
+        Self::assemble(vec![Shard::Connected(ConnectedShard::new(journal, root))], identity, access, None)
     }
 
     fn assemble(
-        journal: Arc<dyn ControlJournal>,
-        root: Arc<RootStream>,
+        shards: Vec<Shard>,
         identity: Uuid,
         access: Access,
+        connection_sha256: Option<[u8; 32]>,
     ) -> Result<Arc<Self>> {
-        if identity.is_nil() {
+        if identity.is_nil() || shards.is_empty() {
             return Err(conflict());
         }
         let clock: Arc<ElapsedClock> = Arc::new(clock::continuous_now);
         clock().ok_or_else(clock::unavailable)?;
         Ok(Arc::new(Self {
-            control: journal,
-            root,
-            epochs: StdMutex::default(),
-            streams: StdMutex::default(),
+            shards,
             identity,
-            connection_sha256: None,
+            connection_sha256,
             serving_cell: None,
             access,
             clock,
@@ -436,6 +420,7 @@ impl ActivationAuthority {
         self.connection_sha256.ok_or_else(configuration)
     }
 
+    #[cfg(test)]
     pub(super) async fn connect_reader(binding: &JournalFile, identity: Uuid) -> Result<Arc<Self>> {
         Self::connect(binding, identity, Access::Reader).await
     }
@@ -464,29 +449,26 @@ impl ActivationAuthority {
         })
     }
 
-    /// The control stream of `name`, created if its binder crashed before
-    /// creating it. A database nobody bootstrapped has none.
-    pub async fn commissioning_stream_id(&self, name: &str) -> Result<StreamId> {
-        let stream = self
-            .root
-            .open(&self.key(name)?)
-            .await?
-            .ok_or_else(unavailable)?;
-        self.streams.lock().unwrap().insert(name.to_owned(), stream);
-        Ok(stream)
+    fn shard_number(&self, name: &str) -> Result<usize> {
+        validate_deployment_name(name)?;
+        Ok(shards::select(self.identity, name, self.shards.len()))
     }
 
-    /// The control stream the root stream bound to `name`, as recorded. `None`
-    /// when nobody bootstrapped the database.
+    async fn shard(&self, name: &str) -> Result<&ConnectedShard> {
+        self.shards[self.shard_number(name)?].connect(self.access).await
+    }
+
+    fn independent_of(&self, anchor: &JournalTrustAnchor) -> bool {
+        self.shards.iter().all(|shard| shard.anchor().is_some_and(|control| control.independent_of(anchor)))
+    }
+
+    /// The bound control stream, created if the binder crashed before creating it.
+    pub async fn commissioning_stream_id(&self, name: &str) -> Result<StreamId> {
+        self.shard(name).await?.root.open(&self.key(name)?).await?.ok_or_else(unavailable)
+    }
+
     async fn stream_of(&self, name: &str) -> Result<Option<StreamId>> {
-        if let Some(stream) = self.streams.lock().unwrap().get(name) {
-            return Ok(Some(*stream));
-        }
-        let found = self.root.lookup(&self.key(name)?).await?;
-        if let Some(stream) = found {
-            self.streams.lock().unwrap().insert(name.to_owned(), stream);
-        }
-        Ok(found)
+        self.shard(name).await?.root.lookup(&self.key(name)?).await
     }
 
     pub fn successor_incarnation(
@@ -526,8 +508,7 @@ impl ActivationAuthority {
 
     async fn ensure_control_stream(&self, name: &str) -> Result<()> {
         self.access.require_operator()?;
-        let stream = self.root.bind(self.key(name)?).await?;
-        self.streams.lock().unwrap().insert(name.to_owned(), stream);
+        self.shard(name).await?.root.bind(self.key(name)?).await?;
         Ok(())
     }
 
@@ -549,7 +530,7 @@ impl ActivationAuthority {
             return Ok(None);
         }
 
-        if !self.control_anchor().ok_or_else(unavailable)?.independent_of(application) {
+        if !self.control_anchor(name).ok_or_else(unavailable)?.independent_of(application) {
             return Err(conflict());
         }
         state.selected_application(application)
@@ -660,7 +641,7 @@ impl ActivationAuthority {
         let Some(stream) = self.stream_of(name).await? else {
             return Ok((Lsn(0), None));
         };
-        let head = match self.control.head(stream).await {
+        let head = match self.shard(name).await?.journal.head(stream).await {
             Ok(head) => head,
             // Its binder crashed before creating it: no record yet.
             Err(JournalError::NotFound) => Lsn(0),
@@ -680,7 +661,7 @@ impl ActivationAuthority {
         at: Lsn,
         through: Lsn,
     ) -> Result<(State, Bytes)> {
-        let page = control::read_through(self.control.as_ref(), stream, at, 1, through, ATTEMPTS)
+        let page = control::read_through(self.shard(name).await?.journal.as_ref(), stream, at, 1, through, ATTEMPTS)
             .await
             .map_err(journal_error)?;
         let [(found, bytes)] = page.records.as_slice() else {
@@ -715,21 +696,6 @@ impl ActivationAuthority {
         Ok(())
     }
 
-    fn epoch_hint(&self, stream: StreamId) -> Epoch {
-        self.epochs
-            .lock()
-            .unwrap()
-            .get(&stream)
-            .copied()
-            .unwrap_or(Epoch(0))
-    }
-
-    fn remember_epoch(&self, stream: StreamId, epoch: Epoch) {
-        let mut epochs = self.epochs.lock().unwrap();
-        let known = epochs.entry(stream).or_insert(epoch);
-        *known = (*known).max(epoch);
-    }
-
     /// One change of the control stream (section 4.6): evaluate `next` on the
     /// record at the head, seal, check that the head did not move, and append
     /// at `head + 1`. Racing operators serialize: only one append commits at a
@@ -750,6 +716,7 @@ impl ActivationAuthority {
         mut prepare: impl FnMut(&State) -> Result<Option<(recovery::Intent, recovery_work::RecoveryPreparation)>>,
     ) -> Result<State> {
         self.access.require_operator()?;
+        let shard = self.shard(name).await?;
         let stream = self.commissioning_stream_id(name).await?;
         for attempt in 0..ATTEMPTS {
             if attempt > 0 {
@@ -767,18 +734,21 @@ impl ActivationAuthority {
             let bytes = serde_json::to_vec(&state)
                 .map(Bytes::from)
                 .map_err(|_| corrupt())?;
-            if self.append_control_record(stream, head, bytes, None).await? {
+            if shard.append_control_record(stream, head, bytes, None).await? {
                 return Ok(state);
             }
         }
         Err(unavailable())
     }
 
+}
+
+impl ConnectedShard {
     async fn append_control_record(
         &self, stream: StreamId, head: Lsn, bytes: Bytes, discard_through: Option<Lsn>,
     ) -> Result<bool> {
         let epoch = Epoch(self.epoch_hint(stream).0.checked_add(1).ok_or_else(unavailable)?);
-        match self.control.seal(stream, epoch).await {
+        match self.journal.seal(stream, epoch).await {
             Ok(sealed) => {
                 self.remember_epoch(stream, epoch);
                 if sealed != head {
@@ -792,7 +762,7 @@ impl ActivationAuthority {
             Err(error) => return Err(journal_error(error)),
         }
         if let Some(through) = discard_through {
-            match self.control.trim(stream, epoch, through).await {
+            match self.journal.trim(stream, epoch, through).await {
                 Ok(()) => (),
                 Err(JournalError::Fenced { current }) => {
                     self.remember_epoch(stream, current);
@@ -802,7 +772,7 @@ impl ActivationAuthority {
             }
         }
         let at = Lsn(head.0.checked_add(1).ok_or_else(unavailable)?);
-        match self.control.append(stream, epoch, at, vec![bytes]).await {
+        match self.journal.append(stream, epoch, at, vec![bytes]).await {
             Ok(committed) if committed == at => Ok(true),
             Ok(_) => Err(corrupt()),
             Err(JournalError::Fenced { current }) => {
@@ -846,8 +816,8 @@ impl BoundAuthority {
             .stream_of(&self.name)
             .await?
             .ok_or_else(unavailable)?;
-        let head = authority
-            .control
+        let journal = &authority.shard(&self.name).await?.journal;
+        let head = journal
             .head(stream)
             .await
             .map_err(journal_error)?;
@@ -861,8 +831,7 @@ impl BoundAuthority {
             }
             if head == prior.head {
                 // Trimming can remove the head record without advancing the head.
-                let page = authority
-                    .control
+                let page = journal
                     .read(stream, head, 0, Duration::ZERO)
                     .await
                     .map_err(journal_error)?;
@@ -1012,28 +981,20 @@ pub(super) async fn installed(
 async fn configured_authority(
     database: Option<&JournalFile>, access: Access,
 ) -> Result<Option<Arc<ActivationAuthority>>> {
-    let Some((binding, identity, cell)) = environment()? else {
+    let Some((profile, identity, cell)) = environment()? else {
         return Ok(None);
     };
-    if let Some(database) = database {
-        require_journal_independence(&binding, database)?;
+    if database.is_some_and(|database| !profile.independent_of(&database.anchor)) {
+        return Err(configuration());
     }
-    let mut authority = ActivationAuthority::connect(&binding, identity, access).await?;
+    let mut authority = ActivationAuthority::from_profile(profile, identity, access)?;
     Arc::get_mut(&mut authority)
         .expect("just connected")
         .serving_cell = cell;
     Ok(Some(authority))
 }
 
-/// The authority's journal and the database's share no keeper and no key.
-fn require_journal_independence(authority: &JournalFile, database: &JournalFile) -> Result<()> {
-    if !authority.anchor.independent_of(&database.anchor) {
-        return Err(configuration());
-    }
-    Ok(())
-}
-
-fn environment() -> Result<Option<(JournalFile, Uuid, Option<Uuid>)>> {
+fn environment() -> Result<Option<(ActivationProfile, Uuid, Option<Uuid>)>> {
     let file = match std::env::var("RTDB_ACTIVATION_JOURNAL") {
         Ok(value) => value,
         Err(std::env::VarError::NotPresent) => return Ok(None),
@@ -1042,7 +1003,7 @@ fn environment() -> Result<Option<(JournalFile, Uuid, Option<Uuid>)>> {
     let env = |name| std::env::var(name).map_err(|_| configuration());
     let identity =
         Uuid::parse_str(&env("RTDB_ACTIVATION_AUTHORITY_ID")?).map_err(|_| configuration())?;
-    let binding = JournalFile::read(Path::new(&file))?;
+    let profile = ActivationProfile::read(Path::new(&file))?;
     let cell = match std::env::var("RTDB_ACTIVATION_CELL_ID") {
         Ok(value) => Some(
             Uuid::parse_str(&value)
@@ -1053,13 +1014,13 @@ fn environment() -> Result<Option<(JournalFile, Uuid, Option<Uuid>)>> {
         Err(std::env::VarError::NotPresent) => None,
         Err(_) => return Err(configuration()),
     };
-    Ok(Some((binding, identity, cell)))
+    Ok(Some((profile, identity, cell)))
 }
 
 fn configuration() -> Anomaly {
     Anomaly::incorrect(
         "rtdb/activation-configuration",
-        "Activation requires an independent journal binding and an authority ID",
+        "Activation requires an independent shard profile and an authority ID",
     )
 }
 
