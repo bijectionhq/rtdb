@@ -55,7 +55,7 @@ sealed interface ReplicaMessage {
         override fun decode(bytes: ByteArray): ReplicaMessage? = parse(ByteBuffer.wrap(bytes).position(1))
 
         fun parse(buffer: ByteBuffer): ReplicaMessage? =
-            ReplicaLogMessage.parseFrom(buffer.duplicate().position(1))
+            ReplicaLogMessage.parseFrom(buffer.duplicate().position(1).aliasedInput())
                 .let { msg ->
                     require(msg.hasTermId() && msg.termId >= 0 && msg.hasTermSeq() && msg.termSeq >= UNSEQUENCED_TERM_SEQUENCE) {
                         "Replica record does not record its term and sequence"

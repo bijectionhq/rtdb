@@ -36,4 +36,19 @@ class ResolvedTxTableDataTest {
             tables.values.closeAll()
         }
     }
+
+    @Test
+    fun `decoded table data views the record it was decoded from rather than a copy`(al: BufferAllocator) {
+        val record = Relation(al).use { rel ->
+            rel.writeRow(mapOf("_id" to 1L))
+            ReplicaMessage.ResolvedTx(
+                txId = 3, systemTime = Instant.EPOCH, committed = true, error = null,
+                tableData = mapOf("public/docs" to rel.toArrowStream()), termId = 1,
+            ).encode()
+        }
+
+        val tableData = (ReplicaMessage.decode(record) as ReplicaMessage.ResolvedTx).tableData.values.single()
+        record.fill(0)
+        tableData.all { it == 0.toByte() } shouldBe true
+    }
 }

@@ -2,6 +2,8 @@
 
 package xtdb.api.log
 
+import com.google.protobuf.CodedInputStream
+import com.google.protobuf.UnsafeByteOperations
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.currentCoroutineContext
@@ -23,6 +25,7 @@ import xtdb.types.LogTimestamp
 import xtdb.types.MessageId
 import xtdb.util.MsgIdUtil.offsetToMsgId
 import xtdb.util.asPath
+import java.nio.ByteBuffer
 import java.nio.file.Path
 import java.time.Instant
 import java.util.*
@@ -31,8 +34,13 @@ import kotlin.time.Duration.Companion.seconds
 import com.google.protobuf.Any as ProtoAny
 
 
+internal fun ByteBuffer.aliasedInput(): CodedInputStream =
+    UnsafeByteOperations.unsafeWrap(this).newCodedInput().apply { enableAliasing(true) }
+
 interface MessageCodec<M> {
     fun encode(message: M): ByteArray
+
+    /** The message may view [bytes] rather than copy them, so the caller hands them over and never writes to them again. */
     fun decode(bytes: ByteArray): M?
 }
 

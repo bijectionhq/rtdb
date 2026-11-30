@@ -47,7 +47,7 @@ sealed interface SourceMessage {
 
         companion object {
             fun parse(buffer: ByteBuffer): SourceMessage? =
-                SourceLogMessage.parseFrom(buffer.duplicate().position(1))
+                SourceLogMessage.parseFrom(buffer.duplicate().position(1).aliasedInput())
                     .let { msg ->
                         when (msg.messageCase) {
                             SourceLogMessage.MessageCase.FLUSH_BLOCK ->
