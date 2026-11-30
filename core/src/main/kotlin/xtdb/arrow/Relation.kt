@@ -14,6 +14,7 @@ import org.apache.arrow.vector.ipc.ReadChannel
 import org.apache.arrow.vector.ipc.message.ArrowFieldNode
 import org.apache.arrow.vector.ipc.message.ArrowRecordBatch
 import org.apache.arrow.vector.ipc.message.MessageChannelReader
+import org.apache.arrow.vector.ipc.message.MessageResult
 import org.apache.arrow.vector.ipc.message.MessageSerializer
 import org.apache.arrow.vector.types.pojo.ArrowType
 import org.apache.arrow.vector.types.pojo.Field
@@ -25,6 +26,8 @@ import xtdb.arrow.ArrowUnloader.Mode.FILE
 import xtdb.arrow.ArrowUnloader.Mode.STREAM
 import xtdb.arrow.Vector.Companion.openVector
 import xtdb.util.*
+import java.io.EOFException
+import java.io.IOException
 import java.nio.channels.*
 import java.nio.file.Files
 import java.nio.file.Path
@@ -189,10 +192,21 @@ class Relation(
 
         private val reader = MessageChannelReader(ReadChannel(ch), al)
 
-        private fun readNext() = try {
-            reader.readNext()
-        } catch (_: ClosedByInterruptException) {
-            throw InterruptedException()
+        private fun readNext(): MessageResult? {
+            val position = reader.bytesRead()
+            val prefixSize = Int.SIZE_BYTES.toLong()
+            return try {
+                reader.readNext().also { message ->
+                    if (message == null && reader.bytesRead() - position in 1L until prefixSize) {
+                        throw EOFException("Unexpected end of input reading Arrow IPC message prefix")
+                    }
+                }
+            } catch (e: IllegalArgumentException) {
+                if (reader.bytesRead() - position !in prefixSize..(2 * prefixSize)) throw e
+                throw IOException("Invalid or incomplete Arrow IPC message length", e)
+            } catch (_: ClosedByInterruptException) {
+                throw InterruptedException()
+            }
         }
 
         override val schema: Schema = reader.closeOnCatch {

@@ -37,6 +37,7 @@ import xtdb.arrow.VectorType.Companion.ofType
 import xtdb.arrow.Vector.Companion.openVector
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.math.BigDecimal
 import java.nio.ByteBuffer
 import java.nio.channels.Channels
@@ -970,6 +971,35 @@ class RelationTest {
                 assertFalse(loader.loadNextPage(rel))
             }
         }
+    }
+
+    @Test
+    fun `byte-array Arrow IPC streams report interrupted end markers`() {
+        val bytes = Relation(allocator, "i32" ofType VectorType.I32).use { rel ->
+            rel.writeRows(mapOf("i32" to 4), mapOf("i32" to 8))
+            rel.asArrowStream
+        }
+        val prefix = bytes.copyOf(bytes.size - Int.SIZE_BYTES)
+        val legacyEnd = ByteArray(Int.SIZE_BYTES)
+        val continuationEnd = ByteArray(Int.SIZE_BYTES) { -1 } + legacyEnd
+
+        for (marker in listOf(legacyEnd, continuationEnd)) {
+            Relation.streamLoader(allocator, prefix + marker).use { loader ->
+                Relation(allocator, loader.schema).use { rel ->
+                    assertTrue(loader.loadNextPage(rel))
+                    assertFalse(loader.loadNextPage(rel))
+                }
+            }
+            for (length in 1 until marker.size) {
+                Relation.streamLoader(allocator, prefix + marker.copyOf(length)).use { loader ->
+                    Relation(allocator, loader.schema).use { rel ->
+                        assertTrue(loader.loadNextPage(rel))
+                        assertThrows<IOException> { loader.loadNextPage(rel) }
+                    }
+                }
+            }
+        }
+        assertEquals(0, allocator.allocatedMemory)
     }
 
     @Test

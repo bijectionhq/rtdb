@@ -2924,6 +2924,7 @@ surface QueryAccess {
         -- Channel-backed JVM Arrow IPC file reads assemble the complete trailer and footer across partial reads.
         -- A buffer-backed JVM Arrow IPC file can occupy a readable window within a larger buffer.
         -- Byte-backed JVM Arrow IPC streams can end at EOF after their final complete batch.
+        -- A JVM Arrow IPC stream reports an interrupted message prefix as an I/O error.
         -- A JVM Arrow IPC stream loader releases rejected message bodies and closes its input when the schema cannot be opened.
         -- JVM Arrow IPC file and stream loads decode LZ4-frame and Zstandard record-batch buffers before reading vector values.
         -- When selected cells need layout alignment before they can share one array, the scan retains their source vectors and positions.
