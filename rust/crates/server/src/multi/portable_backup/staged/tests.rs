@@ -1,50 +1,114 @@
-use std::{io::Write as _, os::unix::fs::OpenOptionsExt as _, path::Path};
+use std::{
+    io::Write as _,
+    os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _},
+    path::Path,
+};
 
-use ring::{rand::SystemRandom, signature::{Ed25519KeyPair, KeyPair}};
-use rtdb_stream_journal::{Journal as _, StreamJournal, text::{genesis_to_text, stream_to_text}};
-use rtdb_stream_journal::testing::{Cluster, Options, genesis};
+use ring::{
+    rand::SystemRandom,
+    signature::{Ed25519KeyPair, KeyPair},
+};
+use rtdb_db::HoldRef;
+use rtdb_storage::{ObjectKey, ObjectVersionHold, remote::decode_provider_key};
+use rtdb_stream_journal::{
+    Journal as _, StreamJournal,
+    testing::{Cluster, Options, genesis},
+    text::{genesis_to_text, stream_to_text},
+};
+use rtdb_types::PhysicalObjectVersion;
 
+use super::super::held_objects::{Acquirer, Attester, Readback, Verifier};
 use super::*;
+use crate::multi::activation::ActivationOptions;
 
 const PRINCIPAL: &str = "urn:logkeeper:client:signed-hosted-stage";
 const DATABASE: &str = "xtdb";
+const SYNC: rtdb_storage::AppleSync = rtdb_storage::AppleSync::Full;
 
 async fn bound_journal(cluster: &Cluster, path: &Path) -> (Arc<StreamJournal>, Arc<root_stream::RootStream>) {
     let journal = Arc::new(StreamJournal::for_cluster(cluster, PRINCIPAL).unwrap());
-    let genesis = genesis(&cluster, 9);
+    let genesis = genesis(cluster, 9);
     let root = journal.create(genesis.clone()).await.unwrap();
-    fs::write(path, json!({
-        "url": cluster.url(),
-        "anchor": cluster.anchor_file(),
-        "tls_dir": cluster.credentials_dir(PRINCIPAL),
-        "root": stream_to_text(root),
-        "root_genesis": genesis_to_text(&genesis),
-    }).to_string()).unwrap();
+    write_json(
+        path,
+        &json!({
+            "url": cluster.url(),
+            "anchor": cluster.anchor_file(),
+            "tls_dir": cluster.credentials_dir(PRINCIPAL),
+            "root": stream_to_text(root),
+            "root_genesis": genesis_to_text(&genesis),
+        }),
+    );
     let bindings = root_stream::RootStream::connect(journal.clone(), root, genesis).await.unwrap();
     (journal, bindings)
 }
 
+fn write_json(path: &Path, document: &Value) {
+    fs::write(path, serde_json::to_vec(document).unwrap()).unwrap();
+}
+
+fn aws(config: &rtdb_s3::S3Config, operation: &str, fields: &[&str]) -> Value {
+    let result = std::process::Command::new("aws")
+        .args([
+            "--no-cli-pager",
+            "--endpoint-url",
+            config.endpoint.as_deref().unwrap(),
+            "--region",
+            config.region.as_deref().unwrap(),
+            "s3api",
+            operation,
+            "--bucket",
+            &config.bucket,
+        ])
+        .args(fields)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{operation}: {}", String::from_utf8_lossy(&result.stderr));
+    if result.stdout.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&result.stdout).unwrap()
+    }
+}
+
 fn locked_bucket(endpoint: &str) -> rtdb_s3::S3Config {
-    let bucket = format!("rtdb-backup-hold-test-stage-{}", Uuid::new_v4().simple());
-    let created = std::process::Command::new("aws")
-        .args(["--no-cli-pager", "--endpoint-url", endpoint, "--region", "us-east-1", "s3api",
-            "create-bucket", "--bucket", &bucket, "--object-lock-enabled-for-bucket"])
-        .output().unwrap();
-    assert!(created.status.success(), "{}", String::from_utf8_lossy(&created.stderr));
-    let mut config = rtdb_s3::S3Config::new(bucket);
+    let mut config = rtdb_s3::S3Config::new(format!("rtdb-backup-hold-test-stage-{}", Uuid::new_v4().simple()));
     config.endpoint = Some(endpoint.to_owned());
     config.region = Some("us-east-1".into());
+    aws(&config, "create-bucket", &["--object-lock-enabled-for-bucket"]);
     config
+}
+
+fn path_text(path: &Path) -> String {
+    path.to_str().unwrap().to_owned()
+}
+
+fn object_key(version: &PhysicalObjectVersion) -> ObjectKey {
+    decode_provider_key(version.key.strip_prefix("multi/").unwrap()).unwrap()
+}
+
+async fn backup(action: &str, fields: BTreeMap<String, String>) -> Result<Value> {
+    let args = std::iter::once(action.to_owned()).chain(fields.into_iter().flat_map(|(key, value)| [key, value]));
+    MultiBackupOptions::parse(args)?.run(SYNC).await
 }
 
 #[test]
 #[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
 fn signed_hosted_stage_replays_the_same_package_after_source_retirement() {
-    std::thread::Builder::new().stack_size(32 << 20).spawn(|| {
-        tokio::runtime::Builder::new_multi_thread().worker_threads(4)
-            .thread_stack_size(32 << 20).enable_all().build().unwrap()
-            .block_on(stage_round_trip());
-    }).unwrap().join().unwrap();
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(4)
+                .thread_stack_size(32 << 20)
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(stage_round_trip());
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }
 
 async fn stage_round_trip() {
@@ -52,166 +116,559 @@ async fn stage_round_trip() {
     assert_eq!(url::Url::parse(&endpoint).unwrap().host_str(), Some("127.0.0.1"));
     let source_objects = locked_bucket(&endpoint);
     let destination_objects = locked_bucket(&endpoint);
-    let files = tempfile::tempdir().unwrap();
+    let files = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
     let source_vault = files.path().join("source-keys");
     let destination_vault = files.path().join("destination-keys");
     FileKms::create_directory(&source_vault).unwrap();
     FileKms::create_directory(&destination_vault).unwrap();
-    let source_file = files.path().join("source-journal.json");
-    let destination_file = files.path().join("destination-journal.json");
+    let source_file = files.path().join("source.json");
+    let destination_file = files.path().join("destination.json");
+    let control_file = files.path().join("control.json");
 
-    let control = activation::testing::Control::start().await;
     let identity = Uuid::new_v4();
-    let authority = activation::testing::connected(
-        activation::testing::fast(control.authority(identity).await), [21; 32],
-    );
     let source_cell = Uuid::new_v4();
     let destination_cell = Uuid::new_v4();
-    let predecessor = authority.bootstrap(DATABASE, Uuid::new_v4()).await.unwrap();
-
+    let source_incarnation = Uuid::new_v4();
+    let mut control_cluster = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
     let mut source_cluster = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
     let mut destination_cluster = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
+    bound_journal(&control_cluster, &control_file).await;
     let (source, source_bindings) = bound_journal(&source_cluster, &source_file).await;
     let (destination, destination_bindings) = bound_journal(&destination_cluster, &destination_file).await;
-    let source_stream = source_bindings.bind(BindingKey::Incarnation { incarnation: predecessor.incarnation }).await.unwrap();
+
+    let prefix = ObjectKey::new("multi").unwrap();
+    let inventory = destination_objects.versioned_inventory(&prefix, &BTreeMap::new()).await.unwrap();
+    let destination_io = IoRegion::new();
+    let destination_store = destination_objects
+        .open(&prefix, &BTreeMap::new(), destination_io.clone())
+        .await
+        .unwrap();
+    let destination_keys = Arc::new(FileKms::open(&destination_vault, || SystemClock.now().0).unwrap());
+    let signing_key = files.path().join("attester.pkcs8");
+    let generated = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&signing_key)
+        .unwrap()
+        .write_all(generated.as_ref())
+        .unwrap();
+    let signer = Ed25519KeyPair::from_pkcs8(generated.as_ref()).unwrap();
+    let socket = files.path().join("authority.sock");
+    let broker_config = files.path().join("broker.json");
+    let mut configuration = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&broker_config)
+        .unwrap();
+    serde_json::to_writer(
+        &mut configuration,
+        &json!({
+            "authority_id": identity,
+            "authority_journal": control_file,
+            "operator_uids": [fs::metadata(files.path()).unwrap().uid()],
+            "destination_attestors": { (destination_cell.to_string()): signer.public_key().as_ref().to_vec() },
+            "destination_journal_readers": { (destination_cell.to_string()): {
+                "journal_binding": destination_file,
+                "require_object_custody": true,
+                "object_namespace": inventory.namespace(),
+            }},
+        }),
+    )
+    .unwrap();
+    drop(configuration);
+    let broker = ActivationOptions::parse(
+        [
+            "serve".into(),
+            "--authority-socket".into(),
+            path_text(&socket),
+            "--broker-config".into(),
+            path_text(&broker_config),
+        ]
+        .into_iter(),
+    )
+    .unwrap();
+    let broker = tokio::spawn(broker.run(SYNC));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !socket.exists() && !broker.is_finished() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    if broker.is_finished() {
+        panic!("activation broker failed to start: {:?}", broker.await);
+    }
+    ActivationOptions::parse(
+        [
+            "bootstrap".into(),
+            DATABASE.into(),
+            "--authority-socket".into(),
+            path_text(&socket),
+            "--incarnation".into(),
+            source_incarnation.to_string(),
+        ]
+        .into_iter(),
+    )
+    .unwrap()
+    .run(SYNC)
+    .await
+    .unwrap();
+    let authority = ActivationAuthority::connect_reader(&crate::config::JournalFile::read(&control_file).unwrap(), identity)
+        .await
+        .unwrap();
+    let predecessor = authority.binding(DATABASE).await.unwrap();
+    let source_stream = source_bindings
+        .bind(BindingKey::Incarnation {
+            incarnation: predecessor.incarnation,
+        })
+        .await
+        .unwrap();
     let scope = ActivationScope::for_cell(identity, DATABASE, Some(source_cell)).unwrap();
-    let providers = IoRegion::new();
-    let prefix = rtdb_storage::ObjectKey::new("multi").unwrap();
-    let store = source_objects.open(&prefix, &BTreeMap::new(), Arc::clone(&providers)).await.unwrap();
+    let source_io = IoRegion::new();
+    let store = source_objects.open(&prefix, &BTreeMap::new(), source_io.clone()).await.unwrap();
     let keys = Arc::new(FileKms::open(&source_vault, || SystemClock.now().0).unwrap());
     let mut database = MultiDatabase::new(
         MultiOptions {
-            database: predecessor.incarnation, stream: source_stream, node: Ipv4Addr::LOCALHOST.into(),
-            lease_micros: WRITER_LEASE_MICROS, drift_micros: CLOCK_DRIFT_MICROS,
+            database: predecessor.incarnation,
+            stream: source_stream,
+            node: Ipv4Addr::LOCALHOST.into(),
+            lease_micros: WRITER_LEASE_MICROS,
+            drift_micros: CLOCK_DRIFT_MICROS,
         },
         Arc::new(legacy_journal::ContractAsLegacy::bound((*source).clone())),
-        store, keys, Arc::new(|| SystemClock.now()),
-    ).unwrap().with_history_journal(source.clone()).with_activation_scope(scope).unwrap();
+        store,
+        keys,
+        Arc::new(|| SystemClock.now()),
+    )
+    .unwrap()
+    .with_history_journal(source.clone())
+    .with_activation_scope(scope)
+    .unwrap();
     database.create().await.unwrap();
     acquire_writer(&mut database).await.unwrap();
+    let attachment = database.write_file(b"portable object").await.unwrap();
+    database.checkpoint(vec![attachment]).await.unwrap();
     database.shutdown_writer().await.unwrap();
     drop(database);
-    providers.close_and_wait().await;
-
+    source_io.close_and_wait().await;
     let through = source.head(source_stream).await.unwrap();
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            if source.survivors(source_stream).await.unwrap().iter().any(|survivor| survivor.end() == through) {
+            if source
+                .survivors(source_stream)
+                .await
+                .unwrap()
+                .iter()
+                .any(|survivor| survivor.end() == through)
+            {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
-    }).await.unwrap();
+    })
+    .await
+    .unwrap();
 
-    let operation = Operation { predecessor, operation_id: Uuid::new_v4() };
-    let Status::Pending { candidate, .. } = authority.begin_recovery(DATABASE, activation::recovery::Intent {
-        operation, destination_cell: Some(destination_cell), loss_policy: LossPolicy::AcceptUnknownTail,
-    }, None).await.unwrap() else { panic!("expected a pending recovery") };
-    authority.freeze_recovery(DATABASE, operation).await.unwrap();
-    let options = || Stage::parse(BTreeMap::from([
-        ("--database".into(), DATABASE.into()),
-        ("--operation-id".into(), operation.operation_id.to_string()),
-        ("--expected-incarnation".into(), predecessor.incarnation.to_string()),
-        ("--expected-revision".into(), predecessor.revision.to_string()),
-        ("--source-key-vault".into(), source_vault.display().to_string()),
-        ("--source-journal".into(), source_file.display().to_string()),
-        ("--source-cell-id".into(), source_cell.to_string()),
-        ("--source-bucket".into(), source_objects.bucket.clone()),
-        ("--source-region".into(), "us-east-1".into()),
-        ("--source-s3-endpoint".into(), endpoint.clone()),
-        ("--journal".into(), destination_file.display().to_string()),
-        ("--key-vault".into(), destination_vault.display().to_string()),
+    let recover = |action: &str, operation: Uuid, fields: Vec<String>| {
+        ActivationOptions::parse(
+            [
+                action.to_owned(),
+                DATABASE.into(),
+                "--authority-socket".into(),
+                path_text(&socket),
+                "--expected-incarnation".into(),
+                predecessor.incarnation.to_string(),
+                "--expected-revision".into(),
+                predecessor.revision.to_string(),
+                "--operation-id".into(),
+                operation.to_string(),
+            ]
+            .into_iter()
+            .chain(fields),
+        )
+        .unwrap()
+        .run(SYNC)
+    };
+    let begin = async |supersedes: Option<Uuid>| {
+        let operation = Uuid::new_v4();
+        let mut fields = vec![
+            "--cell-id".into(),
+            destination_cell.to_string(),
+            "--loss-policy".into(),
+            "accept-unknown-tail".into(),
+        ];
+        if let Some(prior) = supersedes {
+            fields.extend(["--supersede-operation-id".into(), prior.to_string()]);
+        }
+        let status = recover("begin-recovery", operation, fields).await.unwrap();
+        assert_eq!(status["stage"], "pending");
+        let candidate = serde_json::from_value::<Uuid>(status["candidate"].clone()).unwrap();
+        recover("freeze-recovery", operation, vec![]).await.unwrap();
+        (operation, candidate)
+    };
+
+    let object_args = BTreeMap::from([
         ("--bucket".into(), destination_objects.bucket.clone()),
         ("--region".into(), "us-east-1".into()),
         ("--s3-endpoint".into(), endpoint.clone()),
-    ])).unwrap();
+    ]);
+    let stage = |operation: Uuid| {
+        let mut args = object_args.clone();
+        args.extend([
+            ("--database".into(), DATABASE.into()),
+            ("--operation-id".into(), operation.to_string()),
+            ("--expected-incarnation".into(), predecessor.incarnation.to_string()),
+            ("--expected-revision".into(), predecessor.revision.to_string()),
+            ("--source-key-vault".into(), path_text(&source_vault)),
+            ("--source-journal".into(), path_text(&source_file)),
+            ("--source-cell-id".into(), source_cell.to_string()),
+            ("--source-bucket".into(), source_objects.bucket.clone()),
+            ("--source-region".into(), "us-east-1".into()),
+            ("--source-s3-endpoint".into(), endpoint.clone()),
+            ("--journal".into(), path_text(&destination_file)),
+            ("--key-vault".into(), path_text(&destination_vault)),
+        ]);
+        Stage::parse(args).unwrap().run_with_authority(&authority)
+    };
+    let evidence = |candidate: Uuid, receipt: &Path| {
+        let mut fields = object_args.clone();
+        fields.extend([
+            ("--database".into(), DATABASE.into()),
+            ("--incarnation".into(), candidate.to_string()),
+            ("--authority-id".into(), identity.to_string()),
+            ("--cell-id".into(), destination_cell.to_string()),
+            ("--journal".into(), path_text(&destination_file)),
+            ("--key-vault".into(), path_text(&destination_vault)),
+            ("--stage-receipt".into(), path_text(receipt)),
+        ]);
+        fields
+    };
+    let abandon = |candidate: Uuid, vault: &Path| {
+        let mut fields = object_args.clone();
+        fields.extend([
+            ("--authority-socket".into(), path_text(&socket)),
+            ("--authority-id".into(), identity.to_string()),
+            ("--incarnation".into(), candidate.to_string()),
+            ("--journal".into(), path_text(&destination_file)),
+            ("--key-vault".into(), path_text(vault)),
+        ]);
+        backup("abandon-object-acquisition", fields)
+    };
+    let version_body = files.path().join("object-body");
+    let republish = async |key: &ObjectKey, version: &PhysicalObjectVersion| {
+        fs::write(&version_body, destination_store.get_fresh(key).await.unwrap()).unwrap();
+        aws(
+            &destination_objects,
+            "put-object",
+            &["--key", &version.key, "--body", version_body.to_str().unwrap()],
+        );
+        let newer = destination_store.observe_head(key).await.unwrap().version.unwrap();
+        assert_ne!(&newer, version);
+        newer
+    };
 
-    let installed = options().run_with_authority(&authority).await.unwrap();
+    // Both paths discover their custody from the provider, independently of a local stage receipt.
+    let empty_vault = files.path().join("uncommissioned-keys");
+    FileKms::create_directory(&empty_vault).unwrap();
+    let mut pending = begin(None).await;
+    for acquired in [false, true] {
+        let (operation, candidate) = pending;
+        let installed = stage(operation).await.unwrap();
+        let receipt = files.path().join("abandoned-stage.json");
+        write_json(&receipt, &installed);
+        let key_hold: RecoveryKeyHold = serde_json::from_value(installed["key_hold"].clone()).unwrap();
+        let target = destination_bindings
+            .lookup(&BindingKey::Incarnation { incarnation: candidate })
+            .await
+            .unwrap()
+            .unwrap();
+        let report = if acquired {
+            let readback = Acquirer::parse(evidence(candidate, &receipt))
+                .unwrap()
+                .run_with_authority(&authority)
+                .await
+                .unwrap();
+            Some(serde_json::from_value::<Readback>(readback).unwrap())
+        } else {
+            None
+        };
+        assert!(abandon(candidate, &destination_vault).await.is_err());
+        destination_keys.require_recovery_key(key_hold).await.unwrap();
+
+        let unrelated = if let Some(report) = &report {
+            let checkpoint = ObjectKey::new(&report.checkpoint).unwrap();
+            let old = destination_store.observe_head(&checkpoint).await.unwrap().version.unwrap();
+            let newer = republish(&checkpoint, &old).await;
+            inventory.acquire_legal_hold(&checkpoint, &newer).await.unwrap();
+            Some((checkpoint, newer))
+        } else {
+            None
+        };
+        pending = begin(Some(operation)).await;
+        assert!(abandon(candidate, &empty_vault).await.is_err());
+        destination_keys.require_recovery_key(key_hold).await.unwrap();
+        fs::remove_file(&receipt).unwrap();
+        let retired = abandon(candidate, &destination_vault).await.unwrap();
+        assert_eq!(abandon(candidate, &destination_vault).await.unwrap(), retired);
+        assert_eq!(retired["incarnation"], candidate.to_string());
+        assert_eq!(destination.head(target).await, Err(rtdb_stream_journal::JournalError::Deleted));
+        assert!(destination_keys.require_recovery_key(key_hold).await.is_err());
+
+        if let Some(report) = report {
+            let held = report
+                .held_versions
+                .iter()
+                .chain(report.lineage.iter().map(|lineage| &lineage.version));
+            assert_eq!(
+                retired["retired_versions"],
+                report.held_versions.len() + report.lineage.iter().count()
+            );
+            for version in held {
+                assert!(inventory.exact_retirement_absent(&object_key(version), version).await.unwrap());
+            }
+            let (checkpoint, unrelated) = unrelated.unwrap();
+            inventory.require_held(&checkpoint, &unrelated).await.unwrap();
+        } else {
+            assert_eq!(retired["journal_retired"], true);
+            assert_eq!(retired["generation_destroyed"], true);
+            assert_eq!(retired["objects_purged"], true);
+            assert!(destination_keys.generation_destroyed(key_hold.generation).await.unwrap());
+            assert!(
+                inventory
+                    .is_empty(&ObjectKey::new(format!("db/{candidate}")).unwrap())
+                    .await
+                    .unwrap()
+            );
+            assert!(
+                inventory
+                    .is_empty(&ObjectKey::new(format!("~rtdb-v1/{}/keys", candidate.simple())).unwrap())
+                    .await
+                    .unwrap()
+            );
+        }
+    }
+
+    let (operation, candidate) = pending;
+    let installed = stage(operation).await.unwrap();
     assert_eq!(installed["source_lsn"], through.0);
     assert_eq!(installed["destination_incarnation"], candidate.to_string());
-    let target = destination_bindings.lookup(&BindingKey::Incarnation { incarnation: candidate }).await.unwrap().unwrap();
+    let target = destination_bindings
+        .lookup(&BindingKey::Incarnation { incarnation: candidate })
+        .await
+        .unwrap()
+        .unwrap();
     let destination_head = destination.head(target).await.unwrap();
 
     let sealed = source.archive(source_stream, through).await.unwrap().cut();
     source.delete(source_stream).await.unwrap();
     assert_eq!(source.head(source_stream).await, Err(rtdb_stream_journal::JournalError::Deleted));
-    let retried = options().run_with_authority(&authority).await.unwrap();
-    assert_eq!(retried, installed);
+    assert_eq!(stage(operation).await.unwrap(), installed);
     assert_eq!(destination.head(target).await.unwrap(), destination_head);
 
-    let stage_receipt = files.path().join("stage-receipt.json");
-    fs::write(&stage_receipt, serde_json::to_vec(&installed).unwrap()).unwrap();
-    let evidence = BTreeMap::from([
-        ("--database".into(), DATABASE.into()),
-        ("--incarnation".into(), candidate.to_string()),
-        ("--authority-id".into(), identity.to_string()),
-        ("--cell-id".into(), destination_cell.to_string()),
-        ("--journal".into(), destination_file.display().to_string()),
-        ("--key-vault".into(), destination_vault.display().to_string()),
-        ("--bucket".into(), destination_objects.bucket.clone()),
-        ("--region".into(), "us-east-1".into()),
-        ("--s3-endpoint".into(), endpoint.clone()),
-        ("--stage-receipt".into(), stage_receipt.display().to_string()),
-    ]);
-    let observed = super::super::held_objects::Acquirer::parse(evidence.clone()).unwrap()
-        .run_with_authority(&authority).await.unwrap();
+    let stage_receipt = files.path().join("stage.json");
+    write_json(&stage_receipt, &installed);
+    let evidence = evidence(candidate, &stage_receipt);
+    let acquire = || Acquirer::parse(evidence.clone()).unwrap().run_with_authority(&authority);
+    let observed = acquire().await.unwrap();
     assert_eq!(observed["archive_sha256"], installed["manifest_sha256"]);
     assert_eq!(observed["object_holds_verified"], true);
-    assert_eq!(observed["hold"]["id"], operation.operation_id.to_string());
-    assert!(observed["lineage"]["version"].is_object());
-
+    assert_eq!(observed["hold"]["id"], operation.to_string());
+    let report: Readback = serde_json::from_value(observed.clone()).unwrap();
     let readback = files.path().join("readback.json");
-    fs::write(&readback, serde_json::to_vec(&observed).unwrap()).unwrap();
-    let signing_key = files.path().join("attester.pkcs8");
-    let generated = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
-    fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&signing_key).unwrap()
-        .write_all(generated.as_ref()).unwrap();
-    let mut evidence = evidence;
-    evidence.insert("--readback".into(), readback.display().to_string());
-    evidence.insert("--attestation-signing-key".into(), signing_key.display().to_string());
-    let attestation = super::super::held_objects::Attester::parse(evidence).unwrap()
-        .run_with_authority(&authority).await.unwrap();
-    assert_eq!(attestation["evidence"]["signed_source"]["stream"], stream_to_text(source_stream));
-    assert_eq!(attestation["evidence"]["signed_installation_anchor"]["stream"], stream_to_text(target));
-    assert_eq!(attestation["evidence"]["hold"]["id"], operation.operation_id.to_string());
-    assert_eq!(attestation["signature"].as_array().unwrap().len(), 64);
-    let attestation: activation::operator::attestation::Attestation = serde_json::from_value(attestation).unwrap();
-    let (_, key_hold) = attestation.held_key().unwrap();
-    assert_eq!(serde_json::to_value(key_hold).unwrap(), installed["key_hold"]);
+    write_json(&readback, &observed);
+    let attest = |readback: &Path| {
+        let mut fields = evidence.clone();
+        fields.extend([
+            ("--readback".into(), path_text(readback)),
+            ("--attestation-signing-key".into(), path_text(&signing_key)),
+        ]);
+        Attester::parse(fields).unwrap().run_with_authority(&authority)
+    };
+    let rejected = files.path().join("different-readback.json");
+    let mut substituted = observed.clone();
+    substituted["held_versions"][0]["version"] = json!("unrelated-version");
+    write_json(&rejected, &substituted);
+    assert_eq!(attest(&rejected).await.unwrap_err().code, "rtdb/backup-object-acquisition");
 
-    let manifest = activation::operator::hex_digest(installed["manifest_sha256"].as_str().unwrap().to_owned()).unwrap();
-    let signer = Ed25519KeyPair::from_pkcs8(generated.as_ref()).unwrap();
-    let recorded = activation::operator::testing::record_hosted_installation(
-        &authority, attestation, manifest, signer.public_key().as_ref().try_into().unwrap(), destination_file,
-    ).await.unwrap();
+    // Saved versions still verify after the serving name points at identical bytes in another version.
+    let checkpoint = ObjectKey::new(&report.checkpoint).unwrap();
+    let original = destination_store.observe_head(&checkpoint).await.unwrap().version.unwrap();
+    let newer = republish(&checkpoint, &original).await;
+    let mut saved = evidence.clone();
+    saved.insert("--readback".into(), path_text(&readback));
+    assert_eq!(Verifier::parse(saved).unwrap().run().await.unwrap(), observed);
+    assert_eq!(acquire().await.unwrap(), observed);
+    assert!(attest(&readback).await.is_err());
+    inventory.retire_observed_version(&checkpoint, &newer).await.unwrap();
+
+    let attestation = attest(&readback).await.unwrap();
+    assert_eq!(attestation["evidence"]["signed_source"]["stream"], stream_to_text(source_stream));
+    assert_eq!(
+        attestation["evidence"]["signed_installation_anchor"]["stream"],
+        stream_to_text(target)
+    );
+    assert_eq!(attestation["evidence"]["objects_sha256"], json!(report.digest().unwrap()));
+    let proof = files.path().join("installation-proof.json");
+    write_json(&proof, &attestation);
+    let manifest = installed["manifest_sha256"].as_str().unwrap().to_owned();
+    let recorded = recover(
+        "record-install",
+        operation,
+        vec![
+            "--cell-id".into(),
+            destination_cell.to_string(),
+            "--manifest-sha256".into(),
+            manifest,
+            "--installation-proof".into(),
+            path_text(&proof),
+        ],
+    )
+    .await
+    .unwrap();
     assert_eq!(recorded["stage"], "pending");
 
-    let inclusion = || super::super::lineage::HeldInclusion::parse(BTreeMap::from([
-        ("--database".into(), DATABASE.into()),
-        ("--authority-id".into(), identity.to_string()),
-        ("--authority-journal".into(), files.path().join("control.json").display().to_string()),
-        ("--expected-incarnation".into(), predecessor.incarnation.to_string()),
-        ("--expected-revision".into(), predecessor.revision.to_string()),
-        ("--application-anchor".into(), source_cluster.anchor_file().display().to_string()),
-        ("--application-stream".into(), stream_to_text(source_stream)),
-        ("--position".into(), through.0.to_string()),
-        ("--bucket".into(), destination_objects.bucket.clone()),
-        ("--region".into(), "us-east-1".into()),
-        ("--s3-endpoint".into(), endpoint.clone()),
-    ])).unwrap();
+    let inclusion = || {
+        let mut args = object_args.clone();
+        args.extend([
+            ("--database".into(), DATABASE.into()),
+            ("--authority-id".into(), identity.to_string()),
+            ("--authority-journal".into(), path_text(&control_file)),
+            ("--expected-incarnation".into(), predecessor.incarnation.to_string()),
+            ("--expected-revision".into(), predecessor.revision.to_string()),
+            ("--application-anchor".into(), path_text(&source_cluster.anchor_file())),
+            ("--application-stream".into(), stream_to_text(source_stream)),
+            ("--position".into(), through.0.to_string()),
+        ]);
+        backup("lineage-inclusion-held", args)
+    };
+    assert_eq!(inclusion().await.unwrap_err().code, "rtdb/held-lineage-proof-unavailable");
+    let published = recover("publish-recovery", operation, vec![]).await.unwrap();
+    assert_eq!(published["binding"]["incarnation"], candidate.to_string());
+    let inclusion_proof = inclusion().await.unwrap();
+    let included: rtdb_stream_journal::HistoryInclusion = serde_json::from_value(inclusion_proof.clone()).unwrap();
+    assert!(included.cut().same_prefix(&sealed));
+    assert_eq!(included.verify(source.anchor()).unwrap().at, through);
+
+    let release_objects = |readback: &Path| {
+        let mut args = object_args.clone();
+        args.extend([
+            ("--readback".into(), path_text(readback)),
+            ("--installation-proof".into(), path_text(&proof)),
+            ("--authority-socket".into(), path_text(&socket)),
+        ]);
+        backup("release-object-holds", args)
+    };
+    let release_key = || {
+        ActivationOptions::parse(
+            [
+                "release-recovery-key".into(),
+                DATABASE.into(),
+                "--authority-id".into(),
+                identity.to_string(),
+                "--authority-journal".into(),
+                path_text(&control_file),
+                "--installation-proof".into(),
+                path_text(&proof),
+                "--key-vault".into(),
+                path_text(&destination_vault),
+                "--journal".into(),
+                path_text(&destination_file),
+            ]
+            .into_iter(),
+        )
+        .unwrap()
+        .run(SYNC)
+    };
+    assert!(abandon(candidate, &destination_vault).await.is_err());
+    assert!(release_objects(&rejected).await.is_err());
     assert_eq!(
-        inclusion().run_with_authority(&authority).await.unwrap_err().code,
-        "rtdb/held-lineage-proof-unavailable",
+        release_objects(&readback).await.unwrap_err().code,
+        "rtdb/activation-custody-replacement"
     );
-    let Status::Published { binding, .. } = authority.publish_recovery(DATABASE, operation).await.unwrap()
-    else { panic!("expected the destination to publish") };
-    assert_eq!(binding.incarnation, candidate);
-    let proof = inclusion().run_with_authority(&authority).await.unwrap();
-    let proof: rtdb_stream_journal::HistoryInclusion = serde_json::from_value(proof).unwrap();
-    assert!(proof.cut().same_prefix(&sealed));
-    assert_eq!(proof.verify(source.anchor()).unwrap().at, through);
+    assert_eq!(release_key().await.unwrap_err().code, "rtdb/activation-custody-replacement");
 
+    let scope = ActivationScope::for_cell(identity, DATABASE, Some(destination_cell)).unwrap();
+    let serving = authority
+        .serving_authority_for_cell(DATABASE, candidate, Some(destination_cell))
+        .unwrap();
+    let mut database = MultiDatabase::new(
+        MultiOptions {
+            database: candidate,
+            stream: target,
+            node: Ipv4Addr::LOCALHOST.into(),
+            lease_micros: WRITER_LEASE_MICROS,
+            drift_micros: CLOCK_DRIFT_MICROS,
+        },
+        Arc::new(legacy_journal::ContractAsLegacy::bound((*destination).clone())),
+        destination_store.clone(),
+        destination_keys.clone(),
+        Arc::new(|| SystemClock.now()),
+    )
+    .unwrap()
+    .with_history_journal(destination.clone())
+    .with_activation_scope(scope)
+    .unwrap()
+    .with_serving_authority(serving);
+    let held: HoldRef = report.hold.unwrap();
+    let key_hold = report.key_hold.unwrap();
+    acquire_writer(&mut database).await.unwrap();
+    assert_eq!(database.checkpoint(Vec::new()).await.unwrap_err().code, "rtdb/journal-held");
+    assert!(database.release_journal_hold(*operation.as_bytes()).await.unwrap());
+    assert_eq!(
+        release_objects(&readback).await.unwrap_err().code,
+        "rtdb/activation-custody-replacement"
+    );
+    assert_eq!(release_key().await.unwrap_err().code, "rtdb/activation-custody-replacement");
+    for version in &report.held_versions {
+        inventory.require_held(&object_key(version), version).await.unwrap();
+    }
+    destination_keys.require_recovery_key(key_hold).await.unwrap();
 
+    database.checkpoint(Vec::new()).await.unwrap();
+    database.shutdown_writer().await.unwrap();
+    let floor = match destination.read(target, held.checkpoint.at, 1, Duration::ZERO).await {
+        Ok(page) => page.floor,
+        Err(rtdb_stream_journal::JournalError::Trimmed { floor }) => floor,
+        Err(error) => panic!("cannot verify the replacement checkpoint: {error:?}"),
+    };
+    assert!(held.released(floor));
+    let released = release_objects(&readback).await.unwrap();
+    assert_eq!(released["released_versions"], report.held_versions.len());
+    assert_eq!(release_objects(&readback).await.unwrap(), released);
+    let key_released = release_key().await.unwrap();
+    assert_eq!(key_released["released"]["operation"], operation.to_string());
+    assert_eq!(release_key().await.unwrap(), key_released);
+    for version in &report.held_versions {
+        let status = aws(
+            &destination_objects,
+            "get-object-legal-hold",
+            &["--key", &version.key, "--version-id", &version.version],
+        );
+        assert_eq!(status["LegalHold"]["Status"], "OFF");
+    }
+    let lineage = report.lineage.unwrap();
+    inventory
+        .require_held(&object_key(&lineage.version), &lineage.version)
+        .await
+        .unwrap();
+    assert_eq!(inclusion().await.unwrap(), inclusion_proof);
+
+    broker.abort();
+    assert!(broker.await.unwrap_err().is_cancelled());
+    // A missing completion receipt can be replayed from the retained authorization.
+    let completion = format!("multi/recovery-custody/{identity}/{candidate}/released");
+    aws(&destination_objects, "delete-object", &["--key", &completion]);
+    assert_eq!(release_objects(&readback).await.unwrap(), released);
+    drop(database);
+    drop(destination_store);
+    destination_io.close_and_wait().await;
     source_cluster.shutdown().await.unwrap();
     destination_cluster.shutdown().await.unwrap();
+    control_cluster.shutdown().await.unwrap();
 }
