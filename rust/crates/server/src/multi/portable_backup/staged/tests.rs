@@ -24,13 +24,18 @@ async fn bound_journal(cluster: &Cluster, path: &Path) -> (Arc<StreamJournal>, A
     (journal, bindings)
 }
 
+fn s3_api(endpoint: &str, bucket: &str, operation: &str, arguments: &[&str]) -> Vec<u8> {
+    let response = std::process::Command::new("aws")
+        .args(["--no-cli-pager", "--endpoint-url", endpoint, "--region", "us-east-1", "--output", "json",
+            "s3api", operation, "--bucket", bucket])
+        .args(arguments).output().unwrap();
+    assert!(response.status.success(), "{operation}: {}", String::from_utf8_lossy(&response.stderr));
+    response.stdout
+}
+
 fn locked_bucket(endpoint: &str) -> rtdb_s3::S3Config {
     let bucket = format!("rtdb-backup-hold-test-stage-{}", Uuid::new_v4().simple());
-    let created = std::process::Command::new("aws")
-        .args(["--no-cli-pager", "--endpoint-url", endpoint, "--region", "us-east-1", "s3api",
-            "create-bucket", "--bucket", &bucket, "--object-lock-enabled-for-bucket"])
-        .output().unwrap();
-    assert!(created.status.success(), "{}", String::from_utf8_lossy(&created.stderr));
+    s3_api(endpoint, &bucket, "create-bucket", &["--object-lock-enabled-for-bucket"]);
     let mut config = rtdb_s3::S3Config::new(bucket);
     config.endpoint = Some(endpoint.to_owned());
     config.region = Some("us-east-1".into());
@@ -138,6 +143,7 @@ async fn stage_round_trip() {
     let retried = options().run_with_authority(&authority).await.unwrap();
     assert_eq!(retried, installed);
     assert_eq!(destination.head(target).await.unwrap(), destination_head);
+    fs::remove_dir_all(&source_vault).unwrap();
 
     let stage_receipt = files.path().join("stage-receipt.json");
     fs::write(&stage_receipt, serde_json::to_vec(&installed).unwrap()).unwrap();
@@ -153,12 +159,13 @@ async fn stage_round_trip() {
         ("--s3-endpoint".into(), endpoint.clone()),
         ("--stage-receipt".into(), stage_receipt.display().to_string()),
     ]);
-    let observed = super::super::held_objects::Acquirer::parse(evidence.clone()).unwrap()
-        .run_with_authority(&authority).await.unwrap();
+    let acquire = || super::super::held_objects::Acquirer::parse(evidence.clone()).unwrap();
+    let observed = acquire().run_with_authority(&authority).await.unwrap();
+    assert_eq!(acquire().run_with_authority(&authority).await.unwrap(), observed);
     assert_eq!(observed["archive_sha256"], installed["manifest_sha256"]);
     assert_eq!(observed["object_holds_verified"], true);
     assert_eq!(observed["hold"]["id"], operation.operation_id.to_string());
-    assert!(observed["lineage"]["version"].is_object());
+    let held: super::super::lineage::HeldLineage = serde_json::from_value(observed["lineage"].clone()).unwrap();
 
     let readback = files.path().join("readback.json");
     fs::write(&readback, serde_json::to_vec(&observed).unwrap()).unwrap();
@@ -207,10 +214,29 @@ async fn stage_round_trip() {
     else { panic!("expected the destination to publish") };
     assert_eq!(binding.incarnation, candidate);
     let proof = inclusion().run_with_authority(&authority).await.unwrap();
-    let proof: rtdb_stream_journal::HistoryInclusion = serde_json::from_value(proof).unwrap();
-    assert!(proof.cut().same_prefix(&sealed));
-    assert_eq!(proof.verify(source.anchor()).unwrap().at, through);
+    let signed: rtdb_stream_journal::HistoryInclusion = serde_json::from_value(proof.clone()).unwrap();
+    assert!(signed.cut().same_prefix(&sealed));
+    assert_eq!(signed.verify(source.anchor()).unwrap().at, through);
 
+    let tampered = files.path().join("tampered-lineage");
+    fs::write(&tampered, b"changed lineage").unwrap();
+    let replacement: Value = serde_json::from_slice(&s3_api(
+        &endpoint, &destination_objects.bucket, "put-object",
+        &["--key", &held.version.key, "--body", tampered.to_str().unwrap()],
+    )).unwrap();
+    let replacement = replacement["VersionId"].as_str().unwrap();
+    assert_ne!(replacement, held.version.version.as_str());
+    assert_eq!(inclusion().run_with_authority(&authority).await.unwrap(), proof);
+    s3_api(&endpoint, &destination_objects.bucket, "delete-object",
+        &["--key", &held.version.key, "--version-id", replacement]);
+
+    let inventory = destination_objects.versioned_inventory(&prefix, &BTreeMap::new()).await.unwrap();
+    let key = held.object.key(candidate, held.manifest).unwrap();
+    inventory.release_legal_hold(&key, &held.version).await.unwrap();
+    let result = inclusion().run_with_authority(&authority).await;
+    inventory.acquire_legal_hold(&key, &held.version).await.unwrap();
+    assert_eq!(result.unwrap_err().code, "rtdb.s3/version-inventory");
+    assert_eq!(inclusion().run_with_authority(&authority).await.unwrap(), proof);
 
     source_cluster.shutdown().await.unwrap();
     destination_cluster.shutdown().await.unwrap();
