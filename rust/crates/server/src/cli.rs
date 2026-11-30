@@ -50,7 +50,7 @@ pub struct DevOptions {
 enum DevJournal {
     /// The writer-driven journal named by a binding file, as `logkeeper dev` writes it.
     Binding(PathBuf),
-    /// P0 shim: removed by P3 and P8. A consensus journal URL.
+    /// P0 shim: removed by P9. A consensus journal URL.
     Consensus(String),
 }
 
@@ -664,7 +664,7 @@ impl MultiDevTls {
 }
 
 #[cfg(feature = "multi")]
-/// P0 shim: removed by P3 and P8. A consensus journal of the credentials in `directory`.
+/// P0 shim: removed by P9. A consensus journal of the credentials in `directory`.
 pub(crate) fn development_stream_journal(url: &str, directory: &Path, immutable_streams: bool) -> Result<crate::multi::DevelopmentStreamJournal> {
     Ok(crate::multi::DevelopmentStreamJournal::new(url, journal_credentials(directory)?)?.with_immutable_streams(immutable_streams))
 }

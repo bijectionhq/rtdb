@@ -1,5 +1,5 @@
 use crate::multi::activation::{
-    journal_custody::KeeperJournal,
+    destination::DestinationJournal,
     operator::{authorize_abandoned_acquisition, authorize_abandoned_staging},
 };
 
@@ -37,7 +37,7 @@ impl Abandon {
         };
         let authority_socket = PathBuf::from(backup_field(&mut fields, "--authority-socket")?);
         let journal_url = backup_field(&mut fields, "--journal-url")?;
-        let journal_tls = backup_field(&mut fields, "--journal-custodian-tls-dir")?.into();
+        let journal_tls = backup_field(&mut fields, "--journal-tls-dir")?.into();
         let key_vault = backup_field(&mut fields, "--key-vault")?.into();
         let objects = hosted_s3(&mut fields)?;
         if !authority_socket.is_absolute() || !fields.is_empty() {
@@ -61,7 +61,7 @@ impl Abandon {
         if receipt.as_ref().is_some_and(|receipt| receipt.object_namespace.as_ref() != Some(inventory.namespace())) {
             return Err(invalid_plan());
         }
-        let custodian = KeeperJournal::connect(&self.journal_url, &crate::cli::journal_credentials(&self.journal_tls)?)?;
+        let destination = DestinationJournal::connect(&self.journal_url, &crate::cli::journal_credentials(&self.journal_tls)?)?;
         let keys = FileKms::open(&self.key_vault, || SystemClock.now().0)?;
         let io = IoRegion::new();
         let result = async {
@@ -78,7 +78,7 @@ impl Abandon {
                         return Err(invalid_plan());
                     }
                     let operation = order.key_hold.operation;
-                    let closed = self.close_staging(store.as_ref(), &key, &inventory, &custodian, &keys, order).await?;
+                    let closed = self.close_staging(store.as_ref(), &key, &inventory, &destination, &keys, order).await?;
                     match closed {
                         StagingSettlement::Acquired(plan) => plan,
                         StagingSettlement::Retired { objects_purged } => return Ok(json!({
@@ -101,7 +101,7 @@ impl Abandon {
                 return Err(invalid_plan());
             }
             if let Some(order) = staged::read_staging_order(store.as_ref(), authority, candidate).await? {
-                if order.intent != intent || order.key_hold != hold || order.destination_journal_sha256 != custodian.connection_sha256 {
+                if order.intent != intent || order.key_hold != hold || order.destination_journal_sha256 != destination.connection_sha256 {
                     return Err(invalid_plan());
                 }
                 keys.require_recovery_vault(order.vault_identity).await?;
@@ -109,10 +109,8 @@ impl Abandon {
             keys.require_recovery_key_custody(hold).await?;
             let targets = plan.targets(&inventory)?;
             let retired_versions = targets.len();
-            let journal = authorize_abandoned_acquisition(
-                &self.authority_socket, intent, hold, legacy_journal::Lsn(plan.journal_head), plan.journal_anchor, namespace,
-            ).await?;
-            custodian.abandon(candidate, journal).await?;
+            authorize_abandoned_acquisition(&self.authority_socket, intent, hold, namespace).await?;
+            destination.delete_candidate(candidate).await?;
             for (key, version) in targets {
                 if inventory.exact_retirement_absent(&key, version).await? {
                     continue;
@@ -128,7 +126,7 @@ impl Abandon {
             keys.release_recovery_key(hold).await?;
             Ok(json!({
                 "incarnation": candidate, "operation_id": hold.operation,
-                "retired_versions": retired_versions, "journal_hold_released": true, "key_hold_released": true,
+                "retired_versions": retired_versions, "journal_deleted": true, "key_hold_released": true,
             }))
         }.await;
         io.close_and_wait().await;
@@ -137,13 +135,13 @@ impl Abandon {
 
     async fn close_staging(
         &self, store: &dyn ObjectStore, key: &ObjectKey, inventory: &VersionedInventory,
-        custodian: &KeeperJournal, keys: &FileKms, order: staged::StagingOrder,
+        destination: &DestinationJournal, keys: &FileKms, order: staged::StagingOrder,
     ) -> Result<StagingSettlement> {
         let hold = order.key_hold;
         let journal = authorize_abandoned_staging(
             &self.authority_socket, order.intent, hold, inventory.namespace().clone(),
         ).await?;
-        if journal != order.destination_journal_sha256 || journal != custodian.connection_sha256 {
+        if journal != order.destination_journal_sha256 || journal != destination.connection_sha256 {
             return Err(invalid_plan());
         }
         keys.require_recovery_vault(order.vault_identity).await?;
@@ -162,7 +160,7 @@ impl Abandon {
         if let Some(uploads) = &uploads {
             uploads.close().await?;
         }
-        custodian.retire_unacquired(hold.generation.database).await?;
+        destination.delete_candidate(hold.generation.database).await?;
         keys.abandon_recovery_key(order.vault_identity, hold).await?;
         if let Some(uploads) = &uploads {
             uploads.purge_abandoned().await?;

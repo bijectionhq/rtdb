@@ -1557,6 +1557,91 @@ async fn portable_backup_restores_a_fresh_stream_without_source_data() {
 }
 
 #[tokio::test]
+async fn a_restore_holds_its_checkpoint_until_the_hold_is_released_and_a_newer_base_replaces_it() {
+    use rtdb_crypt::FileKms;
+    use sha2::{Digest, Sha256};
+
+    let vaults = tempfile::tempdir().unwrap();
+    let vault = |name: &str| {
+        let path = vaults.path().join(name);
+        FileKms::create_directory(&path).unwrap();
+        Arc::new(FileKms::open(&path, || 10).unwrap())
+    };
+    let (source_keys, destination_keys) = (vault("source"), vault("destination"));
+    let options = |database, node: u8| MultiOptions {
+        database, stream: crate::legacy_stream(database), node: ip(node), lease_micros: LEASE, drift_micros: DRIFT,
+    };
+    let archive = {
+        let source = journals().await;
+        let mut writer = MultiDatabase::new(options(DATABASE, 1), Arc::new(source.handle(NODE_1_IDENTITY)),
+            Arc::new(MemoryStore::default()), source_keys.clone(), Arc::new(|| Timestamp(10))).unwrap();
+        writer.create().await.unwrap();
+        writer.tick(&live(1)).await.unwrap();
+        writer.transact(&put(1, 1, "held row")).await.unwrap();
+        writer.portable_backup().await.unwrap().into_bytes()
+    };
+    let verify = || crate::PortableBackup::verify(&archive, source_keys.clone());
+    let operation = Uuid::from_u128(77);
+    let journal = journals().await;
+    let store = Arc::new(MemoryStore::default());
+    let open = |destination, node: u8, handle| MultiDatabase::new(
+        options(destination, node), Arc::new(journal.handle(handle)), store.clone(), destination_keys.clone(),
+        Arc::new(|| Timestamp(10)),
+    ).unwrap();
+    let hold_id = *operation.as_bytes();
+
+    // The installer writes the `Hold` right after the restored checkpoint and before anything else.
+    let held = Uuid::from_u128(1001);
+    let mut successor = open(held, 2, NODE_2_IDENTITY);
+    successor.create().await.unwrap();
+    successor.tick(&live(2)).await.unwrap();
+    successor.install_portable_backup_holding_journal(verify().await.unwrap(), operation).await.unwrap();
+    let hold = successor.installed_hold().await.unwrap().unwrap();
+    assert_eq!(hold.id, operation);
+    assert_eq!(hold.at, next(hold.checkpoint.at).unwrap());
+    assert_eq!(successor.state().head, hold.at);
+    assert_eq!(successor.state().floor, hold.checkpoint.at);
+    assert_eq!(successor.journal_holds(), vec![hold_id]);
+    let page = successor.stream.read_through(hold.checkpoint.at, hold.at).await.unwrap();
+    let digest: [u8; 32] = Sha256::digest(&page.records[0].1).into();
+    assert_eq!(hold.checkpoint.record_sha256, digest);
+    assert!(hold.checkpoint.through < hold.checkpoint.at);
+
+    // A retry installs nothing more, and a hold kept by a reader that only reads is the same hold.
+    let head = successor.stream.head().await.unwrap();
+    successor.install_portable_backup_holding_journal(verify().await.unwrap(), operation).await.unwrap();
+    assert_eq!(successor.stream.head().await.unwrap(), head);
+    let mut reader = open(held, 3, NODE_3_IDENTITY);
+    assert_eq!(reader.installed_hold().await.unwrap(), Some(hold));
+    assert_eq!(successor.stream.head().await.unwrap(), head, "reading a hold writes nothing");
+
+    // The hold keeps the restored checkpoint: no trim reaches it until the serving writer releases it.
+    assert_eq!(successor.checkpoint(Vec::new()).await.unwrap_err().code, "rtdb/journal-held");
+    assert!(!successor.hold_released(&hold).await.unwrap());
+    assert!(successor.release_journal_hold(hold_id).await.unwrap());
+    assert!(!successor.release_journal_hold(hold_id).await.unwrap(), "a second release finds nothing");
+    assert!(successor.journal_holds().is_empty());
+    assert!(!successor.hold_released(&hold).await.unwrap(), "released, but the restored checkpoint is still the base");
+    successor.checkpoint(Vec::new()).await.unwrap();
+    assert!(successor.hold_released(&hold).await.unwrap());
+    assert!(hold.released(successor.state().floor));
+    assert_eq!(successor.installed_hold().await.unwrap(), None);
+    assert!(reader.hold_released(&hold).await.unwrap());
+
+    // An installer that wrote no hold leaves nothing to attest, until a retry finishes the install.
+    let bare = Uuid::from_u128(1002);
+    let mut crashed = open(bare, 2, NODE_2_IDENTITY);
+    crashed.create().await.unwrap();
+    crashed.tick(&live(2)).await.unwrap();
+    crashed.install_portable_backup(verify().await.unwrap()).await.unwrap();
+    assert_eq!(crashed.installed_hold().await.unwrap(), None);
+    crashed.install_portable_backup_holding_journal(verify().await.unwrap(), operation).await.unwrap();
+    let finished = crashed.installed_hold().await.unwrap().unwrap();
+    assert_eq!((finished.id, finished.checkpoint.through), (operation, hold.checkpoint.through));
+    assert_eq!(crashed.journal_holds(), vec![hold_id]);
+}
+
+#[tokio::test]
 async fn portable_backup_refuses_pins_and_revoked_keys() {
     use rtdb_crypt::FileKms;
 
@@ -3291,7 +3376,7 @@ async fn immutable_trim_requires_the_exact_committed_checkpoint() {
     assert_eq!(reopened.stream.trim(lease.epoch, proof).await, Err(JournalError::Unsupported));
     assert_eq!(writer.stream.read_through(Lsn(1), announced).await.unwrap().floor, Lsn(1));
 
-    writer.finish_checkpoint(lease, announced, lease.until, 0, false).await.unwrap();
+    writer.finish_checkpoint(lease, announced, lease.until, 0).await.unwrap();
     assert_eq!(writer.state().floor, next(through).unwrap());
     assert_eq!(reopened.tx_status(&before_cut.key).await.unwrap().basis, before_receipt.basis);
     assert_eq!(reopened.tx_status(&after_cut.key).await.unwrap().basis, after_receipt.basis);
@@ -3299,7 +3384,7 @@ async fn immutable_trim_requires_the_exact_committed_checkpoint() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn immutable_checkpoint_installs_and_replays_the_exact_cut_after_keeper_restart() {
+async fn immutable_checkpoint_replays_the_exact_cut_after_keeper_restart() {
     use stream_logkeeper::stream::consensus::{CLUSTER_VERSION_CURRENT, testing::LocalCluster};
 
     const PRINCIPAL: &str = "urn:logkeeper:client:checkpoint-install-rtdb";
@@ -3321,67 +3406,25 @@ async fn immutable_checkpoint_installs_and_replays_the_exact_cut_after_keeper_re
     let retained = writer.transact(&after).await.unwrap();
     assert!(matches!(writer.announce_checkpoint(prepared).await.unwrap(), deferred::Announcement::Announced(_)));
 
-    let stream = writer.journal_stream();
-    let receipt = journal.selected_checkpoint(stream).await.unwrap().unwrap();
-    assert_eq!(receipt.covered_through_lsn, covered);
-    assert_eq!(receipt.logical_floor_lsn, next(covered).unwrap());
-    assert!(receipt.checkpoint_lsn > receipt.logical_floor_lsn);
+    let floor = next(covered).unwrap();
+    assert_eq!(writer.retained_floor(), Some(floor));
+    assert!(writer.state().base.as_ref().unwrap().announced > floor);
     drop(writer);
     keepers.shutdown().await.unwrap();
     for keeper in keepers.keepers().keys().copied().collect::<Vec<_>>() {
         keepers.restart(keeper).await.unwrap();
     }
-    assert_eq!(journal.selected_checkpoint(stream).await, Ok(Some(receipt)));
     let mut reopened = cluster.node(2, journal.clone()).with_immutable_journal();
     assert_eq!(reopened.tx_status(&before.key).await.unwrap().basis, captured.basis);
     assert_eq!(reopened.tx_status(&after.key).await.unwrap().basis, retained.basis);
-    assert_eq!(reopened.retained_floor(), Some(receipt.logical_floor_lsn));
+    assert_eq!(reopened.retained_floor(), Some(floor));
 
     cluster.at(121);
     assert!(matches!(reopened.tick(&live(2)).await.unwrap(), Role::Writer(_)));
     let rotation = reopened.rotate_clean_checkpoint(&[]).await.unwrap();
-    let selected = journal.selected_checkpoint(stream).await.unwrap().unwrap();
-    assert_eq!(selected.checkpoint_lsn, rotation.checkpoint);
-    assert_eq!(selected.logical_floor_lsn, rotation.checkpoint);
+    assert_eq!(reopened.state().base.as_ref().unwrap().announced, rotation.checkpoint);
+    assert_eq!(reopened.retained_floor(), Some(rotation.checkpoint));
     assert_eq!(reopened.tx_status(&after.key).await.unwrap().basis, retained.basis);
-    keepers.shutdown().await.unwrap();
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn cold_replay_uses_the_selected_checkpoint_at_an_unchanged_floor() {
-    use stream_logkeeper::stream::consensus::{CLUSTER_VERSION_CURRENT, testing::LocalCluster};
-
-    const PRINCIPAL: &str = "urn:logkeeper:client:checkpoint-reselection-rtdb";
-    let mut keepers = LocalCluster::start_replicated_catalog(&[PRINCIPAL]).await.unwrap();
-    let config = keepers.journal_config(8 << 30, 4 << 20);
-    let journal = Arc::new(keepers.journal(PRINCIPAL, &config).unwrap());
-    journal.client().finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap();
-    let cluster = Cluster::new();
-    let mut writer = cluster.node(1, journal.clone()).with_immutable_journal();
-    writer.create().await.unwrap();
-    assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
-
-    let before = put(1, 1, "captured");
-    let captured = writer.transact(&before).await.unwrap();
-    writer.checkpoint(Vec::new()).await.unwrap();
-    let stream = writer.journal_stream();
-    let original = journal.selected_checkpoint(stream).await.unwrap().unwrap();
-    assert_eq!(original.checkpoint_lsn, original.logical_floor_lsn);
-
-    let checkpoint = writer.state().checkpoint_at(original.checkpoint_lsn).unwrap().checkpoint;
-    let lease = writer.authority().unwrap();
-    writer.install_checkpoint(lease, checkpoint, lease.until, 0).await.unwrap();
-    let selected = journal.selected_checkpoint(stream).await.unwrap().unwrap();
-    assert_eq!(selected.logical_floor_lsn, original.logical_floor_lsn);
-    assert!(selected.checkpoint_lsn > original.checkpoint_lsn);
-    assert_eq!(writer.state().base.as_ref().unwrap().announced, selected.checkpoint_lsn);
-
-    let after = put(2, 2, "suffix");
-    let suffix = writer.transact(&after).await.unwrap();
-    let mut reader = cluster.node(2, journal).with_immutable_journal();
-    assert_eq!(reader.tx_status(&before.key).await.unwrap().basis, captured.basis);
-    assert_eq!(reader.tx_status(&after.key).await.unwrap().basis, suffix.basis);
-    assert_eq!(reader.state().base.as_ref().unwrap().announced, selected.checkpoint_lsn);
     keepers.shutdown().await.unwrap();
 }
 

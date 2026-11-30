@@ -82,9 +82,9 @@ pub struct DevelopmentStreamJournal {
     /// The writer-driven journal's binding. Without one the journal is a
     /// consensus journal.
     binding: Option<JournalFile>,
-    /// P0 shim: removed by P3 and P8, whose activation, recovery and custody
-    /// no longer need consensus streams. Whether the streams keep their
-    /// history in the authenticated consensus catalogue.
+    /// P0 shim: removed by P9, whose signed history replaces the consensus
+    /// catalogue that lineage recovery, the timed Store and settlement still
+    /// prove from. Whether the streams keep their history there.
     immutable_streams: bool,
 }
 
@@ -99,7 +99,7 @@ impl DevelopmentStreamJournal {
         self.binding.as_ref()
     }
 
-    /// P0 shim: removed by P3 and P8. A loopback consensus journal, named by a
+    /// P0 shim: removed by P9. A loopback consensus journal, named by a
     /// `logkeeper-consensus://` URL.
     pub fn new(url: &str, credentials: Credentials) -> Result<Self> {
         let invalid_config = || invalid("Multi development requires a loopback consensus journal configuration");
@@ -115,7 +115,7 @@ impl DevelopmentStreamJournal {
         Ok(Self { url: url.to_owned(), credentials, binding: None, immutable_streams: false })
     }
 
-    /// P0 shim: removed by P3 and P8.
+    /// P0 shim: removed by P9.
     pub(crate) fn with_immutable_streams(mut self, immutable_streams: bool) -> Self {
         self.immutable_streams = immutable_streams;
         self
@@ -1135,13 +1135,14 @@ impl MultiRuntime {
         stop.run_until_cancelled(async {
             loop {
                 let _ = databases_rx.borrow_and_update();
-                let databases = self
+                let named = self
                     .databases
                     .read()
                     .expect("Multi serving catalog")
-                    .values()
-                    .cloned()
+                    .iter()
+                    .map(|(name, driver)| (name.clone(), Arc::clone(driver)))
                     .collect::<Vec<_>>();
+                let databases = named.iter().map(|(_, driver)| Arc::clone(driver)).collect::<Vec<_>>();
                 let mut present = BTreeSet::new();
                 for driver in &databases {
                     let id = Uuid::from_bytes(driver.incarnation());
@@ -1157,6 +1158,9 @@ impl MultiRuntime {
 
                 let mut schedules = BTreeMap::new();
                 let mut next_deadline: Option<tokio::time::Instant> = None;
+                for (name, driver) in &named {
+                    self.release_recovery_hold(name, driver).await;
+                }
                 for driver in &databases {
                     let mut checkpoint_deferred = false;
                     match driver.maintain_journal_bound().await {
@@ -1198,6 +1202,33 @@ impl MultiRuntime {
         })
         .await
         .unwrap_or(Ok(()))
+    }
+
+    /// Releases a recovery's custody hold once the activation authority shows
+    /// this database's incarnation published by that recovery. The hold's ID is
+    /// the recovery's operation, and the serving writer is the one party that
+    /// releases it, so normal checkpoints and trims may follow.
+    async fn release_recovery_hold(&self, name: &str, driver: &Arc<MultiServing>) {
+        let Some(activation) = &self.backends.activation else {
+            return;
+        };
+        let holds = driver.active_journal_holds().await;
+        if holds.is_empty() {
+            return;
+        }
+        let published = match activation.published_recovery(name, Uuid::from_bytes(driver.incarnation())).await {
+            Ok(Some(operation)) if holds.contains(operation.as_bytes()) => operation,
+            Ok(_) => return,
+            Err(error) => {
+                ::tracing::warn!(database = name, "Recovery custody release deferred: {error}");
+                return;
+            }
+        };
+        match driver.release_journal_hold(*published.as_bytes()).await {
+            Ok(_) => ::tracing::info!(database = name, operation = %published, "Released the recovery custody hold"),
+            Err(error) if error.is(AnomalyKind::NoWriter) || error.category == AnomalyCategory::Interrupted => (),
+            Err(error) => ::tracing::warn!(database = name, "Recovery custody release deferred: {error}"),
+        }
     }
 
     #[cfg(test)]
@@ -1465,8 +1496,8 @@ impl MultiRuntime {
 struct Backends {
     journal: Arc<dyn Journal>,
     batch: Option<Arc<dyn JournalBatchAppender>>,
-    /// P0 shim: removed by P3 and P8. The consensus journal that keeps
-    /// authenticated (immutable) streams for activation, recovery and custody.
+    /// P0 shim: removed by P9. The consensus journal that keeps
+    /// authenticated (immutable) streams for lineage recovery, the timed Store and settlement.
     authenticated: Option<Arc<ConsensusJournal>>,
     streams: Streams,
     store: Arc<dyn ObjectStore>,
@@ -1834,7 +1865,7 @@ struct JournalBackend {
     journal: Arc<dyn Journal>,
     /// Timed originals. The writer-driven journal has none until P9.
     batch: Option<Arc<dyn JournalBatchAppender>>,
-    /// P0 shim: removed by P3 and P8. The consensus journal itself, for
+    /// P0 shim: removed by P9. The consensus journal itself, for
     /// authenticated streams.
     authenticated: Option<Arc<ConsensusJournal>>,
     streams: Streams,
@@ -1843,7 +1874,7 @@ struct JournalBackend {
 /// Where an incarnation's stream comes from.
 #[derive(Clone)]
 enum Streams {
-    /// P0 shim: removed by P3 and P8. Consensus and reference journals name
+    /// P0 shim: removed by P9. Consensus and reference journals name
     /// an incarnation's stream after it.
     Named,
     /// Writer-driven journal: the root stream binds each incarnation to a
@@ -1896,9 +1927,9 @@ async fn connect_bound(binding: &JournalFile) -> Result<JournalBackend> {
     Ok(JournalBackend { journal, batch: None, authenticated: None, streams: Streams::Bound(root) })
 }
 
-/// P0 shim: removed by P3 and P8. Opens the keeper-hosted consensus streams
-/// of a `logkeeper-consensus://` URL, which activation, recovery and custody
-/// still use.
+/// P0 shim: removed by P9. Opens the keeper-hosted consensus streams
+/// of a `logkeeper-consensus://` URL, which lineage recovery, the timed Store
+/// and settlement still use.
 fn connect_consensus_journal(url: &str, credentials: &Credentials) -> Result<JournalBackend> {
     let unavailable = |error: io::Error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-connect", error.to_string());
     let journal = rtdb_stream_journal::connect_consensus(url, credentials)
@@ -1913,7 +1944,7 @@ fn connect_consensus_journal(url: &str, credentials: &Credentials) -> Result<Jou
     })
 }
 
-/// P0 shim: removed by P3 and P8. On a consensus journal built with keeper
+/// P0 shim: removed by P9. On a consensus journal built with keeper
 /// trust, proves timed originals for funded appends.
 struct ConsensusJournalBatch(Arc<ConsensusJournal>);
 

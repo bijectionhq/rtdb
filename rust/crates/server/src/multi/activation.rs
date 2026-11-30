@@ -23,7 +23,7 @@ use crate::config::JournalFile;
 mod clock;
 mod control;
 mod history;
-pub(super) mod journal_custody;
+pub(super) mod destination;
 pub(crate) mod operator;
 #[cfg(test)]
 mod timed_store_flight_tests;
@@ -112,7 +112,7 @@ pub struct VerifiedSuccessor {
     activation_scope: Option<rtdb_db::ActivationScope>,
     destination_cell: Option<Uuid>,
     key_hold: Option<rtdb_crypt::RecoveryKeyHold>,
-    journal_hold: Option<journal_custody::RetainedJournal>,
+    hold: Option<rtdb_db::HoldRef>,
     objects_sha256: Option<[u8; 32]>,
     source_head: Option<rtdb_db::AuthenticatedCut>,
     installation_anchor: Option<rtdb_db::InstallationAnchor>,
@@ -128,7 +128,7 @@ impl VerifiedSuccessor {
             activation_scope: installed.activation_scope(),
             destination_cell: None,
             key_hold: None,
-            journal_hold: None,
+            hold: None,
             objects_sha256: None,
             source_head: installed.authenticated_cut(),
             installation_anchor: installed.installation_anchor(),
@@ -153,7 +153,7 @@ enum Custody {
     Intent,
     /// The destination's key generation is held.
     Key,
-    /// The checkpoint's journal records are held too.
+    /// The restored checkpoint is held by a journal `Hold` too.
     Journal,
     /// Its objects are held too.
     Hosted,
@@ -863,8 +863,8 @@ fn journal_error(error: JournalError) -> Anomaly {
     }
 }
 
-/// P0 shim: removed by P8. A failed call on a consensus stream: the source
-/// stream of a recovery, or a custody journal.
+/// P0 shim: removed by P9. A failed call on a consensus stream: the source
+/// stream of a recovery, or a destination journal.
 fn legacy_journal_error(error: LegacyJournalError) -> Anomaly {
     match error {
         LegacyJournalError::Recovered { .. } | LegacyJournalError::Deleted => corrupt(),
@@ -906,7 +906,7 @@ fn require_independent_journals(
 ) -> Result<()> {
     match database.binding() {
         Some(database) => require_journal_independence(authority, database),
-        // P0 shim: removed by P8. A consensus development journal keeps no
+        // P0 shim: removed by P9. A consensus development journal keeps no
         // anchor, so it cannot share the authority's writer-driven keepers.
         None => Ok(()),
     }

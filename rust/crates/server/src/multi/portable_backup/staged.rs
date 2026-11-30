@@ -4,7 +4,7 @@ use rtdb_crypt::RecoveryKeyHold;
 use rtdb_types::S3ObjectNamespace;
 
 use crate::multi::activation::{
-    ActivationAuthority, Binding, journal_custody::KeeperJournal,
+    ActivationAuthority, Binding, destination::DestinationJournal,
     operator::attestation::{Intent, KeyEvidence},
     recovery::{LossPolicy, Operation, Status},
 };
@@ -132,7 +132,7 @@ impl Stage {
         let keys = Arc::new(FileKms::open(&self.destination.key_vault, || SystemClock.now().0)?);
         let mut order = StagingOrder {
             intent: candidate.intent.clone(), key_hold: hold,
-            destination_journal_sha256: KeeperJournal::connect(&self.destination.journal_url, &credentials)?.connection_sha256,
+            destination_journal_sha256: DestinationJournal::connect(&self.destination.journal_url, &credentials)?.connection_sha256,
             vault_identity: keys.enroll_recovery_vault().await?,
             tracked_uploads: true,
             lineage: proof.as_deref().map(LineageObject::describe),
@@ -188,7 +188,9 @@ impl Stage {
                 Err(error) => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-unavailable", error.to_string())),
             }
             let installed = async {
-                if database.installed_backup().await?.is_none() {
+                // A restore that crashed before writing its custody hold needs the writer to finish it.
+                let held = database.installed_backup().await?.is_some() && database.installed_hold().await?.is_some();
+                if !held {
                     if !can_write { return Err(stage_closed()); }
                     acquire_writer(&mut database).await?;
                 }

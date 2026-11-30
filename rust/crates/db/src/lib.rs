@@ -7,7 +7,7 @@ mod replay;
 
 pub use journal::{JournalBatchAppender, NewStream, StreamAuthentication, TimedOriginal, TimedOriginalProof};
 pub use multi::{
-    AppliedWatch, AuthenticatedCut, BackupFileRelocation, BackupObjectReadback, ClassicInstallation, DeploymentRetirement, InstallationAnchor, InstalledBackup, MultiDatabase, MultiOptions, NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport, PortableBackup, RankedBuild, SalvageSource, SalvagedBackup, RankedFiles, RankedPublication, Role, RotationReceipt, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, VerifiedBackup, WritePipeline, classic_import_basis,
+    AppliedWatch, AuthenticatedCut, BackupFileRelocation, BackupObjectReadback, CheckpointRef, ClassicInstallation, HoldRef, DeploymentRetirement, InstallationAnchor, InstalledBackup, MultiDatabase, MultiOptions, NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport, PortableBackup, RankedBuild, SalvageSource, SalvagedBackup, RankedFiles, RankedPublication, Role, RotationReceipt, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, VerifiedBackup, WritePipeline, classic_import_basis,
 };
 pub use multi::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 pub use multi::StoreReadTurn;
@@ -15,7 +15,7 @@ pub use stream_logkeeper::stream::consensus::authenticated::CatalogRoot;
 pub use placement::{Assigned, Rendezvous, WriterAssignment, discover_nodes, preferred};
 pub use replay::{AppliedEffects, ChangeHistory, CheckpointSource};
 
-/// P0 shim: removed by P3 and P8. The stream a consensus or reference journal
+/// P0 shim: removed by P9. The stream a consensus or reference journal
 /// names after a database. A writer-driven journal binds streams in its root
 /// stream instead.
 pub fn legacy_stream(database: uuid::Uuid) -> legacy_journal::StreamId {
