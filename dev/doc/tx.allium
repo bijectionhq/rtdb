@@ -37,6 +37,7 @@
 -- Other parameter layouts and plans that decline direct binding use the scalar binding path.
 -- Embedded Clojure SQL plans bind compatible positional arguments as one C Data row with their native widths and nulls.
 -- Flight SQL uploads retain the message body as backing storage for compatible record and dictionary buffers.
+-- Flight SQL admits flat dictionary-encoded record batches by their key buffer layout and charges the dictionary values separately.
 -- Flight SQL uploads recover unknown Arrow null counts from the admitted validity buffers, including in dictionary values.
 -- Flight SQL decodes flat uploads and ticket parameters with Arrow Null columns using a reservation that reflects their bufferless layout.
 -- The Flight SQL IPC decoder preserves the row count of a record batch with zero columns.

@@ -351,6 +351,7 @@ fn flat_layout(data_type: &DataType) -> Option<FlatLayout> {
         DataType::Binary | DataType::Utf8 => Some(FlatLayout::Offsets(4)),
         DataType::LargeBinary | DataType::LargeUtf8 => Some(FlatLayout::Offsets(8)),
         DataType::FixedSizeBinary(width) if *width > 0 => Some(FlatLayout::Fixed(*width as usize)),
+        DataType::Dictionary(keys, _) if keys.is_dictionary_key_type() => keys.primitive_width().map(FlatLayout::Fixed),
         data_type => data_type.primitive_width().map(FlatLayout::Fixed),
     }
 }
@@ -1008,6 +1009,34 @@ mod tests {
         let decoded = decoder.decode(data).unwrap().unwrap();
 
         assert_eq!(decoded.batch(), &batch);
+    }
+
+    #[test]
+    fn flight_admits_flat_dictionary_keys_in_uploads_and_tickets() {
+        use arrow_array::{DictionaryArray, Int32Array, StringArray, types::Int32Type};
+
+        let keys = Int32Array::from_iter((0..65_536).map(|row| (row % 17 != 0).then_some(row % 2)));
+        let values = Arc::new(StringArray::from(vec!["left", "right"]));
+        let dictionary = DictionaryArray::<Int32Type>::try_new(keys, values).unwrap();
+        let batch = RecordBatch::try_from_iter([("value", Arc::new(dictionary) as ArrayRef)]).unwrap();
+        let encoding = MemoryBudget::new(8 << 20);
+        let memory = MemoryBudget::new(2 << 20);
+        let mut encoder = Encoder::new(batch.schema_ref(), &encoding).unwrap();
+        let mut decoder = Decoder::new(Arc::clone(&memory));
+        decoder.decode(schema_data(batch.schema_ref(), &encoding).unwrap()).unwrap();
+
+        let mut frames = encoder.batch(&batch, &encoding).unwrap().into_iter();
+        assert!(decoder.decode(frames.next().unwrap()).unwrap().is_none());
+        let decoded = decoder.decode(frames.next().unwrap()).unwrap().unwrap();
+        assert_eq!(decoded.batch(), &batch);
+        assert!(frames.next().is_none());
+        drop(decoded);
+        drop(decoder);
+        assert_eq!(memory.used_bytes(), 0);
+
+        let ticket = parameter_ipc(&batch, &encoding).unwrap().unwrap();
+        assert_eq!(parameter_batch(&ticket, &memory).unwrap().batch(), &batch);
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]
