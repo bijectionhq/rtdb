@@ -989,15 +989,19 @@ impl NodeAgent {
             }
         };
         if parked.as_ref().is_some_and(|expected| expected.application != residence.incarnation()) {
-            residence.close().await?;
+            let closed = residence.close().await;
             self.release_failed_holding(&held.id, held.epoch, false).await;
+            closed?;
             return Err(crate::application::not_held());
         }
         let checkpoint = async {
             self.await_application_writer(&residence).await?;
             residence.driver.checkpoint_journal(minimum_retained).await
         }.await;
-        residence.close().await?;
+        if let Err(error) = residence.close().await {
+            self.release_failed_holding(&held.id, held.epoch, false).await;
+            return Err(error);
+        }
 
         let released = self.directory.deployment(&held.id).await?
             .filter(|current| current.incarnation == held.incarnation)
@@ -1341,7 +1345,10 @@ impl NodeAgent {
         if let Some(application) = application {
             let released = application.driver.shutdown_writer().await;
             self.stop_running(name).await;
-            released?;
+            if let Err(error) = released {
+                self.release_failed_holding(&id, epoch, false).await;
+                return Err(error);
+            }
             let current = self.directory.deployment(&id).await?.filter(is_requested)
                 .ok_or_else(|| stale_handoff(name))?;
             let next = park(&current, &self.member(), epoch).ok_or_else(|| stale_handoff(name))?;
@@ -1899,6 +1906,7 @@ impl NodeAgent {
                 };
                 if !active {
                     self.stop_running(&name).await;
+                    self.release_failed_holding(&id, epoch, false).await;
                     continue;
                 }
                 if draining {
