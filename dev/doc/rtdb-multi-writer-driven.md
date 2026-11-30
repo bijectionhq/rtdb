@@ -36,7 +36,7 @@ References:
 
 **Immutable history.** Every stream is immutable by construction. IDs are created once and never reused, positions are never rewound because no minority recovery exists, committed records never change, and signed leaves outlive trims. `create_immutable` and `require_immutable` are deleted.
 
-**Recovery.** No journal operator recovery exists. If an ensemble loses one keeper, Logkeeper repairs it and RTDB re-takes the writer role once. If it loses quorum, the stream fails closed. Recovery is RTDB's activation recovery (`LossPolicy::AcceptUnknownTail`) into a fresh successor incarnation. It prefers **salvage**: a surviving keeper's records up to the majority-certified head it stores (A8). It uses the newest portable backup only when no survivor has a usable certified head. Both paths install a cut verified against the source anchor and fail closed otherwise. `Recovered`, `recovery_fence`, `acknowledge_recovery*`, `Checkpoint.recovery_epoch` and `holdWritesAfterRecovery` are deleted.
+**Recovery.** No journal operator recovery exists. If an ensemble loses one keeper, Logkeeper repairs it and RTDB re-takes the writer role once. If it loses quorum, the stream fails closed. Recovery is RTDB's activation recovery (`LossPolicy::AcceptUnknownTail`) into a fresh successor incarnation. It compares **salvage** candidates with portable backups and chooses the greatest eligible certified cut. Both paths install a cut verified against the source anchor and fail closed otherwise. `Recovered`, `recovery_fence`, `acknowledge_recovery*`, `Checkpoint.recovery_epoch` and `holdWritesAfterRecovery` are deleted.
 
 **Timed Store.** A timed Store write uses the plain `append_timed_original` under the writer's current seal. The application pin becomes a 16-byte `JournalId` instead of a 32-byte catalog root.
 
@@ -451,7 +451,7 @@ An authority names its control journal by a journal binding file (`--authority-j
 | One keeper lost or slow | A live writer reconfigures to a spare after 5 s, with no fence. The repairer handles streams idle for 60 s. | Nothing for a live writer. A quiet stream sealed by the repairer causes one `Fenced`, then a lease takeover. Reads continue. |
 | Writer process lost | — | The lease lapses, then takeover (section 4.2). |
 | Two members of one ensemble lost (quorum loss) | `seal`, `append`, `head` and `trim` return `Unavailable`. A survivor still serves its retained records and its stored certified head (A8). | Writes fail closed. Followers keep serving their applied cut until grants lapse. **Never** writes on a minority. |
-| Operator declares the source lost | — | Activation recovery, `LossPolicy::AcceptUnknownTail`: **salvage** first, the newest backup otherwise |
+| Operator declares the source lost | — | Activation recovery, `LossPolicy::AcceptUnknownTail`: select the greatest restorable certified cut |
 
 **What makes salvage provable** (endgame sections 4.4 and 9):
 - Each keeper signs one root per WAL round, and the shares ride on acknowledgements.
@@ -464,14 +464,14 @@ An authority names its control journal by a journal binding file (`--authority-j
 
 **One install path, two sources.** Both sources produce the same `VerifiedBackup` input, a base checkpoint plus a suffix through a cut. They then follow the existing install, attest and publish path (section 4.4).
 
-| | Salvage (preferred) | Backup (fallback) |
+| | Salvage | Portable backup |
 | --- | --- | --- |
 | Cut | the highest restorable verified `survivors(stream)` cut, `S` | the newest portable backup's cut |
 | Records | the survivor's base checkpoint `B(F)` (found by the section 4.3 rule) and records `[F, S]`, through `salvage_read` from that survivor | the backup's checkpoint and suffix |
 | Proof | `salvage_archive(stream, keeper)`. `HistoryArchive::verify(&source_anchor)`, and every record's SHA-256 equals its leaf. | `PortableBackup::verify(&source_anchor)` (unchanged) |
 | Built by | `SalvagedBackup::collect(&SalvageSource { journal, stream, database, activation_scope, kms, store }, lineage_floor)` (new, `db/src/multi/backup/salvage.rs`). It returns the cut and survivor with `into_backup() -> VerifiedBackup`, whose `manifest_sha256` names the cut. | `PortableBackup` (unchanged) |
 
-**Salvage is usable only when all of these hold, and otherwise falls back to the backup:**
+**Salvage is eligible only when all of these hold:**
 - **R1.** The cut verifies against the source anchor and names the predecessor stream.
 - **R2.** The survivor's floor `F` has a base `B(F)` announced at or below `S`, with a readable manifest.
 - **R3.** The survivor returns every record in `[F, S]` contiguously, each matching its leaf.
@@ -483,11 +483,16 @@ Salvage checks survivors in descending cut order and tries the next survivor if 
 It compares all verified overlapping prefixes, including any timing evidence in their leaves.
 An archive must match the exact cut discovered on that keeper.
 
+The writer-driven portable format binds the exact history archive into the source checkpoint's authenticated encryption context.
+Verification pins the caller's source journal anchor, predecessor stream and incarnation.
+The engine's `RecoveryBackup::select` ranks verified portable and live survivor cuts together and compares Merkle roots for the overlapping authenticated prefixes, including timing where present.
+The hosted activation staging command still uses the consensus catalog format until P9 binds its installed ancestry to writer-driven history.
+
 If neither source satisfies its checks, recovery refuses (`rtdb/recovery-no-verifiable-cut`). It never installs an unverified cut.
 
 **Recovery from quorum loss** (activation recovery, unchanged protocol shape):
 1. `begin_recovery(intent { predecessor, operation, destination_cell, loss_policy: AcceptUnknownTail })`.
-2. The installer picks the source: `--source auto` by default, which tries salvage and then the backup, or `--source salvage` or `--source backup`.
+2. The installer selects the greatest restorable cut for the predecessor and pins its restore material before installing.
 3. The installer binds the successor's incarnation in the root stream (`root.bind(Incarnation { successor })`), which records and then creates a fresh stream (I1). The lost stream's chain stays forever. It installs the base and suffix through the cut as a restore checkpoint, then appends `Commissioned`, the restored `Checkpoint { restore: true }` and the custody `Hold`.
 4. Attest (section 4.4), then `record_recovery_installation`. The `Installation` records `source: Salvage | Backup` and the `AuthenticatedCut`.
 5. `publish_recovery`, which binds the successor. `Completed { source_cut, loss_policy }` declares the loss point. Writes the predecessor acknowledged after the cut may be lost: with salvage, at most the commits after the last piggybacked certified head (about one `certify_interval`, 10 ms); with a backup, everything after the backup.
@@ -1000,7 +1005,7 @@ The Bijection change is one commit after RTDB lands piece P9. Bijection Terrafor
 | P9 | Signed-history wiring: `AuthenticatedCut`, `InstallationAnchor`, `LineageSegment v2`, settlement anchors, timed Store `JournalId` (+ flight wire), re-exports | `lineage/src/{lib.rs,tests.rs}`, `db/src/multi/{backup.rs,timed_store.rs}`, `db/src/lib.rs`, `node/src/serving.rs`, `flight-sql/src/v1/store/timed_append.rs`, `server/src/multi/activation/{recovery.rs,history.rs,operator/settlement.rs}`, `server/src/multi/portable_backup/lineage.rs` | backup verifies against the source anchor. Lineage settlement with independent anchors, refused when dependent. Timed Store refuses a mismatched `JournalId`. Wire round trip. | P2, P8 (recovery.rs) | F |
 | S1 | Salvage wrappers: `survivors`, `salvage_read`, `salvage_archive` in the history module (A8) | `journal-logkeeper/src/{history.rs,tests.rs}` | Lose two keepers (H9): the survivor's cut verifies. A forged head is refused. A foreign anchor is refused. | P2, Logkeeper A8 | B (parallel with P5) |
 | S2 | `SalvagedBackup::collect`: base `B(F)` + records `[F, S]` + archive, producing the same `VerifiedBackup` input as a portable backup, with R1–R5 | `db/src/multi/backup/salvage.rs` (new), `db/src/multi/backup.rs` (one `mod` line + shared verify) | R1–R5 each fail closed. The record/leaf mismatch is caught. A base above `S` is refused. An uncertified tail is excluded (H9). | S1, P6 | D |
-| S3 | Recovery prefers salvage: `--source auto\|salvage\|backup`, the `Installation.source` field, `rtdb/recovery-no-verifiable-cut` | `server/src/multi/activation/recovery.rs`, `activation/operator.rs` | Quorum loss: salvage installs and publishes, and the loss point equals the survivor's cut. No survivor: backup. Neither verifies: refused. A retry reaches the same installation. | S2, P8 | E (after P8, before P9 on `recovery.rs`) |
+| S3 | Recovery records the greatest restorable cut, considering both salvage and portable backups | `server/src/multi/activation/recovery.rs`, `activation/operator.rs` | Quorum loss: salvage installs and publishes, and the loss point equals the survivor's cut. No survivor: backup. Neither verifies: refused. A retry reaches the same installation. | S2, P8 | E (after P8, before P9 on `recovery.rs`) |
 | M1 | Cell parity inventory: every cell use of `rtdb_node::Database` and every cell module duplicating engine duties, mapped to a `MultiServing` capability or deletion. Lands as an appendix to this spec. | `dev/doc/rtdb-multi-writer-driven.md` | review only | — | A |
 | M2 | `WriterAssignment` seam: `MultiServing::tick(&dyn WriterAssignment)`, `Rendezvous` for server Multi | `db/src/multi.rs`, `node/src/multi_serving.rs`, `server/src/multi.rs` (`drive_*` call sites) | Server Multi behaviour is unchanged (the existing writer-preference tests). An assignment change leads to `WriterRelease` and a takeover. | P7 | D (after the `db` track) |
 | M3 | Read fences on `MultiServing` (F8), the only engine capability the cell still lacks that has a consumer (section 4.12): a linearizable read on the writer requires `head()` to equal the writer's own last committed LSN, otherwise `NOT_HELD`; a follower waits until `applied >= head()`; `hold_active_call` and `hold_transaction_custody` become `WritePipeline` admission under the seal. `confirm_hosted` and `AppliedReadFloor` serve only the owned wire and are not ported. No world, clock, merge-check, family, owned-read, owned-change or fork piece exists (A.6). | `node/src/multi_serving/read_fence.rs` (new) + its `mod` line in `node/src/multi_serving.rs`; the engine half, `MultiDatabase::confirm_linearizable`, in `db/src/multi/read_fence.rs` (new) + its `mod` line in `db/src/multi.rs` and `WritePipeline::confirm_read` in `db/src/multi/pipeline.rs` | the F8 cell tests ported to `MultiServing` on H2: a deposed holder refuses a linearizable read, a partitioned holder cannot commit once another takes over, and a linearizable subscriber refuses to pin a basis after its stream is sealed | M1, M2 | E' |
@@ -1027,7 +1032,7 @@ None remain. The coordinator decided on 2026-11-29:
 - one journal and one engine, with the hosted cell ported onto `MultiServing` (section 4.12);
 - `rtdb-logkeeper` is deleted;
 - the harness is Logkeeper's (section 4.14);
-- salvage is the preferred recovery source, backed by A8 (section 4.8);
+- recovery chooses the greatest restorable cut, using A8 salvage and portable backups as candidates (section 4.8);
 - the owned surface is deleted with no port, because it has no consumer (section 0, A.6).
 
 A1, A8 and H1–H9 go to the Logkeeper spec. If the Logkeeper spec cannot deliver A8, recovery falls back to backups only. Nothing else in this design changes.

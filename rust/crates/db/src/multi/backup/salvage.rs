@@ -58,10 +58,42 @@ pub struct SalvageSource<'a> {
     pub store: &'a dyn ObjectStore,
 }
 
-/// A survivor's certified prefix as a backup.
-pub struct SalvagedBackup {
+/// A restorable checkpoint and its certified prefix under one journal anchor.
+pub struct RecoveryBackup {
     backup: VerifiedBackup,
     cut: AuthenticatedCut,
+    archive: Arc<HistoryArchive>,
+}
+
+impl RecoveryBackup {
+    pub(super) fn portable(backup: VerifiedBackup, cut: AuthenticatedCut, archive: Arc<HistoryArchive>) -> Self {
+        Self { backup, cut, archive }
+    }
+
+    pub fn cut(&self) -> &AuthenticatedCut {
+        &self.cut
+    }
+
+    pub fn archive(&self) -> &HistoryArchive {
+        &self.archive
+    }
+
+    pub fn into_backup(self) -> VerifiedBackup {
+        self.backup
+    }
+
+    /// Chooses the greatest restorable cut shared by the source's trust domain.
+    pub async fn select(source: &SalvageSource<'_>, lineage_floor: Lsn, portable: Vec<Self>) -> Result<Self> {
+        require_durable_custody(source.kms.as_ref())?;
+        let survivors = source.journal.survivors(source.stream).await.map_err(unreadable);
+        let (backup, _) = select_backup(source, lineage_floor, survivors, portable).await?;
+        Ok(backup)
+    }
+}
+
+/// A survivor's certified prefix as a backup.
+pub struct SalvagedBackup {
+    recovery: RecoveryBackup,
     keeper: KeeperRef,
 }
 
@@ -75,44 +107,10 @@ impl SalvagedBackup {
     }
 
     async fn collect_survivors(
-        source: &SalvageSource<'_>, lineage_floor: Lsn, mut survivors: Vec<Survivor>,
+        source: &SalvageSource<'_>, lineage_floor: Lsn, survivors: Vec<Survivor>,
     ) -> Result<Self> {
-        survivors.sort_by_key(|survivor| std::cmp::Reverse(survivor.cut.end()));
-        let anchor = source.journal.anchor();
-        let mut highest = None;
-        let mut selected = None;
-        let mut first_failure = None;
-        for Survivor { keeper, cut } in survivors {
-            let archive = match source.journal.salvage_archive(source.stream, keeper).await {
-                Ok(archive) => archive,
-                Err(error) => {
-                    first_failure.get_or_insert_with(|| unreadable(error));
-                    continue;
-                }
-            };
-            if let Err(error) = check_cut(&cut, &archive, anchor, source.stream) {
-                first_failure.get_or_insert(error);
-                continue;
-            }
-            if let Some(prior) = &highest {
-                agree(prior, &archive)?;
-            }
-            if selected.is_none() {
-                if cut.end() < lineage_floor {
-                    first_failure.get_or_insert_with(below_lineage_floor);
-                } else {
-                    match Self::restore(source, keeper, &archive, &cut).await {
-                        Ok(backup) => selected = Some(Self { backup, cut, keeper }),
-                        Err(error) => { first_failure.get_or_insert(error); }
-                    }
-                }
-            }
-            if highest.is_none() {
-                highest = Some(archive);
-            }
-        }
-
-        selected.ok_or_else(|| first_failure.unwrap_or_else(no_survivor))
+        let (recovery, keeper) = select_backup(source, lineage_floor, Ok(survivors), Vec::new()).await?;
+        Ok(Self { recovery, keeper: keeper.ok_or_else(no_survivor)? })
     }
 
     async fn restore(
@@ -156,8 +154,7 @@ impl SalvagedBackup {
             return Err(backup_dependencies());
         }
         let transactions = &committed.transactions;
-        transactions.require_portable_checkpoint()?;
-        let checkpoint = transactions.encode_binary_checkpoint()?;
+        let checkpoint = transactions.encode_authenticated_portable_checkpoint()?;
         let cut_basis = transactions.index().head();
         let prior_index =
             if let Some((index, relocations)) = read_relocation_index(stream, source.store, committed.coordinates.origin).await? {
@@ -199,23 +196,84 @@ impl SalvagedBackup {
             },
         };
         let manifest_sha256 = salvage_digest(source.stream, cut);
-        VerifiedBackup::assemble(backup_source, manifest_sha256, transactions, files, source.kms.clone(), generation).await
+        VerifiedBackup::assemble(backup_source, manifest_sha256, transactions, files, source.kms.clone(), generation, true).await
     }
 
-    /// The signed cut this backup stops at: the loss point it declares.
+    /// The signed cut this backup stops at.
     pub fn cut(&self) -> &AuthenticatedCut {
-        &self.cut
+        self.recovery.cut()
     }
 
-    /// The survivor the records came from.
     pub fn keeper(&self) -> KeeperRef {
         self.keeper
     }
 
-    /// The install input, the same one a verified portable backup is.
     pub fn into_backup(self) -> VerifiedBackup {
-        self.backup
+        self.recovery.into_backup()
     }
+}
+
+async fn select_backup(
+    source: &SalvageSource<'_>, lineage_floor: Lsn, survivors: Result<Vec<Survivor>>, portable: Vec<RecoveryBackup>,
+) -> Result<(RecoveryBackup, Option<KeeperRef>)> {
+    let (mut survivors, mut first_failure) = match survivors {
+        Ok(survivors) => (survivors, None),
+        Err(error) => (Vec::new(), Some(error)),
+    };
+    let anchor = source.journal.anchor();
+    let mut highest = None;
+    let mut selected: Option<(RecoveryBackup, Option<KeeperRef>)> = None;
+    for backup in portable {
+        check_cut(&backup.cut, &backup.archive, anchor, source.stream)?;
+        if backup.backup.source_basis().incarnation() != *source.database.as_bytes() {
+            return Err(invalid_backup());
+        }
+        compare_prefix(&mut highest, &backup.archive)?;
+        if backup.cut.end() < lineage_floor {
+            first_failure.get_or_insert_with(below_lineage_floor);
+        } else if selected.as_ref().is_none_or(|(best, _)| backup.cut.end() > best.cut.end()) {
+            match backup.backup.source_kms.check_readable(backup.backup.source_generation).await {
+                Ok(()) => selected = Some((backup, None)),
+                Err(error) => { first_failure.get_or_insert(error); }
+            }
+        }
+    }
+
+    survivors.sort_by_key(|survivor| std::cmp::Reverse(survivor.cut.end()));
+    for Survivor { keeper, cut } in survivors {
+        let archive = match source.journal.salvage_archive(source.stream, keeper).await {
+            Ok(archive) => Arc::new(archive),
+            Err(error) => {
+                first_failure.get_or_insert_with(|| unreadable(error));
+                continue;
+            }
+        };
+        if let Err(error) = check_cut(&cut, &archive, anchor, source.stream) {
+            first_failure.get_or_insert(error);
+            continue;
+        }
+        compare_prefix(&mut highest, &archive)?;
+        if cut.end() < lineage_floor {
+            first_failure.get_or_insert_with(below_lineage_floor);
+        } else if selected.as_ref().is_none_or(|(best, _)| cut.end() > best.cut.end()) {
+            match SalvagedBackup::restore(source, keeper, &archive, &cut).await {
+                Ok(backup) => selected = Some((RecoveryBackup { backup, cut, archive }, Some(keeper))),
+                Err(error) => { first_failure.get_or_insert(error); }
+            }
+        }
+    }
+    selected.ok_or_else(|| first_failure.unwrap_or_else(no_survivor))
+}
+
+fn compare_prefix(highest: &mut Option<Arc<HistoryArchive>>, archive: &Arc<HistoryArchive>) -> Result<()> {
+    if let Some(prior) = highest.as_ref() {
+        agree(prior, archive)?;
+        if prior.end() >= archive.end() {
+            return Ok(());
+        }
+    }
+    *highest = Some(Arc::clone(archive));
+    Ok(())
 }
 
 /// R1 and the archive that proves the records: the cut verifies against the
@@ -238,25 +296,14 @@ fn check_cut(cut: &AuthenticatedCut, archive: &HistoryArchive, anchor: &JournalT
     Ok(())
 }
 
-/// Both verified archives attest to the same leaves wherever their prefixes overlap.
 fn agree(ours: &HistoryArchive, theirs: &HistoryArchive) -> Result<()> {
-    let ours_cut = ours.cut();
-    let theirs_cut = theirs.cut();
-    if ours_cut.same_prefix(&theirs_cut) {
+    if ours.agrees_with(theirs) == Ok(true) {
         return Ok(());
     }
-    for at in 1..=ours_cut.end().0.min(theirs_cut.end().0) {
-        match (ours.leaf(Lsn(at)), theirs.leaf(Lsn(at))) {
-            (Ok(ours), Ok(theirs)) if ours == theirs => (),
-            _ => {
-                return Err(Anomaly::fault(
-                    "rtdb/recovery-source-conflict",
-                    format!("Another keeper reports a different record at position {at} of the lost stream"),
-                ));
-            }
-        }
-    }
-    Ok(())
+    Err(Anomaly::fault(
+        "rtdb/recovery-source-conflict",
+        "Certified archives disagree about their shared prefix",
+    ))
 }
 
 /// The survivor's retained records `[floor, cut]`, in order.
@@ -654,7 +701,7 @@ mod tests {
         let store = Arc::new(MemoryStore::default());
         let mut writer = MultiDatabase::new(
             options(DATABASE, stream, 1),
-            Arc::new(ContractAsLegacy::bound(journal)),
+            Arc::new(ContractAsLegacy::bound(journal.clone())),
             store.clone(),
             kms.clone(),
             Arc::new(|| Timestamp(10)),
@@ -670,6 +717,7 @@ mod tests {
         writer.transact(&put(2, 2, "two")).await.unwrap();
         let later_base = writer.checkpoint(Vec::new()).await.unwrap();
         let later = writer.stream.head().await.unwrap();
+        let portable = writer.portable_backup_with_history(&journal).await.unwrap().into_bytes();
         let survivors = tokio::time::timeout(Duration::from_secs(10), async {
             loop {
                 let survivors = reader.survivors(stream).await.unwrap();
@@ -701,6 +749,20 @@ mod tests {
             SalvagedBackup::collect_survivors(&source, later, survivors).await.is_err(),
             "the older complete checkpoint cannot satisfy the newer lineage floor",
         );
+
+        let mut altered = portable.clone();
+        *altered.last_mut().unwrap() ^= 1;
+        assert!(PortableBackup::verify_history(&altered, &source).await.is_err());
+        let foreign = SalvageSource { stream: StreamId(stream.0 + 1), kms: Arc::clone(&source.kms), ..source };
+        assert!(PortableBackup::verify_history(&portable, &foreign).await.is_err());
+        let newer_backup = PortableBackup::verify_history(&portable, &source).await.unwrap();
+        let expected_digest = newer_backup.backup.manifest_sha256();
+        let recovered = RecoveryBackup::select(&source, earlier, vec![newer_backup]).await.unwrap();
+        assert_eq!(recovered.cut().end(), later);
+        let verified = recovered.into_backup();
+        assert_eq!(verified.manifest_sha256(), expected_digest);
+        assert_eq!(verified.source_lsn(), later);
+        assert!(verified.source_receipt(&[2; 16]).await.unwrap().replayed);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -883,13 +945,13 @@ mod tests {
                 stream
             }
         };
-        let source = append(1, ["a", "b", "c"]).await;
-        let ours = journal.archive(source, Lsn(3)).await.unwrap();
-        let earlier = journal.archive(source, Lsn(2)).await.unwrap();
-        agree(&ours, &earlier).unwrap();
+        let stream = append(1, ["a", "b", "c"]).await;
+        let earlier = journal.archive(stream, Lsn(2)).await.unwrap();
+        let later = journal.archive(stream, Lsn(3)).await.unwrap();
+        agree(&earlier, &later).unwrap();
+        agree(&later, &earlier).unwrap();
         let foreign = append(2, ["a", "b", "c"]).await;
         let foreign = journal.archive(foreign, Lsn(3)).await.unwrap();
-        let error = agree(&ours, &foreign).unwrap_err();
-        assert_eq!(error.code, "rtdb/recovery-source-conflict");
+        assert_eq!(agree(&later, &foreign).unwrap_err().code, "rtdb/recovery-source-conflict");
     }
 }

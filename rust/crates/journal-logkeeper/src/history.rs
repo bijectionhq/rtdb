@@ -250,6 +250,23 @@ impl HistoryArchive {
         AuthenticatedCut(self.0.cut().clone())
     }
 
+    pub fn end(&self) -> Lsn {
+        self.0.cut().end()
+    }
+
+    /// The archives must be verified before comparison.
+    /// Merkle roots bind every field of the leaves, including timing.
+    pub fn agrees_with(&self, other: &Self) -> std::result::Result<bool, InvalidProof> {
+        let (earlier, later) = if self.end() <= other.end() { (self, other) } else { (other, self) };
+        let cut = earlier.0.cut();
+        let later_cut = later.0.cut();
+        if cut.journal() != later_cut.journal() || cut.stream() != later_cut.stream() {
+            return Ok(false);
+        }
+        let root = later.0.tree.root_at(cut.end().0).map_err(|_| InvalidProof)?;
+        Ok(cut.root() == root)
+    }
+
     /// The leaf at `at`, read from the archive's own tree. It is the signed
     /// leaf only once `verify` succeeded, which checks the root over every
     /// leaf. It costs no proof walk, so a caller comparing a whole range reads
