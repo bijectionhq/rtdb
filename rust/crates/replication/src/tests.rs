@@ -934,8 +934,8 @@ async fn segment_checkpoint_readback_refuses_a_different_tables_valid_metadata()
 }
 
 async fn check_checkpoint_manifest(objects: Arc<dyn ObjectStore>) {
+    use rtdb_format::catalog::publication_digest;
     use rtdb_storage::ObjectKey;
-    use sha2::{Digest, Sha256};
 
     let config = ReplicationConfig { may_lead: false, ..Default::default() };
     let mut fixture = fixture_over(config, 1 << 24, None, |replica| replica,
@@ -960,7 +960,7 @@ async fn check_checkpoint_manifest(objects: Arc<dyn ObjectStore>) {
     let left_bytes = objects.get(&left_key).await.unwrap();
     let right_bytes = objects.get(&key_for(right)).await.unwrap();
     assert_ne!(left_bytes, right_bytes);
-    let expected: [u8; 32] = Sha256::digest(&left_bytes).into();
+    let expected = publication_digest(&left_bytes);
     assert_eq!(produced.catalog.table_block_digest(left.oid), Some(expected.as_slice()),
         "a newly published root commits to the bytes written for each table OID");
     fixture.blocks.read_back_produced(BlockIndex(0)).await.unwrap();

@@ -35,7 +35,7 @@ tokio-util.workspace = true
 uuid.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
+sha2 = "0.11"
 tracing.workspace = true
 
 [dev-dependencies]
