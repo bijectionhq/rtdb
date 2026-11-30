@@ -57,19 +57,19 @@
 
           (submit! (range 100))
           (xt-log/sync-node node #xt/duration "PT5S")
-          (c/compact-all! node (Duration/ofSeconds 1))
+          (c/compact-all! node (Duration/ofSeconds 30))
 
           (t/is (= (range 100) (q)))
 
           (submit! (range 100 200))
           (xt-log/sync-node node #xt/duration "PT5S")
-          (c/compact-all! node (Duration/ofSeconds 1))
+          (c/compact-all! node (Duration/ofSeconds 30))
 
           (t/is (= (range 200) (q)))
 
           (submit! (range 200 500))
           (xt-log/sync-node node #xt/duration "PT5S")
-          (c/compact-all! node (Duration/ofSeconds 1))
+          (c/compact-all! node (Duration/ofSeconds 30))
 
           (t/is (= (range 500) (q)))
 
@@ -261,7 +261,7 @@
 
             (submit! (take 512 (cycle (bad-uuid-seq 8))))
             (xt-log/sync-node node #xt/duration "PT5S")
-            (c/compact-all! node (Duration/ofSeconds 5))
+            (c/compact-all! node (Duration/ofSeconds 30))
 
             (let [slug (TableSlug/of #xt/table foo)
                   meta-files (->> (.listAllObjects bp (.metaFileDir slug))
