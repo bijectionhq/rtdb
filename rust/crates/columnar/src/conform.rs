@@ -4,7 +4,7 @@ use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions};
 use arrow_schema::{Schema, SchemaRef};
 use rtdb_types::{Anomaly, LogicalType as L, Result};
 
-use crate::{MemoryBudget, MemoryReservation, OwnedBatch, from_field, leg_name};
+use crate::{MemoryBudget, MemoryReservation, OwnedBatch, ResultArrayFunding, from_field, leg_name, retain_result_array};
 
 mod physical;
 
@@ -100,16 +100,19 @@ fn adapt_batch(batch: OwnedBatch, declaration: DeclaredSchema, memory: &Arc<Memo
         if source.fields().get(index).is_some_and(|candidate| candidate.name() == field.name()) { Some(index) }
         else { source.fields().iter().rposition(|candidate| candidate.name() == field.name()) }
     }).collect::<Vec<_>>();
-    let mut output = memory.reserve(schema_bound)?;
+    let schema_charge = memory.reserve(schema_bound)?;
+    let page_bytes = add(512, multiply(declared.fields().len(), std::mem::size_of::<ArrayRef>())?)?;
+    let mut output = memory.reserve(page_bytes)?;
     let mut fields = Vec::with_capacity(declared.fields().len());
     let mut arrays: Vec<ArrayRef> = Vec::with_capacity(declared.fields().len());
     for (field, position) in declared.fields().iter().zip(positions) {
         let input = position.map(|position| (source.field(position), batch.batch().column(position)));
         let output = Arc::get_mut(&mut output).expect("Conformance owns the output reservation");
         if let Some((source_field, array)) = input && source_field == field.as_ref() {
-            output.grow_to(add(output.bytes(), array.get_array_memory_size())?)?;
+            let grant = memory.reserve(add(512, multiply(field.size(), 8)?)?)?;
+            let funding = ResultArrayFunding::Shared(batch.reservation());
             fields.push(field.as_ref().clone());
-            arrays.push(Arc::clone(array));
+            arrays.push(retain_result_array(Arc::clone(array), grant, funding, output, &schema_charge)?);
             continue;
         }
         let target = from_field(field)?;
@@ -126,15 +129,15 @@ fn adapt_batch(batch: OwnedBatch, declaration: DeclaredSchema, memory: &Arc<Memo
                 (&absent, &nulls)
             }
         };
-        let (source_field, array) = arrow_input;
-        let (physical, array, _scratch) = physical::relayout_result(array, source_field, field, memory)?;
-        output.grow_to(add(output.bytes(), array.get_array_memory_size())?)?;
+        let (source_field, source_array) = arrow_input;
+        let (physical, array, grant) = physical::relayout_result(source_array, source_field, field, memory)?;
+        let funding = input.map_or(ResultArrayFunding::Copy, |(_, array)| ResultArrayFunding::Relayout(array, batch.reservation()));
         fields.push(physical);
-        arrays.push(array);
+        arrays.push(retain_result_array(array, grant, funding, output, &schema_charge)?);
     }
     let schema = Arc::new(Schema::new(fields).with_metadata(declared.metadata().clone()));
     let physical = RecordBatch::try_new_with_options(schema, arrays, &RecordBatchOptions::new().with_row_count(Some(batch.batch().num_rows()))).map_err(crate::arrow_error)?;
-    let batch = OwnedBatch::with_reservation(physical, output)?;
+    let batch = OwnedBatch::with_funded_columns(physical, output).with_schema_reservation(schema_charge);
     Ok(DeclaredBatch { batch, declared: declaration })
 }
 

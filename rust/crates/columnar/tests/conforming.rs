@@ -70,6 +70,50 @@ fn matching_columns_reuse_buffers_when_other_columns_need_conformance() {
 }
 
 #[test]
+fn declared_conformance_does_not_charge_shared_result_buffers_again() {
+    use arrow_buffer::{Buffer, OffsetBuffer};
+
+    let payload_size = 384 * 1024;
+    for relayout in [false, true] {
+        let memory = MemoryBudget::new(512 * 1024);
+        let text = StringArray::new(
+            OffsetBuffer::new(vec![0, payload_size as i32].into()),
+            Buffer::from_vec(vec![b'x'; payload_size]),
+            None,
+        );
+        let address = text.value_data().as_ptr();
+        let text_field = Field::new("text", DataType::Utf8, false);
+        let source = RecordBatch::try_new(
+            Arc::new(Schema::new(vec![text_field.clone(), Field::new("number", DataType::Null, true)])),
+            vec![Arc::new(text), Arc::new(NullArray::new(1))],
+        ).unwrap();
+        let text_field = if relayout {
+            text_field.with_metadata(std::collections::HashMap::from([("label".into(), "payload".into())]))
+        } else {
+            text_field
+        };
+        let target = Schema::new(vec![Field::new("number", DataType::Int64, true), text_field]);
+        let source = OwnedBatch::new(source, &memory).unwrap();
+
+        let result = conform_batch(source, &target, &memory).unwrap();
+
+        assert_eq!(result.batch().schema_ref().as_ref(), &target);
+        let number = Arc::clone(result.batch().column(0));
+        let text = Arc::clone(result.batch().column(1));
+        drop(result);
+        let payload = text.as_any().downcast_ref::<StringArray>().unwrap().value(0);
+        assert_eq!(payload.as_ptr(), address);
+        assert_eq!(payload.len(), payload_size);
+        assert!(memory.used_bytes() >= payload_size);
+        drop(text);
+        assert!(number.is_null(0));
+        assert!(memory.used_bytes() < payload_size);
+        drop(number);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+}
+
+#[test]
 fn declared_layout_preserves_nested_nulls_and_reorders_columns() {
     let memory = MemoryBudget::new(1 << 22);
     let input_type = LogicalType::list(LogicalType::Null);
@@ -325,7 +369,7 @@ fn arrow_surface_conformance_returns_the_failed_scratch_reservation() {
     let source = OwnedBatch::new(source, &MemoryBudget::new(1 << 20)).unwrap();
     let error = conform_batch(source, &Schema::new(vec![output]), &memory).err().unwrap();
     assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-    assert_eq!(error.message.as_deref(), Some(format!("Cannot reserve {scratch} bytes from budget {limit} with {} retained", schema_bytes * 2).as_str()));
+    assert_eq!(error.message.as_deref(), Some(format!("Cannot reserve {scratch} bytes from budget {limit} with {} retained", memory.peak_bytes()).as_str()));
     assert_eq!(memory.used_bytes(), 0);
 }
 

@@ -73,12 +73,13 @@ pub(super) fn additional_bytes(data: &ArrayData, source: &Field, target: &Field,
     }
 }
 
-pub(super) fn relayout_result(array: &ArrayRef, source: &Field, target: &Field, memory: &Arc<MemoryBudget>) -> Result<(Field, ArrayRef, Vec<Arc<MemoryReservation>>)> {
+pub(super) fn relayout_result(array: &ArrayRef, source: &Field, target: &Field, memory: &Arc<MemoryBudget>) -> Result<(Field, ArrayRef, Arc<MemoryReservation>)> {
     let bound = super::arrow_relayout_bound(array.as_ref(), source, target)?;
-    let scratch = std::cell::RefCell::new(vec![memory.reserve(bound)?]);
+    let scratch = std::cell::RefCell::new(memory.reserve(bound)?);
     let reserve = |bytes| {
-        scratch.borrow_mut().push(memory.reserve(bytes)?);
-        Ok(())
+        let mut scratch = scratch.borrow_mut();
+        let grant = Arc::get_mut(&mut scratch).expect("Result relayout owns the construction reservation");
+        grant.grow_to(super::add(grant.bytes(), bytes)?)
     };
     let (field, array) = relayout_in(Arc::clone(array), source, target, false, Some(&reserve)).map_err(RelayoutError::into_anomaly)?;
     Ok((field, array, scratch.into_inner()))
