@@ -469,7 +469,7 @@ impl LocalBackupOptions {
     }
 
     async fn export_bound(&self, binding: &crate::config::JournalFile, apple_sync: rtdb_storage::AppleSync) -> Result<Value> {
-        let (_lock, incarnation, objects) = stopped_source(&self.data, &binding.url)?;
+        let (_lock, incarnation, objects) = stopped_source(&self.data, development_journal_marker(binding))?;
         let (history, root) = root_stream::connect_reader_binding(binding).await?;
         let stream = root.lookup(&BindingKey::Incarnation { incarnation }).await?.ok_or_else(backup_source)?;
         let keys = Arc::new(FileKms::open(&self.data.join("keys"), || SystemClock.now().0)?);
@@ -494,7 +494,7 @@ impl LocalBackupOptions {
     async fn select_bound_backup(
         &self, data: &Path, binding: &crate::config::JournalFile, apple_sync: rtdb_storage::AppleSync,
     ) -> Result<RecoveryBackup> {
-        let (_lock, incarnation, objects) = stopped_source(data, &binding.url)?;
+        let (_lock, incarnation, objects) = stopped_source(data, development_journal_marker(binding))?;
         let key = BindingKey::Incarnation { incarnation };
         let (history, stream) = root_stream::connect_recovery_reader_binding(binding, &key).await?;
         let stream = stream.ok_or_else(backup_source)?;
@@ -517,7 +517,7 @@ impl LocalBackupOptions {
     }
 
     async fn export_immutable(&self, connection: DevelopmentStreamJournal, apple_sync: rtdb_storage::AppleSync) -> Result<Value> {
-        let (_lock, incarnation, objects) = stopped_source(&self.data, &connection.url)?;
+        let (_lock, incarnation, objects) = stopped_source(&self.data, Sha256::digest(connection.url.as_bytes()).into())?;
         let keys = Arc::new(FileKms::open(&self.data.join("keys"), || SystemClock.now().0)?);
         let JournalBackend { journal, batch, authenticated, .. } =
             connect_consensus_journal(&connection.url, &connection.credentials)?;
@@ -603,7 +603,7 @@ impl LocalBackupOptions {
 }
 
 
-fn stopped_source(data: &Path, url: &str) -> Result<(File, Uuid, PathBuf)> {
+fn stopped_source(data: &Path, expected: [u8; 32]) -> Result<(File, Uuid, PathBuf)> {
     let mut journal_marker = File::open(data.join("journal")).map_err(io_error)?;
     match fs2::FileExt::try_lock_exclusive(&journal_marker) {
         Ok(()) => (),
@@ -613,9 +613,8 @@ fn stopped_source(data: &Path, url: &str) -> Result<(File, Uuid, PathBuf)> {
         }
         Err(error) => return Err(io_error(error)),
     }
-    let expected: [u8; 32] = Sha256::digest(url.as_bytes()).into();
     if read_marker::<32>(&mut journal_marker)? != expected {
-        return Err(invalid("Multi development data belongs to another journal URL"));
+        return Err(invalid("Multi development data belongs to another journal root"));
     }
     let mut database_marker = File::open(data.join("database-id")).map_err(io_error)?;
     let incarnation = Uuid::from_bytes(read_marker(&mut database_marker)?);
@@ -716,7 +715,8 @@ mod tests {
         let successor_incarnation = Uuid::new_v4();
         fs::create_dir(&source).unwrap();
         fs::write(source.join("database-id"), incarnation.as_bytes()).unwrap();
-        fs::write(source.join("journal"), Sha256::digest(binding.url.as_bytes())).unwrap();
+        let (_, marker_lock) = DevelopmentStreamJournal::bound(binding.clone()).open(&source.join("journal")).await.unwrap();
+        drop(marker_lock);
         FileKms::create_directory(&source.join("keys")).unwrap();
         let keys = Arc::new(FileKms::open(&source.join("keys"), || SystemClock.now().0).unwrap());
         let stream = retained.bind(BindingKey::Incarnation { incarnation }).await.unwrap();
@@ -779,6 +779,8 @@ mod tests {
         assert_eq!(restored["source_cut"]["root"], digest_hex(&history.cut(stream, head).await.unwrap().root()));
         assert_eq!(restored["source_incarnation"], incarnation.to_string());
         assert_eq!(restored["destination_incarnation"], successor_incarnation.to_string());
+        let (_, installed_incarnation, _) = stopped_source(&successor, development_journal_marker(&binding)).unwrap();
+        assert_eq!(installed_incarnation, successor_incarnation);
         assert_ne!(retained.lookup(&BindingKey::Incarnation { incarnation: successor_incarnation }).await.unwrap(), Some(stream));
         let retried = MultiBackupOptions::parse(restore.split_whitespace().map(str::to_owned))
             .unwrap().run(apple_sync).await.unwrap();

@@ -123,15 +123,10 @@ impl DevelopmentStreamJournal {
 
     async fn open(&self, path: &Path) -> Result<(JournalBackend, Arc<File>)> {
         let expected = match &self.binding {
-            Some(binding) => {
-                let mut digest = Sha256::new();
-                digest.update(binding.anchor.journal().0.as_bytes());
-                digest.update(binding.root.0.to_be_bytes());
-                digest.finalize().into()
-            }
+            Some(binding) => development_journal_marker(binding),
             None => Sha256::digest(self.url.as_bytes()).into(),
         };
-        if load_or_create::<32>(path, || expected)? != expected {
+        if load_or_create(path, || expected)? != expected {
             return Err(invalid("Multi development data belongs to another journal root"));
         }
         let lock = OpenOptions::new().read(true).write(true).open(path).map_err(io_error)?;
@@ -149,6 +144,14 @@ impl DevelopmentStreamJournal {
         };
         Ok((journal, Arc::new(lock)))
     }
+}
+
+/// A local deployment is bound to a journal and root independently of how it discovers keepers.
+fn development_journal_marker(binding: &JournalFile) -> [u8; 32] {
+    let mut digest = Sha256::new();
+    digest.update(binding.anchor.journal().0.as_bytes());
+    digest.update(binding.root.0.to_be_bytes());
+    digest.finalize().into()
 }
 
 #[derive(Clone)]
