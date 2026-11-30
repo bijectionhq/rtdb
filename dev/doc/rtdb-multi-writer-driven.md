@@ -892,6 +892,7 @@ For S3 recovery, supply `--application-recovery-config FILE` to the destination 
 The JSON file names `activation_broker`, `source_cell`, `destination_cell`, `source_journal`, `source_key_vault`, `source_objects`, `attester_journal` and `attestation_signing_key`.
 Use absolute paths and mount the profile and private broker policy on the reaper credential volume.
 The `activation_broker` policy pins the independent control journal, the attestor, and the destination journal reader and object namespace.
+For a custom path-style S3 endpoint with no path, include the trailing `/` in the reader's `object_namespace.endpoint`.
 `source_objects` uses the S3 storage configuration.
 The optional `archives` map keys entries by recovery operation UUID and gives each entry the absolute `portable` and `root_proof` paths.
 The destination must have the installation registered in its directory and use its commissioned application storage and journal.
