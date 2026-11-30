@@ -6,7 +6,7 @@ use arrow_array::{
 };
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer};
 use arrow_data::ArrayData;
-use arrow_schema::{DataType, FieldRef, Fields, Schema, UnionFields, ffi::FFI_ArrowSchema};
+use arrow_schema::{DataType, FieldRef, Fields, Schema, UnionFields, ffi::{FFI_ArrowSchema, Flags}};
 use rtdb_columnar::{DecimalParameters, DeclaredBatch, MemoryBudget, MemoryReservation, OwnedBatch, to_field};
 use rtdb_tx::{ArrowArgumentTypes, SqlArguments};
 use rtdb_types::{Anomaly, LogicalType, Result};
@@ -61,32 +61,37 @@ pub(crate) fn schema_bound(schema: &Schema) -> Result<usize> {
 pub(crate) fn export_schema(schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<FFI_ArrowSchema> {
     let reservation = memory.reserve(schema_bound(schema)?)?;
     if schema.metadata().keys().any(|key| reserved_decimal_key(key)) { return Err(super::invalid("Decimal annotation cannot appear on a schema")); }
-    let mut decimals = Vec::new();
-    let clean = schema_without_decimal_annotations(schema, &mut decimals)?;
+    let mut annotations = Vec::new();
+    let clean = prepare_export_schema(schema, &mut annotations)?;
     let mut exported = FFI_ArrowSchema::try_from(clean.as_ref()).map_err(arrow_error)?;
-    let mut decimals = decimals.into_iter();
-    retain_schema(&mut exported, reservation, &mut decimals)?;
-    if decimals.next().is_some() { return Err(super::invalid("Unused decimal C export parameters")); }
+    let mut annotations = annotations.into_iter();
+    retain_schema(&mut exported, reservation, &mut annotations)?;
+    if annotations.next().is_some() { return Err(super::invalid("Unused Arrow C export annotations")); }
     Ok(exported)
 }
 
-fn schema_without_decimal_annotations<'a>(
-    schema: &'a Schema, decimals: &mut Vec<DecimalParameters>,
+enum ExportAnnotation {
+    Decimal(DecimalParameters),
+    MapKeysSorted(bool),
+}
+
+fn prepare_export_schema<'a>(
+    schema: &'a Schema, annotations: &mut Vec<ExportAnnotation>,
 ) -> Result<Cow<'a, Schema>> {
-    fn fields(original: &Fields, decimals: &mut Vec<DecimalParameters>) -> Result<Option<Fields>> {
+    fn fields(original: &Fields, annotations: &mut Vec<ExportAnnotation>) -> Result<Option<Fields>> {
         let mut updated = None;
         for (index, child) in original.iter().enumerate() {
-            if let Some(child) = field(child, decimals)? {
+            if let Some(child) = field(child, annotations)? {
                 updated.get_or_insert_with(|| original.to_vec())[index] = child;
             }
         }
         Ok(updated.map(Fields::from))
     }
 
-    fn field(original: &FieldRef, decimals: &mut Vec<DecimalParameters>) -> Result<Option<FieldRef>> {
-        let updated_type = data_type(original.data_type(), decimals)?;
+    fn field(original: &FieldRef, annotations: &mut Vec<ExportAnnotation>) -> Result<Option<FieldRef>> {
+        let updated_type = data_type(original.data_type(), annotations)?;
         let strip = if let Some(parameters) = rtdb_columnar::decimal_field_parameters(original)? {
-            decimals.push(parameters);
+            annotations.push(ExportAnnotation::Decimal(parameters));
             decimal_needs_extended_format(parameters)
         } else { false };
         if updated_type.is_none() && !strip { return Ok(None); }
@@ -99,16 +104,16 @@ fn schema_without_decimal_annotations<'a>(
         Ok(Some(Arc::new(updated)))
     }
 
-    fn data_type(original: &DataType, decimals: &mut Vec<DecimalParameters>) -> Result<Option<DataType>> {
+    fn data_type(original: &DataType, annotations: &mut Vec<ExportAnnotation>) -> Result<Option<DataType>> {
         use DataType::*;
         Ok(match original {
-            Struct(children) => fields(children, decimals)?.map(Struct),
+            Struct(children) => fields(children, annotations)?.map(Struct),
             Union(children, mode) => {
                 let mut updated = None;
                 let mut seen = 0u128;
                 let mut invalid_ids = false;
                 for (index, (id, child)) in children.iter().enumerate() {
-                    if let Some(child) = field(child, decimals)? {
+                    if let Some(child) = field(child, annotations)? {
                         updated.get_or_insert_with(|| children.iter().map(|(_, child)| Arc::clone(child))
                             .collect::<Vec<_>>())[index] = child;
                     }
@@ -122,22 +127,26 @@ fn schema_without_decimal_annotations<'a>(
                     Some(Union(UnionFields::try_new(ids, updated).map_err(rtdb_columnar::arrow_error)?, *mode))
                 } else { None }
             }
-            List(child) => field(child, decimals)?.map(List),
-            LargeList(child) => field(child, decimals)?.map(LargeList),
-            ListView(child) => field(child, decimals)?.map(ListView),
-            LargeListView(child) => field(child, decimals)?.map(LargeListView),
-            FixedSizeList(child, size) => field(child, decimals)?.map(|child| FixedSizeList(child, *size)),
-            Map(child, sorted) => field(child, decimals)?.map(|child| Map(child, *sorted)),
+            List(child) => field(child, annotations)?.map(List),
+            LargeList(child) => field(child, annotations)?.map(LargeList),
+            ListView(child) => field(child, annotations)?.map(ListView),
+            LargeListView(child) => field(child, annotations)?.map(LargeListView),
+            FixedSizeList(child, size) => field(child, annotations)?.map(|child| FixedSizeList(child, *size)),
+            Map(child, sorted) => {
+                let child = field(child, annotations)?;
+                annotations.push(ExportAnnotation::MapKeysSorted(*sorted));
+                child.map(|child| Map(child, *sorted))
+            }
             RunEndEncoded(ends, values) => {
-                let next_ends = field(ends, decimals)?;
-                let next_values = field(values, decimals)?;
+                let next_ends = field(ends, annotations)?;
+                let next_values = field(values, annotations)?;
                 if next_ends.is_none() && next_values.is_none() { None } else {
                     Some(RunEndEncoded(next_ends.unwrap_or_else(|| Arc::clone(ends)), next_values.unwrap_or_else(|| Arc::clone(values))))
                 }
             }
             Dictionary(key, value) => {
-                let next_key = data_type(key, decimals)?;
-                let next_value = data_type(value, decimals)?;
+                let next_key = data_type(key, annotations)?;
+                let next_value = data_type(value, annotations)?;
                 if next_key.is_none() && next_value.is_none() { None } else {
                     Some(Dictionary(
                         Box::new(next_key.unwrap_or_else(|| key.as_ref().clone())),
@@ -149,7 +158,7 @@ fn schema_without_decimal_annotations<'a>(
         })
     }
 
-    Ok(match fields(schema.fields(), decimals)? {
+    Ok(match fields(schema.fields(), annotations)? {
         Some(fields) => Cow::Owned(Schema::new_with_metadata(fields, schema.metadata().clone())),
         None => Cow::Borrowed(schema),
     })
@@ -257,12 +266,20 @@ fn retain_array(array: &mut FFI_ArrowArray, owner: Arc<ArrayExport>) {
     let lease = Box::new(ArrayLease { private: array.private_data, release: array.release, _owner: owner });
     array.private_data = Box::into_raw(lease).cast(); array.release = Some(release_array);
 }
-fn retain_schema(schema: &mut FFI_ArrowSchema, reservation: Arc<MemoryReservation>, decimals: &mut impl Iterator<Item = DecimalParameters>) -> Result<()> {
-    for index in 0..schema.n_children as usize { unsafe { retain_schema(&mut **schema.children.add(index), Arc::clone(&reservation), decimals)?; } }
-    if !schema.dictionary.is_null() { unsafe { retain_schema(&mut *schema.dictionary, Arc::clone(&reservation), decimals)?; } }
+fn retain_schema(schema: &mut FFI_ArrowSchema, reservation: Arc<MemoryReservation>, annotations: &mut impl Iterator<Item = ExportAnnotation>) -> Result<()> {
+    for index in 0..schema.n_children as usize { unsafe { retain_schema(&mut **schema.children.add(index), Arc::clone(&reservation), annotations)?; } }
+    if !schema.dictionary.is_null() { unsafe { retain_schema(&mut *schema.dictionary, Arc::clone(&reservation), annotations)?; } }
     let format = schema.format;
-    let full_format = if decimal_format(schema.format())?.is_some() {
-        let parameters = decimals.next().ok_or_else(|| super::invalid("Decimal C schema traversal disagrees with native schema"))?;
+    let full_format = if schema.format() == "+m" {
+        let Some(ExportAnnotation::MapKeysSorted(sorted)) = annotations.next() else {
+            return Err(super::invalid("Map C schema traversal disagrees with native schema"));
+        };
+        if sorted { schema.flags |= Flags::MAP_KEYS_SORTED.bits(); }
+        None
+    } else if decimal_format(schema.format())?.is_some() {
+        let Some(ExportAnnotation::Decimal(parameters)) = annotations.next() else {
+            return Err(super::invalid("Decimal C schema traversal disagrees with native schema"));
+        };
         if decimal_needs_extended_format(parameters) {
             let DecimalParameters { precision, scale, bit_width } = parameters;
             let text = if bit_width == 128 { format!("d:{precision},{scale}") } else { format!("d:{precision},{scale},{bit_width}") };
@@ -544,8 +561,8 @@ fn c_schema_projection_borrows_ordinary_schemas_and_shares_unedited_fields() {
     let standard = Arc::new(Field::new("standard", DataType::Decimal64(5, -2), false)
         .with_metadata([("units".into(), "USD".into())].into()));
     let ordinary = Schema::new(vec![Arc::clone(&standard)]);
-    let mut decimals = Vec::new();
-    let projected = schema_without_decimal_annotations(&ordinary, &mut decimals).unwrap();
+    let mut annotations = Vec::new();
+    let projected = prepare_export_schema(&ordinary, &mut annotations).unwrap();
     assert!(matches!(projected, Cow::Borrowed(schema) if std::ptr::eq(schema, &ordinary)));
 
     let dict_type = DataType::Dictionary(Box::new(DataType::Int8), Box::new(DataType::Decimal256(1, 1)));
@@ -556,8 +573,8 @@ fn c_schema_projection_borrows_ordinary_schemas_and_shares_unedited_fields() {
     ).unwrap();
     let nested = Field::new_struct("nested", vec![Arc::clone(&standard), Arc::new(dictionary)], false);
     let schema = Schema::new_with_metadata(vec![nested], [("source".into(), "test".into())].into());
-    decimals.clear();
-    let projected = schema_without_decimal_annotations(&schema, &mut decimals).unwrap();
+    annotations.clear();
+    let projected = prepare_export_schema(&schema, &mut annotations).unwrap();
     let DataType::Struct(children) = projected.field(0).data_type() else { panic!("Expected a struct"); };
     assert!(Arc::ptr_eq(&children[0], &standard));
 
@@ -576,6 +593,34 @@ fn c_schema_projection_borrows_ordinary_schemas_and_shares_unedited_fields() {
     assert!(memory.used_bytes() > 0);
     assert_eq!(values.format(), "d:256,-129,256");
     drop(values);
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[cfg(test)]
+#[test]
+fn c_schema_preserves_nested_map_key_ordering() {
+    use arrow_schema::Field;
+
+    let value = rtdb_columnar::with_decimal_parameters(
+        Field::new("value", DataType::Decimal128(1, 1), true),
+        DecimalParameters { precision: 300, scale: -129, bit_width: 128 },
+    ).unwrap();
+    let inner = Field::new_map("inner", "entries", Field::new("key", DataType::Utf8, false), value, true, true);
+    let outer = Field::new_map("outer", "entries", Field::new("key", DataType::Int64, false), inner, false, false);
+    let schema = Schema::new(vec![Field::new_struct("record", vec![outer], true)]);
+    let memory = MemoryBudget::new(1 << 20);
+
+    let exported = export_schema(&schema, &memory).unwrap();
+
+    let outer = exported.child(0).child(0);
+    assert!(!outer.map_keys_sorted());
+    assert!(!outer.nullable());
+    let inner = outer.child(0).child(1);
+    assert!(inner.map_keys_sorted());
+    assert!(inner.nullable());
+    assert_eq!(inner.child(0).child(1).format(), "d:300,-129");
+    assert_eq!(unsafe { import_foreign_schema(&exported) }.unwrap(), schema);
+    drop(exported);
     assert_eq!(memory.used_bytes(), 0);
 }
 
