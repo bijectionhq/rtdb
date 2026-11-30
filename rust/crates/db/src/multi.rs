@@ -1,8 +1,8 @@
-use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, net::IpAddr, sync::{Arc, Weak}, time::Duration};
 
 use rtdb_crypt::{Generation, Kms, tokens::TokenAuthority};
 use rtdb_format::journal::{Checkpoint, Manifest, ObjectId, ObjectKind, Pin, Record};
-use rtdb_index::branches::{BranchEffect, BranchIndex, store::StoreWriterHandoff};
+use rtdb_index::branches::{BranchCut, BranchEffect, BranchIndex, store::StoreWriterHandoff};
 use rtdb_storage::ranked_admission::RankedAdmissionWriter;
 use rtdb_storage::{IoClass, IoRegion};
 use rtdb_stream_journal::{Epoch, Genesis, Journal, JournalError, Lsn, StreamId};
@@ -13,7 +13,7 @@ use rtdb_tx::transact::{
     Erasure, Receipt, ScopedTransact, Transact, TransactPipeline, TransactState,
     TransactionRecord,
 };
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp, rtdb_v1::{Basis, MAIN_BRANCH}};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -48,6 +48,12 @@ pub use rotation::RotationReceipt;
 pub use retirement::{DeploymentRetirement, RetirementReadback};
 pub use store_hold::{StoreReadTurn, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 pub use timed_store::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
+
+pub struct SqlCheckpoint {
+    pub cut: BranchCut,
+    pub changed: BTreeMap<TableRef, BTreeSet<EntityId>>,
+    _memory: Arc<MemoryReservation>,
+}
 
 /// Wakes a waiter when its residence applies a new journal position, or when the journal holds an entry the residence has not applied, such as one another writer appended.
 /// It never holds the residence, so the waiter reads afresh after each wake.
@@ -643,6 +649,36 @@ impl MultiDatabase {
             self.durable_transactions().index().clone(),
             state.generation,
         ))
+    }
+
+    pub fn sql_checkpoint(&self, memory: &Arc<MemoryBudget>) -> Result<Option<SqlCheckpoint>> {
+        let Some(state) = &self.committed else { return Ok(None) };
+        let Some(base) = &state.base else { return Ok(None) };
+        if base.checkpoint.key_generation != state.generation { return Ok(None); }
+        let index = self.durable_transactions().index();
+        let floor = Basis::new(self.incarnation(), state.coordinates.position(state.floor)?);
+        let Some(cut) = index.before(floor)? else { return Ok(None) };
+        if !index.can_overlay_sql_checkpoint(cut.basis) { return Ok(None); }
+        let suffix = state.effects.partition_point(|group| group.cut.basis <= cut.basis);
+        let writes = state.effects[suffix..].iter().flat_map(|group| &group.effects).filter_map(|effect| match effect {
+            BranchEffect::Write { branch, table, event } if branch == MAIN_BRANCH => Some((table, &event.id)),
+            _ => None,
+        });
+        let bytes = writes.clone().fold(0usize, |bytes, (table, id)| {
+            let id_bytes = match id {
+                EntityId::Binary(value) => value.len(),
+                EntityId::String(value) => value.len(),
+                EntityId::Keyword(value) => value.as_str().len(),
+                EntityId::Integer(_) | EntityId::Uuid(_) => 0,
+            };
+            bytes.saturating_add(256 + table.schema.len() + table.table.len()).saturating_add(id_bytes)
+        });
+        let Some(reservation) = memory.try_reserve(bytes) else { return Ok(None) };
+        let mut changed: BTreeMap<TableRef, BTreeSet<EntityId>> = BTreeMap::new();
+        for (table, id) in writes {
+            changed.entry(table.clone()).or_default().insert(id.clone());
+        }
+        Ok(Some(SqlCheckpoint { cut, changed, _memory: reservation }))
     }
 
     pub async fn assign_follower(&mut self, owner: &Arc<()>) -> Result<()> {

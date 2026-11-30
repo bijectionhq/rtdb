@@ -4600,14 +4600,14 @@ impl NativeSessionService {
         {
             let driver = attachment.serving_driver().ok_or_else(|| Anomaly::fault("rtdb/multi-attachment", "Multi SQL requires a journal attachment"))?;
             let time = basis.snapshot_time.unwrap_or(basis.current_time.as_micros()?);
-            let view = driver.query(crate::serving::QuerySource {
+            let (view, storage) = driver.query_sql(crate::serving::QuerySource {
                 branch: "main".into(), at: rtdb_types::rtdb_v1::At::AsOf(time), layer: rtdb_types::rtdb_v1::Layer::Merged,
-            }, false, time, cancellation).await?;
+            }, time, cancellation).await?;
             let guard = Arc::new(crate::multi_serving::MultiSqlDelivery {
                 catalog: Arc::clone(self.node.catalog()), attachment: Arc::downgrade(&attachment),
                 generation: view.key_generation, groups: view.custody_groups,
             });
-            return Ok(context.with_wire_snapshot(view.snapshot, view.cut.system_time, basis.current_time)?.with_delivery_guard(guard));
+            return Ok(context.with_wire_snapshot_store(view.snapshot, storage, view.cut.system_time, basis.current_time)?.with_delivery_guard(guard));
         }
         let context = if let Some(token) = &basis.resume_token {
             let view = admission.restore(token, &context, cancellation).await?;

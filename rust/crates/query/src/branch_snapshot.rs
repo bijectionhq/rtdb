@@ -28,6 +28,12 @@ pub fn branch_primary_snapshot(
     snapshot(view, memory, &BTreeSet::new(), Contents::Primary(tables), clear_image)
 }
 
+pub fn branch_sql_suffix(
+    view: &BranchView<'_>, memory: &Arc<MemoryBudget>, after: Basis, changed: &BTreeMap<TableRef, BTreeSet<EntityId>>,
+) -> Result<Snapshot> {
+    snapshot(view, memory, &BTreeSet::new(), Contents::Suffix { after, changed }, clear_image)
+}
+
 pub fn branch_workload_clear_snapshot(
     view: &BranchView<'_>, memory: &Arc<MemoryBudget>, tables: &BTreeSet<TableRef>,
 ) -> Result<Snapshot> {
@@ -66,6 +72,7 @@ pub fn branch_snapshot_with(
 enum Contents<'a> {
     All,
     Primary(&'a BTreeSet<TableRef>),
+    Suffix { after: Basis, changed: &'a BTreeMap<TableRef, BTreeSet<EntityId>> },
     WorkloadClear(&'a BTreeSet<TableRef>),
     WorkloadCustody(&'a BTreeSet<[u8; 16]>),
     FamilyReview(&'a TableRef, &'a BranchEvent),
@@ -76,20 +83,26 @@ fn snapshot(
     mut open_image: impl FnMut(&RowImage) -> Result<StructFields<Value>>,
 ) -> Result<Snapshot> {
     let includes = |table: &TableRef| match contents {
-        Contents::All => true,
+        Contents::All | Contents::Suffix { .. } => true,
         Contents::Primary(tables) | Contents::WorkloadClear(tables) => tables.contains(table),
         Contents::WorkloadCustody(_) => false,
         Contents::FamilyReview(selected, _) => selected == table,
     };
     let tables = Arc::new(TableCatalog::default());
     let tries = Arc::new(TrieCatalog::default());
-    let mut live = Arc::new(LiveIndex::new(BlockIndex(0), None, TrieConfig::default()));
+    let block = if matches!(contents, Contents::Suffix { .. }) { BlockIndex(1) } else { BlockIndex(0) };
+    let mut live = Arc::new(LiveIndex::new(block, None, TrieConfig::default()));
     let mut events = BTreeMap::new();
     for (table, _) in view.tables() {
         if !includes(table) { continue; }
-        for id in view.ids(table) {
+        let ids = match contents {
+            Contents::Suffix { changed, .. } => changed.get(table).map(|ids| ids.iter().collect()).unwrap_or_default(),
+            _ => view.ids(table),
+        };
+        for id in ids {
             if matches!(contents, Contents::FamilyReview(_, selected) if id != &selected.id) { continue; }
             for event in view.history(table, id) {
+                if matches!(contents, Contents::Suffix { after, .. } if event.cut.basis <= after) { continue; }
                 if matches!(contents, Contents::FamilyReview(_, selected) if !std::ptr::eq(event, selected)) { continue; }
                 let target: &mut Vec<_> = events.entry(event.cut.basis).or_default();
                 let put_until = event.image.as_ref().map(|image| {
@@ -136,7 +149,7 @@ fn snapshot(
                 buffer.declare_document_types(table, &columns)?;
             }
             match contents {
-                Contents::All => {
+                Contents::All | Contents::Suffix { .. } => {
                     append_lineage(view, &mut buffer)?;
                     append_ordered_indexes(view, &mut buffer, None)?;
                     append_ranked_indexes(view, &mut buffer, ready)?;

@@ -521,6 +521,14 @@ impl BranchIndex {
         Ok(BranchCut { basis, system_time })
     }
 
+    pub fn can_overlay_sql_checkpoint(&self, basis: Basis) -> bool {
+        self.erased.is_none_or(|erased| erased <= basis)
+            && self.changed_catalog.is_none_or(|changed| changed <= basis)
+            && self.classic_checkpoint.is_none_or(|floor| floor <= basis)
+            && !self.has_custody_groups()
+            && !self.has_visibility_history()
+    }
+
     pub fn seal_classic_checkpoint(&mut self) { self.classic_checkpoint = Some(self.head.basis); }
 
     pub fn validate_written_basis(&self, basis: Basis) -> Result<()> {

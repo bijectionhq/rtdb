@@ -205,7 +205,14 @@ impl QueryContext {
     }
 
     pub fn with_wire_snapshot(
-        mut self: Arc<Self>, snapshot: rtdb_index::Snapshot, system_time: Timestamp, current_time: Instant,
+        self: Arc<Self>, snapshot: rtdb_index::Snapshot, system_time: Timestamp, current_time: Instant,
+    ) -> Result<Arc<Self>> {
+        self.with_wire_snapshot_store(snapshot, None, system_time, current_time)
+    }
+
+    pub fn with_wire_snapshot_store(
+        mut self: Arc<Self>, snapshot: rtdb_index::Snapshot, storage: Option<Arc<rtdb_storage::cache::BufferPool>>,
+        system_time: Timestamp, current_time: Instant,
     ) -> Result<Arc<Self>> {
         let context = Arc::make_mut(&mut self);
         let catalog = &mut context.catalog;
@@ -214,6 +221,7 @@ impl QueryContext {
             .ok_or_else(|| invalid("wire-cut", "The read requires its captured database"))?;
         let physical = snapshot.catalog_cut().is_some();
         database.partitions = vec![snapshot];
+        if let Some(storage) = storage { database.storage = storage; }
         catalog.reset_sql_snapshot_view();
         if !physical {
             catalog.runtime = None;

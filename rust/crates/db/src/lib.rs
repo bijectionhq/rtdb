@@ -13,6 +13,7 @@ pub use multi::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, Ti
 pub use multi::{JOURNAL_CHECKPOINT_RECORDS, ReleasedHolding, RetirementReadback};
 pub use rtdb_stream_journal::JournalId;
 pub use multi::StoreReadTurn;
+pub use multi::SqlCheckpoint;
 pub use placement::{Assigned, Rendezvous, WriterAssignment, discover_nodes, preferred};
 pub use replay::{AppliedEffects, ChangeHistory, CheckpointSource};
 

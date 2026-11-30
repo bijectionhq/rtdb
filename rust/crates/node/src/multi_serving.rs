@@ -30,6 +30,7 @@ use crate::{Database, DatabaseCatalog};
 
 mod ranked;
 mod read_fence;
+mod sql_runs;
 mod work_gate;
 pub use ranked::MaintenanceSchedule;
 pub use work_gate::WriterWorkGate;
@@ -76,6 +77,7 @@ pub struct MultiServing {
     route: Option<Arc<dyn MultiWriteRoute>>,
     ranked_schedule: Mutex<Option<Instant>>,
     work_gate: Option<Arc<WriterWorkGate>>,
+    sql_runs: sql_runs::SqlRuns,
 }
 
 pub struct MultiFollower {
@@ -624,6 +626,7 @@ impl MultiServing {
             route: None,
             ranked_schedule: Mutex::new(None),
             work_gate: None,
+            sql_runs: sql_runs::SqlRuns::default(),
         }
     }
 
@@ -635,6 +638,63 @@ impl MultiServing {
     pub fn with_write_route(mut self, route: Arc<dyn MultiWriteRoute>) -> Self {
         self.route = Some(route);
         self
+    }
+
+    async fn open_query_view(
+        &self, source: QuerySource, track: bool, sql: bool, now: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<(QueryView, Option<Arc<rtdb_storage::cache::BufferPool>>)> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                if source.at == At::Linearizable { self.confirm_linearizable().await?; }
+                let (index, generation, checkpoint) = {
+                    let mut database = self.database.lock().await;
+                    let (index, generation) = database.fresh_view().await?;
+                    let checkpoint = if sql { database.sql_checkpoint(&self.memory)? } else { None };
+                    (index, generation, checkpoint)
+                };
+                index.require_local_custody()?;
+                let at = if source.at == At::Linearizable { At::Latest } else { source.at };
+                let view = index.view(&source.branch, at, source.layer, now)?;
+                let cut = view.cut();
+                let mut storage = None;
+                let custody = index.has_custody_groups();
+                let (snapshot, custody_groups, custody_contributors) = if custody {
+                    if sql { self.sql_runs.invalidate().await; }
+                    crate::serving::custody::snapshot(&view, &self.memory, &self.tokens.custody_vault()).await?
+                } else {
+                    if sql && checkpoint.is_none() { self.sql_runs.invalidate().await; }
+                    let mounted = if let Some(checkpoint) = checkpoint
+                        && cut == index.head() && source.branch == MAIN_BRANCH && source.layer == Layer::Merged
+                    {
+                        let base = index.view(MAIN_BRANCH, At::Exactly(checkpoint.cut.basis), Layer::Merged, now)?;
+                        let key = sql_runs::RunCut { cut: checkpoint.cut, generation };
+                        if let Some((primary, backing)) = self.sql_runs.open(key, &base, &self.memory, cancellation).await? {
+                            let suffix = rtdb_query::branch_sql_suffix(&view, &self.memory, checkpoint.cut.basis, &checkpoint.changed)?;
+                            storage = Some(backing);
+                            Some(suffix.with_primary_base(&primary))
+                        } else { None }
+                    } else { None };
+                    let snapshot = match mounted {
+                        Some(snapshot) => snapshot,
+                        None => rtdb_query::branch_snapshot(&view, &self.memory)?,
+                    };
+                    (snapshot, BTreeSet::new(), Some(BTreeSet::new()))
+                };
+                let claim = if track {
+                    Some(self.tokens.seal_claim(&ClaimEvidence {
+                        scope: ClaimScope { branch: source.branch, basis: cut.basis, layer: source.layer },
+                        footprint: Default::default(),
+                    }).await?)
+                } else {
+                    None
+                };
+                self.database.lock().await.check_generation(generation).await?;
+                Ok((QueryView {
+                    snapshot, cut, claim, custody_groups, custody_contributors,
+                    scoped_source_basis: None, key_generation: Some(generation),
+                }, storage))
+            }).await.ok_or_else(interrupted)?
+        }).await
     }
 
     /// Applies the authorized request only under this node's active writer lease.
@@ -982,54 +1042,14 @@ impl ServingDriver for MultiServing {
     }
 
     async fn query(
-        &self,
-        source: QuerySource,
-        track: bool,
-        now: Timestamp,
-        cancellation: &CancellationToken,
+        &self, source: QuerySource, track: bool, now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<QueryView> {
-        self.serve(async {
-            cancellation
-                .run_until_cancelled(async {
-                    if source.at == At::Linearizable { self.confirm_linearizable().await?; }
-                    let (index, generation) = self.database.lock().await.fresh_view().await?;
-                    index.require_local_custody()?;
-                    let at = if source.at == At::Linearizable {
-                        At::Latest
-                    } else {
-                        source.at
-                    };
-                    let view = index.view(&source.branch, at, source.layer, now)?;
-                    let cut = view.cut();
-                    let (snapshot, custody_groups, custody_contributors) = if index.has_custody_groups() {
-                        crate::serving::custody::snapshot(&view, &self.memory, &self.tokens.custody_vault()).await?
-                    } else { (rtdb_query::branch_snapshot(&view, &self.memory)?, BTreeSet::new(), Some(BTreeSet::new())) };
-                    let claim = if track {
-                        Some(self.tokens.seal_claim(&ClaimEvidence {
-                            scope: ClaimScope { branch: source.branch, basis: cut.basis, layer: source.layer },
-                            footprint: Default::default(),
-                        }).await?)
-                    } else {
-                        None
-                    };
-                    self.database
-                        .lock()
-                        .await
-                        .check_generation(generation)
-                        .await?;
-                    Ok(QueryView {
-                        snapshot,
-                        cut,
-                        claim,
-                        custody_groups,
-                        custody_contributors,
-                        scoped_source_basis: None,
-                        key_generation: Some(generation),
-                    })
-                })
-                .await
-                .ok_or_else(interrupted)?
-        }).await
+        self.open_query_view(source, track, false, now, cancellation).await.map(|(view, _)| view)
+    }
+
+    async fn query_sql(&self, source: QuerySource, now: Timestamp, cancellation: &CancellationToken)
+        -> Result<(QueryView, Option<Arc<rtdb_storage::cache::BufferPool>>)> {
+        self.open_query_view(source, false, true, now, cancellation).await
     }
 
     async fn read_store(
@@ -2082,6 +2102,97 @@ mod tests {
         let from_beginning = Changes { after: None, ..changes() };
         let error = driver.changes(from_beginning, &cancel).await.err().unwrap();
         assert_eq!(error.code, "rtdb/cursor-expired");
+    }
+
+    #[tokio::test]
+    async fn native_sql_reads_checkpoint_runs_with_the_applied_suffix() {
+        let journal = MemoryJournal::default();
+        let id = Uuid::from_u128(2);
+        let node = IpAddr::from([127, 0, 0, 1]);
+        let store = Arc::new(MemoryStore::default());
+        let kms = Arc::new(LocalKms::new(|| 10));
+        let open = |identity| MultiDatabase::new(
+            MultiOptions {
+                database: id, stream: reference_genesis(id).stream_id(), node,
+                lease_micros: 100, drift_micros: 1,
+            },
+            Arc::new(journal.handle(identity)), store.clone(), kms.clone(), Arc::new(|| Timestamp(10)),
+        ).unwrap().with_stream_genesis(reference_genesis(id)).unwrap();
+        let database = open(Identity::from_static("urn:rtdb:test:1"));
+        database.create().await.unwrap();
+        let driver = MultiServing::new(database, MemoryBudget::new(64 << 20));
+        driver.tick(&BTreeSet::from([node])).await.unwrap();
+        let cancel = CancellationToken::new();
+        let first = driver.transact(write(1, "checkpoint row", None), &cancel).await.unwrap();
+        let source = || QuerySource { branch: MAIN_BRANCH.into(), at: At::Latest, layer: Layer::Merged };
+        assert!(driver.query_sql(source(), Timestamp(20), &cancel).await.unwrap().1.is_none());
+        driver.checkpoint_journal(1).await.unwrap().unwrap();
+
+        let read = |view: QueryView, storage: Arc<BufferPool>, statement: &'static str| {
+            let memory = Arc::clone(&driver.memory);
+            let cancel = cancel.clone();
+            async move {
+                let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([(
+                    "xtdb".into(), DatabaseSnapshot { partitions: vec![view.snapshot], storage },
+                )]), false).unwrap();
+                let prepared = rtdb_sql::prepare_in(statement, &catalog, &Default::default(), &memory).unwrap();
+                let context = QueryContext::new(
+                    catalog, Arc::clone(&memory), Timestamp(20), "UTC", QueryOptions::default(), &cancel,
+                ).unwrap();
+                let mut cursor = PreparedQuery::from_prepared(prepared, &memory).unwrap()
+                    .execute(context, Vec::new()).await.unwrap();
+                let mut rows = Vec::new();
+                while let Some(batch) = cursor.next_batch().await.unwrap() {
+                    let batch = batch.batch();
+                    for row in 0..batch.num_rows() {
+                        rows.push(rtdb_columnar::read_value(batch.schema().field(0), batch.column(0).as_ref(), row).unwrap());
+                    }
+                }
+                rows
+            }
+        };
+        let (point, scan) = tokio::join!(
+            driver.query_sql(source(), Timestamp(20), &cancel),
+            driver.query_sql(source(), Timestamp(20), &cancel),
+        );
+        let (mounted, storage) = point.unwrap();
+        let storage = storage.unwrap();
+        let (scan, shared) = scan.unwrap();
+        let shared = shared.unwrap();
+        assert!(Arc::ptr_eq(&storage, &shared));
+        let table = TableRef::new("public", "notes");
+        assert_eq!(mounted.cut.basis, first.basis);
+        assert!(mounted.snapshot.iter_segments(&table).all(|segment| segment.row_count() == 0));
+        assert!(mounted.snapshot.trie_entries(&table)[0].run_index.is_some());
+        let (point, scan) = tokio::join!(
+            read(mounted, Arc::clone(&storage), "SELECT title FROM notes WHERE _id = 1"),
+            read(scan, shared, "SELECT title FROM notes"),
+        );
+        assert_eq!(point, [Value::Utf8("checkpoint row".into())]);
+        assert_eq!(scan, point);
+
+        let restarted = MultiServing::new(open(Identity::from_static("urn:rtdb:test:2")), Arc::clone(&driver.memory));
+        let (replayed, reopened) = restarted.query_sql(source(), Timestamp(20), &cancel).await.unwrap();
+        assert_eq!(replayed.cut.basis, first.basis);
+        assert_eq!(read(replayed, reopened.unwrap(), "SELECT title FROM notes WHERE _id = 1").await,
+            [Value::Utf8("checkpoint row".into())]);
+
+        let next = driver.transact(write(2, "suffix row", None), &cancel).await.unwrap();
+        let (latest, retained) = driver.query_sql(source(), Timestamp(20), &cancel).await.unwrap();
+        assert_eq!(latest.cut.basis, next.basis);
+        let retained = retained.unwrap();
+        assert!(Arc::ptr_eq(&storage, &retained));
+        assert!(latest.snapshot.iter_segments(&table).next().is_some());
+        assert_eq!(read(latest, retained, "SELECT title FROM notes WHERE _id = 1").await,
+            [Value::Utf8("suffix row".into())]);
+
+        let mut catalog_change = write(3, "new table", None);
+        let Op::Put { table, .. } = &mut catalog_change.ops[0] else { panic!("expected a put") };
+        *table = TableRef::new("public", "other");
+        driver.transact(catalog_change, &cancel).await.unwrap();
+        let (latest, storage) = driver.query_sql(source(), Timestamp(20), &cancel).await.unwrap();
+        assert!(storage.is_none());
+        assert!(latest.snapshot.contains_table(&TableRef::new("public", "other")));
     }
 
     #[tokio::test]

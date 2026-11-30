@@ -140,6 +140,15 @@ impl Snapshot {
         self.catalog_cut = catalog_cut;
         self
     }
+
+    pub fn with_primary_base(mut self, base: &Self) -> Self {
+        self.visible = Arc::new(VisibleState {
+            trie_catalog: Arc::clone(&base.visible.trie_catalog),
+            table_catalog: Arc::clone(&base.visible.table_catalog),
+            ..(*self.visible).clone()
+        });
+        self
+    }
     /// Returns the conservative installed prefix captured with this physical catalog.
     /// Callers must also bind the opened database and residence before comparing cuts across nodes.
     pub fn catalog_cut(&self) -> Option<CatalogCut> { self.catalog_cut }

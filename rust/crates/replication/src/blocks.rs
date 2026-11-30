@@ -1260,6 +1260,12 @@ pub async fn stage_live_primary(
     stage_live_primary_at(live, memory, cancellation, &temporary, false).await
 }
 
+pub async fn stage_live_primary_bytes(
+    live: &rtdb_index::LiveTable, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
+) -> Result<(CatalogTrie, Bytes, Bytes)> {
+    stage_segment_primary(live, None, memory, cancellation, &mut PrimaryProbe::default()).await
+}
+
 async fn stage_live_primary_at(
     live: &rtdb_index::LiveTable, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     temporary: &std::fs::File, buffered: bool,

@@ -24,7 +24,7 @@ use tokio::{
     net::{TcpListener, TcpStream},
     process::{Child, Command},
 };
-use tokio_postgres::NoTls;
+use tokio_postgres::{Client, NoTls, SimpleQueryMessage};
 use tokio_rustls::{TlsConnector, rustls::{ClientConfig, RootCertStore, pki_types::{CertificateDer, ServerName}}};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -192,6 +192,25 @@ async fn write_item(address: std::net::SocketAddr, installation: Uuid, id: i64, 
     flight_receipt(address, installation, "rtdb.v1.Transact", transaction).await
 }
 
+async fn query_labels(client: &Client, sql: &str) -> Vec<String> {
+    client.simple_query(sql).await.unwrap_or_else(|error| panic!("{sql}: {error:?}")).into_iter()
+        .filter_map(|message| match message {
+            SimpleQueryMessage::Row(row) => Some(row.get(0).unwrap().to_owned()),
+            _ => None,
+        }).collect()
+}
+
+async fn await_sql_clock(client: &Client, receipt: &v1::Receipt) {
+    let sql = "SELECT CAST(EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) * 1000000 AS BIGINT)";
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let clock = query_labels(client, sql).await[0].parse::<i64>().unwrap();
+            if clock >= receipt.system_time_micros { break; }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.expect("SQL clock reaches the Flight transaction's system time");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn signed_regional_route_serves_and_survives_native_writer_handoff() {
     signed_regional_holding(Handoff::Local).await;
@@ -260,7 +279,8 @@ async fn signed_regional_holding(handoff: Handoff) {
     let control_key = ControlKey(Some(cell_capabilities.clone()));
     let environment = Environment {
         directory: directory_address,
-        objects: root.path().join("objects"),
+        objects: std::env::var_os("RTDB_TEST_CELL_STORAGE_ROOT").map(PathBuf::from)
+            .unwrap_or_else(|| root.path().join("objects")),
         vault,
         control_binding: profile,
         cell_secret,
@@ -346,8 +366,12 @@ async fn signed_regional_holding(handoff: Handoff) {
         name: DATABASE.into(), parked: None,
     }, Duration::from_secs(30), &control_key).await.unwrap();
     assert!(matches!(response, Response::ApplicationMaintained { manifest: Some(_) }), "{response:?}");
+    await_sql_clock(&client, &checkpointed).await;
+    assert_eq!(query_labels(&client, "SELECT label FROM items WHERE _id = 1").await, ["checkpoint"]);
 
     let suffix = write_item(flight, authority, 2, "suffix").await;
+    await_sql_clock(&client, &suffix).await;
+    assert_eq!(query_labels(&client, "SELECT label FROM items ORDER BY _id").await, ["checkpoint", "suffix"]);
     if matches!(handoff, Handoff::RegionalPark | Handoff::RegionalMove) {
         drop(client);
         connection.await.unwrap().unwrap();
@@ -467,7 +491,8 @@ async fn signed_regional_holding(handoff: Handoff) {
     assert_eq!(moved.holder.as_ref(), Some(destination));
     assert!(moved.epoch > placed.epoch);
     let successor = write_item(flight, authority, 3, "successor").await;
-    client.simple_query("SELECT 1").await.unwrap();
+    await_sql_clock(&client, &successor).await;
+    assert_eq!(query_labels(&client, "SELECT label FROM items ORDER BY _id").await, ["checkpoint", "suffix", "successor"]);
     for committed in [checkpointed, suffix, successor] {
         let retry = v1::TxStatusRequest { key: committed.key.clone() };
         let replayed = flight_receipt(flight, authority, "rtdb.v1.TxStatus", retry).await;

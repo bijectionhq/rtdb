@@ -375,6 +375,11 @@ pub trait ServingDriver: Send + Sync {
         Err(visibility::unsupported())
     }
 
+    async fn query_sql(&self, source: QuerySource, now: Timestamp, cancellation: &CancellationToken)
+        -> Result<(QueryView, Option<Arc<rtdb_storage::cache::BufferPool>>)> {
+        Ok((self.query(source, false, now, cancellation).await?, None))
+    }
+
     async fn managed_workload(&self, _request: workload::Request,
                               _cancellation: &CancellationToken) -> Result<workload::Reply> {
         Err(rtdb_types::Anomaly::unsupported("rtdb/managed-workload", "The attachment has no managed workload writer"))

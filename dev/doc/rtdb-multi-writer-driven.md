@@ -422,6 +422,16 @@ A crash after the checkpoint announcement leaves it available for a later writer
 It verifies that the record is a checkpoint with `through == F - 1` before loading the manifest.
 A certified archive derives the same base from the first retained checkpoint covering that cut.
 
+**Native SQL reads.**
+The ordinary pgwire path captures the current applied cut and the retained checkpoint covered by that generation.
+For eligible main-branch reads, the residence stages the checkpoint's primary data into local sealed runs and reuses them at that checkpoint.
+Each query combines those runs with events for the IDs written in the applied suffix.
+The branch view supplies current system relations and declarations.
+A later erasure or catalog change selects the branch-history path until a compatible checkpoint installs.
+Protected views use the custody-aware branch-history reader.
+Delivery checks the selected key generation and current attachment.
+The local runs belong to the residence and can be rebuilt after replay from the authenticated checkpoint.
+
 **Records:** `Checkpoint` (section 4.1). No journal anchors, receipts or operation IDs.
 
 **Invariants.**
