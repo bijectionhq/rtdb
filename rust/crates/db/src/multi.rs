@@ -262,6 +262,11 @@ impl MultiDatabase {
         self.stream.check_commissioning(head).await
     }
 
+    pub async fn verify_replay_through(&mut self, through: Lsn) -> Result<()> {
+        self.catch_up(through).await?;
+        self.require_active()
+    }
+
     pub fn token_authority(&self) -> TokenAuthority { self.tokens.clone() }
 
     pub fn with_row_custody(mut self) -> Result<Self> {

@@ -940,6 +940,16 @@ mod tests {
         assert_eq!(decode_deployment(&item).unwrap(), record);
     }
 
+    #[test]
+    fn regional_placement_round_trips_in_a_packed_serving_slot() {
+        let mut record = parked_record();
+        record.regional_placement = Some(crate::RegionalPlacement {
+            epoch: NonZeroU64::MIN, operation: uuid::Uuid::new_v4(),
+        });
+        let item = deployment_item(&record).unwrap();
+        assert_eq!(decode_deployment(&item).unwrap(), record);
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn deployment_layout_follows_parking_across_reads_and_the_change_feed() {
         let Some(directory) = local().await else { return };

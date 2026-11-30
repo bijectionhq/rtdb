@@ -4,7 +4,7 @@ use prost::Message;
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
-use crate::{CompletedApplicationCheckpoint, DeploymentRecord, Lifecycle, StorageNamespaces, Version};
+use crate::{CompletedApplicationCheckpoint, DeploymentRecord, Lifecycle, RegionalPlacement, StorageNamespaces, Version};
 
 const WIRE_VERSION: u8 = 7;
 
@@ -30,6 +30,16 @@ struct ParkedDeployment {
     completed_application_checkpoint: Option<PackedApplicationCheckpoint>,
     #[prost(uint64, optional, tag = "11")]
     application_checkpoint_recovery_revision: Option<u64>,
+    #[prost(message, optional, tag = "12")]
+    regional_placement: Option<PackedRegionalPlacement>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+struct PackedRegionalPlacement {
+    #[prost(uint64, tag = "1")]
+    epoch: u64,
+    #[prost(bytes = "vec", tag = "2")]
+    operation: Vec<u8>,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -44,7 +54,7 @@ struct PackedApplicationCheckpoint {
 
 pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
     let DeploymentRecord {
-        id: _, name: _, org, install_attempt, incarnation, lifecycle, epoch: _, holder, resident_idle,
+        id: _, name: _, org, install_attempt, regional_placement, incarnation, lifecycle, epoch: _, holder, resident_idle,
         activation_crashes, created_at_ms, placement_move, writer_handoff_pin, storage_namespaces,
         engine_pin, disposal, application_retirement_requested, completed_application_checkpoint,
         application_checkpoint_recovery_revision, version: _,
@@ -69,6 +79,9 @@ pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
             namespaces: encode_namespaces(completed.namespaces),
         }),
         application_checkpoint_recovery_revision: *application_checkpoint_recovery_revision,
+        regional_placement: regional_placement.map(|placement| PackedRegionalPlacement {
+            epoch: placement.epoch.get(), operation: placement.operation.as_bytes().to_vec(),
+        }),
     };
     let mut encoded = Vec::with_capacity(1 + packed.encoded_len());
     encoded.push(WIRE_VERSION);
@@ -120,6 +133,12 @@ pub(super) fn decode(bytes: &[u8], id: &str, name: &str, epoch: u64, version: Ve
         org: packed.org,
         install_attempt: packed.install_attempt.map(|attempt| NonZeroU64::new(attempt)
             .ok_or_else(|| invalid("A regional installation needs a nonzero attempt"))).transpose()?,
+        regional_placement: packed.regional_placement.map(|placement| -> Result<RegionalPlacement> {
+            let epoch = NonZeroU64::new(placement.epoch).ok_or_else(|| invalid("A regional placement needs a nonzero epoch"))?;
+            let operation = Uuid::from_slice(&placement.operation).ok().filter(|id| !id.is_nil())
+                .ok_or_else(|| invalid("A regional placement requires the operation identifier"))?;
+            Ok(RegionalPlacement { epoch, operation })
+        }).transpose()?,
         incarnation: packed.incarnation,
         lifecycle: if packed.quarantined { Lifecycle::Quarantined } else { Lifecycle::Live },
         epoch,

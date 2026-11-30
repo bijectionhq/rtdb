@@ -124,6 +124,8 @@ pub enum Lifecycle {
     Quarantined,
     /// A regional recovery standby waits for signed activation publication.
     Restoring,
+    /// The installation has released this cell's serving slot.
+    Vacant,
     /// Fenced; its objects, log and keys are being destroyed.
     Deleting,
     /// A tombstone.
@@ -145,6 +147,13 @@ pub struct StorageNamespaces {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalPlacement {
+    pub epoch: NonZeroU64,
+    pub operation: uuid::Uuid,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResidentIdle {
     pub epoch: u64,
     pub last_activity_at_ms: i64,
@@ -160,6 +169,8 @@ pub struct DeploymentRecord {
     pub org: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub install_attempt: Option<NonZeroU64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub regional_placement: Option<RegionalPlacement>,
     pub incarnation: u64,
     pub lifecycle: Lifecycle,
     /// Directory placement epoch. The application stream owns the writer epoch.
@@ -215,6 +226,7 @@ impl DeploymentRecord {
             name: name.into(),
             org: org.into(),
             install_attempt: None,
+            regional_placement: None,
             incarnation: 1,
             lifecycle: Lifecycle::Live,
             epoch: 0,
@@ -437,7 +449,9 @@ mod receiver_clock_step;
 pub use receiver_clock::ReceiverClockSample;
 use receiver_clock::CLOCK_PREFIX;
 
-fn occupies_slot(record: &DeploymentRecord) -> bool { record.lifecycle != Lifecycle::Deleted }
+fn occupies_slot(record: &DeploymentRecord) -> bool {
+    !matches!(record.lifecycle, Lifecycle::Vacant | Lifecycle::Deleted)
+}
 
 fn occupancy_changed(previous: Option<&DeploymentRecord>, next: &DeploymentRecord) -> i64 {
     i64::from(occupies_slot(next)) - i64::from(previous.is_some_and(occupies_slot))
@@ -507,6 +521,23 @@ fn writer_handoff_release(current: Result<Option<DeploymentRecord>>, expected: V
 fn require_deployment_update(current: &DeploymentRecord, next: &DeploymentRecord, write: DeploymentWrite<'_>) -> Result<()> {
     if current.install_attempt != next.install_attempt {
         return Err(install_attempt_changed());
+    }
+    if current.regional_placement != next.regional_placement {
+        let newer = next.regional_placement.is_some_and(|next| !next.operation.is_nil()
+            && current.regional_placement.is_none_or(|current| next.epoch > current.epoch));
+        if current.lifecycle != Lifecycle::Vacant || !matches!(next.lifecycle, Lifecycle::Vacant | Lifecycle::Restoring) || !newer {
+            return Err(Anomaly::incorrect("rtdb.directory/regional-placement", "The next regional reservation requires a vacant slot and a newer placement epoch"));
+        }
+    }
+    if current.lifecycle == Lifecycle::Vacant && occupies_slot(next)
+        && (next.lifecycle != Lifecycle::Restoring || current.regional_placement == next.regional_placement || write.limit().is_none())
+    {
+        return Err(replacement_without_new_slot());
+    }
+    if next.lifecycle == Lifecycle::Vacant && (next.holder.is_some() || next.disposal.is_some()
+        || next.placement_move.is_some() || next.resident_idle.is_some() || next.application_retirement_requested)
+    {
+        return Err(Anomaly::incorrect("rtdb.directory/vacancy", "A vacant placement has no holder, movement or retirement work"));
     }
     let previous = current.writer_handoff_pin.as_ref();
     let proposed = next.writer_handoff_pin.as_ref();
@@ -816,7 +847,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn deployment_occupancy_serializes_admission_and_releases_only_deleted_records() {
+    async fn deployment_occupancy_serializes_admission_and_keeps_deleting_records_charged() {
         let directory = MemoryDirectory::new();
         let record = |name| DeploymentRecord::new(name, "acme", 0);
         let (left, right) = tokio::join!(
@@ -840,6 +871,31 @@ mod tests {
         directory.replace_deployment(installed, version).await.into_cas().unwrap().applied().unwrap();
         assert_eq!(directory.deployment_occupancy().await.unwrap(), 0);
         directory.admit_deployment(record("next"), 1).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn regional_vacancy_releases_capacity_and_requires_fresh_bounded_reservation() {
+        let directory = MemoryDirectory::new();
+        let mut source = directory.admit_deployment(DeploymentRecord::new("source", "acme", 0), 1).await.unwrap();
+        source.lifecycle = Lifecycle::Vacant;
+        let version = source.version;
+        let mut source = directory.replace_deployment(source, version).await.into_cas().unwrap().applied().unwrap();
+        assert_eq!(directory.deployment_occupancy().await.unwrap(), 0);
+
+        let mut other = directory.admit_deployment(DeploymentRecord::new("other", "acme", 0), 1).await.unwrap();
+        let version = source.version;
+        source.lifecycle = Lifecycle::Restoring;
+        source.regional_placement = Some(RegionalPlacement { epoch: NonZeroU64::MIN, operation: uuid::Uuid::new_v4() });
+        assert!(matches!(directory.replace_deployment(source.clone(), version).await, ReplaceOutcome::Refused(_)));
+        assert!(matches!(directory.admit_replacement(source.clone(), version, 1).await,
+            ReplaceOutcome::Refused(error) if error.code == "rtdb.multi/cell-full"));
+
+        other.lifecycle = Lifecycle::Vacant;
+        let other_version = other.version;
+        directory.replace_deployment(other, other_version).await.into_cas().unwrap().applied().unwrap();
+        let reserved = directory.admit_replacement(source, version, 1).await.into_cas().unwrap().applied().unwrap();
+        assert_eq!(reserved.lifecycle, Lifecycle::Restoring);
+        assert_eq!(directory.deployment_occupancy().await.unwrap(), 1);
     }
 
     #[tokio::test]

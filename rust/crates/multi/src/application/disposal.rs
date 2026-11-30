@@ -332,7 +332,8 @@ impl CellApplication {
             Ok(head) => head,
             Err(error) => return Err(journal_error(error)),
         };
-        let scope = self.authority.scope(&record.name)?;
+        let custody = self.authority.status(&record.name).await?.destination_cell;
+        let scope = rtdb_db::ActivationScope::for_cell(self.authority.identity(), &record.name, custody)?;
         let database = self.database_for_maintenance(Uuid::from_u128(stream.0), stream, scope, store)?;
         database.check_activation_scope(head).await?;
         let cut = self.authority

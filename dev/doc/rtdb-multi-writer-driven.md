@@ -197,6 +197,14 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
   `recovery_prepared` echoes `name`, `org`, `authority`, `incarnation`, `cell`, `recovery_operation`, and `predecessor`.
   While recovery is pending, the charged destination stands in `Restoring` and cannot claim a writer.
   After the signed publication selects the same operation, the reaper or an exact `prepare_recovery` retry opens the row for placement.
+- `park_regional` takes a `park` object containing `operation_id`, the current `binding`, the current serving `cell`, and `serving_epoch`.
+  The top-level `cell` selects the installer handling the request.
+  A cell that opens the commissioned durability media can certify a park after the original compute workers are gone.
+  Sending the exact park to the old cell releases its directory slot and returns the same committed position.
+- `wake_regional` takes a `wake` object containing `operation_id`, the exact `park` object and the destination `cell`.
+  The destination atomically reserves a slot in `Restoring`, verifies replay through the parked cut, and asks activation to assign the next serving epoch.
+  An exact retry promotes the reserved directory row after a successful signed assignment even when the previous reply was lost.
+  Regional `active_binding` returns `serving_epoch` once an installation has been reassigned.
 - `settle_predecessor` uses the source gateway's disposal token, the source `cell`, and a `handoff` containing `operation_id`, the `predecessor` and `successor` bindings, and `destination_cell`.
   The signed control record excludes the departed cell from future placement for this installation before the source directory queues disposal.
   The original custodian waits for holder drain and verifies a terminal application cut, settles the exact object versions, uploads, key generations and stream, and retains the terminal source directory record.
@@ -223,7 +231,8 @@ It closes grants, waits for them to drain, and records the journal seal epoch so
 It certifies the exact sealed cut while the application has no serving cell.
 An exact wake compares the commissioned durability media and verifies the cut before assigning the next serving epoch to one cell.
 The incarnation, custody cell and signed lineage remain attached to the same application stream.
-The installer and directory still need to coordinate regional capacity and replay around these authority transitions.
+The serving directory records capacity and assignment progress for its own cell.
+The vacant source row retains its installation identity and last serving epoch for exact retries.
 Signed standby recovery prepares a successor with independent custody.
 An in-domain wake or move that reuses the same durable state remains a separate stage.
 

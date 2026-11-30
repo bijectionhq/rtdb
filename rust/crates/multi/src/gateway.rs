@@ -323,6 +323,7 @@ async fn route(router: &GatewayRouter) -> Result<(TcpStream, Option<String>, u64
     match record.lifecycle {
         Lifecycle::Live | Lifecycle::Quarantined => {}
         Lifecycle::Restoring => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/restoring", format!("{name}'s checkpoint is being restored; retry shortly"))),
+        Lifecycle::Vacant => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/vacant", format!("{name} has no placement in this cell"))),
         Lifecycle::Deleting | Lifecycle::Deleted => return Err(Anomaly::incorrect("rtdb.multi/deleted", format!("{name} has been deleted"))),
     }
     if let Some(holder) = &record.holder

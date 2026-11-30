@@ -766,7 +766,7 @@ fn placement(record: &Option<DeploymentRecord>) -> Option<(u64, Lifecycle)> {
 
 async fn wait_for_retirement(record: &mut watch::Receiver<Option<DeploymentRecord>>) {
     let _ = record.wait_for(|record| record.as_ref().is_some_and(|record| {
-        matches!(record.lifecycle, Lifecycle::Deleting | Lifecycle::Restoring | Lifecycle::Deleted)
+        record.writer_pool().is_none()
     })).await;
 }
 

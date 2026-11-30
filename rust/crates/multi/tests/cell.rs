@@ -9,7 +9,7 @@ use openssl::{
     asn1::Asn1Time, hash::MessageDigest, pkcs12::Pkcs12, pkey::PKey, rsa::Rsa,
     x509::{X509, X509NameBuilder, extension::SubjectAlternativeName},
 };
-use rtdb_directory::{Directory, MemberRole, MemoryDirectory, MemberState, WriterAdmission, WriterAssignment};
+use rtdb_directory::{Directory, Lifecycle, MemberRole, MemberState, MemoryDirectory, WriterAdmission, WriterAssignment};
 use prost::Message as _;
 use rtdb_flight_sql::rtdb::v1;
 use rtdb_multi::{admin, control::{self, ControlKey, Request, Response}, flight_gateway, gateway};
@@ -193,20 +193,29 @@ async fn write_item(address: std::net::SocketAddr, installation: Uuid, id: i64, 
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn signed_regional_route_serves_and_survives_native_writer_handoff() {
-    signed_regional_holding(false, false).await;
+    signed_regional_holding(Handoff::Local).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn signed_owned_holding_handoff_checks_the_retained_cut_and_successor() {
-    signed_regional_holding(true, false).await;
+    signed_regional_holding(Handoff::Owned).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn owned_writer_close_preserves_its_original_census_while_holding_moves() {
-    signed_regional_holding(true, true).await;
+    signed_regional_holding(Handoff::ClosedWriter).await;
 }
 
-async fn signed_regional_holding(owned: bool, close_writer: bool) {
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn signed_regional_park_and_wake_survives_loss_of_source_workers() {
+    signed_regional_holding(Handoff::Regional).await;
+}
+
+enum Handoff { Local, Owned, ClosedWriter, Regional }
+
+async fn signed_regional_holding(handoff: Handoff) {
+    let owned = matches!(handoff, Handoff::Owned | Handoff::ClosedWriter);
+    let close_writer = matches!(handoff, Handoff::ClosedWriter);
     let root = tempfile::tempdir().unwrap();
     let directory = MemoryDirectory::new();
     let stop = CancellationToken::new();
@@ -274,7 +283,7 @@ async fn signed_regional_holding(owned: bool, close_writer: bool) {
     std::fs::write(&token_file, &token).unwrap();
     let mut installer = environment.process("gateway", &gateway_config)
         .args(["--listen", "127.0.0.1:0", "--install-listen", &install_address.to_string()])
-        .arg("--install-token-file").arg(token_file)
+        .arg("--install-token-file").arg(&token_file)
         .args(["--install-org", "acme", "--install-capacity", "1"])
         .spawn().unwrap();
     let authority = Uuid::new_v4();
@@ -327,6 +336,23 @@ async fn signed_regional_holding(owned: bool, close_writer: bool) {
     assert!(matches!(response, Response::ApplicationMaintained { manifest: Some(_) }), "{response:?}");
 
     let suffix = write_item(flight, authority, 2, "suffix").await;
+    if matches!(handoff, Handoff::Regional) {
+        drop(client);
+        connection.await.unwrap().unwrap();
+        for node in &mut nodes { node.kill().await.unwrap(); }
+        wake_in_another_cell(
+            &environment, &directory, &node_config, &gateway_config, &token_file, install_address, &certificate,
+            route, active_incarnation, [checkpointed, suffix], &stop,
+        ).await;
+        installer.kill().await.unwrap();
+        stop.cancel();
+        flight_task.await.unwrap().unwrap();
+        gateway_task.await.unwrap().unwrap();
+        directory_task.await.unwrap().unwrap();
+        application.shutdown().await.unwrap();
+        activation.shutdown().await.unwrap();
+        return;
+    }
     let destination = &members.iter().find(|member| member.id != source).unwrap().id;
     if owned {
         let operation = Uuid::new_v4();
@@ -403,4 +429,76 @@ async fn signed_regional_holding(owned: bool, close_writer: bool) {
     directory_task.await.unwrap().unwrap();
     application.shutdown().await.unwrap();
     activation.shutdown().await.unwrap();
+}
+
+async fn wake_in_another_cell(
+    source: &Environment, source_directory: &MemoryDirectory, node_config: &Path, gateway_config: &Path,
+    token_file: &Path, source_installer: std::net::SocketAddr, certificate: &CertificateDer<'static>,
+    route: serde_json::Value, incarnation: Uuid, receipts: [v1::Receipt; 2], stop: &CancellationToken,
+) {
+    let target_files = tempfile::tempdir().unwrap();
+    let directory = MemoryDirectory::new();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let target = Environment {
+        directory: listener.local_addr().unwrap().to_string(),
+        objects: source.objects.clone(), vault: source.vault.clone(), control_binding: source.control_binding.clone(),
+        cell_secret: source.cell_secret.clone(), authority: source.authority.clone(), cell: Uuid::new_v4().to_string(),
+    };
+    let target_stop = stop.child_token();
+    let directory_task = tokio::spawn(rtdb_directory::serve(listener, directory.clone(), target_stop.clone()));
+    let mut nodes = nodes(&target, node_config, target_files.path(), None);
+    let target_installer = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let mut installer = target.process("gateway", gateway_config)
+        .args(["--listen", "127.0.0.1:0", "--install-listen", &target_installer.to_string()])
+        .arg("--install-token-file").arg(token_file)
+        .args(["--install-org", "acme", "--install-capacity", "1"])
+        .spawn().unwrap();
+
+    let park = json!({"operation_id": Uuid::new_v4(), "binding": {"incarnation": incarnation, "revision": 1},
+        "cell": source.cell, "serving_epoch": 0});
+    let mut request = route.clone();
+    request["operation"] = json!("park_regional");
+    request["cell"] = json!(target.cell);
+    request["park"] = park.clone();
+    let parked = installer_request(target_installer, certificate.clone(), request.clone()).await;
+    assert_eq!(parked["outcome"], "regional_parked", "{parked:?}");
+    assert_eq!(parked["order"], park);
+    assert_eq!(installer_request(target_installer, certificate.clone(), route.clone()).await["outcome"], "inactive");
+
+    request["cell"] = json!(source.cell);
+    assert_eq!(installer_request(source_installer, certificate.clone(), request).await, parked);
+    assert_eq!(source_directory.deployment_occupancy().await.unwrap(), 0);
+    assert_eq!(source_directory.deployment_by_name(DATABASE).await.unwrap().unwrap().lifecycle, Lifecycle::Vacant);
+
+    let wake = json!({"operation_id": Uuid::new_v4(), "park": park, "cell": target.cell});
+    let mut request = route.clone();
+    request["operation"] = json!("wake_regional");
+    request["cell"] = json!(target.cell);
+    request["wake"] = wake.clone();
+    let expected = json!({"outcome": "regional_awake", "order": wake, "serving_epoch": 1});
+    assert_eq!(installer_request(target_installer, certificate.clone(), request.clone()).await, expected);
+    assert_eq!(installer_request(target_installer, certificate.clone(), request).await, expected);
+    assert_eq!(directory.deployment_occupancy().await.unwrap(), 1);
+    let active = installer_request(source_installer, certificate.clone(), route.clone()).await;
+    assert_eq!(active["serving_epoch"], 1);
+    assert_eq!(active["active_incarnation"], json!(incarnation));
+    assert_eq!(active["cell"], json!(target.cell));
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let flight = listener.local_addr().unwrap();
+    let capabilities = Arc::new(rtdb_multi::capability::CellSecret::from_file(&target.cell_secret).unwrap());
+    let options = gateway::GatewayOptions { capabilities: Some(capabilities), ..Default::default() };
+    let flight_task = tokio::spawn(flight_gateway::serve(listener, directory.clone(), options, target_stop.clone()));
+    let installation = serde_json::from_value(route["authority"].clone()).unwrap();
+    write_item(flight, installation, 3, "target").await;
+    for receipt in receipts {
+        let replayed = flight_receipt(flight, installation, "rtdb.v1.TxStatus", v1::TxStatusRequest { key: receipt.key.clone() }).await;
+        assert_eq!(replayed.basis, receipt.basis);
+        assert_eq!(replayed.system_time_micros, receipt.system_time_micros);
+    }
+    for node in &mut nodes { node.kill().await.unwrap(); }
+    installer.kill().await.unwrap();
+    target_stop.cancel();
+    flight_task.await.unwrap().unwrap();
+    directory_task.await.unwrap().unwrap();
 }

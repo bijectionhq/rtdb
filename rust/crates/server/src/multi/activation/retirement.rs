@@ -70,6 +70,15 @@ impl Retirement {
 }
 
 impl ActivationAuthority {
+    fn require_retirement_placement(&self, state: &State, deployment: Uuid) -> Result<()> {
+        let cell = self.serving_cell.ok_or_else(configuration)?;
+        if state.binding.revision != 1 || state.serving_cell() != Some(cell)
+            || state.hosted.as_ref().is_none_or(|hosted| hosted.deployment != deployment)
+        {
+            return Err(conflict());
+        }
+        Ok(())
+    }
     /// Permanently closes serving grants for the exact binding. Retries recover the
     /// original residence epoch even if its directory assignment has since advanced.
     pub async fn schedule_retirement(
@@ -96,8 +105,8 @@ impl ActivationAuthority {
                         application: None,
                         reservation: None,
                     })));
-                self.require_hosted_installation(&next, deployment)?;
-                if next.custody != Custody::Unused || next.ranked.is_some() || next.serving_cell() != Some(cell) {
+                self.require_retirement_placement(&next, deployment)?;
+                if next.custody != Custody::Unused || next.ranked.is_some() {
                     return Err(conflict());
                 }
                 if next.retirement.is_some() {
@@ -127,7 +136,7 @@ impl ActivationAuthority {
         let Some(state) = observed.filter(|state| state.retirement.is_some()) else {
             return Ok(None);
         };
-        self.require_hosted_installation(&state, deployment)?;
+        self.require_retirement_placement(&state, deployment)?;
         Ok(state.retirement.map(|retirement| retirement.epoch))
     }
 
@@ -187,7 +196,7 @@ impl ActivationAuthority {
     ) -> Result<ApplicationRetirementEvidence> {
         let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
-        self.require_hosted_installation(&state, deployment)?;
+        self.require_retirement_placement(&state, deployment)?;
         let retirement = state.retirement.ok_or_else(conflict)?;
         self.require_independent_application(name, journal.anchor())?;
         if state.initial_application().is_some_and(|initial| initial.journal != journal.anchor().journal().0)
@@ -203,7 +212,7 @@ impl ActivationAuthority {
     pub async fn drain_hosted_disposal(&self, name: &str, deployment: Uuid) -> Result<()> {
         let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
-        self.require_hosted_installation(&state, deployment)?;
+        self.require_retirement_placement(&state, deployment)?;
         if state.retirement.is_none() {
             return Err(conflict());
         }
@@ -218,7 +227,7 @@ impl ActivationAuthority {
     ) -> Result<()> {
         self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
-            self.require_hosted_installation(state, deployment)?;
+            self.require_retirement_placement(state, deployment)?;
             let retirement = state.retirement.ok_or_else(conflict)?;
             if !retirement.valid_disposal_plan(state, plan) {
                 return Err(conflict());
@@ -246,7 +255,7 @@ impl ActivationAuthority {
         deployment: Uuid,
         epoch: NonZeroU64,
     ) -> Result<(Retirement, SignedApplicationCut)> {
-        self.require_hosted_installation(state, deployment)?;
+        self.require_retirement_placement(state, deployment)?;
         let retirement = state
             .retirement
             .filter(|retirement| retirement.epoch == epoch)

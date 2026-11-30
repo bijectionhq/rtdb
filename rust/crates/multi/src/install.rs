@@ -42,7 +42,7 @@ use crate::{
     application::{Admission, CellApplication, NativeDisposal, RegionalAdmission}, deployment::CellStorage,
 };
 use rtdb_server::config::NodeConfiguration;
-use rtdb_server::multi::activation::{Binding, HostedPredecessorHandoff, HostedRecoveryOrder};
+use rtdb_server::multi::activation::{Binding, HostedParkOrder, HostedPredecessorHandoff, HostedRecoveryOrder, HostedWakeOrder};
 
 const FRAME_BYTES: u64 = 2048;
 const DEADLINE: Duration = Duration::from_secs(15);
@@ -64,6 +64,8 @@ struct Request {
     control_connection_sha256: Option<String>,
     recovery: Option<HostedRecoveryOrder>,
     handoff: Option<HostedPredecessorHandoff>,
+    park: Option<HostedParkOrder>,
+    wake: Option<HostedWakeOrder>,
 }
 
 #[derive(Deserialize)]
@@ -73,6 +75,8 @@ enum Operation {
     AdmitInstall,
     ActiveBinding,
     PrepareRecovery,
+    ParkRegional,
+    WakeRegional,
     SettlePredecessor,
     InspectPredecessor,
     ScheduleDisposal,
@@ -99,6 +103,16 @@ enum Reply {
         revision: u64,
         #[serde(skip_serializing_if = "Option::is_none")]
         recovery_operation: Option<Uuid>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        serving_epoch: Option<u64>,
+    },
+    RegionalParked {
+        order: HostedParkOrder,
+        through: u64,
+    },
+    RegionalAwake {
+        order: HostedWakeOrder,
+        serving_epoch: u64,
     },
     RecoveryPrepared {
         name: String,
@@ -238,7 +252,8 @@ impl Installer {
 
     async fn dispatch(&self, directory: &dyn Directory, request: Request) -> Result<Reply> {
         let token = match request.operation {
-            Operation::Install | Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery => Some(&self.install),
+            Operation::Install | Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery
+            | Operation::ParkRegional | Operation::WakeRegional => Some(&self.install),
             Operation::ScheduleDisposal | Operation::InspectDisposal
             | Operation::SettlePredecessor | Operation::InspectPredecessor
             | Operation::ScheduleRecoveryDisposal | Operation::ConfirmRecoveryArchive => self.disposal.as_ref(),
@@ -249,13 +264,15 @@ impl Installer {
         if request.incarnation == 0 || request.authority.is_nil()
             || request.observation.is_some() != matches!(request.operation, Operation::ConfirmRecoveryArchive)
             || request.recovery.is_some() != matches!(request.operation, Operation::PrepareRecovery)
+            || request.park.is_some() != matches!(request.operation, Operation::ParkRegional)
+            || request.wake.is_some() != matches!(request.operation, Operation::WakeRegional)
             || request.handoff.is_some() != matches!(request.operation, Operation::SettlePredecessor | Operation::InspectPredecessor)
         {
             return Ok(Reply::Refused);
         }
         if request.incarnation != 1 { return Ok(Reply::Refused); }
         let regional = matches!(request.operation, Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery
-            | Operation::SettlePredecessor | Operation::InspectPredecessor);
+            | Operation::SettlePredecessor | Operation::InspectPredecessor | Operation::ParkRegional | Operation::WakeRegional);
         if regional {
             if self.install_capacity.is_none() || request.org.as_deref() != Some(self.org.as_str()) {
                 return Ok(Reply::Refused);
@@ -300,9 +317,23 @@ impl Installer {
                         name: request.name, authority: request.authority, org: self.org.clone(),
                         active_incarnation: active.binding.incarnation, revision: active.binding.revision,
                         cell: active.cell, recovery_operation: active.recovery_operation,
+                        serving_epoch: (active.serving_epoch != 0).then_some(active.serving_epoch),
                     },
                     None => Reply::Inactive { name: request.name, authority: request.authority, org: self.org.clone() },
                 })
+            }
+            Operation::ParkRegional => {
+                let (Some(cell), Some(order)) = (request.cell, request.park) else { return Ok(Reply::Refused); };
+                if request.attempt.is_some() { return Ok(Reply::Refused); }
+                let through = self.application.park_regional(directory, &request.name, request.authority, &self.org, cell, order).await?;
+                Ok(Reply::RegionalParked { order, through })
+            }
+            Operation::WakeRegional => {
+                let (Some(cell), Some(order), Some(capacity)) = (request.cell, request.wake, self.install_capacity)
+                else { return Ok(Reply::Refused); };
+                if request.attempt.is_some() || order.cell != cell { return Ok(Reply::Refused); }
+                let serving_epoch = self.application.wake_regional(directory, &request.name, request.authority, &self.org, order, capacity).await?;
+                Ok(Reply::RegionalAwake { order, serving_epoch })
             }
             Operation::PrepareRecovery => {
                 let (Some(cell), Some(order), Some(capacity)) = (request.cell, request.recovery, self.install_capacity)

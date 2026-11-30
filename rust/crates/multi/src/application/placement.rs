@@ -1,0 +1,151 @@
+use std::num::NonZeroU64;
+
+use rtdb_db::ActivationScope;
+use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, RegionalPlacement, ReplaceOutcome};
+use rtdb_server::multi::activation::{HostedDurability, HostedParkOrder, HostedWakeOrder};
+use rtdb_storage::{IoClass, IoRegion};
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use uuid::Uuid;
+
+use super::{CellApplication, install_conflict, same_installation};
+
+impl CellApplication {
+    pub(crate) async fn park_regional(
+        &self, directory: &dyn Directory, name: &str, installation: Uuid, org: &str, local_cell: Uuid, order: HostedParkOrder,
+    ) -> Result<u64> {
+        let namespaces = self.retirement_namespaces().await?;
+        let media = HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
+        let cut = self.authority.park_hosted(name, installation, org, order, &self.journal, media).await?;
+        if local_cell == order.cell {
+            let mut request = crate::admin::installation_record(installation, name, org)?;
+            request.storage_namespaces = Some(namespaces);
+            vacate(directory, &request, order.serving_epoch, None).await?;
+        }
+        Ok(cut.through.0)
+    }
+
+    pub(crate) async fn wake_regional(
+        &self, directory: &dyn Directory, name: &str, installation: Uuid, org: &str, order: HostedWakeOrder, capacity: u64,
+    ) -> Result<u64> {
+        let namespaces = self.retirement_namespaces().await?;
+        let media = HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
+        let (original, cut) = self.authority.hosted_wake_source(name, installation, org, order, &self.journal, media).await?;
+        let epoch = order.park.serving_epoch.checked_add(1).and_then(NonZeroU64::new).ok_or_else(install_conflict)?;
+        let placement = RegionalPlacement { epoch, operation: order.operation_id };
+        let mut request = crate::admin::installation_record(installation, name, org)?;
+        request.storage_namespaces = Some(namespaces);
+        request.install_attempt = Some(original.attempt);
+        request.regional_placement = Some(placement);
+        request.lifecycle = Lifecycle::Restoring;
+        reserve(directory, &request, capacity).await?;
+
+        let active = self.authority.active_hosted_binding(name, installation, org).await?;
+        if active.is_none() {
+            let status = self.authority.status(name).await?;
+            if status.binding != order.park.binding { return Err(install_conflict()); }
+            let scope = ActivationScope::for_cell(self.authority.identity(), name, status.destination_cell)?;
+            let io = IoRegion::new();
+            let verified = IoRegion::in_class(IoClass::Replay, async {
+                let store = self.objects(io.clone()).await?;
+                let mut database = self.database_for_maintenance(order.park.binding.incarnation, cut.stream, scope, store)?;
+                database.verify_replay_through(cut.through).await
+            }).await;
+            io.close_and_wait().await;
+            verified?;
+        }
+        match self.authority.wake_hosted(name, installation, org, order, &self.journal, media).await {
+            Ok(published) if published == epoch.get() => {
+                activate(directory, &request).await?;
+                Ok(published)
+            }
+            Ok(_) => Err(install_conflict()),
+            Err(error) => {
+                if self.authority.active_hosted_binding(name, installation, org).await?.is_some_and(|active| {
+                    active.binding == order.park.binding && active.serving_epoch >= epoch.get() && active.cell != order.cell
+                }) {
+                    vacate(directory, &request, epoch.get(), Some(order.operation_id)).await?;
+                }
+                Err(error)
+            }
+        }
+    }
+}
+
+fn same_slot(request: &DeploymentRecord, record: &DeploymentRecord) -> bool {
+    same_installation(request, record) && record.regional_placement == request.regional_placement
+}
+
+async fn reserve(directory: &dyn Directory, request: &DeploymentRecord, capacity: u64) -> Result<()> {
+    for _ in 0..8 {
+        let Some(mut record) = directory.deployment_by_name(&request.name).await? else {
+            match directory.admit_deployment(request.clone(), capacity).await {
+                Ok(_) => return Ok(()),
+                Err(error) => {
+                    if directory.deployment_by_name(&request.name).await?.is_none() { return Err(error); }
+                    continue;
+                }
+            }
+        };
+        if !same_installation(request, &record) { return Err(install_conflict()); }
+        if same_slot(request, &record) && matches!(record.lifecycle, Lifecycle::Restoring | Lifecycle::Live | Lifecycle::Quarantined) {
+            return Ok(());
+        }
+        if record.lifecycle != Lifecycle::Vacant { return Err(install_conflict()); }
+        record.regional_placement = request.regional_placement;
+        record.lifecycle = Lifecycle::Restoring;
+        match directory.admit_replacement(record.clone(), record.version, capacity).await {
+            ReplaceOutcome::Applied(_) => return Ok(()),
+            ReplaceOutcome::Refused(error) => return Err(error),
+            ReplaceOutcome::Conflict(_) | ReplaceOutcome::Unknown(_) => (),
+        }
+    }
+    Err(placement_unavailable())
+}
+
+async fn activate(directory: &dyn Directory, request: &DeploymentRecord) -> Result<()> {
+    for _ in 0..8 {
+        let mut record = directory.deployment_by_name(&request.name).await?.ok_or_else(placement_unavailable)?;
+        if !same_slot(request, &record) { return Err(install_conflict()); }
+        match record.lifecycle {
+            Lifecycle::Live | Lifecycle::Quarantined => return Ok(()),
+            Lifecycle::Restoring if record.holder.is_none() => record.lifecycle = Lifecycle::Live,
+            _ => return Err(install_conflict()),
+        }
+        let expected = record.version;
+        if directory.replace_deployment(record, expected).await.into_applied()?.is_some() { return Ok(()); }
+    }
+    Err(placement_unavailable())
+}
+
+async fn vacate(directory: &dyn Directory, request: &DeploymentRecord, epoch: u64, operation: Option<Uuid>) -> Result<()> {
+    for _ in 0..8 {
+        let Some(mut record) = directory.deployment_by_name(&request.name).await? else { return Ok(()); };
+        if record.id != request.id || record.org != request.org || record.storage_namespaces != request.storage_namespaces {
+            return Err(install_conflict());
+        }
+        if record.regional_placement.map_or(0, |placement| placement.epoch.get()) != epoch { return Ok(()); }
+        if operation.is_some_and(|operation| record.regional_placement.is_none_or(|placement| placement.operation != operation)) {
+            return Err(install_conflict());
+        }
+        match record.lifecycle {
+            Lifecycle::Vacant => return Ok(()),
+            Lifecycle::Live | Lifecycle::Quarantined if operation.is_none() => (),
+            Lifecycle::Restoring => (),
+            _ => return Err(install_conflict()),
+        }
+        record.lifecycle = Lifecycle::Vacant;
+        record.epoch = record.epoch.checked_add(1).ok_or_else(install_conflict)?;
+        record.holder = None;
+        record.resident_idle = None;
+        record.placement_move = None;
+        record.application_retirement_requested = false;
+        record.completed_application_checkpoint = None;
+        let expected = record.version;
+        if directory.replace_deployment(record, expected).await.into_applied()?.is_some() { return Ok(()); }
+    }
+    Err(placement_unavailable())
+}
+
+fn placement_unavailable() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/regional-placement", "The regional placement could not be recorded")
+}

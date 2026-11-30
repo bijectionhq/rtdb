@@ -1,6 +1,7 @@
 mod disposal;
 pub(crate) use disposal::NativeDisposal;
 mod maintenance;
+mod placement;
 
 use std::{collections::BTreeMap, net::{IpAddr, Ipv4Addr}, num::NonZeroU64, sync::Arc};
 
@@ -175,7 +176,7 @@ impl CellApplication {
         let io = IoRegion::new();
         let scope = self.authority.scope(name)?;
         let commissioned = tokio::time::timeout(remaining, async {
-            let database = self.database(name, binding, stream, scope, self.objects(io.clone()).await?)?
+            let database = self.database(name, binding, 0, stream, scope, self.objects(io.clone()).await?)?
                 .with_stream_genesis(genesis)?;
             permit.check()?;
             database.create().await?;
@@ -222,6 +223,9 @@ impl CellApplication {
     pub(crate) async fn open(&self, placement: &DeploymentRecord, memory: Arc<MemoryBudget>, work_gate: Option<Arc<rtdb_node::WriterWorkGate>>) -> Result<ApplicationResidence> {
         let name = &placement.name;
         let selected = self.serving_application(name).await?.ok_or_else(not_held)?;
+        if placement.regional_placement.map_or(0, |placement| placement.epoch.get()) != selected.serving_epoch {
+            return Err(not_held());
+        }
         let namespaces = placement.storage_namespaces.ok_or_else(not_held)?;
         selected.require_commissioned_namespaces(namespaces.objects, namespaces.keys)?;
         let scope = ActivationScope::for_cell(self.authority.identity(), name, selected.custody_cell)?;
@@ -232,7 +236,9 @@ impl CellApplication {
         if head < selected.minimum_head { return Err(not_held()); }
         let io = IoRegion::new();
         let opened = IoRegion::in_class(IoClass::Replay, async {
-            let database = self.database(name, selected.binding, stream, scope, self.objects(io.clone()).await?)?;
+            let database = self.database(
+                name, selected.binding, selected.serving_epoch, stream, scope, self.objects(io.clone()).await?,
+            )?;
             database.check_activation_scope(head).await?;
             Ok(Arc::new(MultiServing::new(database, memory).with_writer_work_gate(work_gate)))
         }).await;
@@ -245,10 +251,10 @@ impl CellApplication {
     }
 
     fn database(
-        &self, name: &str, binding: Binding, stream: StreamId, scope: ActivationScope, store: Arc<dyn ObjectStore>,
+        &self, name: &str, binding: Binding, serving_epoch: u64, stream: StreamId, scope: ActivationScope, store: Arc<dyn ObjectStore>,
     ) -> Result<MultiDatabase> {
         Ok(self.database_for_maintenance(binding.incarnation, stream, scope, store)?
-            .with_serving_authority(self.authority.serving_authority(name, binding)?))
+            .with_serving_authority(self.authority.serving_authority_at(name, binding, serving_epoch)?))
     }
 
     fn database_for_maintenance(
