@@ -3934,6 +3934,20 @@ rule HostedCheckpointRecovery {
             RetainAndReturnRecoveryReceipt(authority, capture_id, manifest_digest)
 }
 
+rule ResumeFrozenApplicationRecovery {
+    when: ApplicationReaperObserves(deployment)
+
+    requires: FrozenOperatorRecovery(deployment, operation)
+              and ConfiguredRecoverySourceMatches(operation)
+              and ConfiguredDestinationOwns(deployment, operation)
+
+    ensures:
+        StageGreatestVerifiedRecoveryCut(operation)
+        AcquireExactRecoveryObjectCustody(operation)
+        RecordVerifiedRecoveryInstallation(operation)
+        PublishRecoveredApplication(operation)
+}
+
 rule RetainServingReplayArchive {
     -- A parked root can select an independently verified replay capture of its exact current checkpoint.
     -- The installation publishes the capture and the recovery inventory digest observed in its archive custody together.

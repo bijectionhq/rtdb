@@ -259,6 +259,11 @@ pub(in crate::multi) struct Attestation {
 }
 
 impl Attestation {
+    #[cfg(all(unix, feature = "backup-object-holds"))]
+    pub(in crate::multi) fn manifest_sha256(&self) -> [u8; 32] {
+        self.evidence.manifest_sha256
+    }
+
     #[cfg(unix)]
     pub(in crate::multi) fn sign_installation(
         intent: Intent,

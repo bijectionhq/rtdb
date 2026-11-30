@@ -2,6 +2,8 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_directory::{DeploymentRecord, Directory, MemberRecord, StorageNamespaces, now_ms};
 use rtdb_node::JOURNAL_CHECKPOINT_RECORDS;
+#[cfg(unix)]
+use rtdb_server::multi::HostedRecovery;
 use rtdb_stream_journal::{Journal, Lsn};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
@@ -14,7 +16,7 @@ const MAINTENANCE_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl CellApplication {
     pub(crate) async fn reap(
-        &self, directory: Arc<dyn Directory>, control: ControlKey, cancellation: CancellationToken,
+        &self, directory: Arc<dyn Directory>, control: ControlKey, #[cfg(unix)] recovery: Option<HostedRecovery>, cancellation: CancellationToken,
     ) -> Result<()> {
         let namespaces = self.storage_namespaces().await?;
         let mut interval = tokio::time::interval(INTERVAL);
@@ -24,7 +26,9 @@ impl CellApplication {
                 _ = cancellation.cancelled() => return Ok(()),
                 _ = interval.tick() => (),
             }
-            match cancellation.run_until_cancelled(self.maintenance_pass(directory.as_ref(), namespaces, &control)).await {
+            match cancellation.run_until_cancelled(self.maintenance_pass(
+                directory.as_ref(), namespaces, &control, #[cfg(unix)] recovery.as_ref(),
+            )).await {
                 Some(Err(error)) => tracing::warn!(code = %error.code, "Application maintenance pass deferred"),
                 Some(Ok(())) => (),
                 None => return Ok(()),
@@ -34,15 +38,49 @@ impl CellApplication {
 
     async fn maintenance_pass(
         &self, directory: &dyn Directory, namespaces: StorageNamespaces, control: &ControlKey,
+        #[cfg(unix)] recovery: Option<&HostedRecovery>,
     ) -> Result<()> {
+        #[cfg(unix)]
+        if let Some(recovery) = recovery {
+            for name in recovery.deployments() {
+                if let Err(error) = Box::pin(self.advance_configured(directory, namespaces, recovery, name)).await {
+                    tracing::warn!(database = name, code = %error.code, "Application recovery deferred");
+                }
+            }
+        }
         let parked = directory.take_application_checkpoint_probes(namespaces, now_ms()).await?;
         if parked.is_empty() { return Ok(()); }
         let members = directory.members().await?;
         for record in &parked {
+            #[cfg(unix)]
+            if let Some(recovery) = recovery.filter(|recovery| recovery.deployments().is_empty()) {
+                match Box::pin(recovery.advance(&self.authority, &record.name)).await {
+                    Ok(true) => continue,
+                    Ok(false) => (),
+                    Err(error) => {
+                        tracing::warn!(database = record.name, code = %error.code, "Application recovery deferred");
+                        continue;
+                    }
+                }
+            }
             let Some(node) = maintenance_node(record, &members, now_ms()) else { continue; };
             if let Err(error) = self.checkpoint_parked(record, node, control).await {
                 tracing::warn!(database = record.name, code = %error.code, "Parked application checkpoint deferred");
             }
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    async fn advance_configured(
+        &self, directory: &dyn Directory, namespaces: StorageNamespaces,
+        recovery: &HostedRecovery, name: &str,
+    ) -> Result<()> {
+        let Some(record) = directory.deployment_by_name(name).await? else { return Ok(()); };
+        if record.storage_namespaces == Some(namespaces) && record.ensemble.is_empty() && record.linearizable_reads
+            && matches!(record.lifecycle, rtdb_directory::Lifecycle::Live | rtdb_directory::Lifecycle::Quarantined)
+        {
+            Box::pin(recovery.advance(&self.authority, &record.name)).await?;
         }
         Ok(())
     }

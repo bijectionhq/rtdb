@@ -809,6 +809,18 @@ The node compares the exact directory placement and signed application incarnati
 Create the DynamoDB deployments table with an `application-checkpoints` global secondary index using binary partition key `application_checkpoint_scope`, binary sort key `application_checkpoint_due`, and a `KEYS_ONLY` projection.
 The reaper needs `Query` on the index and `UpdateItem` on the deployments table to defer exact probe observations.
 
+For S3 recovery, supply `--application-recovery-config FILE` to the destination reaper.
+The JSON file names `authority_socket`, `source_cell`, `destination_cell`, `source_journal`, `source_key_vault`, `source_objects`, `attester_journal` and `attestation_signing_key`.
+Use absolute paths, enroll the attester and the destination's journal and object allocation in the activation broker, and authorize the reaper's Unix UID on that socket.
+`source_objects` uses the S3 storage configuration.
+The optional `archives` map keys entries by recovery operation UUID and gives each entry the absolute `portable` and `root_proof` paths.
+The destination must have the installation registered in its directory and use its commissioned application storage and journal.
+The reaper advances a matching frozen recovery, acquires exact object custody and submits the attestation to the broker before publishing.
+A restart resumes the durable operation, including publication if the broker already recorded the installation.
+The operator declares loss before freezing the recovery.
+The reaper uses due parked placements by default.
+An optional `deployments` list names exact installations to check directly, including installations whose last directory placement still has a holder.
+
 **Feature parity.** The cell serves features that are built on `rtdb_node::Database` and do not yet exist in `MultiServing`. Appendix A (piece M1) is the complete inventory. It corrects the first list (forks, owned search/text, world clock, merged changes, read fences, recovered partitions) in four ways:
 - The six are parts of one larger feature, the **owned surface**: 173 `rtdb.owned.*` Flight actions, served on the cell through `rtdb_flight_sql::OwnedWorldHost`. It covers owned relations, worlds, world clocks, Proposal settlement, held reads and **assertion families**.
 - **Deployment forks** and **world forks** are different features.

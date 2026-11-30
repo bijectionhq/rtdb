@@ -424,6 +424,24 @@ impl ActivationAuthority {
             .map(|publication| publication.operation))
     }
 
+    pub(in crate::multi) async fn frozen_hosted_recovery(
+        &self, name: &str,
+    ) -> Result<Option<(Uuid, Status)>> {
+        let (_, state) = self.read(name).await?;
+        let Some(state) = state.filter(|state| state.grants_closed) else {
+            return Ok(None);
+        };
+        let (Some(source), Some(pending)) = (state.destination_cell(), state.recovery) else {
+            return Ok(None);
+        };
+        if pending.intent.destination_cell.is_none()
+            || pending.intent.loss_policy == LossPolicy::Lossless && pending.seal.is_none()
+        {
+            return Ok(None);
+        }
+        Ok(Some((source, self.recovery_status_at(name, &state, pending.intent.operation)?)))
+    }
+
     pub(crate) async fn recovery_status(&self, name: &str, operation: Operation) -> Result<Status> {
         let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;

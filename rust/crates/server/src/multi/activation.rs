@@ -470,6 +470,14 @@ impl ActivationAuthority {
         self.bootstrap_in_cell(name, incarnation, Some(cell)).await
     }
 
+    #[cfg(all(test, unix, feature = "backup-object-holds"))]
+    pub(super) async fn bootstrap_hosted_fixture(
+        control: &JournalFile, identity: Uuid, name: &str, incarnation: Uuid, cell: Uuid,
+    ) -> Result<Binding> {
+        Self::connect(control, identity, Access::Operator).await?
+            .bootstrap_in_cell(name, incarnation, Some(cell)).await
+    }
+
     async fn bootstrap_in_cell(&self, name: &str, incarnation: Uuid, cell: Option<Uuid>) -> Result<Binding> {
         self.access.require_operator()?;
         if incarnation.is_nil() {

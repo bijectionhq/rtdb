@@ -54,7 +54,7 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi prepare-cell-transfer [--transfer FILE | --transfer-bucket BUCKET --transfer-digest SHA256] --from CELL --from-directory DIR --from-storage-root PATH --from-keys PATH --to CELL --to-directory DIR --to-storage-root PATH --to-keys PATH [--ecs-cluster ARN]\n\
        rtdb-multi activate-cell-transfer [--transfer FILE | --transfer-bucket BUCKET --transfer-digest SHA256] --from CELL --from-directory DIR --from-storage-root PATH --from-keys PATH --to CELL --to-directory DIR --to-storage-root PATH --to-keys PATH\n\
        rtdb-multi controller --directory DIR [--rebalance MOVES] [--rebalance-write-bytes-per-second BYTES] [--rebalance-tail-bytes BYTES] [--rebalance-cache-bytes BYTES] [--rebalance-query-cpu-ms-per-second MS] [--read-sessions-per-node N --max-read-width N] [--journal-balance MOVES] [--cell-secret FILE]\n\
-       rtdb-multi reaper --directory DIR --storage-root PATH [--config FILE --cell-secret FILE] [--keys PATH] [--ecs-cluster ARN] [--recovery-listen ADDR --recovery-config FILE --recovery-token-file FILE --recovery-org ORG --archive-root PATH --cell-secret FILE [--recovery-native-destination FILE] [--recovery-classic-application-layout FILE] [--recovery-classic-flight-authority FILE]]\n\
+       rtdb-multi reaper --directory DIR --storage-root PATH [--config FILE --cell-secret FILE [--application-recovery-config FILE]] [--keys PATH] [--ecs-cluster ARN] [--recovery-listen ADDR --recovery-config FILE --recovery-token-file FILE --recovery-org ORG --archive-root PATH --cell-secret FILE [--recovery-native-destination FILE] [--recovery-classic-application-layout FILE] [--recovery-classic-flight-authority FILE]]\n\
        rtdb-multi create --directory DIR --name NAME [--org ORG] [--replicas N]\n\
        rtdb-multi install --directory DIR --id UUID --name NAME --org ORG [--replicas N]\n\
        rtdb-multi list --directory DIR\n\
@@ -755,10 +755,16 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 }
                 let configuration = NodeConfiguration::from_yaml(&std::fs::read_to_string(path).map_err(io)?)?;
                 let storage = CellStorage::parse(arguments.required("storage-root")?)?;
-                return rtdb_multi::process::run_application_reaper(
-                    directory, configuration, storage,
-                    rtdb_multi::control::ControlKey(cell_secret(&arguments)?), cancellation,
-                ).await;
+                let control = rtdb_multi::control::ControlKey(cell_secret(&arguments)?);
+                let recovery = arguments.optional("application-recovery-config").map(PathBuf::from);
+                return tokio::spawn(async move {
+                    Box::pin(rtdb_multi::process::run_application_reaper(
+                        directory, configuration, storage, control, recovery.as_deref(), cancellation,
+                    )).await
+                }).await.map_err(|error| Anomaly::fault("rtdb.multi/reaper-worker", error.to_string()))?;
+            }
+            if arguments.present("application-recovery-config") {
+                return Err(usage("Application recovery requires --config".into()));
             }
             let keys = match arguments.optional("keys") {
                 Some(specification) => Some(key_service(specification).await?),

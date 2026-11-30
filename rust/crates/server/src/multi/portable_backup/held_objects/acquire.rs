@@ -58,6 +58,15 @@ impl Acquirer {
     }
 
     pub(in super::super) async fn run_with_authority(self, authority: &ActivationAuthority) -> Result<Value> {
+        serde_json::to_value(self.acquire_readback(authority).await?)
+            .map_err(|error| Anomaly::fault("rtdb/backup-object-readback", error.to_string()))
+    }
+
+    pub(in super::super) fn from_stage(verifier: Verifier) -> Self {
+        Self(verifier)
+    }
+
+    pub(in super::super) async fn acquire_readback(self, authority: &ActivationAuthority) -> Result<Readback> {
         let staged = self.0.staged_backup()?;
         let root = ObjectKey::new("multi")?;
         let remotes = BTreeMap::new();
@@ -70,8 +79,7 @@ impl Acquirer {
             self.acquire(authority, &staged, store, &inventory).await
         }.await;
         io.close_and_wait().await;
-        serde_json::to_value(result?)
-            .map_err(|error| Anomaly::fault("rtdb/backup-object-readback", error.to_string()))
+        result
     }
 
     async fn acquire(
