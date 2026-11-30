@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, net::{IpAddr, Ipv4Addr}, sync::Arc};
 use rtdb_columnar::MemoryBudget;
 use rtdb_crypt::FileKms;
 use rtdb_db::{MultiDatabase, MultiOptions, WriterAssignment};
-use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, MemberRecord, StorageNamespaces, Version};
+use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, MemberId, MemberRecord, StorageNamespaces, Version};
 use rtdb_node::{Clock, MultiServing, SystemClock};
 use rtdb_server::{
     config::{JournalFile, NodeConfiguration},
@@ -188,7 +188,7 @@ pub(crate) struct HoldingPlacement {
 }
 
 impl HoldingPlacement {
-    fn new(record: &DeploymentRecord) -> Self {
+    pub(crate) fn new(record: &DeploymentRecord) -> Self {
         Self {
             deployment: record.id.clone(),
             incarnation: record.incarnation,
@@ -197,13 +197,22 @@ impl HoldingPlacement {
         }
     }
 
+    fn same_holding(&self, record: &DeploymentRecord) -> bool {
+        record.id == self.deployment && record.incarnation == self.incarnation && record.epoch == self.epoch
+    }
+
+    pub(crate) fn confirms_claim(&self, observed: &DeploymentRecord, member: &MemberId, namespaces: StorageNamespaces) -> bool {
+        self.same_holding(observed) && observed.version > self.version
+            && observed.holder.as_ref() == Some(member) && !observed.is_resident_idle()
+            && observed.writer_pool().is_some() && observed.ensemble.is_empty()
+            && observed.storage_namespaces == Some(namespaces)
+    }
+
     pub(crate) fn assignment(
         &self, application: Uuid, observed: Option<&DeploymentRecord>, member: &MemberRecord, now: i64,
     ) -> Option<DirectoryAssignment> {
         let record = observed?;
-        (record.id == self.deployment
-            && record.incarnation == self.incarnation
-            && record.epoch == self.epoch
+        (self.same_holding(record)
             && record.version >= self.version
             && record.holder.as_ref() == Some(&member.id)
             && !record.is_resident_idle()
@@ -235,7 +244,32 @@ pub(crate) fn not_held() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_directory::{MemberId, MemberPool, MemberRole, MemberState};
+    use rtdb_directory::{MemberPool, MemberRole, MemberState};
+
+    #[test]
+    fn ambiguous_claim_requires_the_exact_applied_placement() {
+        let namespaces = StorageNamespaces { objects: Uuid::new_v4(), keys: [7; 32] };
+        let member = MemberId("worker".into());
+        let mut proposed = DeploymentRecord::new("example", "organization", Vec::new(), 0);
+        proposed.holder = Some(member.clone());
+        proposed.epoch = 4;
+        proposed.version = 8;
+        proposed.storage_namespaces = Some(namespaces);
+        let claim = HoldingPlacement::new(&proposed);
+        assert!(!claim.confirms_claim(&proposed, &member, namespaces));
+        let mut observed = proposed.clone();
+        observed.version += 1;
+        assert!(claim.confirms_claim(&observed, &member, namespaces));
+        observed.incarnation += 1;
+        assert!(!claim.confirms_claim(&observed, &member, namespaces));
+        observed.incarnation = proposed.incarnation;
+        observed.epoch += 1;
+        assert!(!claim.confirms_claim(&observed, &member, namespaces));
+        observed.epoch = proposed.epoch;
+        assert!(!claim.confirms_claim(&observed, &MemberId("other".into()), namespaces));
+        observed.storage_namespaces = None;
+        assert!(!claim.confirms_claim(&observed, &member, namespaces));
+    }
 
     #[test]
     fn holding_assignment_requires_the_exact_live_member_and_physical_residence() {

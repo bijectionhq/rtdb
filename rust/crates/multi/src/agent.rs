@@ -17,7 +17,7 @@ use rtdb_replication::Role as DriverRole;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, StorageEpoch, TransactionKey, TxId};
 use tokio_util::sync::CancellationToken;
 
-use crate::application::{ApplicationResidence, CellApplication, DirectoryAssignment};
+use crate::application::{ApplicationResidence, CellApplication, DirectoryAssignment, HoldingPlacement};
 use crate::control::{ACTIVATION_RATE_LIMITED, CLAIM_CONTENDED, Handler, MoveTicket, NODE_UNDER_PRESSURE, ParkedApplication, NOT_CLAIMABLE, Request, Response};
 use crate::deployment::{CellStorage, Role, database_config, ensemble_servers, journal_endpoint, select_logkeepers};
 use crate::lease::MemberLease;
@@ -463,7 +463,12 @@ impl NodeAgent {
                 admitted = true;
             }
             next.storage_namespaces = Some(self.storage_namespaces);
-            match self.directory.replace_deployment(next, record.version).await {
+            let replaced = if self.application.is_some() {
+                self.claim_application(next).await
+            } else {
+                self.directory.replace_deployment(next, record.version).await
+            };
+            match replaced {
                 ReplaceOutcome::Applied(held) => {
                     self.cancel_resident_deadline(&record);
                     return self.open(held, &members).await;
@@ -473,6 +478,19 @@ impl NodeAgent {
             }
         }
         Err(Anomaly::new(AnomalyCategory::Conflict, CLAIM_CONTENDED, format!("{name} kept changing while being claimed")))
+    }
+
+    async fn claim_application(&self, proposed: DeploymentRecord) -> ReplaceOutcome<DeploymentRecord> {
+        let claim = HoldingPlacement::new(&proposed);
+        let version = proposed.version;
+        let outcome = self.directory.replace_deployment(proposed, version).await;
+        let ReplaceOutcome::Unknown(error) = outcome else { return outcome; };
+        match self.directory.deployment(&claim.deployment).await {
+            Ok(Some(observed)) if claim.confirms_claim(&observed, &self.member(), self.storage_namespaces) => {
+                ReplaceOutcome::Applied(observed)
+            }
+            _ => ReplaceOutcome::Unknown(error),
+        }
     }
 
     async fn activate_ordered(
@@ -979,7 +997,7 @@ impl NodeAgent {
         let member = self.member();
         let members = self.claim_members(&record, &member).await?;
         let claimed = claim(&record, &member, &members, now_ms()).ok_or_else(crate::application::not_held)?;
-        let held = self.directory.replace_deployment(claimed, record.version).await.into_applied()?
+        let held = self.claim_application(claimed).await.into_applied()?
             .ok_or_else(crate::application::not_held)?;
         let residence = match application.open(&held, self.node.memory().clone()).await {
             Ok(residence) => residence,
