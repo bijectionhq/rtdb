@@ -1,0 +1,7 @@
+= RTDB patches to arrow-ipc
+
+The base is the crates.io release of arrow-ipc 58.4.1, with archive SHA-256 `165051f1f996f19b50c4d2cdb7ed02ddd400d8d984b422bf6848507eee099c3d`.
+`reader::read_record_batch_unchecked` is `read_record_batch` with validation skipped, which arrow-ipc otherwise offers only for a whole block through `FileDecoder`.
+RTDB decodes a Java-layout page's body in place against a separately normalized header, and its undefined union cells fail validation until `undefined::reinstate` restores them.
+Arrow 59.1.0 makes `RecordBatchDecoder::try_new`, `with_skip_validation` and `read_record_batch` public, which is the same read.
+Remove this override when the workspace pins Arrow 59.1.0 or later, and build the decoder directly where `read_record_batch_unchecked` is called.
