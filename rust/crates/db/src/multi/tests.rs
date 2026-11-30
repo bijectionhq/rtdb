@@ -4104,3 +4104,83 @@ async fn next_deadline_tracks_writer_renewal_and_follower_lapse() {
     assert_eq!(follower.next_deadline(&live(2)), Some(Duration::ZERO));
     assert_eq!(follower.next_deadline(&live(1)), None);
 }
+
+#[tokio::test]
+async fn a_trim_at_or_past_an_active_hold_is_refused_until_it_is_released_or_expires() {
+    let journal = journals().await;
+    let cluster = Cluster::new();
+    let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
+    commit_range(&mut writer, 1..=3, "held").await;
+    let from = writer.state().head;
+    writer.hold_journal([1; 16], from, None).await.unwrap();
+    assert_eq!(writer.hold_journal([1; 16], from, None).await.unwrap_err().code, "rtdb/journal-hold");
+    commit_range(&mut writer, 4..=5, "later").await;
+
+    // The hold starts at or before the trim point, so no checkpoint may trim.
+    assert!(writer.checkpoint_retained_suffix(1).await.unwrap().is_none());
+    assert_eq!(writer.checkpoint(Vec::new()).await.unwrap_err().code, "rtdb/journal-held");
+    assert_eq!(writer.retained_floor(), Some(Lsn(1)));
+
+    writer.unhold_journal([1; 16]).await.unwrap();
+    assert_eq!(writer.unhold_journal([1; 16]).await.unwrap_err().code, "rtdb/journal-hold");
+    writer.checkpoint(Vec::new()).await.unwrap();
+    assert!(writer.retained_floor().unwrap() > from);
+
+    // A hold with a deadline stops blocking at the lower clock bound.
+    commit_range(&mut writer, 6..=7, "timed").await;
+    let from = writer.state().head;
+    writer.hold_journal([2; 16], from, Some(Timestamp(40))).await.unwrap();
+    cluster.at(44);
+    assert_eq!(writer.checkpoint(Vec::new()).await.unwrap_err().code, "rtdb/journal-held", "lower bound 39 is before the deadline");
+    cluster.at(46);
+    writer.checkpoint(Vec::new()).await.unwrap();
+    assert!(writer.retained_floor().unwrap() > from);
+    // An expired hold stays tracked until its Unhold.
+    writer.unhold_journal([2; 16]).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_unhold_without_a_hold_faults_replay() {
+    let journal = journals().await;
+    let cluster = Cluster::new();
+    let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
+    commit_range(&mut writer, 1..=2, "x").await;
+    let lease = writer.authority().unwrap();
+    let error = writer.append_control(lease, Record::Unhold { id: [7; 16] }).await.unwrap_err();
+    assert_eq!(error.code, "rtdb/multi-replay");
+}
+
+#[tokio::test]
+async fn a_hold_survives_a_checkpoint_and_its_record_stays_retained() {
+    let journal = journals().await;
+    let cluster = Cluster::new();
+    let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
+    commit_range(&mut writer, 1..=3, "before the cut").await;
+    let capture = writer.capture_checkpoint(1).await.unwrap().unwrap();
+    let cut = capture.through();
+    commit_range(&mut writer, 4..=5, "after the cut").await;
+    let from = writer.state().head;
+    writer.hold_journal([3; 16], from, None).await.unwrap();
+    let held_at = writer.state().head;
+    let prepared = writer.checkpoint_builder().build(capture).await.unwrap();
+    writer.announce_checkpoint(prepared).await.unwrap().manifest().unwrap();
+
+    // The checkpoint trimmed up to the cut, below the hold.
+    assert_eq!(writer.retained_floor(), Some(Lsn(cut.0 + 1)));
+    assert!(writer.retained_floor().unwrap() <= from);
+    assert!(writer.state().holds.contains([3; 16]));
+    assert!(matches!(first_record(&writer, held_at).await, Record::Hold(hold) if hold.id == [3; 16]));
+
+    cluster.at(50);
+    let mut fresh = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
+    assert_eq!(fresh.tick(&live(1)).await.unwrap(), Role::Follower);
+    assert_eq!(fresh.retained_floor(), Some(Lsn(cut.0 + 1)));
+    assert!(fresh.state().holds.contains([3; 16]));
+
+    // The hold still blocks the next trim, and only its Unhold lifts it.
+    commit_range(&mut writer, 6..=7, "more").await;
+    assert_eq!(writer.checkpoint(Vec::new()).await.unwrap_err().code, "rtdb/journal-held");
+    writer.unhold_journal([3; 16]).await.unwrap();
+    writer.checkpoint(Vec::new()).await.unwrap();
+    assert!(writer.retained_floor().unwrap() > from);
+}

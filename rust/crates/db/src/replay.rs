@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::journal::{Entry, Stream, journal_error, journal_head_regressed, journal_record_regressed, journal_regressed, next};
-use crate::multi::store_hold::StoreHolds;
+use crate::multi::{hold::Holds, store_hold::StoreHolds};
 
 const ROTATING_CHECKPOINT: u8 = 1;
 const RESTORED_HISTORY: u8 = 2;
@@ -248,6 +248,8 @@ pub(crate) struct Committed {
     pub(crate) coordinates: JournalCoordinates,
     pub(crate) store_purge_floor: u64,
     pub(crate) store_holds: StoreHolds,
+    /// The journal holds with no `Unhold` yet, which bound every trim (P7).
+    pub(crate) holds: Holds,
     pub(crate) checkpointed_store_history_floor: u64,
     /// The digest of the journal bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
@@ -271,6 +273,7 @@ impl Committed {
             coordinates: JournalCoordinates::default(),
             store_purge_floor: 0,
             store_holds: StoreHolds::default(),
+            holds: Holds::default(),
             checkpointed_store_history_floor: 0,
             tail: None,
         }
@@ -780,10 +783,13 @@ impl Committed {
                 self.generation
             }
             Record::Pin(_) | Record::Unpin { .. } => self.generation,
-            // Replay does not track holds until the trim rule (P7) reads them. Fail
-            // closed rather than let a trim pass a hold this replica cannot see.
-            Record::Hold(_) | Record::Unhold { .. } => {
-                return Err(invalid("Journal holds are not replayed yet"));
+            Record::Hold(hold) => {
+                self.holds.hold(*hold, lsn.0)?;
+                self.generation
+            }
+            Record::Unhold { id } => {
+                self.holds.unhold(*id)?;
+                self.generation
             }
         };
         if generation != entry.generation {

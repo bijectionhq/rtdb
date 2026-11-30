@@ -25,6 +25,7 @@ use crate::{
 mod backup;
 mod classic_migration;
 mod deferred;
+pub(crate) mod hold;
 mod pin;
 mod pipeline;
 mod ranked;
@@ -796,7 +797,7 @@ impl MultiDatabase {
         };
         let retained = state.head.0.saturating_add(1).saturating_sub(state.floor.0);
         if retained < limit || self.state().transactions.pending_erasure().is_some()
-            || !self.preserves_store_watch_history(state.head)?
+            || self.trim_refusal(state.head)?.is_some()
         {
             return Ok(None);
         }
@@ -818,8 +819,8 @@ impl MultiDatabase {
             return Err(erasure_pending());
         }
         self.require_destroyed_generation()?;
-        if !self.preserves_store_watch_history(self.state().head)? {
-            return Err(store_watch_checkpoint_busy());
+        if let Some(refusal) = self.trim_refusal(self.state().head)? {
+            return Err(refusal);
         }
         let closure = self.reachability(lease).await?;
         timing.mark("reachability");
@@ -1014,8 +1015,8 @@ impl MultiDatabase {
     ) -> Result<()> {
         Box::pin(async move {
             let covered_through_lsn = Lsn(checkpoint.through);
-            if !self.preserves_store_watch_history(covered_through_lsn)? {
-                return Err(store_watch_checkpoint_busy());
+            if let Some(refusal) = self.trim_refusal(covered_through_lsn)? {
+                return Err(refusal);
             }
             let write = self.reserve_control(
                 lease, checkpoint.key_generation, Record::Checkpoint(checkpoint),
@@ -1071,6 +1072,9 @@ impl MultiDatabase {
 
     async fn trim_checkpoint(&mut self, lease: Lease, base: &ReplayBase) -> Result<()> {
         self.require_authority(lease)?;
+        if let Some(refusal) = self.trim_refusal(Lsn(base.checkpoint.through))? {
+            return Err(refusal);
+        }
         let checkpoint = self.stream.certify_checkpoint(base, self.state().head).await?;
         self.require_authority(lease)?;
         self.stream
