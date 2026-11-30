@@ -987,6 +987,16 @@ The authority retains the census before it orders scoped handoffs.
 Internal lease turns and certified releases for that operation can finish while fresh client work and autonomous departures remain closed.
 A lost original recipient or a holding without a certifiable continuation keeps retirement unresolved.
 
+**Logical Store writer handoff.**
+`rtdb.store.v1.HandoffWriter` requires the placement owner's exact workload grant for one installation, operation, predecessor handoff, and optional successor assignment.
+The application journal checks the predecessor and allocates its own Store writer epoch.
+The response repeats the order and includes the original close receipt, whose final cut precedes the close and identifies the last admitted writer claim when one existed.
+A retry with the same operation returns that receipt.
+A conflicting use of the operation is refused.
+A vacant handoff admits no claims.
+A reserved handoff allows only its successor assignment to claim the returned epoch.
+Subsequent logical handoffs must name the current handoff operation.
+
 **Hosted serving configuration.**
 Start each node and gateway with a `--config` document that declares its signed application binding as `journal: FILE`.
 The private TLS installation listener on the gateway commissions deployment streams in that binding.

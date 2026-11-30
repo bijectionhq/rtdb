@@ -268,6 +268,7 @@ struct Claim<'a> {
 pub enum PlacementFence {
     Close { epoch: u64 },
     Claim { epoch: u64, assignment: [u8; 16] },
+    Handoff { operation: [u8; 16], predecessor: Option<[u8; 16]>, successor: Option<[u8; 16]> },
 }
 
 impl PlacementFence {
@@ -275,6 +276,10 @@ impl PlacementFence {
         match self {
             Self::Close { epoch } => epoch > 0,
             Self::Claim { epoch, assignment } => epoch > 0 && assignment != [0; 16],
+            Self::Handoff { operation, predecessor, successor } => operation != [0; 16]
+                && predecessor != Some([0; 16])
+                && predecessor != Some(operation)
+                && successor != Some([0; 16]),
         }
     }
 }
@@ -477,6 +482,10 @@ impl VerifiedWorkloadGrant {
 
     pub fn is_placement_fence(&self) -> bool {
         matches!(self.permission, Permission::PlacementFence(_))
+    }
+
+    pub fn is_writer_handoff(&self) -> bool {
+        matches!(self.permission, Permission::PlacementFence(PlacementFence::Handoff { .. }))
     }
 
     pub fn admit_placement_fence(
@@ -739,6 +748,15 @@ mod tests {
         let grant = verify(&raw, &issuer).unwrap();
         assert!(grant.admit_placement_fence("exact", incarnation, close, Timestamp(0)).is_ok());
         assert!(grant.admit_placement_fence("exact", incarnation, claim, Timestamp(0)).is_err());
+        let operation = [5; 16];
+        let predecessor = Some([6; 16]);
+        let successor = Some(assignment);
+        raw["placement_fence"] = json!({ "role": "handoff", "operation": operation, "predecessor": predecessor, "successor": successor });
+        let owner = verify(&raw, &issuer).unwrap();
+        let exact = PlacementFence::Handoff { operation, predecessor, successor };
+        assert!(owner.admit_placement_fence("exact", incarnation, exact, Timestamp(0)).is_ok());
+        assert!(owner.admit_placement_fence("exact", incarnation, PlacementFence::Handoff { operation, predecessor, successor: None }, Timestamp(0)).is_err());
+        assert!(owner.admit_placement_fence("exact", incarnation, close, Timestamp(0)).is_err());
         raw["store_provisioning"] = serde_json::Value::Null;
         assert!(verify(&raw, &issuer).is_err());
     }

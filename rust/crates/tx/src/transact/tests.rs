@@ -70,6 +70,46 @@ fn refused(state: &TransactState, request: &Transact, at: u64, now: i64) -> Stri
 }
 
 #[test]
+fn logical_writer_handoff_orders_vacancy_and_an_exact_successor() {
+    let mut state = TransactState::new(INCARNATION);
+    let first = StoreWriterHandoff { operation: [1; 16], predecessor: None, successor: Some([3; 16]) };
+    let release = StoreWriterHandoff { operation: [2; 16], predecessor: Some(first.operation), successor: None };
+    let successor = StoreWriterHandoff { operation: [3; 16], predecessor: Some(release.operation), successor: Some([4; 16]) };
+    let handoff = |order| Transact::handoff_store_writer(INCARNATION, order);
+    let claim = |epoch, writer| Transact::claim_store_writer(
+        INCARNATION, StoreWriterFence { epoch, writer: Some(writer) }, [9; 16],
+    );
+    let stale = "rtdb.store/stale-writer";
+    assert!(matches!(commit(&mut state, 1, &handoff(first)).outcome, Outcome::StoreWriterClosed { epoch: 1, previous: None, .. }));
+    assert_eq!(refused(&state, &claim(1, [4; 16]), 2, 20), stale);
+    let claimed = commit(&mut state, 2, &claim(1, [3; 16]));
+    let outcome = commit(&mut state, 3, &handoff(release));
+    assert_eq!(outcome.outcome, Outcome::StoreWriterClosed {
+        epoch: 2,
+        final_cut: BranchCut { basis: claimed.basis, system_time: claimed.system_time },
+        previous: Some(StoreWriterClaim {
+            fence: StoreWriterFence { epoch: 1, writer: first.successor },
+            generation: claimed.basis.position(),
+            claim: [9; 16],
+        }),
+    });
+    assert_eq!(refused(&state, &claim(2, [4; 16]), 4, 40), stale);
+    assert_eq!(refused(&state, &handoff(StoreWriterHandoff { predecessor: None, ..successor }), 4, 40), stale);
+    assert_eq!(refused(&state, &Transact::set_store_writer(INCARNATION, StoreWriterFence { epoch: 99, writer: None }), 4, 40), stale);
+    assert!(matches!(commit(&mut state, 4, &handoff(successor)).outcome, Outcome::StoreWriterClosed { epoch: 3, previous: None, .. }));
+    assert_eq!(refused(&state, &claim(3, [3; 16]), 5, 50), stale);
+    assert_eq!(commit(&mut state, 5, &claim(3, [4; 16])).outcome, Outcome::Then);
+
+    let state = TransactState::decode_binary_checkpoint(&state.encode_binary_checkpoint().unwrap(), state.index().head()).unwrap();
+    let Resolution::Answer(retried) = state.resolve(&handoff(release), 6, Timestamp(60), DEFAULT, &claims()).unwrap()
+        else { panic!("expected the original writer release receipt"); };
+    assert_eq!(retried.basis, outcome.basis);
+    assert_eq!(retried.outcome, outcome.outcome);
+    assert_eq!(refused(&state, &handoff(StoreWriterHandoff { successor: Some([9; 16]), ..release }), 6, 60),
+        "rtdb.store/writer-handoff-operation");
+}
+
+#[test]
 fn a_store_writer_close_orders_against_appends_and_survives_checkpoint_restore() {
     let mut state = TransactState::new(INCARNATION);
     let first = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };

@@ -195,6 +195,7 @@ pub enum BranchEffect {
     ScopedHold { command: ScopedHoldCommand, observed_at: Timestamp },
     NativeDependentCustody(NativeDependentCustodyOrder),
     StoreWriterFence { incarnation: [u8; 16], fence: store::StoreWriterFence },
+    StoreWriterHandoff { incarnation: [u8; 16], handoff: store::StoreWriterHandoff },
     ClaimStoreWriter { incarnation: [u8; 16], fence: store::StoreWriterFence, attempt: [u8; 16] },
 }
 
@@ -433,7 +434,7 @@ impl BranchIndex {
         let rebase = |basis: Basis| Basis::new(incarnation, basis.position());
         if self.head.basis.incarnation() != incarnation {
             self.store_writer_fences = self.store_writer_fences.values().next_back().map_or_else(Map::new, |fence| {
-                Map::unit(self.head.basis.position(), store::StoreWriterState { writer: None, claim: None, ..*fence })
+                Map::unit(self.head.basis.position(), store::StoreWriterState { writer: None, claim: None, handoff: None, ..*fence })
             });
         }
         self.store_sizes = Default::default();
@@ -897,6 +898,7 @@ impl BranchIndex {
             BranchEffect::ScopedHold { command, observed_at } => self.apply_scoped_hold(command, observed_at),
             BranchEffect::NativeDependentCustody(order) => self.apply_native_dependent_custody(order)?,
             BranchEffect::StoreWriterFence { incarnation, fence } => self.apply_store_writer_fence(incarnation, fence)?,
+            BranchEffect::StoreWriterHandoff { incarnation, handoff } => self.apply_store_writer_handoff(incarnation, handoff)?,
             BranchEffect::ClaimStoreWriter { incarnation, fence, attempt } => self.apply_store_writer_claim(incarnation, fence, attempt)?,
         }
         Ok(())

@@ -155,6 +155,13 @@ contract HostedMulti {
         -- Only the receipt for the exact authorized task and capacity change closes delivery.
         -- Generic administrative drains and engine rolls cannot retire commissioned owned writers.
 
+    @invariant LogicalStoreWriterHandoff
+        -- An exact owner grant names the installation, operation, predecessor handoff and optional successor assignment.
+        -- The application journal orders the next Store writer epoch against that predecessor and retains its exact close receipt.
+        -- A vacant decision admits no writer claim.
+        -- A reserved decision admits only the named successor at the returned Store epoch.
+        -- Matching retries return the original close receipt, and an operation cannot be reused for another edge.
+
     @invariant OrderedDurability
         -- The writer acknowledges a transaction after its effects commit to a quorum.
         -- An ambiguous append may leave a committed prefix, which the writer reconciles before resuming.

@@ -1,5 +1,5 @@
 use prost::Message;
-use rtdb_index::branches::store::{StoreWriterClaim, StoreWriterFence};
+use rtdb_index::branches::store::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
 use rtdb_auth::PlacementFence;
 use rtdb_node::{DatabaseAccess, SessionIdentity};
 use rtdb_tx::transact::{Outcome, Receipt, Transact};
@@ -8,6 +8,7 @@ use tonic::Status;
 use super::{Call, Service, error, incarnation, proto};
 
 pub(crate) const FENCE_WRITER: &str = "rtdb.store.v1.FenceWriter";
+pub(crate) const HANDOFF_WRITER: &str = "rtdb.store.v1.HandoffWriter";
 pub(crate) const CLAIM_WRITER: &str = "rtdb.store.v1.ClaimWriter";
 pub(crate) const WRITER_FENCE_HEADER: &str = "x-rtdb-store-writer-fence";
 pub(crate) const CLOSE_RECEIPT_HEADER: &str = "x-rtdb-store-close-receipt";
@@ -30,6 +31,31 @@ pub(super) fn ordered_claim(fence: StoreWriterFence, generation: u64, claim: &[u
     Ok(StoreWriterClaim { fence, generation, claim })
 }
 
+fn close_reply(
+    receipt: Receipt, expected: [u8; 16], expected_epoch: Option<u64>,
+) -> Result<proto::FenceWriterReply, Status> {
+    let Outcome::StoreWriterClosed { epoch, final_cut, previous } = receipt.outcome else {
+        return Err(Status::internal("The fence did not return its ordered close receipt"));
+    };
+    if epoch == 0 || expected_epoch.is_some_and(|expected| epoch != expected)
+        || final_cut.basis.incarnation() != expected
+        || final_cut.basis.position() >= receipt.basis.position()
+    {
+        return Err(Status::internal("The ordered closure belongs to another request or source"));
+    }
+    let previous = previous.map(|claim| -> Result<proto::WriterFence, Status> {
+        let writer = claim.fence.writer.ok_or_else(|| Status::internal("The previous writer claim has no assignment"))?;
+        Ok(proto::WriterFence { epoch: claim.fence.epoch, writer: writer.to_vec(),
+            generation: claim.generation, claim: claim.claim.to_vec() })
+    }).transpose()?;
+    Ok(proto::FenceWriterReply {
+        incarnation: expected.to_vec(), epoch,
+        fenced: Some(proto::Stamp { version: receipt.basis.position(), micros: receipt.system_time.0 }),
+        final_cut: Some(proto::Stamp { version: final_cut.basis.position(), micros: final_cut.system_time.0 }),
+        previous,
+    })
+}
+
 impl Service {
     pub(super) async fn store_fence_writer(
         &self, call: &Call, request: proto::FenceWriterRequest,
@@ -41,24 +67,29 @@ impl Service {
         let fence = fence(request.epoch, None)?;
         let receipt = self.order_store_writer(call, expected, PlacementFence::Close { epoch: fence.epoch },
             Transact::set_store_writer(expected, fence)).await?;
-        let Outcome::StoreWriterClosed { epoch, final_cut, previous } = receipt.outcome else {
-            return Err(Status::internal("The fence did not return its ordered close receipt"));
+        Ok(close_reply(receipt, expected, Some(fence.epoch))?.encode_to_vec())
+    }
+
+    pub(super) async fn store_handoff_writer(
+        &self, call: &Call, request: proto::HandoffWriterRequest,
+    ) -> Result<Vec<u8>, Status> {
+        let expected = incarnation(&request.incarnation)?;
+        let identity = |bytes: &[u8]| {
+            <[u8; 16]>::try_from(bytes).map_err(|_| error::incorrect("A writer handoff identity has 16 bytes"))
         };
-        if epoch != fence.epoch || final_cut.basis.incarnation() != expected
-            || final_cut.basis.position() >= receipt.basis.position()
-        {
-            return Err(Status::internal("The ordered closure belongs to another request or source"));
-        }
-        let previous = previous.map(|claim| -> Result<proto::WriterFence, Status> {
-            let writer = claim.fence.writer.ok_or_else(|| Status::internal("The previous writer claim has no assignment"))?;
-            Ok(proto::WriterFence { epoch: claim.fence.epoch, writer: writer.to_vec(),
-                generation: claim.generation, claim: claim.claim.to_vec() })
-        }).transpose()?;
-        Ok(proto::FenceWriterReply {
-            incarnation: request.incarnation, epoch,
-            fenced: Some(proto::Stamp { version: receipt.basis.position(), micros: receipt.system_time.0 }),
-            final_cut: Some(proto::Stamp { version: final_cut.basis.position(), micros: final_cut.system_time.0 }),
-            previous,
+        let handoff = StoreWriterHandoff {
+            operation: identity(&request.operation)?,
+            predecessor: request.predecessor.as_deref().map(identity).transpose()?,
+            successor: request.successor.as_deref().map(identity).transpose()?,
+        };
+        let authority = PlacementFence::Handoff {
+            operation: handoff.operation, predecessor: handoff.predecessor, successor: handoff.successor,
+        };
+        let receipt = self.order_store_writer(call, expected, authority,
+            Transact::handoff_store_writer(expected, handoff)).await?;
+        Ok(proto::HandoffWriterReply {
+            handoff: Some(request),
+            close: Some(close_reply(receipt, expected, None)?),
         }.encode_to_vec())
     }
 
@@ -99,6 +130,8 @@ impl Service {
             grant.admit_placement_fence(&call.database, expected, permission, self.0.node.now()).map_err(error::anomaly)?;
             let (_, attachment) = call.session.resolve_database(Some(&call.database), &self.0.node)?;
             attachment.ok_or_else(|| error::unsupported(FENCE_WRITER))?
+        } else if matches!(permission, PlacementFence::Handoff { .. }) {
+            return Err(Status::permission_denied("A writer handoff requires the exact placement owner grant"));
         } else {
             self.store_database(call, DatabaseAccess::Write, Some(&expected)).await?.0
         };

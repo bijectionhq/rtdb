@@ -16,12 +16,21 @@ pub struct StoreWriterClaim {
     pub claim: [u8; 16],
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StoreWriterHandoff {
+    pub operation: [u8; 16],
+    pub predecessor: Option<[u8; 16]>,
+    pub successor: Option<[u8; 16]>,
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub(in crate::branches) struct StoreWriterState {
     pub epoch: u64,
     pub writer: Option<[u8; 16]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claim: Option<[u8; 16]>,
+    pub handoff: Option<StoreWriterHandoff>,
 }
 
 impl StoreWriterState {
@@ -69,9 +78,54 @@ impl BranchIndex {
         }
     }
 
+    pub fn store_writer_handoff_at(&self, position: u64) -> Option<StoreWriterHandoff> {
+        self.store_writer_fences.get(&position)?.handoff
+    }
+
+    pub fn prepare_store_writer_handoff(
+        &self, incarnation: [u8; 16], handoff: StoreWriterHandoff,
+    ) -> Result<StoreWriterFence> {
+        if handoff.operation == [0; 16]
+            || handoff.predecessor == Some([0; 16])
+            || handoff.predecessor == Some(handoff.operation)
+            || handoff.successor == Some([0; 16])
+        {
+            return Err(Anomaly::incorrect("rtdb.store/writer-handoff", "A writer handoff requires distinct operation and predecessor identities"));
+        }
+        let current = self.store_writer_fences.values().next_back();
+        if incarnation != self.head().basis.incarnation()
+            || current.and_then(|state| state.handoff.map(|prior| prior.operation)) != handoff.predecessor
+            || current.is_some_and(|state| state.handoff.is_none() && state.writer.is_some())
+        {
+            return Err(stale_writer());
+        }
+        let epoch = current.map_or(0, |state| state.epoch).checked_add(1)
+            .ok_or_else(|| Anomaly::fault("rtdb.store/writer-epoch", "The store writer epoch is exhausted"))?;
+        Ok(StoreWriterFence { epoch, writer: None })
+    }
+
+    pub(in crate::branches) fn apply_store_writer_handoff(
+        &mut self, incarnation: [u8; 16], handoff: StoreWriterHandoff,
+    ) -> Result<()> {
+        let fence = self.prepare_store_writer_handoff(incarnation, handoff)?;
+        self.store_writer_fences.insert(self.head().basis.position(),
+            StoreWriterState { epoch: fence.epoch, writer: None, claim: None, handoff: Some(handoff) });
+        Ok(())
+    }
+
     pub fn check_store_writer_claim(&self, incarnation: [u8; 16], fence: StoreWriterFence) -> Result<()> {
         if fence.writer.is_none_or(|assignment| assignment == [0; 16]) {
             return Err(Anomaly::incorrect("rtdb.store/writer-assignment", "A store writer claim names its placement assignment"));
+        }
+        if let Some(current) = self.store_writer_fences.values().next_back()
+            && let Some(handoff) = current.handoff
+        {
+            if incarnation != self.head().basis.incarnation()
+                || fence.epoch != current.epoch || fence.writer != handoff.successor
+            {
+                return Err(stale_writer());
+            }
+            return Ok(());
         }
         self.check_store_writer_fence(incarnation, fence).map(|_| ())
     }
@@ -80,8 +134,9 @@ impl BranchIndex {
         &mut self, incarnation: [u8; 16], fence: StoreWriterFence, claim: [u8; 16],
     ) -> Result<()> {
         self.check_store_writer_claim(incarnation, fence)?;
+        let handoff = self.store_writer_fences.values().next_back().and_then(|state| state.handoff);
         self.store_writer_fences.insert(self.head().basis.position(),
-            StoreWriterState { epoch: fence.epoch, writer: fence.writer, claim: Some(claim) });
+            StoreWriterState { epoch: fence.epoch, writer: fence.writer, claim: Some(claim), handoff });
         Ok(())
     }
 
@@ -90,6 +145,9 @@ impl BranchIndex {
             return Err(Anomaly::incorrect("rtdb.store/writer-epoch", "A store writer epoch must be positive"));
         }
         if incarnation != self.head().basis.incarnation() {
+            return Err(stale_writer());
+        }
+        if self.store_writer_fences.values().next_back().is_some_and(|state| state.handoff.is_some()) {
             return Err(stale_writer());
         }
         let Some(current) = self.store_writer_fence() else { return Ok(true); };
@@ -107,7 +165,7 @@ impl BranchIndex {
             return Err(Anomaly::fault("rtdb.store/writer-fence-record", "A resolved writer transition must change the fence"));
         }
         self.store_writer_fences.insert(self.head().basis.position(),
-            StoreWriterState { epoch: fence.epoch, writer: fence.writer, claim: None });
+            StoreWriterState { epoch: fence.epoch, writer: fence.writer, claim: None, handoff: None });
         Ok(())
     }
 }

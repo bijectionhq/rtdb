@@ -58,7 +58,7 @@ impl LineProvision {
                         branch, table, id, ..
                     } => branch != MAIN_BRANCH || index.has_custody_address(table, id),
                     Guard::CountAtMost { .. } | Guard::Unwritten { .. } | Guard::RetainedStoreBasis { .. }
-                    | Guard::StoreWriter { .. } | Guard::SetStoreWriter { .. } | Guard::ClaimStoreWriter { .. }
+                    | Guard::StoreWriter { .. } | Guard::SetStoreWriter { .. } | Guard::HandoffStoreWriter { .. } | Guard::ClaimStoreWriter { .. }
                     | Guard::StoreWriterGeneration { .. } => true,
                     Guard::Unchanged(_) => false,
                 })

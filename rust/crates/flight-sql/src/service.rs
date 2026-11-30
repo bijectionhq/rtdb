@@ -389,9 +389,9 @@ impl Service {
                     || fresh_replica
                     || forwarded_peer.is_some()
                     || requested_database.is_some_and(|name| name != grant.database())
-                    || !self.0.node.catalog().is_managed()
+                    || !self.0.node.catalog().is_managed() && !grant.is_writer_handoff()
                 {
-                    return Err(Status::permission_denied("The credential requires its exact managed workload route"));
+                    return Err(Status::permission_denied("The credential requires its exact workload route"));
                 }
             }
             Ok(())

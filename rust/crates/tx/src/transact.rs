@@ -12,7 +12,7 @@ pub use rtdb_index::branches::{
     store::{KeyRange, StoreBound, StoreWrite},
 };
 use rtdb_index::branches::store::{
-    StoreStamp, StoreWriterClaim, StoreWriterFence, VALUE_COLUMN, check_bounds, check_denial_derives, check_derives, check_placeholders, claim_refused, decode_bound_value, resolve_derives, stamp_writes,
+    StoreStamp, StoreWriterClaim, StoreWriterFence, StoreWriterHandoff, VALUE_COLUMN, check_bounds, check_denial_derives, check_derives, check_placeholders, claim_refused, decode_bound_value, resolve_derives, stamp_writes,
     store_table,
 };
 use rtdb_types::{
@@ -269,6 +269,7 @@ pub enum Guard {
     RetainedStoreBasis { basis: Basis },
     StoreWriter { incarnation: [u8; 16], fence: StoreWriterFence },
     SetStoreWriter { incarnation: [u8; 16], fence: StoreWriterFence },
+    HandoffStoreWriter { incarnation: [u8; 16], handoff: StoreWriterHandoff },
     ClaimStoreWriter { incarnation: [u8; 16], fence: StoreWriterFence, attempt: [u8; 16] },
     StoreWriterGeneration { incarnation: [u8; 16], fence: StoreWriterFence, generation: u64, claim: [u8; 16] },
 }
@@ -1252,9 +1253,20 @@ impl TransactState {
                 return Err(invalid());
             }
             if let Outcome::StoreWriterClosed { epoch, final_cut, previous } = receipt.outcome {
-                let fence = StoreWriterFence { epoch, writer: None };
+                let incarnation = receipt.basis.incarnation();
+                let key = match state.index.store_writer_handoff_at(receipt.basis.position()) {
+                    Some(handoff) => {
+                        let request = Transact::handoff_store_writer(incarnation, handoff);
+                        let digest: [u8; 32] = Sha256::digest(request.canonical_request()?.as_bytes()).into();
+                        if stored.fingerprint != digest {
+                            return Err(invalid());
+                        }
+                        request.key
+                    },
+                    None => Transact::set_store_writer(incarnation, StoreWriterFence { epoch, writer: None }).key,
+                };
                 if epoch == 0 || stored.receipt_namespace != Some(store_writer::receipt_namespace())
-                    || receipt.key != Transact::set_store_writer(receipt.basis.incarnation(), fence).key
+                    || receipt.key != key
                     || final_cut.basis.incarnation() != receipt.basis.incarnation()
                     || final_cut.basis.position() >= receipt.basis.position()
                     || final_cut.system_time >= receipt.system_time
@@ -2105,7 +2117,7 @@ impl TransactState {
                workload: Option<WorkloadFamily>, workload_digest: Option<[u8; 32]>, effects: Vec<BranchEffect>,
                timed_store: Option<TimedStoreEvidence>) -> Result<Receipt> {
         if matches!(receipt.outcome, Outcome::StoreWriterClosed { .. })
-            && !matches!(effects.as_slice(), [BranchEffect::StoreWriterFence { .. }])
+            && !matches!(effects.as_slice(), [BranchEffect::StoreWriterFence { .. } | BranchEffect::StoreWriterHandoff { .. }])
         {
             return Err(invalid_record());
         }
@@ -2124,6 +2136,17 @@ impl TransactState {
                     || receipt.outcome != store_writer::close_outcome(&self.index, fence.epoch))
             {
                 return Err(invalid_record());
+            }
+            if let BranchEffect::StoreWriterHandoff { incarnation, handoff } = &effect {
+                let fence = self.index.prepare_store_writer_handoff(*incarnation, *handoff)?;
+                if receipt_namespace != Some(store_writer::receipt_namespace())
+                    || receipt.key != Transact::handoff_store_writer(*incarnation, *handoff).key
+                    || workload.is_some() || receipt.erasure.is_some() || receipt.decision_clock.is_some()
+                    || receipt.store_reading.is_some() || timed_store.is_some()
+                    || receipt.outcome != store_writer::close_outcome(&self.index, fence.epoch)
+                {
+                    return Err(invalid_record());
+                }
             }
             if let BranchEffect::ClaimStoreWriter { incarnation, fence, attempt } = &effect
                 && (receipt_namespace != Some(store_writer::receipt_namespace())
@@ -2234,7 +2257,7 @@ impl Guard {
             Self::Version { branch, .. } | Self::CountAtMost { branch, .. } if branch != MAIN_BRANCH =>
                 Err(funding_invalid()),
             Self::Unwritten { .. } | Self::RetainedStoreBasis { .. }
-            | Self::StoreWriter { .. } | Self::SetStoreWriter { .. } | Self::ClaimStoreWriter { .. }
+            | Self::StoreWriter { .. } | Self::SetStoreWriter { .. } | Self::HandoffStoreWriter { .. } | Self::ClaimStoreWriter { .. }
             | Self::StoreWriterGeneration { .. } => Err(funding_invalid()),
             _ => self.evaluate(history.index(), reading, claims, None),
         }
@@ -2277,7 +2300,7 @@ impl Guard {
             Self::CountAtMost { branch, range, .. } => view(branch)?.count_at_most(range, time),
             Self::Unwritten { range, since } => Ok(index.view(MAIN_BRANCH, At::Latest, Layer::Merged, time)?
                 .store_written_since(range, *since)?.is_none()),
-            Self::RetainedStoreBasis { .. } | Self::StoreWriter { .. } | Self::SetStoreWriter { .. }
+            Self::RetainedStoreBasis { .. } | Self::StoreWriter { .. } | Self::SetStoreWriter { .. } | Self::HandoffStoreWriter { .. }
             | Self::ClaimStoreWriter { .. } | Self::StoreWriterGeneration { .. } => Err(store_append_shape()),
         }
     }

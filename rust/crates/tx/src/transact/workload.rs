@@ -658,7 +658,7 @@ impl Point {
                                 Guard::Version { branch, .. }
                                 | Guard::CountAtMost { branch, .. } => branch != MAIN_BRANCH,
                                 Guard::Unwritten { .. } | Guard::RetainedStoreBasis { .. }
-                                | Guard::StoreWriter { .. } | Guard::SetStoreWriter { .. } | Guard::ClaimStoreWriter { .. }
+                                | Guard::StoreWriter { .. } | Guard::SetStoreWriter { .. } | Guard::HandoffStoreWriter { .. } | Guard::ClaimStoreWriter { .. }
                                 | Guard::StoreWriterGeneration { .. } => true,
                                 Guard::Unchanged(_) => false,
                             }
@@ -873,7 +873,7 @@ impl Point {
                     branch != MAIN_BRANCH || !custody && index.has_custody_relation(&range.table)
                 }
                 Guard::Unwritten { .. } | Guard::RetainedStoreBasis { .. }
-                | Guard::StoreWriter { .. } | Guard::SetStoreWriter { .. } | Guard::ClaimStoreWriter { .. }
+                | Guard::StoreWriter { .. } | Guard::SetStoreWriter { .. } | Guard::HandoffStoreWriter { .. } | Guard::ClaimStoreWriter { .. }
                 | Guard::StoreWriterGeneration { .. } => true,
                 Guard::Unchanged(_) => false,
             })

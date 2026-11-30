@@ -19,7 +19,7 @@ use super::{BranchCut, BranchEvent, BranchView};
 pub mod sizes;
 pub mod watch;
 mod writer;
-pub use writer::{StoreWriterClaim, StoreWriterFence};
+pub use writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
 pub(super) use writer::StoreWriterState;
 pub use store_filter::ValueFilter;
 

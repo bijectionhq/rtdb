@@ -6,25 +6,31 @@ pub(super) fn receipt_namespace() -> [u8; 32] {
 
 impl Transact {
     pub fn set_store_writer(incarnation: [u8; 16], fence: StoreWriterFence) -> Self {
-        WriterCommand { incarnation, fence, attempt: None }.transaction()
+        WriterCommand { incarnation, change: WriterChange::Close(fence) }.transaction()
     }
 
     pub fn claim_store_writer(incarnation: [u8; 16], fence: StoreWriterFence, attempt: [u8; 16]) -> Self {
-        WriterCommand { incarnation, fence, attempt: Some(attempt) }.transaction()
+        WriterCommand { incarnation, change: WriterChange::Claim { fence, attempt } }.transaction()
     }
 
-    /// A successor claim's earliest admissible raw sample. The serving
-    /// orderer samples against this and the last reading it already holds.
+    pub fn handoff_store_writer(incarnation: [u8; 16], handoff: StoreWriterHandoff) -> Self {
+        WriterCommand { incarnation, change: WriterChange::Handoff(handoff) }.transaction()
+    }
+
+    /// The successor claim's earliest admissible clock sample.
     pub fn store_writer_reading_floor(&self) -> Option<Timestamp> {
-        self.store_writer_change().and_then(|command| command.attempt.and(self.window.not_before))
+        matches!(self.store_writer_change(), Some(WriterCommand { change: WriterChange::Claim { .. }, .. }))
+            .then_some(self.window.not_before).flatten()
     }
 
     pub(super) fn store_writer_change(&self) -> Option<WriterCommand> {
         match self.guards.as_slice() {
             [Guard::SetStoreWriter { incarnation, fence }] =>
-                Some(WriterCommand { incarnation: *incarnation, fence: *fence, attempt: None }),
+                Some(WriterCommand { incarnation: *incarnation, change: WriterChange::Close(*fence) }),
             [Guard::ClaimStoreWriter { incarnation, fence, attempt }] =>
-                Some(WriterCommand { incarnation: *incarnation, fence: *fence, attempt: Some(*attempt) }),
+                Some(WriterCommand { incarnation: *incarnation, change: WriterChange::Claim { fence: *fence, attempt: *attempt } }),
+            [Guard::HandoffStoreWriter { incarnation, handoff }] =>
+                Some(WriterCommand { incarnation: *incarnation, change: WriterChange::Handoff(*handoff) }),
             _ => None,
         }
     }
@@ -32,27 +38,42 @@ impl Transact {
 
 pub(super) struct WriterCommand {
     incarnation: [u8; 16],
-    fence: StoreWriterFence,
-    attempt: Option<[u8; 16]>,
+    change: WriterChange,
+}
+
+#[derive(Clone, Copy)]
+enum WriterChange {
+    Close(StoreWriterFence),
+    Claim { fence: StoreWriterFence, attempt: [u8; 16] },
+    Handoff(StoreWriterHandoff),
 }
 
 impl WriterCommand {
     pub(super) fn transaction(&self) -> Transact {
-        let Self { incarnation, fence, attempt } = *self;
+        let Self { incarnation, change } = *self;
         let mut hash = Sha256::new();
-        if attempt.is_some() {
-            hash.update(b"rtdb.store/writer-claim/v1\0");
-        } else {
-            hash.update(b"rtdb.store/writer-fence/v1\0");
-        }
-        hash.update(incarnation);
-        hash.update(fence.epoch.to_be_bytes());
-        if let Some(writer) = fence.writer { hash.update(writer); }
-        let guard = if let Some(attempt) = attempt {
-            hash.update(attempt);
-            Guard::ClaimStoreWriter { incarnation, fence, attempt }
-        } else {
-            Guard::SetStoreWriter { incarnation, fence }
+        let guard = match change {
+            WriterChange::Close(fence) => {
+                hash.update(b"rtdb.store/writer-fence/v1\0");
+                hash.update(incarnation);
+                hash.update(fence.epoch.to_be_bytes());
+                if let Some(writer) = fence.writer { hash.update(writer); }
+                Guard::SetStoreWriter { incarnation, fence }
+            }
+            WriterChange::Claim { fence, attempt } => {
+                hash.update(b"rtdb.store/writer-claim/v1\0");
+                hash.update(incarnation);
+                hash.update(fence.epoch.to_be_bytes());
+                if let Some(writer) = fence.writer { hash.update(writer); }
+                hash.update(attempt);
+                Guard::ClaimStoreWriter { incarnation, fence, attempt }
+            }
+            WriterChange::Handoff(handoff) => {
+                hash.update(b"rtdb.store/writer-handoff/v1\0");
+                hash.update(incarnation);
+                hash.update(handoff.operation);
+                Guard::HandoffStoreWriter { incarnation, handoff }
+            }
         };
         Transact {
             key: hash.finalize().to_vec(), require: Vec::new(), window: Window::default(),
@@ -75,7 +96,7 @@ pub(super) fn resolve_change(
     position: u64, now: Timestamp, fingerprint: [u8; 32], canonical_request: CanonicalRequest,
 ) -> Result<(Resolution, Option<BranchIndex>)> {
     if view.pending { return Err(pending_error()); }
-    let WriterCommand { incarnation, fence, attempt } = command;
+    let WriterCommand { incarnation, change } = command;
     let head = view.index.head();
     let namespace = Some(receipt_namespace());
     let reading_floor = request.store_writer_reading_floor();
@@ -90,31 +111,45 @@ pub(super) fn resolve_change(
         replayed: false, erasure: None, decision_clock: None, store_reading: reading,
     };
     let prior = view.receipts.get(&namespace).and_then(|receipts| receipts.get(&request.key));
-    let (effect, outcome) = if let Some(attempt) = attempt {
-        if attempt == [0; 16] {
-            return Err(Anomaly::incorrect("rtdb.store/writer-attempt", "A store writer claim needs a nonzero attempt identity"));
-        }
-        if let Some(prior) = prior {
-            if reading_floor.is_some_and(|floor| prior.receipt.store_reading.is_none_or(|sample| sample < floor)) {
-                return Err(store_time_order());
+    let (effect, outcome) = match change {
+        WriterChange::Claim { fence, attempt } => {
+            if attempt == [0; 16] {
+                return Err(Anomaly::incorrect("rtdb.store/writer-attempt", "A store writer claim needs a nonzero attempt identity"));
             }
-            view.index.require_store_writer(Some((incarnation, fence, prior.receipt.basis.position(), attempt)))?;
-            return Ok((Resolution::Answer(replay(&prior.receipt)), None));
+            if let Some(prior) = prior {
+                if reading_floor.is_some_and(|floor| prior.receipt.store_reading.is_none_or(|sample| sample < floor)) {
+                    return Err(store_time_order());
+                }
+                view.index.require_store_writer(Some((incarnation, fence, prior.receipt.basis.position(), attempt)))?;
+                return Ok((Resolution::Answer(replay(&prior.receipt)), None));
+            }
+            view.index.check_store_writer_claim(incarnation, fence)?;
+            (BranchEffect::ClaimStoreWriter { incarnation, fence, attempt }, Outcome::Then)
         }
-        view.index.check_store_writer_claim(incarnation, fence)?;
-        (BranchEffect::ClaimStoreWriter { incarnation, fence, attempt }, Outcome::Then)
-    } else {
-        if fence.writer.is_some() {
-            return Err(Anomaly::incorrect("rtdb.store/writer-close", "A close command cannot claim the writer"));
+        WriterChange::Close(fence) => {
+            if fence.writer.is_some() {
+                return Err(Anomaly::incorrect("rtdb.store/writer-close", "A close command cannot claim the writer"));
+            }
+            if !view.index.check_store_writer_fence(incarnation, fence)? {
+                let owned = prior.filter(|prior| matches!(prior.receipt.outcome,
+                    Outcome::StoreWriterClosed { epoch, .. } if epoch == fence.epoch))
+                    .ok_or_else(|| Anomaly::new(AnomalyCategory::Conflict, "rtdb.store/writer-close-unavailable",
+                        "The closed writer has no exact original closure receipt"))?;
+                return Ok((Resolution::Answer(replay(&owned.receipt)), None));
+            }
+            (BranchEffect::StoreWriterFence { incarnation, fence }, close_outcome(view.index, fence.epoch))
         }
-        if !view.index.check_store_writer_fence(incarnation, fence)? {
-            let owned = prior.filter(|prior| matches!(prior.receipt.outcome,
-                Outcome::StoreWriterClosed { epoch, .. } if epoch == fence.epoch))
-                .ok_or_else(|| Anomaly::new(AnomalyCategory::Conflict, "rtdb.store/writer-close-unavailable",
-                    "The closed writer has no exact original closure receipt"))?;
-            return Ok((Resolution::Answer(replay(&owned.receipt)), None));
+        WriterChange::Handoff(handoff) => {
+            if let Some(prior) = prior {
+                if prior.fingerprint != fingerprint {
+                    return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.store/writer-handoff-operation",
+                        "The writer handoff operation already names a different request"));
+                }
+                return Ok((Resolution::Answer(replay(&prior.receipt)), None));
+            }
+            let fence = view.index.prepare_store_writer_handoff(incarnation, handoff)?;
+            (BranchEffect::StoreWriterHandoff { incarnation, handoff }, close_outcome(view.index, fence.epoch))
         }
-        (BranchEffect::StoreWriterFence { incarnation, fence }, close_outcome(view.index, fence.epoch))
     };
     if position <= head.basis.position() || prior.is_some() {
         return Err(invalid_record());

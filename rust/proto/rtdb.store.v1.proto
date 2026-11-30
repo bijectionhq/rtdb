@@ -14,6 +14,7 @@ syntax = "proto3";
 //   rtdb.store.v1.Rank   RankRequest   -> RankReply
 //   rtdb.store.v1.StorageSizes StorageSizesRequest -> StorageSizesReply
 //   rtdb.store.v1.FenceWriter FenceWriterRequest -> FenceWriterReply
+//   rtdb.store.v1.HandoffWriter HandoffWriterRequest -> HandoffWriterReply
 //   rtdb.store.v1.ClaimWriter ClaimWriterRequest -> ClaimWriterReply
 //   rtdb.store.v1.PurgeFloor PurgeFloorRequest -> PurgeFloorReply (Multi writer)
 //
@@ -251,12 +252,26 @@ message FenceWriterRequest {
   optional bytes writer = 3;
 }
 
+message HandoffWriterRequest {
+  bytes incarnation = 1;
+  bytes operation = 2;
+  // The exact previous handoff operation. Absent for the first handoff.
+  optional bytes predecessor = 3;
+  // The assignment allowed to claim the new Store epoch. Absent for vacancy.
+  optional bytes successor = 4;
+}
+
+message HandoffWriterReply {
+  HandoffWriterRequest handoff = 1;
+  FenceWriterReply close = 2;
+}
+
 // x-rtdb-store-close-receipt: 1 requires the settled close receipt.
 message FenceWriterReply {
   bytes incarnation = 1;
   uint64 epoch = 2;
   reserved 3;
-  // The control transaction that closed this placement epoch.
+  // The control transaction that ordered the writer close.
   Stamp fenced = 4;
   // The final settled transaction cut immediately before that fence.
   Stamp final_cut = 5;
