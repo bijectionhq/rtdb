@@ -1,0 +1,77 @@
+use std::{collections::BTreeMap, sync::Arc};
+
+use rtdb_lineage::SignedApplicationCut;
+use rtdb_node::Clock;
+use rtdb_storage::{IoRegion, ObjectKey};
+use rtdb_types::Result;
+use serde_json::Value;
+
+use super::{
+    ActivationAuthority, ApplicationStream, Candidate, FileKms, LossPolicy, PortableBackup, Stage,
+    SystemClock, acquire_writer, phase, root_stream, stage_closed, stage_source,
+};
+use crate::multi::activation::{self, HostedDurability};
+
+impl Stage {
+    pub(in crate::multi::portable_backup) async fn run_prestage(self) -> Result<Value> {
+        let authority = ActivationAuthority::for_bound_cell_operator(&self.destination.journal).await?;
+        self.prestage(&authority).await
+    }
+
+    pub(super) async fn prestage(self, authority: &ActivationAuthority) -> Result<Value> {
+        phase(self.operation.operation_id, "prestage_immutable", self.prestage_files(authority)).await
+    }
+
+    async fn prestage_files(self, authority: &ActivationAuthority) -> Result<Value> {
+        let path = self.archive.as_deref().ok_or_else(super::arguments_error)?;
+        if !self.source.journal.anchor.independent_of(&self.destination.journal.anchor) { return Err(stage_source()); }
+        let name = &self.destination.name;
+        let (source, floor) = authority.hosted_recovery_source(name, self.operation, self.source.cell, &self.source.journal.anchor).await?;
+        let application = ApplicationStream { stream: source.stream, anchor: &self.source.journal.anchor };
+        let keys = Arc::new(FileKms::open(&self.source_key_vault, || SystemClock.now().0)?);
+        let archived = super::read_archive(path)?;
+        let backup = PortableBackup::verify_history_for(&archived, self.operation.predecessor.incarnation, application, keys).await?;
+        let cut = SignedApplicationCut::verify(backup.cut(), application)?;
+        if cut.through < source.minimum_head { return Err(stage_source()); }
+        if let Some(floor) = floor {
+            let prefix = backup.archive().prefix_root(floor.through).map_err(|_| stage_source())?;
+            if prefix != floor.root || floor.stream != cut.stream || floor.journal != cut.journal { return Err(stage_source()); }
+        }
+        let backup = backup.into_backup();
+        let journal = root_stream::connect_journal(&self.destination.journal)?;
+        let root = ObjectKey::new("multi")?;
+        let remotes = BTreeMap::new();
+        let inventory = self.destination.objects.versioned_inventory(&root, &remotes).await?;
+        inventory.require_versioned().await?;
+        let keys = Arc::new(FileKms::open(&self.destination.key_vault, || SystemClock.now().0)?);
+        let vault = HostedDurability::vault_namespace(keys.enroll_recovery_vault().await?);
+        let io = IoRegion::new();
+        let mut writer_io = IoRegion::new();
+        let staged = async {
+            let store = self.destination.objects.open(&root, &remotes, io.clone()).await?;
+            let objects = activation::commission_storage_namespace(store.as_ref()).await?;
+            let media = HostedDurability::new(journal.anchor(), objects, vault)?;
+            let target = authority.prepare_hosted_destination(name, self.operation, &journal, media).await?;
+            let candidate = Candidate::load(authority, name, self.operation).await?;
+            if candidate.grants_closed || candidate.loss_policy != LossPolicy::Lossless { return Err(stage_source()); }
+            let uploads = inventory.staging_uploads(authority.identity(), candidate.incarnation)?;
+            let writer = uploads.begin().await?.ok_or_else(stage_closed)?;
+            Arc::get_mut(&mut writer_io).expect("the staging region is private").track_publications(writer);
+            if Candidate::load(authority, name, self.operation).await?.grants_closed { return Err(stage_source()); }
+            let writes = self.destination.objects.open_cell(&root, &remotes, writer_io.clone()).await?;
+            let (database, _) = self.destination.open(candidate.incarnation, candidate.scope, writes, keys.clone())?;
+            let mut database = database.with_stream_genesis(target.stream.genesis)?;
+            database.create().await?;
+            acquire_writer(&mut database).await?;
+            let prepared = database.prepare_backup_files(backup).await;
+            let stopped = database.shutdown_writer().await;
+            let count = prepared?;
+            stopped?;
+            if Candidate::load(authority, name, self.operation).await?.grants_closed { return Err(stage_source()); }
+            Ok(serde_json::json!({"operation_id": self.operation.operation_id, "source_cut": cut, "staged_files": count}))
+        }.await;
+        writer_io.close_and_wait().await;
+        io.close_and_wait().await;
+        staged
+    }
+}

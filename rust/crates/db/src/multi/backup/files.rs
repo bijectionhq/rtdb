@@ -7,7 +7,7 @@ use rtdb_tx::transact::TransactState;
 use rtdb_types::Result;
 use uuid::Uuid;
 
-use super::{backup_too_large, invalid_backup};
+use super::{backup_too_large, invalid_backup, prestage::MAX_RECEIPT_BYTES};
 
 const MAX_FILES: usize = 4_096;
 const FILE_ID_BYTES: usize = 16 + 8 + 8 + 32;
@@ -16,7 +16,12 @@ pub(super) const MAX_INDEX_BYTES: usize = INDEX_HEADER.len() + 4 + 2 * FILE_ID_B
 
 pub(super) struct ArchivedFiles {
     plaintext: Plaintext,
-    entries: Vec<(ObjectId, Range<usize>)>,
+    entries: Vec<(ObjectId, Attachment<Range<usize>>)>,
+}
+
+pub(super) enum Attachment<T> {
+    Inline(T),
+    Prepared(T),
 }
 
 impl ArchivedFiles {
@@ -32,10 +37,17 @@ impl ArchivedFiles {
             if source.database != source_database || entries.last().is_some_and(|(prior, _)| *prior >= source) {
                 return Err(invalid_backup());
             }
+            let kind = take(&mut input, 1)?[0];
             let length = read_len(&mut input)?;
             let start = plaintext.bytes.len() - input.len();
             take(&mut input, length)?;
-            entries.push((source, start..start + length));
+            let range = start..start + length;
+            let attachment = match kind {
+                0 => Attachment::Inline(range),
+                1 if length <= MAX_RECEIPT_BYTES => Attachment::Prepared(range),
+                _ => return Err(invalid_backup()),
+            };
+            entries.push((source, attachment));
         }
         if !input.is_empty() {
             return Err(invalid_backup());
@@ -47,8 +59,13 @@ impl ArchivedFiles {
         &self.plaintext.bytes
     }
 
-    pub(super) fn entries(&self) -> impl ExactSizeIterator<Item = (ObjectId, &[u8])> + '_ {
-        self.entries.iter().map(|(id, range)| (*id, &self.plaintext.bytes[range.clone()]))
+    pub(super) fn entries(&self) -> impl ExactSizeIterator<Item = (ObjectId, Attachment<&[u8]>)> + '_ {
+        self.entries.iter().map(|(id, attachment)| {
+            (*id, match attachment {
+                Attachment::Inline(range) => Attachment::Inline(&self.plaintext.bytes[range.clone()]),
+                Attachment::Prepared(range) => Attachment::Prepared(&self.plaintext.bytes[range.clone()]),
+            })
+        })
     }
 }
 
@@ -60,8 +77,10 @@ pub(super) fn archive_prefix(checkpoint: &[u8], count: usize) -> Result<Vec<u8>>
     Ok(output)
 }
 
-pub(super) fn append_archive_file(output: &mut Vec<u8>, id: ObjectId, data: &[u8]) -> Result<()> {
+pub(super) fn append_archive_file(output: &mut Vec<u8>, id: ObjectId, attachment: Attachment<&[u8]>) -> Result<()> {
+    let (kind, data) = match attachment { Attachment::Inline(data) => (0, data), Attachment::Prepared(data) => (1, data) };
     write_id(output, id);
+    output.push(kind);
     write_len(output, data.len())?;
     output.extend_from_slice(data);
     Ok(())
@@ -95,8 +114,7 @@ pub(super) fn decode_relocations(
         let destination_file = read_id(&mut input)?;
         if source_file.database != source_database
             || destination_file.database != index_id.database
-            || destination_file.epoch != index_id.epoch
-            || destination_file.seq >= index_id.seq
+            || (destination_file.epoch, destination_file.seq) >= (index_id.epoch, index_id.seq)
             || relocations.last().is_some_and(|prior| prior.source_file >= source_file)
             || !destinations.insert(destination_file)
         {

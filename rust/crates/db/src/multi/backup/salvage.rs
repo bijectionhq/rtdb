@@ -16,7 +16,7 @@
 //! - R4: `S` is at or above the published lineage floor.
 //! - R5: no other reachable keeper reports a different record at or below `S`.
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use rtdb_crypt::{Generation, Kms};
@@ -109,8 +109,6 @@ impl RecoveryBackup {
     /// Seals the selected material as one portable backup so staging can
     /// resume from the same cut after the live source changes or disappears.
     pub async fn portable_package(&self) -> Result<PortableBackup> {
-        let mut history = Vec::new();
-        self.archive.write_to(&mut history).map_err(|_| invalid_backup())?;
         let checkpoint;
         let body = match &self.backup.files {
             Some(files) => files.as_bytes(),
@@ -119,10 +117,34 @@ impl RecoveryBackup {
                 &checkpoint
             }
         };
+        self.package(body, self.backup.files.is_some()).await
+    }
+
+    pub async fn package_with_prepared_files(&self, prepared: &super::PreparedBackupFiles<'_>) -> Result<Option<PortableBackup>> {
+        let Some(files) = &self.backup.files else { return Ok(None); };
+        let mut receipts = BTreeMap::new();
+        for (source, attachment) in files.entries() {
+            if matches!(attachment, files::Attachment::Inline(_)) && let Some(receipt) = prepared.lookup(source).await? {
+                receipts.insert(source, receipt);
+            }
+        }
+        if receipts.is_empty() { return Ok(None); }
+        let checkpoint = self.backup.transactions.encode_authenticated_portable_checkpoint()?;
+        let mut body = files::archive_prefix(&checkpoint, files.entries().len())?;
+        for (source, attachment) in files.entries() {
+            let attachment = receipts.get(&source).map_or(attachment, |receipt| files::Attachment::Prepared(receipt));
+            files::append_archive_file(&mut body, source, attachment)?;
+        }
+        self.package(&body, true).await.map(Some)
+    }
+
+    async fn package(&self, body: &[u8], with_files: bool) -> Result<PortableBackup> {
+        let mut history = Vec::new();
+        self.archive.write_to(&mut history).map_err(|_| invalid_backup())?;
         PortableBackup::seal(
             self.backup.source_kms.as_ref(), self.backup.source_generation,
             self.backup.source.cut, self.backup.source.through_lsn,
-            &history, self.backup.files.is_some(), body,
+            &history, with_files, body,
         ).await
     }
 
@@ -141,9 +163,16 @@ impl RecoveryBackup {
     pub async fn select_with_evidence(
         source: &SalvageSource<'_>, lineage_floor: Lsn, portable: Vec<Self>, evidence: &mut SalvageEvidence,
     ) -> Result<(Self, Option<KeeperRef>)> {
+        Self::select_with_prepared_files(source, lineage_floor, portable, evidence, None).await
+    }
+
+    pub async fn select_with_prepared_files(
+        source: &SalvageSource<'_>, lineage_floor: Lsn, portable: Vec<Self>, evidence: &mut SalvageEvidence,
+        prepared: Option<&super::PreparedBackupFiles<'_>>,
+    ) -> Result<(Self, Option<KeeperRef>)> {
         require_durable_custody(source.kms.as_ref())?;
         let survivors = phase("discover_survivors", source.stream, source.journal.survivors(source.stream)).await.map_err(journal_error);
-        select_backup(source, lineage_floor, survivors, portable, &mut evidence.highest).await
+        select_backup(source, lineage_floor, survivors, portable, &mut evidence.highest, prepared).await
     }
 }
 
@@ -165,24 +194,27 @@ impl SalvagedBackup {
     async fn collect_survivors(
         source: &SalvageSource<'_>, lineage_floor: Lsn, survivors: Vec<Survivor>, evidence: &mut SalvageEvidence,
     ) -> Result<Self> {
-        let (recovery, keeper) = select_backup(source, lineage_floor, Ok(survivors), Vec::new(), &mut evidence.highest).await?;
+        let (recovery, keeper) = select_backup(source, lineage_floor, Ok(survivors), Vec::new(), &mut evidence.highest, None).await?;
         Ok(Self { recovery, keeper: keeper.ok_or_else(no_survivor)? })
     }
 
     async fn restore(
         source: &SalvageSource<'_>, survivor: &Survivor, archive: &Arc<HistoryArchive>, cut: &AuthenticatedCut,
+        prepared: Option<&super::PreparedBackupFiles<'_>>,
     ) -> Result<VerifiedBackup> {
         let retained = Arc::new(phase("read_salvage_records", source.stream, read_retained(source, survivor)).await?);
         phase("verify_salvage_records", source.stream, async { retained.check_leaves(archive) }).await?;
         let mut stream = retained.stream(source);
         stream.verified_archive = Some(Arc::clone(archive));
         phase("read_salvage_base", source.stream, retained.check_base(&stream, source.store)).await?;
-        phase("replay_salvage", source.stream, Self::replay(source, &stream, cut)).await
+        phase("replay_salvage", source.stream, Self::replay(source, &stream, cut, prepared)).await
     }
 
     /// Replays the retained records over their base to the cut and packs the
     /// result as a portable backup does.
-    async fn replay(source: &SalvageSource<'_>, stream: &Stream, cut: &AuthenticatedCut) -> Result<VerifiedBackup> {
+    async fn replay(
+        source: &SalvageSource<'_>, stream: &Stream, cut: &AuthenticatedCut, prepared: Option<&super::PreparedBackupFiles<'_>>,
+    ) -> Result<VerifiedBackup> {
         let end = cut.end();
         let committed = match phase("read_checkpoint_and_replay", source.stream, Committed::read_through(stream, source.store, end, None)).await {
             Ok(committed) => committed,
@@ -230,12 +262,16 @@ impl SalvagedBackup {
             let mut body = files::archive_prefix(&checkpoint, source_files.len())?;
             phase("read_attached_objects", source.stream, async {
                 for id in source_files {
+                    if let Some(prepared) = prepared && let Some(receipt) = prepared.lookup(id).await? {
+                        files::append_archive_file(&mut body, id, files::Attachment::Prepared(&receipt))?;
+                        continue;
+                    }
                     let remaining = body_limit.checked_sub(body.len()).ok_or_else(backup_too_large)?;
                     let file = read_file_bounded(source.store, source.kms.as_ref(), id, remaining).await?;
                     if file.generation != generation {
                         return Err(backup_dependencies());
                     }
-                    files::append_archive_file(&mut body, id, &file.bytes)?;
+                    files::append_archive_file(&mut body, id, files::Attachment::Inline(&file.bytes))?;
                 }
                 Ok::<_, Anomaly>(())
             }).await?;
@@ -272,7 +308,7 @@ impl SalvagedBackup {
 
 async fn select_backup(
     source: &SalvageSource<'_>, lineage_floor: Lsn, survivors: Result<Vec<Survivor>>, portable: Vec<RecoveryBackup>,
-    highest: &mut Option<Arc<HistoryArchive>>,
+    highest: &mut Option<Arc<HistoryArchive>>, prepared: Option<&super::PreparedBackupFiles<'_>>,
 ) -> Result<(RecoveryBackup, Option<KeeperRef>)> {
     let (mut survivors, mut first_failure) = match survivors {
         Ok(survivors) => (survivors, None),
@@ -320,7 +356,7 @@ async fn select_backup(
         if cut.end() < lineage_floor {
             first_failure.get_or_insert_with(below_lineage_floor);
         } else if selected.as_ref().is_none_or(|(best, _)| cut.end() > best.cut.end()) {
-            match SalvagedBackup::restore(source, &survivor, &archive, &cut).await {
+            match SalvagedBackup::restore(source, &survivor, &archive, &cut, prepared).await {
                 Ok(backup) => selected = Some((RecoveryBackup { backup, cut, archive }, Some(survivor.keeper()))),
                 Err(error) if matches!(error.code.as_str(), "rtdb/salvage-records" | "rtdb/journal-corrupted") => return Err(error),
                 Err(error) => { first_failure.get_or_insert(error); }

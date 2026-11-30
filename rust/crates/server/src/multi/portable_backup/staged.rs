@@ -2,8 +2,8 @@ use std::{future::Future, time::Instant};
 
 use bytes::Bytes;
 use rtdb_stream_journal::Lsn;
-use rtdb_db::SalvageEvidence;
-use rtdb_crypt::RecoveryKeyHold;
+use rtdb_db::{PreparedBackupFiles, SalvageEvidence};
+use rtdb_crypt::{Generation, RecoveryKeyHold};
 use rtdb_lineage::SignedApplicationCut;
 use rtdb_types::S3ObjectNamespace;
 
@@ -15,6 +15,8 @@ use crate::multi::activation::{
 
 use super::*;
 use super::lineage::LineageObject;
+
+mod prestage;
 
 #[derive(Clone, Debug)]
 pub(super) struct Stage {
@@ -201,9 +203,6 @@ impl Stage {
             return Err(stage_source());
         }
         let journal = root_stream::connect_journal(&self.destination.journal)?;
-        let destination = authority.prepare_hosted_destination(&self.destination.name, self.operation, &journal).await?;
-        let candidate = Candidate::load(authority, &self.destination.name, self.operation).await?;
-        if !candidate.grants_closed { return Err(stage_source()); }
         let evidence = KeyEvidence {
             generation: 1,
             authority_sha256: authority.connection_digest()?,
@@ -221,10 +220,22 @@ impl Stage {
         let mut writer_io = IoRegion::new();
         let installed = async {
             let store = self.destination.objects.open(&root, &remotes, Arc::clone(&io)).await?;
-            activation::commission_storage_namespace(store.as_ref()).await?;
+            let objects = activation::commission_storage_namespace(store.as_ref()).await?;
+            let durability = activation::HostedDurability::new(
+                journal.anchor(), objects, activation::HostedDurability::vault_namespace(target.vault_identity),
+            )?;
+            let destination = authority.prepare_hosted_destination(&self.destination.name, self.operation, &journal, durability).await?;
+            let candidate = Candidate::load(authority, &self.destination.name, self.operation).await?;
+            if !candidate.grants_closed || candidate.loss_policy == LossPolicy::Lossless && candidate.sealed_source.is_none() {
+                return Err(stage_source());
+            }
             let uploads = inventory.staging_uploads(authority.identity(), candidate.incarnation)?;
+            let prepared = PreparedBackupFiles {
+                store: store.as_ref(), keys: keys.as_ref(),
+                generation: Generation { database: candidate.incarnation, number: evidence.generation },
+            };
             let selected = phase(self.operation.operation_id, "select_source",
-                Box::pin(self.select_backup(authority, &candidate, &target, &uploads, store.as_ref())),
+                Box::pin(self.select_backup(authority, &candidate, &target, &uploads, &prepared)),
             ).await?;
             let order = target.order(&candidate, &selected)?;
             let SelectedBackup { backup, proof, source } = selected;
@@ -251,7 +262,7 @@ impl Stage {
             order.lineage.read(candidate.incarnation, manifest, store.as_ref(), None).await?;
             let mut database = phase(self.operation.operation_id, "bootstrap_destination", async {
                 let (database, journal) = self.destination.open(candidate.incarnation, candidate.scope, store, keys.clone())?;
-                let database = database.with_stream_genesis(destination.genesis)?;
+                let database = database.with_stream_genesis(destination.stream.genesis)?;
                 match journal.head(database.journal_stream()).await {
                     Ok(Lsn(0)) | Err(JournalError::NotFound) if can_write => database.create().await?,
                     Ok(Lsn(0)) | Err(JournalError::NotFound) => return Err(stage_closed()),
@@ -283,11 +294,11 @@ impl Stage {
             keys.require_recovery_key(hold).await?;
             uploads.close().await?;
             Candidate::pending(authority, &self.destination.name, self.operation, signed_source).await?;
-            Ok::<_, Anomaly>((installed, hold, source))
+            Ok::<_, Anomaly>((candidate, installed, hold, source))
         }.await;
         writer_io.close_and_wait().await;
         io.close_and_wait().await;
-        let (installed, hold, source) = installed?;
+        let (candidate, installed, hold, source) = installed?;
         Ok(StageReceipt {
             source_incarnation: installed.source_incarnation(),
             source_lsn: installed.source_lsn().0,
@@ -305,8 +316,9 @@ impl Stage {
 
     async fn select_backup(
         &self, authority: &ActivationAuthority, candidate: &Candidate, target: &StageTarget,
-        uploads: &rtdb_s3::StagingUploads, store: &dyn ObjectStore,
+        uploads: &rtdb_s3::StagingUploads, prepared: &PreparedBackupFiles<'_>,
     ) -> Result<SelectedBackup> {
+        let store = prepared.store;
         let keys = Arc::new(FileKms::open(&self.source_key_vault, || SystemClock.now().0)?);
         let source = &self.source;
         let name = &self.destination.name;
@@ -339,7 +351,10 @@ impl Stage {
                 Some(bytes) => vec![phase(self.operation.operation_id, "verify_portable_backup", PortableBackup::verify_history(bytes, &source)).await?],
                 None => Vec::new(),
             };
-            let (chosen, keeper) = RecoveryBackup::select_with_evidence(&source, boundary.minimum, portable, &mut evidence).await?;
+            let prepared = (candidate.loss_policy == LossPolicy::Lossless).then_some(prepared);
+            let (chosen, keeper) = RecoveryBackup::select_with_prepared_files(
+                &source, boundary.minimum, portable, &mut evidence, prepared,
+            ).await?;
             verify_selected_cut(&chosen, application, candidate, boundary)?;
             let attribution = match (candidate.loss_policy, keeper) {
                 (LossPolicy::AcceptUnknownTail, Some(keeper)) => InstallationSource::Salvage {
@@ -347,9 +362,13 @@ impl Stage {
                 },
                 _ => InstallationSource::Backup,
             };
-            let bytes = match keeper {
-                Some(_) => chosen.portable_package().await?.into_bytes(),
-                None => supplied.ok_or_else(stage_source)?,
+            let bytes = match (keeper, prepared) {
+                (Some(_), _) => chosen.portable_package().await?.into_bytes(),
+                (None, Some(prepared)) => match chosen.package_with_prepared_files(prepared).await? {
+                    Some(package) => package.into_bytes(),
+                    None => supplied.ok_or_else(stage_source)?,
+                },
+                (None, None) => supplied.ok_or_else(stage_source)?,
             };
             Ok((Bytes::from(bytes), attribution))
         }.await;

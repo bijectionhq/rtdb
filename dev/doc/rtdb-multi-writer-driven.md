@@ -249,11 +249,18 @@ The activation history indexes each completed park while the same stream continu
 A retry can recover the exact earlier cut to release a delayed source slot.
 Independent-custody recovery can start from an already parked deployment and uses the certified parked cut as its lineage floor.
 Lossless recovery adopts that seal immediately and stages only a successor verified against the exact cut.
-The current independent-custody path stages the successor from the sealed cut.
-Its remaining pre-stage needs to write immutable files under the destination's key before the source closes grants, retain verified object-version receipts across restarts, and reuse only the files reachable from the exact sealed cut.
-The destination then needs to write the final delta and verify complete key and object custody before publication.
-Signed standby recovery prepares a successor with independent custody.
-An in-domain wake or move that reuses the same durable state remains a separate stage.
+
+For a planned move between durability domains, begin a lossless recovery and export a portable archive from the live source with `multi-backup export-hosted`.
+Run `multi-backup prestage --archive FILE` with that operation's source and destination bindings while the source still serves.
+Activation pins the successor's genesis and its independent journal, object namespace and generation vault.
+The stager re-encrypts immutable attachments in the destination and checks each provider version before saving a receipt under the successor's key.
+Repeating the pre-stage adopts verified receipts already stored for the same operation.
+
+Freeze the recovery and seal the source once the pre-stage is ready.
+Final staging authenticates the exact sealed history and its reachable files.
+It adds references to the verified pre-staged versions for matching file identities and transfers the remaining payloads.
+The installer restores the exact sealed checkpoint, records key custody, and verifies complete object custody before signed publication can grant serving to the successor.
+The normal source-selection path remains available for a lossless move without a pre-stage and for recovery from quorum loss.
 
 Run the regional standby drill with two loopback gateways, an independent activation journal, and a disposable Object Lock store.
 

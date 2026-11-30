@@ -39,7 +39,7 @@ mod store_floor;
 pub(crate) mod store_hold;
 mod timed_store;
 mod timing;
-pub use backup::{BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, InstalledBackup, PortableBackup, RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup, VerifiedBackup};
+pub use backup::{BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, InstalledBackup, PortableBackup, PreparedBackupFiles, RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup, VerifiedBackup};
 pub use handoff::ReleasedHolding;
 pub use pin::{NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport};
 pub use pipeline::WritePipeline;

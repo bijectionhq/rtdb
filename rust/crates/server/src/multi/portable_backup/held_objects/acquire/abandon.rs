@@ -1,4 +1,5 @@
 use crate::multi::activation::{
+    HostedDurability, read_storage_namespace,
     destination::DestinationJournal,
     operator::authorize_abandoned,
 };
@@ -84,18 +85,19 @@ impl Abandon {
             let store = self.objects.open(&root, &remotes, Arc::clone(&io)).await?;
             let key = acquisition_key(authority, candidate)?;
             if let Some(intent) = operation {
-                let (journal, genesis) = authorize_abandoned(&self.authority_socket, intent.clone(), None, inventory.namespace().clone()).await?;
-                if journal != destination.connection_sha256 { return Err(invalid_plan()); }
+                let abandoned = authorize_abandoned(&self.authority_socket, intent.clone(), None, inventory.namespace().clone()).await?;
+                if abandoned.journal_sha256 != destination.connection_sha256 { return Err(invalid_plan()); }
+                let vault = self.require_target(store.as_ref(), &keys, abandoned.target.durability).await?;
                 let uploads = inventory.staging_uploads(authority, candidate)?;
                 uploads.close().await?;
-                if read_acquisition(store.as_ref(), &key).await?.is_none()
-                    && staged::read_staging_order(store.as_ref(), authority, candidate).await?.is_none()
-                {
-                    destination.delete_candidate(&genesis).await?;
+                let uninstalled = uninstalled_hold(&intent, abandoned.control_sha256)?;
+                if select_uninstalled_closure(store.as_ref(), &key, uninstalled).await? {
+                    destination.delete_candidate(&abandoned.target.stream).await?;
+                    keys.abandon_recovery_key(vault, uninstalled).await?;
                     uploads.purge_abandoned().await?;
                     return Ok(json!({
                         "incarnation": candidate, "operation_id": intent.operation_id,
-                        "retired_versions": 0, "journal_retired": true, "objects_purged": true,
+                        "retired_versions": 0, "journal_retired": true, "generation_destroyed": true, "objects_purged": true,
                     }));
                 }
             }
@@ -141,9 +143,10 @@ impl Abandon {
             keys.require_recovery_key_custody(hold).await?;
             let targets = plan.targets(&inventory)?;
             let retired_versions = targets.len();
-            let (journal, genesis) = authorize_abandoned(&self.authority_socket, intent, Some(hold), inventory.namespace().clone()).await?;
-            if journal != destination.connection_sha256 { return Err(invalid_plan()); }
-            destination.delete_candidate(&genesis).await?;
+            let abandoned = authorize_abandoned(&self.authority_socket, intent, Some(hold), inventory.namespace().clone()).await?;
+            if abandoned.journal_sha256 != destination.connection_sha256 { return Err(invalid_plan()); }
+            self.require_target(store.as_ref(), &keys, abandoned.target.durability).await?;
+            destination.delete_candidate(&abandoned.target.stream).await?;
             for (key, version) in targets {
                 if inventory.exact_retirement_absent(&key, version).await? {
                     continue;
@@ -172,13 +175,15 @@ impl Abandon {
         destination: &DestinationJournal, keys: &FileKms, order: staged::StagingOrder,
     ) -> Result<StagingSettlement> {
         let hold = order.key_hold;
-        let (journal, genesis) = authorize_abandoned(
+        let abandoned = authorize_abandoned(
             &self.authority_socket, order.intent.clone(), Some(hold), inventory.namespace().clone(),
         ).await?;
-        if journal != order.destination_journal_sha256 || journal != destination.connection_sha256 {
+        if abandoned.journal_sha256 != order.destination_journal_sha256 || abandoned.journal_sha256 != destination.connection_sha256 {
             return Err(invalid_plan());
         }
-        keys.require_recovery_vault(order.vault_identity).await?;
+        if self.require_target(store, keys, abandoned.target.durability).await? != order.vault_identity {
+            return Err(invalid_plan());
+        }
         let uploads = inventory.staging_uploads(hold.authority, hold.generation.database)?;
         staged::save_staging_order(store, &uploads, &order).await?;
         let closed = ClosedAcquisition { abandoned_before_acquisition: hold };
@@ -193,9 +198,47 @@ impl Abandon {
             }
         }
         uploads.close().await?;
-        destination.delete_candidate(&genesis).await?;
+        destination.delete_candidate(&abandoned.target.stream).await?;
         keys.abandon_recovery_key(order.vault_identity, hold).await?;
         uploads.purge_abandoned().await?;
         Ok(StagingSettlement::Retired)
+    }
+
+    async fn require_target(&self, store: &dyn ObjectStore, keys: &FileKms, selected: HostedDurability) -> Result<Uuid> {
+        let vault = keys.recovery_vault_identity().await?;
+        let objects = read_storage_namespace(store).await?.ok_or_else(invalid_plan)?;
+        let media = HostedDurability::new(&self.journal.anchor, objects, HostedDurability::vault_namespace(vault))?;
+        if media != selected { return Err(invalid_plan()); }
+        Ok(vault)
+    }
+}
+
+fn uninstalled_hold(intent: &attestation::Intent, authority_sha256: [u8; 32]) -> Result<RecoveryKeyHold> {
+    use sha2::{Digest, Sha256};
+
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb.recovery.uninstalled-key/v1\0");
+    digest.update(serde_json::to_vec(intent).map_err(|_| invalid_plan())?);
+    Ok(RecoveryKeyHold {
+        authority: intent.authority_id, authority_sha256, operation: intent.operation_id,
+        generation: rtdb_crypt::Generation { database: intent.candidate()?, number: 1 },
+        installation_sha256: digest.finalize().into(),
+    })
+}
+
+async fn select_uninstalled_closure(store: &dyn ObjectStore, key: &ObjectKey, hold: RecoveryKeyHold) -> Result<bool> {
+    let read = read_acquisition(store, key).await?;
+    if let Some(acquisition) = read {
+        return Ok(matches!(acquisition, Acquisition::Closed(closed) if closed.abandoned_before_acquisition == hold));
+    }
+    if staged::read_staging_order(store, hold.authority, hold.generation.database).await?.is_some() {
+        return Ok(false);
+    }
+    let closed = ClosedAcquisition { abandoned_before_acquisition: hold };
+    let bytes = serde_json::to_vec(&closed).map_err(|_| invalid_plan())?;
+    let written = store.put(key, bytes.into()).await;
+    match read_acquisition(store, key).await? {
+        Some(acquisition) => Ok(matches!(acquisition, Acquisition::Closed(closed) if closed.abandoned_before_acquisition == hold)),
+        None => { written?; Err(invalid_plan()) }
     }
 }

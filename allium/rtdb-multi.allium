@@ -235,9 +235,9 @@ contract HostedMulti {
         -- Predecessor retirement checks the source's last serving assignment at the head it seals.
         -- Quorum loss closes writes on the affected stream.
         -- A recovery operation may begin before its destination chooses a genesis.
-        -- Activation selects one exact genesis in the destination journal before the stager creates the successor.
-        -- Every retry of the same operation adopts the recorded genesis.
-        -- A superseded operation cannot reopen, and its selected genesis remains available by its exact operation identity.
+        -- Activation selects one destination genesis, journal anchor, object namespace and generation vault before the stager creates the successor.
+        -- Every retry of the same operation adopts the recorded destination.
+        -- A superseded operation cannot reopen, and its selected destination remains available by its exact operation identity.
         -- A recovery uses a fresh successor and an eligible certified source cut.
         -- Activation records completed grant drain for the exact pending recovery after observing committed closure and waiting out the conservative grant window.
         -- Staging, sealing and publication reuse that evidence for the same operation across process restarts.
@@ -250,8 +250,16 @@ contract HostedMulti {
 
     @invariant RecoveryCustodyUsesSelectedStream
         -- The destination reader checks the authenticated restore checkpoint and its adjacent custody hold in the selected stream under the registered journal anchor.
-        -- The broker keeps each abandoned operation's selected genesis available through certified control history.
-        -- Abandonment closes upload admission and tombstones the selected stream, including before its first creation.
+        -- The broker keeps each abandoned operation's selected destination available through certified control history.
+        -- Abandonment closes upload admission and tombstones the selected stream and any uninstalled key generation, including before their first creation.
+
+    @invariant LosslessRecoveryStagesImmutableFiles
+        -- A pending lossless operation may select and stage its own successor while source grants remain open.
+        -- Pre-staging verifies the source archive on the current application's authenticated history and re-encrypts its immutable files under the successor's key.
+        -- A receipt binds the exact source file identity to a verified destination ciphertext and provider version.
+        -- The final installer enumerates reachable files at the certified sealed source cut.
+        -- It reuses the recorded destination version for an exact match and copies each remaining file from that cut.
+        -- A verified destination checkpoint and its independent custody hold precede signed publication.
 }
 
 rule CommissionApplication {

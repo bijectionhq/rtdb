@@ -20,6 +20,8 @@ const HISTORY_BACKUP_FILES_HEADER: &[u8; 8] = b"RTDBHST\x01";
 const HEADER_BYTES: usize = HISTORY_BACKUP_HEADER.len() + Basis::WIDTH + 8 + 8;
 
 mod files;
+mod prestage;
+pub use prestage::PreparedBackupFiles;
 pub use files::BackupFileRelocation;
 use files::ArchivedFiles;
 mod salvage;
@@ -370,7 +372,7 @@ impl MultiDatabase {
                     if file.generation != generation {
                         return Err(backup_dependencies());
                     }
-                    files::append_archive_file(&mut body, id, &file.bytes)?;
+                    files::append_archive_file(&mut body, id, files::Attachment::Inline(&file.bytes))?;
                 }
                 bytes::Bytes::from(body)
             } else {
@@ -458,9 +460,19 @@ impl MultiDatabase {
             let (portable_file_index, destination_files) = match files {
                 Some(files) => {
                     let mut relocations = Vec::with_capacity(files.entries().len());
-                    for (source_file, bytes) in files.entries() {
+                    let generation = Generation { database: self.options.database, number: state.generation };
+                    for (source_file, attachment) in files.entries() {
                         source_kms.check_readable(source_generation).await?;
-                        let destination_file = self.write_file(bytes).await?;
+                        let destination_file = match attachment {
+                            files::Attachment::Inline(bytes) => self.write_file(bytes).await?,
+                            files::Attachment::Prepared(receipt) if hold.is_some() => {
+                                let prepared = PreparedBackupFiles {
+                                    store: self.store.as_ref(), keys: self.stream.kms.as_ref(), generation,
+                                };
+                                prepared.destination(source_file, receipt).await?
+                            }
+                            files::Attachment::Prepared(_) => return Err(invalid_backup()),
+                        };
                         relocations.push(BackupFileRelocation { source_file, destination_file });
                     }
                     source_kms.check_readable(source_generation).await?;

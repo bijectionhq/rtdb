@@ -16,16 +16,22 @@ use super::{ActivationAuthority, Binding, HostedDurability, HostedPreparation, H
 pub(super) struct HostedInstallation {
     pub(super) deployment: Uuid,
     pub(super) cell: Uuid,
-    pub(super) application: Option<InitialApplication>,
+    pub(super) application: Option<HostedApplication>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) reservation: Option<HostedReservation>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct InitialApplication {
-    stream: HostedGenesis,
-    durability: HostedDurability,
+pub(in crate::multi) struct HostedApplication {
+    pub(in crate::multi) stream: HostedGenesis,
+    pub(in crate::multi) durability: HostedDurability,
+}
+
+impl HostedApplication {
+    pub(in crate::multi) fn incarnation(&self) -> Uuid {
+        self.stream.incarnation()
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -187,7 +193,7 @@ impl ActivationAuthority {
         let initial = State::initial(candidate.incarnation(), Some(HostedInstallation {
             deployment,
             cell,
-            application: Some(InitialApplication { stream: candidate, durability }),
+            application: Some(HostedApplication { stream: candidate, durability }),
             reservation: reservation.clone(),
         }));
         let recorded = self.change(name, |state| match state {

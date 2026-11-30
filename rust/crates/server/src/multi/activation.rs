@@ -49,7 +49,7 @@ pub use control::ControlJournal;
 pub use operator::{HELP as ACTIVATION_HELP, Options as ActivationOptions};
 
 use clock::{ElapsedClock, HOLDER_WINDOW};
-use installation::{HostedGenesis, HostedInstallation};
+use installation::{HostedApplication, HostedGenesis, HostedInstallation};
 use predecessor::PredecessorRetirementRecord;
 use shards::{ActivationProfile, ConnectedShard, Shard};
 
@@ -186,7 +186,7 @@ struct State {
     ranked: Option<ranked::RankedState>,
     publication: Option<Publication>,
     recovery: Option<recovery::Pending>,
-    recovery_genesis: Option<HostedGenesis>,
+    recovery_target: Option<HostedApplication>,
     superseded_recovery: Option<recovery::Operation>,
     history: index::Index,
     floor: Option<rtdb_lineage::SignedLineageFloor>,
@@ -221,7 +221,7 @@ struct StateRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     recovery: Option<recovery::Pending>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    recovery_genesis: Option<HostedGenesis>,
+    recovery_target: Option<HostedApplication>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     superseded_recovery: Option<recovery::Operation>,
     #[serde(default, skip_serializing_if = "index::Index::is_empty")]
@@ -258,7 +258,7 @@ impl TryFrom<StateRecord> for State {
             ranked: record.ranked,
             publication: record.publication,
             recovery: record.recovery,
-            recovery_genesis: record.recovery_genesis,
+            recovery_target: record.recovery_target,
             superseded_recovery: record.superseded_recovery,
             history: record.history,
             floor: record.signed_floor,
@@ -283,7 +283,7 @@ impl From<State> for StateRecord {
             ranked: state.ranked,
             publication: state.publication,
             recovery: state.recovery,
-            recovery_genesis: state.recovery_genesis,
+            recovery_target: state.recovery_target,
             superseded_recovery: state.superseded_recovery,
             history: state.history,
             signed_floor: state.floor,
@@ -308,7 +308,7 @@ impl State {
             ranked: None,
             publication: None,
             recovery: None,
-            recovery_genesis: None,
+            recovery_target: None,
             superseded_recovery: None,
             history: index::Index::default(),
             floor: None,
@@ -627,7 +627,7 @@ impl ActivationAuthority {
         next.placement = None;
         next.publication = Some(publication.clone());
         next.recovery = None;
-        next.recovery_genesis = None;
+        next.recovery_target = None;
         next.superseded_recovery = None;
         next.floor = None;
         if let Some(ranked) = &mut next.ranked {

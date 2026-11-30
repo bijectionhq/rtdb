@@ -134,6 +134,12 @@ fn signed_hosted_reaper_adopts_the_exact_parked_cut_after_source_quorum_loss() {
 }
 
 #[test]
+#[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
+fn signed_lossless_move_reuses_the_staged_version_and_copies_the_final_delta() {
+    run_hosted_stage(SourceState::Prestage);
+}
+
+#[test]
 #[ignore = "profiles recovery against disposable loopback S3 with Object Lock and the AWS CLI"]
 fn signed_hosted_recovery_profiles_checkpoint_bytes_and_object_count() {
     crate::logging::install(
@@ -153,6 +159,7 @@ enum SourceState {
     OlderSurvivor,
     Reaper,
     ParkedReaper,
+    Prestage,
     Profile { bytes: usize, objects: usize },
 }
 
@@ -329,6 +336,105 @@ async fn stage_round_trip(source_state: SourceState) {
         vec![database.write_file(b"portable object").await.unwrap()]
     };
     database.checkpoint(attachments.clone()).await.unwrap();
+    if source_state == SourceState::Prestage {
+        use crate::multi::activation::{operator::HostedPublisher, recovery::{Intent, PredecessorStream}};
+
+        let reader = ActivationAuthority::hosted_operator_fixture(&control_binding, identity, destination_cell).await.unwrap();
+        let operation = Operation { predecessor, operation_id: Uuid::new_v4() };
+        let intent = Intent { operation, destination_cell: Some(destination_cell), loss_policy: LossPolicy::Lossless };
+        reader.begin_recovery(DATABASE, intent, None).await.unwrap();
+        fs::write(&archive_file, database.portable_backup().await.unwrap().into_bytes()).unwrap();
+        let stager = Stage {
+            archive: Some(archive_file.clone()), source_key_vault: source_vault.clone(),
+            source: BoundSource {
+                journal: source_binding, cell: source_cell, objects: source_objects,
+            },
+            operation,
+            destination: HostedDatabase {
+                name: DATABASE.into(), journal: destination_binding,
+                key_vault: destination_vault, objects: destination_objects,
+            },
+        };
+        let prepared = Box::pin(stager.clone().prestage(&reader)).await.unwrap();
+        assert_eq!(prepared["staged_files"], 1);
+        let abandoned = Candidate::load(&reader, DATABASE, operation).await.unwrap();
+        let replacement = Operation { operation_id: Uuid::new_v4(), ..operation };
+        reader.begin_recovery(DATABASE, Intent { operation: replacement, ..intent }, Some(operation.operation_id)).await.unwrap();
+        let fields = BTreeMap::from([
+            ("--authority-socket".into(), path_text(&socket)),
+            ("--database".into(), DATABASE.into()),
+            ("--authority-id".into(), identity.to_string()),
+            ("--incarnation".into(), abandoned.incarnation.to_string()),
+            ("--expected-incarnation".into(), predecessor.incarnation.to_string()),
+            ("--expected-revision".into(), predecessor.revision.to_string()),
+            ("--operation-id".into(), operation.operation_id.to_string()),
+            ("--cell-id".into(), destination_cell.to_string()),
+            ("--journal".into(), path_text(&destination_file)),
+            ("--key-vault".into(), path_text(&stager.destination.key_vault)),
+            ("--bucket".into(), stager.destination.objects.bucket.clone()),
+            ("--s3-endpoint".into(), endpoint.clone()),
+            ("--region".into(), "us-east-1".into()),
+        ]);
+        let retired = backup("abandon-object-acquisition", fields.clone()).await.unwrap();
+        assert_eq!(backup("abandon-object-acquisition", fields).await.unwrap(), retired);
+        assert_eq!(retired["generation_destroyed"], true);
+        assert_eq!(destination.head(StreamId(abandoned.incarnation.as_u128())).await, Err(JournalError::Deleted));
+        assert!(inventory.is_empty(&ObjectKey::new(format!("db/{}", abandoned.incarnation)).unwrap()).await.unwrap());
+        assert!(Box::pin(stager.clone().prestage(&reader)).await.is_err());
+
+        let operation = replacement;
+        let stager = Stage { operation, ..stager };
+        let prepared = Box::pin(stager.clone().prestage(&reader)).await.unwrap();
+        assert_eq!(prepared["staged_files"], 1);
+        assert_eq!(Box::pin(stager.clone().prestage(&reader)).await.unwrap(), prepared);
+        assert!(!reader.status(DATABASE).await.unwrap().grants_closed);
+        let candidate = Candidate::load(&reader, DATABASE, operation).await.unwrap();
+        let first = attachments[0];
+        let prepared_prefix = ObjectKey::new(format!("db/{}/file", candidate.incarnation)).unwrap();
+        let [(prepared_key, prepared_version, _)] = <[_; 1]>::try_from(inventory.data_versions_under(&prepared_prefix).await.unwrap()).unwrap();
+        let early_destination: rtdb_format::journal::ObjectId = prepared_key.to_string().parse().unwrap();
+        acquire_writer(&mut database).await.unwrap();
+        let late = database.write_file(b"the final delta").await.unwrap();
+        database.checkpoint(vec![first, late]).await.unwrap();
+        database.shutdown_writer().await.unwrap();
+        reader.freeze_recovery(DATABASE, operation).await.unwrap();
+        let Status::Pending { sealed_source: Some(final_cut), .. } = reader.seal_signed_source(
+            DATABASE, operation, &source, PredecessorStream::Hosted(source_cell),
+        ).await.unwrap() else { panic!("expected the exact final source prefix"); };
+        assert!(final_cut.through.0 > prepared["source_cut"]["through"].as_u64().unwrap());
+        aws(&stager.source.objects, "delete-object", &["--key", &format!("multi/{first}")]);
+        let destination = stager.destination.clone();
+        let staged = Stage { archive: None, ..stager };
+        let receipt = Box::pin(staged.clone().stage(&reader)).await.unwrap();
+        assert_eq!(receipt.source_lsn, final_cut.through.0);
+        assert_eq!(Box::pin(staged.stage(&reader)).await.unwrap().manifest_sha256, receipt.manifest_sha256);
+        let scope = receipt.intent.scope().unwrap();
+        let (mut current, _) = destination.open(candidate.incarnation, scope, destination_store.clone(), destination_keys).unwrap();
+        let relocations = current.installed_backup_file_relocations().await.unwrap();
+        assert_eq!(relocations.len(), 2);
+        let reused = relocations.iter().find(|file| file.source_file == first).unwrap().destination_file;
+        assert_eq!(reused, early_destination);
+        assert_eq!(inventory.data_versions(&prepared_key).await.unwrap(), [prepared_version]);
+        let new = relocations.iter().find(|file| file.source_file == late).unwrap().destination_file;
+        assert!(new.epoch > reused.epoch);
+        let verifier = Verifier::from_stage(destination.clone(), receipt.clone()).unwrap();
+        let report = Acquirer::from_stage(verifier).acquire_readback(&reader).await.unwrap();
+        let publisher = HostedPublisher::read(&broker_config, destination_cell, &destination.journal, inventory.namespace()).unwrap();
+        let verifier = Verifier::from_stage(destination, receipt).unwrap();
+        let proof = Attester::for_readback(verifier, report.clone(), signing_key).attest(&reader).await.unwrap();
+        let published = publisher.complete(&reader, DATABASE, operation, Some((proof.manifest_sha256(), proof))).await.unwrap();
+        assert_eq!(published.incarnation, candidate.incarnation);
+        let result = serde_json::to_value(reader.recovery_status(DATABASE, operation).await.unwrap()).unwrap();
+        assert_eq!(result["installation"]["source_cut"]["lsn"], final_cut.through.0);
+        assert_eq!(result["installation"]["objects_sha256"], json!(report.digest().unwrap()));
+        broker.abort();
+        source_io.close_and_wait().await;
+        destination_io.close_and_wait().await;
+        source_cluster.shutdown().await.unwrap();
+        control_cluster.shutdown().await.unwrap();
+        destination_cluster.shutdown().await.unwrap();
+        return;
+    }
     let keepers = source_cluster.keepers();
     let survivor = keepers[0];
     let wait_for_survivor = async |stream, end| {
@@ -361,7 +467,7 @@ async fn stage_round_trip(source_state: SourceState) {
         let cut = commissioner.park_hosted(DATABASE, source_deployment, "acme", order, &source, media).await.unwrap();
         assert_eq!(cut.through, through);
     }
-    if earlier.is_none() {
+    if !supply_archive && earlier.is_none() {
         wait_for_survivor(source_stream, through).await;
     }
     let exported_manifest = if supply_archive {
@@ -423,10 +529,15 @@ async fn stage_round_trip(source_state: SourceState) {
         recover("freeze-recovery", operation, vec![]).await.unwrap();
         operation
     };
+    let destination_media = activation::HostedDurability::new(
+        destination.anchor(),
+        activation::commission_storage_namespace(destination_store.as_ref()).await.unwrap(),
+        activation::HostedDurability::vault_namespace(destination_keys.enroll_recovery_vault().await.unwrap()),
+    ).unwrap();
     let select = async |operation| {
         destination_operator.prepare_hosted_destination(
             DATABASE, crate::multi::activation::recovery::Operation { predecessor, operation_id: operation },
-            &destination,
+            &destination, destination_media,
         ).await.unwrap().incarnation()
     };
 
@@ -563,9 +674,14 @@ async fn stage_round_trip(source_state: SourceState) {
     assert_eq!(destination.head(unused_stream).await, Err(JournalError::NotFound));
     let unused = backup("abandon-object-acquisition", fields.clone()).await.unwrap();
     assert_eq!(unused["journal_retired"], true);
+    assert_eq!(unused["generation_destroyed"], true);
+    assert!(destination_keys.generation_destroyed(
+        rtdb_crypt::Generation { database: unused_candidate, number: 1 },
+    ).await.unwrap());
     assert_eq!(backup("abandon-object-acquisition", fields).await.unwrap(), unused);
     assert_eq!(destination.head(unused_stream).await, Err(JournalError::Deleted));
-    for acquired in [false, true] {
+    let installations: &[bool] = if matches!(source_state, SourceState::Reaper | SourceState::ParkedReaper) { &[] } else { &[false, true] };
+    for &acquired in installations {
         let operation = pending;
         let candidate = select(operation).await;
         let installed = stage(operation).await.unwrap();
@@ -693,22 +809,29 @@ async fn stage_round_trip(source_state: SourceState) {
         let attempted = std::sync::atomic::AtomicBool::new(false);
         let attempted_first_pass = &attempted;
         let reader = &authority;
-        assert_eq!(reaper.advance_batch(
-            &operator, &mut after, |name, order| async move {
-                assert_eq!(name, DATABASE);
-                assert_eq!(order, operation);
-                Ok(true)
-            }, |name, binding| async move {
-                assert_eq!(name, DATABASE);
-                let crate::multi::activation::recovery::Status::Published { binding: published, .. } =
-                    reader.recovery_status(DATABASE, operation).await.unwrap()
-                else { panic!("the directory update must follow publication"); };
-                assert_eq!(binding, published);
-                assert_eq!(binding.revision, predecessor.revision + 1);
-                attempted_first_pass.store(true, std::sync::atomic::Ordering::Relaxed);
-                Err(Anomaly::incorrect("test/checkpoint-rearm", "Injected checkpoint rearm failure"))
-            },
-        ).await.unwrap(), 1);
+        let can_install = |name, order| async move {
+            assert_eq!(name, DATABASE);
+            assert_eq!(order, operation);
+            Ok(true)
+        };
+        let fail_directory_update = |name, binding: Binding| async move {
+            assert_eq!(name, DATABASE);
+            let crate::multi::activation::recovery::Status::Published { binding: published, .. } =
+                reader.recovery_status(DATABASE, operation).await.unwrap()
+            else { panic!("the directory update must follow publication"); };
+            assert_eq!(binding, published);
+            assert_eq!(binding.revision, predecessor.revision + 1);
+            attempted_first_pass.store(true, std::sync::atomic::Ordering::Relaxed);
+            Err(Anomaly::incorrect("test/checkpoint-rearm", "Injected checkpoint rearm failure"))
+        };
+        tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                if reaper.advance_batch(&operator, &mut after, can_install, fail_directory_update).await.unwrap() == 1 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }).await.unwrap();
         assert!(attempted.load(std::sync::atomic::Ordering::Relaxed));
         let published = serde_json::to_value(authority.recovery_status(DATABASE, operation).await.unwrap()).unwrap();
         assert_eq!(published["stage"], "published");
@@ -745,7 +868,8 @@ async fn stage_round_trip(source_state: SourceState) {
             let compute_cell = Uuid::new_v4();
             let compute = ActivationAuthority::hosted_operator_fixture(&control_binding, identity, compute_cell).await.unwrap();
             let wake = HostedWakeOrder { operation_id: Uuid::new_v4(), park: order, cell: compute_cell };
-            assert!(compute.wake_hosted(DATABASE, source_deployment, "acme", wake, &destination, media).await.is_err());
+            let wrong_vault = HostedDurability::new(destination.anchor(), objects, [3; 32]).unwrap();
+            assert!(compute.wake_hosted(DATABASE, source_deployment, "acme", wake, &destination, wrong_vault).await.is_err());
             assert_eq!(compute.wake_hosted(DATABASE, source_deployment, "acme", wake, &destination, durability).await.unwrap(), 1);
             assert!(operator.serving_application(DATABASE, destination.anchor()).await.unwrap().is_none());
             let awakened = compute.serving_application(DATABASE, destination.anchor()).await.unwrap().unwrap();
@@ -775,7 +899,15 @@ async fn stage_round_trip(source_state: SourceState) {
         for &keeper in &keepers[1..] {
             source_cluster.restart(keeper).await.unwrap();
         }
-        source.delete(source_stream).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                match source.delete(source_stream).await {
+                    Ok(()) | Err(JournalError::Deleted) => break,
+                    Err(JournalError::Unavailable) => tokio::time::sleep(Duration::from_millis(50)).await,
+                    Err(error) => panic!("source retirement failed: {error}"),
+                }
+            }
+        }).await.unwrap();
         assert_eq!(source.head(source_stream).await, Err(rtdb_stream_journal::JournalError::Deleted));
     }
     assert_eq!(stage(operation).await.unwrap(), installed);

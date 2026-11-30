@@ -30,7 +30,7 @@ fn recovery_key(kind: &[u8], operation: Operation) -> index::Key {
 }
 
 const SUPERSEDED: &[u8] = b"rtdb.activation.superseded/v1\0";
-const SELECTED_GENESIS: &[u8] = b"rtdb.activation.selected-genesis/v1\0";
+const SELECTED_RECOVERY_TARGET: &[u8] = b"rtdb.activation.selected-genesis/v1\0";
 const CELL_ACTIVATION: &[u8] = b"rtdb.activation.cell-activation/v1\0";
 const CELL_RETIREMENT: &[u8] = b"rtdb.activation.cell-retirement/v1\0";
 const REGIONAL_PARK: &[u8] = b"rtdb.activation.regional-park/v1\0";
@@ -66,8 +66,8 @@ pub(super) async fn index_change(
         if let Some(prior) = previous_operation && prior != pending.intent.operation {
             next.superseded_recovery = Some(prior);
             (recovery_key(SUPERSEDED, prior), false)
-        } else if next.recovery_genesis.is_some() && previous.is_none_or(|state| state.recovery_genesis.is_none()) {
-            (recovery_key(SELECTED_GENESIS, pending.intent.operation), false)
+        } else if next.recovery_target.is_some() && previous.is_none_or(|state| state.recovery_target.is_none()) {
+            (recovery_key(SELECTED_RECOVERY_TARGET, pending.intent.operation), false)
         } else {
             return Ok(());
         }
@@ -179,19 +179,19 @@ impl ActivationAuthority {
     }
 
     #[cfg(unix)]
-    pub(super) async fn archived_recovery_genesis(
+    pub(super) async fn archived_recovery_target(
         &self, name: &str, operation: super::recovery::Operation, cell: Option<Uuid>, incarnation: Uuid, head: Lsn,
-    ) -> Result<super::HostedGenesis> {
+    ) -> Result<super::HostedApplication> {
         let stream = self.control_stream(name)?;
         let shard = self.shard(name).await?;
         let mut reader = index::Reader::<State>::open(shard.journal.as_ref(), stream, head).await?;
-        let at = reader.get(recovery_key(SELECTED_GENESIS, operation)).await?.ok_or_else(conflict)?;
+        let at = reader.get(recovery_key(SELECTED_RECOVERY_TARGET, operation)).await?.ok_or_else(conflict)?;
         let (state, bytes) = reader.record(at).await?;
         self.validate(name, state)?;
         if state.pending(operation)?.intent.destination_cell != cell { return Err(conflict()); }
-        let genesis = state.recovery_genesis.as_ref().filter(|genesis| genesis.incarnation() == incarnation).ok_or_else(conflict)?;
+        let target = state.recovery_target.as_ref().filter(|target| target.incarnation() == incarnation).ok_or_else(conflict)?;
         self.control_proof(name, stream, at, bytes).await?;
-        Ok(genesis.clone())
+        Ok(target.clone())
     }
 
     pub(super) async fn archived_hosted_application(

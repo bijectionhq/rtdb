@@ -231,6 +231,7 @@ async fn hosted_recovery_selects_one_genesis_and_retains_it_after_supersession()
     let destination = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
     let source = StreamJournal::for_cluster(&source, PRINCIPAL).unwrap();
     let destination = StreamJournal::for_cluster(&destination, PRINCIPAL).unwrap();
+    let target_media = HostedDurability::new(destination.anchor(), Uuid::from_u128(2), [2; 32]).unwrap();
     let identity = Uuid::new_v4();
     let cell = Uuid::new_v4();
     let mut operator = control.authority(identity).await;
@@ -241,28 +242,29 @@ async fn hosted_recovery_selects_one_genesis_and_retains_it_after_supersession()
     let intent = Intent { operation, destination_cell: Some(cell), loss_policy: LossPolicy::AcceptUnknownTail };
     assert!(matches!(operator.begin_recovery(NAME, intent, None).await.unwrap(), Status::Pending { candidate: None, .. }));
     operator.freeze_recovery(NAME, operation).await.unwrap();
-    assert!(operator.prepare_hosted_destination(NAME, operation, &destination).await.is_err());
+    assert!(operator.prepare_hosted_destination(NAME, operation, &destination, target_media).await.is_err());
 
     let mut left = control.authority(identity).await;
     Arc::get_mut(&mut left).unwrap().serving_cell = Some(cell);
     let mut right = control.authority_as(PEER, identity).await;
     Arc::get_mut(&mut right).unwrap().serving_cell = Some(cell);
+    assert!(left.prepare_hosted_destination(NAME, operation, &destination, HostedDurability::fixture(destination.anchor())).await.is_err());
     let (selected, retry) = tokio::join!(
-        left.prepare_hosted_destination(NAME, operation, &destination),
-        right.prepare_hosted_destination(NAME, operation, &destination),
+        left.prepare_hosted_destination(NAME, operation, &destination, target_media),
+        right.prepare_hosted_destination(NAME, operation, &destination, target_media),
     );
     let selected = selected.unwrap();
     assert_eq!(retry.unwrap(), selected);
-    let incarnation = Uuid::from_u128(selected.genesis.stream_id().0);
+    let incarnation = Uuid::from_u128(selected.stream.genesis.stream_id().0);
     assert!(matches!(left.recovery_status(NAME, operation).await.unwrap(), Status::Pending { candidate: Some(candidate), .. } if candidate == incarnation));
-    assert!(left.prepare_hosted_destination(NAME, operation, &source).await.is_err());
-    assert_eq!(destination.head(selected.genesis.stream_id()).await, Err(JournalError::NotFound));
+    assert!(left.prepare_hosted_destination(NAME, operation, &source, HostedDurability::fixture(source.anchor())).await.is_err());
+    assert_eq!(destination.head(selected.stream.genesis.stream_id()).await, Err(JournalError::NotFound));
 
     let replacement = Operation { predecessor, operation_id: Uuid::new_v4() };
     left.begin_recovery(NAME, Intent { operation: replacement, ..intent }, Some(operation.operation_id)).await.unwrap();
     let newer = Operation { predecessor, operation_id: Uuid::new_v4() };
     left.begin_recovery(NAME, Intent { operation: newer, ..intent }, Some(replacement.operation_id)).await.unwrap();
-    assert!(left.prepare_hosted_destination(NAME, operation, &destination).await.is_err());
+    assert!(left.prepare_hosted_destination(NAME, operation, &destination, target_media).await.is_err());
     let reopened = control.authority(identity).await;
     assert_eq!(reopened.begin_recovery(NAME, intent, Some(newer.operation_id)).await.unwrap_err().code, "rtdb/activation-conflict");
     let settlement = reopened.require_custody_release(NAME, operation, Some(cell), incarnation).await.unwrap();

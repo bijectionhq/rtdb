@@ -1,5 +1,5 @@
 use super::{
-    ActivationAuthority, Binding, Custody, HostedDurability, HostedGenesis, Publication, ServingApplication, State, VerifiedSuccessor,
+    ActivationAuthority, Binding, Custody, HostedApplication, HostedDurability, HostedGenesis, Publication, ServingApplication, State, VerifiedSuccessor,
     clock, conflict, corrupt, recovery_work::RecoveryPreparation, unavailable,
 };
 
@@ -19,7 +19,7 @@ pub(crate) enum LossPolicy {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum PredecessorStream {
+pub(in crate::multi) enum PredecessorStream {
     Hosted(Uuid),
     Standalone(StreamId),
 }
@@ -185,7 +185,7 @@ pub(crate) enum Status {
 
 #[cfg(unix)]
 pub(super) enum CustodySettlement {
-    Abandoned(Option<HostedGenesis>),
+    Abandoned(Option<HostedApplication>),
     Published(Installation),
 }
 
@@ -229,7 +229,7 @@ impl State {
     pub(super) fn valid_recovery(&self) -> bool {
         if self.custody < Custody::Intent {
             return self.recovery.is_none()
-                && self.recovery_genesis.is_none()
+                && self.recovery_target.is_none()
                 && self.superseded_recovery.is_none()
                 && self.publication.is_none();
         }
@@ -276,14 +276,17 @@ impl State {
                     LossPolicy::AcceptUnknownTail => completed.sealed_segment_end.is_none(),
                 }
         });
-        let destination_valid = match (&self.hosted, &self.recovery_genesis, self.recovery) {
-            (Some(_), Some(genesis), Some(pending)) => self.grants_closed
+        let destination_valid = match (&self.hosted, &self.recovery_target, self.recovery) {
+            (Some(_), Some(selected), Some(pending)) => (self.grants_closed
+                || pending.intent.loss_policy == LossPolicy::Lossless && pending.installation.is_none())
                 && pending.intent.destination_cell.is_some()
-                && !genesis.journal.is_nil()
-                && !genesis.incarnation().is_nil()
+                && !selected.stream.journal.is_nil()
+                && !selected.incarnation().is_nil()
+                && selected.durability.valid()
+                && self.current_durability().is_some_and(|media| media.distinct_custody(selected.durability))
                 && pending.installation.is_none_or(|installation| {
                     let anchor = installation.signed_authentication.anchor;
-                    genesis.matches(anchor.journal, anchor.stream)
+                    selected.stream.matches(anchor.journal, anchor.stream) && installation.durability == Some(selected.durability)
                 }),
             (Some(_), None, Some(pending)) => pending.installation.is_none(),
             (_, None, _) => true,
@@ -385,17 +388,19 @@ impl Installation {
 impl ActivationAuthority {
     #[cfg(any(test, feature = "backup-object-holds"))]
     pub(in crate::multi) async fn prepare_hosted_destination(
-        &self, name: &str, operation: Operation, destination: &StreamJournal,
-    ) -> Result<HostedGenesis> {
+        &self, name: &str, operation: Operation, destination: &StreamJournal, durability: HostedDurability,
+    ) -> Result<HostedApplication> {
         self.access.require_operator()?;
         self.require_independent_application(name, destination.anchor())?;
+        durability.require_anchor(destination.anchor())?;
         let journal = destination.anchor().journal().0;
         let check = |state: &State| {
             let pending = state.pending(operation)?;
-            if state.hosted.is_none() || !state.grants_closed
+            if state.hosted.is_none() || (!state.grants_closed && pending.intent.loss_policy != LossPolicy::Lossless)
+                || !state.current_durability().is_some_and(|media| media.distinct_custody(durability))
                 || pending.intent.destination_cell.is_none()
                 || self.serving_cell != pending.intent.destination_cell
-                || state.recovery_genesis.as_ref().is_some_and(|selected| selected.journal != journal)
+                || state.recovery_target.as_ref().is_some_and(|selected| selected.stream.journal != journal || selected.durability != durability)
             {
                 return Err(conflict());
             }
@@ -404,18 +409,19 @@ impl ActivationAuthority {
         let (_, observed) = self.read(name).await?;
         let observed = observed.ok_or_else(unavailable)?;
         check(&observed)?;
-        if let Some(selected) = observed.recovery_genesis { return Ok(selected); }
+        if let Some(selected) = observed.recovery_target { return Ok(selected); }
 
-        let genesis = HostedGenesis { journal, genesis: destination.genesis().await.map_err(super::journal_error)? };
+        let stream = HostedGenesis { journal, genesis: destination.genesis().await.map_err(super::journal_error)? };
+        let target = HostedApplication { stream, durability };
         let state = self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             check(state)?;
-            if state.recovery_genesis.is_some() { return Ok(None); }
+            if state.recovery_target.is_some() { return Ok(None); }
             let mut next = state.clone();
-            next.recovery_genesis = Some(genesis.clone());
+            next.recovery_target = Some(target.clone());
             Ok(Some(next))
         }).await?;
-        state.recovery_genesis.ok_or_else(conflict)
+        state.recovery_target.ok_or_else(conflict)
     }
 
     pub(crate) async fn begin_recovery(
@@ -570,7 +576,7 @@ impl ActivationAuthority {
         };
         if superseded || publication.as_ref().is_some_and(|publication| publication.operation != operation.operation_id) {
             let genesis = if state.hosted.is_some() {
-                Some(self.archived_recovery_genesis(name, operation, cell, candidate, head).await?)
+                Some(self.archived_recovery_target(name, operation, cell, candidate, head).await?)
             } else { None };
             return Ok(CustodySettlement::Abandoned(genesis));
         }
@@ -616,7 +622,7 @@ impl ActivationAuthority {
         Ok(Status::Pending {
             intent: pending.intent,
             candidate: if state.hosted.is_some() {
-                state.recovery_genesis.as_ref().map(HostedGenesis::incarnation)
+                state.recovery_target.as_ref().map(HostedApplication::incarnation)
             } else {
                 Some(self.candidate(name, pending.intent)?)
             },
@@ -704,9 +710,7 @@ impl ActivationAuthority {
             if let Some(Status::Published { installation: prior, .. }) = published {
                 return same_installation(prior, installation);
             }
-            if let (Some(source), Some(destination)) = (state.current_durability(), installation.durability)
-                && !source.distinct_custody(destination)
-            {
+            if state.recovery_target.as_ref().is_some_and(|target| installation.durability != Some(target.durability)) {
                 return Err(conflict());
             }
             if state.custody >= Custody::Journal && custody < state.custody {
@@ -737,7 +741,7 @@ impl ActivationAuthority {
         self.recovery_status_at(name, &state, operation)
     }
 
-    pub(super) async fn seal_signed_source(
+    pub(in crate::multi) async fn seal_signed_source(
         &self,
         name: &str,
         operation: Operation,
@@ -962,8 +966,8 @@ impl ActivationAuthority {
         &self, name: &str, state: &State, intent: Intent, anchor: SignedInstallationAnchor,
     ) -> Result<Uuid> {
         if state.hosted.is_none() { return self.candidate(name, intent); }
-        let selected = state.recovery_genesis.as_ref().ok_or_else(conflict)?;
-        if !selected.matches(anchor.journal, anchor.stream) { return Err(conflict()); }
+        let selected = state.recovery_target.as_ref().ok_or_else(conflict)?;
+        if !selected.stream.matches(anchor.journal, anchor.stream) { return Err(conflict()); }
         Ok(selected.incarnation())
     }
 }
@@ -1009,7 +1013,7 @@ pub(super) fn recovery_intent_update(
     }
     next.custody = next.custody.max(Custody::Intent);
     next.recovery = Some(Pending { intent, installation: None, seal, grants_drained: false });
-    next.recovery_genesis = None;
+    next.recovery_target = None;
     Ok(Some(next))
 }
 
@@ -1147,7 +1151,8 @@ mod tests {
         let Status::Pending { sealed_source: Some(cut), .. } = source.seal_signed_source(
             NAME, operation, journal, PredecessorStream::Hosted(source_cell.unwrap()),
         ).await.unwrap() else { panic!("expected the sealed predecessor"); };
-        let selected = destination.prepare_hosted_destination(NAME, operation, target).await.unwrap();
+        let destination_media = HostedDurability::new(target.anchor(), Uuid::from_u128(2), [2; 32]).unwrap();
+        let selected = destination.prepare_hosted_destination(NAME, operation, target, destination_media).await.unwrap().stream;
         let candidate = selected.incarnation();
         let destination_stream = target.create(selected.genesis).await.unwrap();
         assert_eq!(candidate, Uuid::from_u128(destination_stream.0));
@@ -1167,7 +1172,7 @@ mod tests {
             checkpoint: rtdb_db::CheckpointRef { at: Lsn(1), through: Lsn(0), record_sha256: [4; 32] },
         });
         installation.objects_sha256 = Some([6; 32]);
-        installation.durability = Some(HostedDurability::new(target.anchor(), Uuid::from_u128(2), [2; 32]).unwrap());
+        installation.durability = Some(destination_media);
         let mut wrong_custody = installation;
         wrong_custody.durability = Some(HostedDurability::new(target.anchor(), Uuid::from_u128(1), [2; 32]).unwrap());
         assert!(source.record_recovery_installation(NAME, operation, wrong_custody).await.is_err());
