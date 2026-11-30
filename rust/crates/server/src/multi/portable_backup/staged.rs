@@ -518,3 +518,6 @@ mod envelope_tests {
         assert!(read_staging_order(&store, authority, candidate).await.is_err());
     }
 }
+
+#[cfg(test)]
+mod tests;
