@@ -88,7 +88,7 @@ internal class ExtensibleBuffer private constructor(private val allocator: Buffe
 
     operator fun set(idx: Int, v: Short) = buf.setShort(idx.toLong() * Short.SIZE_BYTES, v.toInt())
 
-    fun getInt(idx: Int) = buf.getInt((idx * Int.SIZE_BYTES).toLong())
+    fun getInt(idx: Int) = buf.getInt(idx.toLong() * Int.SIZE_BYTES)
 
     operator fun set(idx: Int, v: Int) = buf.setInt(idx.toLong() * Int.SIZE_BYTES, v)
 
@@ -101,7 +101,7 @@ internal class ExtensibleBuffer private constructor(private val allocator: Buffe
         unsafeWriteInt(value)
     }
 
-    fun getLong(idx: Int) = buf.getLong((idx * Long.SIZE_BYTES).toLong())
+    fun getLong(idx: Int) = buf.getLong(idx.toLong() * Long.SIZE_BYTES)
 
     fun writeLong(value: Long) {
         ensureWritable(Long.SIZE_BYTES.toLong())

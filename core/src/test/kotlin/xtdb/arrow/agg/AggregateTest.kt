@@ -222,15 +222,20 @@ class AggregateTest {
         assertEquals(listOf(null), decimalSum(decimalType, emptyList(), emptyList(), hasZeroRow = true))
     }
 
-    private fun decimalSumOfCoefficients(values: List<BigInteger?>, groups: List<Int>): List<BigDecimal?> {
-        val decimalType = ArrowType.Decimal(38, 0, 128)
+    private fun decimalSumOfCoefficients(
+        decimalType: ArrowType.Decimal, values: List<BigInteger?>, groups: List<Int>,
+    ): List<BigDecimal?> {
         return DecimalVector(allocator, "values", true, decimalType).use { valuesVec ->
-            values.forEachIndexed { idx, v -> if (v == null) valuesVec.setNull(idx) else valuesVec.setBigDecimal(idx, BigDecimal(v)) }
+            values.forEachIndexed { idx, v ->
+                if (v == null) valuesVec.setNull(idx) else valuesVec.setBigDecimal(idx, BigDecimal(v, decimalType.scale))
+            }
             Vector.fromList(allocator, "group-mapping", I32, groups).use { groupMapping ->
                 val inRel = RelationReader.from(listOf(valuesVec), values.size)
-                Sum("values", "sum", maybe(scalar(decimalType)), false).build(allocator, RelationReader.DUAL).use { agg ->
+                val outType = maybe(Sum.outType(valuesVec.type))
+                Sum("values", "sum", outType, false).build(allocator, RelationReader.DUAL).use { agg ->
                     agg.aggregate(inRel, groupMapping, RowMask.all(inRel.rowCount))
                     agg.openFinishedVector().use { result ->
+                        assertEquals(decimalType, result.arrowType)
                         (0 until result.valueCount).map { if (result.isNull(it)) null else result.getObject(it) as BigDecimal }
                     }
                 }
@@ -260,17 +265,67 @@ class AggregateTest {
 
         assertEquals(
             groups.map { vs -> vs.filterNotNull().takeIf { it.isNotEmpty() }?.reduce(BigInteger::add)?.let { BigDecimal(it) } },
-            decimalSumOfCoefficients(values, groupMapping)
+            decimalSumOfCoefficients(ArrowType.Decimal(38, 0, 128), values, groupMapping)
         )
     }
 
     @Test
     fun `decimal Sum beyond 128 bits raises the BigDecimal route's error`() {
+        val decimalType = ArrowType.Decimal(38, 0, 128)
         val max = BigInteger.ONE.shiftLeft(127) - BigInteger.ONE
         val min = BigInteger.ONE.shiftLeft(127).negate()
 
-        assertThrows<UnsupportedOperationException> { decimalSumOfCoefficients(listOf(max, BigInteger.ONE), listOf(0, 0)) }
-        assertThrows<UnsupportedOperationException> { decimalSumOfCoefficients(listOf(min, BigInteger.valueOf(-1)), listOf(0, 0)) }
+        assertThrows<UnsupportedOperationException> { decimalSumOfCoefficients(decimalType, listOf(max, BigInteger.ONE), listOf(0, 0)) }
+        assertThrows<UnsupportedOperationException> { decimalSumOfCoefficients(decimalType, listOf(min, BigInteger.valueOf(-1)), listOf(0, 0)) }
+    }
+
+    @Test
+    fun `narrow decimal Sum preserves its scale and signed coefficient range`() {
+        for ((width, precision) in listOf(32 to 9, 64 to 18)) {
+            val limit = BigInteger.ONE.shiftLeft(width - 1)
+            val precisionLimit = BigInteger.TEN.pow(precision)
+            val one = BigInteger.ONE
+            val max = limit - one
+            val min = limit.negate()
+            val values = listOf(null, max - one, one, min + one, one.negate(), precisionLimit - one, one, null, one, max, min)
+            val groups = listOf(0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5)
+            for (scale in listOf(-2, 2)) {
+                val decimalType = ArrowType.Decimal(precision, scale, width)
+                val expected = listOf(null, max, min, precisionLimit, one, one.negate())
+                assertEquals(expected.map { it?.let { BigDecimal(it, scale) } }, decimalSumOfCoefficients(decimalType, values, groups))
+                assertEquals(listOf(null), decimalSum(decimalType, emptyList(), emptyList(), hasZeroRow = true))
+            }
+        }
+    }
+
+    @Test
+    fun `narrow decimals sum into a result with a different scale`() {
+        val sourceType = ArrowType.Decimal(9, 2, 32)
+        val resultType = ArrowType.Decimal(9, 4, 32)
+        DecimalVector(allocator, "values", true, sourceType).use { input ->
+            input.writeObject(BigDecimal("1.50"))
+            input.writeNull()
+            input.writeObject(BigDecimal("0.25"))
+            DecimalVector(allocator, "sum", true, resultType).use { result ->
+                result.writeNull()
+                val summer = input.sumInto(result)
+                repeat(input.valueCount) { summer.sumRow(it, 0) }
+                assertEquals(BigDecimal("1.7500"), result.getDecimal(0))
+            }
+        }
+    }
+
+    @Test
+    fun `narrow decimal Sum reports overflow in both directions`() {
+        for ((width, precision) in listOf(32 to 9, 64 to 18)) {
+            val decimalType = ArrowType.Decimal(precision, 2, width)
+            val limit = BigInteger.ONE.shiftLeft(width - 1)
+            for ((coefficient, offset) in listOf(limit - BigInteger.ONE to BigInteger.ONE, limit.negate() to BigInteger.valueOf(-1))) {
+                assertThrows<UnsupportedOperationException> {
+                    decimalSumOfCoefficients(decimalType, listOf(coefficient, offset), listOf(0, 0))
+                }
+            }
+        }
     }
 
     @Test

@@ -68,8 +68,7 @@ class DecimalVector private constructor(
     override fun getAsDouble(idx: Int): Double {
         if (exactScaleDivisor != 0.0) {
             val coefficient = when (bitWidth) {
-                32 -> dataBuffer.getInt(idx).toLong()
-                64 -> dataBuffer.getLong(idx)
+                32, 64 -> narrowCoefficient(idx)
                 else -> {
                     val low = dataBuffer.getLong(idx * 2 + LOW_WORD)
                     if (dataBuffer.getLong(idx * 2 + HIGH_WORD) != (low shr 63)) return getDecimal(idx).toDouble()
@@ -103,6 +102,27 @@ class DecimalVector private constructor(
     fun increment(idx: Int, v: BigDecimal) {
         ensureCapacity(idx + 1)
         setBigDecimal(idx, (if (isNull(idx)) BigDecimal.ZERO.setScale(scale) else getDecimal(idx)).add(v))
+    }
+
+    private fun narrowCoefficient(idx: Int): Long =
+        if (bitWidth == 32) dataBuffer.getInt(idx).toLong() else dataBuffer.getLong(idx)
+
+    private fun addNarrowCoefficient(idx: Int, src: DecimalVector, srcIdx: Int) {
+        ensureCapacity(idx + 1)
+        val input = src.narrowCoefficient(srcIdx)
+        val accumulator = if (isNull(idx)) 0L else narrowCoefficient(idx)
+        val sum = accumulator + input
+        val overflow =
+            if (bitWidth == 32) sum != sum.toInt().toLong()
+            else ((accumulator xor sum) and (input xor sum)) < 0
+        if (overflow) {
+            increment(idx, src.getDecimal(srcIdx))
+            return
+        }
+
+        if (bitWidth == 32) dataBuffer[idx] = sum.toInt() else dataBuffer[idx] = sum
+        setNotNull(idx)
+        valueCount = maxOf(valueCount, idx + 1)
     }
 
     /**
@@ -194,11 +214,19 @@ class DecimalVector private constructor(
     override fun sumInto(outVec: Vector): VectorSummer {
         if (outVec !is DecimalVector) return super.sumInto(outVec)
 
-        if (byteWidth == 16 && outVec.byteWidth == 16 && outVec.scale == scale)
-            return VectorSummer { idx, groupIdx ->
-                if (!isNull(idx))
-                    outVec.addCoefficient128(groupIdx, this, idx)
+        if (outVec.scale == scale && outVec.bitWidth == bitWidth) {
+            when (bitWidth) {
+                32, 64 -> return VectorSummer { idx, groupIdx ->
+                    if (!isNull(idx))
+                        outVec.addNarrowCoefficient(groupIdx, this, idx)
+                }
+
+                128 -> return VectorSummer { idx, groupIdx ->
+                    if (!isNull(idx))
+                        outVec.addCoefficient128(groupIdx, this, idx)
+                }
             }
+        }
 
         return VectorSummer { idx, groupIdx ->
             if (!isNull(idx))
