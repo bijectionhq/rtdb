@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Duration};
 use bytes::Bytes;
 use rtdb_crypt::{Context, Generation, Kms};
 use rtdb_format::journal::Record;
-use rtdb_stream_journal::{Epoch, Genesis, HistoryArchive, HistoryInclusion, Journal, JournalError, Lsn, Page, Result as JournalResult, StreamId, StreamJournal, VerifiedLeaf};
+use rtdb_stream_journal::{Epoch, Genesis, HistoryArchive, HistoryInclusion, Journal, JournalError, Lsn, Page, Result as JournalResult, RetainedPrefix, StreamId, StreamJournal, VerifiedLeaf};
 use rtdb_tx::transact::TransactionRecord;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TimedJournalCutoff, Timestamp};
 use sha2::{Digest, Sha256};
@@ -354,11 +354,11 @@ impl Stream {
         Ok(page)
     }
 
-    pub(crate) async fn retained_checkpoint(&self) -> JournalResult<Option<(Lsn, Option<Lsn>)>> {
+    pub(crate) async fn retained_prefix(&self) -> JournalResult<Option<RetainedPrefix>> {
         if let Some(journal) = &self.history
             && self.verified_archive.is_none()
         {
-            return journal.retained_checkpoint(self.id).await.map(Some);
+            return journal.retained_prefix(self.id).await.map(Some);
         }
         Ok(None)
     }

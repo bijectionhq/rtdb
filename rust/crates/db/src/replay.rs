@@ -7,7 +7,7 @@ use rtdb_format::journal::{Checkpoint, ObjectId, ObjectKind, Record, StoreHoldCh
 use rtdb_index::branches::{BranchCut, BranchEffect, BranchIndex};
 use rtdb_index::branches::store::watch::{StoreWatchIndex, store_key};
 use rtdb_store::{ObjectStore, Reachability, VerifiedManifest, read_manifest};
-use rtdb_stream_journal::{Epoch, JournalError, Lsn, Page};
+use rtdb_stream_journal::{Epoch, JournalError, Lsn, Page, RetainedPrefix};
 use rtdb_tx::transact::{Receipt, TransactState, TransactionRecord};
 use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, Timestamp, rtdb_v1::{Basis, MAIN_BRANCH}};
 use sha2::{Digest, Sha256};
@@ -308,13 +308,38 @@ impl Committed {
         end: Lsn,
         previous: Option<Self>,
     ) -> std::result::Result<Self, ReplayError> {
-        match Self::read_prefix(stream, store, end, previous).await {
+        Self::read_through_retained(stream, store, end, previous, None).await
+    }
+
+    pub(crate) async fn read_head(
+        stream: &Stream, store: &dyn ObjectStore, previous: Option<Self>,
+    ) -> std::result::Result<Self, ReplayError> {
+        let retained = if previous.is_none() {
+            stream.retained_prefix().await.map_err(|error| ReplayError::failed(journal_error(error), None))?
+        } else {
+            None
+        };
+        let end = match retained {
+            Some(retained) => retained.head,
+            None => match stream.head().await {
+                Ok(end) => end,
+                Err(error) => return Err(ReplayError::failed(error, previous)),
+            },
+        };
+        Self::read_through_retained(stream, store, end, previous, retained).await
+    }
+
+    async fn read_through_retained(
+        stream: &Stream, store: &dyn ObjectStore, end: Lsn,
+        previous: Option<Self>, retained: Option<RetainedPrefix>,
+    ) -> std::result::Result<Self, ReplayError> {
+        match Self::read_prefix(stream, store, end, previous, retained).await {
             Err(ReplayError::Failed { error, .. })
                 if error.is(rtdb_types::AnomalyKind::MissingObject) || error.code == "rtdb.storage/closed" =>
             {
                 // A retired manifest may still exist with its read admission
                 // closed. Re-anchor at the current authenticated replay base.
-                Self::read_prefix(stream, store, end, None).await
+                Self::read_prefix(stream, store, end, None, None).await
             }
             Err(ReplayError::Failed { error, resume }) if error.code == "rtdb/erased-under-view" => {
                 let cut = match find_clean_checkpoint(stream, end).await {
@@ -322,7 +347,7 @@ impl Committed {
                     Ok(None) => return Err(ReplayError::Failed { error, resume }),
                     Err(error) => return Err(ReplayError::Failed { error, resume }),
                 };
-                Self::read_prefix(stream, store, end, Some(Self::empty(stream, cut))).await
+                Self::read_prefix(stream, store, end, Some(Self::empty(stream, cut)), None).await
             }
             result => result,
         }
@@ -333,6 +358,7 @@ impl Committed {
         store: &dyn ObjectStore,
         end: Lsn,
         mut previous: Option<Self>,
+        mut initial_retained: Option<RetainedPrefix>,
     ) -> std::result::Result<Self, ReplayError> {
         if let Some(state) = previous.as_ref().filter(|state| state.head > end) {
             return Err(ReplayError::Regressed(journal_head_regressed(end, state.head)));
@@ -348,13 +374,12 @@ impl Committed {
                 .map_err(|error| ReplayError::failed(error, previous.take()))?,
         };
         loop {
-            let retained = if previous.is_none() {
-                stream.retained_checkpoint().await
-                    .map_err(|error| ReplayError::failed(journal_error(error), None))?
-            } else {
-                None
+            let retained = match initial_retained.take() {
+                None if previous.is_none() => stream.retained_prefix().await
+                    .map_err(|error| ReplayError::failed(journal_error(error), None))?,
+                retained => retained,
             };
-            if let Some((floor, _)) = retained {
+            if let Some(RetainedPrefix { floor, .. }) = retained {
                 if floor < from {
                     return Err(ReplayError::failed(journal_error(JournalError::Unavailable), None));
                 }
@@ -379,7 +404,7 @@ impl Committed {
             if page.floor == Lsn(0) || page.head < Lsn(page.floor.0 - 1) {
                 return Err(ReplayError::failed(invalid("The journal page has invalid bounds"), previous));
             }
-            if retained.is_some_and(|(floor, _)| page.floor > floor) {
+            if retained.is_some_and(|retained| page.floor > retained.floor) {
                 from = page.floor;
                 continue;
             }
@@ -392,7 +417,7 @@ impl Committed {
                 from = page.floor;
                 continue;
             }
-            let floor = retained.map_or(page.floor, |(floor, _)| floor);
+            let floor = retained.map_or(page.floor, |retained| retained.floor);
             let mut state = previous
                 .take()
                 .unwrap_or_else(|| Self::empty(stream, floor));
@@ -401,8 +426,8 @@ impl Committed {
             state.retained_bytes_complete = state.floor == floor;
             // Retirement can make a later clean checkpoint the replay start before the journal trims to it.
             if state.awaiting_base() && state.floor == floor {
-                let base = if let Some((_, bookmark)) = retained {
-                    read_bookmarked_base(stream, &page, floor, bookmark).await
+                let base = if let Some(retained) = retained {
+                    read_bookmarked_base(stream, &page, floor, retained.checkpoint).await
                 } else {
                     find_base(stream, &page).await
                 };

@@ -36,6 +36,13 @@ pub struct StreamJournal {
     stream_quota_bytes: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RetainedPrefix {
+    pub head: Lsn,
+    pub floor: Lsn,
+    pub checkpoint: Option<Lsn>,
+}
+
 impl StreamJournal {
     /// Installs named routes and verifies each keeper's identity when it connects.
     /// Call within a Tokio runtime for background proximity probes.
@@ -119,15 +126,10 @@ impl StreamJournal {
         self.writer.confirm_writer_head(stream, epoch).await
     }
 
-    /// The published head and retained floor observed from the same quorum view.
-    pub async fn retained_bounds(&self, stream: StreamId) -> Result<(Lsn, Lsn)> {
+    /// The published head, retained floor and checkpoint from one quorum view.
+    pub async fn retained_prefix(&self, stream: StreamId) -> Result<RetainedPrefix> {
         let view = self.writer.observed_head(stream).await?;
-        Ok((view.through, view.first_retained))
-    }
-
-    pub async fn retained_checkpoint(&self, stream: StreamId) -> Result<(Lsn, Option<Lsn>)> {
-        let head = self.writer.observed_head(stream).await?;
-        Ok((head.first_retained, head.bookmark))
+        Ok(RetainedPrefix { head: view.through, floor: view.first_retained, checkpoint: view.bookmark })
     }
 
     pub async fn trim_with_checkpoint(

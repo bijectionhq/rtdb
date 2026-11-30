@@ -1333,8 +1333,7 @@ impl MultiDatabase {
         {
             self.withdraw_writer();
         }
-        let end = self.stream.head().await?;
-        self.catch_up(end).await?;
+        self.replay(None).await?;
         if self.writer.as_ref().is_some_and(|writer| {
             self.state().retired.is_some() || self.state().epoch > writer.lease.epoch || self.state().released == Some(writer.lease.epoch)
                 || !self.before(writer.lease.until)
@@ -1346,6 +1345,10 @@ impl MultiDatabase {
     }
 
     async fn catch_up(&mut self, end: Lsn) -> Result<()> {
+        self.replay(Some(end)).await
+    }
+
+    async fn replay(&mut self, end: Option<Lsn>) -> Result<()> {
         Box::pin(async move {
         if let Some(regressed) = &self.regressed {
             return Err(regressed.clone());
@@ -1356,7 +1359,12 @@ impl MultiDatabase {
         } else {
             IoClass::Replay
         };
-        let replay = Committed::read_through(&self.stream, self.store.as_ref(), end, previous);
+        let replay = async {
+            match end {
+                Some(end) => Committed::read_through(&self.stream, self.store.as_ref(), end, previous).await,
+                None => Committed::read_head(&self.stream, self.store.as_ref(), previous).await,
+            }
+        };
         let replayed = match IoRegion::in_class(class, replay).await {
             Ok(replayed) => replayed,
             Err(error) => return Err(self.keep_replayed(error)),

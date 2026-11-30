@@ -387,7 +387,7 @@ Provider tasks retain their credits through completion, including after the call
 LogKeeper stores the retained floor and the announcement position together under the sealed epoch.
 A crash after the checkpoint announcement leaves it available for a later writer to install.
 
-**Select.** A live reader observes the floor and its checkpoint position together and reads the retained announcement at that position.
+**Select.** A cold reader observes the committed head, floor and checkpoint position in one quorum view and reads the retained announcement at that position.
 It verifies that the record is a checkpoint with `through == F - 1` before loading the manifest.
 A certified archive derives the same base from the first retained checkpoint covering that cut.
 

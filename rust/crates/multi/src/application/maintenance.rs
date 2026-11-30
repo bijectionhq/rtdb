@@ -151,7 +151,8 @@ impl CellApplication {
         let Some(selected) = self.serving_application(&record.name).await? else { return Ok(()); };
         if !record.observes_application_checkpoint_recovery(selected.binding.revision) { return Ok(()); }
         let Some(placement) = ParkedApplication::observe(record, now_ms(), selected.binding.incarnation) else { return Ok(()); };
-        let (head, floor) = self.journal.retained_bounds(selected.stream).await.map_err(journal_error)?;
+        let prefix = self.journal.retained_prefix(selected.stream).await.map_err(journal_error)?;
+        let (head, floor) = (prefix.head, prefix.floor);
         if head < selected.minimum_head { return Ok(()); }
         if !record.application_checkpoint_recovery_pending()
             && checkpoint_probe_within_bounds(head, floor, self.journal.stream_quota_bytes())

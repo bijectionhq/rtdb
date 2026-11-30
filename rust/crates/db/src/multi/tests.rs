@@ -3319,7 +3319,8 @@ async fn signed_trim_requires_the_exact_committed_checkpoint() {
     let duplicate = writer.state().head;
     writer.finish_checkpoint(lease, duplicate, lease.until, 0).await.unwrap();
     assert_eq!(writer.state().floor, next(through).unwrap());
-    assert_eq!(writer.stream.retained_checkpoint().await.unwrap(), Some((next(through).unwrap(), Some(announced))));
+    let prefix = writer.stream.retained_prefix().await.unwrap().unwrap();
+    assert_eq!((prefix.head, prefix.floor, prefix.checkpoint), (duplicate, next(through).unwrap(), Some(announced)));
     assert_eq!(reopened.tx_status(&before_cut.key).await.unwrap().basis, before_receipt.basis);
     assert_eq!(reopened.tx_status(&after_cut.key).await.unwrap().basis, after_receipt.basis);
     keepers.shutdown().await.unwrap();
@@ -3345,14 +3346,17 @@ async fn signed_checkpoint_replays_the_exact_cut_after_keeper_restart() {
     let floor = next(covered).unwrap();
     assert_eq!(writer.retained_floor(), Some(floor));
     let announced = writer.state().base.as_ref().unwrap().announced;
+    let head = writer.state().head;
     assert!(announced > floor);
     drop(writer);
     restart_keepers(&mut keepers).await;
     let mut reopened = cluster.signed_node(&keepers, stream, 2);
-    assert_eq!(reopened.stream.retained_checkpoint().await.unwrap(), Some((floor, Some(announced))));
+    let prefix = reopened.stream.retained_prefix().await.unwrap().unwrap();
+    assert_eq!((prefix.head, prefix.floor, prefix.checkpoint), (head, floor, Some(announced)));
     assert_eq!(reopened.tx_status(&before.key).await.unwrap().basis, captured.basis);
     assert_eq!(reopened.tx_status(&after.key).await.unwrap().basis, retained.basis);
     assert_eq!(reopened.retained_floor(), Some(floor));
+    assert_eq!(reopened.state().head, head);
 
     cluster.at(121);
     assert!(matches!(reopened.tick(&live(2)).await.unwrap(), Role::Writer(_)));

@@ -121,6 +121,7 @@ contract HostedMulti {
 
     @invariant CheckpointRecovery
         -- The journal retains the announcement that exactly covers its retained floor minus one.
+        -- Cold replay observes the head, retained floor and checkpoint position in one quorum view.
         -- Replay verifies the selected manifest and applies the retained suffix in order.
         -- An active hold prevents trim from crossing its protected position.
         -- Append admission charges the full group against the retained record and byte budgets.
