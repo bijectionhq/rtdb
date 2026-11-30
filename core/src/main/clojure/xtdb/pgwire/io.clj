@@ -105,14 +105,17 @@
 (def max-startup-packet-length 10000)
 (def max-msg-length 0x3FFFFFFF)
 
-(defn- read-untyped-msg [^DataInputStream in ^long max-length]
+(defn- read-msg-body ^bytes [^DataInputStream in ^long max-length]
   (let [size (- (.readInt in) 4)]
     (when (or (neg? size) (> size max-length))
       (throw (err-protocol-violation (str "Invalid message length: " (+ size 4)))))
 
     (let [barr (byte-array size)]
       (.readFully in barr)
-      (DataInputStream. (ByteArrayInputStream. barr)))))
+      barr)))
+
+(defn- read-untyped-msg [^DataInputStream in ^long max-length]
+  (DataInputStream. (ByteArrayInputStream. (read-msg-body in max-length))))
 
 (defn read-version [^DataInputStream in]
   (let [^DataInputStream msg-in (read-untyped-msg in max-startup-packet-length)
@@ -140,6 +143,18 @@
 
   (send-client-msg! [_ msg-def data]
     (log/trace "Writing server message (with body)" (select-keys msg-def [:char8 :name]))
+    (if (identical? :msg-data-row (:name msg-def))
+      (let [vals (:vals data)
+            len (reduce (fn [^long len ^bytes v] (if v (+ len 4 (alength v)) (+ len 4))) 6 vals)
+            cols (short (count vals))]
+        (.writeByte out (byte (:char8 msg-def)))
+        (.writeInt out len)
+        (.writeShort out cols)
+        (doseq [^bytes v vals]
+          (if v
+            (do (.writeInt out (alength v))
+                (.write out v))
+            (.writeInt out -1))))
     (let [bytes-out (ByteArrayOutputStream.)
           msg-out (DataOutputStream. bytes-out)
           _ ((:write msg-def) msg-out data)
@@ -148,7 +163,7 @@
       (.writeInt out (+ 4 (alength arr)))
       (.write out arr)
       (when (flush-messages (:name msg-def))
-        (.flush out))))
+        (.flush out)))))
 
   (read-client-msg! [_ max-length]
     (try
@@ -156,7 +171,10 @@
             msg-var (or (client-msgs type-char)
                         (throw (err-protocol-violation (str "Unknown client message " type-char))))
             rdr (:read @msg-var)]
-        (-> (rdr (read-untyped-msg in max-length))
+        (-> (if (= type-char \d)
+              ;; a CopyData body is its payload whole, so it is handed over rather than copied out
+              {:data (read-msg-body in max-length)}
+              (rdr (read-untyped-msg in max-length)))
             (assoc :msg-name (:name @msg-var))))
 
       ;; a read deadline expiring isn't the client violating the protocol, and the caller
