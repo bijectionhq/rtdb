@@ -1,5 +1,6 @@
 use bytes::Bytes;
 use legacy_journal::Lsn;
+use rtdb_db::SalvageEvidence;
 use rtdb_crypt::RecoveryKeyHold;
 use rtdb_lineage::SignedApplicationCut;
 use rtdb_types::S3ObjectNamespace;
@@ -7,7 +8,7 @@ use rtdb_types::S3ObjectNamespace;
 use crate::multi::activation::{
     ActivationAuthority, Binding,
     operator::attestation::{Intent, KeyEvidence},
-    recovery::{LossPolicy, Operation, Status},
+    recovery::{InstallationSource, LossPolicy, Operation, Status},
 };
 
 use super::*;
@@ -18,18 +19,76 @@ pub(super) struct Stage {
     archive: Option<PathBuf>,
     source_key_vault: PathBuf,
     source: BoundSource,
+    choice: SourceChoice,
     operation: Operation,
     destination: HostedDatabase,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SourceChoice {
+    Auto,
+    Salvage,
+    Backup,
+}
+
+impl SourceChoice {
+    fn parse(value: &str) -> Result<Self> {
+        match value {
+            "auto" => Ok(Self::Auto),
+            "salvage" => Ok(Self::Salvage),
+            "backup" => Ok(Self::Backup),
+            _ => Err(Anomaly::incorrect("rtdb/recovery-source", "--source is auto, salvage or backup")),
+        }
+    }
+
+    async fn choose<T>(
+        self,
+        salvage: impl AsyncFnOnce(&mut SalvageEvidence) -> Result<T>,
+        backup: impl AsyncFnOnce(&SalvageEvidence) -> Result<T>,
+    ) -> Result<(T, SalvageEvidence)> {
+        let mut evidence = SalvageEvidence::default();
+        let salvage_error = match self {
+            Self::Backup => return backup(&evidence).await.map(|backup| (backup, evidence)),
+            Self::Salvage => return salvage(&mut evidence).await.map(|backup| (backup, evidence)),
+            Self::Auto => match salvage(&mut evidence).await {
+                Err(error) if unusable_salvage(&error) => error,
+                result => return result.map(|backup| (backup, evidence)),
+            },
+        };
+        backup(&evidence).await.map(|backup| (backup, evidence)).map_err(|error| {
+            if matches!(error.code.as_str(), "rtdb/lineage-floor" | "rtdb/recovery-source-conflict") { return error; }
+            Anomaly::new(
+                AnomalyCategory::Unavailable,
+                "rtdb/recovery-no-verifiable-cut",
+                format!("Neither recovery source verifies. Salvage: {salvage_error}. Backup: {error}"),
+            )
+        })
+    }
+}
+
+fn unusable_salvage(error: &Anomaly) -> bool {
+    error.category == AnomalyCategory::Unavailable || matches!(
+        error.code.as_str(),
+        "rtdb/salvage-no-survivor" | "rtdb/salvage-cut" | "rtdb/salvage-base" | "rtdb/lineage-floor"
+            | "rtdb/unknown-database"
+    )
 }
 
 #[derive(Clone, Debug)]
 struct BoundSource {
     journal: crate::config::JournalFile,
+    root_proof: Option<PathBuf>,
     cell: Uuid,
     objects: rtdb_s3::S3Config,
 }
 
 const MAX_STAGING_ORDER: usize = 4096;
+
+struct SelectedBackup {
+    backup: VerifiedBackup,
+    proof: Bytes,
+    source: InstallationSource,
+}
 
 struct StageTarget {
     evidence: KeyEvidence,
@@ -38,11 +97,12 @@ struct StageTarget {
 }
 
 impl StageTarget {
-    fn order(&self, candidate: &Candidate, backup: &VerifiedBackup, proof: &[u8]) -> Result<StagingOrder> {
+    fn order(&self, candidate: &Candidate, selected: &SelectedBackup) -> Result<StagingOrder> {
         Ok(StagingOrder {
-            intent: candidate.intent.clone(), key_hold: candidate.intent.archive_key_hold(backup, self.evidence)?,
+            intent: candidate.intent.clone(), key_hold: candidate.intent.archive_key_hold(&selected.backup, self.evidence)?,
             destination_journal_sha256: self.journal_sha256, vault_identity: self.vault_identity,
-            lineage: LineageObject::describe(proof),
+            lineage: LineageObject::describe(&selected.proof),
+            source: selected.source,
         })
     }
 }
@@ -71,6 +131,8 @@ pub(super) struct StageReceipt {
     pub(super) intent: Intent,
     pub(super) key_hold: RecoveryKeyHold,
     pub(super) object_namespace: S3ObjectNamespace,
+    #[serde(default, skip_serializing_if = "InstallationSource::is_backup")]
+    pub(super) source: InstallationSource,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -81,6 +143,8 @@ pub(super) struct StagingOrder {
     pub(super) destination_journal_sha256: [u8; 32],
     pub(super) vault_identity: Uuid,
     pub(super) lineage: LineageObject,
+    #[serde(default, skip_serializing_if = "InstallationSource::is_backup")]
+    pub(super) source: InstallationSource,
 }
 
 fn staging_key(authority: Uuid, candidate: Uuid) -> Result<rtdb_storage::ObjectKey> {
@@ -140,6 +204,10 @@ impl StageReceipt {
 impl Stage {
     pub(super) fn parse(mut fields: BTreeMap<String, String>) -> Result<Self> {
         let archive = fields.remove("--archive").map(PathBuf::from);
+        let choice = fields.remove("--source").as_deref().map(SourceChoice::parse).transpose()?.unwrap_or(SourceChoice::Auto);
+        if choice == SourceChoice::Backup && archive.is_none() {
+            return Err(arguments_error());
+        }
         let source_key_vault = backup_field(&mut fields, "--source-key-vault")?.into();
         let operation_id = backup_uuid(&backup_field(&mut fields, "--operation-id")?)?;
         let incarnation = backup_uuid(&backup_field(&mut fields, "--expected-incarnation")?)?;
@@ -151,12 +219,16 @@ impl Stage {
         let mut objects = rtdb_s3::S3Config::new(backup_field(&mut fields, "--source-bucket")?);
         objects.region = fields.remove("--source-region");
         objects.endpoint = fields.remove("--source-s3-endpoint");
-        let source = BoundSource { journal: crate::config::JournalFile::read(Path::new(&journal))?, cell, objects };
+        let source = BoundSource {
+            journal: crate::config::JournalFile::read(Path::new(&journal))?,
+            root_proof: fields.remove("--source-root-proof").map(PathBuf::from),
+            cell, objects,
+        };
         if !fields.is_empty() {
             return Err(arguments_error());
         }
         let operation = Operation { predecessor: Binding { incarnation, revision }, operation_id };
-        Ok(Self { archive, source_key_vault, source, operation, destination })
+        Ok(Self { archive, source_key_vault, source, choice, operation, destination })
     }
 
     pub(super) async fn run(self) -> Result<Value> {
@@ -186,14 +258,15 @@ impl Stage {
         let installed = async {
             let store = self.destination.objects.open(&root, &remotes, Arc::clone(&io)).await?;
             let uploads = inventory.staging_uploads(authority.identity(), candidate.incarnation)?;
-            let (backup, proof) = self.select_backup(authority, &candidate, &target, &uploads, store.as_ref()).await?;
+            let selected = self.select_backup(authority, &candidate, &target, &uploads, store.as_ref()).await?;
+            let order = target.order(&candidate, &selected)?;
+            let SelectedBackup { backup, proof, source } = selected;
             let manifest = backup.manifest_sha256();
             let signed_source = backup.signed_source_cut().ok_or_else(stage_source)?;
             if backup.source_basis().incarnation() != *self.operation.predecessor.incarnation.as_bytes() {
                 return Err(stage_source());
             }
             candidate.check_cut(signed_source)?;
-            let order = target.order(&candidate, &backup, &proof)?;
             let hold = order.key_hold;
             save_staging_order(store.as_ref(), &uploads, &order).await?;
             Candidate::pending(authority, &self.destination.name, self.operation, signed_source).await?;
@@ -239,11 +312,11 @@ impl Stage {
             keys.require_recovery_key(hold).await?;
             uploads.close().await?;
             Candidate::pending(authority, &self.destination.name, self.operation, signed_source).await?;
-            Ok::<_, Anomaly>((installed, hold))
+            Ok::<_, Anomaly>((installed, hold, source))
         }.await;
         writer_io.close_and_wait().await;
         io.close_and_wait().await;
-        let (installed, hold) = installed?;
+        let (installed, hold, source) = installed?;
         serde_json::to_value(StageReceipt {
             source_incarnation: installed.source_incarnation(),
             source_lsn: installed.source_lsn().0,
@@ -255,13 +328,14 @@ impl Stage {
             intent: candidate.intent,
             key_hold: hold,
             object_namespace: inventory.namespace().clone(),
+            source,
         }).map_err(|error| Anomaly::fault("rtdb/backup-stage-receipt", error.to_string()))
     }
 
     async fn select_backup(
         &self, authority: &ActivationAuthority, candidate: &Candidate, target: &StageTarget,
         uploads: &rtdb_s3::StagingUploads, store: &dyn ObjectStore,
-    ) -> Result<(VerifiedBackup, Bytes)> {
+    ) -> Result<SelectedBackup> {
         let keys = Arc::new(FileKms::open(&self.source_key_vault, || SystemClock.now().0)?);
         let source = &self.source;
         let name = &self.destination.name;
@@ -277,46 +351,66 @@ impl Stage {
         if expected.is_some_and(|cut| cut.journal != anchor.journal().0) { return Err(stage_source()); }
         if let (Some(bytes), Some(expected)) = (&saved, expected) {
             let application = ApplicationStream { anchor, stream: expected.stream };
-            return open_staged_source(bytes.clone(), incarnation, application, keys, candidate, target, floor).await;
+            return open_staged_source(bytes.clone(), incarnation, application, keys, candidate, target, floor, None).await;
         }
         let (journal, stream) = if let Some(expected) = expected {
-            let journal = root_stream::connect_recovery_journal(&source.journal).await?;
-            (journal, expected.stream)
+            (None, expected.stream)
         } else {
             let key = BindingKey::Incarnation { incarnation };
-            let (journal, stream) = root_stream::connect_recovery_reader_binding(&source.journal, &key).await?;
-            (journal, stream.ok_or_else(stage_source)?)
+            if let Some(path) = &source.root_proof {
+                let proof: root_stream::BindingProof = super::held_objects::read_receipt(path, root_stream::BindingProof::MAX_BYTES as u64)?;
+                (None, proof.verify(&source.journal, &key)?)
+            } else {
+                let (journal, stream) = root_stream::connect_recovery_reader_binding(&source.journal, &key).await?;
+                (Some(journal), stream.ok_or_else(stage_source)?)
+            }
         };
-        let application = ApplicationStream { anchor: journal.anchor(), stream };
+        let application = ApplicationStream { anchor, stream };
         if let Some(bytes) = saved {
-            return open_staged_source(bytes, incarnation, application, keys, candidate, target, floor).await;
+            return open_staged_source(bytes, incarnation, application, keys, candidate, target, floor, None).await;
         }
         if candidate.loss_policy == LossPolicy::AcceptUnknownTail {
             authority.wait_recovery_grants_drained(name, self.operation).await?;
+        } else if self.choice == SourceChoice::Salvage {
+            return Err(Anomaly::incorrect("rtdb/recovery-source", "Salvage requires an unknown-tail recovery"));
         }
         let scope = ActivationScope::for_cell(authority.identity(), name, Some(source.cell))?;
+        let minimum = floor.map_or(Lsn(0), |cut| cut.through).max(candidate.sealed_end.unwrap_or(Lsn(0)));
         let io = IoRegion::new();
-        let selected: Result<Bytes> = async {
+        let salvage = async |evidence: &mut SalvageEvidence| {
+            let journal = match journal {
+                Some(journal) => journal,
+                None => root_stream::connect_recovery_journal(&source.journal).await?,
+            };
             let root = rtdb_storage::ObjectKey::new("multi")?;
             let store = source.objects.open(&root, &BTreeMap::new(), Arc::clone(&io)).await?;
             let source = SalvageSource { journal: &journal, stream, database: incarnation, activation_scope: Some(scope), kms: keys.clone(), store: store.as_ref() };
-            let supplied = self.archive.as_deref().map(read_archive).transpose()?;
-            let portable = match &supplied {
-                Some(bytes) => vec![PortableBackup::verify_history(bytes, &source).await?],
-                None => Vec::new(),
+            let salvaged = rtdb_db::SalvagedBackup::collect_with_evidence(&source, minimum, evidence).await?;
+            let source = match candidate.loss_policy {
+                LossPolicy::Lossless => InstallationSource::Backup,
+                LossPolicy::AcceptUnknownTail => InstallationSource::Salvage {
+                    keeper: Uuid::from_u128(salvaged.keeper().keeper().0),
+                },
             };
-            let chosen = RecoveryBackup::select(&source, floor.map_or(Lsn(0), |cut| cut.through), portable).await?;
+            let chosen = salvaged.into_recovery_backup();
             verify_selected_cut(&chosen, application, candidate, floor)?;
-            match supplied.filter(|bytes| <[u8; 32]>::from(Sha256::digest(bytes)) == chosen.manifest_sha256()) {
-                Some(bytes) => Ok(Bytes::from(bytes)),
-                None => Ok(Bytes::from(chosen.portable_package().await?.into_bytes())),
-            }
-        }.await;
+            let bytes = Bytes::from(chosen.portable_package().await?.into_bytes());
+            let selected = verify_staged_source(bytes.clone(), incarnation, application, keys.clone(), candidate, floor, source, None).await?;
+            Ok((bytes, selected))
+        };
+        let backup = async |evidence: &SalvageEvidence| {
+            let path = self.archive.as_deref().ok_or_else(|| {
+                Anomaly::incorrect("rtdb/recovery-source", "No portable recovery backup was supplied")
+            })?;
+            let bytes = Bytes::from(read_archive(path)?);
+            let selected = verify_staged_source(bytes.clone(), incarnation, application, keys.clone(), candidate, floor, InstallationSource::Backup, Some(evidence)).await?;
+            Ok((bytes, selected))
+        };
+        let selected = self.choice.choose(salvage, backup).await;
         io.close_and_wait().await;
-        let bytes = selected?;
-        let (backup, proof) = verify_staged_source(bytes.clone(), incarnation, application, keys.clone(), candidate, floor).await?;
-        let order = target.order(candidate, &backup, &proof)?;
-        drop((backup, proof));
+        let ((bytes, selected), evidence) = selected?;
+        let order = target.order(candidate, &selected)?;
+        drop(selected);
         let envelope = encode_staged_source(&order, bytes)?;
         Candidate::load(authority, name, self.operation).await?;
         let write = uploads.choose_source_archive(envelope).await;
@@ -324,7 +418,7 @@ impl Stage {
             Some(bytes) => bytes,
             None => { write?; return Err(stage_closed()); }
         };
-        open_staged_source(bytes, incarnation, application, keys, candidate, target, floor).await
+        open_staged_source(bytes, incarnation, application, keys, candidate, target, floor, Some(&evidence)).await
     }
 }
 
@@ -360,24 +454,30 @@ fn encode_staged_source(order: &StagingOrder, backup: Bytes) -> Result<Bytes> {
 async fn open_staged_source(
     bytes: Bytes, incarnation: Uuid, application: ApplicationStream<'_>, keys: Arc<FileKms>,
     candidate: &Candidate, target: &StageTarget, floor: Option<SignedApplicationCut>,
-) -> Result<(VerifiedBackup, Bytes)> {
+    evidence: Option<&SalvageEvidence>,
+) -> Result<SelectedBackup> {
     let size = order_size(bytes.get(..4).ok_or_else(stage_source)?)?;
     let order: StagingOrder = serde_json::from_slice(bytes.get(4..(4 + size)).ok_or_else(stage_source)?)
         .map_err(|_| stage_source())?;
-    let (backup, proof) = verify_staged_source(bytes.slice((4 + size)..), incarnation, application, keys, candidate, floor).await?;
-    if order != target.order(candidate, &backup, &proof)? { return Err(stage_source()); }
-    Ok((backup, proof))
+    let selected = verify_staged_source(bytes.slice((4 + size)..), incarnation, application, keys, candidate, floor, order.source, evidence).await?;
+    if order != target.order(candidate, &selected)? { return Err(stage_source()); }
+    Ok(selected)
 }
 
 async fn verify_staged_source(
     bytes: Bytes, incarnation: Uuid, application: ApplicationStream<'_>, keys: Arc<FileKms>,
-    candidate: &Candidate, floor: Option<SignedApplicationCut>,
-) -> Result<(VerifiedBackup, Bytes)> {
+    candidate: &Candidate, floor: Option<SignedApplicationCut>, source: InstallationSource,
+    evidence: Option<&SalvageEvidence>,
+) -> Result<SelectedBackup> {
+    if let InstallationSource::Salvage { keeper } = source {
+        if keeper.is_nil() || candidate.loss_policy != LossPolicy::AcceptUnknownTail { return Err(stage_source()); }
+    }
     let chosen = PortableBackup::verify_history_for(&bytes, incarnation, application, keys).await?;
+    if let Some(evidence) = evidence { evidence.require_agreement(chosen.archive())?; }
     verify_selected_cut(&chosen, application, candidate, floor)?;
     let backup = chosen.into_backup();
     let proof = Bytes::copy_from_slice(backup.lineage_proof_bytes(&bytes)?.ok_or_else(stage_source)?);
-    Ok((backup, proof))
+    Ok(SelectedBackup { backup, proof, source })
 }
 
 fn verify_selected_cut(
@@ -387,6 +487,9 @@ fn verify_selected_cut(
     let cut = SignedApplicationCut::verify(chosen.cut(), application)?;
     candidate.check_cut(cut)?;
     if let Some(floor) = floor {
+        if cut.through < floor.through {
+            return Err(Anomaly::incorrect("rtdb/lineage-floor", "The recovery cut precedes the published application floor"));
+        }
         let root = chosen.archive().prefix_root(floor.through).map_err(|_| stage_source())?;
         if floor.journal != cut.journal || floor.stream != cut.stream || floor.root != root {
             return Err(stage_source());
@@ -479,6 +582,7 @@ mod envelope_tests {
             },
             intent, destination_journal_sha256: [3; 32], vault_identity: Uuid::new_v4(),
             lineage: LineageObject::describe(b"certified history"),
+            source: InstallationSource::Salvage { keeper: Uuid::new_v4() },
         };
         let mut retired = serde_json::to_value(&order).unwrap();
         retired.as_object_mut().unwrap().remove("lineage");

@@ -112,6 +112,7 @@ pub struct VerifiedSuccessor {
     objects_sha256: Option<[u8; 32]>,
     signed_authentication: recovery::SignedAuthentication,
     source_cut: recovery::SourceCut,
+    source: recovery::InstallationSource,
 }
 
 /// The strongest custody any recovery of this database has recorded. It only

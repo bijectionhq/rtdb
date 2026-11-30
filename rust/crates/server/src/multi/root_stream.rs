@@ -14,7 +14,7 @@ use std::{collections::BTreeMap, path::Path, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use rtdb_stream_journal::{
-    BoxFuture, Epoch, Genesis, HistoryArchive, Journal, JournalError, Lsn, StreamId, StreamJournal, Survivor,
+    BoxFuture, Epoch, Genesis, HistoryArchive, HistoryInclusion, Journal, JournalError, Lsn, StreamId, StreamJournal, Survivor,
     text::{genesis_from_text, genesis_to_text, stream_from_text, stream_to_text},
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -83,6 +83,32 @@ impl StreamBinding {
     }
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BindingProof {
+    record: Vec<u8>,
+    inclusion: Vec<u8>,
+}
+
+impl BindingProof {
+    pub(super) const MAX_BYTES: usize = 8 << 20;
+
+    pub(super) fn verify(&self, journal: &JournalFile, key: &BindingKey) -> Result<StreamId> {
+        let proof = HistoryInclusion::from_bytes(&self.inclusion).map_err(|_| invalid_binding_proof())?;
+        let leaf = proof.verify(&journal.anchor).map_err(|_| invalid_binding_proof())?;
+        if leaf.stream != journal.root || leaf.payload_sha256 != <[u8; 32]>::from(Sha256::digest(&self.record)) {
+            return Err(invalid_binding_proof());
+        }
+        let binding = StreamBinding::decode(&self.record)?;
+        if &binding.key != key { return Err(invalid_binding_proof()); }
+        Ok(binding.stream)
+    }
+}
+
+fn invalid_binding_proof() -> Anomaly {
+    Anomaly::incorrect("rtdb/root-binding-proof", "The proof does not bind this incarnation in the configured root stream")
+}
+
 /// A journal that can mint the genesis of a stream before creating it.
 pub trait Minting: Journal {
     /// A fresh genesis for a new stream. Nothing is created.
@@ -107,7 +133,7 @@ struct Replay {
     head: Lsn,
     /// The last epoch this process sealed the root stream under.
     epoch: Epoch,
-    bindings: BTreeMap<BindingKey, StreamBinding>,
+    bindings: BTreeMap<BindingKey, (Lsn, StreamBinding)>,
 }
 
 impl Default for Replay {
@@ -139,7 +165,7 @@ impl RootStream {
         let mut replay = self.replay.lock().await;
         replay.catch_up(self.journal.as_ref(), self.stream).await?;
         match replay.bindings.get(key) {
-            Some(binding) => self.create(binding).await.map(Some),
+            Some((_, binding)) => self.create(binding).await.map(Some),
             None => Ok(None),
         }
     }
@@ -150,7 +176,20 @@ impl RootStream {
     pub async fn lookup(&self, key: &BindingKey) -> Result<Option<StreamId>> {
         let mut replay = self.replay.lock().await;
         replay.catch_up(self.journal.as_ref(), self.stream).await?;
-        Ok(replay.bindings.get(key).map(|binding| binding.stream))
+        Ok(replay.bindings.get(key).map(|(_, binding)| binding.stream))
+    }
+
+    pub(super) async fn prove_binding(&self, journal: &StreamJournal, key: &BindingKey) -> Result<BindingProof> {
+        let (at, head) = {
+            let replay = self.replay.lock().await;
+            let (at, _) = replay.bindings.get(key).ok_or_else(invalid_binding_proof)?;
+            (*at, replay.head)
+        };
+        let page = journal.read(self.stream, at, 1, Duration::ZERO).await.map_err(journal_error)?;
+        let (position, record) = page.records.into_iter().next().ok_or_else(unavailable)?;
+        if position != at { return Err(invalid_binding_proof()); }
+        let inclusion = journal.inclusion(self.stream, at, head).await.map_err(journal_error)?;
+        Ok(BindingProof { record: record.to_vec(), inclusion: inclusion.to_bytes() })
     }
 
     /// The stream bound to `key`: the existing binding, or a new one that
@@ -161,7 +200,7 @@ impl RootStream {
         let mut minted = None;
         for _ in 0..ATTEMPTS {
             replay.catch_up(self.journal.as_ref(), self.stream).await?;
-            if let Some(binding) = replay.bindings.get(&key) {
+            if let Some((_, binding)) = replay.bindings.get(&key) {
                 return self.create(binding).await;
             }
             let genesis = match minted.take() {
@@ -268,7 +307,7 @@ impl Replay {
             return Err(fault("A key is bound twice in the root stream"));
         }
         self.head = at;
-        self.bindings.insert(binding.key.clone(), binding);
+        self.bindings.insert(binding.key.clone(), (at, binding));
         Ok(())
     }
 }
@@ -319,7 +358,7 @@ pub async fn connect_recovery_reader_binding(binding: &JournalFile, key: &Bindin
         Err(error) if error.category == AnomalyCategory::Unavailable => replay = surviving_root(&journal, binding.root).await?,
         Err(error) => return Err(error),
     }
-    Ok((journal, replay.bindings.get(key).map(|binding| binding.stream)))
+    Ok((journal, replay.bindings.get(key).map(|(_, binding)| binding.stream)))
 }
 
 async fn surviving_root(journal: &StreamJournal, root: StreamId) -> Result<Replay> {

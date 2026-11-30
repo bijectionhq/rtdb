@@ -7,7 +7,7 @@ mod replay;
 
 pub use journal::{NewStream, StreamAuthentication, TimedOriginal, TimedOriginalProof};
 pub use multi::{
-    AppliedWatch, AuthenticatedCut, BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, ClassicInstallation, DeploymentRetirement, InstallationAnchor, InstalledBackup, MultiDatabase, MultiOptions, NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport, PortableBackup, RankedBuild, RecoveryBackup, SalvageSource, SalvagedBackup, RankedFiles, RankedPublication, Role, RotationReceipt, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, VerifiedBackup, WritePipeline, classic_import_basis,
+    AppliedWatch, AuthenticatedCut, BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, ClassicInstallation, DeploymentRetirement, InstallationAnchor, InstalledBackup, MultiDatabase, MultiOptions, NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport, PortableBackup, RankedBuild, RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup, RankedFiles, RankedPublication, Role, RotationReceipt, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, VerifiedBackup, WritePipeline, classic_import_basis,
 };
 pub use multi::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 pub use rtdb_stream_journal::JournalId;

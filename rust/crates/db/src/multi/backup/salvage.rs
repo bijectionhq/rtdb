@@ -58,6 +58,20 @@ pub struct SalvageSource<'a> {
     pub store: &'a dyn ObjectStore,
 }
 
+#[derive(Default)]
+pub struct SalvageEvidence {
+    highest: Option<Arc<HistoryArchive>>,
+}
+
+impl SalvageEvidence {
+    pub fn require_agreement(&self, archive: &HistoryArchive) -> Result<()> {
+        if let Some(survivor) = &self.highest {
+            agree(survivor, archive)?;
+        }
+        Ok(())
+    }
+}
+
 /// A restorable checkpoint and its certified prefix under one journal anchor.
 pub struct RecoveryBackup {
     backup: VerifiedBackup,
@@ -117,7 +131,7 @@ impl RecoveryBackup {
     pub async fn select(source: &SalvageSource<'_>, lineage_floor: Lsn, portable: Vec<Self>) -> Result<Self> {
         require_durable_custody(source.kms.as_ref())?;
         let survivors = source.journal.survivors(source.stream).await.map_err(unreadable);
-        let (backup, _) = select_backup(source, lineage_floor, survivors, portable).await?;
+        let (backup, _) = select_backup(source, lineage_floor, survivors, portable, &mut None).await?;
         Ok(backup)
     }
 }
@@ -129,18 +143,28 @@ pub struct SalvagedBackup {
 }
 
 impl SalvagedBackup {
+    pub fn into_recovery_backup(self) -> RecoveryBackup {
+        self.recovery
+    }
+
     /// Selects the greatest restorable certified prefix among the survivors.
     /// `lineage_floor` is the inclusive minimum already published for this incarnation.
     pub async fn collect(source: &SalvageSource<'_>, lineage_floor: Lsn) -> Result<Self> {
+        Self::collect_with_evidence(source, lineage_floor, &mut SalvageEvidence::default()).await
+    }
+
+    pub async fn collect_with_evidence(
+        source: &SalvageSource<'_>, lineage_floor: Lsn, evidence: &mut SalvageEvidence,
+    ) -> Result<Self> {
         require_durable_custody(source.kms.as_ref())?;
         let survivors = source.journal.survivors(source.stream).await.map_err(unreadable)?;
-        Self::collect_survivors(source, lineage_floor, survivors).await
+        Self::collect_survivors(source, lineage_floor, survivors, evidence).await
     }
 
     async fn collect_survivors(
-        source: &SalvageSource<'_>, lineage_floor: Lsn, survivors: Vec<Survivor>,
+        source: &SalvageSource<'_>, lineage_floor: Lsn, survivors: Vec<Survivor>, evidence: &mut SalvageEvidence,
     ) -> Result<Self> {
-        let (recovery, keeper) = select_backup(source, lineage_floor, Ok(survivors), Vec::new()).await?;
+        let (recovery, keeper) = select_backup(source, lineage_floor, Ok(survivors), Vec::new(), &mut evidence.highest).await?;
         Ok(Self { recovery, keeper: keeper.ok_or_else(no_survivor)? })
     }
 
@@ -244,20 +268,20 @@ impl SalvagedBackup {
 
 async fn select_backup(
     source: &SalvageSource<'_>, lineage_floor: Lsn, survivors: Result<Vec<Survivor>>, portable: Vec<RecoveryBackup>,
+    highest: &mut Option<Arc<HistoryArchive>>,
 ) -> Result<(RecoveryBackup, Option<KeeperRef>)> {
     let (mut survivors, mut first_failure) = match survivors {
         Ok(survivors) => (survivors, None),
         Err(error) => (Vec::new(), Some(error)),
     };
     let anchor = source.journal.anchor();
-    let mut highest = None;
     let mut selected: Option<(RecoveryBackup, Option<KeeperRef>)> = None;
     for backup in portable {
         check_cut(&backup.cut, &backup.archive, anchor, source.stream)?;
         if backup.backup.source_basis().incarnation() != *source.database.as_bytes() {
             return Err(invalid_backup());
         }
-        compare_prefix(&mut highest, &backup.archive)?;
+        compare_prefix(highest, &backup.archive)?;
         if backup.cut.end() < lineage_floor {
             first_failure.get_or_insert_with(below_lineage_floor);
         } else if selected.as_ref().is_none_or(|(best, _)| backup.cut.end() > best.cut.end()) {
@@ -273,21 +297,27 @@ async fn select_backup(
         let cut = survivor.cut();
         let archive = match source.journal.salvage_archive(&survivor).await {
             Ok(archive) => Arc::new(archive),
+            Err(ContractError::Corrupted) => return Err(unreadable(ContractError::Corrupted)),
             Err(error) => {
                 first_failure.get_or_insert_with(|| unreadable(error));
                 continue;
             }
         };
-        if let Err(error) = check_cut(&cut, &archive, anchor, source.stream) {
-            first_failure.get_or_insert(error);
-            continue;
+        match check_cut(&cut, &archive, anchor, source.stream) {
+            Ok(()) => (),
+            Err(error) if error.code == "rtdb/recovery-source-conflict" => return Err(error),
+            Err(error) => {
+                first_failure.get_or_insert(error);
+                continue;
+            }
         }
-        compare_prefix(&mut highest, &archive)?;
+        compare_prefix(highest, &archive)?;
         if cut.end() < lineage_floor {
             first_failure.get_or_insert_with(below_lineage_floor);
         } else if selected.as_ref().is_none_or(|(best, _)| cut.end() > best.cut.end()) {
             match SalvagedBackup::restore(source, &survivor, &archive, &cut).await {
                 Ok(backup) => selected = Some((RecoveryBackup { backup, cut, archive }, Some(survivor.keeper()))),
+                Err(error) if matches!(error.code.as_str(), "rtdb/salvage-records" | "rtdb/journal-corrupted") => return Err(error),
                 Err(error) => { first_failure.get_or_insert(error); }
             }
         }
@@ -316,12 +346,14 @@ fn check_cut(cut: &AuthenticatedCut, archive: &HistoryArchive, anchor: &JournalT
         || cut.end() == Lsn(0)
         || archive.cut().stream() != stream
         || archive.cut().end() != cut.end()
-        || !archive.cut().same_prefix(cut)
     {
         return Err(Anomaly::fault(
             "rtdb/salvage-cut",
             "The survivor's certified cut does not verify against the source anchor for the lost stream",
         ));
+    }
+    if !archive.cut().same_prefix(cut) {
+        return Err(certified_prefix_conflict());
     }
     Ok(())
 }
@@ -330,10 +362,14 @@ fn agree(ours: &HistoryArchive, theirs: &HistoryArchive) -> Result<()> {
     if ours.agrees_with(theirs) == Ok(true) {
         return Ok(());
     }
-    Err(Anomaly::fault(
+    Err(certified_prefix_conflict())
+}
+
+fn certified_prefix_conflict() -> Anomaly {
+    Anomaly::fault(
         "rtdb/recovery-source-conflict",
-        "Certified archives disagree about their shared prefix",
-    ))
+        "Certified cuts disagree about their shared prefix",
+    )
 }
 
 /// The survivor's retained records `[floor, cut]`, in order.
@@ -764,7 +800,7 @@ mod tests {
         }).await.unwrap();
         let source = SalvageSource { journal: &reader, stream, database: DATABASE, activation_scope: None,
             kms, store: store.as_ref() };
-        let recovered = SalvagedBackup::collect_survivors(&source, earlier, survivors.clone()).await.unwrap();
+        let recovered = SalvagedBackup::collect_survivors(&source, earlier, survivors.clone(), &mut SalvageEvidence::default()).await.unwrap();
         assert_eq!(recovered.cut().end(), later);
         let advanced = survivors.iter().find(|survivor| survivor.end() == later).unwrap().keeper();
         let pinned = observed_earlier.into_iter().find(|survivor| survivor.keeper() == advanced).unwrap();
@@ -773,12 +809,14 @@ mod tests {
         assert!(archive.cut().same_prefix(&pinned.cut()));
 
         store.delete(&ObjectKey::new(later_base.to_string()).unwrap()).await.unwrap();
-        let recovered = SalvagedBackup::collect_survivors(&source, earlier, survivors.clone()).await.unwrap();
+        let recovered = SalvagedBackup::collect_survivors(&source, earlier, survivors.clone(), &mut SalvageEvidence::default()).await.unwrap();
         assert_eq!(recovered.cut().end(), earlier);
+        let mut evidence = SalvageEvidence::default();
         assert!(
-            SalvagedBackup::collect_survivors(&source, later, survivors).await.is_err(),
+            SalvagedBackup::collect_survivors(&source, later, survivors, &mut evidence).await.is_err(),
             "the older complete checkpoint cannot satisfy the newer lineage floor",
         );
+        assert_eq!(evidence.highest.as_ref().unwrap().end(), later);
 
         let mut altered = portable.clone();
         *altered.last_mut().unwrap() ^= 1;
@@ -1002,7 +1040,9 @@ mod tests {
         agree(&later, &earlier).unwrap();
         let foreign = append(2, ["a", "b", "c"]).await;
         let foreign = journal.archive(foreign, Lsn(3)).await.unwrap();
-        assert_eq!(agree(&later, &foreign).unwrap_err().code, "rtdb/recovery-source-conflict");
+        let evidence = SalvageEvidence { highest: Some(Arc::new(later)) };
+        evidence.require_agreement(&earlier).unwrap();
+        assert_eq!(evidence.require_agreement(&foreign).unwrap_err().code, "rtdb/recovery-source-conflict");
     }
 
     #[tokio::test]

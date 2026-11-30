@@ -25,6 +25,28 @@ const PRINCIPAL: &str = "urn:logkeeper:client:signed-hosted-stage";
 const DATABASE: &str = "xtdb";
 const SYNC: rtdb_storage::AppleSync = rtdb_storage::AppleSync::Full;
 
+#[tokio::test]
+async fn source_choice_uses_a_backup_only_when_salvage_is_unavailable_or_explicitly_skipped() {
+    let unavailable = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb/salvage-no-survivor", "no survivor");
+    let corrupt = || Anomaly::fault("rtdb/salvage-records", "records do not match their cut");
+    let result = SourceChoice::Auto.choose(async |_| Ok(1), async |_| panic!("backup was opened")).await;
+    assert_eq!(result.unwrap().0, 1);
+    let result = SourceChoice::Auto.choose(async |_| Err(unavailable()), async |_| Ok(2)).await;
+    assert_eq!(result.unwrap().0, 2);
+    let result = SourceChoice::Auto.choose(async |_| Err(corrupt()), async |_| Ok(2)).await;
+    assert_eq!(result.err().unwrap().code, "rtdb/salvage-records");
+    let result = SourceChoice::Salvage.choose(async |_| Err(unavailable()), async |_| Ok(2)).await;
+    assert_eq!(result.err().unwrap().code, "rtdb/salvage-no-survivor");
+    let result = SourceChoice::Backup.choose(async |_| panic!("salvage was attempted"), async |_| Ok(2)).await;
+    assert_eq!(result.unwrap().0, 2);
+    let result = SourceChoice::Auto.choose::<()>(async |_| Err(unavailable()), async |_| Err(corrupt())).await;
+    assert_eq!(result.err().unwrap().code, "rtdb/recovery-no-verifiable-cut");
+    let result = SourceChoice::Auto.choose::<()>(async |_| Err(unavailable()), async |_| {
+        Err(Anomaly::fault("rtdb/recovery-source-conflict", "certified prefixes differ"))
+    }).await;
+    assert_eq!(result.err().unwrap().code, "rtdb/recovery-source-conflict");
+}
+
 async fn bound_journal(cluster: &Cluster, path: &Path) -> (Arc<StreamJournal>, Arc<root_stream::RootStream>) {
     let journal = Arc::new(StreamJournal::for_cluster(cluster, PRINCIPAL).unwrap());
     let genesis = genesis(cluster, 9);
@@ -95,23 +117,33 @@ async fn backup(action: &str, fields: BTreeMap<String, String>) -> Result<Value>
 #[test]
 #[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
 fn signed_hosted_stage_replays_the_same_package_after_source_retirement() {
+    run_hosted_stage(false);
+}
+
+#[test]
+#[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
+fn signed_hosted_stage_falls_back_to_the_backup_when_every_source_keeper_is_down() {
+    run_hosted_stage(true);
+}
+
+fn run_hosted_stage(offline_backup: bool) {
     std::thread::Builder::new()
         .stack_size(32 << 20)
-        .spawn(|| {
+        .spawn(move || {
             tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(4)
                 .thread_stack_size(32 << 20)
                 .enable_all()
                 .build()
                 .unwrap()
-                .block_on(stage_round_trip());
+                .block_on(stage_round_trip(offline_backup));
         })
         .unwrap()
         .join()
         .unwrap();
 }
 
-async fn stage_round_trip() {
+async fn stage_round_trip(offline_backup: bool) {
     let endpoint = std::env::var("RTDB_BACKUP_HOLD_TEST_ENDPOINT").unwrap();
     assert_eq!(url::Url::parse(&endpoint).unwrap().host_str(), Some("127.0.0.1"));
     let source_objects = locked_bucket(&endpoint);
@@ -127,6 +159,8 @@ async fn stage_round_trip() {
     let source_file = files.path().join("source.json");
     let destination_file = files.path().join("destination.json");
     let control_file = files.path().join("control.json");
+    let archive_file = files.path().join("portable-backup");
+    let root_proof_file = files.path().join("root-proof.json");
 
     let identity = Uuid::new_v4();
     let source_cell = Uuid::new_v4();
@@ -258,22 +292,41 @@ async fn stage_round_trip() {
     drop(database);
     source_io.close_and_wait().await;
     let through = source.head(source_stream).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            if source
-                .survivors(source_stream)
-                .await
-                .unwrap()
-                .iter()
-                .any(|survivor| survivor.end() == through)
-            {
-                break;
+    let keepers = source_cluster.keepers();
+    let survivor = keepers[0];
+    let source_binding = crate::config::JournalFile::read(&source_file).unwrap();
+    let root = source_binding.root;
+    let root_head = source.head(root).await.unwrap();
+    for (stream, end) in [(root, root_head), (source_stream, through)] {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if source.survivors(stream).await.unwrap().iter().any(|available| {
+                    available.keeper().keeper() == survivor && available.end() == end
+                }) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
             }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-    })
-    .await
-    .unwrap();
+        }).await.unwrap();
+    }
+    if offline_backup {
+        let export = super::super::hosted_export::Export::parse(BTreeMap::from([
+            ("--archive".into(), path_text(&archive_file)),
+            ("--root-proof".into(), path_text(&root_proof_file)),
+            ("--incarnation".into(), predecessor.incarnation.to_string()),
+            ("--authority-id".into(), identity.to_string()),
+            ("--cell-id".into(), source_cell.to_string()),
+            ("--database".into(), DATABASE.into()),
+            ("--journal".into(), path_text(&source_file)),
+            ("--key-vault".into(), path_text(&source_vault)),
+            ("--bucket".into(), source_objects.bucket.clone()),
+            ("--region".into(), "us-east-1".into()),
+            ("--s3-endpoint".into(), endpoint.clone()),
+        ])).unwrap();
+        export.run(SYNC).await.unwrap();
+        let proof: root_stream::BindingProof = serde_json::from_slice(&fs::read(&root_proof_file).unwrap()).unwrap();
+        assert!(proof.verify(&source_binding, &BindingKey::Incarnation { incarnation: Uuid::new_v4() }).is_err());
+    }
 
     let recover = |action: &str, operation: Uuid, fields: Vec<String>| {
         ActivationOptions::parse(
@@ -334,6 +387,10 @@ async fn stage_round_trip() {
             ("--journal".into(), path_text(&destination_file)),
             ("--key-vault".into(), path_text(&destination_vault)),
         ]);
+        if offline_backup {
+            args.insert("--archive".into(), path_text(&archive_file));
+            args.insert("--source-root-proof".into(), path_text(&root_proof_file));
+        }
         Stage::parse(args).unwrap().run_with_authority(&authority)
     };
     let evidence = |candidate: Uuid, receipt: &Path| {
@@ -455,7 +512,16 @@ async fn stage_round_trip() {
     }
 
     let (operation, candidate) = pending;
+    let sealed = source.archive(source_stream, through).await.unwrap().cut();
+    for &keeper in &keepers {
+        source_cluster.stop(keeper).await.unwrap();
+    }
+    if !offline_backup {
+        source_cluster.restart(survivor).await.unwrap();
+    }
     let installed = stage(operation).await.unwrap();
+    let provenance = if offline_backup { Value::Null } else { json!({"salvage": {"keeper": Uuid::from_u128(survivor.0)}}) };
+    assert_eq!(installed["source"], provenance);
     assert_eq!(installed["source_lsn"], through.0);
     assert_eq!(installed["destination_incarnation"], candidate.to_string());
     let target = destination_bindings
@@ -465,9 +531,15 @@ async fn stage_round_trip() {
         .unwrap();
     let destination_head = destination.head(target).await.unwrap();
 
-    let sealed = source.archive(source_stream, through).await.unwrap().cut();
-    source.delete(source_stream).await.unwrap();
-    assert_eq!(source.head(source_stream).await, Err(rtdb_stream_journal::JournalError::Deleted));
+    if offline_backup {
+        fs::remove_file(&archive_file).unwrap();
+    } else {
+        for &keeper in &keepers[1..] {
+            source_cluster.restart(keeper).await.unwrap();
+        }
+        source.delete(source_stream).await.unwrap();
+        assert_eq!(source.head(source_stream).await, Err(rtdb_stream_journal::JournalError::Deleted));
+    }
     assert_eq!(stage(operation).await.unwrap(), installed);
     assert_eq!(destination.head(target).await.unwrap(), destination_head);
     fs::remove_dir_all(&source_vault).unwrap();
@@ -519,6 +591,7 @@ async fn stage_round_trip() {
     assert_eq!(destination_store.observe_head(&checkpoint).await.unwrap().version, Some(original));
 
     let attestation = attest(&readback).await.unwrap();
+    assert_eq!(attestation["evidence"]["source"], provenance);
     assert_eq!(attestation["evidence"]["signed_source"]["stream"], stream_to_text(source_stream));
     assert_eq!(
         attestation["evidence"]["signed_installation_anchor"]["stream"],
@@ -526,23 +599,27 @@ async fn stage_round_trip() {
     );
     assert_eq!(attestation["evidence"]["objects_sha256"], json!(report.digest().unwrap()));
     let proof = files.path().join("installation-proof.json");
-    write_json(&proof, &attestation);
     let manifest = installed["manifest_sha256"].as_str().unwrap().to_owned();
-    let recorded = recover(
+    let record = || recover(
         "record-install",
         operation,
         vec![
             "--cell-id".into(),
             destination_cell.to_string(),
             "--manifest-sha256".into(),
-            manifest,
+            manifest.clone(),
             "--installation-proof".into(),
             path_text(&proof),
         ],
-    )
-    .await
-    .unwrap();
+    );
+    let mut tampered = attestation.clone();
+    tampered["evidence"]["source"]["salvage"]["keeper"] = json!(Uuid::new_v4());
+    write_json(&proof, &tampered);
+    assert!(record().await.is_err());
+    write_json(&proof, &attestation);
+    let recorded = record().await.unwrap();
     assert_eq!(recorded["stage"], "pending");
+    assert_eq!(recorded["installation"]["source"], provenance);
 
     let inclusion = || {
         let mut args = object_args.clone();
@@ -561,6 +638,8 @@ async fn stage_round_trip() {
     assert_eq!(inclusion().await.unwrap_err().code, "rtdb/held-lineage-proof-unavailable");
     let published = recover("publish-recovery", operation, vec![]).await.unwrap();
     assert_eq!(published["binding"]["incarnation"], candidate.to_string());
+    assert_eq!(published["installation"], recorded["installation"]);
+    assert_eq!(recover("publish-recovery", operation, vec![]).await.unwrap(), published);
     let inclusion_proof = inclusion().await.unwrap();
     let included: rtdb_stream_journal::HistoryInclusion = serde_json::from_value(inclusion_proof.clone()).unwrap();
     assert!(included.cut().same_prefix(&sealed));
