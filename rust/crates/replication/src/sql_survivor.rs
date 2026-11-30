@@ -724,7 +724,7 @@ impl Candidate<'_> {
         };
         if let Some(refusal) = refusal { return Err(refusal); }
         let (metadata, _retained) = metadata?;
-        let directory = PageDirectory::capture(&mut std::io::Cursor::new(data.bytes.as_slice()), self.memory)?;
+        let directory = PageDirectory::capture_bytes(data.bytes.as_slice(), self.memory)?;
         let size = i64::try_from(directory.file_size())
             .map_err(|_| invalid("Survivor trie size exceeds its format"))?;
         self.charge_provider(&key, data.bytes.len())?;
