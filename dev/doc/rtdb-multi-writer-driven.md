@@ -530,8 +530,9 @@ There is no `install_checkpoint`, `trim`, `preserve_publication` or `Fence` enum
 - An operation-scoped status or publication retry returns its retained publication after subsequent incarnations publish.
 - Selection and supersession update the operation receipt index in the same control record.
 - The head carries the latest index root, and a point lookup retrieves the original record for an exact operation.
-- The index records a cell's latest activation and its exact predecessor disposal receipt.
-- Recovery checks the destination's permanent exclusion at the same head on which it starts the operation.
+- The index records a cell's latest serving assignment and its exact predecessor disposal receipt.
+- Recovery and same-stream wake check the destination's permanent exclusion at the head they seal.
+- Predecessor retirement checks the source's last serving assignment at the head it seals.
 - Publication records the predecessor under its exact retired incarnation key and compares its successor against that index at the sealed head.
 - The hosted route queue appends one work item and its changed index path, or removes that item's path from the current root.
 - Once its oldest live item trails the queue by 32 records, a mutation relocates the item before the requested append in the same journal batch, unless the mutation removes that item.

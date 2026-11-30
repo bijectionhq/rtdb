@@ -4,7 +4,7 @@ use rtdb_types::Result;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{ActivationAuthority, Binding, HostedDurability, HostedReservation, State, clock, conflict, configuration, corrupt, journal_error, unavailable};
+use super::{ActivationAuthority, Binding, HostedDurability, HostedReservation, State, TransitionRead, clock, conflict, configuration, corrupt, journal_error, unavailable};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -195,9 +195,12 @@ impl ActivationAuthority {
         &self, name: &str, installation: Uuid, org: &str, order: HostedWakeOrder, journal: &StreamJournal, media: HostedDurability,
     ) -> Result<(HostedReservation, SignedApplicationCut)> {
         self.require_wake_cell(order)?;
-        let (_, state) = self.read(name).await?;
+        let (head, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
         let reservation = self.require_placement_media(&state, installation, org, journal, media)?;
+        if self.indexed_predecessor_retirement(name, order.cell, head).await?.is_some() {
+            return Err(conflict());
+        }
         let cut = wake_cut(&state, order)?;
         verify_cut(journal, ApplicationStream { stream: cut.stream, anchor: journal.anchor() }, cut).await?;
         Ok((reservation, cut))
@@ -207,8 +210,10 @@ impl ActivationAuthority {
         &self, name: &str, installation: Uuid, org: &str, order: HostedWakeOrder, journal: &StreamJournal, media: HostedDurability,
     ) -> Result<u64> {
         let (_, expected_cut) = self.hosted_wake_source(name, installation, org, order, journal, media).await?;
-        let next = self.change(name, |state| {
+        let read = TransitionRead::Predecessor { cell: order.cell, publication: None };
+        let next = self.change_with_preparation(name, read, |state, retirement| {
             let state = state.ok_or_else(unavailable)?;
+            if retirement.is_some() { return Err(conflict()); }
             self.require_placement_media(state, installation, org, journal, media)?;
             if wake_cut(state, order)? != expected_cut { return Err(conflict()); }
             let assigned = Placement::Assigned { wake: order, cut: expected_cut };
@@ -216,7 +221,7 @@ impl ActivationAuthority {
             let mut next = state.clone();
             next.placement = Some(assigned);
             Ok(Some(next))
-        }).await?;
+        }, |_| Ok(None)).await?;
         Ok(next.serving_epoch())
     }
 

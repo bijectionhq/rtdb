@@ -67,6 +67,7 @@ impl State {
                 && retirement.handoff.successor.revision <= self.binding.revision
                 && (retirement.handoff.successor.revision < self.binding.revision || retirement.handoff.successor == self.binding)
                 && self.destination_cell() != Some(source)
+                && self.serving_cell() != Some(source)
                 && self.recovery.is_none_or(|pending| pending.intent.destination_cell != Some(source))
                 && retirement.plan.is_none_or(|plan| plan.generation > 0 && retirement.contains(plan.cut))
                 && retirement.receipt.is_none_or(|digest| digest != [0; 32] && retirement.plan.is_some())
@@ -113,13 +114,11 @@ impl ActivationAuthority {
         {
             return Err(conflict());
         }
-        if self.last_cell_activation(name, source, head).await?.ok_or_else(corrupt)? > at {
-            return Err(conflict());
-        }
         let retirement = PredecessorRetirement {
             handoff: order, install_attempt, restored, sealed: publication.predecessor_was_sealed(), plan: None, receipt: None,
         };
-        self.change_with_preparation(name, TransitionRead::Predecessor(source), |state, existing| {
+        let read = TransitionRead::Predecessor { cell: source, publication: Some(at) };
+        self.change_with_preparation(name, read, |state, existing| {
             let state = state.ok_or_else(unavailable)?;
             state.hosted_reservation(deployment, org)?;
             if let Some(existing) = existing {
@@ -127,6 +126,7 @@ impl ActivationAuthority {
             }
             if state.binding != observed_binding { return Err(unavailable()); }
             if state.binding.revision < order.successor.revision || state.destination_cell() == Some(source)
+                || state.serving_cell() == Some(source)
                 || state.recovery.is_some_and(|pending| pending.intent.destination_cell == Some(source))
             {
                 return Err(conflict());
@@ -206,7 +206,8 @@ impl ActivationAuthority {
         update: impl Fn(PredecessorRetirement) -> Result<PredecessorRetirement>,
     ) -> Result<()> {
         let source = self.serving_cell.ok_or_else(configuration)?;
-        self.change_with_preparation(name, TransitionRead::Predecessor(source), |state, current| {
+        let read = TransitionRead::Predecessor { cell: source, publication: None };
+        self.change_with_preparation(name, read, |state, current| {
             let state = state.ok_or_else(unavailable)?;
             state.hosted_reservation(deployment, org)?;
             let current = current.filter(|retirement| retirement.handoff == order).ok_or_else(conflict)?;

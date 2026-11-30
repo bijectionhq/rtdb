@@ -64,6 +64,7 @@ contract HostedMulti {
         -- The parked state carries the certified exact committed cut and has no serving cell.
         -- Wake verifies the cut and uses the same commissioned journal anchor, object namespace and generation vault namespace.
         -- The signed wake assigns one serving cell in the next serving epoch of the same incarnation.
+        -- Wake checks the destination's permanent exclusion at the head it seals.
         -- An exact retry adopts the recorded cut or assignment.
 
     @invariant HostedIncarnationIdentity
@@ -144,7 +145,8 @@ contract HostedMulti {
         -- An original cell with a pending or settled predecessor disposition cannot become active again for that installation.
         -- Its custodian retires the exact departed stream only after its committed handoff, holder drain and certified terminal history.
         -- The source capacity is settled only after observed provider disposal and a signed receipt tied to its exact handoff.
-        -- The activation head addresses each source cell's last activation and predecessor receipt by its exact cell identity.
+        -- The activation head addresses each source cell's last serving assignment and predecessor receipt by its exact cell identity.
+        -- Predecessor retirement checks the source's last serving assignment at the head it seals.
         -- Quorum loss closes writes on the affected stream.
         -- A recovery operation may begin before its destination chooses a genesis.
         -- Activation selects one exact genesis in the destination journal before the stager creates the successor.

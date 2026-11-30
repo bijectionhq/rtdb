@@ -50,6 +50,8 @@ async fn hosted_park_and_wake_fence_each_serving_epoch_of_the_same_stream() {
     journal.seal(stream, Epoch(1)).await.unwrap();
     journal.append(stream, Epoch(1), Lsn(1), vec![Bytes::from_static(b"commissioned")]).await.unwrap();
     source.commission_bound_application(NAME, binding, &journal).await.unwrap();
+    let (commissioned_head, _) = source.read(NAME).await.unwrap();
+    let first_source_activation = source.last_cell_activation(NAME, source_cell, commissioned_head).await.unwrap().unwrap();
     let old_source = source_reader.serving_authority_at(NAME, binding, 0).unwrap();
     old_source.acquire().await.unwrap();
     journal.append(stream, Epoch(1), Lsn(2), vec![Bytes::from_static(b"source write")]).await.unwrap();
@@ -76,6 +78,9 @@ async fn hosted_park_and_wake_fence_each_serving_epoch_of_the_same_stream() {
     assert!(source.wake_hosted(NAME, installation, org, wake, &journal, media).await.is_err());
     assert_eq!(target.wake_hosted(NAME, installation, org, wake, &journal, media).await.unwrap(), 1);
     assert_eq!(target.wake_hosted(NAME, installation, org, wake, &journal, media).await.unwrap(), 1);
+    let (target_head, _) = target.read(NAME).await.unwrap();
+    assert_eq!(target.last_cell_activation(NAME, target_cell, target_head).await.unwrap(), Some(target_head));
+    assert_eq!(target.last_cell_activation(NAME, source_cell, target_head).await.unwrap(), Some(first_source_activation));
     assert_eq!(source.serving_application(NAME, journal.anchor()).await.unwrap(), None);
     let selected = target.serving_application(NAME, journal.anchor()).await.unwrap().unwrap();
     assert_eq!((selected.binding, selected.custody_cell, selected.minimum_head), (binding, Some(source_cell), Lsn(2)));
@@ -98,6 +103,12 @@ async fn hosted_park_and_wake_fence_each_serving_epoch_of_the_same_stream() {
         Err(JournalError::Fenced { .. })));
     let return_home = HostedWakeOrder { operation_id: Uuid::new_v4(), park: park_again, cell: source_cell };
     assert_eq!(source.wake_hosted(NAME, installation, org, return_home, &journal, media).await.unwrap(), 2);
+    let (returned_head, _) = source.read(NAME).await.unwrap();
+    assert_eq!(source.last_cell_activation(NAME, source_cell, returned_head).await.unwrap(), Some(returned_head));
+    assert_eq!(source.last_cell_activation(NAME, target_cell, returned_head).await.unwrap(), Some(target_head));
+    let stale_retirement = TransitionRead::Predecessor { cell: source_cell, publication: Some(first_source_activation) };
+    assert_eq!(source.change_with_preparation(NAME, stale_retirement, |_, _| panic!("retirement uses an earlier activation"), |_| Ok(None))
+        .await.unwrap_err().code, "rtdb/activation-conflict");
     assert!(target.wake_hosted(NAME, installation, org, wake, &journal, media).await.is_err());
     target_ticks.store(clock::DRAIN_WINDOW.as_micros() as u64, Ordering::SeqCst);
     assert!(target_grant.acquire().await.is_err());

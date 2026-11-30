@@ -799,8 +799,14 @@ impl ActivationAuthority {
                     if !self.can_begin_recovery(name, state, head, intent).await? { return Err(conflict()); }
                     None
                 }
-                (TransitionRead::Predecessor(cell), Some(state)) if !state.history.is_empty() => {
-                    self.indexed_predecessor_retirement(name, cell, head).await?.map(|(_, retirement, _)| retirement)
+                (TransitionRead::Predecessor { cell, publication }, Some(_)) => {
+                    let retirement = self.indexed_predecessor_retirement(name, cell, head).await?.map(|(_, retirement, _)| retirement);
+                    if retirement.is_none() && let Some(publication) = publication
+                        && self.last_cell_activation(name, cell, head).await?.ok_or_else(corrupt)? > publication
+                    {
+                        return Err(conflict());
+                    }
+                    retirement
                 }
                 _ => None,
             };
@@ -828,7 +834,7 @@ impl ActivationAuthority {
 enum TransitionRead {
     None,
     Begin(recovery::Intent),
-    Predecessor(Uuid),
+    Predecessor { cell: Uuid, publication: Option<Lsn> },
 }
 
 impl ConnectedShard {

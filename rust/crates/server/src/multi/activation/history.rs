@@ -52,7 +52,9 @@ pub(super) async fn index_change(
     }
     let (key, replace) = if let Some(record) = next.predecessor_retirement {
         (identity_key(CELL_RETIREMENT, record.source), true)
-    } else if let Some(cell) = next.destination_cell() && previous.is_none_or(|state| state.binding != next.binding) {
+    } else if let Some(cell) = next.serving_cell()
+        && previous.is_none_or(|state| state.binding != next.binding || state.serving_cell() != Some(cell))
+    {
         (identity_key(CELL_ACTIVATION, cell), true)
     } else if let Some(pending) = next.recovery {
         let previous_operation = previous.and_then(|state| state.recovery).map(|pending| pending.intent.operation);
@@ -133,7 +135,7 @@ impl ActivationAuthority {
         let Some(at) = reader.get(identity_key(CELL_ACTIVATION, cell)).await? else { return Ok(None); };
         let (state, _) = reader.record(at).await?;
         self.validate(name, state)?;
-        if state.destination_cell() != Some(cell) { return Err(corrupt()); }
+        if state.serving_cell() != Some(cell) { return Err(corrupt()); }
         Ok(Some(at))
     }
 
