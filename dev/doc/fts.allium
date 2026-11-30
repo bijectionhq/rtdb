@@ -612,7 +612,8 @@ contract SearchCorrectness {
         -- An on-demand file's Arrow backing stays charged from construction until its last reader or retained slice releases it.
         -- A shared build enters the cache only if its retained capacity fits the node's built-file budget, including pages still held after eviction.
         -- If shared admission is declined, the build's retained pages stay charged to the initiating query and serve the callers already waiting for that build.
-        -- A recorded Arrow file in the node's local store or disk cache is mapped from disk and its pages can be loaded on demand.
+        -- A recorded Arrow file in the node's local store can be mapped from disk and its pages loaded on demand.
+        -- A recorded file with a footer locator can load its pages through provider range reads, including from the node's disk cache.
         -- A reader backed by the original bytes in memory holds its buffer-pool lease, so when the pool refuses a read for want of room, the node drops the files it keeps that way and reads again.
         -- A recorded Tantivy bundle can serve the checked Arrow batches from its conversion when the budget admits their retention.
         -- The retained batches and their Arrow slices keep their allocation charges.
