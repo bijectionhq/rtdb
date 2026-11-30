@@ -1,5 +1,17 @@
 //! The durable empty-placement fence of an owned writer incarnation.
 
+#[cfg(unix)]
+mod authority;
+#[cfg(unix)]
+mod journal;
+#[cfg(unix)]
+mod protocol;
+#[cfg(unix)]
+mod socket;
+
+#[cfg(unix)]
+pub use authority::{commission, serve};
+
 use ring::digest::{SHA256, digest};
 use rtdb_directory::{
     Cas, Directory, MemberId, MemberRecord, MemberState, WriterAdmission, WriterAssignment, now_ms,
@@ -8,7 +20,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WriterOwnerBinding {
     pub authority: Uuid,
@@ -20,14 +32,14 @@ pub struct WriterOwnerBinding {
     pub tolerated_zone_losses: usize,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WriterLaunch {
     pub slot: Uuid,
     pub attempt: Uuid,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WriterLookup {
     pub binding: WriterOwnerBinding,
@@ -63,11 +75,7 @@ pub async fn resolve_writer_assignment(
     assignment.validate()?;
     let binding = &request.binding;
     if binding.minimum_serving_nodes < 2
-        || assignment.authority != binding.authority
-        || assignment.control_connection_sha256 != binding.control_connection_sha256
-        || assignment.cell != binding.cell
-        || assignment.service_arn != binding.service_arn
-        || assignment.owner_configuration != binding.owner_configuration
+        || !binding.matches(assignment)
         || assignment.slot != request.launch.slot
         || assignment.attempt != request.launch.attempt
         || assignment.task_arn != request.task_arn
@@ -76,6 +84,16 @@ pub async fn resolve_writer_assignment(
         return Err(unavailable());
     }
     Ok(current)
+}
+
+impl WriterOwnerBinding {
+    fn matches(&self, assignment: &WriterAssignment) -> bool {
+        assignment.authority == self.authority
+            && assignment.control_connection_sha256 == self.control_connection_sha256
+            && assignment.cell == self.cell
+            && assignment.service_arn == self.service_arn
+            && assignment.owner_configuration == self.owner_configuration
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]

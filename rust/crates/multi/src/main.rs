@@ -31,6 +31,8 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi drain --directory DIR --member ID\n\
        rtdb-multi resolve-writer-assignment --directory DIR --request FILE\n\
        rtdb-multi seal-unused-writer --directory DIR --request FILE\n\
+       rtdb-multi commission-writer-retirement --binding FILE --activation-profile FILE --application-journal FILE\n\
+       rtdb-multi writer-retirement-authority --binding FILE --activation-profile FILE --application-journal FILE --directory DIR --socket FILE --cell-secret FILE\n\
        rtdb-multi roll-engine --directory DIR --version VERSION\n\
        rtdb-multi status --directory DIR [--target-per-node N] [--placements-only]\n\
        rtdb-multi observe-holder --directory DIR --id UUID --incarnation N\n\
@@ -86,6 +88,12 @@ impl Arguments {
             "list" => &["directory"],
             "drain" => &["directory", "member"],
             "resolve-writer-assignment" | "seal-unused-writer" => &["directory", "request"],
+            #[cfg(unix)]
+            "commission-writer-retirement" => &["binding", "activation-profile", "application-journal"],
+            #[cfg(unix)]
+            "writer-retirement-authority" => &[
+                "binding", "activation-profile", "application-journal", "directory", "socket", "cell-secret",
+            ],
             "roll-engine" => &["directory", "version"],
             "status" => &["directory", "target-per-node", "placements-only"],
             "observe-holder" => &["directory", "id", "incarnation"],
@@ -451,6 +459,24 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let sealed = rtdb_multi::writer_retirement::seal_unused_writer(directory.as_ref(), request).await?;
             println!("{}", serde_json::to_string(&sealed).expect("a writer seal serializes"));
             Ok(())
+        }
+        #[cfg(unix)]
+        "commission-writer-retirement" | "writer-retirement-authority" => {
+            use rtdb_multi::writer_retirement;
+            use rtdb_server::config::JournalFile;
+            use std::path::Path;
+
+            let owner = read_writer_input(arguments.required("binding")?)?;
+            let profile = Path::new(arguments.required("activation-profile")?);
+            let application = JournalFile::read(Path::new(arguments.required("application-journal")?))?;
+            if command == "commission-writer-retirement" {
+                writer_retirement::commission(owner, profile, &application).await
+            } else {
+                let directory = directory(arguments.required("directory")?).await?;
+                let secret = rtdb_multi::control::ControlKey(cell_secret(&arguments)?);
+                let socket = Path::new(arguments.required("socket")?);
+                writer_retirement::serve(owner, profile, &application, directory, secret, socket, cancellation).await
+            }
         }
         "list" => {
             let directory = directory(arguments.required("directory")?).await?;

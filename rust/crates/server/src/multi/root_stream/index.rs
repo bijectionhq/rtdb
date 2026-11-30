@@ -240,6 +240,11 @@ fn key_hash(key: &BindingKey) -> Hash {
             hash.update(source.as_bytes());
             hash.update(destination.as_bytes());
         }
+        BindingKey::WriterRetirement { authority, cell } => {
+            hash.update([3]);
+            hash.update(authority.as_bytes());
+            hash.update(cell.as_bytes());
+        }
     }
     hash.finalize().into()
 }

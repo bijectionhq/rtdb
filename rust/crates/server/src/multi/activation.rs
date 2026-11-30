@@ -40,6 +40,8 @@ mod shards;
 mod ranked;
 mod retirement;
 pub use retirement::{ApplicationRetirementEvidence, HostedDisposalPlan};
+mod writer_retirement;
+pub use writer_retirement::WriterRetirementStream;
 mod predecessor;
 pub use predecessor::{HostedPredecessorHandoff, PredecessorDisposalPlan, PredecessorRetirement};
 #[cfg(test)]

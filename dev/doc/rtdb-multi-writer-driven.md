@@ -1079,6 +1079,33 @@ After confirming emptiness, it withdraws the provisioned keys and reads back the
 An installation with no commissioned application journal remains scheduled.
 Inspection returns the original scheduled epoch with the same receipt on retry.
 
+#### Standalone writer retirement
+
+The standalone writer owner uses a distinct signed role stream in the same
+activation profile as its nodes. Commission the exact owner binding once.
+
+```sh
+rtdb-multi commission-writer-retirement --binding owner.json \
+  --activation-profile activation.json --application-journal application.json
+rtdb-multi writer-retirement-authority --binding owner.json \
+  --activation-profile activation.json --application-journal application.json \
+  --directory "$DIRECTORY" --socket "$PRIVATE_DIR/authority.sock" \
+  --cell-secret cell-secret
+```
+
+The owner binding is Bijection's `--print-binding` output. The authority
+process verifies the activation profile against the authority and connection
+digest in that binding. The same-user Unix socket sits in an owner-only directory.
+
+The role stream orders one exact retirement from reservation through the
+provider receipt. For an unused assignment, its atomic admission seal
+certifies empty decisions, data and duties. The authority verifies the
+successor and survivors against their committed assignment, current
+eligibility, authenticated node control, Pgwire readiness and zone policy
+before recording the decision and again before authorizing delivery.
+The standalone owner performs the exact provider action and supplies the
+receipt. A used assignment requires certified evidence for its holdings.
+
 ### 4.13 Local development
 
 | What you run | Journal |

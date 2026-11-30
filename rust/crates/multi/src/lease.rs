@@ -128,7 +128,7 @@ impl MemberLease {
 
     /// Withdraws this node from new placements while it keeps serving what it holds.
     pub(crate) async fn begin_drain(&self) -> Result<()> {
-        crate::admin::drain(self.directory.as_ref(), &self.id()).await
+        crate::admin::drain_for_shutdown(self.directory.as_ref(), &self.id()).await
     }
 
     /// Leaves the cell: a retired member holds nothing and is never live again.

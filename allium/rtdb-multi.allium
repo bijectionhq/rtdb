@@ -143,6 +143,15 @@ contract HostedMulti {
         -- Matching retries return the same census, even after moving a holding.
         -- Internal lease maintenance and authenticating the original operation's releases remain possible throughout closure.
 
+    @invariant ExactOwnedWriterRetirement
+        -- One signed role stream in the activation profile binds the standalone writer owner and cell.
+        -- The journal retains the exact reservation, fence, continuation, delivery and provider receipt.
+        -- A second retirement cannot start while a prior reservation or delivery remains open.
+        -- The unused writer's decision requires its exact seal and a reachable commissioned successor and serving survivors in independent zones.
+        -- Delivery checks the retained decision against the current seal and exact surviving assignments.
+        -- Only the receipt for the exact authorized task and capacity change closes delivery.
+        -- Generic administrative drains and engine rolls cannot retire commissioned owned writers.
+
     @invariant OrderedDurability
         -- The writer acknowledges a transaction after its effects commit to a quorum.
         -- An ambiguous append may leave a committed prefix, which the writer reconciles before resuming.

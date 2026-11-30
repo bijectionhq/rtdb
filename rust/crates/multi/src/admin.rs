@@ -417,12 +417,19 @@ pub(crate) async fn begin_hosted_disposal(directory: &dyn Directory, id: uuid::U
 }
 
 pub async fn drain(directory: &dyn Directory, member: &MemberId) -> Result<()> {
-    mark_draining(directory, member, None).await.map(|_| ())
+    mark_draining(directory, member, None, false).await.map(|_| ())
 }
 
-async fn mark_draining(directory: &dyn Directory, member: &MemberId, target_engine: Option<&str>) -> Result<bool> {
+pub(crate) async fn drain_for_shutdown(directory: &dyn Directory, member: &MemberId) -> Result<()> {
+    mark_draining(directory, member, None, true).await.map(|_| ())
+}
+
+async fn mark_draining(directory: &dyn Directory, member: &MemberId, target_engine: Option<&str>, self_shutdown: bool) -> Result<bool> {
     for _ in 0..8 {
         let current = directory.member(member).await?.ok_or_else(|| Anomaly::incorrect("rtdb.multi/unknown-member", format!("No member {member}")))?;
+        if current.assigned_writer.is_some() && !self_shutdown {
+            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/writer-owner-required", "Use the commissioned owner to retire an assigned writer"));
+        }
         if current.state != MemberState::Eligible { return Ok(false); }
         let mut draining = current.clone();
         draining.state = MemberState::Draining;
@@ -450,7 +457,7 @@ pub async fn roll_engine(directory: &dyn Directory, version: &str) -> Result<Vec
         }
     }
     let mut draining = Vec::new();
-    for older in members.values().filter(|member| member.engine_version != version && member.may_receive_placements(now)
+    for older in members.values().filter(|member| member.assigned_writer.is_none() && member.engine_version != version && member.may_receive_placements(now)
         && member.control_address.is_some())
     {
         let serves_bound_pin = parked_pins.remove(&(older.engine_version.as_str(), older.pool, older.storage_namespaces));
@@ -463,7 +470,7 @@ pub async fn roll_engine(directory: &dyn Directory, version: &str) -> Result<Vec
         if held.get(&older.id).is_some_and(|records| records.iter().any(|record| !targets.iter().any(|target| {
             record.may_place_on(target, now) && record.storage_namespaces.is_none_or(|namespaces| target.storage_namespaces == Some(namespaces))
         }))) { continue; }
-        if mark_draining(directory, &older.id, Some(version)).await? { draining.push(older.id.clone()); }
+        if mark_draining(directory, &older.id, Some(version), false).await? { draining.push(older.id.clone()); }
     }
     Ok(draining)
 }

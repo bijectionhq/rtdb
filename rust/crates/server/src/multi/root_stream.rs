@@ -43,6 +43,8 @@ pub enum BindingKey {
     /// A database's activation control stream.
     Control { authority: Uuid, name: String },
     HostedRecovery { authority: Uuid, source: Uuid, destination: Uuid },
+    /// One standalone writer owner's retirement decisions for a cell.
+    WriterRetirement { authority: Uuid, cell: Uuid },
     /// A database incarnation: first, recovery successor or fork child.
     Incarnation { incarnation: Uuid },
 }
