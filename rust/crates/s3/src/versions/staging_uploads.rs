@@ -13,6 +13,7 @@ pub struct StagingUploads {
     provider: VersionedInventory,
     control: String,
     source_archive: ObjectKey,
+    order: ObjectKey,
     candidate: Uuid,
 }
 
@@ -46,12 +47,18 @@ impl VersionedInventory {
             provider: self.clone(),
             control: self.object_path(&key)?.to_string(),
             source_archive: ObjectKey::new(format!("recovery-custody/{authority}/{candidate}/source-archive"))?,
+            order: ObjectKey::new(format!("recovery-custody/{authority}/{candidate}/staging"))?,
             candidate,
         })
     }
 }
 
 impl StagingUploads {
+    pub async fn choose_order(&self, bytes: bytes::Bytes) -> Result<bool> {
+        let path = self.provider.object_path(&self.order)?;
+        self.put_control(path.as_ref(), ByteStream::from(bytes), None).await
+    }
+
     pub fn source_archive_key(&self) -> Result<ObjectKey> {
         Ok(ObjectKey::new(format!("{}/backup", self.source_archive))?)
     }

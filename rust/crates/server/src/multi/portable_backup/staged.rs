@@ -163,7 +163,12 @@ impl Stage {
                 if prior != order { return Err(stage_source()); }
             } else {
                 let encoded = serde_json::to_vec(&order).map_err(|_| stage_source())?;
-                store.put(&staging_key(hold.authority, candidate.incarnation)?, Bytes::from(encoded)).await?;
+                let written = uploads.choose_order(Bytes::from(encoded)).await;
+                match read_staging_order(store.as_ref(), hold.authority, candidate.incarnation).await? {
+                    Some(observed) if observed == order => (),
+                    Some(_) => return Err(stage_source()),
+                    None => { written?; return Err(stage_closed()); }
+                }
             }
             Candidate::pending(authority, &self.destination.name, self.operation, source_lsn, signed_source).await?;
             super::held_objects::require_staging_open(store.as_ref(), hold).await?;
@@ -247,14 +252,28 @@ impl Stage {
         let name = &self.destination.name;
         let incarnation = self.operation.predecessor.incarnation;
         let floor = authority.recovery_signed_floor(name, self.operation).await?;
-        let (journal, root) = root_stream::connect_reader_binding(&source.journal).await?;
-        if !authority.control_anchor().is_some_and(|control| control.independent_of(journal.anchor())) {
+        let anchor = &source.journal.anchor;
+        if !authority.control_anchor().is_some_and(|control| control.independent_of(anchor)) {
             return Err(stage_source());
         }
-        let stream = root.lookup(&BindingKey::Incarnation { incarnation }).await?.ok_or_else(stage_source)?;
-        let application = ApplicationStream { anchor: journal.anchor(), stream };
         let archive_key = uploads.source_archive_key()?;
-        if let Some(bytes) = read_staged_source(store, &archive_key).await? {
+        let saved = read_staged_source(store, &archive_key).await?;
+        let expected = candidate.sealed_source.or(floor);
+        if expected.is_some_and(|cut| cut.journal != anchor.journal().0) { return Err(stage_source()); }
+        if let (Some(bytes), Some(expected)) = (&saved, expected) {
+            let application = ApplicationStream { anchor, stream: expected.stream };
+            return verify_staged_source(bytes.clone(), incarnation, application, keys, candidate, floor).await;
+        }
+        let (journal, stream) = if let Some(expected) = expected {
+            let journal = root_stream::connect_recovery_journal(&source.journal).await?;
+            (journal, expected.stream)
+        } else {
+            let key = BindingKey::Incarnation { incarnation };
+            let (journal, stream) = root_stream::connect_recovery_reader_binding(&source.journal, &key).await?;
+            (journal, stream.ok_or_else(stage_source)?)
+        };
+        let application = ApplicationStream { anchor: journal.anchor(), stream };
+        if let Some(bytes) = saved {
             return verify_staged_source(bytes, incarnation, application, keys, candidate, floor).await;
         }
         if candidate.loss_policy == LossPolicy::AcceptUnknownTail {

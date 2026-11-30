@@ -129,6 +129,7 @@ impl Abandon {
                 }
             }
             keys.release_recovery_key(hold).await?;
+            inventory.staging_uploads(hold.authority, candidate)?.retire_source_archive().await?;
             Ok(json!({
                 "incarnation": candidate, "operation_id": hold.operation,
                 "retired_versions": retired_versions, "journal_deleted": true, "key_hold_released": true,

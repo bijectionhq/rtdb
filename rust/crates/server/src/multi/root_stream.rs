@@ -313,7 +313,7 @@ pub async fn connect_reader_binding(binding: &JournalFile) -> Result<(Arc<Stream
 /// with a certified root prefix remains. A binding found there is immutable.
 /// Absence from that prefix says nothing about its unknown tail.
 pub async fn connect_recovery_reader_binding(binding: &JournalFile, key: &BindingKey) -> Result<(Arc<StreamJournal>, Option<StreamId>)> {
-    let journal = Arc::new(StreamJournal::connect_for_recovery(&binding.binding(), DEADLINE).await.map_err(connect_error)?);
+    let journal = connect_recovery_journal(binding).await?;
     let mut replay = Replay::default();
     match replay.catch_up(journal.as_ref(), binding.root).await {
         Ok(()) => {}
@@ -353,6 +353,10 @@ async fn surviving_root(journal: &StreamJournal, root: StreamId) -> Result<Repla
         largest_archive.get_or_insert(archive);
     }
     replay.ok_or_else(unavailable)
+}
+
+pub(super) async fn connect_recovery_journal(binding: &JournalFile) -> Result<Arc<StreamJournal>> {
+    StreamJournal::connect_for_recovery(&binding.binding(), DEADLINE).await.map(Arc::new).map_err(connect_error)
 }
 
 async fn binding_journal(binding: &JournalFile) -> Result<Arc<StreamJournal>> {

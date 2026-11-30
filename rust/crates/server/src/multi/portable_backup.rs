@@ -495,8 +495,9 @@ impl LocalBackupOptions {
         &self, data: &Path, binding: &crate::config::JournalFile, apple_sync: rtdb_storage::AppleSync,
     ) -> Result<RecoveryBackup> {
         let (_lock, incarnation, objects) = stopped_source(data, &binding.url)?;
-        let (history, root) = root_stream::connect_reader_binding(binding).await?;
-        let stream = root.lookup(&BindingKey::Incarnation { incarnation }).await?.ok_or_else(backup_source)?;
+        let key = BindingKey::Incarnation { incarnation };
+        let (history, stream) = root_stream::connect_recovery_reader_binding(binding, &key).await?;
+        let stream = stream.ok_or_else(backup_source)?;
         let keys = Arc::new(FileKms::open(&data.join("keys"), || SystemClock.now().0)?);
         let io = IoRegion::new();
         let store = LocalStore::open_in(objects, Arc::clone(&io))?.with_apple_sync(apple_sync);

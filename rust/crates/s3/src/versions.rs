@@ -962,6 +962,8 @@ mod tests {
         let source = staging.source_archive_key().unwrap();
         let old = Bytes::from_static(b"first exact cut");
         let retry = Bytes::from_static(b"newer different cut");
+        assert!(staging.choose_order(Bytes::from_static(b"original staging order")).await.unwrap());
+        assert!(!staging.choose_order(Bytes::from_static(b"another staging order")).await.unwrap());
         assert!(staging.choose_source_archive(old.clone()).await.unwrap());
         assert!(!staging.choose_source_archive(retry.clone()).await.unwrap());
         let io = IoRegion::new();
