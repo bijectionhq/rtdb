@@ -60,11 +60,50 @@ fn main() {
 struct Arguments { flags: BTreeMap<String, Option<String>> }
 
 impl Arguments {
-    fn parse(arguments: &[String]) -> Result<Self> {
+    fn parse(command: &str, arguments: &[String]) -> Result<Self> {
+        let allowed: &[&str] = match command {
+            "help" | "--help" | "-h" => &[],
+            "initialize-directory" => &["state"],
+            "directory" => &["state", "listen"],
+            "node" => &[
+                "directory", "storage-root", "cache", "config", "control", "advertise-host",
+                "zone", "writer-assignment", "engine-version", "park-after", "resident-idle-after",
+                "min-residency", "max-active", "activations-per-second", "isolation",
+                "no-local-compaction", "memory-limit", "cell-secret",
+            ],
+            "maintain-application" => &["deployment", "node-control", "cell-secret"],
+            "gateway" => &[
+                "directory", "listen", "config", "flight-listen", "load-listen", "cell-secret",
+                "max-connections", "max-connections-per-deployment", "max-buffered-bytes",
+                "shutdown-grace", "install-listen", "install-token-file", "install-org",
+                "storage-root", "install-capacity", "disposal-token-file",
+            ],
+            "controller" => &[
+                "directory", "rebalance", "rebalance-write-bytes-per-second", "rebalance-tail-bytes",
+                "rebalance-cache-bytes", "rebalance-query-cpu-ms-per-second", "cell-secret",
+            ],
+            "reaper" => &["directory", "storage-root", "config", "cell-secret", "application-recovery-config"],
+            "list" => &["directory"],
+            "drain" => &["directory", "member"],
+            "resolve-writer-assignment" | "seal-unused-writer" => &["directory", "request"],
+            "roll-engine" => &["directory", "version"],
+            "status" => &["directory", "target-per-node", "placements-only"],
+            "observe-holder" => &["directory", "id", "incarnation"],
+            "move-observed-holder" => &["directory", "observation", "to", "cell-secret"],
+            "move-owned-holding" | "quiesce-owned-writer" => &["directory", "request", "cell-secret"],
+            "move" => &["directory", "name", "to", "cell-secret"],
+            "pin-engine" => &["directory", "name", "version", "clear"],
+            "unquarantine" => &["directory", "name"],
+            "disposal" => &["directory", "id"],
+            _ => return Err(usage(format!("Unknown command {command}"))),
+        };
         let mut flags = BTreeMap::new();
         let mut iterator = arguments.iter().peekable();
         while let Some(flag) = iterator.next() {
             let name = flag.strip_prefix("--").ok_or_else(|| usage(format!("Unexpected argument {flag}")))?;
+            if !allowed.contains(&name) {
+                return Err(usage(format!("Unknown {command} option {flag}")));
+            }
             let value = if iterator.peek().is_some_and(|next| !next.starts_with("--")) { iterator.next().cloned() } else { None };
             flags.insert(name.to_owned(), value);
         }
@@ -145,12 +184,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         use std::io::Write as _;
         return writeln!(output).map_err(io);
     }
-    let arguments = Arguments::parse(rest)?;
-    if matches!(command.as_str(), "node" | "gateway")
-        && (arguments.present("installed-journals") || arguments.present("installed-cell"))
-    {
-        return Err(usage("Configure an application journal through --config".into()));
-    }
+    let arguments = Arguments::parse(command, rest)?;
     let cancellation = CancellationToken::new();
     { let cancellation = cancellation.clone(); tokio::spawn(async move { shutdown_signal().await; cancellation.cancel(); }); }
     match command.as_str() {
@@ -164,11 +198,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         }
         "node" => {
             let configuration = application_configuration(&arguments)?;
-            for flag in ["keys", "s3-write-role", "sts-endpoint", "s3-compat-write-policy", "ecs-cluster", "max-tail-rows", "compaction-worker", "replay-broker"] {
-                if arguments.present(flag) {
-                    return Err(usage(format!("--{flag} is unavailable on an application journal node")));
-                }
-            }
             let directory = directory(arguments.required("directory")?).await?;
             let mut agent = AgentOptions::new(CellStorage::parse(arguments.required("storage-root")?)?);
             agent.activations_per_second = arguments.number("activations-per-second", agent.activations_per_second)?;
@@ -290,13 +319,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             Ok(())
         }
         "controller" => {
-            let allowed = [
-                "directory", "rebalance", "rebalance-write-bytes-per-second", "rebalance-tail-bytes",
-                "rebalance-cache-bytes", "rebalance-query-cpu-ms-per-second", "cell-secret",
-            ];
-            if let Some(flag) = arguments.flags.keys().find(|flag| !allowed.contains(&flag.as_str())) {
-                return Err(usage(format!("Unknown controller option --{flag}")));
-            }
             let directory = directory(arguments.required("directory")?).await?;
             let limit = |flag| -> Result<Option<std::num::NonZeroU64>> {
                 if !arguments.present(flag) { return Ok(None); }
@@ -317,13 +339,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             Ok(())
         }
         "reaper" => {
-            if arguments.present("recovery-listen") || arguments.present("recovery-config") || arguments.present("recovery-token-file") {
-                return Err(usage("Configure signed recovery with --application-recovery-config".into()));
-            }
             let configuration = application_configuration(&arguments)?;
-            if arguments.present("keys") {
-                return Err(usage("The application reaper uses its configured checkpoint key vault".into()));
-            }
             let storage = CellStorage::parse(arguments.required("storage-root")?)?;
             let control = rtdb_multi::control::ControlKey(cell_secret(&arguments)?);
             let directory = directory(arguments.required("directory")?).await?;

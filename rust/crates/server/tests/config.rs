@@ -143,6 +143,18 @@ fn startup_defaults_match_the_pinned_factories() {
 }
 
 #[test]
+fn retired_classic_checkpoint_options_are_removed() {
+    let error = decode("multiCheckpoints: {deferred: true}").unwrap_err();
+    assert!(error.message.as_deref().is_some_and(|message| message.contains("multiCheckpoints")));
+
+    let environment = |name: &str| {
+        assert_ne!(name, "RTDB_MULTI_DEFERRED_CHECKPOINTS");
+        None
+    };
+    NodeConfiguration::from_yaml_with_environment("{}", &environment, false).unwrap();
+}
+
+#[test]
 fn retired_ordered_index_reference_setting_is_refused() {
     assert!(decode("orderedIndexArrowReferences: false").is_err());
 }

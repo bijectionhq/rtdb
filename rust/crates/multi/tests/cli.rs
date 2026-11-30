@@ -63,13 +63,24 @@ fn classic_cell_provisioning_and_keeper_commands_are_retired() {
 }
 
 #[test]
-fn the_controller_rejects_retired_scaling_options() {
-    for flag in ["--read-sessions-per-node", "--max-read-width", "--journal-balance"] {
+fn commands_reject_unknown_and_retired_options_before_opening_resources() {
+    for (command, flag) in [
+        ("controller", "--read-sessions-per-node"),
+        ("controller", "--max-read-width"),
+        ("controller", "--journal-balance"),
+        ("gateway", "--cell-map"),
+        ("gateway", "--installed-cell"),
+        ("node", "--installed-journals"),
+        ("node", "--compaction-worker"),
+        ("reaper", "--recovery-listen"),
+        ("reaper", "--keys"),
+        ("status", "--target-per-member"),
+    ] {
         let output = Command::new(env!("CARGO_BIN_EXE_rtdb-multi"))
-            .args(["controller", flag, "2"]).output().unwrap();
+            .args([command, flag, "2"]).output().unwrap();
         assert!(!output.status.success());
         let stderr = String::from_utf8(output.stderr).unwrap();
-        assert!(stderr.contains(&format!("Unknown controller option {flag}")), "{stderr}");
+        assert!(stderr.contains(&format!("Unknown {command} option {flag}")), "{stderr}");
     }
 }
 
@@ -82,17 +93,6 @@ fn classic_disposal_commands_are_retired() {
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert!(stderr.contains(&format!("Unknown command {command}")), "{stderr}");
     }
-}
-
-#[test]
-fn application_reaper_refuses_a_classic_recovery_listener() {
-    let output = Command::new(env!("CARGO_BIN_EXE_rtdb-multi"))
-        .args(["reaper", "--recovery-listen", "127.0.0.1:0"])
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(stderr.contains("Configure signed recovery with --application-recovery-config"), "{stderr}");
 }
 
 #[test]

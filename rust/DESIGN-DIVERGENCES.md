@@ -736,7 +736,7 @@ A native Rust engine cannot host arbitrary JVM extension plugins and needs nativ
 **What a user sees.**
 Embedded callers use `NativeDatabase` and the native connection types.
 The binding accepts native configuration for log, storage, and authentication providers.
-YAML files using RTDB-only keys (such as `search.*`, `grants`, `query.spillLimitBytes`, `defaultV1Serving`, or `multiCheckpoints`) are rejected by upstream XTDB, and configs using JVM-only tags are rejected by RTDB.
+YAML files using RTDB-only keys (such as `search.*`, `grants`, `query.spillLimitBytes`, or `defaultV1Serving`) are rejected by upstream XTDB, and configs using JVM-only tags are rejected by RTDB.
 
 **Where in the code.**
 - `RC/ffi/src/`

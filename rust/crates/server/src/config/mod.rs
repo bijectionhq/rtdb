@@ -5,7 +5,6 @@ mod edn;
 mod bounded;
 mod receiver_clock;
 mod host_zone;
-mod multi_checkpoints;
 #[cfg(feature = "multi")]
 mod journal;
 pub(crate) mod properties;
@@ -22,7 +21,6 @@ pub use crate::custody_provider::Settings as CustodyProviderSettings;
 pub use bounded::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguration, ParsedYamlDocument, ProcessEnvironment};
 pub use properties::object_sort_properties;
 pub use host_zone::host_timezone_from;
-pub use multi_checkpoints::MultiCheckpointSettings;
 #[cfg(feature = "multi")]
 pub use journal::JournalFile;
 #[cfg(all(feature = "multi", feature = "s3"))]
@@ -144,7 +142,6 @@ pub struct NodeConfiguration {
     pub apple_sync: rtdb_storage::AppleSync,
     /// Whether Classic Local publishes each checkpoint as segment files.
     pub checkpoint_segments: bool,
-    pub multi_checkpoints: MultiCheckpointSettings,
     /// `journal: FILE`: the signed journal binding of a placed application node.
     #[cfg(feature = "multi")]
     pub journal: Option<JournalFile>,
@@ -205,7 +202,6 @@ impl NodeConfiguration {
             local: erasure_flag(&mut fields, "defaultLocalErasure", "RTDB_DEFAULT_LOCAL_ERASURE", environment)?,
             kafka: erasure_flag(&mut fields, "defaultKafkaErasure", "RTDB_DEFAULT_KAFKA_ERASURE", environment)?,
         };
-        let multi_checkpoints = MultiCheckpointSettings::decode(fields.take("multiCheckpoints"), environment)?;
         #[cfg(feature = "multi")]
         let journal = fields.string("journal")?.map(|path| JournalFile::read(std::path::Path::new(&path))).transpose()?;
         let apple_sync = apple_sync(environment)?;
@@ -222,7 +218,7 @@ impl NodeConfiguration {
                 default_checkpoint_restore_directory: None,
                 health, remotes, primary, fixed_databases: Some(fixed_databases), memory_cache, disk_cache,
                 default_timezone: None, host_timezone, indexer, compactor: compactor(None, environment)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
-                tracing: tracing(None)?, modules: Vec::new(), read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, object_sort: Default::default(), apple_sync, checkpoint_segments, multi_checkpoints,
+                tracing: tracing(None)?, modules: Vec::new(), read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, object_sort: Default::default(), apple_sync, checkpoint_segments,
                 #[cfg(feature = "multi")]
                 journal }
         } else {
@@ -261,7 +257,7 @@ impl NodeConfiguration {
                 deployment_admin,
                 #[cfg(feature = "multi")]
                 default_checkpoint_restore_directory,
-                health, remotes, primary, fixed_databases: None, memory_cache, disk_cache, default_timezone, host_timezone, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, object_sort: Default::default(), apple_sync, checkpoint_segments, multi_checkpoints,
+                health, remotes, primary, fixed_databases: None, memory_cache, disk_cache, default_timezone, host_timezone, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, object_sort: Default::default(), apple_sync, checkpoint_segments,
                 #[cfg(feature = "multi")]
                 journal }
         };
