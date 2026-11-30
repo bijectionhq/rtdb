@@ -77,7 +77,7 @@ impl ActivationAuthority {
     }
 
     /// The records `[from, to]` of a control stream, read through `to`.
-    async fn records(&self, name: &str, stream: StreamId, from: u64, to: u64) -> Result<Vec<(Lsn, Bytes)>> {
+    pub(super) async fn records(&self, name: &str, stream: StreamId, from: u64, to: u64) -> Result<Vec<(Lsn, Bytes)>> {
         let journal = &self.shard(name).await?.journal;
         let mut records = Vec::new();
         let mut next = from;
@@ -108,7 +108,7 @@ impl ActivationAuthority {
     /// backwards from the head, the first record of the run that carries the
     /// publication (later changes of the successor carry it too). `None` when
     /// no record publishes a recovery of `predecessor`.
-    async fn publication_record(
+    pub(super) async fn publication_record(
         &self,
         name: &str,
         predecessor: Binding,

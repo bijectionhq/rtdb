@@ -190,6 +190,12 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
   `recovery_prepared` echoes `name`, `org`, `authority`, `incarnation`, `cell`, `recovery_operation`, and `predecessor`.
   While recovery is pending, the charged destination stands in `Restoring` and cannot claim a writer.
   After the signed publication selects the same operation, the reaper or an exact `prepare_recovery` retry opens the row for placement.
+- `settle_predecessor` uses the source gateway's disposal token, the source `cell`, and a `handoff` containing `operation_id`, the `predecessor` and `successor` bindings, and `destination_cell`.
+  The signed control record excludes the departed cell from future placement for this installation before the source directory queues disposal.
+  The original custodian waits for holder drain and verifies a terminal application cut, settles the exact object versions, uploads, key generations and stream, and retains the terminal source directory record.
+  Offline source quorum leaves the request pending until the custodian can verify the terminal cut.
+  `inspect_predecessor` can read that same signed outcome from another cell using its own disposal token and the same authority and organization.
+  `predecessor_settled` echoes the exact source cell and handoff, with a lowercase hexadecimal SHA-256 `receipt_id`, `permanently_fenced` and `duties_settled_or_transferred`.
 
 A regional gateway takes initial installations through `admit_install`.
 Only a returned `admission_closed` permits the controller to advance an unpublished reservation to another cell.

@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     num::NonZeroU64,
     path::Path,
     sync::{Arc, RwLock},
@@ -36,6 +36,8 @@ mod shards;
 mod ranked;
 mod retirement;
 pub use retirement::{ApplicationRetirementEvidence, HostedDisposalPlan};
+mod predecessor;
+pub use predecessor::{HostedPredecessorHandoff, PredecessorDisposalPlan, PredecessorRetirement};
 #[cfg(test)]
 pub(super) mod testing;
 pub use control::ControlJournal;
@@ -156,6 +158,7 @@ struct State {
     hosted: Option<HostedInstallation>,
     grants_closed: bool,
     retirement: Option<retirement::Retirement>,
+    predecessor_retirements: BTreeMap<Uuid, PredecessorRetirement>,
     retired: BTreeSet<Uuid>,
     custody: Custody,
     ranked: Option<ranked::RankedState>,
@@ -181,6 +184,8 @@ struct StateRecord {
     retirement_cut: Option<SignedApplicationCut>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     retirement_plan: Option<HostedDisposalPlan>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    predecessor_retirements: BTreeMap<Uuid, PredecessorRetirement>,
     retired: BTreeSet<Uuid>,
     #[serde(default, skip_serializing_if = "is_unused")]
     custody: Custody,
@@ -218,6 +223,7 @@ impl TryFrom<StateRecord> for State {
             hosted: record.hosted,
             grants_closed: record.grants_closed,
             retirement,
+            predecessor_retirements: record.predecessor_retirements,
             retired: record.retired,
             custody: record.custody,
             ranked: record.ranked,
@@ -240,6 +246,7 @@ impl From<State> for StateRecord {
             retirement_epoch: state.retirement.map(|retirement| retirement.epoch),
             retirement_cut: state.retirement.and_then(|retirement| retirement.cut),
             retirement_plan: state.retirement.and_then(|retirement| retirement.plan),
+            predecessor_retirements: state.predecessor_retirements,
             retired: state.retired,
             custody: state.custody,
             ranked: state.ranked,
@@ -262,6 +269,7 @@ impl State {
             hosted,
             grants_closed: false,
             retirement: None,
+            predecessor_retirements: BTreeMap::new(),
             retired: BTreeSet::new(),
             custody: Custody::Unused,
             ranked: None,
@@ -683,6 +691,7 @@ impl ActivationAuthority {
             || state.binding.revision == 0
             || state.retired.contains(&state.binding.incarnation)
             || state.retirement.is_some_and(|retirement| !retirement.valid(state))
+            || !state.valid_predecessor_retirements()
             || !state.valid_ranked()
             || !state.valid_hosted_installation()
             || !state.valid_recovery()

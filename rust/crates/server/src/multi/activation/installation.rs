@@ -66,7 +66,7 @@ impl State {
         self.hosted.as_ref()?.application.as_ref()
     }
 
-    fn hosted_reservation(&self, installation: Uuid, org: &str) -> Result<&HostedReservation> {
+    pub(super) fn hosted_reservation(&self, installation: Uuid, org: &str) -> Result<&HostedReservation> {
         self.hosted.as_ref().and_then(|hosted| hosted.reservation.as_ref())
             .filter(|reservation| reservation.installation == installation && reservation.org == org)
             .ok_or_else(conflict)

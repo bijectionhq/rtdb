@@ -9,7 +9,7 @@ use rtdb_node::{Clock, SystemClock};
 use rtdb_server::{
     config::{JournalFile, NodeConfiguration},
     multi::{
-        activation::{ActivationAuthority, HostedDisposalPlan},
+        activation::{ActivationAuthority, HostedDisposalPlan, HostedPredecessorHandoff, PredecessorDisposalPlan, PredecessorRetirement},
         root_stream::connect_journal,
     },
 };
@@ -30,6 +30,12 @@ pub(crate) enum NativeDisposal {
 }
 
 impl CellApplication {
+    pub(crate) async fn inspect_predecessor(
+        &self, name: &str, org: &str, id: Uuid, source: Uuid, order: HostedPredecessorHandoff,
+    ) -> Result<Option<[u8; 32]>> {
+        self.authority.inspect_predecessor_receipt(name, id, org, source, order).await
+    }
+
     pub(crate) async fn connect_reaper(
         binding: &JournalFile,
         settings: &NodeConfiguration,
@@ -104,6 +110,33 @@ impl CellApplication {
             .transpose()
     }
 
+    pub(crate) async fn settle_predecessor(
+        &self, directory: &dyn Directory, name: &str, org: &str, id: Uuid, order: HostedPredecessorHandoff,
+    ) -> Result<Option<[u8; 32]>> {
+        let record = directory.deployment_by_name(name).await?.ok_or_else(identity)?;
+        let namespaces = self.retirement_namespaces().await?;
+        require_installation(&record, id, org, namespaces)?;
+        let retirement = match self.authority.predecessor_retirement(name, id, org, &self.journal).await? {
+            Some(retirement) => retirement,
+            None if matches!(record.lifecycle, Lifecycle::Live | Lifecycle::Quarantined) => {
+                require_settled_placement(&record)?;
+                self.authority.schedule_predecessor_retirement(name, id, org, order, &self.journal).await?;
+                self.authority.predecessor_retirement(name, id, org, &self.journal).await?.ok_or_else(identity)?
+            }
+            None => return Err(identity()),
+        };
+        if retirement.handoff != order || record.install_attempt != Some(retirement.install_attempt) {
+            return Err(identity());
+        }
+        let reserved = reserve_disposal(directory, name, org, id, namespaces).await?;
+        if reserved.lifecycle != Lifecycle::Deleted { return Ok(None); }
+        let digest = predecessor_receipt_digest(&reserved, order)?;
+        self.authority.publish_predecessor_receipt(name, id, org, order, digest).await?;
+        let settled = self.authority.predecessor_retirement(name, id, org, &self.journal).await?.ok_or_else(identity)?;
+        if settled.handoff != order || settled.receipt != Some(digest) { return Err(identity()); }
+        Ok(Some(digest))
+    }
+
     pub(super) async fn resume_disposal(
         &self,
         directory: &dyn Directory,
@@ -116,6 +149,15 @@ impl CellApplication {
             Lifecycle::Live | Lifecycle::Quarantined | Lifecycle::Deleting
         ) || require_installation(record, id, &record.org, namespaces).is_err()
         {
+            return Ok(());
+        }
+        if let Some(retirement) = self.authority.predecessor_retirement(&record.name, id, &record.org, &self.journal).await? {
+            if record.install_attempt != Some(retirement.install_attempt) { return Err(identity()); }
+            if record.lifecycle != Lifecycle::Deleting {
+                reserve_disposal(directory, &record.name, &record.org, id, namespaces).await?;
+            } else if record.holder.is_none() {
+                self.finish_predecessor(directory, record, id, retirement).await?;
+            }
             return Ok(());
         }
         let signed = self
@@ -138,6 +180,37 @@ impl CellApplication {
         }
     }
 
+    async fn finish_predecessor(
+        &self, directory: &dyn Directory, record: &DeploymentRecord, deployment: Uuid, retirement: PredecessorRetirement,
+    ) -> Result<()> {
+        let name = &record.name;
+        let org = &record.org;
+        let order = retirement.handoff;
+        let io = IoRegion::new();
+        let media = async {
+            let store = self.objects(io.clone()).await?;
+            let vault = self.kms.recovery_vault_identity().await?;
+            let objects = existing_storage_namespace(store.as_ref()).await?.ok_or_else(identity)?;
+            require_installation(record, deployment, org, namespaces(objects, vault))?;
+            let plan = if let Some(plan) = retirement.plan {
+                plan
+            } else {
+                let cut = self.authority.seal_predecessor_retirement(name, deployment, org, order, &self.journal).await?;
+                let database = self.database_for_maintenance(name, order.predecessor.incarnation, cut.stream, store.clone())?;
+                database.check_activation_scope(cut.through).await?;
+                let readback = Box::pin(database.inspect_retirement_cut(cut)).await?;
+                let plan = PredecessorDisposalPlan { cut: readback.cut(), generation: readback.generation().number };
+                self.authority.authorize_predecessor_disposal(name, deployment, org, order, plan).await?;
+                plan
+            };
+            self.settle_application_providers(record, plan.cut.stream, plan.cut.through, plan.generation, store.as_ref(), vault).await
+        }.await;
+        io.close_and_wait().await;
+        let disposed = complete_disposal(directory, record, media?).await?;
+        let digest = predecessor_receipt_digest(&disposed, order)?;
+        self.authority.publish_predecessor_receipt(name, deployment, org, order, digest).await
+    }
+
     async fn finish_disposal(
         &self,
         directory: &dyn Directory,
@@ -146,7 +219,7 @@ impl CellApplication {
     ) -> Result<()> {
         let id = Uuid::parse_str(&record.id).map_err(|_| identity())?;
         let io = IoRegion::new();
-        let settled = async {
+        let media = async {
             let store = self.objects(io.clone()).await?;
             let vault = self.kms.recovery_vault_identity().await?;
             let objects = existing_storage_namespace(store.as_ref()).await?.ok_or_else(identity)?;
@@ -157,98 +230,85 @@ impl CellApplication {
             let HostedDisposalPlan::Commissioned { stream, terminal, generation } = plan else {
                 return Err(uncommissioned());
             };
-            match self.journal.head(stream).await {
-                Ok(head) if head == terminal => {}
-                Ok(_) => return Err(identity()),
-                Err(JournalError::Deleted) => {}
-                Err(error) => return Err(journal_error(error)),
-            }
-            let incarnation = Uuid::from_u128(stream.0);
-            let generation = Generation {
-                database: incarnation,
-                number: generation,
-            };
-            let generations = self
-                .kms
-                .provisioned_generations(vault, incarnation)
-                .await?;
-            if !generations.contains(&generation) {
-                return Err(identity());
-            }
-            self.kms.require_generation_retirement(vault, &generations, 0).await?;
-            let serving_inventory = self.purge_application(incarnation, store.as_ref()).await?;
-            let serving_prefix_observed_empty_at_ms = now_ms();
-            if self.kms.provisioned_generations(vault, incarnation).await? != generations {
-                return Err(pending("The application key inventory changed during object disposal"));
-            }
-            self.kms.require_generation_retirement(vault, &generations, 0).await?;
-            for &generation in &generations {
-                self.kms.retire(generation, 0).await?;
-            }
-            for &generation in &generations {
-                self.kms.destroy(generation).await?;
-                if !self.kms.generation_destroyed(generation).await? {
-                    return Err(pending("The application key destruction has not been observed"));
-                }
-            }
-            if self
-                .kms
-                .provisioned_generations(vault, incarnation)
-                .await?
-                != generations
-            {
-                return Err(pending(
-                    "The application key inventory changed during withdrawal",
-                ));
-            }
-            let key_withdrawn_at_ms = now_ms();
-            match self.journal.delete(stream).await {
-                Ok(()) | Err(JournalError::Deleted) | Err(JournalError::Unavailable) => {}
-                Err(error) => return Err(journal_error(error)),
-            }
-            match self.journal.head(stream).await {
-                Err(JournalError::Deleted) => {}
-                Ok(_) => {
-                    return Err(pending(
-                        "The permanent application stream deletion has not been observed",
-                    ));
-                }
-                Err(error) => return Err(journal_error(error)),
-            }
-            let journals_retired_at_ms = now_ms().max(key_withdrawn_at_ms);
-            let receipt = DisposalReceipt {
-                deployment: record.id.clone(),
-                incarnation: record.incarnation,
-                epoch: record.epoch,
-                journals_retired_at_ms,
-                key_withdrawn_at_ms,
-                serving_prefix_observed_empty_at_ms,
-                serving_inventory,
-            };
-            admin::update_installation(directory, &record.id, |current| {
-                if current.incarnation != record.incarnation
-                    || current.epoch != record.epoch
-                    || current.storage_namespaces != record.storage_namespaces
-                {
-                    return Err(identity());
-                }
-                match current.lifecycle {
-                    Lifecycle::Deleted if current.disposal.is_some() => Ok(()),
-                    Lifecycle::Deleting if current.disposal.is_none() => {
-                        current.disposal = Some(Box::new(receipt.clone()));
-                        current.lifecycle = Lifecycle::Deleted;
-                        current.application_retirement_requested = false;
-                        Ok(())
-                    }
-                    _ => Err(identity()),
-                }
-            })
-            .await?;
-            Ok(())
+            self.settle_application_providers(record, stream, terminal, generation, store.as_ref(), vault).await
         }
         .await;
         io.close_and_wait().await;
-        settled
+        complete_disposal(directory, record, media?).await.map(drop)
+    }
+
+    async fn settle_application_providers(
+        &self, record: &DeploymentRecord, stream: rtdb_stream_journal::StreamId, terminal: Lsn, generation: u64,
+        store: &dyn ObjectStore, vault: Uuid,
+    ) -> Result<DisposalReceipt> {
+        match self.journal.head(stream).await {
+            Ok(head) if head == terminal => {}
+            Ok(_) => return Err(identity()),
+            Err(JournalError::Deleted) => {}
+            Err(error) => return Err(journal_error(error)),
+        }
+        let incarnation = Uuid::from_u128(stream.0);
+        let generation = Generation {
+            database: incarnation,
+            number: generation,
+        };
+        let generations = self
+            .kms
+            .provisioned_generations(vault, incarnation)
+            .await?;
+        if !generations.contains(&generation) {
+            return Err(identity());
+        }
+        self.kms.require_generation_retirement(vault, &generations, 0).await?;
+        let serving_inventory = self.purge_application(incarnation, store).await?;
+        let serving_prefix_observed_empty_at_ms = now_ms();
+        if self.kms.provisioned_generations(vault, incarnation).await? != generations {
+            return Err(pending("The application key inventory changed during object disposal"));
+        }
+        self.kms.require_generation_retirement(vault, &generations, 0).await?;
+        for &generation in &generations {
+            self.kms.retire(generation, 0).await?;
+        }
+        for &generation in &generations {
+            self.kms.destroy(generation).await?;
+            if !self.kms.generation_destroyed(generation).await? {
+                return Err(pending("The application key destruction has not been observed"));
+            }
+        }
+        if self
+            .kms
+            .provisioned_generations(vault, incarnation)
+            .await?
+            != generations
+        {
+            return Err(pending(
+                "The application key inventory changed during withdrawal",
+            ));
+        }
+        let key_withdrawn_at_ms = now_ms();
+        match self.journal.delete(stream).await {
+            Ok(()) | Err(JournalError::Deleted) | Err(JournalError::Unavailable) => {}
+            Err(error) => return Err(journal_error(error)),
+        }
+        match self.journal.head(stream).await {
+            Err(JournalError::Deleted) => {}
+            Ok(_) => {
+                return Err(pending(
+                    "The permanent application stream deletion has not been observed",
+                ));
+            }
+            Err(error) => return Err(journal_error(error)),
+        }
+        let journals_retired_at_ms = now_ms().max(key_withdrawn_at_ms);
+        Ok(DisposalReceipt {
+            deployment: record.id.clone(),
+            incarnation: record.incarnation,
+            epoch: record.epoch,
+            journals_retired_at_ms,
+            key_withdrawn_at_ms,
+            serving_prefix_observed_empty_at_ms,
+            serving_inventory,
+        })
     }
 
     async fn disposal_plan(
@@ -329,6 +389,41 @@ impl CellApplication {
     }
 }
 
+async fn complete_disposal(directory: &dyn Directory, record: &DeploymentRecord, receipt: DisposalReceipt) -> Result<DeploymentRecord> {
+    admin::update_installation(directory, &record.id, |current| {
+        if current.incarnation != record.incarnation
+            || current.epoch != record.epoch
+            || current.storage_namespaces != record.storage_namespaces
+            || current.holder.is_some()
+        {
+            return Err(identity());
+        }
+        match current.lifecycle {
+            Lifecycle::Deleted if current.disposal.is_some() => Ok(()),
+            Lifecycle::Deleting if current.disposal.is_none() => {
+                current.disposal = Some(Box::new(receipt.clone()));
+                current.lifecycle = Lifecycle::Deleted;
+                current.application_retirement_requested = false;
+                Ok(())
+            }
+            _ => Err(identity()),
+        }
+    })
+    .await
+}
+
+fn predecessor_receipt_digest(record: &DeploymentRecord, order: HostedPredecessorHandoff) -> Result<[u8; 32]> {
+    let receipt = record.disposal.as_deref().filter(|receipt| {
+        record.lifecycle == Lifecycle::Deleted && record.holder.is_none() && !record.application_retirement_requested
+            && receipt.deployment == record.id && receipt.incarnation == record.incarnation && receipt.epoch == record.epoch
+    }).ok_or_else(identity)?;
+    let evidence = serde_json::to_vec(&(order, &record.name, &record.org, record.storage_namespaces, receipt)).map_err(|_| identity())?;
+    let mut sha = ring::digest::Context::new(&ring::digest::SHA256);
+    sha.update(b"rtdb.multi/predecessor-settlement/v1\0");
+    sha.update(&evidence);
+    Ok(sha.finish().as_ref().try_into().expect("SHA-256 has 32 bytes"))
+}
+
 async fn request_disposal(
     directory: &dyn Directory,
     name: &str,
@@ -374,6 +469,7 @@ async fn reserve_disposal(
                     current.epoch = parked_epoch;
                 }
                 current.lifecycle = Lifecycle::Deleting;
+                current.application_retirement_requested = true;
                 Ok(())
             }
             _ => Err(identity()),

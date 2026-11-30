@@ -42,7 +42,7 @@ use crate::{
     application::{Admission, CellApplication, NativeDisposal, RegionalAdmission}, deployment::CellStorage,
 };
 use rtdb_server::config::NodeConfiguration;
-use rtdb_server::multi::activation::{Binding, HostedRecoveryOrder};
+use rtdb_server::multi::activation::{Binding, HostedPredecessorHandoff, HostedRecoveryOrder};
 
 const FRAME_BYTES: u64 = 2048;
 const DEADLINE: Duration = Duration::from_secs(15);
@@ -63,6 +63,7 @@ struct Request {
     activation_authority: Option<Uuid>,
     control_connection_sha256: Option<String>,
     recovery: Option<HostedRecoveryOrder>,
+    handoff: Option<HostedPredecessorHandoff>,
 }
 
 #[derive(Deserialize)]
@@ -72,6 +73,8 @@ enum Operation {
     AdmitInstall,
     ActiveBinding,
     PrepareRecovery,
+    SettlePredecessor,
+    InspectPredecessor,
     ScheduleDisposal,
     InspectDisposal,
     ScheduleRecoveryDisposal,
@@ -105,6 +108,17 @@ enum Reply {
         cell: Uuid,
         recovery_operation: Uuid,
         predecessor: Binding,
+    },
+    PredecessorSettled {
+        name: String,
+        authority: Uuid,
+        org: String,
+        incarnation: u64,
+        cell: Uuid,
+        handoff: HostedPredecessorHandoff,
+        receipt_id: String,
+        permanently_fenced: bool,
+        duties_settled_or_transferred: bool,
     },
     Inactive {
         name: String,
@@ -226,6 +240,7 @@ impl Installer {
         let token = match request.operation {
             Operation::Install | Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery => Some(&self.install),
             Operation::ScheduleDisposal | Operation::InspectDisposal
+            | Operation::SettlePredecessor | Operation::InspectPredecessor
             | Operation::ScheduleRecoveryDisposal | Operation::ConfirmRecoveryArchive => self.disposal.as_ref(),
         };
         if !token.is_some_and(|token| token.accepts(&request.token)) {
@@ -234,11 +249,13 @@ impl Installer {
         if request.incarnation == 0 || request.authority.is_nil()
             || request.observation.is_some() != matches!(request.operation, Operation::ConfirmRecoveryArchive)
             || request.recovery.is_some() != matches!(request.operation, Operation::PrepareRecovery)
+            || request.handoff.is_some() != matches!(request.operation, Operation::SettlePredecessor | Operation::InspectPredecessor)
         {
             return Ok(Reply::Refused);
         }
         if request.incarnation != 1 { return Ok(Reply::Refused); }
-        let regional = matches!(request.operation, Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery);
+        let regional = matches!(request.operation, Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery
+            | Operation::SettlePredecessor | Operation::InspectPredecessor);
         if regional {
             if self.install_capacity.is_none() || request.org.as_deref() != Some(self.org.as_str()) {
                 return Ok(Reply::Refused);
@@ -247,7 +264,8 @@ impl Installer {
                 request.activation_authority,
                 request.control_connection_sha256.as_deref().and_then(control_digest),
             ) else { return Ok(Reply::Refused); };
-            self.application.require_install_authority(authority, connection, request.cell)?;
+            let local = if matches!(request.operation, Operation::InspectPredecessor) { None } else { request.cell };
+            self.application.require_install_authority(authority, connection, local)?;
         } else if request.org.is_some() || request.cell.is_some() || request.attempt.is_some()
             || request.activation_authority.is_some() || request.control_connection_sha256.is_some()
         {
@@ -298,6 +316,21 @@ impl Installer {
                 Ok(Reply::RecoveryPrepared {
                     name: request.name, authority: request.authority, org: self.org.clone(), incarnation: request.incarnation,
                     cell, recovery_operation: order.operation_id, predecessor: order.predecessor,
+                })
+            }
+            Operation::SettlePredecessor | Operation::InspectPredecessor => {
+                let (Some(cell), Some(handoff)) = (request.cell, request.handoff) else { return Ok(Reply::Refused); };
+                if request.attempt.is_some() { return Ok(Reply::Refused); }
+                let receipt = if matches!(request.operation, Operation::SettlePredecessor) {
+                    self.application.settle_predecessor(directory, &request.name, &self.org, request.authority, handoff).await?
+                } else {
+                    self.application.inspect_predecessor(&request.name, &self.org, request.authority, cell, handoff).await?
+                };
+                let Some(receipt) = receipt else { return Ok(Reply::Deferred); };
+                Ok(Reply::PredecessorSettled {
+                    name: request.name, authority: request.authority, org: self.org.clone(), incarnation: request.incarnation,
+                    cell, handoff, receipt_id: receipt.iter().map(|byte| format!("{byte:02x}")).collect(),
+                    permanently_fenced: true, duties_settled_or_transferred: true,
                 })
             }
             Operation::ScheduleDisposal => {

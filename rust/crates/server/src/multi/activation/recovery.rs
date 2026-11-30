@@ -98,6 +98,16 @@ struct PendingRecord {
     sealed_source: Option<SignedApplicationCut>,
 }
 
+impl Publication {
+    pub(super) fn has_hosted_custody(&self) -> bool {
+        installation_custody(self.recovery.key_hold, self.recovery.hold, self.recovery.objects_sha256) == Some(Custody::Hosted)
+    }
+
+    pub(super) fn predecessor_was_sealed(&self) -> bool {
+        self.recovery.sealed_segment_end.is_some()
+    }
+}
+
 impl TryFrom<PendingRecord> for Pending {
     type Error = &'static str;
 
@@ -926,6 +936,9 @@ pub(super) fn recovery_intent_update(
         return Err(conflict());
     }
     if state.hosted.is_some() && intent.destination_cell.is_none() { return Err(conflict()); }
+    if intent.destination_cell.is_some_and(|cell| state.predecessor_retirements.contains_key(&cell)) {
+        return Err(conflict());
+    }
     let mut next = state.clone();
     let mut seal = None;
     if let Some(pending) = state.recovery {
@@ -1013,7 +1026,7 @@ mod tests {
     async fn hosted_regional_admission_preserves_the_original_identity_across_cells() {
         use std::num::NonZeroU64;
         use rtdb_stream_journal::{Journal as _, StreamJournal, testing::{Cluster, Options}};
-        use super::super::{HostedActiveBinding, HostedPreparation, HostedRecoveryPlacement, HostedReservation};
+        use super::super::{HostedActiveBinding, HostedPredecessorHandoff, HostedPreparation, HostedRecoveryPlacement, HostedReservation, PredecessorDisposalPlan};
 
         const NAME: &str = "regional";
         const ORG: &str = "shop";
@@ -1106,6 +1119,11 @@ mod tests {
         });
         installation.objects_sha256 = Some([6; 32]);
         source.record_recovery_installation(NAME, operation, installation).await.unwrap();
+        let handoff = HostedPredecessorHandoff {
+            operation_id: operation.operation_id, predecessor: binding,
+            successor: Binding { incarnation: candidate, revision: 2 }, destination_cell: target_cell.unwrap(),
+        };
+        assert!(source.schedule_predecessor_retirement(NAME, install, ORG, handoff, journal).await.is_err());
         let Status::Published { binding: successor, .. } = source.publish_recovery(NAME, operation).await.unwrap()
             else { panic!("expected a published successor"); };
         assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap(), Some(HostedActiveBinding {
@@ -1117,6 +1135,27 @@ mod tests {
         assert_eq!(successor.revision, 2);
         assert_eq!(reader.active_hosted_binding(NAME, candidate, ORG).await.unwrap_err().code, "rtdb/activation-conflict");
         assert_eq!(reader.active_hosted_binding(NAME, install, "other").await.unwrap_err().code, "rtdb/activation-conflict");
+
+        let wrong = HostedPredecessorHandoff { operation_id: Uuid::new_v4(), ..handoff };
+        assert!(source.schedule_predecessor_retirement(NAME, install, ORG, wrong, journal).await.is_err());
+        assert!(destination.schedule_predecessor_retirement(NAME, install, ORG, handoff, target).await.is_err());
+        let reroute = Intent {
+            operation: Operation { predecessor: successor, operation_id: Uuid::new_v4() },
+            destination_cell: source_cell, loss_policy: LossPolicy::Lossless,
+        };
+        source.schedule_predecessor_retirement(NAME, install, ORG, handoff, journal).await.unwrap();
+        assert!(destination.begin_recovery(NAME, reroute, None).await.is_err());
+        assert_eq!(reader.inspect_predecessor_receipt(NAME, install, ORG, source_cell.unwrap(), handoff).await.unwrap(), None);
+        assert!(source.publish_predecessor_receipt(NAME, install, ORG, handoff, [3; 32]).await.is_err());
+        assert_eq!(source.seal_predecessor_retirement(NAME, install, ORG, handoff, journal).await.unwrap(), cut);
+        let plan = PredecessorDisposalPlan { cut, generation: 1 };
+        let wrong_prefix = PredecessorDisposalPlan { cut: SignedApplicationCut { root: [9; 32], ..cut }, ..plan };
+        assert!(source.authorize_predecessor_disposal(NAME, install, ORG, handoff, wrong_prefix).await.is_err());
+        source.authorize_predecessor_disposal(NAME, install, ORG, handoff, plan).await.unwrap();
+        source.publish_predecessor_receipt(NAME, install, ORG, handoff, [3; 32]).await.unwrap();
+        assert!(source.publish_predecessor_receipt(NAME, install, ORG, handoff, [5; 32]).await.is_err());
+        assert_eq!(destination.inspect_predecessor_receipt(NAME, install, ORG, source_cell.unwrap(), handoff).await.unwrap(), Some([3; 32]));
+        assert!(destination.inspect_predecessor_receipt(NAME, install, ORG, source_cell.unwrap(), wrong).await.is_err());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

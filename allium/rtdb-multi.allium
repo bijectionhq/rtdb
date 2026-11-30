@@ -103,6 +103,9 @@ contract HostedMulti {
     @invariant RecoveryPublishesApplicationHistory
         -- A regional destination reserves capacity only for the exact frozen recovery operation and original installation.
         -- Its directory standby has no holder until a verified signed publication selects this destination.
+        -- An original cell with a pending or settled predecessor disposition cannot become active again for that installation.
+        -- Its custodian retires the exact departed stream only after its committed handoff, holder drain and certified terminal history.
+        -- The source capacity is settled only after observed provider disposal and a signed receipt tied to its exact handoff.
         -- Quorum loss closes writes on the affected stream.
         -- A recovery operation may begin before its destination chooses a genesis.
         -- Activation selects one exact genesis in the destination journal before the stager creates the successor.
