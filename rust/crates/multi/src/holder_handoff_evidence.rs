@@ -1,7 +1,9 @@
 //! The exact placement scope retained by an application writer release.
 
 use ring::digest::{Context, SHA256};
-use rtdb_directory::{DeploymentRecord, MemberId, MemberRecord, MemberState, now_ms};
+use rtdb_directory::{
+    DeploymentRecord, MemberId, MemberRecord, MemberState, WriterHandoffPin, now_ms,
+};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -51,6 +53,18 @@ impl HoldingMove {
         digest.finish().as_ref()[..16]
             .try_into()
             .expect("16 bytes of SHA-256")
+    }
+
+    pub(crate) fn pin(&self) -> Result<WriterHandoffPin> {
+        let target_epoch = self.source_epoch.checked_add(2).ok_or_else(conflict)?;
+        Ok(WriterHandoffPin {
+            operation: self.operation,
+            source: self.source.clone(),
+            source_epoch: self.source_epoch,
+            target: self.target.clone(),
+            target_epoch,
+            hold: self.hold(),
+        })
     }
 
     pub(crate) fn owns_installation(&self, current: &DeploymentRecord) -> bool {
@@ -132,5 +146,13 @@ pub(crate) fn conflict() -> Anomaly {
         AnomalyCategory::Conflict,
         "rtdb.multi/holding-handoff-proof",
         "The original writer release or the exact successor holding could not be confirmed",
+    )
+}
+
+pub(crate) fn pinned() -> Anomaly {
+    Anomaly::new(
+        AnomalyCategory::Conflict,
+        "rtdb.multi/holding-handoff-pinned",
+        "The exact successor still holds a provisioned retirement continuation",
     )
 }

@@ -430,6 +430,18 @@ async fn signed_regional_holding(handoff: Handoff) {
         assert_eq!(certified.root(), settled.release.cut.root);
         assert_eq!(&settled.successor.holder, destination);
         assert_eq!(settled.successor.epoch, request.original.epoch + 2);
+        let pinned = directory.deployment(&authority.to_string()).await.unwrap().unwrap();
+        assert!(pinned.has_current_writer_handoff_pin());
+        let pin = pinned.writer_handoff_pin.unwrap();
+        assert_eq!(pin.operation, operation);
+        assert_eq!(pin.hold, settled.release.hold);
+        assert_eq!(pin.target_epoch, settled.successor.epoch);
+        assert_eq!(&pin.target, destination);
+        let target_control = members.iter().find(|member| &member.id == destination).unwrap().control_address.as_ref().unwrap();
+        let park = control::call(target_control, &Request::Park { name: DATABASE.into() }, Duration::from_secs(5), &control_key).await.unwrap();
+        assert!(matches!(park, Response::Refused { code, .. } if code == "rtdb.multi/holding-handoff-pinned"));
+        assert_eq!(admin::move_deployment(directory.as_ref(), DATABASE, &source, &control_key).await.unwrap_err().code,
+                   "rtdb.multi/holding-handoff-pinned");
         let replayed = admin::move_owned_holding(directory.as_ref(), &request, &control_key).await.unwrap();
         assert_eq!(replayed.release, settled.release);
         assert_eq!(replayed.successor.epoch, settled.successor.epoch);

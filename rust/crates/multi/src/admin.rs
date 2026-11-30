@@ -163,7 +163,8 @@ pub async fn move_owned_holding(directory: &dyn Directory, request: &HoldingHand
         return Err(conflict());
     }
     let (successor, current) = observe_holder_record(directory, holding.installation, holding.incarnation).await?;
-    if !holding.confirms_target(&current) || successor.directory_version <= original.directory_version
+    if !holding.confirms_target(&current) || current.writer_handoff_pin.as_ref() != Some(&holding.pin()?)
+        || successor.directory_version <= original.directory_version
         || successor.engine_version != original.engine_version
     {
         return Err(conflict());
@@ -214,6 +215,9 @@ async fn move_placement(directory: &dyn Directory, name: &str, target: &MemberId
             return Err(Anomaly::incorrect("rtdb.multi/not-placeable", format!("{target} may not take placements of {name}")));
         }
         if holder == Some(target) { return Ok(()); }
+        if holder.is_some() && record.has_current_writer_handoff_pin() {
+            return Err(crate::holder_handoff_evidence::pinned());
+        }
         if record.active_move(now).is_some_and(|intent| {
             !certified.is_some_and(|holding| intent.request == holding.operation && intent.target == holding.target)
                 && (observed.is_some() || members.get(&intent.target).is_some_and(|member| record.may_place_on(member, now)))
