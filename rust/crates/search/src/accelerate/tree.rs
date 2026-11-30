@@ -58,7 +58,7 @@ enum Task {
     OpenLogical(usize),
     Gap,
     ExpandLogical(usize),
-    Legacy(usize),
+    Paged(usize),
     Live(usize, Arc<crate::runtime::LivePostingPage>),
     LiveSuffix(usize, u32),
     Verify(Vec<Nomination>),
@@ -255,7 +255,7 @@ pub(super) struct PartitionRankSource<'a> {
     scope: Option<rtdb_query::IidScope<'a>>,
     sources: Vec<RecordedTree>,
     ranks: Vec<Option<TreeRanked>>,
-    legacy: Vec<(FileMembers<Arc<SearchFile>>, crate::file::RankedSource)>,
+    paged: Vec<(FileMembers<Arc<SearchFile>>, crate::file::PagedRanked)>,
     logical: Vec<&'a rtdb_format::log::proto::SearchRun>,
     logical_ranks: Vec<Option<TreeRanked>>,
     logical_seed: Vec<(RankKey, usize)>,
@@ -319,10 +319,10 @@ impl<'a> PartitionRankSource<'a> {
         } else {
             TreeRankOrder::Score
         };
-        let legacy = by_file(&files).map(|selected| {
+        let paged = by_file(&files).filter_map(|selected| {
             let rank = selected.file.ranked_for_query(column, &matching, &ranking, request.bounds, integer)?;
-            Ok((FileMembers { file: Arc::clone(selected.file), members: selected.members }, rank))
-        }).collect::<Result<Vec<_>>>()?;
+            Some((FileMembers { file: Arc::clone(selected.file), members: selected.members }, rank))
+        }).collect();
         let ranks = (0..sources.len()).map(|_| None).collect();
         let (logical, coverage, gap_queued) = match logical {
             Some(coverage) => (coverage.runs, coverage.covered, !coverage.complete),
@@ -337,7 +337,7 @@ impl<'a> PartitionRankSource<'a> {
         Ok(Some(Box::new(Self {
             search, request, definition, column: column.into(), column_id, column_index, matching, ranking,
             ascending_id: ascending_id.filter(|_| integer || uuid), order, verification_batch: limit.clamp(16, 128),
-            scope, sources, ranks, legacy, logical, logical_ranks, logical_seed, coverage,
+            scope, sources, ranks, paged, logical, logical_ranks, logical_seed, coverage,
             gap_queued, segments, visibility, points, checked: BTreeSet::new(), nominated: 0, reservation, work: NarrowingWork::default(),
         })))
     }
@@ -418,8 +418,8 @@ impl RankSource for PartitionRankSource<'_> {
             }
             return Ok(seed);
         }
-        for (index, (_, rank)) in self.legacy.iter().enumerate() {
-            if let Some(bound) = rank.bound() { seed.push(RankWork::new(bound, Task::Legacy(index))); }
+        for (index, (_, rank)) in self.paged.iter().enumerate() {
+            if let Some(bound) = rank.bound() { seed.push(RankWork::new(bound, Task::Paged(index))); }
         }
         for (index, source) in self.sources.iter().enumerate() {
             if source.discovery { seed.push(RankWork::new(RankKey::unknown(), Task::Open(index))); }
@@ -530,8 +530,8 @@ impl RankSource for PartitionRankSource<'_> {
                         witness: Some(SearchWitness::Packed(index, candidate.document)) }));
                 if let Some(bound) = rank.bound() { more.push(RankWork::new(bound, Task::Expand(index))); }
             }
-            Task::Legacy(index) => {
-                let (selected, rank) = &mut self.legacy[index];
+            Task::Paged(index) => {
+                let (selected, rank) = &mut self.paged[index];
                 let expanded = rank.expand(self.scope, &mut self.work.postings_visited).await;
                 let hits = match expanded {
                     Ok(hits) => hits,
@@ -543,7 +543,7 @@ impl RankSource for PartitionRankSource<'_> {
                     let id = (self.order == TreeRankOrder::Integer).then(|| selected.file.integer_id(run)).flatten();
                     Nomination { key: RankKey::integer(score, id), iid: Iid(run.iid), witness: None }
                 }));
-                if let Some(bound) = rank.bound() { more.push(RankWork::new(bound, Task::Legacy(index))); }
+                if let Some(bound) = rank.bound() { more.push(RankWork::new(bound, Task::Paged(index))); }
             }
             task @ (Task::Live(..) | Task::LiveSuffix(..)) => {
                 let available = self.search.max_candidates.saturating_sub(self.nominated);

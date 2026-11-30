@@ -33,7 +33,7 @@ use sha2::{Digest, Sha256};
 
 use crate::rank_windows::document_range;
 use layout::Reader;
-use manifest::{Manifest, Term, postings_table};
+use manifest::{Manifest, Term};
 use postings::{Impact, Matching, Postings, needs_positions};
 pub use layout::Source;
 pub(crate) use layout::FooterLocator;
@@ -54,9 +54,8 @@ pub(crate) use page_tree::PageCache;
 pub(crate) use tree_file::{EncodedTreeLocator, MAX_ROOT_BYTES, TreeFile, TreeLocation, TreeLocator};
 pub(crate) use tree_file::LogicalDocument;
 pub(crate) use tree_rank::{TreeRankOrder, TreeRanked};
+pub(crate) use paged::PagedRanked;
 pub(crate) use write::{BuildMode, write_group_as};
-pub(crate) const LEGACY_FORMAT_VERSION: i32 = 12;
-const STORED_IMPACTS: usize = 1024;
 const NO_DOC: u32 = u32::MAX;
 const NULL_DOC: u32 = u32::MAX - 1;
 
@@ -377,15 +376,10 @@ impl SearchFile {
         let mut pages = Vec::new();
         for text in queries.iter().flat_map(|query| query.terms()).collect::<BTreeSet<_>>() {
             let Some(term) = self.manifest.term(column, text) else { continue; };
-            if let Some(blocks) = self.manifest.blocks(&term) {
-                let positions = queries.iter().any(|query| needs_positions(query, text));
-                for block in blocks {
-                    pages.push(block.page);
-                    if positions { pages.push(block.page + 1); }
-                }
-            } else {
-                let (page, _) = term.legacy_location.ok_or_else(|| corrupt("Search term has no posting location"))?;
-                pages.push(page);
+            let positions = queries.iter().any(|query| needs_positions(query, text));
+            for block in self.manifest.blocks(&term) {
+                pages.push(block.page);
+                if positions { pages.push(block.page + 1); }
             }
         }
         self.reader.prefetch(pages).await
@@ -568,21 +562,13 @@ impl SearchFile {
             .map(|doc| (self.manifest.doc_match(doc), scorer.score(doc, self.manifest.token_length(doc)))).collect())
     }
 
-    pub fn ranked(self: &Arc<Self>, column: &str, matching: &Query, scoring: &RankScorer, bounds: TemporalBounds) -> Result<Ranked> {
-        self.ranked_with_id(column, matching, scoring, bounds, false)
-    }
-
     pub(crate) fn ranked_for_query(self: &Arc<Self>, column: &str, matching: &Query, scoring: &RankScorer, bounds: TemporalBounds,
-        ascending_id: bool) -> Result<RankedSource> {
-        if self.reader.format >= FORMAT_VERSION && let Some(column) = self.column(column) {
-            return Ok(RankedSource::Paged(paged::PagedRanked::new(Arc::clone(self), column, matching, scoring, bounds, ascending_id)));
-        }
-        self.ranked_with_id(column, matching, scoring, bounds, ascending_id).map(RankedSource::Legacy)
+        ascending_id: bool) -> Option<PagedRanked> {
+        let column = self.column(column)?;
+        Some(PagedRanked::new(Arc::clone(self), column, matching, scoring, bounds, ascending_id))
     }
 
-    pub(crate) fn needs_ranked_postings(&self) -> bool { self.reader.format == LEGACY_FORMAT_VERSION }
-
-    pub(crate) fn ranked_with_id(self: &Arc<Self>, column: &str, matching: &Query, scoring: &RankScorer, bounds: TemporalBounds, ascending_id: bool) -> Result<Ranked> {
+    pub fn ranked(self: &Arc<Self>, column: &str, matching: &Query, scoring: &RankScorer, bounds: TemporalBounds) -> Result<Ranked> {
         let Some(column) = self.column(column) else { return Ok(Ranked(None)) };
         let mut pages = PostingPages::new(self, column);
         let Some(matching) = Matching::new(matching, |term, positions| pages.get(term, positions))? else { return Ok(Ranked(None)) };
@@ -602,17 +588,13 @@ impl SearchFile {
             let impacts = postings.impacts(length);
             for (bound, window) in &mut ordered {
                 if let Ok(index) = impacts.binary_search_by_key(window, |impact| impact.window) {
-                    let Impact { frequency, length, same_frequency, same_length, .. } = impacts[index];
-                    let exact = same_frequency && (same_length || !scoring.scorer().uses_length_normalization());
-                    *bound += if ascending_id && exact { scoring.scorer().term_score(term, frequency, length) }
-                        else { scoring.term_bound(term, frequency, length) };
+                    let Impact { frequency, length, .. } = impacts[index];
+                    *bound += scoring.term_bound(term, frequency, length);
                 }
             }
         }
-        let tie = |window: u32| ascending_id.then(|| self.manifest.window_id(window)).flatten();
-        ordered.sort_unstable_by(|left, right| right.0.total_cmp(&left.0).then_with(|| tie(left.1).cmp(&tie(right.1)))
-            .then(left.1.cmp(&right.1)));
-        Ok(Ranked(Some(Windows { file: Arc::clone(self), matching, scorer, bounds, windows: ordered, next: 0, ascending_id })))
+        ordered.sort_unstable_by(|left, right| right.0.total_cmp(&left.0).then(left.1.cmp(&right.1)));
+        Ok(Ranked(Some(Windows { file: Arc::clone(self), matching, scorer, bounds, windows: ordered, next: 0 })))
     }
 
     pub(crate) fn match_all_bytes(&self) -> usize {
@@ -696,11 +678,10 @@ impl Matches<'_> {
 struct PostingPages<'a> {
     file: &'a SearchFile,
     column: usize,
-    pages: BTreeMap<usize, StructArray>,
 }
 
 impl<'a> PostingPages<'a> {
-    fn new(file: &'a SearchFile, column: usize) -> Self { Self { file, column, pages: BTreeMap::new() } }
+    fn new(file: &'a SearchFile, column: usize) -> Self { Self { file, column } }
 
     fn get(&mut self, text: &str, positions: bool) -> Result<Option<Postings>> {
         let Some(term) = self.file.manifest.term(self.column, text) else { return Ok(None) };
@@ -708,18 +689,8 @@ impl<'a> PostingPages<'a> {
     }
 
     fn read(&mut self, term: Term, positions: bool) -> Result<Postings> {
-        let postings = if let Some(blocks) = self.file.manifest.blocks(&term) {
-            paged::postings(&self.file.reader, &blocks, self.file.manifest.documents, positions)?
-        } else {
-            let (page, slot) = term.legacy_location.ok_or_else(|| corrupt("Search term has no posting location"))?;
-            let page = match self.pages.entry(page) {
-                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-                std::collections::btree_map::Entry::Vacant(entry) => {
-                    entry.insert(postings_table(&self.file.reader.page(page)?))
-                }
-            };
-            Postings::from_table(page, slot)?
-        };
+        let blocks = self.file.manifest.blocks(&term);
+        let postings = paged::postings(&self.file.reader, &blocks, self.file.manifest.documents, positions)?;
         let validity = &self.file.validated_postings[term.ordinal];
         if validity.get().is_none() {
             postings.validate(term.frequency as usize, self.file.manifest.documents)?;
@@ -814,27 +785,6 @@ impl ExactScorer {
 /// A file's ranked candidates, emitted in batches of windows ordered by score bound.
 pub struct Ranked(Option<Windows>);
 
-pub(crate) enum RankedSource {
-    Legacy(Ranked),
-    Paged(paged::PagedRanked),
-}
-
-impl RankedSource {
-    pub fn bound(&self) -> Option<crate::rank_cutoff::RankKey> {
-        match self {
-            Self::Legacy(rank) => rank.rank_bound(),
-            Self::Paged(rank) => rank.bound(),
-        }
-    }
-
-    pub async fn expand(&mut self, scope: Option<rtdb_query::IidScope<'_>>, examined: &mut usize) -> Result<ScoredRuns> {
-        match self {
-            Self::Legacy(rank) => rank.expand_in(scope, examined).ok_or_else(|| corrupt("Ranked file has no remaining windows")),
-            Self::Paged(rank) => rank.expand(scope, examined).await,
-        }
-    }
-}
-
 struct Windows {
     file: Arc<SearchFile>,
     matching: Matching,
@@ -842,7 +792,6 @@ struct Windows {
     bounds: TemporalBounds,
     windows: Vec<(f64, u32)>,
     next: usize,
-    ascending_id: bool,
 }
 
 pub(crate) struct ScoredRuns {
@@ -862,13 +811,6 @@ impl ScoredRuns {
 
 impl Ranked {
     pub fn bound(&self) -> Option<f64> { self.0.as_ref().and_then(|windows| windows.windows.get(windows.next).map(|(bound, _)| *bound)) }
-
-    pub(crate) fn rank_bound(&self) -> Option<crate::rank_cutoff::RankKey> {
-        let windows = self.0.as_ref()?;
-        let &(score, window) = windows.windows.get(windows.next)?;
-        let id = windows.ascending_id.then(|| windows.file.manifest.window_id(window)).flatten();
-        Some(crate::rank_cutoff::RankKey::integer(score, id))
-    }
 
     pub fn expand(&mut self) -> Result<Vec<(DocMatch, f64)>> {
         Ok(self.expand_in(None, &mut 0).map_or_else(Vec::new, |found| found.iter().collect()))
@@ -1195,10 +1137,7 @@ mod tests {
     #[test]
     fn ranked_windows_bound_every_match_and_hand_each_out_once() {
         let rows = corpus_rows(5000, 7);
-        let mut legacy = Vec::new();
-        write_versioned_group(&columns(), [[Ok(rows)]], "legacy", 1, None, &mut legacy, None, LEGACY_FORMAT_VERSION).unwrap();
-        let file = Arc::new(SearchFile::open(legacy, &columns()).unwrap());
-        assert!(file.postings("body", "invoice").unwrap().unwrap().has_stored_impacts());
+        let file = open(&rows);
         for bounds in [all(), at(1, 999_000)] {
             for (matching, scoring) in [("invoice", "invoice overdue"), ("red blue", "red"), ("\"paid late\"", "paid late green"), ("absent", "absent")] {
                 let (matching, scoring) = (Query::parse(matching), Query::parse(scoring));
@@ -1329,13 +1268,11 @@ mod tests {
             position: Some(EventPosition { transaction: rtdb_types::TxId(id), ordinal: 0 }),
             ..row(1, 100, "tied", "search")
         });
-        for format in [LEGACY_FORMAT_VERSION, FORMAT_VERSION] {
-            let mut bytes = Vec::new();
-            write_versioned_group(&columns, [[Ok(rows.to_vec())]], "positions", 1, None, &mut bytes, None, format).unwrap();
-            let file = SearchFile::open(bytes, &columns).unwrap();
-            let events = file.events(&[1; 16]).unwrap();
-            assert_eq!(events.iter().map(|event| event.position).collect::<Vec<_>>(), rows.iter().map(|row| row.position).collect::<Vec<_>>());
-        }
+        let mut bytes = Vec::new();
+        write_versioned_group(&columns, [[Ok(rows.to_vec())]], "positions", 1, None, &mut bytes, None, FORMAT_VERSION).unwrap();
+        let file = SearchFile::open(bytes, &columns).unwrap();
+        let events = file.events(&[1; 16]).unwrap();
+        assert_eq!(events.iter().map(|event| event.position).collect::<Vec<_>>(), rows.iter().map(|row| row.position).collect::<Vec<_>>());
     }
 
     #[test]
@@ -1359,7 +1296,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn paged_ranking_agrees_with_the_legacy_files_for_terms_and_phrases() {
+    async fn paged_ranking_agrees_with_exact_scores_for_terms_and_phrases() {
         let indexed = ["body".to_owned()];
         let mut rows: Vec<_> = (-2500..2500).map(|id| {
             let identity = EntityId::Integer(id);
@@ -1367,9 +1304,6 @@ mod tests {
             SearchRow { iid: identity.iid().0, identity: Some(identity), values: vec![Some(tokens(body))], ..row(0, 1, "", "") }
         }).collect();
         rows.sort_unstable_by_key(|row| row.iid);
-        let mut legacy = Vec::new();
-        write_versioned_group(&indexed, [[Ok(rows.clone())]], "old", 1, None, &mut legacy, None, LEGACY_FORMAT_VERSION).unwrap();
-        let legacy = SearchFile::open(legacy, &indexed).unwrap();
         let pages = Arc::new(SearchFile::open(build_search_file(&indexed, &rows, "new").unwrap(), &indexed).unwrap());
         for matching in ["invoice", "\"overdue invoice\"", "\"invoice overdue\"", "invoice missing"] {
             let matching = Query::parse(matching);
@@ -1381,7 +1315,7 @@ mod tests {
                 got.extend(batches.iter().map(|(doc, score)| (doc.doc, score.to_bits())));
             }
             got.sort_unstable();
-            let expected: Vec<_> = legacy.scored("body", &matching, scoring.scorer().query(), None, at(2, 2)).unwrap()
+            let expected: Vec<_> = pages.scored("body", &matching, scoring.scorer().query(), None, at(2, 2)).unwrap()
                 .into_iter().map(|(doc, score)| (doc.doc, score.to_bits())).collect();
             assert_eq!(got, expected);
         }
@@ -1445,7 +1379,7 @@ mod tests {
         let sent: u64 = reads.iter().map(|range| range.end - range.start).sum();
         assert!(sent < bytes.len() as u64 / 2, "read {sent} of {} bytes", bytes.len());
         let term = file.manifest.term(0, "invoice").unwrap();
-        for block in file.manifest.blocks(&term).unwrap() {
+        for block in file.manifest.blocks(&term) {
             let position = file.reader.page_range(block.page + 1);
             assert!(reads.iter().all(|range| range.start >= position.end as u64 || range.end <= position.start as u64));
         }

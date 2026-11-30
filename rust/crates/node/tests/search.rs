@@ -1268,11 +1268,11 @@ async fn readers_open_arrow_search_formats_through_restart() {
     let template = services();
     let table = TableRef::new("public", "docs");
     let mut published = std::collections::BTreeSet::new();
-    for (phase, format) in [13, 14, 12, 15, 13].into_iter().enumerate() {
+    for (phase, format) in [13, 14, 15, 13].into_iter().enumerate() {
         let runtime = match format {
             14 => rtdb_search::SearchRuntime::with_tree_files(16 << 20),
             15 => rtdb_search::SearchRuntime::with_search_packs(16 << 20),
-            _ => rtdb_search::SearchRuntime::with_paged_files(16 << 20, format == 13),
+            _ => rtdb_search::SearchRuntime::new(16 << 20),
         };
         let services = NodeServices {
             resources: Arc::new(NativeResources::default().with_local_log_clock(Arc::clone(&template.clock), false)),
@@ -1296,7 +1296,7 @@ async fn readers_open_arrow_search_formats_through_restart() {
             database.compaction().unwrap().compact_all().await.unwrap();
         }
         database.build_artefacts().await.unwrap();
-        published.insert(match format { 12 => "f12", 13 => "f13", 14 => "f14", _ => "f15" });
+        published.insert(match format { 13 => "f13", 14 => "f14", _ => "f15" });
         let catalog = database.trie_catalog();
         let seen: std::collections::BTreeSet<_> = catalog.current_tries(&table).into_iter()
             .flat_map(|trie| trie.artefacts.iter())

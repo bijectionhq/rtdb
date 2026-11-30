@@ -780,8 +780,8 @@ variant DetachDbMessage : SourceMessage {
 
 ---- Replica Log Messages
 
--- A native replica journal with embedded search lineage keeps its record offsets across lineage binding, replay, and prefix retirement.
--- A writable open durably removes a migrated legacy sidecar after the journal has persisted its lineage.
+-- A fresh native replica journal receives its lineage header before the first record.
+-- Its record offsets and lineage are stable across replay and prefix retirement.
 
 -- Messages on the replica log, written by the leader for its term.
 -- Consumed by every node, the leader itself included on read-back, and by its own follower after a demote.
@@ -2873,14 +2873,17 @@ surface QueryAccess {
         -- A projected dense union with compatible children retains its Arrow array when it already matches the result layout.
         -- A compatible projected array can be aligned to the result's nested fields and union legs in Arrow.
         -- Arrow IPC file reads preserve the batch's declared row count with an empty file schema or an empty column projection.
+        -- Event payload projection preserves the selected top-level Arrow file columns in their requested order while narrowing the put children.
         -- A JVM Arrow IPC row slice zeroes the padding after its last selected Boolean or validity bit.
         -- A JVM Arrow IPC row slice keeps the run-end width and writes only reached run values, with exclusive ends rebased to the slice.
+        -- Composed contiguous JVM Arrow row slices serialize only the rows in the final window.
         -- When selected cells need layout alignment before they can share one array, the scan retains their source vectors and positions.
         -- Reading a selected struct during evaluation preserves which keys its source has.
         -- Compatible fixed-size lists stay in Arrow through sparse selection and output.
         -- Cursor output gathers selected floating-point components and compatible interpreted fields into their declared Arrow layouts.
         -- A sparse result selection can compact source rows before aligning their Arrow layouts.
         -- A declared plain scalar result can gather compatible active union cells and nulls from mixed Arrow selections.
+        -- Collapsing a dense union into a plain Arrow result admits each selected payload and its typed null padding before copying.
         -- A mixed result can gather compatible cells from their Arrow positions while adapting the other cells to the same declared layout.
         -- Struct and collection output align selected child fields by position and preserve their validity.
         -- Compatible packed component unions retain the numeric tags and stored bits of selected masked children.

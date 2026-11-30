@@ -84,16 +84,26 @@ pub(super) fn relayout_result(array: &ArrayRef, source: &Field, target: &Field, 
     Ok((field, array, scratch.into_inner()))
 }
 
-/// A result union of one data leg and nullable Null legs reads as that leg's type with nulls,
-/// so a declared plain field receives the leg's cells by position.
-/// Returns `None` for any other source, or a target that is itself a union.
-fn collapse_union(array: &ArrayRef, source: &Field, target: &Field) -> Result<Option<(ArrayRef, Field)>> {
+fn collapse_union(array: &ArrayRef, source: &Field, target: &Field, reserve: &dyn Fn(usize) -> Result<()>) -> Result<Option<(ArrayRef, Field)>> {
     let Some((leg, field)) = collapsible_union(source, target) else { return Ok(None) };
     let union = array.as_any().downcast_ref::<UnionArray>().ok_or_else(incompatible)?;
     let values = union.child(leg);
     let child = if let Some(start) = contiguous_union(union, leg) {
         values.slice(start, union.len())
     } else {
+        let width = match field.data_type() {
+            DataType::Boolean => 1,
+            DataType::FixedSizeBinary(width) => usize::try_from(*width).map_err(|_| incompatible())?,
+            DataType::FixedSizeList(item, width) => {
+                let Some(component) = item.data_type().primitive_width() else { return Ok(None) };
+                super::multiply(usize::try_from(*width).map_err(|_| incompatible())?, super::add(component, 8)?)?
+            }
+            ty => {
+                let Some(width) = ty.primitive_width() else { return Ok(None) };
+                width
+            }
+        };
+        reserve(super::multiply(union.len(), super::add(width, 16)?)?)?;
         let picks = (0..union.len()).map(|row| (union.type_id(row) == leg).then(|| union.value_offset(row) as u32))
             .collect::<arrow_array::UInt32Array>();
         arrow_select::take::take(values.as_ref(), &picks, None).map_err(crate::arrow_error)?
@@ -105,30 +115,6 @@ fn contiguous_union(union: &UnionArray, leg: i8) -> Option<usize> {
     if union.is_empty() { return Some(0); }
     let first = union.value_offset(0);
     (0..union.len()).all(|row| union.type_id(row) == leg && union.value_offset(row) == first + row).then_some(first)
-}
-
-/// Bounds the gather `collapse_union` performs, including the per-component indices a fixed-size list takes.
-fn collapse_bytes(array: &dyn Array, source: &Field, target: &Field) -> Result<Option<usize>> {
-    let Some((leg, field)) = collapsible_union(source, target) else { return Ok(None) };
-    let DataType::Union(fields, _) = source.data_type() else { return Ok(None) };
-    let Some(index) = fields.iter().position(|(id, _)| id == leg) else { return Ok(None) };
-    if array.as_any().downcast_ref::<UnionArray>().and_then(|union| contiguous_union(union, leg)).is_some() {
-        return Ok(Some(0));
-    }
-    let rows = array.len();
-    let picks = super::multiply(rows, 16)?;
-    let output = match field.data_type() {
-        DataType::FixedSizeList(item, width) => {
-            if let Some((width, component)) = usize::try_from(*width).ok().zip(item.data_type().primitive_width()) {
-                super::multiply(super::multiply(rows, width)?, super::add(component, 8)?)?
-            } else {
-                let array = make_array(array.to_data());
-                (0..rows).try_fold(0, |bytes, row| super::add(bytes, super::multiply(estimate_copy_cell_bytes(source, array.as_ref(), row)?, 4)?))?
-            }
-        }
-        _ => super::multiply(make_array(array.to_data().child_data()[index].clone()).get_array_memory_size(), 3)?,
-    };
-    Ok(Some(super::add(picks, output)?))
 }
 
 fn collapsible_union(source: &Field, target: &Field) -> Option<(i8, Arc<Field>)> {
@@ -177,13 +163,10 @@ pub(super) fn relayout(array: ArrayRef, source: &Field, target: &Field, event: b
 
 fn relayout_in(array: ArrayRef, source: &Field, target: &Field, event: bool, result: Option<&dyn Fn(usize) -> Result<()>>) -> RelayoutResult<(Field, ArrayRef)> {
     if let Some(reserve) = result
-        && let Some(bound) = collapse_bytes(array.as_ref(), source, target)?
+        && let Some((leg, field)) = collapse_union(&array, source, target, reserve)?
     {
-        reserve(bound)?;
-        if let Some((leg, field)) = collapse_union(&array, source, target)? {
-            reserve(super::arrow_relayout_bound(leg.as_ref(), &field, target)?)?;
-            return relayout_in(leg, &field, target, false, result);
-        }
+        reserve(super::arrow_relayout_bound(leg.as_ref(), &field, target)?)?;
+        return relayout_in(leg, &field, target, false, result);
     }
     if let Some(reserve) = result
         && matches!(source.data_type(), DataType::Union(_, UnionMode::Dense))
@@ -289,8 +272,15 @@ fn gather_result_union(
     reserve: &dyn Fn(usize) -> Result<()>,
 ) -> Result<(Field, ArrayRef)> {
     let rows = array.len();
+    let null_padding = targets.is_none().then(|| estimate_null_copy_cell_bytes(target)).transpose()?;
     let bound = (0..rows).try_fold(super::add(super::multiply(rows, 128)?, 4096)?, |bytes, row| {
-        super::add(bytes, super::multiply(estimate_copy_cell_bytes(source, array.as_ref(), row)?, 4)?)
+        let selected = estimate_copy_cell_bytes(source, array.as_ref(), row)?;
+        let cell = crate::ArrowCell { field: source, array: array.as_ref(), row };
+        let selected = match null_padding {
+            Some(padding) if padding > selected && cell.is_null()? => padding,
+            _ => selected,
+        };
+        super::add(bytes, super::multiply(selected, 4)?)
     })?;
     reserve(bound)?;
 

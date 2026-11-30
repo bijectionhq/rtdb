@@ -403,10 +403,7 @@ unsafe fn import_arguments_with_lifetime(
     let schema = std::mem::replace(schema, FFI_ArrowSchema::empty());
     let native_schema = Arc::new(unsafe { import_foreign_schema(&schema) }?);
     let imported = unsafe { from_ffi_and_data_type(array, DataType::Struct(native_schema.fields().clone())) }.map_err(arrow_error)?;
-    let imported = if imported.offset() != 0 || imported.child_data().iter().any(|child| child.len() != imported.len()) {
-        let rows = imported.len();
-        select_foreign_rows(imported, 0, rows)?
-    } else { imported };
+    let imported = normalize_foreign_rows(imported)?;
     imported.validate_full().map_err(arrow_error)?;
     let array = StructArray::from(imported);
     if array.null_count() > 0 { return Err(super::invalid("The bound record batch may not contain null rows")); }
@@ -430,6 +427,27 @@ unsafe fn import_arguments_with_lifetime(
     Ok(BoundArguments { arguments, names, _reservation: schema_charge })
 }
 
+fn normalize_foreign_rows(data: ArrayData) -> Result<ArrayData> {
+    if foreign_rows_need_selection(&data) {
+        let rows = data.len();
+        select_foreign_rows(data, 0, rows)
+    } else {
+        Ok(data)
+    }
+}
+
+fn foreign_rows_need_selection(data: &ArrayData) -> bool {
+    let needs_selection = match data.data_type() {
+        DataType::Struct(_) => data.offset() != 0 || data.child_data().iter().any(|child| child.len() != data.len()),
+        DataType::FixedSizeList(_, width) => {
+            let expected = usize::try_from(*width).ok().and_then(|width| data.len().checked_mul(width));
+            data.offset() != 0 || data.child_data().iter().any(|child| Some(child.len()) != expected)
+        }
+        _ => false,
+    };
+    needs_selection || data.child_data().iter().any(foreign_rows_need_selection)
+}
+
 fn select_foreign_rows(data: ArrayData, start: usize, len: usize) -> Result<ArrayData> {
     let (ty, rows, nulls, offset, buffers, children) = data.into_parts();
     if super::add(start, len)? > rows {
@@ -445,13 +463,12 @@ fn select_foreign_rows(data: ArrayData, start: usize, len: usize) -> Result<Arra
         }
         _ => None,
     };
-    let selected = ArrayData::builder(ty).len(len).nulls(nulls).buffers(buffers);
-    if let Some((start, len)) = child_window {
-        let selected_children = children.into_iter().map(|child| select_foreign_rows(child, start, len)).collect::<Result<_>>()?;
-        selected.child_data(selected_children).build().map_err(arrow_error)
+    let (offset, children) = if let Some((start, len)) = child_window {
+        (0, children.into_iter().map(|child| select_foreign_rows(child, start, len)).collect::<Result<_>>()?)
     } else {
-        selected.offset(offset).child_data(children).build().map_err(arrow_error)
-    }
+        (offset, children.into_iter().map(normalize_foreign_rows).collect::<Result<_>>()?)
+    };
+    ArrayData::builder(ty).len(len).nulls(nulls).buffers(buffers).offset(offset).child_data(children).build().map_err(arrow_error)
 }
 
 unsafe fn import_foreign_schema(schema: &FFI_ArrowSchema) -> Result<Schema> {

@@ -344,7 +344,7 @@ impl LocalLog {
         Self::open_journal(path.as_ref(), options, timestamps, reads, keys, false, apple_sync)
     }
 
-    /// Durably binds a native replica journal's lineage, preserving any existing record offsets.
+    /// Initializes a fresh native replica journal's lineage or reopens its existing header.
     /// The returned driver has the same run/cancel/join obligation as [`Self::open`].
     pub fn open_replica(path: impl AsRef<Path>, options: LocalLogOptions, timestamps: Arc<dyn AppendTimestampSource>,
         reads: Arc<IoRegion>, keys: Option<Arc<ClassicObjectKeys>>,
@@ -365,7 +365,6 @@ impl LocalLog {
         if file.lineage() != Some(lineage) {
             return Err(corrupt(path, 0, "replica journal lineage changed before tail recovery"));
         }
-        file.cached_lineage(path)?;
         let length = file.records_len().map_err(|error| Error::io(path, error))?;
         if length >= 1 << 48 { return Err(corrupt(path, length, "local log exceeds the 48-bit offset space")); }
         let mut offset = 0;
@@ -436,20 +435,11 @@ impl LocalLog {
         }
         if let Some(parent) = file_path.parent() { fs::create_dir_all(parent).map_err(|error| Error::io(parent, error))?; }
         let mut file = JournalFile::lock(file_path, true, apple_sync)?;
-        let mut cached = file.cached_lineage(file_path)?;
         let latest = inspect(&mut file, file_path, maximum, keys.is_some())?;
-        if file.lineage().is_none() && latest == LogOffset(-1) && cached.take().is_some() {
-            // A crash after publishing a fresh UUID would leave a mismatched sidecar and block reopening.
-            file.sync_open(file_path)?;
-            JournalFile::remove_lineage_sidecar(file_path, apple_sync)?;
-        }
-        if file.lineage().is_none() && (bind_lineage || cached.is_some()) {
-            file = file.bind_lineage(file_path, cached.unwrap_or_else(Uuid::new_v4))?;
+        if bind_lineage && file.lineage().is_none() {
+            file = file.initialize_lineage(file_path)?;
         } else {
             file.sync_open(file_path)?;
-        }
-        if cached.is_some() {
-            JournalFile::remove_lineage_sidecar(file_path, apple_sync)?;
         }
         let lineage = file.lineage();
         let writer = Writer::new(file, path.clone(), timestamps, keys.clone())?;
@@ -991,145 +981,47 @@ mod tests {
     }
 
     #[test]
-    fn replica_journal_lineage_accepts_an_empty_legacy_journal_with_a_sidecar() -> Result<()> {
-        for logical_search in [false, true] {
-            let directory = tempfile::tempdir().unwrap();
-            let path = directory.path().join("REPLICA_LOG");
-            let sidecar = path.with_extension("lineage");
-            let cached = Uuid::new_v4();
-            fs::write(&path, []).unwrap();
-            fs::write(&sidecar, cached.as_bytes()).unwrap();
-
-            let reader = ReadOnlyLocalLog::open(&path, Default::default())?;
-            assert_eq!(reader.latest()?, LogOffset(-1));
-            assert_eq!(reader.journal_lineage(), None);
-            let locked = JournalFile::lock(&path, false, AppleSync::Full)?;
-            assert_eq!(locked.cached_lineage(&path)?, Some(cached));
-            drop(locked);
-
-            let (writer, _driver) = if logical_search { open_replica(&path)? } else { LocalLog::open(&path, replica_options())? };
-            assert_eq!(writer.latest()?, LogOffset(-1));
-            assert_eq!(writer.journal_lineage().is_some(), logical_search);
-            assert_ne!(writer.journal_lineage(), Some(cached));
-            assert!(!sidecar.exists());
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn replica_journal_lineage_rejects_a_mismatched_sidecar_and_finishes_interrupted_cleanup() -> Result<()> {
+    fn replica_journal_mints_a_header_when_initialization_restarts() -> Result<()> {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("REPLICA_LOG");
+        let staged = path.with_file_name(".REPLICA_LOG.rtdb-lineage-initializing");
         let sidecar = path.with_extension("lineage");
+        let stale = Uuid::new_v4();
+        fs::write(&path, []).unwrap();
+        fs::write(&staged, b"interrupted initialization").unwrap();
+        fs::write(&sidecar, stale.as_bytes()).unwrap();
+
         let (log, driver) = open_replica(&path)?;
         let lineage = log.journal_lineage().unwrap();
+        assert_ne!(lineage, stale);
+        assert_eq!(log.latest()?, LogOffset(-1));
+        assert!(!staged.exists());
+        assert_eq!(fs::read(sidecar).unwrap(), stale.as_bytes());
         drop((log, driver));
 
-        fs::write(&sidecar, Uuid::from_u128(1).as_bytes()).unwrap();
-        let mismatch = |error| matches!(error, Error::CorruptLog { reason, .. } if reason.contains("lineage disagrees"));
-        assert!(open_replica(&path).is_err_and(mismatch));
-        assert!(ReadOnlyLocalLog::open(&path, Default::default()).is_err_and(mismatch));
-
-        fs::write(&sidecar, lineage.as_bytes()).unwrap();
         let reader = ReadOnlyLocalLog::open(&path, Default::default())?;
         assert_eq!(reader.journal_lineage(), Some(lineage));
-        assert!(sidecar.exists());
-        let (reopened, _driver) = LocalLog::open(&path, replica_options())?;
-        assert_eq!(reopened.journal_lineage(), Some(lineage));
-        assert!(!sidecar.exists());
         Ok(())
     }
 
     #[tokio::test]
-    async fn replica_journal_lineage_migrates_legacy_offsets_and_keeps_the_identity_after_retirement() -> Result<()> {
-        for with_sidecar in [false, true] {
-            let directory = tempfile::tempdir().unwrap();
-            let path = directory.path().join("REPLICA_LOG");
-            let sidecar = path.with_extension("lineage");
-            let (legacy, driver) = LocalLog::open(&path, replica_options())?;
-            let shutdown = CancellationToken::new();
-            let task = tokio::spawn(driver.run(shutdown.clone()));
-            let first = legacy.enqueue(Bytes::from_static(b"legacy"), Timestamp(1)).await?.durable().await?;
-            #[cfg(unix)]
-            let mut old_range = legacy.range(first.offset, LogOffset(i64::MAX)).await?;
-            shutdown.cancel();
-            task.await.unwrap()?;
-            let original = fs::read(&path).unwrap();
-            assert!(legacy.journal_lineage().is_none());
+    async fn native_replica_open_refuses_to_upgrade_a_populated_unbound_journal() -> Result<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("REPLICA_LOG");
+        let (ordinary, driver) = LocalLog::open(&path, replica_options())?;
+        let shutdown = CancellationToken::new();
+        let task = tokio::spawn(driver.run(shutdown.clone()));
+        let record = ordinary.enqueue(Bytes::from_static(b"ordinary"), Timestamp(1)).await?.durable().await?;
+        shutdown.cancel();
+        task.await.unwrap()?;
 
-            let cached = Uuid::new_v4();
-            if with_sidecar { fs::write(&sidecar, cached.as_bytes()).unwrap(); }
-            let legacy_reader = ReadOnlyLocalLog::open(&path, Default::default())?;
-            assert_eq!(legacy_reader.journal_lineage(), None);
-            assert_eq!(legacy_reader.latest()?, first.offset);
-            let interrupted = path.with_file_name(".REPLICA_LOG.rtdb-lineage-migration");
-            fs::write(&interrupted, b"interrupted staging contents").unwrap();
-            let (migrated, driver) = open_replica(&path)?;
-            let lineage = migrated.journal_lineage().unwrap();
-            assert!(!interrupted.exists());
-            if with_sidecar { assert_eq!(lineage, cached); }
-            assert_eq!(migrated.latest()?, first.offset);
-            assert!(fs::read(&path).unwrap().ends_with(&original));
-            assert!(!sidecar.exists());
-
-            let shutdown = CancellationToken::new();
-            let task = tokio::spawn(driver.run(shutdown.clone()));
-            let second = migrated.enqueue(Bytes::from_static(b"after migration"), Timestamp(2)).await?.durable().await?;
-            assert_eq!(second.offset, LogOffset(original.len() as i64));
-            assert_eq!(legacy_reader.latest()?, second.offset);
-            assert_eq!(legacy_reader.journal_lineage(), None);
-            let mut tail = migrated.tail(LogOffset(-1)).await?;
-            let records = tail.poll(Duration::ZERO).await?;
-            assert_eq!(records.iter().map(|record| record.metadata).collect::<Vec<_>>(), [first, second]);
-
-            let reader = ReadOnlyLocalLog::open_in(&path, Default::default(), IoRegion::new())?;
-            assert_eq!(reader.journal_lineage(), Some(lineage));
-            assert_eq!(reader.read_range(first.offset, second.offset).await?[0].payload.as_ref(), b"legacy");
-            let shared = reader.shared().expect("coordinated read-only local log");
-            let mut cursor = shared.read_after(first.offset).await?;
-            let head = cursor.poll_head(Duration::ZERO).await?.unwrap();
-            let delivery = cursor.read_head(head, ReadReservation::new(head.allocation_bound, ())).await?;
-            assert_eq!(delivery.metadata, second);
-            assert_eq!(delivery.payload.as_ref(), b"after migration");
-            let mut range = migrated.range(first.offset, second.offset).await?;
-            let charge = range.allocation_bound();
-            let memory = rtdb_types::MemoryBudget::new(charge);
-            let reservation = ReadReservation::new(charge, memory.reserve(charge).unwrap());
-            assert_eq!(range.next(reservation).await?.unwrap().metadata, first);
-            drop(range);
-            let mut replay = crate::log::SharedLog::read_after(migrated.as_ref(), first.offset).await?;
-            let head = replay.poll_head(Duration::ZERO).await?.unwrap();
-            let reservation = ReadReservation::new(head.allocation_bound, memory.reserve(head.allocation_bound).unwrap());
-            assert_eq!(replay.read_head(head, reservation).await?.metadata, second);
-            #[cfg(unix)]
-            {
-                let reservation = ReadReservation::new(charge, memory.reserve(charge).unwrap());
-                assert!(matches!(old_range.next(reservation).await, Err(Error::Io { source, .. })
-                    if source.kind() == std::io::ErrorKind::InvalidData));
-            }
-            shutdown.cancel();
-            task.await.unwrap()?;
-
-            let mut file = JournalFile::lock(&path, false, AppleSync::Full)?;
-            let end = prefix_end(&mut file, &path, 1024, second.offset, false)?;
-            settle_prefix(&mut file, &path, 1024, end, None)?;
-            drop(file);
-            let (reopened, driver) = open_replica(&path)?;
-            assert_eq!(reopened.journal_lineage(), Some(lineage));
-            assert_eq!(reopened.latest()?, second.offset);
-            let mut tail = reader.tail(first.offset).await?;
-            let replay = tail.replay().unwrap();
-            let head = replay.poll_head(Duration::ZERO).await?.unwrap();
-            let reservation = ReadReservation::new(head.allocation_bound, memory.reserve(head.allocation_bound).unwrap());
-            assert_eq!(replay.read_head(head, reservation).await?.metadata, second);
-            drop((reopened, driver));
-
-            fs::remove_file(&path).unwrap();
-            fs::write(&path, &original).unwrap();
-            let (replacement, _driver) = open_replica(&path)?;
-            assert_eq!(replacement.latest()?, first.offset);
-            assert_ne!(replacement.journal_lineage().unwrap(), lineage);
-        }
+        let original = fs::read(&path).unwrap();
+        let error = open_replica(&path).err().expect("initialized a populated journal");
+        assert!(matches!(error, Error::CorruptLog { reason, .. } if reason.contains("requires a fresh journal")));
+        assert_eq!(fs::read(&path).unwrap(), original);
+        let reader = ReadOnlyLocalLog::open(&path, Default::default())?;
+        assert_eq!(reader.journal_lineage(), None);
+        assert_eq!(reader.latest()?, record.offset);
         Ok(())
     }
 
