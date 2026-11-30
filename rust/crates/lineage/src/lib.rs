@@ -1,14 +1,17 @@
 //! Offline settlement of append authorizations against the published lineage.
 
 use journal_contract::{Epoch, Lsn, StreamId};
-use rtdb_stream_journal::authenticated::{CatalogRoot, Hash, Head, Inclusion, Leaf, Timing};
+use rtdb_stream_journal::{
+    HistoryInclusion, JournalTrustAnchor,
+    authenticated::{CatalogRoot, Hash, Head, Inclusion, Leaf, Timing},
+};
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-/// The activation protocol whose records publish lineage.
-pub const LINEAGE_PROTOCOL: u8 = 12;
+/// The one version of an activation control record.
+pub const ACTIVATION_RECORD_VERSION: u8 = 1;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -24,19 +27,13 @@ pub fn validate_deployment_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-/// The control stream that orders one database's activation records.
-///
-/// P0 shim: removed by P3. Only consensus journals derive stream IDs; a
-/// writer-driven journal binds the control stream in the root stream
-/// (`BindingKey::Control`).
-pub fn activation_stream_id(authority: Uuid, name: &str) -> Result<StreamId> {
-    validate_deployment_name(name)?;
-    let mut hash = Sha256::new();
-    hash.update(b"rtdb.activation.v1");
-    hash.update(authority.as_bytes());
-    hash.update(name.as_bytes());
-    let digest: [u8; 32] = hash.finalize().into();
-    Ok(StreamId(u128::from_be_bytes(digest[..16].try_into().unwrap())))
+/// A database's activation control stream, as the root stream bound it, and
+/// the trust anchor of the journal that holds it. Control records are verified
+/// against both: the stream is not derived from the database's name.
+#[derive(Clone, Copy, Debug)]
+pub struct ControlStream<'a> {
+    pub stream: StreamId,
+    pub anchor: &'a JournalTrustAnchor,
 }
 
 /// A signed head of one stream, with the root of the catalog that signed it.
@@ -134,7 +131,7 @@ impl LineageSegment {
             && self.predecessor.revision.checked_add(1) == Some(self.successor.revision)
             && self.source.matches(*self.predecessor.incarnation.as_bytes(), self.end())
             && self.previous != Some([0; 32])
-            && activation_stream_id(self.authority, &self.database).is_ok()
+            && validate_deployment_name(&self.database).is_ok()
     }
 
     /// The inclusive position the segment ends at.
@@ -250,7 +247,7 @@ struct LineagePublication {
 #[serde(deny_unknown_fields)]
 pub struct PublicationProof {
     pub control_record: Vec<u8>,
-    pub control_inclusion: Inclusion,
+    pub control_inclusion: HistoryInclusion,
 }
 
 impl PublicationProof {
@@ -258,9 +255,9 @@ impl PublicationProof {
         &self,
         authority: Uuid,
         database: &str,
-        control_root: CatalogRoot,
+        control: ControlStream<'_>,
     ) -> Result<LineageSegment> {
-        match self.published(authority, database, control_root, None)? {
+        match self.published(authority, database, control, None)? {
             Published::Closed(segment) => Ok(segment),
             Published::Open(_) => Err(invalid("The activation record publishes an open lineage floor")),
         }
@@ -272,12 +269,12 @@ impl PublicationProof {
         &self,
         authority: Uuid,
         database: &str,
-        control_root: CatalogRoot,
+        control: ControlStream<'_>,
         source: Option<StreamId>,
     ) -> Result<Published> {
-        let state = self.record(authority, database, control_root)?;
-        if state.version != LINEAGE_PROTOCOL {
-            return Err(invalid("The control record is not a lineage activation record"));
+        let state = self.record(authority, database, control)?;
+        if state.version != ACTIVATION_RECORD_VERSION {
+            return Err(invalid("The control record is not an activation record"));
         }
         if let Some(floor) = state.floor.filter(|floor| Some(floor.source.head.stream) == source) {
             if !floor.valid() || floor.binding != state.binding {
@@ -304,14 +301,17 @@ impl PublicationProof {
         Ok(Published::Closed(segment))
     }
 
-    fn record(&self, authority: Uuid, database: &str, control_root: CatalogRoot) -> Result<LineageRecord> {
-        let stream = activation_stream_id(authority, database)?;
+    fn record(&self, authority: Uuid, database: &str, control: ControlStream<'_>) -> Result<LineageRecord> {
+        if authority.is_nil() {
+            return Err(invalid("Invalid activation authority"));
+        }
+        validate_deployment_name(database)?;
         let leaf = self
             .control_inclusion
-            .verify(control_root)
-            .map_err(|_| invalid("The control catalog inclusion did not verify"))?;
+            .verify(control.anchor)
+            .map_err(|_| invalid("The control history inclusion did not verify"))?;
         let digest: Hash = Sha256::digest(&self.control_record).into();
-        if leaf.stream != stream || leaf.payload_sha256 != digest {
+        if leaf.stream != control.stream || leaf.payload_sha256 != digest {
             return Err(invalid(
                 "The control leaf does not bind this activation publication",
             ));
@@ -376,14 +376,14 @@ impl SettlementCut {
 pub fn verify_settlement(
     authority: Uuid,
     database: &str,
-    control_root: CatalogRoot,
+    control: ControlStream<'_>,
     application_root: CatalogRoot,
     authorization: Authorization,
     publication: Option<&PublicationProof>,
     inclusion: Option<&Inclusion>,
 ) -> Result<Settlement> {
     verify_settlement_at(
-        authority, database, control_root, application_root, authorization, publication, inclusion, None,
+        authority, database, control, application_root, authorization, publication, inclusion, None,
     )
 }
 
@@ -391,7 +391,7 @@ pub fn verify_settlement(
 pub fn verify_settlement_at(
     authority: Uuid,
     database: &str,
-    control_root: CatalogRoot,
+    control: ControlStream<'_>,
     application_root: CatalogRoot,
     authorization: Authorization,
     publication: Option<&PublicationProof>,
@@ -402,11 +402,9 @@ pub fn verify_settlement_at(
         return Err(invalid("Invalid funded append authorization"));
     }
     if let Some(cut) = selected {
-        activation_stream_id(authority, database)?;
+        validate_deployment_name(database)?;
         if authority.is_nil()
-            || control_root.0 == [0; 32]
             || application_root.0 == [0; 32]
-            || control_root == application_root
             || cut.predecessor.incarnation.is_nil()
             || cut.successor.incarnation.is_nil()
             || cut.predecessor.incarnation == cut.successor.incarnation
@@ -420,9 +418,8 @@ pub fn verify_settlement_at(
     let Some(publication) = publication else {
         return Ok(Settlement::Pending);
     };
-    let control_catalog = publication.control_inclusion.signed_head.head.catalog;
     let (source, closed) =
-        match publication.published(authority, database, control_root, Some(authorization.stream))? {
+        match publication.published(authority, database, control, Some(authorization.stream))? {
             Published::Closed(segment) => {
                 if selected.is_some_and(|cut| !cut.matches(&segment)) {
                     return Err(invalid("The publication differs from the selected predecessor, successor, or end"));
@@ -436,12 +433,10 @@ pub fn verify_settlement_at(
                 (floor.source, false)
             }
         };
+    // The control stream lives on a writer-driven journal and the application
+    // stream on a consensus catalog, so the two are independent by construction.
+    // P9 moves the application side onto history proofs and compares anchors.
     let (source_root, source_head, end) = (source.catalog_root, source.head, source.end());
-    if source_root == control_root || source_head.catalog == control_catalog {
-        return Err(invalid(
-            "Lineage requires independent control and application catalogs",
-        ));
-    }
     if source_head.stream != authorization.stream
         || source_head.catalog != authorization.catalog
         || source_root != application_root

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{configuration, conflict, journal_error};
+use super::{configuration, conflict, legacy_journal_error as journal_error};
 use crate::multi::{CONSENSUS_SCHEME, Credentials, JournalConfig, io_error};
 
 pub(in crate::multi) struct KeeperJournal {

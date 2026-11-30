@@ -94,6 +94,11 @@ impl DevelopmentStreamJournal {
         Self { url: binding.url.clone(), credentials: binding.credentials(), binding: Some(binding), immutable_streams: false }
     }
 
+    /// The journal binding, when the journal is writer-driven.
+    pub(crate) fn binding(&self) -> Option<&JournalFile> {
+        self.binding.as_ref()
+    }
+
     /// P0 shim: removed by P3 and P8. A loopback consensus journal, named by a
     /// `logkeeper-consensus://` URL.
     pub fn new(url: &str, credentials: Credentials) -> Result<Self> {
@@ -362,9 +367,7 @@ impl MultiRuntime {
         let mut s3 = rtdb_s3::S3Config::new(bucket);
         s3.region = Some(required("AWS_REGION")?);
         let JournalBackend { journal, batch, authenticated: _, streams } = connect_bound(&binding).await?;
-        // P0 shim: removed by P3, which moves installed activation onto the
-        // writer-driven journal. It still needs consensus streams.
-        let activation = activation::installed(&binding.url, false).await?;
+        let activation = activation::installed(Some(&binding)).await?;
         let io = IoRegion::new();
         let store = s3
             .open_with_read_drain(
@@ -1606,7 +1609,7 @@ async fn open_database_for_name(
         database = database.with_immutable_journal();
         if let Some(journal) = &backends.authenticated {
             let new_stream = match (application_name, &backends.activation) {
-                (Some(name), Some(authority)) => NewStream::settling_lineage(authority.supports_lineage_for(name).await?),
+                (Some(_), Some(_)) => NewStream::Authenticated,
                 _ => backends.offline_scope.map_or(NewStream::Immutable, |(_, new_stream)| new_stream),
             };
             database = database.with_authenticated_journal(Arc::clone(journal), new_stream);
@@ -2442,10 +2445,8 @@ mod tests {
         let plain = keepers.journal(PRINCIPAL, &keepers.journal_config(1 << 20, 4096)).unwrap();
         assert_eq!(ConsensusJournalBatch(Arc::new(plain)).maximum_timed_original_bytes(), None);
 
-        let mut authority_keepers = LocalCluster::start_replicated_catalog(&[PRINCIPAL]).await.unwrap();
-        let control = authority_keepers.journal(PRINCIPAL, &authority_keepers.journal_config(1 << 20, 4096)).unwrap();
-        control.finalize_version(stream_logkeeper::stream::consensus::CLUSTER_VERSION_CURRENT).await.unwrap();
-        let activation = ActivationAuthority::new(Arc::new(control), Uuid::new_v4()).unwrap();
+        let control = activation::testing::Control::start().await;
+        let activation = control.authority(Uuid::new_v4()).await;
         let incarnation = Uuid::new_v4();
         activation.bootstrap("xtdb", incarnation).await.unwrap();
         let node = Ipv4Addr::LOCALHOST.into();
@@ -2485,7 +2486,6 @@ mod tests {
         assert_eq!(error.code, "rtdb/activation-effects");
         assert_eq!(journal.head(stream).await.unwrap(), head);
         drop(pipeline);
-        authority_keepers.shutdown().await.unwrap();
         keepers.shutdown().await.unwrap();
     }
 
@@ -2512,13 +2512,12 @@ mod tests {
         let mut keepers = LocalCluster::start_authenticated(&[PRINCIPAL]).await.unwrap();
         let application = Arc::new(keepers.journal(PRINCIPAL, &keepers.journal_config(8 << 20, 256 << 10)).unwrap()
             .with_timed_original(keepers.timed_verifier(), Some(64 << 10)));
-        let mut control_keepers = LocalCluster::start_independent_catalog(&[PRINCIPAL]).await.unwrap();
-        let control = Arc::new(control_keepers.journal(PRINCIPAL, &control_keepers.journal_config(8 << 20, 256 << 10)).unwrap());
-        for journal in [&application, &control] { journal.finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap(); }
+        application.finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap();
         let history = application.catalog_history().await.unwrap();
         let root = history.genesis.root();
         let catalog = history.genesis.catalog;
-        let authority = ActivationAuthority::new(control, Uuid::new_v4()).unwrap();
+        let control = activation::testing::Control::start().await;
+        let authority = control.authority(Uuid::new_v4()).await;
         let incarnation = Uuid::new_v4();
         authority.bootstrap("xtdb", incarnation).await.unwrap();
         let node = Ipv4Addr::LOCALHOST.into();
@@ -2581,7 +2580,6 @@ mod tests {
         assert_eq!(retry.err().unwrap().code, "rtdb.store/timed-append-ordered");
         assert_eq!(application.head(stream).await.unwrap(), at);
         drop(pipeline);
-        control_keepers.shutdown().await.unwrap();
         keepers.shutdown().await.unwrap();
     }
 

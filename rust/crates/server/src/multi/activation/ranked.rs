@@ -11,8 +11,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::{
-    ActivationAuthority, Binding, ELAPSED_GRANT_PROTOCOL, RANKED_RECOVERY_PROTOCOL,
-    RECOVERY_HOSTED_CUSTODY_PROTOCOL, State, conflict,
+    ActivationAuthority, Binding, State, conflict,
     recovery::{Operation, Status},
     unavailable,
 };
@@ -20,7 +19,6 @@ use super::{
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct RankedState {
-    protocol: u8,
     pub(super) provider: Option<[u8; 32]>,
     pub(super) closure: Option<RankedClosure>,
 }
@@ -43,26 +41,11 @@ impl RankedClosure {
 }
 
 impl State {
-    pub(super) fn recovery_protocol(&self) -> u8 {
-        self.ranked.map_or(self.base_version(), |ranked| ranked.protocol)
-    }
-
-    pub(super) fn advance_protocol(&mut self, protocol: u8) {
-        if let Some(ranked) = &mut self.ranked {
-            ranked.protocol = ranked.protocol.max(protocol);
-        } else {
-            self.set_base_version(self.base_version().max(protocol));
-        }
-    }
-
     pub(super) fn valid_ranked(&self) -> bool {
         match self.ranked {
-            None => self.base_version() != RANKED_RECOVERY_PROTOCOL,
+            None => true,
             Some(ranked) => {
-                self.base_version() == RANKED_RECOVERY_PROTOCOL
-                    && (ELAPSED_GRANT_PROTOCOL..=RECOVERY_HOSTED_CUSTODY_PROTOCOL)
-                        .contains(&ranked.protocol)
-                    && ranked.provider != Some([0; 32])
+                ranked.provider != Some([0; 32])
                     && ranked.closure.is_none_or(|closure| {
                         self.grants_closed
                             && self.recovery.is_some()
@@ -92,7 +75,7 @@ impl ActivationAuthority {
         config: &rtdb_s3::S3Config,
         io: std::sync::Arc<rtdb_storage::IoRegion>,
     ) -> Result<Option<std::sync::Arc<dyn rtdb_storage::ranked_admission::RankedAdmissionWriter>>> {
-        let (_, state) = self.read(self.stream_id(name)?).await?;
+        let (_, state) = self.read(name).await?;
         let Some(state) = state.filter(|state| state.binding.incarnation == incarnation && !state.grants_closed) else {
             return Ok(None);
         };
@@ -112,7 +95,7 @@ impl ActivationAuthority {
         binding: Binding,
     ) -> Result<RankedAdmissionScope> {
         self.access.require_operator()?;
-        let (_, state) = self.read(self.stream_id(name)?).await?;
+        let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
         state.require(binding)?;
         if state.grants_closed || state.recovery.is_some() {
@@ -131,13 +114,12 @@ impl ActivationAuthority {
         if provider == [0; 32] {
             return Err(conflict());
         }
-        self.change(self.stream_id(name)?, |state| {
+        self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             state.require(binding)?;
             if state.grants_closed
                 || state.recovery.is_some()
                 || self.ranked_scope(name, state)? != scope
-                || state.recovery_protocol() < ELAPSED_GRANT_PROTOCOL
             {
                 return Err(conflict());
             }
@@ -149,9 +131,7 @@ impl ActivationAuthority {
                 };
             }
             let mut next = state.clone();
-            next.set_base_version(RANKED_RECOVERY_PROTOCOL);
             next.ranked = Some(RankedState {
-                protocol: state.recovery_protocol(),
                 provider: Some(provider),
                 closure: None,
             });
@@ -166,7 +146,7 @@ impl ActivationAuthority {
         name: &str,
         operation: Operation,
     ) -> Result<Option<([u8; 32], RankedAdmissionScope)>> {
-        let (_, state) = self.read(self.stream_id(name)?).await?;
+        let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
         if state.publication_status(operation)?.is_some() {
             return Ok(None);
@@ -191,7 +171,7 @@ impl ActivationAuthority {
         operation: Operation,
         closure: RankedClosure,
     ) -> Result<Status> {
-        self.change(self.stream_id(name)?, |state| {
+        self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             state.pending(operation)?;
             let mut ranked = state.ranked.ok_or_else(conflict)?;
@@ -224,7 +204,7 @@ impl ActivationAuthority {
         predecessor: Binding,
         operation_id: Option<Uuid>,
     ) -> Result<RankedClosure> {
-        let (_, state) = self.read(self.stream_id(name)?).await?;
+        let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
         let closure = if state.binding == predecessor {
             if let Some(operation_id) = operation_id {
@@ -625,7 +605,7 @@ mod tests {
 
         let config = test_provider();
         let directory = tempfile::tempdir().unwrap();
-        let authority = ActivationAuthority::open_local(&directory.path().join("authority"), Uuid::new_v4()).unwrap();
+        let authority = ActivationAuthority::open_local(&directory.path().join("authority"), Uuid::new_v4()).await.unwrap();
         let binding = authority.bootstrap("xtdb", Uuid::new_v4()).await.unwrap();
         let providers = Providers(BTreeMap::from([("archive".to_owned(), config.clone())]));
         providers.commission(&authority, "xtdb", binding, "archive").await.unwrap();
@@ -748,7 +728,7 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let identity = Uuid::new_v4();
         let path = data.path().join("authority");
-        let authority = ActivationAuthority::open_local(&path, identity).unwrap();
+        let authority = ActivationAuthority::open_local(&path, identity).await.unwrap();
         let predecessor = authority.bootstrap("xtdb", Uuid::new_v4()).await.unwrap();
         let providers = Providers(BTreeMap::from([("archive".to_owned(), config.clone())]));
         providers.validate().unwrap();
@@ -789,7 +769,7 @@ mod tests {
         assert!(authority.status("xtdb").await.unwrap().grants_closed);
         drop(authority);
 
-        let mut authority = ActivationAuthority::open_local(&path, identity).unwrap();
+        let mut authority = ActivationAuthority::open_local(&path, identity).await.unwrap();
         let time = AtomicU64::new(0);
         Arc::get_mut(&mut authority).unwrap().clock =
             Arc::new(move || Some(Duration::from_secs(time.fetch_add(6, Ordering::SeqCst))));
@@ -810,19 +790,10 @@ mod tests {
         let publish = async |operation: Operation| {
             let Status::Pending { candidate, .. } = authority.recovery_status("xtdb", operation).await.unwrap()
             else { panic!("expected pending ranked recovery"); };
-            authority.record_recovery_installation("xtdb", operation, VerifiedSuccessor {
-                predecessor: operation.predecessor.incarnation,
-                successor: candidate,
-                manifest_digest: [8; 32],
-                destination_cell: None,
-                key_hold: None,
-                journal_hold: None,
-                objects_sha256: None,
-                source_head: None,
-                installation_anchor: None,
-                activation_scope: Some(rtdb_db::ActivationScope::new(identity, "xtdb").unwrap()),
-                source_cut: SourceCut { lsn: 3, position: 3, system_time: 4 },
-            }).await.unwrap();
+            authority.record_recovery_installation(
+                "xtdb", operation,
+                super::super::testing::installed(&authority, "xtdb", operation.predecessor, candidate, 3),
+            ).await.unwrap();
             let Status::Published { binding, .. } = authority.publish_recovery("xtdb", operation).await.unwrap()
             else { panic!("expected the installed recovery to publish"); };
             binding
@@ -838,7 +809,7 @@ mod tests {
         publish(later).await;
         drop(authority);
 
-        let reopened = ActivationAuthority::open_local(&path, identity).unwrap();
+        let reopened = ActivationAuthority::open_local(&path, identity).await.unwrap();
         assert!(reopened.recovery_status("xtdb", operation).await.is_err());
         assert_eq!(providers.outcomes(&reopened, "xtdb", predecessor, None, 0).await.unwrap(), first);
         assert_eq!(providers.outcomes(&reopened, "xtdb", predecessor, Some(operation.operation_id), next).await.unwrap(), last);
@@ -855,7 +826,7 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let identity = Uuid::new_v4();
         let mut authority =
-            ActivationAuthority::open_local(&data.path().join("authority"), identity).unwrap();
+            ActivationAuthority::open_local(&data.path().join("authority"), identity).await.unwrap();
         let time = AtomicU64::new(0);
         Arc::get_mut(&mut authority).unwrap().clock =
             Arc::new(move || Some(Duration::from_secs(time.fetch_add(6, Ordering::SeqCst))));
@@ -880,14 +851,6 @@ mod tests {
                 .await
                 .is_err()
         );
-        assert_eq!(
-            authority
-                .status("xtdb")
-                .await
-                .unwrap()
-                .grant_protocol_version,
-            RANKED_RECOVERY_PROTOCOL
-        );
         assert!(authority.close_grants("xtdb", predecessor).await.is_err());
 
         let intent = |operation_id| Intent {
@@ -904,23 +867,7 @@ mod tests {
         else {
             panic!("expected a pending recovery");
         };
-        let installation = |successor| VerifiedSuccessor {
-            predecessor: predecessor.incarnation,
-            successor,
-            manifest_digest: [8; 32],
-            destination_cell: None,
-            key_hold: None,
-            journal_hold: None,
-            objects_sha256: None,
-            source_head: None,
-            installation_anchor: None,
-            activation_scope: Some(rtdb_db::ActivationScope::new(identity, "xtdb").unwrap()),
-            source_cut: SourceCut {
-                lsn: 3,
-                position: 1,
-                system_time: 2,
-            },
-        };
+        let installation = |successor| super::super::testing::installed(&authority, "xtdb", predecessor, successor, 3);
         authority
             .record_recovery_installation("xtdb", first.operation, installation(candidate))
             .await
@@ -1012,16 +959,13 @@ mod tests {
 
         drop(authority);
         let authority =
-            ActivationAuthority::open_local(&data.path().join("authority"), identity).unwrap();
+            ActivationAuthority::open_local(&data.path().join("authority"), identity).await.unwrap();
         assert!(matches!(
             authority.recovery_status("xtdb", second.operation).await.unwrap(),
             Status::Published { ranked_closure: Some(observed), .. } if observed == closure
         ));
         let successor = authority.binding("xtdb").await.unwrap();
-        let (_, state) = authority
-            .read(authority.stream_id("xtdb").unwrap())
-            .await
-            .unwrap();
+        let (_, state) = authority.read("xtdb").await.unwrap();
         assert!(state.unwrap().require_ranked_closure().unwrap().is_none());
         assert_ne!(
             authority

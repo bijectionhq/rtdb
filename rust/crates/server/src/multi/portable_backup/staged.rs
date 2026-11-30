@@ -96,7 +96,7 @@ impl Stage {
     }
 
     pub(super) async fn run(self) -> Result<Value> {
-        let authority = activation::installed(&self.destination.journal_url, true).await?
+        let authority = activation::installed(None).await?
             .ok_or_else(|| Anomaly::incorrect("rtdb/backup-stage-authority", "Configure the independent activation journal reader"))?;
         self.run_with_authority(&authority).await
     }
@@ -111,8 +111,7 @@ impl Stage {
         if backup.source_basis().incarnation() != *self.operation.predecessor.incarnation.as_bytes() {
             return Err(stage_source());
         }
-        let lineage = authority.supports_lineage_for(&self.destination.name).await?;
-        if backup.authenticated_cut().is_some() != lineage {
+        if backup.authenticated_cut().is_none() {
             return Err(stage_source());
         }
         let candidate = Candidate::pending(authority, &self.destination.name, self.operation, source_lsn).await?;
@@ -129,6 +128,7 @@ impl Stage {
         let JournalBackend { journal, batch, authenticated, .. } =
             connect_consensus_journal(&self.destination.journal_url, &credentials)?;
         let authenticated = authenticated.ok_or_else(stage_source)?;
+        let batch = batch.ok_or_else(stage_source)?;
         let keys = Arc::new(FileKms::open(&self.destination.key_vault, || SystemClock.now().0)?);
         let mut order = StagingOrder {
             intent: candidate.intent.clone(), key_hold: hold,
@@ -178,7 +178,7 @@ impl Stage {
                 },
                 journal.clone(), store, keys.clone(), Arc::new(|| SystemClock.now()),
             )?.with_immutable_journal()
-                .with_authenticated_journal(authenticated, rtdb_db::NewStream::settling_lineage(lineage))
+                .with_authenticated_journal(authenticated, rtdb_db::NewStream::Authenticated)
                 .with_batch_appender(batch).with_activation_scope(candidate.scope)?
                 .with_manifest_budget(MemoryBudget::new(PortableBackup::MAX_BYTES));
             match journal.head(database.journal_stream()).await {

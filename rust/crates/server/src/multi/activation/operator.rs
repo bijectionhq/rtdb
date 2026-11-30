@@ -9,7 +9,7 @@ use self::attestation::{Attestation, Attestors, Intent};
 use super::journal_custody::KeeperJournal;
 use super::{Access, ActivationAuthority, ActivationStatus, Binding, VerifiedSuccessor, recovery};
 use crate::{
-    config::NodeConfiguration,
+    config::{JournalFile, NodeConfiguration},
     multi::{CONSENSUS_SCHEME, DEVELOPMENT_DATABASE, MultiRuntime},
 };
 
@@ -19,19 +19,16 @@ mod broker;
 mod settlement;
 
 pub const HELP: &str = "Usage: rtdb multi-activation status DATABASE AUTHORITY
-       rtdb multi-activation lineage-proof DATABASE --authority-id UUID --authority-url URL --authority-tls-dir DIR
+       rtdb multi-activation lineage-proof DATABASE --authority-id UUID --authority-journal FILE
                  --expected-incarnation UUID --expected-revision N
-       rtdb multi-activation lineage-floor DATABASE --authority-id UUID --authority-url URL --authority-tls-dir DIR
+       rtdb multi-activation lineage-floor DATABASE --authority-id UUID --authority-journal FILE
                  --expected-incarnation UUID --expected-revision N --through N --journal-url URL --journal-reader-tls-dir DIR
-       rtdb multi-activation verify-settlement DATABASE --authority-id UUID --application-root HEX --control-root HEX
-                 --expected-incarnation UUID --expected-revision N
+       rtdb multi-activation verify-settlement DATABASE --authority-id UUID --application-root HEX
+                 --control-anchor FILE --control-stream HEX --expected-incarnation UUID --expected-revision N
                  [--successor-incarnation UUID --successor-revision N --selected-end N] --evidence FILE
        rtdb multi-activation bootstrap DATABASE AUTHORITY --incarnation UUID
-       rtdb multi-activation upgrade-grants DATABASE AUTHORITY --expected-incarnation UUID --expected-revision N
        rtdb multi-activation freeze DATABASE AUTHORITY --expected-incarnation UUID --expected-revision N
        rtdb multi-activation candidate DATABASE AUTHORITY --expected-incarnation UUID --expected-revision N --operation-id UUID [--cell-id UUID]
-       rtdb multi-activation publish DATABASE AUTHORITY --expected-incarnation UUID --expected-revision N --operation-id UUID
-                 [--cell-id UUID --installation-proof FILE --manifest-sha256 HEX]
        rtdb multi-activation begin-recovery DATABASE AUTHORITY --expected-incarnation UUID --expected-revision N --operation-id UUID
                  --loss-policy lossless|accept-unknown-tail [--cell-id UUID] [--supersede-operation-id UUID]
        rtdb multi-activation recovery-status DATABASE AUTHORITY
@@ -49,17 +46,17 @@ pub const HELP: &str = "Usage: rtdb multi-activation status DATABASE AUTHORITY
        rtdb multi-activation attest xtdb --authority-id UUID --expected-incarnation UUID --expected-revision N --operation-id UUID
                  --data DIR --journal-url URL --tls-dir DIR --immutable-streams
                  --cell-id UUID --attestation-signing-key PKCS8 --manifest-sha256 HEX
-                 [--authority-url URL --authority-tls-dir DIR [--journal-custodian-tls-dir DIR]]
-       rtdb multi-activation release-recovery-key DATABASE --authority-id UUID --authority-url URL --authority-tls-dir DIR
+                 [--authority-journal FILE [--journal-custodian-tls-dir DIR]]
+       rtdb multi-activation release-recovery-key DATABASE --authority-id UUID --authority-journal FILE
                  --installation-proof FILE --key-vault DIR [--journal-url URL --journal-reader-tls-dir DIR]
-       rtdb multi-activation release-recovery-journal DATABASE --authority-id UUID --authority-url URL --authority-tls-dir DIR
+       rtdb multi-activation release-recovery-journal DATABASE --authority-id UUID --authority-journal FILE
                  --installation-proof FILE --journal-url URL --journal-custodian-tls-dir DIR
        rtdb multi-activation serve --authority-socket PATH --broker-config PATH
 
 AUTHORITY is --authority-socket PATH for a local operator broker, or
 --authority-id UUID with either --authority-file PATH or
---authority-url URL --authority-tls-dir DIR for direct access. Direct publish
-also requires --data DIR --journal-url URL --tls-dir DIR --immutable-streams.
+--authority-journal FILE, the journal binding, for direct access. Direct
+record-install also requires --data DIR --journal-url URL --tls-dir DIR --immutable-streams.
 The broker owns its writer TLS. It can verify a signed installation proof from
 a registered destination or read its configured stopped development destination.
 Run attest on the stopped destination with its own protected signing key.
@@ -73,9 +70,9 @@ enum Authority {
         path: PathBuf,
         identity: Uuid,
     },
-    Consensus {
-        url: String,
-        tls: PathBuf,
+    /// The control journal a binding file names.
+    Journal {
+        binding: PathBuf,
         identity: Uuid,
     },
 }
@@ -118,20 +115,11 @@ enum Action {
     Freeze {
         expected: Binding,
     },
-    UpgradeGrants {
-        expected: Binding,
-    },
     Candidate {
         expected: Binding,
         operation_id: Uuid,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cell: Option<Uuid>,
-    },
-    Publish {
-        expected: Binding,
-        operation_id: Uuid,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        installation: Option<RemoteInstallation>,
     },
     RecoveryStatus {
         predecessor: Binding,
@@ -160,8 +148,7 @@ enum RecoveryAction {
 impl Action {
     fn installation(&mut self) -> Option<&mut Option<RemoteInstallation>> {
         match self {
-            Self::Publish { installation, .. }
-            | Self::Recovery { action: RecoveryAction::RecordInstall { installation }, .. } => Some(installation),
+            Self::Recovery { action: RecoveryAction::RecordInstall { installation }, .. } => Some(installation),
             _ => None,
         }
     }
@@ -263,15 +250,13 @@ enum Command {
     LineageProof {
         database: String,
         identity: Uuid,
-        url: String,
-        tls: PathBuf,
+        journal: PathBuf,
         predecessor: Binding,
     },
     LineageFloor {
         database: String,
         identity: Uuid,
-        url: String,
-        tls: PathBuf,
+        journal: PathBuf,
         expected: Binding,
         through: legacy_journal::Lsn,
         journal_url: String,
@@ -295,15 +280,14 @@ enum Command {
         manifest_sha256: [u8; 32],
         signing_key: PathBuf,
         destination: Destination,
-        hold_authority: Option<(String, PathBuf)>,
+        hold_authority: Option<PathBuf>,
         journal_custodian: Option<PathBuf>,
     },
     #[cfg(unix)]
     ReleaseRecoveryKey {
         database: String,
         identity: Uuid,
-        url: String,
-        tls: PathBuf,
+        journal: PathBuf,
         proof: PathBuf,
         vault: PathBuf,
         journal_reader: Option<(String, PathBuf)>,
@@ -312,8 +296,7 @@ enum Command {
     ReleaseRecoveryJournal {
         database: String,
         identity: Uuid,
-        url: String,
-        tls: PathBuf,
+        journal: PathBuf,
         proof: PathBuf,
         journal_url: String,
         journal_tls: PathBuf,
@@ -361,11 +344,7 @@ impl Options {
             let manifest_sha256 = hex_digest(take(&mut fields, "--manifest-sha256")?)?;
             let signing_key = take(&mut fields, "--attestation-signing-key")?.into();
             let destination = destination(&mut fields)?;
-            let hold_authority = match (fields.remove("--authority-url"), fields.remove("--authority-tls-dir")) {
-                (Some(url), Some(tls)) => Some((url, tls.into())),
-                (None, None) => None,
-                _ => return Err(arguments_error()),
-            };
+            let hold_authority = fields.remove("--authority-journal").map(PathBuf::from);
             let journal_custodian = fields.remove("--journal-custodian-tls-dir").map(PathBuf::from);
             if !fields.is_empty() || journal_custodian.is_some() && hold_authority.is_none() {
                 return Err(arguments_error());
@@ -382,8 +361,7 @@ impl Options {
         #[cfg(unix)]
         if matches!(operation.as_str(), "release-recovery-key" | "release-recovery-journal") {
             let identity = id(take(&mut fields, "--authority-id")?)?;
-            let url = take(&mut fields, "--authority-url")?;
-            let tls = take(&mut fields, "--authority-tls-dir")?.into();
+            let journal = take(&mut fields, "--authority-journal")?.into();
             let proof = take(&mut fields, "--installation-proof")?.into();
             let release = if operation == "release-recovery-key" {
                 let vault = take(&mut fields, "--key-vault")?.into();
@@ -392,11 +370,11 @@ impl Options {
                     (None, None) => None,
                     _ => return Err(arguments_error()),
                 };
-                Command::ReleaseRecoveryKey { database, identity, url, tls, proof, vault, journal_reader }
+                Command::ReleaseRecoveryKey { database, identity, journal, proof, vault, journal_reader }
             } else {
                 let journal_url = take(&mut fields, "--journal-url")?;
                 let journal_tls = take(&mut fields, "--journal-custodian-tls-dir")?.into();
-                Command::ReleaseRecoveryJournal { database, identity, url, tls, proof, journal_url, journal_tls }
+                Command::ReleaseRecoveryJournal { database, identity, journal, proof, journal_url, journal_tls }
             };
             if immutable_streams || !fields.is_empty() { return Err(arguments_error()); }
             return Ok(Self(release));
@@ -405,25 +383,23 @@ impl Options {
         if operation == "lineage-proof" {
             let predecessor = binding(&mut fields)?;
             let identity = id(take(&mut fields, "--authority-id")?)?;
-            let url = take(&mut fields, "--authority-url")?;
-            let tls = take(&mut fields, "--authority-tls-dir")?.into();
+            let journal = take(&mut fields, "--authority-journal")?.into();
             if immutable_streams || !fields.is_empty() {
                 return Err(arguments_error());
             }
-            return Ok(Self(Command::LineageProof { database, identity, url, tls, predecessor }));
+            return Ok(Self(Command::LineageProof { database, identity, journal, predecessor }));
         }
         if operation == "lineage-floor" {
             let expected = binding(&mut fields)?;
             let through = legacy_journal::Lsn(take(&mut fields, "--through")?.parse().map_err(|_| arguments_error())?);
             let identity = id(take(&mut fields, "--authority-id")?)?;
-            let url = take(&mut fields, "--authority-url")?;
-            let tls = take(&mut fields, "--authority-tls-dir")?.into();
+            let journal = take(&mut fields, "--authority-journal")?.into();
             let journal_url = take(&mut fields, "--journal-url")?;
             let journal_tls = take(&mut fields, "--journal-reader-tls-dir")?.into();
             if immutable_streams || !fields.is_empty() {
                 return Err(arguments_error());
             }
-            return Ok(Self(Command::LineageFloor { database, identity, url, tls, expected, through, journal_url, journal_tls }));
+            return Ok(Self(Command::LineageFloor { database, identity, journal, expected, through, journal_url, journal_tls }));
         }
 
         let action = match operation.as_str() {
@@ -450,18 +426,10 @@ impl Options {
             "freeze" => Action::Freeze {
                 expected: binding(&mut fields)?,
             },
-            "upgrade-grants" => Action::UpgradeGrants {
-                expected: binding(&mut fields)?,
-            },
             "candidate" => Action::Candidate {
                 expected: binding(&mut fields)?,
                 operation_id: id(take(&mut fields, "--operation-id")?)?,
                 cell: fields.remove("--cell-id").map(id).transpose()?,
-            },
-            "publish" => Action::Publish {
-                expected: binding(&mut fields)?,
-                operation_id: id(take(&mut fields, "--operation-id")?)?,
-                installation: None,
             },
             "recovery-status" => {
                 let predecessor = binding(&mut fields)?;
@@ -528,18 +496,13 @@ impl Options {
             return Err(arguments_error());
         }
         let identity = id(take(&mut fields, "--authority-id")?)?;
-        let authority = match (
-            fields.remove("--authority-file"),
-            fields.remove("--authority-url"),
-            fields.remove("--authority-tls-dir"),
-        ) {
-            (Some(path), None, None) => Authority::Local {
+        let authority = match (fields.remove("--authority-file"), fields.remove("--authority-journal")) {
+            (Some(path), None) => Authority::Local {
                 path: path.into(),
                 identity,
             },
-            (None, Some(url), Some(tls)) => Authority::Consensus {
-                url,
-                tls: tls.into(),
+            (None, Some(binding)) => Authority::Journal {
+                binding: binding.into(),
                 identity,
             },
             _ => return Err(arguments_error()),
@@ -564,17 +527,13 @@ impl Options {
 
     pub async fn run(self, apple_sync: rtdb_storage::AppleSync) -> Result<Value> {
         match self.0 {
-            Command::LineageProof { database, identity, url, tls, predecessor } => {
-                let authority = ActivationAuthority::connect(
-                    &url, crate::cli::journal_credentials(&tls)?, identity, Access::ConsensusReader,
-                ).await?;
+            Command::LineageProof { database, identity, journal, predecessor } => {
+                let authority = ActivationAuthority::connect(&JournalFile::read(&journal)?, identity, Access::Reader).await?;
                 let proof = authority.lineage_publication_proof(&database, predecessor).await?;
                 serde_json::to_value(proof).map_err(|_| super::corrupt())
             }
-            Command::LineageFloor { database, identity, url, tls, expected, through, journal_url, journal_tls } => {
-                let authority = ActivationAuthority::connect(
-                    &url, crate::cli::journal_credentials(&tls)?, identity, Access::ConsensusOperator,
-                ).await?;
+            Command::LineageFloor { database, identity, journal, expected, through, journal_url, journal_tls } => {
+                let authority = ActivationAuthority::connect(&JournalFile::read(&journal)?, identity, Access::Operator).await?;
                 let connection = crate::cli::development_stream_journal(&journal_url, &journal_tls, true)?;
                 let path = connection.url.strip_prefix(CONSENSUS_SCHEME).ok_or_else(arguments_error)?;
                 let config = crate::multi::JournalConfig::read(std::path::Path::new(path)).map_err(crate::multi::io_error)?;
@@ -593,25 +552,19 @@ impl Options {
                         if !matches!(request.action, Action::Bootstrap { .. }) && !path.is_file() {
                             return Err(super::unavailable());
                         }
-                        ActivationAuthority::open_local(&path, identity)?
+                        ActivationAuthority::open_local(&path, identity).await?
                     }
-                    Authority::Consensus { url, tls, identity } => {
+                    Authority::Journal { binding, identity } => {
                         let access = if matches!(
                             request.action,
                             Action::Status | Action::Candidate { .. } | Action::RecoveryStatus { .. }
                             | Action::Recovery { action: RecoveryAction::Status, .. }
                         ) {
-                            Access::ConsensusReader
+                            Access::Reader
                         } else {
-                            Access::ConsensusOperator
+                            Access::Operator
                         };
-                        ActivationAuthority::connect(
-                            &url,
-                            crate::cli::journal_credentials(&tls)?,
-                            identity,
-                            access,
-                        )
-                        .await?
+                        ActivationAuthority::connect(&JournalFile::read(&binding)?, identity, access).await?
                     }
                 };
                 request
@@ -652,12 +605,12 @@ impl Options {
             } => {
                 broker::validate_destination(&destination)?;
                 let key = attestation::signing_key(&signing_key)?;
-                let authority = if let Some((url, tls)) = hold_authority {
-                    super::require_independent_journals(&url, &destination.journal_url)?;
-                    Some(ActivationAuthority::connect(
-                        &url, crate::cli::journal_credentials(&tls)?, intent.authority_id, Access::ConsensusReader,
-                    ).await?)
-                } else { None };
+                let authority = match hold_authority {
+                    Some(journal) => Some(ActivationAuthority::connect(
+                        &JournalFile::read(&journal)?, intent.authority_id, Access::Reader,
+                    ).await?),
+                    None => None,
+                };
                 let custodian = journal_custodian.as_deref().map(|tls| {
                     KeeperJournal::connect(&destination.journal_url, &crate::cli::journal_credentials(tls)?)
                 }).transpose()?;
@@ -667,11 +620,9 @@ impl Options {
                 Ok(json!(proof))
             }
             #[cfg(unix)]
-            Command::ReleaseRecoveryKey { database, identity, url, tls, proof, vault, journal_reader } => {
+            Command::ReleaseRecoveryKey { database, identity, journal, proof, vault, journal_reader } => {
                 let proof = Attestation::read(&proof)?;
-                let authority = ActivationAuthority::connect(
-                    &url, crate::cli::journal_credentials(&tls)?, identity, Access::ConsensusReader,
-                ).await?;
+                let authority = ActivationAuthority::connect(&JournalFile::read(&journal)?, identity, Access::Reader).await?;
                 let kms = rtdb_crypt::FileKms::open(&vault, || {
                     use rtdb_node::Clock;
                     rtdb_node::SystemClock.now().0
@@ -680,13 +631,11 @@ impl Options {
                 Ok(json!({ "released": hold }))
             }
             #[cfg(unix)]
-            Command::ReleaseRecoveryJournal { database, identity, url, tls, proof, journal_url, journal_tls } => {
+            Command::ReleaseRecoveryJournal { database, identity, journal, proof, journal_url, journal_tls } => {
                 use recovery::CustodySettlement;
 
                 let proof = Attestation::read(&proof)?;
-                let authority = ActivationAuthority::connect(
-                    &url, crate::cli::journal_credentials(&tls)?, identity, Access::ConsensusReader,
-                ).await?;
+                let authority = ActivationAuthority::connect(&JournalFile::read(&journal)?, identity, Access::Reader).await?;
                 let (intent, key, journal) = proof.held_journal()?;
                 match require_hold_release(&authority, &database, intent, key).await? {
                     CustodySettlement::Published(installed) => {
@@ -795,9 +744,6 @@ impl Request {
             Action::Freeze { expected } => {
                 authority.close_grants(&database, expected).await?;
             }
-            Action::UpgradeGrants { expected } => {
-                authority.upgrade_grants(&database, expected).await?;
-            }
             Action::Candidate {
                 expected,
                 operation_id,
@@ -813,48 +759,6 @@ impl Request {
                     cell,
                 )?;
                 return Ok(json!({ "database": database, "incarnation": incarnation }));
-            }
-            Action::Publish {
-                expected,
-                operation_id,
-                installation,
-            } => {
-                let selected = installation
-                    .as_ref()
-                    .map(|proof| (proof.manifest_sha256, proof.cell));
-                if let Some(committed) = authority
-                    .publication_status(&database, expected, operation_id, selected)
-                    .await?
-                {
-                    return Ok(report(&database, committed));
-                }
-                let intent = Intent {
-                    authority_id: authority.identity(),
-                    database: database.clone(),
-                    expected,
-                    operation_id,
-                    cell: selected.map(|(_, cell)| cell),
-                };
-                let ready = if let Some(proof) = installation {
-                    proof
-                        .attestation
-                        .verify(&intent, proof.manifest_sha256, attestors)?
-                } else {
-                    let destination = destination.filter(|_| database == DEVELOPMENT_DATABASE).ok_or_else(|| {
-                        Anomaly::incorrect(
-                            "rtdb/activation-destination",
-                            "Publish requires a registered destination installation proof or configured stopped destination",
-                        )
-                    })?;
-                    VerifiedSuccessor::from_installation(
-                        &destination.read(&intent, apple_sync).await?,
-                    )
-                };
-                if ready.key_hold.is_some() { return Err(super::conflict()); }
-                let published = authority
-                    .publish(&database, expected, operation_id, ready)
-                    .await?;
-                return Ok(report(&database, published));
             }
             Action::Recovery { operation, action } => {
                 let status = match action {
@@ -1015,12 +919,12 @@ async fn seal_source(
     let stopped = StoppedDatabase::open(&source.location, source.incarnation, scope)?;
     let result = async {
         let head = stopped.journal
-            .head(StreamId(source.incarnation.as_u128())).await.map_err(super::journal_error)?;
+            .head(StreamId(source.incarnation.as_u128())).await.map_err(super::legacy_journal_error)?;
         if head == Lsn(0) {
             return Err(super::conflict());
         }
         stopped.database.check_activation_scope(head).await?;
-        authority.seal_recovery_source(database, operation, &*stopped.journal, source.cell, Some(&stopped.journal)).await
+        authority.seal_recovery_source(database, operation, &*stopped.journal, source.cell, &stopped.journal).await
     }.await;
     stopped.io.close_and_wait().await;
     result
@@ -1041,7 +945,6 @@ fn report(database: &str, status: ActivationStatus) -> Value {
         "destination_cell": status.destination_cell,
         "grants_closed": status.grants_closed,
         "grants_end_micros": status.grants_end_micros,
-        "grant_protocol_version": status.grant_protocol_version,
     })
 }
 
@@ -1390,14 +1293,17 @@ fn missing_installation() -> Anomaly {
 mod tests {
     use super::*;
 
-    #[test]
-    fn verify_settlement_arguments_require_both_roots_and_a_selected_binding() {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn verify_settlement_arguments_require_the_control_stream_and_a_selected_binding() {
+        let anchor = tempfile::NamedTempFile::new().unwrap();
+        let control = super::super::testing::Control::start().await;
+        control.anchor().write_to(&mut anchor.as_file()).unwrap();
         let database = "lineagetest";
         let authority = Uuid::from_u128(1);
         let predecessor = Uuid::from_u128(2);
         let successor = Uuid::from_u128(3);
         let application_root = "aa".repeat(32);
-        let control_root = "bb".repeat(32);
+        let stream = "00".repeat(15) + "07";
         let base = format!(
             "verify-settlement {database} --authority-id {authority} --application-root {application_root} \
              --expected-incarnation {predecessor} --expected-revision 7 --successor-incarnation {successor} \
@@ -1405,11 +1311,15 @@ mod tests {
         );
         let parse = |arguments: &str| Options::parse(arguments.split_whitespace().map(str::to_owned));
         assert!(parse(&base).is_err());
-        let complete = format!("{base} --control-root {control_root}");
+        let anchor = anchor.path().display();
+        assert!(parse(&format!("{base} --control-anchor {anchor}")).is_err(), "the control stream is named too");
+        assert!(parse(&format!("{base} --control-stream {stream}")).is_err(), "and so is its anchor");
+        let complete = format!("{base} --control-anchor {anchor} --control-stream {stream}");
         assert!(matches!(parse(&complete).unwrap().0, Command::VerifySettlement(_)));
         assert!(matches!(parse(&complete.replace("proof.json", "-")).unwrap().0, Command::VerifySettlement(_)));
         assert!(parse(&format!("{complete} --authority-file state.json")).is_err());
-        assert!(parse(&format!("{complete} --control-root {application_root}")).is_err());
+        assert!(parse(&complete.replace(&stream, "07")).is_err(), "a stream is 32 hex digits");
+        assert!(parse(&complete.replace(&anchor.to_string(), "/no/such/anchor")).is_err());
     }
 
     #[cfg(unix)]
@@ -1420,7 +1330,7 @@ mod tests {
         let operation_id = Uuid::new_v4();
         let exact_binding = format!("--expected-incarnation {incarnation} --expected-revision 7");
         let parse = |arguments: &str| Options::parse(arguments.split_whitespace().map(str::to_owned));
-        let direct = format!("--authority-id {} --authority-url logkeeper-consensus:///journal.json --authority-tls-dir tls", Uuid::new_v4());
+        let direct = format!("--authority-id {} --authority-journal /etc/rtdb/activation.json", Uuid::new_v4());
         let broker = "--authority-socket /tmp/authority.sock";
         for authority in [direct.as_str(), broker] {
             let status = format!("recovery-status xtdb {authority} {exact_binding}");
@@ -1468,29 +1378,61 @@ mod tests {
     }
 
     #[test]
-    fn publication_requires_exact_predecessor_and_destination() {
+    fn installation_requires_exact_predecessor_and_destination() {
         let authority = Uuid::new_v4();
         let predecessor = Uuid::new_v4();
         let operation = Uuid::new_v4();
         let arguments = format!(
-            "publish xtdb --authority-id {authority} --authority-file file --expected-incarnation {predecessor} --expected-revision 7 --operation-id {operation} --data target --journal-url logkeeper-consensus:///journal.json --tls-dir tls --immutable-streams"
+            "record-install xtdb --authority-id {authority} --authority-file file --expected-incarnation {predecessor} --expected-revision 7 --operation-id {operation} --data target --journal-url logkeeper-consensus:///journal.json --tls-dir tls --immutable-streams"
         );
         let options = Options::parse(arguments.split_whitespace().map(str::to_owned)).unwrap();
         assert!(matches!(options.0,
-                Command::Direct { request: Request { action: Action::Publish {
-                    expected: Binding { incarnation, revision: 7 }, operation_id, installation: None,
+                Command::Direct { request: Request { action: Action::Recovery {
+                    operation: recovery::Operation { predecessor: Binding { incarnation, revision: 7 }, operation_id },
+                    action: RecoveryAction::RecordInstall { installation: None },
                 }, .. }, destination: Some(_), .. }
                 if incarnation == predecessor && operation_id == operation));
         assert!(Options::parse(arguments.split_whitespace().map(str::to_owned).take(12)).is_err());
+        // The plain publication and the grant upgrade are gone: a successor is a recovery's.
+        for removed in ["publish", "upgrade-grants"] {
+            let arguments = format!(
+                "{removed} xtdb --authority-id {authority} --authority-file file --expected-incarnation {predecessor} --expected-revision 7 --operation-id {operation}"
+            );
+            assert!(Options::parse(arguments.split_whitespace().map(str::to_owned)).is_err(), "{removed}");
+        }
+    }
+
+    #[test]
+    fn the_authority_is_named_by_its_journal_binding_file() {
+        let (authority, incarnation) = (Uuid::new_v4(), Uuid::new_v4());
+        let status = format!(
+            "recovery-status xtdb --authority-id {authority} --authority-journal /etc/rtdb/activation.json --expected-incarnation {incarnation} --expected-revision 7"
+        );
+        let options = Options::parse(status.split_whitespace().map(str::to_owned)).unwrap();
+        assert!(matches!(options.0, Command::Direct { authority: Authority::Journal { binding, .. }, .. }
+            if binding == std::path::Path::new("/etc/rtdb/activation.json")));
+        for stale in ["--authority-url logkeeper-consensus:///journal.json --authority-tls-dir tls"] {
+            let arguments = format!(
+                "recovery-status xtdb --authority-id {authority} {stale} --expected-incarnation {incarnation} --expected-revision 7"
+            );
+            assert!(Options::parse(arguments.split_whitespace().map(str::to_owned)).is_err(), "{stale}");
+        }
+        let proof = format!(
+            "lineage-proof xtdb --authority-id {authority} --authority-journal /etc/rtdb/activation.json --expected-incarnation {incarnation} --expected-revision 7"
+        );
+        assert!(matches!(
+            Options::parse(proof.split_whitespace().map(str::to_owned)).unwrap().0,
+            Command::LineageProof { journal, .. } if journal == std::path::Path::new("/etc/rtdb/activation.json")
+        ));
     }
 
     #[cfg(unix)]
     #[test]
-    fn broker_publish_arguments_contain_no_destination_paths() {
+    fn broker_installation_arguments_contain_no_destination_paths() {
         let predecessor = Uuid::new_v4();
         let operation = Uuid::new_v4();
         let base = format!(
-            "publish xtdb --authority-socket /run/rtdb/activation.sock --expected-incarnation {predecessor} --expected-revision 7 --operation-id {operation}"
+            "record-install xtdb --authority-socket /run/rtdb/activation.sock --expected-incarnation {predecessor} --expected-revision 7 --operation-id {operation}"
         );
         let parse =
             |arguments: &str| Options::parse(arguments.split_whitespace().map(str::to_owned));
@@ -1507,109 +1449,61 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn committed_publication_retries_use_the_authority_receipt() {
-        use std::sync::{
-            Arc,
-            atomic::{AtomicU64, Ordering},
+    async fn committed_recovery_publication_retries_use_the_authority_receipt() {
+        use super::super::{
+            recovery::{Intent as RecoveryIntent, LossPolicy, Status},
+            testing,
         };
-        use std::time::Duration;
 
         let directory = tempfile::tempdir().unwrap();
-        let mut authority =
-            ActivationAuthority::open_local(&directory.path().join("authority"), Uuid::new_v4())
-                .unwrap();
-        let ticks = AtomicU64::new(0);
-        Arc::get_mut(&mut authority).unwrap().clock =
-            Arc::new(move || Some(Duration::from_secs(ticks.fetch_add(6, Ordering::Relaxed))));
+        let authority = testing::fast(
+            ActivationAuthority::open_local(&directory.path().join("authority"), Uuid::new_v4()).await.unwrap(),
+        );
         let database = DEVELOPMENT_DATABASE.to_owned();
-        let expected = authority
-            .bootstrap(&database, Uuid::new_v4())
+        let expected = authority.bootstrap(&database, Uuid::new_v4()).await.unwrap();
+        let operation = recovery::Operation { predecessor: expected, operation_id: Uuid::new_v4() };
+        let intent = RecoveryIntent { operation, destination_cell: None, loss_policy: LossPolicy::AcceptUnknownTail };
+        let Status::Pending { candidate, .. } = authority.begin_recovery(&database, intent, None).await.unwrap()
+        else { panic!("expected a pending recovery") };
+        authority
+            .record_recovery_installation(&database, operation, testing::installed(&authority, &database, expected, candidate, 3))
             .await
             .unwrap();
-        let operation_id = Uuid::new_v4();
-        let successor = authority
-            .successor_incarnation(&database, expected, operation_id)
-            .unwrap();
-        authority.close_grants(&database, expected).await.unwrap();
-        let published = authority
-            .publish_successor(
-                &database,
-                expected,
-                operation_id,
-                VerifiedSuccessor {
-                    predecessor: expected.incarnation,
-                    successor,
-                    manifest_digest: [2; 32],
-                    destination_cell: None,
-                    key_hold: None,
-                    journal_hold: None,
-                    objects_sha256: None,
-                    source_head: None,
-                    installation_anchor: None,
-                    source_cut: recovery::SourceCut::default(),
-                    activation_scope: Some(
-                        rtdb_db::ActivationScope::new(authority.identity(), &database).unwrap(),
-                    ),
-                },
-            )
+        authority.freeze_recovery(&database, operation).await.unwrap();
+        let published = authority.publish_recovery(&database, operation).await.unwrap();
+        // The state has since moved on, and no stopped destination is available.
+        let next = recovery::Operation {
+            predecessor: Binding { incarnation: candidate, revision: 2 },
+            operation_id: Uuid::new_v4(),
+        };
+        authority
+            .begin_recovery(&database, RecoveryIntent { operation: next, ..intent }, None)
             .await
             .unwrap();
-        // Status has since changed, and no stopped destination is available.
-        authority.close_grants(&database, published).await.unwrap();
 
-        let request = |expected| Request {
+        let request = |operation| Request {
             database: database.clone(),
-            action: Action::Publish {
-                expected,
-                operation_id,
-                installation: None,
-            },
+            action: Action::Recovery { operation, action: RecoveryAction::Publish },
         };
-        let reply = request(expected)
-            .execute(
-                &authority,
-                None,
-                None,
-                &Attestors::new(),
-                &JournalReaders::new(),
-                &super::super::ranked::Providers::default(),
-                rtdb_storage::AppleSync::default(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(
-            reply,
-            report(
-                &database,
-                ActivationStatus {
-                    binding: published,
-                    destination_cell: None,
-                    grants_closed: false,
-                    grants_end_micros: None,
-                    grant_protocol_version: super::super::ELAPSED_GRANT_PROTOCOL,
-                }
-            )
-        );
-        let wrong = Binding {
-            incarnation: Uuid::new_v4(),
-            ..expected
+        let execute = |request: Request| {
+            let authority = authority.clone();
+            async move {
+                request
+                    .execute(
+                        &authority,
+                        None,
+                        None,
+                        &Attestors::new(),
+                        &JournalReaders::new(),
+                        &super::super::ranked::Providers::default(),
+                        rtdb_storage::AppleSync::default(),
+                    )
+                    .await
+            }
         };
-        assert_eq!(
-            request(wrong)
-                .execute(
-                    &authority,
-                    None,
-                    None,
-                    &Attestors::new(),
-                    &JournalReaders::new(),
-                    &super::super::ranked::Providers::default(),
-                    rtdb_storage::AppleSync::default()
-                )
-                .await
-                .unwrap_err()
-                .code,
-            "rtdb/activation-conflict",
-        );
+        assert_eq!(execute(request(operation)).await.unwrap(), json!(published));
+        let wrong = recovery::Operation { predecessor: Binding { incarnation: Uuid::new_v4(), ..expected }, ..operation };
+        assert_eq!(execute(request(wrong)).await.unwrap_err().code, "rtdb/activation-conflict");
     }
 }
 

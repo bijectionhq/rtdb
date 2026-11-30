@@ -5411,6 +5411,7 @@ dependencies = [
  "journal-history",
  "logkeeper",
  "rtdb-legacy-journal",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
@@ -5485,13 +5486,16 @@ dependencies = [
 name = "rtdb-lineage"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "journal-contract",
+ "logkeeper",
  "ring",
  "rtdb-journal-logkeeper",
  "rtdb-types",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tokio",
  "uuid",
 ]
 

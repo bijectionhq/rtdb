@@ -22,7 +22,7 @@ Usage: rtdb multi-backup export --data DIR --archive FILE [--journal-url URL --t
        rtdb multi-backup restore --data DIR --archive FILE --incarnation UUID --source-key-vault DIR
                                  [--journal-url URL --tls-dir DIR] [--immutable-streams] [--authority-id UUID [--cell-id UUID]]
        rtdb multi-backup lineage-inclusion --archive FILE --catalog-root HEX --position N
-       rtdb multi-backup lineage-inclusion-held --authority-id UUID --authority-url URL --authority-tls-dir DIR
+       rtdb multi-backup lineage-inclusion-held --authority-id UUID --authority-journal FILE
                     --expected-incarnation UUID --expected-revision N [--database NAME]
                     --catalog-root HEX --position N --bucket BUCKET [--region REGION] [--s3-endpoint URL]
        rtdb multi-backup export-hosted --archive FILE --incarnation UUID --authority-id UUID [--cell-id UUID]

@@ -31,8 +31,8 @@ const IO_TIMEOUT: Duration = Duration::from_secs(10);
 #[serde(deny_unknown_fields)]
 struct Config {
     authority_id: Uuid,
-    authority_url: String,
-    authority_tls_dir: PathBuf,
+    /// The journal binding file of the control journal.
+    authority_journal: PathBuf,
     operator_uids: BTreeSet<u32>,
     destination: Option<Destination>,
     source: Option<Source>,
@@ -72,13 +72,12 @@ impl Config {
                 .collect::<BTreeSet<_>>()
                 .len()
                 != config.destination_attestors.len()
-            || !config.authority_url.starts_with(super::CONSENSUS_SCHEME)
+            || !config.authority_journal.is_absolute()
             || config.destination_journal_readers.iter().any(|(cell, reader)| {
                 !config.destination_attestors.contains_key(cell)
                     || !reader.journal_url.starts_with(super::CONSENSUS_SCHEME)
                     || !reader.journal_tls_dir.is_absolute()
             })
-            || !config.authority_tls_dir.is_absolute()
             || config.destination.as_ref().is_some_and(|destination| !absolute_location(destination))
             || config.source.as_ref().is_some_and(|source| {
                 source.incarnation.is_nil() || source.cell.is_some_and(|cell| cell.is_nil())
@@ -104,28 +103,15 @@ pub(super) async fn serve(
     apple_sync: rtdb_storage::AppleSync,
 ) -> Result<()> {
     let config = Arc::new(Config::read(configuration)?);
-    require_directory(&config.authority_tls_dir, 0o022)?;
-    if let Some(destination) = &config.destination {
-        super::super::require_independent_journals(
-            &config.authority_url,
-            &destination.journal_url,
-        )?;
-    }
-    if let Some(source) = &config.source {
-        super::super::require_independent_journals(
-            &config.authority_url,
-            &source.location.journal_url,
-        )?;
-    }
+    // The authority's keepers are the writer-driven journal's; the data and
+    // custody journals it governs are consensus journals, so they share none.
     for reader in config.destination_journal_readers.values() {
         require_directory(&reader.journal_tls_dir, 0o022)?;
-        super::super::require_independent_journals(&config.authority_url, &reader.journal_url)?;
     }
     let authority = ActivationAuthority::connect(
-        &config.authority_url,
-        crate::cli::journal_credentials(&config.authority_tls_dir)?,
+        &crate::config::JournalFile::read(&config.authority_journal)?,
         config.authority_id,
-        Access::ConsensusOperator,
+        Access::Operator,
     )
     .await?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(io_error)?;
@@ -333,6 +319,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let authority =
             ActivationAuthority::open_local(&directory.path().join("authority"), Uuid::new_v4())
+                .await
                 .unwrap();
         let incarnation = Uuid::new_v4();
         let request = Request {
@@ -377,18 +364,21 @@ mod tests {
     }
 
     #[test]
-    fn wire_publication_accepts_no_destination_paths_from_the_caller() {
+    fn wire_installation_accepts_no_destination_paths_from_the_caller() {
         let mut request = serde_json::json!({
             "database": "xtdb",
             "action": {
-                "Publish": {
-                    "expected": { "incarnation": Uuid::new_v4(), "revision": 1 },
-                    "operation_id": Uuid::new_v4(),
+                "Recovery": {
+                    "operation": {
+                        "predecessor": { "incarnation": Uuid::new_v4(), "revision": 1 },
+                        "operation_id": Uuid::new_v4(),
+                    },
+                    "action": { "RecordInstall": {} },
                 }
             }
         });
         assert!(serde_json::from_value::<Request>(request.clone()).is_ok());
-        request["action"]["Publish"]["data"] = serde_json::json!("/arbitrary");
+        request["action"]["Recovery"]["action"]["RecordInstall"]["data"] = serde_json::json!("/arbitrary");
         assert!(serde_json::from_value::<Request>(request).is_err());
     }
 
@@ -438,8 +428,7 @@ pub(super) async fn call_test_peer(
 fn test_config(authority: &ActivationAuthority, operator_uids: BTreeSet<u32>, destination_attestors: Attestors) -> Config {
     Config {
         authority_id: authority.identity(),
-        authority_url: String::new(),
-        authority_tls_dir: PathBuf::new(),
+        authority_journal: PathBuf::new(),
         operator_uids,
         destination: None,
         source: None,

@@ -1,0 +1,985 @@
+use std::{
+    collections::BTreeSet,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+use rtdb_stream_journal::Journal as _;
+use rtdb_types::Timestamp;
+use tokio::sync::Notify;
+
+use super::{
+    recovery::{Intent, LossPolicy, Operation, Status},
+    testing::{self, Control, OPERATOR, PEER},
+    *,
+};
+
+const NAME: &str = "xtdb";
+
+fn manual_clock(micros: Arc<AtomicU64>, sampled: Arc<Notify>) -> Arc<ElapsedClock> {
+    Arc::new(move || {
+        let time = micros.load(Ordering::SeqCst);
+        sampled.notify_one();
+        Some(Duration::from_micros(time))
+    })
+}
+
+/// Every record of a control stream, decoded, from position 1.
+async fn history(authority: &ActivationAuthority, name: &str) -> Vec<State> {
+    let stream = authority.commissioning_stream_id(name).await.unwrap();
+    let head = authority.control.head(stream).await.unwrap();
+    let page = authority
+        .control
+        .read(stream, Lsn(1), 1024, Duration::ZERO)
+        .await
+        .unwrap();
+    assert_eq!(page.floor, Lsn(1), "a control stream is never trimmed");
+    assert_eq!(page.head, head);
+    page.records
+        .iter()
+        .enumerate()
+        .map(|(index, (at, bytes))| {
+            assert_eq!(at.0, index as u64 + 1, "contiguous");
+            serde_json::from_slice(bytes).unwrap()
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn bootstrap_binds_the_control_stream_once_and_is_idempotent() {
+    let control = Control::start().await;
+    let identity = Uuid::new_v4();
+    let operator = control.authority(identity).await;
+    let incarnation = Uuid::new_v4();
+
+    let binding = operator.bootstrap(NAME, incarnation).await.unwrap();
+    assert_eq!(
+        binding,
+        Binding {
+            incarnation,
+            revision: 1
+        }
+    );
+    let stream = operator.commissioning_stream_id(NAME).await.unwrap();
+    assert_eq!(operator.control.head(stream).await.unwrap(), Lsn(1));
+
+    // The same bootstrap, by this operator or a racing one, finds its work done.
+    let peer = control.authority_as(PEER, identity).await;
+    assert_eq!(
+        operator.bootstrap(NAME, incarnation).await.unwrap(),
+        binding
+    );
+    assert_eq!(peer.bootstrap(NAME, incarnation).await.unwrap(), binding);
+    assert_eq!(
+        peer.commissioning_stream_id(NAME).await.unwrap(),
+        stream,
+        "one binding wins"
+    );
+    assert_eq!(
+        operator.control.head(stream).await.unwrap(),
+        Lsn(1),
+        "no second record"
+    );
+
+    // Another incarnation is refused, and changes nothing.
+    assert_eq!(
+        operator
+            .bootstrap(NAME, Uuid::new_v4())
+            .await
+            .unwrap_err()
+            .code,
+        "rtdb/activation-conflict"
+    );
+    assert_eq!(operator.control.head(stream).await.unwrap(), Lsn(1));
+
+    // Racing first bootstraps of a new database agree on one stream and one record.
+    let (a, b) = (
+        control.authority(identity).await,
+        control.authority_as(PEER, identity).await,
+    );
+    let first = Uuid::new_v4();
+    let (from_a, from_b) = tokio::join!(a.bootstrap("racing", first), b.bootstrap("racing", first));
+    assert_eq!(from_a.unwrap(), from_b.unwrap());
+    assert_eq!(history(&a, "racing").await.len(), 1);
+    assert_eq!(
+        a.commissioning_stream_id("racing").await.unwrap(),
+        b.commissioning_stream_id("racing").await.unwrap()
+    );
+    assert_ne!(a.commissioning_stream_id("racing").await.unwrap(), stream);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_operators_racing_change_produce_one_append_per_position() {
+    let control = Control::start().await;
+    let identity = Uuid::new_v4();
+    let (first, second) = (
+        control.authority(identity).await,
+        control.authority_as(PEER, identity).await,
+    );
+    first.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
+
+    // Every change adds one identity to the state it read. A change evaluated
+    // on a stale head would drop another's identity.
+    let added: Vec<Uuid> = (0..6).map(|_| Uuid::new_v4()).collect();
+    let changes = added.iter().enumerate().map(|(index, added)| {
+        let operator = if index % 2 == 0 {
+            first.clone()
+        } else {
+            second.clone()
+        };
+        let added = *added;
+        tokio::spawn(async move {
+            operator
+                .change(NAME, |state| {
+                    let mut next = state.unwrap().clone();
+                    next.retired.insert(added);
+                    Ok(Some(next))
+                })
+                .await
+        })
+    });
+    for change in changes {
+        change.await.unwrap().unwrap();
+    }
+
+    let states = history(&first, NAME).await;
+    assert_eq!(
+        states.len(),
+        1 + added.len(),
+        "one append per change, one change per position"
+    );
+    for (before, after) in states.iter().zip(&states[1..]) {
+        assert_eq!(
+            after.retired.len(),
+            before.retired.len() + 1,
+            "each record extends the one before it"
+        );
+        assert!(before.retired.is_subset(&after.retired));
+    }
+    assert_eq!(
+        states.last().unwrap().retired,
+        added.iter().copied().collect::<BTreeSet<_>>()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_crash_between_seal_and_append_is_resealed_by_the_next_change() {
+    let control = Control::start().await;
+    let identity = Uuid::new_v4();
+    let operator = control.authority(identity).await;
+    operator.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
+    let stream = operator.commissioning_stream_id(NAME).await.unwrap();
+    let head = operator.control.head(stream).await.unwrap();
+
+    // An operator sealed the next epoch and crashed before its append.
+    let crashed = control.journal(PEER);
+    let crashed_epoch = Epoch(operator.epoch_hint(stream).0 + 1);
+    assert_eq!(crashed.seal(stream, crashed_epoch).await, Ok(head));
+    assert!(matches!(
+        operator
+            .control
+            .append(
+                stream,
+                operator.epoch_hint(stream),
+                Lsn(head.0 + 1),
+                vec![Bytes::from_static(b"{}")]
+            )
+            .await,
+        Err(JournalError::Fenced { .. })
+    ));
+    assert_eq!(
+        operator.control.head(stream).await.unwrap(),
+        head,
+        "the crashed change committed nothing"
+    );
+
+    // A fresh operator knows no epoch. Its change finds the seal and seals above it.
+    let fresh = control.authority_as(PEER, identity).await;
+    assert_eq!(fresh.epoch_hint(stream), Epoch(0));
+    let binding = fresh.status(NAME).await.unwrap().binding;
+    fresh.close_grants(NAME, binding).await.unwrap();
+    assert!(fresh.epoch_hint(stream) > crashed_epoch);
+    assert_eq!(fresh.control.head(stream).await.unwrap(), Lsn(head.0 + 1));
+    assert!(fresh.status(NAME).await.unwrap().grants_closed);
+
+    // The operator whose epoch was taken over re-seals on its next change too.
+    let state = operator
+        .change(NAME, |state| {
+            Ok(Some(State {
+                grants_end: Some(1),
+                ..state.unwrap().clone()
+            }))
+        })
+        .await
+        .unwrap();
+    assert_eq!(state.grants_end, Some(1));
+    assert_eq!(
+        operator.control.head(stream).await.unwrap(),
+        Lsn(head.0 + 2)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn archived_publication_reads_the_control_history() {
+    let control = Control::start().await;
+    let identity = Uuid::new_v4();
+    let authority = testing::fast(control.authority(identity).await);
+    let first = authority.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
+    assert!(
+        authority
+            .archived_publication(NAME, first)
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    let second = testing::recover(&authority, NAME, first, 5).await;
+    let third = testing::recover(&authority, NAME, second, 9).await;
+    assert_eq!((second.revision, third.revision), (2, 3));
+
+    // The state holds the latest publication, and the history holds the others.
+    let first_publication = authority
+        .archived_publication(NAME, first)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (
+            first_publication.predecessor,
+            first_publication.operation.is_nil()
+        ),
+        (first, false)
+    );
+    assert_eq!(
+        first_publication.segment.as_ref().unwrap().successor,
+        second
+    );
+    let second_publication = authority
+        .archived_publication(NAME, second)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        second_publication.segment.as_ref().unwrap().successor,
+        third
+    );
+    assert!(matches!(
+        authority.recovery_status_for_predecessor(NAME, first).await.unwrap(),
+        Status::Published { binding, .. } if binding == second
+    ));
+    assert!(
+        authority
+            .archived_publication(
+                NAME,
+                Binding {
+                    incarnation: Uuid::new_v4(),
+                    revision: 7
+                }
+            )
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // Nothing was trimmed: the first record is still the bootstrap, and each
+    // revision's publication is at the position of the record that published it.
+    let states = history(&authority, NAME).await;
+    assert_eq!(states[0].binding, first);
+    assert!(states[0].publication.is_none());
+    let published = states
+        .iter()
+        .position(|state| state.binding == second)
+        .unwrap();
+    assert_eq!(
+        states[published].publication.as_ref(),
+        Some(&first_publication)
+    );
+    assert_eq!(states[published - 1].binding, first);
+    assert!(states.iter().any(|state| state.binding == third));
+
+    // Its proof is the inclusion of that record's own position, whatever
+    // follows it, and verifies against the control stream and journal anchor.
+    let proof = authority
+        .lineage_publication_proof(NAME, first)
+        .await
+        .unwrap();
+    let stream = authority.commissioning_stream_id(NAME).await.unwrap();
+    let anchor = control.anchor();
+    let at = proof.control_inclusion.verify(&anchor).unwrap().at;
+    assert_eq!(at.0 as usize, published + 1);
+    let segment = proof
+        .verify(
+            identity,
+            NAME,
+            rtdb_lineage::ControlStream {
+                stream,
+                anchor: &anchor,
+            },
+        )
+        .unwrap();
+    assert_eq!((segment.predecessor, segment.successor), (first, second));
+    assert_eq!(segment.end(), Lsn(5));
+    let later = authority
+        .lineage_publication_proof(NAME, second)
+        .await
+        .unwrap();
+    let segment = later
+        .verify(
+            identity,
+            NAME,
+            rtdb_lineage::ControlStream {
+                stream,
+                anchor: &anchor,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        (segment.predecessor, segment.successor, segment.end()),
+        (second, third, Lsn(9))
+    );
+    assert_eq!(
+        segment.previous,
+        Some(first_publication.segment.as_ref().unwrap().digest())
+    );
+    // A proof opened under another stream or anchor is refused.
+    assert!(
+        proof
+            .verify(
+                identity,
+                NAME,
+                rtdb_lineage::ControlStream {
+                    stream: StreamId(stream.0 ^ 1),
+                    anchor: &anchor
+                }
+            )
+            .is_err()
+    );
+    let other = Control::start().await.anchor();
+    assert!(
+        proof
+            .verify(
+                identity,
+                NAME,
+                rtdb_lineage::ControlStream {
+                    stream,
+                    anchor: &other
+                }
+            )
+            .is_err()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn grants_renew_until_closed_and_a_reader_cannot_change_them() {
+    let control = Control::start().await;
+    let identity = Uuid::new_v4();
+    let operator = control.authority(identity).await;
+    let incarnation = Uuid::new_v4();
+    let binding = operator.bootstrap(NAME, incarnation).await.unwrap();
+    let stream = operator.commissioning_stream_id(NAME).await.unwrap();
+
+    let serving = operator.serving_authority(NAME, incarnation).unwrap();
+    serving.acquire().await.unwrap().check().unwrap();
+    serving.acquire().await.unwrap().check().unwrap();
+    assert_eq!(
+        operator.control.head(stream).await.unwrap(),
+        Lsn(1),
+        "a grant renews without writing"
+    );
+    assert_eq!(
+        operator
+            .serving_authority(NAME, Uuid::new_v4())
+            .unwrap()
+            .acquire()
+            .await
+            .unwrap_err()
+            .code,
+        "rtdb/activation-fenced"
+    );
+
+    // A reader of the same streams sees the same state and cannot change it.
+    let reader = control.reader(identity).await;
+    assert_eq!(reader.binding(NAME).await.unwrap(), binding);
+    reader
+        .serving_authority(NAME, incarnation)
+        .unwrap()
+        .acquire()
+        .await
+        .unwrap();
+    for refused in [
+        reader.bootstrap(NAME, incarnation).await.map(drop),
+        reader.close_grants(NAME, binding).await,
+    ] {
+        assert_eq!(refused.unwrap_err().code, "rtdb/activation-operator");
+    }
+    assert!(!operator.status(NAME).await.unwrap().grants_closed);
+
+    operator.close_grants(NAME, binding).await.unwrap();
+    operator.close_grants(NAME, binding).await.unwrap();
+    assert_eq!(
+        operator.control.head(stream).await.unwrap(),
+        Lsn(2),
+        "closing twice is one change"
+    );
+    assert!(reader.status(NAME).await.unwrap().grants_closed);
+    assert_eq!(
+        operator
+            .serving_authority(NAME, incarnation)
+            .unwrap()
+            .acquire()
+            .await
+            .unwrap_err()
+            .code,
+        "rtdb/activation-fenced"
+    );
+    // The permit issued before the close stays good for its window.
+    serving.acquire().await.unwrap().check().unwrap();
+
+    // Closing for a stale binding is refused.
+    let stale = Binding {
+        revision: 9,
+        ..binding
+    };
+    assert_eq!(
+        operator.close_grants(NAME, stale).await.unwrap_err().code,
+        "rtdb/activation-conflict"
+    );
+}
+
+#[test]
+fn a_record_has_one_version() {
+    let state = State::initial(Uuid::new_v4());
+    let recorded = serde_json::to_value(&state).unwrap();
+    assert_eq!(recorded["version"], ACTIVATION_RECORD_VERSION);
+    assert_eq!(
+        serde_json::from_value::<State>(recorded.clone()).unwrap(),
+        state
+    );
+    for (field, value) in [
+        ("version", serde_json::json!(2)),
+        ("lineage_base_version", serde_json::json!(2)),
+        ("funded", serde_json::json!({})),
+    ] {
+        let mut other = recorded.clone();
+        other[field] = value;
+        assert!(serde_json::from_value::<State>(other).is_err(), "{field}");
+    }
+}
+
+#[test]
+fn custody_only_rises() {
+    assert!(Custody::Unused < Custody::Intent && Custody::Intent < Custody::Key);
+    assert!(Custody::Key < Custody::Journal && Custody::Journal < Custody::Hosted);
+    let mut state = State::initial(Uuid::new_v4());
+    state.custody = Custody::Key;
+    let recorded = serde_json::to_value(&state).unwrap();
+    assert_eq!(recorded["custody"], "key");
+    assert_eq!(serde_json::from_value::<State>(recorded).unwrap(), state);
+    assert!(
+        serde_json::to_value(State::initial(Uuid::new_v4()))
+            .unwrap()
+            .get("custody")
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn freeze_waits_from_each_publisher_observation() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("activation");
+    let micros = Arc::new(AtomicU64::new(1_000_000));
+    let sampled = Arc::new(Notify::new());
+    let identity = Uuid::new_v4();
+    let mut authority = ActivationAuthority::open_local(&path, identity)
+        .await
+        .unwrap();
+    Arc::get_mut(&mut authority).unwrap().clock = manual_clock(micros.clone(), sampled.clone());
+    let predecessor = Uuid::new_v4();
+    let incumbent = authority.bootstrap(NAME, predecessor).await.unwrap();
+    let serving = authority.serving_authority(NAME, predecessor).unwrap();
+    let old_grant = serving.acquire().await.unwrap();
+    let stream = authority.commissioning_stream_id(NAME).await.unwrap();
+    assert_eq!(authority.control.head(stream).await.unwrap(), Lsn(1));
+
+    let operation = Operation {
+        predecessor: incumbent,
+        operation_id: Uuid::new_v4(),
+    };
+    let intent = Intent {
+        operation,
+        destination_cell: None,
+        loss_policy: LossPolicy::AcceptUnknownTail,
+    };
+    let Status::Pending {
+        candidate: successor,
+        ..
+    } = authority.begin_recovery(NAME, intent, None).await.unwrap()
+    else {
+        panic!("expected a pending recovery")
+    };
+    assert_eq!(
+        successor,
+        authority
+            .successor_incarnation(NAME, incumbent, operation.operation_id)
+            .unwrap()
+    );
+    authority
+        .record_recovery_installation(
+            NAME,
+            operation,
+            testing::installed(&authority, NAME, incumbent, successor, 3),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        authority
+            .serving_authority(NAME, successor)
+            .unwrap()
+            .acquire()
+            .await
+            .unwrap_err()
+            .code,
+        "rtdb/activation-fenced"
+    );
+    authority.freeze_recovery(NAME, operation).await.unwrap();
+    assert_eq!(
+        authority
+            .serving_authority(NAME, predecessor)
+            .unwrap()
+            .acquire()
+            .await
+            .unwrap_err()
+            .code,
+        "rtdb/activation-fenced"
+    );
+    old_grant.check().unwrap();
+
+    let started = Arc::new(Notify::new());
+    let first_clock = manual_clock(micros.clone(), started.clone());
+    drop(serving);
+    Arc::get_mut(&mut authority).unwrap().clock = first_clock;
+    let publishing = {
+        let authority = authority.clone();
+        tokio::spawn(async move { authority.publish_recovery(NAME, operation).await })
+    };
+    started.notified().await;
+    let holder_end = 1_000_000 + u64::try_from(HOLDER_WINDOW.as_micros()).unwrap();
+    micros.store(holder_end - 1, Ordering::SeqCst);
+    old_grant.check().unwrap();
+    micros.store(holder_end, Ordering::SeqCst);
+    assert_eq!(
+        old_grant.check().unwrap_err().code,
+        "rtdb/activation-fenced"
+    );
+    assert_eq!(authority.binding(NAME).await.unwrap(), incumbent);
+    assert!(!publishing.is_finished());
+    publishing.abort();
+    assert!(publishing.await.unwrap_err().is_cancelled());
+    drop(authority);
+
+    let started = Arc::new(Notify::new());
+    let mut authority = ActivationAuthority::open_local(&path, identity)
+        .await
+        .unwrap();
+    Arc::get_mut(&mut authority).unwrap().clock = manual_clock(micros.clone(), started.clone());
+    let restarted = {
+        let authority = authority.clone();
+        tokio::spawn(async move { authority.publish_recovery(NAME, operation).await })
+    };
+    started.notified().await;
+    let drain = u64::try_from(clock::drain_window(false).as_micros()).unwrap();
+    micros.store(holder_end + drain - 1, Ordering::SeqCst);
+    assert_eq!(authority.binding(NAME).await.unwrap(), incumbent);
+    assert!(!restarted.is_finished());
+    micros.store(holder_end + drain, Ordering::SeqCst);
+    let Status::Published {
+        binding: active, ..
+    } = tokio::time::timeout(Duration::from_secs(1), restarted)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("expected a published recovery")
+    };
+    assert_eq!(
+        active,
+        Binding {
+            incarnation: successor,
+            revision: 2
+        }
+    );
+    let Status::Published { binding: again, .. } =
+        authority.publish_recovery(NAME, operation).await.unwrap()
+    else {
+        panic!("expected the published recovery again")
+    };
+    assert_eq!(again, active);
+    assert_eq!(
+        authority
+            .close_grants(NAME, incumbent)
+            .await
+            .unwrap_err()
+            .code,
+        "rtdb/activation-conflict"
+    );
+    authority
+        .serving_authority(NAME, successor)
+        .unwrap()
+        .acquire()
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_delayed_renewal_cannot_refresh_its_request_timestamp() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut authority =
+        ActivationAuthority::open_local(&directory.path().join("activation"), Uuid::new_v4())
+            .await
+            .unwrap();
+    let incarnation = Uuid::new_v4();
+    authority.bootstrap(NAME, incarnation).await.unwrap();
+    let stream = authority.commissioning_stream_id(NAME).await.unwrap();
+    let clock_samples = AtomicU64::new(0);
+    Arc::get_mut(&mut authority).unwrap().clock = Arc::new(move || {
+        let sample = clock_samples.fetch_add(1, Ordering::SeqCst);
+        Some(if sample == 0 {
+            Duration::ZERO
+        } else {
+            HOLDER_WINDOW
+        })
+    });
+    assert_eq!(
+        authority
+            .grant(NAME, incarnation, None)
+            .await
+            .unwrap_err()
+            .code,
+        "rtdb/activation-fenced"
+    );
+    assert_eq!(authority.control.head(stream).await.unwrap(), Lsn(1));
+}
+
+#[tokio::test]
+async fn a_local_authority_is_the_same_protocol_on_a_reference_journal() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("activation");
+    let identity = Uuid::new_v4();
+    let operator = ActivationAuthority::open_local(&path, identity)
+        .await
+        .unwrap();
+    let incarnation = Uuid::new_v4();
+    let binding = operator.bootstrap(NAME, incarnation).await.unwrap();
+    operator.close_grants(NAME, binding).await.unwrap();
+    // A local authority keeps no signed history, so it proves nothing.
+    assert_eq!(
+        operator
+            .lineage_publication_proof(NAME, binding)
+            .await
+            .unwrap_err()
+            .code,
+        "rtdb/activation-unavailable"
+    );
+    drop(operator);
+
+    let reopened = ActivationAuthority::open_local(&path, identity)
+        .await
+        .unwrap();
+    assert_eq!(reopened.binding(NAME).await.unwrap(), binding);
+    assert!(reopened.status(NAME).await.unwrap().grants_closed);
+    assert_eq!(
+        reopened.bootstrap(NAME, incarnation).await.unwrap(),
+        binding,
+        "the same bootstrap again is idempotent"
+    );
+    assert_eq!(
+        reopened
+            .bootstrap(NAME, Uuid::new_v4())
+            .await
+            .unwrap_err()
+            .code,
+        "rtdb/activation-conflict"
+    );
+}
+
+#[test]
+fn successor_incarnations_are_derived_from_the_database_not_a_stream() {
+    let (authority, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let predecessor = Binding {
+        incarnation: Uuid::from_u128(3),
+        revision: 1,
+    };
+    let operation = Uuid::from_u128(4);
+    let derived = successor_incarnation(authority, NAME, predecessor, operation, None).unwrap();
+    assert_eq!(
+        derived,
+        successor_incarnation(authority, NAME, predecessor, operation, None).unwrap()
+    );
+    for different in [
+        successor_incarnation(other, NAME, predecessor, operation, None).unwrap(),
+        successor_incarnation(authority, "other", predecessor, operation, None).unwrap(),
+        successor_incarnation(
+            authority,
+            NAME,
+            Binding {
+                revision: 2,
+                ..predecessor
+            },
+            operation,
+            None,
+        )
+        .unwrap(),
+        successor_incarnation(authority, NAME, predecessor, Uuid::from_u128(5), None).unwrap(),
+        successor_incarnation(
+            authority,
+            NAME,
+            predecessor,
+            operation,
+            Some(Uuid::from_u128(6)),
+        )
+        .unwrap(),
+    ] {
+        assert_ne!(different, derived);
+    }
+    assert!(successor_incarnation(authority, NAME, predecessor, Uuid::nil(), None).is_err());
+    assert!(successor_incarnation(authority, "", predecessor, operation, None).is_err());
+}
+
+#[test]
+fn retained_client_handle_cannot_serve_after_successor_publication() {
+    std::thread::Builder::new()
+        .stack_size(rtdb_node::WORKER_STACK_BYTES)
+        .spawn(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .thread_stack_size(rtdb_node::WORKER_STACK_BYTES)
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(guarded_client());
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+async fn guarded_client() {
+    use rtdb_columnar::MemoryBudget;
+    use rtdb_crypt::Generation;
+    use rtdb_db::DeploymentRetirement;
+    use rtdb_tx::transact::{Outcome, PHYSICAL_ERASURE, ROW_CUSTODY, Transact};
+    use stream_logkeeper::stream::consensus::{CLUSTER_VERSION_CURRENT, testing::LocalCluster};
+    use tokio_util::sync::CancellationToken;
+
+    let data = tempfile::tempdir().unwrap();
+    const PRINCIPAL: &str = "urn:logkeeper:client:activation-test";
+    let mut keepers = LocalCluster::start_authenticated(&[PRINCIPAL])
+        .await
+        .unwrap();
+    let journal_config = keepers.journal_config(64 << 20, 4 << 20);
+    let journal = keepers.journal(PRINCIPAL, &journal_config).unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match journal
+                .client()
+                .finalize_version(CLUSTER_VERSION_CURRENT)
+                .await
+            {
+                Ok(version) => break assert_eq!(version, CLUSTER_VERSION_CURRENT),
+                Err(LegacyJournalError::Unavailable) => {
+                    tokio::time::sleep(Duration::from_millis(50)).await
+                }
+                Err(error) => panic!("Unexpected journal finalization error: {error:?}"),
+            }
+        }
+    })
+    .await
+    .unwrap();
+    let journal_path = data.path().join("journal.json");
+    let journal_config = serde_json::json!({
+        "keepers": journal_config.keepers,
+        "catalog": journal_config.catalog,
+        "catalog_voters": journal_config.catalog_voters,
+        "voters": journal_config.voters,
+        "quota_bytes": journal_config.quota_bytes,
+        "max_record_bytes": journal_config.max_record_bytes,
+    });
+    std::fs::write(&journal_path, serde_json::to_vec(&journal_config).unwrap()).unwrap();
+    let application_journal = super::super::DevelopmentStreamJournal::new(
+        &format!(
+            "{}{}",
+            super::super::CONSENSUS_SCHEME,
+            journal_path.display()
+        ),
+        keepers.credentials(PRINCIPAL).unwrap(),
+    )
+    .unwrap()
+    .with_immutable_streams(true);
+    let authority = ActivationAuthority::open_local(&data.path().join("authority"), Uuid::new_v4())
+        .await
+        .unwrap();
+    let incumbent = Uuid::new_v4();
+    let original = authority.bootstrap("xtdb", incumbent).await.unwrap();
+    let limit = 256 << 20;
+    let mut config =
+        crate::config::NodeConfiguration::from_yaml_with_environment("", &|_| None, false).unwrap();
+    config.flight_sql = None;
+    let memory = MemoryBudget::new(config.node_options(limit).unwrap().execution_memory_bytes);
+    let runtime = super::super::MultiRuntime::development_with_activation(
+        &data.path().join("source"),
+        &mut config,
+        memory.clone(),
+        Some(incumbent),
+        Some(application_journal),
+        Some(authority.clone()),
+    )
+    .await
+    .unwrap();
+    let (handle, driver) = crate::ServerDriver::open_with_multi(config, limit, memory, &runtime)
+        .await
+        .unwrap();
+    let server = tokio::spawn(driver.run());
+    let stop = CancellationToken::new();
+    tokio::select! {
+        value = runtime.await_development_writer(handle.node(), incumbent) => { value.unwrap(); }
+        result = runtime.drive(handle.node(), &stop) => panic!("Multi stopped before readiness: {result:?}"),
+    }
+    let attached = handle.node().catalog().database("xtdb").unwrap();
+    let retained = attached.serving_driver().unwrap();
+    let transaction = |key| Transact {
+        custody_request_digest: None,
+        request_memory: None,
+        key: vec![key; 16],
+        require: vec![],
+        window: Default::default(),
+        guards: vec![],
+        requires: vec![],
+        otherwise: vec![],
+        ops: vec![],
+    };
+    let receipt = retained.transact(transaction(21), &stop).await.unwrap();
+    assert_eq!(receipt.outcome, Outcome::Then);
+    assert!(!retained.features().contains(&ROW_CUSTODY));
+    assert!(!retained.features().contains(&PHYSICAL_ERASURE));
+    assert!(!retained.supports_funded_transact().await);
+    assert!(!retained.supports_funded_appointment().await);
+    assert_eq!(
+        retained
+            .export_checkpoint(Uuid::new_v4(), receipt.basis, None, &stop)
+            .await
+            .unwrap_err()
+            .code,
+        "rtdb/activation-effects",
+    );
+    assert_eq!(
+        retained.reconcile_custody(&stop).await.unwrap_err().code,
+        "rtdb/activation-effects",
+    );
+    assert_eq!(
+        runtime
+            .ready_driver("xtdb", incumbent)
+            .await
+            .unwrap()
+            .retire_deployment()
+            .await
+            .unwrap_err()
+            .code,
+        "rtdb/activation-effects",
+    );
+    retained
+        .check_read_delivery(None, &BTreeSet::new(), &stop)
+        .await
+        .unwrap();
+
+    let retired_database = Uuid::new_v4();
+    let generation = Generation {
+        database: retired_database,
+        number: 1,
+    };
+    runtime.kms.create(generation).await.unwrap();
+    runtime
+        .catalog
+        .reserve("retiring", retired_database)
+        .await
+        .unwrap();
+    runtime
+        .catalog
+        .mark_ready("retiring", retired_database)
+        .await
+        .unwrap();
+    let retiring = runtime
+        .catalog
+        .mark_retiring(
+            "retiring",
+            DeploymentRetirement {
+                incarnation: retired_database,
+                terminal: Lsn(1),
+                generation: generation.number,
+                lease_until: 0,
+            },
+            Timestamp(0),
+        )
+        .await
+        .unwrap();
+    runtime.tick(handle.node()).await.unwrap();
+    runtime.kms.check_readable(generation).await.unwrap();
+    assert!(runtime.catalog.read().await.unwrap()["retiring"].status == retiring.status);
+
+    // A recovery replaces the incarnation, and the retained handle fails closed.
+    let operation = Operation {
+        predecessor: original,
+        operation_id: Uuid::new_v4(),
+    };
+    let intent = Intent {
+        operation,
+        destination_cell: None,
+        loss_policy: LossPolicy::AcceptUnknownTail,
+    };
+    let Status::Pending { candidate, .. } = authority
+        .begin_recovery("xtdb", intent, None)
+        .await
+        .unwrap()
+    else {
+        panic!("expected a pending recovery")
+    };
+    authority
+        .record_recovery_installation(
+            "xtdb",
+            operation,
+            testing::installed(&authority, "xtdb", original, candidate, 3),
+        )
+        .await
+        .unwrap();
+    authority.freeze_recovery("xtdb", operation).await.unwrap();
+    let published = tokio::time::timeout(
+        Duration::from_secs(10),
+        authority.publish_recovery("xtdb", operation),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(
+        matches!(published, Status::Published { binding, .. } if binding.incarnation == candidate)
+    );
+    assert_eq!(
+        retained
+            .transact(transaction(22), &stop)
+            .await
+            .unwrap_err()
+            .code,
+        "rtdb/activation-fenced",
+    );
+    assert_eq!(
+        retained
+            .check_read_delivery(None, &BTreeSet::new(), &stop)
+            .await
+            .unwrap_err()
+            .code,
+        "rtdb/activation-fenced",
+    );
+    drop(attached);
+    handle.shutdown();
+    server.await.unwrap().unwrap();
+    drop(handle);
+    runtime.close().await;
+    keepers.shutdown().await.unwrap();
+}

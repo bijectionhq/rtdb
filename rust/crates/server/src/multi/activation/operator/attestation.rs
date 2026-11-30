@@ -456,15 +456,15 @@ mod tests {
         let authority_path = directory.path().join("authority");
         let identity = Uuid::new_v4();
         let fingerprint = [4; 32];
-        let open_authority = || {
-            let mut authority = ActivationAuthority::open_local(&authority_path, identity).unwrap();
+        let open_authority = async || {
+            let mut authority = ActivationAuthority::open_local(&authority_path, identity).await.unwrap();
             let state = Arc::get_mut(&mut authority).unwrap();
             let ticks = AtomicU64::new(0);
             state.clock = Arc::new(move || Some(Duration::from_secs(ticks.fetch_add(6, Ordering::SeqCst))));
             state.connection_sha256 = Some(fingerprint);
             authority
         };
-        let authority = open_authority();
+        let authority = open_authority().await;
         let predecessor = authority.bootstrap("xtdb", Uuid::new_v4()).await.unwrap();
         let cell = Uuid::new_v4();
         let path = directory.path().join("vault");
@@ -472,6 +472,7 @@ mod tests {
         let kms = FileKms::open(&path, || 0).unwrap();
         let signer = key(7);
         let trusted = Attestors::from([(cell, public_key(&signer))]);
+        let (source_cut, anchor) = crate::multi::activation::testing::authenticated(predecessor.incarnation, 17);
         let make = |operation_id| {
             let intent = Intent {
                 authority_id: identity, database: "xtdb".to_owned(), expected: predecessor,
@@ -485,8 +486,8 @@ mod tests {
                 manifest_sha256: [5; 32],
                 key: Some(KeyEvidence { generation: 1, authority_sha256: fingerprint }),
                 objects_sha256: None,
-                source_head: None,
-                installation_anchor: None,
+                source_head: Some(source_cut),
+                installation_anchor: Some(anchor),
             }, &signer).unwrap()
         };
         let recovery = |operation_id| RecoveryIntent {
@@ -519,7 +520,7 @@ mod tests {
         drop(authority);
         drop(kms);
 
-        let authority = open_authority();
+        let authority = open_authority().await;
         let kms = FileKms::open(&path, || 0).unwrap();
         let published = authority.recovery_status("xtdb", selected.operation).await.unwrap();
         assert!(matches!(published, Status::Published { installation, .. } if installation.key_hold == Some(hold)));

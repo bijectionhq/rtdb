@@ -160,13 +160,23 @@ async fn development_writer() {
     cluster.shutdown().await.unwrap();
 }
 
-/// A writer keeps its stream when a keeper is lost and the repairer
-/// reconfigures the stream onto the spare: it sees `Fenced` once, takes the
-/// stream over again and finds every record it committed.
+/// A keeper is lost and its streams move to a spare. Who moves a stream is a
+/// race, and the writer must follow either winner.
+///
+/// - The repairer seals the stream above the writer's epoch and moves it. The
+///   writer's next append is refused (`Fenced` or `Unavailable`), and it takes
+///   the stream over above the repairer's epoch.
+/// - The live writer notices the loss itself and reconfigures the lost keeper
+///   under its own epoch, with no fence (Logkeeper P6). There is then nothing for
+///   a repair to fence: the writer is still the legitimate writer, and its append
+///   commits.
+///
+/// Either way a refused append committed nothing, a takeover finds exactly what
+/// committed, and every record is read back once, in order.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "starts a TLS cluster of four keepers and repairs it"]
+#[ignore = "starts a TLS cluster of five keepers and loses two of them"]
 async fn the_writer_follows_a_repaired_stream() {
-    let mut cluster = development_cluster().await;
+    let mut cluster = Cluster::start(Options::new([PRINCIPAL]).spares(2)).await.unwrap();
     let backend = connect_bound(&binding(&cluster).await).await.unwrap();
     let stream = backend.streams.bind(Uuid::from_u128(7)).await.unwrap();
     let journal = backend.journal;
@@ -176,24 +186,40 @@ async fn the_writer_follows_a_repaired_stream() {
     let record = |text: &'static str| Bytes::from_static(text.as_bytes());
     assert_eq!(journal.append(stream, first, Lsn(1), record("before")).await, Ok(Lsn(1)));
 
-    let lost = cluster.keepers()[0];
+    let (lost, member) = (cluster.keepers()[0], cluster.keepers()[1]);
     cluster.lose(&[lost]).await.unwrap();
-    // Two of three members still commit.
-    assert_eq!(journal.append(stream, first, Lsn(2), record("degraded")).await, Ok(Lsn(2)));
-    let report = cluster.repair_now(lost).await.unwrap();
-    assert_eq!(report.listed, 2, "the journal stream and the writer's stream name the lost keeper: {report:?}");
-
-    // The repairer sealed the stream at epoch 2 on the new ensemble: the old
-    // epoch no longer appends, and the writer takes the stream over above it.
-    let late = journal.append(stream, first, Lsn(3), record("late")).await;
-    assert!(matches!(late, Err(JournalError::Fenced { .. } | JournalError::Unavailable)), "{late:?}");
+    cluster.repair_now(lost).await.unwrap();
+    let late = journal.append(stream, first, Lsn(2), record("late")).await;
+    assert!(matches!(late, Ok(Lsn(2)) | Err(JournalError::Fenced { .. } | JournalError::Unavailable)), "{late:?}");
+    // Taking the stream over finds what committed: a definite refusal committed
+    // nothing, and a commit that was acknowledged is there.
     let second = Epoch(3);
-    assert_eq!(journal.seal(stream, second).await, Ok(Lsn(2)));
-    assert_eq!(journal.append(stream, second, Lsn(3), record("after")).await, Ok(Lsn(3)));
+    let committed = journal.seal(stream, second).await.unwrap();
+    assert!(committed == Lsn(2) || committed == Lsn(1), "{committed:?}");
+    if late.is_ok() {
+        assert_eq!(committed, Lsn(2), "an acknowledged append is never lost");
+    }
+    if matches!(late, Err(JournalError::Fenced { .. })) {
+        assert_eq!(committed, Lsn(1), "a definite refusal committed nothing");
+    }
+    let mut expected = vec![b"before".as_slice()];
+    if committed == Lsn(2) {
+        expected.push(b"late");
+    }
+    let mut at = committed.0;
+    for text in ["after", "degraded", "live"] {
+        // Losing a member of the moved stream under the live writer is no fence.
+        if text == "degraded" {
+            cluster.lose(&[member]).await.unwrap();
+        }
+        at += 1;
+        assert_eq!(journal.append(stream, second, Lsn(at), record(text)).await, Ok(Lsn(at)));
+        expected.push(text.as_bytes());
+    }
 
     let page = tokio::time::timeout(Duration::from_secs(10), journal.read(stream, Lsn(1), 8, Duration::ZERO))
         .await.unwrap().unwrap();
     let payloads: Vec<&[u8]> = page.records.iter().map(|(_, record)| record.as_ref()).collect();
-    assert_eq!(payloads, [b"before".as_slice(), b"degraded", b"after"]);
+    assert_eq!(payloads, expected);
     cluster.shutdown().await.unwrap();
 }

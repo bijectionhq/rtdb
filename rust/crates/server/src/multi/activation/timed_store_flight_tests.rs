@@ -63,30 +63,15 @@ async fn tls_round_trip() {
             .unwrap()
             .with_timed_original(keepers.timed_verifier(), Some(64 << 10)),
     );
-    let mut control_keepers = LocalCluster::start_authenticated(&[PRINCIPAL])
+    application
+        .finalize_version(CLUSTER_VERSION_CURRENT)
         .await
         .unwrap();
-    let control = Arc::new(
-        control_keepers
-            .journal(
-                PRINCIPAL,
-                &control_keepers.journal_config(64 << 20, 256 << 10),
-            )
-            .unwrap(),
-    );
-    for journal in [&application, &control] {
-        journal
-            .finalize_version(CLUSTER_VERSION_CURRENT)
-            .await
-            .unwrap();
-    }
     let history = application.catalog_history().await.unwrap();
     let application_root = history.genesis.root();
     let application_catalog = history.genesis.catalog;
-    let control_root = control.catalog_history().await.unwrap().genesis.root();
-    assert_ne!(control_root, application_root);
-    let mut authority = ActivationAuthority::new(control.clone(), Uuid::new_v4()).unwrap();
-    Arc::get_mut(&mut authority).unwrap().authenticated_journal = Some(control);
+    let control = super::testing::Control::start().await;
+    let authority = control.authority(Uuid::new_v4()).await;
     authority
         .bootstrap(DEVELOPMENT_DATABASE, incarnation)
         .await
@@ -316,7 +301,6 @@ async fn tls_round_trip() {
     server.await.unwrap().unwrap();
     drop(handle);
     runtime.close().await;
-    control_keepers.shutdown().await.unwrap();
     keepers.shutdown().await.unwrap();
 }
 

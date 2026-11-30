@@ -16,7 +16,11 @@ sha2.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+bytes.workspace = true
 ring = "0.17"
+rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper", features = ["testing"] }
+stream-logkeeper = { workspace = true, features = ["testing"] }
+tokio.workspace = true
 
 [lints]
 workspace = true

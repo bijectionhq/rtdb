@@ -17,6 +17,7 @@ use std::{
 use bytes::Bytes;
 use journal_contract::{Epoch, Genesis, Lsn, Page, Result, StreamId};
 use journal_history::{Anchor, Archive, Cut, History as _, Inclusion, Leaf};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use uuid::Uuid;
 
 use crate::StreamJournal;
@@ -72,6 +73,11 @@ impl JournalTrustAnchor {
     /// Reads an anchor file.
     pub fn read(path: &Path) -> io::Result<Self> {
         Anchor::read(&mut File::open(path)?).map(Self)
+    }
+
+    /// Writes the anchor file `read` reads.
+    pub fn write_to(&self, out: &mut impl Write) -> io::Result<()> {
+        self.0.write_to(out)
     }
 
     pub fn journal(&self) -> JournalId {
@@ -157,6 +163,68 @@ impl HistoryInclusion {
     /// The cut this proof opens. Trust it only after `verify`.
     pub fn cut(&self) -> AuthenticatedCut {
         AuthenticatedCut(self.0.cut().clone())
+    }
+
+    /// The proof as bytes for evidence files. Read it back with `from_bytes`,
+    /// then `verify` it: decoding checks the framing only.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let (leaf, cut) = (self.0.leaf.bytes(), self.0.cut.bytes());
+        let mut out = Vec::with_capacity(12 + leaf.len() + cut.len() + 32 * self.0.path.len());
+        out.extend_from_slice(&(leaf.len() as u32).to_be_bytes());
+        out.extend_from_slice(&leaf);
+        out.extend_from_slice(&(self.0.path.len() as u32).to_be_bytes());
+        self.0.path.iter().for_each(|digest| out.extend_from_slice(digest));
+        out.extend_from_slice(&(cut.len() as u32).to_be_bytes());
+        out.extend_from_slice(&cut);
+        out
+    }
+
+    pub fn from_bytes(mut bytes: &[u8]) -> io::Result<Self> {
+        let invalid = || io::Error::new(io::ErrorKind::InvalidData, "malformed history inclusion");
+        fn take<'a>(bytes: &mut &'a [u8], len: usize) -> Option<&'a [u8]> {
+            let (head, tail) = bytes.split_at_checked(len)?;
+            *bytes = tail;
+            Some(head)
+        }
+        let number = |bytes: &mut &[u8]| -> Option<usize> {
+            Some(u32::from_be_bytes(take(bytes, 4)?.try_into().ok()?) as usize)
+        };
+        let leaf_len = number(&mut bytes).ok_or_else(invalid)?;
+        let leaf = Leaf::decode(take(&mut bytes, leaf_len).ok_or_else(invalid)?).map_err(|_| invalid())?;
+        let path_len = number(&mut bytes).ok_or_else(invalid)?;
+        let path = (0..path_len)
+            .map(|_| take(&mut bytes, 32).map(|digest| <[u8; 32]>::try_from(digest).expect("32 bytes")))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(invalid)?;
+        let cut_len = number(&mut bytes).ok_or_else(invalid)?;
+        let cut = Cut::decode(take(&mut bytes, cut_len).ok_or_else(invalid)?).map_err(|_| invalid())?;
+        if !bytes.is_empty() {
+            return Err(invalid());
+        }
+        Ok(Self(Inclusion { leaf, path, cut }))
+    }
+}
+
+/// Lowercase hexadecimal of `to_bytes`, for JSON evidence.
+impl Serialize for HistoryInclusion {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        let text: String = self.to_bytes().iter().map(|byte| format!("{byte:02x}")).collect();
+        serializer.serialize_str(&text)
+    }
+}
+
+impl<'de> Deserialize<'de> for HistoryInclusion {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        if text.len() % 2 != 0 || !text.is_ascii() {
+            return Err(de::Error::custom("a history inclusion is lowercase hexadecimal"));
+        }
+        let bytes = (0..text.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&text[at..at + 2], 16))
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(de::Error::custom)?;
+        Self::from_bytes(&bytes).map_err(de::Error::custom)
     }
 }
 

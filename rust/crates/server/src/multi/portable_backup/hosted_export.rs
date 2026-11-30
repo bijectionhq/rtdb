@@ -43,6 +43,7 @@ impl Export {
         let JournalBackend { journal, batch, authenticated, .. } =
             connect_consensus_journal(&self.source.journal_url, &credentials)?;
         let authenticated = authenticated.ok_or_else(backup_source)?;
+        let batch = batch.ok_or_else(backup_source)?;
         let keys = Arc::new(FileKms::open(&self.source.key_vault, || {
             SystemClock.now().0
         })?);

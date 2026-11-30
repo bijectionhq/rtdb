@@ -51,8 +51,8 @@ impl LineageObject {
 pub(super) struct HeldInclusion {
     database: String,
     authority: Uuid,
-    url: String,
-    tls: PathBuf,
+    /// The binding file of the activation authority's control journal.
+    journal: PathBuf,
     predecessor: Binding,
     catalog_root: CatalogRoot,
     position: Lsn,
@@ -63,21 +63,20 @@ impl HeldInclusion {
     pub(super) fn parse(mut fields: BTreeMap<String, String>) -> Result<Self> {
         let database = fields.remove("--database").unwrap_or_else(|| DEVELOPMENT_DATABASE.to_owned());
         let authority = backup_uuid(&backup_field(&mut fields, "--authority-id")?)?;
-        let url = backup_field(&mut fields, "--authority-url")?;
-        let tls = PathBuf::from(backup_field(&mut fields, "--authority-tls-dir")?);
+        let journal = PathBuf::from(backup_field(&mut fields, "--authority-journal")?);
         let incarnation = backup_uuid(&backup_field(&mut fields, "--expected-incarnation")?)?;
         let revision = nonzero(&mut fields, "--expected-revision")?;
         let catalog_root = CatalogRoot(activation::operator::hex_digest(backup_field(&mut fields, "--catalog-root")?)?);
         let position = Lsn(nonzero(&mut fields, "--position")?);
         let objects = hosted_s3(&mut fields)?;
-        if !fields.is_empty() || !url.starts_with(CONSENSUS_SCHEME) || !tls.is_absolute() || catalog_root.0 == [0; 32] {
+        if !fields.is_empty() || !journal.is_absolute() || catalog_root.0 == [0; 32] {
             return Err(arguments_error());
         }
-        Ok(Self { database, authority, url, tls, predecessor: Binding { incarnation, revision }, catalog_root, position, objects })
+        Ok(Self { database, authority, journal, predecessor: Binding { incarnation, revision }, catalog_root, position, objects })
     }
 
     pub(super) async fn run(self) -> Result<Value> {
-        let authority = ActivationAuthority::connect_reader(&self.url, crate::cli::journal_credentials(&self.tls)?, self.authority).await?;
+        let authority = ActivationAuthority::connect_reader(&crate::config::JournalFile::read(&self.journal)?, self.authority).await?;
         self.run_with_authority(&authority).await
     }
 

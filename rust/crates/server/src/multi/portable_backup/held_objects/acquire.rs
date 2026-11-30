@@ -56,7 +56,7 @@ impl Acquirer {
     }
 
     pub(in super::super) async fn run(self) -> Result<Value> {
-        let authority = activation::installed(&self.0.destination.journal_url, true).await?
+        let authority = activation::installed(None).await?
             .ok_or_else(|| Anomaly::incorrect("rtdb/backup-object-acquisition-authority", "Configure the independent activation journal reader"))?;
         self.run_with_authority(&authority).await
     }

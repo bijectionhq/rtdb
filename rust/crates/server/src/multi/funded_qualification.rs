@@ -184,20 +184,8 @@ async fn commissioned_funded_dispatch_leaves_the_live_receiver_and_journal_untou
     original.shutdown().await.unwrap();
     drop(original);
 
-    let mut authority_keepers = LocalCluster::start_independent_catalog(&[PRINCIPAL])
-        .await
-        .unwrap();
-    let control = authority_keepers
-        .journal(
-            PRINCIPAL,
-            &authority_keepers.journal_config(8 << 20, 1 << 20),
-        )
-        .unwrap();
-    control
-        .finalize_version(CLUSTER_VERSION_CURRENT)
-        .await
-        .unwrap();
-    let authority = ActivationAuthority::new(Arc::new(control), Uuid::new_v4()).unwrap();
+    let control = super::activation::testing::Control::start().await;
+    let authority = control.authority(Uuid::new_v4()).await;
     authority.bootstrap(DATABASE, source).await.unwrap();
     let mut commissioned =
         database().with_serving_authority(authority.serving_authority(DATABASE, source).unwrap());
@@ -232,7 +220,6 @@ async fn commissioned_funded_dispatch_leaves_the_live_receiver_and_journal_untou
     commissioned.shutdown().await.unwrap();
     drop(commissioned);
     drop(receiver);
-    authority_keepers.shutdown().await.unwrap();
     keepers.shutdown().await.unwrap();
 }
 

@@ -3,6 +3,7 @@ use super::activation::VerifiedSuccessor;
 use super::activation::{ActivationAuthority, recovery::{Intent, LossPolicy, Operation, Status}};
 use legacy_journal::Journal;
 use rtdb_crypt::FileKms;
+use rtdb_stream_journal::ConsensusJournal;
 use rtdb_db::{ActivationScope, MultiDatabase, MultiOptions, PortableBackup, Role};
 use rtdb_node::{Clock, MultiServing, SystemClock, serving::ServingDriver};
 use rtdb_storage::{MemoryStore, ObjectStore};
@@ -22,8 +23,8 @@ const PRINCIPAL: &str = "urn:logkeeper:client:multi-endgame";
 const NAME: &str = "xtdb";
 const NODE: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
-async fn journal() -> (LocalCluster, Arc<dyn Journal>) {
-    let keepers = LocalCluster::start_replicated_catalog(&[PRINCIPAL])
+async fn journal() -> (LocalCluster, Arc<ConsensusJournal>) {
+    let keepers = LocalCluster::start_authenticated(&[PRINCIPAL])
         .await
         .unwrap();
     let config = keepers.journal_config(64 << 20, 4 << 20);
@@ -39,10 +40,11 @@ async fn journal() -> (LocalCluster, Arc<dyn Journal>) {
 
 fn database(
     incarnation: Uuid,
-    journal: Arc<dyn Journal>,
+    journal: Arc<ConsensusJournal>,
     store: Arc<MemoryStore>,
     keys: Arc<FileKms>,
 ) -> MultiDatabase {
+    let authenticated = journal.clone();
     MultiDatabase::new(
         MultiOptions {
             database: incarnation,
@@ -58,6 +60,7 @@ fn database(
     )
     .unwrap()
     .with_immutable_journal()
+    .with_authenticated_journal(authenticated, rtdb_db::NewStream::Authenticated)
     .with_binary_checkpoints(true)
 }
 
@@ -98,9 +101,9 @@ fn transaction(key: u8) -> Transact {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn portable_cut_replaces_a_lost_cell_and_fences_its_return() {
-    let (mut authority_keepers, control_journal) = journal().await;
+    let control = super::activation::testing::Control::start().await;
     let authority_id = Uuid::new_v4();
-    let authority = ActivationAuthority::new(control_journal.clone(), authority_id).unwrap();
+    let authority = control.authority(authority_id).await;
     let activation_scope = ActivationScope::new(authority_id, NAME).unwrap();
     let predecessor_id = Uuid::new_v4();
     let predecessor_binding = authority.bootstrap(NAME, predecessor_id).await.unwrap();
@@ -240,7 +243,7 @@ async fn portable_cut_replaces_a_lost_cell_and_fences_its_return() {
     destination_keepers.shutdown().await.unwrap();
 
     drop(authority);
-    let authority = ActivationAuthority::new(control_journal.clone(), authority_id).unwrap();
+    let authority = control.authority_as(super::activation::testing::PEER, authority_id).await;
     assert!(matches!(
         authority.recovery_status(NAME, recovery).await.unwrap(),
         Status::Pending { grants_closed: true, installation: Some(_), .. }
@@ -287,23 +290,14 @@ async fn portable_cut_replaces_a_lost_cell_and_fences_its_return() {
     let binding = authority.binding(NAME).await.unwrap();
     assert_eq!(binding.incarnation, successor_id);
     assert_eq!(binding.revision, predecessor_binding.revision + 1);
-    let control_stream = authority.commissioning_stream_id(NAME).unwrap();
-    let control_head = control_journal.head(control_stream).await.unwrap();
+    let control_stream = authority.commissioning_stream_id(NAME).await.unwrap();
+    let control_head = rtdb_stream_journal::Journal::head(&*control.journal(super::activation::testing::OPERATOR), control_stream).await.unwrap();
     assert!(control_head.0 > 1);
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            let page = control_journal
-                .read_page(control_stream, control_head, control_head, 1, Duration::ZERO)
-                .await
-                .unwrap();
-            if page.floor == control_head {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .expect("publication keeps just its verified authority checkpoint");
+    // The control stream keeps its whole history: the first record is still there.
+    let kept = rtdb_stream_journal::Journal::read(
+        &*control.journal(super::activation::testing::OPERATOR), control_stream, rtdb_stream_journal::Lsn(1), 1, Duration::ZERO,
+    ).await.unwrap();
+    assert_eq!(kept.floor, rtdb_stream_journal::Lsn(1));
     #[cfg(not(unix))]
     assert!(matches!(
         authority.publish_recovery(NAME, recovery).await.unwrap(),
@@ -366,8 +360,6 @@ async fn portable_cut_replaces_a_lost_cell_and_fences_its_return() {
     let frozen = authority.status(NAME).await.unwrap();
     assert!(frozen.grants_closed);
     assert_eq!(frozen.destination_cell, destination_cell);
-    assert_eq!(frozen.grant_protocol_version, 4);
     source_keepers.shutdown().await.unwrap();
     destination_keepers.shutdown().await.unwrap();
-    authority_keepers.shutdown().await.unwrap();
 }

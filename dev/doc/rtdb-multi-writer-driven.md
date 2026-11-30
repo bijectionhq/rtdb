@@ -370,11 +370,21 @@ There is no `install_checkpoint`, `trim`, `preserve_publication` or `Fence` enum
 
 **Lineage is always on.** Every Multi journal has a trust anchor (A6) and every stream is authenticated. So `supports_lineage`, `StreamAuthentication` and `NewStream`, the `Protocol::Plain`/`Lineage` split and the lineage base version all collapse. Every publication carries its `LineageSegment`.
 
-**One protocol version.** No activation record was ever written outside tests. The version ladder (`ABSOLUTE_GRANT_PROTOCOL` … `RANKED_RECOVERY_PROTOCOL`, `unstamp_signed_import`, `upgrade_grants`) collapses to one `ActivationRecord` format, `version: 1`. `close_grants`, intents, installation, seal and publication keep their current rules.
+The control proof is the `HistoryInclusion` of the publishing record's own position, and it verifies against the control stream and the journal's anchor together (`rtdb_lineage::ControlStream { stream, anchor }`). The stream is the one the root stream bound, so no verifier derives it from a name, and `activation_stream_id` is gone. Offline, `verify-settlement` takes `--control-anchor FILE --control-stream HEX`. The application side is still a consensus catalog proof (`--application-root`) until P9 moves it onto history proofs and compares anchors, so the two sides are independent by construction and the catalog-independence check is dropped until then.
+
+**One protocol version.** No activation record was ever written outside tests. The version ladder (`ABSOLUTE_GRANT_PROTOCOL` … `RANKED_RECOVERY_PROTOCOL`, `unstamp_signed_import`, `upgrade_grants`) collapses to one `ActivationRecord` format, `version: 1`. `close_grants`, intents, installation, seal and publication keep their current rules. Two things the ladder carried are kept as data, not as versions:
+- `custody` (`unused < intent < key < journal < hosted`) is the strongest custody any recovery recorded. It only rises, so once a recovery retained a key, every later one must. `close_grants` is refused once it is above `unused` or the record has `ranked` state, because a recovery freezes grants itself.
+- `ranked` is present or absent. Its per-state protocol number is gone.
+
+The plain, non-recovery publication (`publish_successor`, `Action::Publish`, `upgrade-grants`) is deleted with the ladder: with lineage always on, every successor is a recovery's and carries its segment. A lossless recovery accepts only the cut its seal committed, so the separate final-source-cut check is gone. The candidate incarnation is derived from `(authority, name, revision, operation[, cell])` directly, with the `.v2` domain, because the control stream is bound and cannot be an input.
 
 **Bootstrap.**
 1. `root.bind(Control { authority, name })`: record-then-create, or adopt the winner of a race (section 3).
 2. `change(None -> initial)`.
+
+Both steps are idempotent: a second bootstrap of the same incarnation, or a racing one, finds its work done, and another incarnation is refused with `rtdb/activation-conflict`. The binding of a database never changes (B2), so an authority remembers it and reads need no root-stream round trip.
+
+An authority names its control journal by a journal binding file (`--authority-journal FILE`, `RTDB_ACTIVATION_JOURNAL`), and the authority journal must be independent of the data journal's anchor (`JournalTrustAnchor::independent_of`). A local authority file (`--authority-file`) is the same protocol on the single-file reference journal. It keeps no signed history, so it proves nothing.
 
 **Records:**
 - `ActivationRecord` (section 4.1), JSON.

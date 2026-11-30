@@ -10,8 +10,13 @@ publish.workspace = true
 bytes.workspace = true
 journal-contract.workspace = true
 journal-history.workspace = true
+serde.workspace = true
 stream-logkeeper.workspace = true
 uuid.workspace = true
+
+[features]
+# Test constructors that wrap a testing cluster's writers.
+testing = ["stream-logkeeper/testing"]
 
 [dev-dependencies]
 legacy-journal.workspace = true

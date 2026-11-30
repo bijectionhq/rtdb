@@ -1,6 +1,7 @@
 use std::{io, sync::Arc, time::Duration};
 
 use bytes::Bytes;
+pub use journal_contract::reference;
 pub use journal_contract::{
     BoxFuture, Epoch, Genesis, Identity, Journal, JournalError, Lsn, Page, Result, StreamId,
 };
@@ -92,6 +93,18 @@ impl StreamJournal {
             // The writer clamps this to what the keepers' wire carries.
             .with_timed_original(usize::MAX);
         Ok(Self { writer, anchor })
+    }
+
+    /// A journal on a testing cluster, acting as `principal`.
+    #[cfg(feature = "testing")]
+    pub fn for_cluster(
+        cluster: &stream_logkeeper::stream::testing::Cluster,
+        principal: &str,
+    ) -> io::Result<Self> {
+        Ok(Self {
+            writer: cluster.journal(principal)?,
+            anchor: JournalTrustAnchor(cluster.anchor().clone()),
+        })
     }
 
     /// The anchor every proof this journal returns was verified against.

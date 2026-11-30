@@ -281,7 +281,7 @@ impl Attester {
     }
 
     pub(super) async fn run(self) -> Result<Value> {
-        let authority = activation::installed(&self.verifier.destination.journal_url, true).await?
+        let authority = activation::installed(None).await?
             .ok_or_else(|| Anomaly::incorrect("rtdb/backup-attestation-authority", "Configure the independent activation journal reader"))?;
         self.run_with_authority(&authority).await
     }
@@ -327,12 +327,16 @@ mod tests {
 
     use super::*;
     use rtdb_storage::ObjectKey;
+    use rtdb_stream_journal::Journal as _;
     use crate::multi::activation::{
         ActivationAuthority, ActivationOptions, journal_custody::KeeperJournal, operator::attestation::Attestation,
         recovery::{Intent, LossPolicy, Operation, Status},
     };
     use ring::{rand::SystemRandom, signature::{Ed25519KeyPair, KeyPair}};
-    use stream_logkeeper::stream::consensus::{CLUSTER_VERSION_CURRENT, Config, JournalConfig, testing::LocalCluster};
+    use stream_logkeeper::stream::{
+        consensus::{CLUSTER_VERSION_CURRENT, Config, JournalConfig, testing::LocalCluster},
+        testing::{Cluster, Options},
+    };
 
     const DATABASE: &str = "hosted-documents";
     const TRANSACTION_KEY: [u8; 16] = [1; 16];
@@ -422,12 +426,11 @@ mod tests {
 
     async fn commissioned_source(
         home: &Path, authority: &Arc<ActivationAuthority>, source: Uuid, config: &rtdb_s3::S3Config,
-        vault: &Path, authenticated: bool,
+        vault: &Path,
     ) -> CommissionedSource {
         const WRITER: &str = "urn:logkeeper:client:backup-source-writer";
         const READER: &str = "urn:logkeeper:client:backup-source-reader";
-        let mut keepers = if authenticated { LocalCluster::start_authenticated(&[WRITER]).await }
-            else { LocalCluster::start_independent_catalog(&[WRITER]).await }.unwrap();
+        let mut keepers = LocalCluster::start_authenticated(&[WRITER]).await.unwrap();
         let placement = keepers.journal_config(64 << 20, 4 << 20);
         let journal = Arc::new(keepers.journal(WRITER, &placement).unwrap());
         journal.finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap();
@@ -444,10 +447,8 @@ mod tests {
         }, journal.clone(), store, keys.clone(), Arc::new(|| SystemClock.now())).unwrap()
             .with_immutable_journal()
             .with_activation_scope(authority.scope(DATABASE).unwrap()).unwrap()
-            .with_serving_authority(authority.serving_authority(DATABASE, source).unwrap());
-        if authenticated {
-            database = database.with_authenticated_journal(journal.clone(), rtdb_db::NewStream::Authenticated);
-        }
+            .with_serving_authority(authority.serving_authority(DATABASE, source).unwrap())
+            .with_authenticated_journal(journal.clone(), rtdb_db::NewStream::Authenticated);
         database.create().await.unwrap();
         assert!(matches!(database.tick(&BTreeSet::from([node])).await.unwrap(), Role::Writer(_)));
         use rtdb_tx::transact::{Cell, Op, Row, Transact};
@@ -495,12 +496,6 @@ mod tests {
         CommissionedSource { keepers: serving, _keeper_files: keepers, journal, stream, head, keys, export_arguments }
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    #[ignore = "requires a disposable loopback S3 bucket with Object Lock and the AWS CLI"]
-    async fn staged_backup_checks_exact_provider_holds_on_its_complete_object_closure() {
-        check_provider_holds(false).await;
-    }
-
     #[test]
     #[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
     fn published_provider_lineage_survives_source_and_temporary_custody_release() {
@@ -512,20 +507,14 @@ mod tests {
     }
 
     async fn provider_lineage_survives_source_and_release() {
-        check_provider_holds(true).await;
+        check_provider_holds().await;
     }
 
-    async fn check_provider_holds(authenticated: bool) {
+    async fn check_provider_holds() {
         let endpoint = std::env::var("RTDB_BACKUP_HOLD_TEST_ENDPOINT").unwrap();
         let url = url::Url::parse(&endpoint).unwrap();
         assert_eq!(url.host_str(), Some("127.0.0.1"));
-        let bucket = if authenticated {
-            format!("rtdb-backup-hold-test-l-{}", Uuid::new_v4().simple())
-        } else {
-            let bucket = std::env::var("RTDB_BACKUP_HOLD_TEST_BUCKET").unwrap();
-            assert!(bucket.starts_with("rtdb-backup-hold-test-"));
-            bucket
-        };
+        let bucket = format!("rtdb-backup-hold-test-l-{}", Uuid::new_v4().simple());
         let aws_call = |bucket: &str, operation: &str, fields: &[&str]| {
             std::process::Command::new("aws")
                 .args(["--no-cli-pager", "--endpoint-url", &endpoint, "--region", "us-east-1",
@@ -538,17 +527,14 @@ mod tests {
             if result.stdout.is_empty() { Value::Null } else { serde_json::from_slice(&result.stdout).unwrap() }
         };
         let aws = |operation: &str, fields: &[&str]| aws_bucket(&bucket, operation, fields);
-        if authenticated {
-            aws("create-bucket", &["--object-lock-enabled-for-bucket"]);
-        }
+        aws("create-bucket", &["--object-lock-enabled-for-bucket"]);
         let source_bucket = format!("{bucket}-source");
         aws_bucket(&source_bucket, "create-bucket", &["--object-lock-enabled-for-bucket"]);
 
         const PRINCIPAL: &str = "urn:logkeeper:client:backup-object-holds";
         const READER: &str = "urn:logkeeper:client:backup-destination-reader";
         const CUSTODIAN: &str = "urn:logkeeper:client:backup-checkpoint-custodian";
-        let mut keepers = if authenticated { LocalCluster::start_authenticated(&[PRINCIPAL]).await }
-            else { LocalCluster::start_replicated_catalog(&[PRINCIPAL]).await }.unwrap();
+        let mut keepers = LocalCluster::start_authenticated(&[PRINCIPAL]).await.unwrap();
         let placement = keepers.journal_config(64 << 20, 4 << 20);
         let journal = Arc::new(keepers.journal(PRINCIPAL, &placement).unwrap());
         journal.finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap();
@@ -584,37 +570,42 @@ mod tests {
         let cell = Uuid::new_v4();
         const AUTHORITY_PRINCIPAL: &str = "urn:logkeeper:client:backup-activation";
         const AUTHORITY_READER: &str = "urn:logkeeper:client:backup-activation-reader";
-        let mut authority_keepers = if authenticated { LocalCluster::start_authenticated(&[AUTHORITY_PRINCIPAL]).await }
-            else { LocalCluster::start_independent_catalog(&[AUTHORITY_PRINCIPAL]).await }.unwrap();
-        let authority_placement = authority_keepers.journal_config(64 << 20, 4 << 20);
-        let authority_journal = Arc::new(authority_keepers.journal(AUTHORITY_PRINCIPAL, &authority_placement).unwrap());
-        authority_journal.finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap();
-        let (authority_url, authority_tls) = keeper_access(home.path(), "authority", &authority_keepers, &authority_placement, AUTHORITY_PRINCIPAL);
-        let (_, authority_reader_tls) = keeper_access(home.path(), "authority-reader", &authority_keepers, &authority_placement, AUTHORITY_READER);
-        let activated_keepers = RestartedKeepers::with_roles(&mut authority_keepers, AUTHORITY_READER, None).await;
+        let mut authority_cluster = Cluster::start(Options::new([AUTHORITY_PRINCIPAL, AUTHORITY_READER])).await.unwrap();
+        // The authority's control journal is writer-driven: one binding file for the
+        // operator, rooted by `rtdb multi-journal init`, and the same file for a reader.
+        authority_cluster.credentials(AUTHORITY_PRINCIPAL).unwrap();
+        authority_cluster.credentials(AUTHORITY_READER).unwrap();
+        let authority_file = home.path().join("authority.json");
+        fs::write(&authority_file, json!({
+            "url": authority_cluster.url(), "anchor": authority_cluster.anchor_file(),
+            "tls_dir": authority_cluster.credentials_dir(AUTHORITY_PRINCIPAL),
+        }).to_string()).unwrap();
+        crate::multi::root_stream::initialize(&authority_file).await.unwrap();
+        let mut recorded: Value = serde_json::from_slice(&fs::read(&authority_file).unwrap()).unwrap();
+        recorded["tls_dir"] = json!(authority_cluster.credentials_dir(AUTHORITY_READER));
+        let authority_reader_file = home.path().join("authority-reader.json");
+        fs::write(&authority_reader_file, recorded.to_string()).unwrap();
+        let authority_binding = crate::config::JournalFile::read(&authority_file).unwrap();
         let authority_reader = ActivationAuthority::connect_reader(
-            &authority_url, crate::cli::journal_credentials(&authority_reader_tls).unwrap(), authority,
+            &crate::config::JournalFile::read(&authority_reader_file).unwrap(), authority,
         ).await.unwrap();
-        let activation = ActivationAuthority::new(authority_journal.clone(), authority).unwrap();
+        let authority_journal = Arc::new(rtdb_stream_journal::StreamJournal::for_cluster(&authority_cluster, AUTHORITY_PRINCIPAL).unwrap());
+        let activation = ActivationAuthority::with_journal(
+            authority_journal.clone(), authority_binding.root, authority_binding.root_genesis.clone(), authority,
+        ).await.unwrap();
         let source_id = Uuid::new_v4();
-        let predecessor = if authenticated {
-            ActivationOptions::parse([
-                "bootstrap".into(), DATABASE.into(), "--incarnation".into(), source_id.to_string(),
-                "--authority-id".into(), authority.to_string(), "--authority-url".into(), authority_url.clone(),
-                "--authority-tls-dir".into(), authority_tls.display().to_string(),
-            ].into_iter()).unwrap().run(rtdb_storage::AppleSync::Full).await.unwrap();
-            authority_reader.binding(DATABASE).await.unwrap()
-        } else {
-            activation.bootstrap(DATABASE, source_id).await.unwrap()
-        };
-        let source = commissioned_source(home.path(), &authority_reader, source_id, &source, &source_vault, authenticated).await;
+        ActivationOptions::parse([
+            "bootstrap".into(), DATABASE.into(), "--incarnation".into(), source_id.to_string(),
+            "--authority-id".into(), authority.to_string(), "--authority-journal".into(), authority_file.display().to_string(),
+        ].into_iter()).unwrap().run(rtdb_storage::AppleSync::Full).await.unwrap();
+        let predecessor = authority_reader.binding(DATABASE).await.unwrap();
+        let source = commissioned_source(home.path(), &authority_reader, source_id, &source, &source_vault).await;
         source.export(&archive_path).await.unwrap();
-        let source_root = if authenticated {
+        let source_root = {
             let root = source.journal.catalog_history().await.unwrap().genesis.root();
-            assert_ne!(root, authority_journal.catalog_history().await.unwrap().genesis.root());
             assert_ne!(root, journal.catalog_history().await.unwrap().genesis.root());
             Some(root)
-        } else { None };
+        };
         let source_end = source.head;
         let pkcs8 = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
         let signing_key = home.path().join("attestor.pkcs8");
@@ -625,7 +616,7 @@ mod tests {
         let broker_config = home.path().join("broker.json");
         let socket = home.path().join("authority.sock");
         fs::write(&broker_config, serde_json::to_vec(&json!({
-            "authority_id": authority, "authority_url": authority_url, "authority_tls_dir": authority_tls,
+            "authority_id": authority, "authority_journal": authority_file,
             "operator_uids": [fs::metadata(home.path()).unwrap().uid()],
             "destination_attestors": {(cell.to_string()): attestor_public_key},
             "destination_journal_readers": {(cell.to_string()): {
@@ -695,7 +686,7 @@ mod tests {
         source.shutdown().await;
         let archive_digest: [u8; 32] = Sha256::digest(fs::read(&archive_path).unwrap()).into();
         let stream = StreamId(incarnation.as_u128());
-        let activation_stream = activation.commissioning_stream_id(DATABASE).unwrap();
+        let activation_stream = activation.commissioning_stream_id(DATABASE).await.unwrap();
         let activation_head = authority_journal.head(activation_stream).await.unwrap();
         assert!(stage(Uuid::new_v4()).await.is_err());
         assert!(matches!(journal.head(stream).await, Err(JournalError::NotFound)));
@@ -722,8 +713,7 @@ mod tests {
         let proof_path = home.path().join("installation-proof.json");
         let release = || ActivationOptions::parse([
             "release-recovery-key".into(), DATABASE.into(),
-            "--authority-id".into(), authority.to_string(), "--authority-url".into(), authority_url.clone(),
-            "--authority-tls-dir".into(), authority_tls.display().to_string(),
+            "--authority-id".into(), authority.to_string(), "--authority-journal".into(), authority_file.display().to_string(),
             "--installation-proof".into(), proof_path.display().to_string(),
             "--key-vault".into(), vault.display().to_string(),
         ].into_iter()).unwrap().run(rtdb_storage::AppleSync::Full);
@@ -771,7 +761,7 @@ mod tests {
         };
         let objects: Vec<_> = store.list(None).await.unwrap().into_iter()
             .filter(|entry| !entry.key.as_str().starts_with("recovery-custody/")).collect();
-        assert_eq!(objects.len(), 4 + usize::from(authenticated));
+        assert_eq!(objects.len(), 5);
         let token = &objects.iter().find(|entry| entry.key.as_str().starts_with("~rtdb-v1/")).unwrap().key;
         assert!(verify(None, &receipt_path).await.is_err());
         let hold = |version: &rtdb_types::PhysicalObjectVersion| {
@@ -1037,7 +1027,7 @@ mod tests {
         assert!(custodian.retain(abandoned, retained).await.is_err());
         assert!(original_keys.require_recovery_key(plan.key_hold.unwrap()).await.is_err());
 
-        let interrupted_stages = [&reader_tls, &tls].into_iter().filter(|path| !authenticated || *path == &tls);
+        let interrupted_stages = [&tls];
         for journal_tls in interrupted_stages {
             let operation = serving_intent.operation;
             let Status::Pending { candidate, .. } = activation.recovery_status(DATABASE, operation).await.unwrap()
@@ -1068,13 +1058,11 @@ mod tests {
             activation.begin_recovery(DATABASE, serving_intent, Some(operation.operation_id)).await.unwrap();
             assert!(discover(candidate, &empty_vault).await.is_err());
             assert!(!original_keys.generation_destroyed(order.key_hold.generation).await.unwrap());
-            if authenticated {
-                journal.require_authenticated(stream).await.unwrap();
-                destination_keepers.shutdown().await;
-                destination_keepers = RestartedKeepers::with_roles(&mut keepers, READER, Some(CUSTODIAN)).await;
-                let reopened = FileKms::open(&vault, || SystemClock.now().0).unwrap();
-                reopened.require_recovery_key(order.key_hold).await.unwrap();
-            }
+            journal.require_authenticated(stream).await.unwrap();
+            destination_keepers.shutdown().await;
+            destination_keepers = RestartedKeepers::with_roles(&mut keepers, READER, Some(CUSTODIAN)).await;
+            let reopened = FileKms::open(&vault, || SystemClock.now().0).unwrap();
+            reopened.require_recovery_key(order.key_hold).await.unwrap();
             let retired = discover(candidate, &vault).await.unwrap();
             assert_eq!(retired["journal_retired"], true);
             assert_eq!(retired["generation_destroyed"], true);
@@ -1082,9 +1070,7 @@ mod tests {
             assert_eq!(discover(candidate, &vault).await.unwrap(), retired);
             assert!(matches!(journal.head(stream).await, Err(JournalError::Deleted)));
             assert!(journal.create_immutable(stream).await.is_err());
-            if authenticated {
-                assert!(journal.create_authenticated(stream).await.is_err());
-            }
+            assert!(journal.create_authenticated(stream).await.is_err());
             assert!(original_keys.create(order.key_hold.generation).await.is_err());
             assert!(inventory.is_empty(&ObjectKey::new(format!("db/{candidate}")).unwrap()).await.unwrap());
             assert!(inventory.is_empty(&ObjectKey::new(format!("~rtdb-v1/{}/keys", candidate.simple())).unwrap()).await.unwrap());
@@ -1119,8 +1105,7 @@ mod tests {
 
         let held_inclusion = |root: rtdb_stream_journal::authenticated::CatalogRoot| MultiBackupOptions::parse([
             "lineage-inclusion-held".into(), "--database".into(), DATABASE.into(),
-            "--authority-id".into(), authority.to_string(), "--authority-url".into(), authority_url.clone(),
-            "--authority-tls-dir".into(), authority_reader_tls.display().to_string(),
+            "--authority-id".into(), authority.to_string(), "--authority-journal".into(), authority_reader_file.display().to_string(),
             "--expected-incarnation".into(), predecessor.incarnation.to_string(),
             "--expected-revision".into(), predecessor.revision.to_string(),
             "--catalog-root".into(), digest_hex(&root.0), "--position".into(), source_end.0.to_string(),
@@ -1177,8 +1162,7 @@ mod tests {
         assert!(abandon(&receipt).await.is_err());
         let release_key = |proof: &Path| ActivationOptions::parse([
             "release-recovery-key".into(), DATABASE.into(),
-            "--authority-id".into(), authority.to_string(), "--authority-url".into(), authority_url.clone(),
-            "--authority-tls-dir".into(), authority_tls.display().to_string(),
+            "--authority-id".into(), authority.to_string(), "--authority-journal".into(), authority_file.display().to_string(),
             "--installation-proof".into(), proof.display().to_string(),
             "--key-vault".into(), vault.display().to_string(),
             "--journal-url".into(), journal_url.clone(), "--journal-reader-tls-dir".into(), reader_tls.display().to_string(),
@@ -1189,8 +1173,7 @@ mod tests {
         serving_keys.require_recovery_key(held).await.unwrap();
         let release_journal = |proof: &Path| ActivationOptions::parse([
             "release-recovery-journal".into(), DATABASE.into(),
-            "--authority-id".into(), authority.to_string(), "--authority-url".into(), authority_url.clone(),
-            "--authority-tls-dir".into(), authority_tls.display().to_string(),
+            "--authority-id".into(), authority.to_string(), "--authority-journal".into(), authority_file.display().to_string(),
             "--installation-proof".into(), proof.display().to_string(),
             "--journal-url".into(), journal_url.clone(),
             "--journal-custodian-tls-dir".into(), custodian_tls.display().to_string(),
@@ -1263,6 +1246,6 @@ mod tests {
         assert_eq!(release_objects(&readback, &proof_path).await.unwrap(), settled);
         io.close_and_wait().await;
         destination_keepers.shutdown().await;
-        activated_keepers.shutdown().await;
+        authority_cluster.shutdown().await.unwrap();
     }
 }

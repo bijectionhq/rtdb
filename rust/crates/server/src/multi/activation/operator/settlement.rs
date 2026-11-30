@@ -1,14 +1,17 @@
 use std::{collections::BTreeMap, fs::File, io::Read as _, path::PathBuf};
 
 use legacy_journal::Lsn;
-use rtdb_stream_journal::authenticated::{CatalogRoot, Inclusion};
+use rtdb_stream_journal::{
+    JournalTrustAnchor, StreamId,
+    authenticated::{CatalogRoot, Inclusion},
+};
 use rtdb_types::{Anomaly, Result};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{arguments_error, binding, hex_digest, id, take};
-use rtdb_lineage::{Authorization, Binding, PublicationProof, SettlementCut, verify_settlement_at};
+use rtdb_lineage::{Authorization, Binding, ControlStream, PublicationProof, SettlementCut, verify_settlement_at};
 
 const MAX_EVIDENCE_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -17,7 +20,9 @@ pub(super) struct Verification {
     database: String,
     authority: Uuid,
     application_root: CatalogRoot,
-    control_root: CatalogRoot,
+    /// The anchor of the journal that holds the control stream, and the stream.
+    control_anchor: JournalTrustAnchor,
+    control_stream: StreamId,
     /// The closed cut the issuer expects, or none to accept an open floor.
     cut: Option<SettlementCut>,
     evidence: PathBuf,
@@ -35,7 +40,10 @@ impl Verification {
     pub(super) fn parse(database: String, mut fields: BTreeMap<String, String>) -> Result<Self> {
         let authority = id(take(&mut fields, "--authority-id")?)?;
         let application_root = CatalogRoot(hex_digest(take(&mut fields, "--application-root")?)?);
-        let control_root = CatalogRoot(hex_digest(take(&mut fields, "--control-root")?)?);
+        let control_anchor = JournalTrustAnchor::read(std::path::Path::new(&take(&mut fields, "--control-anchor")?))
+            .map_err(|_| arguments_error())?;
+        let control_stream = rtdb_stream_journal::text::stream_from_text(&take(&mut fields, "--control-stream")?)
+            .ok_or_else(arguments_error)?;
         let predecessor = binding(&mut fields)?;
         let cut = match (
             fields.remove("--successor-incarnation"),
@@ -58,7 +66,7 @@ impl Verification {
             return Err(arguments_error());
         }
         Ok(Self {
-            database, authority, application_root, control_root, cut, evidence,
+            database, authority, application_root, control_anchor, control_stream, cut, evidence,
         })
     }
 
@@ -80,7 +88,8 @@ impl Verification {
         let Evidence { authorization, publication, inclusion } = serde_json::from_slice(&bytes)
             .map_err(|_| invalid_evidence())?;
         let settlement = verify_settlement_at(
-            self.authority, &self.database, self.control_root, self.application_root,
+            self.authority, &self.database, ControlStream { stream: self.control_stream, anchor: &self.control_anchor },
+            self.application_root,
             authorization, publication.as_ref(), inclusion.as_ref(), self.cut,
         )?;
         Ok(json!({ "format": 1, "settlement": settlement }))
@@ -98,8 +107,8 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn offline_settlement_preserves_pending_and_full_width_stream_ids() {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn offline_settlement_preserves_pending_and_full_width_stream_ids() {
         let predecessor = Uuid::from_u128(1 << 100);
         let authorization = Authorization {
             catalog: Uuid::from_u128(1),
@@ -109,12 +118,14 @@ mod tests {
             payload_sha256: [5; 32],
             timing: Timing { exclusive_cutoff_micros: 100, receiver_certificate_sha256: [6; 32] },
         };
+        let control = crate::multi::activation::testing::Control::start().await;
         let evidence = tempfile::NamedTempFile::new().unwrap();
         let verify = Verification {
             database: "lineagetest".into(),
             authority: Uuid::from_u128(2),
             application_root: CatalogRoot([3; 32]),
-            control_root: CatalogRoot([4; 32]),
+            control_anchor: control.anchor(),
+            control_stream: StreamId(4),
             cut: Some(SettlementCut {
                 predecessor: Binding { incarnation: predecessor, revision: 1 },
                 successor: Binding { incarnation: Uuid::from_u128(3), revision: 2 },
@@ -126,7 +137,7 @@ mod tests {
         std::fs::write(evidence.path(), format!(r#"{{"authorization":{authorization}}}"#)).unwrap();
         assert_eq!(verify.clone().run().unwrap(), json!({"format": 1, "settlement": "pending"}));
 
-        std::fs::write(evidence.path(), format!(r#"{{"authorization":{authorization},"control_root":[]}}"#)).unwrap();
+        std::fs::write(evidence.path(), format!(r#"{{"authorization":{authorization},"control_stream":[]}}"#)).unwrap();
         assert_eq!(verify.run().unwrap_err().code, "rtdb/lineage-evidence");
     }
 }

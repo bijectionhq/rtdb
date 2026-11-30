@@ -1,101 +1,143 @@
+//! The history of a control stream. It is never trimmed, so every publication
+//! stays readable and provable in the stream itself (section 4.6): the record
+//! that published a recovery is a record of the stream, and its proof is the
+//! inclusion of its own position.
+
 use super::*;
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ArchivedControlRecord {
-    position: Lsn,
-    record: String,
-}
-
 impl ActivationAuthority {
-    /// P0 shim: removed by P3, which deletes the publication history streams.
-    fn history_stream(&self, name: &str, predecessor: Binding) -> Result<StreamId> {
-        let activation = self.stream_id(name)?;
-        let mut digest = Sha256::new();
-        digest.update(b"rtdb.activation.publication-history/v1\0");
-        digest.update(activation.0.to_be_bytes());
-        digest.update(predecessor.incarnation.as_bytes());
-        digest.update(predecessor.revision.to_be_bytes());
-        Ok(StreamId(u128::from_be_bytes(digest.finalize()[..16].try_into().unwrap())))
-    }
-
-    pub(super) async fn preserve_publication(&self, name: &str, state: &State, position: Lsn, record: Bytes) -> Result<()> {
-        let Some(publication) = state.publication.as_ref().filter(|publication| publication.recovery.is_some()) else {
-            return Ok(());
-        };
-        let stream = self.history_stream(name, publication.predecessor)?;
-        let local = self.access.is_local();
-        if local {
-            self.journal.create(stream).await
-        } else {
-            self.journal.create_immutable(stream).await
-        }.map_err(journal_error)?;
-        let bytes = if publication.segment.is_some() {
-            let record = std::str::from_utf8(&record).map_err(|_| corrupt())?.to_owned();
-            serde_json::to_vec(&ArchivedControlRecord { position, record })
-        } else {
-            serde_json::to_vec(publication)
-        }.map(Bytes::from).map_err(|_| corrupt())?;
-        let mut epoch = Epoch(u64::from(local));
-        for _ in 0..ATTEMPTS {
-            if let Some((prior, _)) = self.read_publication(stream).await? {
-                return if &prior == publication { Ok(()) } else { Err(corrupt()) };
-            }
-            let fence = match self.seal_fence(stream, epoch).await {
-                Ok((Lsn(0), fence)) => fence,
-                Ok(_) => continue,
-                Err(JournalError::Fenced { current }) => {
-                    epoch = Epoch(current.0.checked_add(u64::from(local)).ok_or_else(unavailable)?);
-                    continue;
+    /// The records `[from, to]` of a control stream, read through `to`.
+    async fn records(&self, stream: StreamId, from: u64, to: u64) -> Result<Vec<(Lsn, Bytes)>> {
+        let mut records = Vec::new();
+        let mut next = from;
+        while next <= to {
+            let wanted = usize::try_from((to - next + 1).min(SCAN_PAGE)).map_err(|_| corrupt())?;
+            let page = control::read_through(
+                self.control.as_ref(),
+                stream,
+                Lsn(next),
+                wanted,
+                Lsn(to),
+                ATTEMPTS,
+            )
+            .await
+            .map_err(journal_error)?;
+            for (at, bytes) in page.records {
+                if at.0 != next || next > to {
+                    return Err(corrupt());
                 }
-                Err(error) => return Err(journal_error(error)),
-            };
-            let appended = match fence {
-                Fence::Local(epoch) => self.journal.append(stream, epoch, Lsn(1), bytes.clone()).await,
-                Fence::Immutable(fence) => self.journal.append_session_batch(fence, Lsn(1), vec![bytes.clone()]).await,
-            };
-            match appended {
-                Ok(Lsn(1)) => return Ok(()),
-                Ok(_) => return Err(corrupt()),
-                Err(JournalError::Conflict { .. } | JournalError::Fenced { .. }) => continue,
-                Err(error) => return Err(journal_error(error)),
+                records.push((at, bytes));
+                next += 1;
             }
         }
-        Err(unavailable())
+        Ok(records)
     }
 
-    pub(super) async fn archived_publication(&self, name: &str, predecessor: Binding) -> Result<Option<Publication>> {
-        let stream = self.history_stream(name, predecessor)?;
-        let found = self.read_publication(stream).await?.map(|(publication, _)| publication);
-        if found.as_ref().is_some_and(|publication| publication.predecessor != predecessor || publication.recovery.is_none()) {
-            return Err(corrupt());
+    /// The record that published the recovery of `predecessor`: reading
+    /// backwards from the head, the first record of the run that carries the
+    /// publication (later changes of the successor carry it too). `None` when
+    /// no record publishes a recovery of `predecessor`.
+    async fn publication_record(
+        &self,
+        name: &str,
+        predecessor: Binding,
+    ) -> Result<Option<(StreamId, Lsn, State, Bytes)>> {
+        let Some(stream) = self.stream_of(name).await? else {
+            return Ok(None);
+        };
+        let head = match self.control.head(stream).await {
+            Ok(head) => head.0,
+            Err(JournalError::NotFound) => 0,
+            Err(error) => return Err(journal_error(error)),
+        };
+        let mut found = None;
+        let mut end = head;
+        while end >= 1 {
+            let from = end.saturating_sub(SCAN_PAGE - 1).max(1);
+            for (at, bytes) in self.records(stream, from, end).await?.into_iter().rev() {
+                let state: State = serde_json::from_slice(&bytes).map_err(|_| corrupt())?;
+                self.validate(name, &state)?;
+                let publishes = state.publication.as_ref().is_some_and(|publication| {
+                    publication.predecessor == predecessor && publication.recovery.is_some()
+                });
+                match (publishes, found.is_some()) {
+                    (true, _) => found = Some((stream, at, state, bytes)),
+                    (false, true) => return Ok(found),
+                    (false, false) => (),
+                }
+            }
+            end = from - 1;
         }
         Ok(found)
     }
 
-    pub(crate) async fn lineage_publication_proof(&self, name: &str, predecessor: Binding) -> Result<rtdb_lineage::PublicationProof> {
-        let journal = self.authenticated_journal.as_ref().ok_or_else(unavailable)?;
-        let stream = self.stream_id(name)?;
-        let (position, observed) = self.read_record(stream).await?;
-        let (state, record) = observed.ok_or_else(unavailable)?;
-        let history = self.history_stream(name, predecessor)?;
-        let (position, record) = if let Some((publication, archived)) = self.read_publication(history).await? {
-            if publication.predecessor != predecessor || publication.segment.is_none() { return Err(conflict()); }
-            let archived = archived.ok_or_else(corrupt)?;
-            (archived.position, archived.record.into_bytes())
-        } else if state.publication.as_ref().is_some_and(|publication| {
-            publication.predecessor == predecessor && publication.segment.is_some()
-        }) {
-            (position, record.to_vec())
-        } else {
-            return Err(unavailable());
-        };
-        let inclusion = journal.inclusion(stream, position, Some(position.0)).await.map_err(journal_error)?;
-        let leaf = inclusion.verify(inclusion.certification.history.genesis.root()).map_err(|_| corrupt())?;
-        if leaf.at != position || leaf.stream != stream || leaf.payload_sha256 != <[u8; 32]>::from(Sha256::digest(&record)) {
+    /// The recovery publication that replaced `predecessor`, read from the
+    /// control history.
+    pub(super) async fn archived_publication(
+        &self,
+        name: &str,
+        predecessor: Binding,
+    ) -> Result<Option<Publication>> {
+        Ok(self
+            .publication_record(name, predecessor)
+            .await?
+            .and_then(|(_, _, state, _)| state.publication))
+    }
+
+    /// The inclusion of the control record `record` at `position`, verified
+    /// against the control journal's anchor.
+    async fn control_proof(
+        &self,
+        stream: StreamId,
+        position: Lsn,
+        record: &[u8],
+    ) -> Result<rtdb_lineage::PublicationProof> {
+        let anchor = self.control.anchor().ok_or_else(unavailable)?;
+        let inclusion = self
+            .control
+            .inclusion(stream, position, position)
+            .await
+            .map_err(journal_error)?
+            .ok_or_else(unavailable)?;
+        let leaf = inclusion.verify(anchor).map_err(|_| corrupt())?;
+        if leaf.at != position
+            || leaf.stream != stream
+            || leaf.payload_sha256 != <[u8; 32]>::from(Sha256::digest(record))
+        {
             return Err(corrupt());
         }
-        Ok(rtdb_lineage::PublicationProof { control_record: record, control_inclusion: inclusion })
+        Ok(rtdb_lineage::PublicationProof {
+            control_record: record.to_vec(),
+            control_inclusion: inclusion,
+        })
+    }
+
+    /// The control stream a settlement verifies publications against.
+    pub(crate) async fn control_stream(&self, name: &str) -> Result<StreamId> {
+        self.stream_of(name).await?.ok_or_else(unavailable)
+    }
+
+    /// The anchor that verifies this authority's control proofs.
+    pub(crate) fn control_anchor(&self) -> Option<&rtdb_stream_journal::JournalTrustAnchor> {
+        self.control.anchor()
+    }
+
+    pub(crate) async fn lineage_publication_proof(
+        &self,
+        name: &str,
+        predecessor: Binding,
+    ) -> Result<rtdb_lineage::PublicationProof> {
+        let (stream, position, state, record) = self
+            .publication_record(name, predecessor)
+            .await?
+            .ok_or_else(unavailable)?;
+        if state
+            .publication
+            .is_none_or(|publication| publication.segment.is_none())
+        {
+            return Err(conflict());
+        }
+        self.control_proof(stream, position, &record).await
     }
 
     /// Publishes the serving incarnation's authenticated prefix through
@@ -110,26 +152,31 @@ impl ActivationAuthority {
         through: Lsn,
     ) -> Result<rtdb_lineage::PublicationProof> {
         self.access.require_operator()?;
-        let control = self.authenticated_journal.as_ref().ok_or_else(unavailable)?;
-        let stream = self.stream_id(name)?;
         let (head, certification) = application
             .authenticated_head(StreamId(expected.incarnation.as_u128()), Some(through.0))
             .await
-            .map_err(journal_error)?;
+            .map_err(legacy_journal_error)?;
         let floor = rtdb_lineage::LineageFloor {
             binding: expected,
-            source: rtdb_db::AuthenticatedCut { head: head.head, catalog_root: certification.history.genesis.root() },
+            source: rtdb_db::AuthenticatedCut {
+                head: head.head,
+                catalog_root: certification.history.genesis.root(),
+            },
         };
         if !floor.valid() {
             return Err(conflict());
         }
-        self.change(stream, |state| {
+        self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             state.require(expected)?;
-            if !state.uses_lineage() || state.recovery.is_some() {
+            if state.recovery.is_some() {
                 return Err(conflict());
             }
-            if state.floor.as_ref().is_some_and(|prior| prior.end() >= floor.end()) {
+            if state
+                .floor
+                .as_ref()
+                .is_some_and(|prior| prior.end() >= floor.end())
+            {
                 return Ok(None);
             }
             let mut next = state.clone();
@@ -137,50 +184,16 @@ impl ActivationAuthority {
             Ok(Some(next))
         })
         .await?;
-        let (position, observed) = self.read_record(stream).await?;
+        let stream = self.control_stream(name).await?;
+        let (position, observed) = self.read_record(name).await?;
         let (state, record) = observed.ok_or_else(unavailable)?;
-        if state.floor.as_ref().is_none_or(|published| published.binding != expected || published.end() < floor.end()) {
+        if state
+            .floor
+            .as_ref()
+            .is_none_or(|published| published.binding != expected || published.end() < floor.end())
+        {
             return Err(unavailable());
         }
-        let inclusion = control.inclusion(stream, position, Some(position.0)).await.map_err(journal_error)?;
-        Ok(rtdb_lineage::PublicationProof { control_record: record.to_vec(), control_inclusion: inclusion })
-    }
-
-    async fn read_publication(&self, stream: StreamId) -> Result<Option<(Publication, Option<ArchivedControlRecord>)>> {
-        let position = Lsn(1);
-        if !self.access.is_local() {
-            match self.journal.require_immutable(stream).await {
-                Ok(()) => (),
-                Err(JournalError::NotFound) => return Ok(None),
-                Err(error) => return Err(journal_error(error)),
-            }
-        }
-        match self.journal.head(stream).await {
-            Ok(Lsn(0)) | Err(JournalError::NotFound) => return Ok(None),
-            Ok(Lsn(1)) => (),
-            Ok(_) => return Err(corrupt()),
-            Err(error) => return Err(journal_error(error)),
-        }
-        let page = if self.access.is_local() {
-            self.journal.read(stream, position, 1, Duration::ZERO).await
-        } else {
-            self.journal.read_page(stream, position, position, 1, Duration::ZERO).await
-        }.map_err(journal_error)?;
-        match page.records.as_slice() {
-            [(at, bytes)] if *at == position && page.head == position => {
-                if let Ok(archived) = serde_json::from_slice::<ArchivedControlRecord>(bytes) {
-                    let state = serde_json::from_str::<State>(&archived.record).map_err(|_| corrupt())?;
-                    let lineage = state.uses_lineage();
-                    let publication = state.publication.filter(|publication| publication.segment.is_some()).ok_or_else(corrupt)?;
-                    if archived.position.0 == 0 || !lineage { return Err(corrupt()); }
-                    Ok(Some((publication, Some(archived))))
-                } else {
-                    let publication: Publication = serde_json::from_slice(bytes).map_err(|_| corrupt())?;
-                    if publication.segment.is_some() { return Err(corrupt()); }
-                    Ok(Some((publication, None)))
-                }
-            }
-            _ => Err(corrupt()),
-        }
+        self.control_proof(stream, position, &record).await
     }
 }

@@ -1,7 +1,6 @@
 use super::{
-    ActivationAuthority, Binding, Publication, RECOVERY_HOSTED_CUSTODY_PROTOCOL, RECOVERY_INTENT_PROTOCOL, RECOVERY_JOURNAL_CUSTODY_PROTOCOL,
-    RECOVERY_KEY_CUSTODY_PROTOCOL, State, VerifiedSuccessor,
-    clock, conflict, journal_custody::RetainedJournal, journal_error, unavailable,
+    ActivationAuthority, Binding, Custody, Publication, State, VerifiedSuccessor,
+    clock, conflict, journal_custody::RetainedJournal, legacy_journal_error as journal_error, unavailable,
 };
 
 use legacy_journal::{Epoch, Journal, JournalError, Lsn, SealReceipt, StreamId, WriterSessionId};
@@ -133,8 +132,7 @@ pub(super) struct Pending {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum SourceSeal {
     Unsealed,
-    End(Lsn),
-    /// A lineage seal, at the authenticated cut whose head ends the segment.
+    /// The authenticated cut whose head ends the lineage segment.
     Cut(AuthenticatedCut),
 }
 
@@ -142,7 +140,6 @@ impl SourceSeal {
     fn end(self) -> Option<Lsn> {
         match self {
             Self::Unsealed => None,
-            Self::End(end) => Some(end),
             Self::Cut(cut) => Some(cut.end()),
         }
     }
@@ -150,7 +147,7 @@ impl SourceSeal {
     fn cut(self) -> Option<AuthenticatedCut> {
         match self {
             Self::Cut(cut) => Some(cut),
-            Self::Unsealed | Self::End(_) => None,
+            Self::Unsealed => None,
         }
     }
 }
@@ -172,7 +169,6 @@ impl TryFrom<PendingRecord> for Pending {
     fn try_from(record: PendingRecord) -> std::result::Result<Self, Self::Error> {
         let seal = match (record.sealed_segment_end, record.sealed_head) {
             (None, None) => SourceSeal::Unsealed,
-            (Some(end), None) => SourceSeal::End(end),
             (Some(end), Some(cut)) if cut.end() == end => SourceSeal::Cut(cut),
             _ => return Err("a pending recovery's sealed head does not end at its sealed end"),
         };
@@ -331,16 +327,18 @@ pub(super) enum CustodySettlement {
     Unrecorded { hosted_custody: bool },
 }
 
-fn custody_protocol(
+/// The custody an installation's holds amount to, or `None` when they are
+/// not a prefix of key, journal and objects.
+fn installation_custody(
     key_hold: Option<rtdb_crypt::RecoveryKeyHold>,
     journal_hold: Option<RetainedJournal>,
     objects_sha256: Option<[u8; 32]>,
-) -> Option<u8> {
+) -> Option<Custody> {
     match (key_hold, journal_hold, objects_sha256) {
-        (None, None, None) => Some(RECOVERY_INTENT_PROTOCOL),
-        (Some(_), None, None) => Some(RECOVERY_KEY_CUSTODY_PROTOCOL),
-        (Some(_), Some(_), None) => Some(RECOVERY_JOURNAL_CUSTODY_PROTOCOL),
-        (Some(_), Some(_), Some(digest)) if digest != [0; 32] => Some(RECOVERY_HOSTED_CUSTODY_PROTOCOL),
+        (None, None, None) => Some(Custody::Intent),
+        (Some(_), None, None) => Some(Custody::Key),
+        (Some(_), Some(_), None) => Some(Custody::Journal),
+        (Some(_), Some(_), Some(digest)) if digest != [0; 32] => Some(Custody::Hosted),
         _ => None,
     }
 }
@@ -357,7 +355,7 @@ impl State {
     }
 
     pub(super) fn valid_recovery(&self) -> bool {
-        if self.recovery_protocol() < RECOVERY_INTENT_PROTOCOL {
+        if self.custody < Custody::Intent {
             return self.recovery.is_none()
                 && self.superseded_recoveries.is_empty()
                 && self
@@ -378,16 +376,13 @@ impl State {
                 && (pending.seal == SourceSeal::Unsealed || self.grants_closed)
                 && match pending.seal {
                     SourceSeal::Unsealed => true,
-                    SourceSeal::End(_) => !self.uses_lineage(),
-                    SourceSeal::Cut(cut) => {
-                        self.uses_lineage() && cut.matches(*self.binding.incarnation.as_bytes(), cut.end())
-                    }
+                    SourceSeal::Cut(cut) => cut.matches(*self.binding.incarnation.as_bytes(), cut.end()),
                 }
                 && pending.installation.is_none_or(|installation| {
                     installation.source_cut.lsn != 0
-                        && installation.valid_authentication(self.uses_lineage(), self.binding, self.installation_anchor())
-                        && custody_protocol(installation.key_hold, installation.journal_hold, installation.objects_sha256)
-                            .is_some_and(|protocol| self.recovery_protocol() >= protocol)
+                        && installation.valid_authentication(self.binding, self.installation_anchor())
+                        && installation_custody(installation.key_hold, installation.journal_hold, installation.objects_sha256)
+                            .is_some_and(|custody| self.custody >= custody)
                         && match pending.intent.loss_policy {
                             LossPolicy::Lossless => {
                                 pending.seal.end() == Some(Lsn(installation.source_cut.lsn))
@@ -400,14 +395,13 @@ impl State {
             if let Some(completed) = &publication.recovery {
                 completed.source_cut.lsn != 0
                     && publication.installation()
-                        .is_some_and(|installation| installation.valid_authentication(self.uses_lineage(), publication.predecessor, None))
-                    && publication.segment.is_some() == self.uses_lineage()
-                    && publication.segment.as_ref().is_none_or(|segment| {
+                        .is_some_and(|installation| installation.valid_authentication(publication.predecessor, None))
+                    && publication.segment.as_ref().is_some_and(|segment| {
                         segment.predecessor == publication.predecessor && segment.successor == self.binding
                             && segment.end() == Lsn(completed.source_cut.lsn)
                     })
-                    && custody_protocol(completed.key_hold, completed.journal_hold, completed.objects_sha256)
-                        .is_some_and(|protocol| self.recovery_protocol() >= protocol)
+                    && installation_custody(completed.key_hold, completed.journal_hold, completed.objects_sha256)
+                        .is_some_and(|custody| self.custody >= custody)
                     && completed.ranked_closure.is_none_or(|closure| {
                         self.ranked.is_some() && closure.valid_for(publication.predecessor.incarnation)
                     })
@@ -420,7 +414,7 @@ impl State {
                         LossPolicy::AcceptUnknownTail => completed.sealed_segment_end.is_none(),
                     }
             } else {
-                pending_valid
+                false
             }
         });
         (self.recovery.is_none() || pending_valid)
@@ -490,13 +484,14 @@ impl Installation {
         Some((self.manifest_digest, self.key_hold?, self.objects_sha256?, self.authentication?.source))
     }
 
-    fn valid_authentication(self, lineage: bool, predecessor: Binding, inherited: Option<InstallationAnchor>) -> bool {
-        match (lineage, self.authentication) {
-            (true, Some(Authentication { source, anchor })) => anchor.valid()
+    /// Every installation carries the authenticated cut of its source and the
+    /// anchor that commits it in the destination.
+    fn valid_authentication(self, predecessor: Binding, inherited: Option<InstallationAnchor>) -> bool {
+        match self.authentication {
+            Some(Authentication { source, anchor }) => anchor.valid()
                 && source.matches(*predecessor.incarnation.as_bytes(), Lsn(self.source_cut.lsn))
                 && inherited.is_none_or(|anchor| anchor.is_in(source)),
-            (false, None) => inherited.is_none(),
-            _ => false,
+            None => false,
         }
     }
 }
@@ -516,7 +511,7 @@ impl ActivationAuthority {
         let operation = intent.operation;
         self.candidate(name, intent)?;
         let state = self
-            .change(self.stream_id(name)?, |state| {
+            .change(name, |state| {
                 let state = state.ok_or_else(unavailable)?;
                 if let Some(Status::Published {
                     intent: published, ..
@@ -555,7 +550,7 @@ impl ActivationAuthority {
                 } else if supersedes.is_some() {
                     return Err(conflict());
                 }
-                next.advance_protocol(RECOVERY_INTENT_PROTOCOL);
+                next.custody = next.custody.max(Custody::Intent);
                 next.recovery = Some(Pending {
                     intent,
                     installation: None,
@@ -568,12 +563,12 @@ impl ActivationAuthority {
     }
 
     pub(crate) async fn recovery_status(&self, name: &str, operation: Operation) -> Result<Status> {
-        let (_, state) = self.read(self.stream_id(name)?).await?;
+        let (_, state) = self.read(name).await?;
         self.recovery_status_at(name, &state.ok_or_else(unavailable)?, operation)
     }
 
     pub(in crate::multi) async fn recovery_status_for_predecessor(&self, name: &str, predecessor: Binding) -> Result<Status> {
-        let (_, state) = self.read(self.stream_id(name)?).await?;
+        let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
         if state.binding == predecessor {
             let pending = state.recovery.ok_or_else(conflict)?;
@@ -601,10 +596,10 @@ impl ActivationAuthority {
             name, operation.predecessor, operation.operation_id, cell,
         )?;
         if derived != candidate { return Err(conflict()); }
-        let (_, state) = self.read(self.stream_id(name)?).await?;
+        let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
-        let protocol = state.recovery_protocol();
-        if protocol < RECOVERY_INTENT_PROTOCOL {
+        let custody = state.custody;
+        if custody < Custody::Intent {
             return Err(conflict());
         }
         let selected_revision = operation.predecessor.revision.checked_add(1).ok_or_else(conflict)?;
@@ -614,7 +609,7 @@ impl ActivationAuthority {
             return Ok(CustodySettlement::Abandoned);
         }
         let unrecorded = CustodySettlement::Unrecorded {
-            hosted_custody: protocol >= RECOVERY_HOSTED_CUSTODY_PROTOCOL,
+            hosted_custody: custody >= Custody::Hosted,
         };
         let publication = match state.binding.revision.cmp(&selected_revision) {
             std::cmp::Ordering::Greater => match self.archived_publication(name, operation.predecessor).await? {
@@ -682,7 +677,7 @@ impl ActivationAuthority {
 
     pub(crate) async fn freeze_recovery(&self, name: &str, operation: Operation) -> Result<Status> {
         let state = self
-            .change(self.stream_id(name)?, |state| {
+            .change(name, |state| {
                 let state = state.ok_or_else(unavailable)?;
                 if state.publication_status(operation)?.is_some() {
                     return Ok(None);
@@ -714,14 +709,12 @@ impl ActivationAuthority {
             authentication: Authentication::from_parts(installed.source_head, installed.installation_anchor)
                 .ok_or_else(conflict)?,
         };
-        let stream = self.stream_id(name)?;
-        let lineage = self.supports_lineage(stream).await?;
-        if installation.source_cut.lsn == 0 || !installation.valid_authentication(lineage, operation.predecessor, None) {
+        if installation.source_cut.lsn == 0 || !installation.valid_authentication(operation.predecessor, None) {
             return Err(conflict());
         }
-        let protocol = custody_protocol(installation.key_hold, installation.journal_hold, installation.objects_sha256)
+        let custody = installation_custody(installation.key_hold, installation.journal_hold, installation.objects_sha256)
             .ok_or_else(conflict)?;
-        let state = self.change(stream, |state| {
+        let state = self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             let published = state.publication_status(operation)?;
             let intent = if let Some(Status::Published { intent, .. }) = published {
@@ -751,13 +744,11 @@ impl ActivationAuthority {
             if let Some(Status::Published { installation: prior, .. }) = published {
                 return same_installation(prior, installation);
             }
-            let required = state.recovery_protocol();
-            if required >= RECOVERY_JOURNAL_CUSTODY_PROTOCOL && protocol < required {
+            if state.custody >= Custody::Journal && custody < state.custody {
                 return Err(conflict());
             }
             let mut pending = state.pending(operation)?;
-            if lineage != state.uses_lineage()
-                || !installation.valid_authentication(lineage, operation.predecessor, state.installation_anchor())
+            if !installation.valid_authentication(operation.predecessor, state.installation_anchor())
                 || pending.seal.cut().is_some_and(|sealed| {
                     installation.authentication.is_none_or(|authentication| !same_source_tree(sealed, authentication.source))
                 })
@@ -769,17 +760,9 @@ impl ActivationAuthority {
             if let Some(prior) = pending.installation {
                 return same_installation(prior, installation);
             }
-            if intent.loss_policy == LossPolicy::Lossless
-                && pending.seal.end() != Some(Lsn(installation.source_cut.lsn))
-            {
-                return Err(Anomaly::incorrect(
-                    "rtdb/activation-final-source-cut",
-                    "Lossless recovery requires an installation of the sealed predecessor's final position",
-                ));
-            }
             pending.installation = Some(installation);
             let mut next = state.clone();
-            next.advance_protocol(protocol);
+            next.custody = next.custody.max(custody);
             next.recovery = Some(pending);
             Ok(Some(next))
         }).await?;
@@ -792,11 +775,10 @@ impl ActivationAuthority {
         operation: Operation,
         source: &dyn Journal,
         source_cell: Option<Uuid>,
-        authenticated: Option<&ConsensusJournal>,
+        authenticated: &ConsensusJournal,
     ) -> Result<Status> {
         self.access.require_operator()?;
-        let stream = self.stream_id(name)?;
-        let (_, state) = self.read(stream).await?;
+        let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
         if let Some(status) = state.publication_status(operation)? {
             return Ok(status);
@@ -811,15 +793,7 @@ impl ActivationAuthority {
         if pending.seal != SourceSeal::Unsealed {
             return self.recovery_status_at(name, &state, operation);
         }
-        let lineage = self.supports_lineage(stream).await?;
-        if lineage != state.uses_lineage() { return Err(conflict()); }
-        let authenticated = if lineage {
-            let journal = authenticated.ok_or_else(conflict)?;
-            journal.require_authenticated(StreamId(operation.predecessor.incarnation.as_u128())).await.map_err(journal_error)?;
-            Some(journal)
-        } else {
-            None
-        };
+        authenticated.require_authenticated(StreamId(operation.predecessor.incarnation.as_u128())).await.map_err(journal_error)?;
         clock::wait_out(
             self.clock.as_ref(),
             clock::drain_window(state.grants_end.is_some()),
@@ -829,19 +803,16 @@ impl ActivationAuthority {
         // writer fence orders all still in-flight writer requests before this cut.
         let seal = seal_predecessor(source, operation).await?;
         let sealed_segment_end = seal.sealed_head_lsn;
-        let sealed = match authenticated {
-            Some(journal) => {
-                let (head, certification) = journal.authenticated_head(seal.fence.stream, Some(sealed_segment_end.0)).await.map_err(journal_error)?;
-                let catalog_root = certification.history.genesis.root();
-                head.verify(catalog_root, &certification).map_err(|_| conflict())?;
-                let cut = AuthenticatedCut { head: head.head, catalog_root };
-                if !cut.matches(*operation.predecessor.incarnation.as_bytes(), sealed_segment_end) { return Err(conflict()); }
-                SourceSeal::Cut(cut)
-            }
-            None => SourceSeal::End(sealed_segment_end),
+        let sealed = {
+            let (head, certification) = authenticated.authenticated_head(seal.fence.stream, Some(sealed_segment_end.0)).await.map_err(journal_error)?;
+            let catalog_root = certification.history.genesis.root();
+            head.verify(catalog_root, &certification).map_err(|_| conflict())?;
+            let cut = AuthenticatedCut { head: head.head, catalog_root };
+            if !cut.matches(*operation.predecessor.incarnation.as_bytes(), sealed_segment_end) { return Err(conflict()); }
+            SourceSeal::Cut(cut)
         };
         let state = self
-            .change(stream, |state| {
+            .change(name, |state| {
                 let state = state.ok_or_else(unavailable)?;
                 if let Some(Status::Published {
                     sealed_segment_end: prior,
@@ -879,9 +850,8 @@ impl ActivationAuthority {
         operation: Operation,
     ) -> Result<Status> {
         self.access.require_operator()?;
-        let stream = self.stream_id(name)?;
-        let (frozen_at, frozen) = self.read_record(stream).await?;
-        let (frozen, frozen_record) = frozen.ok_or_else(unavailable)?;
+        let (_, frozen) = self.read_record(name).await?;
+        let (frozen, _) = frozen.ok_or_else(unavailable)?;
         if let Some(status) = frozen.publication_status(operation)? {
             return Ok(status);
         }
@@ -895,10 +865,7 @@ impl ActivationAuthority {
                 "Recovery requires a verified installation recorded by the authority",
             )
         })?;
-        let lineage = self.supports_lineage(stream).await?;
-        if lineage != frozen.uses_lineage()
-            || !installation.valid_authentication(lineage, operation.predecessor, frozen.installation_anchor())
-        {
+        if !installation.valid_authentication(operation.predecessor, frozen.installation_anchor()) {
             return Err(conflict());
         }
         if !frozen.keeps_lineage_floor(Lsn(installation.source_cut.lsn)) {
@@ -936,14 +903,13 @@ impl ActivationAuthority {
             }),
             segment,
         };
-        self.preserve_publication(name, &frozen, frozen_at, frozen_record).await?;
         clock::wait_out(
             self.clock.as_ref(),
             clock::drain_window(frozen.grants_end.is_some()),
         )
         .await?;
         let state = self
-            .change(stream, |state| {
+            .change(name, |state| {
                 let state = state.ok_or_else(unavailable)?;
                 if state.already_published(&publication, successor)? {
                     return Ok(None);
@@ -1030,15 +996,10 @@ fn same_installation(prior: Installation, supplied: Installation) -> Result<Opti
 
 #[cfg(test)]
 mod tests {
+    use super::super::testing::{self, Control};
     use super::*;
     use bytes::Bytes;
-    use std::{
-        sync::{
-            Arc,
-            atomic::{AtomicU64, Ordering},
-        },
-        time::Duration,
-    };
+    use std::{sync::Arc, time::Duration};
     use stream_logkeeper::stream::consensus::{CLUSTER_VERSION_CURRENT, testing::LocalCluster};
 
     fn recorded_installation() -> serde_json::Value {
@@ -1148,25 +1109,18 @@ mod tests {
         use rtdb_node::{Clock, SystemClock};
         use rtdb_storage::MemoryStore;
         use rtdb_tx::transact::Transact;
-        use rtdb_lineage::{Authorization, Published, Settlement, verify_settlement};
+        use rtdb_lineage::{Authorization, ControlStream, Published, Settlement, verify_settlement};
 
         const NAME: &str = "floor";
         const PRINCIPAL: &str = "urn:logkeeper:client:lineage-floor";
-        let control = LocalCluster::start_authenticated(&[PRINCIPAL]).await.unwrap();
+        let control = Control::start().await;
         let source = LocalCluster::start_authenticated(&[PRINCIPAL]).await.unwrap();
-        let open = |cluster: &LocalCluster| {
-            Arc::new(cluster.journal(PRINCIPAL, &cluster.journal_config(64 << 20, 4 << 20)).unwrap())
-        };
-        let control_journal = open(&control);
-        let source_journal = open(&source);
-        for journal in [&control_journal, &source_journal] {
-            journal.finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap();
-        }
-        let control_root = control.catalog_root().unwrap();
+        let source_journal = Arc::new(source.journal(PRINCIPAL, &source.journal_config(64 << 20, 4 << 20)).unwrap());
+        source_journal.finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap();
         let source_root = source.catalog_root().unwrap();
         let identity = Uuid::new_v4();
-        let mut authority = ActivationAuthority::new(control_journal.clone(), identity).unwrap();
-        Arc::get_mut(&mut authority).unwrap().authenticated_journal = Some(control_journal.clone());
+        let authority = control.authority(identity).await;
+        let anchor = control.anchor();
 
         let directory = tempfile::tempdir().unwrap();
         let vault = directory.path().join("source");
@@ -1174,6 +1128,8 @@ mod tests {
         let keys = Arc::new(FileKms::open(&vault, || SystemClock.now().0).unwrap());
         let node = Ipv4Addr::LOCALHOST.into();
         let binding = authority.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
+        let control_stream = authority.commissioning_stream_id(NAME).await.unwrap();
+        let control_at = ControlStream { stream: control_stream, anchor: &anchor };
         let mut database = MultiDatabase::new(
             MultiOptions { database: binding.incarnation, stream: rtdb_db::legacy_stream(binding.incarnation), node, lease_micros: 60_000_000, drift_micros: 0 },
             source_journal.clone(), Arc::new(MemoryStore::default()), keys, Arc::new(|| SystemClock.now()),
@@ -1189,12 +1145,12 @@ mod tests {
         let through = source_journal.head(StreamId(binding.incarnation.as_u128())).await.unwrap();
         let proof = authority.publish_lineage_floor(NAME, binding, &source_journal, through).await.unwrap();
         let stream = StreamId(binding.incarnation.as_u128());
-        let Published::Open(floor) = proof.published(identity, NAME, control_root, Some(stream)).unwrap()
+        let Published::Open(floor) = proof.published(identity, NAME, control_at, Some(stream)).unwrap()
             else { panic!("expected an open lineage floor") };
         assert_eq!(floor.binding, binding);
         assert_eq!(floor.end(), through);
         assert_eq!(authority.publish_lineage_floor(NAME, binding, &source_journal, Lsn(through.0 - 1)).await.unwrap()
-            .published(identity, NAME, control_root, Some(stream)).unwrap(), Published::Open(floor.clone()));
+            .published(identity, NAME, control_at, Some(stream)).unwrap(), Published::Open(floor.clone()));
 
         let at = floor.end();
         let inclusion = source_journal.inclusion(stream, at, Some(at.0)).await.unwrap();
@@ -1211,12 +1167,12 @@ mod tests {
             },
         };
         let settle = |authorization, inclusion| verify_settlement(
-            identity, NAME, control_root, source_root, authorization, Some(&proof), inclusion,
+            identity, NAME, control_at, source_root, authorization, Some(&proof), inclusion,
         ).unwrap();
         assert_eq!(settle(authorization, Some(&inclusion)), Settlement::Release);
         assert_eq!(settle(Authorization { at: Lsn(at.0 + 1), ..authorization }, None), Settlement::Pending);
 
-        let (_, state) = authority.read(authority.stream_id(NAME).unwrap()).await.unwrap();
+        let (_, state) = authority.read(NAME).await.unwrap();
         let state = state.unwrap();
         assert!(state.keeps_lineage_floor(at));
         assert!(!state.keeps_lineage_floor(Lsn(at.0 - 1)));
@@ -1246,35 +1202,31 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn lineage_recovery_publishes_a_cut_after_source_loss_and_proves_it_after_trim() {
+    async fn lineage_recovery_publishes_a_cut_after_source_loss_and_proves_it_from_the_control_history() {
         use std::{collections::BTreeSet, net::Ipv4Addr};
         use rtdb_crypt::FileKms;
         use rtdb_db::{ActivationScope, MultiDatabase, MultiOptions, PortableBackup, Role};
+        use rtdb_lineage::ControlStream;
         use rtdb_node::{Clock, SystemClock};
         use rtdb_storage::MemoryStore;
 
         const NAME: &str = "lineage";
         const PRINCIPAL: &str = "urn:logkeeper:client:lineage-recovery";
-        let mut control = LocalCluster::start_authenticated(&[PRINCIPAL]).await.unwrap();
+        let control = Control::start().await;
         let mut source = LocalCluster::start_authenticated(&[PRINCIPAL]).await.unwrap();
         let mut destination = LocalCluster::start_authenticated(&[PRINCIPAL]).await.unwrap();
         let open = |cluster: &LocalCluster| {
             Arc::new(cluster.journal(PRINCIPAL, &cluster.journal_config(64 << 20, 4 << 20)).unwrap())
         };
-        let control_journal = open(&control);
         let source_journal = open(&source);
         let destination_journal = open(&destination);
-        for journal in [&control_journal, &source_journal, &destination_journal] {
+        for journal in [&source_journal, &destination_journal] {
             journal.finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap();
         }
-        let control_root = control_journal.catalog_history().await.unwrap().genesis.root();
         let source_root = source_journal.catalog_history().await.unwrap().genesis.root();
         let identity = Uuid::new_v4();
-        let mut authority = ActivationAuthority::new(control_journal.clone(), identity).unwrap();
-        let ticks = AtomicU64::new(0);
-        let owner = Arc::get_mut(&mut authority).unwrap();
-        owner.authenticated_journal = Some(control_journal.clone());
-        owner.clock = Arc::new(move || Some(Duration::from_secs(ticks.fetch_add(6, Ordering::SeqCst))));
+        let authority = testing::fast(control.authority(identity).await);
+        let anchor = control.anchor();
 
         let directory = tempfile::tempdir().unwrap();
         let vault = |name| {
@@ -1320,7 +1272,6 @@ mod tests {
         assert!(verified.lineage_proof_bytes(&different_backup).is_err());
         let installed = successor.install_portable_backup(verified).await.unwrap();
         let ready = VerifiedSuccessor::from_installation(&installed);
-        assert_eq!(authority.status(NAME).await.unwrap().grant_protocol_version, super::super::LINEAGE_PROTOCOL);
         for incomplete in [
             VerifiedSuccessor { source_head: None, ..ready },
             VerifiedSuccessor { installation_anchor: None, ..ready },
@@ -1351,27 +1302,28 @@ mod tests {
             ..ready
         }).await.unwrap_err().code, "rtdb/activation-conflict");
 
-        let at = proof.control_inclusion.leaf.at;
-        let stream = authority.stream_id(NAME).unwrap();
-        assert!(matches!(control_journal.read_page(stream, at, at, 1, Duration::ZERO).await,
-            Err(JournalError::Trimmed { .. })));
+        // The control stream is never trimmed: the record that published the
+        // first recovery is still in it, and its proof is the same later.
+        let stream = authority.commissioning_stream_id(NAME).await.unwrap();
+        let at = proof.control_inclusion.verify(&anchor).unwrap().at;
+        let kept = authority.control.read(stream, at, 1, Duration::ZERO).await.unwrap();
+        assert_eq!(kept.records, vec![(at, Bytes::from(proof.control_record.clone()))]);
         let archived = authority.lineage_publication_proof(NAME, predecessor).await.unwrap();
         assert_eq!(proof.control_record, archived.control_record);
-        assert_eq!(at, archived.control_inclusion.leaf.at);
+        assert_eq!(at, archived.control_inclusion.verify(&anchor).unwrap().at);
         destination.shutdown().await.unwrap();
-        control.shutdown().await.unwrap();
 
-        let segment = archived.verify(identity, NAME, control_root).unwrap();
+        let segment = archived.verify(identity, NAME, ControlStream { stream, anchor: &anchor }).unwrap();
         assert_eq!(segment.successor, binding);
         let application = PortableBackup::lineage_archive(&backup, source_root).unwrap().unwrap();
         assert_eq!(application.signed_head.head, segment.source.head);
         assert_eq!(application.inclusion(segment.end()).unwrap().verify(source_root).unwrap().at, segment.end());
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn lossless_recovery_seals_source_before_accepting_cut() {
         const PRINCIPAL: &str = "urn:logkeeper:client:lossless-recovery";
-        let mut keepers = LocalCluster::start_replicated_catalog(&[PRINCIPAL])
+        let mut keepers = LocalCluster::start_authenticated(&[PRINCIPAL])
             .await
             .unwrap();
         let config = keepers.journal_config(64 << 20, 4 << 20);
@@ -1381,19 +1333,13 @@ mod tests {
             .finalize_version(CLUSTER_VERSION_CURRENT)
             .await
             .unwrap();
-        let mut authority_keepers = LocalCluster::start_independent_catalog(&[PRINCIPAL]).await.unwrap();
-        let authority_config = authority_keepers.journal_config(64 << 20, 4 << 20);
-        let authority_journal = Arc::new(authority_keepers.journal(PRINCIPAL, &authority_config).unwrap());
-        authority_journal.finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap();
+        let control = Control::start().await;
         let identity = Uuid::new_v4();
-        let mut authority = ActivationAuthority::new(authority_journal.clone(), identity).unwrap();
-        let ticks = AtomicU64::new(0);
-        Arc::get_mut(&mut authority).unwrap().clock =
-            Arc::new(move || Some(Duration::from_secs(ticks.fetch_add(6, Ordering::SeqCst))));
+        let authority = testing::fast(control.authority(identity).await);
 
         let predecessor = authority.bootstrap("xtdb", Uuid::new_v4()).await.unwrap();
         let stream = StreamId(predecessor.incarnation.as_u128());
-        journal.create_immutable(stream).await.unwrap();
+        journal.create_authenticated(stream).await.unwrap();
         let writer = journal
             .seal_session(stream, Epoch(0), WriterSessionId(1))
             .await
@@ -1420,34 +1366,41 @@ mod tests {
             Status::Pending { candidate, .. } => candidate,
             other => panic!("expected a pending recovery, got {other:?}"),
         };
-        let installed = |lsn| VerifiedSuccessor {
-            predecessor: predecessor.incarnation,
-            successor: candidate,
-            manifest_digest: [7; 32],
-            destination_cell: None,
-            key_hold: None,
-            journal_hold: None,
-            objects_sha256: None,
-            source_head: None,
-            installation_anchor: None,
-            activation_scope: Some(rtdb_db::ActivationScope::new(identity, "xtdb").unwrap()),
-            source_cut: SourceCut {
-                lsn,
-                position: 1,
-                system_time: 2,
-            },
+        let installed = |lsn, cut: Option<AuthenticatedCut>| {
+            // The anchor commits the installation in the destination's catalog,
+            // which is not the source's, and later cuts must lie within it.
+            let (fabricated, anchor) = testing::authenticated(predecessor.incarnation, lsn);
+            let source = cut.unwrap_or(fabricated);
+            VerifiedSuccessor {
+                predecessor: predecessor.incarnation,
+                successor: candidate,
+                manifest_digest: [7; 32],
+                destination_cell: None,
+                key_hold: None,
+                journal_hold: None,
+                objects_sha256: None,
+                source_head: Some(source),
+                installation_anchor: Some(anchor),
+                activation_scope: Some(rtdb_db::ActivationScope::new(identity, "xtdb").unwrap()),
+                source_cut: SourceCut {
+                    lsn,
+                    position: 1,
+                    system_time: 2,
+                },
+            }
         };
+        // A lossless recovery accepts only the cut its seal committed.
         assert_eq!(
             authority
-                .record_recovery_installation("xtdb", operation, installed(1))
+                .record_recovery_installation("xtdb", operation, installed(1, None))
                 .await
                 .unwrap_err()
                 .code,
-            "rtdb/activation-final-source-cut"
+            "rtdb/activation-conflict"
         );
         assert_eq!(
             authority
-                .seal_recovery_source("xtdb", operation, &journal, None, None)
+                .seal_recovery_source("xtdb", operation, &journal, None, &journal)
                 .await
                 .unwrap_err()
                 .code,
@@ -1468,7 +1421,7 @@ mod tests {
             .await
             .unwrap();
         let sealed = authority
-            .seal_recovery_source("xtdb", operation, &journal, None, None)
+            .seal_recovery_source("xtdb", operation, &journal, None, &journal)
             .await
             .unwrap();
         assert!(matches!(
@@ -1478,20 +1431,23 @@ mod tests {
                 ..
             }
         ));
-        assert!(matches!(
-            journal
-                .append_session_batch(writer.fence, Lsn(3), vec![Bytes::from_static(b"late")])
-                .await,
-            Err(JournalError::Fenced { .. })
-        ));
+        let late = journal
+            .append_session_batch(writer.fence, Lsn(3), vec![Bytes::from_static(b"late")])
+            .await;
+        // An authenticated stream refuses the sealed writer's append with
+        // `Unavailable` where a plain one says `Fenced`. Either way nothing commits.
+        assert!(matches!(late, Err(JournalError::Fenced { .. } | JournalError::Unavailable)), "{late:?}");
+        assert_eq!(journal.head(stream).await.unwrap(), Lsn(2));
         assert_eq!(
             authority
-                .record_recovery_installation("xtdb", operation, installed(1))
+                .record_recovery_installation("xtdb", operation, installed(1, None))
                 .await
                 .unwrap_err()
                 .code,
-            "rtdb/activation-final-source-cut"
+            "rtdb/activation-conflict"
         );
+        let (head, certification) = journal.authenticated_head(stream, Some(2)).await.unwrap();
+        let sealed_cut = AuthenticatedCut { head: head.head, catalog_root: certification.history.genesis.root() };
 
         let replacement = Operation {
             operation_id: Uuid::new_v4(),
@@ -1524,7 +1480,7 @@ mod tests {
         );
         let exact = VerifiedSuccessor {
             successor: replacement_candidate,
-            ..installed(2)
+            ..installed(2, Some(sealed_cut))
         };
         let staged = authority
             .record_recovery_installation("xtdb", replacement, exact)
@@ -1568,15 +1524,13 @@ mod tests {
             let Status::Pending { candidate: successor, .. } =
                 authority.begin_recovery("xtdb", intent_after, None).await.unwrap()
             else { panic!("expected recovery to start from the published successor"); };
-            authority.record_recovery_installation("xtdb", operation_after, VerifiedSuccessor {
-                predecessor: current.incarnation, successor, ..installed(3)
-            }).await.unwrap();
+            authority.record_recovery_installation(
+                "xtdb", operation_after, testing::installed(&authority, "xtdb", current, successor, 3),
+            ).await.unwrap();
             authority.freeze_recovery("xtdb", operation_after).await.unwrap();
             authority.publish_recovery("xtdb", operation_after).await.unwrap();
 
-            let reopened = ActivationAuthority::with_access(
-                authority_journal, identity, super::super::Access::ConsensusReader,
-            ).unwrap();
+            let reopened = control.reader(identity).await;
             assert_eq!(
                 serde_json::to_value(reopened.recovery_status_for_predecessor("xtdb", predecessor).await.unwrap()).unwrap(),
                 published,
@@ -1612,7 +1566,6 @@ mod tests {
                 CustodySettlement::Unrecorded { .. }
             ));
         }
-        authority_keepers.shutdown().await.unwrap();
         keepers.shutdown().await.unwrap();
     }
 }

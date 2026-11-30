@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 
+use bytes::Bytes;
 use ring::signature::{Ed25519KeyPair, KeyPair};
+use rtdb_stream_journal::{Journal as _, StreamJournal};
+use stream_logkeeper::stream::testing::{Cluster, Options};
 use rtdb_stream_journal::authenticated::{
     Archive, CatalogAuthority, CatalogHistory, Certification, QuorumSignature, SignedHead,
     SignedStreamAuthority, StreamAuthority, Tree, VoterKeys,
@@ -11,6 +14,7 @@ use super::*;
 const AUTHORITY: Uuid = Uuid::from_u128(3);
 const SOURCE: Uuid = Uuid::from_u128(4);
 const CONTROL: Uuid = Uuid::from_u128(5);
+const PRINCIPAL: &str = "urn:logkeeper:client:lineage-test";
 const PREDECESSOR: Binding = Binding {
     incarnation: Uuid::from_u128(6),
     revision: 1,
@@ -118,8 +122,7 @@ fn leaf(at: u64) -> Leaf {
 
 fn activation_record(binding: Binding) -> serde_json::Value {
     serde_json::json!({
-        "version": LINEAGE_PROTOCOL,
-        "lineage_base_version": 2,
+        "version": ACTIVATION_RECORD_VERSION,
         "binding": binding,
         "grants_closed": false,
         "grants_end": null,
@@ -143,12 +146,41 @@ fn segment(source: &Archive) -> LineageSegment {
     }
 }
 
-fn publication(source: &Archive) -> (PublicationProof, CatalogRoot) {
+/// A database's control stream on a writer-driven journal, and the anchor that
+/// verifies its records.
+struct Control {
+    stream: StreamId,
+    anchor: JournalTrustAnchor,
+}
+
+impl Control {
+    fn at(&self) -> ControlStream<'_> {
+        ControlStream { stream: self.stream, anchor: &self.anchor }
+    }
+}
+
+/// Commits `record` as the first record of a control stream and proves it.
+fn control_proof(control_record: Vec<u8>) -> (PublicationProof, Control) {
+    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    runtime.block_on(async {
+        let cluster = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
+        let journal = StreamJournal::for_cluster(&cluster, PRINCIPAL).unwrap();
+        let stream = journal.create(cluster.genesis(1)).await.unwrap();
+        assert_eq!(journal.seal(stream, Epoch(1)).await, Ok(Lsn(0)));
+        journal.append(stream, Epoch(1), Lsn(1), vec![Bytes::from(control_record.clone())]).await.unwrap();
+        let control_inclusion = journal.inclusion(stream, Lsn(1), Lsn(1)).await.unwrap();
+        (
+            PublicationProof { control_record, control_inclusion },
+            Control { stream, anchor: journal.anchor().clone() },
+        )
+    })
+}
+
+fn publication(source: &Archive) -> (PublicationProof, Control) {
     publication_with(source, |_| ())
 }
 
-fn publication_with(source: &Archive, amend: impl FnOnce(&mut serde_json::Value)) -> (PublicationProof, CatalogRoot) {
-    let control_stream = activation_stream_id(AUTHORITY, DATABASE).unwrap();
+fn publication_with(source: &Archive, amend: impl FnOnce(&mut serde_json::Value)) -> (PublicationProof, Control) {
     let segment = segment(source);
     let mut state = activation_record(SUCCESSOR);
     state["publication"] = serde_json::json!({
@@ -158,38 +190,19 @@ fn publication_with(source: &Archive, amend: impl FnOnce(&mut serde_json::Value)
         "segment": segment,
     });
     amend(&mut state);
-    let control_record = serde_json::to_vec(&state).unwrap();
-    let control = archive(
-        CONTROL,
-        control_stream,
-        [Leaf {
-            stream: control_stream,
-            at: Lsn(1),
-            writer_epoch: Epoch(1),
-            payload_sha256: Sha256::digest(&control_record).into(),
-            quorum_durable_upper_micros: 70,
-            timing: None,
-        }],
-    );
-    (
-        PublicationProof {
-            control_record,
-            control_inclusion: control.inclusion(Lsn(1)).unwrap(),
-        },
-        control.certification.history.genesis.root(),
-    )
+    control_proof(serde_json::to_vec(&state).unwrap())
 }
 
 #[test]
 fn lineage_capture_waits_for_publication() {
     let source = archive(SOURCE, STREAM, [leaf(1)]);
     let inclusion = source.inclusion(Lsn(1)).unwrap();
-    let (publication, control_root) = publication(&source);
+    let (publication, control) = publication(&source);
     let verify = |proof| {
         verify_settlement(
             AUTHORITY,
             DATABASE,
-            control_root,
+            control.at(),
             source.certification.history.genesis.root(),
             authorization(1),
             proof,
@@ -205,12 +218,12 @@ fn lineage_capture_waits_for_publication() {
 fn selected_settlement_waits_for_evidence_and_refuses_a_substituted_cut() {
     let source = archive(SOURCE, STREAM, [leaf(1)]);
     let inclusion = source.inclusion(Lsn(1)).unwrap();
-    let (publication, control_root) = publication(&source);
+    let (publication, control) = publication(&source);
     let application_root = source.certification.history.genesis.root();
     let cut = SettlementCut { predecessor: PREDECESSOR, successor: SUCCESSOR, end: Lsn(1) };
     let verify = |cut, proof, inclusion| {
         verify_settlement_at(
-            AUTHORITY, DATABASE, control_root, application_root, authorization(1),
+            AUTHORITY, DATABASE, control.at(), application_root, authorization(1),
             proof, inclusion, Some(cut),
         )
     };
@@ -227,22 +240,18 @@ fn selected_settlement_waits_for_evidence_and_refuses_a_substituted_cut() {
         let error = verify(changed, Some(&publication), Some(&inclusion)).unwrap_err();
         assert_eq!(error.code, "rtdb/lineage-proof");
     }
-
-    assert!(verify_settlement_at(
-        AUTHORITY, DATABASE, application_root, application_root, authorization(1), None, None, Some(cut),
-    ).is_err());
 }
 
 #[test]
 fn lineage_leaves_a_matching_untimed_record_pending() {
     let source = archive(SOURCE, STREAM, [Leaf { timing: None, ..leaf(1) }]);
     let inclusion = source.inclusion(Lsn(1)).unwrap();
-    let (publication, control_root) = publication(&source);
+    let (publication, control) = publication(&source);
     assert_eq!(
         verify_settlement(
             AUTHORITY,
             DATABASE,
-            control_root,
+            control.at(),
             source.certification.history.genesis.root(),
             authorization(1),
             Some(&publication),
@@ -267,11 +276,11 @@ fn lineage_rejects_conflicting_timing_for_a_matching_record() {
         }],
     );
     let inclusion = source.inclusion(Lsn(1)).unwrap();
-    let (publication, control_root) = publication(&source);
+    let (publication, control) = publication(&source);
     let error = verify_settlement(
         AUTHORITY,
         DATABASE,
-        control_root,
+        control.at(),
         source.certification.history.genesis.root(),
         authorization(1),
         Some(&publication),
@@ -290,12 +299,12 @@ fn lineage_releases_an_authorized_position_filled_by_a_replacement() {
     };
     let source = archive(SOURCE, STREAM, [replacement]);
     let inclusion = source.inclusion(Lsn(1)).unwrap();
-    let (publication, control_root) = publication(&source);
+    let (publication, control) = publication(&source);
     let verify = |inclusion| {
         verify_settlement(
             AUTHORITY,
             DATABASE,
-            control_root,
+            control.at(),
             source.certification.history.genesis.root(),
             authorization(1),
             Some(&publication),
@@ -314,12 +323,12 @@ fn lineage_releases_a_committed_append_discarded_by_a_lossy_cut() {
     let discarded = old_source.inclusion(Lsn(2)).unwrap();
     let source_root = old_source.certification.history.genesis.root();
     assert_eq!(discarded.verify(source_root), Ok(&leaf(2)));
-    let (publication, control_root) = publication(&cut);
+    let (publication, control) = publication(&cut);
     assert_eq!(
         verify_settlement(
             AUTHORITY,
             DATABASE,
-            control_root,
+            control.at(),
             source_root,
             authorization(2),
             Some(&publication),
@@ -333,12 +342,12 @@ fn lineage_releases_a_committed_append_discarded_by_a_lossy_cut() {
 #[test]
 fn lineage_rejects_a_lossy_cut_from_another_application_root() {
     let source = archive(SOURCE, STREAM, [leaf(1)]);
-    let (publication, control_root) = publication(&source);
+    let (publication, control) = publication(&source);
     assert!(
         verify_settlement(
             AUTHORITY,
             DATABASE,
-            control_root,
+            control.at(),
             CatalogRoot([3; 32]),
             authorization(2),
             Some(&publication),
@@ -353,12 +362,12 @@ fn lineage_rejects_substituted_publication_and_application_head() {
     let source = archive(SOURCE, STREAM, [leaf(1)]);
     let different_head = archive(SOURCE, STREAM, [leaf(1), leaf(2)]);
     let unselected = different_head.inclusion(Lsn(1)).unwrap();
-    let (mut publication, control_root) = publication(&source);
+    let (mut publication, control) = publication(&source);
     assert!(
         verify_settlement(
             AUTHORITY,
             DATABASE,
-            control_root,
+            control.at(),
             source.certification.history.genesis.root(),
             authorization(1),
             Some(&publication),
@@ -369,7 +378,7 @@ fn lineage_rejects_substituted_publication_and_application_head() {
     publication.control_record.push(b' ');
     assert!(
         publication
-            .verify(AUTHORITY, DATABASE, control_root)
+            .verify(AUTHORITY, DATABASE, control.at())
             .is_err()
     );
 }
@@ -377,59 +386,39 @@ fn lineage_rejects_substituted_publication_and_application_head() {
 #[test]
 fn lineage_proof_verifies_a_record_carrying_fields_of_a_later_release() {
     let source = archive(SOURCE, STREAM, [leaf(1)]);
-    let (publication, control_root) = publication_with(&source, |state| {
+    let (publication, control) = publication_with(&source, |state| {
         state["later"] = serde_json::json!({ "field": true });
         state["publication"]["later"] = serde_json::json!(1);
     });
-    let segment = publication.verify(AUTHORITY, DATABASE, control_root).unwrap();
+    let segment = publication.verify(AUTHORITY, DATABASE, control.at()).unwrap();
     assert_eq!(segment.successor, SUCCESSOR);
 }
 
-fn floor_publication(source: &Archive) -> (PublicationProof, CatalogRoot) {
-    let control_stream = activation_stream_id(AUTHORITY, DATABASE).unwrap();
+fn floor_publication(source: &Archive) -> (PublicationProof, Control) {
     let floor = LineageFloor {
         binding: PREDECESSOR,
         source: cut(source),
     };
     let mut state = activation_record(PREDECESSOR);
     state["floor"] = serde_json::to_value(floor).unwrap();
-    let control_record = serde_json::to_vec(&state).unwrap();
-    let control = archive(
-        CONTROL,
-        control_stream,
-        [Leaf {
-            stream: control_stream,
-            at: Lsn(1),
-            writer_epoch: Epoch(1),
-            payload_sha256: Sha256::digest(&control_record).into(),
-            quorum_durable_upper_micros: 70,
-            timing: None,
-        }],
-    );
-    (
-        PublicationProof {
-            control_record,
-            control_inclusion: control.inclusion(Lsn(1)).unwrap(),
-        },
-        control.certification.history.genesis.root(),
-    )
+    control_proof(serde_json::to_vec(&state).unwrap())
 }
 
 #[test]
 fn lineage_floor_captures_a_serving_incarnations_included_append() {
     let source = archive(SOURCE, STREAM, [leaf(1)]);
     let inclusion = source.inclusion(Lsn(1)).unwrap();
-    let (floor, control_root) = floor_publication(&source);
+    let (floor, control) = floor_publication(&source);
     let verify = |authorization, inclusion| {
         verify_settlement(
-            AUTHORITY, DATABASE, control_root, source.certification.history.genesis.root(), authorization, Some(&floor), inclusion,
+            AUTHORITY, DATABASE, control.at(), source.certification.history.genesis.root(), authorization, Some(&floor), inclusion,
         )
         .unwrap()
     };
     assert_eq!(verify(authorization(1), None), Settlement::Pending);
     assert_eq!(verify(authorization(1), Some(&inclusion)), Settlement::Capture);
     assert_eq!(verify(authorization(2), None), Settlement::Pending, "an open floor still grows");
-    assert!(floor.verify(AUTHORITY, DATABASE, control_root).is_err());
+    assert!(floor.verify(AUTHORITY, DATABASE, control.at()).is_err());
 }
 
 #[test]
@@ -437,11 +426,11 @@ fn lineage_floor_releases_a_position_it_filled_with_another_append() {
     let replacement = Leaf { writer_epoch: Epoch(2), timing: None, ..leaf(1) };
     let source = archive(SOURCE, STREAM, [replacement]);
     let inclusion = source.inclusion(Lsn(1)).unwrap();
-    let (floor, control_root) = floor_publication(&source);
+    let (floor, control) = floor_publication(&source);
     let application_root = source.certification.history.genesis.root();
     assert_eq!(
         verify_settlement(
-            AUTHORITY, DATABASE, control_root, application_root, authorization(1), Some(&floor), Some(&inclusion),
+            AUTHORITY, DATABASE, control.at(), application_root, authorization(1), Some(&floor), Some(&inclusion),
         )
         .unwrap(),
         Settlement::Release
@@ -449,7 +438,7 @@ fn lineage_floor_releases_a_position_it_filled_with_another_append() {
     let cut = SettlementCut { predecessor: PREDECESSOR, successor: SUCCESSOR, end: Lsn(1) };
     assert_eq!(
         verify_settlement_at(
-            AUTHORITY, DATABASE, control_root, application_root, authorization(1), Some(&floor), Some(&inclusion),
+            AUTHORITY, DATABASE, control.at(), application_root, authorization(1), Some(&floor), Some(&inclusion),
             Some(cut),
         )
         .unwrap_err()
