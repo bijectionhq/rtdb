@@ -97,7 +97,7 @@ The contract is aligned with Logkeeper `writer-driven/endgame-spec`, `verificati
 | A5. Create-once | amended: content-addressed `StreamId = H(genesis)`, idempotent `create(genesis)`, no registry. A deleted stream stays `Deleted`. | Record-then-create through root-stream bindings (section 3). |
 | A6. One opaque anchor | sections 4.1, 4.11, 10.2 | `JournalTrustAnchor` wraps `Anchor`. No key or trust files. |
 | A7. Seal identity, at most one fence per move | sections 5.4, 5.6 | Live writers reconfigure lost keepers themselves after 5 s **with no fence and no new epoch**. The repairer seals only streams idle for 60 s, and it may fence a quiet live writer (D10). Logkeeper has no writer-replacement timeout. RTDB's lease policy alone owns takeover (section 4.2). |
-| A8. Survivor-certified heads | sections 4.4, 9 | `survivors`, `salvage_read`, `salvage_archive`. Expected loss is about one `certify_interval` (10 ms, D6) (section 4.8). |
+| A8. Survivor-certified heads | sections 4.4, 9 | `survivors`, `salvage_read`, `salvage_archive`. Certification cadence describes a caught-up keeper (section 4.8). |
 | A9. Client-computable IDs | amended: `journal_history::stream_id(&genesis)`, idempotent `create(genesis)` | No orphan streams and no reclamation timer (section 3). |
 | H1–H9 | section 13 | section 4.14 |
 
@@ -462,7 +462,10 @@ An authority names its control journal by a journal binding file (`--authority-j
 **What makes salvage provable** (endgame sections 4.4 and 9):
 - Each keeper signs one root per WAL round, and the shares ride on acknowledgements.
 - The writer piggybacks the newest certified head on its next request, at most every `certify_interval` (10 ms, D6). Every keeper durably keeps the newest certified head it has seen.
-- A survivor therefore holds a certified cut `S` covering every commit up to about one `certify_interval` plus one commit before the loss. It also holds its records and leaves through `S`. Every record at or below a certified head is committed.
+- The survivor's cut `S` reflects the newest complete certificate it durably received.
+  A survivor that lost contact with the writer may hold a substantially older certificate while the other keepers continue to commit.
+  A successful salvage serves the retained records and leaves through `S`.
+  Every record at or below a certified head is committed.
 - It serves, with no quorum:
   - `survivors(stream) -> [Survivor { keeper, cut }]`: verified cuts;
   - `salvage_read(stream, keeper, from, max)`: never past that cut;
@@ -520,7 +523,8 @@ Recovery requires at least one source that satisfies its checks.
    A salvage attestation signs the survivor's keeper ID and the exact authenticated cut alongside the destination's custody evidence.
    The installation and its published recovery retain the keeper ID and cut.
    A backup installation has no keeper ID.
-5. `publish_recovery`, which binds the successor. `Completed { source_cut, loss_policy }` declares the loss point. Writes the predecessor acknowledged after the cut may be lost: with salvage, at most the commits after the last piggybacked certified head (about one `certify_interval`, 10 ms); with a backup, everything after the backup.
+5. `publish_recovery`, which binds the successor. `Completed { source_cut, loss_policy }` declares the loss point. Writes the predecessor acknowledged after the selected cut may be lost.
+   The available certified heads and restorable backups determine the exposed tail.
 6. With a reachable source quorum (`Lossless`), the installer instead seals the predecessor (section 4.2) and takes a cut at the sealed head.
 
 **Detection.** The journal can never regress. RTDB keeps one fail-closed invariant check: a `head()` below the applied head, or a different record at an applied position, raises `rtdb/journal-regressed` (fault) and withdraws the writer. It replaces the three recovery fault codes and their counters.

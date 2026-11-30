@@ -1,3 +1,5 @@
+use std::{future::Future, time::Instant};
+
 use bytes::Bytes;
 use rtdb_stream_journal::Lsn;
 use rtdb_db::SalvageEvidence;
@@ -148,6 +150,14 @@ impl StageReceipt {
     }
 }
 
+async fn phase<T>(operation_id: Uuid, name: &'static str, work: impl Future<Output = Result<T>>) -> Result<T> {
+    let started = Instant::now();
+    let result = work.await;
+    tracing::info!(target: "rtdb::recovery", %operation_id, phase = name, elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
+        succeeded = result.is_ok(), "recovery phase");
+    result
+}
+
 impl Stage {
     pub(super) fn parse(mut fields: BTreeMap<String, String>) -> Result<Self> {
         let archive = fields.remove("--archive").map(PathBuf::from);
@@ -181,6 +191,10 @@ impl Stage {
     }
 
     pub(super) async fn run_with_authority(self, authority: &ActivationAuthority) -> Result<Value> {
+        phase(self.operation.operation_id, "stage_total", self.stage(authority)).await
+    }
+
+    async fn stage(self, authority: &ActivationAuthority) -> Result<Value> {
         let candidate = Candidate::load(authority, &self.destination.name, self.operation).await?;
         if !candidate.grants_closed { return Err(stage_source()); }
         let evidence = KeyEvidence {
@@ -201,7 +215,7 @@ impl Stage {
         let installed = async {
             let store = self.destination.objects.open(&root, &remotes, Arc::clone(&io)).await?;
             let uploads = inventory.staging_uploads(authority.identity(), candidate.incarnation)?;
-            let selected = self.select_backup(authority, &candidate, &target, &uploads, store.as_ref()).await?;
+            let selected = phase(self.operation.operation_id, "select_source", self.select_backup(authority, &candidate, &target, &uploads, store.as_ref())).await?;
             let order = target.order(&candidate, &selected)?;
             let SelectedBackup { backup, proof, source } = selected;
             let manifest = backup.manifest_sha256();
@@ -225,14 +239,17 @@ impl Stage {
                 store.put(&order.lineage.key(candidate.incarnation, manifest)?, proof).await?;
             }
             order.lineage.read(candidate.incarnation, manifest, store.as_ref(), None).await?;
-            let (mut database, journal) = self.destination.open(candidate.incarnation, candidate.scope, store, keys.clone(), can_write).await?;
-            match journal.head(database.journal_stream()).await {
-                Ok(Lsn(0)) | Err(JournalError::NotFound) if can_write => database.create().await?,
-                Ok(Lsn(0)) | Err(JournalError::NotFound) => return Err(stage_closed()),
-                Ok(_) => (),
-                Err(error) => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-unavailable", error.to_string())),
-            }
-            let installed = async {
+            let mut database = phase(self.operation.operation_id, "bootstrap_destination", async {
+                let (mut database, journal) = self.destination.open(candidate.incarnation, candidate.scope, store, keys.clone(), can_write).await?;
+                match journal.head(database.journal_stream()).await {
+                    Ok(Lsn(0)) | Err(JournalError::NotFound) if can_write => database.create().await?,
+                    Ok(Lsn(0)) | Err(JournalError::NotFound) => return Err(stage_closed()),
+                    Ok(_) => (),
+                    Err(error) => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-unavailable", error.to_string())),
+                }
+                Ok(database)
+            }).await?;
+            let installed = phase(self.operation.operation_id, "install_destination", async {
                 // A restore that crashed before writing its custody hold needs the writer to finish it.
                 let held = database.installed_backup().await?.is_some() && database.installed_hold().await?.is_some();
                 if !held {
@@ -240,7 +257,7 @@ impl Stage {
                     acquire_writer(&mut database).await?;
                 }
                 database.install_portable_backup_holding_key(backup, hold).await
-            }.await;
+            }).await;
             let stopped = database.shutdown_writer().await;
             let installed = installed?;
             stopped?;
@@ -304,7 +321,8 @@ impl Stage {
                 let proof: root_stream::BindingProof = super::held_objects::read_receipt(path, root_stream::BindingProof::MAX_BYTES as u64)?;
                 (None, proof.verify(&source.journal, &key)?)
             } else {
-                let (journal, stream) = root_stream::connect_recovery_reader_binding(&source.journal, &key).await?;
+                let (journal, stream) = phase(self.operation.operation_id, "discover_source_binding",
+                    root_stream::connect_recovery_reader_binding(&source.journal, &key)).await?;
                 (Some(journal), stream.ok_or_else(stage_source)?)
             }
         };
@@ -313,7 +331,7 @@ impl Stage {
             return open_staged_source(bytes, incarnation, application, keys, candidate, target, floor, None).await;
         }
         if candidate.loss_policy == LossPolicy::AcceptUnknownTail {
-            authority.wait_recovery_grants_drained(name, self.operation).await?;
+            phase(self.operation.operation_id, "drain_source_grants", authority.wait_recovery_grants_drained(name, self.operation)).await?;
         }
         let scope = ActivationScope::for_cell(authority.identity(), name, Some(source.cell))?;
         let minimum = floor.map_or(Lsn(0), |cut| cut.through).max(candidate.sealed_end.unwrap_or(Lsn(0)));
@@ -329,7 +347,7 @@ impl Stage {
             let source = SalvageSource { journal: &journal, stream, database: incarnation, activation_scope: Some(scope), kms: keys.clone(), store: store.as_ref() };
             let supplied = self.archive.as_deref().map(read_archive).transpose()?;
             let portable = match &supplied {
-                Some(bytes) => vec![PortableBackup::verify_history(bytes, &source).await?],
+                Some(bytes) => vec![phase(self.operation.operation_id, "verify_portable_backup", PortableBackup::verify_history(bytes, &source)).await?],
                 None => Vec::new(),
             };
             let (chosen, keeper) = RecoveryBackup::select_with_evidence(&source, minimum, portable, &mut evidence).await?;
@@ -348,7 +366,9 @@ impl Stage {
         }.await;
         io.close_and_wait().await;
         let (bytes, attribution) = selected?;
-        let selected = verify_staged_source(bytes.clone(), incarnation, application, keys.clone(), candidate, floor, attribution, None).await?;
+        let selected = phase(self.operation.operation_id, "verify_staged_source", verify_staged_source(
+            bytes.clone(), incarnation, application, keys.clone(), candidate, floor, attribution, None,
+        )).await?;
         let order = target.order(candidate, &selected)?;
         drop(selected);
         let envelope = encode_staged_source(&order, bytes)?;

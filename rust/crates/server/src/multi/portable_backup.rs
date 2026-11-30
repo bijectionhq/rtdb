@@ -13,6 +13,7 @@ mod hosted_export;
 mod held_objects;
 #[cfg(feature = "backup-object-holds")]
 mod lineage;
+mod recovery_lag;
 #[cfg(feature = "backup-object-holds")]
 mod staged;
 #[cfg(all(unix, feature = "backup-object-holds"))]
@@ -22,6 +23,7 @@ pub const MULTI_BACKUP_HELP: &str = "\
 Usage: rtdb multi-backup export --data DIR --archive FILE --journal FILE [--authority-id UUID [--cell-id UUID]]
        rtdb multi-backup restore --data DIR --incarnation UUID --source-data DIR --source-journal FILE
                                  [--archive FILE] --journal FILE [--authority-id UUID [--cell-id UUID] [--operation-id UUID]]
+       rtdb multi-backup recovery-lag --journal FILE --incarnation UUID
        rtdb multi-backup lineage-inclusion --archive FILE --application-anchor FILE --application-stream HEX --position N
        rtdb multi-backup lineage-inclusion-held --authority-id UUID --authority-journal FILE
                     --expected-incarnation UUID --expected-revision N [--database NAME]
@@ -109,6 +111,7 @@ impl LineageSource {
 #[derive(Clone, Debug)]
 enum BackupCommand {
     Local(LocalBackupOptions),
+    RecoveryLag { journal: PathBuf, incarnation: Uuid },
     LineageInclusion {
         archive: PathBuf,
         source: LineageSource,
@@ -141,6 +144,12 @@ impl MultiBackupOptions {
             if !name.starts_with("--") || value.starts_with("--") || fields.insert(name, value).is_some() {
                 return Err(arguments_error());
             }
+        }
+        if operation == "recovery-lag" {
+            let journal = backup_field(&mut fields, "--journal")?.into();
+            let incarnation = backup_uuid(&backup_field(&mut fields, "--incarnation")?)?;
+            if !fields.is_empty() { return Err(arguments_error()); }
+            return Ok(Self(BackupCommand::RecoveryLag { journal, incarnation }));
         }
         if operation == "lineage-inclusion" {
             let archive = fields.remove("--archive").ok_or_else(arguments_error)?.into();
@@ -217,6 +226,7 @@ impl MultiBackupOptions {
     pub async fn run(self, apple_sync: rtdb_storage::AppleSync) -> Result<Value> {
         match self.0 {
             BackupCommand::Local(options) => options.run(apple_sync).await,
+            BackupCommand::RecoveryLag { journal, incarnation } => recovery_lag::run(&journal, incarnation).await,
             BackupCommand::LineageInclusion { archive, source, position } => {
                 let bytes = read_archive(&archive)?;
                 let missing = || Anomaly::incorrect("rtdb/lineage-proof", "The backup does not contain this lineage position");

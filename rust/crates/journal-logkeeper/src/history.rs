@@ -380,6 +380,12 @@ impl StreamJournal {
             .map(HistoryArchive)
     }
 
+    /// The three voters in the stream's verified authority chain.
+    pub async fn verified_ensemble(&self, stream: StreamId) -> Result<[KeeperRef; 3]> {
+        let (_, keepers) = self.writer.verified_authority(stream).await?;
+        Ok(keepers.map(KeeperRef::new))
+    }
+
     /// Every keeper holding `stream` with a stored certified head that
     /// verifies, highest cut first. It needs no quorum.
     pub async fn survivors(&self, stream: StreamId) -> Result<Vec<Survivor>> {

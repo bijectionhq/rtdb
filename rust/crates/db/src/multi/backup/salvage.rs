@@ -47,6 +47,16 @@ const PAGE: usize = 256;
 /// names a portable backup.
 const SALVAGE_DIGEST: &[u8] = b"RTDBSALV\x01";
 
+async fn phase<T, E>(
+    name: &'static str, stream: StreamId, work: impl std::future::Future<Output = std::result::Result<T, E>>,
+) -> std::result::Result<T, E> {
+    let started = std::time::Instant::now();
+    let result = work.await;
+    tracing::info!(target: "rtdb::recovery", phase = name, ?stream, elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
+        succeeded = result.is_ok(), "recovery phase");
+    result
+}
+
 /// What salvage reads and replays: the lost stream, and the database's keys
 /// and object store, which the lost ensemble did not hold.
 pub struct SalvageSource<'a> {
@@ -132,7 +142,7 @@ impl RecoveryBackup {
         source: &SalvageSource<'_>, lineage_floor: Lsn, portable: Vec<Self>, evidence: &mut SalvageEvidence,
     ) -> Result<(Self, Option<KeeperRef>)> {
         require_durable_custody(source.kms.as_ref())?;
-        let survivors = source.journal.survivors(source.stream).await.map_err(journal_error);
+        let survivors = phase("discover_survivors", source.stream, source.journal.survivors(source.stream)).await.map_err(journal_error);
         select_backup(source, lineage_floor, survivors, portable, &mut evidence.highest).await
     }
 }
@@ -148,7 +158,7 @@ impl SalvagedBackup {
     /// `lineage_floor` is the inclusive minimum already published for this incarnation.
     pub async fn collect(source: &SalvageSource<'_>, lineage_floor: Lsn) -> Result<Self> {
         require_durable_custody(source.kms.as_ref())?;
-        let survivors = source.journal.survivors(source.stream).await.map_err(journal_error)?;
+        let survivors = phase("discover_survivors", source.stream, source.journal.survivors(source.stream)).await.map_err(journal_error)?;
         Self::collect_survivors(source, lineage_floor, survivors, &mut SalvageEvidence::default()).await
     }
 
@@ -162,19 +172,19 @@ impl SalvagedBackup {
     async fn restore(
         source: &SalvageSource<'_>, survivor: &Survivor, archive: &Arc<HistoryArchive>, cut: &AuthenticatedCut,
     ) -> Result<VerifiedBackup> {
-        let retained = Arc::new(read_retained(source, survivor).await?);
-        retained.check_leaves(archive)?;
+        let retained = Arc::new(phase("read_salvage_records", source.stream, read_retained(source, survivor)).await?);
+        phase("verify_salvage_records", source.stream, async { retained.check_leaves(archive) }).await?;
         let mut stream = retained.stream(source);
         stream.archived_timing = Some(Arc::clone(archive));
-        retained.check_base(&stream, source.store).await?;
-        Self::replay(source, &stream, cut).await
+        phase("read_salvage_base", source.stream, retained.check_base(&stream, source.store)).await?;
+        phase("replay_salvage", source.stream, Self::replay(source, &stream, cut)).await
     }
 
     /// Replays the retained records over their base to the cut and packs the
     /// result as a portable backup does.
     async fn replay(source: &SalvageSource<'_>, stream: &Stream, cut: &AuthenticatedCut) -> Result<VerifiedBackup> {
         let end = cut.end();
-        let committed = match Committed::read_through(stream, source.store, end, None).await {
+        let committed = match phase("read_checkpoint_and_replay", source.stream, Committed::read_through(stream, source.store, end, None)).await {
             Ok(committed) => committed,
             Err(ReplayError::Regressed(anomaly) | ReplayError::Failed { error: anomaly, .. }) => return Err(unreplayable(&anomaly)),
         };
@@ -218,14 +228,17 @@ impl SalvagedBackup {
             (TransactState::decode_binary_checkpoint(&checkpoint, cut_basis)?, None)
         } else {
             let mut body = files::archive_prefix(&checkpoint, source_files.len())?;
-            for id in source_files {
-                let remaining = body_limit.checked_sub(body.len()).ok_or_else(backup_too_large)?;
-                let file = read_file_bounded(source.store, source.kms.as_ref(), id, remaining).await?;
-                if file.generation != generation {
-                    return Err(backup_dependencies());
+            phase("read_attached_objects", source.stream, async {
+                for id in source_files {
+                    let remaining = body_limit.checked_sub(body.len()).ok_or_else(backup_too_large)?;
+                    let file = read_file_bounded(source.store, source.kms.as_ref(), id, remaining).await?;
+                    if file.generation != generation {
+                        return Err(backup_dependencies());
+                    }
+                    files::append_archive_file(&mut body, id, &file.bytes)?;
                 }
-                files::append_archive_file(&mut body, id, &file.bytes)?;
-            }
+                Ok::<_, Anomaly>(())
+            }).await?;
             let plaintext = rtdb_crypt::Plaintext {
                 generation,
                 bytes: body.into(),
@@ -287,7 +300,7 @@ async fn select_backup(
     survivors.sort_by_key(|survivor| std::cmp::Reverse(survivor.end()));
     for survivor in survivors {
         let cut = survivor.cut();
-        let archive = match source.journal.salvage_archive(&survivor).await {
+        let archive = match phase("fetch_salvage_proof", source.stream, source.journal.salvage_archive(&survivor)).await {
             Ok(archive) => Arc::new(archive),
             Err(error @ JournalError::Corrupted) => return Err(journal_error(error)),
             Err(error) => {
@@ -295,7 +308,7 @@ async fn select_backup(
                 continue;
             }
         };
-        match check_cut(&cut, &archive, anchor, source.stream) {
+        match phase("verify_salvage_proof", source.stream, async { check_cut(&cut, &archive, anchor, source.stream) }).await {
             Ok(()) => (),
             Err(error) if error.code == "rtdb/recovery-source-conflict" => return Err(error),
             Err(error) => {

@@ -357,3 +357,100 @@ Qualify the installed profile and the standalone deployment with these cases.
 - Recover proof after keeper restart and successor sealing with a distinct writer. Compare the exact original proof before and after takeover and verify that a current-quorum copy cannot satisfy it.
 
 These cases require the actual receiver and keeper mounts and remain pending local qualification.
+
+## Gateway recovery under write load
+
+Run the drill against a disposable native Multi database with a stable Flight gateway route, source and destination cells, and an independent activation journal.
+For a cross-zone qualification, place the three source voters in distinct availability zones and record their placement with the evidence.
+Use a fresh source database and fresh keeper media for each case.
+Provision the destination attachment and the broker's destination journal reader, object namespace, and attestation signer before the run.
+Use an Object Lock allocation for destination custody, as required by hosted staging.
+The source application binding needs named routes to the three voters so that the probe and recovery can reach a lone survivor.
+Use a Multi-enabled `rtdb` binary with the `backup-object-holds` feature and install PyArrow for the Flight driver.
+
+The read-only probe can also run independently.
+
+```sh
+rtdb multi-backup recovery-lag --journal source.json --incarnation "$SOURCE_INCARNATION"
+```
+
+The probe returns the quorum-published head, each verified voter's certified position, and the position it could read from that keeper.
+A missing certificate, unreadable tip, or unavailable head leaves the corresponding gap unknown.
+A zero record gap means that the keeper's readable tip reached or passed the independently observed head.
+Restoring a cut also requires its checkpoint objects, key generation, and complete replay suffix.
+The drill combines these observations with the Flight receipts it actually saw, so its counts of uncovered writes exclude internal journal records.
+The age in seconds is the age of the oldest acknowledgement beyond that keeper's readable cut at the start of each probe.
+
+Pass an explicit plan and select `connected`, `lagging`, or `reconnected`.
+
+```sh
+python3 rust/bench/gateway_recovery_drill.py \
+  --plan staging-recovery.json --output evidence/reconnected --case reconnected
+```
+
+```json
+{
+  "disposable": true,
+  "rtdb": "/opt/rtdb/bin/rtdb",
+  "gateway": {
+    "endpoint": "grpc+tls://flight.staging.example.net:443",
+    "database": "recovery-drill",
+    "user": "drill",
+    "password_file": "/run/recovery/password",
+    "ca_file": "/run/recovery/ca.pem"
+  },
+  "source": {
+    "incarnation": "10000000-0000-0000-0000-000000000001",
+    "revision": 1,
+    "cell": "20000000-0000-0000-0000-000000000001",
+    "journal": "/run/recovery/source.json",
+    "key_vault": "/run/recovery/source-keys",
+    "bucket": "recovery-drill-source",
+    "region": "us-east-1"
+  },
+  "destination": {
+    "cell": "20000000-0000-0000-0000-000000000002",
+    "journal": "/run/recovery/destination.json",
+    "key_vault": "/run/recovery/destination-keys",
+    "bucket": "recovery-drill-destination",
+    "region": "us-east-1"
+  },
+  "activation": {
+    "id": "30000000-0000-0000-0000-000000000001",
+    "journal": "/run/recovery/activation.json",
+    "socket": "/run/recovery/authority.sock",
+    "attestation_key": "/run/recovery/destination-attester.pkcs8"
+  },
+  "survivor": "40000000-0000-0000-0000-000000000001",
+  "hooks": {
+    "checkpoint": ["/opt/staging-drill/checkpoint"],
+    "partition_survivor": ["/opt/staging-drill/partition-survivor"],
+    "reconnect_survivor": ["/opt/staging-drill/reconnect-survivor"],
+    "lose_quorum": ["/opt/staging-drill/lose-quorum"],
+    "route_successor": ["/opt/staging-drill/route-successor"]
+  }
+}
+```
+
+The hooks are argument vectors for the staging deployment's infrastructure commands.
+Each receives `RTDB_RECOVERY_DRILL_DATABASE`, `RTDB_RECOVERY_DRILL_SOURCE_INCARNATION`, and `RTDB_RECOVERY_DRILL_SURVIVOR`.
+The checkpoint hook returns after the source checkpoint is published.
+The partition hook interrupts replication from the source writer to the named survivor while leaving that keeper reachable from the probe.
+The lagging case accumulates the configured number of uncovered acknowledgements before removing quorum.
+The reconnected case restores replication and waits until the survivor can serve a certified cut covering the last acknowledgement observed before reconnection.
+The runner checks the verified voter set again before it invokes the loss hook.
+
+The loss hook receives the exact two keeper UUIDs in `RTDB_RECOVERY_DRILL_LOST_KEEPERS` and returns only after those disposable voters can no longer serve.
+It checks that the resources still belong to the same disposable source incarnation and writes JSON containing `incarnation` and `lost_keepers`.
+The optional routing hook receives `RTDB_RECOVERY_DRILL_DESTINATION_INCARNATION` and `RTDB_RECOVERY_DRILL_DESTINATION_CELL` after activation publishes the successor.
+Omit that hook when the gateway follows the activation publication itself.
+The driver uses the same endpoint and database selector before and after loss.
+
+The runner calls the actual begin, freeze, stage, acquire, attest, record, and publish commands.
+It records source acknowledgements, keeper observations, gateway failures, and the first successor receipt.
+It verifies the expected presence and exact values of acknowledged rows through a gateway SQL read.
+It reports both fault-injection-to-receipt and confirmed-quorum-loss-to-receipt times.
+The stage subprocess records JSON events under `xtdb.recovery`.
+They include source discovery, grant drain, proof download and verification, checkpoint and attached object reads, and destination bootstrap and installation.
+The report retains those phase timings and the command logs.
+Some timings are nested, so summing them counts their work twice.

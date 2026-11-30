@@ -1,0 +1,432 @@
+#!/usr/bin/env python3
+"""Measure quorum-loss recovery against a provisioned disposable RTDB cell."""
+
+import argparse
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import subprocess
+import threading
+import time
+import uuid
+
+from pyarrow import flight
+
+from v1_transact_commits import action, key_for, length_delimited, receipt, string, transact_request
+
+
+RETRYABLE = (
+    flight.FlightUnavailableError, flight.FlightTimedOutError,
+    flight.FlightCancelledError, flight.FlightUnauthenticatedError,
+)
+
+
+def decode_basis(basis):
+    if len(basis) != 24:
+        raise ValueError("Unexpected RTDB Basis length")
+    return str(uuid.UUID(bytes=basis[:16])), int.from_bytes(basis[16:], "big")
+
+
+def measure_keeper_lag(probe, acknowledgements, measured_at):
+    comparable = [ack for ack in acknowledgements if ack["at"] <= measured_at]
+    return {
+        keeper: measure_cut(value["readable_lsn"], comparable, measured_at)
+        for keeper, value in probe["keepers"].items()
+    }
+
+
+def measure_cut(cut, acknowledgements, measured_at):
+    if cut is None:
+        return {"acknowledged_writes_beyond_cut": None, "oldest_uncovered_ack_seconds": None}
+    uncovered = [ack["at"] for ack in acknowledgements if ack["position"] > cut]
+    return {
+        "acknowledged_writes_beyond_cut": len(uncovered),
+        "oldest_uncovered_ack_seconds": measured_at - min(uncovered) if uncovered else 0.0,
+    }
+
+
+def voter_ids(sample):
+    return {keeper for keeper, row in sample["probe"]["keepers"].items() if row["is_voter"] is True}
+
+
+def stage_phases(path):
+    phases = []
+    with path.open() as log:
+        for line in log:
+            if not line.startswith("{"):
+                continue
+            event = json.loads(line)
+            if event.get("logger") == "xtdb.recovery" and event.get("message") == "recovery phase":
+                fields = event["context"]
+                phases.append({
+                    "phase": fields["phase"], "elapsed_ms": float(fields["elapsed_ms"]),
+                    "succeeded": fields["succeeded"] == "true",
+                })
+    if not any(phase["phase"] == "stage_total" and phase["succeeded"] for phase in phases):
+        raise RuntimeError("The stage command did not emit successful recovery timings")
+    return phases
+
+
+def assess_recovery(acknowledgements, source, cut, rows):
+    prior = [ack for ack in acknowledgements if ack["incarnation"] == source]
+    missing = [ack for ack in prior if ack["position"] > cut]
+    for ack in acknowledgements:
+        expected = ack["row"] ^ 0x5A5A
+        if ack["incarnation"] == source and ack["position"] > cut:
+            expected = None
+        if rows.get(ack["row"]) != expected:
+            raise RuntimeError(f"Invalid successor readback for acknowledged row {ack['row']}")
+    return {
+        "source_acknowledged_writes": len(prior),
+        "source_acknowledged_writes_lost": len(missing),
+        "last_acknowledged_source_position": max((ack["position"] for ack in prior), default=None),
+        "last_recovered_acknowledged_position": max(
+            (ack["position"] for ack in prior if ack["position"] <= cut), default=None,
+        ),
+    }
+
+
+class Gateway:
+    def __init__(self, plan, timeout, run_id):
+        self.plan = plan
+        self.timeout = timeout
+        self.run_id = run_id
+        self.table = "recovery_drill_" + run_id.hex
+        self.password = Path(plan["password_file"]).read_bytes().strip()
+        self.ca = Path(plan["ca_file"]).read_bytes() if "ca_file" in plan else None
+
+    def connect(self):
+        client = flight.FlightClient(self.plan["endpoint"], tls_root_certs=self.ca)
+        headers = [(b"x-xtdb-database", self.plan["database"].encode())]
+        options = flight.FlightCallOptions(timeout=self.timeout, headers=headers)
+        try:
+            headers.append(client.authenticate_basic_token(self.plan["user"].encode(), self.password, options))
+            return client, flight.FlightCallOptions(timeout=self.timeout, headers=headers)
+        except BaseException:
+            client.close()
+            raise
+
+    def put(self, connection, worker, sequence):
+        client, options = connection
+        row = worker << 40 | sequence
+        key = key_for(self.run_id, worker, sequence)
+        reply = receipt(action(client, options, "rtdb.v1.Transact", transact_request(key, self.table, row)))
+        if reply["key"] != key or reply["outcome"] != "then" or reply["replayed"]:
+            raise RuntimeError("Expected a new successful transaction receipt")
+        incarnation, position = decode_basis(reply["basis"])
+        return {"row": row, "incarnation": incarnation, "position": position}
+
+    def read_rows(self):
+        client, options = self.connect()
+        try:
+            command = string(1, f"SELECT _id, v FROM public.{self.table}")
+            wrapped = string(1, "type.googleapis.com/arrow.flight.protocol.sql.CommandStatementQuery")
+            descriptor = flight.FlightDescriptor.for_command(wrapped + length_delimited(2, command))
+            info = client.get_flight_info(descriptor, options)
+            rows = {}
+            for endpoint in info.endpoints:
+                for row in client.do_get(endpoint.ticket, options).read_all().to_pylist():
+                    if row["_id"] in rows:
+                        raise RuntimeError("Duplicate row in successor readback")
+                    rows[row["_id"]] = row["v"]
+            return rows
+        finally:
+            client.close()
+
+
+class Drill:
+    def __init__(self, plan, arguments):
+        self.plan = plan
+        self.args = arguments
+        self.source = str(uuid.UUID(plan["source"]["incarnation"]))
+        self.survivor = str(uuid.UUID(plan["survivor"]))
+        self.run_id = uuid.uuid4()
+        self.gateway = Gateway(plan["gateway"], arguments.request_timeout, self.run_id)
+        self.environment = {
+            **os.environ,
+            "RTDB_ACTIVATION_AUTHORITY_ID": plan["activation"]["id"],
+            "RTDB_ACTIVATION_JOURNAL": plan["activation"]["journal"],
+            "RTDB_RECOVERY_DRILL_DATABASE": plan["gateway"]["database"],
+            "RTDB_RECOVERY_DRILL_SOURCE_INCARNATION": self.source,
+            "RTDB_RECOVERY_DRILL_SURVIVOR": self.survivor,
+            "XTDB_LOG_FORMAT": "json",
+            "XTDB_LOGGING_LEVEL_RECOVERY": "info",
+            "XTDB_LOG_JSON_TEMPLATE": "classpath:xtdb/logging/AwsCloudWatchLayout.json",
+        }
+        self.start = time.monotonic()
+        self.stop = threading.Event()
+        self.condition = threading.Condition()
+        self.acknowledgements = []
+        self.failures = Counter()
+        self.worker_error = None
+        self.samples = []
+        self.timings = {}
+
+    def now(self):
+        return time.monotonic() - self.start
+
+    def save(self, name, value):
+        with (self.args.output / name).open("x") as target:
+            json.dump(value, target, indent=2)
+            target.write("\n")
+
+    def invoke(self, name, command, *, returns_json=False):
+        before = self.now()
+        with (self.args.output / (name + ".stderr")).open("xb") as errors:
+            result = subprocess.run(
+                command, env=self.environment, stdout=subprocess.PIPE,
+                stderr=errors, timeout=self.args.command_timeout, check=False,
+            )
+        (self.args.output / (name + ".stdout")).write_bytes(result.stdout)
+        self.timings[name] = [before, self.now()]
+        result.check_returncode()
+        return json.loads(result.stdout) if returns_json else None
+
+    def operator(self, name, *arguments):
+        return self.invoke(name, [self.plan["rtdb"], *arguments], returns_json=True)
+
+    def hook(self, name, *, returns_json=False):
+        return self.invoke(name, self.plan["hooks"][name], returns_json=returns_json)
+
+    def probe(self):
+        before = self.now()
+        report = self.operator(
+            f"probe-{len(self.samples):04}", "multi-backup", "recovery-lag",
+            "--journal", self.plan["source"]["journal"], "--incarnation", self.source,
+        )
+        if report["incarnation"] != self.source:
+            raise RuntimeError("The recovery probe reported a different source incarnation")
+        with self.condition:
+            if any(ack["incarnation"] != self.source for ack in self.acknowledgements):
+                raise RuntimeError("The gateway changed incarnation before fault injection")
+            lag = measure_keeper_lag(report, self.acknowledgements, before)
+        sample = {"started_at": before, "finished_at": self.now(), "probe": report, "lag": lag}
+        self.samples.append(sample)
+        return sample
+
+    def worker(self, worker):
+        sequence = 0
+        connection = None
+        try:
+            while not self.stop.is_set():
+                try:
+                    if connection is None:
+                        connection = self.gateway.connect()
+                    sequence += 1
+                    ack = self.gateway.put(connection, worker, sequence)
+                    ack["at"] = self.now()
+                    with self.condition:
+                        self.acknowledgements.append(ack)
+                        self.condition.notify_all()
+                except RETRYABLE as error:
+                    if connection is not None:
+                        connection[0].close()
+                        connection = None
+                    with self.condition:
+                        self.failures[type(error).__name__] += 1
+                    self.stop.wait(0.05)
+        except Exception as error:
+            with self.condition:
+                self.worker_error = error
+                self.condition.notify_all()
+            raise
+        finally:
+            if connection is not None:
+                connection[0].close()
+
+    def sample_until(self, predicate):
+        deadline = self.now() + self.args.wait_timeout
+        while self.now() < deadline:
+            if self.worker_error:
+                raise self.worker_error
+            sample = self.probe()
+            if predicate(sample):
+                return sample
+            if self.stop.wait(self.args.poll_interval):
+                break
+        raise TimeoutError("Required keeper or write frontier did not arrive")
+
+    def node_arguments(self, node, prefix=""):
+        return [
+            value
+            for key in ("journal", "key_vault", "bucket", "region", "s3_endpoint")
+            if key in node
+            for value in (f"--{prefix}{key.replace('_', '-')}", node[key])
+        ]
+
+    def recover(self):
+        activation = self.plan["activation"]
+        source = self.plan["source"]
+        destination = self.plan["destination"]
+        database = self.plan["gateway"]["database"]
+        operation = str(uuid.uuid4())
+        expected = [
+            "--expected-incarnation", self.source, "--expected-revision", str(source["revision"]),
+            "--operation-id", operation,
+        ]
+        control = ["--authority-socket", activation["socket"], *expected]
+        begun = self.operator("begin", "multi-activation", "begin-recovery", database, *control,
+                              "--cell-id", destination["cell"], "--loss-policy", "accept-unknown-tail")
+        successor = str(uuid.UUID(begun["candidate"]))
+        if successor == self.source:
+            raise RuntimeError("Recovery did not allocate a fresh incarnation")
+        frozen = self.operator("freeze", "multi-activation", "freeze-recovery", database, *control)
+        if not frozen["grants_closed"]:
+            raise RuntimeError("Predecessor still issues grants")
+        target = ["--database", database, *self.node_arguments(destination)]
+        staged = self.operator(
+            "stage", "multi-backup", "stage", *target, *expected,
+            "--source-cell-id", source["cell"], *self.node_arguments(source, "source-"),
+        )
+        if staged["destination_incarnation"] != successor or staged["source"] != {"salvage": {"keeper": self.survivor}}:
+            raise RuntimeError("Stage did not restore the designated survivor into the candidate")
+        custody = [*target, "--authority-id", activation["id"], "--cell-id", destination["cell"],
+                   "--incarnation", successor, "--stage-receipt", str(self.args.output / "stage.stdout")]
+        self.operator("acquire", "multi-backup", "acquire-object-holds", *custody)
+        self.operator("attest", "multi-backup", "attest", *custody,
+                      "--readback", str(self.args.output / "acquire.stdout"),
+                      "--attestation-signing-key", activation["attestation_key"])
+        self.operator("record", "multi-activation", "record-install", database, *control,
+                      "--cell-id", destination["cell"], "--manifest-sha256", staged["manifest_sha256"],
+                      "--installation-proof", str(self.args.output / "attest.stdout"))
+        published = self.operator("publish", "multi-activation", "publish-recovery", database, *control)
+        if published["binding"]["incarnation"] != successor:
+            raise RuntimeError("Activation published a different incarnation")
+        if "route_successor" in self.plan["hooks"]:
+            self.environment["RTDB_RECOVERY_DRILL_DESTINATION_INCARNATION"] = successor
+            self.environment["RTDB_RECOVERY_DRILL_DESTINATION_CELL"] = destination["cell"]
+            self.hook("route_successor")
+        return successor, staged["source_position"], staged["source_lsn"]
+
+    def run(self):
+        first = self.gateway.connect()
+        try:
+            seed = self.gateway.put(first, 0, 1)
+        finally:
+            first[0].close()
+        if seed["incarnation"] != self.source:
+            raise RuntimeError("The gateway did not serve the planned source incarnation")
+        self.acknowledgements.append({**seed, "at": self.now()})
+        self.hook("checkpoint")
+        baseline = self.sample_until(lambda sample: all(
+            row["readable_lsn"] is not None and row["readable_lsn"] >= seed["position"]
+            for row in sample["probe"]["keepers"].values() if row["is_voter"]
+        ) and sum(row["is_voter"] is True for row in sample["probe"]["keepers"].values()) == 3)
+        voters = voter_ids(baseline)
+        if self.survivor not in voters:
+            raise RuntimeError("The planned survivor is outside the verified source ensemble")
+        lost = sorted(voters - {self.survivor})
+        self.environment["RTDB_RECOVERY_DRILL_LOST_KEEPERS"] = json.dumps(lost)
+
+        first_successor = None
+        healed_after = None
+        with ThreadPoolExecutor(max_workers=self.args.clients) as pool:
+            workers = []
+            try:
+                if self.args.case != "connected":
+                    self.hook("partition_survivor")
+                workers = [pool.submit(self.worker, worker + 1) for worker in range(self.args.clients)]
+                sample = self.sample_until(self.enough_writes)
+                if self.args.case == "reconnected":
+                    with self.condition:
+                        goal = max(ack["position"] for ack in self.acknowledgements)
+                    self.hook("reconnect_survivor")
+                    sample = self.sample_until(lambda sample: (
+                        sample["probe"]["keepers"].get(self.survivor, {}).get("readable_lsn") or 0
+                    ) >= goal)
+                    healed_after = sample["finished_at"] - self.timings["reconnect_survivor"][1]
+
+                if voter_ids(sample) != voters:
+                    raise RuntimeError("The source ensemble changed during load")
+                loss = self.hook("lose_quorum", returns_json=True)
+                if loss.get("incarnation") != self.source or sorted(loss.get("lost_keepers", [])) != lost:
+                    raise RuntimeError("Fault confirmation does not name the planned source and two keeper identities")
+                successor, cut, lsn = self.recover()
+                with self.condition:
+                    def successor_observed():
+                        return self.worker_error is not None or any(
+                            ack["incarnation"] == successor for ack in self.acknowledgements
+                        )
+                    if not self.condition.wait_for(successor_observed, timeout=self.args.wait_timeout):
+                        raise TimeoutError("The gateway never acknowledged a successor write")
+                    if self.worker_error:
+                        raise self.worker_error
+                    first_successor = min(
+                        ack["at"] for ack in self.acknowledgements if ack["incarnation"] == successor
+                    )
+            finally:
+                self.stop.set()
+                try:
+                    for worker in workers:
+                        worker.result()
+                finally:
+                    self.save("acknowledgements.json", self.acknowledgements)
+                    self.save("keeper-samples.json", self.samples)
+                    self.save("steps.json", self.timings)
+
+        rows = self.gateway.read_rows()
+        if any(ack["incarnation"] not in (self.source, successor) for ack in self.acknowledgements):
+            raise RuntimeError("The gateway acknowledged a write in an unexpected incarnation")
+        result = assess_recovery(self.acknowledgements, self.source, cut, rows)
+        result.update(
+            case=self.args.case, source=self.source, successor=successor, survivor=self.survivor,
+            restored_source_lsn=lsn, restored_source_position=cut,
+            fault_start_to_gateway_write_seconds=first_successor - self.timings["lose_quorum"][0],
+            confirmed_loss_to_gateway_write_seconds=first_successor - self.timings["lose_quorum"][1],
+            observed_reconnect_catch_up_seconds=healed_after,
+            retried_gateway_calls=dict(self.failures),
+            staging_phases=stage_phases(self.args.output / "stage.stderr"),
+        )
+        self.save("report.json", result)
+        return result
+
+    def enough_writes(self, sample):
+        with self.condition:
+            count = len(self.acknowledgements) - 1
+        if count < self.args.writes_before_loss:
+            return False
+        if self.args.case == "connected":
+            return True
+        lag = sample["lag"].get(self.survivor, {}).get("acknowledged_writes_beyond_cut")
+        return lag is not None and lag >= self.args.writes_before_loss
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--plan", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--case", choices=("connected", "lagging", "reconnected"), required=True)
+    parser.add_argument("--clients", type=int, default=8)
+    parser.add_argument("--writes-before-loss", type=int, default=256)
+    parser.add_argument("--poll-interval", type=float, default=0.25)
+    parser.add_argument("--request-timeout", type=float, default=2.0)
+    parser.add_argument("--command-timeout", type=float, default=300)
+    parser.add_argument("--wait-timeout", type=float, default=60)
+    args = parser.parse_args()
+    if min(args.clients, args.writes_before_loss, args.poll_interval,
+           args.request_timeout, args.command_timeout, args.wait_timeout) <= 0:
+        parser.error("Client counts and time budgets must be positive")
+    plan = json.loads(args.plan.read_text())
+    if plan.get("disposable") is not True:
+        parser.error("The plan must identify a disposable staging deployment")
+    if uuid.UUID(plan["source"]["cell"]) == uuid.UUID(plan["destination"]["cell"]):
+        parser.error("The source and destination must be different cells")
+    required_hooks = {"checkpoint", "lose_quorum"}
+    if args.case != "connected":
+        required_hooks.add("partition_survivor")
+    if args.case == "reconnected":
+        required_hooks.add("reconnect_survivor")
+    if required_hooks - plan["hooks"].keys():
+        parser.error("The plan does not define every hook for this case")
+    for command in plan["hooks"].values():
+        if not isinstance(command, list) or not command or not all(isinstance(arg, str) for arg in command):
+            parser.error("Each hook must be a nonempty argument vector")
+    args.output = args.output.resolve()
+    args.output.mkdir(mode=0o700)
+    print(json.dumps(Drill(plan, args).run(), indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -1323,6 +1323,11 @@ contract PortableApplicationBackup {
         -- Replay verifies every binding record through that cut under the source anchor. The unknown tail is outside the recovery lookup.
         -- Recovery creates its successor under a live destination root.
 
+    @invariant RecoveryLagObservation
+        -- An operator can observe the published application head and each keeper's certified cut.
+        -- A readable cut requires that the keeper serves the record at the certified position.
+        -- An unobserved cut or head leaves its lag unknown.
+
     @invariant AuthenticatedCut
         -- The writer captures one settled applied cut and binds its source incarnation, basis, system time and journal position to the encrypted checkpoint.
         -- An immutable stream can capture its settled application state at a quorum-confirmed head with read authority and without provisioning any source streams.
