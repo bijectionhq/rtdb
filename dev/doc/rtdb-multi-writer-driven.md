@@ -171,6 +171,29 @@ A routing roster, a reaper due-work index and an edge feed each describe their o
   A consumer stops advancing that view, obtains a new verified snapshot or targeted authoritative read, and resumes from the resulting coordinate.
   A gap is distinct from an empty result and never demonstrates absence, retirement or a valid grant.
 
+#### Regional installer
+
+Set `rtdb-multi gateway --install-capacity N` to admit installations from a regional controller through the existing private TLS installer port.
+Every eligible cell uses the same activation authority UUID and control journal root, and retains its own application journal, object namespace, and key vault.
+The installer token is scoped to the gateway's configured installation organization.
+
+Use one JSON document followed by a newline for each request.
+The common fields are `token`, `name`, `org`, `authority` (the installation's stable UUID), `incarnation` (the initial physical incarnation, `1`), `activation_authority`, and `control_connection_sha256`.
+Compute `control_connection_sha256` as lower-case hexadecimal SHA-256 over the bytes `rtdb.activation.connection/v1\0`, the control journal UUID bytes, and the 16 big-endian control root stream bytes.
+
+- `admit_install` also requires the target `cell` UUID and a positive `attempt` number.
+  The gateway returns `admitted` after the exact Directory placement has a commissioned, signed application floor.
+  `admission_closed` proves the Directory durably closed that attempt without admitting the installation.
+  Both outcomes echo `name`, `org`, `authority`, `incarnation`, `cell`, and `attempt`.
+  Retry the same tuple after `deferred` or a lost response.
+- `active_binding` reads by the stable installation identity.
+  An `active_binding` response echoes `name`, `org`, and `authority` and reports the verified `active_incarnation`, `cell`, and `revision`.
+  `inactive` reports a reachable authority with no commissioned open binding.
+
+A regional gateway takes initial installations through `admit_install`.
+Only a returned `admission_closed` permits the controller to advance an unpublished reservation to another cell.
+Recovery publishes a new active incarnation under the same retained original installation identity.
+
 #### Application root bootstrap
 
 The writer-driven root commits an immutable copy-on-write binary radix index together with each binding in the same journal record.

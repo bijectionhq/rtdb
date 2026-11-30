@@ -337,6 +337,9 @@ pub struct DeploymentRecord {
     /// The database name clients connect with; unique within the cell.
     pub name: String,
     pub org: String,
+    /// The regional creation attempt that first admitted this installation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install_attempt: Option<NonZeroU64>,
     /// The id of the lineage's root; the deployment's own id for a root.
     pub lineage: String,
     /// The physical residence. Each transfer gives the destination a new
@@ -1425,10 +1428,17 @@ pub struct CheckpointRecovery {
 impl DeploymentRecord {
     pub fn new(name: impl Into<String>, org: impl Into<String>, ensemble: Vec<MemberId>, now_ms: i64) -> Self {
         let id = uuid::Uuid::new_v4().to_string();
-        Self { lineage: id.clone(), id, name: name.into(), org: org.into(), incarnation: 1, lifecycle: Lifecycle::Live, epoch: 0, holder: None, resident_idle: None,
+        Self { lineage: id.clone(), id, name: name.into(), org: org.into(), install_attempt: None, incarnation: 1, lifecycle: Lifecycle::Live, epoch: 0, holder: None, resident_idle: None,
             ensemble, replica_journals: BTreeSet::new(), storage_regions: BTreeMap::new(), local_publications: BTreeMap::new(), catalog_readers: BTreeMap::new(), classic_catalog_drain: None, classic_flight: None, catalog_admission_floors: BTreeMap::new(), ordered_indexes: BTreeMap::new(), ordered_index_catalogs: BTreeMap::new(), read_width: 1, activation_crashes: 0, created_at_ms: now_ms, placement_move: None, journal_placement: None, writer_handoffs: Vec::new(), log_epoch: 0, parent: None, move_from: None, linearizable_reads: false, checkpoint: None, replica_anchor: None, replica_payload_trim: None, moved_at_ms: None, source_cleanup: None, cell_move: None, storage_generation: None, transfer_replay_namespace: None, storage_namespaces: None, deletion_record: None, s3_write_lease_until_ms: None, engine_pin: None, deletion_observation: None,
             cell_move_prestage: None, cell_transfer: None, cell_transfer_replay: None, abandoned_generations: BTreeMap::new(), disposal: None, application_retirement_requested: false, completed_application_checkpoint: None, application_checkpoint_recovery_revision: None, retired_residences: BTreeMap::new(), ensemble_handoff: None, journal_releases: Vec::new(), checkpoint_recovery: None, compaction_replay_cutoff: None, checkpoint_stage: None, checkpoint_transfer_fence: None, checkpoint_transfer_terminal: None, checkpoint_transfer_bootstrap: None, checkpoint_transfer_replica: None, checkpoint_transfer_activation: None, checkpoint_repair_receipts: BTreeMap::new(), recovery_manifest_sha256: None, checkpoint_decision: None,
             checkpoint_captures: BTreeMap::new(), checkpoint_worlds: BTreeMap::new(), checkpoint_suffix_pins: BTreeMap::new(), checkpoint_capture_retirements: BTreeMap::new(), archive_retirement: None, serving_replay_capture: None, version: 0 }
+    }
+
+    fn require_install_attempt(&self, attempt: Option<NonZeroU64>) -> Result<()> {
+        if attempt.is_some() && self.install_attempt.is_some() && self.install_attempt != attempt {
+            return Err(install_attempt_changed());
+        }
+        Ok(())
     }
 
     pub fn has_live_suffix_pins(&self, now_ms: i64) -> bool {
@@ -1828,6 +1838,10 @@ fn creation_closed() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/cell-admission-closed", "The cell closed this creation attempt")
 }
 
+fn install_attempt_changed() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, "rtdb.directory/install-attempt", "The deployment's initial admission attempt is immutable")
+}
+
 const OCCUPANCY_KEY: &str = "~cell-occupancy";
 const REFERENCE_REVISION_PREFIX: &str = "~reference-revision/";
 
@@ -2063,6 +2077,9 @@ fn prepare_checkpoint_transfer_activation(
 }
 
 fn require_transfer_update(current: &DeploymentRecord, next: &DeploymentRecord) -> Result<()> {
+    if current.install_attempt != next.install_attempt {
+        return Err(install_attempt_changed());
+    }
     classic_flight::require_update(current, next)?;
     if !current.local_publications.is_empty() && current.storage_prefix() != next.storage_prefix() {
         return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.directory/local-publications",
@@ -2230,6 +2247,7 @@ impl MemoryDirectory {
     fn insert_deployment(&self, mut record: DeploymentRecord, limit: Option<u64>, attempt: Option<NonZeroU64>) -> Result<DeploymentRecord> {
         let mut state = self.state()?;
         require_deployment_name(&record.name)?;
+        record.require_install_attempt(attempt)?;
         if record.classic_flight.is_some() || record.classic_catalog_drain.is_some() || record.checkpoint_transfer_fence.is_some() || record.checkpoint_transfer_terminal.is_some() || record.checkpoint_transfer_bootstrap.is_some() || record.checkpoint_transfer_replica.is_some() || record.checkpoint_transfer_activation.is_some() { return Err(transfer_changed()); }
         if !installed_reservation::memory_allows_insert(
             state.installed_journals.contains(&record.id), state.deployments.contains_key(&record.id),
@@ -2782,8 +2800,9 @@ mod tests {
         let root = std::env::temp_dir().join(format!("rtdb-admission-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&root).unwrap();
         MemoryDirectory::initialize(&root).unwrap();
-        let requested = DeploymentRecord::new("shop", "acme", vec![], 0);
         let first = NonZeroU64::MIN;
+        let mut requested = DeploymentRecord::new("shop", "acme", vec![], 0);
+        requested.install_attempt = Some(first);
         let directory = MemoryDirectory::open(&root).unwrap();
         assert_eq!(directory.admit_fleet_deployment(requested.clone(), 0, first).await.unwrap_err().code, "rtdb.multi/cell-admission-closed");
         drop(directory);
@@ -2792,10 +2811,22 @@ mod tests {
         assert!(directory.fleet_creation_closed("shop", first).await.unwrap());
         assert_eq!(directory.admit_fleet_deployment(requested.clone(), 1, first).await.unwrap_err().code, "rtdb.multi/cell-admission-closed");
         assert_eq!(directory.deployment_occupancy().await.unwrap(), 0);
-        let installed = directory.admit_fleet_deployment(requested.clone(), 1, first.checked_add(1).unwrap()).await.unwrap();
+        let next = first.checked_add(1).unwrap();
+        assert_eq!(directory.admit_fleet_deployment(requested.clone(), 1, next).await.unwrap_err().code, "rtdb.directory/install-attempt");
+        let mut retried = requested.clone();
+        retried.install_attempt = Some(next);
+        let installed = directory.admit_fleet_deployment(retried, 1, next).await.unwrap();
         assert_eq!(installed.id, requested.id);
         assert_eq!(directory.deployment_occupancy().await.unwrap(), 1);
         assert_eq!(directory.admit_fleet_deployment(requested, 0, first).await.unwrap_err().code, "rtdb.directory/exists");
+        drop(directory);
+
+        let directory = MemoryDirectory::open(&root).unwrap();
+        let mut read_back = directory.deployment_by_name("shop").await.unwrap().unwrap();
+        assert_eq!(read_back.install_attempt, Some(next));
+        read_back.install_attempt = Some(first);
+        let version = read_back.version;
+        assert_eq!(directory.replace_deployment(read_back, version).await.refused().unwrap().code, "rtdb.directory/install-attempt");
         drop(directory);
         std::fs::remove_dir_all(root).unwrap();
     }

@@ -93,6 +93,7 @@ impl ActivationAuthority {
                     .unwrap_or_else(|| State::initial(expected.incarnation, Some(HostedInstallation {
                         cell,
                         application: None,
+                        reservation: None,
                     })));
                 self.require_cell_binding(&next, expected)?;
                 if next.custody != Custody::Unused || next.ranked.is_some() {

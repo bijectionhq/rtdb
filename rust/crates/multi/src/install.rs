@@ -1,6 +1,7 @@
 //! The hosted gateway's private installation and retirement endpoint.
 
 use std::{
+    num::NonZeroU64,
     path::Path,
     sync::Arc,
     time::Duration,
@@ -38,7 +39,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::{
-    application::{CellApplication, NativeDisposal}, deployment::CellStorage,
+    application::{Admission, CellApplication, NativeDisposal, RegionalAdmission}, deployment::CellStorage,
 };
 use rtdb_server::config::NodeConfiguration;
 
@@ -55,12 +56,19 @@ struct Request {
     authority: Uuid,
     incarnation: u64,
     observation: Option<serde_json::Value>,
+    org: Option<String>,
+    cell: Option<Uuid>,
+    attempt: Option<NonZeroU64>,
+    activation_authority: Option<Uuid>,
+    control_connection_sha256: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Operation {
     Install,
+    AdmitInstall,
+    ActiveBinding,
     ScheduleDisposal,
     InspectDisposal,
     ScheduleRecoveryDisposal,
@@ -73,6 +81,21 @@ enum Reply {
     Installed {
         name: String,
         authority: Uuid,
+    },
+    Admitted(AdmissionReceipt),
+    AdmissionClosed(AdmissionReceipt),
+    ActiveBinding {
+        name: String,
+        authority: Uuid,
+        org: String,
+        active_incarnation: Uuid,
+        cell: Uuid,
+        revision: u64,
+    },
+    Inactive {
+        name: String,
+        authority: Uuid,
+        org: String,
     },
     Scheduled {
         name: String,
@@ -90,10 +113,21 @@ enum Reply {
     Deferred,
 }
 
+#[derive(Serialize)]
+struct AdmissionReceipt {
+    name: String,
+    authority: Uuid,
+    org: String,
+    incarnation: u64,
+    cell: Uuid,
+    attempt: NonZeroU64,
+}
+
 pub struct Installer {
     install: Token,
     disposal: Option<Token>,
     org: String,
+    install_capacity: Option<u64>,
     application: CellApplication,
 }
 
@@ -132,6 +166,7 @@ impl Installer {
         org: String,
         settings: &NodeConfiguration,
         storage: CellStorage,
+        install_capacity: Option<u64>,
     ) -> Result<Self> {
         let journal = settings.journal.as_ref()
             .ok_or_else(|| invalid("The installation requires an application journal"))?;
@@ -150,6 +185,7 @@ impl Installer {
             install,
             disposal,
             org,
+            install_capacity,
             application,
         })
     }
@@ -174,7 +210,7 @@ impl Installer {
 
     async fn dispatch(&self, directory: &dyn Directory, request: Request) -> Result<Reply> {
         let token = match request.operation {
-            Operation::Install => Some(&self.install),
+            Operation::Install | Operation::AdmitInstall | Operation::ActiveBinding => Some(&self.install),
             Operation::ScheduleDisposal | Operation::InspectDisposal
             | Operation::ScheduleRecoveryDisposal | Operation::ConfirmRecoveryArchive => self.disposal.as_ref(),
         };
@@ -187,10 +223,53 @@ impl Installer {
             return Ok(Reply::Refused);
         }
         if request.incarnation != 1 { return Ok(Reply::Refused); }
+        let regional = matches!(request.operation, Operation::AdmitInstall | Operation::ActiveBinding);
+        if regional {
+            if self.install_capacity.is_none() || request.org.as_deref() != Some(self.org.as_str()) {
+                return Ok(Reply::Refused);
+            }
+            let (Some(authority), Some(connection)) = (
+                request.activation_authority,
+                request.control_connection_sha256.as_deref().and_then(control_digest),
+            ) else { return Ok(Reply::Refused); };
+            self.application.require_install_authority(authority, connection, request.cell)?;
+        } else if request.org.is_some() || request.cell.is_some() || request.attempt.is_some()
+            || request.activation_authority.is_some() || request.control_connection_sha256.is_some()
+        {
+            return Ok(Reply::Refused);
+        }
         match request.operation {
             Operation::Install => {
-                self.application.install(directory, &request.name, &self.org, request.authority).await?;
+                if self.install_capacity.is_some() { return Ok(Reply::Refused); }
+                self.application.install(directory, &request.name, &self.org, request.authority, None).await?;
                 Ok(Reply::Installed { name: request.name, authority: request.authority })
+            }
+            Operation::AdmitInstall => {
+                let (Some(cell), Some(attempt), Some(capacity)) = (request.cell, request.attempt, self.install_capacity)
+                else { return Ok(Reply::Refused); };
+                let admitted = self.application.install(
+                    directory, &request.name, &self.org, request.authority, Some(RegionalAdmission { attempt, capacity }),
+                ).await?;
+                let receipt = AdmissionReceipt {
+                    name: request.name, authority: request.authority, org: self.org.clone(),
+                    incarnation: request.incarnation, cell, attempt,
+                };
+                Ok(match admitted {
+                    Admission::Installed => Reply::Admitted(receipt),
+                    Admission::Closed => Reply::AdmissionClosed(receipt),
+                })
+            }
+            Operation::ActiveBinding => {
+                if request.cell.is_some() || request.attempt.is_some() { return Ok(Reply::Refused); }
+                let active = self.application.active_binding(&request.name, request.authority, &self.org).await?;
+                Ok(match active {
+                    Some(active) => Reply::ActiveBinding {
+                        name: request.name, authority: request.authority, org: self.org.clone(),
+                        active_incarnation: active.binding.incarnation, revision: active.binding.revision,
+                        cell: active.destination_cell.ok_or_else(|| invalid("The active hosted binding has no cell"))?,
+                    },
+                    None => Reply::Inactive { name: request.name, authority: request.authority, org: self.org.clone() },
+                })
             }
             Operation::ScheduleDisposal => {
                 let installation = self.application.schedule_disposal(directory, &request.name, &self.org, request.authority).await?;
@@ -205,6 +284,17 @@ impl Installer {
             Operation::ScheduleRecoveryDisposal | Operation::ConfirmRecoveryArchive => Ok(Reply::Deferred),
         }
     }
+}
+
+fn control_digest(encoded: &str) -> Option<[u8; 32]> {
+    if encoded.len() != 64 || !encoded.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) {
+        return None;
+    }
+    let mut digest = [0; 32];
+    for (index, byte) in digest.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&encoded[2 * index..2 * index + 2], 16).ok()?;
+    }
+    Some(digest)
 }
 
 fn native_disposal_reply(disposal: NativeDisposal, name: String, authority: Uuid) -> Result<Reply> {

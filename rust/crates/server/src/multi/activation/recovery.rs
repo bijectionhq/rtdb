@@ -942,6 +942,102 @@ mod tests {
         assert!(serde_json::from_value::<Pending>(retired).is_err());
     }
 
+    #[tokio::test]
+    async fn hosted_regional_admission_preserves_the_original_identity_across_cells() {
+        use std::num::NonZeroU64;
+        use rtdb_stream_journal::{Journal as _, StreamJournal, testing::{Cluster, Options}};
+        use super::super::{ActivationStatus, HostedPreparation, HostedReservation};
+
+        const NAME: &str = "regional";
+        const ORG: &str = "shop";
+        const PRINCIPAL: &str = "urn:logkeeper:client:regional-admission";
+        let control = testing::Control::start().await;
+        let identity = Uuid::new_v4();
+        let fingerprint = [34; 32];
+        let mut first = testing::connected(testing::fast(control.authority(identity).await), fingerprint);
+        let mut second = testing::connected(testing::fast(control.authority_as(testing::PEER, identity).await), fingerprint);
+        let first_cell = Some(Uuid::new_v4());
+        let second_cell = Some(Uuid::new_v4());
+        Arc::get_mut(&mut first).unwrap().serving_cell = first_cell;
+        Arc::get_mut(&mut second).unwrap().serving_cell = second_cell;
+        let first_cluster = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
+        let second_cluster = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
+        let first_journal = StreamJournal::for_cluster(&first_cluster, PRINCIPAL).unwrap();
+        let second_journal = StreamJournal::for_cluster(&second_cluster, PRINCIPAL).unwrap();
+        let reserved = HostedReservation { installation: Uuid::new_v4(), org: ORG.into(), attempt: NonZeroU64::MIN };
+        let other_attempt = HostedReservation { attempt: NonZeroU64::new(2).unwrap(), ..reserved.clone() };
+        let (a, b) = tokio::join!(
+            first.prepare_reserved_hosted_application(NAME, &first_journal, reserved.clone()),
+            second.prepare_reserved_hosted_application(NAME, &second_journal, other_attempt.clone()),
+        );
+        assert!(!(a.is_ok() && b.is_ok()));
+        for error in [a.err(), b.err()].into_iter().flatten() {
+            assert!(matches!(error.code.as_str(), "rtdb/activation-conflict" | "rtdb/activation-unavailable"));
+        }
+        let a = first.prepare_reserved_hosted_application(NAME, &first_journal, reserved.clone()).await;
+        let b = second.prepare_reserved_hosted_application(NAME, &second_journal, other_attempt.clone()).await;
+        let (source, journal, source_cell, target, target_cell, prepared, reservation, rejected) = match (a, b) {
+            (Ok(prepared), Err(error)) => (&first, &first_journal, first_cell, &second_journal, second_cell, prepared, reserved, error),
+            (Err(error), Ok(prepared)) => (&second, &second_journal, second_cell, &first_journal, first_cell, prepared, other_attempt, error),
+            outcome => panic!("expected one winning reservation, got {outcome:?}"),
+        };
+        assert_eq!(rejected.code, "rtdb/activation-conflict");
+        let install = reservation.installation;
+        let binding = Binding { incarnation: install, revision: 1 };
+        assert_eq!(source.active_hosted_binding(NAME, install, ORG).await.unwrap(), None);
+        let HostedPreparation::NeedsCommissioning(genesis) = prepared else { panic!("no floor yet"); };
+        assert_eq!(source.prepare_reserved_hosted_application(NAME, journal, reservation.clone()).await.unwrap(),
+            HostedPreparation::NeedsCommissioning(genesis.clone()));
+        let wrong = HostedReservation { attempt: NonZeroU64::new(3).unwrap(), ..reservation.clone() };
+        assert!(source.prepare_reserved_hosted_application(NAME, journal, wrong).await.is_err());
+        assert!(source.prepare_hosted_application(NAME, install, journal).await.is_err());
+
+        let stream = journal.create(genesis).await.unwrap();
+        journal.seal(stream, Epoch(1)).await.unwrap();
+        journal.append(stream, Epoch(1), Lsn(1), vec![Bytes::from_static(b"origin")]).await.unwrap();
+        source.commission_bound_application(NAME, binding, journal).await.unwrap();
+        let reader = control.reader(identity).await;
+        assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap(), Some(ActivationStatus {
+            binding, destination_cell: source_cell, grants_closed: false,
+        }));
+
+        let operation = Operation { predecessor: binding, operation_id: Uuid::new_v4() };
+        let intent = Intent { operation, destination_cell: target_cell, loss_policy: LossPolicy::Lossless };
+        let Status::Pending { candidate, .. } = source.begin_recovery(NAME, intent, None).await.unwrap()
+            else { panic!("expected pending recovery"); };
+        source.freeze_recovery(NAME, operation).await.unwrap();
+        assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap(), None);
+        let Status::Pending { sealed_source: Some(cut), .. } = source.seal_signed_source(
+            NAME, operation, journal, PredecessorStream::Hosted(source_cell.unwrap()),
+        ).await.unwrap() else { panic!("expected the sealed predecessor"); };
+        let destination_stream = target.create(target.genesis().await.unwrap()).await.unwrap();
+        let mut installation = testing::installed(source, NAME, binding, candidate, cut.through.0);
+        installation.destination_cell = target_cell;
+        installation.activation_scope = Some(rtdb_db::ActivationScope::for_cell(identity, NAME, target_cell).unwrap());
+        installation.signed_authentication = SignedAuthentication {
+            source: cut,
+            anchor: SignedInstallationAnchor { journal: target.anchor().journal().0, stream: destination_stream, position: Lsn(1) },
+        };
+        installation.key_hold = Some(rtdb_crypt::RecoveryKeyHold {
+            authority: identity, authority_sha256: fingerprint, operation: operation.operation_id,
+            generation: rtdb_crypt::Generation { database: candidate, number: 1 }, installation_sha256: [5; 32],
+        });
+        installation.hold = Some(HoldRef {
+            id: operation.operation_id, at: Lsn(2),
+            checkpoint: rtdb_db::CheckpointRef { at: Lsn(1), through: Lsn(0), record_sha256: [4; 32] },
+        });
+        installation.objects_sha256 = Some([6; 32]);
+        source.record_recovery_installation(NAME, operation, installation).await.unwrap();
+        let Status::Published { binding: successor, .. } = source.publish_recovery(NAME, operation).await.unwrap()
+            else { panic!("expected a published successor"); };
+        assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap(), Some(ActivationStatus {
+            binding: successor, destination_cell: target_cell, grants_closed: false,
+        }));
+        assert_eq!(successor.revision, 2);
+        assert_eq!(reader.active_hosted_binding(NAME, candidate, ORG).await.unwrap_err().code, "rtdb/activation-conflict");
+        assert_eq!(reader.active_hosted_binding(NAME, install, "other").await.unwrap_err().code, "rtdb/activation-conflict");
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn signed_lossless_recovery_publishes_the_exact_sealed_stream() {
         use bytes::Bytes;

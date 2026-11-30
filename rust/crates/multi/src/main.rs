@@ -28,7 +28,7 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi enroll-terminal-storage --storage-root URL --qualification FILE\n\
        rtdb-multi maintain-application --deployment NAME --node-control ADDR [--cell-secret FILE]\n\
        rtdb-multi gateway --directory DIR --listen ADDR --config FILE [--flight-listen ADDR] [--cell NAME --cell-map ADDR] [--cell-secret FILE] [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
-                          [--install-listen ADDR --install-token-file FILE --install-org ORG --storage-root STORAGE]\n\
+                          [--install-listen ADDR --install-token-file FILE --install-org ORG --storage-root STORAGE [--install-capacity N]]\n\
                           [--disposal-token-file FILE]\n\
        rtdb-multi cell-map --listen ADDR [--dynamodb-prefix PREFIX]\n\
        rtdb-multi move-cell --cell-map ADDR --name NAME --from CELL --from-directory DIR --from-storage-root PATH --from-keys PATH --to CELL --to-directory DIR --to-storage-root PATH --to-keys PATH [--ecs-cluster ARN]\n\
@@ -515,6 +515,14 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 }
             };
             let serving = gateway::serve(listener, directory.clone(), options.clone(), cancellation.clone());
+            let install_capacity = if arguments.present("install-capacity") {
+                if !arguments.present("install-listen") {
+                    return Err(usage("--install-capacity requires --install-listen".into()));
+                }
+                Some(arguments.required("install-capacity")?.parse().map_err(|_| usage("--install-capacity must be a nonnegative integer".into()))?)
+            } else {
+                None
+            };
             if arguments.present("install-listen") {
                 let storage = CellStorage::parse(arguments.required("storage-root")?)?;
                 let installer = Box::pin(rtdb_multi::install::Installer::from_file(
@@ -523,6 +531,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                     arguments.required("install-org")?.to_owned(),
                     &configuration,
                     storage,
+                    install_capacity,
                 )).await?;
                 let installs = tokio::net::TcpListener::bind(arguments.address("install-listen", "127.0.0.1:0")?).await.map_err(io)?;
                 let installation = rtdb_multi::install::serve(installs, tls, directory.clone(), Arc::new(installer), cancellation.clone());

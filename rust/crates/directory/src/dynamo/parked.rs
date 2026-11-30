@@ -1,3 +1,5 @@
+use std::num::NonZeroU64;
+
 use prost::Message;
 use rtdb_types::{Anomaly, JournalEndpoint, Result, valid_journal_identity};
 use uuid::Uuid;
@@ -52,6 +54,8 @@ struct ParkedDeployment {
     completed_application_checkpoint: Option<PackedApplicationCheckpoint>,
     #[prost(uint64, optional, tag = "23")]
     application_checkpoint_recovery_revision: Option<u64>,
+    #[prost(uint64, optional, tag = "24")]
+    install_attempt: Option<u64>,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -122,7 +126,7 @@ struct PackedJournalAnchor {
 
 pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
     let DeploymentRecord {
-        id, name: _, org, lineage, incarnation, lifecycle, epoch: _, holder, resident_idle, ensemble, created_at_ms, read_width,
+        id, name: _, org, install_attempt, lineage, incarnation, lifecycle, epoch: _, holder, resident_idle, ensemble, created_at_ms, read_width,
         activation_crashes, log_epoch, parent, linearizable_reads, checkpoint, recovery_manifest_sha256, checkpoint_decision, replica_anchor, replica_payload_trim, storage_generation, transfer_replay_namespace,
         storage_namespaces, s3_write_lease_until_ms, engine_pin, deletion_observation, placement_move, journal_placement, writer_handoffs, move_from, cell_move, moved_at_ms,
         source_cleanup, deletion_record, replica_journals, storage_regions, local_publications, catalog_readers, classic_catalog_drain, classic_flight, catalog_admission_floors, ordered_indexes, ordered_index_catalogs,
@@ -202,6 +206,7 @@ pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
             incarnation: completed.incarnation, epoch: completed.epoch, namespaces: encode_namespaces(completed.namespaces),
         }),
         application_checkpoint_recovery_revision: *application_checkpoint_recovery_revision,
+        install_attempt: install_attempt.map(NonZeroU64::get),
     };
     let mut encoded = Vec::with_capacity(1 + packed.encoded_len());
     encoded.push(WIRE_VERSION);
@@ -289,6 +294,8 @@ pub(super) fn decode(bytes: &[u8], id: &str, name: &str, epoch: u64, version: Ve
         id: id.to_owned(),
         name: name.to_owned(),
         org: packed.org,
+        install_attempt: packed.install_attempt.map(|attempt| NonZeroU64::new(attempt)
+            .ok_or_else(|| invalid("A regional installation needs a nonzero attempt"))).transpose()?,
         lineage: packed.lineage.unwrap_or_else(|| id.to_owned()),
         incarnation: packed.incarnation,
         lifecycle: if packed.quarantined { Lifecycle::Quarantined } else { Lifecycle::Live },
@@ -361,6 +368,14 @@ pub(super) fn decode(bytes: &[u8], id: &str, name: &str, epoch: u64, version: Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parking_preserves_the_regional_installation_attempt() {
+        let mut record = DeploymentRecord::new("shop", "acme", vec![], 1_000);
+        record.install_attempt = NonZeroU64::new(8);
+        let bytes = encode(&record).unwrap();
+        assert_eq!(decode(&bytes, &record.id, &record.name, record.epoch, record.version).unwrap(), record);
+    }
 
     #[test]
     fn parking_preserves_the_replica_anchor_in_binary_form() {

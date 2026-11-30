@@ -2,7 +2,7 @@ mod disposal;
 pub(crate) use disposal::NativeDisposal;
 mod maintenance;
 
-use std::{collections::BTreeMap, net::{IpAddr, Ipv4Addr}, sync::Arc};
+use std::{collections::BTreeMap, net::{IpAddr, Ipv4Addr}, num::NonZeroU64, sync::Arc};
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_crypt::FileKms;
@@ -12,7 +12,7 @@ use rtdb_node::{Clock, MultiServing, SystemClock};
 use rtdb_server::{
     config::{JournalFile, NodeConfiguration},
     multi::{
-        activation::{ActivationAuthority, Binding, HostedPreparation, ServingApplication},
+        activation::{ActivationAuthority, ActivationStatus, Binding, HostedPreparation, HostedReservation, ServingApplication},
         root_stream::connect_journal,
     },
 };
@@ -39,6 +39,17 @@ pub(crate) struct ApplicationResidence {
     pub(crate) activation_revision: u64,
     io: Arc<IoRegion>,
     pub(crate) placement: HoldingPlacement,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct RegionalAdmission {
+    pub(crate) attempt: NonZeroU64,
+    pub(crate) capacity: u64,
+}
+
+pub(crate) enum Admission {
+    Installed,
+    Closed,
 }
 
 impl CellApplication {
@@ -101,14 +112,25 @@ impl CellApplication {
         identity
     }
 
+    pub(crate) fn require_install_authority(&self, authority: Uuid, connection: [u8; 32], cell: Option<Uuid>) -> Result<()> {
+        self.authority.require_hosted_authority(authority, connection, cell)
+    }
+
+    pub(crate) async fn active_binding(&self, name: &str, deployment: Uuid, org: &str) -> Result<Option<ActivationStatus>> {
+        self.authority.active_hosted_binding(name, deployment, org).await
+    }
+
     pub(crate) async fn install(
         &self, directory: &dyn Directory, name: &str, org: &str, deployment: Uuid,
-    ) -> Result<()> {
+        regional: Option<RegionalAdmission>,
+    ) -> Result<Admission> {
         let mut request = crate::admin::installation_record(deployment, name, org)?;
         request.storage_namespaces = Some(self.storage_namespaces().await?);
+        request.install_attempt = regional.map(|regional| regional.attempt);
         let confirm = |record: DeploymentRecord| {
             if record.id == request.id && record.org == request.org && record.lineage == request.lineage
                 && record.parent.is_none() && record.incarnation == request.incarnation
+                && record.install_attempt == request.install_attempt
                 && record.ensemble.is_empty() && record.storage_namespaces == request.storage_namespaces
                 && record.linearizable_reads && matches!(record.lifecycle, Lifecycle::Live | Lifecycle::Quarantined)
             {
@@ -120,20 +142,32 @@ impl CellApplication {
         if let Some(record) = directory.deployment_by_name(name).await? {
             confirm(record)?;
         } else {
-            match directory.create_deployment(request.clone()).await {
+            let inserted = match regional {
+                Some(regional) => directory.admit_fleet_deployment(request.clone(), regional.capacity, regional.attempt).await,
+                None => directory.create_deployment(request.clone()).await,
+            };
+            match inserted {
                 Ok(record) => confirm(record)?,
                 Err(error) => match directory.deployment_by_name(name).await? {
                     Some(record) => confirm(record)?,
-                    None => return Err(error),
+                    None => {
+                        if let Some(regional) = regional && directory.fleet_creation_closed(name, regional.attempt).await? {
+                            return Ok(Admission::Closed);
+                        }
+                        return Err(error);
+                    }
                 },
             }
         }
 
-        let HostedPreparation::NeedsCommissioning(genesis) = self.authority
-            .prepare_hosted_application(name, deployment, &self.journal)
-            .await?
-        else {
-            return Ok(());
+        let prepared = match regional {
+            Some(regional) => self.authority.prepare_reserved_hosted_application(name, &self.journal, HostedReservation {
+                installation: deployment, org: org.to_owned(), attempt: regional.attempt,
+            }).await?,
+            None => self.authority.prepare_hosted_application(name, deployment, &self.journal).await?,
+        };
+        let HostedPreparation::NeedsCommissioning(genesis) = prepared else {
+            return Ok(Admission::Installed);
         };
         let binding = Binding { incarnation: deployment, revision: 1 };
         let serving = self.authority.serving_authority(name, deployment)?;
@@ -150,7 +184,7 @@ impl CellApplication {
             permit.check()
         }).await.unwrap_or_else(|_| Err(not_held()));
         io.close_and_wait().await;
-        commissioned
+        commissioned.map(|()| Admission::Installed)
     }
 
     pub(crate) async fn open(&self, placement: &DeploymentRecord, memory: Arc<MemoryBudget>) -> Result<ApplicationResidence> {

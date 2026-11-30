@@ -24,6 +24,7 @@ mod clock;
 mod control;
 mod history;
 mod installation;
+pub use installation::HostedReservation;
 pub(super) mod destination;
 pub(crate) mod operator;
 #[cfg(test)]
@@ -430,7 +431,6 @@ impl ActivationAuthority {
         self.identity
     }
 
-    #[cfg(feature = "backup-object-holds")]
     pub(super) fn connection_digest(&self) -> Result<[u8; 32]> {
         self.connection_sha256.ok_or_else(configuration)
     }

@@ -1,3 +1,4 @@
+use std::num::NonZeroU64;
 #[cfg(all(test, unix, feature = "backup-object-holds"))]
 use std::sync::Arc;
 
@@ -8,13 +9,23 @@ use uuid::Uuid;
 
 #[cfg(all(test, unix, feature = "backup-object-holds"))]
 use super::{Access, JournalFile};
-use super::{ActivationAuthority, Binding, HostedPreparation, ServingApplication, State, configuration, conflict, journal_error, unavailable};
+use super::{ActivationAuthority, ActivationStatus, Binding, HostedPreparation, ServingApplication, State, configuration, conflict, journal_error, unavailable};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct HostedInstallation {
     pub(super) cell: Uuid,
     pub(super) application: Option<HostedGenesis>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) reservation: Option<HostedReservation>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct HostedReservation {
+    pub installation: Uuid,
+    pub org: String,
+    pub attempt: NonZeroU64,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -41,6 +52,18 @@ impl State {
         if hosted.cell.is_nil() {
             return false;
         }
+        if hosted.reservation.as_ref().is_some_and(|reservation| {
+            hosted.application.is_none()
+                || reservation.org.is_empty()
+                || reservation.installation.is_nil()
+                || if self.binding.revision == 1 {
+                    reservation.installation != self.binding.incarnation
+                } else {
+                    !self.retired.contains(&reservation.installation)
+                }
+        }) {
+            return false;
+        }
         let Some(application) = &hosted.application else {
             return self.binding.revision == 1 && self.retirement.is_some() && self.floor.is_none();
         };
@@ -61,8 +84,34 @@ impl State {
 }
 
 impl ActivationAuthority {
+    pub fn require_hosted_authority(
+        &self, identity: Uuid, connection: [u8; 32], cell: Option<Uuid>,
+    ) -> Result<()> {
+        if self.identity != identity || self.connection_digest()? != connection
+            || self.serving_cell.is_none() || cell.is_some_and(|cell| self.serving_cell != Some(cell))
+        {
+            return Err(conflict());
+        }
+        Ok(())
+    }
+
     pub async fn prepare_hosted_application(
         &self, name: &str, incarnation: Uuid, application: &StreamJournal,
+    ) -> Result<HostedPreparation> {
+        self.prepare_hosted(name, incarnation, application, None).await
+    }
+
+    pub async fn prepare_reserved_hosted_application(
+        &self, name: &str, application: &StreamJournal, reservation: HostedReservation,
+    ) -> Result<HostedPreparation> {
+        if reservation.org.is_empty() {
+            return Err(conflict());
+        }
+        self.prepare_hosted(name, reservation.installation, application, Some(reservation)).await
+    }
+
+    async fn prepare_hosted(
+        &self, name: &str, incarnation: Uuid, application: &StreamJournal, reservation: Option<HostedReservation>,
     ) -> Result<HostedPreparation> {
         self.access.require_operator()?;
         let cell = self.serving_cell.ok_or_else(configuration)?;
@@ -77,7 +126,8 @@ impl ActivationAuthority {
             if state.grants_closed {
                 return Err(conflict());
             }
-            let candidate = state.initial_application().filter(|candidate| candidate.journal == journal)
+            let candidate = state.hosted.as_ref().filter(|hosted| hosted.reservation == reservation)
+                .and_then(|hosted| hosted.application.as_ref()).filter(|candidate| candidate.journal == journal)
                 .ok_or_else(conflict)?;
             Ok(if state.floor.is_some() {
                 HostedPreparation::Commissioned
@@ -94,12 +144,29 @@ impl ActivationAuthority {
         let initial = State::initial(incarnation, Some(HostedInstallation {
             cell,
             application: Some(HostedGenesis { journal, genesis }),
+            reservation: reservation.clone(),
         }));
         let recorded = self.change(name, |state| match state {
             None => Ok(Some(initial.clone())),
             Some(state) => prepared(state).map(|_| None),
         }).await?;
         prepared(&recorded)
+    }
+
+    /// Reads the verified open binding of a regional installation from its control quorum.
+    pub async fn active_hosted_binding(&self, name: &str, installation: Uuid, org: &str) -> Result<Option<ActivationStatus>> {
+        let (head, record) = self.read_record(name).await?;
+        let Some((state, bytes)) = record else { return Ok(None); };
+        if !state.hosted.as_ref().and_then(|hosted| hosted.reservation.as_ref())
+            .is_some_and(|reservation| reservation.installation == installation && reservation.org == org)
+        {
+            return Err(conflict());
+        }
+        if state.grants_closed || state.floor.is_none() && state.signed_installation_anchor().is_none() {
+            return Ok(None);
+        }
+        self.control_proof(self.control_stream(name).await?, head, &bytes).await?;
+        Ok(Some(state.status()))
     }
 
     pub(super) fn require_independent_application(&self, application: &JournalTrustAnchor) -> Result<()> {

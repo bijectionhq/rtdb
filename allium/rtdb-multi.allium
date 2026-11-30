@@ -438,9 +438,14 @@ contract CellMap {
 
     @invariant ImmutableApplicationStreamAssignment
         -- The independent activation journal records a hosted deployment's initial application journal and candidate genesis before any installer creates that stream.
+        -- Every regional target checks the same commissioned activation authority and its own exact cell before admission.
+        -- Directory admission retains the exact attempt and checks the cell's occupancy in the same decision.
+        -- A regional retry compares the installation, organization, cell and attempt in the signed genesis selection.
+        -- The controller may change the selected cell only after the selected directory proves its attempt was closed without admitting the installation.
         -- A retry adopts the recorded genesis for the exact installation and cell.
         -- A commissioned hosted installation has a certified lineage floor in its recorded stream.
         -- An installation retry acknowledges the published floor without provisioning its keys or stream again.
+        -- Route readback verifies inclusion of the open activation head and associates its current incarnation and destination with the retained original installation.
         -- A local incarnation or a staged successor has a permanent root binding before creation.
         -- An observed committed binding resolves the same stream independently of later root reads, including after the bound stream is tombstoned.
         -- A live root lookup reports absence only after reading through a quorum-confirmed root head.

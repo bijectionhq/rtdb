@@ -137,7 +137,7 @@ impl ActivationAuthority {
 
     /// The inclusion of the control record `record` at `position`, verified
     /// against the control journal's anchor.
-    async fn control_proof(
+    pub(super) async fn control_proof(
         &self,
         stream: StreamId,
         position: Lsn,
