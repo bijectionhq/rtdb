@@ -212,12 +212,18 @@ Only a returned `admission_closed` permits the controller to advance an unpublis
 Recovery publishes a new active incarnation under the same retained original installation identity.
 The regional controller uses `active_binding` to resolve the serving cell and connects the client directly to that cell's gateway.
 The Pgwire gateway routes reads and writes to an eligible holder in its own directory, and the node checks the selected binding and serving grant.
-The holder renews grants for the exact activation revision and cell it originally opened.
+The holder renews grants for the exact activation revision, serving epoch and cell it originally opened.
 The Pgwire gateway requests the current bounded replay protocol on its first and replacement connections.
 The backend rejects other gateway protocol versions, and the gateway waits for the protocol marker before forwarding commands.
 
 Parked installations retain their regional activation binding.
 Releasing that binding and opening the same committed state in any eligible cell requires durability independent of the serving cell, including the checkpoint, journal suffix and recovery key authority.
+The activation authority can park the exact binding and serving epoch of a regional installation.
+It closes grants, waits for them to drain, and records the journal seal epoch so a retried park cannot advance the fence after a later wake.
+It certifies the exact sealed cut while the application has no serving cell.
+An exact wake compares the commissioned durability media and verifies the cut before assigning the next serving epoch to one cell.
+The incarnation, custody cell and signed lineage remain attached to the same application stream.
+The installer and directory still need to coordinate regional capacity and replay around these authority transitions.
 Signed standby recovery prepares a successor with independent custody.
 An in-domain wake or move that reuses the same durable state remains a separate stage.
 

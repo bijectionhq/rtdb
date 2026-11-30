@@ -56,7 +56,15 @@ contract HostedMulti {
     @invariant ExactServingScope
         -- A request names the installation and incarnation selected by activation.
         -- The node checks the selected stream, storage namespace and a live serving grant.
-        -- Serving grant renewal compares the incarnation, activation revision and serving cell of its original binding.
+        -- Serving grant renewal compares the incarnation, activation revision, serving cell and serving epoch of its original binding.
+
+    @invariant RegionalPlacementAuthority
+        -- A regional park closes serving grants for the exact current binding, cell and serving epoch.
+        -- Activation records the application seal epoch before advancing the journal fence after grant drain.
+        -- The parked state carries the certified exact committed cut and has no serving cell.
+        -- Wake verifies the cut and uses the same commissioned journal anchor, object namespace and generation vault namespace.
+        -- The signed wake assigns one serving cell in the next serving epoch of the same incarnation.
+        -- An exact retry adopts the recorded cut or assignment.
 
     @invariant HostedIncarnationIdentity
         -- A hosted incarnation is the stream ID derived from its recorded genesis.

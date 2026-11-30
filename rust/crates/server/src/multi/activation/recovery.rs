@@ -932,7 +932,7 @@ pub(super) fn recovery_intent_update(
         return Ok(None);
     }
     state.require(operation.predecessor)?;
-    if state.retirement.is_some() || state.superseded_recoveries.contains(&operation.operation_id) {
+    if state.retirement.is_some() || state.placement_is_unassigned() || state.superseded_recoveries.contains(&operation.operation_id) {
         return Err(conflict());
     }
     if state.hosted.is_some() && intent.destination_cell.is_none() { return Err(conflict()); }
@@ -1079,7 +1079,7 @@ mod tests {
         source.commission_bound_application(NAME, binding, journal).await.unwrap();
         let reader = control.reader(identity).await;
         assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap(), Some(HostedActiveBinding {
-            binding, cell: source_cell.unwrap(), install_attempt: reservation.attempt, recovery_operation: None,
+            binding, cell: source_cell.unwrap(), install_attempt: reservation.attempt, recovery_operation: None, serving_epoch: 0,
         }));
 
         let operation = Operation { predecessor: binding, operation_id: Uuid::new_v4() };
@@ -1127,7 +1127,8 @@ mod tests {
         let Status::Published { binding: successor, .. } = source.publish_recovery(NAME, operation).await.unwrap()
             else { panic!("expected a published successor"); };
         assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap(), Some(HostedActiveBinding {
-            binding: successor, cell: target_cell.unwrap(), install_attempt: reservation.attempt, recovery_operation: Some(operation.operation_id),
+            binding: successor, cell: target_cell.unwrap(), install_attempt: reservation.attempt,
+            recovery_operation: Some(operation.operation_id), serving_epoch: 0,
         }));
         assert_eq!(destination.hosted_recovery_placement(NAME, install, ORG, operation).await.unwrap(), HostedRecoveryPlacement {
             reservation, published: Some(successor),
@@ -1236,7 +1237,7 @@ mod tests {
             reopened.serving_application(NAME, journal.anchor()).await.unwrap(),
             Some(ServingApplication {
                 binding: successor, stream: successor_stream, minimum_head: anchor.position,
-                custody_cell: None, durability: None,
+                custody_cell: None, serving_epoch: 0, durability: None,
             }),
         );
         assert!(matches!(reopened.require_custody_release(NAME, initial, None, abandoned).await.unwrap(),

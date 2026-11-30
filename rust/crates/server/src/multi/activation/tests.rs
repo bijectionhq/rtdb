@@ -20,6 +20,92 @@ use super::{
 const NAME: &str = "xtdb";
 
 #[tokio::test]
+async fn hosted_park_and_wake_fence_each_serving_epoch_of_the_same_stream() {
+    use rtdb_stream_journal::testing::{Cluster, Options};
+
+    let control = Control::start().await;
+    let identity = Uuid::new_v4();
+    let source_cell = Uuid::new_v4();
+    let target_cell = Uuid::new_v4();
+    let mut source = testing::fast(control.authority(identity).await);
+    Arc::get_mut(&mut source).unwrap().serving_cell = Some(source_cell);
+    let mut source_reader = control.reader(identity).await;
+    let source_ticks = Arc::new(AtomicU64::new(0));
+    let reader = Arc::get_mut(&mut source_reader).unwrap();
+    reader.serving_cell = Some(source_cell);
+    reader.clock = manual_clock(source_ticks.clone(), Arc::new(Notify::new()));
+    let mut target = testing::fast(control.authority_as(PEER, identity).await);
+    Arc::get_mut(&mut target).unwrap().serving_cell = Some(target_cell);
+    let cluster = Cluster::in_memory(Options::new([OPERATOR])).await.unwrap();
+    let journal = StreamJournal::for_cluster(&cluster, OPERATOR).unwrap();
+    let media = HostedDurability::fixture(journal.anchor());
+    let installation = Uuid::new_v4();
+    let org = "acme";
+    let reservation = HostedReservation { installation, org: org.to_owned(), attempt: NonZeroU64::MIN };
+    let HostedPreparation::NeedsCommissioning(genesis) = source
+        .prepare_reserved_hosted_application(NAME, &journal, media, reservation).await.unwrap()
+    else { panic!("expected a new installation"); };
+    let stream = journal.create(genesis).await.unwrap();
+    let binding = Binding { incarnation: Uuid::from_u128(stream.0), revision: 1 };
+    journal.seal(stream, Epoch(1)).await.unwrap();
+    journal.append(stream, Epoch(1), Lsn(1), vec![Bytes::from_static(b"commissioned")]).await.unwrap();
+    source.commission_bound_application(NAME, binding, &journal).await.unwrap();
+    let old_source = source_reader.serving_authority_at(NAME, binding, 0).unwrap();
+    old_source.acquire().await.unwrap();
+    journal.append(stream, Epoch(1), Lsn(2), vec![Bytes::from_static(b"source write")]).await.unwrap();
+
+    let park = HostedParkOrder { operation_id: Uuid::new_v4(), binding, cell: source_cell, serving_epoch: 0 };
+    let (a, b) = tokio::join!(
+        target.park_hosted(NAME, installation, org, park, &journal, media),
+        source.park_hosted(NAME, installation, org, park, &journal, media),
+    );
+    let cut = a.unwrap();
+    assert_eq!(b.unwrap(), cut);
+    assert_eq!((cut.stream, cut.through), (stream, Lsn(2)));
+    assert_eq!(source.active_hosted_binding(NAME, installation, org).await.unwrap(), None);
+    assert!(matches!(journal.append(stream, Epoch(1), Lsn(3), vec![Bytes::from_static(b"late")]).await,
+        Err(JournalError::Fenced { .. })));
+    source_ticks.store(clock::DRAIN_WINDOW.as_micros() as u64, Ordering::SeqCst);
+    assert!(old_source.acquire().await.is_err());
+
+    let mut target = testing::fast(control.authority_as(PEER, identity).await);
+    Arc::get_mut(&mut target).unwrap().serving_cell = Some(target_cell);
+    let wake = HostedWakeOrder { operation_id: Uuid::new_v4(), park, cell: target_cell };
+    let wrong_media = HostedDurability::new(journal.anchor(), Uuid::new_v4(), [1; 32]).unwrap();
+    assert!(target.wake_hosted(NAME, installation, org, wake, &journal, wrong_media).await.is_err());
+    assert!(source.wake_hosted(NAME, installation, org, wake, &journal, media).await.is_err());
+    assert_eq!(target.wake_hosted(NAME, installation, org, wake, &journal, media).await.unwrap(), 1);
+    assert_eq!(target.wake_hosted(NAME, installation, org, wake, &journal, media).await.unwrap(), 1);
+    assert_eq!(source.serving_application(NAME, journal.anchor()).await.unwrap(), None);
+    let selected = target.serving_application(NAME, journal.anchor()).await.unwrap().unwrap();
+    assert_eq!((selected.binding, selected.custody_cell, selected.minimum_head), (binding, Some(source_cell), Lsn(2)));
+    let active = source.active_hosted_binding(NAME, installation, org).await.unwrap().unwrap();
+    assert_eq!((active.binding, active.cell, active.serving_epoch), (binding, target_cell, 1));
+    let mut target_reader = control.reader(identity).await;
+    let target_ticks = Arc::new(AtomicU64::new(0));
+    let reader = Arc::get_mut(&mut target_reader).unwrap();
+    reader.serving_cell = Some(target_cell);
+    reader.clock = manual_clock(target_ticks.clone(), Arc::new(Notify::new()));
+    let target_grant = target_reader.serving_authority_at(NAME, binding, selected.serving_epoch).unwrap();
+    target_grant.acquire().await.unwrap();
+    journal.seal(stream, Epoch(3)).await.unwrap();
+    journal.append(stream, Epoch(3), Lsn(3), vec![Bytes::from_static(b"target write")]).await.unwrap();
+    journal.seal(stream, Epoch(4)).await.unwrap();
+
+    let park_again = HostedParkOrder { operation_id: Uuid::new_v4(), binding, cell: target_cell, serving_epoch: 1 };
+    assert_eq!(source.park_hosted(NAME, installation, org, park_again, &journal, media).await.unwrap().through, Lsn(3));
+    assert!(matches!(journal.append(stream, Epoch(4), Lsn(4), vec![Bytes::from_static(b"late epoch without writes")]).await,
+        Err(JournalError::Fenced { .. })));
+    let return_home = HostedWakeOrder { operation_id: Uuid::new_v4(), park: park_again, cell: source_cell };
+    assert_eq!(source.wake_hosted(NAME, installation, org, return_home, &journal, media).await.unwrap(), 2);
+    assert!(target.wake_hosted(NAME, installation, org, wake, &journal, media).await.is_err());
+    target_ticks.store(clock::DRAIN_WINDOW.as_micros() as u64, Ordering::SeqCst);
+    assert!(target_grant.acquire().await.is_err());
+    assert_eq!(old_source.acquire().await.unwrap_err().code, "rtdb/activation-fenced");
+    source_reader.serving_authority_at(NAME, binding, 2).unwrap().acquire().await.unwrap();
+}
+
+#[tokio::test]
 async fn serving_application_uses_the_commissioned_stream_without_the_application_root() {
     use rtdb_stream_journal::{StreamJournal, testing::{Cluster, Options, genesis}};
 
@@ -81,7 +167,7 @@ async fn serving_application_uses_the_commissioned_stream_without_the_applicatio
     Arc::get_mut(&mut reader).unwrap().serving_cell = Some(cell);
     let selected = reader.serving_application(NAME, journal.anchor()).await.unwrap().unwrap();
     assert_eq!(selected, ServingApplication {
-        binding, stream, minimum_head: Lsn(1), custody_cell: Some(cell), durability: Some(durability),
+        binding, stream, minimum_head: Lsn(1), custody_cell: Some(cell), serving_epoch: 0, durability: Some(durability),
     });
     selected.require_commissioned_namespaces(Uuid::from_u128(1), [1; 32]).unwrap();
     assert!(selected.require_commissioned_namespaces(Uuid::from_u128(2), [1; 32]).is_err());

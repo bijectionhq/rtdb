@@ -42,6 +42,7 @@ pub struct HostedActiveBinding {
     pub cell: Uuid,
     pub install_attempt: NonZeroU64,
     pub recovery_operation: Option<Uuid>,
+    pub serving_epoch: u64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -194,14 +195,15 @@ impl ActivationAuthority {
         let (head, record) = self.read_record(name).await?;
         let Some((state, bytes)) = record else { return Ok(None); };
         let install_attempt = state.hosted_reservation(installation, org)?.attempt;
-        if state.grants_closed || state.floor.is_none() && state.signed_installation_anchor().is_none() {
+        if state.status().grants_closed || state.floor.is_none() && state.signed_installation_anchor().is_none() {
             return Ok(None);
         }
         self.control_proof(name, self.control_stream(name).await?, head, &bytes).await?;
         Ok(Some(HostedActiveBinding {
             binding: state.binding,
-            cell: state.destination_cell().ok_or_else(corrupt)?,
+            cell: state.serving_cell().ok_or_else(corrupt)?,
             install_attempt,
+            serving_epoch: state.serving_epoch(),
             recovery_operation: state.publication.map(|publication| publication.operation),
         }))
     }

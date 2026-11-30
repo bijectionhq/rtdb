@@ -27,6 +27,8 @@ pub use durability::HostedDurability;
 mod history;
 mod installation;
 pub use installation::{HostedActiveBinding, HostedRecoveryPlacement, HostedReservation};
+mod placement;
+pub use placement::{HostedParkOrder, HostedWakeOrder};
 pub use recovery::Operation as HostedRecoveryOrder;
 pub(super) mod destination;
 pub(crate) mod operator;
@@ -92,6 +94,8 @@ pub struct ActivationStatus {
     pub binding: Binding,
     pub destination_cell: Option<Uuid>,
     pub grants_closed: bool,
+    serving_cell: Option<Uuid>,
+    serving_epoch: u64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -100,6 +104,7 @@ pub struct ServingApplication {
     pub stream: StreamId,
     pub minimum_head: Lsn,
     pub custody_cell: Option<Uuid>,
+    pub serving_epoch: u64,
     durability: Option<HostedDurability>,
 }
 
@@ -170,6 +175,7 @@ struct State {
     binding: Binding,
     hosted: Option<HostedInstallation>,
     grants_closed: bool,
+    placement: Option<placement::Placement>,
     retirement: Option<retirement::Retirement>,
     predecessor_retirements: BTreeMap<Uuid, PredecessorRetirement>,
     retired: BTreeSet<Uuid>,
@@ -191,6 +197,8 @@ struct StateRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hosted: Option<HostedInstallation>,
     grants_closed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    placement: Option<placement::Placement>,
     #[serde(skip_serializing_if = "Option::is_none")]
     retirement_epoch: Option<NonZeroU64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -235,6 +243,7 @@ impl TryFrom<StateRecord> for State {
             binding: record.binding,
             hosted: record.hosted,
             grants_closed: record.grants_closed,
+            placement: record.placement,
             retirement,
             predecessor_retirements: record.predecessor_retirements,
             retired: record.retired,
@@ -256,6 +265,7 @@ impl From<State> for StateRecord {
             binding: state.binding,
             hosted: state.hosted,
             grants_closed: state.grants_closed,
+            placement: state.placement,
             retirement_epoch: state.retirement.map(|retirement| retirement.epoch),
             retirement_cut: state.retirement.and_then(|retirement| retirement.cut),
             retirement_plan: state.retirement.and_then(|retirement| retirement.plan),
@@ -281,6 +291,7 @@ impl State {
             },
             hosted,
             grants_closed: false,
+            placement: None,
             retirement: None,
             predecessor_retirements: BTreeMap::new(),
             retired: BTreeSet::new(),
@@ -304,7 +315,9 @@ impl State {
         ActivationStatus {
             binding: self.binding,
             destination_cell: self.destination_cell(),
-            grants_closed: self.grants_closed,
+            grants_closed: self.grants_closed || self.placement_is_unassigned(),
+            serving_cell: self.serving_cell(),
+            serving_epoch: self.serving_epoch(),
         }
     }
 
@@ -327,9 +340,12 @@ impl State {
         if let Some(durability) = durability {
             durability.require_anchor(journal)?;
         }
+        let minimum_head = self.placement.and_then(placement::Placement::cut)
+            .map_or(minimum_head, |cut| minimum_head.max(cut.through));
         Ok(Some(ServingApplication {
             binding: self.binding, stream, minimum_head, durability,
             custody_cell: self.destination_cell(),
+            serving_epoch: self.serving_epoch(),
         }))
     }
 
@@ -560,7 +576,7 @@ impl ActivationAuthority {
     ) -> Result<Option<ServingApplication>> {
         let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
-        if state.grants_closed || state.destination_cell() != self.serving_cell {
+        if state.status().grants_closed || state.serving_cell() != self.serving_cell {
             return Ok(None);
         }
 
@@ -584,7 +600,7 @@ impl ActivationAuthority {
         self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             state.require(expected)?;
-            if state.custody >= Custody::Intent || state.ranked.is_some() {
+            if state.custody >= Custody::Intent || state.ranked.is_some() || state.placement_is_unassigned() {
                 return Err(conflict());
             }
             if state.grants_closed {
@@ -615,6 +631,7 @@ impl ActivationAuthority {
             revision: predecessor.revision.checked_add(1).ok_or_else(conflict)?,
         };
         next.grants_closed = false;
+        next.placement = None;
         next.publication = Some(publication.clone());
         next.recovery = None;
         next.recovery_genesis = None;
@@ -635,11 +652,23 @@ impl ActivationAuthority {
         self.serving_authority_for_cell(name, binding, self.serving_cell)
     }
 
+    pub fn serving_authority_at(
+        self: &Arc<Self>, name: &str, binding: Binding, serving_epoch: u64,
+    ) -> Result<Arc<dyn ServingAuthority>> {
+        self.bound_serving_authority(name, binding, self.serving_cell, serving_epoch)
+    }
+
     pub(super) fn serving_authority_for_cell(
         self: &Arc<Self>,
         name: &str,
         binding: Binding,
         cell: Option<Uuid>,
+    ) -> Result<Arc<dyn ServingAuthority>> {
+        self.bound_serving_authority(name, binding, cell, 0)
+    }
+
+    fn bound_serving_authority(
+        self: &Arc<Self>, name: &str, binding: Binding, cell: Option<Uuid>, serving_epoch: u64,
     ) -> Result<Arc<dyn ServingAuthority>> {
         validate_deployment_name(name)?;
         Ok(Arc::new(ServingBinding(Arc::new(BoundAuthority {
@@ -647,6 +676,7 @@ impl ActivationAuthority {
             name: name.to_owned(),
             binding,
             cell,
+            serving_epoch,
             grant: RwLock::new(None),
             renewal: Arc::new(Mutex::new(None)),
         }))))
@@ -714,6 +744,7 @@ impl ActivationAuthority {
             || !state.valid_predecessor_retirements()
             || !state.valid_ranked()
             || !state.valid_hosted_installation()
+            || !state.valid_placement()
             || !state.valid_recovery()
         {
             return Err(corrupt());
@@ -815,6 +846,7 @@ struct BoundAuthority {
     name: String,
     binding: Binding,
     cell: Option<Uuid>,
+    serving_epoch: u64,
     grant: RwLock<Option<ServingPermit>>,
     renewal: Arc<Mutex<Option<VerifiedGrantState>>>,
 }
@@ -885,7 +917,8 @@ impl BoundAuthority {
         let status = self.grant_state(verified).await?;
         if status.grants_closed
             || status.binding != self.binding
-            || status.destination_cell != self.cell
+            || status.serving_cell != self.cell
+            || status.serving_epoch != self.serving_epoch
         {
             return Err(not_active());
         }

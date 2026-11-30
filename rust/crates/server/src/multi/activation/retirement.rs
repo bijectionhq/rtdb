@@ -97,7 +97,7 @@ impl ActivationAuthority {
                         reservation: None,
                     })));
                 self.require_hosted_installation(&next, deployment)?;
-                if next.custody != Custody::Unused || next.ranked.is_some() {
+                if next.custody != Custody::Unused || next.ranked.is_some() || next.serving_cell() != Some(cell) {
                     return Err(conflict());
                 }
                 if next.retirement.is_some() {

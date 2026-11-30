@@ -388,6 +388,13 @@ impl StreamJournal {
         Ok(keepers.map(KeeperRef::new))
     }
 
+    /// The latest certified seal, including seals at which nobody appended a record.
+    pub async fn verified_writer_epoch(&self, stream: StreamId) -> Result<Epoch> {
+        let (authority, _) = self.writer.verified_authority(stream).await?;
+        let chain = authority.verify(&self.anchor().0, stream).map_err(|_| journal_contract::JournalError::Unavailable)?;
+        Ok(chain.checkpoint().epoch)
+    }
+
     /// Every keeper holding `stream` with a stored certified head that
     /// verifies, highest cut first. It needs no quorum.
     pub async fn survivors(&self, stream: StreamId) -> Result<Vec<Survivor>> {
