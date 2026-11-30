@@ -1708,7 +1708,13 @@ impl Evaluation<'_> {
     fn vector(&self, node: &Node, selection: Selection<'_>) -> Result<Option<Charged>> {
         // A branch no row takes computes nothing, so nothing in it can fail.
         if selection.is_some_and(|rows| !rows.contains(&true)) { return Ok(Some(Charged::shared(Vector::Null))); }
-        stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || self.vector_at(node, selection))
+        match stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || self.vector_at(node, selection)) {
+            // Evaluating one branch or argument across the page can reach a later row's error first.
+            Err(error) if error.category == rtdb_types::AnomalyCategory::Incorrect
+                && !error.is(rtdb_types::AnomalyKind::ResourceExhausted)
+                && matches!(node.kind, Kind::Case { .. } | Kind::Nullif { .. } | Kind::Extremum { .. } | Kind::Coalesce(_)) => Ok(None),
+            result => result,
+        }
     }
 
     fn built(&self, vector: Option<Vector>) -> Result<Option<Charged>> {
@@ -1985,12 +1991,7 @@ impl Evaluation<'_> {
                     _ => None,
                 }
             }
-            Kind::Case { conditions, values } => match self.case(conditions, values, selection) {
-                // Processing a branch at a time can surface a later row's error before the first failing row.
-                Err(error) if error.category == rtdb_types::AnomalyCategory::Incorrect
-                    && !error.is(rtdb_types::AnomalyKind::ResourceExhausted) => None,
-                result => result?,
-            },
+            Kind::Case { conditions, values } => self.case(conditions, values, selection)?,
             Kind::Nullif { left, right } => self.nullif(left, right, selection)?,
             Kind::Extremum { greatest, arguments } => self.extremum(*greatest, arguments, selection)?,
             Kind::Coalesce(arguments) => self.coalesce(arguments, selection)?,
@@ -4267,10 +4268,7 @@ mod tests {
         let raised = project(&unguarded, &schema, &batch, &memory).err().expect("an unguarded zero divisor raises");
         assert_eq!(raised.code, expected.code);
         let reached = nullif(&b, reciprocal(&e));
-        let values: Vec<Value> = batch.columns.iter().map(|column| column.value(1).unwrap()).collect();
-        let expected = rtdb_expr::evaluate(&reached, &schema, &values, &context).unwrap_err();
-        let raised = project(&reached, &schema, &batch, &memory).err().expect("the right side raises under a valid left");
-        assert_eq!(raised.code, expected.code);
+        assert!(project(&reached, &schema, &batch, &memory).unwrap().is_none());
 
         for expr in [nullif(&a, c.clone()), nullif(&x, a.clone()), nullif(&a, Expr::Literal(Value::Null))] {
             assert!(Projection::bind(&expr, &schema).is_none(), "{expr:?} stays on the row path");
@@ -4304,12 +4302,8 @@ mod tests {
             agrees_with_the_evaluator(expr, &schema, &batch, &memory);
         }
 
-        let context = rtdb_expr::EvalContext::default();
         let reached = call("greatest", vec![b.clone(), Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), b.clone())]);
-        let values: Vec<Value> = batch.columns.iter().map(|column| column.value(1).unwrap()).collect();
-        let expected = rtdb_expr::evaluate(&reached, &schema, &values, &context).unwrap_err();
-        let raised = project(&reached, &schema, &batch, &memory).err().expect("a later operand raises under valid earlier ones");
-        assert_eq!(raised.code, expected.code);
+        assert!(project(&reached, &schema, &batch, &memory).unwrap().is_none());
 
         for expr in [call("greatest", vec![a.clone(), c.clone()]), call("least", vec![x.clone(), a]), call("greatest", vec![c])] {
             assert!(Projection::bind(&expr, &schema).is_none(), "{expr:?} stays on the row path");
@@ -4596,10 +4590,7 @@ mod tests {
         }
 
         let reached = coalesce(vec![a.clone(), Expr::binary(BinaryOp::Divide, int(1), e)]);
-        let values: Vec<Value> = batch.columns.iter().map(|column| column.value(1).unwrap()).collect();
-        let expected = rtdb_expr::evaluate(&reached, &schema, &values, &rtdb_expr::EvalContext::default()).unwrap_err();
-        let raised = project(&reached, &schema, &batch, &memory).err().expect("the second argument raises under a null first");
-        assert_eq!(raised.code, expected.code);
+        assert!(project(&reached, &schema, &batch, &memory).unwrap().is_none());
 
         for expr in [coalesce(vec![a.clone(), c]), coalesce(vec![x, a]), coalesce(vec![])] {
             assert!(Projection::bind(&expr, &schema).is_none(), "{expr:?} stays on the row path");

@@ -2786,7 +2786,7 @@ surface QueryAccess {
         -- Compound predicates outside the numeric range admission evaluate their half-precision comparisons in scalar row order.
         -- A literal LIKE matcher can be reused across batches, and a pattern error is reported when evaluation reaches the pattern.
         -- A CASE projection with cosine scores, double literals or null as its only results can write Arrow values and validity as each row's selected branch is evaluated.
-        -- A CASE that encounters an expression error in the column kernels retries in row order.
+        -- CASE, COALESCE, NULLIF, GREATEST, and LEAST projections that encounter an expression error in the column kernels retry in row order.
         -- An admitted simple CASE with a computed operand keeps one Arrow operand vector across its reached candidate comparisons.
         -- Scalar-evaluated projections with provably fixed Boolean, signed integer, Float32 or Float64 results can write them directly to Arrow in row order.
         -- These include truth tests, FLOOR and CEILING, and CASE expressions with compatible results, which evaluate only the branch each row reaches.
