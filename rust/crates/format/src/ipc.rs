@@ -515,6 +515,7 @@ impl PageDecoder {
     pub fn load_dictionary(&mut self, index: usize, bytes: Buffer) -> Result<()> {
         let block = *self.dictionary(index)?;
         let bytes = prepare_block(&block, bytes, &self.source_schema, true)?;
+        let bytes = align_ipc_block(bytes, usize::try_from(block.metaDataLength()).map_err(invalid)?);
         self.decoder.read_dictionary(&block, &bytes).map_err(invalid)
     }
 
@@ -2828,6 +2829,41 @@ fn ipc_file_pages_decode_dense_unions_from_unaligned_ranges() {
         drop(charge);
         assert_eq!(memory.used_bytes(), 0);
     }
+}
+
+#[test]
+fn ipc_file_decodes_dense_union_dictionaries_from_unaligned_buffers() {
+    use arrow_array::{DictionaryArray, Int8Array, Int64Array, StringArray, UnionArray, cast::AsArray, types::Int8Type};
+    use arrow_schema::{Field, UnionFields};
+
+    let fields = UnionFields::try_new([0, 1], [
+        Field::new("i64", DataType::Int64, false),
+        Field::new("utf8", DataType::Utf8, false),
+    ]).unwrap();
+    let values = UnionArray::try_new(fields, vec![0, 1, 0].into(), Some(vec![0, 0, 1].into()), vec![
+        Arc::new(Int64Array::from(vec![7, -4])), Arc::new(StringArray::from(vec!["hello"])),
+    ]).unwrap();
+    let dictionary = DictionaryArray::try_new(Int8Array::from(vec![1, 2, 0, 1]), Arc::new(values)).unwrap();
+    let expected = RecordBatch::try_from_iter([("value", Arc::new(dictionary) as ArrayRef)]).unwrap();
+    let mut writer = arrow_ipc::writer::FileWriter::try_new(Vec::new(), expected.schema_ref()).unwrap();
+    writer.write(&expected).unwrap();
+    let bytes = writer.into_inner().unwrap();
+
+    let aligned = Buffer::from_slice_ref(&bytes);
+    let mut file = ArrowFile::from_buffer(aligned.clone(), None).unwrap();
+    let batch = file.read_page(0).unwrap();
+    assert_eq!(batch, expected);
+    let values = batch.column(0).as_dictionary::<Int8Type>().values().as_union();
+    assert!(aligned.as_slice().as_ptr_range().contains(&values.offsets().unwrap().as_ptr().cast()));
+
+    let alignment = std::mem::align_of::<i32>();
+    let mut unaligned = Vec::<u8>::with_capacity(bytes.len() + alignment);
+    let start = unaligned.as_ptr().align_offset(alignment) + 1;
+    unaligned.resize(start, 0);
+    unaligned.extend_from_slice(&bytes);
+    let unaligned = Buffer::from(Bytes::from(unaligned).slice(start..));
+    let mut file = ArrowFile::from_buffer(unaligned, None).unwrap();
+    assert_eq!(file.read_page(0).unwrap(), expected);
 }
 
 #[test]
