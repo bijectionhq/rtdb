@@ -6,10 +6,9 @@ use std::{
 use bytes::Bytes;
 use rtdb_stream_journal::{
     BoxFuture, Genesis, Identity, Page, Result as JournalResult, StreamId, StreamJournal,
-    reference::{FileJournal, Limits, MemoryJournal}, testing,
+    reference::{FileJournal, Limits, MemoryJournal}, testing::{self, Call, Fault, FaultJournal},
 };
 use rtdb_crypt::LocalKms;
-use rtdb_logkeeper::simulation::{Fault, FaultJournal};
 use rtdb_store::{MemoryStore, ObjectStore, read_file};
 use rtdb_tx::transact::{
     Cell, Declaration, Guard, Op, Outcome, REQUIREMENT_FAILED, Resolution, Row, Version, Visibility, Window,
@@ -422,7 +421,7 @@ async fn store_purge_floor_replays_through_deferred_and_classic_checkpoints() {
 
     let second = writer.transact(&store_write(2, b"a", Some(b"second"))).await.unwrap().basis;
     let lower_bound_micros = writer.lower();
-    faults.inject(Fault::DropAppendReply);
+    faults.inject(Call::Append, Fault::DropReply);
     assert_eq!(writer.publish_store_purge_floor(second, second.position(), 0, &[], None).await.unwrap_err().category,
         AnomalyCategory::Interrupted);
     assert!(matches!(writer.tick(&live(1)).await.unwrap(), Role::Writer(_)));
@@ -1037,7 +1036,7 @@ async fn managed_checkpoint_pin_is_exclusive_and_restores_after_a_lost_reply() {
     assert!(child.restore_managed_checkpoint(&export, changed).await.is_err());
     assert!(child.require_managed_checkpoint_restore(reservation).await.is_err());
 
-    faults.inject(Fault::DropAppendReply);
+    faults.inject(Call::Append, Fault::DropReply);
     assert_eq!(child.restore_managed_checkpoint(&export, reservation).await.unwrap_err().category, AnomalyCategory::Interrupted);
     let mut reopened = cluster.node_for(destination, 3, Arc::new(journal.handle(NODE_3_IDENTITY)));
     let (basis, view, _) = reopened.require_managed_checkpoint_restore(reservation).await.unwrap();
@@ -1166,7 +1165,7 @@ async fn native_checkpoint_keeps_original_occurrences_and_fences_reads_until_the
     target.create().await.unwrap();
     target.tick(&live(2)).await.unwrap();
     assert_eq!(target.restore_managed_checkpoint(&export, reservation).await.unwrap_err().code, "rtdb/restore-custody");
-    faults.inject(Fault::DropAppendReply);
+    faults.inject(Call::Append, Fault::DropReply);
     assert_eq!(target.restore_native_checkpoint(&export, &claim).await.unwrap_err().category, AnomalyCategory::Interrupted);
     drop(export);
 
@@ -1801,7 +1800,7 @@ async fn exact_export_pins_the_selected_branch_ancestry_after_trim() {
     let mut child = cluster.node_for(destination, 2, faults.clone());
     child.create().await.unwrap();
     child.tick(&live(2)).await.unwrap();
-    faults.inject(Fault::DropAppendReply);
+    faults.inject(Call::Append, Fault::DropReply);
     assert_eq!(child.restore_export(&export).await.unwrap_err().category, AnomalyCategory::Interrupted);
     child.tick(&live(2)).await.unwrap();
     let restored = child.restore_export(&export).await.unwrap();
@@ -1983,7 +1982,7 @@ async fn multi_driver_replacement_refuses_a_timed_tx_after_its_reply_is_lost() {
     let mut timed = put(1, 1, "pending");
     timed.window.before = Some(Timestamp(90));
     gate.block_seal.store(true, Ordering::SeqCst);
-    faults.inject(Fault::DropAppendReply);
+    faults.inject(Call::Append, Fault::DropReply);
     assert_eq!(
         writer.transact(&timed).await.unwrap_err().code,
         "rtdb/journal-unavailable"
@@ -2016,7 +2015,7 @@ async fn multi_driver_dueling_dns_views_keep_one_epoch_until_the_winner_lapses()
     left.create().await.unwrap();
     left.refresh().await.unwrap();
     right.refresh().await.unwrap();
-    first.inject(Fault::Unavailable);
+    first.inject(Call::Seal, Fault::Unavailable);
     assert_eq!(
         left.promote().await.unwrap_err().code,
         "rtdb/journal-unavailable"
@@ -2048,7 +2047,7 @@ async fn multi_driver_hands_off_a_settled_writer_after_a_lost_release_reply() {
     let prior = first.transact(&put(1, 1, "released writer")).await.unwrap();
     assert_eq!(successor.tick(&live(2)).await.unwrap(), Role::Follower);
 
-    faults.inject(Fault::DropAppendReply);
+    faults.inject(Call::Append, Fault::DropReply);
     assert_eq!(first.tick(&live(2)).await.unwrap_err().category, AnomalyCategory::Interrupted);
     assert_eq!(successor.tick(&live(2)).await.unwrap(), Role::Writer(Epoch(2)));
     assert_eq!(successor.tx_status(&prior.key).await.unwrap().basis, prior.basis);
@@ -2088,7 +2087,7 @@ async fn deployment_retirement_closes_admission_after_a_lost_reply() {
     writer.create().await.unwrap();
     writer.tick(&live(1)).await.unwrap();
     writer.transact(&put(1, 1, "before retirement")).await.unwrap();
-    faults.inject(Fault::DropAppendReply);
+    faults.inject(Call::Append, Fault::DropReply);
     assert_eq!(writer.retire_deployment().await.unwrap_err().category, AnomalyCategory::Interrupted);
 
     let mut follower = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
@@ -2108,7 +2107,7 @@ async fn multi_driver_abandoned_seal_allows_one_replacement_after_its_grace_peri
     let abandoned = journal.handle(NODE_1_IDENTITY);
     let mut successor = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
     successor.create().await.unwrap();
-    let stream = StreamId(DATABASE.as_u128());
+    let stream = crate::fixture_genesis(DATABASE).stream_id();
     assert_eq!(abandoned.seal(stream, Epoch(1)).await.unwrap(), Lsn(0));
     for now in [10, 30, 60, 110, 115] {
         cluster.at(now);
@@ -2229,7 +2228,7 @@ async fn multi_driver_fences_an_append_delayed_until_after_the_next_seal() {
         objects: vec![],
     };
     let authority = first.authority().unwrap();
-    faults.inject(Fault::Delay(Duration::from_millis(20)));
+    faults.inject(Call::Append, Fault::Delay(Duration::from_millis(20)));
     {
         let append = first.append(authority, record);
         tokio::pin!(append);
@@ -2295,7 +2294,7 @@ async fn failed_journal_read_keeps_the_replayed_prefix() {
     let end = reader.stream.head().await.unwrap();
     assert!(end > replayed);
 
-    faults.inject(Fault::Unavailable);
+    faults.inject(Call::Read, Fault::Unavailable);
     assert_eq!(reader.catch_up(end).await.unwrap_err().code, "rtdb/journal-unavailable");
     assert_eq!(reader.committed.as_ref().map(|state| state.head), Some(replayed));
 
@@ -2588,7 +2587,7 @@ async fn exercise_pipeline(outcome: PipelineOutcome) {
         observed = tokio::time::timeout(Duration::from_secs(2), preparing.notified()) => observed.unwrap(),
     }
     let observer = journal.handle(NODE_2_IDENTITY);
-    let stream = StreamId(DATABASE.as_u128());
+    let stream = crate::fixture_genesis(DATABASE).stream_id();
     assert_eq!(observer.head(stream).await.unwrap(), Lsn(1));
     assert_eq!(
         database
@@ -2603,11 +2602,11 @@ async fn exercise_pipeline(outcome: PipelineOutcome) {
     let expected_error = match outcome {
         PipelineOutcome::Commit => None,
         PipelineOutcome::Unavailable => {
-            faults.inject(Fault::Unavailable);
+            faults.inject(Call::Append, Fault::Unavailable);
             Some(("rtdb/journal-unavailable", Lsn(1)))
         }
         PipelineOutcome::LostReply => {
-            faults.inject(Fault::DropAppendReply);
+            faults.inject(Call::Append, Fault::DropReply);
             Some(("rtdb/journal-unavailable", Lsn(2)))
         }
         PipelineOutcome::Fenced => {
@@ -2778,7 +2777,7 @@ async fn exercise_timed_suffix(refuse: bool) {
     assert_eq!(
         journal
             .handle(NODE_2_IDENTITY)
-            .head(StreamId(DATABASE.as_u128()))
+            .head(crate::fixture_genesis(DATABASE).stream_id())
             .await
             .unwrap(),
         Lsn(1)
@@ -2953,7 +2952,7 @@ async fn interrupted_erase_recovers_the_retirement_proof_and_atomic_floor() {
     assert_eq!(writer.transact(&erase).await.unwrap_err().code, "rtdb/key-rotation-pending");
     writer.release_pin(pin).await.unwrap();
 
-    faults.inject(Fault::DropAppendReply);
+    faults.inject(Call::Append, Fault::DropReply);
     assert_eq!(writer.transact(&erase).await.unwrap_err().category, AnomalyCategory::Interrupted);
     assert_eq!(writer.tx_status(&erase.key).await.unwrap_err().code, "rtdb/erasure-pending");
     writer.tick(&live(1)).await.unwrap();
@@ -3210,7 +3209,7 @@ async fn classic_candidate_status_recovers_a_lost_checkpoint_append_after_reopen
     folded.replace_applied_index(index).unwrap();
 
     let projection = [83; 32];
-    faults.inject(Fault::DropAppendReply);
+    faults.inject(Call::Append, Fault::DropReply);
     assert_eq!(writer.install_classic_checkpoint(projection, &folded).await.unwrap_err().category, AnomalyCategory::Interrupted);
     drop(writer);
 

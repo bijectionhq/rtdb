@@ -26,7 +26,6 @@ uuid.workspace = true
 
 [dev-dependencies]
 async-trait.workspace = true
-rtdb-logkeeper = { workspace = true, features = ["simulation"] }
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper", features = ["testing"] }
 tempfile.workspace = true
 

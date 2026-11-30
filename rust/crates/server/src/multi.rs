@@ -2236,7 +2236,7 @@ mod tests {
             _journal_lock: None,
         };
         let incarnation = Uuid::from_u128(1);
-        let stream = StreamId(incarnation.as_u128());
+        let stream = reference_genesis(incarnation).stream_id();
         let missing = backends.journal.head(stream).await;
         assert!(matches!(&missing, Err(JournalError::NotFound)));
         let result = open_database_for_name(&backends, &kms, incarnation, DatabaseOpen::Prepared, Some("xtdb")).await;

@@ -168,7 +168,10 @@ impl Journal for StreamJournal {
 #[cfg(any(test, feature = "testing"))]
 pub mod testing {
     pub use journal_contract::StreamId;
-    pub use signed_logkeeper::stream::{testing::{Cluster, Options}, transport::Config};
+    pub use signed_logkeeper::stream::{
+        testing::{Call, Cluster, Fault, FaultJournal, Options},
+        transport::Config,
+    };
 
     use super::JournalTrustAnchor;
 
