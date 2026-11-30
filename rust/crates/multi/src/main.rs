@@ -16,8 +16,6 @@ use rtdb_server::config::NodeConfiguration;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 
-mod ordered_admin;
-
 const HELP: &str = "RTDB multi\n\n\
 Usage: rtdb-multi --build-info\n\
        rtdb-multi initialize-directory --state PATH\n\
@@ -28,19 +26,6 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi custody-domain --domain UUID --action FILE --replay-broker HOST:PORT --replay-broker-name DNS --replay-broker-ca FILE --replay-broker-token-file FILE [--replay-broker-custody-token-file FILE]
 \
        rtdb-multi replay-broker --directory DIR --listen ADDR --payload-storage-root PATH --payload-keys PATH --serving-storage-root PATH --token-file FILE [--transfer-token-file FILE] [--custody-token-file FILE] --config FILE [--ecs-cluster ARN]\n\
-       rtdb-multi custodian --installed-cell FILE --storage-root PATH [--archive-root PATH] [--keys PATH] [--installed-journals FILE] [--directory DIR]\n\
-       rtdb-multi ordered-journal --manifest FILE\n\
-       rtdb-multi initialize-ordered-journal --manifest FILE\n\
-       rtdb-multi ordered-route --manifest FILE --deployment UUID\n\
-       rtdb-multi ordered-enroll --manifest CONTROL_JSON --worker UUID [--serial N]\n\
-       rtdb-multi ordered-withdraw --manifest CONTROL_JSON --worker UUID --serial N\n\
-       rtdb-multi ordered-dispose-worker --manifest CONTROL_JSON --worker UUID --serial N --disposition SHA256\n\
-       rtdb-multi ordered-reserve-repair --manifest FILE --deployment UUID --output FILE\n\
-       rtdb-multi ordered-seal-repair --manifest FILE --destination FILE --output FILE --tickets FILE[,FILE...]\n\
-       rtdb-multi ordered-install-repair --manifest FILE --deployment UUID --package FILE\n\
-       rtdb-multi ordered-dispose-expired-worker --manifest CONTROL_JSON --worker UUID --serial N\n\
-       rtdb-multi ordered-archive-identity --archive-root PATH --archive-prefix PREFIX\n\
-       rtdb-multi prepare-ordered-deployment --route FILE --name NAME --org ORG --keys PATH [--directory DIR]\n\
        rtdb-multi logkeeper --directory DIR --listen ADDR --data PATH [--advertise-host HOST] [--zone ZONE] [--cache-bytes BYTES] [--no-fsync]\n\
        rtdb-multi node --directory DIR --storage-root PATH [--keys PATH] --cache PATH [--config FILE] [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--engine-version VERSION] [--ecs-cluster ARN] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--activations-per-second N] [--s3-write-role ARN] [--sts-endpoint URL] [--s3-compat-write-policy] [--replay-broker HOST:PORT --replay-broker-name DNS --replay-broker-ca FILE --replay-broker-token-file FILE] [--max-tail-rows N] [--isolation | --compaction-worker] [--no-local-compaction] [--memory-limit BYTES] [--cell-secret FILE]\n\
        rtdb-multi init-storage --storage-root PATH --keys PATH\n\
@@ -467,75 +452,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let command = serde_json::from_reader(file).map_err(|error| usage(error.to_string()))?;
             let receipt = broker.custody_domain(domain, command).await?;
             println!("{}", serde_json::to_string(&receipt).map_err(|error| usage(error.to_string()))?);
-            Ok(())
-        }
-        "custodian" => {
-            use rtdb_multi::journal::{cell::InstalledCell, hosted::custodian};
-
-            let cell = InstalledCell::read(std::path::Path::new(arguments.required("installed-cell")?))?;
-            let placements = arguments.optional("installed-journals").map(PathBuf::from)
-                .or_else(|| cell.custody_manifest.clone());
-            let discovery = match arguments.optional("directory") {
-                Some(spec) => Some(custodian::Discovery::new(directory(spec).await?, &cell)?),
-                None => None,
-            };
-            custodian::run_with_sync(custodian::Settings {
-                placements, discovery,
-                serving: CellStorage::parse(arguments.required("storage-root")?)?,
-                archive: CellStorage::parse(arguments.optional("archive-root").unwrap_or(&cell.archive_root))?,
-                keys: key_service(arguments.optional("keys").unwrap_or(&cell.keys)).await?,
-                broker: replay_broker_client(&arguments, "")?,
-                memory: rtdb_columnar::MemoryBudget::new(arguments.number("memory-limit", 1usize << 30)?),
-            }, apple_sync, cancellation).await
-        }
-        "ordered-journal" | "initialize-ordered-journal" => {
-            let failure = |error: Box<dyn std::error::Error + Send + Sync>| {
-                Anomaly::fault("rtdb.multi/ordered-journal", error.to_string())
-            };
-            let path = std::path::Path::new(arguments.required("manifest")?);
-            let manifest = ordered_logkeeper::ordered::daemon::Manifest::read(path).map_err(failure)?;
-            if command == "initialize-ordered-journal" {
-                manifest.initialize().map_err(failure)
-            } else {
-                manifest.run(cancellation).await.map_err(failure)
-            }
-        }
-        "ordered-route" | "ordered-reserve-repair" | "ordered-seal-repair" | "ordered-install-repair" =>
-            ordered_admin::manifest(command, &arguments).await,
-        "ordered-enroll" | "ordered-withdraw" | "ordered-dispose-worker" | "ordered-dispose-expired-worker" =>
-            ordered_admin::worker(command, &arguments).await,
-        "ordered-archive-identity" => {
-            let storage = CellStorage::parse(arguments.required("archive-root")?)?;
-            let identity = rtdb_multi::journal::hosted::archive_identity(&storage, arguments.required("archive-prefix")?).await?;
-            println!("{}", serde_json::to_string(&identity).map_err(|error| io(std::io::Error::other(error)))?);
-            Ok(())
-        }
-        "prepare-ordered-deployment" => {
-            let path = std::path::Path::new(arguments.required("route")?);
-            let route = rtdb_multi::journal::hosted::read_application_route(path)?;
-            let name = arguments.required("name")?;
-            let org = arguments.required("org")?;
-            if name.is_empty() || org.is_empty() || name.contains('@') {
-                return Err(usage("The installed deployment needs a name without @ and an organization".into()));
-            }
-            let incarnation = arguments.number("incarnation", 1u64)?;
-            let log_epoch = arguments.number("log-epoch", 0i32)?;
-            if incarnation == 0 || log_epoch < 0 {
-                return Err(usage("The installed incarnation must be positive and the log epoch nonnegative".into()));
-            }
-            let mut record = rtdb_directory::DeploymentRecord::new(name, org, Vec::new(), rtdb_directory::now_ms());
-            record.id = route.placement.deployment.to_string();
-            record.lineage = record.id.clone();
-            record.incarnation = incarnation;
-            record.log_epoch = log_epoch;
-            record.linearizable_reads = true;
-            if let Some(spec) = arguments.optional("directory") {
-                directory(spec).await?.reserve_installed_journal(route.placement.deployment).await?;
-            }
-            let keys = key_service(arguments.required("keys")?).await?;
-            keys.key(&record.key_id()).await?;
-            keys.provision_journal_key(rtdb_multi::keys::JournalKey::new(route.placement, 1)).await?;
-            println!("{}", serde_json::to_string_pretty(&record).map_err(|error| io(std::io::Error::other(error)))?);
             Ok(())
         }
         "logkeeper" => {

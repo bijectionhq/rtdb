@@ -316,16 +316,6 @@ impl Routes {
     }
 }
 
-/// Resolves the installed physical archive and its exact checkpoint prefix.
-pub async fn archive_identity(
-    storage: &crate::deployment::CellStorage,
-    prefix: &str,
-) -> Result<[u8; 32]> {
-    let prefix = ObjectKey::new(prefix)?;
-    let bucket = storage.bucket(IoRegion::new()).await?;
-    archive_owner(storage, bucket.as_ref(), &prefix).await
-}
-
 async fn archive_owner(
     storage: &crate::deployment::CellStorage,
     bucket: &dyn ObjectStore,
@@ -345,12 +335,6 @@ async fn archive_owner(
         .as_ref()
         .try_into()
         .expect("SHA-256 has 32 bytes"))
-}
-
-pub fn read_application_route(
-    path: &Path,
-) -> Result<ordered_logkeeper::ordered::daemon::ApplicationRoute> {
-    read_manifest(path)
 }
 
 pub(super) fn read_manifest<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {

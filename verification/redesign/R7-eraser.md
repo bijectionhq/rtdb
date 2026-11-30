@@ -175,7 +175,7 @@ The original authority signs the drain of the same roster, with an observation f
 Separate destruction evidence binds that drain to the provider disposition.
 A late disposition is recorded as a missed fixed deadline. A pending provider result does not furnish a disposition.
 The checkpoint custodian durably records the roster bound to the certified switch. Each duty binds its registered worker’s verification key and records a separately signed observation after closure. Destruction confirmation reopens that journal and requires every observation before withdrawing the incumbent journal key through its original provider. The durable provider observation binds the aggregate receipt, which is retained for later readback. A custody actor can durably register a duty in the incumbent key generation before starting work and must recheck the original grant after registration. The certified switch freezes the registered roster, including duties admitted by earlier writers in that generation. The ordered holds used by SQL, egress and checkpoint copies still need to be joined to the operation’s custody-wide roster for the production destruction receipt.
-The [installed journal operator documentation](../../dev/doc/rtdb-multi-installed-journal.md#clean-checkpoint-and-erasure-commit-interface) describes the inputs and result of that coordinator.
+The [installed journal operator documentation](https://github.com/bijectionhq/rtdb/blob/3bb4b001e79df464d4fa3da22d44b2cc437af1f0/dev/doc/rtdb-multi-installed-journal.md#clean-checkpoint-and-erasure-commit-interface) describes the inputs and result of that coordinator.
 
 ## Verification
 

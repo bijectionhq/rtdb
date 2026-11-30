@@ -6,7 +6,7 @@ D05 assigns the portable guarantees to deployments with an installed Logkeeper j
 Directory deployments and standalone legacy journals retain their existing semantics.
 Cutover uses a fresh deployment UUID and the installed manifest.
 Portable checkpoint publication requires an exact catalog digest and the journal's chosen checkpoint.
-A directory root, including a legacy root without a digest, supplies neither decision. [Installation and custody](../../dev/doc/rtdb-multi-installed-journal.md)
+A directory root, including a legacy root without a digest, supplies neither decision. [Installation and custody](https://github.com/bijectionhq/rtdb/blob/3bb4b001e79df464d4fa3da22d44b2cc437af1f0/dev/doc/rtdb-multi-installed-journal.md)
 
 The audit follows the [W7 effect-path format](../PROGRAMME.md#w7--effect-path-and-bypass-audit) and includes retries, stale routes, member lease loss and partial provisioning.
 Here, an installed deployment means the exact canonical deployment UUID in the authenticated placement, together with its serving and checkpoint media.
