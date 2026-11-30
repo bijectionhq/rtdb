@@ -123,6 +123,7 @@ contract HostedMulti {
         -- A placement pin binds the replayed successor epoch to the original operation and signed source hold.
         -- Voluntary removal and lifecycle changes cannot displace the pinned successor.
         -- An unavailable successor can be replaced only while its observed Directory state still permits failover. The retained pin preserves the original custody identity.
+        -- Certified replay on a repaired successor can advance the pin to its exact, later placement while preserving the original custody.
         -- Signed terminal evidence authorizes the caller to clear only the matching pin.
 
     @invariant GatewayReplayHandshake

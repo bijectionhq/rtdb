@@ -63,6 +63,7 @@ enum Op {
     ReplaceDeployment { record: DeploymentRecord, expected: Version },
     ClaimOwnedDeployment { record: DeploymentRecord, expected: Version, writer: WriterAssignment },
     ClearWriterHandoffPin { deployment: String, expected: Version, pin: WriterHandoffPin },
+    RepinWriterHandoff { deployment: String, expected: Version, previous: WriterHandoffPin, replacement: WriterHandoffPin },
     AdmitReplacement { record: DeploymentRecord, expected: Version, limit: u64 },
     RegisterMember { record: MemberRecord },
     Member { id: MemberId },
@@ -152,6 +153,7 @@ async fn dispatch(directory: &dyn Directory, op: Op) -> Result<Reply> {
         Op::ReplaceDeployment { record, expected } => Reply::DeploymentReplace(directory.replace_deployment(record, expected).await),
         Op::ClaimOwnedDeployment { record, expected, writer } => Reply::DeploymentReplace(directory.claim_owned_deployment(record, expected, &writer).await),
         Op::ClearWriterHandoffPin { deployment, expected, pin } => Reply::DeploymentReplace(directory.clear_writer_handoff_pin(&deployment, expected, &pin).await),
+        Op::RepinWriterHandoff { deployment, expected, previous, replacement } => Reply::DeploymentReplace(directory.repin_writer_handoff(&deployment, expected, &previous, &replacement).await),
         Op::AdmitReplacement { record, expected, limit } => Reply::DeploymentReplace(directory.admit_replacement(record, expected, limit).await),
         Op::RegisterMember { record } => Reply::Member(directory.register_member(record).await?),
         Op::Member { id } => Reply::OptionalMember(directory.member(&id).await?),
@@ -631,6 +633,11 @@ impl Directory for RemoteDirectory {
     }
     async fn clear_writer_handoff_pin(&self, deployment: &str, expected: Version, pin: &WriterHandoffPin) -> ReplaceOutcome<DeploymentRecord> {
         self.write_deployment(Op::ClearWriterHandoffPin { deployment: deployment.to_owned(), expected, pin: pin.clone() }).await
+    }
+    async fn repin_writer_handoff(&self, deployment: &str, expected: Version, previous: &WriterHandoffPin, replacement: &WriterHandoffPin) -> ReplaceOutcome<DeploymentRecord> {
+        self.write_deployment(Op::RepinWriterHandoff {
+            deployment: deployment.to_owned(), expected, previous: previous.clone(), replacement: replacement.clone(),
+        }).await
     }
     async fn admit_replacement(&self, record: DeploymentRecord, expected: Version, limit: u64) -> ReplaceOutcome<DeploymentRecord> {
         self.write_deployment(Op::AdmitReplacement { record, expected, limit }).await

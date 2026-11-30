@@ -420,6 +420,10 @@ pub trait Directory: Send + Sync {
     async fn clear_writer_handoff_pin(&self, _deployment: &str, _expected: Version, _pin: &WriterHandoffPin) -> ReplaceOutcome<DeploymentRecord> {
         ReplaceOutcome::Refused(Anomaly::unsupported("rtdb.directory/writer-handoff-pin", "The directory has no exact writer handoff release"))
     }
+    /// Advances the exact pin after the caller certifies a repaired successor's current replay.
+    async fn repin_writer_handoff(&self, _deployment: &str, _expected: Version, _previous: &WriterHandoffPin, _replacement: &WriterHandoffPin) -> ReplaceOutcome<DeploymentRecord> {
+        ReplaceOutcome::Refused(Anomaly::unsupported("rtdb.directory/writer-handoff-pin", "The directory has no exact writer handoff repin"))
+    }
 
     async fn register_member(&self, record: MemberRecord) -> Result<MemberRecord>;
     async fn member(&self, id: &MemberId) -> Result<Option<MemberRecord>>;
@@ -491,7 +495,7 @@ enum DeploymentWrite<'a> {
     Ordinary,
     FillSlot(u64),
     OwnedClaim(&'a WriterAssignment),
-    ClearWriterPin,
+    UpdateWriterPin,
 }
 
 impl<'a> DeploymentWrite<'a> {
@@ -508,13 +512,13 @@ fn pinned_handoff() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, "rtdb.directory/writer-handoff-pin", "The signed writer handoff still holds this placement")
 }
 
-fn writer_handoff_release(current: Result<Option<DeploymentRecord>>, expected: Version, pin: &WriterHandoffPin)
+fn writer_handoff_update(current: Result<Option<DeploymentRecord>>, expected: Version, previous: &WriterHandoffPin, replacement: Option<&WriterHandoffPin>)
     -> std::result::Result<DeploymentRecord, ReplaceOutcome<DeploymentRecord>>
 {
     let Some(mut record) = current.map_err(ReplaceOutcome::Refused)? else { return Err(ReplaceOutcome::Conflict(None)); };
     if record.version != expected { return Err(ReplaceOutcome::Conflict(Some(record))); }
-    if record.writer_handoff_pin.as_ref() != Some(pin) { return Err(ReplaceOutcome::Refused(pinned_handoff())); }
-    record.writer_handoff_pin = None;
+    if record.writer_handoff_pin.as_ref() != Some(previous) { return Err(ReplaceOutcome::Refused(pinned_handoff())); }
+    record.writer_handoff_pin = replacement.cloned();
     Ok(record)
 }
 
@@ -541,11 +545,19 @@ fn require_deployment_update(current: &DeploymentRecord, next: &DeploymentRecord
     }
     let previous = current.writer_handoff_pin.as_ref();
     let proposed = next.writer_handoff_pin.as_ref();
-    if matches!(write, DeploymentWrite::ClearWriterPin) {
-        return (previous.is_some() && proposed.is_none()).then_some(()).ok_or_else(pinned_handoff);
+    if matches!(write, DeploymentWrite::UpdateWriterPin) {
+        let previous = previous.ok_or_else(pinned_handoff)?;
+        return proposed.is_none_or(|replacement| {
+            replacement.advances(previous) && !previous.holds(current) && replacement.holds(current)
+                && current.writer_pool().is_some() && !current.is_resident_idle() && current.placement_move.is_none()
+                && !current.application_retirement_requested
+        }).then_some(()).ok_or_else(pinned_handoff);
     }
     if let Some(pin) = previous {
-        if proposed != Some(pin) || current.incarnation != next.incarnation {
+        if proposed != Some(pin) || current.incarnation != next.incarnation
+            || current.lifecycle != next.lifecycle || current.storage_namespaces != next.storage_namespaces
+            || next.application_retirement_requested
+        {
             return Err(pinned_handoff());
         }
         if pin.holds(current) {
@@ -553,15 +565,14 @@ fn require_deployment_update(current: &DeploymentRecord, next: &DeploymentRecord
                 && current.epoch.checked_add(1) == Some(next.epoch);
             if (!pin.holds(next) && !failover)
                 || next.resident_idle.is_some() || next.placement_move.is_some()
-                || current.storage_namespaces != next.storage_namespaces
-                || current.lifecycle != next.lifecycle || current.engine_pin != next.engine_pin
-                || next.application_retirement_requested
+                || current.engine_pin != next.engine_pin
             {
                 return Err(pinned_handoff());
             }
         }
     } else if let Some(pin) = proposed
-        && (!pin.valid() || !pin.holds(current) || !pin.holds(next)
+        && (!pin.valid() || pin.source_epoch.checked_add(2) != Some(pin.target_epoch)
+            || !pin.holds(current) || !pin.holds(next)
             || current.incarnation != next.incarnation || current.lifecycle != next.lifecycle
             || next.writer_pool().is_none() || next.is_resident_idle() || next.placement_move.is_some()
             || next.application_retirement_requested)
@@ -808,8 +819,15 @@ impl Directory for MemoryDirectory {
     }
 
     async fn clear_writer_handoff_pin(&self, deployment: &str, expected: Version, pin: &WriterHandoffPin) -> ReplaceOutcome<DeploymentRecord> {
-        match writer_handoff_release(self.deployment(deployment).await, expected, pin) {
-            Ok(record) => self.replace_record(record, expected, DeploymentWrite::ClearWriterPin),
+        match writer_handoff_update(self.deployment(deployment).await, expected, pin, None) {
+            Ok(record) => self.replace_record(record, expected, DeploymentWrite::UpdateWriterPin),
+            Err(outcome) => outcome,
+        }
+    }
+
+    async fn repin_writer_handoff(&self, deployment: &str, expected: Version, previous: &WriterHandoffPin, replacement: &WriterHandoffPin) -> ReplaceOutcome<DeploymentRecord> {
+        match writer_handoff_update(self.deployment(deployment).await, expected, previous, Some(replacement)) {
+            Ok(record) => self.replace_record(record, expected, DeploymentWrite::UpdateWriterPin),
             Err(outcome) => outcome,
         }
     }

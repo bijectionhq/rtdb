@@ -24,7 +24,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::{Cas, ChangeFeed, DeploymentRecord, DeploymentWrite, Directory, ReplaceOutcome, MemberId, MemberRecord, MemberState, Version, WriterAdmission, WriterAssignment, WriterHandoffPin, exists, pinned_handoff, require_deployment_name, writer_handoff_release};
+use crate::{Cas, ChangeFeed, DeploymentRecord, DeploymentWrite, Directory, ReplaceOutcome, MemberId, MemberRecord, MemberState, Version, WriterAdmission, WriterAssignment, WriterHandoffPin, exists, pinned_handoff, require_deployment_name, writer_handoff_update};
 use crate::{OCCUPANCY_KEY, reserved_deployment_name};
 use crate::require_deployment_update;
 
@@ -772,8 +772,15 @@ impl Directory for DynamoDirectory {
     }
 
     async fn clear_writer_handoff_pin(&self, deployment: &str, expected: Version, pin: &WriterHandoffPin) -> ReplaceOutcome<DeploymentRecord> {
-        match writer_handoff_release(self.deployment(deployment).await, expected, pin) {
-            Ok(record) => self.replace_record(record, expected, DeploymentWrite::ClearWriterPin).await,
+        match writer_handoff_update(self.deployment(deployment).await, expected, pin, None) {
+            Ok(record) => self.replace_record(record, expected, DeploymentWrite::UpdateWriterPin).await,
+            Err(outcome) => outcome,
+        }
+    }
+
+    async fn repin_writer_handoff(&self, deployment: &str, expected: Version, previous: &WriterHandoffPin, replacement: &WriterHandoffPin) -> ReplaceOutcome<DeploymentRecord> {
+        match writer_handoff_update(self.deployment(deployment).await, expected, previous, Some(replacement)) {
+            Ok(record) => self.replace_record(record, expected, DeploymentWrite::UpdateWriterPin).await,
             Err(outcome) => outcome,
         }
     }

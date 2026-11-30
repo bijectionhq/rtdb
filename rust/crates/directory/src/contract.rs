@@ -47,10 +47,16 @@ pub(crate) async fn installed_writer_handoff_pin(directory: &dyn Directory) {
     let replacement = directory.replace_deployment(replacement, pinned.version).await.applied().unwrap();
     assert_eq!(replacement.writer_handoff_pin.as_ref(), Some(&pin));
     assert!(!replacement.has_current_writer_handoff_pin());
-    let mut wrong = pin.clone();
-    wrong.operation = uuid::Uuid::new_v4();
-    assert!(directory.clear_writer_handoff_pin(&replacement.id, replacement.version, &wrong).await.refused().is_some());
-    let released = directory.clear_writer_handoff_pin(&replacement.id, replacement.version, &pin).await.applied().unwrap();
+    let mut recovered = pin.clone();
+    recovered.target = replacement.holder.clone().unwrap();
+    recovered.target_epoch = replacement.epoch;
+    let mut wrong = recovered.clone();
+    wrong.hold = [2; 16];
+    assert!(directory.repin_writer_handoff(&replacement.id, replacement.version, &pin, &wrong).await.refused().is_some());
+    let repinned = directory.repin_writer_handoff(&replacement.id, replacement.version, &pin, &recovered).await.applied().unwrap();
+    assert!(repinned.has_current_writer_handoff_pin());
+    assert!(directory.clear_writer_handoff_pin(&repinned.id, repinned.version, &pin).await.refused().is_some());
+    let released = directory.clear_writer_handoff_pin(&repinned.id, repinned.version, &recovered).await.applied().unwrap();
     assert_eq!(released.writer_handoff_pin, None);
     assert_eq!(released.holder, replacement.holder);
 }

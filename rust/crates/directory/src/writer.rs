@@ -35,12 +35,18 @@ impl WriterHandoffPin {
         !self.operation.is_nil()
             && self.source != self.target
             && self.source_epoch != 0
-            && self.source_epoch.checked_add(2) == Some(self.target_epoch)
+            && self.source_epoch.checked_add(2).is_some_and(|first| self.target_epoch >= first)
             && self.hold != [0; 16]
     }
 
     pub(crate) fn holds(&self, deployment: &DeploymentRecord) -> bool {
         deployment.holder.as_ref() == Some(&self.target) && deployment.epoch == self.target_epoch
+    }
+
+    pub(crate) fn advances(&self, previous: &Self) -> bool {
+        self.valid() && self.operation == previous.operation && self.source == previous.source
+            && self.source_epoch == previous.source_epoch && self.hold == previous.hold
+            && self.target != previous.target && self.target_epoch > previous.target_epoch
     }
 }
 
