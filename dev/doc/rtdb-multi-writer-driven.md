@@ -1136,6 +1136,8 @@ The optional `archives` map associates each recovery operation UUID with its abs
 The destination must have the installation registered in its directory and use its commissioned application storage and journal.
 The authority records the exact recovery preparation in the deployment's activation shard, in the work stream scoped to the source and destination cells, before closing grants or selecting a new operation whose grants are already closed.
 The reaper polls the route's shard-local queues in round-robin order and checks each matching placement by name.
+Recovery scans run one second apart independently of retirement and checkpoint maintenance.
+Repeated failed scans with no progress back off up to eight seconds.
 The reaper resumes interrupted preparations and removes superseded work once signed control state rules out its operation.
 The reaper advances a matching frozen recovery, acquires exact object custody and verifies the attestation against its broker policy before publishing in-process.
 The publishing reaper attempts to record checkpoint assessment and open the destination placement for the signed successor in the same pass.

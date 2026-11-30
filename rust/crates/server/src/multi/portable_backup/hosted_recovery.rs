@@ -48,6 +48,13 @@ pub struct HostedRecovery {
     publisher: HostedPublisher,
 }
 
+#[derive(Debug, Default)]
+pub struct HostedRecoveryPass {
+    pub published: usize,
+    pub acknowledged: usize,
+    pub deferred: bool,
+}
+
 impl HostedRecovery {
     pub async fn read(
         path: &Path,
@@ -104,7 +111,7 @@ impl HostedRecovery {
         cursor: &mut HostedRecoveryCursor,
         can_install: impl Fn(String, Operation) -> Placement + Send + Sync,
         rearm_checkpoint: impl Fn(String, Binding) -> Rearm + Send + Sync,
-    ) -> Result<usize>
+    ) -> Result<HostedRecoveryPass>
     where
         Placement: Future<Output = Result<bool>> + Send,
         Rearm: Future<Output = Result<()>> + Send,
@@ -113,7 +120,7 @@ impl HostedRecovery {
         let route = RecoveryRoute {
             source: self.settings.source_cell, destination: self.settings.destination_cell,
         };
-        let mut published = 0;
+        let mut pass = HostedRecoveryPass::default();
         for item in authority.hosted_recovery_work(route, cursor).await? {
             let name = item.work.database.clone();
             let operation = item.work.operation();
@@ -123,7 +130,7 @@ impl HostedRecovery {
                         tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
                             "Hosted recovery work picked up");
                         let Some(binding) = self.advance(authority, &name, operation).await? else { return Ok(()); };
-                        published += 1;
+                        pass.published += 1;
                         binding
                     }
                     RecoveryWorkStatus::Published { binding } => {
@@ -135,6 +142,7 @@ impl HostedRecovery {
                 };
                 rearm_checkpoint(name.clone(), binding).await?;
                 self.publisher.acknowledge(authority, route, &item.work, binding).await?;
+                pass.acknowledged += 1;
                 tracing::info!(
                     target: "rtdb::recovery", operation_id = %operation.operation_id,
                     incarnation = %binding.incarnation, revision = binding.revision,
@@ -143,13 +151,14 @@ impl HostedRecovery {
                 Ok::<_, Anomaly>(())
             }.await;
             if let Err(error) = attempted {
+                pass.deferred = true;
                 tracing::warn!(
                     target: "rtdb::recovery", database = name, operation_id = %operation.operation_id,
                     code = %error.code, "Application recovery deferred"
                 );
             }
         }
-        Ok(published)
+        Ok(pass)
     }
 
     async fn advance(&self, authority: &ActivationAuthority, name: &str, expected: Operation) -> Result<Option<Binding>> {

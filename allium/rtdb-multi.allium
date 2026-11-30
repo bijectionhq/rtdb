@@ -109,6 +109,7 @@ contract HostedMulti {
         -- A hosted recovery queue is scoped to the deployment's activation shard, source cell and destination cell.
         -- Reserving or completing a recovery changes its exact work item in the route queue.
         -- A reaper resumes from a bounded page of active work items, including after a restart.
+        -- Recovery scans and retries proceed independently of retirement and checkpoint probes.
         -- Queue mutations refresh the oldest active work as needed, and retain every live route entry through trim.
 
     @invariant DirectoryOnlyAssigns

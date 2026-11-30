@@ -826,7 +826,10 @@ async fn stage_round_trip(source_state: SourceState) {
         };
         tokio::time::timeout(Duration::from_secs(30), async {
             loop {
-                if reaper.advance_batch(&operator, &mut after, can_install, fail_directory_update).await.unwrap() == 1 {
+                let pass = reaper.advance_batch(&operator, &mut after, can_install, fail_directory_update).await.unwrap();
+                if pass.published == 1 {
+                    assert!(pass.deferred);
+                    assert_eq!(pass.acknowledged, 0);
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(50)).await;
@@ -838,7 +841,7 @@ async fn stage_round_trip(source_state: SourceState) {
         let candidate: Uuid = serde_json::from_value(published["binding"]["incarnation"].clone()).unwrap();
         assert_ne!(candidate, predecessor.incarnation);
         assert_eq!(authority.hosted_recovery_work(route, &mut crate::multi::HostedRecoveryCursor::default()).await.unwrap().len(), 1);
-        assert_eq!(reaper.advance_batch(
+        let retry = reaper.advance_batch(
             &operator, &mut after, |_, _| async { panic!("a directory retry must reuse the published binding") },
             |name, binding| async move {
                 assert_eq!(name, DATABASE);
@@ -846,7 +849,9 @@ async fn stage_round_trip(source_state: SourceState) {
                 assert_eq!(binding.revision, predecessor.revision + 1);
                 Ok(())
             },
-        ).await.unwrap(), 0);
+        ).await.unwrap();
+        assert_eq!((retry.published, retry.acknowledged), (0, 1));
+        assert!(!retry.deferred);
         assert!(authority.hosted_recovery_work(route, &mut crate::multi::HostedRecoveryCursor::default()).await.unwrap().is_empty());
         assert_eq!(serde_json::to_value(authority.recovery_status(DATABASE, operation).await.unwrap()).unwrap(), published);
         assert_eq!(published["installation"]["source"], "backup");

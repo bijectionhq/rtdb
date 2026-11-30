@@ -374,6 +374,7 @@ Each round runs connected, lagging, reconnected, below-floor, three operator int
 The runner stops its processes and removes its scratch allocations when it exits.
 The output path must be new and retains `comparison.json`, the per-case reports, and the process logs.
 Use `--case` to select a case, or `--no-build --target-dir DIR` to use the three already-built executables from a Cargo target directory.
+Use `--stall-checkpoint` with `regional-standby-warm-reaper` or `regional-standby-directory-retry` to require acknowledgement while a checkpoint probe is still waiting for its reply.
 Use `--object-store-scratch DIR` to place the disposable MinIO data on a local volume with space for Object Lock writes.
 The local route hook reuses the public TLS Flight endpoint on the destination after publication.
 

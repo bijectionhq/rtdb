@@ -657,6 +657,8 @@ class Drill:
             )
         if "ready_work_to_reaper_pickup_seconds" in observed:
             result["ready_work_to_reaper_pickup_seconds"] = observed["ready_work_to_reaper_pickup_seconds"]
+        if "acknowledged_while_checkpoint_stalled" in observed:
+            result["acknowledged_while_checkpoint_stalled"] = observed["acknowledged_while_checkpoint_stalled"]
         if self.args.case == "regional-standby-directory-retry":
             if (not observed["directory_failure_observed"] or observed["interrupted_publication"] != published
                     or observed["reaper_restarted"]):

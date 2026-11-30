@@ -120,7 +120,7 @@ def lose_publish_reply(connection, broker, observed):
     connection.recv(1)
 
 
-def interrupt_reaper_directory(connection, destination, database, after, observed, permit_update=None):
+def interrupt_reaper_directory(connection, destination, database, after, observed, permit_update=None, stalled_probe=None):
     connection.settimeout(45)
     with (connection.makefile("rb") as requests,
           socket.create_connection(address(destination), timeout=30) as backend,
@@ -128,6 +128,10 @@ def interrupt_reaper_directory(connection, destination, database, after, observe
         for request in requests:
             message = json.loads(request)
             operation = message["op"] if isinstance(message["op"], dict) else {}
+            if stalled_probe is not None and "take_application_checkpoint_probes" in operation:
+                if not stalled_probe.exists():
+                    write_document(stalled_probe.with_suffix(".tmp"), {"at": time.monotonic()}).replace(stalled_probe)
+                continue
             if operation.get("deployment_by_name", {}).get("name") == database:
                 if after == "record":
                     write_document(observed.with_suffix(".tmp"), {"database": database}).replace(observed)
@@ -440,6 +444,17 @@ class LocalCase:
         )
         return process, self.output / f"{name}.log"
 
+    def start_warm_reaper(self):
+        observed = self.output / "first-reaper-placement-lookup.json"
+        self.pickup_allowed = threading.Event()
+        destination = self.cells["destination"]["directory"]
+        host, port = listener(self.stack, socketserver.ThreadingTCPServer, ("127.0.0.1", 0),
+                              lambda connection: interrupt_reaper_directory(
+                                  connection, destination, self.name, "warm-reaper", observed,
+                                  self.pickup_allowed, self.stalled_probe))
+        self.reaper = self.start_reaper("reaper", f"{host}:{port}")
+        wait_until(observed.exists, "running reaper's first placement lookup", timeout=25)
+
     def resume_recovery(self, operation):
         after = REAPER_CASES[self.case]
         destination = self.cells["destination"]["directory"]
@@ -473,6 +488,9 @@ class LocalCase:
         if self.broker_process.wait(timeout=10) != self.expected_broker_exit:
             raise RuntimeError("The operator broker did not stop as planned")
         if after == "warm-reaper":
+            if self.stalled_probe is not None:
+                self.start_warm_reaper()
+                wait_until(self.stalled_probe.exists, "stalled checkpoint probe")
             self.pickup_ready_at = time.time()
             self.pickup_allowed.set()
         elif after == "no-crash":
@@ -484,7 +502,7 @@ class LocalCase:
             host, port = listener(self.stack, socketserver.ThreadingTCPServer, ("127.0.0.1", 0),
                                   lambda connection: interrupt_reaper_directory(
                                       connection, destination, self.name, mode, self.checkpoint_interrupt,
-                                      self.permit_checkpoint_update))
+                                      self.permit_checkpoint_update, self.stalled_probe))
             self.reaper = self.start_reaper("reaper-interrupted" if after in POST_PUBLICATION else "reaper", f"{host}:{port}")
         return {**report, "broker_stopped": True, "reaper_restarted": after == "record"}
 
@@ -568,6 +586,15 @@ class LocalCase:
         event = wait_until(lambda: reaper_event(process, log, "Hosted recovery work acknowledged", operation),
                            "recovery work acknowledgement", timeout=25)
         observed_at = time.monotonic()
+        if self.stalled_probe is not None:
+            stalled_at = json.loads(self.stalled_probe.read_bytes())["at"]
+            if not 0 <= observed_at - stalled_at < 5:
+                raise RuntimeError("The reaper did not acknowledge recovery while the first checkpoint probe was stalled")
+            timing = ("ready_work_to_reaper_pickup_seconds" if after == "warm-reaper"
+                      else "directory_refusal_to_retry_seconds")
+            if not 0 <= report[timing] < 2:
+                raise RuntimeError(f"The reaper exceeded the two-second recovery target for {timing}: {report[timing]}")
+            report["acknowledged_while_checkpoint_stalled"] = True
         revision = self.destination_record().get("application_checkpoint_recovery_revision")
         if self.broker_process.poll() != self.expected_broker_exit:
             raise RuntimeError("The broker was running during reaper completion")
@@ -705,15 +732,8 @@ server:
         occupancy = directory(self.cells["destination"]["directory"], "deployment_occupancy")["deployment_occupancy"]
         if receipt != repeated or self.destination_record() != record or occupancy != 1:
             raise RuntimeError("Preparing the same recovery changed its standby or charged capacity again")
-        if REAPER_CASES[self.case] == "warm-reaper":
-            observed = self.output / "first-reaper-placement-lookup.json"
-            self.pickup_allowed = threading.Event()
-            destination = self.cells["destination"]["directory"]
-            host, port = listener(self.stack, socketserver.ThreadingTCPServer, ("127.0.0.1", 0),
-                                  lambda connection: interrupt_reaper_directory(
-                                      connection, destination, self.name, "warm-reaper", observed, self.pickup_allowed))
-            self.reaper = self.start_reaper("reaper", f"{host}:{port}")
-            wait_until(observed.exists, "running reaper's first placement lookup", timeout=25)
+        if REAPER_CASES[self.case] == "warm-reaper" and self.stalled_probe is None:
+            self.start_warm_reaper()
         return {"receipt": receipt, "standby": record, "occupancy": occupancy, "wrong_operation_refused": True}
 
     def require_regional_placement(self, lifecycle):
@@ -862,8 +882,9 @@ server:
             plan["hooks"]["prepare_standby"] = [sys.executable, str(Path(__file__).resolve()), "hook", str(hook_path), "prepare_standby"]
         return plan
 
-    def run(self, case, clients, writes):
+    def run(self, case, clients, writes, stall_checkpoint=False):
         self.case = case
+        self.stalled_probe = self.output / "stalled-checkpoint-probe.json" if stall_checkpoint else None
         self.configure_journals()
         self.tls_and_broker()
         self.start_cell("source", self.writer_binding)
@@ -985,11 +1006,16 @@ def main():
     parser.add_argument("--writes-before-loss", type=int, default=32)
     parser.add_argument("--target-dir", type=Path, default=Path(os.environ.get("CARGO_TARGET_DIR", HERE.parent / "target")))
     parser.add_argument("--no-build", action="store_true")
+    parser.add_argument("--stall-checkpoint", action="store_true", help="Withhold checkpoint probe replies during recovery")
     parser.add_argument("--object-store-scratch", type=Path, help="Parent directory for disposable MinIO storage")
     parser.add_argument("--profile", action="store_true", help="Profile signed checkpoint recovery in a release build")
     args = parser.parse_args()
     if min(args.rounds, args.clients, args.writes_before_loss) < 1:
         parser.error("Round, client, and write counts must be positive")
+    if args.stall_checkpoint and (not args.cases or not set(args.cases) <= {
+        "regional-standby-warm-reaper", "regional-standby-directory-retry",
+    }):
+        parser.error("Checkpoint stalls require the warm reaper or directory retry cases")
     if args.profile:
         commands = ("minio", "aws", "cargo")
     else:
@@ -1034,7 +1060,7 @@ def main():
                 with tempfile.TemporaryDirectory(prefix="case-", dir=temp) as work, ExitStack() as case_processes:
                     print(f"Round {index} {case}", flush=True)
                     fixture = LocalCase(Path(work).resolve(), output, binaries, storage, environment, case_processes)
-                    result = fixture.run(case, args.clients, args.writes_before_loss)
+                    result = fixture.run(case, args.clients, args.writes_before_loss, args.stall_checkpoint)
                 if case == "lagging" and result["source_acknowledged_writes_lost"] == 0:
                     raise RuntimeError("The deliberately stale survivor did not lose any acknowledged writes")
                 runs.append({**result, "round": index, "evidence": str(relative / "evidence")})

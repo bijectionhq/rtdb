@@ -4,7 +4,7 @@ use rtdb_db::{JOURNAL_CHECKPOINT_RECORDS, RETAINED_RECORD_CHARGE_UPPER_BOUND};
 use rtdb_directory::{ApplicationCheckpointProbe, DeploymentRecord, Directory, Lifecycle, MemberRecord, StorageNamespaces, now_ms};
 use rtdb_node::MultiServing;
 #[cfg(unix)]
-use rtdb_server::multi::{HostedRecovery, HostedRecoveryCursor};
+use rtdb_server::multi::{HostedRecovery, HostedRecoveryCursor, HostedRecoveryPass};
 use rtdb_server::multi::activation::Binding;
 use rtdb_stream_journal::Lsn;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -13,7 +13,11 @@ use tokio_util::sync::CancellationToken;
 use super::CellApplication;
 use crate::control::{self, ControlKey, ParkedApplication, Request, Response};
 
-const INTERVAL: Duration = Duration::from_secs(10);
+const MAINTENANCE_INTERVAL: Duration = Duration::from_secs(10);
+#[cfg(unix)]
+const RECOVERY_INTERVAL: Duration = Duration::from_secs(1);
+#[cfg(unix)]
+const RECOVERY_BACKOFF_LIMIT: Duration = Duration::from_secs(8);
 const MAINTENANCE_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl CellApplication {
@@ -25,32 +29,59 @@ impl CellApplication {
             recovery.require_authority(&self.authority)?;
         }
         let namespaces = self.storage_namespaces().await?;
+        let maintenance = self.reap_maintenance(directory.as_ref(), namespaces, &control, &cancellation);
         #[cfg(unix)]
-        let mut next_recovery = HostedRecoveryCursor::default();
-        let mut interval = tokio::time::interval(INTERVAL);
+        if let Some(recovery) = recovery {
+            tokio::join!(maintenance, self.reap_recoveries(directory.as_ref(), namespaces, &recovery, &cancellation));
+            return Ok(());
+        }
+        maintenance.await;
+        Ok(())
+    }
+
+    async fn reap_maintenance(
+        &self, directory: &dyn Directory, namespaces: StorageNamespaces, control: &ControlKey, cancellation: &CancellationToken,
+    ) {
+        let mut interval = tokio::time::interval(MAINTENANCE_INTERVAL);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
-                _ = cancellation.cancelled() => return Ok(()),
+                _ = cancellation.cancelled() => return,
                 _ = interval.tick() => (),
             }
             let pass = async {
-                if let Err(error) = Box::pin(self.advance_retirements(directory.as_ref(), namespaces)).await {
+                if let Err(error) = Box::pin(self.advance_retirements(directory, namespaces)).await {
                     tracing::warn!(code = %error.code, "Application retirement pass deferred");
                 }
-                #[cfg(unix)]
-                if let Some(recovery) = &recovery
-                    && let Err(error) = Box::pin(self.advance_recoveries(directory.as_ref(), namespaces, recovery, &mut next_recovery)).await
-                {
-                    tracing::warn!(code = %error.code, "Application recovery pass deferred");
-                }
-                self.maintenance_pass(directory.as_ref(), namespaces, &control).await
+                self.maintenance_pass(directory, namespaces, control).await
             };
             match cancellation.run_until_cancelled(pass).await {
                 Some(Err(error)) => tracing::warn!(code = %error.code, "Application maintenance pass deferred"),
                 Some(Ok(())) => (),
-                None => return Ok(()),
+                None => return,
             }
+        }
+    }
+
+    #[cfg(unix)]
+    async fn reap_recoveries(
+        &self, directory: &dyn Directory, namespaces: StorageNamespaces, recovery: &HostedRecovery, cancellation: &CancellationToken,
+    ) {
+        let mut cursor = HostedRecoveryCursor::default();
+        let mut backoff = RECOVERY_INTERVAL;
+        loop {
+            let pass = Box::pin(self.advance_recoveries(directory, namespaces, recovery, &mut cursor));
+            let failed = match cancellation.run_until_cancelled(pass).await {
+                Some(Ok(pass)) => pass.deferred && pass.published == 0 && pass.acknowledged == 0,
+                Some(Err(error)) => {
+                    tracing::warn!(code = %error.code, "Application recovery pass deferred");
+                    true
+                }
+                None => return,
+            };
+            if !failed { backoff = RECOVERY_INTERVAL; }
+            if cancellation.run_until_cancelled(tokio::time::sleep(backoff)).await.is_none() { return; }
+            if failed { backoff = (backoff * 2).min(RECOVERY_BACKOFF_LIMIT); }
         }
     }
 
@@ -66,7 +97,7 @@ impl CellApplication {
     #[cfg(unix)]
     async fn advance_recoveries(
         &self, directory: &dyn Directory, namespaces: StorageNamespaces, recovery: &HostedRecovery, cursor: &mut HostedRecoveryCursor,
-    ) -> Result<()> {
+    ) -> Result<HostedRecoveryPass> {
         recovery.advance_batch(
             &self.authority, cursor,
             |name, order| async move {
@@ -88,8 +119,7 @@ impl CellApplication {
             |name, binding| async move {
                 self.rearm_application_checkpoint(directory, namespaces, &name, binding).await
             },
-        ).await?;
-        Ok(())
+        ).await
     }
 
     async fn maintenance_pass(
