@@ -806,7 +806,7 @@ impl ActivationAuthority {
             let bytes = serde_json::to_vec(&state)
                 .map(Bytes::from)
                 .map_err(|_| corrupt())?;
-            if shard.append_control_record(stream, head, bytes, None).await? {
+            if shard.append_control_records(stream, head, vec![bytes], None).await? {
                 return Ok(state);
             }
         }
@@ -816,8 +816,8 @@ impl ActivationAuthority {
 }
 
 impl ConnectedShard {
-    async fn append_control_record(
-        &self, stream: StreamId, head: Lsn, bytes: Bytes, discard_through: Option<Lsn>,
+    async fn append_control_records(
+        &self, stream: StreamId, head: Lsn, records: Vec<Bytes>, discard_through: Option<Lsn>,
     ) -> Result<bool> {
         let epoch = Epoch(self.epoch_hint(stream).0.checked_add(1).ok_or_else(unavailable)?);
         match self.journal.seal(stream, epoch).await {
@@ -844,8 +844,9 @@ impl ConnectedShard {
             }
         }
         let at = Lsn(head.0.checked_add(1).ok_or_else(unavailable)?);
-        match self.journal.append(stream, epoch, at, vec![bytes]).await {
-            Ok(committed) if committed == at => Ok(true),
+        let end = Lsn(head.0.checked_add(records.len() as u64).ok_or_else(unavailable)?);
+        match self.journal.append(stream, epoch, at, records).await {
+            Ok(committed) if committed == end => Ok(true),
             Ok(_) => Err(corrupt()),
             Err(JournalError::Fenced { current }) => {
                 self.remember_epoch(stream, current);

@@ -12,6 +12,7 @@ use super::{
 };
 
 const WORK_PER_PASS: usize = 64;
+const REFRESH_AFTER: u64 = 32;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::multi) struct RecoveryRoute {
@@ -242,11 +243,29 @@ impl ActivationAuthority {
             }
             let head = queue_head(shard, stream).await?;
             let mut reader = index::Reader::<WorkRecord>::open(shard.journal.as_ref(), stream, head).await?;
+            let position = reader.get(key).await?;
+            if let Some(position) = position && reader.record(position).await?.0.work.as_ref() != Some(work) {
+                return Err(corrupt());
+            }
+            if reserve == position.is_some() { return Ok(()); }
+
+            let discard_through = reader.discard_through();
+            let mut records = Vec::with_capacity(2);
+            if let Some(oldest) = reader.oldest().filter(|oldest| head.0 - oldest.0 >= REFRESH_AFTER)
+                && Some(oldest) != position
+            {
+                let work = reader.record(oldest).await?.0.work.clone().ok_or_else(corrupt)?;
+                let index = reader.relocate(work.key()?, oldest).await?;
+                let refreshed = WorkRecord { index, work: Some(work) };
+                let bytes = serde_json::to_vec(&refreshed).map(Bytes::from).map_err(|_| corrupt())?;
+                reader.stage(refreshed, bytes.clone())?;
+                records.push(bytes);
+            }
             let changed = if reserve { reader.insert(key).await? } else { reader.remove(key).await? };
-            let Some(index) = changed else { return Ok(()); };
+            let index = changed.ok_or_else(corrupt)?;
             let record = WorkRecord { index, work: reserve.then(|| work.clone()) };
-            let bytes = serde_json::to_vec(&record).map(Bytes::from).map_err(|_| corrupt())?;
-            if shard.append_control_record(stream, head, bytes, reader.discard_through()).await? {
+            records.push(serde_json::to_vec(&record).map(Bytes::from).map_err(|_| corrupt())?);
+            if shard.append_control_records(stream, head, records, discard_through).await? {
                 return Ok(());
             }
         }
@@ -446,5 +465,43 @@ mod tests {
         let page = shard.journal.read(stream, Lsn(6), 8, std::time::Duration::ZERO).await.unwrap();
         assert_eq!((page.floor, page.head), (Lsn(6), Lsn(7)));
         assert_eq!(auth.recovery_work_in_shard(route, 0, None).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn recovery_work_reclaims_history_behind_stuck_operations() {
+        let control = Control::start().await;
+        let identity = Uuid::new_v4();
+        let auth = control.authority(identity).await;
+        let route = RecoveryRoute { source: Uuid::new_v4(), destination: Uuid::new_v4() };
+        let predecessor = Binding { incarnation: Uuid::new_v4(), revision: 1 };
+        let work = |database: &str| RecoveryWork {
+            database: database.to_owned(),
+            intent: intent(predecessor, route.destination),
+            preparation: RecoveryPreparation::Freeze,
+        };
+        let stuck = [work("stuck-1"), work("stuck-2")];
+        for item in &stuck {
+            auth.change_recovery_work(route, item, true).await.unwrap();
+        }
+        for _ in 0..REFRESH_AFTER {
+            let item = work("churn");
+            auth.change_recovery_work(route, &item, true).await.unwrap();
+            auth.remove_recovery_work(route, &item).await.unwrap();
+        }
+        drop(auth);
+
+        let auth = control.authority(identity).await;
+        let shard = auth.shard("churn").await.unwrap();
+        let stream = shard.root.lookup(&auth.recovery_work_key(route).unwrap()).await.unwrap().unwrap();
+        let head = shard.journal.head(stream).await.unwrap();
+        let page = shard.journal.read(stream, head, 1, std::time::Duration::ZERO).await.unwrap();
+        assert!(page.floor.0 > REFRESH_AFTER);
+        assert!(head.0 - page.floor.0 <= REFRESH_AFTER + 6);
+        for item in &stuck {
+            assert!(auth.has_recovery_work(route, item).await.unwrap());
+        }
+        let pending = auth.recovery_work_in_shard(route, 0, None).await.unwrap();
+        assert_eq!(pending.len(), stuck.len());
+        assert!(pending.iter().all(|item| stuck.contains(&item.work)));
     }
 }

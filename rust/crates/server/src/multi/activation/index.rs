@@ -74,6 +74,7 @@ pub(super) struct Reader<'a, R> {
     journal: &'a dyn Journal,
     stream: StreamId,
     head: Lsn,
+    committed_head: Lsn,
     journal_floor: Lsn,
     root: Option<Link>,
     records: BTreeMap<Lsn, (R, Bytes)>,
@@ -87,7 +88,7 @@ struct Path {
 
 impl<'a, R: Indexed> Reader<'a, R> {
     pub(super) async fn open(journal: &'a dyn Journal, stream: StreamId, head: Lsn) -> Result<Self> {
-        let mut reader = Self { journal, stream, head, journal_floor: Lsn(1), root: None, records: BTreeMap::new() };
+        let mut reader = Self { journal, stream, head, committed_head: head, journal_floor: Lsn(1), root: None, records: BTreeMap::new() };
         if head.0 != 0 {
             reader.root = reader.record(head).await?.0.index().root;
         }
@@ -97,7 +98,7 @@ impl<'a, R: Indexed> Reader<'a, R> {
     pub(super) async fn record(&mut self, position: Lsn) -> Result<&(R, Bytes)> {
         if position.0 == 0 || position > self.head { return Err(corrupt()); }
         if !self.records.contains_key(&position) {
-            let page = control::read_through(self.journal, self.stream, position, 1, self.head, ATTEMPTS)
+            let page = control::read_through(self.journal, self.stream, position, 1, self.committed_head, ATTEMPTS)
                 .await.map_err(|error| match error {
                     JournalError::Trimmed { .. } => unavailable(),
                     error => journal_error(error),
@@ -157,6 +158,15 @@ impl<'a, R: Indexed> Reader<'a, R> {
         (floor > self.journal_floor).then(|| Lsn(floor.0 - 1))
     }
 
+    pub(super) fn oldest(&self) -> Option<Lsn> { self.root.map(|root| root.floor) }
+
+    pub(super) fn stage(&mut self, record: R, bytes: Bytes) -> Result<()> {
+        self.head = next(self.head)?;
+        self.root = record.index().root;
+        self.records.insert(self.head, (record, bytes));
+        Ok(())
+    }
+
     pub(super) async fn values_after(&mut self, after: Option<Key>, limit: usize) -> Result<Vec<(Key, Lsn)>> {
         let mut values = Vec::new();
         let mut visit: Vec<_> = self.root.map(|root| (root, after, None)).into_iter().collect();
@@ -206,6 +216,18 @@ impl<'a, R: Indexed> Reader<'a, R> {
             index.replace_path(next(self.head)?, key, &path.branches, parent.sibling(key))?;
         }
         Ok(Some(index))
+    }
+
+    pub(super) async fn relocate(&mut self, key: Key, from: Lsn) -> Result<Index> {
+        let path = self.path(key).await?;
+        if path.leaf.is_none_or(|(_, found, value)| found != key || value != from) {
+            return Err(corrupt());
+        }
+        let position = next(self.head)?;
+        let mut index = Index::default();
+        let replacement = index.push(position, Node::Leaf { key, value: position })?;
+        index.replace_path(position, key, &path.branches, replacement)?;
+        Ok(index)
     }
 }
 

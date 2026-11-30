@@ -530,6 +530,10 @@ There is no `install_checkpoint`, `trim`, `preserve_publication` or `Fence` enum
 - An operation-scoped status or publication retry returns its retained publication after subsequent incarnations publish.
 - Selection and supersession update the operation receipt index in the same control record.
 - The head carries the latest index root, and a point lookup retrieves the original record for an exact operation.
+- The hosted route queue appends one work item and its changed index path, or removes that item's path from the current root.
+- Once its oldest live item trails the queue by 32 records, a mutation relocates the item before the requested append in the same journal batch, unless the mutation removes that item.
+- A partial commit of the batch can relocate an item without changing the active work set.
+- A sealed route head permits trim below the oldest position its index references.
 - `publish_lineage_floor` changes the state, then returns the inclusion of the new head record.
 
 `ArchivedControlRecord` and `history_stream` are deleted.
