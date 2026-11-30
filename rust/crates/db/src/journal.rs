@@ -267,11 +267,18 @@ impl Stream {
         self
     }
 
-    pub(crate) fn timed_original_capacity(&self) -> Option<usize> {
+    pub(crate) fn configured_timed_original_capacity(&self) -> Option<usize> {
         match &self.history {
             Some(history) => history.maximum_timed_original_bytes(),
             None => self.batch.as_ref()?.maximum_timed_original_bytes(),
         }
+    }
+
+    pub(crate) async fn timed_original_capacity(&self) -> Result<Option<usize>> {
+        if let Some(history) = &self.history {
+            return history.timed_original_capacity(self.id).await.map_err(legacy_journal::legacy_error).map_err(journal_error);
+        }
+        Ok(self.configured_timed_original_capacity())
     }
 
     fn timed_original(&self, at: Lsn, epoch: Epoch, payload: &[u8], cutoff: TimedJournalCutoff) -> TimedOriginal {

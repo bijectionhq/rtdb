@@ -335,9 +335,9 @@ impl Survivor {
 }
 
 impl StreamJournal {
+    /// Local record budget. Stream readiness is checked against its current certified roster.
     pub fn maximum_timed_original_bytes(&self) -> Option<usize> {
-        self.anchor.0.ensemble().iter().all(|member| member.attestation.is_some())
-            .then(|| self.writer.maximum_timed_original_bytes()).flatten()
+        self.writer.maximum_timed_original_bytes()
     }
 
     /// Checks the installed staging members of this application stream.

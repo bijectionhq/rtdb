@@ -367,7 +367,7 @@ impl Authority {
         &self, write: &Append, decision_before: Timestamp, cutoff: rtdb_types::TimedJournalCutoff,
         managed: Option<(&workload::ManagedAppointment, &TransactState)>,
     ) -> std::result::Result<JournalAck<TimedOriginalProof>, AttemptError> {
-        self.stream.timed_original_capacity()
+        self.stream.timed_original_capacity().await.map_err(AttemptError::Local)?
             .ok_or_else(|| AttemptError::Local(rtdb_tx::transact::funding_unsupported()))?;
         if self.next != write.at || self.lease.epoch != write.entry.epoch {
             return Err(AttemptError::Local(order_error("The funded append must follow the acknowledged prefix under the active writer epoch")));
@@ -896,12 +896,12 @@ pub(super) enum Planned {
 impl MultiDatabase {
     pub fn supports_funded_transact(&self) -> bool {
         !self.activation_required() && self.authority().is_ok()
-            && self.stream.timed_original_capacity().is_some()
+            && self.stream.configured_timed_original_capacity().is_some()
     }
 
     pub fn supports_funded_appointment(&self) -> bool {
         !self.activation_required() && self.authority().is_ok()
-            && self.stream.timed_original_capacity().is_some_and(|limit| limit > 1024)
+            && self.stream.configured_timed_original_capacity().is_some_and(|limit| limit > 1024)
     }
 
     pub async fn managed_appointment_ready(&mut self, appointment: &workload::ManagedAppointment) -> Result<bool> {
@@ -909,7 +909,7 @@ impl MultiDatabase {
         self.require_active()?;
         let lease = self.authority()?;
         self.check_managed_appointment(lease.epoch, appointment, Timestamp::MIN)?;
-        Ok(self.supports_funded_appointment())
+        Ok(self.supports_funded_appointment() && self.stream.timed_original_capacity().await?.is_some_and(|limit| limit > 1024))
     }
 
     pub async fn managed_appointment_status(&mut self, appointment: &workload::ManagedAppointment, key: &[u8]) -> Result<Receipt> {
@@ -947,7 +947,7 @@ impl MultiDatabase {
             return Err(rtdb_tx::transact::funding_unsupported());
         }
         self.require_armed_rotation()?;
-        let record_limit = self.stream.timed_original_capacity()
+        let record_limit = self.stream.timed_original_capacity().await?
             .ok_or_else(rtdb_tx::transact::funding_unsupported)?.saturating_sub(1024);
         let (mut funding, claims) = if let Some(appointment) = managed {
             let rtdb_tx::transact::FundingCommand::Appointment(command) = command else { return Err(workload::denied()); };
