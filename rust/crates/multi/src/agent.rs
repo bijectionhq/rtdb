@@ -18,13 +18,12 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, StorageEpoch, TransactionKey,
 use tokio_util::sync::CancellationToken;
 
 use crate::application::{ApplicationResidence, CellApplication, DirectoryAssignment, HoldingPlacement};
+use crate::journal::hosted::checkpoint_for_block;
 use crate::control::{ACTIVATION_RATE_LIMITED, CLAIM_CONTENDED, Handler, MoveTicket, NODE_UNDER_PRESSURE, ParkedApplication, NOT_CLAIMABLE, Request, Response};
 use crate::deployment::{CellStorage, Role, database_config, ensemble_servers, journal_endpoint, select_logkeepers};
 use crate::member_roster::MemberRoster;
 use crate::lease::MemberLease;
 use crate::hosted_recovery::{ReplicaTrimPlan, ReplicaTrimWitness, advance_body_fence, capture_replay_start};
-use crate::directory_bypass::{directory_move_park_allowed, directory_route_allowed, pressure_candidate};
-use crate::journal::hosted::{checkpoint_for_block, custodian};
 
 mod writer_handoff;
 pub(crate) mod writer_handoff_decision;
@@ -147,15 +146,8 @@ struct LocalHolding {
     trimmed_through: Option<i64>,
     database: std::sync::Weak<Database>,
     application: Option<Arc<ApplicationResidence>>,
-    authority: HoldingAuthority,
-}
-
-enum HoldingAuthority {
-    Directory {
-        claimed_version: Version,
-        placement: tokio::sync::watch::Receiver<Option<DeploymentRecord>>,
-    },
-    Journal(crate::journal::WriterAdmission),
+    claimed_version: Version,
+    placement: tokio::sync::watch::Receiver<Option<DeploymentRecord>>,
 }
 
 struct HoldingCall {
@@ -263,9 +255,6 @@ pub struct NodeAgent {
     /// The cell's secret, which the requests that read a deployment's data or publish for it must carry a grant under.
     secret: Option<Arc<crate::capability::CellSecret>>,
     writers: crate::logs::Writers,
-    ordered: Arc<crate::journal::hosted::Routes>,
-    ordered_releases: tokio_util::task::TaskTracker,
-    ordered_release_stop: CancellationToken,
     subscriptions: Mutex<BTreeMap<String, LocalSubscription>>,
     replica_roster: MemberRoster,
     /// One activation, subscription or park at a time per deployment name.
@@ -282,15 +271,9 @@ impl NodeAgent {
         self.options.replay_broker.as_ref()
     }
 
-    fn classic_keys(&self) -> Result<&Arc<dyn crate::keys::KeyService>> {
-        self.classic_keys.as_ref().ok_or_else(|| Anomaly::unsupported(
-            "rtdb.multi/classic-key-authority", "The operation requires a Classic key service",
-        ))
-    }
-
-    pub(crate) fn new(directory: Arc<dyn Directory>, classic_keys: Option<Arc<dyn crate::keys::KeyService>>, node: Node, lease: Arc<MemberLease>, address: String, flight_endpoint: Option<String>, options: AgentOptions, storage_namespaces: rtdb_directory::StorageNamespaces, writers: crate::logs::Writers, ordered: Arc<crate::journal::hosted::Routes>, ordered_releases: tokio_util::task::TaskTracker, ordered_release_stop: CancellationToken, secret: Option<Arc<crate::capability::CellSecret>>,
+    pub(crate) fn new(directory: Arc<dyn Directory>, classic_keys: Option<Arc<dyn crate::keys::KeyService>>, node: Node, lease: Arc<MemberLease>, address: String, flight_endpoint: Option<String>, options: AgentOptions, storage_namespaces: rtdb_directory::StorageNamespaces, writers: crate::logs::Writers, secret: Option<Arc<crate::capability::CellSecret>>,
                       application: Option<Arc<CellApplication>>) -> Arc<Self> {
-        Arc::new(Self { directory, classic_keys, node, lease, address, flight_endpoint, options, application, storage_namespaces, secret, warming: Mutex::new(BTreeSet::new()), holdings: Mutex::new(BTreeMap::new()), writers, ordered, ordered_releases, ordered_release_stop, subscriptions: Mutex::new(BTreeMap::new()), replica_roster: MemberRoster::default(), turns: Mutex::new(HashMap::new()), activations: Default::default(), resident_deadlines: Mutex::default(), memory_relief: Default::default(), fragments_read: Mutex::new(BTreeMap::new()) })
+        Arc::new(Self { directory, classic_keys, node, lease, address, flight_endpoint, options, application, storage_namespaces, secret, warming: Mutex::new(BTreeSet::new()), holdings: Mutex::new(BTreeMap::new()), writers, subscriptions: Mutex::new(BTreeMap::new()), replica_roster: MemberRoster::default(), turns: Mutex::new(HashMap::new()), activations: Default::default(), resident_deadlines: Mutex::default(), memory_relief: Default::default(), fragments_read: Mutex::new(BTreeMap::new()) })
     }
 
     pub fn member(&self) -> MemberId { self.lease.id() }
@@ -313,11 +296,8 @@ impl NodeAgent {
         use crate::read_width::{ReadLoad, ReadPlacement};
         let mut loads: Vec<_> = self.holdings.lock().values().filter_map(|holding| {
             let database = holding.database.upgrade()?;
-            let width = match &holding.authority {
-                HoldingAuthority::Directory { placement, .. } => placement.borrow().as_ref()
-                    .filter(|record| record.id == holding.id && record.epoch == holding.epoch)?.read_width,
-                HoldingAuthority::Journal(_) => 1,
-            };
+            let width = holding.placement.borrow().as_ref()
+                .filter(|record| record.id == holding.id && record.epoch == holding.epoch)?.read_width;
             Some(ReadLoad {
                 deployment: holding.id.clone(),
                 sessions: database.replica_read_sessions() as u64,
@@ -374,15 +354,7 @@ impl NodeAgent {
         Ok(members)
     }
 
-    fn require_directory_route(&self, name: &str) -> Result<()> {
-        if self.ordered.is_runtime() || !directory_route_allowed(self.ordered.by_name(name).is_some()) {
-            return Err(Anomaly::incorrect("rtdb.multi/ordered-placement", "An installed journal uses its own placement decisions"));
-        }
-        Ok(())
-    }
-
     async fn record(&self, name: &str) -> Result<DeploymentRecord> {
-        self.require_directory_route(name)?;
         let record = self.directory.deployment_by_name(name).await?
             .ok_or_else(|| Anomaly::incorrect("rtdb.multi/unknown-deployment", format!("No deployment is named {name}")))?;
         if self.application.is_some() {
@@ -534,7 +506,7 @@ impl NodeAgent {
                     id: record.id.clone(), epoch: record.epoch, active_calls: 0, last_touch: opened, opened,
                     linearizable: record.linearizable_reads, trimmed_through: None, database: Arc::downgrade(&database),
                     application: None,
-                    authority: HoldingAuthority::Directory { claimed_version: record.version, placement },
+                    claimed_version: record.version, placement,
                 });
                 Ok(Response::Held { epoch: record.epoch, address: self.address.clone() })
             }
@@ -569,7 +541,7 @@ impl NodeAgent {
             id: record.id.clone(), epoch: record.epoch, active_calls: 0, last_touch: opened, opened,
             linearizable: record.linearizable_reads, trimmed_through: None, database: Arc::downgrade(&database),
             application: Some(residence),
-            authority: HoldingAuthority::Directory { claimed_version: record.version, placement },
+            claimed_version: record.version, placement,
         });
         Ok(Response::Held { epoch: record.epoch, address: self.address.clone() })
     }
@@ -635,30 +607,12 @@ impl NodeAgent {
         let unavailable = || Anomaly::new(
             AnomalyCategory::Unavailable, rtdb_node::NOT_HELD, format!("This node does not hold a linearizable database for {name}"),
         );
-        let (id, epoch, grant, application) = self.holdings.lock().get(name)
+        let (id, epoch, application) = self.holdings.lock().get(name)
             .filter(|holding| holding.linearizable && std::ptr::eq(holding.database.as_ptr(), database))
-            .map(|holding| (holding.id.clone(), holding.epoch, match &holding.authority {
-                HoldingAuthority::Journal(admission) => Some(admission.grant),
-                HoldingAuthority::Directory { .. } => None,
-            }, holding.application.clone()))
+            .map(|holding| (holding.id.clone(), holding.epoch, holding.application.clone()))
             .ok_or_else(unavailable)?;
         if let Some(application) = application {
             self.confirm_application(&application).await?;
-            return Ok(id);
-        }
-        if let Some(grant) = grant {
-            let placement = self.ordered.by_name(name).filter(|placement| placement.record.id == id)
-                .ok_or_else(unavailable)?;
-            let lease = database.object_store().catalog_delivery_lease().await?.ok_or_else(unavailable)?;
-            if placement.worker.route().await?.writer.grant != Some(grant)
-                || !matches!(database.status().role, DriverRole::Leading(_))
-                || !self.holdings.lock().get(name).is_some_and(|holding|
-                    std::ptr::eq(holding.database.as_ptr(), database)
-                        && matches!(&holding.authority, HoldingAuthority::Journal(current) if current.grant == grant))
-            {
-                return Err(unavailable());
-            }
-            lease.check()?;
             return Ok(id);
         }
         let member_id = self.member();
@@ -684,12 +638,6 @@ impl NodeAgent {
             .and_then(|holding| holding.application.clone());
         if let Some(application) = application {
             return self.confirm_application(&application).await;
-        }
-        let ordered = self.holdings.lock().get(name).filter(|holding| holding.id == id)
-            .filter(|holding| matches!(&holding.authority, HoldingAuthority::Journal(_)))
-            .and_then(|holding| holding.database.upgrade());
-        if let Some(database) = ordered {
-            return database.confirm_replica_snapshot(&CancellationToken::new()).await;
         }
         let writer = self.writers.lock().get(id).and_then(std::sync::Weak::upgrade)
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, rtdb_node::NOT_HELD, format!("This node no longer holds {name}")))?;
@@ -781,29 +729,6 @@ impl NodeAgent {
         }
     }
 
-    async fn stage_sql_erasure(
-        &self, name: &str, request: crate::journal::hosted::erasure::SqlErasureRequest,
-    ) -> Result<Response> {
-        let unavailable = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/sql-erasure-holder",
-            "The original SQL writer and custody broker must be available to stage erasure");
-        let turn = self.turn(name);
-        let _turn = turn.lock().await;
-        let placement = self.ordered.by_name(name).ok_or_else(unavailable)?;
-        let broker = self.replay_broker().ok_or_else(unavailable)?;
-        let (admission, database) = self.holdings.lock().get(name).and_then(|holding| {
-            match &holding.authority {
-                HoldingAuthority::Journal(admission) => Some((*admission, holding.database.upgrade()?)),
-                HoldingAuthority::Directory { .. } => None,
-            }
-        }).ok_or_else(unavailable)?;
-        let cancellation = CancellationToken::new();
-        let _cancel = cancellation.clone().drop_guard();
-        let checkpoint = tokio::time::timeout(self.options.activation_timeout,
-            placement.stage_sql_erasure(&self.node, &database, admission, broker, self.classic_keys()?, request, &cancellation))
-            .await.map_err(|_| checkpoint_timeout(name))??;
-        Ok(Response::SqlErasureStaged { checkpoint })
-    }
-
     async fn maintain_application(&self, name: &str, parked: Option<ParkedApplication>) -> Result<Response> {
         let application = self.application.as_ref().ok_or_else(crate::application::not_held)?;
         let turn = self.turn(name);
@@ -880,26 +805,6 @@ impl NodeAgent {
         if self.application.is_some() {
             return Err(Anomaly::incorrect("rtdb.multi/application-checkpoint", "This checkpoint control requires a legacy journal"));
         }
-        if let Some(placement) = self.ordered.by_name(name) {
-            let admission = self.holdings.lock().get(name).and_then(|holding| match &holding.authority {
-                HoldingAuthority::Journal(admission) => Some(*admission),
-                HoldingAuthority::Directory { .. } => None,
-            }).ok_or_else(|| Anomaly::incorrect("rtdb.multi/not-held", format!("This node does not hold {name}")))?;
-            let database = self.node.catalog().database(name)?;
-            let checkpoint = tokio::time::timeout(self.options.activation_timeout, async {
-                let block = flush_local(&database).await?;
-                let checkpoint = checkpoint_for_block(&block, placement.worker.log_epoch())
-                    .ok_or_else(|| Anomaly::fault("rtdb.multi/flush-checkpoint", "The flush has no exact ordered checkpoint"))?;
-                if !placement.checkpoint_precedes_erasure(&database.status(), Some(checkpoint)).await? {
-                    return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/sql-erasure-pending",
-                        "An earlier committed SQL erase owns the next checkpoint"));
-                }
-                placement.publish_checkpoint(self.classic_keys()?, Some((admission, checkpoint)),
-                    &self.options.storage, self.node.memory(), &self.ordered_releases, &self.ordered_release_stop).await?.ok_or_else(||
-                        Anomaly::fault("rtdb.multi/flush-checkpoint", "The flush did not choose a checkpoint"))
-            }).await.map_err(|_| checkpoint_timeout(name))??;
-            return Ok(Response::Flushed { checkpoint });
-        }
         let (id, epoch) = self.holdings.lock().get(name).map(|holding| (holding.id.clone(), holding.epoch))
             .ok_or_else(|| Anomaly::incorrect("rtdb.multi/not-held", format!("This node does not hold {name}")))?;
         let database = self.node.catalog().database(name)?;
@@ -927,7 +832,6 @@ impl NodeAgent {
             || original.holder.as_ref() != Some(&self.member())
             || !self.holdings.lock().get(name).is_some_and(|holding| {
                 holding.id == original.id && holding.epoch == original.epoch
-                    && matches!(&holding.authority, HoldingAuthority::Directory { .. })
             })
         {
             return Err(stale_handoff(name));
@@ -983,7 +887,6 @@ impl NodeAgent {
         &self, name: &str, deployment: uuid::Uuid, lease: uuid::Uuid,
         capture: uuid::Uuid, cutoff: SuffixCut<'_>, expires_at_ms: i64,
     ) -> Result<(uuid::Uuid, CheckpointSuffixPin)> {
-        self.require_directory_route(name)?;
         const MAX_PIN_MS: i64 = 60_000;
         const MAX_PINS: usize = 32;
         let custody = match &cutoff {
@@ -1165,19 +1068,6 @@ impl NodeAgent {
     }
 
     async fn park_with_turn(&self, name: &str, moving: Option<(u64, &MoveTicket)>, flush_wait: Duration) -> Result<Response> {
-        let installed = self.ordered.by_name(name);
-        if !directory_move_park_allowed(installed.is_some(), moving.is_some()) {
-            return Err(Anomaly::incorrect("rtdb.multi/ordered-placement", "An ordered holder uses its installed journal to vacate"));
-        }
-        if let Some(placement) = installed {
-            let admission = self.holdings.lock().get(name).and_then(|holding| match holding.authority {
-                HoldingAuthority::Journal(admission) => Some(admission),
-                HoldingAuthority::Directory { .. } => None,
-            });
-            self.stop_running(name).await;
-            if let Some(admission) = admission { placement.worker.vacate(admission.grant).await?; }
-            return Ok(Response::Done);
-        }
         if self.directory.deployment_by_name(name).await?.is_some_and(|record|
             record.writer_handoffs.last().is_some_and(rtdb_directory::RetainedWriterHandoff::pending))
         {
@@ -1381,11 +1271,8 @@ impl NodeAgent {
         let budget = self.node.memory();
         let target = budget.limit_bytes() - budget.limit_bytes() / 4;
         let mut candidates: Vec<_> = self.holdings.lock().iter()
-            .filter(|(name, holding)| pressure_candidate(
-                matches!(&holding.authority, HoldingAuthority::Directory { .. }),
-                Some(name.as_str()) == protected,
-                holding.opened.elapsed() >= self.options.min_residency,
-            ))
+            .filter(|(name, holding)| Some(name.as_str()) != protected
+                && holding.opened.elapsed() >= self.options.min_residency)
             .map(|(name, holding)| (holding.last_touch, name.clone(), holding.id.clone(), holding.epoch))
             .collect();
         candidates.sort_unstable();
@@ -1485,7 +1372,6 @@ impl NodeAgent {
 
     /// Reads a fragment of another node's scan of `name`, from the holding or replica this node has of it, opening a replica if it has neither.
     pub async fn scan_fragment(&self, name: &str, fragment: &rtdb_query::ScanFragment) -> Result<rtdb_query::FragmentBytes> {
-        self.require_directory_route(name)?;
         if fragment.database() != name { return Err(Anomaly::incorrect("rtdb.multi/fragment-database", format!("A fragment of {} was sent as one of {name}", fragment.database()))); }
         // A reader without the deployment open refuses at once, so its coordinator reads the slice itself rather than wait on an open; it opens a replica on its next pass, for the scans after.
         let open = self.node.catalog().database(name).is_ok() && (self.holdings.lock().contains_key(name) || self.subscriptions.lock().get(name).is_some_and(|subscription| !matches!(subscription.role, Role::Snapshot(_))));
@@ -1553,7 +1439,6 @@ impl NodeAgent {
     /// Publishes a worker's compaction as the deployment's holder.
     pub async fn publish_compaction(&self, name: &str, notification: &[u8]) -> Result<Response> {
         use prost::Message;
-        self.require_directory_route(name)?;
         if !self.holdings.lock().contains_key(name) { return Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_node::NOT_HELD, format!("This node does not hold {name}"))); }
         let notification = rtdb_format::log::proto::TriesAdded::decode(notification).map_err(|error| Anomaly::incorrect("rtdb.multi/compaction", error.to_string()))?;
         let position = self.node.catalog().database(name)?.publish_compaction(notification, &CancellationToken::new()).await?;
@@ -1676,7 +1561,6 @@ impl NodeAgent {
         let workers: Vec<&MemberRecord> = members.values().filter(|member| member.pool == rtdb_directory::MemberPool::Compaction && member.is_live(now)).collect();
         let me = self.member();
         let assigned_here = |record: &DeploymentRecord| {
-            if !directory_route_allowed(self.ordered.by_name(&record.name).is_some()) { return false; }
             if record.lifecycle != Lifecycle::Live || record.move_from.is_some() || effective_holder(record, &members, now).is_none() { return false; }
             let compatible: Vec<_> = workers.iter().copied().filter(|member| record.permits_engine(member)).collect();
             let ranked = rtdb_affinity::rank(&format!("{}/compaction", record.storage_identity()), &compatible, |member| member.id.as_str());
@@ -1711,13 +1595,6 @@ impl NodeAgent {
         }
     }
 
-    pub(crate) async fn hold_transaction_custody(&self, database: &Database) -> Result<Option<Arc<dyn Send + Sync>>> {
-        match self.ordered.by_name(database.name()) {
-            Some(placement) => placement.hold_worker_custody(&self.ordered_releases, &self.ordered_release_stop).await,
-            None => Ok(None),
-        }
-    }
-
     pub(crate) fn hold_active_call(self: &Arc<Self>, database: &Database) -> Option<Box<dyn Send + Sync>> {
         let mut holdings = self.holdings.lock();
         let holding = holdings.get_mut(database.name()).filter(|holding| std::ptr::eq(holding.database.as_ptr(), database))?;
@@ -1733,7 +1610,6 @@ impl NodeAgent {
 
     /// Reconciles holdings and replicas with the directory, handing off recently used holdings when draining.
     pub async fn reconcile(&self) {
-        self.reconcile_ordered().await;
         self.relieve_execution_memory(None).await;
         let local_member = self.lease.record();
         let draining = local_member.state == MemberState::Draining;
@@ -1755,9 +1631,8 @@ impl NodeAgent {
         let mut handoffs = Vec::new();
         let mut idle_flushes = 0;
         let mut suspended = 0;
-        let mut held: Vec<_> = self.holdings.lock().iter().filter_map(|(name, holding)| {
-            let HoldingAuthority::Directory { claimed_version, placement } = &holding.authority else { return None };
-            Some((name.clone(), holding.id.clone(), holding.epoch, holding.last_touch, *claimed_version, placement.clone(), holding.opened, holding.active_calls))
+        let mut held: Vec<_> = self.holdings.lock().iter().map(|(name, holding)| {
+            (name.clone(), holding.id.clone(), holding.epoch, holding.last_touch, holding.claimed_version, holding.placement.clone(), holding.opened, holding.active_calls)
         }).collect();
         held.sort_by_key(|(_, _, _, touched, _, _, _, _)| std::cmp::Reverse(*touched));
         for (rank, (name, id, epoch, last_touch, claimed_version, placement, opened, active_calls)) in held.into_iter().enumerate() {
@@ -1877,21 +1752,13 @@ impl NodeAgent {
             self.members().await.ok()
         } else { None };
         for (name, id, last_touch, opened, snapshot, fragments) in subscribed {
-            let wanted = if let Some(placement) = self.ordered.by_name(&name) {
-                let local = self.node.catalog().database(&name).ok().and_then(|database| ordered_reader(&database));
-                match placement.worker.route().await {
-                    Ok(route) => local.is_some_and(|(scope, epoch, _)| scope == route.placement && epoch == route.writer.epoch),
-                    Err(error) => error.category != AnomalyCategory::Forbidden,
-                }
-            } else {
-                match self.directory.deployment(&id).await {
-                    Ok(Some(record)) if record.lifecycle == Lifecycle::Live => snapshot || fragments
-                        || (record.read_width > 1 && reader_members.as_ref().is_none_or(|members| {
-                            crate::deployment::read_replicas(&record, members, now_ms()).iter().any(|member| member.id == me)
-                        })),
-                    Ok(_) => false,
-                    Err(_) => true,
-                }
+            let wanted = match self.directory.deployment(&id).await {
+                Ok(Some(record)) if record.lifecycle == Lifecycle::Live => snapshot || fragments
+                    || (record.read_width > 1 && reader_members.as_ref().is_none_or(|members| {
+                        crate::deployment::read_replicas(&record, members, now_ms()).iter().any(|member| member.id == me)
+                    })),
+                Ok(_) => false,
+                Err(_) => true,
             };
             // A snapshot closes before the reaper's grace could erase what it reads.
             let expired = snapshot && opened.elapsed() >= self.options.snapshot_lifetime;
@@ -1902,65 +1769,6 @@ impl NodeAgent {
                     self.stop_running(&name).await;
                 }
             }
-        }
-    }
-
-    async fn reconcile_ordered(&self) {
-        let Some(keys) = self.classic_keys.as_ref() else { return };
-        for placement in self.ordered.all_placements() {
-            placement.worker.reconcile_pending_releases().await;
-        }
-        let active: Vec<_> = self.holdings.lock().iter().filter_map(|(name, holding)| {
-            match &holding.authority {
-                HoldingAuthority::Journal(admission) => Some((name.clone(), *admission, holding.database.clone())),
-                HoldingAuthority::Directory { .. } => None,
-            }
-        }).collect();
-        let mut offered = BTreeMap::new();
-        for (name, admission, database) in active {
-            let Some(placement) = self.ordered.by_name(&name) else { continue; };
-            let grant = match placement.worker.route().await {
-                Ok(route) => route.writer.grant,
-                Err(error) if error.category == AnomalyCategory::Forbidden => None,
-                Err(_) => continue,
-            };
-            let running = database.upgrade().filter(|db| db.status().role != DriverRole::Stopped);
-            if grant == Some(admission.grant) && let Some(database) = running {
-                let status = database.status();
-                let checkpoint = status.adopted_block.as_ref()
-                    .and_then(|block| checkpoint_for_block(block, placement.worker.log_epoch()));
-                match placement.checkpoint_precedes_erasure(&status, checkpoint).await {
-                    Ok(true) => {
-                        if let Some(checkpoint) = checkpoint { offered.insert(name, (admission, checkpoint)); }
-                    }
-                    Ok(false) => {},
-                    Err(error) => tracing::warn!(code = %error.code, "SQL erasure initiation awaits its custody broker"),
-                }
-                if let Some(broker) = self.replay_broker() {
-                    let cancellation = CancellationToken::new();
-                    let _cancel = cancellation.clone().drop_guard();
-                    let start = placement.start_committed_erasure(&self.node, &database, admission, broker,
-                        keys, &cancellation);
-                    if let Ok(Err(error)) = tokio::time::timeout(self.options.activation_timeout, start).await {
-                        tracing::warn!(code = %error.code, "Committed SQL erasure awaits successor staging");
-                    }
-                }
-                continue;
-            }
-            let turn = self.turn(&name);
-            let _turn = turn.lock().await;
-            let same = self.holdings.lock().get(&name).is_some_and(|holding|
-                matches!(&holding.authority, HoldingAuthority::Journal(current) if current.grant == admission.grant)
-            );
-            if same {
-                self.stop_running(&name).await;
-                let _ = placement.worker.vacate(admission.grant).await;
-            }
-        }
-
-        for (name, placement) in self.ordered.custody_placements() {
-            custodian::maintain_with_sync(placement, offered.remove(name), self.replay_broker(), keys,
-                &self.options.storage, self.node.memory(), &self.ordered_releases, &self.ordered_release_stop, self.options.activation_timeout, self.options.apple_sync).await;
         }
     }
 
@@ -1985,19 +1793,16 @@ impl NodeAgent {
                 _ = cancellation.cancelled() => return,
                 _ = lost.cancelled(), if directory_lease => {
                     directory_lease = false;
-                    let names: Vec<String> = self.holdings.lock().iter()
-                        .filter(|(_, holding)| matches!(&holding.authority, HoldingAuthority::Directory { .. }))
-                        .map(|(name, _)| name).chain(self.subscriptions.lock().keys()).cloned().collect();
+                    let names: Vec<String> = self.holdings.lock().keys()
+                        .chain(self.subscriptions.lock().keys()).cloned().collect();
                     for name in names {
                         let turn = self.turn(&name);
                         let _turn = turn.lock().await;
                         self.stop_running(&name).await;
                     }
                 }
-                _ = ticker.tick() => {
-                    let reconciled = if directory_lease { cancellation.run_until_cancelled(self.reconcile()).await }
-                        else { cancellation.run_until_cancelled(self.reconcile_ordered()).await };
-                    if reconciled.is_none() { return; }
+                _ = ticker.tick(), if directory_lease => {
+                    if cancellation.run_until_cancelled(self.reconcile()).await.is_none() { return; }
                 },
             }
         }
@@ -2040,15 +1845,6 @@ fn stale_handoff(name: &str) -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/stale-handoff", format!("The requested holding of {name} has changed"))
 }
 
-fn ordered_reader(database: &Database) -> Option<(
-    ordered_logkeeper::ordered::Placement, u64, ordered_logkeeper::ordered::Enrollment,
-)> {
-    use rtdb_format::database::proto::database_config;
-    let Some(database_config::Log::OtherLog(config)) = &database.configuration().log else { return None; };
-    if config.type_url.rsplit('/').next() != Some(crate::journal::hosted::LOG_TYPE) { return None; }
-    crate::journal::hosted::reader_attachment(config).ok().flatten()
-}
-
 fn checkpoint_timeout(name: &str) -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/checkpoint-timeout", format!("The checkpoint for {name} was not published in time"))
 }
@@ -2068,10 +1864,7 @@ impl Handler for NodeAgent {
             Request::Activate { name } => self.activate(&name).await,
             Request::WriterHandoff { name, command } => self.writer_handoff(&name, command).await,
             Request::ActivateForMove { name, ticket } => self.activate_holding(&name, Some(&ticket)).await,
-            Request::Park { name } => match self.require_directory_route(&name) {
-                Ok(()) => self.park(&name).await,
-                Err(error) => Err(error),
-            },
+            Request::Park { name } => self.park(&name).await,
             Request::ParkForMove { name, epoch, ticket } => self.park_holding(&name, Some((epoch, &ticket))).await,
             Request::Touch { name } => { self.touch(&name); Ok(Response::Done) }
             Request::Ping => Ok(Response::Done),
@@ -2084,12 +1877,8 @@ impl Handler for NodeAgent {
             Request::SubscribeFresh { name } => self.subscribe_for(&name, SubscriptionUse::FreshQuery).await,
             Request::Snapshot { name } => self.snapshot(&name).await,
             Request::MaintainApplication { name, parked } => self.maintain_application(&name, parked).await,
-            Request::Flush { name } => match self.require_directory_route(&name) {
-                Ok(()) => self.flush(&name).await,
-                Err(error) => Err(error),
-            },
+            Request::Flush { name } => self.flush(&name).await,
             Request::FenceClassicMigration { name, stage } => self.fence_classic_migration(&name, &stage).await,
-            Request::StageSqlErasure { name, request } => self.stage_sql_erasure(&name, request).await,
             Request::PinCheckpointSuffix { name, deployment, lease, capture, basis, expires_at_ms } =>
                 self.pin_checkpoint_suffix(&name, deployment, lease, capture, basis, expires_at_ms).await,
             Request::PublishCompaction { name, notification, grant } => match self.check_node_grant(&grant, &name) { Ok(()) => self.publish_compaction(&name, &notification).await, Err(error) => Err(error) }

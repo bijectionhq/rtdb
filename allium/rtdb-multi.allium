@@ -41,6 +41,7 @@
 -- A signed journal binding names the keepers, the trust anchor and the commissioned root stream.
 -- The hosted node, gateway and reaper start from a configuration that names the signed journal binding.
 -- The hosted installer reserves the deployment in the directory and commissions its application stream in the signed journal.
+-- The hosted node uses its directory assignment to attach the application stream.
 -- An installed journal connects to named keepers on demand and verifies each keeper's identity when opening its connection.
 -- A stream ID names one immutable history.
 -- A journal seal advances the writer epoch and records the sealed head.

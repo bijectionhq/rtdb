@@ -69,3 +69,14 @@ fn application_reaper_refuses_a_classic_recovery_listener() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("Configure signed recovery with --application-recovery-config"), "{stderr}");
 }
+
+#[test]
+fn ordered_preview_control_commands_are_retired() {
+    let binary = env!("CARGO_BIN_EXE_rtdb-multi");
+    for command in ["ordered-journal", "custodian", "prepare-ordered-deployment", "stage-sql-erasure"] {
+        let output = Command::new(binary).arg(command).output().unwrap();
+        assert!(!output.status.success());
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains(&format!("Unknown command {command}")), "{stderr}");
+    }
+}

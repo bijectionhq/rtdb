@@ -102,7 +102,6 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
         }
         _ => return Err(Anomaly::incorrect("rtdb.multi/node-key-authority", "Configure an application journal or a Classic key service")),
     };
-    let ordered = Arc::new(crate::journal::hosted::Routes::default());
     if settings.configuration.disk_cache.is_none() {
         settings.configuration.disk_cache = Some(rtdb_server::config::DiskCacheSettings { path: settings.cache_dir.clone(), maximum_bytes: Some(1 << 30), maximum_ratio: 0.5 });
     }
@@ -165,16 +164,7 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
         placed.log_factories.push((LOGKEEPER_LOG_TYPE.into(), LogkeeperLogFactory::new(
             MAXIMUM_LOG_MESSAGE_BYTES, Arc::clone(&writers), holds,
         )));
-        placed.log_factories.push((crate::journal::hosted::LOG_TYPE.into(), Arc::new(crate::journal::hosted::Logs {
-            routes: Arc::clone(&ordered), keys: Arc::clone(keys), releases: storage_regions.clone(),
-            release_stop: release_cancellation.child_token(),
-        })));
         placed.storage_factories.push((crate::store::CELL_STORAGE_TYPE.into(), storage));
-        placed.storage_factories.push((crate::journal::hosted::STORE_TYPE.into(), Arc::new(crate::journal::hosted::StoreFactory {
-            routes: Arc::clone(&ordered), storage: settings.agent.storage.clone(),
-            keys: Arc::clone(keys), scoped_writes: scoped_writes.clone(),
-            releases: storage_regions.clone(), apple_sync, release_stop: release_cancellation.child_token(),
-        })));
     }
     let relay_limit = settings.configuration.server.as_ref()
         .filter(|_| settings.capabilities.is_some() && !settings.configuration.auth.uses_remote_address())
@@ -205,7 +195,7 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
     }, settings.lease).await?;
     if let Some(writes) = scoped_writes { writes.set_member(lease.id()); }
     fragmenter.set_member(lease.id());
-    let agent = NodeAgent::new(directory, settings.classic_keys, server.node().clone(), Arc::clone(&lease), pgwire_endpoint, flight_endpoint, settings.agent, storage_namespaces, writers, ordered, storage_regions.clone(), release_cancellation.child_token(), settings.capabilities.clone(), application);
+    let agent = NodeAgent::new(directory, settings.classic_keys, server.node().clone(), Arc::clone(&lease), pgwire_endpoint, flight_endpoint, settings.agent, storage_namespaces, writers, settings.capabilities.clone(), application);
     let _ = fence.agent.set(Arc::downgrade(&agent));
     let cancellation = CancellationToken::new();
     let lease_cancellation = CancellationToken::new();
@@ -315,11 +305,6 @@ struct FenceSlot {
 impl rtdb_node::ReadFence for FenceSlot {
     fn hold_active_call(&self, database: &rtdb_node::Database) -> Option<Box<dyn Send + Sync>> {
         self.agent.get()?.upgrade()?.hold_active_call(database)
-    }
-
-    async fn hold_transaction_custody(&self, database: &rtdb_node::Database) -> Result<Option<Arc<dyn Send + Sync>>> {
-        let agent = self.agent.get().and_then(std::sync::Weak::upgrade).ok_or_else(stopped_agent)?;
-        agent.hold_transaction_custody(database).await
     }
 
     async fn confirm(&self, database: &str) -> Result<()> {
