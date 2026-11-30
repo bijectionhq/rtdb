@@ -780,8 +780,8 @@ variant DetachDbMessage : SourceMessage {
 
 ---- Replica Log Messages
 
--- A native replica journal with embedded search lineage keeps its record offsets across lineage binding, replay, and prefix retirement.
--- A writable open durably removes a migrated legacy sidecar after the journal has persisted its lineage.
+-- A fresh native replica journal receives its lineage header before the first record.
+-- Its record offsets and lineage are stable across replay and prefix retirement.
 
 -- Messages on the replica log, written by the leader for its term.
 -- Consumed by every node, the leader itself included on read-back, and by its own follower after a demote.

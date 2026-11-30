@@ -66,7 +66,7 @@ After an online compactor reset or primary recovery, compacted object keys carry
 
 **What differs.**
 Upstream `LocalLog` writes only `0x1E` frame separators, reads only the final trailer on startup (`readLatestSubmittedOffset`), and leaves partial bytes on append failure.
-RTDB adds `0x1D` (retired), `0x1C` (sealed/encrypted), and `0x1B` (retired and sealed) separators, and prefixes journals under sealed erasure or native event history with a 24-byte `\x1aRTDBJ01`+UUID lineage header and `.lineage` sidecar.
+RTDB adds `0x1D` (retired), `0x1C` (sealed/encrypted), and `0x1B` (retired and sealed) separators, and prefixes journals under sealed erasure or native event history with a 24-byte `\x1aRTDBJ01`+UUID lineage header.
 On startup, `inspect` walks every frame to validate the custody profile and 2^48 offset bound and rejects a torn final frame.
 On an append write error, RTDB truncates the partial batch and re-syncs the file.
 

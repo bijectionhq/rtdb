@@ -76,7 +76,6 @@ impl ReadOnlyLocalLog {
         }
         let lineage = match JournalFile::open(&path, None)? {
             Some(mut file) => {
-                file.cached_lineage(&path)?;
                 latest_in_file(&mut file, &path, options.maximum_message_bytes)?;
                 file.lineage()
             }
