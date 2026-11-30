@@ -87,14 +87,18 @@ impl RecoveryBackup {
     pub async fn portable_package(&self) -> Result<PortableBackup> {
         let mut history = Vec::new();
         self.archive.write_to(&mut history).map_err(|_| invalid_backup())?;
+        let checkpoint;
         let body = match &self.backup.files {
-            Some(files) => files.bytes(),
-            None => self.backup.transactions.encode_authenticated_portable_checkpoint()?,
+            Some(files) => files.as_bytes(),
+            None => {
+                checkpoint = self.backup.transactions.encode_authenticated_portable_checkpoint()?;
+                &checkpoint
+            }
         };
         PortableBackup::seal(
             self.backup.source_kms.as_ref(), self.backup.source_generation,
             self.backup.source.cut, self.backup.source.through_lsn,
-            Some((ArchiveEncoding::History, history)), self.backup.files.is_some(), &body,
+            Some((ArchiveEncoding::History, history)), self.backup.files.is_some(), body,
         ).await
     }
 
