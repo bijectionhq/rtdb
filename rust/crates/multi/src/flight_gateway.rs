@@ -523,19 +523,18 @@ fn a_close_only_route_keeps_its_original_endpoint() {
 
 #[cfg(test)]
 #[test]
-fn flight_routes_reject_retired_ordered_placement_fields() {
+fn flight_routes_reject_retired_placement_fields() {
     let target = serde_json::json!({
         "name": "db",
         "deployment": "deployment",
         "holder": "node",
         "epoch": 3,
         "address": "127.0.0.1:3000",
-        "replica": null,
         "fresh": false,
     });
     assert!(serde_json::from_value::<Target>(target.clone()).is_ok());
 
-    for field in ["enrollment", "ordered_reader"] {
+    for field in ["replica", "enrollment", "ordered_reader"] {
         let mut retired = target.clone();
         retired[field] = serde_json::Value::Null;
         assert!(serde_json::from_value::<Target>(retired).is_err());
