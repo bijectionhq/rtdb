@@ -699,7 +699,8 @@ impl VersionedInventory {
                     .ok_or_else(|| unavailable("S3 returned a multipart upload without an identifier"))?;
                 uploads.push((key.to_owned(), id.to_owned()));
             }
-            if !uploads.is_empty() || page.is_truncated() != Some(true) { return Ok(uploads); }
+            let truncated = page.is_truncated().ok_or_else(|| unavailable("S3 omitted the multipart pagination state"))?;
+            if !uploads.is_empty() || !truncated { return Ok(uploads); }
             let next = (page.next_key_marker().map(str::to_owned), page.next_upload_id_marker().map(str::to_owned));
             if next.0.as_deref().is_none_or(str::is_empty) || next <= marker {
                 return Err(unavailable("S3 returned a non-advancing multipart listing"));
@@ -791,7 +792,8 @@ impl VersionedInventory {
             versions.push(ObjectIdentifier::builder().key(key).version_id(version).build()
                 .map_err(|error| unavailable(error.to_string()))?);
         }
-        if versions.is_empty() && page.is_truncated() == Some(true) { return Err(unavailable("S3 returned an empty truncated version listing")); }
+        let truncated = page.is_truncated().ok_or_else(|| unavailable("S3 omitted the version listing's pagination state"))?;
+        if versions.is_empty() && truncated { return Err(unavailable("S3 returned an empty truncated version listing")); }
         Ok(versions)
     }
 }

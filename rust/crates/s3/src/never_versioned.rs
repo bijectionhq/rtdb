@@ -566,6 +566,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn empty_inventory_requires_complete_provider_pages() {
+        const EMPTY_UPLOADS: &str = "<ListMultipartUploadsResult><IsTruncated>false</IsTruncated></ListMultipartUploadsResult>";
+        let versions = |body| Exchange {
+            method: "GET",
+            path: "/cell/?versions&prefix=cell%2Fprefix%2F1%2F&max-keys=1000",
+            conditions: &[],
+            status: "200 OK",
+            headers: "",
+            body,
+        };
+        let (inventory, server) = fixture(vec![
+            uploads("<ListMultipartUploadsResult/>"),
+            uploads(EMPTY_UPLOADS),
+            versions("<ListVersionsResult/>"),
+            uploads(EMPTY_UPLOADS),
+            versions("<ListVersionsResult><IsTruncated>false</IsTruncated></ListVersionsResult>"),
+        ]).await;
+        tokio::time::timeout(Duration::from_secs(10), async {
+            let scope = ObjectKey::new("prefix/1").unwrap();
+            let uploads = inventory.is_empty(&scope).await.unwrap_err();
+            assert_eq!(uploads.message.as_deref(), Some("S3 omitted the multipart pagination state"));
+            let versions = inventory.is_empty(&scope).await.unwrap_err();
+            assert_eq!(versions.message.as_deref(), Some("S3 omitted the version listing's pagination state"));
+            assert!(inventory.is_empty(&scope).await.unwrap());
+            server.await.unwrap();
+        }).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn draining_an_epoch_prefix_aborts_only_its_own_uploads() {
         const BOTH: &str = "<ListMultipartUploadsResult><Bucket>cell</Bucket><IsTruncated>false</IsTruncated>\
             <Upload><Key>cell/prefix/1/v/pending</Key><UploadId>one</UploadId></Upload>\
