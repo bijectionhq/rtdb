@@ -553,6 +553,58 @@ fn plain_stream_preserves_null_dictionary_keys_into_unions() {
 }
 
 #[test]
+fn plain_stream_uses_nullable_typed_union_children_for_missing_dictionary_keys() {
+    use arrow_array::{DictionaryArray, Int8Array, Int16Array, Int64Array, NullArray, RunArray, StringArray, UnionArray,
+        cast::AsArray, types::{Int8Type, Int16Type, Int64Type}};
+
+    let legs = UnionFields::try_new([14, 9, 3], [
+        Field::new("undefined", DataType::Null, false),
+        Field::new("number", DataType::Int64, false),
+        Field::new("text", DataType::Utf8, true).with_metadata([("source".into(), "text".into())].into()),
+    ]).unwrap();
+    for mode in [UnionMode::Dense, UnionMode::Sparse] {
+        let (offsets, integers, strings) = match mode {
+            UnionMode::Dense => (Some(vec![0, 0, 1, 0].into()), vec![42], vec![Some("selected"), None]),
+            UnionMode::Sparse => (None, vec![42, 43, 44, 45], vec![Some("unused-a"), Some("selected"), None, Some("unused-b")]),
+        };
+        let values = UnionArray::try_new(legs.clone(), vec![9, 3, 3, 14].into(), offsets, vec![
+            Arc::new(NullArray::new(integers.len())), Arc::new(Int64Array::from(integers)), Arc::new(StringArray::from(strings)),
+        ]).unwrap();
+        let absent = DictionaryArray::<Int8Type>::try_new(
+            Int8Array::new(vec![-1; 6].into(), Some(NullBuffer::new_null(6))), Arc::new(values.slice(0, 0)),
+        ).unwrap();
+        let validity = NullBuffer::from(vec![true, false, true, false, true, true]);
+        let direct_keys = Int8Array::new(vec![1, 0, 2, 1, 0, 3].into(), Some(validity.clone()));
+        let run_keys = Int8Array::new(vec![1, 0, 3, 1, 0, 4].into(), Some(validity));
+        let runs = RunArray::<Int16Type>::try_new(&Int16Array::from(vec![1, 3, 4, 5]), &values).unwrap();
+        let direct = DictionaryArray::<Int8Type>::try_new(direct_keys, Arc::new(values)).unwrap();
+        let run = DictionaryArray::<Int8Type>::try_new(run_keys, Arc::new(runs)).unwrap();
+        let page = RecordBatch::try_from_iter([
+            ("direct", Arc::new(direct) as ArrayRef), ("run", Arc::new(run) as ArrayRef), ("absent", Arc::new(absent) as ArrayRef),
+        ]).unwrap();
+
+        let bytes = write_stream_to(page.schema_ref(), [&page], Vec::new()).unwrap();
+        let (schema, decoded) = crate::ipc::read_stream(bytes.into()).unwrap();
+
+        for column in &decoded[0].columns()[..2] {
+            let output = column.as_union();
+            assert_eq!(output.type_ids().as_ref(), &[3, 3, 3, 3, 9, 14]);
+            assert_eq!(output.logical_nulls().unwrap().iter().collect::<Vec<_>>(), [true, false, false, false, true, false]);
+            assert_eq!(output.value(0).as_string::<i32>().value(0), "selected");
+            assert_eq!(output.value(4).as_primitive::<Int64Type>().value(0), 42);
+            assert!(output.value(1).as_string::<i32>().is_null(0));
+            assert!(output.value(3).as_string::<i32>().is_null(0));
+        }
+        let absent = decoded[0].column(2).as_union();
+        assert_eq!(absent.type_ids().as_ref(), &[3; 6]);
+        assert_eq!(absent.logical_null_count(), 6);
+        for field in schema.fields() {
+            assert_eq!(field.data_type(), &DataType::Union(legs.clone(), mode));
+        }
+    }
+}
+
+#[test]
 fn plain_stream_flattens_run_end_dictionary_keys_beyond_the_run_width() {
     use arrow_array::{DictionaryArray, Int8Array, Int16Array, Int64Array, RunArray, types::{Int8Type, Int16Type}};
 

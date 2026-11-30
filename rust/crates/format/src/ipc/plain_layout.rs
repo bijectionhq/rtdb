@@ -7,12 +7,13 @@ use arrow_array::cast::AsArray;
 use arrow_array::types::{Int16Type, Int32Type, Int64Type, RunEndIndexType};
 use arrow_array::{
     Array, ArrayRef, BinaryArray, GenericListViewArray, ListArray, OffsetSizeTrait, RecordBatch, RecordBatchOptions,
-    RunArray, StringArray, UInt64Array, UnionArray, make_array,
+    RunArray, StringArray, UInt64Array, UnionArray, make_array, new_empty_array, new_null_array,
 };
 use arrow_buffer::{ArrowNativeType, OffsetBuffer};
+use arrow_data::layout;
 use arrow_schema::{DataType, Field, FieldRef, Schema, UnionFields, UnionMode};
 use arrow_select::take::take;
-use rtdb_columnar::copy_nullable_cells;
+use rtdb_columnar::{copy_nullable_cells, copy_selected_cells};
 use rtdb_types::Result;
 
 use super::{allocation_add, invalid};
@@ -129,12 +130,22 @@ fn plain_array(array: &ArrayRef) -> Result<ArrayRef> {
 fn take_plain_values(values: &ArrayRef, keys: &dyn Array) -> Result<ArrayRef> {
     if keys.null_count() > 0
         && let DataType::Union(legs, mode) = values.data_type()
-        && let Some((null_tag, _)) = legs.iter().find(|(_, leg)| leg.data_type() == &DataType::Null && leg.is_nullable())
+        && let Some((null_tag, null_leg)) = legs.iter().find(|(_, leg)| leg.data_type() == &DataType::Null && leg.is_nullable())
+            .or_else(|| legs.iter().find(|(_, leg)| leg.is_nullable() && layout(leg.data_type()).can_contain_null_mask))
     {
         return arrow_array::downcast_integer_array!(keys => match mode {
-            UnionMode::Dense => {
+            UnionMode::Dense if null_leg.data_type() == &DataType::Null => {
                 let cells = keys.iter().map(|key| key.map(|row| (0, row.as_usize()))).collect::<Vec<_>>();
                 copy_nullable_cells(&[values.as_ref()], &cells)
+            }
+            UnionMode::Dense => {
+                let children = legs.iter().map(|(tag, leg)| {
+                    if tag == null_tag { new_null_array(leg.data_type(), 1) } else { new_empty_array(leg.data_type()) }
+                }).collect();
+                let missing = UnionArray::try_new(legs.clone(), vec![null_tag].into(), Some(vec![0].into()), children)
+                    .map_err(invalid)?;
+                let cells = keys.iter().map(|key| key.map_or((1, 0), |row| (0, row.as_usize()))).collect::<Vec<_>>();
+                copy_selected_cells(&[values.as_ref(), &missing], &cells)
             }
             UnionMode::Sparse => {
                 let values = values.as_union();
