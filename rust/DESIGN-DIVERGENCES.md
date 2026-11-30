@@ -752,7 +752,7 @@ YAML files using RTDB-only keys (such as `search.*`, `grants`, `query.spillLimit
 
 **What differs.**
 Upstream XTDB ships an Alpine image running as user `xtdb` (UID/GID 20000) on a custom JRE with runtime backend modules.
-RTDB's image matches upstream's `/usr/local/lib/xtdb` workdir, `-f config.yaml` command, `VOLUME /var/lib/xtdb`, default no-password / `XTDB_PASSWORD` auth, and `wget` `HEALTHCHECK`, while deliberately using Debian Bookworm, user `rtdb` (same UID/GID 20000), and `LD_PRELOAD=libjemalloc.so.2` (with legacy fallbacks in `rtdb-entrypoint` for `/etc/rtdb/config.yaml` and `/var/lib/rtdb`).
+RTDB's image matches upstream's `/usr/local/lib/xtdb` workdir, `-f config.yaml` command, `VOLUME /var/lib/xtdb`, default no-password / `XTDB_PASSWORD` auth, and `wget` `HEALTHCHECK`, while deliberately using Debian Bookworm, user `rtdb` (same UID/GID 20000), and `LD_PRELOAD=libjemalloc.so.2`.
 Remote storage and Kafka backends (`s3`, `azure`, `gcs`, `kafka`, `pg-source`, `cloudwatch`) are compile-time Cargo features rather than runtime modules, so `--variant local` omits them and `all-backends` bundles them.
 The normal `rtdb` binary uses mimalloc as its Rust global allocator.
 The heap-profiling build selects the `dhat` allocator.
@@ -767,7 +767,6 @@ Container tooling inside the image sees Debian (`apt`) and user `rtdb` instead o
 
 **Where in the code.**
 - `rust/release/Dockerfile`
-- `rust/release/entrypoint.sh`
 - `rust/release/README.adoc`
 - `RC/server/Cargo.toml`
 - `RC/server/src/main.rs`

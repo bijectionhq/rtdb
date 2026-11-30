@@ -247,18 +247,37 @@ fn assert_same_file(schema: &Schema, pages: &[RecordBatch], case: &str) {
         actual.len(), expected.len(), actual.iter().zip(&expected).position(|(a, b)| a != b));
 }
 
+fn union_below_list(ty: &DataType, below_list: bool) -> bool {
+    match ty {
+        DataType::Union(fields, _) => below_list || fields.iter().any(|(_, field)| union_below_list(field.data_type(), below_list)),
+        DataType::Struct(fields) => fields.iter().any(|field| union_below_list(field.data_type(), below_list)),
+        DataType::List(field) | DataType::LargeList(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _) => {
+            union_below_list(field.data_type(), true)
+        }
+        _ => false,
+    }
+}
+
 #[test]
 fn native_streams_match_the_rewritten_arrow_rs_stream_byte_for_byte() {
     for seed in 1..=600u64 {
         let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
         let schema = Arc::new(schema(&mut rng));
         assert!(supports(&schema));
+        let gather_slices = schema.fields().iter().any(|field| union_below_list(field.data_type(), false));
         let mut pages = Vec::new();
         for _ in 0..rng.below(4) {
             let rows = [0, 1, 1, 2, 7, 8, 9, 17][rng.below(8)];
             let page = batch(&mut rng, &schema, rows);
             let start = rng.below(rows + 1);
-            let sliced = page.slice(start, rng.below(rows - start + 1));
+            let len = rng.below(rows - start + 1);
+            let sliced = if gather_slices {
+                // Arrow-rs 58.4.1 writes the full backing union buffers for a list's sliced child.
+                let indices = arrow_array::UInt32Array::from_iter_values((start..start + len).map(|row| row as u32));
+                arrow_select::take::take_record_batch(&page, &indices).unwrap()
+            } else {
+                page.slice(start, len)
+            };
             pages.push(page);
             pages.push(sliced);
         }
@@ -315,6 +334,50 @@ fn native_streams_reject_what_the_rewritten_stream_rejects() {
         let expected_file = write_rewritten_file(schema, &pages).unwrap_err();
         let actual_file = write_file(schema, &pages).unwrap_err();
         assert_eq!((actual_file.code, actual_file.message), (expected_file.code, expected_file.message));
+    }
+}
+
+#[test]
+fn native_stream_and_file_writers_preserve_union_rows_in_sliced_lists() {
+    use arrow_array::{Int64Array, ListArray, StringArray, UnionArray, cast::AsArray};
+    use arrow_buffer::{OffsetBuffer, ScalarBuffer};
+
+    let fields = UnionFields::try_new([9, 2], [
+        Field::new("integer", DataType::Int64, false),
+        Field::new("text", DataType::Utf8, false),
+    ]).unwrap();
+    for mode in [UnionMode::Dense, UnionMode::Sparse] {
+        let (offsets, integers, strings) = match mode {
+            UnionMode::Dense => (Some(ScalarBuffer::from(vec![0, 1, 0, 2, 1])),
+                vec![10, 11, 20], vec!["selected", "tail"]),
+            UnionMode::Sparse => (None, vec![10, 11, -1, 20, -1],
+                vec!["unused", "unused", "selected", "unused", "tail"]),
+        };
+        let union = UnionArray::try_new(fields.clone(), ScalarBuffer::from(vec![9, 9, 2, 9, 2]), offsets,
+            vec![Arc::new(Int64Array::from(integers)), Arc::new(StringArray::from(strings))]).unwrap();
+        let lists = ListArray::new(
+            Arc::new(Field::new("item", union.data_type().clone(), false)),
+            OffsetBuffer::new(vec![0, 2, 4, 5].into()),
+            Arc::new(union),
+            None,
+        );
+        let page = RecordBatch::try_from_iter([("items", Arc::new(lists) as ArrayRef)]).unwrap().slice(1, 1);
+
+        let bytes = write_stream_to(page.schema_ref(), [&page], Vec::new()).unwrap();
+        let (_, mut stream_pages) = crate::ipc::read_stream(bytes.into()).unwrap();
+        let bytes = write_file(page.schema_ref(), std::slice::from_ref(&page)).unwrap();
+        let file_page = ArrowFile::from_buffer(Buffer::from_vec(bytes), None).unwrap().read_page(0).unwrap();
+        for actual in [stream_pages.pop().unwrap(), file_page] {
+            let union = actual.column(0).as_list::<i32>().value(0);
+            let union = union.as_any().downcast_ref::<UnionArray>().unwrap();
+            assert_eq!(union.type_ids().as_ref(), &[2, 9]);
+            assert_eq!(union.value(0).as_string::<i32>().value(0), "selected");
+            assert_eq!(union.value(1).as_primitive::<arrow_array::types::Int64Type>().value(0), 20);
+            if mode == UnionMode::Sparse {
+                assert_eq!(union.child(2).len(), 2);
+                assert_eq!(union.child(9).len(), 2);
+            }
+        }
     }
 }
 

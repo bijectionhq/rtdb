@@ -2,9 +2,14 @@ package xtdb.arrow
 
 import org.apache.arrow.memory.BufferAllocator
 import org.apache.arrow.memory.RootAllocator
+import org.apache.arrow.vector.BigIntVector
 import org.apache.arrow.vector.VarCharVector
 import org.apache.arrow.vector.VectorSchemaRoot
 import org.apache.arrow.vector.VectorUnloader
+import org.apache.arrow.vector.ipc.message.ArrowFieldNode
+import org.apache.arrow.vector.types.pojo.ArrowType
+import org.apache.arrow.vector.types.pojo.Field
+import org.apache.arrow.vector.types.pojo.FieldType
 import org.apache.arrow.vector.types.pojo.Schema
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -15,6 +20,7 @@ import xtdb.arrow.VectorType.Companion.maybe
 import xtdb.arrow.VectorType.Companion.structOf
 import xtdb.arrow.VectorType.Companion.ofType
 import xtdb.arrow.VectorType.Companion.fromLegs
+import org.apache.arrow.vector.complex.FixedSizeListVector as ArrowFixedSizeListVector
 import org.apache.arrow.vector.complex.ListVector as ArrowListVector
 
 class ListVectorTest {
@@ -87,6 +93,43 @@ class ListVectorTest {
                 loaded.writeRow(mapOf("items" to listOf("gamma")))
 
                 assertEquals(listOf(listOf("alpha", "beta"), listOf("gamma")), loaded["items"].asList)
+            }
+        }
+    }
+
+    @Test
+    fun `an imported fixed size list retains its child values through IPC and append`() {
+        val child = Field($$"$data$", FieldType.notNullable(I64_TYPE), emptyList())
+        val field = Field("items", FieldType.nullable(ArrowType.FixedSizeList(2)), listOf(child))
+        val first = listOf(101L, -23L)
+        val original = listOf(first, null)
+        val appended = listOf(7L, 8L)
+        val expected = original + listOf(appended)
+
+        VectorSchemaRoot.create(Schema(listOf(field)), allocator).use { root ->
+            root.allocateNew()
+            val items = root.getVector("items") as ArrowFixedSizeListVector
+            val values = items.dataVector as BigIntVector
+            items.setNotNull(0)
+            items.setNull(1)
+            root.rowCount = original.size
+            val elements = first + listOf(0L, 0L)
+            allocator.buffer(elements.size.toLong() * Long.SIZE_BYTES).use { data ->
+                elements.forEachIndexed { idx, value -> data.setLong(idx.toLong() * Long.SIZE_BYTES, value) }
+                values.loadFieldBuffers(ArrowFieldNode(elements.size.toLong(), 0), listOf(allocator.empty, data))
+            }
+
+            Relation.fromRoot(allocator, root).use { loaded ->
+                Relation.openFromArrowStream(allocator, loaded.asArrowStream).use { roundTrip ->
+                    assertEquals(original, roundTrip["items"].asList)
+                }
+
+                loaded.writeRow(mapOf("items" to appended))
+
+                assertEquals(expected, loaded["items"].asList)
+                Relation.openFromArrowStream(allocator, loaded.asArrowStream).use { roundTrip ->
+                    assertEquals(expected, roundTrip["items"].asList)
+                }
             }
         }
     }

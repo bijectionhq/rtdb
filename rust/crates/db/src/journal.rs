@@ -1,10 +1,10 @@
 use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use legacy_journal::{BoxFuture, Epoch, Journal, JournalError, Lsn, Page, StreamId, WriterFence};
+use legacy_journal::{Epoch, Journal, JournalError, Lsn, Page, StreamId};
 use rtdb_crypt::{Context, Generation, Kms};
 use rtdb_format::journal::Record;
-use rtdb_stream_journal::{HistoryInclusion, StreamJournal, VerifiedLeaf};
+use rtdb_stream_journal::{HistoryArchive, HistoryInclusion, StreamJournal, VerifiedLeaf};
 use rtdb_tx::transact::TransactionRecord;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TimedJournalCutoff, Timestamp};
 use sha2::{Digest, Sha256};
@@ -108,7 +108,12 @@ impl TimedOriginalProof {
         Self::from_verified_leaf(leaf, original)
     }
 
-    pub(crate) fn from_verified_leaf(leaf: VerifiedLeaf, original: TimedOriginal) -> legacy_journal::Result<Self> {
+    pub(crate) fn from_archive(archive: &HistoryArchive, original: TimedOriginal) -> legacy_journal::Result<Self> {
+        let leaf = archive.leaf(original.at).map_err(|_| JournalError::Corrupted)?;
+        Self::from_verified_leaf(leaf, original)
+    }
+
+    fn from_verified_leaf(leaf: VerifiedLeaf, original: TimedOriginal) -> legacy_journal::Result<Self> {
         let timing = leaf.timing.ok_or(JournalError::Corrupted)?;
         let actual = TimedOriginal {
             stream: leaf.stream,
@@ -134,42 +139,6 @@ impl TimedOriginalProof {
     }
 }
 
-/// Timed originals on a journal that proves them. Group commit is the
-/// journal's own batch `append`.
-///
-/// P0 shim: removed by P9, which returns timed originals as history
-/// inclusions.
-pub trait JournalBatchAppender: Send + Sync {
-    fn maximum_timed_original_bytes(&self) -> Option<usize> { None }
-
-    /// Returns verified original quorum evidence for the exact sealed bytes.
-    fn append_timed_original(
-        &self,
-        _original: TimedOriginal,
-        _payload: Bytes,
-    ) -> BoxFuture<'_, legacy_journal::Result<TimedOriginalProof>> {
-        Box::pin(async { Err(JournalError::Unavailable) })
-    }
-
-    /// P0 shim: removed by P9, with immutable consensus streams.
-    fn append_session_timed_original(
-        &self,
-        _fence: WriterFence,
-        _original: TimedOriginal,
-        _payload: Bytes,
-    ) -> BoxFuture<'_, legacy_journal::Result<TimedOriginalProof>> {
-        Box::pin(async { Err(JournalError::Unsupported) })
-    }
-
-    /// Reopens retained proofs under the original keeper identities after writer replacement.
-    fn prove_timed_original(
-        &self,
-        _original: TimedOriginal,
-    ) -> BoxFuture<'_, legacy_journal::Result<TimedOriginalProof>> {
-        Box::pin(async { Err(JournalError::Unavailable) })
-    }
-}
-
 #[derive(Clone)]
 pub(crate) struct Stream {
     pub(crate) database: Uuid,
@@ -178,11 +147,12 @@ pub(crate) struct Stream {
     pub(crate) id: StreamId,
     journal: Arc<dyn Journal>,
     pub(crate) history: Option<Arc<StreamJournal>>,
+    /// Verified history supplied by offline salvage for replay.
+    pub(crate) archived_timing: Option<Arc<HistoryArchive>>,
     pub(crate) authenticated_journal: Option<Arc<ConsensusJournal>>,
     new_stream: NewStream,
     pub(crate) serving_authority: Option<Arc<dyn crate::ServingAuthority>>,
     pub(crate) activation_scope: Option<ActivationScope>,
-    pub(crate) batch: Option<Arc<dyn JournalBatchAppender>>,
     pub(crate) kms: Arc<dyn Kms>,
     pub(crate) manifests: Arc<crate::replay::ManifestCache>,
     tail: Arc<TailPoll>,
@@ -242,11 +212,11 @@ impl Stream {
             id,
             journal,
             history: None,
+            archived_timing: None,
             authenticated_journal: None,
             new_stream: NewStream::Immutable,
             serving_authority: None,
             activation_scope: None,
-            batch: None,
             kms,
             manifests: Arc::default(),
             tail: Arc::default(),
@@ -268,17 +238,14 @@ impl Stream {
     }
 
     pub(crate) fn configured_timed_original_capacity(&self) -> Option<usize> {
-        match &self.history {
-            Some(history) => history.maximum_timed_original_bytes(),
-            None => self.batch.as_ref()?.maximum_timed_original_bytes(),
-        }
+        self.history.as_ref()?.maximum_timed_original_bytes()
     }
 
     pub(crate) async fn timed_original_capacity(&self) -> Result<Option<usize>> {
         if let Some(history) = &self.history {
             return history.timed_original_capacity(self.id).await.map_err(legacy_journal::legacy_error).map_err(journal_error);
         }
-        Ok(self.configured_timed_original_capacity())
+        Ok(None)
     }
 
     fn timed_original(&self, at: Lsn, epoch: Epoch, payload: &[u8], cutoff: TimedJournalCutoff) -> TimedOriginal {
@@ -528,8 +495,8 @@ impl Stream {
                     .map_err(legacy_journal::legacy_error).map_err(journal_error)?;
                 TimedOriginalProof::from_history(history, &inclusion, original).map_err(journal_error)?;
             } else {
-                let batch = self.batch.as_ref().ok_or_else(rtdb_tx::transact::funding_unsupported)?;
-                batch.prove_timed_original(original).await.map_err(journal_error)?.verify_exact(original)?;
+                let archive = self.archived_timing.as_ref().ok_or_else(rtdb_tx::transact::funding_unsupported)?;
+                TimedOriginalProof::from_archive(archive, original).map_err(journal_error)?;
             }
         }
         Ok(entry)
@@ -606,21 +573,14 @@ impl Stream {
         if original.stream != self.id {
             return Err(JournalError::Corrupted);
         }
+        let history = self.history.as_ref().ok_or(JournalError::Unsupported)?;
         let permit = self.mutation_permit().await?;
         if !dispatch_is_open() {
             return Err(JournalError::Unavailable);
         }
-        if let Some(history) = &self.history {
-            let inclusion = history.append_timed_original(original.history_request(), payload).await
-                .map_err(legacy_journal::legacy_error)?;
-            let proof = TimedOriginalProof::from_history(history, &inclusion, original)?;
-            return Ok(JournalAck { value: proof, permit });
-        }
-        let batch = self.batch.as_ref().ok_or(JournalError::Unsupported)?;
-        let proof = match self.session_fence(original.epoch)? {
-            Some(fence) => batch.append_session_timed_original(fence, original, payload).await,
-            None => batch.append_timed_original(original, payload).await,
-        }?;
+        let inclusion = history.append_timed_original(original.history_request(), payload).await
+            .map_err(legacy_journal::legacy_error)?;
+        let proof = TimedOriginalProof::from_history(history, &inclusion, original)?;
         Ok(JournalAck { value: proof, permit })
     }
 }
@@ -676,6 +636,8 @@ pub(crate) fn journal_error(error: JournalError) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use legacy_journal::BoxFuture;
+
     use super::*;
 
     #[test]

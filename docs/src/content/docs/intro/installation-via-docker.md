@@ -53,12 +53,6 @@ docker run -it --pull=always \
   ghcr.io/xtdb/xtdb
 ```
 
-On the RTDB native image, the entrypoint keeps two fallbacks for volumes and mounts from earlier RTDB images when running the default command:
-
-- If `/usr/local/lib/xtdb/config.yaml` still holds the bundled default and a custom file is mounted at `/etc/rtdb/config.yaml`, the entrypoint serves `/etc/rtdb/config.yaml` and logs a notice to stderr.
-- If neither `/var/lib/xtdb/log` nor `/var/lib/xtdb/buffers` exists and data is present under `/var/lib/rtdb/log` or `/var/lib/rtdb/storage`, the entrypoint serves that directory (via `/etc/rtdb/config-var-lib-rtdb.yaml`) and logs a notice to stderr.
-  Move the data to `/var/lib/xtdb/log` and `/var/lib/xtdb/buffers` to drop the fallback.
-
 ### (Optional) Mount a host directory
 
 You can attach a host volume to preserve your data across container restarts, e.g. by adding `-v /tmp/xtdb-data-dir:/var/lib/xtdb`, however because the XTDB container runs as a non-root user by default (UID 20000), you must ensure the container can write to it:

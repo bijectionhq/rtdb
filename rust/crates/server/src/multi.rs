@@ -27,8 +27,6 @@ use rtdb_node::{
     SystemClock, serving::ServingDriver,
 };
 use rtdb_storage::{IoRegion, LocalStore, ObjectStore};
-#[cfg(test)]
-use {rtdb_db::JournalBatchAppender, rtdb_stream_journal::ConsensusJournal};
 use crate::config::JournalFile;
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, Timestamp,
     rtdb_v1::{Basis, ManagedCheckpointReservation, ManagedCheckpointTarget, PinnedCheckpointIdentity},
@@ -47,10 +45,6 @@ pub mod classic_ingress;
 mod classic_migration;
 pub(crate) mod classic_opening;
 pub(crate) mod dependent_custody;
-#[cfg(all(test, unix))]
-mod funded_qualification;
-#[cfg(test)]
-mod timed_stream;
 #[cfg(all(test, unix))]
 mod journal_binding_tests;
 pub use classic_migration::ClassicCandidate;
@@ -1889,44 +1883,6 @@ async fn connect_bound(binding: &JournalFile) -> Result<JournalBackend> {
     Ok(JournalBackend { journal, streams: Streams::Bound { root, history } })
 }
 
-/// Proves timed originals in the legacy qualification fixtures.
-#[cfg(test)]
-struct ConsensusJournalBatch(Arc<ConsensusJournal>);
-
-#[cfg(test)]
-impl JournalBatchAppender for ConsensusJournalBatch {
-    fn maximum_timed_original_bytes(&self) -> Option<usize> {
-        self.0.maximum_timed_original_bytes()
-    }
-
-    fn append_timed_original(
-        &self, original: rtdb_db::TimedOriginal, payload: bytes::Bytes,
-    ) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<rtdb_db::TimedOriginalProof>> {
-        Box::pin(async move {
-            let proof = self.0.append_timed_original(timed_stream::request(original), payload).await?;
-            timed_stream::proof(original, proof)
-        })
-    }
-
-    fn append_session_timed_original(
-        &self, fence: legacy_journal::WriterFence, original: rtdb_db::TimedOriginal, payload: bytes::Bytes,
-    ) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<rtdb_db::TimedOriginalProof>> {
-        Box::pin(async move {
-            let proof = self.0.append_session_timed_original(fence, timed_stream::request(original), payload).await?;
-            timed_stream::proof(original, proof)
-        })
-    }
-
-    fn prove_timed_original(
-        &self, original: rtdb_db::TimedOriginal,
-    ) -> legacy_journal::BoxFuture<'_, legacy_journal::Result<rtdb_db::TimedOriginalProof>> {
-        Box::pin(async move {
-            let proof = self.0.prove_timed_original(timed_stream::request(original)).await?;
-            timed_stream::proof(original, proof)
-        })
-    }
-}
-
 struct ServingResources {
     native: NativeResources,
     runtime: MultiRuntime,
@@ -2270,57 +2226,63 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn consensus_batch_proves_funded_timed_originals() {
-        use sha2::Digest as _;
-        use stream_logkeeper::stream::consensus::testing::LocalCluster;
+    async fn signed_funding_preserves_original_evidence_and_respects_activation() {
+        use legacy_journal::{ContractAsLegacy, Epoch, Lsn};
+        use rtdb_stream_journal::{Journal as _, StreamJournal, history::TimedOriginal};
+        use stream_logkeeper::stream::testing::{Cluster, Options};
 
         const PRINCIPAL: &str = "urn:logkeeper:client:rtdb-funded";
-        let mut keepers = LocalCluster::start_timed(&[PRINCIPAL]).await.unwrap();
-        let journal = keepers
-            .journal(PRINCIPAL, &keepers.journal_config(1 << 20, 4096))
-            .unwrap()
-            .with_timed_original(keepers.timed_verifier(), Some(2048));
-        let journal = Arc::new(journal);
-        let batch = ConsensusJournalBatch(journal.clone());
-        assert_eq!(batch.maximum_timed_original_bytes(), Some(2048));
-        let stream = StreamId(91);
-        journal.create(stream).await.unwrap();
-        journal.seal(stream, legacy_journal::Epoch(1)).await.unwrap();
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() as i64;
+        let keepers = Cluster::in_memory(Options::new([PRINCIPAL]).timed()).await.unwrap();
+        let journal = Arc::new(StreamJournal::for_cluster(&keepers, PRINCIPAL).unwrap());
+        assert!(journal.maximum_timed_original_bytes().is_some_and(|limit| limit > 1024));
+        let stream = journal.create(keepers.genesis(1)).await.unwrap();
+        journal.seal(stream, Epoch(1)).await.unwrap();
         let payload = bytes::Bytes::from_static(b"funded original");
-        let original = rtdb_db::TimedOriginal {
+        let original = TimedOriginal {
             stream,
-            epoch: legacy_journal::Epoch(1),
-            at: legacy_journal::Lsn(1),
-            payload_sha256: sha2::Sha256::digest(&payload).into(),
-            cutoff: rtdb_types::TimedJournalCutoff::new(rtdb_types::Timestamp(now + 60_000_000), [9; 32]).unwrap(),
+            epoch: Epoch(1),
+            at: Lsn(1),
+            payload_sha256: Sha256::digest(&payload).into(),
+            exclusive_cutoff_micros: SystemClock.now().0 + 60_000_000,
+            receiver_certificate_sha256: keepers.receiver_certificate_sha256().unwrap(),
         };
-        let proof = batch.append_timed_original(original, payload.clone()).await.unwrap();
-        assert_eq!(proof.original, original);
-        assert!(0 < proof.quorum_sync_at.0 && proof.quorum_sync_at < original.cutoff.before());
-        assert_ne!(proof.evidence_sha256, [0; 32]);
-        // An identical retry and a reopened proof return the same evidence.
-        assert_eq!(batch.append_timed_original(original, payload.clone()).await.unwrap(), proof);
-        assert_eq!(batch.prove_timed_original(original).await.unwrap(), proof);
-        // Readers see only the payload.
-        let page = journal.read(stream, legacy_journal::Lsn(1), 4, Duration::ZERO).await.unwrap();
-        assert_eq!(page.records, vec![(legacy_journal::Lsn(1), payload)]);
-        // Without keeper trust a consensus journal has no timed capacity.
-        let plain = keepers.journal(PRINCIPAL, &keepers.journal_config(1 << 20, 4096)).unwrap();
-        assert_eq!(ConsensusJournalBatch(Arc::new(plain)).maximum_timed_original_bytes(), None);
+        let proof = journal.append_timed_original(original, payload.clone()).await.unwrap();
+        let leaf = proof.verify(journal.anchor()).unwrap();
+        assert_eq!(leaf.stream, original.stream);
+        assert_eq!(leaf.writer_epoch, original.epoch);
+        assert_eq!(leaf.at, original.at);
+        assert_eq!(leaf.payload_sha256, original.payload_sha256);
+        let timing = leaf.timing.unwrap();
+        assert_eq!(timing.exclusive_cutoff_micros, original.exclusive_cutoff_micros);
+        assert_eq!(timing.receiver_certificate_sha256, original.receiver_certificate_sha256);
+        assert!(0 < timing.quorum_sync_upper_micros && timing.quorum_sync_upper_micros < original.exclusive_cutoff_micros);
+        assert_ne!(timing.evidence_sha256, [0; 32]);
+
+        let retry = journal.append_timed_original(original, payload.clone()).await.unwrap();
+        assert_eq!(retry.verify(journal.anchor()).unwrap(), leaf);
+        journal.seal(stream, Epoch(2)).await.unwrap();
+        let reopened = journal.prove_timed_original(original).await.unwrap();
+        assert_eq!(reopened.verify(journal.anchor()).unwrap(), leaf);
+        let page = journal.read(stream, Lsn(1), 4, Duration::ZERO).await.unwrap();
+        assert_eq!(page.records, vec![(Lsn(1), payload)]);
+
+        let plain = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
+        let plain = StreamJournal::for_cluster(&plain, PRINCIPAL).unwrap();
+        assert_eq!(plain.maximum_timed_original_bytes(), None);
 
         let control = activation::testing::Control::start().await;
         let activation = control.authority(Uuid::new_v4()).await;
         let incarnation = Uuid::new_v4();
         activation.bootstrap("xtdb", incarnation).await.unwrap();
         let node = Ipv4Addr::LOCALHOST.into();
+        let stream = journal.create(keepers.genesis(2)).await.unwrap();
         let mut database = MultiDatabase::new(
-            MultiOptions { database: incarnation, stream: rtdb_db::legacy_stream(incarnation), node, lease_micros: 60_000_000, drift_micros: 0 },
-            journal.clone(),
+            MultiOptions { database: incarnation, stream, node, lease_micros: 60_000_000, drift_micros: 0 },
+            Arc::new(ContractAsLegacy::bound((*journal).clone())),
             Arc::new(rtdb_storage::MemoryStore::default()),
             Arc::new(rtdb_crypt::LocalKms::new(|| SystemClock.now().0)),
             Arc::new(|| SystemClock.now()),
-        ).unwrap().with_batch_appender(Arc::new(batch));
+        ).unwrap().with_history_journal(journal.clone());
         database.create().await.unwrap();
         assert!(matches!(database.tick(&BTreeSet::from([node])).await.unwrap(), Role::Writer(_)));
         assert!(database.supports_funded_transact());
@@ -2350,7 +2312,6 @@ mod tests {
         assert_eq!(error.code, "rtdb/activation-effects");
         assert_eq!(journal.head(stream).await.unwrap(), head);
         drop(pipeline);
-        keepers.shutdown().await.unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -2359,7 +2320,6 @@ mod tests {
         use rtdb_db::{ActivationScope, TimedStoreAppend, WritePipeline};
         use rtdb_tx::transact::{StoreAppend, StoreWrite, Window};
         use rtdb_types::{TimedJournalCutoff, Timestamp, rtdb_v1::{At, Layer, MAIN_BRANCH}};
-        use stream_logkeeper::stream::consensus::{CLUSTER_VERSION_CURRENT, testing::LocalCluster};
 
         fn write(request: u8, key: &[u8], value: Vec<u8>, window: Window) -> Transact {
             Transact {

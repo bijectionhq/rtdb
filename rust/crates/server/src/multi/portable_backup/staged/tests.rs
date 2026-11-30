@@ -470,6 +470,7 @@ async fn stage_round_trip() {
     assert_eq!(source.head(source_stream).await, Err(rtdb_stream_journal::JournalError::Deleted));
     assert_eq!(stage(operation).await.unwrap(), installed);
     assert_eq!(destination.head(target).await.unwrap(), destination_head);
+    fs::remove_dir_all(&source_vault).unwrap();
 
     let stage_receipt = files.path().join("stage.json");
     write_json(&stage_receipt, &installed);

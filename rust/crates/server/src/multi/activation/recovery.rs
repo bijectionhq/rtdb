@@ -1433,7 +1433,7 @@ mod tests {
         authority.freeze_recovery(NAME, operation).await.unwrap();
         let Status::Published { binding, .. } = authority.publish_recovery(NAME, operation).await.unwrap()
             else { panic!("expected a published recovery") };
-        let (control_stream, proof) = authority.lineage_publication_proof(NAME, predecessor).await.unwrap();
+        let (control_stream, proof) = authority.catalog_lineage_publication_proof(NAME, predecessor).await.unwrap();
 
         let next = Operation { predecessor: binding, operation_id: Uuid::new_v4() };
         let Status::Pending { candidate, .. } = authority.begin_recovery(NAME, Intent { operation: next, ..intent }, None).await.unwrap()
@@ -1458,7 +1458,7 @@ mod tests {
         let at = proof.control_inclusion.verify(&anchor).unwrap().at;
         let kept = authority.control.read(stream, at, 1, Duration::ZERO).await.unwrap();
         assert_eq!(kept.records, vec![(at, Bytes::from(proof.control_record.clone()))]);
-        let (archived_stream, archived) = authority.lineage_publication_proof(NAME, predecessor).await.unwrap();
+        let (archived_stream, archived) = authority.catalog_lineage_publication_proof(NAME, predecessor).await.unwrap();
         assert_eq!(control_stream, stream);
         assert_eq!(archived_stream, stream);
         assert_eq!(proof.control_record, archived.control_record);

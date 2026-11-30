@@ -22,6 +22,7 @@
 -- Independently sliced nested struct and fixed-size list arrays apply their offsets before validating their selected child values.
 -- Embedded JVM ADBC owns an independent copy of bound Arrow buffers before it lends them to the native statement.
 -- Its result reader imports the stream schema once and reuses it for each Arrow array.
+-- C Data result schemas preserve the sorted-key flag on each Arrow map, including nested maps.
 -- Prepared Flight SQL and embedded ADBC queries can bind an Arrow batch row by position.
 -- A v1 Query can bind an admitted batch by position for unencoded scalar fields and nullable Arrow Null fields.
 -- List and positive-width FixedSizeList cells can bind in Arrow when their fields are unannotated and their Float32 or Float64 children use the canonical name.
@@ -74,6 +75,7 @@
 -- A mixed result union can gather compatible selected record and list legs in Arrow alongside cells that require evaluation.
 -- Native cursor pages with a fixed result layout share one admitted Arrow schema.
 -- Result buffers that share operator backing carry its admission for as long as their Arrow views retain it.
+-- Declared result adaptation keeps compatible Arrow buffers under their source charge and reserves new layout buffers separately.
 -- Arrow result layout adaptation reserves its scratch space against the client operation's budget.
 -- A Flight SQL world point reply retains a compatible selected Arrow value and publishes its concrete cell type.
 -- An Arrow client result union of one data leg and nullable null legs conforms to that leg's declared plain field by Arrow position.

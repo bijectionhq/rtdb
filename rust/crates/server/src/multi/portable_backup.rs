@@ -100,7 +100,8 @@ impl LineageSource {
         let stream = backup_field(fields, "--application-stream")?;
         Ok(Self {
             anchor: JournalTrustAnchor::read(&anchor).map_err(|_| arguments_error())?,
-            stream: rtdb_stream_journal::text::stream_from_text(&stream).ok_or_else(arguments_error)?,
+            stream: rtdb_stream_journal::text::stream_from_text(&stream)
+                .filter(|stream| stream.0 != 0).ok_or_else(arguments_error)?,
         })
     }
 }

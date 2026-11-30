@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::{
-    journal::{Entry, JournalBatchAppender, Stream, journal_error, next},
+    journal::{Entry, Stream, journal_error, next},
     placement::WriterAssignment,
     replay::{ChangeHistory, Committed, JournalCoordinates, ReplayBase, ReplayError},
 };
@@ -277,11 +277,6 @@ impl MultiDatabase {
 
     pub fn activation_required(&self) -> bool {
         self.stream.activation_scope.is_some() || self.stream.serving_authority.is_some()
-    }
-
-    pub fn with_batch_appender(mut self, batch: Arc<dyn JournalBatchAppender>) -> Self {
-        self.stream.batch = Some(batch);
-        self
     }
 
     pub fn with_history_journal(mut self, journal: Arc<rtdb_stream_journal::StreamJournal>) -> Self {
