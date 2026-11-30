@@ -84,9 +84,11 @@ impl JournalTrustAnchor {
         self.0.journal().into()
     }
 
-    /// The journals differ and no key of one genesis appears in the other.
+    /// The genesis anchors share no journal, keeper identity or key.
     pub fn independent_of(&self, other: &Self) -> bool {
+        let peers = other.0.ensemble();
         self.0.independent_of(&other.0)
+            && self.0.ensemble().iter().all(|member| peers.iter().all(|peer| member.keeper != peer.keeper))
     }
 }
 
