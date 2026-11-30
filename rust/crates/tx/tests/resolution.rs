@@ -1835,10 +1835,10 @@ async fn hosted_control_replacement_and_owned_facts_abort_together() {
     }
 }
 
-struct ClocklessRecord;
+struct ExternalCommit;
 
 #[async_trait::async_trait]
-impl TransactionWriter for ClocklessRecord {
+impl TransactionWriter for ExternalCommit {
     async fn write(&mut self, _: &mut OpenTransaction<'_>) -> Result<WriterResult> {
         Ok(WriterResult::Committed { user_metadata: None })
     }
@@ -1866,18 +1866,66 @@ async fn an_external_successor_cannot_reopen_an_expired_bounded_retry() {
     let receipts = &cut.writes().tables()[&TableRef::new("xt", "bounded_retry_receipts")];
     assert!(matches!(receipts.batch().unwrap().view().read_event(0).unwrap().operation, StoredOperation::Erase));
     state.apply(resolver.take_head().unwrap().writes()).unwrap();
-    let clockless = resolver.resolve_external(state.snapshot(), Timestamp(1_000_001), None, None, &mut ClocklessRecord, &context).await.unwrap();
-    let history = &clockless.writes().tables()[&TableRef::new("xt", "txs")];
+    let external = resolver.resolve_external(state.snapshot(), Timestamp(1_000_001), None, None, &mut ExternalCommit, &context).await.unwrap();
+    let history = &external.writes().tables()[&TableRef::new("xt", "txs")];
     let StoredOperation::Put(history) = history.batch().unwrap().view().read_event(0).unwrap().operation else {
-        panic!("expected clockless transaction history");
+        panic!("expected external transaction history");
     };
     assert_eq!(history.get("source_log_time"), Some(&Value::Null));
     assert!(matches!(history.get("receipt_time"), Some(Value::Timestamp { value: 1_000_001, .. })));
     state.apply(resolver.take_head().unwrap().writes()).unwrap();
 
-    let mut reopened = TxResolver::new(Some(clockless.result().tx_key()), SourcePosition(2), None, &context.memory).unwrap();
+    let mut reopened = TxResolver::new(Some(external.result().tx_key()), SourcePosition(2), None, &context.memory).unwrap();
     let retry = reopened.resolve_source(state.snapshot(), SourcePosition(3), Timestamp(99), source(), &context).await.unwrap();
     assert_eq!(retry.result().error().unwrap().code, "rtdb/idempotency-expired");
+}
+
+#[tokio::test]
+async fn recovery_refuses_a_result_without_a_receipt_clock() -> Result<()> {
+    use rtdb_format::envelope::ReplicaBody;
+    use rtdb_index::TransactionBuffer;
+    use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext};
+    use rtdb_types::{TimeUnit, TransactionKey, TxId};
+
+    let context = context();
+    let state = PartitionState::empty(Default::default())?;
+    let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory)?;
+    let first = resolver.resolve_source(state.snapshot(), SourcePosition(0), Timestamp(100), request(vec![], &context), &context).await?;
+    state.apply(first.writes())?;
+    let latest = TransactionKey { tx_id: TxId(1), system_time: Timestamp(150) };
+    let results = TableRef::new("xt", "txs");
+    let mut transaction = TransactionBuffer::new(state.snapshot(), latest, Arc::clone(&context.memory))?;
+    transaction.put(results.clone(), StructFields::from([
+        ("_id".into(), Value::I64(latest.tx_id.0)),
+        ("system_time".into(), Value::Timestamp { value: latest.system_time.0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
+        ("committed".into(), Value::Bool(true)),
+    ]), Interval::ALL)?;
+    let without_clock = transaction.stage()?;
+
+    let original = first.to_replica_body(&context.memory)?;
+    let ReplicaBody::ResolvedTx(mut frame) = original.body().clone() else { panic!("expected a resolved transaction"); };
+    frame.tx_id = Some(latest.tx_id.0);
+    frame.src_msg_id = frame.tx_id;
+    frame.system_time_micros = Some(latest.system_time.0);
+    let batch = without_clock.tables()[&results].batch().unwrap().arrow();
+    frame.table_data.insert(results.schema_and_table(),
+        rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(batch))?.into());
+    let error = decode_replica(&frame, Some(first.result().tx_key()), without_clock.block_index(), &context.memory)
+        .err().expect("replica recovery must refuse a result without a clock");
+    assert_eq!(error.code, "rtdb.tx/invalid-replica-transaction");
+
+    state.apply(&without_clock)?;
+    let query = || {
+        let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot {
+            partitions: vec![state.snapshot()], storage: Arc::clone(&context.storage),
+        })].into(), true)?;
+        QueryContext::new(catalog, Arc::clone(&context.memory), Timestamp(200), "UTC", context.query_options.clone(), &context.cancellation)
+    };
+    let relocated = TransactionKey { tx_id: TxId(2), ..latest };
+    for head in [latest, relocated] {
+        assert_eq!(installed_receipt_time(query()?, head).await.unwrap_err().code, "rtdb.tx/retention-clock");
+    }
+    Ok(())
 }
 
 #[tokio::test]
@@ -2002,8 +2050,8 @@ async fn source_metadata_expires_at_the_installed_cut_but_its_historical_outcome
     };
     let history = "SELECT committed, user_metadata FROM xt.txs FOR ALL VALID_TIME WHERE _id = 0";
     let predicate = "SELECT committed, user_metadata FROM xt.txs FOR ALL VALID_TIME WHERE _id = 0 AND user_metadata IS NOT NULL";
-    let clockless = resolver.resolve_external(state.snapshot(), Timestamp(101), None, None, &mut ClocklessRecord, &context).await.unwrap();
-    assert!(clockless.result().committed());
+    let external = resolver.resolve_external(state.snapshot(), Timestamp(101), None, None, &mut ExternalCommit, &context).await.unwrap();
+    assert!(external.result().committed());
     state.apply(resolver.take_head().unwrap().writes()).unwrap();
     assert_eq!(query(state.snapshot(), predicate).await, [vec![Value::Bool(true), metadata]]);
     let ordinals = "SELECT attname, attnum, atttypid FROM pg_catalog.pg_attribute         WHERE attrelid = (SELECT oid FROM pg_catalog.pg_class WHERE relname = 'txs')         AND attname IN ('receipt_time', 'source_log_time', 'system_time') ORDER BY attnum";

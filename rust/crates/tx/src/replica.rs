@@ -154,10 +154,11 @@ fn decode(message: &ResolvedTx, predecessor: Option<TransactionKey>, block: Bloc
         tables.insert(table, if adopted { write.as_adopted_history() } else { write });
     }
     check_adoption_publication(&tables, key, memory)?;
+    let receipt_time = checked_result_clock(&tables, key, direct.as_ref().map(|admission| admission.submitted_at))?;
     if held {
         return Ok(ReplayedTransaction { writes: StagedWrite::new(key, predecessor, block, tables)?, result, placed_attempt: None });
     }
-    let direct_receipt_time = direct.map(|admission| checked_direct_receipt_time(&tables, key, admission.submitted_at)).transpose()?;
+    let direct_receipt_time = receipt_time.filter(|_| direct.is_some());
     let outcome = placed.map(|attempt| {
         read_placed_outcome(&tables, attempt, direct_receipt_time, &result, memory)
     }).transpose()?;
@@ -428,27 +429,32 @@ fn verify_archive_replay(
     Ok(())
 }
 
-fn checked_direct_receipt_time(
-    tables: &BTreeMap<TableRef, TableWrite>, key: TransactionKey, submitted_at: Timestamp,
-) -> Result<Timestamp> {
-    let mismatch = || invalid("A direct placed admission differs from its transaction clocks");
-    let batch = tables.get(&TableRef::new("xt", "txs")).and_then(TableWrite::batch)
+fn checked_result_clock(
+    tables: &BTreeMap<TableRef, TableWrite>, key: TransactionKey, submitted_at: Option<Timestamp>,
+) -> Result<Option<Timestamp>> {
+    let mismatch = || invalid("The transaction result has no canonical receipt clock");
+    let Some(result) = tables.get(&TableRef::new("xt", "txs")) else {
+        return if submitted_at.is_none() { Ok(None) } else { Err(mismatch()) };
+    };
+    let batch = result.batch()
         .filter(|batch| batch.len() == 1).ok_or_else(mismatch)?;
     let row = batch.view().borrow_event(0)?;
-    let header = row.header();
-    let identity = EntityIdRef::Integer(key.tx_id.0);
-    if header.op != EventOp::Put || !header.written_in(key) || header.commit_position != 0
-        || header.iid != identity.iid() || row.put_identity()? != Some(identity)
-    {
-        return Err(mismatch());
-    }
     let ty = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
     let clock = |column| match row.put_cell(column, &ty)?.as_ref() {
         Value::Timestamp { value, unit: TimeUnit::Microsecond, .. } => Ok(Timestamp(*value)),
         _ => Err(mismatch()),
     };
-    if clock("source_log_time")? != submitted_at { return Err(mismatch()); }
-    clock("receipt_time")
+    if let Some(submitted_at) = submitted_at {
+        let header = row.header();
+        let identity = EntityIdRef::Integer(key.tx_id.0);
+        if header.op != EventOp::Put || !header.written_in(key) || header.commit_position != 0
+            || header.iid != identity.iid() || row.put_identity()? != Some(identity)
+            || clock("source_log_time")? != submitted_at
+        {
+            return Err(invalid("A direct placed admission differs from its transaction clocks"));
+        }
+    }
+    Ok(Some(clock("receipt_time")?))
 }
 
 fn read_placed_outcome(

@@ -47,6 +47,7 @@ impl OpenTransaction<'_> {
 
 /// The installed receipt clock belongs to an exact transaction position.
 /// A fork can give a copied replica frame a new source ID while preserving its stored history row.
+/// A native serving result can advance the physical prefix without writing a transaction row.
 pub async fn installed_receipt_time(
     context: std::sync::Arc<rtdb_query::QueryContext>, head: rtdb_types::TransactionKey,
 ) -> Result<Option<Timestamp>> {
@@ -56,24 +57,33 @@ pub async fn installed_receipt_time(
     let [snapshot] = context.catalog.database(database)?.partitions.as_slice() else {
         return Err(clock_error("The installed receipt clock requires one partition"));
     };
-    if !snapshot.column_names(&TableRef::new("xt", "txs")).contains("receipt_time") { return Ok(None); }
+    let results = TableRef::new("xt", "txs");
+    if !snapshot.column_names(&results).contains("receipt_time") {
+        return if snapshot.relation_event_frontier(&results)? == 0 {
+            Ok(None)
+        } else {
+            Err(clock_error("The installed transaction history has no receipt clock"))
+        };
+    }
     let system_time = || super::time_value(head.system_time);
     let point = read_receipt_clock_row(&context,
         "SELECT receipt_time FROM xt.txs FOR ALL VALID_TIME WHERE _id = ? AND system_time = ?",
         vec![Value::I64(head.tx_id.0), system_time()],
     ).await?;
-    if let Some(Some(exact)) = point { return Ok(Some(exact)); }
+    if point.is_some() { return Ok(point); }
 
-    // A copied prefix can preserve its transaction row under the original source ID.
-    Ok(read_receipt_clock_row(&context,
-        "SELECT MAX(receipt_time) FROM xt.txs FOR ALL VALID_TIME WHERE system_time <= ?",
+    // Copied and result-free positions still inherit the latest clock in their prefix.
+    // A missing clock on any visible result makes that inherited clock ambiguous.
+    read_receipt_clock_row(&context,
+        "SELECT CASE WHEN COUNT(*) = COUNT(receipt_time) THEN MAX(receipt_time) END
+         FROM xt.txs FOR ALL VALID_TIME WHERE system_time <= ? HAVING COUNT(*) > 0",
         vec![system_time()],
-    ).await?.flatten())
+    ).await
 }
 
 async fn read_receipt_clock_row(
     context: &std::sync::Arc<rtdb_query::QueryContext>, sql: &str, arguments: Vec<Value>,
-) -> Result<Option<Option<Timestamp>>> {
+) -> Result<Option<Timestamp>> {
     use rtdb_query::PreparedQuery;
 
     let options = rtdb_sql::PrepareOptions {
@@ -93,8 +103,7 @@ async fn read_receipt_clock_row(
         }
         let value = read_value(batch.schema().field(0), batch.column(0).as_ref(), 0)?;
         observed = Some(match value {
-            Value::Timestamp { value, unit: TimeUnit::Microsecond, .. } => Some(Timestamp(value)),
-            Value::Null | Value::Undefined => None,
+            Value::Timestamp { value, unit: TimeUnit::Microsecond, .. } => Timestamp(value),
             _ => return Err(clock_error("The durable receipt clock has no timestamp")),
         });
     }
