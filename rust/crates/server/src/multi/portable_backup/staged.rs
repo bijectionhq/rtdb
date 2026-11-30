@@ -514,8 +514,9 @@ mod envelope_tests {
         store.put(&key, archive).await.unwrap();
         assert!(read_saved_order(&store, authority, candidate).await.unwrap().is_none());
         assert_eq!(read_staging_order(&store, authority, candidate).await.unwrap(), Some(order));
-        store.put(&key, Bytes::from_static(b"\xff\xff\xff\xffinvalid header")).await.unwrap();
-        assert!(read_staging_order(&store, authority, candidate).await.is_err());
+        let malformed = rtdb_storage::MemoryStore::default();
+        malformed.put(&key, Bytes::from_static(b"\xff\xff\xff\xffinvalid header")).await.unwrap();
+        assert!(read_staging_order(&malformed, authority, candidate).await.is_err());
     }
 }
 
