@@ -22,6 +22,8 @@ use crate::config::JournalFile;
 
 mod clock;
 mod control;
+mod durability;
+pub use durability::HostedDurability;
 mod history;
 mod installation;
 pub use installation::{HostedActiveBinding, HostedRecoveryPlacement, HostedReservation};
@@ -97,6 +99,17 @@ pub struct ServingApplication {
     pub binding: Binding,
     pub stream: StreamId,
     pub minimum_head: Lsn,
+    pub custody_cell: Option<Uuid>,
+    durability: Option<HostedDurability>,
+}
+
+impl ServingApplication {
+    pub fn require_commissioned_namespaces(self, objects: Uuid, keys: [u8; 32]) -> Result<()> {
+        if let Some(durability) = self.durability {
+            durability.require_namespaces(objects, keys)?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -310,7 +323,14 @@ impl State {
         if expected != journal.journal().0 {
             return Err(conflict());
         }
-        Ok(Some(ServingApplication { binding: self.binding, stream, minimum_head }))
+        let durability = self.initial_durability();
+        if let Some(durability) = durability {
+            durability.require_anchor(journal)?;
+        }
+        Ok(Some(ServingApplication {
+            binding: self.binding, stream, minimum_head, durability,
+            custody_cell: self.destination_cell(),
+        }))
     }
 
     fn require(&self, expected: Binding) -> Result<()> {

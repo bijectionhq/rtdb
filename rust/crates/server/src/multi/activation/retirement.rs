@@ -295,7 +295,7 @@ mod tests {
         let cluster = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
         let journal = Arc::new(StreamJournal::for_cluster(&cluster, PRINCIPAL).unwrap());
         let HostedPreparation::NeedsCommissioning(genesis) = operator
-            .prepare_hosted_application(NAME, deployment, &journal).await.unwrap()
+            .prepare_hosted_application(NAME, deployment, &journal, HostedDurability::fixture(journal.anchor())).await.unwrap()
         else { panic!("the first application needs commissioning"); };
         let stream = journal.create(genesis).await.unwrap();
         let binding = Binding { incarnation: Uuid::from_u128(stream.0), revision: 1 };
@@ -312,10 +312,10 @@ mod tests {
 
         let unregistered = Uuid::new_v4();
         let HostedPreparation::NeedsCommissioning(candidate) = operator
-            .prepare_hosted_application("unregistered", unregistered, &journal).await.unwrap()
+            .prepare_hosted_application("unregistered", unregistered, &journal, HostedDurability::fixture(journal.anchor())).await.unwrap()
         else { panic!("the first application needs commissioning"); };
         operator.schedule_retirement("unregistered", unregistered, epoch).await.unwrap();
-        assert!(operator.prepare_hosted_application("unregistered", unregistered, &journal).await.is_err());
+        assert!(operator.prepare_hosted_application("unregistered", unregistered, &journal, HostedDurability::fixture(journal.anchor())).await.is_err());
         let uncommissioned = journal.create(candidate).await.unwrap();
         journal.seal(uncommissioned, Epoch(1)).await.unwrap();
         journal.append(uncommissioned, Epoch(1), Lsn(1), vec![Bytes::from_static(b"never published")]).await.unwrap();

@@ -205,6 +205,9 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
   `predecessor_settled` echoes the exact source cell and handoff, with a lowercase hexadecimal SHA-256 `receipt_id`, `permanently_fenced` and `duties_settled_or_transferred`.
 
 A regional gateway takes initial installations through `admit_install`.
+The commissioning record binds the journal trust anchor, the object namespace and the generation vault namespace to the initial incarnation.
+The installer resumes commissioning only with these exact resources.
+When a worker opens the application, it checks the directory's storage namespaces against the signed record and opens the stream under its recorded custody scope.
 Only a returned `admission_closed` permits the controller to advance an unpublished reservation to another cell.
 Recovery publishes a new active incarnation under the same retained original installation identity.
 The regional controller uses `active_binding` to resolve the serving cell and connects the client directly to that cell's gateway.

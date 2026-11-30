@@ -32,11 +32,12 @@ async fn serving_application_uses_the_commissioned_stream_without_the_applicatio
     let deployment = Uuid::new_v4();
     let cluster = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
     let journal = Arc::new(StreamJournal::for_cluster(&cluster, PRINCIPAL).unwrap());
+    let durability = HostedDurability::fixture(journal.anchor());
     let mut contender = control.authority_as(PEER, identity).await;
     Arc::get_mut(&mut contender).unwrap().serving_cell = Some(cell);
     let (prepared, raced) = tokio::join!(
-        operator.prepare_hosted_application(NAME, deployment, &journal),
-        contender.prepare_hosted_application(NAME, deployment, &journal),
+        operator.prepare_hosted_application(NAME, deployment, &journal, durability),
+        contender.prepare_hosted_application(NAME, deployment, &journal, durability),
     );
     let prepared = prepared.unwrap();
     assert_eq!(raced.unwrap(), prepared);
@@ -46,13 +47,19 @@ async fn serving_application_uses_the_commissioned_stream_without_the_applicatio
     assert_ne!(deployment, binding.incarnation);
     assert_eq!(operator.binding(NAME).await.unwrap(), binding);
     assert_eq!(journal.head(stream).await, Err(JournalError::NotFound));
-    assert!(operator.prepare_hosted_application(NAME, Uuid::new_v4(), &journal).await.is_err());
+    assert!(operator.prepare_hosted_application(NAME, Uuid::new_v4(), &journal, durability).await.is_err());
     drop(operator);
     drop(contender);
 
     let mut operator = testing::fast(control.authority_as(PEER, identity).await);
     Arc::get_mut(&mut operator).unwrap().serving_cell = Some(cell);
-    let resumed = operator.prepare_hosted_application(NAME, deployment, &journal).await.unwrap();
+    let other_objects = HostedDurability::new(journal.anchor(), Uuid::from_u128(2), [1; 32]).unwrap();
+    let other_keys = HostedDurability::new(journal.anchor(), Uuid::from_u128(1), [2; 32]).unwrap();
+    for changed in [other_objects, other_keys] {
+        assert_eq!(operator.prepare_hosted_application(NAME, deployment, &journal, changed).await.unwrap_err().code,
+            "rtdb/activation-conflict");
+    }
+    let resumed = operator.prepare_hosted_application(NAME, deployment, &journal, durability).await.unwrap();
     assert_eq!(resumed, HostedPreparation::NeedsCommissioning(prepared.clone()));
     assert_eq!(journal.create(prepared).await.unwrap(), stream);
     journal.seal(stream, Epoch(1)).await.unwrap();
@@ -65,17 +72,20 @@ async fn serving_application_uses_the_commissioned_stream_without_the_applicatio
     assert!(operator.publish_signed_lineage_floor(NAME, binding, &journal, foreign, Lsn(1)).await.is_err());
     operator.commission_bound_application(NAME, binding, &journal).await.unwrap();
     assert_eq!(
-        operator.prepare_hosted_application(NAME, deployment, &journal).await.unwrap(),
+        operator.prepare_hosted_application(NAME, deployment, &journal, durability).await.unwrap(),
         HostedPreparation::Commissioned,
     );
 
     let mut reader = control.reader(identity).await;
     assert_eq!(reader.serving_application(NAME, journal.anchor()).await.unwrap(), None);
     Arc::get_mut(&mut reader).unwrap().serving_cell = Some(cell);
-    assert_eq!(
-        reader.serving_application(NAME, journal.anchor()).await.unwrap(),
-        Some(ServingApplication { binding, stream, minimum_head: Lsn(1) }),
-    );
+    let selected = reader.serving_application(NAME, journal.anchor()).await.unwrap().unwrap();
+    assert_eq!(selected, ServingApplication {
+        binding, stream, minimum_head: Lsn(1), custody_cell: Some(cell), durability: Some(durability),
+    });
+    selected.require_commissioned_namespaces(Uuid::from_u128(1), [1; 32]).unwrap();
+    assert!(selected.require_commissioned_namespaces(Uuid::from_u128(2), [1; 32]).is_err());
+    assert!(selected.require_commissioned_namespaces(Uuid::from_u128(1), [2; 32]).is_err());
     assert!(reader.serving_application(NAME, &control.anchor()).await.is_err());
     let operation = Operation { predecessor: binding, operation_id: Uuid::new_v4() };
     let intent = Intent { operation, destination_cell: Some(cell), loss_policy: LossPolicy::Lossless };
@@ -113,7 +123,7 @@ async fn hosted_recovery_selects_one_genesis_and_retains_it_after_supersession()
     let cell = Uuid::new_v4();
     let mut operator = control.authority(identity).await;
     Arc::get_mut(&mut operator).unwrap().serving_cell = Some(Uuid::new_v4());
-    operator.prepare_hosted_application(NAME, Uuid::new_v4(), &source).await.unwrap();
+    operator.prepare_hosted_application(NAME, Uuid::new_v4(), &source, HostedDurability::fixture(source.anchor())).await.unwrap();
     let predecessor = operator.binding(NAME).await.unwrap();
     let operation = Operation { predecessor, operation_id: Uuid::new_v4() };
     let intent = Intent { operation, destination_cell: Some(cell), loss_policy: LossPolicy::AcceptUnknownTail };
@@ -165,7 +175,7 @@ async fn a_retirement_fence_is_terminal_for_its_exact_binding() {
     let mut operator = control.authority(identity).await;
     Arc::get_mut(&mut operator).unwrap().serving_cell = Some(cell);
     let deployment = Uuid::new_v4();
-    operator.prepare_hosted_application(NAME, deployment, &journal).await.unwrap();
+    operator.prepare_hosted_application(NAME, deployment, &journal, HostedDurability::fixture(journal.anchor())).await.unwrap();
     let binding = operator.binding(NAME).await.unwrap();
     assert!(operator.serving_authority(NAME, binding).unwrap().acquire().await.is_ok());
     let epoch = NonZeroU64::new(7).unwrap();
@@ -194,7 +204,7 @@ async fn a_retirement_fence_is_terminal_for_its_exact_binding() {
     assert_eq!(operator.serving_authority(NAME, binding).unwrap().acquire().await.unwrap_err().code, "rtdb/activation-fenced");
 
     let recovering_deployment = Uuid::new_v4();
-    operator.prepare_hosted_application("recovering", recovering_deployment, &journal).await.unwrap();
+    operator.prepare_hosted_application("recovering", recovering_deployment, &journal, HostedDurability::fixture(journal.anchor())).await.unwrap();
     let recovering = operator.binding("recovering").await.unwrap();
     operator.begin_recovery("recovering", intent(recovering), None).await.unwrap();
     assert!(operator.schedule_retirement("recovering", recovering_deployment, epoch).await.is_err());
@@ -237,8 +247,8 @@ async fn commissioned_initial_grants_are_bound_to_the_hosted_cell() {
     let deployment = Uuid::new_v4();
     let mut authority = control.authority(identity).await;
     Arc::get_mut(&mut authority).unwrap().serving_cell = Some(cell);
-    let prepared = authority.prepare_hosted_application(NAME, deployment, &journal).await.unwrap();
-    assert_eq!(authority.prepare_hosted_application(NAME, deployment, &journal).await.unwrap(), prepared);
+    let prepared = authority.prepare_hosted_application(NAME, deployment, &journal, HostedDurability::fixture(journal.anchor())).await.unwrap();
+    assert_eq!(authority.prepare_hosted_application(NAME, deployment, &journal, HostedDurability::fixture(journal.anchor())).await.unwrap(), prepared);
     let status = authority.status(NAME).await.unwrap();
     assert_eq!(status.destination_cell, Some(cell));
     let incarnation = status.binding.incarnation;

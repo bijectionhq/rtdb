@@ -6,13 +6,13 @@ use std::{collections::BTreeMap, net::{IpAddr, Ipv4Addr}, num::NonZeroU64, sync:
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_crypt::FileKms;
-use rtdb_db::{MultiDatabase, MultiOptions, WriterAssignment};
+use rtdb_db::{ActivationScope, MultiDatabase, MultiOptions, WriterAssignment};
 use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, MemberId, MemberRecord, StorageNamespaces, Version};
 use rtdb_node::{Clock, MultiServing, SystemClock};
 use rtdb_server::{
     config::{JournalFile, NodeConfiguration},
     multi::{
-        activation::{ActivationAuthority, Binding, HostedActiveBinding, HostedPreparation, HostedRecoveryOrder, HostedReservation, ServingApplication},
+        activation::{ActivationAuthority, Binding, HostedActiveBinding, HostedDurability, HostedPreparation, HostedRecoveryOrder, HostedReservation, ServingApplication},
         root_stream::connect_journal,
     },
 };
@@ -125,7 +125,8 @@ impl CellApplication {
         regional: Option<RegionalAdmission>,
     ) -> Result<Admission> {
         let mut request = crate::admin::installation_record(deployment, name, org)?;
-        request.storage_namespaces = Some(self.storage_namespaces().await?);
+        let namespaces = self.storage_namespaces().await?;
+        request.storage_namespaces = Some(namespaces);
         request.install_attempt = regional.map(|regional| regional.attempt);
         let confirm = |record: DeploymentRecord| {
             if same_installation(&request, &record) && matches!(record.lifecycle, Lifecycle::Live | Lifecycle::Quarantined) {
@@ -155,11 +156,12 @@ impl CellApplication {
             }
         }
 
+        let durability = HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
         let prepared = match regional {
-            Some(regional) => self.authority.prepare_reserved_hosted_application(name, &self.journal, HostedReservation {
+            Some(regional) => self.authority.prepare_reserved_hosted_application(name, &self.journal, durability, HostedReservation {
                 installation: deployment, org: org.to_owned(), attempt: regional.attempt,
             }).await?,
-            None => self.authority.prepare_hosted_application(name, deployment, &self.journal).await?,
+            None => self.authority.prepare_hosted_application(name, deployment, &self.journal, durability).await?,
         };
         let HostedPreparation::NeedsCommissioning(genesis) = prepared else {
             return Ok(Admission::Installed);
@@ -171,8 +173,9 @@ impl CellApplication {
         let permit = serving.acquire().await?;
         let remaining = permit.remaining()?;
         let io = IoRegion::new();
+        let scope = self.authority.scope(name)?;
         let commissioned = tokio::time::timeout(remaining, async {
-            let database = self.database(name, binding, stream, self.objects(io.clone()).await?)?
+            let database = self.database(name, binding, stream, scope, self.objects(io.clone()).await?)?
                 .with_stream_genesis(genesis)?;
             permit.check()?;
             database.create().await?;
@@ -219,6 +222,9 @@ impl CellApplication {
     pub(crate) async fn open(&self, placement: &DeploymentRecord, memory: Arc<MemoryBudget>) -> Result<ApplicationResidence> {
         let name = &placement.name;
         let selected = self.serving_application(name).await?.ok_or_else(not_held)?;
+        let namespaces = placement.storage_namespaces.ok_or_else(not_held)?;
+        selected.require_commissioned_namespaces(namespaces.objects, namespaces.keys)?;
+        let scope = ActivationScope::for_cell(self.authority.identity(), name, selected.custody_cell)?;
         let stream = selected.stream;
         let head = self.journal.head(stream).await.map_err(|error| {
             Anomaly::new(AnomalyCategory::Unavailable, rtdb_node::NOT_HELD, error.to_string())
@@ -226,7 +232,7 @@ impl CellApplication {
         if head < selected.minimum_head { return Err(not_held()); }
         let io = IoRegion::new();
         let opened = IoRegion::in_class(IoClass::Replay, async {
-            let database = self.database(name, selected.binding, stream, self.objects(io.clone()).await?)?;
+            let database = self.database(name, selected.binding, stream, scope, self.objects(io.clone()).await?)?;
             database.check_activation_scope(head).await?;
             Ok(Arc::new(MultiServing::new(database, memory)))
         }).await;
@@ -239,16 +245,15 @@ impl CellApplication {
     }
 
     fn database(
-        &self, name: &str, binding: Binding, stream: StreamId, store: Arc<dyn ObjectStore>,
+        &self, name: &str, binding: Binding, stream: StreamId, scope: ActivationScope, store: Arc<dyn ObjectStore>,
     ) -> Result<MultiDatabase> {
-        Ok(self.database_for_maintenance(name, binding.incarnation, stream, store)?
+        Ok(self.database_for_maintenance(binding.incarnation, stream, scope, store)?
             .with_serving_authority(self.authority.serving_authority(name, binding)?))
     }
 
     fn database_for_maintenance(
-        &self, name: &str, incarnation: Uuid, stream: StreamId, store: Arc<dyn ObjectStore>,
+        &self, incarnation: Uuid, stream: StreamId, scope: ActivationScope, store: Arc<dyn ObjectStore>,
     ) -> Result<MultiDatabase> {
-        let scope = self.authority.scope(name)?;
         let journal = self.journal.clone();
         Ok(MultiDatabase::new(
             MultiOptions {

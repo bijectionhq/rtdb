@@ -303,14 +303,14 @@ mod tests {
     use rtdb_stream_journal::{StreamJournal, testing::{Cluster, Options}};
 
     use super::*;
-    use crate::multi::activation::{Access, RootStream, Shard, recovery::LossPolicy, testing::{Control, OPERATOR}};
+    use crate::multi::activation::{Access, HostedDurability, RootStream, Shard, recovery::LossPolicy, testing::{Control, OPERATOR}};
 
     async fn prepare(authority: &mut Arc<ActivationAuthority>, name: &str, cell: Uuid) -> Binding {
         const APPLICATION: &str = "urn:logkeeper:client:recovery-work-application";
         let cluster = Cluster::in_memory(Options::new([APPLICATION])).await.unwrap();
         let journal = StreamJournal::for_cluster(&cluster, APPLICATION).unwrap();
         Arc::get_mut(authority).unwrap().serving_cell = Some(cell);
-        authority.prepare_hosted_application(name, Uuid::new_v4(), &journal).await.unwrap();
+        authority.prepare_hosted_application(name, Uuid::new_v4(), &journal, HostedDurability::fixture(journal.anchor())).await.unwrap();
         authority.binding(name).await.unwrap()
     }
 

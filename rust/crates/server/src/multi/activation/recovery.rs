@@ -982,7 +982,7 @@ fn same_installation(prior: Installation, supplied: Installation) -> Result<Opti
 
 #[cfg(test)]
 mod tests {
-    use super::super::ServingApplication;
+    use super::super::{HostedDurability, ServingApplication};
     use super::super::testing::{self, Control};
     use super::*;
     use bytes::Bytes;
@@ -1047,15 +1047,15 @@ mod tests {
         let reserved = HostedReservation { installation: Uuid::new_v4(), org: ORG.into(), attempt: NonZeroU64::MIN };
         let other_attempt = HostedReservation { attempt: NonZeroU64::new(2).unwrap(), ..reserved.clone() };
         let (a, b) = tokio::join!(
-            first.prepare_reserved_hosted_application(NAME, &first_journal, reserved.clone()),
-            second.prepare_reserved_hosted_application(NAME, &second_journal, other_attempt.clone()),
+            first.prepare_reserved_hosted_application(NAME, &first_journal, HostedDurability::fixture(first_journal.anchor()), reserved.clone()),
+            second.prepare_reserved_hosted_application(NAME, &second_journal, HostedDurability::fixture(second_journal.anchor()), other_attempt.clone()),
         );
         assert!(!(a.is_ok() && b.is_ok()));
         for error in [a.err(), b.err()].into_iter().flatten() {
             assert!(matches!(error.code.as_str(), "rtdb/activation-conflict" | "rtdb/activation-unavailable"));
         }
-        let a = first.prepare_reserved_hosted_application(NAME, &first_journal, reserved.clone()).await;
-        let b = second.prepare_reserved_hosted_application(NAME, &second_journal, other_attempt.clone()).await;
+        let a = first.prepare_reserved_hosted_application(NAME, &first_journal, HostedDurability::fixture(first_journal.anchor()), reserved.clone()).await;
+        let b = second.prepare_reserved_hosted_application(NAME, &second_journal, HostedDurability::fixture(second_journal.anchor()), other_attempt.clone()).await;
         let (source, journal, source_cell, destination, target, target_cell, prepared, reservation, rejected) = match (a, b) {
             (Ok(prepared), Err(error)) => (&first, &first_journal, first_cell, &second, &second_journal, second_cell, prepared, reserved, error),
             (Err(error), Ok(prepared)) => (&second, &second_journal, second_cell, &first, &first_journal, first_cell, prepared, other_attempt, error),
@@ -1065,11 +1065,11 @@ mod tests {
         let install = reservation.installation;
         assert_eq!(source.active_hosted_binding(NAME, install, ORG).await.unwrap(), None);
         let HostedPreparation::NeedsCommissioning(genesis) = prepared else { panic!("no floor yet"); };
-        assert_eq!(source.prepare_reserved_hosted_application(NAME, journal, reservation.clone()).await.unwrap(),
+        assert_eq!(source.prepare_reserved_hosted_application(NAME, journal, HostedDurability::fixture(journal.anchor()), reservation.clone()).await.unwrap(),
             HostedPreparation::NeedsCommissioning(genesis.clone()));
         let wrong = HostedReservation { attempt: NonZeroU64::new(3).unwrap(), ..reservation.clone() };
-        assert!(source.prepare_reserved_hosted_application(NAME, journal, wrong).await.is_err());
-        assert!(source.prepare_hosted_application(NAME, install, journal).await.is_err());
+        assert!(source.prepare_reserved_hosted_application(NAME, journal, HostedDurability::fixture(journal.anchor()), wrong).await.is_err());
+        assert!(source.prepare_hosted_application(NAME, install, journal, HostedDurability::fixture(journal.anchor())).await.is_err());
 
         let stream = journal.create(genesis).await.unwrap();
         let binding = Binding { incarnation: Uuid::from_u128(stream.0), revision: 1 };
@@ -1234,7 +1234,10 @@ mod tests {
         let reopened = control.reader(identity).await;
         assert_eq!(
             reopened.serving_application(NAME, journal.anchor()).await.unwrap(),
-            Some(ServingApplication { binding: successor, stream: successor_stream, minimum_head: anchor.position }),
+            Some(ServingApplication {
+                binding: successor, stream: successor_stream, minimum_head: anchor.position,
+                custody_cell: None, durability: None,
+            }),
         );
         assert!(matches!(reopened.require_custody_release(NAME, initial, None, abandoned).await.unwrap(),
             CustodySettlement::Abandoned(None)));

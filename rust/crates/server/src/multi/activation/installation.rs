@@ -9,16 +9,23 @@ use uuid::Uuid;
 
 #[cfg(all(test, unix, feature = "backup-object-holds"))]
 use super::{Access, JournalFile};
-use super::{ActivationAuthority, Binding, HostedPreparation, HostedRecoveryOrder, ServingApplication, State, configuration, conflict, corrupt, journal_error, unavailable};
+use super::{ActivationAuthority, Binding, HostedDurability, HostedPreparation, HostedRecoveryOrder, ServingApplication, State, configuration, conflict, corrupt, journal_error, unavailable};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct HostedInstallation {
     pub(super) deployment: Uuid,
     pub(super) cell: Uuid,
-    pub(super) application: Option<HostedGenesis>,
+    pub(super) application: Option<InitialApplication>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) reservation: Option<HostedReservation>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct InitialApplication {
+    stream: HostedGenesis,
+    durability: HostedDurability,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -63,7 +70,12 @@ impl HostedGenesis {
 
 impl State {
     pub(super) fn initial_application(&self) -> Option<&HostedGenesis> {
-        self.hosted.as_ref()?.application.as_ref()
+        Some(&self.hosted.as_ref()?.application.as_ref()?.stream)
+    }
+
+    pub(super) fn initial_durability(&self) -> Option<HostedDurability> {
+        if self.binding.revision != 1 { return None; }
+        Some(self.hosted.as_ref()?.application.as_ref()?.durability)
     }
 
     pub(super) fn hosted_reservation(&self, installation: Uuid, org: &str) -> Result<&HostedReservation> {
@@ -88,9 +100,10 @@ impl State {
             return self.binding == (Binding { incarnation: hosted.deployment, revision: 1 })
                 && self.retirement.is_some() && self.floor.is_none();
         };
-        !application.journal.is_nil() && application.genesis.stream_id().0 != 0
-            && (self.binding.revision != 1 || (self.binding.incarnation == application.incarnation()
-                && self.floor.as_ref().is_none_or(|floor| application.matches(floor.source.journal, floor.source.stream))))
+        let stream = &application.stream;
+        application.durability.valid() && !stream.journal.is_nil() && stream.genesis.stream_id().0 != 0
+            && (self.binding.revision != 1 || (self.binding.incarnation == stream.incarnation()
+                && self.floor.as_ref().is_none_or(|floor| stream.matches(floor.source.journal, floor.source.stream))))
     }
 
     pub(super) fn commissioned_hosted_application(
@@ -116,22 +129,23 @@ impl ActivationAuthority {
     }
 
     pub async fn prepare_hosted_application(
-        &self, name: &str, deployment: Uuid, application: &StreamJournal,
+        &self, name: &str, deployment: Uuid, application: &StreamJournal, durability: HostedDurability,
     ) -> Result<HostedPreparation> {
-        self.prepare_hosted(name, deployment, application, None).await
+        self.prepare_hosted(name, deployment, application, durability, None).await
     }
 
     pub async fn prepare_reserved_hosted_application(
-        &self, name: &str, application: &StreamJournal, reservation: HostedReservation,
+        &self, name: &str, application: &StreamJournal, durability: HostedDurability, reservation: HostedReservation,
     ) -> Result<HostedPreparation> {
         if reservation.org.is_empty() {
             return Err(conflict());
         }
-        self.prepare_hosted(name, reservation.installation, application, Some(reservation)).await
+        self.prepare_hosted(name, reservation.installation, application, durability, Some(reservation)).await
     }
 
     async fn prepare_hosted(
-        &self, name: &str, deployment: Uuid, application: &StreamJournal, reservation: Option<HostedReservation>,
+        &self, name: &str, deployment: Uuid, application: &StreamJournal, durability: HostedDurability,
+        reservation: Option<HostedReservation>,
     ) -> Result<HostedPreparation> {
         self.access.require_operator()?;
         let cell = self.serving_cell.ok_or_else(configuration)?;
@@ -139,6 +153,7 @@ impl ActivationAuthority {
             return Err(conflict());
         }
         self.require_independent_application(name, application.anchor())?;
+        durability.require_anchor(application.anchor())?;
         let journal = application.anchor().journal().0;
         let prepared = |state: &State| {
             self.require_hosted_installation(state, deployment)?;
@@ -146,12 +161,13 @@ impl ActivationAuthority {
                 return Err(conflict());
             }
             let candidate = state.hosted.as_ref().filter(|hosted| hosted.reservation == reservation)
-                .and_then(|hosted| hosted.application.as_ref()).filter(|candidate| candidate.journal == journal)
+                .and_then(|hosted| hosted.application.as_ref())
+                .filter(|candidate| candidate.stream.journal == journal && candidate.durability == durability)
                 .ok_or_else(conflict)?;
             Ok(if state.floor.is_some() {
                 HostedPreparation::Commissioned
             } else {
-                HostedPreparation::NeedsCommissioning(candidate.genesis.clone())
+                HostedPreparation::NeedsCommissioning(candidate.stream.genesis.clone())
             })
         };
         if let (_, Some(state)) = self.read(name).await? {
@@ -163,7 +179,7 @@ impl ActivationAuthority {
         let initial = State::initial(candidate.incarnation(), Some(HostedInstallation {
             deployment,
             cell,
-            application: Some(candidate),
+            application: Some(InitialApplication { stream: candidate, durability }),
             reservation: reservation.clone(),
         }));
         let recorded = self.change(name, |state| match state {
@@ -264,7 +280,9 @@ impl ActivationAuthority {
         application: &StreamJournal,
     ) -> Result<(Arc<Self>, Genesis)> {
         let authority = Self::hosted_operator_fixture(control, identity, cell).await?;
-        let HostedPreparation::NeedsCommissioning(genesis) = authority.prepare_hosted_application(name, incarnation, application).await?
+        let HostedPreparation::NeedsCommissioning(genesis) = authority.prepare_hosted_application(
+            name, incarnation, application, HostedDurability::fixture(application.anchor()),
+        ).await?
         else { return Err(conflict()); };
         Ok((authority, genesis))
     }

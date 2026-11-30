@@ -227,6 +227,7 @@ impl ActivationAuthority {
         if selected.journal != application.anchor().journal().0 {
             return Err(conflict());
         }
+        state.initial_durability().ok_or_else(corrupt)?.require_anchor(application.anchor())?;
         let stream = selected.genesis.stream_id();
         let floor = self.authenticated_floor(name, expected, application, stream, Lsn(1)).await?;
         self.commit_floor(&floor).await

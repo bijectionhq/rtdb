@@ -196,7 +196,8 @@ impl CellApplication {
                 plan
             } else {
                 let cut = self.authority.seal_predecessor_retirement(name, deployment, org, order, &self.journal).await?;
-                let database = self.database_for_maintenance(name, order.predecessor.incarnation, cut.stream, store.clone())?;
+                let scope = self.authority.scope(name)?;
+                let database = self.database_for_maintenance(order.predecessor.incarnation, cut.stream, scope, store.clone())?;
                 database.check_activation_scope(cut.through).await?;
                 let readback = Box::pin(database.inspect_retirement_cut(cut)).await?;
                 let plan = PredecessorDisposalPlan { cut: readback.cut(), generation: readback.generation().number };
@@ -331,7 +332,8 @@ impl CellApplication {
             Ok(head) => head,
             Err(error) => return Err(journal_error(error)),
         };
-        let database = self.database_for_maintenance(&record.name, Uuid::from_u128(stream.0), stream, store)?;
+        let scope = self.authority.scope(&record.name)?;
+        let database = self.database_for_maintenance(Uuid::from_u128(stream.0), stream, scope, store)?;
         database.check_activation_scope(head).await?;
         let cut = self.authority
             .seal_bound_retirement(&record.name, deployment, scheduled, &self.journal)
