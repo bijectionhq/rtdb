@@ -416,11 +416,12 @@ impl SearchAccelerator {
         let owner = ArtefactOwner::of(&trie.key, record)?;
         let member = owner.tries().iter().position(|key| key == &trie.key)
             .ok_or_else(|| Anomaly::fault("rtdb.search/artefact-owner", "Search artefact does not contain its recorded trie"))? as u32;
-        let locator = record.stats.as_deref().and_then(crate::file::decode_footer_locator)
+        let stats = record.stats.as_deref().and_then(crate::file::CatalogStatsReader::open);
+        let locator = stats.as_ref().and_then(crate::file::CatalogStatsReader::footer_locator)
             .filter(|locator| i64::try_from(locator.length).ok() == record.file_size);
-        let sections = record.stats.as_deref().and_then(crate::file::decode_sections);
-        let tree = record.stats.as_deref().and_then(|stats| crate::file::CatalogStatsReader::open(stats)?.tree_locator())
+        let tree = stats.as_ref().and_then(crate::file::CatalogStatsReader::tree_locator)
             .filter(|locator| locator.format() == format && i64::try_from(locator.length).ok() == record.file_size);
+        let sections = stats.and_then(crate::file::CatalogStatsReader::sections);
         Ok(Some(Recorded {
             key: ObjectKey::new(entry.slug.recorded_artefact_key(&trie.key, record)?)?,
             artefact_id: record.definition_id().to_owned(), owner, member, format, locator, tree, sections,

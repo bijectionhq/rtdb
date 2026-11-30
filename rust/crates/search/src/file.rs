@@ -251,6 +251,10 @@ impl<'a> CatalogStatsReader<'a> {
         StreamReader::try_new(Cursor::new(bytes), None).ok().map(Self)
     }
 
+    pub fn footer_locator(&self) -> Option<FooterLocator> {
+        FooterLocator::decode(self.0.schema().metadata().get(FOOTER_LOCATOR)?)
+    }
+
     pub fn tree_locator(&self) -> Option<TreeLocator> {
         TreeLocator::decode(self.0.schema().metadata().get(ROOT_LOCATOR)?)
     }
@@ -264,8 +268,7 @@ impl<'a> CatalogStatsReader<'a> {
 }
 
 pub(crate) fn decode_footer_locator(bytes: &[u8]) -> Option<FooterLocator> {
-    let reader = StreamReader::try_new(Cursor::new(bytes), None).ok()?;
-    FooterLocator::decode(reader.schema().metadata().get(FOOTER_LOCATOR)?)
+    CatalogStatsReader::open(bytes)?.footer_locator()
 }
 
 pub fn decode_sections(bytes: &[u8]) -> Option<Vec<Section>> {
@@ -1362,6 +1365,9 @@ mod tests {
         let stats = encode_catalog_stats(&[], Some(&locator)).unwrap();
         assert_eq!(decode_footer_locator(&stats), Some(locator.clone()));
         assert_eq!(decode_sections(&stats), Some(vec![]));
+        let reader = CatalogStatsReader::open(&stats).unwrap();
+        assert_eq!((reader.footer_locator(), reader.tree_locator().is_none()), (Some(locator.clone()), true));
+        assert_eq!(reader.sections(), Some(vec![]), "one reader yields the locators and then the sections");
         let source = Arc::new(Remote::default());
         let key = ObjectKey::new("search/docs").unwrap();
         source.put(&key, bytes.clone().into()).await.unwrap();
