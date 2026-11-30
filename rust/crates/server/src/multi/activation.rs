@@ -117,9 +117,15 @@ pub struct VerifiedSuccessor {
     source_head: Option<rtdb_db::AuthenticatedCut>,
     installation_anchor: Option<rtdb_db::InstallationAnchor>,
     source_cut: recovery::SourceCut,
+    source: recovery::InstallationSource,
 }
 
 impl VerifiedSuccessor {
+    /// The same installation, reported as restored from `source`.
+    pub(crate) fn from_source(self, source: recovery::InstallationSource) -> Self {
+        Self { source, ..self }
+    }
+
     pub fn from_installation(installed: &rtdb_db::InstalledBackup) -> Self {
         Self {
             predecessor: installed.source_incarnation(),
@@ -137,6 +143,7 @@ impl VerifiedSuccessor {
                 position: installed.source_basis().position(),
                 system_time: installed.source_system_time().0,
             },
+            source: recovery::InstallationSource::Backup,
         }
     }
 }

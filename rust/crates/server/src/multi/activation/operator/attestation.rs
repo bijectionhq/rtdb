@@ -377,6 +377,7 @@ impl Attestation {
                 position: evidence.source_position,
                 system_time: evidence.source_system_time,
             },
+            source: super::super::recovery::InstallationSource::Backup,
         })
     }
 }

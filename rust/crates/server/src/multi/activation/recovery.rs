@@ -4,7 +4,7 @@ use super::{
 };
 
 use legacy_journal::{Epoch, Journal, JournalError, Lsn, SealReceipt, StreamId, WriterSessionId};
-use rtdb_db::{AuthenticatedCut, HoldRef, InstallationAnchor};
+use rtdb_db::{AuthenticatedCut, HoldRef, InstallationAnchor, SalvageSource, SalvagedBackup, VerifiedBackup};
 use rtdb_lineage::LineageSegment;
 use rtdb_stream_journal::ConsensusJournal;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -69,6 +69,27 @@ pub(crate) struct Installation {
     pub(super) hold: Option<HoldRef>,
     pub(super) objects_sha256: Option<[u8; 32]>,
     pub(super) authentication: Option<Authentication>,
+    /// Which records the installation restored (section 4.8).
+    pub(super) source: InstallationSource,
+}
+
+/// Where an installation's records came from: the survivor of a lost ensemble
+/// and the certified cut it salvaged, or the newest portable backup.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum InstallationSource {
+    #[default]
+    Backup,
+    Salvage { keeper: Uuid, cut: SalvagedCut },
+}
+
+/// A survivor's certified cut: where it ends and the root of its prefix. The
+/// signed cut itself verified against the source anchor before it was chosen.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SalvagedCut {
+    pub(crate) end: Lsn,
+    pub(crate) root: [u8; 32],
 }
 
 #[derive(Deserialize, Serialize)]
@@ -86,6 +107,8 @@ struct InstallationRecord {
     source_head: Option<AuthenticatedCut>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     installation_anchor: Option<InstallationAnchor>,
+    #[serde(default)]
+    source: InstallationSource,
 }
 
 impl TryFrom<InstallationRecord> for Installation {
@@ -100,6 +123,7 @@ impl TryFrom<InstallationRecord> for Installation {
             objects_sha256: record.objects_sha256,
             authentication: Authentication::from_parts(record.source_head, record.installation_anchor)
                 .ok_or(UNPAIRED_AUTHENTICATION)?,
+            source: record.source,
         })
     }
 }
@@ -114,6 +138,7 @@ impl From<Installation> for InstallationRecord {
             objects_sha256: installation.objects_sha256,
             source_head: installation.authentication.map(|authentication| authentication.source),
             installation_anchor: installation.authentication.map(|authentication| authentication.anchor),
+            source: installation.source,
         }
     }
 }
@@ -199,6 +224,7 @@ pub(super) struct Completed {
     hold: Option<HoldRef>,
     objects_sha256: Option<[u8; 32]>,
     anchor: Option<InstallationAnchor>,
+    source: InstallationSource,
 }
 
 /// The persisted form of a publication, which older activation readers
@@ -236,6 +262,8 @@ struct CompletedRecord {
     source_head: Option<AuthenticatedCut>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     installation_anchor: Option<InstallationAnchor>,
+    #[serde(default)]
+    source: InstallationSource,
 }
 
 impl TryFrom<PublicationRecord> for Publication {
@@ -259,6 +287,7 @@ impl TryFrom<PublicationRecord> for Publication {
                 hold: completed.hold,
                 objects_sha256: completed.objects_sha256,
                 anchor: completed.installation_anchor,
+                source: completed.source,
             })
         }).transpose()?;
         Ok(Self {
@@ -290,6 +319,7 @@ impl From<Publication> for PublicationRecord {
                 objects_sha256: completed.objects_sha256,
                 source_head,
                 installation_anchor: completed.anchor,
+                source: completed.source,
             }),
             segment: publication.segment,
         }
@@ -396,10 +426,15 @@ impl State {
                 completed.source_cut.lsn != 0
                     && publication.installation()
                         .is_some_and(|installation| installation.valid_authentication(publication.predecessor, None))
-                    && publication.segment.as_ref().is_some_and(|segment| {
-                        segment.predecessor == publication.predecessor && segment.successor == self.binding
-                            && segment.end() == Lsn(completed.source_cut.lsn)
-                    })
+                    && match (completed.source, publication.segment.as_ref()) {
+                        (InstallationSource::Backup, Some(segment)) => {
+                            segment.predecessor == publication.predecessor && segment.successor == self.binding
+                                && segment.end() == Lsn(completed.source_cut.lsn)
+                        }
+                        // A salvaged cut is signed by the lost journal, not by the lineage's catalogue.
+                        (InstallationSource::Salvage { .. }, None) => true,
+                        _ => false,
+                    }
                     && installation_custody(completed.key_hold, completed.hold, completed.objects_sha256)
                         .is_some_and(|custody| self.custody >= custody)
                     && completed.ranked_closure.is_none_or(|closure| {
@@ -473,6 +508,7 @@ impl Publication {
             objects_sha256: completed.objects_sha256,
             authentication: self.segment.as_ref().zip(completed.anchor)
                 .map(|(segment, anchor)| Authentication { source: segment.source, anchor }),
+            source: completed.source,
         })
     }
 }
@@ -484,14 +520,16 @@ impl Installation {
         Some((self.manifest_digest, self.key_hold?, self.objects_sha256?, self.authentication?.source))
     }
 
-    /// Every installation carries the authenticated cut of its source and the
-    /// anchor that commits it in the destination.
+    /// A backup installation carries the authenticated cut of its source and
+    /// the anchor that commits it in the destination. A salvaged one carries
+    /// the survivor's cut, which ends where the installation's source cut does.
     fn valid_authentication(self, predecessor: Binding, inherited: Option<InstallationAnchor>) -> bool {
-        match self.authentication {
-            Some(Authentication { source, anchor }) => anchor.valid()
+        match (self.source, self.authentication) {
+            (InstallationSource::Backup, Some(Authentication { source, anchor })) => anchor.valid()
                 && source.matches(*predecessor.incarnation.as_bytes(), Lsn(self.source_cut.lsn))
                 && inherited.is_none_or(|anchor| anchor.is_in(source)),
-            None => false,
+            (InstallationSource::Salvage { cut, .. }, None) => cut.end != Lsn(0) && cut.end == Lsn(self.source_cut.lsn),
+            _ => false,
         }
     }
 }
@@ -718,8 +756,12 @@ impl ActivationAuthority {
             key_hold: installed.key_hold,
             hold: installed.hold,
             objects_sha256: installed.objects_sha256,
-            authentication: Authentication::from_parts(installed.source_head, installed.installation_anchor)
-                .ok_or_else(conflict)?,
+            authentication: match installed.source {
+                InstallationSource::Backup => Authentication::from_parts(installed.source_head, installed.installation_anchor)
+                    .ok_or_else(conflict)?,
+                InstallationSource::Salvage { .. } => None,
+            },
+            source: installed.source,
         };
         if installation.source_cut.lsn == 0 || !installation.valid_authentication(operation.predecessor, None) {
             return Err(conflict());
@@ -909,6 +951,7 @@ impl ActivationAuthority {
                 hold: installation.hold,
                 objects_sha256: installation.objects_sha256,
                 anchor: installation.authentication.map(|authentication| authentication.anchor),
+                source: installation.source,
             }),
             segment,
         };
@@ -993,6 +1036,134 @@ fn checked_seal(receipt: SealReceipt, stream: StreamId, session: WriterSessionId
         return Err(conflict());
     }
     Ok(receipt)
+}
+
+/// Which source recovery restores from (`--source`, section 4.8).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum SourceChoice {
+    /// Salvage first, the newest backup when salvage is not usable.
+    #[default]
+    Auto,
+    Salvage,
+    Backup,
+}
+
+impl SourceChoice {
+    pub(crate) fn parse(value: &str) -> Result<Self> {
+        match value {
+            "auto" => Ok(Self::Auto),
+            "salvage" => Ok(Self::Salvage),
+            "backup" => Ok(Self::Backup),
+            _ => Err(Anomaly::incorrect("rtdb/recovery-source", "--source is auto, salvage or backup")),
+        }
+    }
+
+    /// The install input of the chosen source. `lineage_floor` is the end of
+    /// the cut the serving incarnation published (R4), and `backup` yields the
+    /// newest portable backup, verified.
+    ///
+    /// Salvage that is merely unusable (no survivor, an unverifiable cut, an
+    /// unreadable base, a cut below the floor, an unreachable keeper) falls
+    /// back to the backup under `Auto`. A fault (`rtdb/recovery-source-conflict`,
+    /// `rtdb/salvage-records`, a journal regression) never does. If neither
+    /// source verifies, nothing installs.
+    pub(crate) async fn choose(
+        self,
+        salvage: &SalvageSource<'_>,
+        lineage_floor: Lsn,
+        backup: impl AsyncFnOnce() -> Result<VerifiedBackup>,
+    ) -> Result<Chosen> {
+        let unusable = match self {
+            Self::Backup => return Self::newest(lineage_floor, backup).await,
+            Self::Salvage => return Self::salvaged(salvage, lineage_floor).await,
+            Self::Auto => match Self::salvaged(salvage, lineage_floor).await {
+                Err(error) if error.is_unusable_salvage() => error,
+                chosen => return chosen,
+            },
+        };
+        Self::newest(lineage_floor, backup).await.map_err(|error| match error.code.as_str() {
+            "rtdb/lineage-floor" => error,
+            _ => Anomaly::new(
+                AnomalyCategory::Unavailable,
+                "rtdb/recovery-no-verifiable-cut",
+                format!(
+                    "Neither source verifies. Salvage: {} ({}). Backup: {} ({})",
+                    unusable.code,
+                    unusable.message.as_deref().unwrap_or(""),
+                    error.code,
+                    error.message.as_deref().unwrap_or(""),
+                ),
+            ),
+        })
+    }
+
+    async fn salvaged(salvage: &SalvageSource<'_>, lineage_floor: Lsn) -> Result<Chosen> {
+        let salvaged = SalvagedBackup::collect(salvage, lineage_floor).await?;
+        let source = InstallationSource::Salvage {
+            keeper: Uuid::from_u128(salvaged.keeper().keeper().0),
+            cut: SalvagedCut { end: salvaged.cut().end(), root: salvaged.cut().root() },
+        };
+        Ok(Chosen { backup: salvaged.into_backup(), source })
+    }
+
+    async fn newest(lineage_floor: Lsn, backup: impl AsyncFnOnce() -> Result<VerifiedBackup>) -> Result<Chosen> {
+        let backup = backup().await?;
+        if backup.source_lsn() < lineage_floor {
+            return Err(below_lineage_floor());
+        }
+        Ok(Chosen { backup, source: InstallationSource::Backup })
+    }
+}
+
+trait SalvageOutcome {
+    /// Whether salvage failed without contradicting a certified prefix.
+    fn is_unusable_salvage(&self) -> bool;
+}
+
+impl SalvageOutcome for Anomaly {
+    fn is_unusable_salvage(&self) -> bool {
+        matches!(self.code.as_str(), "rtdb/salvage-no-survivor" | "rtdb/salvage-cut" | "rtdb/salvage-base" | "rtdb/lineage-floor")
+            || self.category == AnomalyCategory::Unavailable
+    }
+}
+
+/// The install input recovery chose and where it came from.
+pub(crate) struct Chosen {
+    pub(crate) backup: VerifiedBackup,
+    pub(crate) source: InstallationSource,
+}
+
+/// The recovery's source: an installation the authority already recorded, or a
+/// fresh choice to install.
+pub(crate) enum Selection {
+    Recorded(Installation),
+    Chosen(Chosen),
+}
+
+impl ActivationAuthority {
+    /// Picks the source of `operation`'s installation. A retry reaches the
+    /// installation the authority recorded first, even when a later salvage
+    /// would read a higher cut. Only an `AcceptUnknownTail` recovery chooses:
+    /// a lossless one installs the cut its seal committed.
+    pub(crate) async fn choose_recovery_source(
+        &self,
+        name: &str,
+        operation: Operation,
+        choice: SourceChoice,
+        salvage: &SalvageSource<'_>,
+        backup: impl AsyncFnOnce() -> Result<VerifiedBackup>,
+    ) -> Result<Selection> {
+        let (_, state) = self.read(name).await?;
+        let state = state.ok_or_else(unavailable)?;
+        match self.recovery_status_at(name, &state, operation)? {
+            Status::Published { installation, .. } => return Ok(Selection::Recorded(installation)),
+            Status::Pending { installation: Some(installation), .. } => return Ok(Selection::Recorded(installation)),
+            Status::Pending { intent, .. } if intent.loss_policy != LossPolicy::AcceptUnknownTail => return Err(conflict()),
+            Status::Pending { .. } => (),
+        }
+        let floor = state.floor.as_ref().map_or(Lsn(0), |floor| floor.end());
+        choice.choose(salvage, floor, backup).await.map(Selection::Chosen)
+    }
 }
 
 fn same_installation(prior: Installation, supplied: Installation) -> Result<Option<State>> {
@@ -1547,6 +1718,7 @@ mod tests {
                     position: 1,
                     system_time: 2,
                 },
+                source: InstallationSource::Backup,
             }
         };
         // A lossless recovery accepts only the cut its seal committed.
@@ -1727,5 +1899,354 @@ mod tests {
             ));
         }
         keepers.shutdown().await.unwrap();
+    }
+
+    /// A database that wrote four transactions with a checkpoint between the
+    /// second and third, took a portable backup, wrote two more, then lost two
+    /// of its three keepers after two uncertified records (Logkeeper harness H9).
+    mod salvage {
+        use super::*;
+        use std::{collections::BTreeSet, net::IpAddr};
+        use legacy_journal::{ContractAsLegacy, Identity, reference::MemoryJournal};
+        use rtdb_crypt::FileKms;
+        use rtdb_db::{ActivationScope, MultiDatabase, MultiOptions, PortableBackup};
+        use rtdb_storage::MemoryStore;
+        use rtdb_stream_journal::{Journal as _, StreamJournal};
+        use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
+        use rtdb_types::{EntityId, StructFields, TableRef, Timestamp, Value, rtdb_v1::MAIN_BRANCH};
+        use stream_logkeeper::stream::testing::{Cluster, Options};
+
+        pub(super) const NAME: &str = "salvage";
+        const WRITER: &str = "urn:logkeeper:client:app";
+        const DATABASE: Uuid = Uuid::from_u128(0x1234_5678_9abc_def0_1234_5678_9abc_def0);
+
+        fn live(n: u8) -> BTreeSet<IpAddr> {
+            BTreeSet::from([IpAddr::from([192, 0, 2, n])])
+        }
+
+        fn put(key: u8, id: i64, text: &str) -> Transact {
+            Transact {
+                custody_request_digest: None,
+                request_memory: None,
+                key: vec![key; 16],
+                require: vec![],
+                window: Window::default(),
+                guards: vec![],
+                ops: vec![Op::Put {
+                    branch: MAIN_BRANCH.into(),
+                    table: TableRef::new("public", "docs"),
+                    rows: vec![Row {
+                        id: EntityId::Integer(id),
+                        valid: None,
+                        custody_group: None,
+                        protected_columns: Vec::new(),
+                        custody_payload: None,
+                        cells: StructFields::from([("text".into(), Cell::Value(Value::Utf8(text.into())))]),
+                    }],
+                    if_absent: false,
+                }],
+                otherwise: vec![],
+                requires: vec![],
+            }
+        }
+
+        fn options(database: Uuid, stream: StreamId, node: u8) -> MultiOptions {
+            MultiOptions {
+                database,
+                stream,
+                node: IpAddr::from([192, 0, 2, node]),
+                lease_micros: 100,
+                drift_micros: 5,
+            }
+        }
+
+        fn vault(directory: &tempfile::TempDir, name: &str) -> Arc<FileKms> {
+            let path = directory.path().join(name);
+            FileKms::create_directory(&path).unwrap();
+            Arc::new(FileKms::open(&path, || 10).unwrap())
+        }
+
+        pub(super) struct Lost {
+            pub(super) cluster: Cluster,
+            pub(super) journal: StreamJournal,
+            pub(super) stream: StreamId,
+            pub(super) directory: tempfile::TempDir,
+            pub(super) kms: Arc<FileKms>,
+            pub(super) store: Arc<MemoryStore>,
+            pub(super) head: Lsn,
+            /// A portable backup of the first four transactions.
+            pub(super) backup: Vec<u8>,
+        }
+
+        impl Lost {
+            pub(super) async fn new() -> Self {
+                let mut cluster = Cluster::in_memory(Options::new([WRITER])).await.unwrap();
+                let journal = StreamJournal::for_cluster(&cluster, WRITER).unwrap();
+                let stream = journal.create(cluster.genesis(1)).await.unwrap();
+                let directory = tempfile::tempdir().unwrap();
+                let kms = vault(&directory, "source");
+                let store = Arc::new(MemoryStore::default());
+                let mut writer = MultiDatabase::new(
+                    options(DATABASE, stream, 1),
+                    Arc::new(ContractAsLegacy::bound(journal.clone())),
+                    store.clone(),
+                    kms.clone(),
+                    Arc::new(|| Timestamp(10)),
+                )
+                .unwrap();
+                writer.create().await.unwrap();
+                writer.tick(&live(1)).await.unwrap();
+                writer.transact(&put(1, 1, "one")).await.unwrap();
+                writer.transact(&put(2, 2, "two")).await.unwrap();
+                writer.checkpoint(Vec::new()).await.unwrap();
+                writer.transact(&put(3, 3, "three")).await.unwrap();
+                writer.transact(&put(4, 4, "four")).await.unwrap();
+                let backup = writer.portable_backup().await.unwrap().into_bytes();
+                writer.transact(&put(5, 5, "five")).await.unwrap();
+                let head = journal.head(stream).await.unwrap();
+                for _ in 0..400 {
+                    if let Ok(survivors) = journal.survivors(stream).await
+                        && survivors.len() == 3
+                        && survivors.iter().all(|survivor| survivor.cut.end() == head)
+                    {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+                assert!(cluster.uncertified_tail(stream, 2).await.unwrap() > head);
+                let keepers = cluster.keepers();
+                cluster.lose(&keepers[1..]).await.unwrap();
+                Self { cluster, journal, stream, directory, kms, store, head, backup }
+            }
+
+            pub(super) fn source(&self) -> SalvageSource<'_> {
+                SalvageSource {
+                    journal: &self.journal,
+                    stream: self.stream,
+                    database: DATABASE,
+                    activation_scope: None,
+                    kms: self.kms.clone(),
+                    store: self.store.as_ref(),
+                }
+            }
+
+            pub(super) async fn backup(&self) -> Result<VerifiedBackup> {
+                PortableBackup::verify(&self.backup, self.kms.clone()).await
+            }
+
+            pub(super) async fn forge(&mut self) {
+                for keeper in self.cluster.keepers() {
+                    // Only the survivor answers; the lost keepers refuse the forgery.
+                    let _ = self.cluster.forge_certified_head(keeper, self.stream).await;
+                }
+            }
+
+            /// Installs `backup` into a fresh successor database as the activation
+            /// recovery of `operation` would, and reports it as `source`.
+            pub(super) async fn install(
+                &self,
+                authority: &ActivationAuthority,
+                predecessor: Binding,
+                candidate: Uuid,
+                backup: VerifiedBackup,
+                source: InstallationSource,
+            ) -> VerifiedSuccessor {
+                let keys = vault(&self.directory, &format!("destination-{candidate}"));
+                let mut successor = MultiDatabase::new(
+                    options(candidate, rtdb_db::legacy_stream(candidate), 2),
+                    Arc::new(MemoryJournal::default().handle(Identity::from_static("urn:rtdb:test:2"))),
+                    Arc::new(MemoryStore::default()),
+                    keys,
+                    Arc::new(|| Timestamp(10)),
+                )
+                .unwrap();
+                successor.create().await.unwrap();
+                successor.tick(&live(2)).await.unwrap();
+                let installed = successor.install_portable_backup(backup).await.unwrap();
+                assert_eq!(Uuid::from_bytes(installed.source_basis().incarnation()), predecessor.incarnation);
+                VerifiedSuccessor {
+                    activation_scope: Some(ActivationScope::new(authority.identity(), NAME).unwrap()),
+                    ..VerifiedSuccessor::from_installation(&installed)
+                }
+                .from_source(source)
+            }
+        }
+
+        pub(super) struct Recovering {
+            pub(super) authority: Arc<ActivationAuthority>,
+            pub(super) predecessor: Binding,
+            pub(super) operation: Operation,
+            pub(super) candidate: Uuid,
+            _control: Control,
+        }
+
+        impl Recovering {
+            pub(super) async fn begin() -> Self {
+                let control = Control::start().await;
+                let authority = testing::fast(control.authority(Uuid::new_v4()).await);
+                let predecessor = authority.bootstrap(NAME, DATABASE).await.unwrap();
+                let operation = Operation { predecessor, operation_id: Uuid::new_v4() };
+                let intent = Intent { operation, destination_cell: None, loss_policy: LossPolicy::AcceptUnknownTail };
+                let Status::Pending { candidate, .. } = authority.begin_recovery(NAME, intent, None).await.unwrap()
+                    else { panic!("expected a pending recovery") };
+                Self { authority, predecessor, operation, candidate, _control: control }
+            }
+
+            pub(super) async fn choose(&self, lost: &Lost, choice: SourceChoice) -> Result<Selection> {
+                self.authority
+                    .choose_recovery_source(NAME, self.operation, choice, &lost.source(), async || lost.backup().await)
+                    .await
+            }
+        }
+
+        fn chosen(selection: Selection) -> Chosen {
+            match selection {
+                Selection::Chosen(chosen) => chosen,
+                Selection::Recorded(_) => panic!("nothing was recorded yet"),
+            }
+        }
+
+        #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+        async fn quorum_loss_salvages_installs_and_publishes_at_the_survivors_cut() {
+            let lost = Lost::new().await;
+            let recovering = Recovering::begin().await;
+            let survivor = lost.journal.survivors(lost.stream).await.unwrap().remove(0);
+            let Chosen { backup, source } = chosen(recovering.choose(&lost, SourceChoice::Auto).await.unwrap());
+            let InstallationSource::Salvage { keeper, cut } = source else { panic!("salvage is preferred: {source:?}") };
+            assert_eq!(keeper, Uuid::from_u128(survivor.keeper.keeper().0));
+            assert_eq!(cut, SalvagedCut { end: survivor.cut.end(), root: survivor.cut.root() });
+            assert_eq!(cut.end, lost.head, "the loss point is the survivor's cut, not the uncertified tail");
+            assert_eq!(backup.source_lsn(), lost.head);
+
+            let installed = lost
+                .install(&recovering.authority, recovering.predecessor, recovering.candidate, backup, source)
+                .await;
+            let recorded = recovering.authority.record_recovery_installation(NAME, recovering.operation, installed).await.unwrap();
+            let Status::Pending { installation: Some(installation), .. } = recorded else { panic!("expected a recorded installation") };
+            assert_eq!((installation.source, installation.source_cut.lsn), (source, lost.head.0));
+            recovering.authority.freeze_recovery(NAME, recovering.operation).await.unwrap();
+            let Status::Published { installation: published, binding, .. } =
+                recovering.authority.publish_recovery(NAME, recovering.operation).await.unwrap()
+                else { panic!("expected a published recovery") };
+            assert_eq!(published, installation);
+            assert_eq!(binding.incarnation, recovering.candidate);
+            assert_eq!(published.source_cut.lsn, cut.end.0, "Completed declares the survivor's cut as the loss point");
+            // A salvaged cut is not a lineage segment: the control stream proves none.
+            assert_eq!(
+                recovering.authority.lineage_publication_proof(NAME, recovering.predecessor).await.unwrap_err().code,
+                "rtdb/activation-conflict"
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+        async fn no_survivor_falls_back_to_the_newest_backup() {
+            let mut lost = Lost::new().await;
+            lost.forge().await;
+            let recovering = Recovering::begin().await;
+            let Chosen { backup, source } = chosen(recovering.choose(&lost, SourceChoice::Auto).await.unwrap());
+            assert_eq!(source, InstallationSource::Backup);
+            assert_eq!(backup.manifest_sha256(), lost.backup().await.unwrap().manifest_sha256());
+            assert!(backup.source_lsn() < lost.head, "a backup loses everything after its cut");
+            // Salvage alone does not fall back, and a backup alone does not look.
+            assert_eq!(recovering.choose(&lost, SourceChoice::Salvage).await.err().unwrap().code, "rtdb/salvage-no-survivor");
+            let survivor = lost.journal.survivors(lost.stream).await;
+            assert!(survivor.is_ok_and(|survivors| survivors.is_empty()));
+        }
+
+        #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+        async fn a_survivor_cut_below_the_lineage_floor_falls_back_and_a_backup_below_it_is_refused() {
+            let lost = Lost::new().await;
+            let backup_end = lost.backup().await.unwrap().source_lsn();
+            let floor = Lsn(lost.head.0 + 1);
+            let salvage = lost.source();
+            let backup = async || lost.backup().await;
+            let error = SourceChoice::Auto.choose(&salvage, floor, backup).await.err().unwrap();
+            assert_eq!(error.code, "rtdb/lineage-floor", "both sources end before the floor");
+            let chosen = SourceChoice::Auto.choose(&salvage, Lsn(backup_end.0), backup).await.unwrap();
+            assert!(matches!(chosen.source, InstallationSource::Salvage { .. }));
+        }
+
+        #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+        async fn when_neither_source_verifies_nothing_installs() {
+            let mut lost = Lost::new().await;
+            lost.forge().await;
+            lost.backup[8] ^= 1;
+            let recovering = Recovering::begin().await;
+            let error = recovering.choose(&lost, SourceChoice::Auto).await.err().unwrap();
+            assert_eq!(error.code, "rtdb/recovery-no-verifiable-cut");
+            assert!(
+                matches!(
+                    recovering.authority.recovery_status(NAME, recovering.operation).await.unwrap(),
+                    Status::Pending { installation: None, .. }
+                ),
+                "no installation was recorded"
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+        async fn a_retry_reaches_the_recorded_installation() {
+            let lost = Lost::new().await;
+            let recovering = Recovering::begin().await;
+            let Chosen { backup, source } = chosen(recovering.choose(&lost, SourceChoice::Auto).await.unwrap());
+            let installed = lost
+                .install(&recovering.authority, recovering.predecessor, recovering.candidate, backup, source)
+                .await;
+            recovering.authority.record_recovery_installation(NAME, recovering.operation, installed).await.unwrap();
+            // The retry does not read the survivor again, and the first record wins.
+            for choice in [SourceChoice::Auto, SourceChoice::Backup] {
+                let Selection::Recorded(installation) = recovering.choose(&lost, choice).await.unwrap()
+                    else { panic!("a recorded installation is final") };
+                assert_eq!(installation.source, source);
+            }
+            recovering.authority.freeze_recovery(NAME, recovering.operation).await.unwrap();
+            recovering.authority.publish_recovery(NAME, recovering.operation).await.unwrap();
+            let Selection::Recorded(installation) = recovering.choose(&lost, SourceChoice::Auto).await.unwrap()
+                else { panic!("a published installation is final") };
+            assert_eq!(installation.source, source);
+        }
+
+        #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+        async fn a_salvage_fault_never_falls_back_to_the_backup() {
+            let lost = Lost::new().await;
+            // Records the survivor holds but the keys cannot open are a fault of salvage, not of the survivor's absence.
+            let other = vault(&lost.directory, "unrelated");
+            let salvage = SalvageSource { kms: other, ..lost.source() };
+            let backup = async || lost.backup().await;
+            let error = SourceChoice::Auto.choose(&salvage, Lsn(0), backup).await.err().unwrap();
+            assert_ne!(error.code, "rtdb/recovery-no-verifiable-cut");
+            assert!(!error.is_unusable_salvage(), "{error:?}");
+            // The classification itself: the faults of section 4.8 refuse.
+            for code in ["rtdb/recovery-source-conflict", "rtdb/salvage-records"] {
+                assert!(!Anomaly::fault(code, "x").is_unusable_salvage());
+            }
+            for code in ["rtdb/salvage-no-survivor", "rtdb/salvage-cut", "rtdb/salvage-base", "rtdb/lineage-floor"] {
+                assert!(Anomaly::fault(code, "x").is_unusable_salvage());
+            }
+        }
+
+        #[test]
+        fn the_source_flag_names_three_choices() {
+            assert_eq!(SourceChoice::default(), SourceChoice::Auto);
+            assert_eq!(SourceChoice::parse("auto").unwrap(), SourceChoice::Auto);
+            assert_eq!(SourceChoice::parse("salvage").unwrap(), SourceChoice::Salvage);
+            assert_eq!(SourceChoice::parse("backup").unwrap(), SourceChoice::Backup);
+            assert_eq!(SourceChoice::parse("newest").unwrap_err().code, "rtdb/recovery-source");
+        }
+
+        #[test]
+        fn an_installation_records_its_source_and_a_salvage_names_its_cut() {
+            let salvaged = InstallationSource::Salvage { keeper: Uuid::from_u128(5), cut: SalvagedCut { end: Lsn(9), root: [3; 32] } };
+            let text = serde_json::to_string(&salvaged).unwrap();
+            assert_eq!(serde_json::from_str::<InstallationSource>(&text).unwrap(), salvaged);
+            let mut record = recorded_installation();
+            assert_eq!(serde_json::from_value::<Installation>(record.clone()).unwrap().source, InstallationSource::Backup);
+            record["source"] = serde_json::to_value(salvaged).unwrap();
+            let installation = serde_json::from_value::<Installation>(record).unwrap();
+            assert_eq!(installation.source, salvaged);
+            assert!(
+                !installation.valid_authentication(Binding { incarnation: Uuid::from_u128(1), revision: 1 }, None),
+                "a salvage with a backup's authentication, or at another cut, is not an installation"
+            );
+        }
     }
 }

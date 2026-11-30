@@ -130,6 +130,7 @@ pub(in crate::multi) fn installed(
             position: lsn,
             system_time: 1,
         },
+        source: super::recovery::InstallationSource::Backup,
         activation_scope: Some(rtdb_db::ActivationScope::new(authority.identity(), name).unwrap()),
     }
 }

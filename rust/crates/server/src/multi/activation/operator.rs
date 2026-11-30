@@ -141,6 +141,9 @@ enum RecoveryAction {
     RecordInstall {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         installation: Option<RemoteInstallation>,
+        /// Which records the destination restored, as the installer reports it.
+        #[serde(default)]
+        source: recovery::InstallationSource,
     },
     Publish,
 }
@@ -148,7 +151,7 @@ enum RecoveryAction {
 impl Action {
     fn installation(&mut self) -> Option<&mut Option<RemoteInstallation>> {
         match self {
-            Self::Recovery { action: RecoveryAction::RecordInstall { installation }, .. } => Some(installation),
+            Self::Recovery { action: RecoveryAction::RecordInstall { installation, .. }, .. } => Some(installation),
             _ => None,
         }
     }
@@ -439,7 +442,7 @@ impl Options {
                     },
                     "freeze-recovery" => RecoveryAction::Freeze,
                     "seal-source" => RecoveryAction::SealSource,
-                    "record-install" => RecoveryAction::RecordInstall { installation: None },
+                    "record-install" => RecoveryAction::RecordInstall { installation: None, source: installed_source(&mut fields)? },
                     _ => RecoveryAction::Publish,
                 };
                 Action::Recovery { operation: selection, action }
@@ -718,10 +721,10 @@ impl Request {
                         return ranked.outcomes(authority, &database, operation.predecessor, Some(operation.operation_id), after).await;
                     }
                     RecoveryAction::SealSource => seal_source(authority, &database, operation, source).await?,
-                    RecoveryAction::RecordInstall { installation } => {
+                    RecoveryAction::RecordInstall { installation, source } => {
                         let verified = verify_recovery_installation(
                             authority, &database, operation, installation, destination, attestors, journals, apple_sync,
-                        ).await?;
+                        ).await?.from_source(source);
                         authority.record_recovery_installation(&database, operation, verified).await?
                     }
                     RecoveryAction::Publish => authority.publish_recovery(&database, operation).await?,
@@ -914,6 +917,30 @@ fn fields(mut arguments: impl Iterator<Item = String>) -> Result<(BTreeMap<Strin
         }
     }
     Ok((fields, immutable_streams))
+}
+
+/// The source an installer reports to `record-install`: `--source backup`
+/// (the default), or `--source salvage` with the survivor and its certified
+/// cut. `auto` is the installer's choice (`SourceChoice::choose`), which
+/// resolves to one of these before anything is recorded.
+fn installed_source(fields: &mut BTreeMap<String, String>) -> Result<recovery::InstallationSource> {
+    let keeper = fields.remove("--salvage-keeper");
+    let end = fields.remove("--salvage-cut-end");
+    let root = fields.remove("--salvage-cut-root");
+    match recovery::SourceChoice::parse(fields.remove("--source").as_deref().unwrap_or("backup"))? {
+        recovery::SourceChoice::Backup if keeper.is_none() && end.is_none() && root.is_none() => Ok(recovery::InstallationSource::Backup),
+        recovery::SourceChoice::Salvage => {
+            let end = end.ok_or_else(arguments_error)?.parse::<u64>().ok().filter(|end| *end != 0).ok_or_else(arguments_error)?;
+            Ok(recovery::InstallationSource::Salvage {
+                keeper: id(keeper.ok_or_else(arguments_error)?)?,
+                cut: recovery::SalvagedCut {
+                    end: legacy_journal::Lsn(end),
+                    root: hex_digest(root.ok_or_else(arguments_error)?)?,
+                },
+            })
+        }
+        _ => Err(arguments_error()),
+    }
 }
 
 fn take(fields: &mut BTreeMap<String, String>, name: &str) -> Result<String> {
@@ -1370,7 +1397,7 @@ mod tests {
         assert!(matches!(options.0,
                 Command::Direct { request: Request { action: Action::Recovery {
                     operation: recovery::Operation { predecessor: Binding { incarnation, revision: 7 }, operation_id },
-                    action: RecoveryAction::RecordInstall { installation: None },
+                    action: RecoveryAction::RecordInstall { installation: None, source: Default::default() },
                 }, .. }, destination: Some(_), .. }
                 if incarnation == predecessor && operation_id == operation));
         assert!(Options::parse(arguments.split_whitespace().map(str::to_owned).take(12)).is_err());
@@ -1524,6 +1551,7 @@ pub(in crate::multi) mod testing {
                     action: Action::Recovery {
                         operation: recovery::Operation { predecessor: expected, operation_id },
                         action: RecoveryAction::RecordInstall {
+                            source: Default::default(),
                             installation: Some(RemoteInstallation { cell, manifest_sha256, attestation }),
                         },
                     },
