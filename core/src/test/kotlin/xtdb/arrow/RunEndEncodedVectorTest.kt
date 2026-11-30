@@ -496,6 +496,38 @@ class RunEndEncodedVectorTest {
     }
 
     @Test
+    fun `an IPC row range preserves the run-end width and writes only its reached runs`() {
+        for (width in RunEndWidth.entries) {
+            val field = VectorType.maybe(VectorType.UTF8).runEndEncoded(width).toField("vals")
+            Relation(allocator, field).use { rel ->
+                (rel["vals"] as RunEndEncodedVector).apply {
+                    writeRun("unused first", 1)
+                    writeRun("left", 3)
+                    writeRun(null, 2)
+                    writeRun("right", 3)
+                    writeRun("unused last", 2)
+                }
+                rel.rowCount = 11
+
+                Relation.openFromArrowStream(allocator, rel.toArrowStream(3, 5).toByteArray()).use { out ->
+                    val runs = out["vals"] as RunEndEncodedVector
+                    assertEquals(rel.schema, out.schema)
+                    assertEquals(5, out.rowCount)
+                    assertEquals(listOf(1L, 3L, 5L), (0..<runs.runCount).map(runs.runEnds::getAsLong))
+                    assertEquals(listOf("left", null, "right"), runs.runValues.asList)
+                    assertEquals(listOf("left", null, null, "right", "right"), runs.asList)
+                }
+
+                Relation.openFromArrowStream(allocator, rel.toArrowStream(rel.rowCount, 0).toByteArray()).use { out ->
+                    assertEquals(rel.schema, out.schema)
+                    assertEquals(0, out.rowCount)
+                    assertEquals(0, (out["vals"] as RunEndEncodedVector).runCount)
+                }
+            }
+        }
+    }
+
+    @Test
     fun `runs summarise to the same metadata as the rows`() {
         val runs = arrayOf(10L to 3, 20L to 1, 30L to 4)
 
