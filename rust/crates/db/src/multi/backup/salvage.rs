@@ -32,7 +32,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::{
-    ArchivedFiles, BackupAuthentication, BackupSource, HEADER_BYTES, PortableBackup, VerifiedBackup, backup_dependencies, backup_too_large,
+    ArchiveEncoding, ArchivedFiles, BackupAuthentication, BackupSource, HEADER_BYTES, PortableBackup, VerifiedBackup, backup_dependencies, backup_too_large,
     files, invalid_backup, read_relocation_index, relocation_ids, require_durable_custody,
 };
 use crate::{
@@ -76,6 +76,26 @@ impl RecoveryBackup {
 
     pub fn archive(&self) -> &HistoryArchive {
         &self.archive
+    }
+
+    pub fn manifest_sha256(&self) -> [u8; 32] {
+        self.backup.manifest_sha256()
+    }
+
+    /// Seals the selected material as one portable backup so staging can
+    /// resume from the same cut after the live source changes or disappears.
+    pub async fn portable_package(&self) -> Result<PortableBackup> {
+        let mut history = Vec::new();
+        self.archive.write_to(&mut history).map_err(|_| invalid_backup())?;
+        let body = match &self.backup.files {
+            Some(files) => files.bytes(),
+            None => self.backup.transactions.encode_authenticated_portable_checkpoint()?,
+        };
+        PortableBackup::seal(
+            self.backup.source_kms.as_ref(), self.backup.source_generation,
+            self.backup.source.cut, self.backup.source.through_lsn,
+            Some((ArchiveEncoding::History, history)), self.backup.files.is_some(), &body,
+        ).await
     }
 
     pub fn into_backup(self) -> VerifiedBackup {
@@ -793,6 +813,22 @@ mod tests {
         let first = SalvagedBackup::collect(&lost.source(), lost.head).await.unwrap().into_backup();
         let retry = SalvagedBackup::collect(&lost.source(), Lsn(0)).await.unwrap().into_backup();
         assert_eq!(first.manifest_sha256(), retry.manifest_sha256());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn selected_salvage_reopens_as_one_exact_portable_package() {
+        let lost = Lost::new().await;
+        let source = lost.source();
+        let selected = RecoveryBackup::select(&source, lost.head, Vec::new()).await.unwrap();
+        let package = selected.portable_package().await.unwrap().into_bytes();
+        let application = rtdb_lineage::ApplicationStream { stream: source.stream, anchor: source.journal.anchor() };
+
+        let reopened = PortableBackup::verify_history_for(&package, source.database, application, source.kms.clone()).await.unwrap();
+        let digest: [u8; 32] = Sha256::digest(&package).into();
+        assert_eq!(reopened.manifest_sha256(), digest);
+        assert_eq!(reopened.cut(), selected.cut());
+        assert_eq!(reopened.into_backup().source_lsn(), lost.head);
+        assert!(PortableBackup::verify_history_for(&package, Uuid::new_v4(), application, source.kms.clone()).await.is_err());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

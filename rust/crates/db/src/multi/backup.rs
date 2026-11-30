@@ -214,23 +214,70 @@ impl PortableBackup {
 
     /// Verifies a writer-driven backup against the independently configured source binding.
     pub async fn verify_history(bytes: &[u8], source: &SalvageSource<'_>) -> Result<RecoveryBackup> {
-        require_durable_custody(source.kms.as_ref())?;
+        let application = rtdb_lineage::ApplicationStream { stream: source.stream, anchor: source.journal.anchor() };
+        Self::verify_history_for(bytes, source.database, application, source.kms.clone()).await
+    }
+
+    /// Reopens an exact backup without consulting the live source journal or object store.
+    pub async fn verify_history_for(
+        bytes: &[u8], database: Uuid, application: rtdb_lineage::ApplicationStream<'_>, kms: Arc<dyn Kms>,
+    ) -> Result<RecoveryBackup> {
+        require_durable_custody(kms.as_ref())?;
         let header = BackupHeader::parse(bytes)?;
-        if header.cut.basis.incarnation() != *source.database.as_bytes() {
+        if header.cut.basis.incarnation() != *database.as_bytes() {
             return Err(invalid_backup());
         }
-        let archive = header.history_archive(rtdb_lineage::ApplicationStream { stream: source.stream, anchor: source.journal.anchor() })?;
+        let archive = header.history_archive(application)?;
         let cut = archive.cut();
-        let (transactions, files, generation) = header.open(source.kms.as_ref()).await?;
+        let (transactions, files, generation) = header.open(kms.as_ref()).await?;
         let restore = BackupSource {
             cut: header.cut,
             through_lsn: header.through_lsn,
             authentication: BackupAuthentication::default(),
         };
         let backup = VerifiedBackup::assemble(
-            restore, Sha256::digest(bytes).into(), transactions, files, source.kms.clone(), generation, true,
+            restore, Sha256::digest(bytes).into(), transactions, files, kms, generation, true,
         ).await?;
         Ok(RecoveryBackup::portable(backup, cut, Arc::new(archive)))
+    }
+
+    fn header_len(proof: Option<&(ArchiveEncoding, Vec<u8>)>) -> usize {
+        HEADER_BYTES + proof.map_or(0, |(_, proof)| 4 + proof.len())
+    }
+
+    async fn seal(
+        kms: &dyn Kms, generation: Generation, cut: BranchCut, through_lsn: Lsn,
+        proof: Option<(ArchiveEncoding, Vec<u8>)>, with_files: bool, body: &[u8],
+    ) -> Result<Self> {
+        let header_len = Self::header_len(proof.as_ref());
+        let body_limit = Self::MAX_BYTES.checked_sub(header_len).ok_or_else(backup_too_large)?;
+        if body.len() > body_limit {
+            return Err(backup_too_large());
+        }
+        let mut header = Vec::with_capacity(header_len);
+        header.extend_from_slice(match (with_files, proof.as_ref().map(|(encoding, _)| *encoding)) {
+            (false, None) => BACKUP_HEADER,
+            (true, None) => BACKUP_FILES_HEADER,
+            (false, Some(ArchiveEncoding::Catalog)) => AUTHENTICATED_BACKUP_HEADER,
+            (true, Some(ArchiveEncoding::Catalog)) => AUTHENTICATED_BACKUP_FILES_HEADER,
+            (false, Some(ArchiveEncoding::History)) => HISTORY_BACKUP_HEADER,
+            (true, Some(ArchiveEncoding::History)) => HISTORY_BACKUP_FILES_HEADER,
+        });
+        header.extend_from_slice(&cut.basis.to_bytes());
+        header.extend_from_slice(&cut.system_time.0.to_be_bytes());
+        header.extend_from_slice(&through_lsn.0.to_be_bytes());
+        if let Some((_, proof)) = proof {
+            let length = u32::try_from(proof.len()).map_err(|_| backup_too_large())?;
+            header.extend_from_slice(&length.to_be_bytes());
+            header.extend_from_slice(&proof);
+        }
+        let ciphertext = rtdb_crypt::seal(kms, generation, backup_context(&header), body).await?;
+        if ciphertext.len() > body_limit {
+            return Err(backup_too_large());
+        }
+        kms.check_readable(generation).await?;
+        header.extend_from_slice(&ciphertext);
+        Ok(Self(header))
     }
 
 }
@@ -445,7 +492,7 @@ impl MultiDatabase {
                 transactions.require_portable_checkpoint()?;
                 transactions.encode_binary_checkpoint()?
             };
-            let header_len = HEADER_BYTES + proof.as_ref().map_or(0, |(_, proof)| 4 + proof.len());
+            let header_len = PortableBackup::header_len(proof.as_ref());
             let body_limit = PortableBackup::MAX_BYTES.checked_sub(header_len).ok_or_else(backup_too_large)?;
             let prior_index = if let Some((index, relocations)) = read_relocation_index(
                 &self.stream, self.store.as_ref(), state.coordinates.origin,
@@ -473,36 +520,13 @@ impl MultiDatabase {
             } else {
                 checkpoint
             };
-            if body.len() > body_limit {
-                return Err(backup_too_large());
-            }
-            let mut header = Vec::with_capacity(header_len);
-            header.extend_from_slice(match (with_files, proof.as_ref().map(|(encoding, _)| *encoding)) {
-                (false, None) => BACKUP_HEADER,
-                (true, None) => BACKUP_FILES_HEADER,
-                (false, Some(ArchiveEncoding::Catalog)) => AUTHENTICATED_BACKUP_HEADER,
-                (true, Some(ArchiveEncoding::Catalog)) => AUTHENTICATED_BACKUP_FILES_HEADER,
-                (false, Some(ArchiveEncoding::History)) => HISTORY_BACKUP_HEADER,
-                (true, Some(ArchiveEncoding::History)) => HISTORY_BACKUP_FILES_HEADER,
-            });
-            header.extend_from_slice(&cut.basis.to_bytes());
-            header.extend_from_slice(&cut.system_time.0.to_be_bytes());
-            header.extend_from_slice(&through_lsn.0.to_be_bytes());
-            if let Some((_, proof)) = proof {
-                let length = u32::try_from(proof.len()).map_err(|_| backup_too_large())?;
-                header.extend_from_slice(&length.to_be_bytes());
-                header.extend_from_slice(&proof);
-            }
-            let ciphertext = rtdb_crypt::seal(self.stream.kms.as_ref(), generation, backup_context(&header), &body).await?;
-            if ciphertext.len() > body_limit {
-                return Err(backup_too_large());
-            }
-            self.stream.kms.check_readable(generation).await?;
+            let backup = PortableBackup::seal(
+                self.stream.kms.as_ref(), generation, cut, through_lsn, proof, with_files, &body,
+            ).await?;
             if let Some(lease) = writer_lease {
                 self.require_authority(lease)?;
             }
-            header.extend_from_slice(&ciphertext);
-            Ok(PortableBackup(header))
+            Ok(backup)
         }).await
     }
 

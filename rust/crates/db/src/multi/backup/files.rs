@@ -43,6 +43,10 @@ impl ArchivedFiles {
         Ok((transactions, Self { plaintext, entries }))
     }
 
+    pub(super) fn bytes(&self) -> bytes::Bytes {
+        self.plaintext.bytes.clone()
+    }
+
     pub(super) fn entries(&self) -> impl ExactSizeIterator<Item = (ObjectId, &[u8])> + '_ {
         self.entries.iter().map(|(id, range)| (*id, &self.plaintext.bytes[range.clone()]))
     }
