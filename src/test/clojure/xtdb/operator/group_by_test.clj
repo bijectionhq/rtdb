@@ -219,11 +219,11 @@
                             [:table {:rows [{:a 42, :b nil} {:a 45, :b 1}]}]])))))
 
 (t/deftest test-decimal-sum-of-only-nulls-is-null
-  (let [d-type #xt/type [:? [:decimal 10 2 128]]]
+  (let [d-type #xt/type [:? :decimal 10 2 128]]
     (t/is (= {:res #{{:g 1} {:g 2, :n 4.25M}}
               :types {'g #xt/type :i64, 'n d-type}}
              (-> (tu/query-ra '[:group-by {:columns [g {n (sum a)}]}
-                                [::tu/pages {g #xt/type :i64, a #xt/type [:? [:decimal 10 2 128]]}
+                                [::tu/pages {g #xt/type :i64, a #xt/type [:? :decimal 10 2 128]}
                                  [[{:g 1, :a nil} {:g 2, :a 1.50M} {:g 2, :a nil}]
                                   [{:g 1, :a nil} {:g 2, :a 2.75M}]]]]
                               {:with-types? true})
@@ -231,7 +231,7 @@
 
     (t/is (= [{}]
              (tu/query-ra '[:group-by {:columns [{n (sum a)}]}
-                            [::tu/pages {a #xt/type [:? [:decimal 10 2 128]]}
+                            [::tu/pages {a #xt/type [:? :decimal 10 2 128]}
                              [[{:a nil} {:a nil}]]]]))
           "no grouping key, all null")))
 

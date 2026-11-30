@@ -22,6 +22,7 @@ import xtdb.arrow.VectorType.Companion.ofType
 import xtdb.arrow.VectorType.Companion.fromLegs
 import org.apache.arrow.vector.complex.FixedSizeListVector as ArrowFixedSizeListVector
 import org.apache.arrow.vector.complex.ListVector as ArrowListVector
+import xtdb.arrow.Vector.Companion.openVector
 
 class ListVectorTest {
 
@@ -144,10 +145,10 @@ class ListVectorTest {
         )
         val stringRow = listOf(mapOf("k" to "x"), mapOf("k" to "y", "n" to "z"))
 
-        Vector.open(allocator, "src", type).use { src ->
+        allocator.openVector("src", type).use { src ->
             longRows.forEach { src.writeObject(it) }
 
-            Vector.open(allocator, "dst", type).use { dst ->
+            allocator.openVector("dst", type).use { dst ->
                 val reader = src.valueReader()
 
                 reader.pos = 0

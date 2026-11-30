@@ -9,9 +9,24 @@
             [xtdb.node :as xtn]
             [xtdb.operator.join :as join]
             [xtdb.test-util :as tu]
-            [xtdb.util :as util]))
+            [xtdb.util :as util])
+  (:import (java.util TreeSet)
+           (org.roaringbitmap.buffer MutableRoaringBitmap)
+           (xtdb Bytes)
+           (xtdb.operator.join BuildSide)))
 
 (t/use-fixtures :each tu/with-allocator)
+
+(t/deftest incomplete-iid-pushdown-retains-the-bloom-filter
+  (with-open [^BuildSide build (join/->build-side tu/*allocator*
+                                                 {:vec-types '{key #xt/type #{:i64 :f64}}, :key-col-names '[key]})
+              values (tu/open-rel {:key [1 2.0]})]
+    (.append build values)
+    (.end build)
+    (let [bloom (MutableRoaringBitmap.)
+          iids (TreeSet. Bytes/COMPARATOR)]
+      (t/is (= [nil] (#'join/build-pushdowns build '[_id] [bloom] [iids])))
+      (t/is (not (.isEmpty bloom))))))
 
 (t/deftest test-cross-join
   (t/is (= {:res [{{:a 12, :b 10, :c 1} 2,

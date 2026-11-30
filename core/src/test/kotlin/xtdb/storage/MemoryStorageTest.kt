@@ -138,7 +138,7 @@ class MemoryStorageTest : StorageTest() {
                         writer.writePage()
                         assertEquals(expected.size.toLong(), writer.endSync())
                     }
-                    rel["value"].setInt(0, 99)
+                    (rel["value"] as IntVector)[0] = 99
                     storage.openArrowWriter(key, rel).use { writer ->
                         writer.writePage()
                         assertThrows(OutOfMemoryException::class.java) { writer.endSync() }

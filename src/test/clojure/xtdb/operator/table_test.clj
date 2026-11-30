@@ -206,7 +206,7 @@
 
 (t/deftest values-and-records-preserve-primitive-list-child-types
   (t/is (= '{:res [{:xs [1 nil -2]} {:xs [5 nil 6]} {:xs [nil 9]} {} {}]
-             :types {xs #xt/type [:? [:list [:? :i64]]]}}
+             :types {xs #xt/type [:? :list [:? :i64]]}}
            (tu/query-ra '[:table {:rows [{:xs ?values}
                                         {:xs [?n nil (+ ?n 1)]}
                                         ?record
@@ -262,7 +262,7 @@
                     {:id id, :day last-day}
                     {:id 7}
                     {}]
-              :types '{id #xt/type #{:uuid :i64 :null}, day #xt/type [:? [:date :day]]}}
+              :types '{id #xt/type #{:uuid :i64 :null}, day #xt/type [:? :date :day]}}
              (tu/query-ra '[:table {:rows [{:id ?id, :day ?day}
                                           ?record
                                           {:id 7, :day nil}
@@ -310,9 +310,9 @@
         duration (Duration/ofNanos -1000)
         row {:ts ts, :at at, :duration duration, :clock LocalTime/MAX}]
     (t/is (= {:res [row (assoc row :clock LocalTime/MIDNIGHT) {:at 7} {}]
-              :types '{ts #xt/type [:? [:timestamp-local :micro]],
+              :types '{ts #xt/type [:? :timestamp-local :micro],
                        at #xt/type #{[:timestamp-tz :micro "America/New_York"] :i64 :null},
-                       duration #xt/type [:? [:duration :micro]], clock #xt/type [:? [:time-local :nano]]}}
+                       duration #xt/type [:? :duration :micro], clock #xt/type [:? :time-local :nano]}}
              (tu/query-ra '[:table {:rows [{:ts ?ts, :at ?at, :duration ?duration, :clock ?clock}
                                           ?record
                                           {:at 7}
@@ -327,9 +327,9 @@
     (t/is (= {:res [{:ts (.minusNanos local 1000), :at (.minusNanos zoned 1000),
                      :elapsed (Duration/ofNanos -2000), :mixed (Duration/ofNanos -2000)}
                     {:mixed 7}]
-              :types '{ts #xt/type [:? [:timestamp-local :micro]],
-                       at #xt/type [:? [:timestamp-tz :micro "America/New_York"]],
-                       elapsed #xt/type [:? [:duration :micro]],
+              :types '{ts #xt/type [:? :timestamp-local :micro],
+                       at #xt/type [:? :timestamp-tz :micro "America/New_York"],
+                       elapsed #xt/type [:? :duration :micro],
                        mixed #xt/type #{[:duration :micro] :i64}}}
              (tu/query-ra '[:table {:rows [{:ts (+ ?local ?step), :at (+ ?zoned ?step),
                                            :elapsed (+ ?step ?step), :mixed (+ ?step ?step)}
@@ -427,8 +427,8 @@
     (t/is (= {:res [{:patched {:day first-day, :kept 1}}
                     {:patched {:day last-day, :kept 2, :extra first-day}}
                     {:patched {:kept 3}}]
-              :types '{patched #xt/type [:struct {"day" [:? [:date :day]], "kept" :i64,
-                                                 "extra" [:? [:date :day]]}]}}
+              :types '{patched #xt/type [:struct {"day" [:? :date :day], "kept" :i64,
+                                                 "extra" [:? :date :day]}]}}
              result))))
 
 (t/deftest positioned-interval-projection-keeps-null-and-signed-components

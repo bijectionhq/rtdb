@@ -579,7 +579,7 @@
       (doseq [[^bytes s ^bytes delim] rows]
         (if s (.writeBytes source s) (.writeNull source))
         (if delim (.writeBytes delimiter delim) (.writeNull delimiter)))
-      (t/is (= {:res (mapv #(nth % 2) rows), :res-type #xt/type [:? [:list :utf8]]}
+      (t/is (= {:res (mapv #(nth % 2) rows), :res-type #xt/type [:? :list :utf8]}
                (run-projection (vr/rel-reader [source delimiter]) '(string_to_array s delimiter))))))
 
   (with-open [rel (tu/open-rel {:s ["x😀,東京z"], :delimiter ["[,]"]})]
@@ -599,7 +599,7 @@
 (t/deftest parse-ident-projection-preserves-parts-folding-and-reached-errors
   (with-open [rel (tu/open-rel {:s ["|a2._b.select" "|\"a.b\".FOO" "|İ.東京" nil]})]
     (t/is (= {:res [["a2" "_b" "select"] ["a.b" "foo"] ["i\u0307" "東京"] nil]
-              :res-type #xt/type [:? [:list :utf8]]}
+              :res-type #xt/type [:? :list :utf8]}
              (run-projection rel '(parse_ident (substring s 2))))))
   (with-open [^Vector source (tu/open-vec "s" #xt/type :utf8 [])]
     (.writeBytes source (byte-array [97 46 -1]))
@@ -624,7 +624,7 @@
   (with-open [rel (tu/open-rel {:s ["_a\u0000\u007f" "_" "_é😀" nil "_x,y"], :delimiter [nil nil nil nil ","]})]
     (let [split '(string_to_array (substring s 2) delimiter)]
       (t/is (= {:res [["a" "\u0000" "\u007f"] [] ["é" "?" "?"] nil ["x" "y"]]
-                :res-type #xt/type [:? [:list :utf8]]}
+                :res-type #xt/type [:? :list :utf8]}
                (run-projection rel split)))))
   (with-open [^Vector source (tu/open-vec "s" #xt/type :utf8 [])]
     (.writeBytes source (byte-array [97 -1 98]))
@@ -1321,11 +1321,11 @@
                                    (list 'cast (list 'substring bytes 2 1) #xt/type :utf8)))))))
 
 (t/deftest hex-projection-preserves-the-first-reached-decoder-error
-  (t/are [inputs message] (with-open [rel (tu/open-rel {:a inputs})]
-                             (thrown-with-msg? DecoderException message
-                                               (run-projection rel '(cast a #xt/type :varbinary))))
-    ["00" nil "0g" "f"] (re-pattern (format "Illegal hexadecimal character 0x67 at index %,d" 1))
-    ["00" nil "g" "0g"] #"Odd number of characters"))
+  (doseq [[inputs message] [[["00" nil "0g" "f"] (re-pattern (format "Illegal hexadecimal character 0x67 at index %,d" 1))]
+                            [["00" nil "g" "0g"] #"Odd number of characters"]]]
+    (with-open [rel (tu/open-rel {:a inputs})]
+      (t/is (thrown-with-msg? DecoderException message
+                              (run-projection rel '(cast a #xt/type :varbinary)))))))
 
 (t/deftest concat-test
   (t/are [s1 s2 expected]
@@ -2393,7 +2393,7 @@
       (t/is (= [["-999.99" nil nil "999.99" nil] #xt/type [:? :decimal 5 2 32]]
                (project '(cond flag a))))
       (t/is (= [["-999.99" "999.99" nil "999.99" "-999.99"] #xt/type [:? :decimal 5 2 32]]
-               (project '(cond flag a (= tag "b") b))))
+               (project '(cond flag a (== tag "b") b))))
       (t/is (= [["-999.99" "999.99" nil nil "-999.99"] #xt/type [:? :decimal 5 2 32]]
                (project '(case tag "a" a "b" b))))
       (t/is (= [[#xt/interval "P12M" nil #xt/interval "P-4M" nil nil] #xt/type [:? :interval :month-day-nano]]
@@ -2403,7 +2403,7 @@
 
       (.setBigDecimal b 1 -1000.00M)
       (.setBigDecimal a 3 1000.00M)
-      (doseq [form '[(cond flag a (= tag "b") b) (case tag "a" a "b" b)]]
+      (doseq [form '[(cond flag a (== tag "b") b) (case tag "a" a "b" b)]]
         (let [error (try (run-projection rel form)
                          (catch IllegalStateException e e))]
           (t/is (= "invalid writeObject" (ex-message error)) (pr-str form))

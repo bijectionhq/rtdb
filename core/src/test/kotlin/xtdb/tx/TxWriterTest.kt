@@ -29,6 +29,7 @@ import xtdb.arrow.RunEndEncodedVector
 import xtdb.arrow.StructVector
 import xtdb.arrow.UuidVector
 import xtdb.arrow.Vector
+import xtdb.arrow.Vector.Companion.openVector
 import xtdb.arrow.VectorType
 import xtdb.arrow.VectorType.Companion.ofType
 import xtdb.arrow.extensions.UuidType
@@ -193,7 +194,7 @@ class TxWriterTest {
 
             val keyword = Keyword.intern("ns/café")
             val type = VectorType.fromLegs(VectorType.I64, VectorType.KEYWORD).runEndEncoded()
-            (Vector.open(allocator, "ids", type) as RunEndEncodedVector).use { ids ->
+            (allocator.openVector("ids", type) as RunEndEncodedVector).use { ids ->
                 ids.writeRun(8L, 2)
                 ids.writeRun(keyword)
                 assertSourceIids(ids, listOf(8L, 8L, keyword))

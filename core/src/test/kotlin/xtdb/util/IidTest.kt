@@ -14,7 +14,7 @@ import xtdb.api.error.Incorrect
 import xtdb.arrow.FixedSizeBinaryVector
 import xtdb.arrow.KeywordVector
 import xtdb.arrow.Utf8Vector
-import xtdb.arrow.Vector
+import xtdb.arrow.Vector.Companion.openVector
 import xtdb.arrow.VectorType
 import xtdb.bloom.BLOOM_K
 import xtdb.bloom.bloomHashesInto
@@ -51,14 +51,13 @@ class IidTest {
     fun `keyword IID follows the selected canonical union leg`() {
         RootAllocator().use { allocator ->
             val type = VectorType.fromLegs(VectorType.I64, VectorType.KEYWORD)
-            Vector.open(allocator, "_id", type).use { ids ->
+            allocator.openVector("_id", type).use { ids ->
                 val keyword = Keyword.intern("ns/東京")
                 ids.writeObject(4L)
                 ids.writeObject(keyword)
-                ids.select(intArrayOf(1, 0)).use { selected ->
-                    assertArrayEquals(keyword.asIid, iidFromId(selected, 0))
-                    assertArrayEquals(4L.asIid, iidFromId(selected, 1))
-                }
+                val selected = ids.select(intArrayOf(1, 0))
+                assertArrayEquals(keyword.asIid, iidFromId(selected, 0))
+                assertArrayEquals(4L.asIid, iidFromId(selected, 1))
             }
         }
     }

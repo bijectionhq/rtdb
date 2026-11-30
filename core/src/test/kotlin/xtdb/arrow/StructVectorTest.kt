@@ -22,6 +22,7 @@ import xtdb.arrow.VectorType.Companion.asStructOf
 import xtdb.arrow.VectorType.Companion.maybe
 import xtdb.arrow.VectorType.Companion.ofType
 import xtdb.arrow.VectorType.Companion.structOf
+import xtdb.arrow.Vector.Companion.openVector
 import io.kotest.matchers.shouldBe
 import io.kotest.property.Arb
 import io.kotest.property.arbitrary.*
@@ -64,18 +65,17 @@ class StructVectorTest {
     }
 
     @Test
-    fun `positioned struct writes skip the reader map only for matching complete layouts`() {
+    fun `positioned struct writes skip the reader map for matching layouts with nullable children`() {
         val type = structOf("nested" to structOf("text" to maybe(UTF8)))
         val full = mapOf("nested" to mapOf("text" to "é😀"))
         val sparse = mapOf("nested" to emptyMap<String, String>())
-        Vector.open(allocator, "src", type).use { src ->
+        allocator.openVector("src", type).use { src ->
             src.writeObject(full)
             src.writeObject(sparse)
 
-            Vector.open(allocator, "dst", type).use { dst ->
+            allocator.openVector("dst", type).use { dst ->
                 val rows = src.select(intArrayOf(1, 0)).valueReader()
-                assertFalse(rows.next().copyIdentityTo(dst))
-                dst.writeValue(rows)
+                assertTrue(rows.next().copyIdentityTo(dst))
                 val row = rows.next()
                 assertTrue(row.copyIdentityTo(dst))
                 dst.writeValue(object : ValueReader by row {
@@ -89,10 +89,10 @@ class StructVectorTest {
     @Test
     fun `positioned struct writes retain the duplicate field error for an open nested row`() {
         val type = structOf("nested" to structOf("text" to UTF8))
-        Vector.open(allocator, "src", type).use { src ->
+        allocator.openVector("src", type).use { src ->
             src.writeObject(mapOf("nested" to mapOf("text" to "source")))
 
-            Vector.open(allocator, "dst", type).use { dst ->
+            allocator.openVector("dst", type).use { dst ->
                 val text = dst.vectorFor("nested").vectorFor("text")
                 text.writeObject("pending")
                 val row = src.valueReader().next()

@@ -279,7 +279,7 @@ sealed class FixedWidthVector : MonoVector() {
 }
 
 private class FixedWidthRows(private val vec: FixedWidthVector) :
-    ValidityWordRows(vec.valueCount) {
+    ValidityWordRows(vec.valueCount, vec.arrowType) {
 
     private val data = vec.dataBuffer
     override val validity get() = vec.validityBuffer

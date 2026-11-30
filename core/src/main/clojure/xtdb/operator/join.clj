@@ -175,24 +175,32 @@
                         (when on-build-rel (on-build-rel build-rel))))
    (.end build-side)))
 
-(defn- build-pushdowns [^BuildSide build-side, pushdown-blooms, pushdown-iids]
+(defn- build-pushdowns [^BuildSide build-side, probe-key-cols, pushdown-blooms, pushdown-iids]
   (when pushdown-blooms
     (let [build-rel (.getDataRel build-side)
-          build-key-col-names (vec (.getKeyColNames build-side))]
-      (dotimes [col-idx (count build-key-col-names)]
-        (let [build-col-name (nth build-key-col-names col-idx)
-              build-col (.vectorForOrNull build-rel (str build-col-name))
-              ^MutableRoaringBitmap pushdown-bloom (nth pushdown-blooms col-idx)
-              ^SortedSet col-pushdown-iids (nth pushdown-iids col-idx)
-              iid-col? (= "_iid" (name build-col-name))
-              ^ints bloom-positions (int-array BloomUtils/BLOOM_K)]
-          (dotimes [build-idx (.getRowCount build-rel)]
-            (when (and col-pushdown-iids (not (.isNull build-col build-idx)))
-              (.add col-pushdown-iids (if iid-col?
-                                       (.getObject build-col build-idx)
-                                       (Iid/iidFromId build-col build-idx))))
-            (BloomUtils/bloomHashesInto build-col build-idx bloom-positions)
-            (.add pushdown-bloom bloom-positions)))))))
+          build-key-col-names (vec (.getKeyColNames build-side))
+          row-count (.getRowCount build-rel)]
+      (mapv (fn [col-idx probe-col]
+              (let [build-col (.vectorForOrNull build-rel (str (nth build-key-col-names col-idx)))
+                    ^MutableRoaringBitmap bloom (nth pushdown-blooms col-idx)
+                    ^SortedSet iids (nth pushdown-iids col-idx)
+                    iid-col? (= "_iid" (name probe-col))
+                    ^ints bloom-positions (int-array BloomUtils/BLOOM_K)]
+                (loop [build-idx 0, retain-iids? (some? iids)]
+                  (if (< build-idx row-count)
+                    (let [retain-iids? (if (and retain-iids? (not (.isNull build-col build-idx)))
+                                         (if-let [iid (if iid-col?
+                                                        (let [value (.getObject build-col build-idx)]
+                                                          (when (and (bytes? value) (= 16 (alength ^bytes value))) value))
+                                                        (Iid/iidFromIdOrNull build-col build-idx))]
+                                           (do (.add iids iid) true)
+                                           false)
+                                         retain-iids?)]
+                      (BloomUtils/bloomHashesInto build-col build-idx bloom-positions)
+                      (.add bloom bloom-positions)
+                      (recur (inc build-idx) retain-iids?))
+                    (when retain-iids? iids)))))
+            (range (count build-key-col-names)) probe-key-cols))))
 
 (defn- ->child-cursors [build-plan-side build-cursor probe-cursors]
   (if (= build-plan-side :left)
@@ -214,14 +222,13 @@
   (tryAdvance [this c]
     (when-not hash-join-cursor
       (build-phase build-side build-cursor)
-      (let [shuffle? (boolean (.getShuffle build-side))]
-        (when-not shuffle?
-          (build-pushdowns build-side pushdown-blooms pushdown-iids))
-
+      (let [shuffle? (boolean (.getShuffle build-side))
+            iids (when-not shuffle?
+                   (build-pushdowns build-side probe-key-cols pushdown-blooms pushdown-iids))]
         (util/with-close-on-catch [probe-cursor (->probe-cursor (when (and (not shuffle?) pushdown-blooms)
                                                                   (zipmap (map symbol probe-key-cols) pushdown-blooms))
-                                                                (when (and (not shuffle?) pushdown-iids)
-                                                                  (zipmap (map symbol probe-key-cols) pushdown-iids)))]
+                                                                (when iids
+                                                                  (zipmap (map symbol probe-key-cols) iids)))]
           (set! (.hash-join-cursor this)
                 (let [probe-vec-types (update-keys probe-vec-types str)]
                   (if shuffle?

@@ -271,7 +271,7 @@ sealed class VariableWidthVector : MonoVector() {
 }
 
 private class VariableWidthRows(private val vec: VariableWidthVector) :
-    ValidityWordRows(vec.valueCount) {
+    ValidityWordRows(vec.valueCount, vec.arrowType) {
 
     private val offsets = vec.offsetBuffer
     private val data = vec.dataBuffer

@@ -1,12 +1,14 @@
 package xtdb.arrow
 
+import org.apache.arrow.vector.types.pojo.ArrowType
+
 /**
  * A vector's reader whose `isNull` reads its [validity] 64 rows at a time, as one `Long`.
  *
  * Reads through the [BitBuffer] rather than its `ArrowBuf`, which a write that grows the vector frees.
  * A seek reloads the word, as the vector may have been written to since the last one; `next()` reuses it.
  */
-internal abstract class ValidityWordRows(private val rowCount: Int) : RowValueReader {
+internal abstract class ValidityWordRows(private val rowCount: Int, val arrowType: ArrowType) : RowValueReader {
 
     protected abstract val validity: BitBuffer?
 

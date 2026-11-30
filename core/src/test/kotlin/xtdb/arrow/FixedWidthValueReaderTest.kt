@@ -15,6 +15,7 @@ import xtdb.api.query.IKeyFn.KeyFn.SNAKE_CASE_STRING
 import xtdb.arrow.extensions.IntervalMDMType
 import xtdb.test.AllocatorResolver
 import xtdb.time.Interval
+import xtdb.arrow.Vector.Companion.openVector
 import java.math.BigDecimal
 import java.nio.ByteBuffer
 import java.time.ZoneId
@@ -32,12 +33,12 @@ class FixedWidthValueReaderTest {
             IntervalMDMType to Interval(Int.MAX_VALUE, Int.MIN_VALUE, Long.MAX_VALUE)
         )
         for ((type, value) in cases) {
-            Vector.open(al, "src", VectorType.Scalar(type)).use { src ->
+            al.openVector("src", VectorType.Scalar(type)).use { src ->
                 src.writeObject(Interval.ZERO)
                 src.writeNull()
                 src.writeObject(value)
 
-                Vector.open(al, "dst", VectorType.Scalar(type)).use { dst ->
+                al.openVector("dst", VectorType.Scalar(type)).use { dst ->
                     val rows = src.select(intArrayOf(2, 1, 0)).valueReader()
                     assertTrue(rows.next().copyIdentityTo(dst))
                     assertFalse(dst.nullable)
