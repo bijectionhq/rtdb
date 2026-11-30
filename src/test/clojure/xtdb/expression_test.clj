@@ -2569,7 +2569,9 @@
                                   (tu/open-vec "i" #xt/type [:? :interval :month-day-nano]
                                                [#xt/interval "P1M" nil #xt/interval "P-2M" nil])
                                   (tu/open-vec "j" #xt/type [:? :interval :month-day-nano]
-                                               [nil #xt/interval "P3M" #xt/interval "P4M" nil])])]
+                                               [nil #xt/interval "P3M" #xt/interval "P4M" nil])
+                                  (tu/open-vec "ym" #xt/type [:interval :year-month]
+                                               [#xt/interval "P2Y" #xt/interval "P-3M" #xt/interval "P1Y" #xt/interval "P4M"])])]
     (let [^DecimalVector a (.vectorFor rel "a")
           ^DecimalVector b (.vectorFor rel "b")
           project (fn [form]
@@ -2585,6 +2587,10 @@
                  [#xt/interval "P-2M" #xt/interval "P4M"] [nil nil]]
                 #xt/type [:list [:? :interval :month-day-nano]]]
                (project '[i j])))
+      (t/is (= [[[#xt/interval "P1M" #xt/interval "P2Y"] [nil #xt/interval "P-3M"]
+                 [#xt/interval "P-2M" #xt/interval "P1Y"] [nil #xt/interval "P4M"]]
+                #xt/type [:list #{[:interval :month-day-nano] [:interval :year-month] :null}]]
+               (project '[i ym])))
       (t/is (= [[#{"-999.99" "2.00"} #{nil "3.00"} #{"999.99" "4.00"} #{"1.00" "-999.99"}]
                 #xt/type [:set [:? :decimal 5 2 32]]]
                (let [[res res-type] (project '#{a b})]
@@ -2592,16 +2598,19 @@
 
       (t/are [form writes] (= writes (projection-row-writes form (rel-var-types rel)))
         '[a b] #{'.writeObject '.writeReader}
+        '[a c] #{'.writeObject '.writeReader}
         '[i j] #{'.writeObject '.writeReader}
+        '[i ym] #{'.writeObject '.writeReader}
         '#{a b} #{'.writeObject '.writeReader}
-        '[a c] #{'.writeObject})
+        '#{a c} #{'.writeObject '.writeReader})
 
       (.setBigDecimal a 2 -1000.00M)
       (.setBigDecimal b 3 1000.00M)
-      (let [error (try (run-projection rel '[a b])
-                       (catch IllegalStateException e e))]
-        (t/is (= "invalid writeObject" (ex-message error)))
-        (t/is (= -1000.00M (:obj (ex-data error))))))))
+      (doseq [form '[[a b] [a c]]]
+        (let [error (try (run-projection rel form)
+                         (catch IllegalStateException e e))]
+          (t/is (= "invalid writeObject" (ex-message error)) (pr-str form))
+          (t/is (= -1000.00M (:obj (ex-data error))) (pr-str form)))))))
 
 (t/deftest nullif-greatest-and-least-results-copy-from-the-reached-operand
   (with-open [rel (vr/rel-reader [(tu/open-vec "a" #xt/type [:? :decimal 5 2 32] [-999.99M nil 999.99M 1.00M 5.00M])
