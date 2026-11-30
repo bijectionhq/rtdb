@@ -1,0 +1,620 @@
+use std::{collections::BTreeMap, num::NonZeroU64, sync::Arc};
+
+use rtdb_crypt::{Generation, Kms};
+use rtdb_directory::{
+    DeploymentRecord, Directory, DisposalReceipt, Lifecycle, ServingInventory, StorageNamespaces,
+    now_ms,
+};
+use rtdb_node::{Clock, SystemClock};
+use rtdb_server::{
+    config::{JournalFile, NodeConfiguration},
+    multi::{
+        activation::{ActivationAuthority, Binding, HostedDisposalPlan},
+        root_stream::{BindingKey, connect_reader_binding},
+    },
+};
+use rtdb_storage::{IoRegion, ObjectKey, ObjectStore};
+use rtdb_stream_journal::{Journal, JournalError, Lsn};
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use uuid::Uuid;
+
+use super::{CellApplication, application_keys, namespaces};
+use crate::{admin, deployment::{CellStorage, existing_storage_namespace}};
+
+pub(crate) enum NativeDisposal {
+    Scheduled(NonZeroU64),
+    Disposed {
+        epoch: NonZeroU64,
+        receipt: Box<DisposalReceipt>,
+    },
+}
+
+impl CellApplication {
+    pub(crate) async fn connect_reaper(
+        binding: &JournalFile,
+        settings: &NodeConfiguration,
+        storage: CellStorage,
+    ) -> Result<Self> {
+        let kms = application_keys(settings)?;
+        let authority = ActivationAuthority::for_bound_cell_operator(binding).await?;
+        let (journal, root) = connect_reader_binding(binding).await?;
+        Ok(Self {
+            journal,
+            root,
+            authority,
+            kms,
+            storage,
+            apple_sync: settings.apple_sync,
+        })
+    }
+
+    pub(crate) async fn schedule_disposal(
+        &self,
+        directory: &dyn Directory,
+        name: &str,
+        org: &str,
+        id: Uuid,
+    ) -> Result<NativeDisposal> {
+        let Some(record) = directory.deployment_by_name(name).await? else {
+            return Err(pending(
+                "The original application installation is not available",
+            ));
+        };
+        let namespaces = self.retirement_namespaces().await?;
+        require_installation(&record, id, org, namespaces)?;
+        let binding = installation_binding(id);
+        let epoch = match record.lifecycle {
+            Lifecycle::Live | Lifecycle::Quarantined => {
+                require_settled_placement(&record)?;
+                let proposed = record
+                    .epoch
+                    .checked_add(1)
+                    .and_then(NonZeroU64::new)
+                    .ok_or_else(identity)?;
+                self.authority
+                    .schedule_retirement(name, binding, proposed)
+                    .await?
+            }
+            Lifecycle::Deleting | Lifecycle::Deleted => self
+                .authority
+                .scheduled_retirement(name, binding)
+                .await?
+                .ok_or_else(identity)?,
+            _ => return Err(identity()),
+        };
+        let reserved = reserve_disposal(directory, name, org, id, namespaces).await?;
+        disposal_status(reserved, epoch)
+    }
+
+    pub(crate) async fn inspect_disposal(
+        &self,
+        directory: &dyn Directory,
+        name: &str,
+        org: &str,
+        id: Uuid,
+    ) -> Result<Option<NativeDisposal>> {
+        let Some(record) = directory.deployment_by_name(name).await? else {
+            return Ok(None);
+        };
+        let namespaces = self.retirement_namespaces().await?;
+        require_installation(&record, id, org, namespaces)?;
+        self.authority
+            .scheduled_retirement(name, installation_binding(id))
+            .await?
+            .map(|epoch| disposal_status(record, epoch))
+            .transpose()
+    }
+
+    pub(super) async fn resume_disposal(
+        &self,
+        directory: &dyn Directory,
+        record: &DeploymentRecord,
+        namespaces: StorageNamespaces,
+    ) -> Result<bool> {
+        let id = Uuid::parse_str(&record.id).map_err(|_| identity())?;
+        if !matches!(
+            record.lifecycle,
+            Lifecycle::Live | Lifecycle::Quarantined | Lifecycle::Deleting
+        ) || require_installation(record, id, &record.org, namespaces).is_err()
+        {
+            return Ok(false);
+        }
+        let signed = self
+            .authority
+            .scheduled_retirement(&record.name, installation_binding(id))
+            .await?;
+        match (record.lifecycle, signed) {
+            (Lifecycle::Deleting, Some(epoch)) => {
+                if record.holder.is_none() {
+                    self.finish_disposal(directory, record, epoch).await?;
+                }
+                Ok(true)
+            }
+            (Lifecycle::Deleting, None) => Err(identity()),
+            (_, Some(_)) => {
+                reserve_disposal(directory, &record.name, &record.org, id, namespaces).await?;
+                Ok(true)
+            }
+            (_, None) => Ok(false),
+        }
+    }
+
+    async fn finish_disposal(
+        &self,
+        directory: &dyn Directory,
+        record: &DeploymentRecord,
+        scheduled: NonZeroU64,
+    ) -> Result<()> {
+        let id = Uuid::parse_str(&record.id).map_err(|_| identity())?;
+        let binding = installation_binding(id);
+        let io = IoRegion::new();
+        let settled = async {
+            let store = self.objects(io.clone()).await?;
+            let vault = self.kms.recovery_vault_identity().await?;
+            let objects = existing_storage_namespace(store.as_ref()).await?.ok_or_else(identity)?;
+            require_installation(record, id, &record.org, namespaces(objects, vault))?;
+            let plan = self
+                .disposal_plan(record, binding, scheduled, store.clone())
+                .await?;
+            let HostedDisposalPlan::Commissioned { stream, terminal, generation } = plan else {
+                return Err(uncommissioned());
+            };
+            let key = BindingKey::Incarnation {
+                incarnation: binding.incarnation,
+            };
+            if self.root.lookup(&key).await? != Some(stream) {
+                return Err(identity());
+            }
+            match self.journal.head(stream).await {
+                Ok(head) if head == terminal => {}
+                Ok(_) => return Err(identity()),
+                Err(JournalError::Deleted) => {}
+                Err(error) => return Err(journal_error(error)),
+            }
+            let generation = Generation {
+                database: binding.incarnation,
+                number: generation,
+            };
+            let generations = self
+                .kms
+                .provisioned_generations(vault, binding.incarnation)
+                .await?;
+            if !generations.contains(&generation) {
+                return Err(identity());
+            }
+            self.kms.require_generation_retirement(vault, &generations, 0).await?;
+            let serving_inventory = self.purge_application(binding.incarnation, store.as_ref()).await?;
+            let serving_prefix_observed_empty_at_ms = now_ms();
+            if self.kms.provisioned_generations(vault, binding.incarnation).await? != generations {
+                return Err(pending("The application key inventory changed during object disposal"));
+            }
+            self.kms.require_generation_retirement(vault, &generations, 0).await?;
+            for &generation in &generations {
+                self.kms.retire(generation, 0).await?;
+            }
+            for &generation in &generations {
+                self.kms.destroy(generation).await?;
+                if !self.kms.generation_destroyed(generation).await? {
+                    return Err(pending("The application key destruction has not been observed"));
+                }
+            }
+            if self
+                .kms
+                .provisioned_generations(vault, binding.incarnation)
+                .await?
+                != generations
+            {
+                return Err(pending(
+                    "The application key inventory changed during withdrawal",
+                ));
+            }
+            let key_withdrawn_at_ms = now_ms();
+            match self.journal.delete(stream).await {
+                Ok(()) | Err(JournalError::Deleted) | Err(JournalError::Unavailable) => {}
+                Err(error) => return Err(journal_error(error)),
+            }
+            match self.journal.head(stream).await {
+                Err(JournalError::Deleted) => {}
+                Ok(_) => {
+                    return Err(pending(
+                        "The permanent application stream deletion has not been observed",
+                    ));
+                }
+                Err(error) => return Err(journal_error(error)),
+            }
+            let journals_retired_at_ms = now_ms().max(key_withdrawn_at_ms);
+            let receipt = DisposalReceipt {
+                deployment: record.id.clone(),
+                incarnation: record.incarnation,
+                epoch: record.epoch,
+                journals: Default::default(),
+                journals_retired_at_ms,
+                key_withdrawn_at_ms,
+                serving_prefix_observed_empty_at_ms,
+                serving_inventory,
+            };
+            admin::update_installation(directory, &record.id, |current| {
+                if current.incarnation != record.incarnation
+                    || current.epoch != record.epoch
+                    || current.storage_namespaces != record.storage_namespaces
+                {
+                    return Err(identity());
+                }
+                match current.lifecycle {
+                    Lifecycle::Deleted if current.disposal.is_some() => Ok(()),
+                    Lifecycle::Deleting if current.disposal.is_none() => {
+                        current.disposal = Some(Box::new(receipt.clone()));
+                        current.lifecycle = Lifecycle::Deleted;
+                        Ok(())
+                    }
+                    _ => Err(identity()),
+                }
+            })
+            .await?;
+            Ok(())
+        }
+        .await;
+        io.close_and_wait().await;
+        settled
+    }
+
+    async fn disposal_plan(
+        &self,
+        record: &DeploymentRecord,
+        binding: Binding,
+        scheduled: NonZeroU64,
+        store: Arc<dyn ObjectStore>,
+    ) -> Result<HostedDisposalPlan> {
+        let evidence = self
+            .authority
+            .inspect_disposal_source(&record.name, binding, &self.journal, &self.root)
+            .await?;
+        if let Some(plan) = evidence.plan {
+            return Ok(plan);
+        }
+        let stream = evidence.stream.ok_or_else(uncommissioned)?;
+        let head = match self.journal.head(stream).await {
+            Ok(Lsn(0)) | Err(JournalError::NotFound) => return Err(uncommissioned()),
+            Ok(head) => head,
+            Err(error) => return Err(journal_error(error)),
+        };
+        let database = self.database_for_maintenance(&record.name, binding.incarnation, stream, store)?;
+        database.check_activation_scope(head).await?;
+        let cut = self.authority
+            .seal_bound_retirement(&record.name, binding, scheduled, &self.journal, &self.root)
+            .await?;
+        let readback = Box::pin(database.inspect_retirement_cut(cut)).await?;
+        let work = HostedDisposalPlan::Commissioned {
+            stream,
+            terminal: readback.cut().through,
+            generation: readback.generation().number,
+        };
+        self.authority
+            .authorize_hosted_disposal(&record.name, binding, work)
+            .await?;
+        Ok(work)
+    }
+
+    async fn purge_application(
+        &self,
+        incarnation: Uuid,
+        store: &dyn ObjectStore,
+    ) -> Result<ServingInventory> {
+        let prefixes = [
+            ObjectKey::new(format!("db/{incarnation}"))?,
+            ObjectKey::new(format!("~rtdb-v1/{}", incarnation.simple()))?,
+        ];
+        match &self.storage {
+            CellStorage::Local { .. } => {
+                for prefix in &prefixes {
+                    for object in store.list(Some(prefix)).await? {
+                        if !object.key.is_under(prefix) {
+                            return Err(identity());
+                        }
+                        store.delete(&object.key).await?;
+                    }
+                    if !store.list(Some(prefix)).await?.is_empty() {
+                        return Err(pending("The application storage prefix is still occupied"));
+                    }
+                }
+                Ok(ServingInventory::LocalDirectory)
+            }
+            CellStorage::S3 { config } => {
+                let inventory = config
+                    .versioned_inventory(&ObjectKey::new("multi")?, &BTreeMap::new())
+                    .await?;
+                inventory.require_versioned().await?;
+                for prefix in &prefixes {
+                    inventory.purge(prefix).await?;
+                    if !store.list(Some(prefix)).await?.is_empty() {
+                        return Err(pending("The application storage prefix is still occupied"));
+                    }
+                }
+                Ok(ServingInventory::S3VersionsAndUploads)
+            }
+        }
+    }
+}
+
+async fn reserve_disposal(
+    directory: &dyn Directory,
+    name: &str,
+    org: &str,
+    id: Uuid,
+    namespaces: StorageNamespaces,
+) -> Result<DeploymentRecord> {
+    admin::update_installation(directory, &id.to_string(), |current| {
+        require_installation(current, id, org, namespaces)?;
+        if current.name != name {
+            return Err(identity());
+        }
+        match current.lifecycle {
+            Lifecycle::Deleting | Lifecycle::Deleted => Ok(()),
+            Lifecycle::Live | Lifecycle::Quarantined => {
+                require_settled_placement(current)?;
+                let parked_epoch = current.epoch.checked_add(1).ok_or_else(identity)?;
+                if current.holder.is_none() {
+                    current.epoch = parked_epoch;
+                }
+                current.lifecycle = Lifecycle::Deleting;
+                Ok(())
+            }
+            _ => Err(identity()),
+        }
+    })
+    .await
+}
+
+fn installation_binding(id: Uuid) -> Binding {
+    Binding {
+        incarnation: id,
+        revision: 1,
+    }
+}
+
+fn disposal_status(record: DeploymentRecord, epoch: NonZeroU64) -> Result<NativeDisposal> {
+    match (record.lifecycle, record.disposal) {
+        (Lifecycle::Deleted, Some(receipt))
+            if record.holder.is_none()
+                && receipt.deployment == record.id
+                && receipt.incarnation == record.incarnation
+                && receipt.epoch == record.epoch =>
+        {
+            Ok(NativeDisposal::Disposed { epoch, receipt })
+        }
+        (Lifecycle::Live | Lifecycle::Quarantined | Lifecycle::Deleting, None) => {
+            Ok(NativeDisposal::Scheduled(epoch))
+        }
+        _ => Err(identity()),
+    }
+}
+
+fn require_settled_placement(record: &DeploymentRecord) -> Result<()> {
+    let now = now_ms();
+    if record.move_from.is_some()
+        || record.active_move(now).is_some()
+        || record.has_live_suffix_pins(now)
+    {
+        return Err(pending(
+            "The application placement or retained suffix is still in use",
+        ));
+    }
+    Ok(())
+}
+
+fn require_installation(
+    record: &DeploymentRecord,
+    id: Uuid,
+    org: &str,
+    namespaces: StorageNamespaces,
+) -> Result<()> {
+    if record.id == id.to_string()
+        && record.org == org
+        && record.lineage == record.id
+        && record.incarnation == 1
+        && record.parent.is_none()
+        && record.storage_namespaces == Some(namespaces)
+        && record.ensemble.is_empty()
+        && record.linearizable_reads
+    {
+        Ok(())
+    } else {
+        Err(identity())
+    }
+}
+
+pub(super) fn identity() -> Anomaly {
+    Anomaly::incorrect(
+        "rtdb.multi/application-disposal-identity",
+        "The disposal must name the exact native installation",
+    )
+}
+
+fn pending(message: &'static str) -> Anomaly {
+    Anomaly::new(
+        AnomalyCategory::Busy,
+        "rtdb.multi/application-disposal-pending",
+        message,
+    )
+}
+
+fn uncommissioned() -> Anomaly {
+    pending("Application disposal requires its original commissioned journal")
+}
+
+fn journal_error(error: JournalError) -> Anomaly {
+    Anomaly::new(
+        AnomalyCategory::Unavailable,
+        "rtdb.multi/application-disposal-journal",
+        error.to_string(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn native_disposal_keeps_the_owner_until_the_holder_parks_at_the_signed_epoch() {
+        let directory = rtdb_directory::MemoryDirectory::new();
+        let id = Uuid::new_v4();
+        let namespaces = StorageNamespaces {
+            objects: Uuid::new_v4(),
+            keys: [7; 32],
+        };
+        let holder = rtdb_directory::MemberId("node".into());
+        let mut record = admin::installation_record(id, "tenant", "team").unwrap();
+        record.storage_namespaces = Some(namespaces);
+        record.epoch = 7;
+        record.holder = Some(holder.clone());
+        let record = directory.create_deployment(record).await.unwrap();
+        assert!(
+            reserve_disposal(directory.as_ref(), "tenant", "other", id, namespaces)
+                .await
+                .is_err()
+        );
+        for other in [
+            StorageNamespaces {
+                objects: Uuid::new_v4(),
+                ..namespaces
+            },
+            StorageNamespaces {
+                keys: [8; 32],
+                ..namespaces
+            },
+        ] {
+            assert!(
+                reserve_disposal(directory.as_ref(), "tenant", "team", id, other)
+                    .await
+                    .is_err()
+            );
+        }
+        let reserved = reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces)
+            .await
+            .unwrap();
+        assert_eq!(reserved.lifecycle, Lifecycle::Deleting);
+        assert_eq!(reserved.holder.as_ref(), Some(&holder));
+        assert_eq!(reserved.epoch, record.epoch);
+        assert!(reserved.writer_pool().is_none());
+        let epoch = NonZeroU64::new(record.epoch + 1).unwrap();
+        assert_eq!(
+            reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces)
+                .await
+                .unwrap(),
+            reserved
+        );
+        assert!(
+            matches!(disposal_status(reserved.clone(), epoch).unwrap(), NativeDisposal::Scheduled(observed) if observed == epoch)
+        );
+        assert!(rtdb_directory::park(&reserved, &holder, epoch.get()).is_none());
+        let parked = rtdb_directory::park(&reserved, &holder, record.epoch).unwrap();
+        let observed = directory
+            .replace_deployment(parked, reserved.version)
+            .await
+            .into_applied()
+            .unwrap()
+            .unwrap();
+        assert!(observed.holder.is_none());
+        assert_eq!(observed.epoch, epoch.get());
+        let retry = reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces)
+            .await
+            .unwrap();
+        assert_eq!(retry, observed);
+        assert!(
+            matches!(disposal_status(retry, epoch).unwrap(), NativeDisposal::Scheduled(observed) if observed == epoch)
+        );
+    }
+
+    #[tokio::test]
+    async fn native_disposal_preserves_the_signed_epoch_when_park_wins_the_directory_race() {
+        let directory = rtdb_directory::MemoryDirectory::new();
+        let id = Uuid::new_v4();
+        let namespaces = StorageNamespaces {
+            objects: Uuid::new_v4(),
+            keys: [7; 32],
+        };
+        let holder = rtdb_directory::MemberId("node".into());
+        let mut record = admin::installation_record(id, "tenant", "team").unwrap();
+        record.storage_namespaces = Some(namespaces);
+        record.epoch = 7;
+        record.holder = Some(holder.clone());
+        let record = directory.create_deployment(record).await.unwrap();
+        let epoch = NonZeroU64::new(record.epoch + 1).unwrap();
+        assert!(
+            matches!(disposal_status(record.clone(), epoch).unwrap(), NativeDisposal::Scheduled(observed) if observed == epoch)
+        );
+        let parked = rtdb_directory::park(&record, &holder, record.epoch).unwrap();
+        let parked = directory
+            .replace_deployment(parked, record.version)
+            .await
+            .into_applied()
+            .unwrap()
+            .unwrap();
+        assert_eq!(parked.lifecycle, Lifecycle::Live);
+        let reserved = reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces)
+            .await
+            .unwrap();
+        assert_eq!(reserved.lifecycle, Lifecycle::Deleting);
+        assert!(reserved.holder.is_none());
+        assert_eq!(reserved.epoch, parked.epoch + 1);
+        assert_ne!(reserved.epoch, epoch.get());
+        assert!(
+            matches!(disposal_status(reserved.clone(), epoch).unwrap(), NativeDisposal::Scheduled(observed) if observed == epoch)
+        );
+        assert_eq!(
+            reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces)
+                .await
+                .unwrap(),
+            reserved
+        );
+
+        let receipt = DisposalReceipt {
+            deployment: reserved.id.clone(),
+            incarnation: reserved.incarnation,
+            epoch: reserved.epoch,
+            journals: Default::default(),
+            journals_retired_at_ms: 1,
+            key_withdrawn_at_ms: 1,
+            serving_prefix_observed_empty_at_ms: 1,
+            serving_inventory: ServingInventory::LocalDirectory,
+        };
+        let mut settled = reserved.clone();
+        settled.lifecycle = Lifecycle::Deleted;
+        settled.disposal = Some(Box::new(receipt.clone()));
+        let settled = directory
+            .replace_deployment(settled, reserved.version)
+            .await
+            .into_applied()
+            .unwrap()
+            .unwrap();
+        let retry = reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces)
+            .await
+            .unwrap();
+        assert_eq!(retry, settled);
+        assert!(
+            matches!(disposal_status(retry, epoch).unwrap(), NativeDisposal::Disposed { epoch: observed, receipt: record } if observed == epoch && *record == receipt)
+        );
+    }
+
+    #[tokio::test]
+    async fn native_disposal_leaves_an_uncommissioned_name_untouched() {
+        let directory = rtdb_directory::MemoryDirectory::new();
+        let id = Uuid::new_v4();
+        let namespaces = StorageNamespaces {
+            objects: Uuid::new_v4(),
+            keys: [9; 32],
+        };
+        assert!(
+            reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces)
+                .await
+                .is_err()
+        );
+        assert!(
+            directory
+                .deployment_by_name("tenant")
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+}

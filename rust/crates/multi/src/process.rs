@@ -253,7 +253,7 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
 /// Polls parked native application deployments and commissions checkpoint maintenance through their node agents.
 pub async fn run_application_reaper(
     directory: Arc<dyn Directory>, configuration: NodeConfiguration, storage: crate::deployment::CellStorage,
-    control: crate::control::ControlKey, cancellation: CancellationToken,
+    control: crate::control::ControlKey, recovery_config: Option<&std::path::Path>, cancellation: CancellationToken,
 ) -> Result<()> {
     let binding = configuration.journal.as_ref().ok_or_else(|| {
         Anomaly::incorrect("rtdb.multi/application-journal", "The application reaper requires a bound journal")
@@ -261,8 +261,22 @@ pub async fn run_application_reaper(
     if control.0.is_none() {
         return Err(Anomaly::incorrect("rtdb.multi/no-cell-secret", "The application reaper requires the cell control credential"));
     }
-    let application = crate::application::CellApplication::connect(binding, &configuration, storage).await?;
-    application.reap(directory, control, cancellation).await
+    #[cfg(not(unix))]
+    if recovery_config.is_some() {
+        return Err(Anomaly::unsupported("rtdb.multi/application-recovery-broker", "The activation broker requires Unix"));
+    }
+    #[cfg(unix)]
+    let recovery = recovery_config.map(|path| {
+        let crate::deployment::CellStorage::S3 { config } = &storage else {
+            return Err(Anomaly::incorrect("rtdb.multi/application-recovery-storage", "Hosted recovery requires versioned S3 storage"));
+        };
+        let keys = configuration.key_vaults.v1_checkpoint.as_deref().ok_or_else(|| {
+            Anomaly::incorrect("rtdb.multi/application-key-vault", "The application reaper requires the original generation key vault")
+        })?;
+        rtdb_server::multi::HostedRecovery::read(path, binding, keys, config)
+    }).transpose()?;
+    let application = crate::application::CellApplication::connect_reaper(binding, &configuration, storage).await?;
+    Box::pin(application.reap(directory, control, #[cfg(unix)] recovery, cancellation)).await
 }
 
 impl RunningNode {

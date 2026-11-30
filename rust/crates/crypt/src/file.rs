@@ -155,6 +155,22 @@ impl FileKms {
         .map_err(vault_task_error)?
     }
 
+    /// Checks the custody and deadline of an admitted generation set without withdrawing keys.
+    pub async fn require_generation_retirement(
+        &self, identity: Uuid, generations: &[Generation], unreadable_by: i64,
+    ) -> Result<()> {
+        let root = self.root.clone();
+        let generations = generations.to_vec();
+        tokio::task::spawn_blocking(move || {
+            check_vault_identity(&root, identity)?;
+            for generation in generations {
+                Slot::new(root.clone(), generation).read()?.ok_or_else(unknown_generation)?
+                    .require_retirement(unreadable_by)?;
+            }
+            Ok(())
+        }).await.map_err(vault_task_error)?
+    }
+
     pub async fn require_recovery_key_custody(&self, hold: RecoveryKeyHold) -> Result<()> {
         validate_hold(hold)?;
         self.access(hold.generation, move |slot, state, _| {
@@ -253,6 +269,18 @@ impl State {
             return Err(erased_under_view());
         }
         self.key.as_ref().ok_or_else(erased_under_view)
+    }
+
+    fn require_retirement(&self, unreadable_by: i64) -> Result<()> {
+        if self.key.is_none() { return Ok(()); }
+        match self.custody {
+            Custody::Recovery(RecoveryCustody::Held { .. }) =>
+                Err(conflict("The staged recovery still holds this generation")),
+            Custody::Recovery(RecoveryCustody::Abandoned { .. }) => Err(erased_under_view()),
+            custody if custody.deadline().is_some_and(|existing| existing != unreadable_by) =>
+                Err(conflict("Generation already has a retirement deadline")),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -473,15 +501,12 @@ impl Kms for FileKms {
     async fn retire(&self, generation: Generation, unreadable_by: i64) -> Result<()> {
         self.access(generation, move |slot, state, _| {
             let state = state.ok_or_else(unknown_generation)?;
+            state.require_retirement(unreadable_by)?;
             if state.key.is_none() {
                 return Ok(());
             }
             match state.custody {
                 Custody::Unrestricted => slot.write_retirement(unreadable_by),
-                Custody::Recovery(RecoveryCustody::Held { .. }) => {
-                    Err(conflict("The staged recovery still holds this generation"))
-                }
-                Custody::Recovery(RecoveryCustody::Abandoned { .. }) => Err(erased_under_view()),
                 Custody::Recovery(RecoveryCustody::Released {
                     hold,
                     unreadable_by: None,
@@ -489,17 +514,7 @@ impl Kms for FileKms {
                     hold,
                     unreadable_by: Some(unreadable_by),
                 }),
-                Custody::Retiring(existing)
-                | Custody::Recovery(RecoveryCustody::Released {
-                    unreadable_by: Some(existing),
-                    ..
-                }) => {
-                    if existing == unreadable_by {
-                        slot.sync()
-                    } else {
-                        Err(conflict("Generation already has a retirement deadline"))
-                    }
-                }
+                _ => slot.sync(),
             }
         })
         .await

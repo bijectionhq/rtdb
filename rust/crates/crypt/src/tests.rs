@@ -127,6 +127,39 @@ async fn file_kms_inventories_exactly_one_enrolled_incarnation_without_writing()
 }
 
 #[tokio::test]
+async fn file_kms_checks_every_retirement_slot_before_withdrawing_any_key() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("vault");
+    FileKms::create_directory(&path).unwrap();
+    let vault = FileKms::open(&path, || 1).unwrap();
+    let identity = vault.enroll_recovery_vault().await.unwrap();
+    let first = generation(1);
+    let held = recovery_hold(generation(2));
+    for generation in [first, held.generation] {
+        vault.create(generation).await.unwrap();
+    }
+    vault.retain_recovery_key(held).await.unwrap();
+    let generations = vault.provisioned_generations(identity, first.database).await.unwrap();
+    let lock = path.join(format!("{}-{:016x}.lock", first.database.simple(), first.number));
+    std::fs::remove_file(&lock).unwrap();
+
+    assert!(vault.require_generation_retirement(identity, &generations, 0).await.is_err());
+    assert!(!lock.exists());
+    vault.check_readable(first).await.unwrap();
+    vault.check_readable(held.generation).await.unwrap();
+
+    vault.release_recovery_key(held).await.unwrap();
+    vault.require_generation_retirement(identity, &generations, 0).await.unwrap();
+    vault.retire(first, 0).await.unwrap();
+    assert!(vault.require_generation_retirement(identity, &generations, 1).await.is_err());
+    vault.require_generation_retirement(identity, &generations, 0).await.unwrap();
+    vault.destroy(first).await.unwrap();
+    vault.require_generation_retirement(identity, &generations, 0).await.unwrap();
+    assert!(vault.generation_destroyed(first).await.unwrap());
+    vault.check_readable(held.generation).await.unwrap();
+}
+
+#[tokio::test]
 async fn file_kms_refuses_orphaned_or_malformed_generation_records() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("vault");

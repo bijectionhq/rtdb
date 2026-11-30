@@ -839,6 +839,7 @@ through the same pipeline and released before it is parked again. The result car
 was published.
 
 Run the application reaper with `rtdb-multi reaper --config FILE --directory DIR --storage-root STORAGE --cell-secret FILE`.
+Give the reaper the cell's operator binding for the independent activation authority.
 It reads the same application binding and key-vault namespace.
 It takes up to 64 due probes per pass from the directory and requests maintenance when the parked application's retained journal reaches the engine checkpoint threshold.
 A probe becomes due again after a minute if the placement stays parked, including when the reaper stops after taking the batch.
@@ -846,6 +847,28 @@ The node compares the exact directory placement and signed application incarnati
 
 Create the DynamoDB deployments table with an `application-checkpoints` global secondary index using binary partition key `application_checkpoint_scope`, binary sort key `application_checkpoint_due`, and a `KEYS_ONLY` projection.
 The reaper needs `Query` on the index and `UpdateItem` on the deployments table to defer exact probe observations.
+
+For S3 recovery, supply `--application-recovery-config FILE` to the destination reaper.
+The JSON file names `authority_socket`, `source_cell`, `destination_cell`, `source_journal`, `source_key_vault`, `source_objects`, `attester_journal` and `attestation_signing_key`.
+Use absolute paths, enroll the attester and the destination's journal and object allocation in the activation broker, and authorize the reaper's Unix UID on that socket.
+`source_objects` uses the S3 storage configuration.
+The optional `archives` map keys entries by recovery operation UUID and gives each entry the absolute `portable` and `root_proof` paths.
+The destination must have the installation registered in its directory and use its commissioned application storage and journal.
+The reaper advances a matching frozen recovery, acquires exact object custody and submits the attestation to the broker before publishing.
+A restart resumes the durable operation, including publication if the broker already recorded the installation.
+The operator declares loss before freezing the recovery.
+
+A gateway with a disposal token accepts authenticated `schedule_disposal` and `inspect_disposal` for its original native installation and provider namespaces.
+Disposal requires the original activation binding without recovery custody.
+The activation authority durably closes serving grants and rejects recovery of the fenced installation.
+The directory retains the recorded holder until it closes its I/O region and parks.
+The reaper seals the application journal at its authenticated retirement cut.
+It verifies that writer leases and dependent holds have drained, then retains the exact terminal and key generation in activation control.
+It checks the original vault's generation custody and clears both serving object prefixes before withdrawing any keys.
+Hosted S3 disposal requires enabled versioning and confirmed absence of object versions, delete markers and multipart uploads.
+After confirming emptiness, it withdraws the provisioned keys and reads back the key tombstones and application stream deletion before persisting the directory receipt.
+An installation with no commissioned application journal remains scheduled.
+Inspection returns the original scheduled epoch with the same receipt on retry.
 
 **Feature parity.** The cell serves features that are built on `rtdb_node::Database` and do not yet exist in `MultiServing`. Appendix A (piece M1) is the complete inventory. It corrects the first list (forks, owned search/text, world clock, merged changes, read fences, recovered partitions) in four ways:
 - The six are parts of one larger feature, the **owned surface**: 173 `rtdb.owned.*` Flight actions, served on the cell through `rtdb_flight_sql::OwnedWorldHost`. It covers owned relations, worlds, world clocks, Proposal settlement, held reads and **assertion families**.

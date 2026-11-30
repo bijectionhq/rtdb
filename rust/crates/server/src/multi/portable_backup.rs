@@ -18,6 +18,10 @@ mod recovery_lag;
 mod staged;
 #[cfg(all(unix, feature = "backup-object-holds"))]
 mod settle_objects;
+#[cfg(all(unix, feature = "backup-object-holds"))]
+mod hosted_recovery;
+#[cfg(all(unix, feature = "backup-object-holds"))]
+pub use hosted_recovery::HostedRecovery;
 
 pub const MULTI_BACKUP_HELP: &str = "\
 Usage: rtdb multi-backup export --data DIR --archive FILE --journal FILE [--authority-id UUID [--cell-id UUID]]

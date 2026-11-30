@@ -16,7 +16,7 @@ pub(super) use acquire::read_published_lineage;
 #[cfg(unix)]
 pub(super) use acquire::Abandon;
 
-#[derive(Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Readback {
     pub(super) incarnation: Uuid,
@@ -129,10 +129,25 @@ pub(super) async fn read_provider_record<T: serde::de::DeserializeOwned>(
 }
 
 #[derive(Clone, Debug)]
+enum Evidence<T> {
+    File(PathBuf),
+    Value(T),
+}
+
+impl<T: Clone + serde::de::DeserializeOwned> Evidence<T> {
+    fn read(&self, limit: u64) -> Result<T> {
+        match self {
+            Self::File(path) => read_receipt(path, limit),
+            Self::Value(value) => Ok(value.clone()),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub(super) struct Verifier {
     archive: Option<PathBuf>,
-    readback: Option<PathBuf>,
-    stage_receipt: PathBuf,
+    readback: Option<Evidence<Readback>>,
+    stage_receipt: Evidence<staged::StageReceipt>,
     incarnation: Uuid,
     authority: Uuid,
     scope: ActivationScope,
@@ -145,8 +160,8 @@ impl Verifier {
         let incarnation = backup_uuid(&backup_field(&mut fields, "--incarnation")?)?;
         let authority = backup_uuid(&backup_field(&mut fields, "--authority-id")?)?;
         let destination = HostedDatabase::parse(&mut fields)?;
-        let readback = fields.remove("--readback").map(PathBuf::from);
-        let stage_receipt = backup_field(&mut fields, "--stage-receipt")?.into();
+        let readback = fields.remove("--readback").map(|path| Evidence::File(path.into()));
+        let stage_receipt = Evidence::File(backup_field(&mut fields, "--stage-receipt")?.into());
         let cell = backup_uuid(&backup_field(&mut fields, "--cell-id")?)?;
         let scope = ActivationScope::for_cell(authority, &destination.name, Some(cell))?;
         if !fields.is_empty() {
@@ -155,13 +170,26 @@ impl Verifier {
         Ok(Self { archive, readback, stage_receipt, incarnation, authority, scope, destination })
     }
 
+    #[cfg(unix)]
+    pub(super) fn from_stage(destination: HostedDatabase, receipt: staged::StageReceipt) -> Result<Self> {
+        Ok(Self {
+            archive: None,
+            readback: None,
+            incarnation: receipt.intent.candidate()?,
+            authority: receipt.intent.authority_id,
+            scope: receipt.intent.scope()?,
+            stage_receipt: Evidence::Value(receipt),
+            destination,
+        })
+    }
+
     pub(super) async fn run(self) -> Result<Value> {
         serde_json::to_value(self.verify(ReadSource::SavedVersions).await?.report)
             .map_err(|error| Anomaly::fault("rtdb/backup-object-readback", error.to_string()))
     }
 
     fn staged_backup(&self) -> Result<StagedBackup> {
-        let receipt: staged::StageReceipt = read_receipt(&self.stage_receipt, 4096)?;
+        let receipt = self.stage_receipt.read(4096)?;
         let archive_sha256 = match &self.archive {
             Some(path) => Sha256::digest(read_archive(path)?).into(),
             None => {
@@ -184,7 +212,7 @@ impl Verifier {
 
     async fn verify(self, source: ReadSource) -> Result<VerifiedReadback> {
         let staged = self.staged_backup()?;
-        let requested = self.readback.as_deref().map(|path| read_receipt::<Readback>(path, 32 << 20)).transpose()?;
+        let requested = self.readback.as_ref().map(|readback| readback.read(32 << 20)).transpose()?;
         if requested.as_ref().is_some_and(|readback| {
             readback.incarnation != self.incarnation || readback.archive_sha256 != digest_hex(&staged.archive_sha256)
                 || !readback.object_holds_verified || readback.held_versions.is_empty()
@@ -283,7 +311,17 @@ impl Attester {
         self.run_with_authority(&authority).await
     }
 
+    pub(super) fn for_readback(mut verifier: Verifier, readback: Readback, signing_key: PathBuf) -> Self {
+        verifier.readback = Some(Evidence::Value(readback));
+        Self { verifier, signing_key }
+    }
+
     pub(super) async fn run_with_authority(self, authority: &activation::ActivationAuthority) -> Result<Value> {
+        serde_json::to_value(self.attest(authority).await?)
+            .map_err(|error| Anomaly::fault("rtdb/backup-attestation", error.to_string()))
+    }
+
+    pub(super) async fn attest(self, authority: &activation::ActivationAuthority) -> Result<crate::multi::activation::operator::attestation::Attestation> {
         use crate::multi::activation::operator::attestation::{Attestation, signing_key};
 
         let checked = self.verifier.verify(ReadSource::ServingNames).await?;
@@ -291,11 +329,9 @@ impl Attester {
         let hold = checked.report.hold.filter(|hold| hold.id == key_hold.operation)
             .ok_or_else(crate::multi::activation::operator::missing_hold)?;
         let key = signing_key(&self.signing_key)?;
-        let proof = Attestation::sign_hosted_installation(
+        Attestation::sign_hosted_installation(
             authority, checked.intent, &checked.installation, key_hold, hold, checked.report.digest()?, checked.source, &key,
-        ).await?;
-        serde_json::to_value(proof)
-            .map_err(|error| Anomaly::fault("rtdb/backup-attestation", error.to_string()))
+        ).await
     }
 }
 

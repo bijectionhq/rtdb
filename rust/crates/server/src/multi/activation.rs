@@ -30,6 +30,7 @@ mod timed_store_flight_tests;
 pub(super) mod recovery;
 mod ranked;
 mod retirement;
+pub use retirement::{ApplicationRetirementEvidence, HostedDisposalPlan};
 #[cfg(test)]
 pub(super) mod testing;
 pub use control::ControlJournal;
@@ -164,6 +165,8 @@ struct StateRecord {
     retirement_epoch: Option<NonZeroU64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     retirement_cut: Option<SignedApplicationCut>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    retirement_plan: Option<HostedDisposalPlan>,
     retired: BTreeSet<Uuid>,
     #[serde(default, skip_serializing_if = "is_unused")]
     custody: Custody,
@@ -189,10 +192,10 @@ impl TryFrom<StateRecord> for State {
         if record.version != ACTIVATION_RECORD_VERSION {
             return Err("the activation record is of another version");
         }
-        let retirement = match (record.retirement_epoch, record.retirement_cut) {
-            (Some(epoch), cut) => Some(retirement::Retirement { epoch, cut }),
-            (None, None) => None,
-            (None, Some(_)) => return Err("a terminal application cut requires retirement"),
+        let retirement = match (record.retirement_epoch, record.retirement_cut, record.retirement_plan) {
+            (Some(epoch), cut, plan) => Some(retirement::Retirement { epoch, cut, plan }),
+            (None, None, None) => None,
+            (None, _, _) => return Err("a terminal application decision requires retirement"),
         };
         Ok(Self {
             binding: record.binding,
@@ -219,6 +222,7 @@ impl From<State> for StateRecord {
             grants_closed: state.grants_closed,
             retirement_epoch: state.retirement.map(|retirement| retirement.epoch),
             retirement_cut: state.retirement.and_then(|retirement| retirement.cut),
+            retirement_plan: state.retirement.and_then(|retirement| retirement.plan),
             retired: state.retired,
             custody: state.custody,
             ranked: state.ranked,
@@ -468,6 +472,14 @@ impl ActivationAuthority {
     pub async fn bootstrap_bound_cell(&self, name: &str, incarnation: Uuid) -> Result<Binding> {
         let cell = self.serving_cell.ok_or_else(configuration)?;
         self.bootstrap_in_cell(name, incarnation, Some(cell)).await
+    }
+
+    #[cfg(all(test, unix, feature = "backup-object-holds"))]
+    pub(super) async fn bootstrap_hosted_fixture(
+        control: &JournalFile, identity: Uuid, name: &str, incarnation: Uuid, cell: Uuid,
+    ) -> Result<Binding> {
+        Self::connect(control, identity, Access::Operator).await?
+            .bootstrap_in_cell(name, incarnation, Some(cell)).await
     }
 
     async fn bootstrap_in_cell(&self, name: &str, incarnation: Uuid, cell: Option<Uuid>) -> Result<Binding> {

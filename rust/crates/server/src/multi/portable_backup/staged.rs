@@ -18,19 +18,19 @@ use super::lineage::LineageObject;
 
 #[derive(Clone, Debug)]
 pub(super) struct Stage {
-    archive: Option<PathBuf>,
-    source_key_vault: PathBuf,
-    source: BoundSource,
-    operation: Operation,
-    destination: HostedDatabase,
+    pub(super) archive: Option<PathBuf>,
+    pub(super) source_key_vault: PathBuf,
+    pub(super) source: BoundSource,
+    pub(super) operation: Operation,
+    pub(super) destination: HostedDatabase,
 }
 
 #[derive(Clone, Debug)]
-struct BoundSource {
-    journal: crate::config::JournalFile,
-    root_proof: Option<PathBuf>,
-    cell: Uuid,
-    objects: rtdb_s3::S3Config,
+pub(super) struct BoundSource {
+    pub(super) journal: crate::config::JournalFile,
+    pub(super) root_proof: Option<PathBuf>,
+    pub(super) cell: Uuid,
+    pub(super) objects: rtdb_s3::S3Config,
 }
 
 const MAX_STAGING_ORDER: usize = 4096;
@@ -69,7 +69,7 @@ struct Candidate {
     sealed_source: Option<SignedApplicationCut>,
 }
 
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct StageReceipt {
     source_incarnation: Uuid,
@@ -191,10 +191,15 @@ impl Stage {
     }
 
     pub(super) async fn run_with_authority(self, authority: &ActivationAuthority) -> Result<Value> {
-        phase(self.operation.operation_id, "stage_total", self.stage(authority)).await
+        serde_json::to_value(self.stage(authority).await?)
+            .map_err(|error| Anomaly::fault("rtdb/backup-stage-receipt", error.to_string()))
     }
 
-    async fn stage(self, authority: &ActivationAuthority) -> Result<Value> {
+    pub(super) async fn stage(self, authority: &ActivationAuthority) -> Result<StageReceipt> {
+        phase(self.operation.operation_id, "stage_total", self.install(authority)).await
+    }
+
+    async fn install(self, authority: &ActivationAuthority) -> Result<StageReceipt> {
         let candidate = Candidate::load(authority, &self.destination.name, self.operation).await?;
         if !candidate.grants_closed { return Err(stage_source()); }
         let evidence = KeyEvidence {
@@ -277,7 +282,7 @@ impl Stage {
         writer_io.close_and_wait().await;
         io.close_and_wait().await;
         let (installed, hold, source) = installed?;
-        serde_json::to_value(StageReceipt {
+        Ok(StageReceipt {
             source_incarnation: installed.source_incarnation(),
             source_lsn: installed.source_lsn().0,
             source_position: installed.source_basis().position(),
@@ -289,7 +294,7 @@ impl Stage {
             key_hold: hold,
             object_namespace: inventory.namespace().clone(),
             source,
-        }).map_err(|error| Anomaly::fault("rtdb/backup-stage-receipt", error.to_string()))
+        })
     }
 
     async fn select_backup(

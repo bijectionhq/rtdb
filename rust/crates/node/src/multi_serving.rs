@@ -686,7 +686,7 @@ impl MultiServing {
 
     pub async fn tick(&self, assignment: &dyn rtdb_db::WriterAssignment) -> Result<Role> {
         let database = uuid::Uuid::from_bytes(self.incarnation);
-        self.writes.tick(rtdb_db::Assigned::resolve(assignment, database)).await
+        self.serve(self.writes.tick(rtdb_db::Assigned::resolve(assignment, database))).await
     }
 
     pub async fn shutdown_writer(&self) -> Result<()> {

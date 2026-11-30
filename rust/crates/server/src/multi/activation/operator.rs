@@ -709,6 +709,24 @@ async fn require_abandoned_destination(
     Ok(cell)
 }
 
+#[cfg(all(unix, feature = "backup-object-holds"))]
+pub(in crate::multi) async fn complete_hosted_recovery(
+    socket: &std::path::Path, database: &str, operation: recovery::Operation, cell: Uuid,
+    installation: Option<([u8; 32], Attestation)>,
+) -> Result<()> {
+    let request = |action| Request {
+        database: database.to_owned(),
+        action: Action::Recovery { operation, action },
+    };
+    if let Some((manifest_sha256, attestation)) = installation {
+        broker::call(socket, request(RecoveryAction::RecordInstall {
+            installation: Some(RemoteInstallation { cell, manifest_sha256, attestation }),
+        })).await?;
+    }
+    broker::call(socket, request(RecoveryAction::Publish)).await?;
+    Ok(())
+}
+
 async fn verify_recovery_installation(
     authority: &ActivationAuthority,
     database: &str,
