@@ -3894,7 +3894,7 @@ mod tests {
                     body,
                     iids: Cow::Borrowed(&[]),
                     documents: None,
-                }], &mut arrays, &memory, &mut None).unwrap()
+                }], &mut arrays, &memory, &mut None, true).unwrap()
             };
             let expected = operation_array(SourceOperationBody::Values { fields: legacy, arguments: None });
             let actual = operation_array(SourceOperationBody::Path { relation: "places", name: "by_location", columns, encoding: None });
