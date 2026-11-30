@@ -44,7 +44,7 @@ impl Default for ServeOptions {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Op {
     ReceiverClock { domain: uuid::Uuid },
     PublishReceiverClock { domain: uuid::Uuid, publisher: uuid::Uuid, observation: rtdb_types::Timestamp },
@@ -79,7 +79,7 @@ impl Op {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Reply {
     ReceiverClock(Option<crate::ReceiverClockSample>),
     ReceiverClockPublished,
@@ -98,6 +98,7 @@ enum Reply {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Request { id: u64, op: Op }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -105,6 +106,7 @@ struct Request { id: u64, op: Op }
 enum Feed { Deployments }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Subscribe { id: u64, subscribe: Feed }
 
 #[derive(Deserialize)]
@@ -113,6 +115,7 @@ enum Incoming { Request(Request), Subscribe(Subscribe) }
 
 /// One message of a subscription; an error ends it, and the subscriber resubscribes to start again from a fresh snapshot.
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Changed { id: u64, result: std::result::Result<DeploymentRecord, Anomaly> }
 
 /// A request as sent: the op is borrowed, so a resend needs no clone.
@@ -123,6 +126,7 @@ struct Outgoing<'a> { id: u64, op: &'a Op }
 struct RequestId { id: u64 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Response { id: u64, result: std::result::Result<Reply, Anomaly> }
 
 async fn dispatch(directory: &dyn Directory, op: Op) -> Result<Reply> {
@@ -680,6 +684,22 @@ mod tests {
         ];
         for request in requests {
             assert!(serde_json::from_value::<Op>(request).is_err());
+        }
+    }
+
+    #[test]
+    fn directory_rejects_fields_outside_the_envelope_and_operation() {
+        assert!(matches!(serde_json::from_str::<Incoming>(r#"{"id":1,"op":"deployments"}"#),
+            Ok(Incoming::Request(Request { op: Op::Deployments, .. }))));
+        assert!(matches!(serde_json::from_str::<Incoming>(r#"{"id":1,"subscribe":"deployments"}"#),
+            Ok(Incoming::Subscribe(Subscribe { subscribe: Feed::Deployments, .. }))));
+        for request in [
+            r#"{"id":1,"op":"deployments","extra":false}"#,
+            r#"{"id":1,"subscribe":"deployments","extra":false}"#,
+            r#"{"id":1,"op":"deployments","subscribe":"deployments"}"#,
+            r#"{"id":1,"op":{"deployment":{"id":"shop","extra":false}}}"#,
+        ] {
+            assert!(serde_json::from_str::<Incoming>(request).is_err(), "{request}");
         }
     }
 

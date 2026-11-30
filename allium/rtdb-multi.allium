@@ -128,8 +128,12 @@ contract HostedMulti {
 
     @invariant GatewayReplayHandshake
         -- The Pgwire gateway requires the bounded replay permit protocol on its first and replacement backend connections.
+        -- Recovery decisions from backend errors use the private structured anomaly code.
         -- After an ambiguous holder failure, only a single unanswered simple query with an unexpired permit or non-executing setup frames can be replayed.
         -- The replacement acknowledges the original key before the gateway forwards a keyed pending command.
+
+    @invariant PrivateControlMessages
+        -- The node control and directory protocols admit only the declared fields of their envelopes and operations.
 
     @invariant OccupiedOwnedWriterHandoff
         -- The source commits one signed holding release that closes its writer lease and retains the record identifying the original installation, source and target members, placement epoch, and operation.

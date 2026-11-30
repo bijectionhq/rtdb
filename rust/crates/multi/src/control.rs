@@ -43,7 +43,7 @@ pub(crate) async fn retry_activation<T, F: Future<Output = Result<T>>>(window: D
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", tag = "op")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     /// Become the deployment's holder, or name who is.
     Activate { name: String },
@@ -60,13 +60,14 @@ pub enum Request {
     Ping,
     OpenPgwire,
     FlightEndpoint,
-    HoldingLoads { #[serde(default)] measure_query_cpu: bool },
+    HoldingLoads { measure_query_cpu: bool },
     /// A client is using the deployment through a gateway.
     Touch { name: String },
     MaintainApplication { name: String, parked: Option<ParkedApplication> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MoveTicket {
     pub deployment: String,
     pub request: uuid::Uuid,
@@ -74,6 +75,7 @@ pub struct MoveTicket {
 
 /// The exact parked directory residence observed by the maintenance scheduler.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ParkedApplication {
     pub deployment: String,
     pub incarnation: u64,
@@ -99,7 +101,7 @@ impl ParkedApplication {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", tag = "outcome")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Response {
     /// This member holds the deployment under `epoch`; clients reach it at `address`.
     Held { epoch: u64, address: String },
@@ -142,19 +144,18 @@ impl ControlKey {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Envelope {
-    /// Named apart from any field of a request, which share its JSON object.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     control_grant: Option<String>,
-    #[serde(flatten)]
     request: Request,
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Reply {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     startup_probe_overflows: Option<u64>,
-    #[serde(flatten)]
     response: Response,
 }
 
@@ -214,7 +215,7 @@ async fn serve_on(listener: TcpListener, handler: Arc<dyn Handler>, key: Control
                                 if let Ok(Ok(mut destination)) = tokio::time::timeout(Duration::from_secs(1), TcpStream::connect(address)).await {
                                     let _ = stream.set_nodelay(true);
                                     let _ = destination.set_nodelay(true);
-                                    if write_message(&mut stream, &Response::Done).await.is_ok() {
+                                    if write_message(&mut stream, &Reply { startup_probe_overflows: None, response: Response::Done }).await.is_ok() {
                                         stop.run_until_cancelled(tokio::io::copy_bidirectional(&mut stream, &mut destination)).await;
                                     }
                                     return;
@@ -303,13 +304,34 @@ mod tests {
 
     #[test]
     fn control_accepts_activation_and_rejects_retired_commands() {
-        let request = serde_json::from_str::<Request>(r#"{"op":"activate","name":"shop"}"#);
-        assert!(matches!(request, Ok(Request::Activate { name }) if name == "shop"));
+        let request = serde_json::from_str::<Envelope>(r#"{"request":{"activate":{"name":"shop"}}}"#);
+        assert!(matches!(request, Ok(Envelope { request: Request::Activate { name }, .. }) if name == "shop"));
 
         for op in ["activate_ordered", "flush", "fence_classic_migration", "scan_scoped_fragment", "writer_handoff"] {
-            let request = serde_json::json!({ "op": op, "name": "shop" });
+            let request = serde_json::json!({ (op): { "name": "shop" } });
             let error = serde_json::from_value::<Request>(request).unwrap_err();
             assert!(error.to_string().contains("unknown variant"));
+        }
+    }
+
+    #[test]
+    fn control_rejects_fields_outside_the_envelope_and_operation() {
+        for request in [
+            r#"{"request":"ping","extra":false}"#,
+            r#"{"request":{"ping":{"extra":false}}}"#,
+            r#"{"request":{"activate":{"name":"shop","extra":false}}}"#,
+            r#"{"request":{"holding_loads":{}}}"#,
+            r#"{"op":"activate","name":"shop"}"#,
+        ] {
+            assert!(serde_json::from_str::<Envelope>(request).is_err(), "{request}");
+        }
+        for response in [
+            r#"{"response":"done","extra":false}"#,
+            r#"{"response":{"done":{"extra":false}}}"#,
+            r#"{"response":{"held":{"epoch":1,"address":"127.0.0.1:42","extra":false}}}"#,
+            r#"{"outcome":"done"}"#,
+        ] {
+            assert!(serde_json::from_str::<Reply>(response).is_err(), "{response}");
         }
     }
 
@@ -370,7 +392,7 @@ mod tests {
         let _ = stream.write_all(&vec![b'x'; 2 << 20]).await;
         let mut answer = String::new();
         BufReader::new(stream).read_line(&mut answer).await.unwrap();
-        assert!(matches!(serde_json::from_str::<Response>(&answer).unwrap(), Response::Refused { .. }), "an oversized request is refused, not read whole: {answer}");
+        assert!(matches!(serde_json::from_str::<Reply>(&answer).unwrap().response, Response::Refused { .. }), "an oversized request is refused, not read whole: {answer}");
         assert!(matches!(call(&address.to_string(), &Request::Ping, Duration::from_secs(5), &ControlKey::default()).await.unwrap(), Response::Done));
     }
 }

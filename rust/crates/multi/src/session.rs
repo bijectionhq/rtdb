@@ -525,8 +525,8 @@ impl Session {
                             if frame.tag == b'E' { break Ok(()); }
                             continue;
                         }
-                        if !self.pending.is_empty() && refusal.is_none() && frame.tag == b'E' {
-                            let code = backend_error_code(&frame);
+                        let code = backend_error_code(&frame);
+                        if !self.pending.is_empty() && refusal.is_none() {
                             if matches!(code, Some("xtdb/ingestion-stopped" | "rtdb.storage/closed")) {
                                 if self.answered || !self.replayable() {
                                     break Err(lost("the holder stopped during the command, whose outcome is unknown"));
@@ -541,7 +541,7 @@ impl Session {
                                 refusal = Some(Refusal::Placement);
                             }
                         }
-                        if !self.pending.is_empty() && !self.answered && refusal.is_none() && frame.tag == b'E' && not_held(&frame) {
+                        if !self.pending.is_empty() && !self.answered && refusal.is_none() && code == Some(rtdb_node::NOT_HELD) {
                             if self.keyed && !self.replayable() {
                                 break Err(lost("the command cannot be safely replayed; its outcome is unknown"));
                             }
@@ -550,7 +550,7 @@ impl Session {
                             refusal = Some(Refusal::Placement);
                         }
                         if !self.keyed && !self.pending.is_empty() && !self.answered && refusal.is_none()
-                            && frame.tag == b'E' && backend_error_code(&frame) == Some(rtdb_node::REPLICA_BEHIND)
+                            && code == Some(rtdb_node::REPLICA_BEHIND)
                         {
                             self.start_replay(&mut replay_deadline);
                             refusal = Some(Refusal::Replica(frame));
@@ -777,24 +777,12 @@ async fn wait_for_placement(record: &mut watch::Receiver<Option<DeploymentRecord
     if watch_closed { tokio::time::sleep_until(retry_at).await; }
 }
 
-/// Whether an ErrorResponse reports that the node no longer holds the placement.
-fn not_held(frame: &Frame) -> bool {
-    backend_anomaly_code(frame).map_or_else(
-        || frame.body.windows(rtdb_node::NOT_HELD.len()).any(|window| window == rtdb_node::NOT_HELD.as_bytes()),
-        |code| code == rtdb_node::NOT_HELD.as_bytes(),
-    )
-}
-
-fn backend_anomaly_code(frame: &Frame) -> Option<&[u8]> {
-    frame.body.split(|byte| *byte == 0).find_map(|field| field.strip_prefix(&[rtdb_pgwire::ANOMALY_CODE_FIELD]))
-}
-
 fn backend_error_code(frame: &Frame) -> Option<&str> {
-    #[derive(serde::Deserialize)]
-    struct ErrorDetail<'a> { code: &'a str }
-    if let Some(code) = backend_anomaly_code(frame) { return std::str::from_utf8(code).ok(); }
-    frame.body.split(|byte| *byte == 0).find_map(|field| field.strip_prefix(b"D"))
-        .and_then(|detail| serde_json::from_slice::<ErrorDetail<'_>>(detail).ok()).map(|detail| detail.code)
+    if frame.tag != b'E' { return None; }
+    let code = frame.body.split(|byte| *byte == 0)
+        .take_while(|field| !field.is_empty())
+        .find_map(|field| field.strip_prefix(&[rtdb_pgwire::ANOMALY_CODE_FIELD]))?;
+    std::str::from_utf8(code).ok()
 }
 
 fn parse_name(frame: &Frame) -> String {
@@ -1547,7 +1535,8 @@ mod tests {
             next.epoch += 1;
             directory.replace_deployment(next, record.version).await.applied().unwrap();
         } else {
-            send(&mut refusing, b'E', format!("SERROR\0C57P03\0M{}\0\0", rtdb_node::NOT_HELD).as_bytes()).await;
+            send(&mut refusing, b'E', format!("SERROR\0C57P03\0MThis node no longer holds the database\0{}{}\0\0",
+                char::from(rtdb_pgwire::ANOMALY_CODE_FIELD), rtdb_node::NOT_HELD).as_bytes()).await;
             if matches!(replacement, ReplacementKey::Expired) { send(&mut refusing, b'Z', b"I").await; }
         }
         drop(refusing);
@@ -1671,5 +1660,18 @@ mod tests {
         assert_eq!(greet(vec![status("user", "alice"), status(rtdb_pgwire::DELEGABLE_PARAMETER, "on"), frame(b'Z', b"I")]), None, "nor one never authenticated");
         assert_eq!(greet(vec![ok, status("user", "alice"), status(rtdb_pgwire::DELEGABLE_PARAMETER, "on"), frame(b'Z', b"I"), status("user", "mallory")]).as_deref(), Some("alice"),
             "a user the client sets after the greeting is not the one vouched for");
+    }
+
+    #[test]
+    fn gateway_recovery_reads_only_the_structured_anomaly_field() {
+        let detail = format!("{{\"code\":\"{}\"}}", rtdb_node::NOT_HELD);
+        let text = format!("SERROR\0M{}\0D{detail}\0\0", rtdb_node::NOT_HELD);
+        let error = Frame { tag: b'E', body: text.into() };
+        assert_eq!(backend_error_code(&error), None);
+
+        let field = char::from(rtdb_pgwire::ANOMALY_CODE_FIELD);
+        let marked = format!("SERROR\0MThe replica is behind\0{field}{}\0\0", rtdb_node::REPLICA_BEHIND);
+        let error = Frame { tag: b'E', body: marked.into() };
+        assert_eq!(backend_error_code(&error), Some(rtdb_node::REPLICA_BEHIND));
     }
 }
