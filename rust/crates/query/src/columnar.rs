@@ -7940,6 +7940,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn case_variants_report_the_first_rows_error() {
+        let memory = MemoryBudget::new(1 << 20);
+        let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::I64)]).unwrap();
+        let [code, divisor] = [0, 1].map(|index| schema.fields()[index].expression());
+        let batch = || computed_child_batch(&schema, vec![
+            Arc::new(Int64Array::from(vec![503, 404])), Arc::new(Int64Array::from(vec![100, 0])),
+        ], &memory);
+        let int = |value| Expr::Literal(Value::I64(value));
+        let overflow = Expr::binary(BinaryOp::Add, int(i64::MAX), code.clone());
+        let quotient = Expr::binary(BinaryOp::Divide, code.clone(), divisor);
+        let equal = |left, right| Expr::binary(BinaryOp::Eq, left, right);
+        let otherwise = Box::new(int(0));
+        let expressions = [
+            Expr::Case {
+                branches: vec![(equal(code.clone(), int(503)), overflow.clone()), (equal(quotient.clone(), int(5)), int(1))],
+                otherwise: otherwise.clone(),
+            },
+            Expr::SimpleCase {
+                operand: Box::new(code.clone()),
+                branches: vec![(int(503), overflow.clone()), (quotient.clone(), int(1))],
+                otherwise: otherwise.clone(),
+            },
+            Expr::SimpleCase {
+                operand: Box::new(quotient.clone()),
+                branches: vec![(int(5), overflow.clone())],
+                otherwise: otherwise.clone(),
+            },
+            Expr::Case {
+                branches: vec![(equal(code.clone(), int(404)), quotient), (equal(code, int(503)), overflow)],
+                otherwise,
+            },
+        ];
+        for expression in expressions {
+            assert!(functions::Projection::bind(&expression, &schema).is_some(), "{expression:?}");
+            let mut cursor = record_projection_cursor(batch(), schema.clone(), vec![expression.clone()], &memory);
+            assert_eq!(cursor.next_batch().await.err().unwrap().code, "xtdb.expression/overflow-error", "{expression:?}");
+        }
+    }
+
+    #[tokio::test]
     async fn coalesce_of_a_computed_argument_projects_and_records_through_the_kernel() {
         let memory = MemoryBudget::new(1 << 20);
         let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::I64), field(2, ScalarType::Utf8)]).unwrap();

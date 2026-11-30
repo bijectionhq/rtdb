@@ -772,7 +772,7 @@ fn simple_case_operand(operand: &Expr, branches: &[(Expr, Expr)]) -> bool {
     match operand {
         Expr::Column { .. } | Expr::Field { .. } | Expr::Parameter { .. } => true,
         Expr::Literal(_) => false,
-        operand => !operand.is_volatile() && branches.iter().all(|(candidate, _)| match candidate {
+        operand => !branches.is_empty() && !operand.is_volatile() && branches.iter().all(|(candidate, _)| match candidate {
             Expr::Literal(value) => !value.is_null(),
             Expr::Parameter { .. } => true,
             _ => false,
@@ -1881,7 +1881,12 @@ impl Evaluation<'_> {
                     _ => None,
                 }
             }
-            Kind::Case { conditions, values } => self.case(conditions, values, selection)?,
+            Kind::Case { conditions, values } => match self.case(conditions, values, selection) {
+                // Processing a branch at a time can surface a later row's error before the first failing row.
+                Err(error) if error.category == rtdb_types::AnomalyCategory::Incorrect
+                    && !error.is(rtdb_types::AnomalyKind::ResourceExhausted) => None,
+                result => result?,
+            },
             Kind::Nullif { left, right } => self.nullif(left, right, selection)?,
             Kind::Extremum { greatest, arguments } => self.extremum(*greatest, arguments, selection)?,
             Kind::Coalesce(arguments) => self.coalesce(arguments, selection)?,
@@ -4246,10 +4251,7 @@ mod tests {
 
         let zero = is_true(Expr::binary(BinaryOp::Eq, n.clone(), Expr::Literal(Value::I64(0))));
         let failing = Expr::Case { branches: vec![(zero, divided)], otherwise: Box::new(Expr::Literal(Value::I64(0))) };
-        let values: Vec<Value> = batch.columns.iter().map(|column| column.value(1).unwrap()).collect();
-        let expected = rtdb_expr::evaluate(&failing, &schema, &values, &rtdb_expr::EvalContext::default()).unwrap_err();
-        let raised = project(&failing, &schema, &batch, &memory).err().expect("the taken branch divides by zero");
-        assert_eq!(raised.code, expected.code);
+        assert!(project(&failing, &schema, &batch, &memory).unwrap().is_none());
 
         let not_a_truth = is_true(total.clone());
         for expr in [not_a_truth.clone(), Expr::Case { branches: vec![(not_a_truth, n)], otherwise: Box::new(Expr::Literal(Value::Null)) }] {
@@ -4295,10 +4297,7 @@ mod tests {
         }
 
         let reached = simple(&x, vec![(tenth, int(1))], int(0));
-        let values: Vec<Value> = batch.columns.iter().map(|column| column.value(0).unwrap()).collect();
-        let expected = rtdb_expr::evaluate(&reached, &schema, &values, &rtdb_expr::EvalContext::default()).unwrap_err();
-        let raised = project(&reached, &schema, &batch, &memory).err().expect("the first candidate divides by zero");
-        assert_eq!(raised.code, expected.code);
+        assert!(project(&reached, &schema, &batch, &memory).unwrap().is_none());
 
         for expr in [
             simple(&int(1), vec![(int(1), int(1))], int(0)),
@@ -4309,7 +4308,7 @@ mod tests {
     }
 
     #[test]
-    fn simple_case_over_a_computed_operand_agrees_with_the_evaluator_and_raises_its_operand_error() {
+    fn simple_case_over_a_computed_operand_agrees_with_the_evaluator_and_declines_an_operand_error() {
         let memory = MemoryBudget::new(1 << 20);
         let typed = |id: u32, scalar: ScalarType| Field { id: ColumnId(id), name: format!("s{id}"), data_type: LogicalType::Scalar(scalar).maybe(), ..field(0) };
         let zoned = ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: UTC.map(str::to_owned) };
@@ -4345,15 +4344,10 @@ mod tests {
 
         let divided = simple(Expr::binary(BinaryOp::Divide, code.clone(), divisor), vec![(int(5), int(1)), (int(2), int(2))], int(0));
         assert!(lowerable(&divided));
-        let context = rtdb_expr::EvalContext::default();
-        let expected = (0..batch.len).find_map(|row| {
-            let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
-            rtdb_expr::evaluate(&divided, &schema, &values, &context).err()
-        }).expect("the operand divides by zero where code is 404");
-        let raised = project(&divided, &schema, &batch, &memory).err().expect("the operand divides by zero");
-        assert_eq!(raised.code, expected.code);
+        assert!(project(&divided, &schema, &batch, &memory).unwrap().is_none());
 
         for expr in [
+            simple(class.clone(), vec![], int(0)),
             simple(lower.clone(), vec![(Expr::Literal(Value::Null), int(1)), (text("warn"), int(2))], int(0)),
             simple(lower.clone(), vec![(text("warn"), int(1)), (Expr::Literal(Value::Null), int(2))], int(0)),
             simple(class.clone(), vec![(code.clone(), int(1))], int(0)),
