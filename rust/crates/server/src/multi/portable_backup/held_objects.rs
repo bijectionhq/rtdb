@@ -5,7 +5,7 @@ use crate::multi::activation::operator::attestation::KeyEvidence;
 use super::*;
 use super::lineage::{HeldLineage, LineageObject};
 use rtdb_crypt::RecoveryKeyHold;
-use rtdb_db::BackupObjectReadback;
+use rtdb_db::{BackupObjectReadback, HoldRef};
 use rtdb_storage::ObjectVersionHold;
 use rtdb_types::PhysicalObjectVersion;
 
@@ -27,6 +27,9 @@ pub(super) struct Readback {
     pub(super) object_holds_verified: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) key_hold: Option<RecoveryKeyHold>,
+    /// The custody hold the installer wrote beside the restored checkpoint, proved included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) hold: Option<HoldRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) lineage: Option<HeldLineage>,
 }
@@ -41,6 +44,7 @@ impl Readback {
             held_versions: checked.versions,
             object_holds_verified: true,
             key_hold,
+            hold: checked.hold,
             lineage,
         }
     }
@@ -64,8 +68,6 @@ struct VerifiedReadback {
     installation: rtdb_db::InstalledBackup,
     #[cfg(unix)]
     intent: Option<Intent>,
-    #[cfg(unix)]
-    journal_anchor: Option<legacy_journal::CheckpointAnchor>,
 }
 
 struct StagedBackup {
@@ -207,8 +209,6 @@ impl Verifier {
         let (checked, key_hold, held_lineage) = result?;
         #[cfg(unix)]
         let installation = checked.installation;
-        #[cfg(unix)]
-        let journal_anchor = checked.journal_anchor;
         let current = Readback::confirmed(self.incarnation, checked, key_hold, held_lineage);
         if requested.is_some_and(|previous| previous != current) {
             return Err(invalid_readback());
@@ -219,8 +219,6 @@ impl Verifier {
             installation,
             #[cfg(unix)]
             intent: staged.receipt.map(|receipt| receipt.intent),
-            #[cfg(unix)]
-            journal_anchor,
         })
     }
 
@@ -260,24 +258,26 @@ impl Verifier {
     }
 }
 
+/// Signs the hosted installation the verifier read back: the staged backup's key, its provider
+/// objects, and the custody hold the installer wrote beside the restored checkpoint. The attester
+/// holds only reader credentials and writes nothing to the destination journal. A readback with no
+/// hold for this operation has no attestation.
 #[cfg(unix)]
 #[derive(Clone, Debug)]
 pub(super) struct Attester {
     verifier: Verifier,
     signing_key: PathBuf,
-    journal_custodian_tls: PathBuf,
 }
 
 #[cfg(unix)]
 impl Attester {
     pub(super) fn parse(mut fields: BTreeMap<String, String>) -> Result<Self> {
         let signing_key = backup_field(&mut fields, "--attestation-signing-key")?.into();
-        let journal_custodian_tls = PathBuf::from(backup_field(&mut fields, "--journal-custodian-tls-dir")?);
         let verifier = Verifier::parse(fields)?;
-        if !journal_custodian_tls.is_absolute() || verifier.readback.is_none() || verifier.stage_receipt.is_none() {
+        if verifier.readback.is_none() || verifier.stage_receipt.is_none() {
             return Err(arguments_error());
         }
-        Ok(Self { verifier, signing_key, journal_custodian_tls })
+        Ok(Self { verifier, signing_key })
     }
 
     pub(super) async fn run(self) -> Result<Value> {
@@ -287,33 +287,18 @@ impl Attester {
     }
 
     pub(super) async fn run_with_authority(self, authority: &activation::ActivationAuthority) -> Result<Value> {
-        use crate::multi::activation::{
-            journal_custody::KeeperJournal,
-            operator::attestation::{Attestation, signing_key},
-        };
+        use crate::multi::activation::operator::attestation::{Attestation, signing_key};
 
-        let candidate = self.verifier.incarnation;
-        let destination = &self.verifier.destination;
-        let reader = KeeperJournal::connect(
-            &destination.journal_url, &crate::cli::journal_credentials(&destination.journal_tls)?,
-        )?;
-        let custodian = KeeperJournal::connect(
-            &destination.journal_url, &crate::cli::journal_credentials(&self.journal_custodian_tls)?,
-        )?;
         let checked = self.verifier.verify(ReadSource::ServingNames).await?;
-        let (intent, hold) = checked.intent.zip(checked.report.key_hold).ok_or_else(invalid_readback)?;
-        let anchor = checked.journal_anchor.ok_or_else(invalid_readback)?;
-        let head = legacy_journal::Lsn(checked.report.journal_head);
+        let (intent, key_hold) = checked.intent.zip(checked.report.key_hold).ok_or_else(invalid_readback)?;
+        let hold = checked.report.hold.filter(|hold| hold.id == key_hold.operation)
+            .ok_or_else(crate::multi::activation::operator::missing_hold)?;
         let key = signing_key(&self.signing_key)?;
-        let mut proof = Attestation::sign_hosted_installation(
-            authority, intent, &checked.installation, hold, checked.report.digest()?, &key,
+        let proof = Attestation::sign_hosted_installation(
+            authority, intent, &checked.installation, key_hold, hold, checked.report.digest()?, &key,
         ).await?;
-        let selected = reader.selected_for_readback(candidate, head, anchor).await?;
-        let retained = proof.bind_journal(selected, &key)?;
-        let document = serde_json::to_value(proof)
-            .map_err(|error| Anomaly::fault("rtdb/backup-attestation", error.to_string()))?;
-        custodian.retain(candidate, retained).await?;
-        Ok(document)
+        serde_json::to_value(proof)
+            .map_err(|error| Anomaly::fault("rtdb/backup-attestation", error.to_string()))
     }
 }
 
@@ -329,7 +314,7 @@ mod tests {
     use rtdb_storage::ObjectKey;
     use rtdb_stream_journal::Journal as _;
     use crate::multi::activation::{
-        ActivationAuthority, ActivationOptions, journal_custody::KeeperJournal, operator::attestation::Attestation,
+        ActivationAuthority, ActivationOptions, operator::attestation::Attestation,
         recovery::{Intent, LossPolicy, Operation, Status},
     };
     use ring::{rand::SystemRandom, signature::{Ed25519KeyPair, KeyPair}};
@@ -347,11 +332,10 @@ mod tests {
     }
 
     impl RestartedKeepers {
-        async fn with_roles(keepers: &mut LocalCluster, reader: &str, custodian: Option<&str>) -> Self {
+        async fn with_reader(keepers: &mut LocalCluster, reader: &str) -> Self {
             let configs = keepers.keepers().keys().map(|id| {
                 let mut config = Config::read(&keepers.write_config(*id).unwrap()).unwrap();
                 config.readers.push(reader.into());
-                config.administrators.extend(custodian.map(str::to_owned));
                 config
             }).collect::<Vec<_>>();
             keepers.shutdown().await.unwrap();
@@ -484,7 +468,7 @@ mod tests {
         let head = journal.head(stream).await.unwrap();
         drop(database);
         io.close_and_wait().await;
-        let serving = RestartedKeepers::with_roles(&mut keepers, READER, None).await;
+        let serving = RestartedKeepers::with_reader(&mut keepers, READER).await;
         let export_arguments = vec![
             "--database".into(), DATABASE.into(),
             "--incarnation".into(), source.to_string(), "--authority-id".into(), authority.identity().to_string(),
@@ -533,7 +517,6 @@ mod tests {
 
         const PRINCIPAL: &str = "urn:logkeeper:client:backup-object-holds";
         const READER: &str = "urn:logkeeper:client:backup-destination-reader";
-        const CUSTODIAN: &str = "urn:logkeeper:client:backup-checkpoint-custodian";
         let mut keepers = LocalCluster::start_authenticated(&[PRINCIPAL]).await.unwrap();
         let placement = keepers.journal_config(64 << 20, 4 << 20);
         let journal = Arc::new(keepers.journal(PRINCIPAL, &placement).unwrap());
@@ -543,9 +526,7 @@ mod tests {
             .tempdir().unwrap();
         let (journal_url, tls) = keeper_access(home.path(), "destination-writer", &keepers, &placement, PRINCIPAL);
         let (_, reader_tls) = keeper_access(home.path(), "destination-reader", &keepers, &placement, READER);
-        let (_, custodian_tls) = keeper_access(home.path(), "destination-custodian", &keepers, &placement, CUSTODIAN);
-        let mut destination_keepers = RestartedKeepers::with_roles(&mut keepers, READER, Some(CUSTODIAN)).await;
-        let reader = KeeperJournal::connect(&journal_url, &crate::cli::journal_credentials(&reader_tls).unwrap()).unwrap();
+        let mut destination_keepers = RestartedKeepers::with_reader(&mut keepers, READER).await;
         let options = |database| MultiOptions {
             database, stream: rtdb_db::legacy_stream(database), node: Ipv4Addr::LOCALHOST.into(), lease_micros: WRITER_LEASE_MICROS,
             drift_micros: CLOCK_DRIFT_MICROS,
@@ -745,7 +726,6 @@ mod tests {
             "--readback".into(), path.display().to_string(),
         ])).chain(key.into_iter().flat_map(|path| [
             "--attestation-signing-key".into(), path.display().to_string(),
-            "--journal-custodian-tls-dir".into(), custodian_tls.display().to_string(),
         ]))).unwrap();
         let verify = |readback: Option<&Path>, receipt: &Path|
             hosted_options("verify-object-holds", incarnation, readback, receipt, None).run(rtdb_storage::AppleSync::Full);
@@ -814,24 +794,13 @@ mod tests {
 
         let readback = home.path().join("readback.json");
         fs::write(&readback, serde_json::to_vec(&result).unwrap()).unwrap();
-        let BackupCommand::AttestObjects(mut unauthorized) = hosted_options("attest", incarnation, Some(&readback), &receipt_path, Some(&signing_key)).0
-        else { panic!("expected a hosted attestor"); };
-        unauthorized.journal_custodian_tls = reader_tls.clone();
-        assert!(unauthorized.run_with_authority(&authority_reader).await.is_err());
-        assert!(reader.journal.checkpoint_custody(stream).await.unwrap().is_none());
+        // The attester holds reader credentials only: it reads the custody hold and writes nothing.
         let proof_json = attest(&readback).await.unwrap();
         let proof: Attestation = serde_json::from_value(proof_json.clone()).unwrap();
         assert_eq!(proof.held_key().unwrap().1, key_hold);
-        let (.., retained) = proof.held_journal().unwrap();
-        let anchor = retained.hold.anchor;
-        let mut different_record = anchor;
-        different_record.record_sha256[0] ^= 1;
-        assert!(reader.selected_for_readback(incarnation, head, different_record).await.is_err());
-        assert!(reader.selected_for_readback(incarnation, legacy_journal::Lsn(head.0 + 1), anchor).await.is_err());
-        assert_eq!(
-            reader.journal.checkpoint_custody(stream).await.unwrap().unwrap(),
-            legacy_journal::CheckpointCustody { hold: retained.hold, released: false },
-        );
+        let held = proof.held_journal().unwrap();
+        assert_eq!(held.id, operation_id);
+        assert_eq!(journal.head(stream).await.unwrap(), head);
         let verified_readback: Readback = serde_json::from_value(result.clone()).unwrap();
         assert_eq!(proof_json["evidence"]["objects_sha256"], json!(verified_readback.digest().unwrap()));
         fs::write(&proof_path, serde_json::to_vec(&proof_json).unwrap()).unwrap();
@@ -940,7 +909,7 @@ mod tests {
             "abandon-object-acquisition".into(),
             "--authority-socket".into(), socket.display().to_string(),
             "--journal-url".into(), journal_url.clone(),
-            "--journal-custodian-tls-dir".into(), custodian_tls.display().to_string(),
+            "--journal-tls-dir".into(), tls.display().to_string(),
             "--key-vault".into(), key_vault.display().to_string(),
             "--bucket".into(), bucket.clone(), "--region".into(), "us-east-1".into(),
             "--s3-endpoint".into(), endpoint.clone(),
@@ -968,7 +937,6 @@ mod tests {
         let plan: Readback = serde_json::from_value(document).unwrap();
         let stage_evidence: staged::StageReceipt = read_receipt(&abandoned_receipt, 4096).unwrap();
         let journal_stream = legacy_journal::StreamId(abandoned.as_u128());
-        assert!(reader.journal.checkpoint_custody(journal_stream).await.unwrap().is_none());
         assert!(abandon(&abandoned_receipt).await.is_err());
         let version = plan.held_versions.iter().find(|version| version.key == format!("multi/{}", plan.checkpoint)).unwrap();
         assert_eq!(observe_hold(version)["LegalHold"]["Status"], "ON");
@@ -987,15 +955,13 @@ mod tests {
         let mut unrelated_namespace = stage_evidence.object_namespace.unwrap();
         unrelated_namespace.bucket = "uncommissioned-staging".into();
         let substituted = crate::multi::activation::operator::authorize_abandoned_acquisition(
-            &socket, stage_evidence.intent, stage_evidence.key_hold, legacy_journal::Lsn(plan.journal_head), None, Some(unrelated_namespace),
+            &socket, stage_evidence.intent, stage_evidence.key_hold, Some(unrelated_namespace),
         ).await.unwrap_err();
         assert_eq!(substituted.code, "rtdb/activation-custody-allocation");
-        assert!(reader.journal.checkpoint_custody(journal_stream).await.unwrap().is_none());
         fs::remove_file(&abandoned_receipt).unwrap();
         let empty_vault = home.path().join("empty-custody-vault");
         FileKms::create_directory(&empty_vault).unwrap();
         assert!(discover(abandoned, &empty_vault).await.is_err());
-        assert!(reader.journal.checkpoint_custody(journal_stream).await.unwrap().is_none());
         let planned_versions = plan.pinned_versions();
         for version in &planned_versions {
             let listed = aws("list-object-versions", &["--prefix", &version.key]);
@@ -1018,13 +984,8 @@ mod tests {
             entry["VersionId"] == older.version && entry["IsLatest"] == false
         }));
         assert!(inventory.acquire_legal_hold(&checkpoint_key, version).await.is_err());
-        let released = reader.journal.checkpoint_custody(journal_stream).await.unwrap().unwrap();
-        assert!(released.released);
-        let custodian = KeeperJournal::connect(&journal_url, &crate::cli::journal_credentials(&custodian_tls).unwrap()).unwrap();
-        let retained = crate::multi::activation::journal_custody::RetainedJournal {
-            connection_sha256: custodian.connection_sha256, hold: released.hold,
-        };
-        assert!(custodian.retain(abandoned, retained).await.is_err());
+        // Abandoning a candidate deletes its stream, so nothing can install or hold there again.
+        assert!(matches!(journal.head(journal_stream).await, Err(JournalError::Deleted)));
         assert!(original_keys.require_recovery_key(plan.key_hold.unwrap()).await.is_err());
 
         let interrupted_stages = [&tls];
@@ -1060,7 +1021,7 @@ mod tests {
             assert!(!original_keys.generation_destroyed(order.key_hold.generation).await.unwrap());
             journal.require_authenticated(stream).await.unwrap();
             destination_keepers.shutdown().await;
-            destination_keepers = RestartedKeepers::with_roles(&mut keepers, READER, Some(CUSTODIAN)).await;
+            destination_keepers = RestartedKeepers::with_reader(&mut keepers, READER).await;
             let reopened = FileKms::open(&vault, || SystemClock.now().0).unwrap();
             reopened.require_recovery_key(order.key_hold).await.unwrap();
             let retired = discover(candidate, &vault).await.unwrap();
@@ -1154,7 +1115,7 @@ mod tests {
         let key_evidence = KeyEvidence { generation: held.generation.number, authority_sha256: held.authority_sha256 };
         let signer = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
         let key_only = Attestation::sign_installation(
-            installed_intent.clone(), installed.manifest_sha256(), &installed, Some(key_evidence), &signer,
+            installed_intent.clone(), installed.manifest_sha256(), &installed, Some(key_evidence), None, &signer,
         ).unwrap();
         let key_only_proof = home.path().join("key-only-proof.json");
         fs::write(&key_only_proof, serde_json::to_vec(&key_only).unwrap()).unwrap();
@@ -1171,25 +1132,13 @@ mod tests {
         assert_eq!(release_key(&serving_proof).await.unwrap_err().code, "rtdb/activation-custody-replacement");
         assert_eq!(release_key(&key_only_proof).await.unwrap_err().code, "rtdb/activation-conflict");
         serving_keys.require_recovery_key(held).await.unwrap();
-        let release_journal = |proof: &Path| ActivationOptions::parse([
-            "release-recovery-journal".into(), DATABASE.into(),
-            "--authority-id".into(), authority.to_string(), "--authority-journal".into(), authority_file.display().to_string(),
-            "--installation-proof".into(), proof.display().to_string(),
-            "--journal-url".into(), journal_url.clone(),
-            "--journal-custodian-tls-dir".into(), custodian_tls.display().to_string(),
-        ].into_iter()).unwrap().run(rtdb_storage::AppleSync::Full);
-        let mut substituted = serde_json::to_value(&proof).unwrap();
-        let digest = &mut substituted["evidence"]["objects_sha256"][0];
-        *digest = json!(digest.as_u64().unwrap() ^ 1);
-        let mismatched = home.path().join("wrong-serving-closure.json");
-        fs::write(&mismatched, serde_json::to_vec(&substituted).unwrap()).unwrap();
-        assert_eq!(release_journal(&mismatched).await.unwrap_err().code, "rtdb/activation-conflict");
-        assert!(!reader.journal.checkpoint_custody(legacy_journal::StreamId(candidate.as_u128()))
-            .await.unwrap().unwrap().released);
-        release_journal(&serving_proof).await.unwrap();
+        // The serving writer releases the custody hold once the authority shows the publication.
+        // The restored checkpoint is still the base, so custody is not over until a newer base replaces it.
+        assert!(matches!(serving.tick(&live).await.unwrap(), Role::Writer(_)));
+        assert_eq!(serving.checkpoint(Vec::new()).await.unwrap_err().code, "rtdb/journal-held");
+        assert!(serving.release_journal_hold(*operation.operation_id.as_bytes()).await.unwrap());
         assert_eq!(release_pending().await.unwrap_err().code, "rtdb/activation-custody-replacement");
         assert_eq!(release_key(&serving_proof).await.unwrap_err().code, "rtdb/activation-custody-replacement");
-        assert!(matches!(serving.tick(&live).await.unwrap(), Role::Writer(_)));
         serving.checkpoint(Vec::new()).await.unwrap();
         serving.shutdown_writer().await.unwrap();
         let previous_checkpoint = rtdb_storage::ObjectKey::new(&serving_report.checkpoint).unwrap();

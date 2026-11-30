@@ -12,19 +12,18 @@ use std::{
 use ring::signature::Ed25519KeyPair;
 use ring::signature::{ED25519, UnparsedPublicKey};
 use rtdb_crypt::{Generation, RecoveryKeyHold};
-use rtdb_db::{ActivationScope, AuthenticatedCut, InstallationAnchor};
+use rtdb_db::{ActivationScope, AuthenticatedCut, HoldRef, InstallationAnchor};
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::super::{Binding, VerifiedSuccessor, recovery::SourceCut, successor_incarnation};
-use super::super::journal_custody::{JournalAttestation, JournalEvidence, RetainedJournal};
 
 const VERSION: u8 = 1;
 const HELD_KEY_VERSION: u8 = 2;
 const HOSTED_CUSTODY_VERSION: u8 = 3;
 
-pub(super) type Attestors = BTreeMap<Uuid, [u8; 32]>;
+pub(in crate::multi::activation) type Attestors = BTreeMap<Uuid, [u8; 32]>;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -52,7 +51,7 @@ impl Intent {
     }
 
     fn evidence(
-        &self, cut: SourceCut, manifest_sha256: [u8; 32], key: Option<KeyEvidence>,
+        &self, cut: SourceCut, manifest_sha256: [u8; 32], key: Option<KeyEvidence>, hold: Option<HoldRef>,
         source_head: Option<AuthenticatedCut>, installation_anchor: Option<InstallationAnchor>,
     ) -> Result<Evidence> {
         Ok(Evidence {
@@ -64,6 +63,7 @@ impl Intent {
             source_lsn: cut.lsn,
             manifest_sha256,
             key,
+            hold,
             objects_sha256: None,
             source_head,
             installation_anchor,
@@ -80,17 +80,18 @@ impl Intent {
             position: archive.source_basis().position(),
             system_time: archive.source_system_time().0,
         };
-        self.evidence(cut, archive.manifest_sha256(), Some(key), archive.authenticated_cut(), None)?
+        self.evidence(cut, archive.manifest_sha256(), Some(key), None, archive.authenticated_cut(), None)?
             .key_hold()?.ok_or_else(invalid)
     }
 
     #[cfg(feature = "backup-object-holds")]
     pub(in crate::multi) fn installed_key_hold(&self, installed: &rtdb_db::InstalledBackup, key: KeyEvidence) -> Result<RecoveryKeyHold> {
-        self.installed_evidence(installed.manifest_sha256(), installed, Some(key))?.key_hold()?.ok_or_else(invalid)
+        self.installed_evidence(installed.manifest_sha256(), installed, Some(key), None)?.key_hold()?.ok_or_else(invalid)
     }
 
     fn installed_evidence(
         &self, manifest_sha256: [u8; 32], installed: &rtdb_db::InstalledBackup, key: Option<KeyEvidence>,
+        hold: Option<HoldRef>,
     ) -> Result<Evidence> {
         let candidate = self.candidate()?;
         if self.cell.is_none()
@@ -107,7 +108,7 @@ impl Intent {
             position: installed.source_basis().position(),
             system_time: installed.source_system_time().0,
         };
-        self.evidence(cut, manifest_sha256, key, installed.authenticated_cut(), installed.installation_anchor())
+        self.evidence(cut, manifest_sha256, key, hold, installed.authenticated_cut(), installed.installation_anchor())
     }
 }
 
@@ -125,6 +126,11 @@ struct Evidence {
     manifest_sha256: [u8; 32],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     key: Option<KeyEvidence>,
+    /// The custody `Hold` the attester read beside the restored checkpoint and
+    /// proved included in the destination's history. It follows the key: a
+    /// destination's custody is its key, then its journal hold, then its objects.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hold: Option<HoldRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     objects_sha256: Option<[u8; 32]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -185,19 +191,30 @@ impl Evidence {
             bytes.extend_from_slice(&anchor.catalog_root.0);
             bytes.extend_from_slice(&anchor.position.0.to_be_bytes());
         }
+        if let Some(hold) = self.hold {
+            if self.key.is_none() || hold.id != self.intent.operation_id || hold.checkpoint.at.0 == 0
+                || hold.at.0 != hold.checkpoint.at.0 + 1 || hold.checkpoint.through >= hold.checkpoint.at
+                || hold.checkpoint.record_sha256 == [0; 32]
+            {
+                return Err(invalid());
+            }
+            bytes.extend_from_slice(b"journal-hold\0");
+            bytes.extend_from_slice(hold.id.as_bytes());
+            bytes.extend_from_slice(&hold.at.0.to_be_bytes());
+            bytes.extend_from_slice(&hold.checkpoint.at.0.to_be_bytes());
+            bytes.extend_from_slice(&hold.checkpoint.through.0.to_be_bytes());
+            bytes.extend_from_slice(&hold.checkpoint.record_sha256);
+        }
         Ok(bytes)
     }
 
     fn key_hold(&self) -> Result<Option<RecoveryKeyHold>> {
         let Some(key) = self.key else { return Ok(None); };
-        let message = self.message()?;
-        let key_message = if self.version == HELD_KEY_VERSION && self.installation_anchor.is_none() {
-            message
-        } else {
-            Self {
-                version: HELD_KEY_VERSION, objects_sha256: None, installation_anchor: None, ..self.clone()
-            }.message()?
-        };
+        // The key is held before the installation exists, so its digest names only
+        // what an archive determines: not the anchor, the journal hold or the objects.
+        let key_message = Self {
+            version: HELD_KEY_VERSION, objects_sha256: None, installation_anchor: None, hold: None, ..self.clone()
+        }.message()?;
         let digest = ring::digest::digest(&ring::digest::SHA256, &key_message);
         Ok(Some(RecoveryKeyHold {
             authority: self.intent.authority_id,
@@ -214,8 +231,6 @@ impl Evidence {
 pub(in crate::multi) struct Attestation {
     evidence: Evidence,
     signature: Vec<u8>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    journal: Option<JournalAttestation>,
 }
 
 impl Attestation {
@@ -226,7 +241,7 @@ impl Attestation {
         installed: &rtdb_db::InstalledBackup,
         key: &Ed25519KeyPair,
     ) -> Result<Self> {
-        Self::sign_installation(intent, manifest_sha256, installed, None, key)
+        Self::sign_installation(intent, manifest_sha256, installed, None, None, key)
     }
 
     #[cfg(unix)]
@@ -235,9 +250,10 @@ impl Attestation {
         manifest_sha256: [u8; 32],
         installed: &rtdb_db::InstalledBackup,
         key_custody: Option<KeyEvidence>,
+        hold: Option<HoldRef>,
         signing_key: &Ed25519KeyPair,
     ) -> Result<Self> {
-        Self::signed(intent.installed_evidence(manifest_sha256, installed, key_custody)?, signing_key)
+        Self::signed(intent.installed_evidence(manifest_sha256, installed, key_custody, hold)?, signing_key)
     }
 
     #[cfg(all(unix, feature = "backup-object-holds"))]
@@ -246,6 +262,7 @@ impl Attestation {
         intent: Intent,
         installed: &rtdb_db::InstalledBackup,
         hold: RecoveryKeyHold,
+        journal_hold: HoldRef,
         objects_sha256: [u8; 32],
         signing_key: &Ed25519KeyPair,
     ) -> Result<Self> {
@@ -256,7 +273,7 @@ impl Attestation {
             generation: hold.generation.number,
             authority_sha256: authority.connection_digest()?,
         };
-        let mut evidence = intent.installed_evidence(installed.manifest_sha256(), installed, Some(key))?;
+        let mut evidence = intent.installed_evidence(installed.manifest_sha256(), installed, Some(key), Some(journal_hold))?;
         if evidence.key_hold()? != Some(hold) || intent.authority_id != authority.identity() {
             return Err(invalid());
         }
@@ -267,6 +284,7 @@ impl Attestation {
                     && (selected.loss_policy != LossPolicy::Lossless || sealed_segment_end == Some(Lsn(evidence.source_lsn)))
                     && installation.is_none_or(|prior| {
                         prior.manifest_digest == evidence.manifest_sha256 && prior.key_hold == Some(hold)
+                            && prior.hold == Some(journal_hold)
                             && prior.authentication.map(|authentication| authentication.source) == evidence.source_head
                             && prior.authentication.map(|authentication| authentication.anchor) == evidence.installation_anchor
                             && prior.source_cut == SourceCut {
@@ -285,11 +303,7 @@ impl Attestation {
     #[cfg(unix)]
     fn signed(evidence: Evidence, key: &Ed25519KeyPair) -> Result<Self> {
         let signature = key.sign(&evidence.message()?).as_ref().to_vec();
-        Ok(Self {
-            evidence,
-            signature,
-            journal: None,
-        })
+        Ok(Self { evidence, signature })
     }
 
     #[cfg(unix)]
@@ -320,23 +334,14 @@ impl Attestation {
         Ok((&self.evidence.intent, hold))
     }
 
+    /// The custody `Hold` the attester proved, when the attestation carries one.
     #[cfg(unix)]
-    pub(in crate::multi) fn bind_journal(&mut self, evidence: JournalEvidence, signer: &Ed25519KeyPair) -> Result<RetainedJournal> {
-        let (_, hold) = self.held_key()?;
-        let journal = JournalAttestation::sign(evidence, hold, signer);
-        let retained = journal.retained(hold);
-        self.journal = Some(journal);
-        Ok(retained)
+    pub(in crate::multi) fn held_journal(&self) -> Result<HoldRef> {
+        self.held_key()?;
+        self.evidence.hold.ok_or_else(invalid)
     }
 
-    #[cfg(unix)]
-    pub(in crate::multi) fn held_journal(&self) -> Result<(&Intent, RecoveryKeyHold, RetainedJournal)> {
-        let (intent, key) = self.held_key()?;
-        let journal = self.journal.as_ref().ok_or_else(invalid)?;
-        Ok((intent, key, journal.retained(key)))
-    }
-
-    pub(super) fn verify(
+    pub(in crate::multi::activation) fn verify(
         &self,
         intent: &Intent,
         manifest_sha256: [u8; 32],
@@ -356,9 +361,6 @@ impl Attestation {
             .verify(&evidence.message()?, &self.signature)
             .map_err(|_| invalid())?;
         let key_hold = evidence.key_hold()?;
-        let journal_hold = self.journal.as_ref().map(|journal| {
-            journal.verify(key_hold.ok_or_else(invalid)?, key)
-        }).transpose()?;
         Ok(VerifiedSuccessor {
             predecessor: intent.expected.incarnation,
             successor: evidence.candidate,
@@ -366,7 +368,7 @@ impl Attestation {
             activation_scope: Some(intent.scope()?),
             destination_cell: Some(cell),
             key_hold,
-            journal_hold,
+            hold: evidence.hold,
             objects_sha256: evidence.objects_sha256,
             source_head: evidence.source_head,
             installation_anchor: evidence.installation_anchor,
@@ -485,6 +487,7 @@ mod tests {
                 source_position: 11, source_system_time: 13, source_lsn: 17,
                 manifest_sha256: [5; 32],
                 key: Some(KeyEvidence { generation: 1, authority_sha256: fingerprint }),
+                hold: None,
                 objects_sha256: None,
                 source_head: Some(source_cut),
                 installation_anchor: Some(anchor),
@@ -549,6 +552,7 @@ mod tests {
                 source_lsn: 605,
                 manifest_sha256,
                 key: None,
+                hold: None,
                 objects_sha256: None,
                 source_head: None,
                 installation_anchor: None,

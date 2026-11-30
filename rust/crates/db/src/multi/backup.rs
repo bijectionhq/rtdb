@@ -1,6 +1,6 @@
 use std::{ops::AsyncFnOnce, sync::Arc};
 
-use legacy_journal::{CheckpointAnchor, JournalError, Lsn, StreamId};
+use legacy_journal::{JournalError, Lsn, StreamId};
 use rtdb_crypt::{Context, Generation, Kms, RecoveryKeyHold};
 use rtdb_format::journal::{Checkpoint, Manifest, ObjectId, Record};
 use rtdb_index::branches::BranchCut;
@@ -46,6 +46,37 @@ impl InstallationAnchor {
 
     pub fn is_in(self, cut: AuthenticatedCut) -> bool {
         cut.head.catalog == self.catalog && cut.catalog_root == self.catalog_root && cut.head.size >= self.position.0
+    }
+}
+
+/// The restored checkpoint a custody hold keeps: its position, the position it
+/// covers through, and the digest of its exact record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheckpointRef {
+    pub at: Lsn,
+    pub through: Lsn,
+    pub record_sha256: [u8; 32],
+}
+
+/// The custody `Hold` an installer wrote beside the restored checkpoint: the
+/// recovery operation it names, the position of the `Hold` record, and the
+/// checkpoint it keeps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HoldRef {
+    pub id: Uuid,
+    pub at: Lsn,
+    pub checkpoint: CheckpointRef,
+}
+
+impl HoldRef {
+    /// Whether a newer base has replaced the held checkpoint on a journal whose
+    /// retained floor is `floor`. The trim rule (T2) lets no trim reach a held
+    /// position, so a floor above the held checkpoint means the hold was
+    /// released first, and the `Unhold` need not itself still be retained.
+    pub fn released(&self, floor: Lsn) -> bool {
+        floor > self.checkpoint.at
     }
 }
 
@@ -211,7 +242,8 @@ pub struct InstalledBackup {
 pub struct BackupObjectReadback {
     pub installation: InstalledBackup,
     pub journal_head: Lsn,
-    pub journal_anchor: Option<CheckpointAnchor>,
+    /// The custody hold the installer wrote, when the journal holds one.
+    pub hold: Option<HoldRef>,
     pub checkpoint: ObjectId,
     pub generation: Generation,
     pub versions: Vec<PhysicalObjectVersion>,
@@ -370,20 +402,29 @@ impl MultiDatabase {
     }
 
     pub async fn install_portable_backup(&mut self, backup: VerifiedBackup) -> Result<InstalledBackup> {
-        self.install_portable_backup_with_custody(backup, None).await
+        self.install_portable_backup_with_custody(backup, None, None).await
     }
 
-    /// Retains the destination generation for the selected authority and recovery operation before writing a commissioned backup.
+    /// Writes the recovery custody `Hold` for `operation` beside the restored
+    /// checkpoint. Use it where the destination key is held elsewhere.
+    pub async fn install_portable_backup_holding_journal(
+        &mut self, backup: VerifiedBackup, operation: Uuid,
+    ) -> Result<InstalledBackup> {
+        self.install_portable_backup_with_custody(backup, None, Some(operation)).await
+    }
+
+    /// Retains the destination generation for the selected authority and recovery operation before writing a commissioned backup,
+    /// then writes the operation's `Hold` right after the restored checkpoint.
     /// A fresh install requires the destination writer lease.
-    /// A retry of an installed backup requires the original active hold.
+    /// A retry of an installed backup requires the original active hold, and writes the `Hold` when the crash came before it.
     pub async fn install_portable_backup_holding_key(
         &mut self, backup: VerifiedBackup, hold: RecoveryKeyHold,
     ) -> Result<InstalledBackup> {
-        self.install_portable_backup_with_custody(backup, Some(hold)).await
+        self.install_portable_backup_with_custody(backup, Some(hold), Some(hold.operation)).await
     }
 
     async fn install_portable_backup_with_custody(
-        &mut self, backup: VerifiedBackup, hold: Option<RecoveryKeyHold>,
+        &mut self, backup: VerifiedBackup, hold: Option<RecoveryKeyHold>, operation: Option<Uuid>,
     ) -> Result<InstalledBackup> {
         Box::pin(async move {
             let VerifiedBackup { mut source, manifest_sha256, mut transactions, files, source_kms, source_generation } = backup;
@@ -401,6 +442,9 @@ impl MultiDatabase {
                     if let Some(hold) = hold {
                         self.check_backup_key_hold(hold, self.staged_backup_checkpoint()?.key_generation)?;
                         self.stream.kms.require_recovery_key(hold).await?;
+                    }
+                    if let Some(operation) = operation {
+                        self.hold_restored_checkpoint(operation).await?;
                     }
                     return Ok(installed);
                 }
@@ -460,6 +504,9 @@ impl MultiDatabase {
             let cut = self.install_restored_state(lease, transactions, origin, destination_files, async || {
                 source_kms.check_readable(source_generation).await
             }).await?;
+            if let Some(operation) = operation {
+                self.hold_restored_checkpoint(operation).await?;
+            }
             Ok(InstalledBackup {
                 source,
                 destination_basis: cut.basis,
@@ -467,6 +514,91 @@ impl MultiDatabase {
                 activation_scope: self.stream.activation_scope,
             })
         }).await
+    }
+
+    /// The restored checkpoint when it is still the retained base: the first
+    /// record the journal keeps, so the installer's `Hold` sits at `at + 1`.
+    fn restored_base(&self) -> Option<&crate::replay::ReplayBase> {
+        self.state().base.as_ref().filter(|base| base.checkpoint.restore)
+    }
+
+    /// Writes the recovery custody `Hold` for `operation` right after the
+    /// restored checkpoint, unless it is already there. A restore that
+    /// crashed before it is finished by the retry. Once anything follows the
+    /// checkpoint, a missing hold stays missing and the attester refuses.
+    async fn hold_restored_checkpoint(&mut self, operation: Uuid) -> Result<()> {
+        let id = *operation.as_bytes();
+        let Some(at) = self.restored_base().map(|base| base.announced) else {
+            return Err(invalid_backup());
+        };
+        let state = self.state();
+        if state.holds.contains(id) || state.head != at {
+            return Ok(());
+        }
+        self.hold_journal(id, at, None).await
+    }
+
+    /// The custody `Hold` an installer wrote beside the restored checkpoint, or
+    /// `None` when the journal holds no such record. It reads only: the record
+    /// after the restored checkpoint must be a `Hold` whose `from` the floor
+    /// still covers, and each of the two records is proved included in the
+    /// journal's signed history at the observed head.
+    pub async fn installed_hold(&mut self) -> Result<Option<HoldRef>> {
+        self.refresh().await?;
+        self.require_active()?;
+        let Some(base) = self.restored_base() else {
+            return Ok(None);
+        };
+        let (checkpoint_at, checkpoint) = (base.announced, base.checkpoint.clone());
+        let hold_at = next(checkpoint_at)?;
+        let (head, floor) = (self.state().head, self.state().floor);
+        if head < hold_at || floor > checkpoint_at {
+            return Ok(None);
+        }
+        let page = self.stream.read_through(checkpoint_at, head).await.map_err(journal_error)?;
+        let [(first, checkpoint_bytes), (second, hold_bytes), ..] = page.records.as_slice() else {
+            return Ok(None);
+        };
+        if (*first, *second) != (checkpoint_at, hold_at) || page.floor != floor {
+            return Err(invalid_backup());
+        }
+        let announced = self.stream.decode_unproven(checkpoint_at, checkpoint_bytes).await?;
+        if !matches!(announced.record, Record::Checkpoint(announced) if announced == checkpoint) {
+            return Err(invalid_backup());
+        }
+        let hold = match self.stream.decode_unproven(hold_at, hold_bytes).await?.record {
+            Record::Hold(hold) if hold.from <= checkpoint_at.0 && hold.from >= floor.0 && hold.until.is_none() => hold,
+            _ => return Ok(None),
+        };
+        if let Some(journal) = &self.stream.authenticated_journal {
+            // P0 shim: removed by P9, which proves inclusion against the journal's trust anchor.
+            let stream = self.journal_stream();
+            let root = journal.catalog_history().await.map_err(journal_error)?.genesis.root();
+            for (at, bytes) in [(checkpoint_at, checkpoint_bytes), (hold_at, hold_bytes)] {
+                let inclusion = journal.inclusion(stream, at, Some(head.0)).await.map_err(journal_error)?;
+                let leaf = inclusion.verify(root).map_err(|_| invalid_backup())?;
+                if leaf.at != at || leaf.stream != stream || leaf.payload_sha256 != <[u8; 32]>::from(Sha256::digest(bytes)) {
+                    return Err(invalid_backup());
+                }
+            }
+        }
+        Ok(Some(HoldRef {
+            id: Uuid::from_bytes(hold.id),
+            at: hold_at,
+            checkpoint: CheckpointRef {
+                at: checkpoint_at,
+                through: Lsn(checkpoint.through),
+                record_sha256: Sha256::digest(checkpoint_bytes).into(),
+            },
+        }))
+    }
+
+    /// Whether custody is over: the journal's `Unhold` released the hold and a
+    /// newer base moved the floor above the held checkpoint. Anyone with the
+    /// journal's keys verifies it by reading.
+    pub async fn hold_released(&mut self, hold: &HoldRef) -> Result<bool> {
+        self.refresh().await?;
+        Ok(!self.state().holds.contains(*hold.id.as_bytes()) && hold.released(self.state().floor))
     }
 
     fn check_backup_key_hold(&self, hold: RecoveryKeyHold, generation: u64) -> Result<()> {
@@ -545,18 +677,14 @@ impl MultiDatabase {
             }
         }
         versions.push(self.token_keys.read_object_version(checkpoint.key_generation, kms, holds).await?);
-        let journal_anchor = if let Some(base) = &self.state().base {
-            self.stream.certify_checkpoint(base, head).await?.immutable_anchor()
-        } else {
-            None
-        };
+        let hold = self.installed_hold().await?;
         self.refresh().await?;
         if self.state().head != head || self.staged_backup_checkpoint()? != &checkpoint {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/backup-installation-changed",
                 "The staged backup changed during the object hold readback"));
         }
         Ok(BackupObjectReadback {
-            installation: installed, journal_head: head, journal_anchor, checkpoint: checkpoint.manifest,
+            installation: installed, journal_head: head, hold, checkpoint: checkpoint.manifest,
             generation: manifest.generation, versions,
         })
     }

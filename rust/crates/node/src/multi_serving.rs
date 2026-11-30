@@ -386,8 +386,25 @@ impl MultiServing {
         self.database.lock().await.install_portable_backup(backup).await
     }
 
+    /// Installs the backup and writes the recovery custody `Hold` for `operation` beside the restored checkpoint.
+    pub async fn install_portable_backup_holding_journal(
+        &self, backup: rtdb_db::VerifiedBackup, operation: uuid::Uuid,
+    ) -> Result<rtdb_db::InstalledBackup> {
+        self.database.lock().await.install_portable_backup_holding_journal(backup, operation).await
+    }
+
     pub async fn installed_backup(&self) -> Result<Option<rtdb_db::InstalledBackup>> {
         self.database.lock().await.installed_backup().await
+    }
+
+    /// The journal holds this database has applied and not released.
+    pub async fn active_journal_holds(&self) -> Vec<[u8; 16]> {
+        self.database.lock().await.journal_holds()
+    }
+
+    /// Releases the journal hold `id` as one writer turn, and reports whether it was active.
+    pub async fn release_journal_hold(&self, id: [u8; 16]) -> Result<bool> {
+        self.writes.release_journal_hold(id).await
     }
 
     pub async fn pin_managed_checkpoint(
