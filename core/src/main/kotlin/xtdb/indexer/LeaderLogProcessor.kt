@@ -108,11 +108,7 @@ internal class LeaderLogProcessor(
             if (msg.committed) TransactionResult.Committed(txKey)
             else TransactionResult.Aborted(txKey, msg.error)
 
-        // Handling for pre-`f3eb8d7d9` ResolvedTx records — see #5586.
-        val effectiveSrcMsgId = msg.srcMsgId
-            ?: if (extSrcProc != null) watchers.latestSourceMsgId else msg.txId
-
-        watchers.notifyApplied(effectiveSrcMsgId, result, msg.externalSourceToken)
+        watchers.notifyApplied(msg.srcMsgId, result, msg.externalSourceToken)
     }
 
     private fun readBackMismatch(

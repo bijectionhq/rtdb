@@ -122,7 +122,6 @@ class LogProcessor(
 
     private val replicaLog = partitionStorage.replicaLog
     private val bufferPool = partitionStorage.bufferPool
-    private val hasExternalSource = externalSource != null
 
     /**
      * Where this partition's replica-log reader stands: the highest leader term seen, and its position in it.
@@ -378,7 +377,6 @@ class LogProcessor(
         val proc = FollowerLogProcessor(
             allocator, partitionStorage.bufferPool, partitionState, dbName, compactor, watchers,
             dbCatalog, pendingBlock,
-            hasExternalSource = hasExternalSource,
             meterRegistry = base.meterRegistry,
         )
 

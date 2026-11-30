@@ -316,11 +316,11 @@ impl RecoveredPartition {
         observe: impl FnOnce(&StagedWrite, bool) -> Result<()>,
     ) -> Result<()> {
         let state = self.partition.value();
-        let rtdb_tx::ReplayedTransaction { writes, result, .. } = rtdb_tx::decode_replica(
+        let rtdb_tx::ReplayedTransaction { writes, result, source_position, .. } = rtdb_tx::decode_replica(
             message, state.live().latest_completed_tx(), state.live().block_index(), memory,
         )?;
         observe(&writes, result.committed())?;
-        self.advance_snapshot_source(message.src_msg_id, false)?;
+        self.advance_snapshot_source(Some(source_position.0), false)?;
         // This workspace installs resolved row effects only. External and database
         // callbacks already ran at the original publication and do not run on queries.
         self.partition.apply(&writes)?;

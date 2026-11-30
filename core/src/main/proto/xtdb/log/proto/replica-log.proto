@@ -56,8 +56,8 @@ message ResolvedTx {
 
     bytes external_source_token = 8;
 
-    // Set when this tx came from the source log; absent for ext-source txs whose tx_id is an
-    // independent counter rather than a source-log msgId.
+    // The source-log watermark recorded at resolution. External transactions
+    // carry the current watermark and assign their own transaction ID.
     int64 src_msg_id = 9 [features.field_presence = EXPLICIT];
     bytes placed_attempt = 1000;
 

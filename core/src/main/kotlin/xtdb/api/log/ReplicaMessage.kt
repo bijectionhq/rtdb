@@ -64,6 +64,7 @@ sealed interface ReplicaMessage {
 
                     when (msg.messageCase) {
                         ReplicaLogMessage.MessageCase.RESOLVED_TX -> msg.resolvedTx.let {
+                            require(it.hasSrcMsgId()) { "Resolved transaction does not record its source position" }
                             val dbOp = when (it.dbOpCase) {
                                 xtdb.log.proto.ResolvedTx.DbOpCase.ATTACH_DATABASE ->
                                     it.attachDatabase.let { a -> DbOp.Attach(a.dbName, Database.Config.fromProto(a.config)) }
@@ -81,7 +82,7 @@ sealed interface ReplicaMessage {
                                 it.tableDataMap,
                                 dbOp,
                                 it.externalSourceToken.takeIf { _ -> it.hasExternalSourceToken() }?.toByteArray(),
-                                if (it.hasSrcMsgId()) it.srcMsgId else null,
+                                it.srcMsgId,
                                 termId = msg.termId, termSeq = termSeq,
                                 placedAttempt = it.placedAttempt.takeIf { _ -> it.hasPlacedAttempt() },
                                 acceptanceStage = it.acceptanceStage.takeIf { _ -> it.hasAcceptanceStage() },
@@ -145,11 +146,7 @@ sealed interface ReplicaMessage {
         val tableData: Map<String, ByteString>,
         val dbOp: DbOp? = null,
         val externalSourceToken: ExternalSourceToken? = null,
-        // The source-log watermark when this record was produced: for a source-log tx, its own
-        // msgId; for an ext-source tx, the leader's current source-log position (so followers keep
-        // their `latestSourceMsgId` in step between block boundaries). Null only on legacy records
-        // written before this field existed (see #5586).
-        val srcMsgId: MessageId? = null,
+        val srcMsgId: MessageId,
         override val termId: Long,
         override val termSeq: Long? = null,
         val placedAttempt: ByteString? = null,
@@ -177,7 +174,7 @@ sealed interface ReplicaMessage {
                     null -> {}
                 }
                 this@ResolvedTx.externalSourceToken?.let { externalSourceToken = ByteString.copyFrom(it) }
-                this@ResolvedTx.srcMsgId?.let { srcMsgId = it }
+                srcMsgId = this@ResolvedTx.srcMsgId
                 this@ResolvedTx.placedAttempt?.let { placedAttempt = it }
                 this@ResolvedTx.acceptanceStage?.let { acceptanceStage = it }
             }

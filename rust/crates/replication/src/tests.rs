@@ -335,6 +335,24 @@ async fn two_ready_local_tails_leave_room_to_read_and_decode_the_selected_head()
 }
 
 #[tokio::test]
+async fn replay_requires_a_recorded_transaction_source_position() {
+    for external_source in [false, true] {
+        let mut fixture = fixture(ReplicationConfig { external_source, ..Default::default() }, 1 << 27).await;
+        let opening = ReplicaBody::NoOp(proto::NoOp::default());
+        fixture.driver.consume(raw(0, 1, 0, opening)).await.unwrap();
+        let installed = fixture.driver.partition.value();
+        let message = ReplicaBody::ResolvedTx(proto::ResolvedTx {
+            tx_id: Some(5), system_time_micros: Some(100), committed: Some(true), ..Default::default()
+        });
+        let error = fixture.driver.consume(raw(1, 1, 1, message)).await.unwrap_err();
+        assert_eq!(error.code, "rtdb.tx/invalid-replica-transaction");
+        assert_eq!(error.message.as_deref(), Some("Resolved transaction does not record its source position"));
+        assert!(Arc::ptr_eq(&fixture.driver.partition.value(), &installed));
+        assert_eq!(fixture.handle.progress().source_position(), SourcePosition(-1));
+    }
+}
+
+#[tokio::test]
 async fn replay_admission_refusal_keeps_the_read_position_and_reports_the_budget_error() {
     let mut fixture = fixture(ReplicationConfig::default(), 1 << 27).await;
     let opening = raw(0, 1, 0, ReplicaBody::NoOp(proto::NoOp { src_msg_id: None, ..Default::default() }));

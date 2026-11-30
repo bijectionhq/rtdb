@@ -35,7 +35,6 @@ class FollowerLogProcessor @JvmOverloads constructor(
     private val watchers: Watchers,
     private val dbCatalog: Database.Catalog?,
     pendingBlock: PendingBlock?,
-    private val hasExternalSource: Boolean,
     private val meterRegistry: MeterRegistry? = null,
     private val maxBufferedRecords: Int = 1024,
 ) : AutoCloseable {
@@ -144,10 +143,7 @@ class FollowerLogProcessor @JvmOverloads constructor(
                     if (msg.committed) TransactionResult.Committed(txKey)
                     else TransactionResult.Aborted(txKey, msg.error)
 
-                // Handling for pre-`f3eb8d7d9` ResolvedTx records — see #5586.
-                val effectiveSrcMsgId = msg.srcMsgId
-                    ?: if (hasExternalSource) watchers.latestSourceMsgId else msg.txId
-                watchers.notifyApplied(effectiveSrcMsgId, result, msg.externalSourceToken)
+                watchers.notifyApplied(msg.srcMsgId, result, msg.externalSourceToken)
             }
 
             is ReplicaMessage.TriesAdded -> triesAddedTimer.timed {

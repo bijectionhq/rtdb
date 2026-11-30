@@ -8,7 +8,7 @@ use rtdb_columnar::{EntityIdRef, MemoryBudget, OwnedBatch};
 use rtdb_format::catalog::{DECLARED_COLUMNS, schema_declarations};
 use rtdb_format::{data::{EncodedEvent, StoredOperation}, envelope::decode_replica_outcome_attempt, generated::xtdb::log::proto::ResolvedTx};
 use rtdb_index::{IndexBatch, StagedWrite, TableWrite};
-use rtdb_types::{Anomaly, BlockIndex, EventOp, Interval, LogicalType, PLACED_ATTEMPT_OUTCOME_TABLE, PlacedAttempt, Result, ScalarType, StructFields, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value};
+use rtdb_types::{Anomaly, BlockIndex, EventOp, Interval, LogicalType, PLACED_ATTEMPT_OUTCOME_TABLE, PlacedAttempt, Result, ScalarType, SourcePosition, StructFields, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value};
 
 use crate::{RetainedAnomaly, TransactionResult};
 
@@ -21,6 +21,7 @@ const MAX_RETIRED_OUTCOMES: usize = 128;
 pub struct ReplayedTransaction {
     pub writes: StagedWrite,
     pub result: TransactionResult,
+    pub source_position: SourcePosition,
     pub placed_attempt: Option<PlacedAttempt>,
 }
 
@@ -61,6 +62,8 @@ fn receipt_table(name: &str) -> bool {
 }
 
 fn decode(message: &ResolvedTx, predecessor: Option<TransactionKey>, block: BlockIndex, memory: &Arc<MemoryBudget>, held: bool) -> Result<ReplayedTransaction> {
+    let source_position = message.src_msg_id.map(SourcePosition)
+        .ok_or_else(|| invalid("Resolved transaction does not record its source position"))?;
     let direct = message.checked_direct_placed_admission()?;
     if let Some(wire) = message.placed_slot_terminal.as_deref() {
         let terminal = rtdb_types::PlacedTerminal::decode(wire)?;
@@ -156,7 +159,7 @@ fn decode(message: &ResolvedTx, predecessor: Option<TransactionKey>, block: Bloc
     check_adoption_publication(&tables, key, memory)?;
     let receipt_time = checked_result_clock(&tables, key, direct.as_ref().map(|admission| admission.submitted_at))?;
     if held {
-        return Ok(ReplayedTransaction { writes: StagedWrite::new(key, predecessor, block, tables)?, result, placed_attempt: None });
+        return Ok(ReplayedTransaction { writes: StagedWrite::new(key, predecessor, block, tables)?, result, source_position, placed_attempt: None });
     }
     let direct_receipt_time = receipt_time.filter(|_| direct.is_some());
     let outcome = placed.map(|attempt| {
@@ -244,7 +247,7 @@ fn decode(message: &ResolvedTx, predecessor: Option<TransactionKey>, block: Bloc
     } else if matches!(world_effects, Some(value) if !matches!(value, Value::Undefined | Value::Null)) {
         return Err(invalid("Placed world inventory has no owned effects"));
     }
-    Ok(ReplayedTransaction { writes: StagedWrite::new(key, predecessor, block, tables)?, result, placed_attempt: placed })
+    Ok(ReplayedTransaction { writes: StagedWrite::new(key, predecessor, block, tables)?, result, source_position, placed_attempt: placed })
 }
 
 fn strip_replay_metadata(page: OwnedBatch) -> Result<OwnedBatch> {

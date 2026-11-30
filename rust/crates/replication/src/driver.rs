@@ -1795,11 +1795,12 @@ impl ReplicationDriver {
                             None => {}
                         }
                     } else {
+                        let value = self.partition.value();
+                        let rtdb_tx::ReplayedTransaction { writes, result, source_position, placed_attempt } =
+                            rtdb_tx::decode_replica(message, value.live().latest_completed_tx(), value.live().block_index(), &self.resolve.memory)?;
                         if leading {
                             if let Some(operation) = &message.db_op { self.effects.apply_db_op(operation).await?; }
                         }
-                        let value = self.partition.value();
-                        let rtdb_tx::ReplayedTransaction { writes, result, placed_attempt } = rtdb_tx::decode_replica(message, value.live().latest_completed_tx(), value.live().block_index(), &self.resolve.memory)?;
                         self.apply_transaction(&writes, message.search_delta.clone().map(SearchDelta::Replayed), record.metadata.position).await?;
                         if result.committed() { self.observe_erasure(record.metadata.position, &writes)?; }
                         if !leading && message.committed.unwrap_or(false) {
@@ -1807,14 +1808,8 @@ impl ReplicationDriver {
                                 if let Err(error) = self.effects.apply_db_op(operation).await { if !error.is_caller_error() { return Err(error); } }
                             }
                         }
-                        let source = SourcePosition(crate::replay_progress::replayed_source(
-                            message.src_msg_id,
-                            self.config.external_source,
-                            self.progress.source_position().0,
-                            result.tx_key().tx_id.0,
-                        ));
                         self.record_applied(record.metadata.position)?;
-                        self.progress.applied(Some(source), Some(AppliedTransaction::new(Arc::new(result), placed_attempt)), message.external_source_token.clone())?;
+                        self.progress.applied(Some(source_position), Some(AppliedTransaction::new(Arc::new(result), placed_attempt)), message.external_source_token.clone())?;
                     }
                     if placed {
                         let fenced = self.placed_slot.is_some_and(|slot| slot.term != record.envelope.term);

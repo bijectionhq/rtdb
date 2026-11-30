@@ -437,7 +437,7 @@ class LogProcessorTest {
     @Test
     fun `a node applies the messages already on the log, then claims`() = runTest {
         withFreshLogs { sourceLog, replicaLog ->
-            replicaLog.appendMessage(ReplicaMessage.ResolvedTx(1, Instant.now(), true, null, emptyMap(), termId = 1))
+            replicaLog.appendMessage(ReplicaMessage.ResolvedTx(1, Instant.now(), true, null, emptyMap(), srcMsgId = 1, termId = 1))
 
             TestNode(sourceLog, replicaLog).use { node ->
                 node.watchers.awaitTx(1)

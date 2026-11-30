@@ -81,14 +81,12 @@ class FollowerLogProcessorTest {
 
     private fun makeProcessor(
         maxBufferedRecords: Int = 1024,
-        hasExternalSource: Boolean = false,
         meterRegistry: MeterRegistry? = null,
         pendingBlock: PendingBlock? = null,
     ) =
         FollowerLogProcessor(
             allocator, bufferPool, partition.state, dbName, compactor,
             watchers, null, pendingBlock,
-            hasExternalSource = hasExternalSource,
             meterRegistry = meterRegistry,
             maxBufferedRecords = maxBufferedRecords,
         ).also(followersToClose::add)
@@ -102,9 +100,9 @@ class FollowerLogProcessorTest {
 
         val records = listOf(
             record(0, ReplicaMessage.BlockBoundary(0, 0, termId = TERM)),
-            record(1, ReplicaMessage.ResolvedTx(1, Instant.now(), true, null, emptyMap(), termId = TERM)),
-            record(2, ReplicaMessage.ResolvedTx(2, Instant.now(), true, null, emptyMap(), termId = TERM)),
-            record(3, ReplicaMessage.ResolvedTx(3, Instant.now(), true, null, emptyMap(), termId = TERM)),
+            record(1, ReplicaMessage.ResolvedTx(1, Instant.now(), true, null, emptyMap(), srcMsgId = 1, termId = TERM)),
+            record(2, ReplicaMessage.ResolvedTx(2, Instant.now(), true, null, emptyMap(), srcMsgId = 2, termId = TERM)),
+            record(3, ReplicaMessage.ResolvedTx(3, Instant.now(), true, null, emptyMap(), srcMsgId = 3, termId = TERM)),
         )
 
         assertThrows<Fault> { proc.processRecords(records) }    }
@@ -198,7 +196,7 @@ class FollowerLogProcessorTest {
 
         val txId = 100L
         proc.processRecords(listOf(
-            record(0, ReplicaMessage.ResolvedTx(txId, Instant.now(), true, null, emptyMap(), termId = TERM)),
+            record(0, ReplicaMessage.ResolvedTx(txId, Instant.now(), true, null, emptyMap(), srcMsgId = txId, termId = TERM)),
             record(1, ReplicaMessage.BlockBoundary(0, txId, termId = TERM)),
             record(2, ReplicaMessage.BlockUploaded(Storage.VERSION, 1, 0, txId, emptyList(), termId = TERM)),
         ))
@@ -223,15 +221,12 @@ class FollowerLogProcessorTest {
 
     @Test
     fun `ext-source ResolvedTx does not advance latestSourceMsgId`() = runTest {
-        // Reproduces #5580: an ext-source ResolvedTx (srcMsgId=null) followed by a BlockBoundary
-        // whose latestProcessedMsgId reflects the leader's still-default source watermark would
-        // previously violate `srcMsgId >= latestSourceMsgId` on the follower.
-        val proc = makeProcessor(hasExternalSource = true)
+        val proc = makeProcessor()
 
         writeBlockFile(0)
 
         proc.processRecords(listOf(
-            record(0, ReplicaMessage.ResolvedTx(0, Instant.now(), true, null, emptyMap(), srcMsgId = null, termId = TERM)),
+            record(0, ReplicaMessage.ResolvedTx(0, Instant.now(), true, null, emptyMap(), srcMsgId = -1, termId = TERM)),
             record(1, ReplicaMessage.BlockBoundary(0, -1, termId = TERM)),
             record(2, ReplicaMessage.BlockUploaded(Storage.VERSION, 1, 0, -1, emptyList(), termId = TERM)),
         ))
@@ -245,12 +240,12 @@ class FollowerLogProcessorTest {
 
     @Test
     fun `mixed ext-source and source-log ResolvedTxs advance the right watermarks`() = runTest {
-        val proc = makeProcessor(hasExternalSource = true)
+        val proc = makeProcessor()
 
         proc.processRecords(listOf(
-            record(0, ReplicaMessage.ResolvedTx(0, Instant.now(), true, null, emptyMap(), srcMsgId = null, termId = TERM)),
+            record(0, ReplicaMessage.ResolvedTx(0, Instant.now(), true, null, emptyMap(), srcMsgId = -1, termId = TERM)),
             record(1, ReplicaMessage.ResolvedTx(1, Instant.now(), true, null, emptyMap(), srcMsgId = 1, termId = TERM)),
-            record(2, ReplicaMessage.ResolvedTx(2, Instant.now(), true, null, emptyMap(), srcMsgId = null, termId = TERM)),
+            record(2, ReplicaMessage.ResolvedTx(2, Instant.now(), true, null, emptyMap(), srcMsgId = 1, termId = TERM)),
         ))
 
         assertEquals(2L, watchers.latestTxId, "all three applied")
@@ -267,8 +262,8 @@ class FollowerLogProcessorTest {
 
         proc.processRecords(listOf(
             record(0, ReplicaMessage.BlockBoundary(0, 0, termId = TERM)),
-            record(1, ReplicaMessage.ResolvedTx(1, Instant.now(), true, null, emptyMap(), termId = TERM)),
-            record(2, ReplicaMessage.ResolvedTx(2, Instant.now(), true, null, emptyMap(), termId = TERM)),
+            record(1, ReplicaMessage.ResolvedTx(1, Instant.now(), true, null, emptyMap(), srcMsgId = 1, termId = TERM)),
+            record(2, ReplicaMessage.ResolvedTx(2, Instant.now(), true, null, emptyMap(), srcMsgId = 2, termId = TERM)),
             record(3, ReplicaMessage.BlockUploaded(Storage.VERSION, 1, 0, 0, emptyList(), termId = TERM)),
         ))
 

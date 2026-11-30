@@ -132,17 +132,10 @@ internal class LeaderLogProcessorTest : LeaderTermTest() {
         val watchers = Watchers(latestTxId = -1, latestSourceMsgId = -1)
         val proc = unstartedTerm(watchers, extSource = mockk(relaxed = true)).proc
 
-        // Written by the previous term, so it is re-materialised from the record — the path a promotion's
-        // replay takes for every record the follower buffered.
-        //
-        // srcMsgId is null only on a pre-#5586 record, and a CDC tx's txId is a per-database counter
-        // rather than a source-log offset — so there is nothing to recover the position from, and
-        // standing still is the only value that keeps Watchers' srcMsgId non-decreasing against the
-        // next BlockBoundary's, which carries the leader's genuine source-log position.
         proc.applyReplicaMessage(
             Log.Record(
                 0, 0, Instant.now(),
-                ReplicaMessage.ResolvedTx(0, Instant.now(), true, null, emptyMap(), srcMsgId = null, termId = 0)
+                ReplicaMessage.ResolvedTx(0, Instant.now(), true, null, emptyMap(), srcMsgId = -1, termId = 0)
             )
         )
 

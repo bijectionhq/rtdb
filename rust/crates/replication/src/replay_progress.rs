@@ -3,22 +3,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(verus_keep_ghost, verus_spec(source => ensures
-    source == match recorded {
-        Some(position) => position,
-        None => if external_source { previous } else { transaction },
-    },
-))]
-pub(super) fn replayed_source(
-    recorded: Option<i64>, external_source: bool, previous: i64, transaction: i64,
-) -> i64 {
-    match recorded {
-        Some(position) => position,
-        None if external_source => previous,
-        None => transaction,
-    }
-}
-
 pub(super) struct AppliedUpdate<Receipt> {
     pub(super) source: i64,
     pub(super) completed: Option<(i64, Receipt)>,

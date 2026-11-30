@@ -21,7 +21,7 @@ class ResolvedTxTableDataTest {
             ReplicaMessage.ResolvedTx(
                 txId = 3, systemTime = Instant.EPOCH, committed = true, error = null,
                 tableData = mapOf("public/docs" to rel.toArrowStream(4, 3)),
-                termId = 1,
+                srcMsgId = 3, termId = 1,
             )
         }
 
@@ -43,7 +43,7 @@ class ResolvedTxTableDataTest {
             rel.writeRow(mapOf("_id" to 1L))
             ReplicaMessage.ResolvedTx(
                 txId = 3, systemTime = Instant.EPOCH, committed = true, error = null,
-                tableData = mapOf("public/docs" to rel.toArrowStream()), termId = 1,
+                tableData = mapOf("public/docs" to rel.toArrowStream()), srcMsgId = 3, termId = 1,
             ).encode()
         }
 

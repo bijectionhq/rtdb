@@ -4,12 +4,32 @@ import xtdb.database.PartitionState
 import xtdb.SimulationTestUtils.Companion.createPartitionValue
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
+import xtdb.log.proto.replicaLogMessage
+import xtdb.log.proto.resolvedTx
 import java.time.Instant
 
 class ReplicaMessageTermSeqTest {
 
     private fun roundTrip(msg: ReplicaMessage) = ReplicaMessage.decode(msg.encode())
+
+    @Test
+    fun `resolved transactions must record the source watermark`() {
+        val message = replicaLogMessage {
+            termId = 3
+            termSeq = 1
+            resolvedTx = resolvedTx {
+                txId = 7
+                systemTimeMicros = 0
+                committed = true
+            }
+        }
+
+        assertThrows(IllegalArgumentException::class.java) {
+            ReplicaMessage.decode(byteArrayOf(3) + message.toByteArray())
+        }
+    }
 
     @Test
     fun `every message kind carries its term position through the codec`() {
