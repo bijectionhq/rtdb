@@ -606,6 +606,15 @@ async fn archived_publication_reads_the_control_history() {
         authority.recovery_status_for_predecessor(NAME, first).await.unwrap(),
         Status::Published { binding, .. } if binding == second
     ));
+    let first_operation = Operation { predecessor: first, operation_id: first_publication.operation };
+    assert!(matches!(
+        authority.recovery_status(NAME, first_operation).await.unwrap(),
+        Status::Published { binding, intent, .. } if binding == second && intent.operation == first_operation
+    ));
+    let different_operation = Operation { operation_id: Uuid::new_v4(), ..first_operation };
+    assert_eq!(authority.recovery_status(NAME, different_operation).await.unwrap_err().code, "rtdb/activation-conflict");
+    let different_predecessor = Binding { incarnation: Uuid::new_v4(), ..first };
+    assert!(authority.archived_publication(NAME, different_predecessor).await.unwrap().is_none());
     assert!(
         authority
             .archived_publication(

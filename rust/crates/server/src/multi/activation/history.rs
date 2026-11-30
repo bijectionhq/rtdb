@@ -104,10 +104,9 @@ impl ActivationAuthority {
         Ok(records)
     }
 
-    /// The record that published the recovery of `predecessor`: reading
-    /// backwards from the head, the first record of the run that carries the
-    /// publication (later changes of the successor carry it too). `None` when
-    /// no record publishes a recovery of `predecessor`.
+    /// Only publication advances the revision. Its receipt is the first
+    /// record at the successor's revision, even when later records carry the
+    /// same publication.
     pub(super) async fn publication_record(
         &self,
         name: &str,
@@ -116,30 +115,34 @@ impl ActivationAuthority {
         let Some(stream) = self.stream_of(name).await? else {
             return Ok(None);
         };
+        let revision = match predecessor.revision.checked_add(1) {
+            Some(revision) => revision,
+            None => return Ok(None),
+        };
         let head = match self.shard(name).await?.journal.head(stream).await {
             Ok(head) => head.0,
             Err(JournalError::NotFound) => 0,
             Err(error) => return Err(journal_error(error)),
         };
-        let mut found = None;
-        let mut end = head;
-        while end >= 1 {
-            let from = end.saturating_sub(SCAN_PAGE - 1).max(1);
-            for (at, bytes) in self.records(name, stream, from, end).await?.into_iter().rev() {
-                let state: State = serde_json::from_slice(&bytes).map_err(|_| corrupt())?;
-                self.validate(name, &state)?;
-                let publishes = state.publication.as_ref().is_some_and(|publication| {
-                    publication.predecessor == predecessor
-                });
-                match (publishes, found.is_some()) {
-                    (true, _) => found = Some((stream, at, state, bytes)),
-                    (false, true) => return Ok(found),
-                    (false, false) => (),
-                }
-            }
-            end = from - 1;
+        if head == 0 {
+            return Ok(None);
         }
-        Ok(found)
+        let mut first = 1;
+        let mut last = head;
+        while first < last {
+            let middle = first + (last - first) / 2;
+            let (state, _) = self.record_at(name, stream, Lsn(middle), Lsn(head)).await?;
+            if state.binding.revision < revision {
+                first = middle + 1;
+            } else {
+                last = middle;
+            }
+        }
+        let at = Lsn(first);
+        let (state, bytes) = self.record_at(name, stream, at, Lsn(head)).await?;
+        let publishes = state.binding.revision == revision
+            && state.publication.as_ref().is_some_and(|publication| publication.predecessor == predecessor);
+        Ok(publishes.then_some((stream, at, state, bytes)))
     }
 
     /// The recovery publication that replaced `predecessor`, read from the

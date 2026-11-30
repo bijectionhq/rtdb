@@ -523,7 +523,7 @@ loop (ATTEMPTS):
 There is no `install_checkpoint`, `trim`, `preserve_publication` or `Fence` enum. `epoch_hint` is a per-authority cache, so a warm operator seals at the right epoch on its first try.
 
 **History.**
-- `archived_publication(name, predecessor)` reads backwards from the head for the last record whose `publication.predecessor == predecessor`. Records are small and changes are rare.
+- `archived_publication(name, predecessor)` finds the first record at the successor revision by binary search and checks that its publication names the exact predecessor.
 - `lineage_publication_proof` produces `HistoryInclusion` of that record's own position.
 - `lineage-proof` exports that proof under `publication` alongside the root-bound `control_stream`, encoded as 32 lowercase hexadecimal digits.
 - Published `recovery-status` and `verify-settlement` with verified publication evidence report the same `publication_sha256` of the original committed control record.
