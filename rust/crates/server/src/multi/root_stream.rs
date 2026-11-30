@@ -10,7 +10,7 @@
 //! that crashed in between (`RootStream::open`). The root stream is never
 //! trimmed: a binding is about a hundred bytes.
 
-use std::{collections::BTreeMap, path::Path, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, path::Path, sync::{Arc, RwLock}, time::Duration};
 
 use bytes::Bytes;
 use rtdb_stream_journal::{
@@ -125,20 +125,19 @@ impl Minting for StreamJournal {
 pub struct RootStream {
     journal: Arc<dyn Minting>,
     stream: StreamId,
-    replay: tokio::sync::Mutex<Replay>,
+    // Serializes catch-up and root appends. Readers can use the applied prefix during journal I/O.
+    replay_epoch: tokio::sync::Mutex<Epoch>,
+    applied: RwLock<Replay>,
 }
 
 struct Replay {
-    /// The last root record applied.
     head: Lsn,
-    /// The last epoch this process sealed the root stream under.
-    epoch: Epoch,
-    bindings: BTreeMap<BindingKey, (Lsn, StreamBinding)>,
+    bindings: BTreeMap<BindingKey, (Lsn, Arc<StreamBinding>)>,
 }
 
 impl Default for Replay {
     fn default() -> Self {
-        Self { head: Lsn(0), epoch: Epoch(0), bindings: BTreeMap::new() }
+        Self { head: Lsn(0), bindings: BTreeMap::new() }
     }
 }
 
@@ -154,18 +153,16 @@ impl RootStream {
     }
 
     async fn read_existing(journal: Arc<dyn Minting>, root: StreamId) -> Result<Arc<Self>> {
-        let this = Arc::new(Self { journal, stream: root, replay: Replay::default().into() });
-        this.replay.lock().await.catch_up(this.journal.as_ref(), root).await?;
-        Ok(this)
+        let applied = RwLock::default();
+        Replay::catch_up(&applied, journal.as_ref(), root).await?;
+        Ok(Arc::new(Self { journal, stream: root, replay_epoch: Epoch(0).into(), applied }))
     }
 
     /// The stream bound to `key`, created if its binder crashed before
     /// creating it. `None` when nothing is bound.
     pub async fn open(&self, key: &BindingKey) -> Result<Option<StreamId>> {
-        let mut replay = self.replay.lock().await;
-        replay.catch_up(self.journal.as_ref(), self.stream).await?;
-        match replay.bindings.get(key) {
-            Some((_, binding)) => self.create(binding).await.map(Some),
+        match self.resolve(key).await? {
+            Some(binding) => self.create(&binding).await.map(Some),
             None => Ok(None),
         }
     }
@@ -174,14 +171,33 @@ impl RootStream {
     /// nothing is bound. A retired incarnation's stream was deleted, and
     /// whoever settles that retirement must not create it again.
     pub async fn lookup(&self, key: &BindingKey) -> Result<Option<StreamId>> {
-        let mut replay = self.replay.lock().await;
-        replay.catch_up(self.journal.as_ref(), self.stream).await?;
-        Ok(replay.bindings.get(key).map(|(_, binding)| binding.stream))
+        Ok(self.resolve(key).await?.map(|binding| binding.stream))
+    }
+
+    fn cached_binding(&self, key: &BindingKey) -> Option<Arc<StreamBinding>> {
+        self.applied.read().unwrap().bindings.get(key).map(|(_, binding)| Arc::clone(binding))
+    }
+
+    async fn resolve(&self, key: &BindingKey) -> Result<Option<Arc<StreamBinding>>> {
+        if let Some(binding) = self.cached_binding(key) {
+            return Ok(Some(binding));
+        }
+        let _epoch = self.replay_epoch.lock().await;
+        self.discover(key).await
+    }
+
+    // The caller holds replay_epoch, so a miss is ordered with local appends.
+    async fn discover(&self, key: &BindingKey) -> Result<Option<Arc<StreamBinding>>> {
+        if let Some(binding) = self.cached_binding(key) {
+            return Ok(Some(binding));
+        }
+        Replay::catch_up(&self.applied, self.journal.as_ref(), self.stream).await?;
+        Ok(self.cached_binding(key))
     }
 
     pub(super) async fn prove_binding(&self, journal: &StreamJournal, key: &BindingKey) -> Result<BindingProof> {
         let (at, head) = {
-            let replay = self.replay.lock().await;
+            let replay = self.applied.read().unwrap();
             let (at, _) = replay.bindings.get(key).ok_or_else(invalid_binding_proof)?;
             (*at, replay.head)
         };
@@ -196,29 +212,37 @@ impl RootStream {
     /// commits before its stream is created. Concurrent binders of one key
     /// agree on one binding; a loser records and creates nothing.
     pub async fn bind(&self, key: BindingKey) -> Result<StreamId> {
-        let mut replay = self.replay.lock().await;
+        let binding = match self.cached_binding(&key) {
+            Some(binding) => binding,
+            None => self.record_binding(key).await?,
+        };
+        self.create(&binding).await
+    }
+
+    async fn record_binding(&self, key: BindingKey) -> Result<Arc<StreamBinding>> {
+        let mut last_epoch = self.replay_epoch.lock().await;
         let mut minted = None;
         for _ in 0..ATTEMPTS {
-            replay.catch_up(self.journal.as_ref(), self.stream).await?;
-            if let Some((_, binding)) = replay.bindings.get(&key) {
-                return self.create(binding).await;
+            if let Some(binding) = self.discover(&key).await? {
+                return Ok(binding);
             }
+            let replayed_head = self.applied.read().unwrap().head;
             let genesis = match minted.take() {
                 Some(genesis) => genesis,
                 None => self.journal.mint().await.map_err(journal_error)?,
             };
             let binding = StreamBinding { key: key.clone(), stream: genesis.stream_id(), genesis };
-            let epoch = Epoch(replay.epoch.0.saturating_add(1));
+            let epoch = Epoch(last_epoch.0.saturating_add(1));
             match self.journal.seal(self.stream, epoch).await {
                 Ok(head) => {
-                    replay.epoch = epoch;
-                    if head != replay.head {
+                    *last_epoch = epoch;
+                    if head != replayed_head {
                         minted = Some(binding.genesis);
                         continue;
                     }
                 }
                 Err(JournalError::Fenced { current }) => {
-                    replay.epoch = current;
+                    *last_epoch = current;
                     minted = Some(binding.genesis);
                     continue;
                 }
@@ -228,11 +252,12 @@ impl RootStream {
                 }
                 Err(error) => return Err(journal_error(error)),
             }
-            match self.journal.append(self.stream, epoch, Lsn(replay.head.0 + 1), vec![binding.encode()]).await {
+            let at = Lsn(replayed_head.0 + 1);
+            match self.journal.append(self.stream, epoch, at, vec![binding.encode()]).await {
                 Ok(_) => {
-                    let at = Lsn(replay.head.0 + 1);
-                    replay.apply(at, binding.clone())?;
-                    return self.create(&binding).await;
+                    let binding = Arc::new(binding);
+                    self.applied.write().unwrap().apply(at, Arc::clone(&binding))?;
+                    return Ok(binding);
                 }
                 // Nothing was recorded, or the next replay finds it recorded.
                 Err(JournalError::Conflict { .. } | JournalError::Fenced { .. } | JournalError::Unavailable) => {
@@ -257,17 +282,19 @@ impl RootStream {
 }
 
 impl Replay {
-    /// Applies every root record through the journal's head.
-    async fn catch_up(&mut self, journal: &dyn Journal, root: StreamId) -> Result<()> {
+    async fn catch_up(applied: &RwLock<Self>, journal: &dyn Journal, root: StreamId) -> Result<()> {
         let head = journal.head(root).await.map_err(journal_error)?;
-        while self.head < head {
-            let from = Lsn(self.head.0 + 1);
+        let mut replayed_head = applied.read().unwrap().head;
+        while replayed_head < head {
+            let from = Lsn(replayed_head.0 + 1);
             let page = journal.read(root, from, PAGE, Duration::ZERO).await.map_err(journal_error)?;
             if page.records.is_empty() {
                 return Err(unavailable());
             }
             for (at, record) in page.records {
-                self.apply(at, StreamBinding::decode(&record)?)?;
+                let binding = Arc::new(StreamBinding::decode(&record)?);
+                applied.write().unwrap().apply(at, binding)?;
+                replayed_head = at;
             }
         }
         Ok(())
@@ -292,14 +319,14 @@ impl Replay {
                 if leaf.at != at || leaf.payload_sha256 != <[u8; 32]>::from(Sha256::digest(&bytes)) {
                     return Err(fault("A survivor root record differs from its certified leaf"));
                 }
-                replay.apply(at, StreamBinding::decode(&bytes)?)?;
+                replay.apply(at, Arc::new(StreamBinding::decode(&bytes)?))?;
             }
         }
         Ok(replay)
     }
 
     /// Applies the binding committed at `at`, the next record.
-    fn apply(&mut self, at: Lsn, binding: StreamBinding) -> Result<()> {
+    fn apply(&mut self, at: Lsn, binding: Arc<StreamBinding>) -> Result<()> {
         if at.0 != self.head.0 + 1 {
             return Err(fault("The root stream skipped a record"));
         }
@@ -352,12 +379,12 @@ pub async fn connect_reader_binding(binding: &JournalFile) -> Result<(Arc<Stream
 /// Absence from that prefix says nothing about its unknown tail.
 pub async fn connect_recovery_reader_binding(binding: &JournalFile, key: &BindingKey) -> Result<(Arc<StreamJournal>, Option<StreamId>)> {
     let journal = connect_recovery_journal(binding).await?;
-    let mut replay = Replay::default();
-    match replay.catch_up(journal.as_ref(), binding.root).await {
-        Ok(()) => {}
-        Err(error) if error.category == AnomalyCategory::Unavailable => replay = surviving_root(&journal, binding.root).await?,
+    let applied = RwLock::default();
+    let replay = match Replay::catch_up(&applied, journal.as_ref(), binding.root).await {
+        Ok(()) => applied.into_inner().unwrap(),
+        Err(error) if error.category == AnomalyCategory::Unavailable => surviving_root(&journal, binding.root).await?,
         Err(error) => return Err(error),
-    }
+    };
     Ok((journal, replay.bindings.get(key).map(|(_, binding)| binding.stream)))
 }
 
@@ -430,6 +457,7 @@ mod tests {
         atomic::{AtomicBool, Ordering},
     };
 
+    use futures::FutureExt;
     use rtdb_stream_journal::{Page, testing::{self, Cluster, Options}};
 
     use super::*;
@@ -445,6 +473,7 @@ mod tests {
         minted: Mutex<Vec<Genesis>>,
         created: Mutex<Vec<StreamId>>,
         crashed: AtomicBool,
+        head_unavailable: AtomicBool,
     }
 
     impl Binder {
@@ -454,6 +483,7 @@ mod tests {
                 minted: Mutex::default(),
                 created: Mutex::default(),
                 crashed: AtomicBool::new(false),
+                head_unavailable: AtomicBool::new(false),
             })
         }
     }
@@ -483,7 +513,11 @@ mod tests {
         }
 
         fn head(&self, stream: StreamId) -> BoxFuture<'_, rtdb_stream_journal::Result<Lsn>> {
-            self.writer.head(stream)
+            if self.head_unavailable.load(Ordering::SeqCst) {
+                Box::pin(async { Err(JournalError::Unavailable) })
+            } else {
+                self.writer.head(stream)
+            }
         }
 
         fn trim(&self, stream: StreamId, epoch: Epoch, through: Lsn) -> BoxFuture<'_, rtdb_stream_journal::Result<()>> {
@@ -532,6 +566,59 @@ mod tests {
         let root = RootStream::read_existing(reader.clone(), stream).await.unwrap();
         assert_eq!(root.lookup(&key).await.unwrap(), Some(expected));
         assert!(reader.created.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn known_binding_resolves_during_replay_without_a_journal_head() {
+        let cluster = cluster().await;
+        let (writer, reader) = (Binder::new(&cluster, A), Binder::new(&cluster, B));
+        let (root, stream, _) = root(&cluster, &writer, 1).await;
+        let key = incarnation(7);
+        let expected = root.bind(key.clone()).await.unwrap();
+        let reader_root = RootStream::read_existing(reader.clone(), stream).await.unwrap();
+        reader.head_unavailable.store(true, Ordering::SeqCst);
+
+        {
+            let _epoch = reader_root.replay_epoch.lock().await;
+            let found = reader_root.lookup(&key).now_or_never().expect("a known binding is immediately available");
+            assert_eq!(found.unwrap(), Some(expected));
+        }
+        assert_eq!(reader_root.lookup(&incarnation(8)).await.unwrap_err().category, AnomalyCategory::Unavailable);
+        assert!(reader.created.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_binding_committed_after_a_miss_is_discovered() {
+        let cluster = cluster().await;
+        let (writer, reader) = (Binder::new(&cluster, A), Binder::new(&cluster, B));
+        let (writer_root, stream, _) = root(&cluster, &writer, 1).await;
+        let reader_root = RootStream::read_existing(reader.clone(), stream).await.unwrap();
+        let key = incarnation(7);
+        assert_eq!(reader_root.lookup(&key).await.unwrap(), None);
+
+        let expected = writer_root.bind(key.clone()).await.unwrap();
+        assert_eq!(reader_root.lookup(&key).await.unwrap(), Some(expected));
+        reader.head_unavailable.store(true, Ordering::SeqCst);
+        assert_eq!(reader_root.lookup(&key).await.unwrap(), Some(expected));
+        assert!(reader.created.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_known_binding_retains_the_stream_identity_after_a_tombstone() {
+        let cluster = cluster().await;
+        let writer = Binder::new(&cluster, A);
+        let (root, _, _) = root(&cluster, &writer, 1).await;
+        let key = incarnation(7);
+        let stream = root.bind(key.clone()).await.unwrap();
+        writer.delete(stream).await.unwrap();
+
+        writer.head_unavailable.store(true, Ordering::SeqCst);
+        assert_eq!(root.lookup(&key).await.unwrap(), Some(stream));
+        for error in [root.open(&key).await.unwrap_err(), root.bind(key).await.unwrap_err()] {
+            assert_eq!(error.code, "rtdb/root-binding");
+        }
+        writer.head_unavailable.store(false, Ordering::SeqCst);
+        assert_eq!(writer.head(stream).await, Err(JournalError::Deleted));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
