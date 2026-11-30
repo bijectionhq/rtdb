@@ -424,6 +424,10 @@ contract CellMap {
     -- A placement change is conditional on the currently assigned cell, and the committed placement survives a cell-map process restart.
     -- A pending create reserves the name and installation identity before the map publishes a route.
     -- Publication compares the exact reservation and requires the selected directory to have admitted that installation.
+    -- A name reservation keeps its installation identity as its cell selection advances.
+    -- The selected directory closes a refused attempt under the same name authority that admits the installation.
+    -- Closing an attempt also closes every earlier attempt for that name in that cell.
+    -- The map advances an unpublished selection only after its own cell closes that exact attempt.
     -- A published route changes only when a deployment moves cells.
     -- Encoded in the deployment's hostname where the client protocol allows, so the request path makes no global lookup.
     cell_of: (deployment: DeploymentId) -> CellId
@@ -1932,7 +1936,8 @@ rule CreateDeployment {
     -- Creation allocates identity and nothing else: no objects, no log state, no compute.
     -- Fleet selection samples a bounded set of cell occupancy records.
     -- The selected directory updates occupancy atomically with installation and with transitions into and out of the deleted lifecycle.
-    -- A retry uses its reserved name, identity and cell until publication.
+    -- A retry uses its reserved name, identity and current cell selection.
+    -- A closed selection can move to another sampled cell or retry its original cell at a higher attempt when headroom returns.
     -- The reservation survives a lost reply to directory admission or route publication.
     when: CreateRequested(org, cell)
 

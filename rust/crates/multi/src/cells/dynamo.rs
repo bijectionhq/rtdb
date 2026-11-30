@@ -1,6 +1,7 @@
 //! The cell map on DynamoDB within one region, with strongly consistent lookups and conditional placement writes.
 
 use std::collections::{BTreeMap, HashMap};
+use std::num::NonZeroU64;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -92,6 +93,7 @@ impl CellMap for DynamoCellMap {
     }
 
     async fn reserve_creation(&self, deployment: &str, creation: &CellCreation) -> Result<bool> {
+        if creation.attempt != NonZeroU64::MIN { return Ok(false); }
         let response = self.client.put_item().table_name(&self.placements)
             .item(ID, string(deployment)).item(CREATION, string(&serde_json::to_string(creation).map_err(invalid)?))
             .condition_expression("attribute_not_exists(#id)").expression_attribute_names("#id", ID)
@@ -99,6 +101,22 @@ impl CellMap for DynamoCellMap {
         match response {
             Ok(_) => Ok(true),
             Err(error) if error.as_service_error().is_some_and(|error| error.is_conditional_check_failed_exception()) => Ok(false),
+            Err(error) => Err(unavailable(error)),
+        }
+    }
+
+    async fn advance_creation(&self, deployment: &str, closed: &CellCreation, cell: &str) -> Result<Option<CellCreation>> {
+        let next = closed.successor(cell)?;
+        let response = self.client.update_item().table_name(&self.placements).key(ID, string(deployment))
+            .condition_expression("attribute_not_exists(#cell) AND #creation = :closed")
+            .expression_attribute_names("#cell", CELL).expression_attribute_names("#creation", CREATION)
+            .expression_attribute_values(":closed", string(&serde_json::to_string(closed).map_err(invalid)?))
+            .update_expression("SET #creation = :next")
+            .expression_attribute_values(":next", string(&serde_json::to_string(&next).map_err(invalid)?))
+            .send().await;
+        match response {
+            Ok(_) => Ok(Some(next)),
+            Err(error) if error.as_service_error().is_some_and(|error| error.is_conditional_check_failed_exception()) => Ok(None),
             Err(error) => Err(unavailable(error)),
         }
     }

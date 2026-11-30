@@ -2,6 +2,7 @@
 //! A row changes only when a deployment is created or moves cells.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,6 +25,16 @@ pub struct CellCreation {
     pub cell: String,
     pub org: String,
     pub replicas: usize,
+    pub attempt: NonZeroU64,
+}
+
+impl CellCreation {
+    fn successor(&self, cell: &str) -> Result<Self> {
+        let attempt = self.attempt.checked_add(1).ok_or_else(|| {
+            Anomaly::fault("rtdb.multi/cell-admission-attempt", "The creation has exhausted its attempt numbers")
+        })?;
+        Ok(Self { cell: cell.to_owned(), attempt, ..self.clone() })
+    }
 }
 
 #[async_trait]
@@ -34,6 +45,7 @@ pub trait CellMap: Send + Sync {
     async fn cell_of(&self, deployment: &str) -> Result<Option<String>>;
     async fn creation(&self, _deployment: &str) -> Result<Option<CellCreation>> { Err(creation_unsupported()) }
     async fn reserve_creation(&self, _deployment: &str, _creation: &CellCreation) -> Result<bool> { Err(creation_unsupported()) }
+    async fn advance_creation(&self, _deployment: &str, _closed: &CellCreation, _cell: &str) -> Result<Option<CellCreation>> { Err(creation_unsupported()) }
     async fn publish_creation(&self, _deployment: &str, _creation: &CellCreation) -> Result<bool> { Err(creation_unsupported()) }
     /// Assigns a deployment to a cell, only if its current cell is `expected` (absent for a new deployment).
     async fn assign(&self, deployment: &str, cell: &str, expected: Option<&str>) -> Result<bool>;
@@ -69,9 +81,18 @@ impl CellMap for MemoryCellMap {
     async fn reserve_creation(&self, deployment: &str, creation: &CellCreation) -> Result<bool> {
         use std::collections::btree_map::Entry;
         let mut state = self.state.lock();
+        if creation.attempt != NonZeroU64::MIN { return Ok(false); }
         let Entry::Vacant(entry) = state.placements.entry(deployment.to_owned()) else { return Ok(false); };
         entry.insert(Placement { cell: None, creation: Some(creation.clone()) });
         Ok(true)
+    }
+    async fn advance_creation(&self, deployment: &str, closed: &CellCreation, cell: &str) -> Result<Option<CellCreation>> {
+        let mut state = self.state.lock();
+        let Some(entry) = state.placements.get_mut(deployment) else { return Ok(None); };
+        if entry.cell.is_some() || entry.creation.as_ref() != Some(closed) { return Ok(None); }
+        let next = closed.successor(cell)?;
+        entry.creation = Some(next.clone());
+        Ok(Some(next))
     }
     async fn publish_creation(&self, deployment: &str, creation: &CellCreation) -> Result<bool> {
         let mut state = self.state.lock();
@@ -102,6 +123,7 @@ enum Request {
     CellOf { deployment: String },
     Creation { deployment: String },
     ReserveCreation { deployment: String, creation: CellCreation },
+    AdvanceCreation { deployment: String, closed: CellCreation, cell: String },
     PublishCreation { deployment: String, creation: CellCreation },
     Assign { deployment: String, cell: String, expected: Option<String> },
 }
@@ -141,6 +163,7 @@ async fn answer(map: &dyn CellMap, request: Request) -> Result<Response> {
         Request::CellOf { deployment } => Response::Value { value: map.cell_of(&deployment).await? },
         Request::Creation { deployment } => Response::Creation { creation: map.creation(&deployment).await? },
         Request::ReserveCreation { deployment, creation } => Response::Assigned { applied: map.reserve_creation(&deployment, &creation).await? },
+        Request::AdvanceCreation { deployment, closed, cell } => Response::Creation { creation: map.advance_creation(&deployment, &closed, &cell).await? },
         Request::PublishCreation { deployment, creation } => Response::Assigned { applied: map.publish_creation(&deployment, &creation).await? },
         Request::Assign { deployment, cell, expected } => Response::Assigned { applied: map.assign(&deployment, &cell, expected.as_deref()).await? },
     })
@@ -193,6 +216,13 @@ impl CellMap for RemoteCellMap {
             _ => Err(unexpected()),
         }
     }
+    async fn advance_creation(&self, deployment: &str, closed: &CellCreation, cell: &str) -> Result<Option<CellCreation>> {
+        let request = Request::AdvanceCreation { deployment: deployment.into(), closed: closed.clone(), cell: cell.into() };
+        match self.call(request).await? {
+            Response::Creation { creation } => Ok(creation),
+            _ => Err(unexpected()),
+        }
+    }
     async fn publish_creation(&self, deployment: &str, creation: &CellCreation) -> Result<bool> {
         match self.call(Request::PublishCreation { deployment: deployment.into(), creation: creation.clone() }).await? {
             Response::Assigned { applied } => Ok(applied),
@@ -225,7 +255,7 @@ mod tests {
     }
 
     pub(super) async fn contract(map: &dyn CellMap) {
-        let reservation = CellCreation { installation: uuid::Uuid::new_v4(), cell: "eu-2".into(), org: "acme".into(), replicas: 3 };
+        let reservation = CellCreation { installation: uuid::Uuid::new_v4(), cell: "eu-2".into(), org: "acme".into(), replicas: 3, attempt: NonZeroU64::MIN };
         assert!(map.reserve_creation("pending", &reservation).await.unwrap());
         assert_eq!(map.creation("pending").await.unwrap(), Some(reservation.clone()));
         assert_eq!(map.cell_of("pending").await.unwrap(), None);
@@ -233,10 +263,16 @@ mod tests {
         let other = CellCreation { installation: uuid::Uuid::new_v4(), ..reservation.clone() };
         assert!(!map.reserve_creation("pending", &other).await.unwrap());
         assert!(!map.publish_creation("pending", &other).await.unwrap());
-        assert!(map.publish_creation("pending", &reservation).await.unwrap());
-        assert!(map.publish_creation("pending", &reservation).await.unwrap());
-        assert!(map.assign("pending", "eu-1", Some("eu-2")).await.unwrap());
+        let next = map.advance_creation("pending", &reservation, "us-1").await.unwrap().unwrap();
+        assert_eq!(next.installation, reservation.installation);
+        assert_eq!(next.attempt.get(), 2);
+        assert!(map.advance_creation("pending", &reservation, "asia-1").await.unwrap().is_none());
         assert!(!map.publish_creation("pending", &reservation).await.unwrap());
+        assert!(map.publish_creation("pending", &next).await.unwrap());
+        assert!(map.publish_creation("pending", &next).await.unwrap());
+        assert!(map.advance_creation("pending", &next, "asia-1").await.unwrap().is_none());
+        assert!(map.assign("pending", "eu-1", Some("us-1")).await.unwrap());
+        assert!(!map.publish_creation("pending", &next).await.unwrap());
         assert_eq!(map.cell_of("pending").await.unwrap().as_deref(), Some("eu-1"));
 
         assert_eq!(map.cell_of("eu-1").await.unwrap(), None);

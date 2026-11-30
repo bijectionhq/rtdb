@@ -5,6 +5,7 @@
 //! It is never on the commit path: a placed holder commits and serves reads while the directory is unavailable.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU64;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -1677,6 +1678,13 @@ pub trait Directory: Send + Sync {
     async fn admit_deployment(&self, _record: DeploymentRecord, _limit: u64) -> Result<DeploymentRecord> {
         Err(Anomaly::unsupported("rtdb.directory/occupancy", "The directory has no deployment occupancy authority"))
     }
+    /// A full cell closes this name's attempt before reporting that admission can move elsewhere.
+    async fn admit_fleet_deployment(&self, _record: DeploymentRecord, _limit: u64, _attempt: NonZeroU64) -> Result<DeploymentRecord> {
+        Err(Anomaly::unsupported("rtdb.directory/occupancy", "The directory has no fleet admission authority"))
+    }
+    async fn fleet_creation_closed(&self, _name: &str, _attempt: NonZeroU64) -> Result<bool> {
+        Err(Anomaly::unsupported("rtdb.directory/occupancy", "The directory has no fleet admission authority"))
+    }
     async fn lineage_state(&self, lineage: &str) -> Result<LineageState>;
     /// Authorizes the reserved effect against the owner revision that established its fence.
     async fn authorize_owned_retirement(&self, id: &str, expected: Version, retirement: LineageRetirement) -> Result<LineageState>;
@@ -1787,6 +1795,10 @@ fn occupancy_changed(previous: Option<&DeploymentRecord>, next: &DeploymentRecor
 
 fn cell_full() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/cell-full", "The cell is at its deployment limit")
+}
+
+fn creation_closed() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/cell-admission-closed", "The cell closed this creation attempt")
 }
 
 const OCCUPANCY_KEY: &str = "~cell-occupancy";
@@ -2119,6 +2131,8 @@ struct MemoryState {
     #[serde(skip)]
     occupancy: u64,
     names: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    closed_creations: BTreeMap<String, NonZeroU64>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     installed_journals: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -2186,7 +2200,7 @@ impl MemoryDirectory {
         }
         Ok(())
     }
-    fn insert_deployment(&self, mut record: DeploymentRecord, limit: Option<u64>) -> Result<DeploymentRecord> {
+    fn insert_deployment(&self, mut record: DeploymentRecord, limit: Option<u64>, attempt: Option<NonZeroU64>) -> Result<DeploymentRecord> {
         let mut state = self.state()?;
         require_deployment_name(&record.name)?;
         if record.classic_flight.is_some() || record.classic_catalog_drain.is_some() || record.checkpoint_transfer_fence.is_some() || record.checkpoint_transfer_terminal.is_some() || record.checkpoint_transfer_bootstrap.is_some() || record.checkpoint_transfer_replica.is_some() || record.checkpoint_transfer_activation.is_some() { return Err(transfer_changed()); }
@@ -2196,11 +2210,22 @@ impl MemoryDirectory {
             return Err(exists("Deployment", &record.id));
         }
         if state.names.contains_key(&record.name) { return Err(exists("Deployment name", &record.name)); }
+        if let Some(attempt) = attempt
+            && state.closed_creations.get(&record.name).is_some_and(|closed| *closed >= attempt)
+        {
+            return Err(creation_closed());
+        }
         if occupies_slot(&record) && limit.is_some_and(|limit| state.occupancy >= limit) {
+            if let Some(attempt) = attempt {
+                state.closed_creations.insert(record.name, attempt);
+                self.persist(&mut state)?;
+                return Err(creation_closed());
+            }
             return Err(cell_full());
         }
         state.fence_journals(&record)?;
         record.version = 1;
+        state.closed_creations.remove(&record.name);
         state.names.insert(record.name.clone(), record.id.clone());
         if let Some(holder) = &record.holder {
             state.held.entry(holder.clone()).or_default().insert(record.id.clone());
@@ -2282,13 +2307,21 @@ impl Directory for MemoryDirectory {
     }
 
     async fn create_deployment(&self, record: DeploymentRecord) -> Result<DeploymentRecord> {
-        self.insert_deployment(record, None)
+        self.insert_deployment(record, None, None)
     }
 
     async fn deployment_occupancy(&self) -> Result<u64> { Ok(self.state()?.occupancy) }
 
     async fn admit_deployment(&self, record: DeploymentRecord, limit: u64) -> Result<DeploymentRecord> {
-        self.insert_deployment(record, Some(limit))
+        self.insert_deployment(record, Some(limit), None)
+    }
+
+    async fn admit_fleet_deployment(&self, record: DeploymentRecord, limit: u64, attempt: NonZeroU64) -> Result<DeploymentRecord> {
+        self.insert_deployment(record, Some(limit), Some(attempt))
+    }
+
+    async fn fleet_creation_closed(&self, name: &str, attempt: NonZeroU64) -> Result<bool> {
+        Ok(self.state()?.closed_creations.get(name).is_some_and(|closed| *closed >= attempt))
     }
 
     async fn lineage_state(&self, lineage: &str) -> Result<LineageState> {
@@ -2686,6 +2719,29 @@ mod tests {
             .expect("a write blocked before mutation on an uncertain directory is refused");
         assert_eq!(refused.code, "rtdb.directory/state-uncertain");
 
+        drop(directory);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn fleet_creation_refusal_fences_an_old_attempt_after_directory_restart() {
+        let root = std::env::temp_dir().join(format!("rtdb-admission-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        MemoryDirectory::initialize(&root).unwrap();
+        let requested = DeploymentRecord::new("shop", "acme", vec![], 0);
+        let first = NonZeroU64::MIN;
+        let directory = MemoryDirectory::open(&root).unwrap();
+        assert_eq!(directory.admit_fleet_deployment(requested.clone(), 0, first).await.unwrap_err().code, "rtdb.multi/cell-admission-closed");
+        drop(directory);
+
+        let directory = MemoryDirectory::open(&root).unwrap();
+        assert!(directory.fleet_creation_closed("shop", first).await.unwrap());
+        assert_eq!(directory.admit_fleet_deployment(requested.clone(), 1, first).await.unwrap_err().code, "rtdb.multi/cell-admission-closed");
+        assert_eq!(directory.deployment_occupancy().await.unwrap(), 0);
+        let installed = directory.admit_fleet_deployment(requested.clone(), 1, first.checked_add(1).unwrap()).await.unwrap();
+        assert_eq!(installed.id, requested.id);
+        assert_eq!(directory.deployment_occupancy().await.unwrap(), 1);
+        assert_eq!(directory.admit_fleet_deployment(requested, 0, first).await.unwrap_err().code, "rtdb.directory/exists");
         drop(directory);
         std::fs::remove_dir_all(root).unwrap();
     }

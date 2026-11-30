@@ -598,17 +598,22 @@ const CREATE_CELL_PROBES: usize = 8;
 /// Chooses among a bounded sample of cells and publishes the route after directory admission.
 pub async fn create_in_cells(map: &dyn crate::cells::CellMap, cells: &[CellHandle<'_>], name: &str, org: &str, replicas: usize) -> Result<(String, DeploymentRecord)> {
     use crate::cells::CellCreation;
+    use std::num::NonZeroU64;
 
     validate_org(org)?;
     rtdb_directory::require_deployment_name(name)?;
 
-    let creation = if let Some(creation) = map.creation(name).await? {
+    let mut candidates = None;
+    let mut creation = if let Some(creation) = map.creation(name).await? {
         creation
     } else {
         if map.cell_of(name).await?.is_some() { return Err(crate_exists(name)); }
-        let cell = choose_creation_cell(cells, name).await?;
+        let mut sampled = creation_candidates(cells, name).await?;
+        let cell = sampled.pop_front().ok_or_else(sampled_cells_full)?;
+        candidates = Some(sampled);
         let proposed = CellCreation {
             installation: uuid::Uuid::new_v4(), cell: cell.name.to_owned(), org: org.to_owned(), replicas,
+            attempt: NonZeroU64::MIN,
         };
         if map.reserve_creation(name, &proposed).await? {
             proposed
@@ -617,50 +622,78 @@ pub async fn create_in_cells(map: &dyn crate::cells::CellMap, cells: &[CellHandl
         }
     };
 
-    if creation.org != org || creation.replicas != replicas { return Err(crate_exists(name)); }
-    let cell = cells.iter().find(|cell| cell.name == creation.cell).ok_or_else(|| {
-        Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/cell-unreachable", format!("The reserved cell {} is unavailable", creation.cell))
-    })?;
+    for _ in 0..=CREATE_CELL_PROBES {
+        if creation.org != org || creation.replicas != replicas { return Err(crate_exists(name)); }
+        let cell = cells.iter().find(|cell| cell.name == creation.cell).ok_or_else(|| {
+            Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/cell-unreachable", format!("The reserved cell {} is unavailable", creation.cell))
+        })?;
+        if let Some(installed) = admit_fleet_creation(cell, name, &creation).await? {
+            if map.publish_creation(name, &creation).await? { return Ok((creation.cell, installed)); }
+        } else {
+            if candidates.is_none() { candidates = Some(creation_candidates(cells, name).await?); }
+            let next = candidates.as_mut().and_then(std::collections::VecDeque::pop_front).ok_or_else(sampled_cells_full)?;
+            if let Some(advanced) = map.advance_creation(name, &creation, next.name).await? {
+                creation = advanced;
+                continue;
+            }
+        }
+        creation = map.creation(name).await?.ok_or_else(|| crate_exists(name))?;
+    }
+    Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/cell-admission-contended", "The creation reservation kept changing"))
+}
+
+async fn admit_fleet_creation(cell: &CellHandle<'_>, name: &str, creation: &crate::cells::CellCreation) -> Result<Option<DeploymentRecord>> {
     let directory = cell.directory.as_ref();
     let id = creation.installation.to_string();
     let installed = if let Some(existing) = directory.deployment_by_name(name).await? {
         existing
     } else {
-        let mut record = DeploymentRecord::new(name, org, Vec::new(), now_ms());
+        let mut record = DeploymentRecord::new(name, &creation.org, Vec::new(), now_ms());
         record.id.clone_from(&id);
         record.lineage.clone_from(&id);
-        record.ensemble = choose_ensemble(directory, &record, replicas).await?;
-        match directory.admit_deployment(record, cell.maximum_deployments as u64).await {
+        record.ensemble = match choose_ensemble(directory, &record, creation.replicas).await {
+            Ok(ensemble) => ensemble,
+            Err(error) => {
+                if directory.fleet_creation_closed(name, creation.attempt).await? { return Ok(None); }
+                return Err(error);
+            }
+        };
+        match directory.admit_fleet_deployment(record, cell.maximum_deployments as u64, creation.attempt).await {
             Ok(installed) => installed,
+            Err(error) if error.code == "rtdb.multi/cell-admission-closed" => return Ok(None),
             Err(error) => directory.deployment_by_name(name).await?.ok_or(error)?,
         }
     };
-    if installed.id != id || installed.org != org || installed.incarnation != 1 || installed.parent.is_some()
+    if installed.id != id || installed.org != creation.org || installed.incarnation != 1 || installed.parent.is_some()
         || !matches!(installed.lifecycle, Lifecycle::Live | Lifecycle::Quarantined)
     {
         return Err(crate_exists(name));
     }
-    if !map.publish_creation(name, &creation).await? { return Err(crate_exists(name)); }
-    Ok((creation.cell, installed))
+    Ok(Some(installed))
 }
 
-async fn choose_creation_cell<'a>(cells: &'a [CellHandle<'a>], name: &str) -> Result<&'a CellHandle<'a>> {
-    let candidates = rtdb_affinity::warm_set(name, cells, |cell| cell.name, CREATE_CELL_PROBES);
-    let readings = futures::future::join_all(candidates.into_iter().filter(|cell| cell.maximum_deployments > 0).map(async |cell| {
+fn sampled_cells_full() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/cells-full", "The sampled cells have no deployment headroom")
+}
+
+async fn creation_candidates<'a>(cells: &'a [CellHandle<'a>], name: &str) -> Result<std::collections::VecDeque<&'a CellHandle<'a>>> {
+    let ranked = rtdb_affinity::rank(name, cells, |cell| cell.name);
+    let candidates = ranked.into_iter().filter(|cell| cell.maximum_deployments > 0).take(CREATE_CELL_PROBES);
+    let readings = futures::future::join_all(candidates.map(async |cell| {
         cell.directory.deployment_occupancy().await.map(|count| (count, cell))
     })).await;
-    let mut best = None;
+    let mut available = Vec::new();
     let mut unavailable = None;
     for reading in readings {
         match reading {
-            Ok((count, cell)) if count < cell.maximum_deployments as u64 && best.is_none_or(|(prior, _)| count < prior) => best = Some((count, cell)),
+            Ok((count, cell)) if count < cell.maximum_deployments as u64 => available.push((count, cell)),
             Ok(_) => {}
             Err(error) => { unavailable.get_or_insert(error); }
         }
     }
-    best.map(|(_, cell)| cell).ok_or_else(|| unavailable.unwrap_or_else(|| {
-        Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/cells-full", "The sampled cells have no deployment headroom")
-    }))
+    if available.is_empty() { return Err(unavailable.unwrap_or_else(sampled_cells_full)); }
+    available.sort_by_key(|(count, _)| *count);
+    Ok(available.into_iter().map(|(_, cell)| cell).collect())
 }
 
 fn crate_exists(name: &str) -> Anomaly { Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/exists", format!("A deployment named {name} exists in some cell")) }
@@ -2592,6 +2625,7 @@ mod tests {
         let map = crate::cells::MemoryCellMap::new();
         let reserved = CellCreation {
             installation: uuid::Uuid::new_v4(), cell: "east".into(), org: "acme".into(), replicas: 0,
+            attempt: std::num::NonZeroU64::MIN,
         };
         assert!(map.reserve_creation("shop", &reserved).await.unwrap());
         assert_eq!(map.cell_of("shop").await.unwrap(), None);
@@ -2606,6 +2640,47 @@ mod tests {
         assert!(create_in_cells(map.as_ref(), &cells, "shop", "other", 0).await.is_err());
         assert_eq!(create_in_cells(map.as_ref(), &cells, "next", "acme", 0).await.unwrap_err().code, "rtdb.multi/cells-full");
         assert_eq!(map.creation("next").await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn cell_creation_reassigns_a_closed_attempt_and_recovers_an_admitted_attempt() {
+        use crate::cells::{CellCreation, CellMap, MemoryCellMap};
+        use std::num::NonZeroU64;
+        use super::{Arc, CellHandle, create_in_cells};
+
+        let cell_root = tempfile::tempdir().unwrap();
+        let keys = LocalKeyService::new(cell_root.path().join("keys")).unwrap();
+        let storage = CellStorage::Local { root: cell_root.path().join("storage") };
+        let east: Arc<dyn Directory> = MemoryDirectory::new();
+        let west: Arc<dyn Directory> = MemoryDirectory::new();
+        let mut cells = [
+            CellHandle { name: "east", directory: &east, storage: &storage, keys: &keys, broker: None, maximum_deployments: 1 },
+            CellHandle { name: "west", directory: &west, storage: &storage, keys: &keys, broker: None, maximum_deployments: 1 },
+        ];
+        east.create_deployment(DeploymentRecord::new("filler", "acme", vec![], 0)).await.unwrap();
+        let map = MemoryCellMap::new();
+        let first = CellCreation {
+            installation: uuid::Uuid::new_v4(), cell: "east".into(), org: "acme".into(), replicas: 0, attempt: NonZeroU64::MIN,
+        };
+        assert!(map.reserve_creation("orders", &first).await.unwrap());
+        let (cell, stored) = create_in_cells(map.as_ref(), &cells, "orders", "acme", 0).await.unwrap();
+        assert_eq!(cell, "west");
+        assert_eq!(stored.id, first.installation.to_string());
+        assert_eq!(map.creation("orders").await.unwrap().unwrap().attempt.get(), 2);
+        assert!(east.deployment_by_name("orders").await.unwrap().is_none());
+        assert_eq!(east.admit_fleet_deployment(stored, 2, first.attempt).await.unwrap_err().code, "rtdb.multi/cell-admission-closed");
+        assert_eq!(map.cell_of("orders").await.unwrap().as_deref(), Some("west"));
+
+        let new = CellCreation { installation: uuid::Uuid::new_v4(), ..first };
+        cells[0].maximum_deployments = 2;
+        assert!(map.reserve_creation("returns", &new).await.unwrap());
+        let mut requested = DeploymentRecord::new("returns", "acme", vec![], 0);
+        requested.id = new.installation.to_string();
+        requested.lineage.clone_from(&requested.id);
+        let installed = east.admit_fleet_deployment(requested, 2, new.attempt).await.unwrap();
+        assert_eq!(map.cell_of("returns").await.unwrap(), None);
+        assert_eq!(create_in_cells(map.as_ref(), &cells, "returns", "acme", 0).await.unwrap(), ("east".into(), installed));
+        assert_eq!(map.creation("returns").await.unwrap(), Some(new));
     }
 
     #[tokio::test]

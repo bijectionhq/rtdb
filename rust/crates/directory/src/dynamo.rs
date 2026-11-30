@@ -6,6 +6,7 @@
 //! The deployments table streams its new images, which the directory follows as its change feed.
 
 use std::collections::HashMap;
+use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -50,6 +51,7 @@ enum PutConditional {
 
 const NAME: &str = "name";
 const OCCUPANCY: &str = "occupancy";
+const CLOSED_CREATION: &str = "closed_creation";
 const OCCUPIES_SLOT: &str = "occupies_slot";
 const EPOCH: &str = "epoch";
 const HOLDER: &str = "holder";
@@ -464,7 +466,7 @@ impl DynamoDirectory {
         Ok(Some(TransactWriteItem::builder().update(update.build().map_err(build_fault)?).build()))
     }
 
-    async fn insert_deployment(&self, mut record: DeploymentRecord, limit: Option<u64>) -> Result<DeploymentRecord> {
+    async fn insert_deployment(&self, mut record: DeploymentRecord, limit: Option<u64>, attempt: Option<NonZeroU64>) -> Result<DeploymentRecord> {
         require_deployment_name(&record.name)?;
         if record.classic_flight.is_some() || record.classic_catalog_drain.is_some() || record.checkpoint_transfer_fence.is_some() || record.checkpoint_transfer_terminal.is_some() || record.checkpoint_transfer_bootstrap.is_some() || record.checkpoint_transfer_replica.is_some() || record.checkpoint_transfer_activation.is_some() { return Err(transfer_changed()); }
         record.version = 1;
@@ -472,7 +474,14 @@ impl DynamoDirectory {
             .condition_expression(NEW_ITEM).expression_attribute_names("#id", ID).build().map_err(build_fault)?;
         let name_item = Item::from([(NAME.to_owned(), AttributeValue::S(record.name.clone())), (ID.to_owned(), AttributeValue::S(record.id.clone()))]);
         let name = Put::builder().table_name(&self.tables.deployment_names).set_item(Some(name_item))
-            .condition_expression("attribute_not_exists(#n)").expression_attribute_names("#n", NAME).build().map_err(build_fault)?;
+            .expression_attribute_names("#id", ID);
+        let name = if let Some(attempt) = attempt {
+            name.condition_expression("attribute_not_exists(#id) AND (attribute_not_exists(#closed) OR #closed < :attempt)")
+                .expression_attribute_names("#closed", CLOSED_CREATION)
+                .expression_attribute_values(":attempt", number(attempt.get()))
+        } else {
+            name.condition_expression("attribute_not_exists(#id)")
+        }.build().map_err(build_fault)?;
         let mut items = vec![TransactWriteItem::builder().put(deployment).build(), TransactWriteItem::builder().put(name).build()];
         items.extend(self.journal_fence(None, &record).await?);
         let occupancy_index = items.len();
@@ -487,7 +496,12 @@ impl DynamoDirectory {
                 if let Some(aws_sdk_dynamodb::operation::transact_write_items::TransactWriteItemsError::TransactionCanceledException(cancelled)) = error.as_service_error() {
                     let reasons = cancelled.cancellation_reasons();
                     if refused(0, reasons) { return Err(exists("Deployment", &record.id)); }
-                    if refused(1, reasons) { return Err(exists("Deployment name", &record.name)); }
+                    if refused(1, reasons) {
+                        if let Some(attempt) = attempt && self.fleet_creation_closed(&record.name, attempt).await? {
+                            return Err(crate::creation_closed());
+                        }
+                        return Err(exists("Deployment name", &record.name));
+                    }
                     if has_occupancy_update && limit.is_some() && refused(occupancy_index, reasons) {
                         return Err(crate::cell_full());
                     }
@@ -495,6 +509,25 @@ impl DynamoDirectory {
                 }
                 Err(sdk_anomaly("TransactWriteItems", error))
             }
+        }
+    }
+
+    async fn close_fleet_creation(&self, name: &str, attempt: NonZeroU64) -> Result<()> {
+        // This condition and the name put serialize even when the failed admission's reply was delayed.
+        let result = self.client.update_item().table_name(&self.tables.deployment_names)
+            .key(NAME, AttributeValue::S(name.to_owned()))
+            .condition_expression("attribute_not_exists(#id) AND (attribute_not_exists(#closed) OR #closed < :attempt)")
+            .update_expression("SET #closed = :attempt")
+            .expression_attribute_names("#id", ID)
+            .expression_attribute_names("#closed", CLOSED_CREATION)
+            .expression_attribute_values(":attempt", number(attempt.get())).send().await;
+        match result {
+            Ok(_) => Ok(()),
+            Err(error) if error.as_service_error().is_some_and(|error| error.is_conditional_check_failed_exception()) => {
+                if self.fleet_creation_closed(name, attempt).await? { return Ok(()); }
+                Err(exists("Deployment name", name))
+            }
+            Err(error) => Err(sdk_anomaly("UpdateItem", error)),
         }
     }
 
@@ -707,7 +740,7 @@ impl Directory for DynamoDirectory {
     }
 
     async fn create_deployment(&self, record: DeploymentRecord) -> Result<DeploymentRecord> {
-        self.insert_deployment(record, None).await
+        self.insert_deployment(record, None, None).await
     }
 
     async fn deployment_occupancy(&self) -> Result<u64> {
@@ -716,7 +749,24 @@ impl Directory for DynamoDirectory {
     }
 
     async fn admit_deployment(&self, record: DeploymentRecord, limit: u64) -> Result<DeploymentRecord> {
-        self.insert_deployment(record, Some(limit)).await
+        self.insert_deployment(record, Some(limit), None).await
+    }
+
+    async fn admit_fleet_deployment(&self, record: DeploymentRecord, limit: u64, attempt: NonZeroU64) -> Result<DeploymentRecord> {
+        let name = record.name.clone();
+        match self.insert_deployment(record, Some(limit), Some(attempt)).await {
+            Err(error) if error.code == "rtdb.multi/cell-full" => {
+                self.close_fleet_creation(&name, attempt).await?;
+                Err(crate::creation_closed())
+            }
+            result => result,
+        }
+    }
+
+    async fn fleet_creation_closed(&self, name: &str, attempt: NonZeroU64) -> Result<bool> {
+        if reserved_deployment_name(name) { return Ok(false); }
+        let Some(named) = self.get(&self.tables.deployment_names, NAME, name).await? else { return Ok(false); };
+        Ok(!named.contains_key(ID) && number_attribute(&named, CLOSED_CREATION)? >= attempt.get())
     }
 
     async fn lineage_state(&self, lineage: &str) -> Result<LineageState> {
@@ -813,6 +863,10 @@ impl Directory for DynamoDirectory {
     async fn deployment_by_name(&self, name: &str) -> Result<Option<DeploymentRecord>> {
         if reserved_deployment_name(name) { return Ok(None); }
         let Some(named) = self.get(&self.tables.deployment_names, NAME, name).await? else { return Ok(None) };
+        if named.contains_key(CLOSED_CREATION) && !named.contains_key(ID) {
+            number_attribute(&named, CLOSED_CREATION)?;
+            return Ok(None);
+        }
         self.deployment(string_attribute(&named, ID)?).await
     }
 
@@ -1125,6 +1179,26 @@ mod tests {
     async fn dynamodb_directory_meets_the_contract() {
         let Some(directory) = local().await else { return };
         contract::run(&directory).await;
+    }
+
+    #[tokio::test]
+    async fn dynamodb_fleet_creation_refusal_fences_an_old_attempt_after_capacity_reopens() {
+        let Some(directory) = local().await else { return };
+        let filler = directory.create_deployment(DeploymentRecord::new("filler", "acme", vec![], 0)).await.unwrap();
+        let request = DeploymentRecord::new("shop", "acme", vec![], 0);
+        let first = NonZeroU64::MIN;
+        assert_eq!(directory.admit_fleet_deployment(request.clone(), 1, first).await.unwrap_err().code, "rtdb.multi/cell-admission-closed");
+        assert!(directory.fleet_creation_closed("shop", first).await.unwrap());
+        assert!(directory.deployment_by_name("shop").await.unwrap().is_none());
+
+        let mut deleted = filler.clone();
+        deleted.lifecycle = crate::Lifecycle::Deleted;
+        directory.replace_deployment(deleted, filler.version).await.applied().unwrap();
+        assert_eq!(directory.admit_fleet_deployment(request.clone(), 1, first).await.unwrap_err().code, "rtdb.multi/cell-admission-closed");
+        let installed = directory.admit_fleet_deployment(request.clone(), 1, first.checked_add(1).unwrap()).await.unwrap();
+        assert_eq!(installed.id, request.id);
+        assert_eq!(directory.deployment_occupancy().await.unwrap(), 1);
+        assert_eq!(directory.admit_fleet_deployment(request, 0, first).await.unwrap_err().code, "rtdb.directory/exists");
     }
 
     fn parked_record() -> DeploymentRecord {

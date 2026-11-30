@@ -6,6 +6,7 @@
 //! A connection that opened with a request carries only requests and their replies, so a subscriber that stops reading never holds up replies.
 
 use std::collections::HashMap;
+use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -50,6 +51,8 @@ enum Op {
     CreateDeployment { record: DeploymentRecord },
     DeploymentOccupancy,
     AdmitDeployment { record: DeploymentRecord, limit: u64 },
+    AdmitFleetDeployment { record: DeploymentRecord, limit: u64, attempt: NonZeroU64 },
+    FleetCreationClosed { name: String, attempt: NonZeroU64 },
     LineageState { lineage: String },
     BeginReferenceDisposal { id: String, expected: Version },
     AuthorizeOwnedRetirement { id: String, expected: Version, retirement: LineageRetirement },
@@ -74,7 +77,7 @@ enum Op {
 impl Op {
     /// A read may be resent after a lost connection; a write may already have applied.
     fn is_read(&self) -> bool {
-        matches!(self, Self::ReceiverClock { .. } | Self::InstalledJournalReservations | Self::Deployment { .. } | Self::DeploymentByName { .. } | Self::DeploymentOccupancy | Self::Deployments | Self::DeploymentsHeldBy { .. } | Self::Member { .. } | Self::Members | Self::LineageState { .. })
+        matches!(self, Self::ReceiverClock { .. } | Self::InstalledJournalReservations | Self::Deployment { .. } | Self::DeploymentByName { .. } | Self::DeploymentOccupancy | Self::FleetCreationClosed { .. } | Self::Deployments | Self::DeploymentsHeldBy { .. } | Self::Member { .. } | Self::Members | Self::LineageState { .. })
     }
 }
 
@@ -89,6 +92,7 @@ enum Reply {
     OptionalDeployment(Option<DeploymentRecord>),
     Deployments(Vec<DeploymentRecord>),
     DeploymentOccupancy(u64),
+    FleetCreationClosed(bool),
     DeploymentCas(Cas<DeploymentRecord>),
     DeploymentReplace(ReplaceOutcome<DeploymentRecord>),
     LineageState(LineageState),
@@ -142,6 +146,8 @@ async fn dispatch(directory: &dyn Directory, op: Op) -> Result<Reply> {
         Op::CreateDeployment { record } => Reply::Deployment(directory.create_deployment(record).await?),
         Op::DeploymentOccupancy => Reply::DeploymentOccupancy(directory.deployment_occupancy().await?),
         Op::AdmitDeployment { record, limit } => Reply::Deployment(directory.admit_deployment(record, limit).await?),
+        Op::AdmitFleetDeployment { record, limit, attempt } => Reply::Deployment(directory.admit_fleet_deployment(record, limit, attempt).await?),
+        Op::FleetCreationClosed { name, attempt } => Reply::FleetCreationClosed(directory.fleet_creation_closed(&name, attempt).await?),
         Op::LineageState { lineage } => Reply::LineageState(directory.lineage_state(&lineage).await?),
         Op::BeginReferenceDisposal { id, expected } => Reply::ReferenceDisposal(directory.begin_reference_disposal(&id, expected).await?),
         Op::AuthorizeOwnedRetirement { id, expected, retirement } => Reply::LineageState(directory.authorize_owned_retirement(&id, expected, retirement).await?),
@@ -592,6 +598,12 @@ impl Directory for RemoteDirectory {
     }
     async fn admit_deployment(&self, record: DeploymentRecord, limit: u64) -> Result<DeploymentRecord> {
         match self.call(Op::AdmitDeployment { record, limit }).await? { Reply::Deployment(record) => Ok(record), other => Err(protocol(other)) }
+    }
+    async fn admit_fleet_deployment(&self, record: DeploymentRecord, limit: u64, attempt: NonZeroU64) -> Result<DeploymentRecord> {
+        match self.call(Op::AdmitFleetDeployment { record, limit, attempt }).await? { Reply::Deployment(record) => Ok(record), other => Err(protocol(other)) }
+    }
+    async fn fleet_creation_closed(&self, name: &str, attempt: NonZeroU64) -> Result<bool> {
+        match self.call(Op::FleetCreationClosed { name: name.to_owned(), attempt }).await? { Reply::FleetCreationClosed(closed) => Ok(closed), other => Err(protocol(other)) }
     }
     async fn create_deployment(&self, record: DeploymentRecord) -> Result<DeploymentRecord> {
         match self.call(Op::CreateDeployment { record }).await? { Reply::Deployment(record) => Ok(record), other => Err(protocol(other)) }

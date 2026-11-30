@@ -1243,10 +1243,14 @@ Unbounded means adding cells (spec contract `CellMap`).
    Fleet creation probes at most eight cells in deployment affinity order and prefers the lowest occupancy within that sample.
    Each directory updates its occupancy with the same write that inserts or removes an occupied residence.
    Deleting and incoming residences occupy a slot until they become tombstones.
-   A name reservation binds one installation identity, organisation, replica count and destination.
-   The map publishes a route after that exact installation obtains a slot.
-   If a competing operation consumes the slot first, retry the same reservation when that cell has headroom.
-   Fleet-wide headroom discovery and automatic reassignment of a refused reservation are separate stages.
+   A name reservation binds one installation identity, organisation and replica count and numbers each cell selection.
+   The selected directory records a capacity refusal against the same name that its admission transaction publishes.
+   A delayed admission at or below that refusal cannot create an installation in the cell, even after capacity returns.
+   Once the directory closes a selection, the map can advance the same installation's reservation to another candidate from the bounded sample.
+   A later call can sample again, including a cell whose headroom has returned.
+   A lost or inconclusive admission response keeps the selection in place until a retry finds the installation or recovers a definitive refusal.
+   The map publishes the route after that exact installation obtains a slot.
+   Fleet-wide headroom discovery beyond the bounded sample remains a separate stage.
 2. Cell move: fork into the target cell, fence, copy the remaining tail, flip the map, leave a forwarding tombstone (`BeginCellMove`, `MoveCutover`).
    The source and target must have distinct physical object namespaces and key namespaces.
    A move verifies both before fencing the source.

@@ -3364,6 +3364,10 @@ impl rtdb_multi::cells::CellMap for InterruptedCutover {
         self.map.reserve_creation(deployment, creation).await
     }
 
+    async fn advance_creation(&self, deployment: &str, closed: &rtdb_multi::cells::CellCreation, cell: &str) -> Result<Option<rtdb_multi::cells::CellCreation>> {
+        self.map.advance_creation(deployment, closed, cell).await
+    }
+
     async fn publish_creation(&self, deployment: &str, creation: &rtdb_multi::cells::CellCreation) -> Result<bool> {
         self.map.publish_creation(deployment, creation).await
     }
@@ -3616,6 +3620,10 @@ impl CellMap for LoseTransferReply {
 
     async fn reserve_creation(&self, deployment: &str, creation: &rtdb_multi::cells::CellCreation) -> Result<bool> {
         self.inner.reserve_creation(deployment, creation).await
+    }
+
+    async fn advance_creation(&self, deployment: &str, closed: &rtdb_multi::cells::CellCreation, cell: &str) -> Result<Option<rtdb_multi::cells::CellCreation>> {
+        self.inner.advance_creation(deployment, closed, cell).await
     }
 
     async fn publish_creation(&self, deployment: &str, creation: &rtdb_multi::cells::CellCreation) -> Result<bool> {
