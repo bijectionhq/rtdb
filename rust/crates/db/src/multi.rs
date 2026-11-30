@@ -35,7 +35,7 @@ mod store_floor;
 pub(crate) mod store_hold;
 mod timed_store;
 mod timing;
-pub use backup::{AuthenticatedCut, BackupFileRelocation, BackupObjectReadback, InstallationAnchor, InstalledBackup, PortableBackup, VerifiedBackup};
+pub use backup::{AuthenticatedCut, BackupFileRelocation, BackupObjectReadback, InstallationAnchor, InstalledBackup, PortableBackup, SalvageSource, SalvagedBackup, VerifiedBackup};
 pub use classic_migration::{ClassicInstallation, classic_import_basis};
 pub use pin::{NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport};
 pub use pipeline::WritePipeline;

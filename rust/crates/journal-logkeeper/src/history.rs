@@ -250,6 +250,17 @@ impl HistoryArchive {
         AuthenticatedCut(self.0.cut().clone())
     }
 
+    /// The leaf at `at`, read from the archive's own tree. It is the signed
+    /// leaf only once `verify` succeeded, which checks the root over every
+    /// leaf. It costs no proof walk, so a caller comparing a whole range reads
+    /// each leaf here.
+    pub fn leaf(&self, at: Lsn) -> std::result::Result<VerifiedLeaf, InvalidProof> {
+        match self.0.tree.leaf(at) {
+            Ok(Some(leaf)) => Ok(VerifiedLeaf::from(&leaf)),
+            _ => Err(InvalidProof),
+        }
+    }
+
     pub fn inclusion(&self, at: Lsn) -> std::result::Result<HistoryInclusion, InvalidProof> {
         self.0
             .inclusion(at)

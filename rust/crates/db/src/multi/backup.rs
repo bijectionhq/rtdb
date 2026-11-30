@@ -24,6 +24,8 @@ const HEADER_BYTES: usize = BACKUP_HEADER.len() + Basis::WIDTH + 8 + 8;
 mod files;
 pub use files::BackupFileRelocation;
 use files::ArchivedFiles;
+mod salvage;
+pub use salvage::{SalvageSource, SalvagedBackup};
 
 pub struct PortableBackup(Vec<u8>);
 
@@ -134,20 +136,8 @@ impl PortableBackup {
         } else {
             (TransactState::decode_binary_checkpoint(&plaintext.bytes, cut)?, None)
         };
-        if source.is_some() {
-            transactions.require_authenticated_portable_checkpoint()?;
-        } else {
-            transactions.require_portable_checkpoint()?;
-        }
-        source_kms.check_readable(source_generation).await?;
-        Ok(VerifiedBackup {
-            source: BackupSource { cut, through_lsn: header.through_lsn, authentication: BackupAuthentication { source, installation: None } },
-            manifest_sha256: Sha256::digest(bytes).into(),
-            transactions,
-            files,
-            source_kms,
-            source_generation,
-        })
+        let source = BackupSource { cut, through_lsn: header.through_lsn, authentication: BackupAuthentication { source, installation: None } };
+        VerifiedBackup::assemble(source, Sha256::digest(bytes).into(), transactions, files, source_kms, source_generation).await
     }
 }
 
@@ -161,6 +151,22 @@ pub struct VerifiedBackup {
 }
 
 impl VerifiedBackup {
+    /// The install input of any source, a portable backup or a salvaged
+    /// survivor: the checkpoint must be portable, and the source keys must
+    /// still be readable.
+    async fn assemble(
+        source: BackupSource, manifest_sha256: [u8; 32], transactions: TransactState, files: Option<ArchivedFiles>,
+        source_kms: Arc<dyn Kms>, source_generation: Generation,
+    ) -> Result<Self> {
+        if source.authentication.source.is_some() {
+            transactions.require_authenticated_portable_checkpoint()?;
+        } else {
+            transactions.require_portable_checkpoint()?;
+        }
+        source_kms.check_readable(source_generation).await?;
+        Ok(Self { source, manifest_sha256, transactions, files, source_kms, source_generation })
+    }
+
     pub fn authenticated_cut(&self) -> Option<AuthenticatedCut> {
         self.source.authentication.source
     }

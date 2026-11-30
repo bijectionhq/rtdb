@@ -161,5 +161,19 @@ impl Journal for StreamJournal {
     }
 }
 
+/// More of Logkeeper's public harness for RTDB tests, beside
+/// `StreamJournal::for_cluster`.
+#[cfg(feature = "testing")]
+pub mod testing {
+    use stream_logkeeper::stream::testing::Cluster;
+
+    use super::JournalTrustAnchor;
+
+    /// An anchor of another, independent journal.
+    pub fn foreign_anchor(cluster: &Cluster) -> JournalTrustAnchor {
+        JournalTrustAnchor(cluster.foreign_anchor())
+    }
+}
+
 #[cfg(test)]
 mod tests;

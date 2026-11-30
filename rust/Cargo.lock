@@ -5149,6 +5149,7 @@ dependencies = [
  "rtdb-crypt",
  "rtdb-format",
  "rtdb-index",
+ "rtdb-journal-logkeeper",
  "rtdb-legacy-journal",
  "rtdb-lineage",
  "rtdb-logkeeper",

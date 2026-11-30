@@ -459,7 +459,7 @@ An authority names its control journal by a journal binding file (`--authority-j
 | Cut | the highest verified `survivors(stream)` cut, `S` | the newest portable backup's cut |
 | Records | the survivor's base checkpoint `B(F)` (found by the section 4.3 rule) and records `[F, S]`, through `salvage_read` from that survivor | the backup's checkpoint and suffix |
 | Proof | `salvage_archive(stream, keeper)`. `HistoryArchive::verify(&source_anchor)`, and every record's SHA-256 equals its leaf. | `PortableBackup::verify(&source_anchor)` (unchanged) |
-| Built by | `SalvagedBackup::collect(journal, stream)` (new, `db/src/multi/backup/salvage.rs`) | `PortableBackup` (unchanged) |
+| Built by | `SalvagedBackup::collect(&SalvageSource { journal, stream, database, activation_scope, kms, store }, lineage_floor)` (new, `db/src/multi/backup/salvage.rs`). It returns the cut and survivor with `into_backup() -> VerifiedBackup`, whose `manifest_sha256` names the cut. | `PortableBackup` (unchanged) |
 
 **Salvage is usable only when all of these hold, and otherwise falls back to the backup:**
 - **R1.** The cut verifies against the source anchor and names the predecessor stream.
