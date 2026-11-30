@@ -114,6 +114,7 @@
 -- Parameter IPC keeps its own allocation charge while the other ticket fields are admitted.
 -- The protobuf envelope writes the inner ticket directly into the final wire buffer.
 -- Ticket redemption can borrow unescaped base64 parameter text while decoding it into IPC bytes.
+-- Ticket redemption can admit the first record of a flat parameter stream using its validated fixed-width, Boolean or offset-buffer layout.
 -- Ticket redemption retains the received parameter IPC bytes for compatible Arrow buffers and charges their full range until the last buffer view is released.
 -- The ticket keeps the parameter types admitted for its result description across later bindings of the prepared statement.
 -- JVM GetFlightInfo can use plain scalar parameter fields captured when writing the ticket IPC, and reads the first record batch for other layouts before planning the result schema.

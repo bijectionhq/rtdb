@@ -1073,9 +1073,7 @@ impl<'a> StreamAdmission<'a> {
         let mut storage = 8192;
         let mut scratch = header_work;
         if let Some(schema) = message.header_as_schema() {
-            validate_decimal_metadata(schema)?;
-            storage = allocation_add(header_work, stream_schema_fields_bound(schema.fields().into_iter().flatten())?)?;
-            storage = allocation_add(storage, stream_metadata_bound(schema.custom_metadata().into_iter().flatten())?)?;
+            storage = stream_schema_bound(schema, header_work)?;
             scratch = storage;
         }
         if let Some(batch) = stream_batch_header(message) {
@@ -1296,6 +1294,13 @@ fn stream_list_view_offsets_overlap<T: arrow_buffer::ArrowNativeType>(data: &arr
         end = end.max(start.saturating_add(size.as_usize()));
         overlaps
     })
+}
+
+fn stream_schema_bound(schema: arrow_ipc::Schema<'_>, header_work: usize) -> Result<usize> {
+    validate_decimal_metadata(schema)?;
+    let fields = stream_schema_fields_bound(schema.fields().into_iter().flatten())?;
+    let metadata = stream_metadata_bound(schema.custom_metadata().into_iter().flatten())?;
+    allocation_add(header_work, allocation_add(fields, metadata)?)
 }
 
 fn stream_schema_fields_bound<'a>(fields: impl Iterator<Item = arrow_ipc::Field<'a>>) -> Result<usize> {
@@ -2153,6 +2158,15 @@ pub fn write_stream_to<'a, W: Write>(schema: &Schema, pages: impl IntoIterator<I
 
 pub fn read_schema_message(bytes: &[u8]) -> Result<Schema> {
     crate::ipc_decimal::decode(schema_message_metadata(bytes)?)
+}
+
+/// Validates the schema metadata and bounds decoding an unframed IPC Schema header with no body.
+pub fn schema_header_allocation_bound(header: &[u8]) -> Result<usize> {
+    let message = arrow_ipc::root_as_message(header).map_err(invalid)?;
+    let schema = message.header_as_schema().ok_or_else(|| invalid("Arrow stream has no schema"))?;
+    if message.bodyLength() != 0 { return Err(invalid("Arrow schema has a body")); }
+    let header_work = allocation_add(8192, allocation_mul(header.len(), 16)?)?;
+    stream_schema_bound(schema, header_work)
 }
 
 /// Decodes an unframed IPC Schema message with full-width decimal scales.
