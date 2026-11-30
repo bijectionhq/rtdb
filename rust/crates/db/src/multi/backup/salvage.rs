@@ -586,7 +586,7 @@ mod tests {
     use rtdb_crypt::{FileKms, LocalKms};
     use rtdb_format::journal::{ObjectId, ObjectKind};
     use rtdb_store::{MemoryStore, ObjectKey};
-    use rtdb_stream_journal::{InvalidProof, reference::MemoryJournal, testing::{self, Cluster, Options}};
+    use rtdb_stream_journal::{Identity, InvalidProof, reference::MemoryJournal, testing::{self, Cluster, Options}};
     use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
     use rtdb_types::{EntityId, StructFields, TableRef, Timestamp, Value, rtdb_v1::MAIN_BRANCH};
     use tempfile::TempDir;
@@ -969,7 +969,7 @@ mod tests {
         let stream = Stream::new(
             DATABASE,
             StreamId(1),
-            Arc::new(MemoryJournal::default()),
+            Arc::new(MemoryJournal::default().handle(Identity::from_static(WRITER))),
             kms,
         );
         let lease = |at: u64| Entry {
