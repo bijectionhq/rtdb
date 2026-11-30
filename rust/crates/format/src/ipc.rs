@@ -129,11 +129,11 @@ impl<R: Seek, F> Seek for RangeReader<R, F> {
 impl<R, F> RetainedReader for RangeReader<R, F>
 where
     R: Read + Seek + Send,
-    F: FnMut(Range<u64>) -> Option<Bytes> + Send,
+    F: FnMut(&R, Range<u64>) -> Option<Bytes> + Send,
 {
     fn block_slice(&mut self, range: Range<usize>, record: bool) -> Option<Buffer> {
         if !record || range.is_empty() { return None; }
-        let bytes = (self.retain)(range.start as u64..range.end as u64)?;
+        let bytes = (self.retain)(&self.reader.0, range.start as u64..range.end as u64)?;
         if bytes.len() != range.len() || bytes.as_ptr().align_offset(std::mem::align_of::<u128>()) != 0 {
             return None;
         }
@@ -199,11 +199,23 @@ impl ArrowFile {
     ///
     /// # Safety
     /// The reader and every supplied view must expose the same immutable file bytes.
-    pub unsafe fn from_reader_with_retained_ranges(
-        mut reader: impl Read + Seek + Send + 'static, projection: Option<Vec<usize>>,
-        retain: impl FnMut(Range<u64>) -> Option<Bytes> + Send + 'static,
+    pub unsafe fn from_reader_with_retained_ranges<R: Read + Seek + Send + 'static>(
+        mut reader: R, projection: Option<Vec<usize>>,
+        mut retain: impl FnMut(Range<u64>) -> Option<Bytes> + Send + 'static,
     ) -> Result<Self> {
         let layout = inspect_file(&mut reader)?;
+        // SAFETY: the callback has the same immutable-byte requirement as this method.
+        unsafe { Self::from_inspected_reader_with_retained_ranges(reader, projection, layout, move |_, range| retain(range)) }
+    }
+
+    /// Opens an inspected file with optional retained record blocks. Returned bytes own their allocation charge.
+    ///
+    /// # Safety
+    /// The layout, reader, and every supplied view must describe the same immutable file bytes.
+    pub unsafe fn from_inspected_reader_with_retained_ranges<R: Read + Seek + Send + 'static>(
+        reader: R, projection: Option<Vec<usize>>, layout: FileLayout,
+        retain: impl FnMut(&R, Range<u64>) -> Option<Bytes> + Send + 'static,
+    ) -> Result<Self> {
         Self::open_inspected(Box::new(RangeReader { reader: StreamReader(reader), retain }), projection, layout)
     }
 
@@ -847,10 +859,11 @@ impl ArrowStream<Cursor<Arc<[u8]>>> {
     }
 
     /// Offers retained bytes for record bodies. A supplied range must match the reader and own its allocation charge.
-    pub fn from_reader_with_retained_ranges(
-        reader: impl Read + Seek + Send + 'static, projection: Option<Vec<usize>>,
-        retain: impl FnMut(Range<u64>) -> Option<Bytes> + Send + 'static,
+    pub fn from_reader_with_retained_ranges<R: Read + Seek + Send + 'static>(
+        reader: R, projection: Option<Vec<usize>>,
+        mut retain: impl FnMut(Range<u64>) -> Option<Bytes> + Send + 'static,
     ) -> Result<Self> {
+        let retain = move |_: &R, range| retain(range);
         Self::from_input(StreamInput::Ranges(Box::new(RangeReader { reader: StreamReader(reader), retain })), projection)
     }
 }

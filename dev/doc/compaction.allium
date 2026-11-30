@@ -16,6 +16,8 @@
 -- Storage and cancellation anomalies from a window retain their original category and code.
 -- An input object already on the node's disk is read in place.
 -- The open file keeps the object's contents readable through a concurrent deletion for the rest of the job.
+-- Aligned uncompressed local record blocks can keep mappings of the open file under the job's input retention allowance.
+-- The mapping charge follows its last Arrow buffer, and the zero-retention retry reads local blocks without a mapping.
 -- Small metadata can be decoded from its original reserved object bytes.
 -- Its retained input allocations share a per-job ceiling of 1 MiB or one eighth of the memory budget, whichever is smaller.
 -- The metadata and its reservations are released when merge task planning completes.

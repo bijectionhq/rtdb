@@ -350,12 +350,28 @@ async fn open_metadata(
     Ok(InputMetadata { file: MetadataFile::read_file(file)?, _reservation: reservation })
 }
 
-fn open_local_metadata(local: LocalFile, memory: &Arc<MemoryBudget>) -> Result<InputMetadata> {
+fn open_local_metadata(local: LocalFile, memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>) -> Result<InputMetadata> {
     let mut file = local.into_reader();
     let layout = inspect_file_reserved(&mut file, |bytes| memory.reserve(bytes))?;
     let reservation = memory.reserve(layout.full_allocation_bound()?)?;
-    let file = ArrowFile::from_inspected_reader(file, None, layout)?;
+    let file = open_local_arrow(file, layout, retained)?;
     Ok(InputMetadata { file: MetadataFile::read_file(file)?, _reservation: reservation })
+}
+
+fn open_local_arrow(
+    file: rtdb_storage::LocalFileReader, layout: rtdb_format::ipc::FileLayout, retained: &Arc<MemoryBudget>,
+) -> Result<ArrowFile> {
+    if !layout.uncompressed || retained.limit_bytes() == 0 { return ArrowFile::from_inspected_reader(file, None, layout); }
+    let retained = Arc::clone(retained);
+    // SAFETY: inspection and every mapped view use the same open immutable object.
+    unsafe {
+        ArrowFile::from_inspected_reader_with_retained_ranges(file, None, layout, move |file, range| {
+            let length = usize::try_from(range.end - range.start).ok()?;
+            let reservation = ReadReservation::funded(length, retained.try_reserve(length)?, None);
+            let bytes = file.map_reserved_range(range, reservation).ok()?;
+            Some(Bytes::from_owner(InputBytes(bytes)))
+        })
+    }
 }
 
 pub fn open_input(
@@ -375,7 +391,7 @@ pub(crate) struct PrimaryReader {
 
 pub(crate) enum PrimaryData {
     File(File),
-    Local(LocalFile),
+    Local { file: LocalFile, retained: Arc<MemoryBudget> },
     Retained { bytes: Bytes, spill: PathBuf },
     Ranged(RangedInput),
 }
@@ -496,8 +512,11 @@ impl PrimaryData {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         let file = match self {
             Self::File(file) => file,
-            Self::Local(local) => {
-                let (reader, opening) = open_input(local.into_reader(), memory)?;
+            Self::Local { file: local, retained } => {
+                let mut file = local.into_reader();
+                let layout = inspect_file_reserved(&mut file, |bytes| memory.reserve(bytes))?;
+                let opening = memory.reserve(layout.opening_allocation_bound()?)?;
+                let reader = open_local_arrow(file, layout, &retained)?;
                 return consume(PrimaryReader { reader, _opening: opening });
             }
             Self::Ranged(ranged) => {
@@ -760,12 +779,12 @@ impl SegmentCompactor {
                 }
             }
             let data = match data_local {
-                Some(local) => PrimaryData::Local(local),
+                Some(file) => PrimaryData::Local { file, retained: Arc::clone(retained_data) },
                 None => PrimaryData::cached(&self.store, &data_key, directory.join(format!("input-{index}.arrow")),
                     data_size, &self.memory, retained_data, cancellation).await?,
             };
             metadata.push(match metadata_local {
-                Some(local) => open_local_metadata(local, &self.memory)?,
+                Some(local) => open_local_metadata(local, &self.memory, retained_metadata)?,
                 None => open_metadata(&self.store, &meta_key, &directory.join(format!("meta-{index}.arrow")),
                     metadata_size, &self.memory, retained_metadata, cancellation).await?,
             });
@@ -1153,6 +1172,49 @@ mod tests {
         assert_eq!(attempts, 2);
         assert_eq!(std::fs::read(path).map_err(crate::invalid)?.as_slice(), store.0.as_ref());
         assert_eq!(memory.used_bytes(), 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn local_compaction_input_lends_admitted_arrow_page_bytes() -> Result<()> {
+        let fields = StructFields::from([("value".into(), LogicalType::Scalar(ScalarType::I64))]);
+        let event = StoredEvent {
+            position: None, origin: None, commit_position: 0, iid: Iid([1; 16]), entity_key: None,
+            system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(17))])),
+        };
+        let page = build_event_batch(&[event], Some(fields), None)?;
+        let options = arrow_ipc::writer::IpcWriteOptions::try_new(64, false, arrow_ipc::MetadataVersion::V5).map_err(crate::invalid)?;
+        let mut writer = arrow_ipc::writer::FileWriter::try_new_with_options(Vec::new(), page.schema_ref(), options).map_err(crate::invalid)?;
+        writer.write(&page).map_err(crate::invalid)?;
+        let bytes = writer.into_inner().map_err(crate::invalid)?;
+        let directory = tempfile::tempdir().map_err(crate::invalid)?;
+        let store = rtdb_storage::LocalStore::open(directory.path())?;
+        let key = ObjectKey::new("data.arrow")?;
+        store.put(&key, bytes.into()).await?;
+        let mapped = store.local_file(&key).await?.unwrap();
+        let copied = store.local_file(&key).await?.unwrap();
+        store.delete(&key).await?;
+
+        let memory = MemoryBudget::new(8 << 20);
+        for (file, retain) in [(mapped, true), (copied, false)] {
+            let retained = if retain { primary_data_budget(&memory) } else { memory.scope_with_limit(0) };
+            let data = PrimaryData::Local { file, retained: Arc::clone(&retained) };
+            let (batch, bound, mapped_bytes) = data.read(&memory, &CancellationToken::new(), |mut input| {
+                let bound = input.reader.page_allocation_bound(0)?;
+                let batch = read_page(&mut input.reader, 0, &memory)?;
+                let mapped_bytes = if retain { input.reader.encoded_page_size(0)? } else { 0 };
+                Ok((batch, bound, mapped_bytes))
+            })?;
+            assert_eq!(batch.batch(), &page);
+            assert_eq!(memory.used_bytes(), bound + mapped_bytes);
+            assert_eq!(retained.used_bytes(), mapped_bytes);
+            assert_eq!(retained.peak_bytes(), mapped_bytes);
+            drop(batch);
+            assert_eq!(retained.used_bytes(), 0);
+            assert_eq!(memory.used_bytes(), 0);
+        }
+        store.close_and_wait().await;
         Ok(())
     }
 

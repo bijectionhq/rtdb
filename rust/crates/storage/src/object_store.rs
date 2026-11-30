@@ -555,8 +555,16 @@ impl LocalFile {
 
     /// Maps the object's bytes.
     pub fn map(&self) -> std::io::Result<memmap2::Mmap> {
+        self.map_range(0..self.len())
+    }
+
+    fn map_range(&self, range: Range<u64>) -> std::io::Result<memmap2::Mmap> {
+        let length = range.end.checked_sub(range.start)
+            .filter(|_| range.end <= self.len())
+            .and_then(|length| usize::try_from(length).ok())
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "mapping outside a local object"))?;
         // SAFETY: published objects are immutable, and this handle keeps the file alive.
-        unsafe { memmap2::MmapOptions::new().offset(self.window.start).len(self.len() as usize).map(&self.file) }
+        unsafe { memmap2::MmapOptions::new().offset(self.window.start + range.start).len(length).map(&self.file) }
     }
 
     /// Reads the object from its start, with a position of its own.
@@ -575,6 +583,15 @@ impl LocalFile {
 
 /// A local object read through `Read` and `Seek`, relative to the object's own start.
 pub struct LocalFileReader { local: LocalFile, position: u64 }
+
+impl LocalFileReader {
+    /// Maps the given object-relative range under an existing reservation without moving the cursor.
+    pub fn map_reserved_range(&self, range: Range<u64>, reservation: ReadReservation) -> std::io::Result<RetainedBytes> {
+        let io_error = std::io::Error::other;
+        reservation.check_range(&range).map_err(io_error)?;
+        reservation.finish(Bytes::from_owner(self.local.map_range(range)?)).map_err(io_error)
+    }
+}
 
 impl Read for LocalFileReader {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
