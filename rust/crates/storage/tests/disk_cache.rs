@@ -330,6 +330,30 @@ async fn concurrent_reads_of_one_window_share_one_fetch() {
 }
 
 #[tokio::test]
+async fn a_waiting_read_fetches_the_full_missing_extent_after_invalidation() {
+    let directory = tempfile::tempdir().unwrap();
+    let cache = open(directory.path(), 8 << 20, &MemoryBudget::new(8 << 20));
+    let (_, key) = fixture();
+    let bytes: Vec<u8> = (0..4352).map(|offset| (offset % 251 + 1) as u8).collect();
+    let remote = Arc::new(ObservedStore::new(true));
+    remote.put(&key, bytes.clone().into()).await.unwrap();
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    assert_eq!(store.head(&key).await.unwrap().size, 4352);
+
+    let mut first = Box::pin(scan(&store, &key, 2048..2049));
+    assert_pending(first.as_mut()).await;
+    let mut waiting = Box::pin(scan(&store, &key, 2049..4095));
+    assert_pending(waiting.as_mut()).await;
+    assert_eq!(remote.requested(), [2048..3072, 3072..3328]);
+
+    store.forget(&key).await.unwrap();
+    drop(first);
+
+    assert_eq!(waiting.await, bytes[2049..4095]);
+    assert_eq!(remote.requested(), [2048..3072, 3072..3328, 2048..3072, 3072..4096]);
+}
+
+#[tokio::test]
 async fn deleting_or_forgetting_an_object_drops_its_blocks_and_only_its_own_and_a_reopen_does_not_recover_them() {
     let directory = tempfile::tempdir().unwrap();
     let memory = MemoryBudget::new(8 << 20);
