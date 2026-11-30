@@ -378,7 +378,7 @@ rule RepairUnreadableSearchFile {
 --      A recorded trie none of whose lifespan sections, read from its record's stats, meets the bounds is left unopened, and within a file a document whose section misses them is passed over.
 --   2. A selected trie whose entry records a search file for that definition contributes the IIDs of its docs whose terms satisfy the query and one of whose rectangles meets the query's bounds.
 --      The scan reads a shared file once and uses the runs of selected members alone for candidates and ranking.
---      When a trie records several formats for the same definition version, ordinary and held reads prefer the newest Arrow format and can still open a format 11 record on its own.
+--      When a trie records several formats for the same definition version, ordinary and held reads prefer the newest Arrow format.
 --      A ranked phrase scan can use an existing format 13 sidecar when all selected format 14 sources also have that sidecar.
 --      Exact reads of formats 14 and 15 use authenticated pages for the queried terms and retain the event pages needed for row answers and temporal cuts.
 --      Public reads need document pages only for the relevant scoring windows, and an exact held corpus visits every covered document page because nonmatching runs contribute to its statistics.
@@ -615,10 +615,6 @@ contract SearchCorrectness {
         -- A recorded Arrow file in the node's local store can be mapped from disk and its pages loaded on demand.
         -- A recorded file with a footer locator can load its pages through provider range reads, including from the node's disk cache.
         -- A reader backed by the original bytes in memory holds its buffer-pool lease, so when the pool refuses a read for want of room, the node drops the files it keeps that way and reads again.
-        -- A recorded Tantivy bundle can serve the checked Arrow batches from its conversion when the budget admits their retention.
-        -- The retained batches and their Arrow slices keep their allocation charges.
-        -- When retention is declined, the conversion writes the batches to a temporary Arrow file and serves them from its mapping.
-        -- An Arrow map converted from a Tantivy bundle under a prepaid query budget retains its allocation charge until the map is released.
 }
 
 contract SealedDerivedSearchSegments {

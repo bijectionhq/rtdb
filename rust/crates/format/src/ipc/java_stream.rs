@@ -113,17 +113,21 @@ impl<W: Write> FileWriter<W> {
 
     /// Writes one page whose schema matches this file's schema.
     pub(super) fn write_batch(&mut self, page: &RecordBatch) -> Result<()> {
-        self.body.clear();
-        for (field, column) in self.schema.fields().iter().zip(page.columns()) {
-            self.body.column(field, &column.to_data(), column.null_count())?;
+        let (metadata_length, body_length) = write_record_batch(&self.schema, &mut self.body, page, &mut self.sink)?;
+        self.record_block(metadata_length, body_length)
+    }
+
+    pub(super) fn write_prepared(&mut self, schema: &Schema, frame: &[u8], metadata_length: i32, body_length: i64) -> Result<()> {
+        if schema != &self.schema {
+            return Err(Anomaly::incorrect("rtdb.format/arrow-schema", "Prepared Arrow page schema differs from its file schema"));
         }
-        let metadata = self.body.message(page.num_rows())?;
+        self.sink.write_all(frame).map_err(io_error)?;
+        self.record_block(metadata_length, body_length)
+    }
+
+    fn record_block(&mut self, metadata_length: i32, body_length: i64) -> Result<()> {
         let offset = i64::try_from(self.position).map_err(invalid)?;
-        let framed = frame(&mut self.sink, &metadata, true).map_err(io_error)?;
-        let metadata_length = i32::try_from(framed).map_err(invalid)?;
-        self.body.write(&mut self.sink).map_err(io_error)?;
-        let body_length = self.body.length;
-        let block_bytes = u64::try_from(framed).map_err(invalid)?
+        let block_bytes = u64::try_from(metadata_length).map_err(invalid)?
             .checked_add(u64::try_from(body_length).map_err(invalid)?)
             .ok_or_else(|| invalid("Arrow file length exceeds the format"))?;
         self.position = self.position.checked_add(block_bytes)
@@ -143,6 +147,21 @@ impl<W: Write> FileWriter<W> {
         self.sink.flush().map_err(invalid)?;
         Ok(self.sink)
     }
+}
+
+pub(super) fn encode_record_batch(schema: &Schema, page: &RecordBatch, mut sink: impl Write) -> Result<(i32, i64)> {
+    write_record_batch(schema, &mut Body::default(), page, &mut sink)
+}
+
+fn write_record_batch(schema: &Schema, body: &mut Body, page: &RecordBatch, sink: &mut impl Write) -> Result<(i32, i64)> {
+    body.clear();
+    for (field, column) in schema.fields().iter().zip(page.columns()) {
+        body.column(field, &column.to_data(), column.null_count())?;
+    }
+    let metadata = body.message(page.num_rows())?;
+    let framed = frame(sink, &metadata, true).map_err(io_error)?;
+    body.write(sink).map_err(io_error)?;
+    Ok((i32::try_from(framed).map_err(invalid)?, body.length))
 }
 
 fn io_error(error: io::Error) -> Anomaly { invalid(ArrowError::from(error)) }

@@ -524,13 +524,6 @@ pub(crate) fn write_group_as<P, I>(
 ) -> Result<(Vec<Section>, TermSummaries, Option<super::tree_file::WrittenTree>)>
 where P: IntoIterator<Item = Result<I>>, I: SearchPage,
 {
-    if format == super::TANTIVY_FORMAT_VERSION {
-        let version = version.ok_or_else(|| fault("Legacy publication requires an ordered definition version"))?;
-        let directory = tempfile::tempdir().map_err(fault)?;
-        let store = tantivy::directory::MmapDirectory::open(directory.path()).map_err(fault)?;
-        let sections = super::legacy11::write_versioned_group(columns, members, identity, version, ceiling, store, output)?;
-        return Ok((sections.into_iter().map(super::legacy11::Section::into_arrow).collect(), TermSummaries::default(), None));
-    }
     let builder = build_group(columns, members, ceiling, reservation, format, mode).map_err(BuildError::into_anomaly)?;
     let mut output = Output::File(Writer::new(output, format)?);
     let (sections, summaries, root) = builder.finish(columns, version, identity, &mut output)?;

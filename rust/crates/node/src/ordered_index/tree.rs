@@ -14,7 +14,6 @@ use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_storage::{IoRegion, ObjectKey, cache::BufferPool, object_store::IndexPageScope};
 use rtdb_types::{AnomalyKind, EventHeader, Iid, Interval, Result, Timestamp};
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use ring::digest::{SHA256, digest};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
@@ -36,15 +35,10 @@ fn page_digest(bytes: &[u8]) -> String {
     hex::encode(digest(&SHA256, bytes).as_ref())
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub(super) struct Address {
     pub iid: Iid,
-    #[serde(
-        serialize_with = "Address::serialize_key",
-        deserialize_with = "Address::deserialize_key"
-    )]
     key: Bytes,
-    #[serde(skip)]
     retained: bool,
 }
 
@@ -103,19 +97,6 @@ impl Address {
             key: self.key.as_ref(),
         }
     }
-
-    fn serialize_key<S: Serializer>(
-        key: &Bytes,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        key.as_ref().serialize(serializer)
-    }
-
-    fn deserialize_key<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Bytes, D::Error> {
-        Vec::<u8>::deserialize(deserializer).map(Bytes::from)
-    }
 }
 
 impl PartialEq for Address {
@@ -135,7 +116,7 @@ impl Ord for Address {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct IndexRevision {
     pub time: Timestamp,
     pub transaction: i64,
@@ -157,7 +138,7 @@ impl IndexRevision {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Key {
     Posting {
         bucket: Bucket,
@@ -386,7 +367,7 @@ impl Entry {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum MeasureDomain {
     #[default]
     Empty,
@@ -406,7 +387,7 @@ impl MeasureDomain {
 }
 
 /// Exact per-subtree coefficient weight for a single declared domain.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Measure {
     pub count: u64,
     pub(super) domain: MeasureDomain,
@@ -458,7 +439,7 @@ impl Measure {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub(super) struct Pointer {
     pub digest: String,
     pub(super) generation: i64,
@@ -467,7 +448,6 @@ pub(super) struct Pointer {
     pub(super) measure: Measure,
     pub(super) first: Key,
     pub(super) last: Key,
-    #[serde(skip)]
     pub(super) _memory: Option<Arc<MemoryReservation>>,
 }
 
@@ -793,12 +773,6 @@ pub(super) fn encode_leaf(
     Ok(bytes)
 }
 
-#[derive(Serialize, Deserialize)]
-enum StoredPage {
-    Revisions(Vec<(IndexRevision, Option<Arc<Pointer>>)>),
-    Branch(Vec<Arc<Pointer>>),
-}
-
 pub(super) type Root = Option<Link>;
 
 #[derive(Default)]
@@ -819,7 +793,6 @@ pub(super) struct Tree {
     pub directory: ObjectKey,
     pub scope: u64,
     pub memory: Arc<MemoryBudget>,
-    pub arrow_references: bool,
     decoded: Mutex<DecodedPages>,
     // Drop this after the decoded cache.
     permit: Option<Arc<dyn Send + Sync>>,
@@ -848,7 +821,6 @@ impl Tree {
             directory: directory.clone(),
             scope,
             memory: memory.clone(),
-            arrow_references: false,
             decoded: Mutex::default(),
             permit,
         })
@@ -856,10 +828,6 @@ impl Tree {
 
     pub fn shares_result_buffers(&self) -> bool {
         self.permit.is_none() || rtdb_query::encoding_ordered_batch()
-    }
-
-    pub fn writes_arrow_references(&self) -> bool {
-        self.arrow_references || self.storage.object_store().ordered_index_arrow_only()
     }
 
     pub fn retain_result_buffers(
@@ -986,20 +954,19 @@ impl Tree {
         )
         .await?;
         let workers = overlap_decode && self.permit.is_none() && bytes.len() >= MIN_PARALLEL_BRANCH_BYTES
-            && bytes.starts_with(b"{\"Branch\"");
-        let arrow_only = store.ordered_index_arrow_only();
+            && bytes.starts_with(&ipc::CONTINUATION);
         let (node, retained) = if workers
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
             && runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread
         {
             let pointer = Arc::clone(pointer);
             let work = IoRegion::inherit_reading(async move {
-                Self::decode_opened_page(&pointer, bytes, opening, arrow_only)
+                Self::decode_opened_page(&pointer, bytes, opening)
             });
             AbortOnDropHandle::new(runtime.spawn(work)).await
                 .map_err(|error| format_error(format!("Ordered index page decode task failed: {error}")))??
         } else {
-            Self::decode_opened_page(pointer, bytes, opening, arrow_only)?
+            Self::decode_opened_page(pointer, bytes, opening)?
         };
         if !cache {
             return Ok(node);
@@ -1020,7 +987,6 @@ impl Tree {
         pointer: &Pointer,
         bytes: Bytes,
         opening: Arc<MemoryReservation>,
-        arrow_only: bool,
     ) -> Result<(Arc<Node>, usize)> {
         if bytes.len() != pointer.size
             || page_digest(&bytes) != pointer.digest
@@ -1030,12 +996,7 @@ impl Tree {
         let mut opening = Arc::try_unwrap(opening)
             .map_err(|_| format_error("Ordered index page read still owns its opening grant"))?;
         let bound = opening.bytes();
-        let (page, sidecars) = decode(
-            bytes,
-            pointer.generation,
-            arrow_only,
-            &mut opening,
-        )?;
+        let (page, sidecars) = decode(bytes, pointer.generation, &mut opening)?;
         let entries = page.entry_count()?;
         let measure = page.measure()?;
         if entries != pointer.entries
@@ -1427,16 +1388,11 @@ impl Tree {
                             .metadata
                             .iter()
                             .map(|entry| match (&entry.key, &entry.item) {
-                                (Key::Revision(time), Item::Revision(root)) => Ok((*time, root.clone())),
+                                (Key::Revision(time), Item::Revision(root)) => Ok((Some(*time), root.as_deref())),
                                 _ => Err(format_error("Ordered index revision leaf contains other entries")),
                             })
                             .collect::<Result<Vec<_>>>()?;
-                        if self.writes_arrow_references() {
-                            let references = revisions.iter().map(|(time, root)| (Some(*time), root.as_deref())).collect::<Vec<_>>();
-                            ipc::encode(&references::encode(&references)?)?
-                        } else {
-                            serde_json::to_vec(&StoredPage::Revisions(revisions)).map_err(format_error)?
-                        }
+                        ipc::encode(&references::encode(&revisions)?)?
                     };
                     (encoding, encoded)
                 }
@@ -1454,12 +1410,8 @@ impl Tree {
                     Arc::get_mut(&mut encoding)
                         .expect("branch encoding owns its reservation")
                         .grow_to(Self::page_encoding_bound(node.page.bytes()))?;
-                    let encoded = if self.writes_arrow_references() {
-                        let references = pointers.iter().map(|pointer| (None, Some(pointer.as_ref()))).collect::<Vec<_>>();
-                        ipc::encode(&references::encode(&references)?)?
-                    } else {
-                        serde_json::to_vec(&StoredPage::Branch(pointers)).map_err(format_error)?
-                    };
+                    let references = pointers.iter().map(|pointer| (None, Some(pointer.as_ref()))).collect::<Vec<_>>();
+                    let encoded = ipc::encode(&references::encode(&references)?)?;
                     (encoding, encoded)
                 }
             };
@@ -1553,19 +1505,13 @@ impl Tree {
 fn decode(
     bytes: Bytes,
     generation: i64,
-    arrow_only: bool,
     opening: &mut MemoryReservation,
 ) -> Result<(Page, usize)> {
     if !bytes.starts_with(&ARROW_LEAF_HEADER)
         && !bytes.starts_with(&correction::HEADER)
         && !bytes.starts_with(&ipc::CONTINUATION)
     {
-        if arrow_only {
-            return Err(format_error("An installed ordered index page requires Arrow IPC"));
-        }
-        let page = decode_legacy(&bytes, generation)?;
-        let retained = page.bytes();
-        return Ok((page, retained));
+        return Err(format_error("An ordered index page requires Arrow IPC"));
     }
 
     // Provider Bytes can hide a larger allocation. Use one known backing for all Arrow views of the page.
@@ -1638,28 +1584,6 @@ fn decode_arrow(backing: &Buffer, generation: i64, opening: &mut MemoryReservati
         }
     };
     decoded_leaf(postings, metadata, generation)
-}
-
-fn decode_legacy(bytes: &[u8], generation: i64) -> Result<Page> {
-    match serde_json::from_slice(bytes).map_err(format_error)? {
-        StoredPage::Revisions(revisions) => decoded_leaf(
-            None,
-            revisions.into_iter().map(|(time, root)| Entry {
-                key: Key::Revision(time),
-                item: Item::Revision(root),
-            }).collect(),
-            generation,
-        ),
-        StoredPage::Branch(children)
-            if !children.is_empty()
-                && children.len() <= FANOUT
-                && children.iter().all(|child| child.exists_by(generation) && child.first <= child.last)
-                && children.windows(2).all(|pair| pair[0].last < pair[1].first) =>
-        {
-            Ok(Page::Branch(children.into_iter().map(Link::Stored).collect()))
-        }
-        _ => Err(format_error("Invalid ordered index branch")),
-    }
 }
 
 fn decoded_leaf(postings: Option<Postings>, metadata: Vec<Entry>, generation: i64) -> Result<Page> {

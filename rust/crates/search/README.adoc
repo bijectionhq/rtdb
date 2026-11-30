@@ -17,13 +17,12 @@ The server option `search: {writeFormat: 14}` selects the bounded Arrow layout f
 The option `search: {writeFormat: 15}` adds snapshot-native search packs and commit-time serving postings.
 The option `search: {writeFormat: 16}` adds independent Arrow posting runs for public history-enabled indexes and resolves their candidates through the pinned primary history.
 The server defaults to paged Arrow format 13.
-During a rolling upgrade from a version without format 13 support, set `search: {writeFormat: 11}` on writers and compaction workers until all readers and maintenance lanes sharing the database support format 13.
 
 == Pieces
 
 `file`::
 A search file covers a trie, an eligible partition group or a pack of settled tries with disjoint IID prefixes.
-Formats 12 through 15 use Arrow IPC, and format 11 uses Tantivy.
+Formats 12 through 16 use Arrow IPC.
 Its manifest maps events, text runs and data pages to the group's members and records each run's bitemporal visibility.
 The term directory locates the Arrow frequency and position batches and records score bounds for ranked search.
 The artefact format version identifies the Arrow layout.

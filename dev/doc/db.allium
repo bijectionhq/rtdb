@@ -1139,6 +1139,10 @@ config {
 --      Each L0 page retains Arrow statistics for the metadata file and releases temporary allocations for scanning that page.
 --      The metadata writer aligns those arrays to the joined schema and writes the existing node tags and page order.
 --      Each L0 page uses the table's captured column schema and the order of the leaf's rows.
+--      A Classic Local checkpoint can reuse statistics prepared while its matching leaf was live.
+--      A Classic Local checkpoint can place a prepared IPC frame at its final page offset when the sealed leaf and schema match.
+--      Prepared and freshly encoded leaves yield the same logical files and catalog digests.
+--      Child statistics offsets reflect the leaf's position in the finished metadata file.
 --      The native live trie writer declares its event fields under a schema reservation before gathering any leaf.
 --      The live trie writer aligns compatible Arrow chunk layouts to the captured schema before gathering the leaf's selected positions.
 --      An encoded document column gathers physical run positions and coalesces consecutive values with identical stored representations.
@@ -1150,6 +1154,7 @@ config {
 --   3. Build the per-table block files and upload one for EVERY table the table catalog knows, not only the tables from step 1.
 --      Per-table cardinality sketches hash the captured live Arrow cells in physical field order and exclude logical nulls.
 --      Native block preparation retains one funded sketch per observed put column, including bottom columns and columns whose selected cells are all absent.
+--      Native block preparation can extend a funded sketch over the suffix of a live table whose retained prefix matches the sketch.
 --      Block GC's per-table sweep depends on this — see block-gc.allium, EveryTableBlockAtCurrentIndex.
 --   4. Build and persist the block file, carrying the boundary's term and its position within that term, which are what seed a restarted node's fence and term position, and stamp the database's last-upload time.
 --   5. Append the upload to the replica log and await it.
@@ -1158,7 +1163,8 @@ config {
 --   Native local storage makes each dependency's contents durable before installing its immutable name.
 --   It makes the L0 pairs durable before installing the per-table block names.
 --   It makes every per-table block durable before installing the root name.
---   Native local storage with checkpoint segments instead holds every staged object until the batch flushes, then writes them as segment files: one for the L0 pairs, and one for the per-table blocks and the block file.
+--   Native local storage with checkpoint segments holds the staged members until the batch flushes, then writes one segment for the L0 pairs and one for the per-table blocks and the block file.
+--   The producer can hand off funded IPC buffers directly as members, and can stage an L0 member through a private file when buffer admission fails.
 --   It makes the segments and their names durable before any member is readable, and the members of one flush become readable together.
 --   Where the batch defers its phases, which is Apple full-sync storage without a serving checkpoint, the L0 pairs, the per-table blocks and the block file share one flush.
 --   Otherwise each phase is its own flush, durable before the next one starts, and the block file is stored as a file of its own after the last.

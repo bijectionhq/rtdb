@@ -19,7 +19,6 @@ use bytes::Bytes;
 use rtdb_columnar::{MemoryReservation, RetainedArray};
 use rtdb_format::ipc::RecordSpans;
 use rtdb_types::{Iid, Result};
-use serde::{Deserialize, Deserializer, Serialize, Serializer, ser::SerializeSeq};
 
 use super::{
     format_error,
@@ -1482,22 +1481,6 @@ impl PartialOrd for KeyRow {
 impl Ord for KeyRow {
     fn cmp(&self, other: &Self) -> Ordering {
         self.view().compare(other.view())
-    }
-}
-
-impl Serialize for KeyRow {
-    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        let tuple = self.view();
-        let mut sequence = serializer.serialize_seq(Some(tuple.len()))?;
-        for cell in tuple.iter() {
-            sequence.serialize_element(&cell)?;
-        }
-        sequence.end()
-    }
-}
-impl<'de> Deserialize<'de> for KeyRow {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
-        Arc::deserialize(deserializer).map(Self::Fence)
     }
 }
 

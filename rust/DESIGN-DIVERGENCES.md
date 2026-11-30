@@ -595,7 +595,7 @@ Small top-k sorts retain a bounded set of candidate rows.
 
 **What differs.**
 Upstream XTDB has no built-in full-text search, vector search, spatial index, or secondary ordered index subsystem.
-RTDB includes bitemporal full-text search (`rtdb-search`, default feature of `rtdb-node`, `search.writeFormat` 11–16 defaulting to 13 so plain workloads write no entity-history artefacts), IVF vector search (`rtdb-vector`), spatial postings (`rtdb-spatial`), ordered secondary indexes (`ordered-index/v2/`), a background artefact build lane (`artefact_threads`), scan pushdowns (`MATCH`, `ORDER BY search_score DESC LIMIT n`, ordered-index narrowing), and system tables (`xt.search_indexes`, `xt.ordered_indexes`, `xt.vector_indexes`, `xt.ranked_indexes`, `xt.live_trie_artefacts`, `xt.live_ordered_index_storage`).
+RTDB includes bitemporal full-text search (`rtdb-search`, default feature of `rtdb-node`, `search.writeFormat` 12–16 defaulting to 13 so plain workloads write no entity-history artefacts), IVF vector search (`rtdb-vector`), spatial postings (`rtdb-spatial`), ordered secondary indexes (`ordered-index/v2/`), a background artefact build lane (`artefact_threads`), scan pushdowns (`MATCH`, `ORDER BY search_score DESC LIMIT n`, ordered-index narrowing), and system tables (`xt.search_indexes`, `xt.ordered_indexes`, `xt.vector_indexes`, `xt.ranked_indexes`, `xt.live_trie_artefacts`, `xt.live_ordered_index_storage`).
 
 **Why.**
 RTDB provides native bitemporal retrieval and ranking inside the database without an external search engine.

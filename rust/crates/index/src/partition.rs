@@ -6,7 +6,7 @@ use rtdb_format::{catalog::{BlockCatalog, TableBlock}, keys::TrieKey};
 use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, BlockIndex, ReplicaPosition, Result, TableRef, Timestamp, TransactionKey, TxId};
 
-use crate::{CatalogCut, CatalogTrie, LiveIndex, ServingSearch, Snapshot, StagedWrite, TableCatalog, TableMeta, TrieCatalog, TrieState};
+use crate::{CatalogCut, CatalogTrie, LiveIndex, PreparedLiveBlock, PreparedLiveTable, ServingSearch, Snapshot, StagedWrite, TableCatalog, TableMeta, TrieCatalog, TrieState};
 
 mod read_selection;
 
@@ -96,6 +96,7 @@ impl CheckpointTries {
 pub struct BlockPreparation {
     captured: Arc<PartitionValue>,
     metadata: Arc<Mutex<Option<Arc<PreparedBlockMetadata>>>>,
+    prepared: Option<Arc<PreparedLiveBlock>>,
 }
 
 #[derive(Debug, Default)]
@@ -114,11 +115,20 @@ pub struct PreparedTableMetadata {
 
 impl BlockPreparation {
     fn capture(captured: Arc<PartitionValue>) -> Self {
-        Self { captured, metadata: Arc::new(Mutex::new(None)) }
+        Self { captured, metadata: Arc::new(Mutex::new(None)), prepared: None }
     }
 
     pub fn block_index(&self) -> BlockIndex { self.captured.live.block_index() }
     pub fn value(&self) -> &Arc<PartitionValue> { &self.captured }
+
+    pub fn with_live_preparation(mut self, prepared: Option<Arc<PreparedLiveBlock>>) -> Self {
+        self.prepared = prepared.filter(|prepared| prepared.block_index() == self.block_index());
+        self
+    }
+
+    pub fn prepared_table(&self, table: &TableRef) -> Option<&PreparedLiveTable> {
+        self.prepared.as_ref()?.table(table)
+    }
 
     fn metadata(&self) -> Result<Arc<PreparedBlockMetadata>> {
         self.metadata_with_tables(std::iter::empty())
@@ -128,7 +138,8 @@ impl BlockPreparation {
     pub fn prepare_table_metadata(&self, table: &TableRef) -> Result<Option<PreparedTableMetadata>> {
         if self.metadata.lock().is_some() { return Ok(None); }
         let live = self.captured.live.tables().get(table).ok_or_else(|| invalid("Table has no captured block data"))?;
-        let (metadata, reservation) = live.block_metadata()?;
+        let previous = self.prepared_table(table).and_then(|prepared| prepared.sketches_for(live));
+        let (metadata, reservation) = live.block_metadata_with_sketches(previous)?;
         Ok(Some(PreparedTableMetadata { captured: Arc::clone(&self.captured), table: table.clone(), metadata, reservation }))
     }
 
@@ -154,7 +165,8 @@ impl BlockPreparation {
         if let Some(metadata) = stored.as_ref() { return Ok(Arc::clone(metadata)); }
         for (table, live) in self.captured.live.tables() {
             if let std::collections::btree_map::Entry::Vacant(entry) = metadata.tables.entry(table.clone()) {
-                let (table_metadata, hll_reservation) = live.block_metadata()?;
+                let previous = self.prepared_table(table).and_then(|prepared| prepared.sketches_for(live));
+                let (table_metadata, hll_reservation) = live.block_metadata_with_sketches(previous)?;
                 entry.insert(table_metadata);
                 metadata.hll_reservations.extend(hll_reservation);
             }

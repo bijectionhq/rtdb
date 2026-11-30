@@ -215,7 +215,6 @@ impl RemoteStorageFactory for StoreFactory {
             snapshot: Some(snapshot::Source {
                 placement, keys: Arc::clone(&self.keys), io: Arc::clone(&io), tasks: self.releases.clone(),
                 release_stop: self.release_stop.child_token(),
-                ordered_index_arrow_only: self.routes.is_runtime(),
             }),
             reader: None,
             writer: Some(ServingWriter {
@@ -309,7 +308,6 @@ impl StoreFactory {
             snapshot: Some(snapshot::Source {
                 placement, keys: Arc::clone(&self.keys), io, tasks: self.releases.clone(),
                 release_stop: self.release_stop.child_token(),
-                ordered_index_arrow_only: self.routes.is_runtime(),
             }),
         });
         Ok(OpenedRecoveryStore { store, blocks, installed_journal: true, checkpoint_metadata: None, fragment_storage: None, publication_sealing: None })
@@ -599,10 +597,6 @@ where
 #[async_trait]
 impl ObjectStore for ServingStore {
     fn apple_sync(&self) -> rtdb_storage::AppleSync { self.upper.apple_sync() }
-
-    fn ordered_index_arrow_only(&self) -> bool {
-        self.snapshot.as_ref().is_some_and(|source| source.ordered_index_arrow_only)
-    }
 
     async fn catalog_delivery_lease(&self) -> Result<Option<Arc<ReadLease>>> {
         Ok(self.serving_deadline().await?.map(|deadline| Arc::new(ReadLease::until(deadline))))

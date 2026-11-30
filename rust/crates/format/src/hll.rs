@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
 
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
 use arrow_schema::{DataType, Field};
 use rtdb_columnar::ColumnPresence;
-use rtdb_types::{Anomaly, MemoryReservation, Result};
+use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result};
 
 pub const DEFAULT_REGISTER_COUNT: usize = 1024;
 
@@ -106,11 +106,48 @@ pub fn from_event_batches<'a>(
     reservation: &mut MemoryReservation,
 ) -> Result<BTreeMap<String, Vec<u8>>> {
     event_sketches(batches, |name| {
-        let bytes = reservation.bytes().checked_add(DEFAULT_REGISTER_COUNT * 4 + 256)
-            .and_then(|bytes| bytes.checked_add(name.len()))
-            .ok_or_else(|| invalid("HLL allocation exceeds addressable memory"))?;
-        reservation.grow_to(bytes)
+        admit_sketch(reservation, name)
     })
+}
+
+fn admit_sketch(reservation: &mut MemoryReservation, name: &str) -> Result<()> {
+    let bytes = reservation.bytes().checked_add(DEFAULT_REGISTER_COUNT * 4 + 256)
+        .and_then(|bytes| bytes.checked_add(name.len()))
+        .ok_or_else(|| invalid("HLL allocation exceeds addressable memory"))?;
+    reservation.grow_to(bytes)
+}
+
+/// A funded fold over event rows that can resume when its caller proves the physical prefix.
+pub struct EventSketches {
+    columns: BTreeMap<String, (usize, Hll)>,
+    reservation: Arc<MemoryReservation>,
+}
+
+impl EventSketches {
+    pub fn new<'a>(
+        batches: impl IntoIterator<Item = (&'a RecordBatch, Range<usize>)>, memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        Self { columns: BTreeMap::new(), reservation: memory.reserve(0)? }.fold(batches)
+    }
+
+    pub fn extend<'a>(
+        &self, batches: impl IntoIterator<Item = (&'a RecordBatch, Range<usize>)>, memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        let reservation = memory.reserve(self.reservation.bytes())?;
+        Self { columns: self.columns.clone(), reservation }.fold(batches)
+    }
+
+    fn fold<'a>(mut self, batches: impl IntoIterator<Item = (&'a RecordBatch, Range<usize>)>) -> Result<Self> {
+        let reservation = Arc::get_mut(&mut self.reservation).expect("Sketch fold owns its allocation");
+        for (batch, rows) in batches {
+            fold_event_batch(batch, rows, &mut self.columns, &mut |name| admit_sketch(reservation, name))?;
+        }
+        Ok(self)
+    }
+
+    pub fn into_columns(self) -> (BTreeMap<String, Vec<u8>>, Arc<MemoryReservation>) {
+        (self.columns.into_iter().map(|(name, (_, sketch))| (name, sketch.into_bytes())).collect(), self.reservation)
+    }
 }
 
 fn event_sketches<'a>(

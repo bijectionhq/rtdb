@@ -86,7 +86,6 @@ pub(crate) struct HostedSourceReceipt {
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SearchFileFormat {
-    Tantivy,
     Arrow,
     #[default]
     Paged,
@@ -99,7 +98,6 @@ fn default_search(_format: SearchFileFormat) -> SearchServices {
     #[cfg(feature = "search")] {
         let bytes = 256 << 20;
         let runtime = match _format {
-            SearchFileFormat::Tantivy => rtdb_search::SearchRuntime::with_tantivy_files(bytes),
             SearchFileFormat::Arrow => rtdb_search::SearchRuntime::with_paged_files(bytes, false),
             SearchFileFormat::Paged => rtdb_search::SearchRuntime::with_paged_files(bytes, true),
             SearchFileFormat::Tree => rtdb_search::SearchRuntime::with_tree_files(bytes),

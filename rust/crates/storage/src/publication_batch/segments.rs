@@ -1,7 +1,9 @@
 //! Publishes a group of staged checkpoint objects as segments: one for the objects that live as long as their data,
 //! and one for the per-table blocks and the block catalog, which block GC removes together.
 
-use std::{fs::{self, File}, io::BufWriter, path::PathBuf};
+use std::{fs::{self, File}, io::{BufWriter, Read}, path::PathBuf};
+
+use bytes::Bytes;
 
 use crate::{AppleSync, Error, ObjectKey, Result, pack::PackWriter, segments::{SegmentFile, Segments}, sync_file};
 
@@ -14,13 +16,28 @@ fn collected_with_block(key: &ObjectKey) -> bool {
         || key.strip_prefix("tables/").and_then(|rest| rest.split_once('/')).is_some_and(|(_, rest)| rest.starts_with("blocks/"))
 }
 
-pub(super) fn publish(root: &Directory, segments: &Segments, staged: Vec<StagedObject>, policy: AppleSync) -> Result<()> {
+enum Payload {
+    File(tempfile::NamedTempFile),
+    Bytes(Bytes),
+}
+
+impl Payload {
+    fn reader(&self) -> Result<Box<dyn Read + '_>> {
+        match self {
+            Self::File(upload) => Ok(Box::new(File::open(upload.path()).map_err(|error| Error::io(upload.path(), error))?)),
+            Self::Bytes(bytes) => Ok(Box::new(bytes.as_ref())),
+        }
+    }
+}
+
+pub(super) fn publish(root: &Directory, segments: &Segments, staged: Vec<StagedObject>, bytes: Vec<(ObjectKey, Bytes)>, policy: AppleSync) -> Result<()> {
     let _publishing = segments.publishing();
     let mut data = Vec::new();
     let mut collected = Vec::new();
-    for object in staged {
-        if already_stored(root, segments, &object)? { continue; }
-        if collected_with_block(&object.key) { collected.push(object) } else { data.push(object) }
+    let files = staged.into_iter().map(|object| (object.key, Payload::File(object.upload)));
+    for (key, payload) in files.chain(bytes.into_iter().map(|(key, bytes)| (key, Payload::Bytes(bytes)))) {
+        if already_stored(root, segments, &key, &payload)? { continue; }
+        if collected_with_block(&key) { collected.push((key, payload)) } else { data.push((key, payload)) }
     }
     let groups: Vec<_> = [data, collected].into_iter().filter(|group| !group.is_empty()).collect();
     if groups.is_empty() { return Ok(()); }
@@ -33,12 +50,11 @@ pub(super) fn publish(root: &Directory, segments: &Segments, staged: Vec<StagedO
     let mut written: Vec<(PathBuf, crate::pack::PackIndex)> = Vec::with_capacity(groups.len());
     let segment_directory = Directory::open(directory.clone())?;
     let result = (|| {
-        for (position, group) in groups.iter().enumerate() {
+        for (position, group) in groups.into_iter().enumerate() {
             let upload = tempfile::NamedTempFile::new_in(&scratch).map_err(|error| Error::io(&scratch, error))?;
             let mut writer = PackWriter::new(BufWriter::new(upload));
-            for object in group {
-                let mut member = File::open(object.upload.path()).map_err(|error| Error::io(object.upload.path(), error))?;
-                writer.append(object.key.as_str(), &mut member).map_err(|error| Error::io(object.upload.path(), error))?;
+            for (key, payload) in group {
+                writer.append(key.as_str(), &mut payload.reader()?).map_err(|error| Error::io(&directory, error))?;
             }
             let (buffered, index) = writer.finish().map_err(|error| Error::io(&directory, error))?;
             let upload = buffered.into_inner().map_err(|error| Error::io(&directory, error.into_error()))?;
@@ -68,14 +84,21 @@ pub(super) fn publish(root: &Directory, segments: &Segments, staged: Vec<StagedO
 }
 
 /// Whether `object`'s key already holds exactly its bytes, as a segment member or a file of its own; other bytes are a conflict.
-fn already_stored(root: &Directory, segments: &Segments, object: &StagedObject) -> Result<bool> {
-    if let Some(member) = segments.open(&object.key)? {
-        let mut staged = File::open(object.upload.path()).map_err(|error| Error::io(object.upload.path(), error))?;
-        return if member.same_as(&mut staged)? { Ok(true) } else { Err(Error::ConflictingObject(object.key.to_string())) };
+fn already_stored(root: &Directory, segments: &Segments, key: &ObjectKey, payload: &Payload) -> Result<bool> {
+    if let Some(member) = segments.open(key)? {
+        return if member.same_as(&mut payload.reader()?)? { Ok(true) } else { Err(Error::ConflictingObject(key.to_string())) };
     }
-    let path = root.path.join(object.key.as_str());
-    if !path.exists() { return Ok(false); }
-    if crate::object_store::equal_local_files(&path, object.upload.path())? { Ok(true) } else { Err(Error::ConflictingObject(object.key.to_string())) }
+    let path = root.path.join(key.as_str());
+    let mut file = match File::open(&path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(Error::io(&path, error)),
+    };
+    if crate::segments::same_streams(&mut file, &mut payload.reader()?).map_err(|error| Error::io(&path, error))? {
+        Ok(true)
+    } else {
+        Err(Error::ConflictingObject(key.to_string()))
+    }
 }
 
 #[cfg(test)]

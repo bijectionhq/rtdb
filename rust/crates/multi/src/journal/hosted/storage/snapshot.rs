@@ -6,7 +6,6 @@ pub(super) struct Source {
     pub(super) io: Arc<IoRegion>,
     pub(super) tasks: tokio_util::task::TaskTracker,
     pub(super) release_stop: tokio_util::sync::CancellationToken,
-    pub(super) ordered_index_arrow_only: bool,
 }
 
 impl Source {
@@ -75,7 +74,6 @@ impl Source {
             checkpoint, objects, files, scope, allocation,
             placement: Arc::clone(&self.placement), tasks: self.tasks.clone(),
             release_stop: self.release_stop.child_token(),
-            ordered_index_arrow_only: self.ordered_index_arrow_only,
         }))
     }
 }
@@ -90,7 +88,6 @@ struct SnapshotStore {
     placement: Arc<super::super::Placement>,
     tasks: tokio_util::task::TaskTracker,
     release_stop: tokio_util::sync::CancellationToken,
-    ordered_index_arrow_only: bool,
 }
 
 impl SnapshotStore {
@@ -129,8 +126,6 @@ fn read_only() -> Error { Error::Closed("An exact snapshot store is read-only".i
 
 #[async_trait]
 impl ObjectStore for SnapshotStore {
-    fn ordered_index_arrow_only(&self) -> bool { self.ordered_index_arrow_only }
-
     async fn catalog_delivery_lease(&self) -> Result<Option<Arc<ReadLease>>> {
         Ok(Some(Arc::new(ReadLease::until(self.scope.serving().await?))))
     }

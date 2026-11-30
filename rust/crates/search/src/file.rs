@@ -1,6 +1,5 @@
 mod layout;
 pub(crate) use layout::inspect_uncompressed_record;
-mod legacy11;
 mod manifest;
 mod paged;
 mod postings;
@@ -27,10 +26,9 @@ use arrow_array::{
 use arrow_buffer::{BooleanBufferBuilder, Buffer};
 use arrow_ipc::reader::StreamReader;
 use arrow_schema::Schema;
-use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch, shared_allocation_size, shared_batches_allocation_size};
+use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch, shared_batches_allocation_size};
 use rtdb_text::{Corpus, Query, RankScorer, Scorer, stored_length};
 use rtdb_types::{Anomaly, EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, Result, TemporalBounds, Timestamp};
-use rtdb_types::AnomalyKind;
 use sha2::{Digest, Sha256};
 
 use crate::rank_windows::document_range;
@@ -57,9 +55,7 @@ pub(crate) use tree_file::{EncodedTreeLocator, MAX_ROOT_BYTES, TreeFile, TreeLoc
 pub(crate) use tree_file::LogicalDocument;
 pub(crate) use tree_rank::{TreeRankOrder, TreeRanked};
 pub(crate) use write::{BuildMode, write_group_as};
-pub(crate) fn encode_tantivy_stats(sections: &[Section]) -> Vec<u8> { legacy11::encode_catalog(sections) }
 pub(crate) const LEGACY_FORMAT_VERSION: i32 = 12;
-pub(crate) const TANTIVY_FORMAT_VERSION: i32 = 11;
 const STORED_IMPACTS: usize = 1024;
 const NO_DOC: u32 = u32::MAX;
 const NULL_DOC: u32 = u32::MAX - 1;
@@ -274,18 +270,11 @@ pub(crate) fn decode_footer_locator(bytes: &[u8]) -> Option<FooterLocator> {
 }
 
 pub fn decode_sections(bytes: &[u8]) -> Option<Vec<Section>> {
-    match CatalogStatsReader::open(bytes) {
-        Some(stats) => stats.sections(),
-        None => legacy11::decode_sections(bytes).map(|sections| sections.into_iter().map(legacy11::Section::into_arrow).collect()),
-    }
+    CatalogStatsReader::open(bytes)?.sections()
 }
 
 pub(crate) fn artefact_identity(table_slug: &str, owner: &rtdb_format::keys::ArtefactOwner, id: &str, version: i64) -> String {
     format!("{table_slug}/{owner}/{id}/v{version}")
-}
-
-fn transcode_io(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.search/transcode-io", error.to_string())
 }
 
 fn artefact_digest(identity: &str) -> [u8; 32] { Sha256::digest(identity.as_bytes()).into() }
@@ -356,76 +345,14 @@ pub struct SearchFile {
     _reservation: Option<Arc<rtdb_columnar::MemoryReservation>>,
 }
 
-pub(crate) enum CatalogBacking {
-    Original,
-    Batches(usize),
-}
-
 impl SearchFile {
     pub fn open(bytes: impl Into<Source>, columns: &[String]) -> Result<Self> {
-        let source = bytes.into();
-        let reader = if legacy11::is_bundle(source.as_ref()) {
-            let pages = legacy11::decode_batches(bytes::Bytes::from_owner(source), columns)?;
-            Reader::from_checked_batches(pages, LEGACY_FORMAT_VERSION)
-        } else {
-            Reader::from_source(source)?
-        };
-        Self::open_reader(reader, columns)
+        Self::open_reader(Reader::from_source(bytes.into())?, columns)
     }
 
     pub(crate) fn with_reservation(mut self, reservation: Arc<rtdb_columnar::MemoryReservation>) -> Self {
         self._reservation = Some(reservation);
         self
-    }
-
-    pub(crate) async fn open_catalog(source: Source, columns: &[String], locator: Option<&FooterLocator>,
-        scratch: &Arc<MemoryBudget>, retained: Option<&Arc<MemoryBudget>>) -> Result<(Self, CatalogBacking)> {
-        if locator.is_some() || !legacy11::is_bundle(source.as_ref()) {
-            return Self::open_located(source, columns, locator).map(|file| (file, CatalogBacking::Original));
-        }
-        let columns = columns.to_vec();
-        let scratch = Arc::clone(scratch);
-        let retained = retained.cloned();
-        tokio::task::spawn_blocking(move || Self::open_tantivy_catalog(source, &columns, &scratch, retained.as_ref()))
-            .await.map_err(transcode_io)?
-    }
-
-    fn open_tantivy_catalog(source: Source, columns: &[String], scratch: &Arc<MemoryBudget>,
-        retained: Option<&Arc<MemoryBudget>>) -> Result<(Self, CatalogBacking)> {
-        let (mut catalog, working) = legacy11::Catalog::open(bytes::Bytes::from_owner(source), columns, Some(scratch))?;
-        let mut working = working.expect("catalog conversion uses its supplied budget");
-        let mut pages = Vec::<(RecordBatch, Arc<MemoryReservation>)>::new();
-        let mut first_unchecked = 1;
-        if let Some(retained) = retained {
-            for ordinal in 0..catalog.len() {
-                let page = catalog.page(ordinal, None)?;
-                first_unchecked = ordinal + 1;
-                let size = shared_allocation_size(&page)?;
-                match retained.reserve(size) {
-                    Ok(charge) => pages.push((page, charge)),
-                    Err(error) if error.is(AnomalyKind::ResourceExhausted) => break,
-                    Err(error) => return Err(error),
-                }
-            }
-            if pages.len() == catalog.len() {
-                let bytes = pages.iter().map(|(_, charge)| charge.bytes()).sum();
-                let pages = pages.into_iter().map(|(batch, charge)| Ok(OwnedBatch::with_reservation(batch, charge)?.batch().clone()))
-                    .collect::<Result<Vec<_>>>()?;
-                let file = Self::open_reader(Reader::from_checked_batches(pages, LEGACY_FORMAT_VERSION), columns)?;
-                return Ok((file, CatalogBacking::Batches(bytes)));
-            }
-        }
-        drop(pages);
-        for page in first_unchecked..catalog.len() { catalog.validate_page(page)?; }
-        let bytes = shared_allocation_size(&catalog.header)?
-            .saturating_add(4096).saturating_add(columns.len().saturating_mul(1024));
-        let work = Arc::get_mut(&mut working).expect("unpublished legacy catalog owns its reservation");
-        work.grow_to(work.bytes().max(bytes))?;
-        let retained = work.split_off(bytes)?;
-        catalog.retain_header(Arc::clone(&retained))?;
-        let reader = Reader::from_legacy(catalog, Arc::clone(scratch));
-        let file = Self::open_reader(reader, columns)?.with_reservation(retained);
-        Ok((file, CatalogBacking::Original))
     }
 
     pub(crate) fn open_located(source: Source, columns: &[String], locator: Option<&FooterLocator>) -> Result<Self> {
@@ -1002,8 +929,8 @@ mod tests {
     /// A row's run, by the rows' order in the file.
     fn run(file: &SearchFile, row: u32) -> Option<u32> { match file.manifest.row_doc(1, row) { RowDoc::Run(doc) => Some(doc), _ => None } }
 
-    #[tokio::test]
-    async fn arrow_build_query_and_legacy_files_open_from_the_same_typed_pages_as_disk() -> Result<()> {
+    #[test]
+    fn arrow_query_build_matches_the_typed_pages_on_disk() -> Result<()> {
         let columns = columns();
         let memory = rtdb_columnar::MemoryBudget::new(8 << 20);
         let (built, weight) = build_query_pages(&columns, [Ok(rows())], None, memory.reserve(1 << 20)?, |_| None).map_err(BuildError::into_anomaly)?;
@@ -1035,45 +962,6 @@ mod tests {
         drop(page);
         assert_eq!(memory.used_bytes(), 0);
 
-        let mut bundle = Vec::new();
-        write_versioned_group(&columns, [[Ok(rows())]], "legacy", 1, None, &mut bundle, None, TANTIVY_FORMAT_VERSION)?;
-        let bundle = bytes::Bytes::from(bundle);
-        let uncharged = SearchFile::open(bundle.clone(), &columns)?;
-        let first_page = shared_allocation_size(&uncharged.reader.page(0)?)?;
-        let limited = MemoryBudget::new(first_page);
-        let prepaid = memory.prepay(4 << 20)?;
-        let (bounded, backing) = SearchFile::open_catalog(bundle.clone().into(), &columns, None, &prepaid, Some(&limited)).await?;
-        assert!(matches!(backing, CatalogBacking::Original));
-        assert_eq!(limited.peak_bytes(), first_page);
-        assert_eq!(limited.used_bytes(), 0);
-        let admitted = prepaid.used_bytes();
-        assert!(admitted > 0);
-        let (direct, backing) = SearchFile::open_catalog(bundle.into(), &columns, None, &memory, Some(&memory)).await?;
-        assert!(matches!(backing, CatalogBacking::Batches(_)));
-        assert!(direct.matches_artefact("legacy", 1));
-        direct.verify()?;
-        for page in 0..bounded.reader.len() {
-            assert_eq!(bounded.reader.page(page)?, uncharged.reader.page(page)?);
-            assert_eq!(bounded.reader.page(page)?, direct.reader.page(page)?);
-        }
-        let matching = Query::parse(r#""invoice is overdue""#);
-        let scoring = Query::parse("invoice overdue");
-        let scores = |file: &SearchFile| -> Result<Vec<_>> {
-            Ok(file.scored("body", &matching, &scoring, None, all())?.into_iter()
-                .map(|(doc, score)| (doc, score.to_bits())).collect())
-        };
-        assert_eq!(scores(&direct)?, scores(&bounded)?);
-        let query = Query::parse("invoice overdue");
-        let corpus = direct.corpus("body", &query)?;
-        let selected = bounded.corpus("body", &query)?;
-        assert_eq!((corpus.documents, corpus.tokens, corpus.frequencies),
-            (selected.documents, selected.tokens, selected.frequencies));
-        let page = bounded.reader.page(1)?;
-        assert!(prepaid.used_bytes() > admitted);
-        drop(bounded);
-        assert!(prepaid.used_bytes() > 0);
-        drop(page);
-        assert_eq!(prepaid.used_bytes(), 0);
         Ok(())
     }
 
@@ -1095,29 +983,6 @@ mod tests {
         let matches = Arc::new(built).match_set("body", &matching, charge)?;
         assert_eq!(matches.value(0, 0)?, Some(true));
         assert_eq!(matches.value(0, 1)?, Some(false));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn scoped_tantivy_batches_are_charged_until_the_last_identity_slice_is_dropped() -> Result<()> {
-        let columns = vec!["body".to_string()];
-        let id = EntityId::String("complete-id".into());
-        let row = SearchRow { position: None, identity: Some(id.clone()), iid: id.iid().0, system_from: 1, valid_from: 1, valid_to: 10,
-            op: EventOp::Put, values: vec![Some(tokens("invoice"))] };
-        let mut bundle = Vec::new();
-        write_versioned_group(&columns, [[Ok(vec![row])]], "legacy", 1, None, &mut bundle, None, TANTIVY_FORMAT_VERSION)?;
-        let memory = MemoryBudget::new(8 << 20).prepay(4 << 20)?;
-        let (file, backing) = SearchFile::open_catalog(bundle.into(), &columns, None, &memory, Some(&memory)).await?;
-        let CatalogBacking::Batches(bytes) = backing else { panic!("the prepaid budget should admit the batches"); };
-        assert_eq!(memory.used_bytes(), bytes);
-        let run = file.matches("body", &Query::parse("invoice"), at(2, 2))?[0];
-        let key = file.run_identity_buffer(run)?;
-        assert_eq!(key.as_ptr(), file.run_identity_bytes(run)?.as_ptr());
-        drop(file);
-        assert!(memory.used_bytes() > 0);
-        assert_eq!(key.as_slice(), id.handle_bytes());
-        drop(key);
-        assert_eq!(memory.used_bytes(), 0);
         Ok(())
     }
 
@@ -1464,7 +1329,7 @@ mod tests {
             position: Some(EventPosition { transaction: rtdb_types::TxId(id), ordinal: 0 }),
             ..row(1, 100, "tied", "search")
         });
-        for format in [TANTIVY_FORMAT_VERSION, LEGACY_FORMAT_VERSION, FORMAT_VERSION] {
+        for format in [LEGACY_FORMAT_VERSION, FORMAT_VERSION] {
             let mut bytes = Vec::new();
             write_versioned_group(&columns, [[Ok(rows.to_vec())]], "positions", 1, None, &mut bytes, None, format).unwrap();
             let file = SearchFile::open(bytes, &columns).unwrap();
@@ -1696,8 +1561,7 @@ mod tests {
         let later_valid = TemporalBounds { valid_time: Interval::from_micros(500 * day, 500 * day + 1).unwrap(), system_time: Interval::from_micros(9 * day + day / 2, 9 * day + day / 2 + 1).unwrap() };
         assert!(short.meets(later_valid), "visible at a far later valid time, as known during its one day");
         assert!(!open.meets(at(1000 * day, 1000 * day)), "the ceiling ends every version");
-        assert_eq!(decode_sections(&encode_sections(&sections).unwrap()), Some(sections.clone()));
-        assert_eq!(decode_sections(&encode_tantivy_stats(&sections)), Some(sections));
+        assert_eq!(decode_sections(&encode_sections(&sections).unwrap()), Some(sections));
         assert_eq!(decode_sections(&[1, 2, 3]), None);
     }
 }

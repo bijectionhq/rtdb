@@ -472,9 +472,6 @@ mod tests {
         };
         assert_ne!(address.key.as_ptr(), addresses[0].value(1).as_ptr());
         assert_eq!(encode_both(posting, row).as_slice(), encoded.as_ref());
-        let legacy = serde_json::to_vec(&pointer).unwrap();
-        assert_eq!(serde_json::to_vec(posting).unwrap(), legacy);
-        assert_eq!(&serde_json::from_slice::<Pointer>(&legacy).unwrap(), posting);
 
         drop(addresses);
         drop(reservation);
