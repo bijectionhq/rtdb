@@ -5,7 +5,7 @@ use std::{
 };
 
 use ring::{
-    rand::SystemRandom,
+    rand::{SecureRandom, SystemRandom},
     signature::{Ed25519KeyPair, KeyPair},
 };
 use rtdb_db::HoldRef;
@@ -116,12 +116,26 @@ fn signed_hosted_reaper_recovers_offline_source_without_a_broker_socket() {
     run_hosted_stage(SourceState::Reaper);
 }
 
+#[test]
+#[ignore = "profiles recovery against disposable loopback S3 with Object Lock and the AWS CLI"]
+fn signed_hosted_recovery_profiles_checkpoint_bytes_and_object_count() {
+    crate::logging::install(
+        crate::logging::LogConfig::from_environment(crate::logging::process_environment()).unwrap(),
+        crate::logging::LogOutput::Stderr,
+    ).unwrap();
+    let mib = 1 << 20;
+    for (bytes, objects) in [(mib, 1), (16 * mib, 1), (16 * mib, 16)] {
+        run_hosted_stage(SourceState::Profile { bytes, objects });
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SourceState {
     CurrentSurvivor,
     Offline,
     OlderSurvivor,
     Reaper,
+    Profile { bytes: usize, objects: usize },
 }
 
 fn run_hosted_stage(source_state: SourceState) {
@@ -142,7 +156,7 @@ fn run_hosted_stage(source_state: SourceState) {
 }
 
 async fn stage_round_trip(source_state: SourceState) {
-    let supply_archive = source_state != SourceState::CurrentSurvivor;
+    let supply_archive = matches!(source_state, SourceState::Offline | SourceState::OlderSurvivor | SourceState::Reaper);
     let endpoint = std::env::var("RTDB_BACKUP_HOLD_TEST_ENDPOINT").unwrap();
     assert_eq!(url::Url::parse(&endpoint).unwrap().host_str(), Some("127.0.0.1"));
     let source_objects = locked_bucket(&endpoint);
@@ -271,8 +285,19 @@ async fn stage_round_trip(source_state: SourceState) {
     database.create().await.unwrap();
     commissioner.commission_bound_application(DATABASE, predecessor, &source).await.unwrap();
     acquire_writer(&mut database).await.unwrap();
-    let attachment = database.write_file(b"portable object").await.unwrap();
-    database.checkpoint(vec![attachment]).await.unwrap();
+    let attachments = if let SourceState::Profile { bytes, objects } = source_state {
+        let random = SystemRandom::new();
+        let mut payload = vec![0u8; bytes / objects];
+        let mut attachments = Vec::with_capacity(objects);
+        for _ in 0..objects {
+            random.fill(&mut payload).unwrap();
+            attachments.push(database.write_file(&payload).await.unwrap());
+        }
+        attachments
+    } else {
+        vec![database.write_file(b"portable object").await.unwrap()]
+    };
+    database.checkpoint(attachments.clone()).await.unwrap();
     let keepers = source_cluster.keepers();
     let survivor = keepers[0];
     let wait_for_survivor = async |stream, end| {
@@ -291,7 +316,7 @@ async fn stage_round_trip(source_state: SourceState) {
         let earlier = source.head(source_stream).await.unwrap();
         wait_for_survivor(source_stream, earlier).await;
         source_cluster.partition(PRINCIPAL, survivor);
-        database.checkpoint(vec![attachment]).await.unwrap();
+        database.checkpoint(attachments).await.unwrap();
         Some(earlier)
     } else {
         None
@@ -400,6 +425,56 @@ async fn stage_round_trip(source_state: SourceState) {
         ]);
         fields
     };
+    if let SourceState::Profile { bytes, objects } = source_state {
+        let (operation, candidate) = begin(None).await;
+        source_cluster.lose(&keepers[1..]).await.unwrap();
+        let start = Instant::now();
+        let installed = stage(operation).await.unwrap();
+        let stage_ms = start.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(installed["source_lsn"], through.0);
+        assert_eq!(installed["source"], json!({"salvage": {"keeper": Uuid::from_u128(survivor.0)}}));
+        let stage_receipt = files.path().join("profile-stage.json");
+        write_json(&stage_receipt, &installed);
+        let mut evidence = evidence(candidate, &stage_receipt);
+        let start = Instant::now();
+        let held = Acquirer::parse(evidence.clone()).unwrap().run_with_authority(&authority).await.unwrap();
+        let acquire_ms = start.elapsed().as_secs_f64() * 1000.0;
+        let readback: Readback = serde_json::from_value(held.clone()).unwrap();
+        assert!(readback.object_holds_verified);
+        assert_eq!(readback.held_versions.len(), objects + 3);
+        assert!(readback.lineage.is_some());
+        let readback_file = files.path().join("profile-readback.json");
+        write_json(&readback_file, &held);
+        evidence.extend([
+            ("--readback".into(), path_text(&readback_file)),
+            ("--attestation-signing-key".into(), path_text(&signing_key)),
+        ]);
+        let start = Instant::now();
+        let attestation = Attester::parse(evidence).unwrap().run_with_authority(&authority).await.unwrap();
+        let attest_ms = start.elapsed().as_secs_f64() * 1000.0;
+        let proof = files.path().join("profile-proof.json");
+        write_json(&proof, &attestation);
+        let recorded = recover("record-install", operation, vec![
+            "--cell-id".into(), destination_cell.to_string(), "--manifest-sha256".into(),
+            installed["manifest_sha256"].as_str().unwrap().to_owned(),
+            "--installation-proof".into(), path_text(&proof),
+        ]).await.unwrap();
+        let published = recover("publish-recovery", operation, vec![]).await.unwrap();
+        assert_eq!(published["binding"]["incarnation"], candidate.to_string());
+        assert_eq!(published["installation"], recorded["installation"]);
+        assert_eq!(published["installation"]["objects_sha256"], json!(readback.digest().unwrap()));
+        println!("RECOVERY_PROFILE {}", json!({
+            "operation_id": operation, "attachment_bytes": bytes, "attachment_objects": objects,
+            "held_provider_objects": readback.held_versions.len() + 1, "stage_ms": stage_ms,
+            "acquire_ms": acquire_ms, "attest_ms": attest_ms,
+        }));
+        broker.abort();
+        source_cluster.shutdown().await.unwrap();
+        control_cluster.shutdown().await.unwrap();
+        destination_cluster.shutdown().await.unwrap();
+        destination_io.close_and_wait().await;
+        return;
+    }
     let abandon = |candidate: Uuid, vault: &Path| {
         let mut fields = object_args.clone();
         fields.extend([

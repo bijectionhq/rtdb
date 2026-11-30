@@ -205,6 +205,10 @@ impl HostedPublisher {
             ).await?;
             authority.record_recovery_installation(database, operation, verified).await?;
         }
+        tracing::info!(
+            target: "rtdb::recovery", operation_id = %operation.operation_id,
+            "Hosted recovery publication started"
+        );
         authority.publish_recovery(database, operation).await?;
         Ok(())
     }

@@ -12,6 +12,7 @@ import resource
 import secrets
 import select
 import shutil
+import signal
 import socket
 import socketserver
 import ssl
@@ -23,7 +24,7 @@ import threading
 import time
 import uuid
 
-from gateway_recovery_drill import CASES, Gateway, RETRYABLE
+from gateway_recovery_drill import CASES, Gateway, REAPER_CASES, RETRYABLE, recovery_phases
 
 HERE = Path(__file__).resolve().parent
 REGION = "us-east-1"
@@ -217,7 +218,7 @@ def read_keeper_reply(process):
 
 def start_minio(stack, root, output, environment):
     api, console = endpoint(), endpoint()
-    url = f"http://{api}"
+    url = f"http://{api}/"
     environment = {key: value for key, value in environment.items() if not key.startswith("MINIO_")}
     environment.update(
         MINIO_ROOT_USER=secrets.token_hex(12), MINIO_ROOT_PASSWORD=secrets.token_hex(24),
@@ -318,7 +319,7 @@ class LocalCase:
         public = self.command("attester-public", "openssl", "pkey", "-inform", "DER", "-in", self.signing_key,
                               "-pubout", "-outform", "DER")[-32:]
         destination = self.cells["destination"]
-        config = write_document(self.root / "broker.json", {
+        self.broker_config = write_document(self.root / "broker.json", {
             "authority_id": self.authority, "authority_journal": str(self.bindings["authority"]),
             "operator_uids": [os.getuid()], "destination_attestors": {destination["id"]: list(public)},
             "destination_journal_readers": {destination["id"]: {
@@ -327,9 +328,64 @@ class LocalCase:
                                      "region": REGION},
             }},
         })
-        self.process("broker", self.rtdb, "multi-activation", "serve", "--authority-socket", self.broker,
-                     "--broker-config", config)
+        self.start_broker("broker")
+
+    def start_broker(self, name):
+        self.broker_process = self.process(name, self.rtdb, "multi-activation", "serve",
+                                           "--authority-socket", self.broker, "--broker-config", self.broker_config)
         wait_until(lambda: exchange(self.broker), "activation broker")
+
+    def start_reaper(self, name):
+        destination = self.cells["destination"]
+        return self.process(
+            name, self.multi, "reaper", "--directory", destination["directory"],
+            "--storage-root", self.storage(destination), "--config", self.root / "destination-node.yaml",
+            "--cell-secret", self.secret, "--application-recovery-config", self.recovery_config,
+            environment={
+                **self.cell_environment(destination), "XTDB_LOGGING_LEVEL_RECOVERY": "info", "XTDB_LOG_FORMAT": "json",
+                "XTDB_LOG_JSON_TEMPLATE": "classpath:xtdb/logging/AwsCloudWatchLayout.json",
+            },
+        )
+
+    def resume_recovery(self):
+        interrupted = self.case == "reaper-after-record"
+        report = {}
+        if interrupted:
+            original = self.start_reaper("reaper-interrupted")
+            log = self.output / "reaper-interrupted.log"
+
+            def publication_started():
+                if original.poll() is not None:
+                    raise RuntimeError(f"The first reaper exited. See {log}")
+                for line in log.read_text().splitlines():
+                    if not line.startswith("{"):
+                        continue
+                    try:
+                        event = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if event.get("logger") == "xtdb.recovery" and event.get("message") == "Hosted recovery publication started":
+                        return event["context"]["operation_id"]
+                return None
+
+            operation = wait_until(publication_started, "reaper publication start", timeout=30)
+            original.send_signal(signal.SIGSTOP)
+            pending = json.loads(self.command(
+                "paused-publication", self.rtdb, "multi-activation", "recovery-status", self.name,
+                "--authority-socket", self.broker, "--expected-incarnation", self.incarnation,
+                "--expected-revision", "1", "--operation-id", operation, timeout=5,
+            ))
+            if pending["stage"] != "pending" or pending["installation"] is None:
+                raise RuntimeError("The reaper was not interrupted before publication of the recorded installation")
+            original.kill()
+            if original.wait(timeout=10) != -signal.SIGKILL:
+                raise RuntimeError("The first reaper exited before its pending publish was interrupted")
+            report["interrupted_publication"] = pending["intent"]["operation"]
+        self.broker_process.kill()
+        if self.broker_process.wait(timeout=10) != -signal.SIGKILL:
+            raise RuntimeError("The original activation broker exited before it could be restarted")
+        self.start_reaper("reaper-replacement")
+        return {**report, "broker_stopped": True, "reaper_restarted": interrupted}
 
     def cell_environment(self, cell):
         return {
@@ -422,6 +478,16 @@ server:
             return json.loads(self.command("checkpoint-command", self.multi, "maintain-application",
                               "--deployment", self.name, "--node-control", self.cells["source"]["control"],
                               "--cell-secret", self.secret))
+        if name == "resume_recovery":
+            return self.resume_recovery()
+        if name == "restore_broker":
+            def checkpoint_revision():
+                result = directory(self.cells["destination"]["directory"], {"deployment_by_name": {"name": self.name}})
+                return result["optional_deployment"].get("application_checkpoint_recovery_revision")
+
+            revision = wait_until(checkpoint_revision, "destination checkpoint assessment", timeout=25)
+            self.start_broker("broker-restarted")
+            return {"broker_restarted": True, "checkpoint_recovery_revision": revision}
         if name in ("partition_survivor", "reconnect_survivor"):
             self.link.set_paused(name == "partition_survivor")
         elif name == "lose_quorum":
@@ -462,9 +528,23 @@ server:
             listener(self.stack, socketserver.UnixStreamServer, str(proxy),
                      lambda connection: lose_publish_reply(connection, self.broker, observed))
             plan["activation"].update(drop_publish_socket=str(proxy), dropped_publish_reply=str(observed))
+        if case in REAPER_CASES:
+            self.recovery_config = write_document(self.root / "hosted-recovery.json", {
+                "activation_broker": str(self.broker_config), "source_cell": self.cells["source"]["id"],
+                "destination_cell": self.cells["destination"]["id"],
+                "source_journal": str(self.bindings["source"]),
+                "source_key_vault": str(self.cells["source"]["vault"]),
+                "source_objects": {"bucket": self.cells["source"]["bucket"], "endpoint": self.object_endpoint,
+                                   "region": REGION, "path_style_access_enabled": True},
+                "attester_journal": str(self.bindings["destination"]),
+                "attestation_signing_key": str(self.signing_key),
+            })
+            for name in ("resume_recovery", "restore_broker"):
+                plan["hooks"][name] = [sys.executable, str(Path(__file__).resolve()), "hook", str(hook_path), name]
         return plan
 
     def run(self, case, clients, writes):
+        self.case = case
         self.configure_journals()
         self.tls_and_broker()
         self.start_cell("source", self.writer_binding)
@@ -526,6 +606,34 @@ def summarize(runs):
     return summary
 
 
+def release_profile(target, output, scratch):
+    with ExitStack() as services:
+        objects = services.enter_context(tempfile.TemporaryDirectory(prefix="rtdb-objects-", dir=scratch))
+        storage, environment = start_minio(services, Path(objects), output, os.environ)
+        environment.update(
+            RTDB_BACKUP_HOLD_TEST_ENDPOINT=storage, XTDB_LOG_FORMAT="json", XTDB_LOGGING_LEVEL_RECOVERY="info",
+            XTDB_LOG_JSON_TEMPLATE="classpath:xtdb/logging/AwsCloudWatchLayout.json",
+        )
+        log = output / "profile.stderr"
+        transcript = run_command([
+            "cargo", "test", "--release", "--locked", "--manifest-path", HERE.parent / "Cargo.toml",
+            "--target-dir", target, "-p", "rtdb-server", "--features", "s3,backup-object-holds", "--lib",
+            "signed_hosted_recovery_profiles_checkpoint_bytes_and_object_count", "--", "--ignored", "--nocapture",
+        ], environment, log, timeout=3600)
+    (output / "profile.stdout").write_bytes(transcript)
+    runs = []
+    for line in transcript.decode().splitlines():
+        _, marker, data = line.partition("RECOVERY_PROFILE ")
+        if marker:
+            row = json.loads(data)
+            row["phases"] = recovery_phases(log, row["operation_id"])
+            runs.append(row)
+    if len(runs) != 3 or any(not row["phases"] for row in runs):
+        raise RuntimeError("Expected timings for all three release checkpoint profiles")
+    write_document(output / "comparison.json", {"release_profiles": runs})
+    print(json.dumps(runs, indent=2))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
@@ -536,10 +644,14 @@ def main():
     parser.add_argument("--target-dir", type=Path, default=Path(os.environ.get("CARGO_TARGET_DIR", HERE.parent / "target")))
     parser.add_argument("--no-build", action="store_true")
     parser.add_argument("--object-store-scratch", type=Path, help="Parent directory for disposable MinIO storage")
+    parser.add_argument("--profile", action="store_true", help="Profile signed checkpoint recovery in a release build")
     args = parser.parse_args()
     if min(args.rounds, args.clients, args.writes_before_loss) < 1:
         parser.error("Round, client, and write counts must be positive")
-    commands = ("minio", "aws", "openssl") if args.no_build else ("minio", "aws", "openssl", "cargo")
+    if args.profile:
+        commands = ("minio", "aws", "cargo")
+    else:
+        commands = ("minio", "aws", "openssl") if args.no_build else ("minio", "aws", "openssl", "cargo")
     missing = [command for command in commands if shutil.which(command) is None]
     if missing:
         parser.error(f"Install the missing executables {', '.join(missing)}")
@@ -552,6 +664,9 @@ def main():
     args.output = args.output.resolve()
     args.output.mkdir(mode=0o700)
     target = args.target_dir.resolve()
+    if args.profile:
+        release_profile(target, args.output, args.object_store_scratch)
+        return
     if not args.no_build:
         build = ["cargo", "build", "--locked", "--manifest-path", HERE.parent / "Cargo.toml", "--target-dir", target]
         run_command([*build, "-p", "rtdb-server", "-p", "rtdb-multi", "--features", "rtdb-server/backup-object-holds",

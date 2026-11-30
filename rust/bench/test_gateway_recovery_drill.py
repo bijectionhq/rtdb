@@ -12,7 +12,7 @@ from pyarrow import flight
 
 from gateway_recovery_drill import (
     Commands, Gateway, assess_recovery, decode_basis, measure_keeper_lag, published_result,
-    retryable_gateway_error, stage_phases,
+    recovery_phases, retryable_gateway_error, stage_phases,
 )
 from local_gateway_recovery import broker_frame, lose_publish_reply, wait_until
 from v1_transact_commits import fields, length_delimited
@@ -78,6 +78,20 @@ class LoopbackFlight(flight.FlightServerBase):
 
 
 class GatewayRecoveryDrillTest(unittest.TestCase):
+    def test_profile_phases_belong_to_the_requested_operation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "profile.stderr"
+            events = [
+                {"logger": "xtdb.recovery", "message": "recovery phase",
+                 "context": {"operation_id": operation, "phase": "apply_object_holds",
+                             "elapsed_ms": elapsed, "succeeded": "true"}}
+                for operation, elapsed in ((SOURCE, "15"), (DESTINATION, "250"))
+            ]
+            log.write_text("\n".join(json.dumps(event) for event in events))
+            self.assertEqual(recovery_phases(log, SOURCE), [
+                {"phase": "apply_object_holds", "elapsed_ms": 15, "succeeded": True},
+            ])
+
     def test_expected_refusal_requires_the_exact_cli_error(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

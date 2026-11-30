@@ -367,7 +367,7 @@ The command builds the native binaries and keeper fixture, starts a scratch MinI
 python3 rust/bench/local_gateway_recovery.py --output /tmp/rtdb-recovery-evidence --rounds 2
 ```
 
-Each round runs connected, lagging, reconnected, below-floor, and three operator interruption cases in sequence.
+Each round runs connected, lagging, reconnected, below-floor, three operator interruption cases, and three hosted reaper cases in sequence.
 The runner stops its processes and removes its scratch allocations when it exits.
 The output path must be new and retains `comparison.json`, the per-case reports, and the process logs.
 Use `--case` to select a case, or `--no-build --target-dir DIR` to use the three already-built executables from a Cargo target directory.
@@ -384,6 +384,31 @@ The interruption cases keep the source, destination, and activation authority ru
 Each interruption case verifies a single revision advance and checks the acknowledged rows through the successor gateway.
 Its output retains separate logs and timings for the first operator and the restarted operator.
 
+The hosted reaper cases stop the activation broker while the reaper publishes directly to the authority journal.
+The reaper receives its route configuration and discovers the operation through durable recovery work in the authority journal.
+After verifying publication, the driver checks that the destination directory has recorded the successor revision for checkpoint assessment.
+The driver then restarts the broker on its original socket and checks that it observes the same binding.
+
+- `reaper-after-stage` kills the operator after staging and starts the reaper.
+- `reaper-after-acquire` also records the verified provider versions before killing the operator.
+- `reaper-after-record` suspends the first reaper when it starts publication, confirms that the recorded installation is still pending, and kills that reaper before starting its replacement.
+
+The driver verifies the source cut and the candidate, checks the published provider digest against a new readback, and checks the single revision advance before routing the successor.
+In the cases with saved object holds, it checks the exact provider versions against the original readback.
+
+### Release checkpoint profile
+
+Run the attachment matrix against a disposable local MinIO to profile the signed hosted recovery path in a release build.
+This profile varies authenticated checkpoint attachment bytes and the number of files, then verifies the installed hold inventory and publishes the recovered incarnation.
+
+```sh
+python3 rust/bench/local_gateway_recovery.py --profile --output /tmp/rtdb-release-recovery-profile
+```
+
+The profile uses 1 MiB in one file, 16 MiB in one file, and 16 MiB across 16 files.
+Each shape gets a fresh source, destination, and activation cluster.
+The comparison records attached bytes, provider object count, and the timed staging, acquisition, and attestation phases for each shape.
+
 ### Provisioned deployments
 
 Run the drill against a disposable native Multi database with a stable Flight gateway route, source and destination cells, and an independent activation journal.
@@ -398,7 +423,9 @@ On macOS, run the drill from a shell with `ulimit -s 32768` when using a debug b
 The read-only probe can also run independently.
 
 ```sh
-rtdb multi-backup recovery-lag --journal source.json --incarnation "$SOURCE_INCARNATION"
+rtdb multi-backup recovery-lag --journal source.json --incarnation "$SOURCE_INCARNATION" \
+  --authority-journal activation.json --authority-id "$AUTHORITY_ID" --cell-id "$SOURCE_CELL" \
+  --database "$DATABASE"
 ```
 
 The probe returns the quorum-published head, each verified voter's certified position, and the position it could read from that keeper.
