@@ -117,8 +117,8 @@ impl Ticket {
         Ok(wire::retain(EMPTY.as_bytes().to_vec(), charge))
     }
 
-    /// An upper bound on the encoded ticket: JSON escapes a byte to at most six, and base64 grows by a third.
-    pub fn encoded_bound(&self) -> Result<usize, Status> {
+    /// Bounds ticket fields and their JSON encoding, excluding independently charged parameter IPC and its base64.
+    pub fn fields_bound(&self) -> Result<usize, Status> {
         let text = |length: usize| wire::add(wire::mul(length, 6)?, 8);
         let strings = |values: &[String]| values.iter().try_fold(8usize, |bytes, value| wire::add(bytes, text(value.len())?));
         let body = match self {
@@ -131,8 +131,7 @@ impl Ticket {
                     Cut::Snapshot(token) => text(token.len())?,
                     Cut::Visible(databases) => base64_bound(databases.keys().try_fold(0usize, |bytes, name| wire::add(bytes, wire::add(name.len(), 32)?))?)?,
                 };
-                [text(run.database.len())?, text(run.sql.len())?, strings(&run.search_path)?, text(run.basis.timezone.len())?, cut,
-                    base64_bound(run.params.as_ref().map_or(0, Bytes::len))?]
+                [text(run.database.len())?, text(run.sql.len())?, strings(&run.search_path)?, text(run.basis.timezone.len())?, cut]
                     .into_iter().try_fold(0usize, wire::add)?
             }
         };
@@ -141,11 +140,12 @@ impl Ticket {
 
     pub fn encode(&self, binding: &Binding<'_>, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
         if matches!(self, Self::Empty) { return Self::empty(memory); }
-        let bound = self.encoded_bound()?;
-        let scratch = match self {
-            Self::Run(QueryRun { params: Some(params), .. }) => bound - base64_bound(params.len())?,
-            _ => bound,
+        let scratch = self.fields_bound()?;
+        let parameter_json = match self {
+            Self::Run(QueryRun { params: Some(params), .. }) => base64_bound(params.len())?,
+            _ => 0,
         };
+        let bound = wire::add(scratch, parameter_json)?;
         let mut charge = memory.reserve(wire::add(wire::add(bound, scratch)?, 128)?).map_err(status)?;
         let mut bytes = Vec::with_capacity(bound);
         match self {
@@ -371,14 +371,17 @@ mod tests {
     }
 
     #[test]
-    fn run_ticket_writes_large_parameter_ipc_with_one_payload_reservation() {
+    fn run_ticket_writes_large_parameter_ipc_with_separately_admitted_fields() {
         let signer = binding("session", Owner::Anonymous, b"key");
         let params = Bytes::from((0..(64 << 10) + 1).map(|offset| (offset % 251) as u8).collect::<Vec<_>>());
         let ticket = run(Cut::Snapshot("token".into()), Some(params.clone()));
-        let bound = ticket.encoded_bound().unwrap();
+        let fields = ticket.fields_bound().unwrap();
+        let bound = fields + base64_bound(params.len()).unwrap();
         let memory = MemoryBudget::new(bound + 4096);
+        let fields = memory.reserve(fields).unwrap();
         let encoded = ticket.encode(&signer, &memory).unwrap();
-        assert!(memory.used_bytes() <= bound + 128);
+        assert_eq!(memory.used_bytes(), bound + 128 + fields.bytes());
+        drop(fields);
         let Ok(Ticket::Run(decoded)) = Ticket::decode(&encoded, &signer) else { panic!("run ticket") };
         assert_eq!(decoded.params, Some(params));
         drop(encoded);

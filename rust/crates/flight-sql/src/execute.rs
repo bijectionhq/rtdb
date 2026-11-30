@@ -194,7 +194,7 @@ impl Service {
             };
             (schema, Ticket::Run(QueryRun { database, sql: source.to_owned(), search_path: options.search_path, basis, params }))
         };
-        let fields = self.memory().reserve(ticket.encoded_bound()?).map_err(status)?;
+        let fields = self.memory().reserve(ticket.fields_bound()?).map_err(status)?;
         let encoded = ticket.encode(&self.ticket_binding(call), self.memory())?;
         drop(ticket);
         drop((fields, cut_charge));
