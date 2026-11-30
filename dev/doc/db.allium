@@ -1383,7 +1383,8 @@ rule LeaderProcessesTx {
         -- Its engine advances the stored retry clock by the maximum of the preceding retry clock and the current bounded request's log timestamp.
         -- An elapsed identity cannot become admissible after a clock regression or after removal of its aged-out receipt.
         -- The first admitted terminal outcome installs its receipt in the same replica frame as its transaction result, including an abort.
-        -- Receipt hashing gathers compatible document columns in Arrow and preserves the historical transaction body bytes.
+        -- Ordinary insert, put and patch receipts gather row and Arrow documents into one canonical Arrow layout.
+        -- The receipt binds the document fields represented by the source, their logical types, valid-time bounds and recorded IIDs.
         -- A uniform typed SQL argument upload can carry the same values under different dense union tags and yield distinct receipt digests.
         -- A same-body retry links to that exact outcome; a different body fails with a conflict.
         -- A reader using the first receipt returns the original committed or aborted result.

@@ -1316,7 +1316,7 @@ fn static_patch_mixed_primitive_bindings_keep_bounds_presence_and_receipt_bytes(
 }
 
 #[test]
-fn canonical_arrow_row_keeps_legacy_sql_receipt_digests() {
+fn canonical_arrow_row_matches_row_sql_receipt_digests() {
     let memory = MemoryBudget::new(16 << 20);
     let values = vec![Value::I64(42), Value::list(vec![Value::I32(4), Value::Null, Value::I32(8)])];
     let fields = values.iter().enumerate().map(|(index, value)| {

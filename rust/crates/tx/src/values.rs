@@ -416,39 +416,6 @@ impl ArrowDocuments {
         Ok(Some(Self { array: array.clone(), layout, source_bytes: Some(source_bytes), input: DocumentInput::Arrow }))
     }
 
-    pub(crate) fn requires_legacy_receipt(&self, patch: bool) -> bool {
-        use arrow_schema::TimeUnit as ArrowTime;
-
-        fn physical(field: &arrow_schema::Field) -> bool {
-            (field.metadata().is_empty() || uuid_field(field)) && match field.data_type() {
-                DataType::Struct(fields) => fields.iter().all(|field| physical(field)),
-                DataType::List(field) | DataType::FixedSizeList(field, _) => physical(field),
-                DataType::Union(fields, arrow_schema::UnionMode::Dense) => fields.iter().all(|(_, field)| {
-                    physical(field) && from_field(field).is_ok_and(|ty| rtdb_columnar::execution_type(&ty) == ty)
-                }),
-                DataType::Null | DataType::Boolean | DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 |
-                DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64 |
-                DataType::Float32 | DataType::Float64 | DataType::Utf8 | DataType::Binary | DataType::FixedSizeBinary(_) |
-                DataType::Date32 | DataType::Date64 | DataType::Time32(_) | DataType::Time64(_) | DataType::Duration(_) |
-                DataType::Timestamp(ArrowTime::Microsecond, Some(_)) => true,
-                _ => false,
-            }
-        }
-
-        fn patch_kind(ty: &LogicalType) -> bool {
-            match ty {
-                LogicalType::Struct(fields) => fields.values().all(patch_kind),
-                LogicalType::List { kind: ListKind::List | ListKind::FixedSizeList(_), element } => patch_kind(element),
-                LogicalType::Maybe(inner) => patch_kind(inner),
-                LogicalType::Null | LogicalType::Scalar(_) => true,
-                _ => false,
-            }
-        }
-
-        self.array.is_empty() || !self.array.fields().iter().all(|field| physical(field) && canonical_uuid_unions(field))
-            || patch && !self.layout.types.values().all(|ty| patch_kind(ty) && rtdb_columnar::execution_type(ty) == *ty)
-    }
-
     pub(crate) fn patch_parameter(&self, iids: &[rtdb_types::Iid], memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
         use arrow_schema::Field;
         if iids.len() != self.array.len() {
@@ -883,18 +850,6 @@ fn contains_uuid(field: &arrow_schema::Field) -> bool {
         DataType::List(field) | DataType::FixedSizeList(field, _) => contains_uuid(field),
         DataType::Union(fields, _) => fields.iter().any(|(_, field)| contains_uuid(field)),
         _ => uuid_field(field),
-    }
-}
-
-fn canonical_uuid_unions(field: &arrow_schema::Field) -> bool {
-    match field.data_type() {
-        DataType::Struct(fields) => fields.iter().all(|field| canonical_uuid_unions(field)),
-        DataType::List(field) | DataType::FixedSizeList(field, _) => canonical_uuid_unions(field),
-        DataType::Union(fields, _) => !contains_uuid(field) || fields.iter().all(|(_, field)| {
-            from_field(field).and_then(|logical| rtdb_columnar::leg_name(&logical)).is_ok_and(|name| name == *field.name())
-                && canonical_uuid_unions(field)
-        }),
-        _ => true,
     }
 }
 

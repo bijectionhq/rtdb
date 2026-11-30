@@ -688,7 +688,10 @@ impl SourceTransaction {
             })
         })?;
         let mut arrays = BatchBuilder::new(metadata_bound, &self.memory)?;
-        let union = named_union(entries, |leg| operation_leg(leg, &mut arrays, &self.memory, &mut argument_values))?;
+        let union = named_union(entries, |tag, leg| {
+            let canonical_documents = purpose == SourcePurpose::Receipt && matches!(tag, "insert-docs" | "put-docs" | "patch-docs");
+            operation_leg(leg, &mut arrays, &self.memory, &mut argument_values, canonical_documents)
+        })?;
         let schema = Arc::new(Schema::new(vec![Field::new("tx-ops", union.data_type().clone(), false)]));
         let batch = RecordBatch::try_new(schema, vec![union]).map_err(|error| invalid(error.to_string()))?;
         arrays.finish(batch)
@@ -787,7 +790,7 @@ enum SourcePurpose { Log, ClassicLog, Receipt }
 enum SourceDocuments<'a> {
     Rows(&'a Documents),
     Arrow(&'a ArrowDocuments),
-    Canonical { documents: &'a ArrowDocuments, omit_nulls: bool },
+    LegacyOwned(&'a ArrowDocuments),
 }
 
 impl SourceDocuments<'_> {
@@ -795,11 +798,11 @@ impl SourceDocuments<'_> {
         match self {
             Self::Rows(documents) => documents.columns(),
             Self::Arrow(documents) => documents.submitted_rows().map_or_else(|| documents.columns(), Documents::columns),
-            Self::Canonical { documents, .. } => documents.columns(),
+            Self::LegacyOwned(documents) => documents.columns(),
         }
     }
     fn len(&self) -> usize {
-        match self { Self::Rows(documents) => documents.rows().len(), Self::Arrow(documents) | Self::Canonical { documents, .. } => documents.array().len() }
+        match self { Self::Rows(documents) => documents.rows().len(), Self::Arrow(documents) | Self::LegacyOwned(documents) => documents.array().len() }
     }
 }
 
@@ -846,7 +849,7 @@ fn owned_arrow_source<'a>(documents: &'a ArrowDocuments, body: &mut StructFields
     }
     let iids = (0..documents.row_count()).map(|row| documents.owned_id_ref(row).map(rtdb_columnar::EntityIdRef::iid)).collect::<Result<_>>()?;
     legacy_owned_fields(documents, body, true)?;
-    Ok((iids, SourceDocuments::Canonical { documents, omit_nulls: true }))
+    Ok((iids, SourceDocuments::LegacyOwned(documents)))
 }
 
 fn legacy_owned_fields(documents: &ArrowDocuments, body: &mut StructFields<Value>, encode_implicit_presence: bool) -> Result<()> {
@@ -1224,7 +1227,7 @@ fn operation_value<'a>(
             identities = Cow::Borrowed(iids);
             let source = if documents.legacy_owned_presence().is_some() {
                 legacy_owned_fields(documents, &mut body, false)?;
-                SourceDocuments::Canonical { documents, omit_nulls: true }
+                SourceDocuments::LegacyOwned(documents)
             } else {
                 let presence = presence.as_ref().ok_or_else(|| invalid("Owned Arrow payload requires exact field presence"))?;
                 body.insert("iids".into(), Value::Null);
@@ -1299,12 +1302,7 @@ fn operation_value<'a>(
             identities = Cow::Borrowed(iids);
             body.insert("iids".into(), Value::Null);
             time_fields(&mut body, *valid_from, *valid_to);
-            let documents = if purpose == SourcePurpose::Receipt {
-                SourceDocuments::Canonical { documents, omit_nulls: true }
-            } else {
-                SourceDocuments::Arrow(documents)
-            };
-            docs = Some((table_name(table), documents));
+            docs = Some((table_name(table), SourceDocuments::Arrow(documents)));
             "insert-docs"
         }
         Operation::PutReplayArrow { table, documents, iids, valid_from, valid_to } => {
@@ -1317,24 +1315,14 @@ fn operation_value<'a>(
             };
             body.insert("iids".into(), Value::Null);
             time_fields(&mut body, *valid_from, *valid_to);
-            let payload = if purpose == SourcePurpose::Receipt && (iids.is_none() || documents.requires_legacy_receipt(false)) {
-                SourceDocuments::Canonical { documents, omit_nulls: true }
-            } else {
-                SourceDocuments::Arrow(documents)
-            };
-            docs = Some((table_name(table), payload));
+            docs = Some((table_name(table), SourceDocuments::Arrow(documents)));
             "put-docs"
         }
         Operation::PatchArrowIids { table, documents, iids, valid_from, valid_to } => {
             identities = Cow::Borrowed(iids);
             body.insert("iids".into(), Value::Null);
             time_fields(&mut body, *valid_from, *valid_to);
-            let payload = if purpose == SourcePurpose::Receipt && documents.requires_legacy_receipt(true) {
-                SourceDocuments::Canonical { documents, omit_nulls: false }
-            } else {
-                SourceDocuments::Arrow(documents)
-            };
-            docs = Some((table_name(table), payload));
+            docs = Some((table_name(table), SourceDocuments::Arrow(documents)));
             "patch-docs"
         }
         Operation::InsertIids { table, documents, iids, valid_from, valid_to } | Operation::PutIids { table, documents, iids, valid_from, valid_to } | Operation::PatchIids { table, documents, iids, valid_from, valid_to } => {
@@ -1390,7 +1378,7 @@ pub(crate) fn document_id(document: &StructFields<Value>, memory: &Arc<MemoryBud
 
 fn named_union<T>(
     values: impl IntoIterator<Item = (String, T)>,
-    mut build: impl FnMut(Vec<T>) -> Result<ArrayRef>,
+    mut build: impl FnMut(&str, Vec<T>) -> Result<ArrayRef>,
 ) -> Result<ArrayRef> {
     let mut names = Vec::new();
     let mut legs: Vec<Vec<T>> = Vec::new();
@@ -1408,7 +1396,7 @@ fn named_union<T>(
     let mut fields = Vec::new();
     let mut children = Vec::new();
     for (name, values) in names.into_iter().zip(legs) {
-        let array = build(values)?;
+        let array = build(&name, values)?;
         fields.push(Arc::new(Field::new(name, array.data_type().clone(), false)));
         children.push(array);
     }
@@ -1417,7 +1405,7 @@ fn named_union<T>(
 
 fn operation_leg(
     values: Vec<SourceOperation<'_>>, arrays: &mut BatchBuilder, memory: &Arc<MemoryBudget>,
-    argument_values: &mut Option<crate::ipc::Output>,
+    argument_values: &mut Option<crate::ipc::Output>, canonical_documents: bool,
 ) -> Result<ArrayRef> {
     if let Some(SourceOperation { body: SourceOperationBody::Path { columns, .. }, .. }) = values.first() {
         let with_columns = columns.is_some();
@@ -1480,7 +1468,9 @@ fn operation_leg(
         fields.push(field);
         if name == "iids" {
             if let Some(documents) = documents.take() {
-                let documents = named_union(documents.into_iter().flatten(), |leg| document_leg(leg, arrays, memory))?;
+                let documents = named_union(documents.into_iter().flatten(), |_, leg| {
+                    document_leg(leg, arrays, memory, canonical_documents)
+                })?;
                 fields.push(Arc::new(Field::new("documents", documents.data_type().clone(), false)));
                 columns.push(documents);
             }
@@ -1581,10 +1571,16 @@ fn iid_vector(lists: &[Cow<'_, [Iid]>], field: &Field, arrays: &mut BatchBuilder
     })
 }
 
-fn document_leg(lists: Vec<SourceDocuments<'_>>, arrays: &mut BatchBuilder, memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
+fn document_leg(
+    lists: Vec<SourceDocuments<'_>>, arrays: &mut BatchBuilder, memory: &Arc<MemoryBudget>, canonical_receipt: bool,
+) -> Result<ArrayRef> {
     let offsets = document_offsets(lists.iter().map(SourceDocuments::len))?;
     let length = *offsets.last().expect("document origin") as usize;
-    let structs = document_struct(lists, length, arrays, memory)?;
+    let structs = if canonical_receipt {
+        canonical_document_struct(&lists, length, arrays, memory, true)?
+    } else {
+        document_struct(lists, length, arrays, memory)?
+    };
     document_list(structs, offsets)
 }
 
@@ -1602,17 +1598,17 @@ fn document_struct(mut lists: Vec<SourceDocuments<'_>>, length: usize, arrays: &
             }
         }
         if lists.iter().any(|list| matches!(list, SourceDocuments::Arrow(_)))
-            && lists.iter().any(|list| matches!(list, SourceDocuments::Canonical { documents, .. } if documents.legacy_owned_presence().is_some()))
+            && lists.iter().any(|list| matches!(list, SourceDocuments::LegacyOwned(documents) if documents.legacy_owned_presence().is_some()))
         {
             let stable = mixed_scalar_document_layout(&lists, arrays) || lists.iter().try_fold(true, |stable, list| match list {
-                SourceDocuments::Canonical { documents, .. } if stable => legacy_page_has_stable_layout(documents, arrays),
+                SourceDocuments::LegacyOwned(documents) if stable => legacy_page_has_stable_layout(documents, arrays),
                 _ => Ok(stable),
             })?;
             if stable {
                 let pages = lists.iter().map(|list| match list {
-                    SourceDocuments::Canonical { documents, .. } => {
+                    SourceDocuments::LegacyOwned(documents) => {
                         let mut builder = BatchBuilder::new(4096, memory)?;
-                        let array = canonical_document_struct(std::slice::from_ref(list), documents.row_count(), &mut builder, memory)?;
+                        let array = canonical_document_struct(std::slice::from_ref(list), documents.row_count(), &mut builder, memory, false)?;
                         own_documents(array, builder, memory).map(Some)
                     }
                     _ => Ok(None),
@@ -1623,7 +1619,7 @@ fn document_struct(mut lists: Vec<SourceDocuments<'_>>, length: usize, arrays: &
                 if let Some(structs) = mixed_document_struct(&mixed, length, arrays)? { return Ok(structs); }
             }
             let legacy = lists.iter().map(|list| match list {
-                SourceDocuments::Canonical { documents, .. } if documents.legacy_owned_presence().is_some() => {
+                SourceDocuments::LegacyOwned(documents) if documents.legacy_owned_presence().is_some() => {
                     documents.read_legacy_owned_rows(memory).map(Some)
                 }
                 _ => Ok(None),
@@ -1635,19 +1631,19 @@ fn document_struct(mut lists: Vec<SourceDocuments<'_>>, length: usize, arrays: &
         }
         let arrow = lists.iter().map(|list| match list {
             SourceDocuments::Arrow(documents) => Some(documents.array()),
-            SourceDocuments::Rows(_) | SourceDocuments::Canonical { .. } => None,
+            SourceDocuments::Rows(_) | SourceDocuments::LegacyOwned(_) => None,
         }).collect::<Option<Vec<_>>>();
         if let Some(pages) = arrow
             && let Some(structs) = arrow_document_struct(&pages, length, arrays)? {
             return Ok(structs);
         }
-        if lists.iter().all(|list| !matches!(list, SourceDocuments::Canonical { .. }))
+        if lists.iter().all(|list| !matches!(list, SourceDocuments::LegacyOwned(_)))
             && lists.iter().any(|list| matches!(list, SourceDocuments::Arrow(_)))
             && let Some(structs) = mixed_document_struct(&lists, length, arrays)? {
             return Ok(structs);
         }
     }
-    canonical_document_struct(&lists, length, arrays, memory)
+    canonical_document_struct(&lists, length, arrays, memory, false)
 }
 
 fn document_observed_type_bytes(cell: ArrowCell<'_>) -> Result<usize> {
@@ -1664,7 +1660,7 @@ fn mixed_scalar_document_layout(lists: &[SourceDocuments<'_>], arrays: &BatchBui
     for list in lists {
         let documents = match list {
             SourceDocuments::Arrow(documents) => *documents,
-            SourceDocuments::Canonical { documents, .. }
+            SourceDocuments::LegacyOwned(documents)
                 if matches!(documents.legacy_owned_presence(), Some(LegacyOwnedPresence::Submitted)) => *documents,
             _ => return false,
         };
@@ -1710,7 +1706,7 @@ fn mixed_document_struct(lists: &[SourceDocuments<'_>], length: usize, arrays: &
         let mut present = 0;
         for list in lists {
             match list {
-                SourceDocuments::Arrow(documents) | SourceDocuments::Canonical { documents, .. } => {
+                SourceDocuments::Arrow(documents) | SourceDocuments::LegacyOwned(documents) => {
                     if let Some((field, _)) = document_column(documents.array(), name) {
                         let Some(actual) = document_relayout_type(field)? else { return Ok(None); };
                         if !canonical_union_layouts(field) { return Ok(None); }
@@ -1738,12 +1734,12 @@ fn mixed_document_struct(lists: &[SourceDocuments<'_>], length: usize, arrays: &
             let mut cells = Vec::with_capacity(length);
             cells.extend(lists.iter().flat_map(|list| {
                 let column = match list {
-                    SourceDocuments::Arrow(documents) | SourceDocuments::Canonical { documents, .. } => document_column(documents.array(), name),
+                    SourceDocuments::Arrow(documents) | SourceDocuments::LegacyOwned(documents) => document_column(documents.array(), name),
                     SourceDocuments::Rows(_) => None,
                 };
                 (0..list.len()).map(move |row| match list {
                     SourceDocuments::Rows(documents) => documents.rows()[row].get(name).map_or(WriterCell::Null, WriterCell::of),
-                    SourceDocuments::Arrow(_) | SourceDocuments::Canonical { .. } => column.map_or(WriterCell::Null, |(field, array)| WriterCell::arrow(field, array, row)),
+                    SourceDocuments::Arrow(_) | SourceDocuments::LegacyOwned(_) => column.map_or(WriterCell::Null, |(field, array)| WriterCell::arrow(field, array, row)),
                 })
             }));
             ty = backfilled_nullability(ty, &cells);
@@ -1760,7 +1756,7 @@ fn mixed_document_struct(lists: &[SourceDocuments<'_>], length: usize, arrays: &
                     let values = documents.rows().iter().map(|row| struct_field_cell(row, field.name(), &ty));
                     estimate_builder_bytes_refs(&ty, values)?
                 }
-                SourceDocuments::Arrow(documents) | SourceDocuments::Canonical { documents, .. } => document_column_bound(documents.array(), &field, &ty)?,
+                SourceDocuments::Arrow(documents) | SourceDocuments::LegacyOwned(documents) => document_column_bound(documents.array(), &field, &ty)?,
             };
             bytes.checked_add(size).ok_or_else(overflow)
         })?;
@@ -1770,7 +1766,7 @@ fn mixed_document_struct(lists: &[SourceDocuments<'_>], length: usize, arrays: &
                     let values = documents.rows().iter().map(|row| struct_field_cell(row, field.name(), &ty)).collect::<Vec<_>>();
                     copy_array_refs(&ty, &values)
                 }
-                SourceDocuments::Arrow(documents) | SourceDocuments::Canonical { documents, .. } => align_document_column(documents.array(), &field, selection, scratch),
+                SourceDocuments::Arrow(documents) | SourceDocuments::LegacyOwned(documents) => align_document_column(documents.array(), &field, selection, scratch),
             }).collect()
         })?);
         fields.push(Arc::new(field));
@@ -1955,7 +1951,7 @@ fn document_relayout_type(field: &Field) -> Result<Option<LogicalType>> {
 
 pub(crate) fn owned_row_documents(documents: &Documents, memory: &Arc<MemoryBudget>) -> Result<ArrowDocuments> {
     let mut builder = BatchBuilder::new(4096, memory)?;
-    let array = canonical_document_struct(&[SourceDocuments::Rows(documents)], documents.rows().len(), &mut builder, memory)?;
+    let array = canonical_document_struct(&[SourceDocuments::Rows(documents)], documents.rows().len(), &mut builder, memory, false)?;
     own_documents(array, builder, memory)
 }
 
@@ -2050,7 +2046,7 @@ pub(crate) fn owned_projected_documents(
             let actual = cell.observed_type(memory)?;
             if ty != actual { ty = ty.join(&actual); }
         }
-        let (field, column) = canonical_cells(name, ty, &cells, &mut arrays, memory, false)?;
+        let (field, column) = canonical_cells(name, ty, &cells, &mut arrays, memory, false, false)?;
         schema.push(field);
         columns.push(column);
     }
@@ -2065,12 +2061,13 @@ fn canonical_cells_bound(rows: usize) -> Result<usize> {
 
 fn canonical_cells(
     name: &str, mut ty: LogicalType, cells: &[Option<&DocumentCell<'_>>],
-    arrays: &mut BatchBuilder, memory: &Arc<MemoryBudget>, legacy_arrow: bool,
+    arrays: &mut BatchBuilder, memory: &Arc<MemoryBudget>, legacy_arrow: bool, canonical_receipt: bool,
 ) -> Result<(Arc<Field>, ArrayRef)> {
     if struct_backfill_depth(&ty) != 0 {
         let writers = cells.iter().map(|cell| cell.map_or(WriterCell::Null, DocumentCell::writer)).collect::<Vec<_>>();
         ty = backfilled_nullability(ty, &writers);
     }
+    if canonical_receipt { ty = receipt_document_type(ty); }
     let target = to_field(name, &ty)?;
     if legacy_arrow && let Some(column) = canonical_arrow_document_column(&target, cells, arrays)? {
         return Ok((Arc::new(target), column));
@@ -2086,7 +2083,21 @@ fn canonical_cells(
             |row| cells[row].map_or_else(|| Ok(missing.clone()), |cell| cell.value().map(Cow::into_owned)),
         )?
     };
-    let column = arrays.column(array.get_array_memory_size(), || Ok(array))?;
+    let column = if canonical_receipt && (0..array.len()).any(|row| {
+        !canonical::selectable_cell(ArrowCell { field: &target, array: array.as_ref(), row }, true)
+    }) {
+        // A packed list can retain the bytes underneath a null item of a row-writer chunk.
+        let bound = (0..array.len()).try_fold(canonical_cells_bound(array.len())?, |bound, row| {
+            let bytes = rtdb_columnar::estimate_copy_cell_bytes(&target, array.as_ref(), row)?;
+            bound.checked_add(bytes.checked_mul(4).ok_or_else(overflow)?).ok_or_else(overflow)
+        })?;
+        arrays.column(bound, || {
+            let positions = (0..array.len()).map(|row| (0, row)).collect::<Vec<_>>();
+            rtdb_columnar::copy_selected_cells(&[array.as_ref()], &positions)
+        })?
+    } else {
+        arrays.column(array.get_array_memory_size(), || Ok(array))?
+    };
     Ok((Arc::new(target), column))
 }
 
@@ -2247,10 +2258,11 @@ fn gather_float_layout(target: &Field, cells: &[FloatCell<'_>], interleaved: boo
 
 fn canonical_document_struct(
     lists: &[SourceDocuments<'_>], length: usize, arrays: &mut BatchBuilder, memory: &Arc<MemoryBudget>,
+    canonical_receipt: bool,
 ) -> Result<ArrayRef> {
     let legacy_arrow = lists.iter().any(|list| match list {
         SourceDocuments::Rows(_) => false,
-        SourceDocuments::Arrow(documents) | SourceDocuments::Canonical { documents, .. } => documents.legacy_owned_presence().is_some(),
+        SourceDocuments::Arrow(documents) | SourceDocuments::LegacyOwned(documents) => documents.legacy_owned_presence().is_some(),
     });
     let names = lists.iter().flat_map(SourceDocuments::columns).collect::<OrderedSet<_>>();
     let _inventory = memory.reserve(canonical_cells_bound(length)?)?;
@@ -2265,7 +2277,7 @@ fn canonical_document_struct(
             let submitted = match list {
                 SourceDocuments::Rows(documents) => Some(*documents),
                 SourceDocuments::Arrow(documents) => documents.submitted_rows(),
-                SourceDocuments::Canonical { .. } => None,
+                SourceDocuments::LegacyOwned(_) => None,
             };
             match (submitted, list) {
                 (Some(documents), _) => {
@@ -2275,21 +2287,14 @@ fn canonical_document_struct(
                     }
                     cells.extend(documents.rows().iter().map(|row| row.get(name).map(|value| DocumentCell::Value(Cow::Borrowed(value)))));
                 }
-                (None, SourceDocuments::Arrow(documents) | SourceDocuments::Canonical { documents, .. }) => {
+                (None, SourceDocuments::Arrow(documents) | SourceDocuments::LegacyOwned(documents)) => {
                     if let Some((field, array)) = document_column(documents.array(), name) {
                         let declared = documents.column_type(name).ok_or_else(|| invalid("Document column has no logical type"))?;
                         if !matches!(documents.legacy_owned_presence(), Some(LegacyOwnedPresence::Submitted)) && &ty != declared {
                             ty = ty.join(declared);
                         }
-                        let preserve_null = documents.legacy_owned_presence().is_some()
-                            || !matches!(list, SourceDocuments::Canonical { omit_nulls: true, .. }) || name == "_id";
                         for row in 0..array.len() {
                             if documents.legacy_owned_presence().is_some() && !documents.legacy_owned_cell_is_present(ArrowCell { field, array: array.as_ref(), row })? {
-                                cells.push(None);
-                                continue;
-                            }
-                            if !preserve_null && !matches!(declared, LogicalType::Nothing)
-                                && matches!(WriterCell::arrow(field, array.as_ref(), row), WriterCell::Null) {
                                 cells.push(None);
                                 continue;
                             }
@@ -2318,7 +2323,7 @@ fn canonical_document_struct(
             }
         }
         if present < length || present == 0 { ty = ty.maybe(); }
-        if struct_backfill_depth(&ty) == 0
+        if !canonical_receipt && struct_backfill_depth(&ty) == 0
             && let Ok(field) = to_field(name, &ty)
             && let Ok(Some((array, _writer))) = coalesce_submitted_numeric_lists(lists, &field, memory)
             && let Ok(column) = arrays.column(array.get_array_memory_size(), || Ok(array)) {
@@ -2327,11 +2332,28 @@ fn canonical_document_struct(
             continue;
         }
         let cells = cells.iter().map(Option::as_ref).collect::<Vec<_>>();
-        let (field, column) = canonical_cells(name, ty, &cells, arrays, memory, legacy_arrow)?;
+        let (field, column) = canonical_cells(name, ty, &cells, arrays, memory, legacy_arrow, canonical_receipt)?;
         schema.push(field);
         columns.push(column);
     }
     rtdb_columnar::build_struct_array(schema.into(), &columns, length, None).map_err(|error| invalid(error.to_string()))
+}
+
+// Arrow leg numbers and run-end layout are storage details. Field order and the
+// logical types of present null columns are part of the written document.
+fn receipt_document_type(ty: LogicalType) -> LogicalType {
+    match ty {
+        LogicalType::List { kind, element } => LogicalType::List { kind, element: Box::new(receipt_document_type(*element)) },
+        LogicalType::Struct(fields) => LogicalType::Struct(fields.into_iter().map(|(name, ty)| (name, receipt_document_type(ty))).collect()),
+        LogicalType::Maybe(value) => receipt_document_type(*value).maybe(),
+        LogicalType::RunEndEncoded { value, .. } => receipt_document_type(*value),
+        LogicalType::Union(legs) => {
+            let mut legs = legs.into_iter().map(receipt_document_type).collect::<Vec<_>>();
+            legs.sort_unstable();
+            LogicalType::from_legs(legs)
+        }
+        ty => ty,
+    }
 }
 
 fn gather_document_column(
@@ -3873,7 +3895,7 @@ mod tests {
                 body: SourceOperationBody::Values { fields, arguments: None },
                 iids: Cow::Borrowed(&[]), documents: None,
             })
-        }), |leg| operation_leg(leg, &mut arrays, &memory, &mut None)).unwrap();
+        }), |_, leg| operation_leg(leg, &mut arrays, &memory, &mut None, false)).unwrap();
         assert_eq!(actual.batch().column(0).to_data(), legacy.to_data());
         let legacy = RecordBatch::try_new(actual.batch().schema(), vec![legacy]).unwrap();
         assert_eq!(crate::ipc::encode(legacy.schema_ref(), [&legacy], &memory).unwrap().as_slice(),
@@ -4416,7 +4438,7 @@ mod tests {
         let layouts = [SourceDocuments::Arrow(&submitted_first), SourceDocuments::Arrow(&submitted_second)];
         let rows = [SourceDocuments::Rows(&first), SourceDocuments::Rows(&second)];
         let mut arrays = BatchBuilder::new(4096, &memory).unwrap();
-        let expected = canonical_document_struct(&rows, 4, &mut arrays, &memory).unwrap();
+        let expected = canonical_document_struct(&rows, 4, &mut arrays, &memory, false).unwrap();
         let (field, expected) = document_column(expected.as_struct(), "vec").unwrap();
         let (actual, _lease) = coalesce_submitted_numeric_lists(&layouts, field, &memory).unwrap().expect("typed coalescing");
         assert_eq!(actual.to_data(), expected.to_data());
@@ -4684,7 +4706,7 @@ mod tests {
         });
         let mut arrays = BatchBuilder::new(4096, &memory).unwrap();
 
-        let result = document_leg(pages.iter().map(SourceDocuments::Arrow).collect(), &mut arrays, &memory).unwrap();
+        let result = document_leg(pages.iter().map(SourceDocuments::Arrow).collect(), &mut arrays, &memory, false).unwrap();
 
         let lists = result.as_any().downcast_ref::<ListArray>().unwrap();
         assert_eq!(lists.value_offsets(), &[0, 1, 3]);
@@ -4822,7 +4844,7 @@ mod tests {
         assert!(arrow.to_rows(false, &memory).is_err());
         let mut arrays = BatchBuilder::new(4096, &memory).unwrap();
 
-        let documents = document_leg(vec![SourceDocuments::Arrow(&arrow), SourceDocuments::Rows(&rows)], &mut arrays, &memory).unwrap();
+        let documents = document_leg(vec![SourceDocuments::Arrow(&arrow), SourceDocuments::Rows(&rows)], &mut arrays, &memory, false).unwrap();
 
         let documents = documents.as_any().downcast_ref::<ListArray>().unwrap();
         let values = documents.values().as_any().downcast_ref::<StructArray>().unwrap();
@@ -5367,9 +5389,88 @@ mod tests {
         ], SubmitOptions::default(), &memory).unwrap();
         let decoded = roundtrip(&source);
         assert!(matches!(&decoded.operations[0], Operation::PutReplayArrow { iids: Some(iids), valid_from: Some(Timestamp(10)), valid_to: Some(Timestamp(20)), .. } if iids == &vec![iid]));
-        assert!(matches!(&decoded.operations[1], Operation::PatchArrowIids { documents, iids, valid_from: Some(Timestamp(30)), valid_to: None, .. }
-            if iids == &vec![iid] && documents.requires_legacy_receipt(true)));
+        assert!(matches!(&decoded.operations[1], Operation::PatchArrowIids { iids, valid_from: Some(Timestamp(30)), valid_to: None, .. }
+            if iids == &vec![iid]));
         assert_eq!(decoded.body_digest().unwrap(), source.body_digest().unwrap());
+    }
+
+    #[test]
+    fn ordinary_document_receipts_ignore_arrow_leg_order_and_masked_list_bytes() {
+        let memory = budget();
+        let table = TableRef::new("public", "docs");
+        let iids = vec![Iid([11; 16]), Iid([22; 16])];
+        let ids = [Value::I64(1), Value::I64(2)];
+        let values = [Value::I64(42), Value::Utf8("second".into())];
+        let numbers = Value::list(vec![Value::Null, Value::I64(5)]);
+        let documents = Documents::new(ids.iter().zip(&values).map(|(id, value)| {
+            StructFields::from([
+                ("_id".into(), id.clone()),
+                ("payload".into(), value.clone()),
+                ("numbers".into(), numbers.clone()),
+            ])
+        }).collect(), &memory).unwrap();
+        let id_type = LogicalType::Scalar(ScalarType::I64);
+        let payload_type = LogicalType::from_legs(values.iter().rev().map(Value::logical_type));
+        let numbers_field = to_field("numbers", &numbers.logical_type()).unwrap();
+        let DataType::List(item) = numbers_field.data_type() else { panic!("number list"); };
+        let numbers = ListArray::new(
+            Arc::clone(item), OffsetBuffer::new(vec![0, 2, 4].into()),
+            Arc::new(arrow_array::Int64Array::new(vec![91, 5, 101, 5].into(), Some(NullBuffer::from(vec![false, true, false, true])))),
+            None,
+        );
+        let fields = vec![to_field("_id", &id_type).unwrap(), to_field("payload", &payload_type).unwrap(), numbers_field];
+        let columns = vec![copy_array(&id_type, &ids).unwrap(), copy_array(&payload_type, &values).unwrap(), Arc::new(numbers)];
+        let array = StructArray::try_new(fields.into(), columns, None).unwrap();
+        let layout = DecodedDocumentLayout::new(array.fields(), &memory).unwrap();
+        let arrow = ArrowDocuments::from_source(&array, layout, array.get_array_memory_size(), &memory).unwrap().unwrap();
+        let operation = |operation| SourceTransaction::from_operations(vec![operation], SubmitOptions::default(), &memory).unwrap();
+        let from = Some(Timestamp(10));
+        let to = Some(Timestamp(20));
+
+        for (row, columnar) in [
+            (
+                Operation::InsertIids { table: table.clone(), documents: documents.clone(), iids: iids.clone(), valid_from: from, valid_to: to },
+                Operation::InsertArrowIids { table: table.clone(), documents: arrow.clone(), iids: iids.clone(), valid_from: from, valid_to: to },
+            ),
+            (
+                Operation::PutIids { table: table.clone(), documents: documents.clone(), iids: iids.clone(), valid_from: from, valid_to: to },
+                Operation::PutReplayArrow { table: table.clone(), documents: arrow.clone(), iids: Some(iids.clone()), valid_from: from, valid_to: to },
+            ),
+            (
+                Operation::PatchIids { table: table.clone(), documents: documents.clone(), iids: iids.clone(), valid_from: from, valid_to: to },
+                Operation::PatchArrowIids { table: table.clone(), documents: arrow.clone(), iids: iids.clone(), valid_from: from, valid_to: to },
+            ),
+        ] {
+            let row = operation(row);
+            let columnar = operation(columnar);
+            let digest = row.body_digest().unwrap();
+            assert_eq!(columnar.body_digest().unwrap(), digest);
+            assert_eq!(roundtrip(&row).body_digest().unwrap(), digest);
+            assert_eq!(roundtrip(&columnar).body_digest().unwrap(), digest);
+        }
+    }
+
+    #[test]
+    fn patch_receipts_keep_null_fields_distinct_from_omitted_fields() {
+        let memory = budget();
+        let table = TableRef::new("public", "docs");
+        let source = |payload: StructFields<Value>| {
+            let documents = Documents::new(vec![StructFields::from([
+                ("_id".into(), Value::I64(1)),
+                ("payload".into(), Value::Struct(payload)),
+            ])], &memory).unwrap();
+            SourceTransaction::new(vec![TxOp::PatchDocs {
+                table: table.clone(), documents, valid_from: None, valid_to: None,
+            }], SubmitOptions::default(), &memory).unwrap()
+        };
+
+        let omitted = source(StructFields::from([("key".into(), Value::I64(2))]));
+        let explicit_null = source(StructFields::from([("key".into(), Value::I64(2)), ("extra".into(), Value::Null)]));
+        let omitted_digest = omitted.body_digest().unwrap();
+        let null_digest = explicit_null.body_digest().unwrap();
+        assert_ne!(omitted_digest, null_digest);
+        assert_eq!(roundtrip(&omitted).body_digest().unwrap(), omitted_digest);
+        assert_eq!(roundtrip(&explicit_null).body_digest().unwrap(), null_digest);
     }
 
     #[test]
@@ -5496,7 +5597,7 @@ mod tests {
     }
 
     #[test]
-    fn compatible_insert_replays_arrow_documents_and_keeps_the_legacy_receipt_digest() {
+    fn insert_receipt_matches_rows_after_arrow_replay() {
         let memory = budget();
         let documents = Documents::new(vec![
             StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(10))]),
@@ -5902,7 +6003,7 @@ mod tests {
         let native = ArrowDocuments::from_owned_payload(&native, &memory).unwrap().unwrap();
         let sparse = ArrowDocuments::from_owned_payload(&sparse, &memory).unwrap().unwrap();
         assert!(mixed_scalar_document_layout(&[
-            SourceDocuments::Canonical { documents: &legacy, omit_nulls: true },
+            SourceDocuments::LegacyOwned(&legacy),
             SourceDocuments::Arrow(&native),
         ], &BatchBuilder::new(4096, &memory).unwrap()));
         let typed = |documents| TxOp::OwnedArrowDocs {
@@ -6072,7 +6173,7 @@ mod tests {
     }
 
     #[test]
-    fn canonical_source_receipts_gather_extended_types_with_legacy_bytes() {
+    fn canonical_source_receipts_gather_extended_types_as_rows_would() {
         use rtdb_types::{DecimalValue, RunEndWidth};
 
         let memory = budget();
@@ -6108,7 +6209,6 @@ mod tests {
             let layout = DecodedDocumentLayout::new(array.fields(), &memory).unwrap();
             let arrow = ArrowDocuments::from_source(&array, layout, array.get_array_memory_size(), &memory).unwrap().unwrap();
             let rows = arrow.to_rows(false, &memory).unwrap();
-            assert!(arrow.requires_legacy_receipt(true));
             for (field, column) in array.fields().iter().zip(array.columns()).skip(1) {
                 let logical = arrow.column_type(field.name()).unwrap();
                 let ty = logical.unencoded();
@@ -6177,8 +6277,8 @@ mod tests {
         let row = SourceDocuments::Rows(&legacy);
         let mut builder = BatchBuilder::new(4096, &memory).unwrap();
         assert!(mixed_document_struct(&[SourceDocuments::Arrow(&documents), SourceDocuments::Rows(&legacy)], 2, &mut builder).unwrap().is_none());
-        let actual = document_leg(vec![SourceDocuments::Arrow(&documents), row], &mut builder, &memory).unwrap();
-        let expected = document_leg(vec![SourceDocuments::Rows(&legacy), SourceDocuments::Rows(&legacy)], &mut builder, &memory).unwrap();
+        let actual = document_leg(vec![SourceDocuments::Arrow(&documents), row], &mut builder, &memory, false).unwrap();
+        let expected = document_leg(vec![SourceDocuments::Rows(&legacy), SourceDocuments::Rows(&legacy)], &mut builder, &memory, false).unwrap();
         let ipc = |array: ArrayRef| {
             let field = Field::new("docs", array.data_type().clone(), false);
             let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![array]).unwrap();
