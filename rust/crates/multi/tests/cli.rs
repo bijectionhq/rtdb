@@ -120,3 +120,68 @@ fn classic_cell_archive_and_transfer_commands_are_retired() {
         assert!(stderr.contains(&format!("Unknown command {command}")), "{stderr}");
     }
 }
+
+#[tokio::test]
+async fn owned_writer_resolves_and_seals_through_native_commands() {
+    use std::io::Write;
+
+    use rtdb_directory::{AssignedWriter, Directory, MemberPool, MemberRecord, MemberRole, MemberState, MemoryDirectory, WriterAdmission, WriterAssignment, now_ms};
+    use tokio_util::sync::CancellationToken;
+    use uuid::Uuid;
+
+    let binary = env!("CARGO_BIN_EXE_rtdb-multi");
+    let directory = MemoryDirectory::new();
+    let assignment = WriterAssignment {
+        authority: Uuid::new_v4(), control_connection_sha256: [1; 32], cell: Uuid::new_v4(),
+        service_arn: "arn:aws:ecs:eu-north-1:123456789012:service/cell/rtdb-node".into(),
+        owner_configuration: [2; 32], slot: Uuid::new_v4(), attempt: Uuid::new_v4(),
+        task_arn: "arn:aws:ecs:eu-north-1:123456789012:task/cell/00000000000000000000000000000001".into(),
+        zone: "eu-north-1a".into(),
+    };
+    let member = assignment.member();
+    directory.register_member(MemberRecord {
+        assigned_writer: Some(AssignedWriter { assignment: assignment.clone(), admission: WriterAdmission::Unused }),
+        id: member.clone(), role: MemberRole::Node, address: "127.0.0.1:42".into(), control_address: Some("127.0.0.1:43".into()),
+        availability_zone: assignment.zone.clone(), engine_version: "0".into(), lease_expires_at_ms: now_ms() + 60_000,
+        state: MemberState::Eligible, drain_target_engine: None, pool: MemberPool::General, storage_namespaces: None, version: 0,
+    }).await.unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let cancellation = CancellationToken::new();
+    let stop = cancellation.clone().drop_guard();
+    let server = tokio::spawn(rtdb_directory::serve(listener, directory.clone(), cancellation));
+    let invoke = |command: &str, request: serde_json::Value| {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        file.write_all(&serde_json::to_vec(&request).unwrap()).unwrap();
+        let mut process = tokio::process::Command::new(binary);
+        process.args([command, "--directory", &address, "--request"]).arg(file.path());
+        async move {
+            let response = process.output().await.unwrap();
+            drop(file);
+            assert!(response.status.success(), "{}", String::from_utf8_lossy(&response.stderr));
+            serde_json::from_slice::<serde_json::Value>(&response.stdout).unwrap()
+        }
+    };
+    let lookup = serde_json::json!({
+        "binding": {
+            "authority": assignment.authority, "control_connection_sha256": assignment.control_connection_sha256,
+            "cell": assignment.cell, "service_arn": assignment.service_arn, "owner_configuration": assignment.owner_configuration,
+            "minimum_serving_nodes": 2, "tolerated_zone_losses": 1,
+        },
+        "launch": {"slot": assignment.slot, "attempt": assignment.attempt},
+        "task_arn": assignment.task_arn,
+    });
+    let resolved = invoke("resolve-writer-assignment", lookup.clone()).await;
+    assert_eq!(resolved["id"], member.as_str());
+    assert_eq!(resolved["assigned_writer"]["assignment"]["task_arn"], assignment.task_arn);
+    let request = serde_json::json!({
+        "assignment": assignment, "operation": Uuid::new_v4(), "reservation": Uuid::new_v4(), "membership_revision": 3,
+    });
+    let sealed = invoke("seal-unused-writer", request.clone()).await;
+    assert_eq!(sealed["request"], request);
+    assert_eq!(invoke("seal-unused-writer", request).await, sealed);
+    assert_eq!(invoke("resolve-writer-assignment", lookup).await["state"], "draining");
+    assert_eq!(directory.member(&member).await.unwrap().unwrap().state, MemberState::Draining);
+    drop(stop);
+    server.await.unwrap().unwrap();
+}
