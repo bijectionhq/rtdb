@@ -1,6 +1,7 @@
 use std::{future::{Future, poll_fn}, ops::Range, path::Path, pin::Pin, sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}}, task::Poll};
 use async_trait::async_trait;
 use bytes::Bytes;
+use futures::StreamExt;
 use rtdb_columnar::MemoryBudget;
 use rtdb_storage::{Error, MemoryStore, ObjectKey, ObjectStore, ReadReservation, Result, StoredObject, cache::{BufferPool, CacheBudget}, disk_cache::{DiskCache, Geometry}};
 use tokio::sync::Semaphore;
@@ -17,6 +18,7 @@ struct ObservedStore {
     fail: AtomicBool,
     hold_first: bool,
     hold_all: bool,
+    hold_range: Option<Range<u64>>,
     entered: Semaphore,
     release: Semaphore,
     version: std::sync::Mutex<Option<rtdb_types::PhysicalObjectVersion>>,
@@ -24,7 +26,7 @@ struct ObservedStore {
 impl ObservedStore {
     fn new(hold_first: bool) -> Self {
         Self { inner: MemoryStore::default(), heads: AtomicUsize::new(0), fresh_heads: AtomicUsize::new(0), tails: AtomicUsize::new(0), reads: AtomicUsize::new(0),
-            ranges: Default::default(), ranged: true, fail: AtomicBool::new(false), hold_first, hold_all: false,
+            ranges: Default::default(), ranged: true, fail: AtomicBool::new(false), hold_first, hold_all: false, hold_range: None,
             entered: Semaphore::new(0), release: Semaphore::new(0),
             version: Default::default() }
     }
@@ -54,12 +56,13 @@ impl ObjectStore for ObservedStore {
     async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
         self.ranges.lock().unwrap().push(range.clone());
         let read = self.reads.fetch_add(1, Ordering::SeqCst);
-        if self.hold_all || (read == 0 && self.hold_first) {
+        let fetched = self.inner.get_range(key, range.clone()).await;
+        if self.hold_all || (read == 0 && self.hold_first) || self.hold_range.as_ref() == Some(&range) {
             self.entered.add_permits(1);
             self.release.acquire().await.unwrap().forget();
         }
         if self.fail.swap(false, Ordering::SeqCst) { return Err(Error::Task("injected download failure".into())); }
-        self.inner.get_range(key, range).await
+        fetched
     }
     async fn observe_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<rtdb_storage::ObjectObservation<Bytes>> {
         let value = self.get_range(key, range).await?;
@@ -68,7 +71,7 @@ impl ObjectStore for ObservedStore {
     }
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> { self.inner.put(key, bytes).await }
     async fn put_file(&self, key: &ObjectKey, path: &Path) -> Result<()> {
-        let bytes = std::fs::read(path).map_err(|source| Error::Io { path: path.to_owned(), source })?;
+        let bytes = std::fs::read(path).map_err(|source| Error::Io { path: path.to_owned(), source: source.into() })?;
         self.inner.put(key, bytes.into()).await
     }
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { self.inner.list(directory).await }
@@ -373,6 +376,151 @@ async fn a_published_fetch_survives_cancellation_of_its_first_reader() {
     remote.release.add_permits(1);
     assert_eq!(waiting.await.unwrap().as_slice(), &bytes[20..30]);
     assert_eq!(remote.requested(), [0..256]);
+}
+
+#[tokio::test]
+async fn a_point_read_can_join_a_fast_fetch_while_the_same_scan_has_a_stalled_fetch() {
+    let directory = tempfile::tempdir().unwrap();
+    let cache = open(directory.path(), 8 << 20, &MemoryBudget::new(8 << 20));
+    let (bytes, key) = fixture();
+    let remote = Arc::new(ObservedStore { hold_range: Some(0..256), ..ObservedStore::new(false) });
+    remote.put(&key, bytes.clone().into()).await.unwrap();
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    let read = |range: Range<u64>| {
+        let len = (range.end - range.start) as usize;
+        store.get_reserved_scan_range_with_length(&key, 4000, range, ReadReservation::new(len, ()))
+    };
+    read(256..768).await.unwrap();
+    cache.wait_for_writes().await;
+    let mut wide = Box::pin(read(0..1024));
+    assert_pending(wide.as_mut()).await;
+    remote.entered.acquire().await.unwrap().forget();
+    let point = tokio::time::timeout(std::time::Duration::from_secs(2), read(800..807)).await.unwrap().unwrap();
+    assert_eq!(point.as_slice(), &bytes[800..807]);
+    assert_eq!(remote.requests(), 3);
+    remote.release.add_permits(1);
+    assert_eq!(wide.await.unwrap().as_slice(), &bytes[..1024]);
+}
+
+#[tokio::test]
+async fn a_batch_delivers_its_first_page_and_fetches_only_selected_blocks() {
+    let directory = tempfile::tempdir().unwrap();
+    let memory = MemoryBudget::new(8 << 20);
+    let cache = open(directory.path(), 8 << 20, &memory);
+    let (bytes, key) = fixture();
+    let remote = Arc::new(ObservedStore { hold_range: Some(1024..1280), ..ObservedStore::new(false) });
+    remote.put(&key, bytes.clone().into()).await.unwrap();
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    let pool = BufferPool::with_metadata_budget(store, CacheBudget::new(1 << 20), Arc::clone(&memory));
+    let mut pages = pool.scan_ranges(&key, 4000, None, [10..20, 1030..1040], &memory).unwrap();
+
+    let first = tokio::time::timeout(std::time::Duration::from_secs(2), pages.next()).await.unwrap().unwrap().unwrap();
+    assert_eq!(first.as_slice(), &bytes[10..20]);
+    remote.entered.acquire().await.unwrap().forget();
+    let mut second = Box::pin(pages.next());
+    assert_pending(second.as_mut()).await;
+    let mut requested = remote.requested();
+    requested.sort_by_key(|range| range.start);
+    assert_eq!(requested, [0..256, 1024..1280]);
+    remote.release.add_permits(1);
+    assert_eq!(second.await.unwrap().unwrap().as_slice(), &bytes[1030..1040]);
+    assert!(pages.next().await.is_none());
+}
+
+#[tokio::test]
+async fn a_late_published_fetch_cannot_replace_the_fetch_that_followed_invalidation() {
+    let directory = tempfile::tempdir().unwrap();
+    let memory = MemoryBudget::new(8 << 20);
+    let cache = open(directory.path(), 8 << 20, &memory);
+    let (bytes, key) = fixture();
+    let remote = Arc::new(ObservedStore { hold_all: true, ..ObservedStore::new(false) });
+    remote.put(&key, bytes.clone().into()).await.unwrap();
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    let read = || store.get_reserved_scan_range_with_length(&key, 4000, 10..20, ReadReservation::new(10, ()));
+    let mut first = Box::pin(read());
+    assert_pending(first.as_mut()).await;
+    remote.entered.acquire().await.unwrap().forget();
+
+    store.forget(&key).await.unwrap();
+    remote.delete(&key).await.unwrap();
+    let replacement = vec![255; bytes.len()];
+    remote.put(&key, Bytes::copy_from_slice(&replacement)).await.unwrap();
+    let mut second = Box::pin(read());
+    assert_pending(second.as_mut()).await;
+    remote.entered.acquire().await.unwrap().forget();
+    remote.release.add_permits(1);
+    assert_eq!(first.await.unwrap().as_slice(), &bytes[10..20]);
+
+    let mut third = Box::pin(read());
+    assert_pending(third.as_mut()).await;
+    remote.release.add_permits(1);
+    let (second, third) = tokio::join!(second, third);
+    assert_eq!(second.unwrap().as_slice(), &replacement[10..20]);
+    assert_eq!(third.unwrap().as_slice(), &replacement[10..20]);
+    cache.close_and_wait().await;
+    drop(store);
+    drop(cache);
+    assert_eq!(remote.requested(), [0..256, 0..256]);
+
+    let cache = open(directory.path(), 8 << 20, &memory);
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    assert_eq!(store.get_reserved_scan_range_with_length(&key, 4000, 10..20, ReadReservation::new(10, ()))
+        .await.unwrap().as_slice(), &replacement[10..20]);
+    assert_eq!(remote.requests(), 2);
+}
+
+#[tokio::test]
+async fn a_full_retained_index_still_shares_active_coverage() {
+    let directory = tempfile::tempdir().unwrap();
+    let memory = MemoryBudget::new(8 << 10);
+    let cache = open(directory.path(), 8 << 20, &memory);
+    let (bytes, key) = fixture();
+    let remote = Arc::new(ObservedStore { hold_range: Some(512..768), ..ObservedStore::new(false) });
+    remote.put(&key, bytes.clone().into()).await.unwrap();
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    let read = |range| store.get_reserved_scan_range_with_length(&key, 4000, range, ReadReservation::new(10, ()));
+    read(0..10).await.unwrap();
+    read(256..266).await.unwrap();
+    cache.wait_for_writes().await;
+
+    let mut first = Box::pin(read(520..530));
+    assert_pending(first.as_mut()).await;
+    remote.entered.acquire().await.unwrap().forget();
+    let mut second = Box::pin(read(530..540));
+    assert_pending(second.as_mut()).await;
+    drop(first);
+    remote.release.add_permits(1);
+    assert_eq!(second.await.unwrap().as_slice(), &bytes[530..540]);
+    assert_eq!(remote.requested(), [0..256, 256..512, 512..768]);
+    assert!(memory.used_bytes() <= memory.limit_bytes() / 16);
+}
+
+#[tokio::test]
+async fn a_published_fetch_dropped_while_queued_never_reaches_the_provider() {
+    let directory = tempfile::tempdir().unwrap();
+    let cache = open(directory.path(), 8 << 20, &MemoryBudget::new(8 << 20));
+    let (_, key) = fixture();
+    let remote = Arc::new(ObservedStore { hold_all: true, ..ObservedStore::new(false) });
+    remote.put(&key, Bytes::from(vec![42; 8192])).await.unwrap();
+    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    let reads: Vec<_> = (0..16).map(|block| {
+        let key = key.clone();
+        let store = store.clone();
+        let start = block * 256;
+        tokio::spawn(async move {
+            store.get_reserved_scan_range_with_length(&key, 8192, start..start + 1, ReadReservation::new(1, ())).await.unwrap()
+        })
+    }).collect();
+    remote.entered.acquire_many(16).await.unwrap().forget();
+
+    let mut withdrawn = Box::pin(store.get_reserved_scan_range_with_length(&key, 8192, 4096..4097, ReadReservation::new(1, ())));
+    assert_pending(withdrawn.as_mut()).await;
+    tokio::task::yield_now().await;
+    drop(withdrawn);
+    remote.release.add_permits(16);
+    for read in reads { assert_eq!(read.await.unwrap().as_slice(), &[42]); }
+    cache.close_and_wait().await;
+    assert_eq!(remote.requests(), 16);
 }
 
 #[tokio::test]

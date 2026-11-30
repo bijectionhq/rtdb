@@ -268,7 +268,7 @@ impl ObjectStore for DenyUpload {
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> rtdb_storage::Result<()> {
         self.uploads.lock().unwrap().push(key.clone());
         if *key == self.denied {
-            return Err(if self.local { StorageError::Io { path: source.into(), source: std::io::Error::new(std::io::ErrorKind::PermissionDenied, "secret endpoint token") } }
+            return Err(if self.local { StorageError::Io { path: source.into(), source: std::io::Error::new(std::io::ErrorKind::PermissionDenied, "secret endpoint token").into() } }
                 else { StorageError::PermissionDenied { key: key.to_string(), message: "secret endpoint token".into() } });
         }
         self.inner.put_file(key, source).await

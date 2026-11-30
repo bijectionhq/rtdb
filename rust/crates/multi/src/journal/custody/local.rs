@@ -46,9 +46,9 @@ impl LocalArchive {
         let io = IoRegion::new();
         let lock = io
             .run_blocking(move || {
-                let io_error = |source| Error::Io {
+                let io_error = |source: std::io::Error| Error::Io {
                     path: lock_path.clone(),
-                    source,
+                    source: source.into(),
                 };
                 fs::create_dir_all(&state_path).map_err(io_error)?;
                 let lock = OpenOptions::new()
@@ -136,7 +136,7 @@ impl Allocation<'_> {
                 loop {
                     sync_directory(&directory, apple_sync).map_err(|source| Error::Io {
                         path: directory.clone(),
-                        source,
+                        source: source.into(),
                     })?;
                     if directory == root {
                         return Ok(());
@@ -214,7 +214,7 @@ impl Allocation<'_> {
                 match fs::remove_dir_all(&path) {
                     Ok(()) => {}
                     Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                    Err(source) => return Err(Error::Io { path, source }),
+                    Err(source) => return Err(Error::Io { path, source: source.into() }),
                 }
                 Ok(())
             })

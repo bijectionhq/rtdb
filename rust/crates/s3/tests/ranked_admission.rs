@@ -49,6 +49,66 @@ async fn versioned_scan_ranges_select_the_published_object() {
 }
 
 #[tokio::test]
+#[ignore = "requires a disposable versioned S3-compatible loopback bucket and cache directory"]
+async fn cached_mixed_scan_reads_the_published_s3_version_across_restart() {
+    use rtdb_storage::{
+        cache::BufferPool,
+        disk_cache::DiskCache,
+        remote::RemoteStore,
+    };
+    use rtdb_types::{MemoryBudget, PhysicalObjectVersion, S3ObjectNamespace};
+    use std::future::poll_fn;
+
+    let config = loopback_config();
+    let client = Arc::new(AmazonS3Builder::from_env()
+        .with_bucket_name(&config.bucket)
+        .with_endpoint(config.endpoint.as_deref().unwrap())
+        .with_region("us-east-1")
+        .with_allow_http(true)
+        .with_virtual_hosted_style_request(false)
+        .build()
+        .unwrap());
+    let prefix = ObjectKey::new(format!("versioned-mixed-{}", Uuid::new_v4())).unwrap();
+    let key = ObjectKey::new("data.arrow").unwrap();
+    let path = Path::from(format!("{prefix}/{key}"));
+    let size = 4 << 16;
+    let original: Vec<u8> = (0..size).map(|offset| (offset % 251) as u8).collect();
+    let first = client.put(&path, original.clone().into()).await.unwrap().version.unwrap();
+    let replacement = client.put(&path, vec![255; size].into()).await.unwrap().version.unwrap();
+    assert_ne!(first, replacement);
+
+    let namespace = S3ObjectNamespace { bucket: config.bucket, endpoint: config.endpoint, region: config.region };
+    let version = PhysicalObjectVersion { namespace: namespace.clone(), key: path.to_string(), version: first };
+    let remote = Arc::new(RemoteStore::new(client, Some(prefix)).with_s3_versioning(namespace));
+    let incorrect_length = rtdb_storage::ObjectStore::get_reserved_scan_range_with_length(
+        remote.as_ref(), &key, size as u64 + 1, 10..20, rtdb_storage::ReadReservation::new(10, ()),
+    ).await;
+    assert!(matches!(incorrect_length, Err(rtdb_storage::Error::Remote { .. })));
+    let directory = std::env::var_os("RTDB_SCAN_TEST_CACHE").unwrap();
+    let memory = MemoryBudget::new(32 << 20);
+    for requests in [2, 0] {
+        let cache = DiskCache::open(&directory, 8 << 20, Arc::clone(&memory)).unwrap();
+        let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+        let pool = BufferPool::new(store, 4 << 20);
+        let point = pool.scan_versioned_range(&key, &version, size as u64, 10..20, &memory);
+        let scan = async {
+            let ranges = [0..(64 << 10), (192 << 10)..(256 << 10)];
+            let mut pages = pool.scan_ranges(&key, size as u64, Some(&version), ranges.clone(), &memory).unwrap();
+            for range in ranges {
+                let page = poll_fn(|context| pages.as_mut().poll_next(context)).await.unwrap().unwrap();
+                assert_eq!(page.as_slice(), &original[range.start as usize..range.end as usize]);
+            }
+            assert!(poll_fn(|context| pages.as_mut().poll_next(context)).await.is_none());
+        };
+        let (point, ()) = tokio::join!(point, scan);
+        assert_eq!(point.unwrap().as_slice(), &original[10..20]);
+        assert_eq!(cache.traffic().misses, requests);
+        assert_eq!(cache.traffic().network_read_bytes, requests * (64 << 10));
+        cache.close_and_wait().await;
+    }
+}
+
+#[tokio::test]
 #[ignore = "requires a disposable S3-compatible loopback bucket"]
 async fn ranked_admission_closure_requires_the_original_s3_inventory() {
     let config = loopback_config();

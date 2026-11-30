@@ -6,7 +6,7 @@ use std::{collections::{BTreeMap, BTreeSet, HashMap, VecDeque}, ops::Range, sync
 use rtdb_columnar::MemoryReservation;
 use tokio::sync::watch;
 
-use super::{Geometry, unversioned_key, policy::{Candidate, Fate, MAXIMUM_HITS, Policy}, region::{HEADER, Log, Placed, Region, Reopened}};
+use super::{Geometry, unversioned_key, fetch::{Fetch, Subscription}, policy::{Candidate, Fate, MAXIMUM_HITS, Policy}, region::{HEADER, Log, Placed, Region, Reopened}};
 use crate::{ObjectKey, RetainedBytes};
 
 const OBJECT_COST: usize = 160;
@@ -21,7 +21,7 @@ pub(super) struct Buffered { pub bytes: RetainedBytes, pub seq: u64, pub log: Lo
 #[derive(Clone)]
 pub(super) struct Stored { pub region: Arc<Region>, pub payload_offset: u64, pub checksums: Arc<[u32]> }
 
-enum State { Fetching(watch::Receiver<()>), Buffered(Arc<Buffered>), Stored(Stored) }
+enum State { Fetching(watch::Receiver<()>), Pending(Arc<Fetch>), Buffered(Arc<Buffered>), Stored(Stored) }
 struct Extent { end: u64, state: State, hits: u8 }
 struct Object { size: u64, extents: BTreeMap<u64, Extent> }
 
@@ -32,7 +32,16 @@ pub(super) enum Piece {
     Memory { first: u64, bytes: RetainedBytes },
     Disk { first: u64, end: u64, stored: Stored },
     Wait(watch::Receiver<()>),
+    Pending(Subscription),
     Fetch(Range<u64>),
+}
+
+pub(super) enum ReadSource {
+    Memory { first: u64, bytes: RetainedBytes },
+    Disk { first: u64, stored: Stored },
+    Pending(Subscription),
+    Legacy(watch::Receiver<()>),
+    Missing,
 }
 
 /// A buffered extent for the writer to append.
@@ -117,6 +126,63 @@ impl Index {
 
     pub fn known_size(&self, key: &ObjectKey) -> Option<u64> { self.objects.get(key).map(|object| object.size) }
 
+    pub fn scan_part(&mut self, key: &ObjectKey, blocks: Range<u64>) -> (u64, ReadSource) {
+        let Some(object) = self.objects.get_mut(key) else { return (blocks.end, ReadSource::Missing) };
+        if let Some((&first, extent)) = object.extents.range_mut(..=blocks.start).next_back()
+            && extent.end > blocks.start
+        {
+            let end = blocks.end.min(extent.end);
+            let source = match &extent.state {
+                State::Pending(fetch) => {
+                    if let Some(subscription) = fetch.subscribe() {
+                        return (end, ReadSource::Pending(subscription));
+                    }
+                    self.remove_extent(key, first);
+                    return (end, ReadSource::Missing);
+                }
+                State::Fetching(watch) => ReadSource::Legacy(watch.clone()),
+                State::Buffered(buffered) => ReadSource::Memory { first, bytes: buffered.bytes.share() },
+                State::Stored(stored) => ReadSource::Disk { first, stored: stored.clone() },
+            };
+            extent.hits = (extent.hits + 1).min(MAXIMUM_HITS);
+            return (end, source);
+        }
+        let end = object.extents.range(blocks.start..).next().map_or(blocks.end, |(&first, _)| blocks.end.min(first));
+        (end, ReadSource::Missing)
+    }
+
+    pub fn claim_scan(&mut self, key: &ObjectKey, size: u64, blocks: Range<u64>, fetch: &Arc<Fetch>) -> Result<(), usize> {
+        let new_object = !self.objects.contains_key(key);
+        let mut cost = Self::extent_cost(blocks.end - blocks.start);
+        if new_object { cost += Self::object_cost(key); }
+        // In-flight coverage shares the node budget even when the retained cache index is full.
+        self.charge.grow_to(self.charge.bytes().saturating_add(cost)).map_err(|_| cost)?;
+        if new_object { self.objects.insert(key.clone(), Object { size, extents: BTreeMap::new() }); }
+        let replaced = self.objects.get_mut(key).expect("the claimed object is indexed").extents.insert(blocks.start,
+            Extent { end: blocks.end, state: State::Pending(Arc::clone(fetch)), hits: 0 });
+        debug_assert!(replaced.is_none());
+        Ok(())
+    }
+
+    pub fn has_block(&self, key: &ObjectKey, block: u64) -> bool {
+        self.objects.get(key).and_then(|object| object.extents.range(..=block).next_back())
+            .is_some_and(|(_, extent)| extent.end > block)
+    }
+
+    pub fn fetching_in(&self, key: &ObjectKey, range: Range<u64>) -> bool {
+        self.objects.get(key).is_some_and(|object| {
+            object.extents.range(..range.end).rev().take_while(|(_, extent)| extent.end > range.start)
+                .any(|(_, extent)| matches!(extent.state, State::Pending(_) | State::Fetching(_)))
+        })
+    }
+
+    pub fn finish_scan(&mut self, key: &ObjectKey, first: u64, fetch: &Arc<Fetch>, bytes: Option<RetainedBytes>) -> Option<Queued> {
+        let extent = self.objects.get(key)?.extents.get(&first)?;
+        if !matches!(&extent.state, State::Pending(current) if Arc::ptr_eq(current, fetch)) { return None; }
+        let bytes = bytes.filter(|_| self.charge.bytes() <= self.metadata_limit);
+        self.complete_extent(key, first, extent.end, bytes)
+    }
+
     /// Remembers the size of an object, so that its reads need not ask the provider for it.
     pub fn note_size(&mut self, key: &ObjectKey, size: u64) {
         if self.objects.contains_key(key) || !self.fund(Self::object_cost(key)) { return; }
@@ -143,6 +209,13 @@ impl Index {
                     pieces.push(match &extent.state {
                         State::Fetching(other) if other.same_channel(mine) => Piece::Fetch(first..extent.end),
                         State::Fetching(other) => Piece::Wait(other.clone()),
+                        State::Pending(fetch) => match fetch.subscribe() {
+                            Some(subscription) => Piece::Pending(subscription),
+                            None => {
+                                self.remove_extent(key, first);
+                                continue;
+                            }
+                        },
                         State::Buffered(buffered) => { extent.hits = (extent.hits + 1).min(MAXIMUM_HITS); Piece::Memory { first, bytes: buffered.bytes.share() } }
                         State::Stored(stored) => { extent.hits = (extent.hits + 1).min(MAXIMUM_HITS); Piece::Disk { first, end: extent.end, stored: stored.clone() } }
                     });
@@ -169,10 +242,14 @@ impl Index {
     /// Buffers a fetched extent that `mine` claimed, returning it for the writer; where the write buffer is full the extent is not kept.
     pub fn complete(&mut self, key: &ObjectKey, first: u64, bytes: RetainedBytes, mine: &watch::Receiver<()>) -> Option<Queued> {
         let end = self.fetching(key, first, mine)?.end;
-        if self.buffered_bytes + bytes.len() as u64 > self.buffer_limit {
+        self.complete_extent(key, first, end, Some(bytes))
+    }
+
+    fn complete_extent(&mut self, key: &ObjectKey, first: u64, end: u64, bytes: Option<RetainedBytes>) -> Option<Queued> {
+        let Some(bytes) = bytes.filter(|bytes| self.buffered_bytes + bytes.len() as u64 <= self.buffer_limit) else {
             self.remove_extent(key, first);
             return None;
-        }
+        };
         let size = self.objects[key].size;
         let log = self.policy.admit(key, first, end * self.geometry.block_bytes >= size);
         Some(self.buffer(key, first, bytes, log))

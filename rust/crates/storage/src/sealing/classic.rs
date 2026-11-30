@@ -758,7 +758,7 @@ fn invalid(message: &str) -> Anomaly {
 fn io(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
     |source| Error::Io {
         path: path.to_owned(),
-        source,
+        source: source.into(),
     }
 }
 
