@@ -121,7 +121,7 @@ class GatewayRecoveryDrillTest(unittest.TestCase):
                         wait_until(observed.exists, "published reply", timeout=2)
                         self.assertEqual(json.loads(observed.read_text()), published)
                         operator.settimeout(.1)
-                        with self.assertRaises(TimeoutError):
+                        with self.assertRaises(socket.timeout):
                             operator.recv(4)
                     finally:
                         operator.shutdown(socket.SHUT_RDWR)
