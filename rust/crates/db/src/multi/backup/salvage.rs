@@ -122,10 +122,18 @@ impl RecoveryBackup {
 
     /// Chooses the greatest restorable cut shared by the source's trust domain.
     pub async fn select(source: &SalvageSource<'_>, lineage_floor: Lsn, portable: Vec<Self>) -> Result<Self> {
+        let (backup, _) = Self::select_with_evidence(source, lineage_floor, portable, &mut SalvageEvidence::default()).await?;
+        Ok(backup)
+    }
+
+    /// Also reports the keeper that supplied the selection, if any, and retains
+    /// the greatest authenticated prefix for comparison with a concurrent choice.
+    pub async fn select_with_evidence(
+        source: &SalvageSource<'_>, lineage_floor: Lsn, portable: Vec<Self>, evidence: &mut SalvageEvidence,
+    ) -> Result<(Self, Option<KeeperRef>)> {
         require_durable_custody(source.kms.as_ref())?;
         let survivors = source.journal.survivors(source.stream).await.map_err(journal_error);
-        let (backup, _) = select_backup(source, lineage_floor, survivors, portable, &mut None).await?;
-        Ok(backup)
+        select_backup(source, lineage_floor, survivors, portable, &mut evidence.highest).await
     }
 }
 
@@ -136,22 +144,12 @@ pub struct SalvagedBackup {
 }
 
 impl SalvagedBackup {
-    pub fn into_recovery_backup(self) -> RecoveryBackup {
-        self.recovery
-    }
-
     /// Selects the greatest restorable certified prefix among the survivors.
     /// `lineage_floor` is the inclusive minimum already published for this incarnation.
     pub async fn collect(source: &SalvageSource<'_>, lineage_floor: Lsn) -> Result<Self> {
-        Self::collect_with_evidence(source, lineage_floor, &mut SalvageEvidence::default()).await
-    }
-
-    pub async fn collect_with_evidence(
-        source: &SalvageSource<'_>, lineage_floor: Lsn, evidence: &mut SalvageEvidence,
-    ) -> Result<Self> {
         require_durable_custody(source.kms.as_ref())?;
         let survivors = source.journal.survivors(source.stream).await.map_err(journal_error)?;
-        Self::collect_survivors(source, lineage_floor, survivors, evidence).await
+        Self::collect_survivors(source, lineage_floor, survivors, &mut SalvageEvidence::default()).await
     }
 
     async fn collect_survivors(
@@ -265,6 +263,7 @@ async fn select_backup(
 ) -> Result<(RecoveryBackup, Option<KeeperRef>)> {
     let (mut survivors, mut first_failure) = match survivors {
         Ok(survivors) => (survivors, None),
+        Err(error) if error.code == "rtdb/journal-corrupted" => return Err(error),
         Err(error) => (Vec::new(), Some(error)),
     };
     let anchor = source.journal.anchor();

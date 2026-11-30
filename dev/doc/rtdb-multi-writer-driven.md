@@ -494,15 +494,12 @@ Verification pins the caller's source journal anchor, predecessor stream and inc
 The engine's `RecoveryBackup::select` ranks verified portable and live survivor cuts together and compares Merkle roots for the overlapping authenticated prefixes, including timing where present.
 Hosted `multi-backup export-hosted --journal FILE` resolves the application stream from its root and writes the same verified archive from the hosted object store.
 Hosted staging carries a writer-driven cut into the candidate checkpoint and the signed installation attestation.
-For an unknown-tail recovery on a bound journal, `multi-backup stage` defaults to `--source auto` and tries the greatest restorable survivor cut before opening a supplied portable backup.
-`--source salvage` requires an unknown-tail recovery and uses the survivor path.
-`--source backup` requires `--archive` and uses that archive.
+Hosted `multi-backup stage` uses the same selector for certified survivor cuts and an optional portable backup supplied with `--archive`.
 The installer identifies the predecessor stream from a published floor or sealed cut, or from a verified root binding.
 With `export-hosted --root-proof FILE`, retain the generated proof beside the portable backup and give it to staging with `--source-root-proof FILE`.
 The proof lets staging identify the predecessor stream offline when all source keepers are down.
 Keep it available for staging retries until the authority records the installation.
 A contradictory certified prefix or records that fail verification stop staging.
-Source mode applies to the first selection.
 After staging retains a verified archive, retries reopen that archive and preserve its source.
 The staging order, installation and signed attestation all require explicit source provenance.
 The attestation signs the backup or salvage variant and the keeper identity for salvage.
@@ -513,11 +510,11 @@ The local `multi-backup export --journal FILE` command opens the bound source wi
 It exports the exact observed head once its certificate is readable and reports unavailability when it cannot prove that head.
 The local restore command takes `--source-data DIR --source-journal FILE` and optionally `--archive FILE`, uses the same selector, and restores into a fresh destination.
 
-If neither source satisfies its checks, recovery refuses (`rtdb/recovery-no-verifiable-cut`). It never installs an unverified cut.
+Recovery requires at least one source that satisfies its checks.
 
 **Recovery from quorum loss** (activation recovery, unchanged protocol shape):
 1. `begin_recovery(intent { predecessor, operation, destination_cell, loss_policy: AcceptUnknownTail })`.
-2. Hosted staging selects the predecessor's cut under the requested source mode and pins its restore material before installing.
+2. Hosted staging selects the predecessor's greatest restorable cut and pins its restore material before installing.
 3. The installer binds the successor's incarnation in the root stream (`root.bind(Incarnation { successor })`), which records and then creates a fresh stream (I1). The lost stream's chain stays forever. It installs the base and suffix through the cut as a restore checkpoint, then appends `Commissioned`, the restored `Checkpoint { restore: true }` and the custody `Hold`.
 4. Attest (section 4.4), then `record_recovery_installation`.
    A salvage attestation signs the survivor's keeper ID and the exact authenticated cut alongside the destination's custody evidence.

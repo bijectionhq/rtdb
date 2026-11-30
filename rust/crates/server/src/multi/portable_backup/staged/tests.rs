@@ -25,28 +25,6 @@ const PRINCIPAL: &str = "urn:logkeeper:client:signed-hosted-stage";
 const DATABASE: &str = "xtdb";
 const SYNC: rtdb_storage::AppleSync = rtdb_storage::AppleSync::Full;
 
-#[tokio::test]
-async fn source_choice_uses_a_backup_only_when_salvage_is_unavailable_or_explicitly_skipped() {
-    let unavailable = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb/salvage-no-survivor", "no survivor");
-    let corrupt = || Anomaly::fault("rtdb/salvage-records", "records do not match their cut");
-    let result = SourceChoice::Auto.choose(async |_| Ok(1), async |_| panic!("backup was opened")).await;
-    assert_eq!(result.unwrap().0, 1);
-    let result = SourceChoice::Auto.choose(async |_| Err(unavailable()), async |_| Ok(2)).await;
-    assert_eq!(result.unwrap().0, 2);
-    let result = SourceChoice::Auto.choose(async |_| Err(corrupt()), async |_| Ok(2)).await;
-    assert_eq!(result.err().unwrap().code, "rtdb/salvage-records");
-    let result = SourceChoice::Salvage.choose(async |_| Err(unavailable()), async |_| Ok(2)).await;
-    assert_eq!(result.err().unwrap().code, "rtdb/salvage-no-survivor");
-    let result = SourceChoice::Backup.choose(async |_| panic!("salvage was attempted"), async |_| Ok(2)).await;
-    assert_eq!(result.unwrap().0, 2);
-    let result = SourceChoice::Auto.choose::<()>(async |_| Err(unavailable()), async |_| Err(corrupt())).await;
-    assert_eq!(result.err().unwrap().code, "rtdb/recovery-no-verifiable-cut");
-    let result = SourceChoice::Auto.choose::<()>(async |_| Err(unavailable()), async |_| {
-        Err(Anomaly::fault("rtdb/recovery-source-conflict", "certified prefixes differ"))
-    }).await;
-    assert_eq!(result.err().unwrap().code, "rtdb/recovery-source-conflict");
-}
-
 async fn bound_journal(cluster: &Cluster, path: &Path) -> (Arc<StreamJournal>, Arc<root_stream::RootStream>) {
     let journal = Arc::new(StreamJournal::for_cluster(cluster, PRINCIPAL).unwrap());
     let genesis = genesis(cluster, 9);
@@ -117,16 +95,29 @@ async fn backup(action: &str, fields: BTreeMap<String, String>) -> Result<Value>
 #[test]
 #[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
 fn signed_hosted_stage_replays_the_same_package_after_source_retirement() {
-    run_hosted_stage(false);
+    run_hosted_stage(SourceState::CurrentSurvivor);
 }
 
 #[test]
 #[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
 fn signed_hosted_stage_falls_back_to_the_backup_when_every_source_keeper_is_down() {
-    run_hosted_stage(true);
+    run_hosted_stage(SourceState::Offline);
 }
 
-fn run_hosted_stage(offline_backup: bool) {
+#[test]
+#[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
+fn signed_hosted_stage_selects_a_newer_portable_cut_over_a_usable_survivor() {
+    run_hosted_stage(SourceState::OlderSurvivor);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SourceState {
+    CurrentSurvivor,
+    Offline,
+    OlderSurvivor,
+}
+
+fn run_hosted_stage(source_state: SourceState) {
     std::thread::Builder::new()
         .stack_size(32 << 20)
         .spawn(move || {
@@ -136,14 +127,15 @@ fn run_hosted_stage(offline_backup: bool) {
                 .enable_all()
                 .build()
                 .unwrap()
-                .block_on(stage_round_trip(offline_backup));
+                .block_on(stage_round_trip(source_state));
         })
         .unwrap()
         .join()
         .unwrap();
 }
 
-async fn stage_round_trip(offline_backup: bool) {
+async fn stage_round_trip(source_state: SourceState) {
+    let supply_archive = source_state != SourceState::CurrentSurvivor;
     let endpoint = std::env::var("RTDB_BACKUP_HOLD_TEST_ENDPOINT").unwrap();
     assert_eq!(url::Url::parse(&endpoint).unwrap().host_str(), Some("127.0.0.1"));
     let source_objects = locked_bucket(&endpoint);
@@ -288,16 +280,12 @@ async fn stage_round_trip(offline_backup: bool) {
     acquire_writer(&mut database).await.unwrap();
     let attachment = database.write_file(b"portable object").await.unwrap();
     database.checkpoint(vec![attachment]).await.unwrap();
-    database.shutdown_writer().await.unwrap();
-    drop(database);
-    source_io.close_and_wait().await;
-    let through = source.head(source_stream).await.unwrap();
     let keepers = source_cluster.keepers();
     let survivor = keepers[0];
     let source_binding = crate::config::JournalFile::read(&source_file).unwrap();
     let root = source_binding.root;
     let root_head = source.head(root).await.unwrap();
-    for (stream, end) in [(root, root_head), (source_stream, through)] {
+    let wait_for_survivor = async |stream, end| {
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {
                 if source.survivors(stream).await.unwrap().iter().any(|available| {
@@ -308,8 +296,25 @@ async fn stage_round_trip(offline_backup: bool) {
                 tokio::time::sleep(Duration::from_millis(25)).await;
             }
         }).await.unwrap();
+    };
+    wait_for_survivor(root, root_head).await;
+    let earlier = if source_state == SourceState::OlderSurvivor {
+        let earlier = source.head(source_stream).await.unwrap();
+        wait_for_survivor(source_stream, earlier).await;
+        source_cluster.partition(PRINCIPAL, survivor);
+        database.checkpoint(vec![attachment]).await.unwrap();
+        Some(earlier)
+    } else {
+        None
+    };
+    database.shutdown_writer().await.unwrap();
+    drop(database);
+    source_io.close_and_wait().await;
+    let through = source.head(source_stream).await.unwrap();
+    if earlier.is_none() {
+        wait_for_survivor(source_stream, through).await;
     }
-    if offline_backup {
+    let exported_manifest = if supply_archive {
         let export = super::super::hosted_export::Export::parse(BTreeMap::from([
             ("--archive".into(), path_text(&archive_file)),
             ("--root-proof".into(), path_text(&root_proof_file)),
@@ -323,10 +328,13 @@ async fn stage_round_trip(offline_backup: bool) {
             ("--region".into(), "us-east-1".into()),
             ("--s3-endpoint".into(), endpoint.clone()),
         ])).unwrap();
-        export.run(SYNC).await.unwrap();
+        let report = export.run(SYNC).await.unwrap();
         let proof: root_stream::BindingProof = serde_json::from_slice(&fs::read(&root_proof_file).unwrap()).unwrap();
         assert!(proof.verify(&source_binding, &BindingKey::Incarnation { incarnation: Uuid::new_v4() }).is_err());
-    }
+        Some(report["manifest_sha256"].clone())
+    } else {
+        None
+    };
 
     let recover = |action: &str, operation: Uuid, fields: Vec<String>| {
         ActivationOptions::parse(
@@ -387,7 +395,7 @@ async fn stage_round_trip(offline_backup: bool) {
             ("--journal".into(), path_text(&destination_file)),
             ("--key-vault".into(), path_text(&destination_vault)),
         ]);
-        if offline_backup {
+        if supply_archive {
             args.insert("--archive".into(), path_text(&archive_file));
             args.insert("--source-root-proof".into(), path_text(&root_proof_file));
         }
@@ -516,13 +524,31 @@ async fn stage_round_trip(offline_backup: bool) {
     for &keeper in &keepers {
         source_cluster.stop(keeper).await.unwrap();
     }
-    if !offline_backup {
+    source_cluster.heal();
+    if source_state != SourceState::Offline {
         source_cluster.restart(survivor).await.unwrap();
     }
+    if let Some(earlier) = earlier {
+        assert!(earlier < through);
+        let io = IoRegion::new();
+        let objects = source_objects.open(&prefix, &BTreeMap::new(), io.clone()).await.unwrap();
+        let salvage = SalvageSource {
+            journal: &source, stream: source_stream, database: predecessor.incarnation,
+            activation_scope: Some(ActivationScope::for_cell(identity, DATABASE, Some(source_cell)).unwrap()),
+            kms: Arc::new(FileKms::open(&source_vault, || SystemClock.now().0).unwrap()), store: objects.as_ref(),
+        };
+        let older = rtdb_db::SalvagedBackup::collect(&salvage, Lsn(0)).await.unwrap();
+        assert_eq!(older.cut().end(), earlier);
+        assert_eq!(older.keeper().keeper(), survivor);
+        io.close_and_wait().await;
+    }
     let installed = stage(operation).await.unwrap();
-    let provenance = if offline_backup { json!("backup") } else { json!({"salvage": {"keeper": Uuid::from_u128(survivor.0)}}) };
+    let provenance = if supply_archive { json!("backup") } else { json!({"salvage": {"keeper": Uuid::from_u128(survivor.0)}}) };
     assert_eq!(installed["source"], provenance);
     assert_eq!(installed["source_lsn"], through.0);
+    if let Some(exported_manifest) = exported_manifest {
+        assert_eq!(installed["manifest_sha256"], exported_manifest);
+    }
     assert_eq!(installed["destination_incarnation"], candidate.to_string());
     let target = destination_bindings
         .lookup(&BindingKey::Incarnation { incarnation: candidate })
@@ -531,7 +557,7 @@ async fn stage_round_trip(offline_backup: bool) {
         .unwrap();
     let destination_head = destination.head(target).await.unwrap();
 
-    if offline_backup {
+    if supply_archive {
         fs::remove_file(&archive_file).unwrap();
     } else {
         for &keeper in &keepers[1..] {

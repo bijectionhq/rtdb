@@ -19,59 +19,8 @@ pub(super) struct Stage {
     archive: Option<PathBuf>,
     source_key_vault: PathBuf,
     source: BoundSource,
-    choice: SourceChoice,
     operation: Operation,
     destination: HostedDatabase,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SourceChoice {
-    Auto,
-    Salvage,
-    Backup,
-}
-
-impl SourceChoice {
-    fn parse(value: &str) -> Result<Self> {
-        match value {
-            "auto" => Ok(Self::Auto),
-            "salvage" => Ok(Self::Salvage),
-            "backup" => Ok(Self::Backup),
-            _ => Err(Anomaly::incorrect("rtdb/recovery-source", "--source is auto, salvage or backup")),
-        }
-    }
-
-    async fn choose<T>(
-        self,
-        salvage: impl AsyncFnOnce(&mut SalvageEvidence) -> Result<T>,
-        backup: impl AsyncFnOnce(&SalvageEvidence) -> Result<T>,
-    ) -> Result<(T, SalvageEvidence)> {
-        let mut evidence = SalvageEvidence::default();
-        let salvage_error = match self {
-            Self::Backup => return backup(&evidence).await.map(|backup| (backup, evidence)),
-            Self::Salvage => return salvage(&mut evidence).await.map(|backup| (backup, evidence)),
-            Self::Auto => match salvage(&mut evidence).await {
-                Err(error) if unusable_salvage(&error) => error,
-                result => return result.map(|backup| (backup, evidence)),
-            },
-        };
-        backup(&evidence).await.map(|backup| (backup, evidence)).map_err(|error| {
-            if matches!(error.code.as_str(), "rtdb/lineage-floor" | "rtdb/recovery-source-conflict") { return error; }
-            Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb/recovery-no-verifiable-cut",
-                format!("Neither recovery source verifies. Salvage: {salvage_error}. Backup: {error}"),
-            )
-        })
-    }
-}
-
-fn unusable_salvage(error: &Anomaly) -> bool {
-    error.category == AnomalyCategory::Unavailable || matches!(
-        error.code.as_str(),
-        "rtdb/salvage-no-survivor" | "rtdb/salvage-cut" | "rtdb/salvage-base" | "rtdb/lineage-floor"
-            | "rtdb/unknown-database"
-    )
 }
 
 #[derive(Clone, Debug)]
@@ -202,10 +151,6 @@ impl StageReceipt {
 impl Stage {
     pub(super) fn parse(mut fields: BTreeMap<String, String>) -> Result<Self> {
         let archive = fields.remove("--archive").map(PathBuf::from);
-        let choice = fields.remove("--source").as_deref().map(SourceChoice::parse).transpose()?.unwrap_or(SourceChoice::Auto);
-        if choice == SourceChoice::Backup && archive.is_none() {
-            return Err(arguments_error());
-        }
         let source_key_vault = backup_field(&mut fields, "--source-key-vault")?.into();
         let operation_id = backup_uuid(&backup_field(&mut fields, "--operation-id")?)?;
         let incarnation = backup_uuid(&backup_field(&mut fields, "--expected-incarnation")?)?;
@@ -226,7 +171,7 @@ impl Stage {
             return Err(arguments_error());
         }
         let operation = Operation { predecessor: Binding { incarnation, revision }, operation_id };
-        Ok(Self { archive, source_key_vault, source, choice, operation, destination })
+        Ok(Self { archive, source_key_vault, source, operation, destination })
     }
 
     pub(super) async fn run(self) -> Result<Value> {
@@ -369,13 +314,12 @@ impl Stage {
         }
         if candidate.loss_policy == LossPolicy::AcceptUnknownTail {
             authority.wait_recovery_grants_drained(name, self.operation).await?;
-        } else if self.choice == SourceChoice::Salvage {
-            return Err(Anomaly::incorrect("rtdb/recovery-source", "Salvage requires an unknown-tail recovery"));
         }
         let scope = ActivationScope::for_cell(authority.identity(), name, Some(source.cell))?;
         let minimum = floor.map_or(Lsn(0), |cut| cut.through).max(candidate.sealed_end.unwrap_or(Lsn(0)));
         let io = IoRegion::new();
-        let salvage = async |evidence: &mut SalvageEvidence| {
+        let mut evidence = SalvageEvidence::default();
+        let selected: Result<(Bytes, InstallationSource)> = async {
             let journal = match journal {
                 Some(journal) => journal,
                 None => root_stream::connect_recovery_journal(&source.journal).await?,
@@ -383,30 +327,28 @@ impl Stage {
             let root = rtdb_storage::ObjectKey::new("multi")?;
             let store = source.objects.open(&root, &BTreeMap::new(), Arc::clone(&io)).await?;
             let source = SalvageSource { journal: &journal, stream, database: incarnation, activation_scope: Some(scope), kms: keys.clone(), store: store.as_ref() };
-            let salvaged = rtdb_db::SalvagedBackup::collect_with_evidence(&source, minimum, evidence).await?;
-            let source = match candidate.loss_policy {
-                LossPolicy::Lossless => InstallationSource::Backup,
-                LossPolicy::AcceptUnknownTail => InstallationSource::Salvage {
-                    keeper: Uuid::from_u128(salvaged.keeper().keeper().0),
-                },
+            let supplied = self.archive.as_deref().map(read_archive).transpose()?;
+            let portable = match &supplied {
+                Some(bytes) => vec![PortableBackup::verify_history(bytes, &source).await?],
+                None => Vec::new(),
             };
-            let chosen = salvaged.into_recovery_backup();
+            let (chosen, keeper) = RecoveryBackup::select_with_evidence(&source, minimum, portable, &mut evidence).await?;
             verify_selected_cut(&chosen, application, candidate, floor)?;
-            let bytes = Bytes::from(chosen.portable_package().await?.into_bytes());
-            let selected = verify_staged_source(bytes.clone(), incarnation, application, keys.clone(), candidate, floor, source, None).await?;
-            Ok((bytes, selected))
-        };
-        let backup = async |evidence: &SalvageEvidence| {
-            let path = self.archive.as_deref().ok_or_else(|| {
-                Anomaly::incorrect("rtdb/recovery-source", "No portable recovery backup was supplied")
-            })?;
-            let bytes = Bytes::from(read_archive(path)?);
-            let selected = verify_staged_source(bytes.clone(), incarnation, application, keys.clone(), candidate, floor, InstallationSource::Backup, Some(evidence)).await?;
-            Ok((bytes, selected))
-        };
-        let selected = self.choice.choose(salvage, backup).await;
+            let attribution = match (candidate.loss_policy, keeper) {
+                (LossPolicy::AcceptUnknownTail, Some(keeper)) => InstallationSource::Salvage {
+                    keeper: Uuid::from_u128(keeper.keeper().0),
+                },
+                _ => InstallationSource::Backup,
+            };
+            let bytes = match keeper {
+                Some(_) => chosen.portable_package().await?.into_bytes(),
+                None => supplied.ok_or_else(stage_source)?,
+            };
+            Ok((Bytes::from(bytes), attribution))
+        }.await;
         io.close_and_wait().await;
-        let ((bytes, selected), evidence) = selected?;
+        let (bytes, attribution) = selected?;
+        let selected = verify_staged_source(bytes.clone(), incarnation, application, keys.clone(), candidate, floor, attribution, None).await?;
         let order = target.order(candidate, &selected)?;
         drop(selected);
         let envelope = encode_staged_source(&order, bytes)?;
