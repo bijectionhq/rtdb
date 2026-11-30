@@ -275,7 +275,7 @@ pub async fn run_application_reaper(
         })?;
         rtdb_server::multi::HostedRecovery::read(path, binding, keys, config)
     }).transpose()?;
-    let application = crate::application::CellApplication::connect(binding, &configuration, storage).await?;
+    let application = crate::application::CellApplication::connect_reaper(binding, &configuration, storage).await?;
     Box::pin(application.reap(directory, control, #[cfg(unix)] recovery, cancellation)).await
 }
 

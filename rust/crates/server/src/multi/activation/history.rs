@@ -235,7 +235,7 @@ impl ActivationAuthority {
                     return Ok(None);
                 }
             }
-            if state.retirement.is_some_and(|retirement| retirement.cut.is_some()) {
+            if state.retirement.is_some_and(|retirement| retirement.cut.is_some() || retirement.plan.is_some()) {
                 return Err(conflict());
             }
             let mut next = state.clone();

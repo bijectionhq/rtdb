@@ -801,6 +801,7 @@ through the same pipeline and released before it is parked again. The result car
 was published.
 
 Run the application reaper with `rtdb-multi reaper --config FILE --directory DIR --storage-root STORAGE --cell-secret FILE`.
+Give the reaper the cell's operator binding for the independent activation authority.
 It reads the same application binding and key-vault namespace.
 It takes up to 64 due probes per pass from the directory and requests maintenance when the parked application's retained journal reaches the engine checkpoint threshold.
 A probe becomes due again after a minute if the placement stays parked, including when the reaper stops after taking the batch.
@@ -820,6 +821,16 @@ A restart resumes the durable operation, including publication if the broker alr
 The operator declares loss before freezing the recovery.
 The reaper uses due parked placements by default.
 An optional `deployments` list names exact installations to check directly, including installations whose last directory placement still has a holder.
+
+A gateway with a disposal token accepts authenticated `schedule_disposal` and `inspect_disposal` for its original native installation and provider namespaces.
+Disposal requires the original activation binding without recovery custody.
+The activation authority durably closes serving grants and rejects recovery of the fenced installation.
+The directory makes the fenced installation due for disposal when the serving placement is withdrawn.
+The reaper seals the application journal at its authenticated retirement cut.
+It verifies that writer leases and dependent holds have drained, then retains the exact terminal and key generation in activation control.
+It verifies the enrolled vault's generation custody and confirms both serving object prefixes are empty before withdrawing any keys.
+It reads back the key tombstones and application stream deletion before persisting the directory disposal receipt.
+Inspection returns the original scheduled epoch with the same receipt on retry.
 
 **Feature parity.** The cell serves features that are built on `rtdb_node::Database` and do not yet exist in `MultiServing`. Appendix A (piece M1) is the complete inventory. It corrects the first list (forks, owned search/text, world clock, merged changes, read fences, recovered partitions) in four ways:
 - The six are parts of one larger feature, the **owned surface**: 173 `rtdb.owned.*` Flight actions, served on the cell through `rtdb_flight_sql::OwnedWorldHost`. It covers owned relations, worlds, world clocks, Proposal settlement, held reads and **assertion families**.

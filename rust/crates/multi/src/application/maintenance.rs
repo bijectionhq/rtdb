@@ -48,10 +48,18 @@ impl CellApplication {
                 }
             }
         }
-        let parked = directory.take_application_checkpoint_probes(namespaces, now_ms()).await?;
-        if parked.is_empty() { return Ok(()); }
+        let due = directory.take_application_checkpoint_probes(namespaces, now_ms()).await?;
+        if due.is_empty() { return Ok(()); }
         let members = directory.members().await?;
-        for record in &parked {
+        for record in &due {
+            match Box::pin(self.resume_disposal(directory, record, namespaces)).await {
+                Ok(true) => continue,
+                Ok(false) => (),
+                Err(error) => {
+                    tracing::warn!(database = record.name, code = %error.code, "Application disposal deferred");
+                    continue;
+                }
+            }
             #[cfg(unix)]
             if let Some(recovery) = recovery.filter(|recovery| recovery.deployments().is_empty()) {
                 match Box::pin(recovery.advance(&self.authority, &record.name)).await {

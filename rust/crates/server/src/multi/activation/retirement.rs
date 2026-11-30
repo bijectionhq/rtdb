@@ -2,24 +2,69 @@ use rtdb_stream_journal::StreamJournal;
 
 use super::*;
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
+pub enum HostedDisposalPlan {
+    Uncommissioned {
+        stream: Option<StreamId>,
+    },
+    Commissioned {
+        stream: StreamId,
+        terminal: Lsn,
+        generation: u64,
+    },
+}
+
+pub struct ApplicationRetirementEvidence {
+    pub stream: Option<StreamId>,
+    pub plan: Option<HostedDisposalPlan>,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Retirement {
     pub(super) epoch: NonZeroU64,
     pub(super) cut: Option<SignedApplicationCut>,
+    pub(super) plan: Option<HostedDisposalPlan>,
 }
 
 impl Retirement {
     pub(super) fn valid(self, state: &State) -> bool {
-        state.grants_closed && state.destination_cell().is_some()
-            && state.custody == Custody::Unused && state.ranked.is_none()
+        state.grants_closed
+            && state.destination_cell().is_some()
+            && state.custody == Custody::Unused
+            && state.ranked.is_none()
             && self.cut.is_none_or(|cut| {
-                cut.valid() && state.floor.as_ref().is_some_and(|floor| {
-                    let floor = floor.source;
-                    cut.journal == floor.journal && cut.stream == floor.stream
-                        && cut.through >= floor.through
-                        && (cut.through != floor.through || cut.root == floor.root)
-                })
+                cut.valid()
+                    && state.floor.as_ref().is_some_and(|floor| {
+                        let floor = floor.source;
+                        cut.journal == floor.journal
+                            && cut.stream == floor.stream
+                            && cut.through >= floor.through
+                            && (cut.through != floor.through || cut.root == floor.root)
+                    })
             })
+            && self
+                .plan
+                .is_none_or(|plan| self.valid_disposal_plan(state, plan))
+    }
+
+    fn valid_disposal_plan(self, state: &State, plan: HostedDisposalPlan) -> bool {
+        match plan {
+            HostedDisposalPlan::Uncommissioned { .. } => {
+                state.floor.is_none() && self.cut.is_none()
+            }
+            HostedDisposalPlan::Commissioned {
+                stream,
+                terminal,
+                generation,
+                ..
+            } => {
+                generation > 0
+                    && self
+                        .cut
+                        .is_some_and(|cut| cut.stream == stream && cut.through == terminal)
+            }
+        }
     }
 }
 
@@ -27,28 +72,55 @@ impl ActivationAuthority {
     /// Permanently closes serving grants for the exact binding. Retries recover the
     /// original residence epoch even if its directory assignment has since advanced.
     pub async fn schedule_retirement(
-        &self, name: &str, expected: Binding, residence_epoch: NonZeroU64,
+        &self,
+        name: &str,
+        expected: Binding,
+        residence_epoch: NonZeroU64,
     ) -> Result<NonZeroU64> {
-        let state = self.change(name, |state| {
-            let state = state.ok_or_else(unavailable)?;
-            self.require_cell_binding(state, expected)?;
-            if state.custody != Custody::Unused || state.ranked.is_some() {
-                return Err(conflict());
-            }
-            if state.retirement.is_some() {
-                return Ok(None);
-            }
-            let mut next = state.clone();
-            next.grants_closed = true;
-            next.retirement = Some(Retirement { epoch: residence_epoch, cut: None });
-            Ok(Some(next))
-        }).await?;
-        state.retirement.map(|retirement| retirement.epoch).ok_or_else(corrupt)
+        self.access.require_operator()?;
+        let cell = self.serving_cell.ok_or_else(configuration)?;
+        if expected.incarnation.is_nil() || expected.revision != 1 {
+            return Err(conflict());
+        }
+        if self.stream_of(name).await?.is_none() {
+            self.root.bind(self.key(name)?).await?;
+        }
+        let state = self
+            .change(name, |state| {
+                let mut next = state
+                    .cloned()
+                    .unwrap_or_else(|| State::initial(expected.incarnation, Some(cell)));
+                self.require_cell_binding(&next, expected)?;
+                if next.custody != Custody::Unused || next.ranked.is_some() {
+                    return Err(conflict());
+                }
+                if next.retirement.is_some() {
+                    return Ok(None);
+                }
+                next.grants_closed = true;
+                next.retirement = Some(Retirement {
+                    epoch: residence_epoch,
+                    cut: None,
+                    plan: None,
+                });
+                Ok(Some(next))
+            })
+            .await?;
+        state
+            .retirement
+            .map(|retirement| retirement.epoch)
+            .ok_or_else(corrupt)
     }
 
-    pub async fn scheduled_retirement(&self, name: &str, expected: Binding) -> Result<Option<NonZeroU64>> {
-        let (_, state) = self.read(name).await?;
-        let state = state.ok_or_else(unavailable)?;
+    pub async fn scheduled_retirement(
+        &self,
+        name: &str,
+        expected: Binding,
+    ) -> Result<Option<NonZeroU64>> {
+        let (_, observed) = self.read(name).await?;
+        let Some(state) = observed.filter(|state| state.retirement.is_some()) else {
+            return Ok(None);
+        };
         self.require_cell_binding(&state, expected)?;
         Ok(state.retirement.map(|retirement| retirement.epoch))
     }
@@ -56,24 +128,43 @@ impl ActivationAuthority {
     /// Seals the scheduled incarnation under its commissioned application prefix
     /// and records the authenticated end on the activation control stream.
     pub async fn seal_application_retirement(
-        &self, name: &str, expected: Binding, epoch: NonZeroU64, application: &JournalFile,
+        &self,
+        name: &str,
+        expected: Binding,
+        epoch: NonZeroU64,
+        application: &JournalFile,
     ) -> Result<SignedApplicationCut> {
         self.access.require_operator()?;
-        let (journal, root) = crate::multi::root_stream::connect_reader_binding(application).await?;
-        self.seal_bound_retirement(name, expected, epoch, &journal, &root).await
+        let (journal, root) =
+            crate::multi::root_stream::connect_reader_binding(application).await?;
+        self.seal_bound_retirement(name, expected, epoch, &journal, &root)
+            .await
     }
 
-    async fn seal_bound_retirement(
-        &self, name: &str, expected: Binding, epoch: NonZeroU64, journal: &StreamJournal, root: &RootStream,
+    pub async fn seal_bound_retirement(
+        &self,
+        name: &str,
+        expected: Binding,
+        epoch: NonZeroU64,
+        journal: &StreamJournal,
+        root: &RootStream,
     ) -> Result<SignedApplicationCut> {
         self.access.require_operator()?;
         let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
         let (retirement, floor) = self.retirement_source(&state, expected, epoch)?;
-        let stream = root.lookup(&BindingKey::Incarnation { incarnation: expected.incarnation })
-            .await?.ok_or_else(conflict)?;
-        if floor.journal != journal.anchor().journal().0 || floor.stream != stream
-            || !self.control_anchor().ok_or_else(unavailable)?.independent_of(journal.anchor())
+        let stream = root
+            .lookup(&BindingKey::Incarnation {
+                incarnation: expected.incarnation,
+            })
+            .await?
+            .ok_or_else(conflict)?;
+        if floor.journal != journal.anchor().journal().0
+            || floor.stream != stream
+            || !self
+                .control_anchor()
+                .ok_or_else(unavailable)?
+                .independent_of(journal.anchor())
         {
             return Err(conflict());
         }
@@ -81,40 +172,145 @@ impl ActivationAuthority {
             return Ok(cut);
         }
 
-        let cut = self.seal_application_prefix(journal, stream, Some(floor)).await?;
-        let state = self.change(name, |state| {
+        let cut = self
+            .seal_application_prefix(journal, stream, Some(floor))
+            .await?;
+        let state = self
+            .change(name, |state| {
+                let state = state.ok_or_else(unavailable)?;
+                let (current, current_floor) = self.retirement_source(state, expected, epoch)?;
+                if current_floor != floor || current.cut.is_some_and(|prior| prior != cut) {
+                    return Err(conflict());
+                }
+                if current.cut.is_some() {
+                    return Ok(None);
+                }
+                let mut next = state.clone();
+                next.retirement = Some(Retirement {
+                    cut: Some(cut),
+                    ..current
+                });
+                Ok(Some(next))
+            })
+            .await?;
+        state
+            .retirement
+            .and_then(|retirement| retirement.cut)
+            .ok_or_else(corrupt)
+    }
+
+    pub async fn inspect_disposal_source(
+        &self,
+        name: &str,
+        expected: Binding,
+        journal: &StreamJournal,
+        root: &RootStream,
+    ) -> Result<ApplicationRetirementEvidence> {
+        let (_, state) = self.read(name).await?;
+        let state = state.ok_or_else(unavailable)?;
+        self.require_cell_binding(&state, expected)?;
+        let retirement = state.retirement.ok_or_else(conflict)?;
+        let bound = root
+            .lookup(&BindingKey::Incarnation {
+                incarnation: expected.incarnation,
+            })
+            .await?;
+        if !self
+            .control_anchor()
+            .ok_or_else(unavailable)?
+            .independent_of(journal.anchor())
+            || state.floor.as_ref().is_some_and(|floor| {
+                floor.source.journal != journal.anchor().journal().0
+                    || Some(floor.source.stream) != bound
+            })
+        {
+            return Err(conflict());
+        }
+        Ok(ApplicationRetirementEvidence {
+            stream: bound,
+            plan: retirement.plan,
+        })
+    }
+
+    pub async fn drain_hosted_disposal(&self, name: &str, expected: Binding) -> Result<()> {
+        let (_, state) = self.read(name).await?;
+        let state = state.ok_or_else(unavailable)?;
+        self.require_cell_binding(&state, expected)?;
+        if state.retirement.is_none() {
+            return Err(conflict());
+        }
+        clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW).await
+    }
+
+    pub async fn authorize_hosted_disposal(
+        &self,
+        name: &str,
+        expected: Binding,
+        plan: HostedDisposalPlan,
+    ) -> Result<()> {
+        self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
-            let (current, current_floor) = self.retirement_source(state, expected, epoch)?;
-            if current_floor != floor || current.cut.is_some_and(|prior| prior != cut) {
+            self.require_cell_binding(state, expected)?;
+            let retirement = state.retirement.ok_or_else(conflict)?;
+            if !retirement.valid_disposal_plan(state, plan) {
                 return Err(conflict());
             }
-            if current.cut.is_some() {
-                return Ok(None);
+            match retirement.plan {
+                Some(prior) if prior == plan => Ok(None),
+                Some(_) => Err(conflict()),
+                None => {
+                    let mut next = state.clone();
+                    next.retirement = Some(Retirement {
+                        plan: Some(plan),
+                        ..retirement
+                    });
+                    Ok(Some(next))
+                }
             }
-            let mut next = state.clone();
-            next.retirement = Some(Retirement { epoch, cut: Some(cut) });
-            Ok(Some(next))
-        }).await?;
-        state.retirement.and_then(|retirement| retirement.cut).ok_or_else(corrupt)
+        })
+        .await
+        .map(drop)
     }
 
     fn retirement_source(
-        &self, state: &State, expected: Binding, epoch: NonZeroU64,
+        &self,
+        state: &State,
+        expected: Binding,
+        epoch: NonZeroU64,
     ) -> Result<(Retirement, SignedApplicationCut)> {
         self.require_cell_binding(state, expected)?;
-        let retirement = state.retirement.filter(|retirement| retirement.epoch == epoch).ok_or_else(conflict)?;
+        let retirement = state
+            .retirement
+            .filter(|retirement| retirement.epoch == epoch)
+            .ok_or_else(conflict)?;
         let floor = state.floor.as_ref().ok_or_else(conflict)?;
         Ok((retirement, floor.source))
     }
-
 }
 
 #[cfg(test)]
 mod tests {
     use rtdb_lineage::ApplicationStream;
-    use rtdb_stream_journal::{Journal as _, testing::{Cluster, Options, genesis}};
+    use rtdb_stream_journal::{
+        Journal as _,
+        testing::{Cluster, Options, genesis},
+    };
 
     use super::*;
+
+    #[test]
+    fn retirement_persists_the_full_stream_identity() {
+        let stream = StreamId(u128::MAX - 25);
+        for plan in [
+            HostedDisposalPlan::Uncommissioned { stream: Some(stream) },
+            HostedDisposalPlan::Commissioned {
+                stream, terminal: Lsn(10), generation: 1,
+            },
+        ] {
+            let record = serde_json::to_vec(&plan).unwrap();
+            assert_eq!(serde_json::from_slice::<HostedDisposalPlan>(&record).unwrap(), plan);
+        }
+    }
 
     #[tokio::test]
     async fn retirement_seals_the_commissioned_prefix_once() {
@@ -173,7 +369,7 @@ mod tests {
         assert_eq!(reopened.seal_bound_retirement(NAME, binding, epoch, &journal, &root).await.unwrap(), sealed);
         let (_, state) = reopened.read(NAME).await.unwrap();
         let state = state.unwrap();
-        assert_eq!(state.retirement, Some(Retirement { epoch, cut: Some(sealed) }));
+        assert_eq!(state.retirement, Some(Retirement { epoch, cut: Some(sealed), plan: None }));
         assert_eq!(state.floor.unwrap().source, floor);
         assert_eq!(journal.cut(stream, through).await.unwrap().verified_epoch(journal.anchor()).unwrap(),
                    certificate.verified_epoch(journal.anchor()).unwrap());

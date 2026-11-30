@@ -3948,6 +3948,25 @@ rule ResumeFrozenApplicationRecovery {
         PublishRecoveredApplication(operation)
 }
 
+rule DisposeNativeApplication {
+    when: AuthenticatedNativeDisposal(deployment)
+
+    requires: ExactOriginalInstallationAndStorageNamespace(deployment)
+              and UnencumberedRecoveryCustody(deployment)
+
+    ensures:
+        DurablyCloseApplicationGrantsAndRecovery(deployment)
+        FenceDirectoryPlacement(deployment)
+        MakeApplicationDisposalDue(deployment)
+        DrainApplicationGrantsAndWriterLease(deployment)
+        RetainExactApplicationRetirement(deployment)
+        AdmitProvisionedGenerationCensus(deployment)
+        ObserveEmptyServingObjectPrefixes(deployment)
+        WithdrawProvisionedGenerationKeysAndRetireJournal(deployment)
+        RetainDirectoryDisposalReceipt(deployment)
+        ReturnOriginalScheduledEpochWithReceipt(deployment)
+}
+
 rule RetainServingReplayArchive {
     -- A parked root can select an independently verified replay capture of its exact current checkpoint.
     -- The installation publishes the capture and the recovery inventory digest observed in its archive custody together.

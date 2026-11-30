@@ -1,15 +1,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{DeploymentRecord, StorageNamespaces};
+use crate::{DeploymentRecord, Lifecycle, StorageNamespaces};
 
 pub(crate) const PROBES_PER_PASS: usize = 64;
 const RETRY_MS: i64 = 60_000;
 
 impl DeploymentRecord {
-    /// The storage scope and earliest probe time for a parked application placement.
+    /// The storage scope and earliest probe for checkpoint or disposal work.
     pub fn application_checkpoint_due(&self, now: i64) -> Option<(StorageNamespaces, i64)> {
         let namespaces = self.storage_namespaces?;
-        if self.holder.is_some() || !self.ensemble.is_empty() || self.writer_pool().is_none() {
+        if self.holder.is_some() || !self.ensemble.is_empty() {
+            return None;
+        }
+        if self.writer_pool().is_none() && !(self.lifecycle == Lifecycle::Deleting && self.linearizable_reads) {
             return None;
         }
         let due = self.active_move(now).map_or(now, |reservation| reservation.expires_at_ms);
@@ -85,6 +88,21 @@ mod tests {
         assert!(first.iter().all(|record| record.storage_namespaces == Some(namespaces) && record.id != rest[0].id));
         assert!(directory.take_application_checkpoint_probes(namespaces, retry_at(now) - 1).await.unwrap().is_empty());
         assert_eq!(directory.take_application_checkpoint_probes(namespaces, retry_at(now)).await.unwrap().len(), PROBES_PER_PASS);
+    }
+
+    #[tokio::test]
+    async fn a_fenced_native_disposal_is_due_until_its_receipt_is_retained() {
+        let directory = MemoryDirectory::new();
+        let namespaces = StorageNamespaces { objects: Uuid::new_v4(), keys: [3; 32] };
+        let mut record = application("retiring", namespaces);
+        record.linearizable_reads = true;
+        record.lifecycle = Lifecycle::Deleting;
+        let record = directory.create_deployment(record).await.unwrap();
+        assert_eq!(directory.take_application_checkpoint_probes(namespaces, now_ms()).await.unwrap(), [record.clone()]);
+        let mut completed = record.clone();
+        completed.lifecycle = Lifecycle::Deleted;
+        directory.replace_deployment(completed, record.version).await.into_applied().unwrap().unwrap();
+        assert!(directory.take_application_checkpoint_probes(namespaces, retry_at(now_ms())).await.unwrap().is_empty());
     }
 
     #[tokio::test]

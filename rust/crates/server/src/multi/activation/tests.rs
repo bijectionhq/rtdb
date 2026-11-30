@@ -108,6 +108,46 @@ async fn commissioned_initial_grants_are_bound_to_the_hosted_cell() {
     assert!(peer.serving_authority(NAME, incarnation).unwrap().acquire().await.is_err());
 }
 
+#[tokio::test]
+async fn hosted_disposal_fences_recovery_and_retains_the_exact_terminal_on_restart() {
+    let files = tempfile::tempdir().unwrap();
+    let path = files.path().join("authority");
+    let cell = Uuid::new_v4();
+    let identity = Uuid::new_v4();
+    let incarnation = Uuid::new_v4();
+    let mut authority = ActivationAuthority::open_local(&path, identity).await.unwrap();
+    Arc::get_mut(&mut authority).unwrap().serving_cell = Some(cell);
+    let epoch = NonZeroU64::new(2).unwrap();
+    let binding = Binding { incarnation, revision: 1 };
+    assert_eq!(authority.schedule_retirement(NAME, binding, epoch).await.unwrap(), epoch);
+    assert_eq!(authority.schedule_retirement(NAME, binding, NonZeroU64::new(3).unwrap()).await.unwrap(), epoch);
+    assert!(authority.schedule_retirement(NAME, Binding { incarnation: Uuid::new_v4(), ..binding }, epoch).await.is_err());
+    assert!(authority.serving_authority(NAME, incarnation).unwrap().acquire().await.is_err());
+    let operation = recovery::Operation { predecessor: binding, operation_id: Uuid::new_v4() };
+    assert!(authority.begin_recovery(NAME, recovery::Intent {
+        operation, destination_cell: Some(cell), loss_policy: recovery::LossPolicy::AcceptUnknownTail,
+    }, None).await.is_err());
+    let (_, record) = authority.read(NAME).await.unwrap();
+    let wire = serde_json::to_value(record.unwrap()).unwrap();
+    assert_eq!(wire["retirement_epoch"], 2);
+    assert!(wire.get("retirement_plan").is_none());
+    let pending: State = serde_json::from_value(wire).unwrap();
+    assert_eq!(pending.retirement.unwrap().epoch, epoch);
+    assert!(pending.retirement.unwrap().plan.is_none());
+
+    let plan = HostedDisposalPlan::Uncommissioned { stream: None };
+    authority.authorize_hosted_disposal(NAME, binding, plan).await.unwrap();
+    drop(authority);
+
+    let mut authority = ActivationAuthority::open_local(&path, identity).await.unwrap();
+    Arc::get_mut(&mut authority).unwrap().serving_cell = Some(cell);
+    assert_eq!(authority.scheduled_retirement(NAME, binding).await.unwrap(), Some(epoch));
+    assert_eq!(authority.read(NAME).await.unwrap().1.unwrap().retirement.unwrap().plan, Some(plan));
+    let different = HostedDisposalPlan::Uncommissioned { stream: Some(StreamId(1)) };
+    assert!(authority.authorize_hosted_disposal(NAME, binding, different).await.is_err());
+    assert_eq!(authority.read(NAME).await.unwrap().1.unwrap().retirement.unwrap().plan, Some(plan));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn bootstrap_binds_the_control_stream_once_and_is_idempotent() {
     let control = Control::start().await;

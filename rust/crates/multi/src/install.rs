@@ -38,7 +38,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::{
-    admin, application::CellApplication, deployment::CellStorage, journal::cell::CellAccess, keys::KeyService,
+    admin, application::{CellApplication, NativeDisposal}, deployment::CellStorage, journal::cell::CellAccess, keys::KeyService,
 };
 use rtdb_server::config::NodeConfiguration;
 
@@ -234,14 +234,14 @@ impl Installer {
                     Ok(Reply::Installed { name: request.name, authority: request.authority })
                 }
                 Operation::ScheduleDisposal => {
-                    let epoch = application.schedule_disposal(directory, &request.name, &self.org, request.authority).await?;
-                    Ok(Reply::Scheduled { name: request.name, authority: request.authority, epoch: epoch.get() })
+                    let installation = application.schedule_disposal(directory, &request.name, &self.org, request.authority).await?;
+                    native_disposal_reply(installation, request.name, request.authority)
                 }
                 Operation::InspectDisposal => {
-                    let epoch = application.inspect_disposal(directory, &request.name, &self.org, request.authority).await?;
-                    Ok(epoch.map_or(Reply::Deferred, |epoch| Reply::Scheduled {
-                        name: request.name, authority: request.authority, epoch: epoch.get(),
-                    }))
+                    match application.inspect_disposal(directory, &request.name, &self.org, request.authority).await? {
+                        Some(installation) => native_disposal_reply(installation, request.name, request.authority),
+                        None => Ok(Reply::Deferred),
+                    }
                 }
                 Operation::ScheduleRecoveryDisposal | Operation::ConfirmRecoveryArchive => Ok(Reply::Deferred),
             };
@@ -376,11 +376,22 @@ fn disposal_reply(installation: DeploymentRecord, authority: Uuid) -> Result<Rep
     }
 }
 
+fn native_disposal_reply(disposal: NativeDisposal, name: String, authority: Uuid) -> Result<Reply> {
+    match disposal {
+        NativeDisposal::Scheduled(epoch) => Ok(Reply::Scheduled { name, authority, epoch: epoch.get() }),
+        NativeDisposal::Disposed { epoch, receipt } => disposed_reply_at_epoch(name, authority, &receipt, epoch.get()),
+    }
+}
+
 fn disposed_reply(name: String, authority: Uuid, receipt: &DisposalReceipt) -> Result<Reply> {
+    disposed_reply_at_epoch(name, authority, receipt, receipt.epoch)
+}
+
+fn disposed_reply_at_epoch(name: String, authority: Uuid, receipt: &DisposalReceipt, epoch: u64) -> Result<Reply> {
     Ok(Reply::Disposed {
         name,
         authority,
-        epoch: receipt.epoch,
+        epoch,
         serving_inventory: receipt.serving_inventory,
         evidence: receipt_evidence(receipt)?,
     })
