@@ -376,6 +376,7 @@ async fn replay(store: Arc<FaultStore>, trace: &mut Trace<'_>) -> Result<()> {
     }
     for index in 5..=7 {
         let block = BlockCatalog::from_proto(Block {
+            boundary_replica_msg_id: Some(-1),
             block_index: Some(index),
             term_id: Some(0),
             latest_processed_msg_id: Some(index),
@@ -384,7 +385,6 @@ async fn replay(store: Arc<FaultStore>, trace: &mut Trace<'_>) -> Result<()> {
                 system_time: Some(index),
                 ..Default::default()
             }),
-            table_names: vec![table.schema_and_table()],
             ..Default::default()
         })?;
         trace.record("checkpoint_written", json!({"index":index, "tx_id":index, "source_position":index, "system_time_micros":index}));

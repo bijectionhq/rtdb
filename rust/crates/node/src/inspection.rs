@@ -127,14 +127,16 @@ impl Inspection {
                     let Ok(catalog) = BlockCatalog::decode(bytes.as_slice()) else { continue; };
                     let proto = catalog.as_proto();
                     let block_idx = page.wants("block_idx").then(|| lex_hex(proto.block_index.unwrap_or_default() as u64));
-                    let names = page.wants("table_names").then(|| edn::vector(proto.table_names.iter().map(|name| edn::quoted(name))));
+                    let names = page.wants("table_names").then(|| edn::vector(proto.tables.iter().map(|table| {
+                        edn::quoted(&format!("{}/{}", table.schema_name(), table.table_name()))
+                    })));
                     page.append([
                         ("block_idx", Cell::Text(block_idx.as_deref())),
                         ("tx_id", Cell::I64(proto.latest_completed_tx.as_ref().map(|key| key.tx_id.unwrap_or_default()))),
                         ("system_time", Cell::Timestamp(proto.latest_completed_tx.as_ref().map(|key| key.system_time.unwrap_or_default()))),
                         ("latest_processed_msg_id", Cell::I64(Some(proto.latest_processed_msg_id.unwrap_or_default()))),
                         ("table_names", Cell::Text(names.as_deref())),
-                        ("boundary_replica_msg_id", Cell::I64(proto.boundary_replica_msg_id)),
+                        ("boundary_replica_msg_id", Cell::I64(catalog.boundary_replica_position().map(|position| position.0))),
                         ("file_size", Cell::I64(Some(bytes.as_slice().len() as i64))),
                     ])?;
                     self.input = Input::Blocks { next, end, window_end, found: true };
@@ -238,7 +240,6 @@ fn unknown_message(render: bool) -> Option<String> {
 
 fn source_message(message: Option<&SourceMessage>, render: bool) -> (&'static str, Option<String>) {
     match message {
-        Some(SourceMessage::LegacyTransaction(_)) => ("legacy-tx", render.then(|| "{:type :legacy-tx}".into())),
         Some(SourceMessage::Protobuf(SourceBody::Tx(tx))) => ("tx", render.then(|| edn::map([
             ("type", ":tx".into()),
             ("default-tz", edn::quoted(tx.default_tz.as_deref().unwrap_or("UTC"))),
@@ -466,7 +467,7 @@ mod tests {
         let services = NodeServices::local(Arc::new(Services), Arc::new(Services), Arc::new(Services), Arc::new(Services));
         let (node, _driver) = Node::open(NodeOptions::default(), services).await.unwrap();
         let database = node.catalog().database("xtdb").unwrap();
-        let catalog = BlockCatalog::from_proto(Block { block_index: Some(1024), ..Default::default() }).unwrap();
+        let catalog = BlockCatalog::from_proto(Block { latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0), block_index: Some(1024), ..Default::default() }).unwrap();
         database.storage.object_store().put(&ObjectKey::new(block_key(BlockIndex(1024)).unwrap()).unwrap(), catalog.encode().into()).await.unwrap();
         let mut cursor = open(Arc::clone(&database), InspectionRequest::BlockFiles { from: 0, to: 2048 }, Arc::clone(node.memory())).await.unwrap();
         assert!(cursor.next().await.unwrap().is_none());
@@ -484,7 +485,7 @@ mod tests {
         let (node, _driver) = Node::open(NodeOptions::default(), services).await.unwrap();
         let database = node.catalog().database("xtdb").unwrap();
         for index in [0, 1024] {
-            let catalog = BlockCatalog::from_proto(Block { block_index: Some(index), ..Default::default() }).unwrap();
+            let catalog = BlockCatalog::from_proto(Block { latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0), block_index: Some(index), ..Default::default() }).unwrap();
             database.storage.object_store().put(&ObjectKey::new(block_key(BlockIndex(index)).unwrap()).unwrap(), catalog.encode().into()).await.unwrap();
         }
         let mut cursor = open(database, InspectionRequest::BlockFiles { from: 0, to: 3072 }, Arc::clone(node.memory())).await.unwrap();

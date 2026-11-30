@@ -1,13 +1,18 @@
 package xtdb.test.log
 
+import com.google.protobuf.ByteString
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import xtdb.api.log.SourceMessage
 
+import java.time.ZoneOffset
+
 class RecordingLogTest {
 
-    private fun txMessage(id: Byte) = SourceMessage.LegacyTx(byteArrayOf(-1, id))
+    private fun txMessage(id: Byte) = SourceMessage.Tx(
+        ByteString.copyFrom(byteArrayOf(id)), null, ZoneOffset.UTC, null, null
+    )
 
     @Test
     fun `readLastMessage returns null when log is empty`() {
@@ -23,8 +28,8 @@ class RecordingLogTest {
 
         val lastMessage = log.readLastMessage()
         assertNotNull(lastMessage)
-        assertTrue(lastMessage is SourceMessage.LegacyTx)
-        assertArrayEquals(byteArrayOf(-1, 1), (lastMessage as SourceMessage.LegacyTx).payload)
+        assertTrue(lastMessage is SourceMessage.Tx)
+        assertEquals(txMessage(1).txOps, (lastMessage as SourceMessage.Tx).txOps)
     }
 
     @Test
@@ -37,8 +42,8 @@ class RecordingLogTest {
 
         val lastMessage = log.readLastMessage()
         assertNotNull(lastMessage)
-        assertTrue(lastMessage is SourceMessage.LegacyTx)
-        assertArrayEquals(byteArrayOf(-1, 3), (lastMessage as SourceMessage.LegacyTx).payload)
+        assertTrue(lastMessage is SourceMessage.Tx)
+        assertEquals(txMessage(3).txOps, (lastMessage as SourceMessage.Tx).txOps)
     }
 
     @Test
@@ -49,7 +54,7 @@ class RecordingLogTest {
 
         val lastMessage = log.readLastMessage()
         assertNotNull(lastMessage)
-        assertTrue(lastMessage is SourceMessage.LegacyTx)
-        assertArrayEquals(byteArrayOf(-1, 3), (lastMessage as SourceMessage.LegacyTx).payload)
+        assertTrue(lastMessage is SourceMessage.Tx)
+        assertEquals(txMessage(3).txOps, (lastMessage as SourceMessage.Tx).txOps)
     }
 }

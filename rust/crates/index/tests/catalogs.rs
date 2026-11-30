@@ -206,7 +206,7 @@ fn a_delayed_notice_removes_or_adopts_only_its_named_incarnation() {
         trie
     };
     let table = table();
-    let checkpoint = BlockCatalog::from_proto(pb::Block { block_index: Some(0), naming_epoch: Some(1), ..Default::default() }).unwrap();
+    let checkpoint = BlockCatalog::from_proto(pb::Block { latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0), block_index: Some(0), naming_epoch: Some(1), ..Default::default() }).unwrap();
     let tables = TableCatalog::load(Some(checkpoint), &BTreeMap::new()).unwrap();
     let catalog = TrieCatalog::new(20).unwrap().with_tries(table.clone(), [l0], Timestamp(10)).unwrap();
     let state = PartitionState::new(PartitionValue::loaded(catalog, tables, TrieConfig::default()).unwrap());
@@ -233,6 +233,7 @@ fn a_follower_installs_the_naming_epoch_and_exact_catalog_of_a_reset_checkpoint(
     let old = apply(&[("l00-rc-b00", 10), ("l01-rc-b00", 10)]);
     let table_block = TableBlock::from_parts(BTreeMap::new(), &Default::default(), 0, old.partitions(&table).unwrap()).unwrap();
     let checkpoint = BlockCatalog::from_proto(pb::Block {
+        latest_processed_msg_id: Some(1), boundary_replica_msg_id: Some(-1), term_id: Some(0),
         block_index: Some(0),
         tables: vec![entry.to_proto()],
         latest_completed_tx: Some(pb::TxKey { tx_id: Some(1), system_time: Some(10) }),
@@ -249,6 +250,7 @@ fn a_follower_installs_the_naming_epoch_and_exact_catalog_of_a_reset_checkpoint(
     let leader_prepared = leader.prepare_block().unwrap();
     let no_new_tries = BTreeMap::new();
     let block = BlockCatalog::from_proto(pb::Block {
+        latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0),
         block_index: Some(leader_prepared.block_index().0),
         tables: vec![entry.to_proto()],
         naming_epoch: Some(1),
@@ -284,7 +286,7 @@ fn table_oid_allocation_is_sorted_and_recorded_slugs_stay_frozen() {
     let alpha = TableRef::new("public", "alpha");
     let zeta = TableRef::new("public", "zeta");
     let custom = TableEntry { oid: 20_000, table: alpha.clone(), slug: TableSlug::recorded("historical-location").unwrap() };
-    let block = BlockCatalog::from_proto(pb::Block { block_index: Some(0), tables: vec![custom.to_proto()], ..Default::default() }).unwrap();
+    let block = BlockCatalog::from_proto(pb::Block { latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0), block_index: Some(0), tables: vec![custom.to_proto()], ..Default::default() }).unwrap();
     let metadata = TableBlock::from_parts(BTreeMap::new(), &Default::default(), 0, vec![]).unwrap();
     let catalog = TableCatalog::load(Some(block), &BTreeMap::from([(alpha.clone(), metadata)])).unwrap();
     let next = catalog.with_entries_for([zeta.clone(), table()]).unwrap();
@@ -299,7 +301,7 @@ fn unicode_suffix_replay_refuses_changed_oids_and_explicit_restart_preserves_the
     let supplementary = TableRef::new("public", "t𐐀");
     let existing = TableRef::new("public", "renamed");
     let anchor = TableEntry { table: existing.clone(), oid: 20_000, slug: TableSlug::recorded("historical-location").unwrap() };
-    let base = BlockCatalog::from_proto(pb::Block { block_index: Some(0), tables: vec![anchor.to_proto()], ..Default::default() }).unwrap();
+    let base = BlockCatalog::from_proto(pb::Block { latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0), block_index: Some(0), tables: vec![anchor.to_proto()], ..Default::default() }).unwrap();
     let metadata = TableBlock::from_parts(BTreeMap::new(), &Default::default(), 0, vec![]).unwrap();
     let predecessor = TableCatalog::load(Some(base), &BTreeMap::from([(existing.clone(), metadata.clone())])).unwrap();
     let replayed = predecessor.with_entries_for([supplementary.clone(), bmp.clone()]).unwrap();
@@ -309,6 +311,7 @@ fn unicode_suffix_replay_refuses_changed_oids_and_explicit_restart_preserves_the
     let pinned_supplementary = TableEntry::new(20_001, supplementary.clone()).unwrap();
     let pinned_bmp = TableEntry::new(20_002, bmp.clone()).unwrap();
     let successor = BlockCatalog::from_proto(pb::Block {
+        latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0),
         block_index: Some(1), tables: vec![anchor.to_proto(), pinned_supplementary.to_proto(), pinned_bmp.to_proto()], ..Default::default()
     }).unwrap();
     let delta = BTreeMap::from([(bmp.clone(), TableMeta::default()), (supplementary.clone(), TableMeta::default())]);

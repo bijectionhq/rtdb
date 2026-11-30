@@ -368,6 +368,7 @@ mod tests {
         let queue = queue(Arc::clone(&bucket));
         let upper = PrefixedStore::new(bucket, SOURCE_PREFIX);
         let catalog = BlockCatalog::from_proto(Block {
+            latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0),
             block_index: Some(0),
             ..Default::default()
         })

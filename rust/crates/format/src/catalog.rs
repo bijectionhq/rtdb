@@ -21,37 +21,10 @@ macro_rules! each_checkpoint_input {
 }
 
 pub const FIRST_TABLE_OID: u32 = 16_384;
+const UTF16_RELATION_OIDS: i32 = 1;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum RelationOidOrder {
-    #[default]
-    LegacyUtf8,
-    Utf16,
-}
-
-impl RelationOidOrder {
-    pub fn from_wire(value: Option<i32>) -> Result<Self> {
-        match value {
-            None => Ok(Self::LegacyUtf8),
-            Some(1) => Ok(Self::Utf16),
-            Some(value) => Err(Anomaly::unsupported("rtdb.format/relation-oid-order",
-                format!("Unsupported relation OID order version {value}"))),
-        }
-    }
-
-    pub fn wire_value(self) -> Option<i32> {
-        match self {
-            Self::LegacyUtf8 => None,
-            Self::Utf16 => Some(1),
-        }
-    }
-
-    pub fn sort_names<T>(self, names: &mut [(String, T)]) {
-        names.sort_by(|(a, _), (b, _)| match self {
-            Self::LegacyUtf8 => a.cmp(b),
-            Self::Utf16 => a.encode_utf16().cmp(b.encode_utf16()),
-        });
-    }
+pub fn sort_relation_names<T>(names: &mut [(String, T)]) {
+    names.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,9 +41,12 @@ impl TableEntry {
     }
 
     pub fn from_proto(entry: &pb::TableEntry) -> Result<Self> {
+        let oid = entry.oid.filter(|oid| *oid > 0).ok_or_else(|| invalid("Table entry has no valid OID"))?;
+        let name = |value: &Option<String>| value.clone().filter(|name| !name.is_empty())
+            .ok_or_else(|| invalid("Table entry has no qualified name"));
         Ok(Self {
-            oid: entry.oid.unwrap_or_default(),
-            table: TableRef::new(entry.schema_name.clone().unwrap_or_default(), entry.table_name.clone().unwrap_or_default()),
+            oid,
+            table: TableRef::new(name(&entry.schema_name)?, name(&entry.table_name)?),
             slug: TableSlug::recorded(entry.slug.clone().unwrap_or_default())?,
         })
     }
@@ -83,7 +59,6 @@ impl TableEntry {
 #[derive(Clone, Debug)]
 pub struct BlockCatalog {
     wire: Arc<pb::Block>,
-    relation_oid_order: RelationOidOrder,
     publication_sha256: Option<[u8; 32]>,
     charge: Option<Arc<MemoryReservation>>,
 }
@@ -92,11 +67,12 @@ impl PartialEq for BlockCatalog { fn eq(&self, other: &Self) -> bool { self.wire
 
 impl BlockCatalog {
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let required = bytes.strip_prefix(&crate::envelope::REQUIRED_RTDB_PREFIX);
-        let mut catalog = Self::from_proto(pb::Block::decode(required.unwrap_or_else(|| unframed(bytes))).map_err(invalid)?)?;
-        if required.is_some() != catalog.relation_oid_order.wire_value().is_some() {
-            return Err(invalid("Checkpoint framing and relation OID order version disagree"));
+        let wire = pb::Block::decode(unframed(bytes)).map_err(invalid)?;
+        if wire.relation_oid_order != Some(UTF16_RELATION_OIDS) {
+            return Err(invalid("Checkpoint does not record UTF-16 relation ordering"));
         }
+        validate_recovery_coordinates(&wire)?;
+        let mut catalog = Self::from_proto(wire)?;
         catalog.publication_sha256 = Some(publication_digest(bytes));
         Ok(catalog)
     }
@@ -110,13 +86,14 @@ impl BlockCatalog {
 
     pub fn retain_charge(&self) -> Option<Arc<MemoryReservation>> { self.charge.clone() }
 
-    pub fn from_proto(wire: pb::Block) -> Result<Self> {
-        if wire.block_index.unwrap_or_default() < 0 { return Err(invalid("Block index is negative")); }
-        let relation_oid_order = RelationOidOrder::from_wire(wire.relation_oid_order)?;
-        if relation_oid_order != RelationOidOrder::LegacyUtf8 && wire.tables.is_empty() && !wire.table_names.is_empty() {
-            return Err(invalid("Versioned relation OID order requires a recorded table registry"));
+    pub fn from_proto(mut wire: pb::Block) -> Result<Self> {
+        if wire.relation_oid_order.is_some_and(|order| order != UTF16_RELATION_OIDS) {
+            return Err(invalid("Checkpoint does not record UTF-16 relation ordering"));
         }
-        let catalog = Self { wire: Arc::new(wire), relation_oid_order, charge: None, publication_sha256: None };
+        wire.relation_oid_order = Some(UTF16_RELATION_OIDS);
+        wire.boundary_term_seq.get_or_insert(crate::envelope::UNSEQUENCED_TERM_SEQUENCE);
+        validate_recovery_coordinates(&wire)?;
+        let catalog = Self { wire: Arc::new(wire), charge: None, publication_sha256: None };
         let entries = catalog.table_entries()?;
         if let Some(manifest) = &catalog.wire.table_block_manifest {
             let digests = &manifest.sha256_by_oid;
@@ -131,9 +108,7 @@ impl BlockCatalog {
 
     /// A catalog that records an RTDB-only feature starts with [crate::XTDB_REFUSAL_PREFIX], which XTDB's parser rejects.
     pub fn encode(&self) -> Vec<u8> {
-        let prefix: &[u8] = if self.relation_oid_order.wire_value().is_some() {
-            &crate::envelope::REQUIRED_RTDB_PREFIX
-        } else if crate::envelope::block_uses_extension(&self.wire) {
+        let prefix: &[u8] = if crate::envelope::block_uses_extension(&self.wire) {
             &crate::XTDB_REFUSAL_PREFIX
         } else {
             &[]
@@ -153,11 +128,10 @@ impl BlockCatalog {
         )
     }
     pub fn as_proto(&self) -> &pb::Block { &self.wire }
-    pub fn relation_oid_order(&self) -> RelationOidOrder { self.relation_oid_order }
     pub fn block_index(&self) -> BlockIndex { BlockIndex(self.wire.block_index.unwrap_or_default()) }
     pub fn boundary_term(&self) -> Term { Term(self.wire.term_id.unwrap_or_default()) }
-    pub fn boundary_term_sequence(&self) -> Option<TermSequence> { self.wire.boundary_term_seq.map(TermSequence) }
-    pub fn boundary_replica_position(&self) -> Option<ReplicaPosition> { self.wire.boundary_replica_msg_id.map(ReplicaPosition) }
+    pub fn boundary_term_sequence(&self) -> Option<TermSequence> { self.wire.boundary_term_seq.filter(|position| *position >= 0).map(TermSequence) }
+    pub fn boundary_replica_position(&self) -> Option<ReplicaPosition> { self.wire.boundary_replica_msg_id.filter(|position| *position >= 0).map(ReplicaPosition) }
     pub fn external_source_token(&self) -> Option<&[u8]> { self.wire.external_source_token.as_deref() }
     pub fn secondary_databases(&self) -> &BTreeMap<String, DatabaseConfig> { &self.wire.secondary_databases }
     pub fn table_block_digest(&self, oid: u32) -> Option<&[u8]> {
@@ -177,22 +151,12 @@ impl BlockCatalog {
 
     pub fn latest_source_position(&self) -> Option<SourcePosition> {
         self.wire.latest_processed_msg_id.map(SourcePosition)
-            .or_else(|| self.latest_completed_tx().map(|tx| SourcePosition(tx.tx_id.0)))
     }
     /// The naming epoch of compaction outputs planned from this block's catalog.
     pub fn naming_epoch(&self) -> u64 { self.wire.naming_epoch.unwrap_or(0).max(0) as u64 }
 
     pub fn table_entries(&self) -> Result<Vec<TableEntry>> {
-        let entries = if !self.wire.tables.is_empty() {
-            self.wire.tables.iter().map(TableEntry::from_proto).collect::<Result<Vec<_>>>()?
-        } else {
-            let mut names = self.wire.table_names.clone();
-            names.sort();
-            names.iter().enumerate().map(|(index, name)| {
-                let oid = FIRST_TABLE_OID.checked_add(u32::try_from(index).map_err(invalid)?).ok_or_else(|| invalid("Table OID space exhausted"))?;
-                TableEntry::new(oid, legacy_table_ref(name)?)
-            }).collect::<Result<Vec<_>>>()?
-        };
+        let entries = self.wire.tables.iter().map(TableEntry::from_proto).collect::<Result<Vec<_>>>()?;
         let mut tables = BTreeSet::new();
         let mut oids = BTreeSet::new();
         for entry in &entries {
@@ -202,6 +166,19 @@ impl BlockCatalog {
         }
         Ok(entries)
     }
+}
+
+fn validate_recovery_coordinates(wire: &pb::Block) -> Result<()> {
+    if !wire.block_index.is_some_and(|index| index >= 0)
+        || !wire.term_id.is_some_and(|term| term >= 0)
+        || !wire.boundary_term_seq.is_some_and(|position| position >= crate::envelope::UNSEQUENCED_TERM_SEQUENCE)
+        || !wire.boundary_replica_msg_id.is_some_and(|position| position >= -1)
+        || !wire.latest_processed_msg_id.is_some_and(|position| position >= -1)
+        || wire.latest_completed_tx.as_ref().is_some_and(|tx| tx.tx_id.is_none() || tx.system_time.is_none())
+    {
+        return Err(invalid("Checkpoint does not record its recovery coordinates"));
+    }
+    Ok(())
 }
 
 pub use crate::publication_identity::same_publication_digest;

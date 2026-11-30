@@ -464,11 +464,11 @@
    "decision": "native-database-is-not-a-jvm-node"
   },
   {
-   "var": "xtdb.log-test/no-srcmsgid-replay-advances-watermark-5586",
+   "var": "xtdb.log-test/replay-advances-the-recorded-source-watermark",
    "decision": "native-node-config-is-yaml"
   },
   {
-   "var": "xtdb.log-test/no-srcmsgid-replay-leader-transition-clean-5586",
+   "var": "xtdb.log-test/replay-leader-transition-starts-after-the-recorded-source-watermark",
    "decision": "native-node-config-is-yaml"
   },
   {

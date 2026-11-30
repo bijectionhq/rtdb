@@ -32,14 +32,14 @@ import java.nio.ByteBuffer
 import java.nio.file.Path
 import java.time.Instant
 
+internal const val UNSEQUENCED_TERM_SEQUENCE = -1L
+
 sealed interface ReplicaMessage {
 
-    // The leader term that produced this message; used for read-side fencing. 0 only on a record written
-    // before terms existed, where proto3's scalar default supplies it. See #5817.
+    // The recorded leader term used for read-side fencing.
     val termId: Long
 
-    // This message's position within its term: 0 for the claim that opens it, then consecutive from 1 for
-    // what its leader writes. Null on a record written before positions existed. See #6105.
+    // The message's position within its term, or null for an explicitly unsequenced record.
     val termSeq: Long?
 
     /** This message at [termSeq] — stamped by the term's append pump, which alone knows the position. */
@@ -57,7 +57,10 @@ sealed interface ReplicaMessage {
         fun parse(buffer: ByteBuffer): ReplicaMessage? =
             ReplicaLogMessage.parseFrom(buffer.duplicate().position(1))
                 .let { msg ->
-                    val termSeq = if (msg.hasTermSeq()) msg.termSeq else null
+                    require(msg.hasTermId() && msg.termId >= 0 && msg.hasTermSeq() && msg.termSeq >= UNSEQUENCED_TERM_SEQUENCE) {
+                        "Replica record does not record its term and sequence"
+                    }
+                    val termSeq = msg.termSeq.takeUnless { it == UNSEQUENCED_TERM_SEQUENCE }
 
                     when (msg.messageCase) {
                         ReplicaLogMessage.MessageCase.RESOLVED_TX -> msg.resolvedTx.let {
@@ -130,7 +133,7 @@ sealed interface ReplicaMessage {
         abstract fun toLogMessage(): ReplicaLogMessage
 
         final override fun encode(): ByteArray =
-            toLogMessage().toBuilder().setTermId(termId).apply { this@ProtobufMessage.termSeq?.let { setTermSeq(it) } }.build()
+            toLogMessage().toBuilder().setTermId(termId).setTermSeq(termSeq ?: UNSEQUENCED_TERM_SEQUENCE).build()
                 .toHeaderedBytes(PROTOBUF_HEADER)
     }
 

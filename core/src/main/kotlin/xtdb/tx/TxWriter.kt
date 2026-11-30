@@ -14,11 +14,9 @@ import xtdb.arrow.STRUCT_TYPE
 import xtdb.arrow.UTF8_TYPE
 import xtdb.arrow.VAR_BINARY_TYPE
 import xtdb.arrow.VectorType.*
-import xtdb.arrow.VectorType.Companion.INSTANT
 import xtdb.arrow.VectorType.Companion.TIME_NANO
 import xtdb.arrow.VectorType.Companion.UTF8
 import xtdb.arrow.VectorType.Companion.listTypeOf
-import xtdb.arrow.VectorType.Companion.maybe
 import xtdb.arrow.VectorType.Companion.ofType
 import xtdb.arrow.VectorType.Companion.fromLegs
 import xtdb.database.DatabaseName
@@ -31,14 +29,6 @@ import java.nio.channels.Channels
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
-
-private val legacyTxSchema = schema(
-    "tx-ops" ofType listTypeOf(fromLegs()),
-    "system-time" ofType maybe(INSTANT),
-    "default-tz" ofType UTF8,
-    "user" ofType maybe(UTF8),
-    "user-metadata" ofType Maybe(Struct(emptyMap()))
-)
 
 private val flatTxOpsSchema = schema("tx-ops" ofType fromLegs())
 
@@ -253,48 +243,6 @@ fun List<TxOp>.toArrowBytes(al: BufferAllocator): ByteString =
     Relation(al, flatTxOpsSchema).use { rel ->
         writeOpsInto(al, rel)
         rel.toArrowStream()
-    }
-
-@Deprecated("legacy format - use toArrowBytes for the flat protobuf Tx format")
-@JvmName("serializeTxOps")
-fun List<TxOp>.toLegacyBytes(al: BufferAllocator, opts: TxOpts): ByteArray =
-    Relation(al, legacyTxSchema).use { rel ->
-        val txOpsVec = rel["tx-ops"]
-        val txOpVec = txOpsVec.getListElements(UNION_TYPE, false)
-
-        val sqlWriter by lazy { SqlWriter(al, txOpVec) }
-        val putDocsWriter by lazy { PutDocsWriter(txOpVec) }
-        val patchDocsWriter by lazy { PatchDocsWriter(txOpVec) }
-        val deleteDocsWriter by lazy { DeleteDocsWriter(txOpVec) }
-        val eraseDocsWriter by lazy { EraseDocsWriter(txOpVec) }
-
-        for (op in this) {
-            when (op) {
-                is TxOp.PutDocs -> putDocsWriter.writeOp(op)
-                is TxOp.PatchDocs -> patchDocsWriter.writeOp(op)
-                is TxOp.DeleteDocs -> deleteDocsWriter.writeOp(op)
-                is TxOp.EraseDocs -> eraseDocsWriter.writeOp(op)
-                is TxOp.Sql -> sqlWriter.writeOp(op)
-                is TxOp.SqlBytes -> sqlWriter.writeOp(op)
-            }
-        }
-
-        txOpsVec.endList()
-
-        val sysTimeVec = rel["system-time"]
-        opts.systemTime?.let { sysTimeVec.writeObject(it) } ?: sysTimeVec.writeNull()
-
-        val defaultTz = checkNotNull(opts.defaultTz) { "missing defaultTz" }
-        rel["default-tz"].writeObject(defaultTz.id)
-
-        val userVec = rel["user"]
-        opts.user?.let { userVec.writeObject(it) } ?: userVec.writeNull()
-
-        rel["user-metadata"].writeObject(opts.userMetadata)
-
-        rel.endRow()
-
-        rel.toArrowStream().toByteArray()
     }
 
 fun serializeUserMetadata(al: BufferAllocator, metadata: Map<*, *>): ByteString =

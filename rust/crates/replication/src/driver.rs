@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_format::{catalog::{BlockCatalog, RelationOidOrder, legacy_table_ref}, database::proto::DatabaseConfig, envelope::{ReplicaBody, ReplicaEnvelope, SourceBody, SourceMessage}, keys::TrieKey, log::proto::{self, resolved_tx::DbOp}};
+use rtdb_format::{catalog::{BlockCatalog, legacy_table_ref}, database::proto::DatabaseConfig, envelope::{ReplicaBody, ReplicaEnvelope, SourceBody, SourceMessage}, keys::TrieKey, log::proto::{self, resolved_tx::DbOp}};
 use rtdb_index::{CatalogCut, CatalogTrie, PartitionState, PreparedSearchDelta, SearchDelta, ServingSearch, Snapshot, StagedWrite, TrieCatalog};
 use rtdb_storage::{Error as StorageError, IoRegion, ObjectKey, ObjectStore, log::{AppendCapacity, LogOffset, LogRecord, ReplayHead}, object_store::ReadReservation};
 use rtdb_tx::{ResolveContext, ResolvedTx, SourceTransaction, TransactionResult, TransactionWriter, TxResolver, WriterPublication};
@@ -16,7 +16,7 @@ use tokio::task::JoinHandle;
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 use crate::promotion::{initial_term_sequence, replica_read_is_empty, should_start_claim};
-use crate::{BlockCycle, BlockStore, FlushTimer, PartitionLogs, PendingBlock, ProgressMonitor, PublishedCheckpoint, PublishedPrimaryReset, RecoveredPartition, ReplicaMetadata, ReplicaRecord, TermFence, TermPosition, Verdict};
+use crate::{BlockCycle, BlockStore, FlushTimer, PartitionLogs, PendingBlock, ProgressMonitor, PublishedCheckpoint, PublishedPrimaryReset, RecoveredPartition, ReplicaMetadata, ReplicaRecord, TermFence, Verdict};
 use crate::admission::AdmittedReplica;
 use crate::appender::{Applied, AppenderHandle, CommitLagBasis, PendingWrite, PreparedInteractivePublication, ReplicaAppender, WriteBody, complete_record, join_error, now};
 use crate::blocks::{RecoveredBlockConfirmation, checkpoint_digest, matches_catalog_boundary, matches_confirmation, validate_uploaded_root};
@@ -74,7 +74,6 @@ pub struct ReplicationConfig {
     pub rows_per_block: u64,
     pub deferred_checkpoints: bool,
     pub hosted_deferred_checkpoints: bool,
-    pub activate_classic_utf16_relation_oids: bool,
     pub assertion_interval: Duration,
     pub flush_timeout: Duration,
     pub pending_block_records: usize,
@@ -100,7 +99,7 @@ impl ReplicationConfig {
 }
 impl Default for ReplicationConfig {
     fn default() -> Self {
-        Self { enabled: true, may_lead: true, external_source: false, skipped_transactions: BTreeSet::new(), rows_per_block: Self::DEFAULT_ROWS_PER_BLOCK, deferred_checkpoints: false, hosted_deferred_checkpoints: false, activate_classic_utf16_relation_oids: false, assertion_interval: Duration::from_millis(100), flush_timeout: Self::DEFAULT_FLUSH_TIMEOUT,
+        Self { enabled: true, may_lead: true, external_source: false, skipped_transactions: BTreeSet::new(), rows_per_block: Self::DEFAULT_ROWS_PER_BLOCK, deferred_checkpoints: false, hosted_deferred_checkpoints: false, assertion_interval: Duration::from_millis(100), flush_timeout: Self::DEFAULT_FLUSH_TIMEOUT,
             pending_block_records: 1024, pending_block_bytes: 64 * 1024 * 1024, election_seed: uuid::Uuid::new_v4().as_u128() as u64,
             idle_heartbeat: true, claim_wait: None, node_id: Self::default_node_id() }
     }
@@ -1077,12 +1076,7 @@ impl ReplicationDriver {
                 }
             };
             if position == end {
-                let matches_fence = witness == self.fence
-                    || (selected.boundary_term() > Term(0)
-                        && selected.boundary_term_sequence().is_none()
-                        && witness.highest_term() == self.fence.highest_term()
-                        && matches!((self.fence.position(), witness.position()), (TermPosition::Unknown, TermPosition::Unsequenced)));
-                if next_boundary != retained.len() || !matches_fence
+                if next_boundary != retained.len() || witness != self.fence
                     || !record.as_ref().is_some_and(|record| matches_catalog_boundary(selected, record)) {
                     return Err(invalid("Historical replica fence or checkpoint does not match startup"));
                 }
@@ -2317,7 +2311,7 @@ impl ReplicationDriver {
         };
         let message = SourceMessage::decode_bytes(record.payload.clone())?;
         if self.serving.as_ref().is_some_and(NativeServing::main_write_pending)
-            && matches!(&message, Some(SourceMessage::LegacyTransaction(_) | SourceMessage::Protobuf(
+            && matches!(&message, Some(SourceMessage::Protobuf(
                 SourceBody::Tx(_) | SourceBody::AttachDatabase(_) | SourceBody::DetachDatabase(_)
             )))
         {
@@ -2330,7 +2324,7 @@ impl ReplicationDriver {
         if position <= leader.resolver()?.source_position() { return Err(invalid("Source reader did not advance")); }
         let block = durable.block_index();
         let resolved = match message {
-            Some(message @ (SourceMessage::LegacyTransaction(_) | SourceMessage::Protobuf(SourceBody::Tx(_)))) => {
+            Some(message @ SourceMessage::Protobuf(SourceBody::Tx(_))) => {
                 if self.config.external_source { return Err(Anomaly::incorrect("xtdb/external-source-transaction", "Client transactions are disabled for an external-source database")); }
                 let direct = SourceTransaction::direct_placed_message(&message)?;
                 let work = if self.config.skipped_transactions.contains(&position) {
@@ -2338,7 +2332,6 @@ impl ReplicationDriver {
                 } else {
                     let operations = match &message {
                         SourceMessage::Protobuf(SourceBody::Tx(tx)) => tx.tx_ops.clone(),
-                        SourceMessage::LegacyTransaction(bytes) => Some(bytes.clone()),
                         _ => None,
                     };
                     SourceWork::Resolve(SourceTransaction::decode(&message, &self.resolve.memory)?, operations)
@@ -2820,20 +2813,13 @@ impl ReplicationDriver {
         self.deferred_cut = false;
         let value = self.partition.value();
         let block = value.live().block_index();
-        let relation_oid_order = if self.config.activate_classic_utf16_relation_oids
-            && value.table_catalog().relation_oid_order() == RelationOidOrder::LegacyUtf8
-        {
-            RelationOidOrder::Utf16.wire_value()
-        } else {
-            None
-        };
         let memory_triggered = self.leader.as_ref().is_some_and(|leader| {
             !leader.cycle.is_full(self.config.rows_per_block) && self.block_needs_memory_cut(leader)
         });
         let deferred_enabled = self.config.deferred_checkpoints || (self.config.hosted_deferred_checkpoints
             && self.logs.fences_writer_terms() && self.logs.requires_checkpoint_digest());
         let deferred_checkpoint = (deferred_enabled && !self.config.external_source
-            && relation_oid_order.is_none() && self.default_erasure.is_none()
+            && self.default_erasure.is_none()
             && self.local_erasure_read_fence.is_none() && self.default_erasure_read_fence.is_none()
             && self.serving_search.is_none()
             && self.leader.as_ref().is_some_and(|leader| leader.confirmed && leader.compactor_reset.is_none()))
@@ -2842,7 +2828,7 @@ impl ReplicationDriver {
         leader.cycle.cut()?;
         let boundary = proto::BlockBoundary {
             block_index: Some(block.0), latest_processed_msg_id: Some(leader.resolver()?.source_position().0),
-            external_source_token: leader.resolver()?.external_token().map(<[u8]>::to_vec), relation_oid_order, deferred_checkpoint,
+            external_source_token: leader.resolver()?.external_token().map(<[u8]>::to_vec), deferred_checkpoint,
         };
         leader.enqueue(WriteBody::Message(ReplicaBody::BlockBoundary(boundary)), block, None, &self.resolve.memory)?;
         if memory_triggered {

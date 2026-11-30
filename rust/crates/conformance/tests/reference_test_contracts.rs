@@ -61,6 +61,7 @@ async fn classic_block_collection_preserves_published_replica_payloads() {
     let blocks: Vec<_> = (1..=10).map(|index| ObjectKey::new(block_key(BlockIndex(index)).unwrap()).unwrap()).collect();
     for (index, key) in (1..=10).zip(&blocks) {
         let block = BlockCatalog::from_proto(block_pb::Block {
+            latest_processed_msg_id: Some(index), boundary_replica_msg_id: Some(-1), term_id: Some(0),
             block_index: Some(index),
             latest_completed_tx: Some(block_pb::TxKey { tx_id: Some(index), system_time: Some(index), ..Default::default() }),
             ..Default::default()

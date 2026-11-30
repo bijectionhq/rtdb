@@ -2788,12 +2788,13 @@ mod tests {
             ],
             ..Default::default()
         }.encode_to_vec();
-        let root_bytes = proto::Block {
+        let root_bytes = BlockCatalog::from_proto(proto::Block {
             block_index: Some(selected.0), boundary_replica_msg_id: Some(8), latest_processed_msg_id: Some(5),
+            term_id: Some(0),
             tables: vec![entry.to_proto()],
             table_block_manifest: Some(proto::TableBlockManifest { sha256_by_oid: BTreeMap::from([(entry.oid, publication_digest(&table_bytes).to_vec())]) }),
             ..Default::default()
-        }.encode_to_vec();
+        })?.encode();
         let point = CapturePoint { deployment: Uuid::new_v4(), operation: Uuid::new_v4(), incarnation: 1, log_epoch: 0,
             checkpoint: Checkpoint { block: selected.0, boundary: 8, source: 5, system_time: i64::MIN, root_sha256: Some(publication_digest(&root_bytes)) } };
         let root = key(&block_key(selected)?)?;

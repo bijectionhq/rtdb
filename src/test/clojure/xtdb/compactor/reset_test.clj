@@ -10,30 +10,29 @@
            xtdb.api.storage.Storage))
 
 (t/deftest test-compactor-reset
-  (let [node-root (util/->path "src/test/resources/xtdb/compactor-reset-node")
-        tmp-root (util/->path "src/test/resources/xtdb/compactor-reset-node-tmp")]
-    (util/delete-dir tmp-root)
-    (try
-      (util/copy-dir node-root tmp-root)
+  (util/with-tmp-dirs #{node-root}
+    (with-open [node (tu/->local-node {:node-dir node-root, :compactor-threads 0})]
+      (xt/execute-tx node [[:put-docs :foo {:xt/id 1, :name "foo"}]
+                          [:put-docs :bar {:xt/id 1, :name "bar"}]])
+      (tu/flush-block! node)
+      (xt/execute-tx node [[:put-docs :bar {:xt/id 1, :name "baz"}]])
+      (tu/flush-block! node))
 
-      (cr/reset-compactor! (doto (Xtdb$Config.)
-                             (.log (Log/localLog (.resolve tmp-root "log")))
-                             (.storage (Storage/local (.resolve tmp-root "objects"))))
-                           "xtdb"
-                           {:dry-run? false})
+    (cr/reset-compactor! (doto (Xtdb$Config.)
+                           (.log (Log/localLog (.resolve node-root "log")))
+                           (.storage (Storage/local (.resolve node-root "objects"))))
+                         "xtdb"
+                         {:dry-run? false})
 
-      (with-open [node (tu/->local-node {:node-dir tmp-root, :compactor-threads 0})]
-        (t/is (= [{:xt/id 1, :name "foo", :bar-name "baz"}]
-                 (xt/q node "SELECT f._id, f.name, b.name AS bar_name
-                       FROM foo f
-                       JOIN bar b ON f._id = b._id"))))
+    (with-open [node (tu/->local-node {:node-dir node-root, :compactor-threads 0})]
+      (t/is (= [{:xt/id 1, :name "foo", :bar-name "baz"}]
+               (xt/q node "SELECT f._id, f.name, b.name AS bar_name
+                     FROM foo f
+                     JOIN bar b ON f._id = b._id"))))
 
-      (with-open [node (tu/->local-node {:node-dir tmp-root})]
-        (c/compact-all! node #xt/duration "PT5M")
-        (t/is (= [{:xt/id 1, :name "foo", :bar-name "baz"}]
-                 (xt/q node "SELECT f._id, f.name, b.name AS bar_name
-                       FROM foo f
-                       JOIN bar b ON f._id = b._id"))))
-
-      (finally
-        (util/delete-dir tmp-root)))))
+    (with-open [node (tu/->local-node {:node-dir node-root})]
+      (c/compact-all! node #xt/duration "PT5M")
+      (t/is (= [{:xt/id 1, :name "foo", :bar-name "baz"}]
+               (xt/q node "SELECT f._id, f.name, b.name AS bar_name
+                     FROM foo f
+                     JOIN bar b ON f._id = b._id"))))))

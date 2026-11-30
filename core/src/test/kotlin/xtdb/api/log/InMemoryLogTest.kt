@@ -1,5 +1,6 @@
 package xtdb.api.log
 
+import com.google.protobuf.ByteString
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.test.runTest
@@ -7,12 +8,15 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import xtdb.api.log.Log.Record
 import java.time.InstantSource
+import java.time.ZoneOffset
 import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.seconds
 
 class InMemoryLogTest {
 
-    private fun txMessage(id: Byte) = SourceMessage.LegacyTx(byteArrayOf(-1, id))
+    private fun txMessage(id: Byte) = SourceMessage.Tx(
+        ByteString.copyFrom(byteArrayOf(id)), null, ZoneOffset.UTC, null, null
+    )
 
     @Test
     fun `readLastMessage always returns null`() = runTest {
@@ -62,8 +66,8 @@ class InMemoryLogTest {
 
             assertEquals(1, p0.size)
             assertEquals(1, p1.size)
-            assertArrayEquals(byteArrayOf(-1, 1), (p0[0].message as SourceMessage.LegacyTx).payload)
-            assertArrayEquals(byteArrayOf(-1, 2), (p1[0].message as SourceMessage.LegacyTx).payload)
+            assertEquals(txMessage(1).txOps, (p0[0].message as SourceMessage.Tx).txOps)
+            assertEquals(txMessage(2).txOps, (p1[0].message as SourceMessage.Tx).txOps)
 
             assertEquals(0L, log.latestSubmittedOffset(0))
             assertEquals(0L, log.latestSubmittedOffset(1))
@@ -105,8 +109,8 @@ class InMemoryLogTest {
             val r0 = ch0.receive()
             val r1 = ch1.receive()
 
-            assertArrayEquals(byteArrayOf(-1, 1), (r0.message as SourceMessage.LegacyTx).payload)
-            assertArrayEquals(byteArrayOf(-1, 2), (r1.message as SourceMessage.LegacyTx).payload)
+            assertEquals(txMessage(1).txOps, (r0.message as SourceMessage.Tx).txOps)
+            assertEquals(txMessage(2).txOps, (r1.message as SourceMessage.Tx).txOps)
 
             // No cross-delivery: nothing else waiting on either channel.
             assertTrue(ch0.tryReceive().isFailure, "partition 0's subscriber received a partition 1 write")

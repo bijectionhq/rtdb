@@ -69,14 +69,14 @@ class FollowerLogProcessorTest {
     /** Start the table catalog on an already-flushed block, as a node restarting from storage does. */
     private fun restartFromBlock(blockIndex: Long) {
         partition.close()
-        partition = TestPartition(allocator, bufferPool, block = block { this.blockIndex = blockIndex })
+        partition = TestPartition(allocator, bufferPool, block = block { latestProcessedMsgId = -1L; boundaryReplicaMsgId = -1L; termId = 0; boundaryTermSeq = -1L; relationOidOrder = 1; this.blockIndex = blockIndex })
     }
 
     /** Put the block file a [ReplicaMessage.BlockUploaded] for [blockIndex] will send the follower to read. */
     private fun writeBlockFile(blockIndex: Long) =
         bufferPool.putObjectSync(
             TableCatalog.blockFilePath(blockIndex),
-            ByteBuffer.wrap(block { this.blockIndex = blockIndex }.toByteArray())
+            ByteBuffer.wrap(block { latestProcessedMsgId = -1L; boundaryReplicaMsgId = -1L; termId = 0; boundaryTermSeq = -1L; relationOidOrder = 1; this.blockIndex = blockIndex }.toByteArray())
         )
 
     private fun makeProcessor(

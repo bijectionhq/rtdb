@@ -71,8 +71,11 @@ class LogProcessorTest {
             block = boundaryTermId?.let {
                 block {
                     blockIndex = 0
+                    latestProcessedMsgId = -1L
+                    boundaryReplicaMsgId = -1L
                     termId = it
-                    boundaryTermSeq?.let { seq -> this.boundaryTermSeq = seq }
+                    this.boundaryTermSeq = boundaryTermSeq ?: -1L
+                    relationOidOrder = 1
                 }
             },
         )
@@ -97,7 +100,7 @@ class LogProcessorTest {
         fun writeBlockFile(blockIndex: Long) =
             bufferPool.putObjectSync(
                 TableCatalog.blockFilePath(blockIndex),
-                ByteBuffer.wrap(block { this.blockIndex = blockIndex }.toByteArray())
+                ByteBuffer.wrap(block { latestProcessedMsgId = -1L; boundaryReplicaMsgId = -1L; termId = 0; boundaryTermSeq = -1L; relationOidOrder = 1; this.blockIndex = blockIndex }.toByteArray())
             )
 
         override fun close() {
@@ -411,20 +414,6 @@ class LogProcessorTest {
                 val voided = replicaLog.appendMessage(tx(3, termId = 3, termSeq = 12))
 
                 awaitReplicaMsg(node, voided.msgId)
-                assertEquals(2L, node.watchers.latestTxId)
-            }
-        }
-    }
-
-    @Test
-    fun `a losing claim read after a boundary with no position leaves the term's mode to its leader's records`() = runTest {
-        withFreshLogs { sourceLog, replicaLog ->
-            TestNode(sourceLog, replicaLog, boundaryTermId = 3, readOnly = true).use { node ->
-                replicaLog.appendMessage(ReplicaMessage.NoOp(termId = 3, termSeq = 0))
-                replicaLog.appendMessage(tx(1, termId = 3, termSeq = null))
-                val last = replicaLog.appendMessage(tx(2, termId = 3, termSeq = null))
-
-                awaitReplicaMsg(node, last.msgId)
                 assertEquals(2L, node.watchers.latestTxId)
             }
         }

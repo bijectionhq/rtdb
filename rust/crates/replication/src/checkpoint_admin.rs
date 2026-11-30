@@ -187,7 +187,7 @@ impl DetachedDefaultCheckpoint {
         let original = wire.serving_checkpoint.as_deref().ok_or_else(protected)?;
         wire.serving_checkpoint = Some(crate::serving::restore_plain_checkpoint_image(original, selection.basis.incarnation(), incarnation)?.to_vec());
         wire.latest_processed_msg_id = Some(source_floor.0);
-        wire.boundary_replica_msg_id = None;
+        wire.boundary_replica_msg_id = Some(-1);
         wire.boundary_term_seq = None;
         wire.term_id = Some(0);
         wire.secondary_databases.clear();

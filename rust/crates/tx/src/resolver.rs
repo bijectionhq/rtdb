@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::bounded_retry::is_bounded_receipts_table;
 use crate::replay_submission::{ReplaySubmission, duplicate_replay, is_replay_table, replay_table};
-use crate::values::{BoundArgumentRow, IngestMode, LegacyOwnedPresence, plain_scalar_field};
+use crate::values::{BoundArgumentRow, IngestMode, OwnedRowLayout, plain_scalar_field};
 use crate::{ArrowDocumentWrite, ArrowDocuments, SourceTransaction, SubmitOptions, TransactionResult, TxOp, UserMetadata, source::{Operation, SourceGuard, decode_arguments, is_reserved_write_schema, table_name}};
 
 mod hosted_control;
@@ -1526,8 +1526,8 @@ impl<'a> OpenTransaction<'a> {
                 self.delete_owned(relation, id, *valid_from, *valid_to).await,
             Operation::Public(TxOp::OwnedArrowDocs { relation, documents, create_only, valid_from, valid_to }) =>
                 self.write_owned_arrow(relation, documents, None, *valid_from, *valid_to, *create_only).await,
-            Operation::OwnedArrowIids { relation, documents, iids, presence, create_only, valid_from, valid_to } =>
-                self.write_owned_arrow(relation, documents, Some((iids, presence.as_deref())), *valid_from, *valid_to, *create_only).await,
+            Operation::OwnedArrowIids { relation, documents, iids, create_only, valid_from, valid_to } =>
+                self.write_owned_arrow(relation, documents, Some(iids), *valid_from, *valid_to, *create_only).await,
             Operation::Public(TxOp::OwnedInsertDocs { relation, documents, valid_from, valid_to }) =>
                 self.write_owned(relation, documents, None, *valid_from, *valid_to, true).await,
             Operation::Public(TxOp::OwnedRelativePeriod { .. }) => Err(Anomaly::incorrect(
@@ -3531,7 +3531,7 @@ impl<'a> OpenTransaction<'a> {
         Ok((schema, interval(from, to)?, bounded_held))
     }
 
-    async fn write_legacy_world_shadow(
+    async fn write_arrow_world_shadow(
         &mut self, owner: &str, relation: &OwnedRelation, root: &OwnedRelation,
         documents: &ArrowDocuments, iids: Option<&[Iid]>, from: Option<Timestamp>, to: Option<Timestamp>,
         create_only: bool,
@@ -3542,10 +3542,9 @@ impl<'a> OpenTransaction<'a> {
         let memory = Arc::clone(&self.context.memory);
         let unavailable = OwnedWorld::unavailable;
         let snapshot = self.snapshot()?;
-        let exact = matches!(documents.legacy_owned_presence(), Some(LegacyOwnedPresence::Exact(_) | LegacyOwnedPresence::Submitted));
-        let (schema, valid, bounded_held) = self.world_shadow_write_period(owner, relation, root, from, to, create_only, exact).await?;
+        let (schema, valid, bounded_held) = self.world_shadow_write_period(owner, relation, root, from, to, create_only, true).await?;
         let row_cells = |row: usize| array.fields().iter().zip(array.columns()).map(move |(field, values)| ArrowCell { field, array: values.as_ref(), row });
-        let selected = |row| row_cells(row).filter_map(|cell| match documents.legacy_owned_cell_is_present(cell) {
+        let selected = |row| row_cells(row).filter_map(|cell| match documents.row_layout_cell_is_present(cell) {
             Ok(true) => Some(Ok(cell)),
             Ok(false) => None,
             Err(error) => Some(Err(error)),
@@ -3631,7 +3630,7 @@ impl<'a> OpenTransaction<'a> {
             let mut positions = Vec::new();
             let mut kind = OwnedChangeKind::Put;
             for (position, cell) in row_cells(row).enumerate() {
-                if !documents.legacy_owned_cell_is_present(cell)? { continue; }
+                if !documents.row_layout_cell_is_present(cell)? { continue; }
                 if cell.field.name() == WorldShadow::FIELDS && cell.is_null()? { kind = OwnedChangeKind::Delete; }
                 positions.push(position);
             }
@@ -3659,17 +3658,17 @@ impl<'a> OpenTransaction<'a> {
 
     async fn write_owned_arrow(
         &mut self, relation: &rtdb_types::OwnedRelation, documents: &ArrowDocuments,
-        replay: Option<(&[Iid], Option<&[BTreeSet<String>]>)>,
+        replay: Option<&[Iid]>,
         from: Option<Timestamp>, to: Option<Timestamp>, create_only: bool,
     ) -> Result<()> {
-        let legacy = documents.legacy_owned_presence().is_some();
+        let row_layout = documents.owned_row_layout().is_some();
         if !relation.is_root_data()
-            && !(legacy && (relation.world().is_some() || relation.name() == rtdb_types::OWNED_ROOT_PUBLICATION_RELATION))
+            && !(row_layout && (relation.world().is_some() || relation.name() == rtdb_types::OWNED_ROOT_PUBLICATION_RELATION))
         {
             return Err(rtdb_types::OwnedWorld::unavailable());
         }
         let owner = self.options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
-        if legacy && let Some((iids, _)) = replay {
+        if row_layout && let Some(iids) = replay {
             if iids.len() != documents.row_count() {
                 return Err(Anomaly::incorrect("xtdb/invalid-iids", "Document and IID counts differ"));
             }
@@ -3680,23 +3679,22 @@ impl<'a> OpenTransaction<'a> {
             }
         }
         if let Some(root) = relation.root_relation() {
-            return self.write_legacy_world_shadow(owner, relation, &root, documents, replay.map(|(iids, _)| iids), from, to, create_only).await;
+            return self.write_arrow_world_shadow(owner, relation, &root, documents, replay, from, to, create_only).await;
         }
         let table = relation.table(owner);
         let declaration = self.read_owned_schema(owner, relation).await?;
         require_root_carrier_schema(relation, declaration.as_ref().map(|(schema, _)| schema))?;
-        let mut legacy_scalar_root = false;
-        if legacy && (declaration.is_some() || self.hosted_replay.is_some()) {
-            let exact = matches!(documents.legacy_owned_presence(), Some(LegacyOwnedPresence::Exact(_) | LegacyOwnedPresence::Submitted));
-            let typed_lifetime = exact && declaration.as_ref().is_some_and(|(schema, _)| schema.lifetime_micros().is_some())
-                && documents.array().fields().iter().all(|field| crate::values::legacy_owned_arrow_field(field));
-            legacy_scalar_root = exact && declaration.as_ref().is_some_and(|(schema, _)| schema.lifetime_micros().is_none())
+        let mut row_layout_scalar_root = false;
+        if row_layout && (declaration.is_some() || self.hosted_replay.is_some()) {
+            let typed_lifetime = declaration.as_ref().is_some_and(|(schema, _)| schema.lifetime_micros().is_some())
+                && documents.array().fields().iter().all(|field| crate::values::owned_row_arrow_field(field));
+            row_layout_scalar_root = declaration.as_ref().is_some_and(|(schema, _)| schema.lifetime_micros().is_none())
                 && relation.is_root_data()
                 && !matches!(relation.name(), SHARED_COLUMN_CARRIERS | ROOT_ROW_CARRIERS)
-                && legacy_scalar_root_layout(documents);
-            if !typed_lifetime && !legacy_scalar_root {
-                let rows = documents.read_legacy_owned_rows(&self.context.memory)?;
-                return self.write_owned(relation, &rows, replay.map(|(iids, _)| iids), from, to, create_only).await;
+                && row_layout_scalar_root_layout(documents);
+            if !typed_lifetime && !row_layout_scalar_root {
+                let rows = documents.read_owned_row_layout(&self.context.memory)?;
+                return self.write_owned(relation, &rows, replay, from, to, create_only).await;
             }
         }
         let base_time = self.terms_time;
@@ -3712,7 +3710,7 @@ impl<'a> OpenTransaction<'a> {
                 schema.require_root_write_period(from, to)?;
             }
             if let Some(duration) = schema.lifetime_micros() {
-                if legacy {
+                if row_layout {
                     if restoring.is_some() && !create_only { return Err(replay_period_unavailable()); }
                     let array = documents.array();
                     let _scratch = self.context.memory.reserve(4096usize.saturating_add(array.fields().len().saturating_mul(512)))?;
@@ -3721,7 +3719,7 @@ impl<'a> OpenTransaction<'a> {
                         let mut explicit_validity = false;
                         for (field, data) in array.fields().iter().zip(array.columns()) {
                             let cell = ArrowCell { field, array: data.as_ref(), row };
-                            if !documents.legacy_owned_cell_is_present(cell)? { continue; }
+                            if !documents.row_layout_cell_is_present(cell)? { continue; }
                             if matches!(field.name().as_str(), "_valid_from" | "_valid_to") { explicit_validity = true; }
                             types.insert(field.name().clone(), cell.logical_type()?);
                         }
@@ -3751,14 +3749,14 @@ impl<'a> OpenTransaction<'a> {
         }
         let mut lifetime_ids = BTreeSet::new();
         let array = documents.array();
-        if replay.is_some_and(|(iids, presence)| iids.len() != array.len() || presence.is_some_and(|fields| fields.len() != array.len())) {
+        if replay.is_some_and(|iids| iids.len() != array.len()) {
             return Err(Anomaly::incorrect("xtdb/invalid-iids", "Document and IID counts differ"));
         }
         let memory = Arc::clone(&self.context.memory);
         let _scratch = memory.reserve(4096usize.saturating_add(array.fields().len().saturating_mul(256)))?;
         let row_cells = |row: usize| array.fields().iter().zip(array.columns()).map(move |(field, values)| ArrowCell { field, array: values.as_ref(), row });
-        if legacy_scalar_root {
-            let (schema, _) = declaration.as_ref().expect("Declared legacy Root write");
+        if row_layout_scalar_root {
+            let (schema, _) = declaration.as_ref().expect("Declared Root row-layout write");
             for row in 0..array.len() {
                 let bounded = schema.requires_bounded_period();
                 let reserve_period = |tx: &mut Self| {
@@ -3773,7 +3771,7 @@ impl<'a> OpenTransaction<'a> {
                 }
                 let mut types = StructFields::new();
                 for cell in row_cells(row) {
-                    if documents.legacy_owned_cell_is_present(cell)? {
+                    if documents.row_layout_cell_is_present(cell)? {
                         types.insert(cell.field.name().clone(), cell.logical_type()?);
                     }
                 }
@@ -3795,9 +3793,9 @@ impl<'a> OpenTransaction<'a> {
         }
         let mut projection = OwnedPutProjection::default();
         for row in 0..array.len() {
-            let selected = replay.and_then(|(_, presence)| presence).map(|fields| &fields[row]);
+            let selected = documents.recorded_owned_fields().map(|fields| &fields[row]);
             let cell_is_present = |cell: ArrowCell<'_>| -> Result<bool> {
-                if legacy { return documents.legacy_owned_cell_is_present(cell); }
+                if row_layout { return documents.row_layout_cell_is_present(cell); }
                 Ok(selected.is_none_or(|selection| selection.contains(cell.field.name())) && !cell.is_undefined()?)
             };
             let id_cell = row_cells(row).find(|cell| cell.field.name() == "_id")
@@ -3806,7 +3804,7 @@ impl<'a> OpenTransaction<'a> {
             let id = documents.owned_id(row)?;
             require_root_carrier_id(relation, (&id).into())?;
             let iid = id.iid();
-            if !cell_is_present(id_cell)? || replay.is_some_and(|(iids, _)| iids[row] != iid) {
+            if !cell_is_present(id_cell)? || replay.is_some_and(|iids| iids[row] != iid) {
                 return Err(Anomaly::incorrect("xtdb/invalid-iids", "Owned document IID does not match its identity"));
             }
             let mut filled = BTreeMap::<&str, Vec<u8>>::new();
@@ -3854,11 +3852,11 @@ impl<'a> OpenTransaction<'a> {
                         }
                     }
                     name => {
-                        if !legacy {
+                        if !row_layout {
                             let source_type = documents.column_type(name).expect("documents carry their column types");
                             rtdb_columnar::validate_readable_cell(cell.field, cell.array, source_type, row, &memory)?;
                         }
-                        if declaration.is_some() && !legacy_scalar_root { types.insert(name.to_owned(), cell.logical_type()?); }
+                        if declaration.is_some() && !row_layout_scalar_root { types.insert(name.to_owned(), cell.logical_type()?); }
                         positions.push(position);
                     }
                 }
@@ -3867,7 +3865,7 @@ impl<'a> OpenTransaction<'a> {
                 return Err(Anomaly::incorrect("rtdb.tx/document-presence", "Document presence names an unknown column"));
             }
             if restoring.is_some() && explicit_validity { return Err(replay_period_unavailable()); }
-            if !legacy_scalar_root && let Some((schema, _)) = &declaration {
+            if !row_layout_scalar_root && let Some((schema, _)) = &declaration {
                 if schema.requires_bounded_period() {
                     if explicit_validity {
                         return Err(Anomaly::incorrect(
@@ -3898,8 +3896,8 @@ impl<'a> OpenTransaction<'a> {
             };
             let key = self.admit_owned_put(&table, relation, owner, &id, iid, valid_time, create_only).await?
                 .ok_or_else(|| Anomaly::fault("rtdb.owned/missing-entity-key", "Governed put has no complete key"))?;
-            let (content, system_from) = if legacy_scalar_root {
-                (project_legacy_scalar_row(array, &positions, row)?, self.tx_key().system_time)
+            let (content, system_from) = if row_layout_scalar_root {
+                (project_scalar_row_layout(array, &positions, row)?, self.tx_key().system_time)
             } else {
                 (projection.select(array, positions, row, filled)?, base_time)
             };
@@ -3919,7 +3917,7 @@ impl<'a> OpenTransaction<'a> {
             let position = self.buffer.append_owned_put(&table, content, header, &key, documents.source_bytes())?;
             self.record_owned_change(relation, id, rtdb_types::OwnedChangeKind::Put, valid_time, position, fixed)?;
         }
-        if matches!(documents.legacy_owned_presence(), Some(LegacyOwnedPresence::Implicit | LegacyOwnedPresence::Exact(_))) && !array.is_empty() {
+        if matches!(documents.owned_row_layout(), Some(OwnedRowLayout::Recorded(_))) && !array.is_empty() {
             self.buffer.declare_document_types(&table, documents.declared_types().iter()
                 .filter(|(name, _)| !matches!(name.as_str(), "_valid_from" | "_valid_to")))?;
         }
@@ -4435,7 +4433,7 @@ fn replay_period_unavailable() -> Anomaly {
     Anomaly::incorrect("rtdb.owned/restore-validity", "Native replay requires explicit original intervals and an exact declared effect")
 }
 
-fn legacy_scalar_root_layout(documents: &ArrowDocuments) -> bool {
+fn row_layout_scalar_root_layout(documents: &ArrowDocuments) -> bool {
     documents.declared_types().iter().all(|(name, ty)| {
         !matches!(name.as_str(), "_valid_from" | "_valid_to" | ordered_micros::FIELD)
             && match ty {
@@ -4448,7 +4446,7 @@ fn legacy_scalar_root_layout(documents: &ArrowDocuments) -> bool {
     })
 }
 
-fn project_legacy_scalar_row(array: &arrow_array::StructArray, positions: &[usize], row: usize) -> Result<ArrayRef> {
+fn project_scalar_row_layout(array: &arrow_array::StructArray, positions: &[usize], row: usize) -> Result<ArrayRef> {
     let mut fields = Vec::with_capacity(positions.len());
     let mut columns = Vec::with_capacity(positions.len());
     for &position in positions {
@@ -5309,7 +5307,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn declared_legacy_scalar_root_replay_preserves_presence_time_and_decimal_validation() -> Result<()> {
+    async fn declared_row_layout_scalar_root_replay_preserves_presence_time_and_decimal_validation() -> Result<()> {
         let memory = MemoryBudget::new(1 << 24);
         let context = ResolveContext {
             footprint_grants: Default::default(), decision_clock: None,
@@ -5358,7 +5356,7 @@ mod tests {
                 let [op @ Operation::OwnedArrowIids { documents, iids, .. }] = replay.operations.as_slice() else {
                     panic!("expected a retained legacy scalar mutation");
                 };
-                let rows = documents.read_legacy_owned_rows(&memory)?;
+                let rows = documents.read_owned_row_layout(&memory)?;
                 let mut baseline = OpenTransaction::new(snapshot.clone(), key, &options, &context)?;
                 let mut typed = OpenTransaction::new(snapshot.clone(), key, &options, &context)?;
                 if restoring {
@@ -5434,8 +5432,8 @@ mod tests {
                 panic!("expected a retained legacy union mutation");
             };
             assert!(matches!(documents.column_type("choice"), Some(LogicalType::Union(_))));
-            assert!(legacy_scalar_root_layout(documents));
-            let rows = documents.read_legacy_owned_rows(&memory)?;
+            assert!(row_layout_scalar_root_layout(documents));
+            let rows = documents.read_owned_row_layout(&memory)?;
             assert!(!rows.rows()[1].contains_key("choice"));
             let mut baseline = OpenTransaction::new(snapshot.clone(), key, &options, &context)?;
             let mut typed = OpenTransaction::new(snapshot.clone(), key, &options, &context)?;
@@ -5502,7 +5500,7 @@ mod tests {
         let [operation @ Operation::OwnedArrowIids { documents, iids, .. }] = replay.operations.as_slice() else {
             panic!("expected an Arrow lifetime mutation");
         };
-        let rows = documents.read_legacy_owned_rows(&memory)?;
+        let rows = documents.read_owned_row_layout(&memory)?;
         let mut baseline = OpenTransaction::new(snapshot.clone(), key, &options, &context)?;
         baseline.write_owned(&relation, &rows, Some(iids), None, None, true).await?;
         let mut typed = OpenTransaction::new(snapshot, key, &options, &context)?;

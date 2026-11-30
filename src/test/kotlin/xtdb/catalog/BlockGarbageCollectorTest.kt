@@ -26,6 +26,8 @@ import xtdb.util.asPath
 import java.nio.ByteBuffer
 import java.nio.file.Path
 import java.time.Instant
+import xtdb.table.TableEntry
+import xtdb.table.fromSchemaAndTable
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -44,7 +46,14 @@ class BlockGarbageCollectorTest {
                 txId = index
                 systemTime = Instant.now().asMicros
             }
-            this.tableNames.addAll(tableNames)
+            latestProcessedMsgId = index
+            boundaryReplicaMsgId = -1L
+            termId = 0
+            boundaryTermSeq = -1L
+            relationOidOrder = 1
+            tables.addAll(tableNames.mapIndexed { ordinal, name ->
+                TableEntry.mint(TableEntry.FIRST_OID + ordinal, fromSchemaAndTable(name)).toProto()
+            })
         }
         val bytes = ByteBuffer.wrap(block.toByteArray())
         basePaths.forEach { bufferPool.putObjectSync(it.resolve("b${index.asLexHex}.binpb"), bytes.duplicate()) }

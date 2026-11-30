@@ -1,10 +1,10 @@
 use super::{PlacedAttempt, ReplicaBody, SourceBody, Term, TermSequence, invalid};
 use super::decoder_leaves::{
     Result, check_stage, decode_attempt, decode_replica, decode_source, encode_attempt, encode_replica, encode_source, join_bytes,
-    legacy_source, SourceBytes, split_header, strip_prefix, unknown_header,
+    split_header, strip_prefix, unknown_header,
 };
 use super::wire::scan_external_payload;
-use crate::{LEGACY_FLUSH_HEADER, LEGACY_TX_HEADER, PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX};
+use crate::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX};
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -15,12 +15,29 @@ use super::decoder_leaves::{
 #[cfg(verus_keep_ghost)]
 use super::wire::scan_complete;
 
+pub(crate) const UNSEQUENCED_TERM_SEQUENCE: i64 = -1;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Ok((decoded_term, decoded_sequence)) =>
+            term == Some(decoded_term.0) && decoded_term.0 >= 0
+            && (match decoded_sequence { Some(value) => sequence == Some(value.0) && value.0 >= 0, None => sequence == Some(-1) }),
+        Err(_) => !(term matches Some(value) && value >= 0 && sequence matches Some(position) && position >= -1),
+    }
+))]
+pub(super) fn replica_coordinates(term: Option<i64>, sequence: Option<i64>) -> Result<(Term, Option<TermSequence>)> {
+    match (term, sequence) {
+        (Some(term), Some(UNSEQUENCED_TERM_SEQUENCE)) if term >= 0 => Ok((Term(term), None)),
+        (Some(term), Some(sequence)) if term >= 0 && sequence >= 0 => Ok((Term(term), Some(TermSequence(sequence)))),
+        _ => Err(invalid("Replica record does not record its term and sequence")),
+    }
+}
+
 pub const RETIREMENT_MARKER: &[u8; 34] = b"rtdb/placed-receipt-retirement/v1\0";
 
 
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq))]
 pub enum SourceMessage {
-    LegacyTransaction(SourceBytes),
     Protobuf(SourceBody),
 }
 
@@ -39,22 +56,18 @@ pub struct ReplicaFrame {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match out {
-        Ok(Some(SourceMessage::LegacyTransaction(raw))) =>
-            bytes@.len() > 0 && bytes@[0] == LEGACY_TX_HEADER && raw@ == bytes@,
         Ok(Some(SourceMessage::Protobuf(body))) =>
             bytes@.len() > 0 && bytes@[0] == PROTOBUF_LOG_HEADER
                 && source_from_bytes(bytes@.skip(1)) == Some(Some(body)),
-        Ok(None) => bytes@.len() > 0 && (bytes@[0] == LEGACY_FLUSH_HEADER
-            || bytes@[0] == PROTOBUF_LOG_HEADER && source_from_bytes(bytes@.skip(1)) == Some(None)),
-        Err(_) => bytes@.len() == 0 || (bytes@[0] != LEGACY_FLUSH_HEADER && bytes@[0] != LEGACY_TX_HEADER
-            && (bytes@[0] != PROTOBUF_LOG_HEADER || source_from_bytes(bytes@.skip(1)).is_none())),
+        Ok(None) => bytes@.len() > 0 && bytes@[0] == PROTOBUF_LOG_HEADER
+            && source_from_bytes(bytes@.skip(1)) == Some(None),
+        Err(_) => bytes@.len() == 0 || bytes@[0] != PROTOBUF_LOG_HEADER
+            || source_from_bytes(bytes@.skip(1)).is_none(),
     },
 ))]
 pub(super) fn decode_source_wire(bytes: &[u8]) -> Result<Option<SourceMessage>> {
     let (header, payload) = split_header(bytes).ok_or_else(|| invalid("Empty source message"))?;
     match header {
-        LEGACY_TX_HEADER => Ok(Some(SourceMessage::LegacyTransaction(legacy_source(bytes)))),
-        LEGACY_FLUSH_HEADER => Ok(None),
         PROTOBUF_LOG_HEADER => {
             let message = match decode_source(payload)? {
                 Some(body) => Some(SourceMessage::Protobuf(body)),
@@ -68,10 +81,6 @@ pub(super) fn decode_source_wire(bytes: &[u8]) -> Result<Option<SourceMessage>> 
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match (message, out) {
-        (SourceMessage::LegacyTransaction(raw), Ok(encoded)) =>
-            raw@.len() > 0 && raw@[0] == LEGACY_TX_HEADER && encoded@ == raw@,
-        (SourceMessage::LegacyTransaction(raw), Err(_)) =>
-            raw@.len() == 0 || raw@[0] != LEGACY_TX_HEADER,
         (SourceMessage::Protobuf(body), Ok(encoded)) =>
             encoded@ == seq![PROTOBUF_LOG_HEADER] + source_bytes(*body),
         (SourceMessage::Protobuf(_), Err(_)) => false,
@@ -79,12 +88,6 @@ pub(super) fn decode_source_wire(bytes: &[u8]) -> Result<Option<SourceMessage>> 
 ))]
 pub(super) fn encode_source_wire(message: &SourceMessage) -> Result<Vec<u8>> {
     match message {
-        SourceMessage::LegacyTransaction(bytes) => {
-            let Some((LEGACY_TX_HEADER, _)) = split_header(bytes) else {
-                return Err(invalid("Legacy transaction is missing its 0xff header"));
-            };
-            Ok(join_bytes(&[], bytes))
-        }
         SourceMessage::Protobuf(body) => Ok(encode_source(body)),
     }
 }
@@ -125,22 +128,23 @@ fn replica_payload(bytes: &[u8]) -> Result<&[u8]> {
         out matches Ok(frame) ==> replica_wire_body(bytes@) matches Some(body)
             && (replica_from_bytes(body) matches Some((term, sequence, message))
             && valid_stage(message)
-            && frame.term.0 == term.unwrap_or(0)
-            && frame.term_sequence == (match sequence { Some(value) => Some(TermSequence(value)), None => None })
+            && term == Some(frame.term.0) && frame.term.0 >= 0
+            && (match frame.term_sequence { Some(value) => sequence == Some(value.0) && value.0 >= 0, None => sequence == Some(-1) })
             && frame.message == message),
         out is Err ==> match replica_wire_body(bytes@) {
             None => true,
             Some(body) => replica_from_bytes(body).is_none()
-                || (replica_from_bytes(body) matches Some((_, _, message)) && !valid_stage(message)),
+                || (replica_from_bytes(body) matches Some((term, position, message))
+                    && (!(term matches Some(value) && value >= 0 && position matches Some(sequence) && sequence >= -1)
+                        || !valid_stage(message))),
         },
 ))]
 pub(super) fn decode_replica_frame(bytes: &[u8]) -> Result<ReplicaFrame> {
     let payload = replica_payload(bytes)?;
     let (term, sequence, message) = decode_replica(payload)?;
     check_stage(&message)?;
-    let term = match term { Some(term) => term, None => 0 };
-    let term_sequence = match sequence { Some(value) => Some(TermSequence(value)), None => None };
-    Ok(ReplicaFrame { term: Term(term), term_sequence, message })
+    let (term, term_sequence) = replica_coordinates(term, sequence)?;
+    Ok(ReplicaFrame { term, term_sequence, message })
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -150,12 +154,14 @@ pub(super) fn decode_replica_frame(bytes: &[u8]) -> Result<ReplicaFrame> {
             && valid_stage(message)
             && (envelope is None <==> message is None)
             && (envelope matches Some(value) ==> message == Some(value.message)
-                && value.term.0 == term.unwrap_or(0)
-                && value.term_sequence == (match sequence { Some(value) => Some(TermSequence(value)), None => None }))),
+                && term == Some(value.term.0) && value.term.0 >= 0
+                && (match value.term_sequence { Some(value) => sequence == Some(value.0) && value.0 >= 0, None => sequence == Some(-1) }))),
         out is Err ==> match replica_wire_body(bytes@) {
             None => true,
             Some(body) => replica_from_bytes(body).is_none()
-                || (replica_from_bytes(body) matches Some((_, _, message)) && !valid_stage(message)),
+                || (replica_from_bytes(body) matches Some((term, position, message))
+                    && (!(term matches Some(value) && value >= 0 && position matches Some(sequence) && sequence >= -1)
+                        || !valid_stage(message))),
         },
 ))]
 pub(super) fn decode_replica_envelope(bytes: &[u8]) -> Result<Option<ReplicaEnvelope>> {
@@ -189,10 +195,10 @@ pub(super) fn has_external_payload(bytes: &[u8]) -> Result<bool> {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out@ == replica_framed(envelope.term.0,
-        match envelope.term_sequence { Some(sequence) => Some(sequence.0), None => None }, envelope.message),
+        match envelope.term_sequence { Some(sequence) => Some(sequence.0), None => Some(-1) }, envelope.message),
 ))]
 pub(super) fn encode_replica_envelope(envelope: &ReplicaEnvelope) -> Vec<u8> {
-    let sequence = match envelope.term_sequence { Some(sequence) => Some(sequence.0), None => None };
+    let sequence = match envelope.term_sequence { Some(sequence) => Some(sequence.0), None => Some(-1) };
     encode_replica(envelope.term.0, sequence, &envelope.message)
 }
 

@@ -242,7 +242,10 @@ async fn two_ready_local_tails_leave_room_to_read_and_decode_the_selected_head()
     let writers = CancellationToken::new();
     let source_writer = tokio::spawn(source_driver.run(writers.clone()));
     let replica_writer = tokio::spawn(replica_driver.run(writers.clone()));
-    let source_payload = Bytes::from(vec![0xff; 2048]);
+    let tx_ops = Bytes::from(vec![0xff; 2048]);
+    let source_payload: Bytes = SourceMessage::Protobuf(SourceBody::Tx(proto::Tx {
+        tx_ops: Some(tx_ops.clone()), ..Default::default()
+    })).encode().unwrap().into();
     let source_payload_len = source_payload.len();
     let source_metadata = source.enqueue(source_payload, Timestamp(11)).await.unwrap().durable().await.unwrap();
     let replica_record = raw(0, 1, 0, resolved(0, 0));
@@ -306,7 +309,8 @@ async fn two_ready_local_tails_leave_room_to_read_and_decode_the_selected_head()
     assert_eq!(memory.used_bytes(), memory.limit_bytes());
     let message = SourceMessage::decode(&record.raw.payload).unwrap().unwrap();
     drop(record.raw);
-    assert!(matches!(message, SourceMessage::LegacyTransaction(bytes) if bytes.len() == source_payload_len));
+    let SourceMessage::Protobuf(SourceBody::Tx(tx)) = message else { panic!("expected transaction"); };
+    assert_eq!(tx.tx_ops, Some(tx_ops));
     assert_eq!(memory.used_bytes(), source_decode_bytes);
     drop(record.decode_reservation);
     assert_eq!(memory.used_bytes(), 0);
@@ -778,6 +782,7 @@ async fn hosted_checkpoint_recovery_preserves_its_admitted_journal_boundary() {
     assert!(matches!(fixture.logs.recovery_tail(published.boundary).await, Err(rtdb_storage::Error::UnavailableLogRange { .. })));
     let foreign = ReplicaPosition::from_epoch_offset(StorageEpoch(1), 3).unwrap();
     let later = BlockCatalog::from_proto(Block {
+        latest_processed_msg_id: Some(-1), term_id: Some(0),
         block_index: Some(1), boundary_replica_msg_id: Some(foreign.0), ..Default::default()
     }).unwrap();
     fixture.store.put(&ObjectKey::new(block_key(BlockIndex(1)).unwrap()).unwrap(), later.encode().into()).await.unwrap();
@@ -2603,7 +2608,7 @@ async fn classic_replay_refuses_conflicting_oids_and_restart_keeps_the_recorded_
     let replayed = follower.partition.value();
     let native_bmp_oid = replayed.table_catalog().entry(&bmp).unwrap().oid;
     let native_supplementary_oid = replayed.table_catalog().entry(&supplementary).unwrap().oid;
-    assert_eq!(native_bmp_oid + 1, native_supplementary_oid);
+    assert_eq!(native_supplementary_oid + 1, native_bmp_oid);
 
     let pending = follower.pending_block.as_ref().unwrap();
     let mut produced = follower.blocks.produce(&pending.prepared, &pending.boundary, BTreeMap::new()).await.unwrap();
@@ -2640,78 +2645,6 @@ async fn classic_replay_refuses_conflicting_oids_and_restart_keeps_the_recorded_
     }
 }
 
-#[tokio::test]
-async fn classic_oid_order_changes_only_after_the_ordered_checkpoint() {
-    use rtdb_format::catalog::RelationOidOrder;
-
-    let writer = fixture(ReplicationConfig {
-        activate_classic_utf16_relation_oids: true, assertion_interval: Duration::from_millis(10),
-        ..Default::default()
-    }, 1 << 20).await;
-    let mut follower = fixture_over(ReplicationConfig { may_lead: false, ..Default::default() }, 1 << 20,
-        None, |replica| replica, Arc::clone(&writer.store), writer.store.clone()).await;
-    let partition = Arc::clone(&writer.driver.partition);
-    let runner = tokio::spawn(writer.driver.run());
-    let cancellation = CancellationToken::new();
-
-    let mut legacy_entries = None;
-    for (index, (prefix, order)) in [
-        ("legacy", RelationOidOrder::LegacyUtf8), ("activated", RelationOidOrder::Utf16),
-    ].into_iter().enumerate() {
-        let bmp = TableRef::new("public", format!("{prefix}Ａ"));
-        let supplementary = TableRef::new("public", format!("{prefix}𐐀"));
-        let ops = [&supplementary, &bmp].into_iter().map(|table|
-            TxOp::Sql { sql: format!("INSERT INTO \"{}\" (_id) VALUES (1)", table.table), args: None }
-        ).collect();
-        let tx = SourceTransaction::new(ops, SubmitOptions::default(), &writer.memory).unwrap();
-        let position = writer.handle.submit_source_encoded(tx.encode().unwrap().into_bytes(), Timestamp(100 + index as i64))
-            .await.unwrap();
-        let applied = tokio::time::timeout(Duration::from_secs(10), writer.handle.await_tx(TxId(position.0), &cancellation))
-            .await.unwrap().unwrap().unwrap();
-        assert!(applied.committed());
-
-        let value = partition.value();
-        let catalog = value.table_catalog();
-        assert_eq!(catalog.relation_oid_order(), order);
-        let bmp_entry = catalog.entry(&bmp).unwrap();
-        let supplementary_entry = catalog.entry(&supplementary).unwrap();
-        if index == 0 {
-            assert_eq!(bmp_entry.oid + 1, supplementary_entry.oid);
-            legacy_entries = Some([bmp_entry.clone(), supplementary_entry.clone()]);
-        } else {
-            assert_eq!(supplementary_entry.oid + 1, bmp_entry.oid);
-        }
-        let flush = writer.handle.flush().await.unwrap();
-        tokio::time::timeout(Duration::from_secs(10), writer.handle.await_source(flush, &cancellation)).await.unwrap().unwrap();
-        assert_eq!(partition.value().table_catalog().block_index(), Some(BlockIndex(index as i64)));
-        assert_eq!(partition.value().table_catalog().relation_oid_order(), RelationOidOrder::Utf16);
-    }
-    writer.handle.shutdown();
-    tokio::time::timeout(Duration::from_secs(10), runner).await.unwrap().unwrap().unwrap();
-
-    let end = LogOffset(writer.replica.latest().unwrap().0 + 1);
-    let mut activations = Vec::new();
-    for record in writer.replica.read_range(LogOffset(0), end).await.unwrap() {
-        if let Some(ReplicaEnvelope { message: ReplicaBody::BlockBoundary(boundary), .. }) = ReplicaEnvelope::decode(&record.payload).unwrap()
-            && boundary.relation_oid_order.is_some()
-        {
-            activations.push(boundary.block_index);
-        }
-        follower.driver.consume(record).await.unwrap();
-    }
-    assert_eq!(activations, vec![Some(0)]);
-    let writer_state = partition.value();
-    let follower_state = follower.driver.partition.value();
-    assert!(writer_state.table_catalog().entries().eq(follower_state.table_catalog().entries()));
-
-    let restarted = writer.blocks.recover(TrieConfig::default(), SourcePosition(-1), Timestamp(1000), BlockDiscovery::List).await.unwrap();
-    let restored = restarted.partition.value();
-    assert_eq!(restored.table_catalog().relation_oid_order(), RelationOidOrder::Utf16);
-    assert!(writer_state.table_catalog().entries().eq(restored.table_catalog().entries()));
-    for entry in legacy_entries.unwrap() {
-        assert_eq!(restored.table_catalog().entry(&entry.table), Some(&entry));
-    }
-}
 
 #[tokio::test]
 async fn promotion_ignores_a_deleted_historical_catalog_still_present_in_the_disk_cache() {
@@ -2815,7 +2748,7 @@ async fn historical_confirmation_recovers_an_older_block_at_a_legacy_selected_bo
     }).await;
     let startup = writer.fence.clone();
     let restored = writer.partition.value();
-    assert_eq!(startup.position(), TermPosition::Unknown);
+    assert_eq!(startup.position(), TermPosition::Unsequenced);
     writer.historical_confirmations = writer.prove_historical_confirmations().await.unwrap();
     assert_eq!(writer.historical_confirmations.len(), 1);
     assert_eq!(writer.historical_confirmations[0].catalog.block_index(), BlockIndex(0));
@@ -4422,11 +4355,12 @@ async fn exact_and_restored_recovery_require_the_selected_checkpoint() {
     let old = ObjectKey::new(block_key(BlockIndex(0)).unwrap()).unwrap();
     let latest = ObjectKey::new(block_key(BlockIndex(1)).unwrap()).unwrap();
     let incomplete = BlockCatalog::from_proto(Block {
+        latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0),
         block_index: Some(0),
         tables: vec![TableEntry::new(16_384, TableRef::new("public", "docs")).unwrap().to_proto()],
         ..Default::default()
     }).unwrap();
-    let complete = BlockCatalog::from_proto(Block { block_index: Some(1), ..Default::default() }).unwrap();
+    let complete = BlockCatalog::from_proto(Block { latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0), block_index: Some(1), ..Default::default() }).unwrap();
     fixture.store.put(&old, incomplete.encode().into()).await.unwrap();
     fixture.store.put(&latest, complete.encode().into()).await.unwrap();
 

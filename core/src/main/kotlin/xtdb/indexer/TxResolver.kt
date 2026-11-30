@@ -23,7 +23,6 @@ import xtdb.api.tx.TxIndexer.TxResult
 import xtdb.arrow.Relation
 import xtdb.arrow.VectorReader
 import xtdb.arrow.VectorWriter
-import xtdb.arrow.asChannel
 import xtdb.database.PartitionState
 import xtdb.database.PartitionStorage
 import xtdb.time.InstantUtil.asMicros
@@ -292,29 +291,6 @@ internal class TxResolver(
                             msg.systemTime, msg.defaultTz, msg.user, sourceUserMetadataWriter(userMetadata)
                         )
                     }
-                }
-            }
-        }
-    }
-
-    fun indexTx(msgId: MessageId, msgTimestamp: Instant, msg: SourceMessage.LegacyTx): ResolvedTx {
-        if (msgId in skipTxs) return indexSkippedTx(msgId, msgTimestamp, msg.payload)
-
-        return msg.payload.asChannel.use { txOpsCh ->
-            Relation.StreamLoader(allocator, txOpsCh).use { loader ->
-                Relation(allocator, loader.schema).use { rel ->
-                    loader.loadNextPage(rel)
-
-                    val systemTime = (rel.vectorForOrNull("system-time")?.getObject(0) as ZonedDateTime?)?.toInstant()
-                    val defaultTz = (rel["default-tz"].getObject(0) as String?).let { ZoneId.of(it) }
-                    val writeMetadata = sourceUserMetadataWriter(rel.vectorForOrNull("user-metadata"))
-                    val user = rel.vectorForOrNull("user")?.getObject(0) as String?
-
-                    indexSourceLogTx(
-                        msgId, msgTimestamp,
-                        rel["tx-ops"].listElements,
-                        systemTime, defaultTz, user, writeMetadata
-                    )
                 }
             }
         }

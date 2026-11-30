@@ -444,7 +444,7 @@
                                        (-> parsed-key
                                            (assoc :data-file-size (.getDataFileSize added-trie)
                                                   ;; temporarily (remove after 2.2): clear existing IID blooms (#5355)
-                                                  :trie-metadata (-> (.getTrieMetadata added-trie) .toBuilder .clearIidBloom .build)))
+                                                  :trie-metadata (.getTrieMetadata added-trie)))
                                        {:file-size-target file-size-target, :as-of as-of})
               table-cat))
           (or table-cat {})

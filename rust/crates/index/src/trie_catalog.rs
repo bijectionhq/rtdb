@@ -26,9 +26,8 @@ pub struct CatalogTrie {
 }
 
 impl CatalogTrie {
-    pub fn notification(key: TrieKey, data_file_size: i64, mut metadata: Option<log_pb::TrieMetadata>) -> Result<Self> {
+    pub fn notification(key: TrieKey, data_file_size: i64, metadata: Option<log_pb::TrieMetadata>) -> Result<Self> {
         if data_file_size < 0 { return Err(invalid("Trie file size is negative")); }
-        if let Some(metadata) = &mut metadata { metadata.iid_bloom = None; }
         Ok(Self { key, data_file_size, metadata, state: TrieState::Nascent, artefacts: Vec::new(),
             published_files: None, metadata_file_size: None })
     }
@@ -135,7 +134,6 @@ impl TableTries {
         let shard = Shard::of(&trie.key);
         let block = trie.key.block_index();
         if self.shards.get(&shard).is_some_and(|state| state.max_block_index >= block) { return Ok(()); }
-        if let Some(metadata) = &mut trie.metadata { metadata.iid_bloom = None; }
         if let Some(retired) = self.retired {
             trie.garbage(retired);
             self.shards.entry(shard).or_default().insert(trie);

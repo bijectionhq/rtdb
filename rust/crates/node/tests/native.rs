@@ -2407,9 +2407,10 @@ impl LogFactory for RecoveryLogFactory {
 async fn persisted_catalog_recovery_precedes_log_opening_and_failed_open_drains_its_region() {
     use rtdb_format::{block::proto::Block, catalog::{BlockCatalog, TableEntry}};
     let missing_table = BlockCatalog::from_proto(Block {
+        latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0),
         block_index: Some(0), tables: vec![TableEntry::new(16_384, TableRef::new("public", "docs")).unwrap().to_proto()], ..Default::default()
     }).unwrap().encode();
-    let empty_catalog = BlockCatalog::from_proto(Block { block_index: Some(0), ..Default::default() }).unwrap().encode();
+    let empty_catalog = BlockCatalog::from_proto(Block { latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0), block_index: Some(0), ..Default::default() }).unwrap().encode();
     for (bytes, expected, calls) in [(vec![0xff], "rtdb.format/invalid-catalog", 0), (missing_table, "rtdb.storage/missing-object", 0), (empty_catalog, "test/recovery-log-open", 1)] {
         let cache_directory = tempfile::tempdir().unwrap();
         let cache = rtdb_storage::disk_cache::DiskCache::open(cache_directory.path(), 1024 * 1024, rtdb_columnar::MemoryBudget::new(4 * 1024 * 1024)).unwrap();

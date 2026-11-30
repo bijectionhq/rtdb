@@ -13,12 +13,11 @@ use rtdb_types::{Anomaly, EntityId, Iid, LogicalType, OrderedSet, PlacedAttempt,
 
 use crate::{ArrowDocumentWrite, ArrowDocuments, Documents, EntityIds, OwnedPeriodEffect, OwnedRelativePeriod, ReplaySubmission, RetainedBytes, SqlArguments, SubmitOptions, TxOp, UserMetadata};
 use crate::bounded_retry::{BOUNDED_RETRY_METADATA_KEY, BoundedRetry};
-use crate::values::{DecodedDocumentLayout, LegacyOwnedPresence, contains_fixed_size_list};
+use crate::values::{DecodedDocumentLayout, OwnedRowLayout, contains_fixed_size_list};
 use crate::values::arguments::{canonical_float_field, compatible_float_cell, float_field};
 
 pub(crate) mod canonical;
 
-const LEGACY_REPLAY_ABORT: &str = "ASSERT FALSE";
 const SOURCE_TX_TAG: u32 = 6;
 const TX_OPS_TAG: u32 = 1;
 // Keep the IPC start on an eight-byte boundary within the allocation for retained replay.
@@ -28,7 +27,7 @@ const SOURCE_PREFIX_SPACE: usize = (1 + key_len(SOURCE_TX_TAG) + key_len(TX_OPS_
 #[derive(Clone, Debug)]
 pub(crate) enum Operation {
     Public(TxOp),
-    OwnedArrowIids { create_only: bool, relation: rtdb_types::OwnedRelation, documents: ArrowDocuments, iids: Vec<Iid>, presence: Option<Vec<std::collections::BTreeSet<String>>>, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
+    OwnedArrowIids { create_only: bool, relation: rtdb_types::OwnedRelation, documents: ArrowDocuments, iids: Vec<Iid>, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
     OwnedWriteIids { create_only: bool, relation: rtdb_types::OwnedRelation, documents: Documents, iids: Vec<Iid>, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
     InsertIids { table: TableRef, documents: Documents, iids: Vec<Iid>, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
     InsertArrowIids { table: TableRef, documents: ArrowDocuments, iids: Vec<Iid>, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
@@ -225,11 +224,8 @@ impl SourceTransaction {
                     };
                     (relation.name().len().checked_add(identity).ok_or_else(overflow)?, None, 0)
                 },
-                Operation::OwnedArrowIids { relation, iids, presence, .. } => {
-                    let inventory = presence.iter().flatten().flatten().try_fold(0usize, |bytes, name| bytes.checked_add(name.capacity() + 128).ok_or_else(overflow))?;
-                    (relation.name().len(), None, iids.capacity().checked_mul(16).and_then(|bytes| bytes.checked_add(inventory)).ok_or_else(overflow)?)
-                }
-                Operation::OwnedWriteIids { relation, iids, .. } => (relation.name().len(), None, iids.capacity().checked_mul(16).ok_or_else(overflow)?),
+                Operation::OwnedArrowIids { relation, iids, .. } | Operation::OwnedWriteIids { relation, iids, .. } =>
+                    (relation.name().len(), None, iids.capacity().checked_mul(16).ok_or_else(overflow)?),
                 Operation::Public(TxOp::Sql { sql, .. } | TxOp::SqlBytes { sql, .. }) => (sql.capacity(), None, 0),
                 Operation::Public(TxOp::InsertDocs { table, .. } | TxOp::PutDocs { table, .. } | TxOp::PutArrowDocs { table, .. } | TxOp::WriteArrowDocs { table, .. } | TxOp::PatchDocs { table, .. } | TxOp::DeleteDocs { table, .. } | TxOp::EraseDocs { table, .. }) => (0, Some(table), 0),
                 Operation::InsertIids { table, iids, .. } | Operation::InsertArrowIids { table, iids, .. } | Operation::PutIids { table, iids, .. } | Operation::PatchIids { table, iids, .. } | Operation::PatchArrowIids { table, iids, .. } => (0, Some(table), iids.capacity().checked_mul(16).ok_or_else(overflow)?),
@@ -295,90 +291,60 @@ impl SourceTransaction {
         decode_placed_seed(tx)?.map(|seed| seed.identify(position, tx.user.as_deref())).transpose()
     }
 
-    /// Decodes current flat tx operations and the legacy one-row envelope without expanding SQL.
+    /// Decodes flat transaction operations without expanding SQL.
     pub fn decode(message: &SourceMessage, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let option_bytes = match message {
-            SourceMessage::Protobuf(SourceBody::Tx(tx)) => tx.default_tz.as_ref().map_or(0, String::len)
-                .checked_add(tx.user.as_ref().map_or(0, String::len)).ok_or_else(overflow)?,
-            _ => 0,
+        let SourceMessage::Protobuf(SourceBody::Tx(tx)) = message else {
+            return Err(invalid("Source message is not a transaction"));
         };
+        let option_bytes = tx.default_tz.as_ref().map_or(0, String::len)
+            .checked_add(tx.user.as_ref().map_or(0, String::len)).ok_or_else(overflow)?;
         let _option_scratch = memory.reserve(option_bytes)?;
         let direct_placed_commit = Self::direct_placed_message(message)?;
-        let placed_seed = match message {
-            SourceMessage::Protobuf(SourceBody::Tx(tx)) => decode_placed_seed(tx)?,
-            _ => None,
+        let placed_seed = decode_placed_seed(tx)?;
+        let bytes = tx.tx_ops.as_ref().ok_or_else(|| invalid("Transaction has no operations stream"))?;
+        let options = SubmitOptions {
+            default_tz: tx.default_tz.clone().ok_or_else(|| invalid("Transaction has no default timezone"))?,
+            system_time: tx.system_time_micros.map(Timestamp),
+            user: tx.user.clone(),
+            user_metadata: tx.user_metadata.as_ref().filter(|bytes| !bytes.is_empty())
+                .map(|bytes| decode_metadata(bytes, memory)).transpose()?,
         };
-        let (pages, mut options, guard, legacy, abort_on_legacy_resolver) = match message {
-            SourceMessage::Protobuf(SourceBody::Tx(tx)) => {
-                let bytes = tx.tx_ops.as_ref().ok_or_else(|| invalid("Transaction has no operations stream"))?;
-                let options = SubmitOptions { default_tz: tx.default_tz.clone().ok_or_else(|| invalid("Transaction has no default timezone"))?, system_time: tx.system_time_micros.map(Timestamp), user: tx.user.clone(), user_metadata: tx.user_metadata.as_ref().filter(|bytes| !bytes.is_empty()).map(|bytes| decode_metadata(bytes, memory)).transpose()? };
-                let guard = match (&tx.idempotency_guard, &tx.replay_submission, &tx.bounded_retry) {
-                    (Some(guard), None, None) => {
-                        let submitted_at = Timestamp(guard.submitted_at_micros.ok_or_else(|| invalid("Idempotency guard has no submission timestamp"))?);
-                        let after_bootstrap = guard.after_bootstrap.ok_or_else(|| invalid("Idempotency guard has no operation position"))?;
-                        Some(SourceGuard::Application(IdempotencyGuard { submitted_at, after_bootstrap }))
-                    }
-                    (None, Some(replay), None) => {
-                        let key = replay.key.as_deref().ok_or_else(|| invalid("Replay submission has no key"))?;
-                        let submitted_at = Timestamp(replay.submitted_at_micros.ok_or_else(|| invalid("Replay submission has no submission timestamp"))?);
-                        let not_after = Timestamp(replay.not_after_micros.ok_or_else(|| invalid("Replay submission has no cutoff"))?);
-                        let replay = ReplaySubmission::admit(key, submitted_at, not_after)
-                            .map_err(|error| invalid(format!("Invalid replay submission: {error}")))?;
-                        Some(SourceGuard::Replay(replay))
-                    }
-                    (None, None, Some(retry)) => {
-                        let nonce = retry.nonce.as_deref().ok_or_else(|| invalid("Bounded retry has no nonce"))?;
-                        let cutoff = retry.not_after_micros.ok_or_else(|| invalid("Bounded retry has no cutoff"))?;
-                        let identity = BoundedRetry::new(nonce, cutoff)?;
-                        if BoundedRetry::from_metadata(options.user_metadata.as_ref())? != Some(identity) {
-                            return Err(invalid("Bounded retry disagrees with transaction metadata"));
-                        }
-                        Some(SourceGuard::Bounded(identity))
-                    }
-                    (None, None, None) => None,
-                    _ => return Err(invalid("Source transaction contains multiple retry guards")),
-                };
-                let abort_on_legacy_resolver = match tx.replay_submission.as_ref().and_then(|replay| replay.abort_on_legacy_resolver) {
-                    Some(true) => true,
-                    Some(false) => return Err(invalid("Replay submission explicitly disables the legacy resolver assertion")),
-                    None => false,
-                };
-                (crate::ipc::decode(bytes, memory)?, options, guard, false, abort_on_legacy_resolver)
+        let guard = match (&tx.idempotency_guard, &tx.replay_submission, &tx.bounded_retry) {
+            (Some(guard), None, None) => {
+                let submitted_at = Timestamp(guard.submitted_at_micros.ok_or_else(|| invalid("Idempotency guard has no submission timestamp"))?);
+                let after_bootstrap = guard.after_bootstrap.ok_or_else(|| invalid("Idempotency guard has no operation position"))?;
+                Some(SourceGuard::Application(IdempotencyGuard { submitted_at, after_bootstrap }))
             }
-            SourceMessage::LegacyTransaction(bytes) => (crate::ipc::decode(bytes, memory)?, SubmitOptions::default(), None, true, false),
-            _ => return Err(invalid("Source message is not a transaction")),
+            (None, Some(replay), None) => {
+                let key = replay.key.as_deref().ok_or_else(|| invalid("Replay submission has no key"))?;
+                let submitted_at = Timestamp(replay.submitted_at_micros.ok_or_else(|| invalid("Replay submission has no submission timestamp"))?);
+                let not_after = Timestamp(replay.not_after_micros.ok_or_else(|| invalid("Replay submission has no cutoff"))?);
+                let replay = ReplaySubmission::admit(key, submitted_at, not_after)
+                    .map_err(|error| invalid(format!("Invalid replay submission: {error}")))?;
+                Some(SourceGuard::Replay(replay))
+            }
+            (None, None, Some(retry)) => {
+                let nonce = retry.nonce.as_deref().ok_or_else(|| invalid("Bounded retry has no nonce"))?;
+                let cutoff = retry.not_after_micros.ok_or_else(|| invalid("Bounded retry has no cutoff"))?;
+                let identity = BoundedRetry::new(nonce, cutoff)?;
+                if BoundedRetry::from_metadata(options.user_metadata.as_ref())? != Some(identity) {
+                    return Err(invalid("Bounded retry disagrees with transaction metadata"));
+                }
+                Some(SourceGuard::Bounded(identity))
+            }
+            (None, None, None) => None,
+            _ => return Err(invalid("Source transaction contains multiple retry guards")),
         };
-        if pages.is_empty() && !legacy {
+        let pages = crate::ipc::decode(bytes, memory)?;
+        if pages.is_empty() {
             if guard.is_some() || direct_placed_commit { return Err(invalid("This transaction requires an operations batch")); }
             let mut transaction = Self::from_operations(Vec::new(), options, memory)?;
             transaction.placed_seed = placed_seed;
             return Ok(transaction);
         }
-        let first = pages.first().ok_or_else(|| invalid("Transaction IPC stream has no record batch"))?;
         let mut parsed_fields = memory.reserve(4096)?;
         let parsed_fields = Arc::get_mut(&mut parsed_fields).expect("source decoding owns its reservation");
-        if legacy {
-            if first.batch().num_rows() != 1 || pages.len() != 1 { return Err(invalid("Legacy transaction must have one envelope row")); }
-            let batch = first.batch();
-            let option_fields = ["default-tz", "system-time", "user", "user-metadata"];
-            let bound = batch.schema().fields().iter().zip(batch.columns()).filter(|(field, _)| option_fields.contains(&field.name().as_str()))
-                .try_fold(parsed_fields.bytes(), |bytes, (field, column)| {
-                    bytes.checked_add(estimate_read_value_bytes(field, column.as_ref(), 0)?).ok_or_else(overflow)
-                })?;
-            parsed_fields.grow_to(bound)?;
-            options.default_tz = match cell(first.batch(), "default-tz", 0)? { Value::Utf8(value) => value, _ => return Err(invalid("Legacy transaction has no timezone")) };
-            options.system_time = optional_timestamp(optional_cell(first.batch(), "system-time", 0)?)?;
-            options.user = optional_string(optional_cell(first.batch(), "user", 0)?)?;
-            let metadata = optional_cell(first.batch(), "user-metadata", 0)?;
-            if !matches!(metadata, Value::Null | Value::Undefined) { options.user_metadata = Some(UserMetadata::new(metadata, memory)?); }
-        }
-        let mut operations = decode_operation_pages(&pages, legacy, memory, parsed_fields)?;
-        if abort_on_legacy_resolver || matches!(guard, Some(SourceGuard::Bounded(_))) {
-            if !matches!(operations.first(), Some(Operation::Public(TxOp::Sql { sql, args: None })) if sql == LEGACY_REPLAY_ABORT) {
-                return Err(invalid("Replay submission has no legacy resolver assertion"));
-            }
-            operations.remove(0);
-        }
+        let operations = decode_operation_pages(&pages, memory, parsed_fields)?;
         if let Some(SourceGuard::Application(guard)) = &guard {
             let operation = operations.get(usize::from(guard.after_bootstrap));
             if !matches!(operation, Some(Operation::Public(TxOp::Sql { args: None, .. }))) {
@@ -407,7 +373,7 @@ impl SourceTransaction {
     pub(crate) fn body_digest(&self) -> Result<String> {
         use sha2::{Digest, Sha256};
         let mut hash = Sha256::new();
-        let batch = self.operation_batch(None, SourcePurpose::Receipt)?;
+        let batch = self.operation_batch(SourcePurpose::Receipt)?;
         crate::ipc::hash_batch(batch.batch(), &self.memory, &mut hash)?;
         let timezone = self.options.default_tz.as_bytes();
         hash.update((timezone.len() as u64).to_be_bytes());
@@ -432,13 +398,13 @@ impl SourceTransaction {
         use rtdb_columnar::arrow_flow::{self, Measures};
 
         let flow = arrow_flow::sample();
-        let batch = self.operation_batch(None, SourcePurpose::Log)?;
+        let batch = self.operation_batch(SourcePurpose::Log)?;
         let schema = batch.batch().schema_ref();
         let schema_bytes = rtdb_format::ipc::schema_translation_bound(schema)?;
         let decode = |pages: &[OwnedBatch]| {
             let mut scratch = self.memory.reserve(4096)?;
             let scratch = Arc::get_mut(&mut scratch).expect("source decoding owns its reservation");
-            let operations = decode_operation_pages(pages, false, &self.memory, scratch)?;
+            let operations = decode_operation_pages(pages, &self.memory, scratch)?;
             Self::from_operations(operations, self.options.clone(), &self.memory)
         };
         let mut layout = LandingLayout::default();
@@ -550,10 +516,7 @@ impl SourceTransaction {
     fn encode_for(&self, purpose: SourcePurpose) -> Result<RetainedBytes> {
         if self.interactive.is_some() { return Err(invalid("An interactive transaction requires a process-local attachment")); }
         self.validate_bounded_retry_guard()?;
-        let prefix = matches!(self.guard, Some(SourceGuard::Replay(_) | SourceGuard::Bounded(_))).then(|| {
-            Operation::Public(TxOp::Sql { sql: LEGACY_REPLAY_ABORT.into(), args: None })
-        });
-        let batch = self.operation_batch(prefix.as_ref(), purpose)?;
+        let batch = self.operation_batch(purpose)?;
         let mut output = crate::ipc::Output::new(&self.memory, SOURCE_PREFIX_SPACE)?;
         output.write_stream(batch.batch().schema_ref(), [batch.batch()])?;
         let ops_len = output.len() - SOURCE_PREFIX_SPACE;
@@ -569,7 +532,6 @@ impl SourceTransaction {
                 key: Some(replay.key().to_owned()),
                 submitted_at_micros: Some(replay.submitted_at().0),
                 not_after_micros: Some(replay.not_after().0),
-                abort_on_legacy_resolver: Some(true),
             }), None),
             Some(SourceGuard::Bounded(retry)) => (None, None, Some(proto::BoundedRetry {
                 nonce: Some(retry.nonce().as_bytes().to_vec()),
@@ -610,9 +572,8 @@ impl SourceTransaction {
         RetainedBytes::with_reserved_suffix(encoded, start, reservation)
     }
 
-    fn operation_batch(&self, prefix: Option<&Operation>, purpose: SourcePurpose) -> Result<OwnedBatch> {
-        let operations = || prefix.into_iter().chain(&self.operations);
-        let scratch = operations().try_fold(65_536usize, |bytes, operation| {
+    fn operation_batch(&self, purpose: SourcePurpose) -> Result<OwnedBatch> {
+        let scratch = self.operations.iter().try_fold(65_536usize, |bytes, operation| {
             let extra = match operation {
                 Operation::Public(TxOp::OwnedInsertDocs { documents, .. } | TxOp::OwnedReplaceDocs { documents, .. } | TxOp::InsertDocs { documents, .. } | TxOp::PutDocs { documents, .. } | TxOp::PatchDocs { documents, .. }
                     | TxOp::OwnedRelativePeriod { effect: OwnedPeriodEffect::Create(documents) | OwnedPeriodEffect::Replace(documents), .. })
@@ -670,7 +631,7 @@ impl SourceTransaction {
         let _scratch_reservation = self.memory.reserve(scratch)?;
         let mut entries = Vec::new();
         let mut argument_values = None;
-        for operation in operations() {
+        for operation in &self.operations {
             check_writable_table(operation)?;
             if matches!(operation, Operation::Public(TxOp::DeleteDocs { ids, .. } | TxOp::EraseDocs { ids, .. }) if ids.ids().is_empty()) { continue; }
             entries.push(operation_value(operation, &self.memory, purpose, &mut argument_values)?);
@@ -739,18 +700,14 @@ impl LandingLayout {
 }
 
 fn decode_operation_pages(
-    pages: &[OwnedBatch], legacy: bool, memory: &Arc<MemoryBudget>, parsed_fields: &mut MemoryReservation,
+    pages: &[OwnedBatch], memory: &Arc<MemoryBudget>, parsed_fields: &mut MemoryReservation,
 ) -> Result<Vec<Operation>> {
     let mut reader = SourceOperationReader { memory, parsed_fields, layouts: BTreeMap::new() };
     let mut operations = Vec::new();
     for page in pages {
         let batch = page.batch();
         let column = batch.column(batch.schema().index_of("tx-ops").map_err(|error| invalid(error.to_string()))?);
-        let array: ArrayRef = if legacy {
-            let list = column.as_any().downcast_ref::<ListArray>().ok_or_else(|| invalid("Legacy tx-ops is not a list"))?;
-            list.value(0)
-        } else { Arc::clone(column) };
-        let union = array.as_any().downcast_ref::<UnionArray>().ok_or_else(|| invalid("Transaction operations are not a union"))?;
+        let union = column.as_any().downcast_ref::<UnionArray>().ok_or_else(|| invalid("Transaction operations are not a union"))?;
         let source_bytes = page.reservation().bytes();
         for row in 0..union.len() { operations.push(reader.operation(union, row, source_bytes)?); }
     }
@@ -790,7 +747,7 @@ enum SourcePurpose { Log, ClassicLog, Receipt }
 enum SourceDocuments<'a> {
     Rows(&'a Documents),
     Arrow(&'a ArrowDocuments),
-    LegacyOwned(&'a ArrowDocuments),
+    OwnedRowLayout(&'a ArrowDocuments),
 }
 
 impl SourceDocuments<'_> {
@@ -798,11 +755,11 @@ impl SourceDocuments<'_> {
         match self {
             Self::Rows(documents) => documents.columns(),
             Self::Arrow(documents) => documents.submitted_rows().map_or_else(|| documents.columns(), Documents::columns),
-            Self::LegacyOwned(documents) => documents.columns(),
+            Self::OwnedRowLayout(documents) => documents.columns(),
         }
     }
     fn len(&self) -> usize {
-        match self { Self::Rows(documents) => documents.rows().len(), Self::Arrow(documents) | Self::LegacyOwned(documents) => documents.array().len() }
+        match self { Self::Rows(documents) => documents.rows().len(), Self::Arrow(documents) | Self::OwnedRowLayout(documents) => documents.array().len() }
     }
 }
 
@@ -815,69 +772,56 @@ fn owned_path_bytes(relation: &rtdb_types::OwnedRelation, name: &rtdb_types::Own
 // A shared document layout can backfill both omitted fields and explicit
 // nulls with the same Arrow null cell.
 fn owned_field_presence(documents: &Documents) -> Value {
-    Value::list(documents.rows().iter().map(|row| Value::list(
-        row.iter().filter(|(_, value)| !matches!(value, Value::Undefined))
-            .map(|(name, _)| Value::Utf8(name.clone())).collect(),
-    )).collect())
-}
-
-fn encode_owned_arrow_fields(documents: &ArrowDocuments, body: &mut StructFields<Value>) -> Result<Vec<Iid>> {
-    let array = documents.array();
-    let iids = (0..array.len()).map(|row| documents.owned_id_ref(row).map(rtdb_columnar::EntityIdRef::iid)).collect::<Result<_>>()?;
-    body.insert("iids".into(), Value::Null);
-    body.insert("field_presence".into(), arrow_field_presence(documents)?);
-    body.insert("arrow_payload".into(), Value::Bool(true));
-    Ok(iids)
+    Value::list(documents.rows().iter().map(|row| {
+        let mut fields = row.iter().filter(|(_, value)| !matches!(value, Value::Undefined))
+            .map(|(name, _)| name).collect::<Vec<_>>();
+        fields.sort_unstable();
+        Value::list(fields.into_iter().cloned().map(Value::Utf8).collect())
+    }).collect())
 }
 
 fn arrow_field_presence(documents: &ArrowDocuments) -> Result<Value> {
+    if let Some(recorded) = documents.recorded_owned_fields() {
+        return Ok(Value::list(recorded.iter()
+            .map(|fields| Value::list(fields.iter().cloned().map(Value::Utf8).collect())).collect()));
+    }
     let array = documents.array();
     let presence = (0..array.len()).map(|row| {
         let mut names = Vec::new();
         for (field, column) in array.fields().iter().zip(array.columns()) {
-            let cell = rtdb_columnar::ArrowCell { field, array: column.as_ref(), row };
-            if !cell.is_undefined()? { names.push(Value::Utf8(field.name().clone())); }
+            let cell = ArrowCell { field, array: column.as_ref(), row };
+            if !cell.is_undefined()? { names.push(field.name()); }
         }
-        Ok(Value::List(names.into()))
+        names.sort_unstable();
+        Ok(Value::list(names.into_iter().cloned().map(Value::Utf8).collect()))
     }).collect::<Result<Vec<_>>>()?;
-    Ok(Value::List(presence.into()))
+    Ok(Value::list(presence))
 }
 
 fn owned_arrow_source<'a>(documents: &'a ArrowDocuments, body: &mut StructFields<Value>) -> Result<(Vec<Iid>, SourceDocuments<'a>)> {
-    if documents.legacy_owned_presence().is_none() {
-        return Ok((encode_owned_arrow_fields(documents, body)?, SourceDocuments::Arrow(documents)));
-    }
-    let iids = (0..documents.row_count()).map(|row| documents.owned_id_ref(row).map(rtdb_columnar::EntityIdRef::iid)).collect::<Result<_>>()?;
-    legacy_owned_fields(documents, body, true)?;
-    Ok((iids, SourceDocuments::LegacyOwned(documents)))
+    let iids = (0..documents.row_count())
+        .map(|row| documents.owned_id_ref(row).map(rtdb_columnar::EntityIdRef::iid))
+        .collect::<Result<_>>()?;
+    Ok((iids, encode_owned_arrow_fields(documents, body)?))
 }
 
-fn legacy_owned_fields(documents: &ArrowDocuments, body: &mut StructFields<Value>, encode_implicit_presence: bool) -> Result<()> {
+fn encode_owned_arrow_fields<'a>(
+    documents: &'a ArrowDocuments, body: &mut StructFields<Value>,
+) -> Result<SourceDocuments<'a>> {
     body.insert("iids".into(), Value::Null);
-    if encode_implicit_presence || !matches!(documents.legacy_owned_presence(), Some(LegacyOwnedPresence::Implicit)) {
-        let array = documents.array();
-        let names = (0..array.len()).map(|row| {
-            let mut fields = Vec::new();
-            for (field, array) in array.fields().iter().zip(array.columns()) {
-                let cell = ArrowCell { field, array: array.as_ref(), row };
-                if documents.legacy_owned_cell_is_present(cell)? && !cell.is_undefined()? {
-                    fields.push(Value::Utf8(field.name().clone()));
-                }
-            }
-            Ok(Value::list(fields))
-        }).collect::<Result<Vec<_>>>()?;
-        body.insert("field_presence".into(), Value::list(names));
+    body.insert("field_presence".into(), arrow_field_presence(documents)?);
+    let row_layout = documents.owned_row_layout().is_some();
+    body.insert("arrow_payload".into(), Value::Bool(!row_layout));
+    if row_layout {
+        Ok(SourceDocuments::OwnedRowLayout(documents))
+    } else {
+        Ok(SourceDocuments::Arrow(documents))
     }
-    Ok(())
 }
 
-fn read_owned_field_presence(value: Value) -> Result<Option<Vec<std::collections::BTreeSet<String>>>> {
-    let rows = match value {
-        Value::Null | Value::Undefined => return Ok(None),
-        Value::List(rows) => rows,
-        _ => return Err(invalid("Owned field presence is not a row list")),
-    };
-    let rows = rows.iter().map(|row| {
+fn read_owned_field_presence(value: Value) -> Result<Vec<std::collections::BTreeSet<String>>> {
+    let Value::List(rows) = value else { return Err(invalid("Owned field presence is not a row list")); };
+    rows.iter().map(|row| {
         let Value::List(fields) = row.as_ref() else { return Err(invalid("Owned field presence is not a field list")); };
         let mut names = std::collections::BTreeSet::new();
         for field in fields.iter() {
@@ -885,8 +829,7 @@ fn read_owned_field_presence(value: Value) -> Result<Option<Vec<std::collections
             if !names.insert(name.clone()) { return Err(invalid("Duplicate owned field presence name")); }
         }
         Ok(names)
-    }).collect::<Result<Vec<_>>>()?;
-    Ok(Some(rows))
+    }).collect()
 }
 
 fn operation_value<'a>(
@@ -1190,7 +1133,7 @@ fn operation_value<'a>(
             body.insert("to_offset_micros".into(), to_offset.map_or(Value::Null, Value::I64));
             match effect {
                 OwnedPeriodEffect::Arrow { documents, create_only } => {
-                    if documents.legacy_owned_presence().is_none() && documents.row_count() != 1 { return Err(invalid("Relative Arrow writes require one fact")); }
+                    if documents.owned_row_layout().is_none() && documents.row_count() != 1 { return Err(invalid("Relative Arrow writes require one fact")); }
                     let (iids, source) = owned_arrow_source(documents, &mut body)?;
                     identities = Cow::Owned(iids);
                     docs = Some((relation.name().to_owned(), source));
@@ -1207,6 +1150,7 @@ fn operation_value<'a>(
                     }).collect::<Result<_>>()?);
                     body.insert("iids".into(), Value::Null);
                     body.insert("field_presence".into(), owned_field_presence(documents));
+                    body.insert("arrow_payload".into(), Value::Bool(false));
                     docs = Some((relation.name().to_owned(), SourceDocuments::Rows(documents)));
                     if matches!(effect, OwnedPeriodEffect::Create(_)) {
                         "rtdb-owned-relative-insert-v2"
@@ -1223,19 +1167,9 @@ fn operation_value<'a>(
             docs = Some((relation.name().to_owned(), source));
             if *create_only { "rtdb-owned-insert-v1" } else { "rtdb-owned-replace-v1" }
         }
-        Operation::OwnedArrowIids { create_only, relation, documents, iids, presence, valid_from, valid_to } => {
+        Operation::OwnedArrowIids { create_only, relation, documents, iids, valid_from, valid_to } => {
             identities = Cow::Borrowed(iids);
-            let source = if documents.legacy_owned_presence().is_some() {
-                legacy_owned_fields(documents, &mut body, false)?;
-                SourceDocuments::LegacyOwned(documents)
-            } else {
-                let presence = presence.as_ref().ok_or_else(|| invalid("Owned Arrow payload requires exact field presence"))?;
-                body.insert("iids".into(), Value::Null);
-                body.insert("arrow_payload".into(), Value::Bool(true));
-                body.insert("field_presence".into(), Value::list(presence.iter()
-                    .map(|fields| Value::list(fields.iter().cloned().map(Value::Utf8).collect())).collect()));
-                SourceDocuments::Arrow(documents)
-            };
+            let source = encode_owned_arrow_fields(documents, &mut body)?;
             time_fields(&mut body, *valid_from, *valid_to);
             docs = Some((relation.name().to_owned(), source));
             if *create_only { "rtdb-owned-insert-v1" } else { "rtdb-owned-replace-v1" }
@@ -1247,6 +1181,7 @@ fn operation_value<'a>(
             identities = Cow::Owned(iids);
             body.insert("iids".into(), Value::Null);
             body.insert("field_presence".into(), owned_field_presence(documents));
+            body.insert("arrow_payload".into(), Value::Bool(false));
             time_fields(&mut body, *valid_from, *valid_to);
             docs = Some((relation.name().to_owned(), SourceDocuments::Rows(documents)));
             if matches!(operation, Operation::Public(TxOp::OwnedInsertDocs { .. })) {
@@ -1258,9 +1193,8 @@ fn operation_value<'a>(
         Operation::OwnedWriteIids { create_only, relation, documents, iids, valid_from, valid_to } => {
             identities = Cow::Borrowed(iids);
             body.insert("iids".into(), Value::Null);
-            if documents.has_exact_presence() {
-                body.insert("field_presence".into(), owned_field_presence(documents));
-            }
+            body.insert("field_presence".into(), owned_field_presence(documents));
+            body.insert("arrow_payload".into(), Value::Bool(false));
             time_fields(&mut body, *valid_from, *valid_to);
             docs = Some((relation.name().to_owned(), SourceDocuments::Rows(documents)));
             if *create_only { "rtdb-owned-insert-v1" } else { "rtdb-owned-replace-v1" }
@@ -1598,15 +1532,15 @@ fn document_struct(mut lists: Vec<SourceDocuments<'_>>, length: usize, arrays: &
             }
         }
         if lists.iter().any(|list| matches!(list, SourceDocuments::Arrow(_)))
-            && lists.iter().any(|list| matches!(list, SourceDocuments::LegacyOwned(documents) if documents.legacy_owned_presence().is_some()))
+            && lists.iter().any(|list| matches!(list, SourceDocuments::OwnedRowLayout(documents) if documents.owned_row_layout().is_some()))
         {
             let stable = mixed_scalar_document_layout(&lists, arrays) || lists.iter().try_fold(true, |stable, list| match list {
-                SourceDocuments::LegacyOwned(documents) if stable => legacy_page_has_stable_layout(documents, arrays),
+                SourceDocuments::OwnedRowLayout(documents) if stable => row_page_has_stable_layout(documents, arrays),
                 _ => Ok(stable),
             })?;
             if stable {
                 let pages = lists.iter().map(|list| match list {
-                    SourceDocuments::LegacyOwned(documents) => {
+                    SourceDocuments::OwnedRowLayout(documents) => {
                         let mut builder = BatchBuilder::new(4096, memory)?;
                         let array = canonical_document_struct(std::slice::from_ref(list), documents.row_count(), &mut builder, memory, false)?;
                         own_documents(array, builder, memory).map(Some)
@@ -1619,8 +1553,8 @@ fn document_struct(mut lists: Vec<SourceDocuments<'_>>, length: usize, arrays: &
                 if let Some(structs) = mixed_document_struct(&mixed, length, arrays)? { return Ok(structs); }
             }
             let legacy = lists.iter().map(|list| match list {
-                SourceDocuments::LegacyOwned(documents) if documents.legacy_owned_presence().is_some() => {
-                    documents.read_legacy_owned_rows(memory).map(Some)
+                SourceDocuments::OwnedRowLayout(documents) if documents.owned_row_layout().is_some() => {
+                    documents.read_owned_row_layout(memory).map(Some)
                 }
                 _ => Ok(None),
             }).collect::<Result<Vec<_>>>()?;
@@ -1631,13 +1565,13 @@ fn document_struct(mut lists: Vec<SourceDocuments<'_>>, length: usize, arrays: &
         }
         let arrow = lists.iter().map(|list| match list {
             SourceDocuments::Arrow(documents) => Some(documents.array()),
-            SourceDocuments::Rows(_) | SourceDocuments::LegacyOwned(_) => None,
+            SourceDocuments::Rows(_) | SourceDocuments::OwnedRowLayout(_) => None,
         }).collect::<Option<Vec<_>>>();
         if let Some(pages) = arrow
             && let Some(structs) = arrow_document_struct(&pages, length, arrays)? {
             return Ok(structs);
         }
-        if lists.iter().all(|list| !matches!(list, SourceDocuments::LegacyOwned(_)))
+        if lists.iter().all(|list| !matches!(list, SourceDocuments::OwnedRowLayout(_)))
             && lists.iter().any(|list| matches!(list, SourceDocuments::Arrow(_)))
             && let Some(structs) = mixed_document_struct(&lists, length, arrays)? {
             return Ok(structs);
@@ -1660,8 +1594,8 @@ fn mixed_scalar_document_layout(lists: &[SourceDocuments<'_>], arrays: &BatchBui
     for list in lists {
         let documents = match list {
             SourceDocuments::Arrow(documents) => *documents,
-            SourceDocuments::LegacyOwned(documents)
-                if matches!(documents.legacy_owned_presence(), Some(LegacyOwnedPresence::Submitted)) => *documents,
+            SourceDocuments::OwnedRowLayout(documents)
+                if matches!(documents.owned_row_layout(), Some(OwnedRowLayout::Upload)) => *documents,
             _ => return false,
         };
         for (name, ty) in documents.declared_types() {
@@ -1684,13 +1618,13 @@ fn mixed_scalar_document_layout(lists: &[SourceDocuments<'_>], arrays: &BatchBui
     true
 }
 
-fn legacy_page_has_stable_layout(documents: &ArrowDocuments, arrays: &BatchBuilder) -> Result<bool> {
-    if documents.legacy_owned_presence().is_none() { return Ok(false); }
+fn row_page_has_stable_layout(documents: &ArrowDocuments, arrays: &BatchBuilder) -> Result<bool> {
+    if documents.owned_row_layout().is_none() { return Ok(false); }
     for (field, column) in documents.array().fields().iter().zip(documents.array().columns()) {
-        if !crate::values::legacy_owned_arrow_field(field) { return Ok(false); }
+        if !crate::values::owned_row_arrow_field(field) { return Ok(false); }
         for row in 0..documents.row_count() {
             let cell = ArrowCell { field, array: column.as_ref(), row };
-            if !documents.legacy_owned_cell_is_present(cell)? { return Ok(false); }
+            if !documents.row_layout_cell_is_present(cell)? { return Ok(false); }
             let _type = arrays.reserve_scratch(document_observed_type_bytes(cell)?)?;
             if documents.column_type(field.name()) != Some(&cell.observed_type()?) { return Ok(false); }
         }
@@ -1706,7 +1640,7 @@ fn mixed_document_struct(lists: &[SourceDocuments<'_>], length: usize, arrays: &
         let mut present = 0;
         for list in lists {
             match list {
-                SourceDocuments::Arrow(documents) | SourceDocuments::LegacyOwned(documents) => {
+                SourceDocuments::Arrow(documents) | SourceDocuments::OwnedRowLayout(documents) => {
                     if let Some((field, _)) = document_column(documents.array(), name) {
                         let Some(actual) = document_relayout_type(field)? else { return Ok(None); };
                         if !canonical_union_layouts(field) { return Ok(None); }
@@ -1734,12 +1668,12 @@ fn mixed_document_struct(lists: &[SourceDocuments<'_>], length: usize, arrays: &
             let mut cells = Vec::with_capacity(length);
             cells.extend(lists.iter().flat_map(|list| {
                 let column = match list {
-                    SourceDocuments::Arrow(documents) | SourceDocuments::LegacyOwned(documents) => document_column(documents.array(), name),
+                    SourceDocuments::Arrow(documents) | SourceDocuments::OwnedRowLayout(documents) => document_column(documents.array(), name),
                     SourceDocuments::Rows(_) => None,
                 };
                 (0..list.len()).map(move |row| match list {
                     SourceDocuments::Rows(documents) => documents.rows()[row].get(name).map_or(WriterCell::Null, WriterCell::of),
-                    SourceDocuments::Arrow(_) | SourceDocuments::LegacyOwned(_) => column.map_or(WriterCell::Null, |(field, array)| WriterCell::arrow(field, array, row)),
+                    SourceDocuments::Arrow(_) | SourceDocuments::OwnedRowLayout(_) => column.map_or(WriterCell::Null, |(field, array)| WriterCell::arrow(field, array, row)),
                 })
             }));
             ty = backfilled_nullability(ty, &cells);
@@ -1756,7 +1690,7 @@ fn mixed_document_struct(lists: &[SourceDocuments<'_>], length: usize, arrays: &
                     let values = documents.rows().iter().map(|row| struct_field_cell(row, field.name(), &ty));
                     estimate_builder_bytes_refs(&ty, values)?
                 }
-                SourceDocuments::Arrow(documents) | SourceDocuments::LegacyOwned(documents) => document_column_bound(documents.array(), &field, &ty)?,
+                SourceDocuments::Arrow(documents) | SourceDocuments::OwnedRowLayout(documents) => document_column_bound(documents.array(), &field, &ty)?,
             };
             bytes.checked_add(size).ok_or_else(overflow)
         })?;
@@ -1766,7 +1700,7 @@ fn mixed_document_struct(lists: &[SourceDocuments<'_>], length: usize, arrays: &
                     let values = documents.rows().iter().map(|row| struct_field_cell(row, field.name(), &ty)).collect::<Vec<_>>();
                     copy_array_refs(&ty, &values)
                 }
-                SourceDocuments::Arrow(documents) | SourceDocuments::LegacyOwned(documents) => align_document_column(documents.array(), &field, selection, scratch),
+                SourceDocuments::Arrow(documents) | SourceDocuments::OwnedRowLayout(documents) => align_document_column(documents.array(), &field, selection, scratch),
             }).collect()
         })?);
         fields.push(Arc::new(field));
@@ -2262,7 +2196,7 @@ fn canonical_document_struct(
 ) -> Result<ArrayRef> {
     let legacy_arrow = lists.iter().any(|list| match list {
         SourceDocuments::Rows(_) => false,
-        SourceDocuments::Arrow(documents) | SourceDocuments::LegacyOwned(documents) => documents.legacy_owned_presence().is_some(),
+        SourceDocuments::Arrow(documents) | SourceDocuments::OwnedRowLayout(documents) => documents.owned_row_layout().is_some(),
     });
     let names = lists.iter().flat_map(SourceDocuments::columns).collect::<OrderedSet<_>>();
     let _inventory = memory.reserve(canonical_cells_bound(length)?)?;
@@ -2277,7 +2211,7 @@ fn canonical_document_struct(
             let submitted = match list {
                 SourceDocuments::Rows(documents) => Some(*documents),
                 SourceDocuments::Arrow(documents) => documents.submitted_rows(),
-                SourceDocuments::LegacyOwned(_) => None,
+                SourceDocuments::OwnedRowLayout(_) => None,
             };
             match (submitted, list) {
                 (Some(documents), _) => {
@@ -2287,14 +2221,14 @@ fn canonical_document_struct(
                     }
                     cells.extend(documents.rows().iter().map(|row| row.get(name).map(|value| DocumentCell::Value(Cow::Borrowed(value)))));
                 }
-                (None, SourceDocuments::Arrow(documents) | SourceDocuments::LegacyOwned(documents)) => {
+                (None, SourceDocuments::Arrow(documents) | SourceDocuments::OwnedRowLayout(documents)) => {
                     if let Some((field, array)) = document_column(documents.array(), name) {
                         let declared = documents.column_type(name).ok_or_else(|| invalid("Document column has no logical type"))?;
-                        if !matches!(documents.legacy_owned_presence(), Some(LegacyOwnedPresence::Submitted)) && &ty != declared {
+                        if !matches!(documents.owned_row_layout(), Some(OwnedRowLayout::Upload)) && &ty != declared {
                             ty = ty.join(declared);
                         }
                         for row in 0..array.len() {
-                            if documents.legacy_owned_presence().is_some() && !documents.legacy_owned_cell_is_present(ArrowCell { field, array: array.as_ref(), row })? {
+                            if documents.owned_row_layout().is_some() && !documents.row_layout_cell_is_present(ArrowCell { field, array: array.as_ref(), row })? {
                                 cells.push(None);
                                 continue;
                             }
@@ -2310,7 +2244,7 @@ fn canonical_document_struct(
                 let actual = if legacy_arrow
                     && let DocumentCell::Arrow { cell, .. } = cell
                     && !float_field(cell.field)
-                    && crate::values::legacy_owned_arrow_field(cell.field)
+                    && crate::values::owned_row_arrow_field(cell.field)
                     && crate::values::valid_argument_union_cell(cell.field, cell.array, cell.row)
                 {
                     let _scratch = memory.reserve(cell.observed_type_bytes()?)?;
@@ -2437,7 +2371,7 @@ fn masks_dense_union(field: &Field, parent_can_mask: bool) -> bool {
 }
 
 fn canonical_arrow_document_column(field: &Field, cells: &[Option<&DocumentCell<'_>>], arrays: &mut BatchBuilder) -> Result<Option<ArrayRef>> {
-    if canonical_float_field(field) || !crate::values::legacy_owned_arrow_field(field) || cells.is_empty() { return Ok(None); }
+    if canonical_float_field(field) || !crate::values::owned_row_arrow_field(field) || cells.is_empty() { return Ok(None); }
     if masks_dense_union(field, false) {
         // The legacy writer's chunk concatenation can retag union cells masked by a null parent.
         return Ok(None);
@@ -2454,7 +2388,7 @@ fn canonical_arrow_document_column(field: &Field, cells: &[Option<&DocumentCell<
             continue;
         };
         let ArrowCell { field: source, array: column, row } = *selected;
-        if !crate::values::legacy_owned_arrow_field(source) { return Ok(None); }
+        if !crate::values::owned_row_arrow_field(source) { return Ok(None); }
         if selected.is_null()? {
             picks.push(None);
         } else {
@@ -2488,17 +2422,16 @@ fn canonical_arrow_document_column(field: &Field, cells: &[Option<&DocumentCell<
     arrays.column(bound, || rtdb_columnar::copy_event_cells(&columns, &picks)).map(Some)
 }
 
-fn legacy_owned_arrow_documents(
+fn row_layout_arrow_documents(
     array: &StructArray, layout: &Arc<DecodedDocumentLayout>, source_bytes: usize,
-    presence: Option<&[std::collections::BTreeSet<String>]>, memory: &Arc<MemoryBudget>, root: bool,
+    memory: &Arc<MemoryBudget>, root: bool,
 ) -> Result<Option<ArrowDocuments>> {
-    use crate::values::{legacy_owned_arrow_field, legacy_owned_field_name, legacy_root_arrow_field, valid_argument_union_cell};
+    use crate::values::{owned_row_arrow_field, owned_row_field_name, root_row_arrow_field, valid_argument_union_cell};
 
-    let compatible = if root { legacy_root_arrow_field } else { legacy_owned_arrow_field };
+    let compatible = if root { root_row_arrow_field } else { owned_row_arrow_field };
     if array.null_count() != 0 || array.is_empty()
-        || presence.is_some_and(|fields| fields.len() != array.len())
         || !array.fields().iter().all(|field| {
-            (legacy_owned_field_name(field.name()) || field.name() == rtdb_types::WorldShadow::FIELDS)
+            (owned_row_field_name(field.name()) || field.name() == rtdb_types::WorldShadow::FIELDS)
                 && compatible(field)
         }) {
         return Ok(None);
@@ -2721,7 +2654,10 @@ impl SourceOperationReader<'_> {
             "rtdb-owned-sweep-expired-v2" => &["relation", "id", "created", "expiry", "scope"],
             "rtdb-owned-delete-v1" => &["relation", "id", "_valid_from", "_valid_to"],
             "rtdb-owned-replay-residue-v1" => &["relation", "id", "origin", "_valid_from", "_valid_to"],
-            "rtdb-owned-insert-v1" | "rtdb-owned-replace-v1" => &["iids", "_valid_from", "_valid_to", "field_presence"],
+            "rtdb-owned-insert-v1" | "rtdb-owned-replace-v1" =>
+                &["iids", "_valid_from", "_valid_to", "field_presence", "arrow_payload"],
+            "rtdb-owned-relative-insert-v2" | "rtdb-owned-relative-replace-v2" =>
+                &["iids", "_valid_from", "_valid_to", "from_offset_micros", "to_offset_micros", "field_presence", "arrow_payload"],
             "insert-docs" | "put-docs" | "patch-docs" => &["iids", "_valid_from", "_valid_to"],
             "delete-docs" => &["table", "iids", "_valid_from", "_valid_to"],
             "erase-docs" => &["table", "iids"],
@@ -3000,7 +2936,7 @@ impl SourceOperationReader<'_> {
                     let layout = DecodedDocumentLayout::new(structs.fields(), memory)?;
                     let documents = ArrowDocuments::from_source(structs, layout, source_bytes, memory)?
                         .ok_or_else(|| invalid("Hosted catalog document is null"))?;
-                    let presence = read_owned_field_presence(value("field_presence")?)?.unwrap_or_default();
+                    let presence = read_owned_field_presence(value("field_presence")?)?;
                     let [fields] = presence.as_slice() else { return Err(invalid("Hosted catalog needs one field set")); };
                     let documents = documents.select_owned_fields(fields, memory)?;
                     crate::HostedControlWrite::arrow_catalog(relation, scope, expected, documents)?
@@ -3164,10 +3100,18 @@ impl SourceOperationReader<'_> {
                     });
                 }
                 if let Some(relation) = owned {
-                    let presence = body.column_by_name("field_presence")
-                        .map(|_| value("field_presence").and_then(read_owned_field_presence)).transpose()?.flatten();
-                    if relation.is_root_data() && matches!(value("arrow_payload"), Ok(Value::Bool(true))) {
-                        let presence = presence.ok_or_else(|| invalid("Owned Arrow payload requires exact field presence"))?;
+                    let presence = read_owned_field_presence(value("field_presence")?)?;
+                    if presence.len() != structs.len() || presence.iter().any(|fields| {
+                        !fields.contains("_id") || fields.iter().any(|field| layout.column_type(field).is_none())
+                    }) {
+                        return Err(invalid("Owned field presence must name known fields and include every row's ID"));
+                    }
+                    let arrow_payload = match value("arrow_payload")? {
+                        Value::Bool(value) => value,
+                        _ => return Err(invalid("Owned payload must declare its layout")),
+                    };
+                    if arrow_payload {
+                        if !relation.is_root_data() { return Err(invalid("Arrow payload requires a Root relation")); }
                         let documents = ArrowDocuments::from_source(structs, Arc::clone(&layout), source_bytes, memory)?
                             .ok_or_else(|| invalid("Owned Arrow payload is not a struct"))?;
                         if relative {
@@ -3182,17 +3126,15 @@ impl SourceOperationReader<'_> {
                             let effect = OwnedPeriodEffect::Arrow { documents, create_only: name == "rtdb-owned-relative-insert-v2" };
                             return Ok(Operation::Public(TxOp::OwnedRelativePeriod { relation, effect, period }));
                         }
+                        let documents = documents.with_owned_field_presence(presence, true, memory)?;
                         return Ok(Operation::OwnedArrowIids { create_only: name == "rtdb-owned-insert-v1", relation, documents, iids,
-                            presence: Some(presence), valid_from, valid_to });
+                            valid_from, valid_to });
                     }
                     if (relation.is_root_data() || (!relative && (relation.world().is_some() || relation.name() == rtdb_types::OWNED_ROOT_PUBLICATION_RELATION)))
-                        && let Some(documents) = legacy_owned_arrow_documents(structs, &layout, source_bytes, presence.as_deref(), memory, relation.is_root_data())?
+                        && let Some(documents) = row_layout_arrow_documents(structs, &layout, source_bytes, memory, relation.is_root_data())?
                     {
-                        if (0..documents.row_count()).all(|row| {
-                            presence.as_ref().is_none_or(|fields| fields[row].contains("_id"))
-                                && documents.owned_id_ref(row).is_ok()
-                        }) {
-                            let documents = documents.with_legacy_owned_presence(presence, memory)?;
+                        if (0..documents.row_count()).all(|row| documents.owned_id_ref(row).is_ok()) {
+                            let documents = documents.with_owned_field_presence(presence, false, memory)?;
                             if relative {
                                 let period = read_relative_period(body, offset)?;
                                 for (row, iid) in iids.iter().enumerate() {
@@ -3204,10 +3146,10 @@ impl SourceOperationReader<'_> {
                                 return Ok(Operation::Public(TxOp::OwnedRelativePeriod { relation, effect, period }));
                             }
                             return Ok(Operation::OwnedArrowIids { create_only: name == "rtdb-owned-insert-v1", relation, documents, iids,
-                                presence: None, valid_from, valid_to });
+                                valid_from, valid_to });
                         }
                     }
-                    let documents = Documents::read_arrow_with_presence(structs, layout, true, presence.as_deref(), memory)?;
+                    let documents = Documents::read_arrow_with_presence(structs, layout, true, Some(&presence), memory)?;
                     if relative {
                         let period = read_relative_period(body, offset)?;
                         for (row, iid) in documents.rows().iter().zip(iids) {
@@ -3487,7 +3429,6 @@ fn cell(batch: &RecordBatch, name: &str, row: usize) -> Result<Value> {
     let index = schema.index_of(name).map_err(|error| invalid(error.to_string()))?;
     read_value(schema.field(index), batch.column(index).as_ref(), row)
 }
-fn optional_cell(batch: &RecordBatch, name: &str, row: usize) -> Result<Value> { if batch.schema().index_of(name).is_ok() { cell(batch, name, row) } else { Ok(Value::Null) } }
 fn read_relative_period(body: &StructArray, row: usize) -> Result<OwnedRelativePeriod> {
     let value = |name| struct_cell(body, name, row);
     let offset = |name| match value(name)? {
@@ -3520,7 +3461,6 @@ fn optional_timestamp(value: Value) -> Result<Option<Timestamp>> {
         _ => Err(invalid("Transaction valid time must be a zoned microsecond timestamp")),
     }
 }
-fn optional_string(value: Value) -> Result<Option<String>> { match value { Value::Null | Value::Undefined => Ok(None), Value::Utf8(value) => Ok(Some(value)), _ => Err(invalid("Expected optional string")) } }
 fn iid_list<'a>(field: &Field, array: &'a dyn Array, row: usize) -> Option<(&'a FixedSizeBinaryArray, std::ops::Range<usize>)> {
     let DataType::List(element) = field.data_type() else { return None; };
     if !field.metadata().is_empty() || !element.metadata().is_empty() || element.data_type() != &DataType::FixedSizeBinary(16) {
@@ -3659,7 +3599,7 @@ mod tests {
             user: Some("owner".into()), user_metadata: Some(bounded_metadata), ..Default::default()
         }, &memory).unwrap().with_placed_seed(Some(seed));
 
-        for (source, mut tx, legacy_abort) in [
+        for (source, mut tx, has_owned_operations) in [
             (ordinary, proto::Tx::default(), false),
             (application, proto::Tx {
                 user: Some("writer".into()), idempotency_guard: Some(proto::IdempotencyGuard {
@@ -3669,7 +3609,7 @@ mod tests {
             (hosted, proto::Tx {
                 replay_submission: Some(proto::ReplaySubmission {
                     key: Some(format!("{nonce}/0")), submitted_at_micros: Some(1),
-                    not_after_micros: Some(2), abort_on_legacy_resolver: Some(true),
+                    not_after_micros: Some(2),
                 }), placed_attempt_seed: Some(seed.encode().to_vec().into()), ..Default::default()
             }, true),
             (bounded, proto::Tx {
@@ -3678,10 +3618,7 @@ mod tests {
                 }), placed_attempt_seed: Some(seed.encode().to_vec().into()), ..Default::default()
             }, true),
         ] {
-            let legacy_assertion = legacy_abort.then(|| Operation::Public(TxOp::Sql {
-                sql: "ASSERT FALSE".into(), args: None,
-            }));
-            let batch = source.operation_batch(legacy_assertion.as_ref(), SourcePurpose::Log).unwrap();
+            let batch = source.operation_batch(SourcePurpose::Log).unwrap();
             let ipc = rtdb_format::ipc::write_stream_to(batch.batch().schema_ref(), [batch.batch()], Vec::new()).unwrap();
             tx.tx_ops = Some(ipc.into());
             tx.default_tz = Some("UTC".into());
@@ -3706,7 +3643,7 @@ mod tests {
 
             let replay = SourceTransaction::decode(&message, &memory).unwrap();
             assert_eq!(replay.operations.len(), source.operations.len());
-            if legacy_abort {
+            if has_owned_operations {
                 let [Operation::Public(TxOp::OwnedDelete { id: first, .. }),
                     Operation::OwnedArrowIids { documents, iids, create_only: true, .. },
                     Operation::Public(TxOp::OwnedDelete { id: last, .. })] = replay.operations.as_slice() else {
@@ -3886,7 +3823,7 @@ mod tests {
             assert_eq!(tag, "rtdb-hosted-control-v1");
             assert!(std::ptr::eq(document, control.source_row_value().unwrap()));
         }
-        let actual = transaction.operation_batch(None, SourcePurpose::Receipt).unwrap();
+        let actual = transaction.operation_batch(SourcePurpose::Receipt).unwrap();
         let mut arrays = BatchBuilder::new(1 << 20, &memory).unwrap();
         let legacy = named_union(controls.iter().map(|control| {
             let mut fields = control.source_header();
@@ -4506,12 +4443,13 @@ mod tests {
             documents, create_only: true, valid_from: None, valid_to: None,
         }], SubmitOptions::default(), &memory).unwrap();
         let replayed = roundtrip(&source);
-        let [Operation::OwnedArrowIids { documents, iids, presence: Some(presence), create_only: true, .. }] = replayed.operations.as_slice() else {
+        let [Operation::OwnedArrowIids { documents, iids, create_only: true, .. }] = replayed.operations.as_slice() else {
             panic!("expected owned Arrow replay");
         };
         assert_eq!(iids, &[EntityId::String("a".into()).iid(), EntityId::String("b".into()).iid()]);
         assert_eq!(documents.array().len(), 2);
         assert!(documents.array().column(1).is_null(1));
+        let presence = documents.recorded_owned_fields().unwrap();
         assert!(presence[1].contains("payload"));
     }
 
@@ -5648,7 +5586,7 @@ mod tests {
         let replay = roundtrip(&source);
         for operation in &replay.operations {
             let Operation::OwnedArrowIids { documents, .. } = operation else { panic!("expected retained Arrow replay"); };
-            let Some(LegacyOwnedPresence::Exact(presence)) = documents.legacy_owned_presence() else { panic!("expected exact presence"); };
+            let Some(OwnedRowLayout::Recorded(presence)) = documents.owned_row_layout() else { panic!("expected exact presence"); };
             assert!(presence.fields[1].contains("v"));
             assert!(!presence.fields[2].contains("v"));
             let (view, range) = ArrowCell {
@@ -5688,24 +5626,57 @@ mod tests {
     }
 
     #[test]
-    fn legacy_owned_replay_preserves_implicit_null_omission() {
+    fn owned_replay_preserves_explicit_nulls_and_omissions() {
         let memory = budget();
-        let rows = Documents::new(vec![
+        let documents = Documents::new(vec![
             StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::list(vec![Value::F64(-0.0)]))]),
             StructFields::from([("_id".into(), Value::I64(2)), ("v".into(), Value::Null)]),
+            StructFields::from([("_id".into(), Value::I64(3))]),
         ], &memory).unwrap();
-        let documents = owned_row_documents(&rows, &memory).unwrap().to_rows(true, &memory).unwrap();
         let source = SourceTransaction::from_operations(vec![Operation::OwnedWriteIids {
             create_only: true, relation: rtdb_types::OwnedRelation::new("vectors").unwrap(), documents,
-            iids: [1, 2].map(|id| EntityId::Integer(id).iid()).to_vec(), valid_from: None, valid_to: None,
+            iids: [1, 2, 3].map(|id| EntityId::Integer(id).iid()).to_vec(), valid_from: None, valid_to: None,
         }], SubmitOptions::default(), &memory).unwrap();
         let replay = roundtrip(&source);
         let Operation::OwnedArrowIids { documents, .. } = &replay.operations[0] else { panic!("expected retained Arrow replay"); };
-        assert!(matches!(documents.legacy_owned_presence(), Some(LegacyOwnedPresence::Implicit)));
-        let cell = ArrowCell { field: &documents.array().fields()[1], array: documents.array().column(1).as_ref(), row: 1 };
-        assert!(!documents.legacy_owned_cell_is_present(cell).unwrap());
+        let Some(OwnedRowLayout::Recorded(presence)) = documents.owned_row_layout() else { panic!("expected recorded fields"); };
+        assert!(presence.fields[1].contains("v"));
+        assert!(!presence.fields[2].contains("v"));
+        assert!(documents.row_layout_cell("v", 1).unwrap().unwrap().is_null().unwrap());
+        assert!(documents.row_layout_cell("v", 2).unwrap().is_none());
         assert_eq!(source.encode().unwrap().as_slice(), replay.encode().unwrap().as_slice());
         assert_eq!(source.body_digest().unwrap(), replay.body_digest().unwrap());
+    }
+
+    #[test]
+    fn owned_replay_refuses_a_missing_presence_or_layout_field() {
+        let memory = budget();
+        let documents = Documents::new(vec![StructFields::from([("_id".into(), Value::I64(1))])], &memory).unwrap();
+        let source = SourceTransaction::new(vec![TxOp::OwnedInsertDocs {
+            relation: rtdb_types::OwnedRelation::new("facts").unwrap(),
+            documents, valid_from: None, valid_to: None,
+        }], SubmitOptions::default(), &memory).unwrap();
+        let batch = source.operation_batch(SourcePurpose::Log).unwrap();
+        let union = batch.batch().column(0).as_union();
+        let tag = union.type_id(0);
+        let body = union.child(tag).as_struct();
+
+        for omitted in ["field_presence", "arrow_payload"] {
+            let (fields, columns): (Vec<_>, Vec<_>) = body.fields().iter().zip(body.columns())
+                .filter(|(field, _)| field.name() != omitted)
+                .map(|(field, column)| (Arc::clone(field), Arc::clone(column))).unzip();
+            let body = Arc::new(StructArray::new(fields.into(), columns, None));
+            let fields = UnionFields::try_new([tag], [Field::new("rtdb-owned-insert-v1", body.data_type().clone(), false)]).unwrap();
+            let operations = Arc::new(UnionArray::try_new(fields, vec![tag].into(), Some(vec![0i32].into()), vec![body]).unwrap());
+            let schema = Arc::new(Schema::new(vec![Field::new("tx-ops", operations.data_type().clone(), false)]));
+            let batch = RecordBatch::try_new(schema, vec![operations]).unwrap();
+            let page = OwnedBatch::new(batch, &memory).unwrap();
+            let mut parsed = memory.reserve(4096).unwrap();
+            let Err(error) = decode_operation_pages(&[page], &memory, Arc::get_mut(&mut parsed).unwrap()) else {
+                panic!("accepted an owned insert without {omitted}");
+            };
+            assert_eq!(error.code, "rtdb.tx/invalid-source-transaction");
+        }
     }
 
     #[test]
@@ -5764,10 +5735,11 @@ mod tests {
             let replay = roundtrip(&source);
             assert_eq!(footprint.encode().unwrap().as_slice(), replay.encode().unwrap().as_slice());
             let [
-                Operation::OwnedArrowIids { documents, iids, presence: Some(presence), valid_from: Some(Timestamp(10)), .. },
+                Operation::OwnedArrowIids { documents, iids, valid_from: Some(Timestamp(10)), .. },
                 Operation::Public(TxOp::HostedConstraintRefusal),
             ] = footprint.operations.as_slice() else { panic!("expected the ordered landing footprint"); };
             assert_eq!(iids[1], EntityId::String("second".into()).iid());
+            let presence = documents.recorded_owned_fields().unwrap();
             assert!(presence[2].contains("item"));
             assert!(documents.array().fields()[1].is_nullable());
             let retained_ids = documents.array().column(0).as_any().downcast_ref::<StringArray>().unwrap();
@@ -5826,7 +5798,7 @@ mod tests {
         assert_eq!(footprint.body_digest().unwrap(), replay.body_digest().unwrap());
         let [
             Operation::OwnedArrowIids {
-                documents, presence: Some(presence), valid_from: Some(Timestamp(10)), valid_to: Some(Timestamp(20)), ..
+                documents, valid_from: Some(Timestamp(10)), valid_to: Some(Timestamp(20)), ..
             },
             Operation::Public(TxOp::HostedConstraintRefusal),
         ] = footprint.operations.as_slice() else { panic!("expected the ordered landing footprint"); };
@@ -5838,6 +5810,7 @@ mod tests {
         assert_eq!(normalized.value(2), 33);
         assert_eq!(normalized.values().as_ptr(), times.values().as_ptr());
         assert_eq!(array.column(3).as_union().type_ids().as_ref(), &[4, 8, 9]);
+        let presence = documents.recorded_owned_fields().unwrap();
         assert!(presence[1].contains("tag"));
         assert!(!presence[2].contains("tag"));
     }
@@ -5901,8 +5874,8 @@ mod tests {
         let typed = |documents| TxOp::OwnedArrowDocs {
             relation: relation.clone(), documents, create_only: true, valid_from: None, valid_to: None,
         };
-        let documents = ArrowDocuments::from_legacy_owned_payload(&upload(1, fields.clone()), &memory).unwrap().unwrap();
-        assert!(legacy_page_has_stable_layout(&documents, &BatchBuilder::new(4096, &memory).unwrap()).unwrap());
+        let documents = ArrowDocuments::from_owned_row_payload(&upload(1, fields.clone()), &memory).unwrap().unwrap();
+        assert!(row_page_has_stable_layout(&documents, &BatchBuilder::new(4096, &memory).unwrap()).unwrap());
         let arrow = typed(documents);
         let rows = TxOp::OwnedInsertDocs {
             relation: relation.clone(), documents: Documents::new(vec![StructFields::from([
@@ -5938,7 +5911,7 @@ mod tests {
         let batch = upload(links);
         let relation = rtdb_types::OwnedRelation::new("links").unwrap();
         for (create_only, selected) in [(true, batch.clone()), (false, batch.slice(1, 1).unwrap())] {
-            let documents = ArrowDocuments::from_legacy_root_payload(&selected, &memory).unwrap().unwrap();
+            let documents = ArrowDocuments::from_root_row_payload(&selected, &memory).unwrap().unwrap();
             let input = selected.batch().column(1).as_string::<i32>();
             let retained = documents.array().column(1).as_string::<i32>();
             assert_eq!(retained.value(0).as_ptr(), input.value(0).as_ptr());
@@ -5959,7 +5932,7 @@ mod tests {
             assert_eq!(actual.body_digest().unwrap(), expected.body_digest().unwrap());
         }
         let invalid = upload([links[0], "not a URI"]);
-        assert!(ArrowDocuments::from_legacy_root_payload(&invalid, &memory).unwrap().is_none());
+        assert!(ArrowDocuments::from_root_row_payload(&invalid, &memory).unwrap().is_none());
         assert!(rtdb_columnar::read_value(&uri, invalid.batch().column(1).as_ref(), 1).is_err());
     }
 
@@ -5992,8 +5965,8 @@ mod tests {
         };
         let legacy = upload(&ids[..2], &[decimal.clone(), Value::Null], &[Value::Null, interval.clone()], true);
         assert!(ArrowDocuments::from_owned_payload(&legacy, &memory).unwrap().is_none());
-        assert!(ArrowDocuments::from_legacy_owned_payload(&legacy, &memory).unwrap().is_none());
-        let legacy = ArrowDocuments::from_legacy_root_payload(&legacy, &memory).unwrap().unwrap();
+        assert!(ArrowDocuments::from_owned_row_payload(&legacy, &memory).unwrap().is_none());
+        let legacy = ArrowDocuments::from_root_row_payload(&legacy, &memory).unwrap().unwrap();
         let row_values = [
             StructFields::from([("_id".into(), ids[0].clone()), ("amount".into(), decimal.clone()), ("elapsed".into(), Value::Null)]),
             StructFields::from([("_id".into(), ids[1].clone()), ("amount".into(), Value::Null), ("elapsed".into(), interval.clone())]),
@@ -6003,7 +5976,7 @@ mod tests {
         let native = ArrowDocuments::from_owned_payload(&native, &memory).unwrap().unwrap();
         let sparse = ArrowDocuments::from_owned_payload(&sparse, &memory).unwrap().unwrap();
         assert!(mixed_scalar_document_layout(&[
-            SourceDocuments::LegacyOwned(&legacy),
+            SourceDocuments::OwnedRowLayout(&legacy),
             SourceDocuments::Arrow(&native),
         ], &BatchBuilder::new(4096, &memory).unwrap()));
         let typed = |documents| TxOp::OwnedArrowDocs {
@@ -6020,7 +5993,7 @@ mod tests {
             assert_eq!(arrow.encode().unwrap().as_slice(), rows.encode().unwrap().as_slice());
             assert_eq!(arrow.body_digest().unwrap(), rows.body_digest().unwrap());
             assert!(matches!(&roundtrip(&arrow).operations[0], Operation::OwnedArrowIids { documents, .. }
-                if matches!(documents.legacy_owned_presence(), Some(LegacyOwnedPresence::Exact(_)))));
+                if matches!(documents.owned_row_layout(), Some(OwnedRowLayout::Recorded(_)))));
         }
     }
 
@@ -6047,7 +6020,7 @@ mod tests {
             Field::new("_id", DataType::Int64, false), Field::new("v", vector.data_type().clone(), false),
             Field::new("detail", detail.data_type().clone(), false),
         ])), vec![Arc::new(Int64Array::from(vec![1])), Arc::new(vector), Arc::new(detail)]).unwrap(), &memory).unwrap();
-        let documents = ArrowDocuments::from_legacy_owned_payload(&upload, &memory).unwrap().unwrap();
+        let documents = ArrowDocuments::from_owned_row_payload(&upload, &memory).unwrap().unwrap();
         let relation = rtdb_types::OwnedRelation::new("vectors").unwrap();
         let source = |operation| SourceTransaction::new(vec![operation], SubmitOptions::default(), &memory).unwrap();
         let rows = source(TxOp::OwnedInsertDocs {
@@ -6086,7 +6059,7 @@ mod tests {
         let selected = cells.iter().map(Some).collect::<Vec<_>>();
         assert!(canonical_arrow_document_column(field, &selected, &mut BatchBuilder::new(4096, &memory).unwrap()).unwrap().is_none());
         let upload = OwnedBatch::new(RecordBatch::from(prepared.array().clone()), &memory).unwrap();
-        let documents = ArrowDocuments::from_legacy_owned_payload(&upload, &memory).unwrap().unwrap();
+        let documents = ArrowDocuments::from_owned_row_payload(&upload, &memory).unwrap().unwrap();
         let source = |operation| SourceTransaction::new(vec![operation], SubmitOptions::default(), &memory).unwrap();
         let baseline = source(TxOp::OwnedInsertDocs { relation: relation.clone(), documents: rows, valid_from: None, valid_to: None });
         let typed = source(TxOp::OwnedArrowDocs { relation, documents, create_only: true, valid_from: None, valid_to: None });
@@ -6160,7 +6133,7 @@ mod tests {
             ..Default::default()
         }, &memory).unwrap();
 
-        let batch = source.operation_batch(None, SourcePurpose::Receipt).unwrap();
+        let batch = source.operation_batch(SourcePurpose::Receipt).unwrap();
         let ops = crate::ipc::encode(batch.batch().schema_ref(), [batch.batch()], &memory).unwrap();
         let metadata = UserMetadata::new(Value::Struct(business_metadata), &memory).unwrap();
         let metadata = encode_metadata(&metadata, &memory).unwrap();
@@ -6232,7 +6205,7 @@ mod tests {
                 table, documents: rows, iids, valid_from: None, valid_to: None,
             }], SubmitOptions::default(), &memory).unwrap();
             let receipt_ipc = |source: &SourceTransaction| {
-                let batch = source.operation_batch(None, SourcePurpose::Receipt).unwrap();
+                let batch = source.operation_batch(SourcePurpose::Receipt).unwrap();
                 crate::ipc::encode(batch.batch().schema_ref(), [batch.batch()], &memory).unwrap()
             };
             assert_eq!(receipt_ipc(&actual).as_slice(), receipt_ipc(&expected).as_slice());
@@ -6318,8 +6291,8 @@ mod tests {
         let layout = DecodedDocumentLayout::new(array.fields(), &memory).unwrap();
         let presence = BTreeSet::from(["_id".into(), "details".into()]);
         let arrow = ArrowDocuments::from_source(&array, layout, array.get_array_memory_size(), &memory).unwrap().unwrap()
-            .with_legacy_owned_presence(Some(vec![presence; 2]), &memory).unwrap();
-        let rows = arrow.read_legacy_owned_rows(&memory).unwrap();
+            .with_owned_field_presence(vec![presence; 2], false, &memory).unwrap();
+        let rows = arrow.read_owned_row_layout(&memory).unwrap();
         let (selected, _lease) = gather_document_column(&field, &ty, &[Some(&second), Some(&first)], &memory).unwrap().unwrap();
         let reference = copy_array(&ty, &[values[2].clone(), values[1].clone()]).unwrap();
         let ipc = |column| {
@@ -6466,7 +6439,7 @@ mod tests {
             let page = OwnedBatch::new(page, &memory).unwrap();
             let mut parsed = memory.reserve(0).unwrap();
 
-            let operations = decode_operation_pages(&[page], false, &memory, Arc::get_mut(&mut parsed).unwrap()).unwrap();
+            let operations = decode_operation_pages(&[page], &memory, Arc::get_mut(&mut parsed).unwrap()).unwrap();
 
             assert_eq!(parsed.bytes() >= ipc.as_slice().len(), annotated);
             let [Operation::Public(TxOp::Sql { args: Some(args), .. })] = operations.as_slice() else {

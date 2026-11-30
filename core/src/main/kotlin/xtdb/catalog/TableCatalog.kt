@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import xtdb.util.mapState
 import org.apache.arrow.vector.types.pojo.Schema
 import xtdb.api.TableRef
+import xtdb.api.log.UNSEQUENCED_TERM_SEQUENCE
 import xtdb.api.TransactionKey
 import xtdb.api.storage.ObjectStore
 import xtdb.api.tx.BlockDetails
@@ -25,7 +26,6 @@ import xtdb.storage.BufferPool
 import xtdb.table.ColumnMeta
 import xtdb.table.TableEntry
 import xtdb.table.TableSlug
-import xtdb.table.fromSchemaAndTable
 import xtdb.table.vectorType
 import xtdb.time.InstantUtil.asMicros
 import xtdb.time.microsAsInstant
@@ -43,32 +43,35 @@ import java.nio.ByteBuffer
 import java.nio.file.Path
 import kotlin.io.path.extension
 
-/**
- * A block that records no entries carries names alone, and every table in it is on disk under its escaped
- * name — so that is the slug each takes, and their files stay where they are.
- *
- * Oids come from the sorted names rather than from list order: the proto's order comes from a Set, so it
- * isn't stable, and every node has to derive the same entries from the same bytes.
- */
-private fun Block.tableEntries(): List<TableEntry> =
-    tablesList.takeIf { it.isNotEmpty() }?.map { TableEntry.fromProto(it) }
-        ?: tableNamesList.sorted()
-            .mapIndexed { idx, name -> TableEntry.mint(TableEntry.FIRST_OID + idx, fromSchemaAndTable(name)) }
-
 // The proto is the storage format, so this is the only place that reads its presence flags: everything
 // downstream sees ordinary Kotlin nullability.
-private fun Block.asBlockDetails() = BlockDetails(
-    blockIndex = blockIndex,
-    latestCompletedTx = takeIf { it.hasLatestCompletedTx() }?.latestCompletedTx
-        ?.let { TransactionKey(it.txId, it.systemTime.microsAsInstant) },
-    latestProcessedMsgId = latestProcessedMsgId.takeIf { hasLatestProcessedMsgId() },
-    boundaryReplicaMsgId = boundaryReplicaMsgId.takeIf { hasBoundaryReplicaMsgId() },
-    termId = termId,
-    boundaryTermSeq = boundaryTermSeq.takeIf { hasBoundaryTermSeq() },
-    externalSourceToken = takeIf { it.hasExternalSourceToken() }?.externalSourceToken?.toByteArray(),
-    tables = tableEntries(),
-    secondaryDatabases = secondaryDatabasesMap,
-)
+private fun Block.asBlockDetails(): BlockDetails {
+    require(hasRelationOidOrder() && relationOidOrder == 1) { "Checkpoint does not record UTF-16 relation ordering" }
+    val entries = tablesList.map { TableEntry.fromProto(it) }
+    require(entries.map { it.table }.toSet().size == entries.size && entries.map { it.oid }.toSet().size == entries.size) {
+        "Checkpoint contains duplicate table names or OIDs"
+    }
+    require(hasBlockIndex() && blockIndex >= 0 && hasTermId() && termId >= 0
+            && hasBoundaryTermSeq() && boundaryTermSeq >= UNSEQUENCED_TERM_SEQUENCE
+            && hasBoundaryReplicaMsgId() && boundaryReplicaMsgId >= -1L && hasLatestProcessedMsgId() && latestProcessedMsgId >= -1L) {
+        "Checkpoint does not record its recovery coordinates"
+    }
+    return BlockDetails(
+        blockIndex = blockIndex,
+        latestCompletedTx = takeIf { it.hasLatestCompletedTx() }?.latestCompletedTx
+            ?.let {
+                require(it.hasTxId() && it.hasSystemTime()) { "Checkpoint has an incomplete latest transaction" }
+                TransactionKey(it.txId, it.systemTime.microsAsInstant)
+            },
+        latestProcessedMsgId = latestProcessedMsgId,
+        boundaryReplicaMsgId = boundaryReplicaMsgId.takeUnless { it == -1L },
+        termId = termId,
+        boundaryTermSeq = boundaryTermSeq.takeUnless { it == UNSEQUENCED_TERM_SEQUENCE },
+        externalSourceToken = takeIf { it.hasExternalSourceToken() }?.externalSourceToken?.toByteArray(),
+        tables = entries,
+        secondaryDatabases = secondaryDatabasesMap,
+    )
+}
 
 /**
  * What one database partition knows about its tables, and the block that knowledge is current to: a read view of
@@ -108,12 +111,10 @@ class TableCatalog(private val flow: StateFlow<State>) {
 
         val latestCompletedTx: TransactionKey? get() = block?.latestCompletedTx
 
-        val latestProcessedMsgId: MessageId? get() = block.let { it?.latestProcessedMsgId ?: it?.latestCompletedTx?.txId }
+        val latestProcessedMsgId: MessageId? get() = block?.latestProcessedMsgId
 
         val boundaryReplicaMsgId: MessageId? get() = block?.boundaryReplicaMsgId
 
-        // the leader term that produced the latest block's boundary; a follower seeds its read-side term
-        // fence from here. Default 0 (plain scalar) for blocks written before term-fencing. See #5817.
         val boundaryTermId: Long get() = block?.termId ?: 0
 
         val boundaryTermSeq: Long? get() = block?.boundaryTermSeq
@@ -204,9 +205,6 @@ class TableCatalog(private val flow: StateFlow<State>) {
             return State(
                 block = newBlock,
                 tables = if (delta.isEmpty()) tables else tables.foldIn(delta),
-                // The block wins over what we allocated: ordinarily the two agree, but a block written
-                // before entries were recorded resolves to derived ones, and those are what every other
-                // node reading it will use.
                 entriesByTable = entriesByTable + newBlock?.tables.orEmpty().associateBy { it.table }
             )
         }
@@ -285,15 +283,13 @@ class TableCatalog(private val flow: StateFlow<State>) {
                 }
             }
             this.latestProcessedMsgId = latestProcessedMsgId
-            boundaryReplicaMsgId?.let { this.boundaryReplicaMsgId = it }
-            // table_names is how a reader predating the registry finds the tables, so it keeps being
-            // written. See #4037.
-            this.tableNames.addAll(tables.map { it.table.sym.toString() })
+            this.boundaryReplicaMsgId = boundaryReplicaMsgId ?: -1L
             this.tables.addAll(tables.map { it.toProto() })
+            this.relationOidOrder = 1
             secondaryDatabases?.let { this.secondaryDatabases.putAll(it) }
             externalSourceToken?.let { this.externalSourceToken = ByteString.copyFrom(it) }
             this.termId = termId
-            boundaryTermSeq?.let { this.boundaryTermSeq = it }
+            this.boundaryTermSeq = boundaryTermSeq ?: UNSEQUENCED_TERM_SEQUENCE
         }
     }
 

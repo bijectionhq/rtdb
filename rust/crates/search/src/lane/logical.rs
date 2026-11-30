@@ -1168,8 +1168,8 @@ mod tests {
             tries = tries.with_tries(table.clone(), [trie], Timestamp(1)).unwrap();
             tables.insert(table.clone(), TableBlock::from_parts(BTreeMap::new(), &StructFields::default(), block_index + 1, Vec::new()).unwrap());
         }
-        let block = BlockCatalog::from_proto(Block { block_index: Some(block_index), boundary_replica_msg_id: Some(REPLAY_THROUGH.0),
-            table_names: tables.keys().map(TableRef::schema_and_table).collect(), ..Default::default() }).unwrap();
+        let block = BlockCatalog::from_proto(Block { latest_processed_msg_id: Some(-1), term_id: Some(0), block_index: Some(block_index), boundary_replica_msg_id: Some(REPLAY_THROUGH.0),
+            tables: tables.keys().enumerate().map(|(index, table)| rtdb_format::catalog::TableEntry::new(rtdb_format::catalog::FIRST_TABLE_OID + index as u32, table.clone()).unwrap().to_proto()).collect(), ..Default::default() }).unwrap();
         let tables = TableCatalog::load(Some(block), &tables).unwrap();
         PartitionState::new(PartitionValue::loaded(tries, tables, Default::default()).unwrap())
     }

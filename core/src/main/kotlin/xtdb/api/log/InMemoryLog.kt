@@ -88,7 +88,7 @@ class InMemoryLog<M> @JvmOverloads constructor(
         val ps = state(partition)
         return ps.mutex.withLock {
             val ts =
-                if (message is SourceMessage.Tx || message is SourceMessage.LegacyTx) instantSource.instant() else Instant.now()
+                if (message is SourceMessage.Tx) instantSource.instant() else Instant.now()
             val record = Record(epoch, ++ps.latestSubmittedOffset, ts.truncatedTo(MICROS), message)
             ps.committedCh.emit(record)
             MessageMetadata(epoch, record.logOffset, ts.truncatedTo(MICROS))

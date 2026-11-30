@@ -16,7 +16,6 @@
            (xtdb.api.log Log Log$Record SourceMessage SourceMessage$Tx
                          SourceMessage$FlushBlock SourceMessage$TriesAdded
                          SourceMessage$AttachDatabase SourceMessage$DetachDatabase
-                         SourceMessage$LegacyTx
                          ReplicaMessage ReplicaMessage$ResolvedTx
                          ReplicaMessage$TriesAdded ReplicaMessage$BlockBoundary
                          ReplicaMessage$BlockUploaded ReplicaMessage$NoOp)
@@ -52,7 +51,6 @@
     SourceMessage$TriesAdded "tries-added"
     SourceMessage$AttachDatabase "attach-database"
     SourceMessage$DetachDatabase "detach-database"
-    SourceMessage$LegacyTx "legacy-tx"
     "unknown"))
 
 (defn- trie-details->edn [tries]
@@ -92,9 +90,6 @@
      SourceMessage$DetachDatabase
      {:type :detach-database
       :db-name (.getDbName ^SourceMessage$DetachDatabase msg)}
-
-     SourceMessage$LegacyTx
-     {:type :legacy-tx}
 
      {:type :unknown})))
 

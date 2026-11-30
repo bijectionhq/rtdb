@@ -119,9 +119,9 @@ fn block(prepared: &BlockPreparation) -> BlockCatalog {
     let catalog = prepared.table_catalog().unwrap();
     let basis = prepared.value().live().latest_completed_tx();
     BlockCatalog::from_proto(pb::Block {
+        latest_processed_msg_id: Some(basis.tx_id.0), boundary_replica_msg_id: Some(-1), term_id: Some(0),
         block_index: Some(prepared.block_index().0),
         latest_completed_tx: basis.map(|basis| pb::TxKey { tx_id: Some(basis.tx_id.0), system_time: Some(basis.system_time.0) }),
-        table_names: catalog.entries().map(|entry| entry.table.schema_and_table()).collect(),
         tables: catalog.entries().map(|entry| entry.to_proto()).collect(),
         ..pb::Block::default()
     }).unwrap()

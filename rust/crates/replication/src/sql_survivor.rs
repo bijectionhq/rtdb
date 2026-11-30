@@ -100,7 +100,7 @@ impl SurvivorInput<'_> {
                     .checked_sub(1)
                     .ok_or_else(|| invalid("Invalid last term sequence"))?,
             ),
-            TermPosition::Unsequenced | TermPosition::Unknown => None,
+            TermPosition::Unsequenced => None,
             TermPosition::Voided => {
                 return Err(invalid("The incumbent term has no readable successor"));
             }
@@ -187,16 +187,11 @@ impl SurvivorInput<'_> {
                 system_time: Some(tx.system_time.0),
             }),
             latest_processed_msg_id: Some(self.source_position.0),
-            table_names: registry
-                .entries()
-                .map(|entry| entry.table.schema_and_table())
-                .collect(),
             tables: registry.entries().map(TableEntry::to_proto).collect(),
             boundary_replica_msg_id: Some(self.cut.through.0),
             term_id: Some(self.fence.highest_term().0),
             boundary_term_seq: sequence,
             naming_epoch: Some(naming_epoch),
-            relation_oid_order: registry.relation_oid_order().wire_value(),
             table_block_manifest: Some(pb::TableBlockManifest {
                 sha256_by_oid: digests,
             }),

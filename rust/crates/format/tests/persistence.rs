@@ -159,45 +159,34 @@ fn trie_recency_parser_keeps_lenient_year_width_and_smart_month_ends() {
 }
 
 #[test]
-fn old_source_headers_and_empty_flush_requests_remain_ignored() {
-    assert_eq!(SourceMessage::decode(&[2]).unwrap(), None);
+fn unsequenced_flush_requests_remain_ignored() {
     let empty_flush = pb::SourceLogMessage { message: Some(pb::source_log_message::Message::FlushBlock(pb::FlushBlock { expected_block_idx: None })) };
     let mut bytes = vec![3];
     bytes.extend(empty_flush.encode_to_vec());
     assert_eq!(SourceMessage::decode(&bytes).unwrap(), None);
     assert_eq!(SourceMessage::decode_wire(&bytes).unwrap(), empty_flush.message.map(SourceMessage::Protobuf));
-    let legacy = vec![0xff, 0xff, 0xff, 0xff, 1, 2, 3];
-    assert_eq!(SourceMessage::decode(&legacy).unwrap().unwrap().encode().unwrap(), legacy);
     assert!(SourceMessage::decode(&[]).is_err());
 }
 
 #[test]
-fn legacy_block_names_allocate_oids_in_name_order() {
-    let block = Block { block_index: Some(1), table_names: vec!["public/z".into(), "public/a".into()], ..Default::default() };
-    let catalog = BlockCatalog::decode(&block.encode_to_vec()).unwrap();
-    let entries = catalog.table_entries().unwrap();
-    assert_eq!(entries[0].oid, FIRST_TABLE_OID);
-    assert_eq!(entries[0].table, TableRef::new("public", "a"));
-    assert_eq!(entries[0].slug.as_str(), "public$a");
-    assert_eq!(entries[1].oid, FIRST_TABLE_OID + 1);
+fn checkpoint_refuses_the_old_name_only_envelope() {
+    let block = Block { block_index: Some(1), ..Default::default() };
+    let mut bytes = block.encode_to_vec();
+    bytes.extend_from_slice(b"\x1a\x08public/a");
+    assert!(BlockCatalog::decode(&bytes).is_err());
 }
 
 #[test]
-fn checkpoint_decode_refuses_duplicate_recorded_oids_and_legacy_name_aliases() {
+fn checkpoint_refuses_duplicate_recorded_oids() {
     use rtdb_format::catalog::TableEntry;
 
     let entries = ["first", "second"].map(|name| TableEntry::new(FIRST_TABLE_OID, TableRef::new("public", name)).unwrap().to_proto());
-    for wire in [
-        Block { tables: entries.to_vec(), ..Default::default() },
-        Block { table_names: vec!["one".into(), "public/one".into()], ..Default::default() },
-    ] {
-        let error = BlockCatalog::decode(&wire.encode_to_vec()).unwrap_err();
-        assert_eq!(error.message.as_deref(), Some("Block catalog contains duplicate table names or OIDs"));
-    }
+    let error = BlockCatalog::from_proto(Block { block_index: Some(0), latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0), tables: entries.to_vec(), ..Default::default() }).unwrap_err();
+    assert_eq!(error.message.as_deref(), Some("Block catalog contains duplicate table names or OIDs"));
 }
 
 #[test]
-fn reads_xtdb_legacy_catalogs_and_writes_the_same_fallback_schema() {
+fn accepts_reference_table_schemas_without_accepting_old_checkpoint_roots() {
     let samples: [(&[u8], &[u8], Option<i32>); 2] = [
         (
             include_bytes!("../../../../src/test/resources/xtdb/trie-catalog-test/node-2.0.0/objects/v06/blocks/b04.binpb"),
@@ -211,14 +200,7 @@ fn reads_xtdb_legacy_catalogs_and_writes_the_same_fallback_schema() {
         ),
     ];
     for (block_bytes, table_bytes, l0_state) in samples {
-        let block = BlockCatalog::decode(block_bytes).unwrap();
-        assert_eq!(block.block_index(), BlockIndex(4));
-        assert_eq!(block.encode(), block_bytes);
-        let entries = block.table_entries().unwrap();
-        let docs = &entries[0];
-        assert_eq!(docs.oid, FIRST_TABLE_OID);
-        assert_eq!(docs.table, TableRef::new("public", "docs"));
-        assert_eq!(docs.slug.block_key(block.block_index()).unwrap(), "tables/public$docs/blocks/b04.binpb");
+        assert!(BlockCatalog::decode(block_bytes).is_err());
 
         let table = TableBlock::decode(table_bytes).unwrap();
         assert!(table.partitions().is_empty());
@@ -250,24 +232,13 @@ fn reads_xtdb_legacy_catalogs_and_writes_the_same_fallback_schema() {
 }
 
 #[test]
-fn reads_a_legacy_arrow_transaction_from_the_xtdb_local_log_fixture() {
+fn refuses_the_legacy_source_transaction_in_the_local_log_fixture() {
     let log = include_bytes!("../../../../src/test/resources/xtdb/compactor-reset-node/log/LOG");
     const FIRST_PAYLOAD: std::ops::Range<usize> = 13..13 + 0x85c;
     assert_eq!(&log[..5], &[0x1e, 0, 0, 0x08, 0x5c]);
     assert_eq!(&log[FIRST_PAYLOAD.end..FIRST_PAYLOAD.end + 8], &[0; 8]);
     let payload = &log[FIRST_PAYLOAD];
-    let message = SourceMessage::decode_wire(payload).unwrap().unwrap();
-    let SourceMessage::LegacyTransaction(bytes) = &message else {
-        panic!("expected an XTDB legacy transaction");
-    };
-    assert_eq!(message.encode().unwrap(), payload);
-    let (schema, pages) = ipc::read_stream(Arc::from(bytes.as_ref())).unwrap();
-    assert_eq!(
-        schema.fields().iter().map(|field| field.name().as_str()).collect::<Vec<_>>(),
-        ["tx-ops", "system-time", "default-tz", "user"],
-    );
-    assert_eq!(pages.len(), 1);
-    assert_eq!(pages[0].num_rows(), 1);
+    assert!(SourceMessage::decode_wire(payload).is_err());
 }
 
 #[test]

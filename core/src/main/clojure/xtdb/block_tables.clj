@@ -113,8 +113,10 @@
      "tx_id" (when has-tx? (.getTxId (.getLatestCompletedTx block)))
      "system_time" (when has-tx? (InstantUtil/fromMicros (.getSystemTime (.getLatestCompletedTx block))))
      "latest_processed_msg_id" (.getLatestProcessedMsgId block)
-     "table_names" (pr-str (vec (.getTableNamesList block)))
-     "boundary_replica_msg_id" (when (.hasBoundaryReplicaMsgId block) (.getBoundaryReplicaMsgId block))
+     "table_names" (pr-str (mapv (fn [^xtdb.block.proto.TableEntry entry] (str (.getSchemaName entry) "/" (.getTableName entry))) (.getTablesList block)))
+     "boundary_replica_msg_id" (when (and (.hasBoundaryReplicaMsgId block)
+                                         (not (neg? (.getBoundaryReplicaMsgId block))))
+                                 (.getBoundaryReplicaMsgId block))
      "file_size" file-size}))
 
 (defn- try-read-block

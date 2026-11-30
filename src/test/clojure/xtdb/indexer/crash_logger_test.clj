@@ -40,7 +40,7 @@
                                                                                       :system-time #xt/zdt "1970-01-01T00:00Z[UTC]"
                                                                                       :default-tz (ZoneId/of "Europe/London")}))]
           (let [open-tx-table (.table open-tx "foo")
-                tx-ops-rdr (.getListElements (.vectorFor tx-ops-rel "tx-ops"))]
+                tx-ops-rdr (.vectorFor tx-ops-rel "tx-ops")]
             (.writeId open-tx-table (UUID. 0 0))
             (.writeValidTimeMicros open-tx-table 0 0)
             (.writeObject (.getPutDocWriter open-tx-table) {:xt/id 3, :version 0})

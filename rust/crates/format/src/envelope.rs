@@ -3,14 +3,14 @@ use sha2::{Digest, Sha256};
 use rtdb_types::{Anomaly, BlockIndex, PhysicalObjectVersion, PlacedAttempt, Result, S3ObjectNamespace, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
 
 use crate::stage_journal::{InvalidStageJournal, checked_journal_fields};
-use crate::{LEGACY_FLUSH_HEADER, LEGACY_TX_HEADER, PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX};
+use crate::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX};
 
-pub(crate) const REQUIRED_RTDB_PREFIX: [u8; 2] = [0, 0];
 const REQUIRED_REPLICA_PREFIX: [u8; 3] = [RTDB_EXTENSION_LOG_HEADER, 0, 0];
+pub(crate) use decoder::UNSEQUENCED_TERM_SEQUENCE;
 
 fn requires_boundary_support(body: &ReplicaBody) -> bool {
     matches!(body, ReplicaBody::BlockBoundary(boundary)
-        if boundary.relation_oid_order.is_some() || boundary.deferred_checkpoint == Some(true))
+        if boundary.deferred_checkpoint == Some(true))
 }
 
 fn check_boundary_support(body: Option<&ReplicaBody>, required: bool) -> Result<()> {
@@ -18,10 +18,7 @@ fn check_boundary_support(body: Option<&ReplicaBody>, required: bool) -> Result<
         return Err(invalid("Replica framing and checkpoint boundary mode disagree"));
     }
     if let Some(ReplicaBody::BlockBoundary(boundary)) = body {
-        crate::catalog::RelationOidOrder::from_wire(boundary.relation_oid_order)?;
-        if boundary.deferred_checkpoint == Some(false)
-            || boundary.deferred_checkpoint == Some(true) && boundary.relation_oid_order.is_some()
-        {
+        if boundary.deferred_checkpoint == Some(false) {
             return Err(invalid("Invalid deferred checkpoint boundary"));
         }
     }
@@ -48,8 +45,6 @@ impl SourceMessage {
     pub fn is_transaction_encoded(bytes: &[u8]) -> Result<bool> {
         let (&header, payload) = bytes.split_first().ok_or_else(|| invalid("Empty source message"))?;
         match header {
-            LEGACY_TX_HEADER => return Ok(true),
-            LEGACY_FLUSH_HEADER => return Ok(false),
             PROTOBUF_LOG_HEADER | RTDB_EXTENSION_LOG_HEADER => (),
             _ => return Err(invalid(format!("Unknown source message header: {header}"))),
         }
@@ -67,10 +62,10 @@ impl SourceMessage {
     }
 
     pub fn encoded_len(&self) -> usize {
-        match self { Self::LegacyTransaction(bytes) => bytes.len(), Self::Protobuf(message) => 1 + message.encoded_len() }
+        let Self::Protobuf(message) = self;
+        1 + message.encoded_len()
     }
 
-    /// Legacy transaction bytes include their 0xff header.
     pub fn decode(bytes: &[u8]) -> Result<Option<Self>> {
         Self::processed(Self::decode_wire(bytes))
     }
@@ -95,8 +90,6 @@ impl SourceMessage {
 
     pub fn decode_wire_bytes(bytes: Bytes) -> Result<Option<Self>> {
         match bytes.first().copied() {
-            Some(LEGACY_TX_HEADER) => Ok(Some(Self::LegacyTransaction(bytes))),
-            Some(LEGACY_FLUSH_HEADER) => Ok(None),
             Some(PROTOBUF_LOG_HEADER | RTDB_EXTENSION_LOG_HEADER) => {
                 let message = crate::log::proto::SourceLogMessage::decode(bytes.slice(1..)).map_err(|error| invalid(error.to_string()))?;
                 Ok(message.message.map(Self::Protobuf))
@@ -109,7 +102,8 @@ impl SourceMessage {
     /// A message that uses an RTDB extension takes [RTDB_EXTENSION_LOG_HEADER], which XTDB rejects instead of skipping.
     pub fn encode(&self) -> Result<Vec<u8>> {
         let mut encoded = decoder::encode_source_wire(self)?;
-        if let Self::Protobuf(body) = self && source_uses_extension(body) {
+        let Self::Protobuf(body) = self;
+        if source_uses_extension(body) {
             encoded[0] = RTDB_EXTENSION_LOG_HEADER;
         }
         Ok(encoded)
@@ -159,18 +153,19 @@ impl<'a> ReplicaPeek<'a> {
             (&RTDB_EXTENSION_LOG_HEADER, framed) => framed.strip_prefix(XTDB_REFUSAL_PREFIX.as_slice())?,
             _ => return None,
         };
-        let mut term = Term(0);
+        let mut term = None;
         let mut term_sequence = None;
         let mut body = None;
         while !wire.is_empty() {
             match peek_key(&mut wire).ok()? {
-                (7, 0) => term = Term(wire_varint(&mut wire).ok()? as i64),
-                (9, 0) => term_sequence = Some(TermSequence(wire_varint(&mut wire).ok()? as i64)),
+                (7, 0) if term.is_none() => term = Some(wire_varint(&mut wire).ok()? as i64),
+                (9, 0) if term_sequence.is_none() => term_sequence = Some(wire_varint(&mut wire).ok()? as i64),
                 (1, 2) if body.is_none() => body = Some(Self::resolved(wire_bytes(&mut wire)?)?),
                 (5, 2) if body.is_none() => body = Some(ReplicaPeekBody::NoOp(Self::noop(wire_bytes(&mut wire)?)?)),
                 _ => return None,
             }
         }
+        let (term, term_sequence) = decoder::replica_coordinates(term, term_sequence).ok()?;
         Some(Self { term, term_sequence, body: body? })
     }
 
@@ -314,14 +309,15 @@ impl ReplicaFrame {
         let message = crate::log::proto::ReplicaLogMessage::decode(body).map_err(|error| invalid(error.to_string()))?;
         decoder_leaves::check_stage(&message.message)?;
         check_boundary_support(message.message.as_ref(), required)?;
-        Ok(Self { term: Term(message.term_id.unwrap_or_default()), term_sequence: message.term_seq.map(TermSequence), message: message.message })
+        let (term, term_sequence) = decoder::replica_coordinates(message.term_id, message.term_seq)?;
+        Ok(Self { term, term_sequence, message: message.message })
     }
 }
 
 impl ReplicaEnvelope {
     /// Allows for both term fields at their largest wire widths, before the appender has assigned them.
     pub fn maximum_encoded_len(message: &ReplicaBody) -> usize {
-        Self::framed_len(message, u64::MAX, Some(u64::MAX))
+        Self::framed_len(message, u64::MAX, u64::MAX)
     }
 
     pub fn encoded_len(&self) -> usize {
@@ -329,12 +325,11 @@ impl ReplicaEnvelope {
     }
 
     pub fn encoded_body_len(term: Term, sequence: Option<TermSequence>, message: &ReplicaBody) -> usize {
-        Self::framed_len(message, term.0 as u64, sequence.map(|sequence| sequence.0 as u64))
+        Self::framed_len(message, term.0 as u64, sequence.map_or(UNSEQUENCED_TERM_SEQUENCE, |sequence| sequence.0) as u64)
     }
 
-    fn framed_len(message: &ReplicaBody, term: u64, sequence: Option<u64>) -> usize {
-        Self::prefix(message).len() + message.encoded_len() + 1 + varint_length(term)
-            + sequence.map_or(0, |sequence| 1 + varint_length(sequence))
+    fn framed_len(message: &ReplicaBody, term: u64, sequence: u64) -> usize {
+        Self::prefix(message).len() + message.encoded_len() + 2 + varint_length(term) + varint_length(sequence)
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Option<Self>> {
@@ -368,7 +363,7 @@ impl ReplicaEnvelope {
         // Prost sorts the oneof by its smallest tag, ahead of both term fields.
         message.encode(output);
         int64::encode(7, &term.0, output);
-        if let Some(sequence) = sequence { int64::encode(9, &sequence.0, output); }
+        int64::encode(9, &sequence.map_or(UNSEQUENCED_TERM_SEQUENCE, |sequence| sequence.0), output);
     }
 
     pub fn with_sequence(mut self, sequence: TermSequence) -> Self {

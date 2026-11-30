@@ -4,7 +4,7 @@ use rtdb_types::TableRef;
 
 #[test]
 fn catalog_clones_share_the_graph_and_its_allocation_charge() {
-    let original = BlockCatalog::from_proto(proto::Block { block_index: Some(0), ..Default::default() }).unwrap();
+    let original = BlockCatalog::from_proto(proto::Block { latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0), block_index: Some(0), ..Default::default() }).unwrap();
     let memory = MemoryBudget::new(4096);
     let catalog = BlockCatalog::decode_reserved(&original.encode(), memory.reserve(1024).unwrap()).unwrap();
     assert_eq!(catalog, original);
@@ -56,7 +56,8 @@ fn replay_checkpoint_lists_active_search_roots_alongside_primary_closure() {
 #[test]
 fn a_table_block_manifest_covers_exactly_the_recorded_oids() {
     let table = TableEntry::new(16_384, TableRef::new("public", "example")).unwrap();
-    let legacy = proto::Block { tables: vec![table.to_proto()], ..Default::default() };
+    let legacy = proto::Block { block_index: Some(0), latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1),
+        term_id: Some(0), tables: vec![table.to_proto()], ..Default::default() };
     assert_eq!(BlockCatalog::from_proto(legacy.clone()).unwrap().table_block_digest(table.oid), None);
     let root = |entries: Vec<(u32, Vec<u8>)>| proto::Block {
         table_block_manifest: Some(proto::TableBlockManifest { sha256_by_oid: entries.into_iter().collect() }),

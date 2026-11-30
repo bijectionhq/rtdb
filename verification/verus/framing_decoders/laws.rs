@@ -51,7 +51,7 @@ fn a_written_journal_frame_round_trips(record: Record, buffer: BytesMut) -> (out
 
 }
 
-use crate::{LEGACY_TX_HEADER, PlacedAttempt, TermSequence};
+use crate::{PlacedAttempt, TermSequence};
 use crate::decoder::{
     RETIREMENT_MARKER, ReplicaEnvelope, SourceMessage, decode_replica_envelope, decode_replica_outcome_attempt, decode_source_wire,
     encode_replica_envelope, encode_replica_outcome_attempt, encode_source_wire,
@@ -74,7 +74,8 @@ fn a_marked_attempt_round_trips(attempt: PlacedAttempt)
 }
 
 #[verus_spec(out =>
-    requires valid_stage(Some(original.message)),
+    requires valid_stage(Some(original.message)), original.term.0 >= 0,
+        original.term_sequence matches Some(value) ==> value.0 >= 0,
     ensures out matches Ok(Some(decoded)) && decoded == *original,
 )]
 fn a_valid_encoded_replica_envelope_round_trips(original: &ReplicaEnvelope)
@@ -82,23 +83,17 @@ fn a_valid_encoded_replica_envelope_round_trips(original: &ReplicaEnvelope)
 {
     let bytes = encode_replica_envelope(original);
     proof! {
-        let sequence = match original.term_sequence { Some(sequence) => Some(sequence.0), None => None };
+        let sequence = match original.term_sequence { Some(sequence) => Some(sequence.0), None => Some(-1) };
         prost_replica_round_trips(original.term.0, sequence, original.message);
         framed_replica_body(original.term.0, sequence, original.message);
-        assert(original.term_sequence == (match sequence { Some(value) => Some(TermSequence(value)), None => None }));
+        assert(original.term_sequence == (match sequence { Some(value) if value >= 0 => Some(TermSequence(value)), _ => None }));
     }
     decode_replica_envelope(&bytes)
 }
 
 #[verus_spec(out =>
-    requires match original {
-        SourceMessage::LegacyTransaction(raw) => raw@.len() > 0 && raw@[0] == LEGACY_TX_HEADER,
-        SourceMessage::Protobuf(_) => true,
-    },
     ensures out matches Ok(Some(decoded)) && match (original, decoded) {
-        (SourceMessage::LegacyTransaction(raw), SourceMessage::LegacyTransaction(copy)) => raw@ == copy@,
         (SourceMessage::Protobuf(original), SourceMessage::Protobuf(decoded)) => *original == decoded,
-        _ => false,
     },
 )]
 fn a_valid_encoded_source_envelope_round_trips(original: &SourceMessage)
@@ -107,10 +102,9 @@ fn a_valid_encoded_source_envelope_round_trips(original: &SourceMessage)
     let bytes = encode_source_wire(original)?;
     proof! {
         crate::log_headers::log_headers_keep_their_protocol_values();
-        if let SourceMessage::Protobuf(body) = original {
-            prost_source_round_trips(*body);
-            assert(bytes@.skip(1) =~= source_bytes(*body));
-        }
+        let SourceMessage::Protobuf(body) = original;
+        prost_source_round_trips(*body);
+        assert(bytes@.skip(1) =~= source_bytes(*body));
     }
     decode_source_wire(&bytes)
 }

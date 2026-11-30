@@ -1,7 +1,6 @@
 package xtdb.tx
 
 import clojure.lang.Keyword
-import com.google.protobuf.ByteString
 import org.apache.arrow.memory.RootAllocator
 import org.apache.arrow.vector.types.DateUnit
 import org.apache.arrow.vector.types.TimeUnit.MICROSECOND
@@ -52,7 +51,6 @@ import java.util.UUID
 
 class TxWriterTest {
 
-    @Suppress("DEPRECATION")
     @Test
     fun `sql source keeps canonical argument streams and distinguishes absent and zero-row binds`() {
         RootAllocator().use { allocator ->
@@ -71,10 +69,6 @@ class TxWriterTest {
                     val ops = bindings.map { TxOp.Sql(sql, it) }
                     val expectedCells = bindings.map { it?.toArrowStream()?.toByteArray() }
                     val byteOps = expectedCells.map { TxOp.SqlBytes(sql, it ?: ByteArray(0)) }
-                    val opts = TxOpts(defaultTz = ZoneOffset.UTC)
-
-                    assertArrayEquals(byteOps.toLegacyBytes(allocator, opts), ops.toLegacyBytes(allocator, opts))
-
                     val stream = ops.toArrowBytes(allocator)
                     assertEquals(byteOps.toArrowBytes(allocator), stream)
                     Relation.StreamLoader(allocator, Channels.newChannel(stream.newInput())).use { loader ->
@@ -97,7 +91,6 @@ class TxWriterTest {
         }
     }
 
-    @Suppress("DEPRECATION")
     @Test
     fun `delete and erase source records keep ordered canonical IIDs and delete bounds`() {
         RootAllocator().use { allocator ->
@@ -112,29 +105,26 @@ class TxWriterTest {
                     TxOp.DeleteDocs("public", "docs", validFrom, validTo, ids),
                     TxOp.EraseDocs("public", "docs", ids)
                 )
-                for (legacy in listOf(false, true)) {
-                    val bytes = if (legacy) ByteString.copyFrom(ops.toLegacyBytes(allocator, TxOpts(defaultTz = ZoneOffset.UTC)))
-                    else ops.toArrowBytes(allocator)
-                    Relation.StreamLoader(allocator, Channels.newChannel(bytes.newInput())).use { loader ->
-                        Relation(allocator, loader.schema).use { rel ->
-                            assertTrue(loader.loadNextPage(rel))
-                            val txOps = if (legacy) rel["tx-ops"].listElements else rel["tx-ops"]
-                            assertEquals(2, txOps.valueCount)
-                            for ((row, name) in listOf("delete-docs", "erase-docs").withIndex()) {
-                                assertEquals(name, txOps.getLeg(row))
-                                val op = txOps.vectorFor(name)
-                                assertEquals("public/docs", op.vectorFor("table").getObject(row))
-                                val iids = op.vectorFor("iids")
-                                assertEquals(docIds.size, iids.getListCount(row))
-                                val start = iids.getListStartIndex(row)
-                                for ((idx, id) in docIds.withIndex()) {
-                                    assertArrayEquals(id.asIid, iids.listElements.getObject(start + idx) as ByteArray)
-                                }
+                val bytes = ops.toArrowBytes(allocator)
+                Relation.StreamLoader(allocator, Channels.newChannel(bytes.newInput())).use { loader ->
+                    Relation(allocator, loader.schema).use { rel ->
+                        assertTrue(loader.loadNextPage(rel))
+                        val txOps = rel["tx-ops"]
+                        assertEquals(2, txOps.valueCount)
+                        for ((row, name) in listOf("delete-docs", "erase-docs").withIndex()) {
+                            assertEquals(name, txOps.getLeg(row))
+                            val op = txOps.vectorFor(name)
+                            assertEquals("public/docs", op.vectorFor("table").getObject(row))
+                            val iids = op.vectorFor("iids")
+                            assertEquals(docIds.size, iids.getListCount(row))
+                            val start = iids.getListStartIndex(row)
+                            for ((idx, id) in docIds.withIndex()) {
+                                assertArrayEquals(id.asIid, iids.listElements.getObject(start + idx) as ByteArray)
                             }
-                            val delete = txOps.vectorFor("delete-docs")
-                            assertEquals(validFrom.asMicros, delete.vectorFor("_valid_from").getLong(0))
-                            assertEquals(validTo.asMicros, delete.vectorFor("_valid_to").getLong(0))
                         }
+                        val delete = txOps.vectorFor("delete-docs")
+                        assertEquals(validFrom.asMicros, delete.vectorFor("_valid_from").getLong(0))
+                        assertEquals(validTo.asMicros, delete.vectorFor("_valid_to").getLong(0))
                     }
                 }
             }

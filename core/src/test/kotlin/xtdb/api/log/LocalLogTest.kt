@@ -1,5 +1,6 @@
 package xtdb.api.log
 
+import com.google.protobuf.ByteString
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
@@ -16,6 +17,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.InstantSource
+import java.time.ZoneOffset
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -55,10 +57,23 @@ class LocalLogTest {
         log.close()
     }
 
-    private fun txMessage(id: Byte) = SourceMessage.LegacyTx(byteArrayOf(-1, id))
+    private fun txMessage(id: Byte) = SourceMessage.Tx(
+        ByteString.copyFrom(byteArrayOf(id)), null, ZoneOffset.UTC, null, null
+    )
 
-    // header byte 2 is the retired flush-block message, which SourceMessage.parse decodes to null
-    private fun retiredMessage() = SourceMessage.LegacyTx(byteArrayOf(2))
+    @Test
+    fun `the source codec rejects retired headers and unsupported transaction guards`() {
+        assertThrows<IllegalArgumentException> { SourceMessage.parse(byteArrayOf(-1)) }
+        assertThrows<IllegalArgumentException> { SourceMessage.parse(byteArrayOf(2)) }
+
+        val message = txMessage(1).toLogMessage()
+        val guarded = message.toBuilder().setTx(
+            message.tx.toBuilder().setReplaySubmission(xtdb.log.proto.ReplaySubmission.getDefaultInstance())
+        ).build().toByteArray()
+        assertThrows<IllegalArgumentException> { SourceMessage.parse(byteArrayOf(4) + guarded) }
+        assertThrows<IllegalArgumentException> { SourceMessage.parse(byteArrayOf(3) + guarded) }
+    }
+
 
     @Test
     fun `readLastMessage returns null when log is empty`() {
@@ -76,8 +91,8 @@ class LocalLogTest {
 
             val lastMessage = log.readLastMessage()
             assertNotNull(lastMessage)
-            assertTrue(lastMessage is SourceMessage.LegacyTx)
-            assertArrayEquals(byteArrayOf(-1, 1), (lastMessage as SourceMessage.LegacyTx).payload)
+            assertTrue(lastMessage is SourceMessage.Tx)
+            assertEquals(txMessage(1).txOps, (lastMessage as SourceMessage.Tx).txOps)
         }
     }
 
@@ -91,8 +106,8 @@ class LocalLogTest {
 
             val lastMessage = log.readLastMessage()
             assertNotNull(lastMessage)
-            assertTrue(lastMessage is SourceMessage.LegacyTx)
-            assertArrayEquals(byteArrayOf(-1, 3), (lastMessage as SourceMessage.LegacyTx).payload)
+            assertTrue(lastMessage is SourceMessage.Tx)
+            assertEquals(txMessage(3).txOps, (lastMessage as SourceMessage.Tx).txOps)
         }
     }
 
@@ -104,10 +119,10 @@ class LocalLogTest {
             log.appendMessage(txMessage(2), partition = 1)
             log.appendMessage(txMessage(3), partition = 0)
 
-            val last0 = log.readLastMessage(0) as SourceMessage.LegacyTx
-            val last1 = log.readLastMessage(1) as SourceMessage.LegacyTx
-            assertArrayEquals(byteArrayOf(-1, 3), last0.payload)
-            assertArrayEquals(byteArrayOf(-1, 2), last1.payload)
+            val last0 = log.readLastMessage(0) as SourceMessage.Tx
+            val last1 = log.readLastMessage(1) as SourceMessage.Tx
+            assertEquals(txMessage(3).txOps, last0.txOps)
+            assertEquals(txMessage(2).txOps, last1.txOps)
         }
     }
 
@@ -149,8 +164,8 @@ class LocalLogTest {
             val r0 = ch0.receive()
             val r1 = ch1.receive()
 
-            assertArrayEquals(byteArrayOf(-1, 1), (r0.message as SourceMessage.LegacyTx).payload)
-            assertArrayEquals(byteArrayOf(-1, 2), (r1.message as SourceMessage.LegacyTx).payload)
+            assertEquals(txMessage(1).txOps, (r0.message as SourceMessage.Tx).txOps)
+            assertEquals(txMessage(2).txOps, (r1.message as SourceMessage.Tx).txOps)
 
             assertTrue(ch0.tryReceive().isFailure, "partition 0's subscriber received a partition 1 write")
             assertTrue(ch1.tryReceive().isFailure, "partition 1's subscriber received a partition 0 write")
@@ -171,22 +186,6 @@ class LocalLogTest {
             log.withTail(0, -1L) { tail ->
                 assertEquals(2, tail.poll(Duration.ZERO).size)
                 assertTrue(tail.poll(Duration.ZERO).isEmpty())
-            }
-        }
-    }
-
-    @Test
-    fun `a record the codec no longer decodes is skipped, and later records still read`() = runTest {
-        val log = LocalLog.Factory(tempDir.resolve("retired-log")).openSourceLog(emptyMap())
-
-        log.use {
-            log.appendMessage(retiredMessage())
-            log.appendMessage(txMessage(1))
-
-            log.withTail(0, -1L) { tail ->
-                val records = tail.poll(Duration.ZERO)
-                assertEquals(1, records.size)
-                assertArrayEquals(byteArrayOf(-1, 1), (records.single().message as SourceMessage.LegacyTx).payload)
             }
         }
     }
@@ -220,8 +219,8 @@ class LocalLogTest {
 
     private class FailsOn(private val id: Byte) : MessageCodec<SourceMessage> {
         override fun encode(message: SourceMessage): ByteArray {
-            val payload = (message as SourceMessage.LegacyTx).payload
-            if (payload.size > 1 && payload[1] == id) throw IOException("write failed")
+            val payload = (message as SourceMessage.Tx).txOps
+            if (payload.size() == 1 && payload.byteAt(0) == id) throw IOException("write failed")
             return SourceMessage.Codec.encode(message)
         }
 
@@ -244,7 +243,7 @@ class LocalLogTest {
             assertTrue(assertThrows<Throwable> { log.appendMessage(txMessage(2)) }.causedByWriteFailure())
             assertTrue(assertThrows<Throwable> { log.appendMessage(txMessage(3)) }.causedByWriteFailure())
 
-            assertArrayEquals(byteArrayOf(-1, 1), (log.readLastMessage() as SourceMessage.LegacyTx).payload)
+            assertEquals(txMessage(1).txOps, (log.readLastMessage() as SourceMessage.Tx).txOps)
         }
     }
 
@@ -265,7 +264,7 @@ class LocalLogTest {
             assertThrows<Throwable> { log.appendMessage(txMessage(1), partition = 0) }
 
             log.appendMessage(txMessage(2), partition = 1)
-            assertArrayEquals(byteArrayOf(-1, 2), (log.readLastMessage(1) as SourceMessage.LegacyTx).payload)
+            assertEquals(txMessage(2).txOps, (log.readLastMessage(1) as SourceMessage.Tx).txOps)
         }
     }
 
@@ -281,10 +280,10 @@ class LocalLogTest {
         }
 
         factory.openSourceLog(emptyMap(), partitions = 2).use { log ->
-            val last0 = log.readLastMessage(0) as SourceMessage.LegacyTx
-            val last1 = log.readLastMessage(1) as SourceMessage.LegacyTx
-            assertArrayEquals(byteArrayOf(-1, 3), last0.payload)
-            assertArrayEquals(byteArrayOf(-1, 2), last1.payload)
+            val last0 = log.readLastMessage(0) as SourceMessage.Tx
+            val last1 = log.readLastMessage(1) as SourceMessage.Tx
+            assertEquals(txMessage(3).txOps, last0.txOps)
+            assertEquals(txMessage(2).txOps, last1.txOps)
 
             assertTrue(log.latestSubmittedOffset(0) > log.latestSubmittedOffset(1))
         }

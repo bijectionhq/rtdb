@@ -16,7 +16,7 @@ struct Observer(Mutex<Vec<Anomaly>>);
 impl CollectionObserver for Observer { fn table_failed(&self, _: Option<&TableRef>, error: &Anomaly) { self.0.lock().unwrap().push(error.clone()); } }
 
 fn block(index: i64) -> BlockCatalog {
-    BlockCatalog::from_proto(pb::Block { block_index: Some(index), latest_completed_tx: Some(pb::TxKey { tx_id: Some(index), system_time: Some(index * 1_000_000), ..Default::default() }), ..Default::default() }).unwrap()
+    BlockCatalog::from_proto(pb::Block { latest_processed_msg_id: Some(index), boundary_replica_msg_id: Some(-1), term_id: Some(0), block_index: Some(index), latest_completed_tx: Some(pb::TxKey { tx_id: Some(index), system_time: Some(index * 1_000_000), ..Default::default() }), ..Default::default() }).unwrap()
 }
 
 #[test]
@@ -490,6 +490,7 @@ async fn collection_preserves_live_and_pending_tries_of_the_installed_checkpoint
     assert_eq!(initial.trie(&table, &pending.key).unwrap().state, TrieState::Nascent);
     let state = Arc::new(PartitionState::new(PartitionValue::loaded(initial, tables, TrieConfig::default()).unwrap()));
     let checkpoint = |index: BlockIndex| BlockCatalog::from_proto(pb::Block {
+        latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0),
         block_index: Some(index.0), tables: vec![entry.to_proto()], ..Default::default()
     }).unwrap();
     let no_new_l0 = BTreeMap::new();
@@ -952,11 +953,13 @@ async fn a_search_upload_without_catalog_adoption_is_fenced_before_release() {
     let at = Timestamp(102);
     let old = ObjectKey::new(block_key(BlockIndex(0)).unwrap()).unwrap();
     let old_block = BlockCatalog::from_proto(pb::Block {
+        block_index: Some(0), latest_processed_msg_id: Some(-1), term_id: Some(0),
         boundary_replica_msg_id: Some(2), ..block(0).as_proto().clone()
     }).unwrap();
     store.put(&old, old_block.encode().into()).await.unwrap();
     let prepared = state.prepare_block().unwrap();
     let checkpoint = BlockCatalog::from_proto(pb::Block {
+        latest_processed_msg_id: Some(-1), term_id: Some(0),
         block_index: Some(1), boundary_replica_msg_id: Some(3),
         latest_completed_tx: old_block.as_proto().latest_completed_tx,
         tables: prepared.table_catalog().unwrap().entries().map(|entry| entry.to_proto()).collect(),

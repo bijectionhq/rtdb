@@ -25,8 +25,6 @@ sealed interface SourceMessage {
     fun encode(): ByteArray
 
     companion object Codec : MessageCodec<SourceMessage> {
-        private const val TX_HEADER: Byte = -1
-        private const val LEGACY_FLUSH_BLOCK_HEADER: Byte = 2
         private const val PROTOBUF_HEADER: Byte = 3
 
         override fun encode(message: SourceMessage): ByteArray = message.encode()
@@ -36,16 +34,10 @@ sealed interface SourceMessage {
         @JvmStatic
         fun parse(bytes: ByteArray) =
             when (bytes[0]) {
-                TX_HEADER -> LegacyTx(bytes)
-                LEGACY_FLUSH_BLOCK_HEADER -> null
                 PROTOBUF_HEADER -> ProtobufMessage.parse(ByteBuffer.wrap(bytes).position(1))
 
                 else -> throw IllegalArgumentException("Unknown message type: ${bytes[0]}")
             }
-    }
-
-    class LegacyTx(val payload: ByteArray) : SourceMessage {
-        override fun encode(): ByteArray = payload
     }
 
     sealed class ProtobufMessage : SourceMessage {
@@ -75,6 +67,10 @@ sealed interface SourceMessage {
                             SourceLogMessage.MessageCase.DETACH_DATABASE -> DetachDatabase(msg.detachDatabase.dbName)
 
                             SourceLogMessage.MessageCase.TX -> msg.tx.let {
+                                require(!(it.hasIdempotencyGuard() || it.hasReplaySubmission() || it.hasBoundedRetry()
+                                    || it.hasPlacedAttemptSeed() || it.hasDirectPlacedCommit())) {
+                                    "Unsupported RTDB transaction extension"
+                                }
                                 Tx(
                                     txOps = it.txOps,
                                     systemTime = if (it.hasSystemTimeMicros()) InstantUtil.fromMicros(it.systemTimeMicros) else null,

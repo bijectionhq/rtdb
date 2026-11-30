@@ -510,6 +510,7 @@ mod tests {
         let entry = TableEntry::new(1, TableRef::new("public", "docs")).unwrap();
         let table = TableBlock::from_parts(Default::default(), &Default::default(), 1, Vec::new()).unwrap().encode();
         let mut catalog = BlockCatalog::from_proto(rtdb_format::block::proto::Block {
+            term_id: Some(0),
             block_index: Some(0), boundary_replica_msg_id: Some(10), latest_processed_msg_id: Some(10),
             tables: vec![entry.to_proto()],
             table_block_manifest: Some(rtdb_format::block::proto::TableBlockManifest {

@@ -45,6 +45,7 @@ async fn checkpointless_suffix_keeps_the_offloaded_body_and_adopts_block_zero_on
     let slug = TableSlug::recorded("public$docs~3".to_owned()).unwrap();
     let entry = TableEntry { oid: 16_384, table: table.clone(), slug: slug.clone() };
     let mut catalog = BlockCatalog::from_proto(block::Block {
+        latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0),
         block_index: Some(block.0),
         tables: vec![entry.to_proto()],
         ..Default::default()

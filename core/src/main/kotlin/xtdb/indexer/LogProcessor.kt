@@ -31,9 +31,6 @@ private val LOG = LogProcessor::class.logger
 /** The term was won by a claim carrying no position, so nothing in it is checked. */
 private const val UNSEQUENCED = -1L
 
-/** Resumed from a block whose boundary carried no position: the next record's is taken as given. */
-private const val UNKNOWN_TERM_SEQ = 0L
-
 /** A record of this term never reached the log: every later record of the term falls behind it. */
 private const val VOIDED = Long.MAX_VALUE
 
@@ -143,7 +140,7 @@ class LogProcessor(
     /** The position the next record of [highestTermSeen] has to carry, or one of the sentinels above. */
     private var nextTermSeq: Long =
         partitionState.tableCatalog.snap().boundaryTermSeq?.let { it + 1 }
-            ?: if (highestTermSeen == 0L) UNSEQUENCED else UNKNOWN_TERM_SEQ
+            ?: UNSEQUENCED
 
     private enum class Verdict {
         APPLY,
@@ -180,14 +177,6 @@ class LogProcessor(
         return when (val next = nextTermSeq) {
             UNSEQUENCED -> Verdict.APPLY
 
-            // The winning claim precedes the boundary, so a claim read after it has lost, and says nothing about the term.
-            UNKNOWN_TERM_SEQ -> when (termSeq) {
-                null -> Verdict.APPLY.also { nextTermSeq = UNSEQUENCED }
-                0L -> Verdict.DISCARDED
-                else -> Verdict.APPLY.also { nextTermSeq = termSeq + 1 }
-            }
-
-            // A record with no position in a sequenced term can only be a losing claim from a node predating positions.
             else -> when {
                 termSeq == null || termSeq < next -> Verdict.DISCARDED
                 termSeq == next -> Verdict.APPLY.also { nextTermSeq = next + 1 }

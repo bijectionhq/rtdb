@@ -204,15 +204,15 @@ pub struct ArrowDocuments {
 #[derive(Clone, Debug)]
 enum DocumentInput {
     Arrow,
-    LegacyOwned(LegacyOwnedPresence),
+    OwnedRows(OwnedRowLayout),
+    OwnedArrow(Arc<OwnedFieldPresence>),
     SubmittedRows(Documents),
 }
 
 #[derive(Clone, Debug)]
-pub(crate) enum LegacyOwnedPresence {
-    Submitted,
-    Implicit,
-    Exact(Arc<OwnedFieldPresence>),
+pub(crate) enum OwnedRowLayout {
+    Upload,
+    Recorded(Arc<OwnedFieldPresence>),
 }
 
 #[derive(Debug)]
@@ -455,25 +455,25 @@ impl ArrowDocuments {
 
     /// Retains compatible legacy document columns with complete entity IDs.
     /// `None` lets the caller use the legacy row reader.
-    pub fn from_legacy_owned_payload(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
-        Self::from_legacy_payload(batch, memory, legacy_owned_arrow_field)
+    pub fn from_owned_row_payload(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+        Self::from_row_payload(batch, memory, owned_row_arrow_field)
     }
 
     /// Retains readable Root upload layouts while keeping the legacy source and receipt encoding.
-    pub fn from_legacy_root_payload(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
-        Self::from_legacy_payload(batch, memory, |field| {
-            legacy_root_arrow_field(field) || field.extension_type_name() == Some("uri")
+    pub fn from_root_row_payload(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+        Self::from_row_payload(batch, memory, |field| {
+            root_row_arrow_field(field) || field.extension_type_name() == Some("uri")
                 && field.data_type() == &DataType::Utf8 && !field.is_nullable() && compatible_document_metadata(field)
         })
     }
 
-    fn from_legacy_payload(
+    fn from_row_payload(
         batch: &OwnedBatch, memory: &Arc<MemoryBudget>, compatible: fn(&arrow_schema::Field) -> bool,
     ) -> Result<Option<Self>> {
         let source = batch.batch();
         let fields = source.schema_ref().fields();
         if source.num_rows() == 0 || fields.iter().any(|field| {
-            !legacy_owned_field_name(field.name()) || !compatible(field)
+            !owned_row_field_name(field.name()) || !compatible(field)
         })
             || fields.iter().map(|field| field.name()).collect::<BTreeSet<_>>().len() != fields.len()
         {
@@ -496,7 +496,7 @@ impl ArrowDocuments {
                 return Ok(None);
             }
         }
-        Ok(Some(Self { input: DocumentInput::LegacyOwned(LegacyOwnedPresence::Submitted), ..documents }))
+        Ok(Some(Self { input: DocumentInput::OwnedRows(OwnedRowLayout::Upload), ..documents }))
     }
 
     /// Combines ordered document pages into the payload of one source operation.
@@ -536,18 +536,23 @@ impl ArrowDocuments {
     pub(crate) fn declared_types(&self) -> &StructFields<LogicalType> { &self.layout.types }
     pub(crate) fn source_bytes(&self) -> Option<usize> { self.source_bytes }
 
-    pub(crate) fn legacy_owned_presence(&self) -> Option<&LegacyOwnedPresence> {
+    pub(crate) fn owned_row_layout(&self) -> Option<&OwnedRowLayout> {
         match &self.input {
-            DocumentInput::LegacyOwned(presence) => Some(presence),
+            DocumentInput::OwnedRows(presence) => Some(presence),
             _ => None,
         }
     }
 
-    pub(crate) fn with_legacy_owned_presence(mut self, fields: Option<Vec<BTreeSet<String>>>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let Some(fields) = fields else {
-            self.input = DocumentInput::LegacyOwned(LegacyOwnedPresence::Implicit);
-            return Ok(self);
-        };
+    pub(crate) fn recorded_owned_fields(&self) -> Option<&[BTreeSet<String>]> {
+        match &self.input {
+            DocumentInput::OwnedRows(OwnedRowLayout::Recorded(presence)) | DocumentInput::OwnedArrow(presence) => Some(&presence.fields),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn with_owned_field_presence(
+        mut self, fields: Vec<BTreeSet<String>>, arrow_payload: bool, memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
         if fields.len() != self.row_count() {
             return Err(Anomaly::incorrect("rtdb.tx/document-presence", "Document presence must cover every row"));
         }
@@ -561,15 +566,19 @@ impl ArrowDocuments {
                 bytes = bytes.checked_add(name.capacity() + 128).ok_or_else(overflow)?;
             }
         }
-        self.input = DocumentInput::LegacyOwned(LegacyOwnedPresence::Exact(Arc::new(OwnedFieldPresence { fields, _reservation: memory.reserve(bytes)? })));
+        let presence = Arc::new(OwnedFieldPresence { fields, _reservation: memory.reserve(bytes)? });
+        self.input = if arrow_payload {
+            DocumentInput::OwnedArrow(presence)
+        } else {
+            DocumentInput::OwnedRows(OwnedRowLayout::Recorded(presence))
+        };
         Ok(self)
     }
 
-    pub(crate) fn read_legacy_owned_rows(&self, memory: &Arc<MemoryBudget>) -> Result<Documents> {
-        match self.legacy_owned_presence().expect("legacy owned documents carry a presence policy") {
-            LegacyOwnedPresence::Exact(presence) => Documents::read_arrow_with_presence(&self.array, Arc::clone(&self.layout), true, Some(&presence.fields), memory),
-            LegacyOwnedPresence::Implicit => Documents::read_arrow(&self.array, Arc::clone(&self.layout), true, memory),
-            LegacyOwnedPresence::Submitted => {
+    pub(crate) fn read_owned_row_layout(&self, memory: &Arc<MemoryBudget>) -> Result<Documents> {
+        match self.owned_row_layout().expect("owned row layout records its presence") {
+            OwnedRowLayout::Recorded(presence) => Documents::read_arrow_with_presence(&self.array, Arc::clone(&self.layout), true, Some(&presence.fields), memory),
+            OwnedRowLayout::Upload => {
                 let rows = Documents::read_arrow(&self.array, Arc::clone(&self.layout), false, memory)?;
                 let rows = Arc::into_inner(rows.0).expect("the uploaded row batch owns its rows");
                 Documents::with_column_order(rows.rows, self.columns().to_vec(), memory)
@@ -577,20 +586,18 @@ impl ArrowDocuments {
         }
     }
 
-    pub(crate) fn legacy_owned_cell_is_present(&self, cell: rtdb_columnar::ArrowCell<'_>) -> Result<bool> {
-        match self.legacy_owned_presence().expect("legacy owned documents carry a presence policy") {
-            LegacyOwnedPresence::Submitted => Ok(true),
-            LegacyOwnedPresence::Exact(presence) => Ok(presence.fields[cell.row].contains(cell.field.name())),
-            LegacyOwnedPresence::Implicit => Ok(cell.field.name() == "_id"
-                || (cell.field.data_type() == &DataType::Null && !cell.field.is_nullable()) || !cell.is_null()?),
+    pub(crate) fn row_layout_cell_is_present(&self, cell: rtdb_columnar::ArrowCell<'_>) -> Result<bool> {
+        match self.owned_row_layout().expect("owned row layout records its presence") {
+            OwnedRowLayout::Upload => Ok(true),
+            OwnedRowLayout::Recorded(presence) => Ok(presence.fields[cell.row].contains(cell.field.name())),
         }
     }
 
-    pub(crate) fn legacy_owned_cell(&self, name: &str, row: usize) -> Result<Option<rtdb_columnar::ArrowCell<'_>>> {
+    pub(crate) fn row_layout_cell(&self, name: &str, row: usize) -> Result<Option<rtdb_columnar::ArrowCell<'_>>> {
         for (field, array) in self.array.fields().iter().zip(self.array.columns()) {
             if field.name() == name {
                 let cell = rtdb_columnar::ArrowCell { field, array: array.as_ref(), row };
-                return Ok(self.legacy_owned_cell_is_present(cell)?.then_some(cell));
+                return Ok(self.row_layout_cell_is_present(cell)?.then_some(cell));
             }
         }
         Ok(None)
@@ -786,20 +793,20 @@ pub(crate) fn float_vector_field(field: &arrow_schema::Field) -> bool {
     }
 }
 
-pub(crate) fn legacy_owned_field_name(name: &str) -> bool {
+pub(crate) fn owned_row_field_name(name: &str) -> bool {
     !name.starts_with('_') || matches!(name, "_id" | "_fn" | "_valid_from" | "_valid_to")
 }
 
-pub(crate) fn legacy_owned_arrow_field(field: &arrow_schema::Field) -> bool {
-    legacy_arrow_field(field, false)
+pub(crate) fn owned_row_arrow_field(field: &arrow_schema::Field) -> bool {
+    row_arrow_field(field, false)
 }
 
-pub(crate) fn legacy_root_arrow_field(field: &arrow_schema::Field) -> bool {
-    legacy_arrow_field(field, true)
+pub(crate) fn root_row_arrow_field(field: &arrow_schema::Field) -> bool {
+    row_arrow_field(field, true)
 }
 
-fn legacy_arrow_field(field: &arrow_schema::Field, root: bool) -> bool {
-    let compatible = |field: &arrow_schema::Field| legacy_arrow_field(field, root);
+fn row_arrow_field(field: &arrow_schema::Field, root: bool) -> bool {
+    let compatible = |field: &arrow_schema::Field| row_arrow_field(field, root);
     if field.extension_type_name().is_some() {
         return uuid_field(field) || root && field.extension_type_name() == Some("xt/clj-keyword")
             && from_field(field).is_ok();

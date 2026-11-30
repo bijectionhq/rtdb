@@ -69,27 +69,23 @@ message Block {
     int64 block_index = 1;
     TxKey latest_completed_tx = 2;
     int64 latest_processed_msg_id = 4;
-    // Superseded by `tables`, and still written for readers that predate it. See #4037.
-    repeated string table_names = 3;
+    reserved 3;
 
     // present iff it's the cluster's primary ('xtdb') database
     map<string, xtdb.database.proto.DatabaseConfig> secondary_databases = 5;
 
-    // the replica-log message ID of the BlockBoundary message for this block
+    // The exact replica boundary, or -1 for a seed without a boundary record.
     int64 boundary_replica_msg_id = 6;
 
     // opaque token tracking how far the leader consumed an external source (e.g. CDC offset)
     bytes external_source_token = 7;
 
-    // the leader term that produced this block's boundary; followers seed their
-    // read-side term fence from it. Default 0 for blocks written before this field. See #5817.
+    // The recorded leader term that produced this block's boundary.
     int64 term_id = 8;
 
     repeated TableEntry tables = 9;
 
-    // the term_seq of this block's BlockBoundary message, so a reader resuming after the
-    // boundary knows the next position its term expects. Absent for blocks written before
-    // this field, or whose boundary carried none. See #6105.
+    // The boundary's recorded term position, or -1 for an unsequenced term.
     int64 boundary_term_seq = 10;
 
     // RTDB's fields are numbered from 1000; see log.proto.
@@ -105,6 +101,7 @@ message Block {
     bytes serving_checkpoint = 1002;
     string serving_checkpoint_object = 1003;
 
+    // Every checkpoint records UTF-16 relation-name ordering as version 1.
     int32 relation_oid_order = 1004;
 
     reserved 11 to 14;

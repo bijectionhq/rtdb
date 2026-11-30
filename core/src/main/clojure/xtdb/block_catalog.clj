@@ -11,7 +11,7 @@
   {:block-idx (.getBlockIndex block)
    :latest-completed-tx (<-TxKey (.getLatestCompletedTx block))
    :latest-processed-msg-id (.getLatestProcessedMsgId block)
-   :table-names (set (.getTableNamesList block))
+   :table-names (into #{} (map (fn [^TableEntry entry] (str (.getSchemaName entry) "/" (.getTableName entry)))) (.getTablesList block))
    :tables (->> (.getTablesList block)
                 (into [] (map (fn [^TableEntry entry]
                                 {:oid (.getOid entry)

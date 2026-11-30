@@ -137,7 +137,6 @@ internal class SourceLogProcessor(
         return when (msg) {
             is SourceMessage.Tx -> appendTx(txResolver.indexTx(msgId, record.logTimestamp, msg))
 
-            is SourceMessage.LegacyTx -> appendTx(txResolver.indexTx(msgId, record.logTimestamp, msg))
 
             is SourceMessage.FlushBlock -> {
                 val expectedBlockIdx = msg.expectedBlockIdx

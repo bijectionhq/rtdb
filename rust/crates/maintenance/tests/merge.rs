@@ -18,9 +18,23 @@ use tokio_util::sync::CancellationToken;
 
 #[tokio::test]
 async fn compaction_of_a_jvm_checkpoint_matches_the_jvm_output_events() {
+    use rtdb_format::{block::proto::{Block, TxKey}, catalog::{FIRST_TABLE_OID, TableEntry}};
+
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../src/test/resources/xtdb/compactor-reset-node/objects/v06");
-    let root = BlockCatalog::decode(&std::fs::read(fixture.join("blocks/b00.binpb")).unwrap()).unwrap();
+    // The reference table blocks and Arrow files are retained from the JVM capture.
+    let tables = [("public", "bar"), ("public", "foo"), ("xt", "txs")].into_iter().enumerate()
+        .map(|(index, (schema, table))| TableEntry::new(FIRST_TABLE_OID + index as u32, TableRef::new(schema, table)).unwrap().to_proto())
+        .collect();
+    let root = BlockCatalog::from_proto(Block {
+        block_index: Some(0),
+        latest_completed_tx: Some(TxKey { tx_id: Some(2_161), system_time: Some(1_751_665_276_605_353) }),
+        latest_processed_msg_id: Some(2_161),
+        boundary_replica_msg_id: Some(-1),
+        term_id: Some(0),
+        tables,
+        ..Default::default()
+    }).unwrap();
     let table_blocks: BTreeMap<_, _> = root.table_entries().unwrap().into_iter().map(|entry| {
         let path = entry.slug.block_key(root.block_index()).unwrap();
         let block = TableBlock::decode(&std::fs::read(fixture.join(path)).unwrap()).unwrap();

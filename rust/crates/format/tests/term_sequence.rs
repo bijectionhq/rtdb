@@ -133,30 +133,39 @@ fn envelope_sizes_keep_zero_presence_and_signed_varint_widths() {
         }
     }
     let messages = [
-        rtdb_format::envelope::SourceMessage::LegacyTransaction(vec![0xff, 0, 1].into()),
+        rtdb_format::envelope::SourceMessage::Protobuf(rtdb_format::envelope::SourceBody::Tx(pb::Tx {
+            tx_ops: Some(vec![0xff, 0, 1].into()), ..Default::default()
+        })),
         rtdb_format::envelope::SourceMessage::Protobuf(rtdb_format::envelope::SourceBody::FlushBlock(pb::FlushBlock { expected_block_idx: Some(-1) })),
     ];
     for message in messages { assert_eq!(message.encoded_len(), message.encode().unwrap().len()); }
 }
 
 #[test]
-fn a_claim_position_of_zero_reads_back_as_zero_distinct_from_none() {
-    let legacy = ReplicaEnvelope { term: Term(3), term_sequence: None, message: ReplicaBody::NoOp(pb::NoOp::default()) };
-    let claim = legacy.clone().with_sequence(TermSequence(0));
-    assert_eq!(legacy.encode(), [3, 0x2a, 0, 0x38, 3]);
+fn a_claim_position_of_zero_reads_back_as_zero_distinct_from_unsequenced() {
+    let unsequenced = ReplicaEnvelope { term: Term(3), term_sequence: None, message: ReplicaBody::NoOp(pb::NoOp::default()) };
+    let claim = unsequenced.clone().with_sequence(TermSequence(0));
+    let mut expected = vec![PROTOBUF_LOG_HEADER];
+    pb::ReplicaLogMessage { term_id: Some(3), term_seq: Some(-1), message: Some(unsequenced.message.clone()) }.encode(&mut expected).unwrap();
+    assert_eq!(unsequenced.encode(), expected);
+    assert_eq!(unsequenced.encoded_len(), expected.len());
     assert_eq!(claim.encode(), [3, 0x2a, 0, 0x38, 3, 0x48, 0]);
-    assert_eq!(ReplicaEnvelope::decode(&legacy.encode()).unwrap().unwrap().term_sequence, None);
+    assert_eq!(ReplicaEnvelope::decode(&unsequenced.encode()).unwrap().unwrap().term_sequence, None);
     assert_eq!(ReplicaEnvelope::decode(&claim.encode()).unwrap().unwrap().term_sequence, Some(TermSequence(0)));
+    assert!(ReplicaEnvelope::decode(&[3, 0x2a, 0, 0x38, 3]).is_err());
+    assert!(ReplicaPeek::read(&[3, 0x2a, 0, 0x38, 3]).is_none());
 }
 
 #[test]
 fn the_catalog_reads_back_the_boundary_term_position_from_the_block() {
     for sequence in [None, Some(0), Some(17)] {
-        let block = Block { block_index: Some(0), latest_processed_msg_id: Some(100), boundary_replica_msg_id: Some(42), term_id: Some(3), boundary_term_seq: sequence, ..Default::default() };
+        let block = Block { block_index: Some(0), latest_processed_msg_id: Some(100), boundary_replica_msg_id: Some(42), term_id: Some(3), boundary_term_seq: Some(sequence.unwrap_or(-1)), relation_oid_order: Some(1), ..Default::default() };
         let catalog = BlockCatalog::decode(&block.encode_to_vec()).unwrap();
         assert_eq!(catalog.boundary_term_sequence(), sequence.map(TermSequence));
         assert_eq!(catalog.boundary_term(), Term(3));
     }
+    let incomplete = Block { block_index: Some(0), latest_processed_msg_id: Some(100), boundary_replica_msg_id: Some(42), term_id: Some(3), relation_oid_order: Some(1), ..Default::default() };
+    assert!(BlockCatalog::decode(&incomplete.encode_to_vec()).is_err());
 }
 
 #[test]

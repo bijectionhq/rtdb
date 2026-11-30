@@ -628,7 +628,7 @@ impl PartitionState {
         }
         let epoch = block.naming_epoch();
         if matches!(adoption, BlockAdoption::Sealed) {
-            if epoch != value.trie_catalog.naming_epoch() || block.relation_oid_order() != value.table_catalog.relation_oid_order() {
+            if epoch != value.trie_catalog.naming_epoch() {
                 return Err(invalid("A sealed block cannot change the catalog naming epoch or relation OID order"));
             }
             let key = TrieKey::l0(covered.block_index())?;

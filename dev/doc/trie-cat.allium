@@ -95,7 +95,6 @@ value TrieMetadata {
     -- See: log/proto/log.proto (TrieMetadata)
     temporal_metadata: TemporalMetadata
     row_count: Long
-    iid_bloom: Bytes
 }
 
 value TemporalMetadata {

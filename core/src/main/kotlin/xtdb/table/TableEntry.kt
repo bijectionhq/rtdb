@@ -29,12 +29,19 @@ data class TableEntry(val oid: Oid, val table: TableRef, val slug: TableSlug) {
         fun mint(oid: Oid, table: TableRef) = TableEntry(oid, table, TableSlug.of(table))
 
         @JvmStatic
-        fun fromProto(proto: TableEntryProto) =
-            TableEntry(
+        fun fromProto(proto: TableEntryProto): TableEntry {
+            require(proto.hasOid() && proto.oid != 0
+                    && proto.schemaName.isNotEmpty() && proto.tableName.isNotEmpty()
+                    && proto.slug.isNotEmpty() && proto.slug != "." && proto.slug != ".."
+                    && '/' !in proto.slug && '\\' !in proto.slug && '\u0000' !in proto.slug) {
+                "Table entry requires a valid OID, qualified name, and slug"
+            }
+            return TableEntry(
                 // the proto field is uint32, which the generated accessor hands back as a signed Int
                 proto.oid.toUInt().toLong(),
                 TableRef(proto.schemaName, proto.tableName),
                 TableSlug(proto.slug)
             )
+        }
     }
 }

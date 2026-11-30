@@ -2,10 +2,9 @@ use std::{fs::File, io::{Read, Write}, path::Path, sync::Arc};
 use arrow_array::RecordBatch;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, estimate_read_value_bytes, read_value};
 use rtdb_format::{catalog::{BlockCatalog, TableBlock}, ipc::{self, ArrowFile, ArrowStream}};
-use rtdb_types::{Anomaly, FloatComponent, FloatListSlice, ListKind, Result, StructFields, TableRef};
+use rtdb_types::{Anomaly, FloatComponent, FloatListSlice, ListKind, Result, StructFields};
 use serde_json::{Value, json};
 
-mod classic_oid;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileKind { ArrowFile, ArrowStream, HashTrie, TableBlock, Block }
@@ -67,22 +66,6 @@ pub fn file(kind: FileKind, path: &Path, memory: &Arc<MemoryBudget>, output: &mu
             output.write_all(b"\n").map_err(invalid)
         }
     }
-}
-
-pub fn classic_oid_preflight(path: &Path, allocation_batch: &[TableRef], memory: &Arc<MemoryBudget>, output: &mut impl Write) -> Result<()> {
-    let (_encoded, bytes) = read_input(path, memory)?;
-    let reservation = memory.reserve(bound(bytes.len(), 256, 65_536)?)?;
-    let block = BlockCatalog::decode_reserved(&bytes, reservation)?;
-    let overflow = || invalid("Inspection allocation exceeds addressable memory");
-    let batch_bytes = allocation_batch.iter().try_fold(0usize, |total, table| {
-        let name_bytes = table.schema.len().checked_add(table.table.len()).ok_or_else(overflow)?;
-        total.checked_add(bound(name_bytes, 16, 1024)?).ok_or_else(overflow)
-    })?;
-    let _batch = memory.reserve(batch_bytes)?;
-    let rtdb_only_root = bytes.starts_with(&rtdb_format::XTDB_REFUSAL_PREFIX)
-        || rtdb_format::envelope::block_uses_extension(block.as_proto());
-    write_json(output, &classic_oid::preflight(&block, rtdb_only_root, allocation_batch)?)?;
-    output.write_all(b"\n").map_err(invalid)
 }
 
 fn schema_json(schema: &arrow_schema::Schema) -> Result<Value> {
@@ -223,10 +206,11 @@ fn block_catalog(block: &BlockCatalog) -> Value {
         "block-idx": block.block_index,
         "latest-completed-tx": block.latest_completed_tx.as_ref().map(|key| json!({"tx-id": key.tx_id, "system-time-micros": key.system_time})),
         "latest-processed-msg-id": block.latest_processed_msg_id,
-        "table-names": block.table_names,
+        "table-names": block.tables.iter().map(|entry| format!("{}/{}", entry.schema_name(), entry.table_name())).collect::<Vec<_>>(),
         "tables": block.tables.iter().map(|table| json!({"oid": table.oid, "schema-name": table.schema_name, "table-name": table.table_name, "slug": table.slug})).collect::<Vec<_>>(),
         "secondary-dbs": block.secondary_databases.iter().map(|(name, config)| (name.clone(), database(config))).collect::<serde_json::Map<_, _>>(),
-        "boundary-replica-msg-id": block.boundary_replica_msg_id, "boundary-term-seq": block.boundary_term_seq,
+        "boundary-replica-msg-id": block.boundary_replica_msg_id.filter(|position| *position >= 0),
+        "boundary-term-seq": block.boundary_term_seq.filter(|position| *position >= 0),
         "relation-oid-order": block.relation_oid_order,
         "term-id": block.term_id, "external-source-token": block.external_source_token,
     })
@@ -261,7 +245,7 @@ fn table_block(table: &TableBlock) -> Result<Value> {
 fn trie_details(trie: &rtdb_format::log::proto::TrieDetails) -> Value {
     json!({"table-name": trie.table_name, "trie-key": trie.trie_key, "data-file-size": trie.data_file_size,
         "state": trie.trie_state, "garbage-as-of": trie.garbage_as_of,
-        "trie-metadata": trie.trie_metadata.as_ref().map(|metadata| json!({"row-count": metadata.row_count, "iid-bloom": metadata.iid_bloom,
+        "trie-metadata": trie.trie_metadata.as_ref().map(|metadata| json!({"row-count": metadata.row_count,
             "temporal": metadata.temporal_metadata.as_ref().map(|time| json!({"min-valid-from": time.min_valid_from, "max-valid-from": time.max_valid_from,
                 "min-valid-to": time.min_valid_to, "max-valid-to": time.max_valid_to, "min-system-from": time.min_system_from, "max-system-from": time.max_system_from}))}))})
 }

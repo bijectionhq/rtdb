@@ -3,13 +3,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use prost::{Message, bytes::Bytes};
 use rtdb_format::block::proto as block_pb;
-use rtdb_format::catalog::{BlockCatalog, RelationOidOrder, TableBlock, TableEntry, FIRST_TABLE_OID};
+use rtdb_format::catalog::{BlockCatalog, TableBlock};
 use rtdb_format::envelope::{
     ReplicaBody, ReplicaEnvelope, ReplicaFrame, SourceBody, SourceMessage, replica_uses_extension, source_uses_extension,
 };
 use rtdb_format::generated::xtdb::log::proto as pb;
 use rtdb_format::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX};
-use rtdb_types::{BlockIndex, StorageEpoch, StorageVersion, TableRef, Term, TermSequence};
+use rtdb_types::{BlockIndex, StorageEpoch, StorageVersion, Term, TermSequence};
 
 const LOG_PROTO: &str = include_str!("../../../../core/src/main/proto/xtdb/log/proto/log.proto");
 const REPLICA_PROTO: &str = include_str!("../../../../core/src/main/proto/xtdb/log/proto/replica-log.proto");
@@ -37,7 +37,7 @@ const UPSTREAM: &[(&str, &str, &[u32])] = &[
     (BLOCK_PROTO, "TableBlock", &[1, 2, 3, 4, 5, 6]),
     (BLOCK_PROTO, "TxKey", &[1, 2]),
     (BLOCK_PROTO, "TableEntry", &[1, 2, 3, 4]),
-    (BLOCK_PROTO, "Block", &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
+    (BLOCK_PROTO, "Block", &[1, 2, 4, 5, 6, 7, 8, 9, 10]),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,7 +71,6 @@ const FORK_FIELDS: &[(&str, u32, Fork)] = &[
     ("ResolvedTx", 1002, Fork::Framed),
     ("ResolvedTx", 1003, Fork::Framed),
     ("ResolvedTx", 1004, Fork::Framed),
-    ("BlockBoundary", 1000, Fork::Framed),
     ("BlockBoundary", 1001, Fork::Framed),
     ("NoOp", 1000, Fork::Framed),
     ("NoOp", 1001, Fork::Framed),
@@ -88,40 +87,9 @@ const FORK_FIELDS: &[(&str, u32, Fork)] = &[
     ("Block", 1001, Fork::Annotation("the digests of the table block files, which XTDB reads by their keys")),
     ("Block", 1002, Fork::Framed),
     ("Block", 1003, Fork::Framed),
-    ("Block", 1004, Fork::Framed),
+    ("Block", 1004, Fork::Annotation("the UTF-16 registry allocation order")),
 ];
 
-#[test]
-fn relation_oid_order_requires_a_reader_that_understands_the_version() {
-    let rule = RelationOidOrder::Utf16.wire_value();
-    let body = ReplicaBody::BlockBoundary(pb::BlockBoundary {
-        block_index: Some(5), relation_oid_order: rule, ..Default::default()
-    });
-    let envelope = ReplicaEnvelope { term: Term(1), term_sequence: Some(TermSequence(0)), message: body };
-    let record = envelope.encode();
-    assert_eq!(&record[..3], &[RTDB_EXTENSION_LOG_HEADER, 0, 0]);
-    assert_eq!(record.len(), envelope.encoded_len());
-    let mut appended = Vec::new();
-    ReplicaEnvelope::encode_body(envelope.term, envelope.term_sequence, &envelope.message, &mut appended);
-    assert_eq!(appended, record);
-    assert!(pb::ReplicaLogMessage::decode(&record[1..]).is_err());
-    assert!(pb::ReplicaLogMessage::decode(&record[2..]).is_err());
-    assert_eq!(ReplicaEnvelope::decode(&record).unwrap(), Some(envelope.clone()));
-    assert_eq!(ReplicaFrame::decode_bytes(Bytes::copy_from_slice(&record)).unwrap().into_envelope(), Some(envelope));
-    assert!(!ReplicaFrame::has_external_payload(&record).unwrap());
-    assert!(ReplicaFrame::decode(&[&record[..2], &record[3..]].concat()).is_err());
-
-    let root = block_pb::Block {
-        tables: vec![TableEntry::new(FIRST_TABLE_OID, TableRef::new("public", "docs")).unwrap().to_proto()],
-        relation_oid_order: rule, ..Default::default()
-    };
-    let bytes = BlockCatalog::from_proto(root.clone()).unwrap().encode();
-    assert_eq!(&bytes[..2], &[0, 0]);
-    assert!(block_pb::Block::decode(&bytes[1..]).is_err());
-    assert_eq!(BlockCatalog::decode(&bytes).unwrap().relation_oid_order(), RelationOidOrder::Utf16);
-    assert!(BlockCatalog::decode(&bytes[1..]).is_err());
-    assert!(BlockCatalog::from_proto(block_pb::Block { relation_oid_order: Some(2), ..root }).is_err());
-}
 
 /// The field numbers a `.proto` file declares for `message`, oneof members included.
 fn declared_fields(proto: &str, message: &str) -> BTreeSet<u32> {
@@ -242,9 +210,6 @@ fn extension_replica_bodies() -> Vec<(Option<(&'static str, u32)>, ReplicaBody)>
             message.storage_version = Some(-1);
             message.publication = Some(pb::ReplicaPayloadPublication { storage_version: Some(6), ..Default::default() });
         })),
-        (Some(("BlockBoundary", 1000)), ReplicaBody::BlockBoundary(pb::BlockBoundary {
-            relation_oid_order: RelationOidOrder::Utf16.wire_value(), ..Default::default()
-        })),
         (Some(("BlockBoundary", 1001)), ReplicaBody::BlockBoundary(pb::BlockBoundary {
             deferred_checkpoint: Some(true), ..Default::default()
         })),
@@ -274,7 +239,8 @@ fn table_block(edit: impl FnOnce(TableBlock) -> TableBlock) -> Vec<u8> {
 }
 
 fn block(edit: impl FnOnce(&mut block_pb::Block)) -> Vec<u8> {
-    let mut wire = block_pb::Block { block_index: Some(1), ..Default::default() };
+    let mut wire = block_pb::Block { block_index: Some(1), latest_processed_msg_id: Some(-1),
+        boundary_replica_msg_id: Some(-1), term_id: Some(0), ..Default::default() };
     edit(&mut wire);
     BlockCatalog::from_proto(wire).unwrap().encode()
 }
@@ -296,7 +262,6 @@ fn extension_block_files() -> Vec<(Option<(&'static str, u32)>, Vec<u8>)> {
         (Some(("Block", 1000)), block(|wire| wire.naming_epoch = Some(1))),
         (Some(("Block", 1002)), block(|wire| wire.serving_checkpoint = Some(vec![1].into()))),
         (Some(("Block", 1003)), block(|wire| wire.serving_checkpoint_object = Some("checkpoint".into()))),
-        (Some(("Block", 1004)), block(|wire| wire.relation_oid_order = RelationOidOrder::Utf16.wire_value())),
         (None, block(|wire| wire.tables = vec![block_pb::TableEntry {
             oid: Some(16_384), schema_name: Some("xt".into()), table_name: Some("idempotency_receipts".into()), slug: Some("xt$idempotency_receipts".into()),
         }])),
@@ -358,9 +323,11 @@ fn records_and_files_with_only_annotations_keep_xtdb_framing_byte_for_byte() {
         assert_eq!(SourceMessage::Protobuf(body).encode().unwrap()[0], PROTOBUF_LOG_HEADER);
     }
 
-    let manifest = block_pb::Block { block_index: Some(1), table_block_manifest: Some(block_pb::TableBlockManifest::default()), ..Default::default() };
+    let manifest = block_pb::Block { block_index: Some(1), latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1),
+        term_id: Some(0), boundary_term_seq: Some(-1), relation_oid_order: Some(1),
+        table_block_manifest: Some(block_pb::TableBlockManifest::default()), ..Default::default() };
     assert_eq!(BlockCatalog::from_proto(manifest.clone()).unwrap().encode(), manifest.encode_to_vec());
-    covered.insert(("Block", 1001));
+    covered.extend([("Block", 1001), ("Block", 1004)]);
     let plain = block_pb::TableBlock { row_count: Some(1), tries: vec![trie("l01-rc-b00")], ..Default::default() }.encode_to_vec();
     let table = TableBlock::decode(&plain).unwrap();
     assert_eq!(table.encode(), plain);

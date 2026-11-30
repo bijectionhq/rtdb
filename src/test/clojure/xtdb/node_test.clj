@@ -7,7 +7,6 @@
             [xtdb.compactor :as c]
             [xtdb.db-catalog :as db]
             [xtdb.error :as err]
-            [xtdb.log :as xt-log]
             [xtdb.logging :as logging]
             [xtdb.next.jdbc :as xt-jdbc]
             [xtdb.node :as xtn]
@@ -21,7 +20,6 @@
   (:import [java.nio.file Path]
            [java.time Duration LocalDateTime LocalTime ZoneId ZonedDateTime]
            [xtdb.api ServerConfig Xtdb$Config Xtdb$Connection]
-           xtdb.api.log.SourceMessage$LegacyTx
            xtdb.api.query.QueryOpts
            xtdb.types.RegClass))
 
@@ -1374,9 +1372,9 @@ VALUES(1, OBJECT (foo: OBJECT(bibble: true), bar: OBJECT(baz: 1001)))"]])
                :user-metadata {:source "clojure-api", :tags ["api-test"], :request-id "req-12345"}}]
              (xt/q conn ["SELECT * FROM xt.txs ORDER BY _id"])))))
 
-(t/deftest legacy-and-aborted-source-transactions-keep-user-metadata
-  (let [legacy (array-map :tags ["first" "second"]
-                          :details (array-map :name "legacy" :attempt 1
+(t/deftest committed-and-aborted-source-transactions-keep-user-metadata
+  (let [committed (array-map :tags ["first" "second"]
+                          :details (array-map :name "committed" :attempt 1
                                               :time (LocalTime/parse "23:59:59.999999999")
                                               :local (LocalDateTime/parse "1969-12-31T23:59:59.999999")))
         aborted (array-map :details (array-map :name "aborted" :attempt 2
@@ -1384,20 +1382,15 @@ VALUES(1, OBJECT (foo: OBJECT(bibble: true), bar: OBJECT(baz: 1001)))"]])
                                                :elapsed (Duration/ofNanos -1000))
                            :tags ["third"])
         fallback (array-map :details {:name nil, :attempt 3} :tags [nil "fourth"])
-        changed-type (array-map :details {:name "changed", :attempt 4} :tags [42 43])
-        payload (tu/serialize-tx-ops tu/*allocator* [{:op :put-docs, :table-name :docs, :docs [{:xt/id 1}]}]
-                                     {:default-tz #xt/zone "UTC", :user-metadata legacy})
-        database (db/primary-db tu/*node*)
-        receipt (.appendMessageBlocking (.getSourceLog database) (SourceMessage$LegacyTx. payload) 0)]
-    (xt-log/await-source database (.getMsgId receipt) (Duration/ofSeconds 5))
-
+        changed-type (array-map :details {:name "changed", :attempt 4} :tags [42 43])]
+    (xt/execute-tx tu/*node* [[:put-docs :docs {:xt/id 1}]] {:metadata committed})
     (t/is (anomalous? [:conflict :xtdb/assert-failed]
                       (xt/execute-tx tu/*node* ["ASSERT 1 = 2"] {:metadata aborted})))
     (xt/execute-tx tu/*node* [[:put-docs :docs {:xt/id 2}]] {:metadata fallback})
     (xt/execute-tx tu/*node* [[:put-docs :docs {:xt/id 3}]] {:metadata changed-type})
 
     (let [rows (xt/q tu/*node* "SELECT committed, user_metadata FROM xt.txs ORDER BY _id")]
-      (t/is (= [{:committed true, :user-metadata legacy}
+      (t/is (= [{:committed true, :user-metadata committed}
                 {:committed false, :user-metadata aborted}
                 {:committed true, :user-metadata {:details {:attempt 3}, :tags [nil "fourth"]}}
                 {:committed true, :user-metadata changed-type}]

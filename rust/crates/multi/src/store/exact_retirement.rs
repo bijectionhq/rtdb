@@ -1775,6 +1775,7 @@ mod tests {
         let keys = crate::keys::LocalKeyService::new(key_dir.path()).unwrap();
         let cipher = crate::store::directory_publications(&keys, &owner, IoRegion::new()).unwrap();
         let root_bytes = bytes::Bytes::from(rtdb_format::catalog::BlockCatalog::from_proto(rtdb_format::block::proto::Block {
+            latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0),
             block_index: Some(1), ..Default::default()
         }).unwrap().encode());
         owner.checkpoint = Some(Checkpoint { block: 1, boundary: 2, source: 1, system_time: 0,

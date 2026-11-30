@@ -2020,10 +2020,9 @@ impl<'a> OwnedDocumentPage<'a> {
     }
 
     fn has_exact_presence(self) -> bool {
-        use crate::values::LegacyOwnedPresence;
         match self {
             Self::Rows(rows) => rows.has_exact_presence(),
-            Self::Arrow(page) => matches!(page.legacy_owned_presence(), Some(LegacyOwnedPresence::Exact(_) | LegacyOwnedPresence::Submitted)),
+            Self::Arrow(page) => page.owned_row_layout().is_some(),
         }
     }
 
@@ -2050,7 +2049,7 @@ impl<'a> OwnedDocumentRow<'a> {
 
     fn cell(&self, name: &str) -> Result<Option<rtdb_columnar::ArrowCell<'a>>> {
         let Self::Arrow(page, row) = *self else { return Ok(None); };
-        page.legacy_owned_cell(name, row)
+        page.row_layout_cell(name, row)
     }
 
     pub(crate) fn string_id(&self) -> Option<&'a str> {
@@ -2116,7 +2115,7 @@ pub(crate) fn proposal_overlay_write(
     operation: &crate::source::Operation,
 ) -> Option<ProposalOverlayWrite<'_>> {
     let write = owned_document_write(operation)?;
-    if matches!(write.documents, OwnedDocumentPage::Arrow(page) if page.legacy_owned_presence().is_none()) {
+    if matches!(write.documents, OwnedDocumentPage::Arrow(page) if page.owned_row_layout().is_none()) {
         return None;
     }
     write.relation.world().map(|_| write)

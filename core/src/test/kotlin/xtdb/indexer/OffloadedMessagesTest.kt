@@ -19,7 +19,6 @@ import xtdb.database.DatabaseLogs
 import xtdb.database.PartitionState
 import xtdb.database.PartitionStorage
 import xtdb.log.proto.TrieDetails
-import xtdb.log.proto.trieMetadata
 import xtdb.storage.MemoryStorage
 import xtdb.test.AllocatorResolver
 import java.time.Instant
@@ -47,9 +46,8 @@ class OffloadedMessagesTest {
             Storage.VERSION, 0,
             (0 until 64).map { i ->
                 TrieDetails.newBuilder()
-                    .setTableName("table-$i")
+                    .setTableName("table-$i" + "x".repeat(8 * 1024))
                     .setTrieKey("trie-key-$i")
-                    .setTrieMetadata(trieMetadata { iidBloom = ByteString.copyFrom(ByteArray(8 * 1024)) })
                     .build()
             },
             sourceMsgId = 12, termId = termId,
@@ -59,7 +57,7 @@ class OffloadedMessagesTest {
         OffloadingLogsDriver(
             delegate,
             PartitionStorage(DatabaseLogs(null, null), bufferPool, null),
-            PartitionState(createPartitionValue(blockIndex?.let { block { this.blockIndex = it } })),
+            PartitionState(createPartitionValue(blockIndex?.let { block { latestProcessedMsgId = -1L; boundaryReplicaMsgId = -1L; termId = 0; boundaryTermSeq = -1L; relationOidOrder = 1; this.blockIndex = it } })),
         )
 
     @Test

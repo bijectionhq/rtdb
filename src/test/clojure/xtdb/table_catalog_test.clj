@@ -225,46 +225,21 @@
                                               :tries (partial map (comp :trie-key trie/<-trie-details))))
                                     partitions))))))))))
 
-(deftest a-block-carrying-names-alone-resolves-to-the-entries-its-files-are-already-under
-  (let [names ["public/docs" "public/foo" "xt/txs"]
-        entries (map-indexed (fn [idx nm] (TableEntry/mint (+ TableEntry/FIRST_OID idx) (table/->ref nm)))
-                             (sort names))
-
-        ->entries (fn [^Block block] (vec (.getEntries (TableCatalog/initialState block))))]
-
-    (t/is (= ["public$docs" "public$foo" "xt$txs"]
-             (mapv #(.getSlug (.getSlug ^TableEntry %)) entries))
-          "a minted slug is the escaped table name, so nothing already on disk moves")
-
-    (t/is (= entries
-             (->entries (-> (Block/newBuilder) (.addAllTableNames names) (.build))))
-          "names alone resolve to slugs and to oids ordered by name")
-
-    (t/is (= entries
-             (->entries (-> (Block/newBuilder)
-                            (.addAllTableNames names)
-                            (.addAllTables (map #(.toProto ^TableEntry %) entries))
-                            (.build))))
-          "recorded entries resolve to themselves")))
-
-(deftest resolving-a-block-with-no-entries-depends-on-nothing-but-that-block
-  (let [->block (fn [block-idx names]
-                  (-> (Block/newBuilder) (.setBlockIndex block-idx) (.addAllTableNames names) (.build)))
-        ->oids (fn [^TableCatalog$State cat-state]
-                 (into {} (map (juxt #(str (.getSym (.getTable ^TableEntry %))) #(.getOid ^TableEntry %)))
-                       (.getEntries cat-state)))
-
-        b11 (->block 11 ["public/docs" "public/orders" "xt/txs"])
-
-        ;; started before `orders` existed, then caught up
-        caught-up (.refreshed (TableCatalog/initialState (->block 10 ["public/docs" "xt/txs"])) b11 {})
-
-        started-at-b11 (TableCatalog/initialState b11)]
-
-    (t/is (= {"public/docs" 16384, "public/orders" 16385, "xt/txs" 16386} (->oids started-at-b11)))
-
-    (t/is (= (->oids started-at-b11) (->oids caught-up))
-          "two nodes reading one entry-less block agree, whatever each of them read before it")))
+(deftest checkpoints-load-their-recorded-table-registry
+  (let [entries (mapv (fn [idx nm] (TableEntry/mint (+ TableEntry/FIRST_OID idx) (table/->ref nm)))
+                      (range) ["public/docs" "public/foo" "xt/txs"])
+        checkpoint (-> (Block/newBuilder)
+                       (.setBlockIndex 0)
+                       (.setLatestProcessedMsgId 0)
+                       (.setBoundaryReplicaMsgId 1)
+                       (.setTermId 1)
+                       (.setBoundaryTermSeq 1)
+                       (.setRelationOidOrder 1)
+                       (.addAllTables (map #(.toProto ^TableEntry %) entries))
+                       (.build))]
+    (t/is (= entries (vec (.getEntries (TableCatalog/initialState checkpoint)))))
+    (t/is (thrown? IllegalArgumentException
+                   (TableCatalog/initialState (-> checkpoint .toBuilder .clearRelationOidOrder .build))))))
 
 (defn- ->oids [^TableCatalog$State cat-state]
   (into {} (map (juxt #(str (.getSym (.getTable ^TableEntry %))) #(.getOid ^TableEntry %)))

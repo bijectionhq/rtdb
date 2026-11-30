@@ -20,7 +20,6 @@ import org.apache.kafka.common.TopicPartition
 import org.apache.kafka.common.errors.RecordTooLargeException
 import org.apache.kafka.common.serialization.ByteArraySerializer
 import org.junit.jupiter.api.*
-import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -34,10 +33,10 @@ import xtdb.cache.DiskCache
 import xtdb.database.Database
 import xtdb.types.MessageId
 import xtdb.log.proto.TrieDetails
-import xtdb.log.proto.trieMetadata
 import xtdb.util.MsgIdUtil
 import xtdb.util.asPath
 import java.nio.ByteBuffer
+import java.time.ZoneOffset
 import java.nio.file.Path
 import java.time.Duration
 import java.time.ZonedDateTime
@@ -94,8 +93,8 @@ class KafkaClusterTest {
                     .use { log ->
                         val job = launch { log.tailAll(0, -1, processor = subscriber) }
                         try {
-                            val txPayload = ByteBuffer.allocate(9).put(-1).putLong(42).flip().array()
-                            log.appendMessage(SourceMessage.LegacyTx(txPayload))
+                            val txOps = ByteString.copyFrom(ByteBuffer.allocate(Long.SIZE_BYTES).putLong(42).array())
+                            log.appendMessage(SourceMessage.Tx(txOps, null, ZoneOffset.UTC, null, null))
 
                             log.appendMessage(SourceMessage.FlushBlock(12))
 
@@ -115,8 +114,8 @@ class KafkaClusterTest {
         assertEquals(4, allMsgs.size)
 
         allMsgs[0].message.let {
-            check(it is SourceMessage.LegacyTx)
-            assertEquals(42, ByteBuffer.wrap(it.payload).getLong(1))
+            check(it is SourceMessage.Tx)
+            assertEquals(42, it.txOps.asReadOnlyByteBuffer().long)
         }
 
         allMsgs[1].message.let {
@@ -136,7 +135,9 @@ class KafkaClusterTest {
         }
     }
 
-    private fun txMessage(id: Byte) = SourceMessage.LegacyTx(byteArrayOf(-1, id))
+    private fun txMessage(id: Byte) = SourceMessage.Tx(
+        ByteString.copyFrom(byteArrayOf(id)), null, ZoneOffset.UTC, null, null
+    )
 
     @Test
     fun `readLastMessage returns null when topic is empty`() = runTest(timeout = 30.seconds) {
@@ -164,8 +165,8 @@ class KafkaClusterTest {
                         log.appendMessage(txMessage(1))
 
                         val lastMessage = log.readLastMessage()
-                        check(lastMessage is SourceMessage.LegacyTx)
-                        assertArrayEquals(byteArrayOf(-1, 1), lastMessage.payload)
+                        check(lastMessage is SourceMessage.Tx)
+                        assertEquals(txMessage(1).txOps, lastMessage.txOps)
                     }
             }
     }
@@ -184,23 +185,21 @@ class KafkaClusterTest {
                         log.appendMessage(txMessage(3))
 
                         val lastMessage = log.readLastMessage()
-                        check(lastMessage is SourceMessage.LegacyTx)
-                        assertArrayEquals(byteArrayOf(-1, 3), lastMessage.payload)
+                        check(lastMessage is SourceMessage.Tx)
+                        assertEquals(txMessage(3).txOps, lastMessage.txOps)
                     }
             }
     }
 
     /**
-     * Builds a BlockUploaded replica message >1MB by packing 256 TrieDetails with 8KB iid_bloom each.
+     * Builds a BlockUploaded replica message >1MB by packing 256 TrieDetails with 8KB table names each.
      */
     private fun largeBlockUploaded(): ReplicaMessage.BlockUploaded {
-        val bloomBytes = ByteString.copyFrom(ByteArray(8 * 1024))
         val tries = (0 until 256).map { i ->
             TrieDetails.newBuilder()
-                .setTableName("table-$i")
+                .setTableName("table-$i" + "x".repeat(8 * 1024))
                 .setTrieKey("trie-key-$i")
                 .setDataFileSize(1024L * (i + 1))
-                .setTrieMetadata(trieMetadata { iidBloom = bloomBytes })
                 .build()
         }
 

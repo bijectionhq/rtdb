@@ -134,8 +134,8 @@ fn family_retirement(operation: &Operation) -> Result<Option<(Option<Iid>, Entit
             }
             OwnedDocumentRow::Arrow(page, index) => {
                 let cell = |name| {
-                    if page.legacy_owned_presence().is_some() {
-                        return page.legacy_owned_cell(name, index);
+                    if page.owned_row_layout().is_some() {
+                        return page.row_layout_cell(name, index);
                     }
                     let array = page.array();
                     Ok(array.fields().iter().zip(array.columns())

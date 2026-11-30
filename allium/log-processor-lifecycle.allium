@@ -255,19 +255,15 @@ entity LogProcessor {
     highest_term_read: Integer
 
     -- How far through the highest term read this node has got.
-    --   unsequenced -- the term was opened by a record carrying no position, so nothing in it is checked.
-    --   unknown     -- resumed from a block boundary carrying no position, so the next record's position is taken as given, unless it is a claim, which has lost.
+    --   unsequenced -- the term records the unsequenced mode, so its records are not position-checked.
     --   expecting   -- the term's next record has to carry next_term_seq.
     --   voided      -- a record of this term never reached the log, so nothing further in it applies.
     -- Scoped and seeded with highest_term_read, and for the same reason.
-    -- Seeded from the persisted block boundary: expecting the boundary's position + 1 in the boundary's term; unknown where the block carries no boundary position; unsequenced at term 0.
-    term_position: unsequenced | unknown | expecting | voided
+    -- Seeded from the persisted block boundary as expecting the following position, or unsequenced when the checkpoint records the unsequenced mode.
+    term_position: unsequenced | expecting | voided
     next_term_seq: Integer when term_position = expecting
 
     transitions term_position {
-        unknown -> unsequenced      -- resumed, and the next record carries no position
-        unknown -> expecting        -- resumed, and the next record's position, other than 0, taken as given; or a higher term opened by its claim
-        unknown -> voided           -- a higher term opened past its claim
         unsequenced -> expecting    -- a higher term opened by its claim
         unsequenced -> voided       -- a higher term opened past its claim
         expecting -> unsequenced    -- a higher term opened with no position
@@ -376,7 +372,7 @@ rule OpenTermAtItsClaim {
 }
 
 rule OpenUnsequencedTerm {
-    -- A higher term, opened by a record carrying no position: written by a node predating positions.
+    -- A higher term opened by an explicitly unsequenced record.
     when: RecordRead(processor, pos, term, term_seq)
 
     requires: term > processor.highest_term_read
@@ -402,36 +398,6 @@ rule VoidTermOpenedPastItsStart {
         TermVoided(processor: processor, term: term)
 }
 
-rule TakeResumedPositionAsGiven {
-    -- A record of the boundary's term, after resuming from a block that carries no boundary position.
-    -- One carrying no position makes the term unsequenced; any position but 0 is taken as given.
-    when: RecordRead(processor, pos, term, term_seq)
-
-    requires: term = processor.highest_term_read
-    requires: processor.term_position = unknown
-    requires: term_seq != 0
-
-    ensures:
-        if term_seq = null:
-            processor.term_position = unsequenced
-        else:
-            processor.term_position = expecting
-            processor.next_term_seq = term_seq + 1
-}
-
-rule DiscardClaimAfterResumedBoundary {
-    -- A claim at the boundary's term, read after resuming from a block that carries no boundary position.
-    --   The term's winning claim precedes the boundary, so this one has lost: it is discarded, and the position stays unknown.
-    when: RecordRead(processor, pos, term, term_seq)
-
-    requires: term = processor.highest_term_read
-    requires: processor.term_position = unknown
-    requires: term_seq = 0
-
-    ensures:
-        processor.replica_pos = pos
-}
-
 rule AdmitNextInTerm {
     when: RecordRead(processor, pos, term, term_seq)
 
@@ -445,7 +411,6 @@ rule AdmitNextInTerm {
 
 rule DiscardBehindTermPosition {
     -- A losing claim at this term, or a duplicate.
-    --   In a sequenced term a record carrying no position can only be a losing claim from a node predating positions.
     when: RecordRead(processor, pos, term, term_seq)
 
     requires: term = processor.highest_term_read
@@ -634,7 +599,7 @@ surface ReplicaLogReading {
         -- A read of this node's own came back empty, so it has reached the log's tip.
         ReadReturnedEmpty(node, processor) when processor.state = following
 
-        -- A record was delivered at a position, carrying a term and its position within that term, absent where the node that wrote it predates positions.
+        -- A record was delivered at a position, carrying a term and a sequence position or an explicit unsequenced marker.
         RecordRead(node, processor, pos, term, term_seq)
 
         -- The leader term ended — superseded by a higher term, or failed.

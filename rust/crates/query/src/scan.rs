@@ -6812,6 +6812,7 @@ mod tests {
         let catalog = prepared.table_catalog().unwrap();
         let basis = prepared.value().live().latest_completed_tx().unwrap();
         let block = BlockCatalog::from_proto(pb::Block {
+            latest_processed_msg_id: Some(basis.tx_id.0), boundary_replica_msg_id: Some(-1), term_id: Some(0),
             block_index: Some(prepared.block_index().0),
             latest_completed_tx: Some(pb::TxKey { tx_id: Some(basis.tx_id.0), system_time: Some(basis.system_time.0) }),
             tables: catalog.entries().map(|entry| entry.to_proto()).collect(),

@@ -38,7 +38,7 @@ pub(crate) fn classify_sequence(expected: i64, observed: Option<i64>) -> Sequenc
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, Serialize, Deserialize))]
-pub enum TermPosition { Unsequenced, Unknown, Expecting(TermSequence), Voided }
+pub enum TermPosition { Unsequenced, Expecting(TermSequence), Voided }
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, Serialize, Deserialize))]
@@ -70,8 +70,7 @@ impl TermFence {
     pub fn from_boundary(term: Term, sequence: Option<TermSequence>) -> Result<Self> {
         let position = match sequence {
             Some(sequence) => TermPosition::Expecting(sequence.next()?),
-            None if term.0 == 0 => TermPosition::Unsequenced,
-            None => TermPosition::Unknown,
+            None => TermPosition::Unsequenced,
         };
         Ok(Self { highest_term: term, position })
     }
@@ -125,11 +124,6 @@ impl TermFence {
             let (position, verdict) = match self.position {
                 TermPosition::Unsequenced => (self.position, Verdict::Apply),
                 TermPosition::Voided => (self.position, Verdict::Discarded),
-                TermPosition::Unknown => match sequence {
-                    None => (TermPosition::Unsequenced, Verdict::Apply),
-                    Some(TermSequence(0)) => (self.position, Verdict::Discarded),
-                    Some(sequence) => (TermPosition::Expecting(sequence.next()?), Verdict::Apply),
-                },
                 TermPosition::Expecting(next) => match classify_sequence(next.0, match sequence {
                     Some(sequence) => Some(sequence.0),
                     None => None,

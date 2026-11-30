@@ -15,28 +15,18 @@
             ReplicaMessage$ResolvedTx SourceMessage$DetachDatabase]
            xtdb.arrow.Relation))
 
-(t/use-fixtures :each
-                tu/with-allocator
-                #_aet/wrap-regen ; uncomment to regenerate expected Arrow EDN files <<no-commit>>
-                )
+(t/use-fixtures :each tu/with-allocator)
 
-(defn- test-serialize-tx-ops
-  ([file tx-ops] (test-serialize-tx-ops file tx-ops {}))
-  ([file tx-ops opts]
-   (binding [*print-namespace-maps* false]
-     (let [file (io/as-file file)
-           actual-bytes (tu/serialize-tx-ops tu/*allocator*
-                                              (mapv tx-ops/parse-tx-op tx-ops)
-                                              ;; TODO test multi-db
-                                              (merge {:default-db "xtdb", :default-tz #xt/zone "Europe/London"} opts))]
-
-
-       (with-open [rel (Relation/openFromArrowStream tu/*allocator* actual-bytes)]
-         (t/is (= (tu/->clj (aet/read-arrow-edn-file file))
-                  (tu/->clj (doto {:schema (.getSchema rel),
-                                   :data (util/->clj (.getAsMaps rel))}
-                              (aet/maybe-write-arrow-edn! file))))
-               (str "Mismatch in serialized tx-ops for " (.getName file))))))))
+(defn- test-serialize-tx-ops [file tx-ops]
+  (let [file (io/as-file file)
+        actual-bytes (tu/serialize-tx-ops tu/*allocator*
+                                          (mapv tx-ops/parse-tx-op tx-ops)
+                                          {:default-db "xtdb", :default-tz #xt/zone "Europe/London"})
+        expected (mapv (fn [operation] {:tx-ops operation})
+                       (-> (aet/read-arrow-edn-file file) :data first :tx-ops))]
+    (with-open [rel (Relation/openFromArrowStream tu/*allocator* actual-bytes)]
+      (t/is (= (tu/->clj expected) (tu/->clj (util/->clj (.getAsMaps rel))))
+            (str "Mismatch in serialized tx-ops for " (.getName file))))))
 
 (def devices-docs
   [[:put-docs :device-info
@@ -91,22 +81,6 @@
                           [:put-docs :foo {:xt/id "b", :b 2}]
                           [:put-docs :bar {:xt/id 3, :c 3}]]))
 
-(t/deftest can-write-opts
-  (test-serialize-tx-ops (io/resource "xtdb/tx-log-test/can-write-opts.arrow.edn")
-                         [[:put-docs :foo {:xt/id 0}]]
-
-                         {:system-time (time/->instant #inst "2021")
-                          :default-tz #xt/zone "Europe/London"
-                          :authn {:user "xtdb"}}))
-
-(t/deftest test-tx-metadata
-  (test-serialize-tx-ops (io/resource "xtdb/tx-log-test/tx-metadata.arrow.edn")
-                         [[:put-docs :transfers {:xt/id 0, :src "the bank", :dest "jms", :value "a gajillion dollars"}]]
-                         {:user-metadata {:source "mobile-app"
-                                          :tags ["high-value" "priority"]
-                                          :correlation-id "abc123"}
-                          :authn {:user "jms"}}))
-
 ;; PatchDocsWriter.writeObject used writeObject(Relation) which doesn't work
 ;; because Relation doesn't implement List or ListValueReader.
 ;; This was never caught because the API path converts :patch-docs to SQL
@@ -116,12 +90,11 @@
                                            (mapv tx-ops/parse-tx-op [[:patch-docs :foo {:xt/id 1, :v 2} {:xt/id 3, :x "hello"}]])
                                            {:default-db "xtdb", :default-tz #xt/zone "Europe/London"})]
     (with-open [rel (Relation/openFromArrowStream tu/*allocator* actual-bytes)]
-      (t/is (= (tu/->clj [{:default-tz "Europe/London"
-                           :tx-ops [#xt/tagged [:patch-docs
-                                                {:iids [#bytes "4cd9b7672d7fbee8fb51fb1e049f6903"
-                                                        #bytes "9a83c6cb1126d93de4a30715b28f1f4b"],
-                                                 :documents #xt/tagged [:public/foo [{:xt/id 1, :v 2}
-                                                                                     {:xt/id 3, :x "hello"}]]}]]}])
+      (t/is (= (tu/->clj [{:tx-ops #xt/tagged [:patch-docs
+                                               {:iids [#bytes "4cd9b7672d7fbee8fb51fb1e049f6903"
+                                                       #bytes "9a83c6cb1126d93de4a30715b28f1f4b"],
+                                                :documents #xt/tagged [:public/foo [{:xt/id 1, :v 2}
+                                                                                    {:xt/id 3, :x "hello"}]]}]}])
                (tu/->clj (.getAsMaps rel)))))))
 
 (t/deftest test-memory-log-epochs
@@ -331,7 +304,7 @@
           (t/is (= ["l00-rc-b00.arrow"] (tu/read-files-from-bp-path node "tables/public$docs/meta/"))))))))
 
 ;; Read-only mode isolates follower replay from leader transition. See #5586.
-(t/deftest no-srcmsgid-replay-advances-watermark-5586
+(t/deftest replay-advances-the-recorded-source-watermark
   (let [source-log (InMemoryLog. (InstantSource/system) 0)
         replica-log (InMemoryLog. (InstantSource/system) 0)
         log-factory (reify Log$Factory
@@ -342,24 +315,24 @@
                       (writeTo [_ _]))]
 
     (.appendMessageBlocking replica-log
-                            (ReplicaMessage$ResolvedTx. 0 (Instant/now)
-                                                        true nil {} nil nil nil 0 nil nil nil)
+                            (ReplicaMessage$ResolvedTx. 1 (Instant/now)
+                                                        true nil {} nil nil 0 0 nil nil nil)
                             0)
 
     (with-open [node (xtn/start-node (doto (Xtdb$Config.)
                                        (.log log-factory)
                                        (.readOnlyDatabases true)))]
       (let [primary (.databaseOrNull (db/<-node node) "xtdb")]
-        (.awaitTxBlocking primary 0 (Duration/ofSeconds 5))
+        (.awaitTxBlocking primary 1 (Duration/ofSeconds 5))
 
         (let [watchers (.getWatchers primary)]
-          (t/is (= 0 (.getLatestTxId watchers)))
+          (t/is (= 1 (.getLatestTxId watchers)))
           (t/is (= 0 (.getLatestSourceMsgId watchers))
-                "watermark advances to txId on a non-ext-source db"))))))
+                "the source watermark and transaction identity advance independently"))))))
 
 ;; DetachDatabase substitutes for a regular Tx — same apply path, no Arrow payload.
 ;; See #5586.
-(t/deftest no-srcmsgid-replay-leader-transition-clean-5586
+(t/deftest replay-leader-transition-starts-after-the-recorded-source-watermark
   (let [source-log (InMemoryLog. (InstantSource/system) 0)
         replica-log (InMemoryLog. (InstantSource/system) 0)
         log-factory (reify Log$Factory
@@ -371,10 +344,10 @@
 
     (.appendMessageBlocking replica-log
                             (ReplicaMessage$ResolvedTx. 0 (Instant/now)
-                                                        true nil {} nil nil nil 0 nil nil nil)
+                                                        true nil {} nil nil 0 0 nil nil nil)
                             0)
 
-    ;; offset 0 mirrors replay's txId — leader skips it
+    ;; Offset 0 is already covered by the replica's source watermark.
     (.appendMessageBlocking source-log (SourceMessage$DetachDatabase. "missing-db-0") 0)
 
     ;; offset 1 — what we're awaiting

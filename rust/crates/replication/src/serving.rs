@@ -1638,18 +1638,18 @@ mod tests {
         let wrong_cut = current.file(kms.as_ref(), 1, &earlier).await.unwrap();
         let wrong_generation = current.file(kms.as_ref(), 2, &checkpoint.image).await.unwrap();
         for object in [&retained, &orphan, &inflight, &adopted, &wrong_cut, &wrong_generation] { object.put(store.as_ref()).await.unwrap(); }
-        let mut root = BlockCatalog::from_proto(block_pb::Block { block_index: Some(1),
+        let mut root = BlockCatalog::from_proto(block_pb::Block { latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0), block_index: Some(1),
             serving_checkpoint_object: Some(retained.id().to_string()), ..Default::default() }).unwrap();
         let root_key = ObjectKey::new(block_key(BlockIndex(1)).unwrap()).unwrap();
         store.put(&root_key, Bytes::from(root.encode_for_publication())).await.unwrap();
-        let mut latest = BlockCatalog::from_proto(block_pb::Block { block_index: Some(2), boundary_replica_msg_id: Some(5),
+        let mut latest = BlockCatalog::from_proto(block_pb::Block { latest_processed_msg_id: Some(-1), term_id: Some(0), block_index: Some(2), boundary_replica_msg_id: Some(5),
             serving_checkpoint_object: Some(adopted.id().to_string()), ..Default::default() }).unwrap();
         let latest_key = ObjectKey::new(block_key(BlockIndex(2)).unwrap()).unwrap();
         store.put(&latest_key, Bytes::from(latest.encode_for_publication())).await.unwrap();
         let publication = PublishedCheckpoint { block: BlockIndex(2), boundary: ReplicaPosition(5), root_sha256: latest.publication_sha256() };
 
         let staged_key = ObjectKey::new("blocks/staged/b03.binpb").unwrap();
-        let mut staged = BlockCatalog::from_proto(block_pb::Block { block_index: Some(3),
+        let mut staged = BlockCatalog::from_proto(block_pb::Block { latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0), block_index: Some(3),
             serving_checkpoint_object: Some(orphan.id().to_string()), ..Default::default() }).unwrap();
         store.put(&staged_key, Bytes::from(staged.encode_for_publication())).await.unwrap();
 
@@ -1667,7 +1667,7 @@ mod tests {
         assert!(blocks.collect_serving_checkpoints(2, publication, &foreign, &cancellation).await.is_err());
         assert!(store.head(&orphan_key).await.is_ok());
         for (index, wrong_image) in [(BlockIndex(3), wrong_cut.id()), (BlockIndex(4), wrong_generation.id())] {
-            let mut wrong = BlockCatalog::from_proto(block_pb::Block { block_index: Some(index.0), boundary_replica_msg_id: Some(5),
+            let mut wrong = BlockCatalog::from_proto(block_pb::Block { latest_processed_msg_id: Some(-1), term_id: Some(0), block_index: Some(index.0), boundary_replica_msg_id: Some(5),
                 serving_checkpoint_object: Some(wrong_image.to_string()), ..Default::default() }).unwrap();
             let key = ObjectKey::new(block_key(index).unwrap()).unwrap();
             store.put(&key, Bytes::from(wrong.encode_for_publication())).await.unwrap();

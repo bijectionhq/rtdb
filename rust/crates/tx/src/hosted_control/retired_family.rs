@@ -29,7 +29,7 @@ fn key(bytes: [u8; 16]) -> TransactionKey {
 
 fn row_id<'a>(row: &OwnedDocumentRow<'a>) -> Option<&'a str> {
     match *row {
-        OwnedDocumentRow::Arrow(page, index) if page.legacy_owned_presence().is_none() => {
+        OwnedDocumentRow::Arrow(page, index) if page.owned_row_layout().is_none() => {
             let array = page.array();
             array.fields().iter().zip(array.columns()).find(|(field, _)| field.name() == "_id")
                 .and_then(|(field, array)| ArrowCell { field, array: array.as_ref(), row: index }.utf8())
@@ -49,7 +49,7 @@ fn row_journal_relation(name: &str) -> bool {
 
 fn only_columns(row: &OwnedDocumentRow<'_>, columns: &[&str]) -> bool {
     match row {
-        OwnedDocumentRow::Arrow(page, _) if page.legacy_owned_presence().is_none() =>
+        OwnedDocumentRow::Arrow(page, _) if page.owned_row_layout().is_none() =>
             page.columns().iter().all(|name| columns.contains(&name.as_str())),
         _ => row.only_columns(columns),
     }

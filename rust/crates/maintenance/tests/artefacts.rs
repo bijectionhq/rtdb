@@ -247,7 +247,7 @@ impl ArtefactBuilder for Uploading {
 #[tokio::test]
 async fn a_group_artefact_is_recorded_on_every_member_and_retired_with_one_delete() {
     // The definition's version, 1, is at or below the basis, so it retires once it leaves force.
-    let block = rtdb_format::catalog::BlockCatalog::from_proto(rtdb_format::block::proto::Block { block_index: Some(10),
+    let block = rtdb_format::catalog::BlockCatalog::from_proto(rtdb_format::block::proto::Block { latest_processed_msg_id: Some(10), boundary_replica_msg_id: Some(-1), term_id: Some(0), block_index: Some(10),
         latest_completed_tx: Some(rtdb_format::block::proto::TxKey { tx_id: Some(10), system_time: Some(10_000_000), ..Default::default() }), ..Default::default() }).unwrap();
     let tables = TableCatalog::load(Some(block), &Default::default()).unwrap().with_seeded_table(table(), Vec::new()).unwrap();
     assert_eq!(tables.entry(&table()).unwrap().slug.as_str(), "public$docs");

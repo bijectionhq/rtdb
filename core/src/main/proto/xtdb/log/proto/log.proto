@@ -60,7 +60,7 @@ message ReplaySubmission {
     string key = 1;
     int64 submitted_at_micros = 2;
     int64 not_after_micros = 3;
-    bool abort_on_legacy_resolver = 4;
+    reserved 4;
 }
 
 message BlockUploaded {
@@ -101,9 +101,7 @@ message TemporalMetadata {
 message TrieMetadata {
     TemporalMetadata temporal_metadata = 1;
     int64 row_count = 2 [default = 0];
-    // deprecated, see #5355: never consulted at query time;
-    // retained for backwards compatibility with existing block files.
-    bytes iid_bloom = 8;
+    reserved 8;
 }
 
 enum TrieState {

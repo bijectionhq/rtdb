@@ -742,9 +742,6 @@ async fn replay(
                 } else { None };
                 let output = blocks.produce_with_search(&prepared, &record, Default::default(), cancellation, None, serving_checkpoint).await?;
                 if position == through {
-                    if output.catalog.relation_oid_order() != target.relation_oid_order() {
-                        return Err(invalid("The rebuilt relation OID order differs from the target checkpoint"));
-                    }
                     if output.catalog.table_entries()? != target.table_entries()? {
                         return Err(invalid("The rebuilt table registry differs from the target checkpoint"));
                     }

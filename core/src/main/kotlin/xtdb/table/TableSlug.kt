@@ -29,9 +29,8 @@ data class TableSlug(val slug: String) {
         val tablesDir = "tables".asPath
 
         /**
-         * The escaped name used by checkpoints that predate the registry and the default for newly allocated tables.
+         * The escaped name used as the default for newly allocated tables.
          *
-         * A names-only checkpoint uses this exact path to locate its existing files.
          * The catalog gives a new table a free suffix when this default is already in use.
          */
         @JvmStatic

@@ -338,24 +338,6 @@
       ],
       "min_verified_functions": 44
     },
-    "drop-legacy-source-header": {
-      "defect": "The stored legacy transaction loses its original header in the decoded value.",
-      "mutate": [
-        {
-          "file": "rust/crates/format/src/envelope/decoder.rs",
-          "find": "SourceMessage::LegacyTransaction(legacy_source(bytes))",
-          "replace": "SourceMessage::LegacyTransaction(legacy_source(payload))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/format/src/envelope/decoder.rs",
-          "function": "decode_source_wire",
-          "category": "postcondition not satisfied"
-        }
-      ],
-      "min_verified_functions": 44
-    },
     "bypass-replica-stage": {
       "defect": "An invalid timed stage may enter a decoded replica frame.",
       "mutate": [
