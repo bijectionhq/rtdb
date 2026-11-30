@@ -64,6 +64,10 @@ impl Holds {
     pub(crate) fn contains(&self, id: [u8; 16]) -> bool {
         self.0.contains_key(&id)
     }
+
+    pub(crate) fn ids(&self) -> Vec<[u8; 16]> {
+        self.0.keys().copied().collect()
+    }
 }
 
 fn held() -> Anomaly {
@@ -117,6 +121,21 @@ impl MultiDatabase {
             }),
         )
         .await
+    }
+
+    /// The IDs of the holds this database has applied and not released. None
+    /// before its first replay.
+    pub fn journal_holds(&self) -> Vec<[u8; 16]> {
+        self.committed.as_ref().map_or_else(Vec::new, |state| state.holds.ids())
+    }
+
+    /// Releases the hold `id` if it is active, and reports whether it was.
+    pub async fn release_journal_hold(&mut self, id: [u8; 16]) -> Result<bool> {
+        self.refresh().await?;
+        if !self.state().holds.contains(id) {
+            return Ok(false);
+        }
+        self.unhold_journal(id).await.map(|()| true)
     }
 
     /// Releases the active hold `id`.

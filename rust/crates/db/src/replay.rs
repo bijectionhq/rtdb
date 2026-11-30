@@ -358,7 +358,7 @@ impl Committed {
                 .unwrap_or_else(|| Self::empty(stream, page.floor));
             // Retirement can make a later clean checkpoint the replay start before the journal trims to it.
             if state.awaiting_base() && state.floor == page.floor {
-                match find_replay_base(stream, &page).await
+                match find_base(stream, &page).await
                     .map_err(|error| ReplayError::failed(error, None))?
                 {
                     BaseSearch::AtFloor => (),
@@ -1231,56 +1231,6 @@ impl BaseSearch {
             Self::Deferred { announced, epoch, checkpoint }
         }
     }
-}
-
-/// P0 shim: removed by P3 and P8. A keeper selection identifies the base of
-/// an immutable consensus stream even when an earlier checkpoint at the
-/// retained floor covers the same cut. Every other stream has `find_base`.
-async fn find_replay_base(stream: &Stream, first_page: &Page) -> Result<BaseSearch> {
-    let Some(receipt) = stream.selected_checkpoint().await? else {
-        return find_base(stream, first_page).await;
-    };
-    let floor = first_page.floor;
-    if receipt.logical_floor_lsn > floor {
-        return Ok(BaseSearch::Moved(receipt.logical_floor_lsn));
-    }
-    if receipt.logical_floor_lsn != floor
-        || next(receipt.covered_through_lsn)? != floor
-        || receipt.checkpoint_lsn < floor
-    {
-        return Err(invalid("The selected checkpoint has invalid journal bounds"));
-    }
-    let announced = receipt.checkpoint_lsn;
-    let fetched;
-    let bytes = if let Some((_, bytes)) = first_page.records.iter().find(|(lsn, _)| *lsn == announced) {
-        bytes
-    } else {
-        fetched = match stream.read_checkpoint_record(announced).await {
-            Ok(page) => page,
-            Err(JournalError::Trimmed { floor: moved }) if moved > floor => {
-                return Ok(BaseSearch::Moved(moved));
-            }
-            Err(error) => return Err(journal_error(error)),
-        };
-        if fetched.floor > floor {
-            return Ok(BaseSearch::Moved(fetched.floor));
-        }
-        let [(lsn, bytes)] = fetched.records.as_slice() else {
-            return Err(journal_error(JournalError::Unavailable));
-        };
-        if *lsn != announced || fetched.floor != floor {
-            return Err(journal_error(JournalError::Unavailable));
-        }
-        bytes
-    };
-    let entry = stream.decode(announced, bytes).await?;
-    if let Record::Checkpoint(checkpoint) = entry.record
-        && checkpoint.through == receipt.covered_through_lsn.0
-        && checkpoint.key_generation == entry.generation
-    {
-        return Ok(BaseSearch::found(floor, announced, entry.epoch, checkpoint));
-    }
-    Err(invalid("The selected record does not announce the committed checkpoint"))
 }
 
 /// The base `B(F)` of a retained floor `F > 1`: the first `Checkpoint` record

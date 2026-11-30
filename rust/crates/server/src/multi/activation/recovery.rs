@@ -1,10 +1,10 @@
 use super::{
     ActivationAuthority, Binding, Custody, Publication, State, VerifiedSuccessor,
-    clock, conflict, journal_custody::RetainedJournal, legacy_journal_error as journal_error, unavailable,
+    clock, conflict, legacy_journal_error as journal_error, unavailable,
 };
 
 use legacy_journal::{Epoch, Journal, JournalError, Lsn, SealReceipt, StreamId, WriterSessionId};
-use rtdb_db::{AuthenticatedCut, InstallationAnchor};
+use rtdb_db::{AuthenticatedCut, HoldRef, InstallationAnchor};
 use rtdb_lineage::LineageSegment;
 use rtdb_stream_journal::ConsensusJournal;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -66,7 +66,7 @@ pub(crate) struct Installation {
     pub(super) manifest_digest: [u8; 32],
     pub(super) source_cut: SourceCut,
     pub(super) key_hold: Option<rtdb_crypt::RecoveryKeyHold>,
-    pub(super) journal_hold: Option<RetainedJournal>,
+    pub(super) hold: Option<HoldRef>,
     pub(super) objects_sha256: Option<[u8; 32]>,
     pub(super) authentication: Option<Authentication>,
 }
@@ -79,7 +79,7 @@ struct InstallationRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     key_hold: Option<rtdb_crypt::RecoveryKeyHold>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    journal_hold: Option<RetainedJournal>,
+    hold: Option<HoldRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     objects_sha256: Option<[u8; 32]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -96,7 +96,7 @@ impl TryFrom<InstallationRecord> for Installation {
             manifest_digest: record.manifest_digest,
             source_cut: record.source_cut,
             key_hold: record.key_hold,
-            journal_hold: record.journal_hold,
+            hold: record.hold,
             objects_sha256: record.objects_sha256,
             authentication: Authentication::from_parts(record.source_head, record.installation_anchor)
                 .ok_or(UNPAIRED_AUTHENTICATION)?,
@@ -110,7 +110,7 @@ impl From<Installation> for InstallationRecord {
             manifest_digest: installation.manifest_digest,
             source_cut: installation.source_cut,
             key_hold: installation.key_hold,
-            journal_hold: installation.journal_hold,
+            hold: installation.hold,
             objects_sha256: installation.objects_sha256,
             source_head: installation.authentication.map(|authentication| authentication.source),
             installation_anchor: installation.authentication.map(|authentication| authentication.anchor),
@@ -196,7 +196,7 @@ pub(super) struct Completed {
     source_cut: SourceCut,
     sealed_segment_end: Option<Lsn>,
     key_hold: Option<rtdb_crypt::RecoveryKeyHold>,
-    journal_hold: Option<RetainedJournal>,
+    hold: Option<HoldRef>,
     objects_sha256: Option<[u8; 32]>,
     anchor: Option<InstallationAnchor>,
 }
@@ -229,7 +229,7 @@ struct CompletedRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     key_hold: Option<rtdb_crypt::RecoveryKeyHold>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    journal_hold: Option<RetainedJournal>,
+    hold: Option<HoldRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     objects_sha256: Option<[u8; 32]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -256,7 +256,7 @@ impl TryFrom<PublicationRecord> for Publication {
                 source_cut: completed.source_cut,
                 sealed_segment_end: completed.sealed_segment_end,
                 key_hold: completed.key_hold,
-                journal_hold: completed.journal_hold,
+                hold: completed.hold,
                 objects_sha256: completed.objects_sha256,
                 anchor: completed.installation_anchor,
             })
@@ -286,7 +286,7 @@ impl From<Publication> for PublicationRecord {
                 source_cut: completed.source_cut,
                 sealed_segment_end: completed.sealed_segment_end,
                 key_hold: completed.key_hold,
-                journal_hold: completed.journal_hold,
+                hold: completed.hold,
                 objects_sha256: completed.objects_sha256,
                 source_head,
                 installation_anchor: completed.anchor,
@@ -331,10 +331,10 @@ pub(super) enum CustodySettlement {
 /// not a prefix of key, journal and objects.
 fn installation_custody(
     key_hold: Option<rtdb_crypt::RecoveryKeyHold>,
-    journal_hold: Option<RetainedJournal>,
+    hold: Option<HoldRef>,
     objects_sha256: Option<[u8; 32]>,
 ) -> Option<Custody> {
-    match (key_hold, journal_hold, objects_sha256) {
+    match (key_hold, hold, objects_sha256) {
         (None, None, None) => Some(Custody::Intent),
         (Some(_), None, None) => Some(Custody::Key),
         (Some(_), Some(_), None) => Some(Custody::Journal),
@@ -381,7 +381,7 @@ impl State {
                 && pending.installation.is_none_or(|installation| {
                     installation.source_cut.lsn != 0
                         && installation.valid_authentication(self.binding, self.installation_anchor())
-                        && installation_custody(installation.key_hold, installation.journal_hold, installation.objects_sha256)
+                        && installation_custody(installation.key_hold, installation.hold, installation.objects_sha256)
                             .is_some_and(|custody| self.custody >= custody)
                         && match pending.intent.loss_policy {
                             LossPolicy::Lossless => {
@@ -400,7 +400,7 @@ impl State {
                         segment.predecessor == publication.predecessor && segment.successor == self.binding
                             && segment.end() == Lsn(completed.source_cut.lsn)
                     })
-                    && installation_custody(completed.key_hold, completed.journal_hold, completed.objects_sha256)
+                    && installation_custody(completed.key_hold, completed.hold, completed.objects_sha256)
                         .is_some_and(|custody| self.custody >= custody)
                     && completed.ranked_closure.is_none_or(|closure| {
                         self.ranked.is_some() && closure.valid_for(publication.predecessor.incarnation)
@@ -469,7 +469,7 @@ impl Publication {
             manifest_digest: self.manifest_digest,
             source_cut: completed.source_cut,
             key_hold: completed.key_hold,
-            journal_hold: completed.journal_hold,
+            hold: completed.hold,
             objects_sha256: completed.objects_sha256,
             authentication: self.segment.as_ref().zip(completed.anchor)
                 .map(|(segment, anchor)| Authentication { source: segment.source, anchor }),
@@ -480,7 +480,7 @@ impl Publication {
 impl Installation {
     #[cfg(feature = "backup-object-holds")]
     pub(in crate::multi) fn lineage_custody(self) -> Option<([u8; 32], rtdb_crypt::RecoveryKeyHold, [u8; 32], AuthenticatedCut)> {
-        self.journal_hold?;
+        self.hold?;
         Some((self.manifest_digest, self.key_hold?, self.objects_sha256?, self.authentication?.source))
     }
 
@@ -560,6 +560,18 @@ impl ActivationAuthority {
             })
             .await?;
         self.recovery_status_at(name, &state, operation)
+    }
+
+    /// The recovery that published `incarnation`, while it is the database's
+    /// current binding: the serving writer's cue to release the recovery's
+    /// custody hold, whose `id` is that operation.
+    pub(in crate::multi) async fn published_recovery(&self, name: &str, incarnation: Uuid) -> Result<Option<Uuid>> {
+        let (_, state) = self.read(name).await?;
+        Ok(state
+            .filter(|state| state.binding.incarnation == incarnation)
+            .and_then(|state| state.publication)
+            .filter(|publication| publication.recovery.is_some())
+            .map(|publication| publication.operation))
     }
 
     pub(crate) async fn recovery_status(&self, name: &str, operation: Operation) -> Result<Status> {
@@ -711,7 +723,7 @@ impl ActivationAuthority {
             manifest_digest: installed.manifest_digest,
             source_cut: installed.source_cut,
             key_hold: installed.key_hold,
-            journal_hold: installed.journal_hold,
+            hold: installed.hold,
             objects_sha256: installed.objects_sha256,
             authentication: Authentication::from_parts(installed.source_head, installed.installation_anchor)
                 .ok_or_else(conflict)?,
@@ -719,7 +731,7 @@ impl ActivationAuthority {
         if installation.source_cut.lsn == 0 || !installation.valid_authentication(operation.predecessor, None) {
             return Err(conflict());
         }
-        let custody = installation_custody(installation.key_hold, installation.journal_hold, installation.objects_sha256)
+        let custody = installation_custody(installation.key_hold, installation.hold, installation.objects_sha256)
             .ok_or_else(conflict)?;
         let state = self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
@@ -738,10 +750,7 @@ impl ActivationAuthority {
                         || hold.operation != operation.operation_id
                         || hold.generation.database != installed.successor
                 })
-                || installed.journal_hold.is_some_and(|held| {
-                    held.hold.operation_id != operation.operation_id.as_u128()
-                        || held.connection_sha256 == [0; 32]
-                })
+                || installed.hold.is_some_and(|hold| hold.id != operation.operation_id)
                 || installed.activation_scope != Some(rtdb_db::ActivationScope::for_cell(
                     self.identity, name, intent.destination_cell,
                 )?)
@@ -908,7 +917,7 @@ impl ActivationAuthority {
                 source_cut: installation.source_cut,
                 sealed_segment_end: pending.seal.end(),
                 key_hold: installation.key_hold,
-                journal_hold: installation.journal_hold,
+                hold: installation.hold,
                 objects_sha256: installation.objects_sha256,
                 anchor: installation.authentication.map(|authentication| authentication.anchor),
             }),
@@ -1337,6 +1346,157 @@ mod tests {
         assert_eq!(application.inclusion(segment.end()).unwrap().verify(source_root).unwrap().at, segment.end());
     }
 
+    /// Recovery custody is records in the candidate's own stream. The installer writes a
+    /// `Hold` beside the restored checkpoint, the attester reads it and proves it included
+    /// and writes nothing, the serving writer releases it once the authority publishes, and
+    /// custody is over when a newer base replaces the restored one.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn recovery_custody_is_a_hold_the_attester_reads_and_the_serving_writer_releases() {
+        use std::{collections::{BTreeMap, BTreeSet}, net::Ipv4Addr};
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+        use rtdb_crypt::{FileKms, Generation, RecoveryKeyHold};
+        use rtdb_db::{ActivationScope, MultiDatabase, MultiOptions, PortableBackup, Role};
+        use rtdb_node::{Clock, SystemClock};
+        use rtdb_storage::MemoryStore;
+        use super::super::operator::{attest_database, attestation::{Attestation, Intent as Attested}};
+
+        const NAME: &str = "custody";
+        const PRINCIPAL: &str = "urn:logkeeper:client:recovery-custody";
+        let control = Control::start().await;
+        let mut source = LocalCluster::start_authenticated(&[PRINCIPAL]).await.unwrap();
+        let mut destination = LocalCluster::start_authenticated(&[PRINCIPAL]).await.unwrap();
+        let open = |cluster: &LocalCluster| {
+            Arc::new(cluster.journal(PRINCIPAL, &cluster.journal_config(64 << 20, 4 << 20)).unwrap())
+        };
+        let (source_journal, destination_journal) = (open(&source), open(&destination));
+        for journal in [&source_journal, &destination_journal] {
+            journal.finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap();
+        }
+        let identity = Uuid::new_v4();
+        let cell = Uuid::new_v4();
+        let fingerprint = [4; 32];
+        let authority = testing::connected(testing::fast(control.authority(identity).await), fingerprint);
+
+        let directory = tempfile::tempdir().unwrap();
+        let vault = |name| {
+            let path = directory.path().join(name);
+            FileKms::create_directory(&path).unwrap();
+            Arc::new(FileKms::open(&path, || SystemClock.now().0).unwrap())
+        };
+        let (source_vault, destination_vault) = (vault("source"), vault("destination"));
+        let node = Ipv4Addr::LOCALHOST.into();
+        let scope = ActivationScope::for_cell(identity, NAME, Some(cell)).unwrap();
+        let store = Arc::new(MemoryStore::default());
+        // Every handle on one candidate shares its object store, as one deployment does.
+        let database = |incarnation, journal: Arc<ConsensusJournal>, keys: Arc<FileKms>, store: Arc<MemoryStore>| {
+            MultiDatabase::new(
+                MultiOptions { database: incarnation, stream: rtdb_db::legacy_stream(incarnation), node, lease_micros: 60_000_000, drift_micros: 0 },
+                journal.clone(), store, keys, Arc::new(|| SystemClock.now()),
+            ).unwrap().with_immutable_journal().with_authenticated_journal(journal, rtdb_db::NewStream::Authenticated)
+                .with_activation_scope(scope).unwrap()
+        };
+        let predecessor = authority.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
+        let mut original = database(predecessor.incarnation, source_journal, source_vault.clone(), Arc::new(MemoryStore::default()));
+        original.create().await.unwrap();
+        assert!(matches!(original.tick(&BTreeSet::from([node])).await.unwrap(), Role::Writer(_)));
+        let backup = original.portable_backup().await.unwrap().into_bytes();
+        drop(original);
+
+        let signer = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
+        let attestors: BTreeMap<Uuid, [u8; 32]> = BTreeMap::from([(cell, signer.public_key().as_ref().try_into().unwrap())]);
+        let recover = |operation_id| {
+            let operation = Operation { predecessor, operation_id };
+            let intent = Intent { operation, destination_cell: Some(cell), loss_policy: LossPolicy::AcceptUnknownTail };
+            let attested = Attested {
+                authority_id: identity, database: NAME.into(), expected: predecessor, operation_id, cell: Some(cell),
+            };
+            (operation, intent, attested)
+        };
+
+        // An installer that wrote no hold leaves nothing for the attester to read, so it refuses.
+        let (bare, bare_intent, bare_attested) = recover(Uuid::new_v4());
+        let Status::Pending { candidate: bare_candidate, .. } = authority.begin_recovery(NAME, bare_intent, None).await.unwrap()
+            else { panic!("expected a pending recovery") };
+        let mut bare_successor = database(bare_candidate, destination_journal.clone(), destination_vault.clone(), store.clone());
+        bare_successor.create().await.unwrap();
+        assert!(matches!(bare_successor.tick(&BTreeSet::from([node])).await.unwrap(), Role::Writer(_)));
+        let verified = PortableBackup::verify(&backup, source_vault.clone()).await.unwrap();
+        let manifest = verified.manifest_sha256();
+        bare_successor.install_portable_backup(verified).await.unwrap();
+        assert_eq!(bare_successor.installed_hold().await.unwrap(), None);
+        let bare_head = destination_journal.head(StreamId(bare_candidate.as_u128())).await.unwrap();
+        let refused = attest_database(&mut bare_successor, bare_attested, manifest, &signer, Some(&authority)).await.unwrap_err();
+        assert_eq!(refused.code, "rtdb/activation-journal-hold");
+        assert_eq!(destination_journal.head(StreamId(bare_candidate.as_u128())).await.unwrap(), bare_head);
+        drop(bare_successor);
+
+        // The installer writes the `Hold` right after the restored checkpoint.
+        let (operation, intent, attested) = recover(Uuid::new_v4());
+        let Status::Pending { candidate, .. } = authority.begin_recovery(NAME, intent, Some(bare.operation_id)).await.unwrap()
+            else { panic!("expected a pending recovery") };
+        let stream = StreamId(candidate.as_u128());
+        let mut successor = database(candidate, destination_journal.clone(), destination_vault.clone(), store.clone());
+        successor.create().await.unwrap();
+        assert!(matches!(successor.tick(&BTreeSet::from([node])).await.unwrap(), Role::Writer(_)));
+        let key_hold = RecoveryKeyHold {
+            authority: identity, authority_sha256: fingerprint, operation: operation.operation_id,
+            generation: Generation { database: candidate, number: 1 }, installation_sha256: [11; 32],
+        };
+        let verified = PortableBackup::verify(&backup, source_vault.clone()).await.unwrap();
+        let installed = successor.install_portable_backup_holding_key(verified, key_hold).await.unwrap();
+        let head = destination_journal.head(stream).await.unwrap();
+
+        // The attester has reader credentials only: it reads the hold, proves it, and writes nothing.
+        let mut attester = database(candidate, destination_journal.clone(), destination_vault.clone(), store.clone());
+        let attestation = attest_database(&mut attester, attested.clone(), manifest, &signer, Some(&authority)).await.unwrap();
+        assert_eq!(destination_journal.head(stream).await.unwrap(), head);
+        let hold = attester.installed_hold().await.unwrap().unwrap();
+        assert_eq!(hold.id, operation.operation_id);
+        assert_eq!(hold.at, Lsn(hold.checkpoint.at.0 + 1));
+        assert!(!attester.hold_released(&hold).await.unwrap());
+        assert_eq!(attestation.held_journal().unwrap(), hold);
+        let wrong_operation = Attested { operation_id: Uuid::new_v4(), ..attested.clone() };
+        assert_eq!(attest_database(&mut attester, wrong_operation, manifest, &signer, Some(&authority)).await.unwrap_err().code,
+            "rtdb/activation-journal-hold");
+        drop(attester);
+
+        // The attestation names the hold, and the authority records it with the installation.
+        let verified = attestation.verify(&attested, manifest, &attestors).unwrap();
+        assert_eq!(verified.hold, Some(hold));
+        let mut unheld = serde_json::to_value(&attestation).unwrap();
+        unheld["evidence"].as_object_mut().unwrap().remove("hold");
+        let unheld: Attestation = serde_json::from_value(unheld).unwrap();
+        assert!(unheld.verify(&attested, manifest, &attestors).is_err(), "a hold is signed");
+        assert_eq!(installed.source_lsn().0, verified.source_cut.lsn);
+        authority.record_recovery_installation(NAME, operation, verified).await.unwrap();
+        authority.freeze_recovery(NAME, operation).await.unwrap();
+        assert_eq!(authority.published_recovery(NAME, candidate).await.unwrap(), None);
+        let Status::Published { binding, installation, .. } = authority.publish_recovery(NAME, operation).await.unwrap()
+            else { panic!("expected a published recovery") };
+        assert_eq!(installation.hold, Some(hold));
+        assert_eq!(binding.incarnation, candidate);
+        assert_eq!(authority.published_recovery(NAME, candidate).await.unwrap(), Some(operation.operation_id));
+        assert_eq!(authority.published_recovery(NAME, predecessor.incarnation).await.unwrap(), None);
+
+        // The serving writer holds the restored checkpoint until it releases the hold,
+        // and custody is over only once a newer base replaces the restored one.
+        assert_eq!(successor.checkpoint(Vec::new()).await.unwrap_err().code, "rtdb/journal-held");
+        assert!(!successor.hold_released(&hold).await.unwrap());
+        assert!(successor.release_journal_hold(*operation.operation_id.as_bytes()).await.unwrap());
+        assert!(!successor.release_journal_hold(*operation.operation_id.as_bytes()).await.unwrap());
+        assert!(!successor.hold_released(&hold).await.unwrap(), "released, but the restored checkpoint is still the base");
+        successor.checkpoint(Vec::new()).await.unwrap();
+        assert!(successor.hold_released(&hold).await.unwrap());
+        assert_eq!(successor.installed_hold().await.unwrap(), None);
+
+        // A reader of the released journal sees the same, from the floor alone.
+        let mut reader = database(candidate, destination_journal, destination_vault, store);
+        assert!(reader.hold_released(&hold).await.unwrap());
+        destination.shutdown().await.unwrap();
+        source.shutdown().await.unwrap();
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn lossless_recovery_seals_source_before_accepting_cut() {
         const PRINCIPAL: &str = "urn:logkeeper:client:lossless-recovery";
@@ -1394,7 +1554,7 @@ mod tests {
                 manifest_digest: [7; 32],
                 destination_cell: None,
                 key_hold: None,
-                journal_hold: None,
+                hold: None,
                 objects_sha256: None,
                 source_head: Some(source),
                 installation_anchor: Some(anchor),

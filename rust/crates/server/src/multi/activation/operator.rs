@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use self::attestation::{Attestation, Attestors, Intent};
-use super::journal_custody::KeeperJournal;
+use super::destination::DestinationJournal;
 use super::{Access, ActivationAuthority, ActivationStatus, Binding, VerifiedSuccessor, recovery};
 use crate::{
     config::{JournalFile, NodeConfiguration},
@@ -46,11 +46,9 @@ pub const HELP: &str = "Usage: rtdb multi-activation status DATABASE AUTHORITY
        rtdb multi-activation attest xtdb --authority-id UUID --expected-incarnation UUID --expected-revision N --operation-id UUID
                  --data DIR --journal-url URL --tls-dir DIR --immutable-streams
                  --cell-id UUID --attestation-signing-key PKCS8 --manifest-sha256 HEX
-                 [--authority-journal FILE [--journal-custodian-tls-dir DIR]]
+                 [--authority-journal FILE]
        rtdb multi-activation release-recovery-key DATABASE --authority-id UUID --authority-journal FILE
                  --installation-proof FILE --key-vault DIR [--journal-url URL --journal-reader-tls-dir DIR]
-       rtdb multi-activation release-recovery-journal DATABASE --authority-id UUID --authority-journal FILE
-                 --installation-proof FILE --journal-url URL --journal-custodian-tls-dir DIR
        rtdb multi-activation serve --authority-socket PATH --broker-config PATH
 
 AUTHORITY is --authority-socket PATH for a local operator broker, or
@@ -61,7 +59,11 @@ The broker owns its writer TLS. It can verify a signed installation proof from
 a registered destination or read its configured stopped development destination.
 Run attest on the stopped destination with its own protected signing key.
 Supplying activation reader credentials lets attest retain the destination generation
-for a pending durable recovery. Release it from the original vault after settlement.
+for a pending durable recovery. It then reads the custody hold the installer wrote beside
+the restored checkpoint, proves it included in the destination's history, and writes
+nothing to the journal; it refuses a destination without that hold. The serving writer
+releases the hold once the authority publishes the successor. Release the key from the
+original vault after settlement.
 ";
 
 #[derive(Clone, Debug)]
@@ -90,8 +92,6 @@ enum Action {
     AuthorizeAbandonedAcquisition {
         intent: Intent,
         hold: rtdb_crypt::RecoveryKeyHold,
-        head: legacy_journal::Lsn,
-        anchor: Option<legacy_journal::CheckpointAnchor>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         object_namespace: Option<rtdb_types::S3ObjectNamespace>,
     },
@@ -191,8 +191,8 @@ struct JournalReader {
 }
 
 impl JournalReader {
-    fn connect(&self) -> Result<KeeperJournal> {
-        KeeperJournal::connect(&self.journal_url, &crate::cli::journal_credentials(&self.journal_tls_dir)?)
+    fn connect(&self) -> Result<DestinationJournal> {
+        DestinationJournal::connect(&self.journal_url, &crate::cli::journal_credentials(&self.journal_tls_dir)?)
     }
 
     #[cfg(all(unix, feature = "backup-object-holds"))]
@@ -286,7 +286,6 @@ enum Command {
         signing_key: PathBuf,
         destination: Destination,
         hold_authority: Option<PathBuf>,
-        journal_custodian: Option<PathBuf>,
     },
     #[cfg(unix)]
     ReleaseRecoveryKey {
@@ -296,15 +295,6 @@ enum Command {
         proof: PathBuf,
         vault: PathBuf,
         journal_reader: Option<(String, PathBuf)>,
-    },
-    #[cfg(unix)]
-    ReleaseRecoveryJournal {
-        database: String,
-        identity: Uuid,
-        journal: PathBuf,
-        proof: PathBuf,
-        journal_url: String,
-        journal_tls: PathBuf,
     },
     #[cfg(unix)]
     ServeBroker { socket: PathBuf, config: PathBuf },
@@ -350,8 +340,7 @@ impl Options {
             let signing_key = take(&mut fields, "--attestation-signing-key")?.into();
             let destination = destination(&mut fields)?;
             let hold_authority = fields.remove("--authority-journal").map(PathBuf::from);
-            let journal_custodian = fields.remove("--journal-custodian-tls-dir").map(PathBuf::from);
-            if !fields.is_empty() || journal_custodian.is_some() && hold_authority.is_none() {
+            if !fields.is_empty() {
                 return Err(arguments_error());
             }
             return Ok(Self(Command::Attest {
@@ -360,29 +349,21 @@ impl Options {
                 signing_key,
                 destination,
                 hold_authority,
-                journal_custodian,
             }));
         }
         #[cfg(unix)]
-        if matches!(operation.as_str(), "release-recovery-key" | "release-recovery-journal") {
+        if operation == "release-recovery-key" {
             let identity = id(take(&mut fields, "--authority-id")?)?;
             let journal = take(&mut fields, "--authority-journal")?.into();
             let proof = take(&mut fields, "--installation-proof")?.into();
-            let release = if operation == "release-recovery-key" {
-                let vault = take(&mut fields, "--key-vault")?.into();
-                let journal_reader = match (fields.remove("--journal-url"), fields.remove("--journal-reader-tls-dir")) {
-                    (Some(url), Some(tls)) => Some((url, tls.into())),
-                    (None, None) => None,
-                    _ => return Err(arguments_error()),
-                };
-                Command::ReleaseRecoveryKey { database, identity, journal, proof, vault, journal_reader }
-            } else {
-                let journal_url = take(&mut fields, "--journal-url")?;
-                let journal_tls = take(&mut fields, "--journal-custodian-tls-dir")?.into();
-                Command::ReleaseRecoveryJournal { database, identity, journal, proof, journal_url, journal_tls }
+            let vault = take(&mut fields, "--key-vault")?.into();
+            let journal_reader = match (fields.remove("--journal-url"), fields.remove("--journal-reader-tls-dir")) {
+                (Some(url), Some(tls)) => Some((url, tls.into())),
+                (None, None) => None,
+                _ => return Err(arguments_error()),
             };
             if immutable_streams || !fields.is_empty() { return Err(arguments_error()); }
-            return Ok(Self(release));
+            return Ok(Self(Command::ReleaseRecoveryKey { database, identity, journal, proof, vault, journal_reader }));
         }
 
         if operation == "lineage-proof" {
@@ -623,7 +604,6 @@ impl Options {
                 signing_key,
                 destination,
                 hold_authority,
-                journal_custodian,
             } => {
                 broker::validate_destination(&destination)?;
                 let key = attestation::signing_key(&signing_key)?;
@@ -633,12 +613,7 @@ impl Options {
                     ).await?),
                     None => None,
                 };
-                let custodian = journal_custodian.as_deref().map(|tls| {
-                    KeeperJournal::connect(&destination.journal_url, &crate::cli::journal_credentials(tls)?)
-                }).transpose()?;
-                let proof = attest_installation(
-                    &destination, intent, manifest_sha256, &key, authority.as_deref(), custodian.as_ref(),
-                ).await?;
+                let proof = attest_installation(&destination, intent, manifest_sha256, &key, authority.as_deref()).await?;
                 Ok(json!(proof))
             }
             #[cfg(unix)]
@@ -651,34 +626,6 @@ impl Options {
                 })?;
                 let hold = release_recovery_key(&authority, &database, &proof, &kms, journal_reader.as_ref()).await?;
                 Ok(json!({ "released": hold }))
-            }
-            #[cfg(unix)]
-            Command::ReleaseRecoveryJournal { database, identity, journal, proof, journal_url, journal_tls } => {
-                use recovery::CustodySettlement;
-
-                let proof = Attestation::read(&proof)?;
-                let authority = ActivationAuthority::connect(&JournalFile::read(&journal)?, identity, Access::Reader).await?;
-                let (intent, key, journal) = proof.held_journal()?;
-                match require_hold_release(&authority, &database, intent, key).await? {
-                    CustodySettlement::Published(installed) => {
-                        if installed.objects_sha256 != proof.objects_sha256()
-                            || installed.key_hold.is_some_and(|expected| expected != key)
-                            || installed.journal_hold.is_some_and(|expected| expected != journal)
-                        {
-                            return Err(super::conflict());
-                        }
-                    }
-                    CustodySettlement::Unrecorded { hosted_custody }
-                        if hosted_custody || proof.objects_sha256().is_some() =>
-                    {
-                        return Err(Anomaly::incorrect("rtdb/activation-journal-custody",
-                            "The activation authority must retain the checkpoint's custody disposition"));
-                    }
-                    CustodySettlement::Abandoned | CustodySettlement::Unrecorded { .. } => (),
-                }
-                let custodian = KeeperJournal::connect(&journal_url, &crate::cli::journal_credentials(&journal_tls)?)?;
-                custodian.release(key.generation.database, journal).await?;
-                Ok(json!({ "released": journal }))
             }
             #[cfg(unix)]
             Command::ServeBroker { socket, config } => {
@@ -711,14 +658,13 @@ impl Request {
                 return ranked.outcomes(authority, &database, predecessor, None, after).await;
             }
             #[cfg(all(unix, feature = "backup-object-holds"))]
-            Action::AuthorizeAbandonedAcquisition { intent, hold, head, anchor, object_namespace } => {
+            Action::AuthorizeAbandonedAcquisition { intent, hold, object_namespace } => {
                 let cell = require_abandoned_destination(authority, &database, &intent, hold).await?;
                 let reader = journals.get(&cell).ok_or_else(super::configuration)?;
                 if let Some(namespace) = object_namespace.as_ref() {
                     reader.require_object_namespace(namespace)?;
                 }
-                let selected = reader.connect()?.selected_for_abandonment(hold.generation.database, head, anchor).await?;
-                return serde_json::to_value(selected.retained(hold)).map_err(|_| super::conflict());
+                return Ok(Value::Null);
             }
             #[cfg(all(unix, feature = "backup-object-holds"))]
             Action::AuthorizeAbandonedStaging { intent, hold, object_namespace } => {
@@ -744,17 +690,19 @@ impl Request {
                     .object_release_installation(&database, operation, intent.cell, hold.generation.database)
                     .await?
                 {
-                    let retained = verified.journal_hold.ok_or_else(super::conflict)?;
+                    let held = verified.hold.ok_or_else(super::conflict)?;
                     let reader = journals.get(&intent.cell.ok_or_else(super::conflict)?)
                         .ok_or_else(super::configuration)?;
                     if installed.manifest_digest != manifest_sha256
                         || installed.objects_sha256 != Some(objects_sha256)
-                        || installed.journal_hold != Some(retained)
+                        || installed.hold != Some(held)
                         || installed.key_hold != Some(hold)
                     {
                         return Err(super::conflict());
                     }
-                    reader.connect()?.require_replacement(verified.successor, retained).await?;
+                    if !reader.connect()?.released(&held, verified.successor).await? {
+                        return Err(replacement_pending());
+                    }
                 }
                 return Ok(Value::Null);
             }
@@ -825,14 +773,13 @@ pub(in crate::multi) async fn authorize_object_release(
 #[cfg(all(unix, feature = "backup-object-holds"))]
 pub(in crate::multi) async fn authorize_abandoned_acquisition(
     socket: &std::path::Path, intent: Intent, hold: rtdb_crypt::RecoveryKeyHold,
-    head: legacy_journal::Lsn, anchor: Option<legacy_journal::CheckpointAnchor>,
     object_namespace: Option<rtdb_types::S3ObjectNamespace>,
-) -> Result<super::journal_custody::RetainedJournal> {
-    let response = broker::call(socket, Request {
+) -> Result<()> {
+    broker::call(socket, Request {
         database: intent.database.clone(),
-        action: Action::AuthorizeAbandonedAcquisition { intent, hold, head, anchor, object_namespace },
+        action: Action::AuthorizeAbandonedAcquisition { intent, hold, object_namespace },
     }).await?;
-    serde_json::from_value(response).map_err(|_| super::conflict())
+    Ok(())
 }
 
 #[cfg(all(unix, feature = "backup-object-holds"))]
@@ -889,20 +836,21 @@ async fn verify_recovery_installation(
         }
         let verified = proof.attestation.verify(&intent, proof.manifest_sha256, attestors)?;
         if !published {
-            match (journals.get(&proof.cell), verified.journal_hold) {
-                (Some(reader), Some(hold)) => {
+            // A destination registered with a journal reader is held: its attestation
+            // carries the custody hold its attester read, or there is no installation.
+            match (journals.get(&proof.cell), verified.hold) {
+                (Some(reader), Some(_)) => {
                     if reader.require_object_custody && verified.objects_sha256.is_none() {
                         return Err(Anomaly::incorrect(
                             "rtdb/activation-object-custody",
                             "The registered destination requires exact provider object custody",
                         ));
                     }
-                    reader.connect()?.require_retained(verified.successor, hold).await?;
                 }
                 (None, None) => (),
                 _ => return Err(Anomaly::incorrect(
                     "rtdb/activation-journal-custody",
-                    "The destination must match its registered journal custody reader and hold",
+                    "The destination must match its registered journal reader and its custody hold",
                 )),
             }
         }
@@ -1115,6 +1063,7 @@ async fn read_installation(
     result
 }
 
+/// Signs what the stopped destination holds, and with an authority retains its key.
 #[cfg(unix)]
 async fn attest_installation(
     destination: &Destination,
@@ -1122,44 +1071,74 @@ async fn attest_installation(
     manifest_sha256: [u8; 32],
     key: &ring::signature::Ed25519KeyPair,
     authority: Option<&ActivationAuthority>,
-    custodian: Option<&KeeperJournal>,
 ) -> Result<Attestation> {
     use rtdb_crypt::Kms;
 
-    let candidate = intent.candidate()?;
-    let mut stopped = StoppedDatabase::open(destination, candidate, intent.scope()?)?;
+    let mut stopped = StoppedDatabase::open(destination, intent.candidate()?, intent.scope()?)?;
     let result = async {
-        let selected = if let Some(custodian) = custodian {
-            Some(custodian.selected(candidate).await?)
-        } else { None };
-        let installed = stopped.database.installed_backup().await?.ok_or_else(missing_installation)?;
-        let Some(authority) = authority else {
-            return Attestation::sign(intent, manifest_sha256, &installed, key);
-        };
-        let operation = recovery::Operation {
-            predecessor: intent.expected, operation_id: intent.operation_id,
-        };
-        if !matches!(authority.recovery_status(&intent.database, operation).await?,
-            recovery::Status::Pending { intent: pending, candidate: selected, .. }
-                if candidate == selected && intent.cell == pending.destination_cell)
-        {
-            return Err(super::conflict());
-        }
-        let evidence = attestation::KeyEvidence {
-            generation: stopped.database.generation().ok_or_else(missing_installation)?,
-            authority_sha256: authority.connection_sha256.ok_or_else(super::configuration)?,
-        };
-        let mut proof = Attestation::sign_installation(intent, manifest_sha256, &installed, Some(evidence), key)?;
-        let (_, hold) = proof.held_key()?;
-        stopped.keys.retain_recovery_key(hold).await?;
-        if let Some((custodian, selected)) = custodian.zip(selected) {
-            let retained = proof.bind_journal(selected, key)?;
-            custodian.retain(candidate, retained).await?;
+        let proof = attest_database(&mut stopped.database, intent, manifest_sha256, key, authority).await?;
+        if authority.is_some() {
+            let (_, key_hold) = proof.held_key()?;
+            stopped.keys.retain_recovery_key(key_hold).await?;
         }
         Ok(proof)
     }.await;
     stopped.io.close_and_wait().await;
     result
+}
+
+/// Signs what a destination database holds. With an authority it also attests the
+/// custody hold the installer wrote beside the restored checkpoint, which it reads
+/// and proves included in the destination's history. It writes nothing to the
+/// journal, and a destination with no hold for this operation has no attestation.
+#[cfg(unix)]
+pub(super) async fn attest_database(
+    database: &mut rtdb_db::MultiDatabase,
+    intent: Intent,
+    manifest_sha256: [u8; 32],
+    key: &ring::signature::Ed25519KeyPair,
+    authority: Option<&ActivationAuthority>,
+) -> Result<Attestation> {
+    let candidate = intent.candidate()?;
+    let installed = database.installed_backup().await?.ok_or_else(missing_installation)?;
+    let Some(authority) = authority else {
+        return Attestation::sign(intent, manifest_sha256, &installed, key);
+    };
+    let hold = database.installed_hold().await?
+        .filter(|hold| hold.id == intent.operation_id)
+        .ok_or_else(missing_hold)?;
+    let operation = recovery::Operation {
+        predecessor: intent.expected, operation_id: intent.operation_id,
+    };
+    if !matches!(authority.recovery_status(&intent.database, operation).await?,
+        recovery::Status::Pending { intent: pending, candidate: selected, .. }
+            if candidate == selected && intent.cell == pending.destination_cell)
+    {
+        return Err(super::conflict());
+    }
+    let evidence = attestation::KeyEvidence {
+        generation: database.generation().ok_or_else(missing_installation)?,
+        authority_sha256: authority.connection_sha256.ok_or_else(super::configuration)?,
+    };
+    Attestation::sign_installation(intent, manifest_sha256, &installed, Some(evidence), Some(hold), key)
+}
+
+#[cfg(unix)]
+pub(in crate::multi) fn missing_hold() -> Anomaly {
+    Anomaly::incorrect(
+        "rtdb/activation-journal-hold",
+        "The destination journal holds no custody hold for this recovery beside its restored checkpoint",
+    )
+}
+
+/// The published successor has not replaced the restored checkpoint, so its custody is not over.
+#[cfg(unix)]
+pub(in crate::multi) fn replacement_pending() -> Anomaly {
+    Anomaly::new(
+        rtdb_types::AnomalyCategory::Conflict,
+        "rtdb/activation-custody-replacement",
+        "The published successor has not replaced the restored checkpoint",
+    )
 }
 
 #[cfg(unix)]
@@ -1179,13 +1158,15 @@ async fn release_recovery_key(
                 return Err(super::conflict());
             }
             if installed.objects_sha256.is_some() {
-                let (_, _, retained) = proof.held_journal()?;
-                if installed.key_hold != Some(hold) || installed.journal_hold != Some(retained) {
+                let held = proof.held_journal()?;
+                if installed.key_hold != Some(hold) || installed.hold != Some(held) {
                     return Err(super::conflict());
                 }
                 let (url, tls) = journal_reader.ok_or_else(arguments_error)?;
-                KeeperJournal::connect(url, &crate::cli::journal_credentials(tls)?)?
-                    .require_replacement(hold.generation.database, retained).await?;
+                let journal = DestinationJournal::connect(url, &crate::cli::journal_credentials(tls)?)?;
+                if !journal.released(&held, hold.generation.database).await? {
+                    return Err(replacement_pending());
+                }
             }
         }
         CustodySettlement::Unrecorded { hosted_custody }

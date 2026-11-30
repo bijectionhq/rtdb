@@ -23,7 +23,8 @@ Usage: rtdb multi-backup export --data DIR --archive FILE [--journal FILE]
                                  [--archive FILE] [--journal FILE]
        rtdb multi-backup export --data DIR --archive FILE --journal-url URL --tls-dir DIR [--immutable-streams] [--authority-id UUID [--cell-id UUID]]
        rtdb multi-backup restore --data DIR --archive FILE --incarnation UUID --source-key-vault DIR
-                                 [--journal-url URL --tls-dir DIR] [--immutable-streams] [--authority-id UUID [--cell-id UUID]]
+                                 [--journal-url URL --tls-dir DIR] [--immutable-streams] [--authority-id UUID [--cell-id UUID]
+                                 [--operation-id UUID]]
        rtdb multi-backup lineage-inclusion --archive FILE --catalog-root HEX --position N
        rtdb multi-backup lineage-inclusion-held --authority-id UUID --authority-journal FILE
                     --expected-incarnation UUID --expected-revision N [--database NAME]
@@ -45,23 +46,24 @@ Usage: rtdb multi-backup export --data DIR --archive FILE [--journal FILE]
        rtdb multi-backup attest --archive FILE --incarnation UUID --authority-id UUID --cell-id UUID
                     [--database NAME]
                     --journal-url URL --tls-dir DIR --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
-                    --readback FILE --stage-receipt FILE --attestation-signing-key PKCS8 --journal-custodian-tls-dir DIR
+                    --readback FILE --stage-receipt FILE --attestation-signing-key PKCS8
        rtdb multi-backup release-object-holds --readback FILE --installation-proof FILE --authority-socket PATH
                     --bucket BUCKET [--region REGION] [--s3-endpoint URL]
        rtdb multi-backup abandon-object-acquisition --authority-socket PATH
                     (--stage-receipt FILE | --authority-id UUID --incarnation UUID)
-                    --journal-url URL --journal-custodian-tls-dir DIR --key-vault DIR
+                    --journal-url URL --journal-tls-dir DIR --key-vault DIR
                     --bucket BUCKET [--region REGION] [--s3-endpoint URL]
 Export and restore operate on stopped, local RTDB Multi development data.
 Writer-driven restore selects the greatest restorable cut from certified survivors and the optional archive.
+Restore with an --operation-id writes that recovery's custody hold beside the restored checkpoint, which attest then reads.
 Export-hosted reads one commissioned immutable source and its original S3 allocation.
 Stage installs a pending activation's backup in S3 and holds its destination key.
 Verify-object-holds reads a staged immutable journal and an S3 allocation.
 Pass a saved readback to reopen and verify its exact S3 versions.
 Acquire-object-holds selects and retains the staged backup's exact S3 versions, then emits their verified readback.
-Abandon-object-acquisition settles superseded staging and acquisitions at the original providers.
+Abandon-object-acquisition settles superseded staging and acquisitions at the original providers, and deletes the abandoned candidate's stream with a writer identity.
 Hosted backup commands require the backup-object-holds build feature.
-Attest emits the signed installation proof for the activation broker and requires Unix.
+Attest emits the signed installation proof for the activation broker and requires Unix. It reads the custody hold and writes nothing to the journal.
 Release-object-holds settles an abandoned candidate or a published candidate with a replacement checkpoint. It requires Unix.
 Abandon-object-acquisition retires the versions selected by an abandoned candidate's saved acquisition. It requires Unix.
 These commands run without a serving listener.
@@ -88,6 +90,8 @@ struct LocalBackupOptions {
     journal_binding: Option<PathBuf>,
     immutable_streams: bool,
     activation_scope: Option<ActivationScope>,
+    /// The recovery whose custody hold a restore writes beside the restored checkpoint.
+    hold_operation: Option<Uuid>,
 }
 
 #[derive(Clone, Debug)]
@@ -199,6 +203,12 @@ impl MultiBackupOptions {
         if cell.is_some() && activation_scope.is_none() {
             return Err(arguments_error());
         }
+        let hold_operation = fields.remove("--operation-id").map(|operation| {
+            Uuid::parse_str(&operation).ok().filter(|id| !id.is_nil()).ok_or_else(arguments_error)
+        }).transpose()?;
+        if hold_operation.is_some() && (activation_scope.is_none() || operation != "restore") {
+            return Err(arguments_error());
+        }
         let operation = match operation.as_str() {
             "export" if archive.is_some() => Operation::Export,
             "restore" => {
@@ -224,7 +234,7 @@ impl MultiBackupOptions {
             _ => return Err(arguments_error()),
         };
         if !fields.is_empty() { return Err(arguments_error()); }
-        Ok(Self(BackupCommand::Local(LocalBackupOptions { operation, data, archive, journal, journal_binding, immutable_streams, activation_scope })))
+        Ok(Self(BackupCommand::Local(LocalBackupOptions { operation, data, archive, journal, journal_binding, immutable_streams, activation_scope, hold_operation })))
     }
 
     pub async fn run(self, apple_sync: rtdb_storage::AppleSync) -> Result<Value> {
@@ -484,7 +494,10 @@ impl LocalBackupOptions {
         match backup {
             Some(RestoreInput { backup, cut }) => {
                 let manifest = backup.manifest_sha256();
-                let installed = database.install_portable_backup(backup).await?;
+                let installed = match self.hold_operation {
+                    Some(operation) => database.install_portable_backup_holding_journal(backup, operation).await?,
+                    None => database.install_portable_backup(backup).await?,
+                };
                 let mut reply = json!({
                     "source_incarnation": installed.source_incarnation(),
                     "source_lsn": installed.source_lsn().0,
@@ -732,6 +745,7 @@ mod tests {
             journal_binding: None,
             immutable_streams: true,
             activation_scope: Some(scope),
+            hold_operation: None,
         };
         assert!(reader.create_immutable(stream).await.is_err());
         assert_eq!(options.export_immutable(connection(), rtdb_storage::AppleSync::Full).await.unwrap_err().code, "rtdb/backup-source");

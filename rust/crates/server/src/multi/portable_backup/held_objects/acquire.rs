@@ -4,6 +4,7 @@ use rtdb_storage::{ObjectKey, remote::decode_provider_key};
 
 use super::*;
 use crate::multi::activation::{ActivationAuthority, operator::attestation};
+use rtdb_db::HoldRef;
 
 #[cfg(unix)]
 mod abandon;
@@ -22,8 +23,8 @@ struct HoldPlan {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     intent: Option<attestation::Intent>,
     journal_head: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    journal_anchor: Option<legacy_journal::CheckpointAnchor>,
+    /// The custody hold the installer wrote beside the restored checkpoint.
+    hold: HoldRef,
     checkpoint: String,
     versions: Vec<PhysicalObjectVersion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -113,12 +114,12 @@ impl Acquirer {
         if observed_key != Some(key_hold) {
             return Err(invalid_plan());
         }
-        let journal_anchor = observed.journal_anchor.ok_or_else(invalid_plan)?;
+        let hold = observed.hold.filter(|hold| hold.id == key_hold.operation).ok_or_else(invalid_plan)?;
         let plan = HoldPlan {
             key_hold,
             intent: saved.as_ref().is_none_or(|plan| plan.intent.is_some()).then(|| receipt.intent.clone()),
             journal_head: observed.journal_head.0,
-            journal_anchor: saved.as_ref().is_none_or(|plan| plan.journal_anchor.is_some()).then_some(journal_anchor),
+            hold,
             checkpoint: observed.checkpoint.to_string(),
             versions: observed.versions,
             lineage: observed_lineage,
@@ -150,7 +151,7 @@ impl Acquirer {
         let checked_lineage = staged.held_lineage(self.0.incarnation, lineage, pinned.as_ref(), Some(inventory)).await?;
         let (checked, checked_key) = self.0.inspect(staged, pinned, Some(inventory)).await?;
         if checked_key != Some(plan.key_hold) || checked.journal_head.0 != plan.journal_head
-            || plan.journal_anchor.is_some_and(|anchor| checked.journal_anchor != Some(anchor))
+            || checked.hold != Some(plan.hold)
             || checked.checkpoint.to_string() != plan.checkpoint || checked.versions != plan.versions
             || checked_lineage != plan.lineage
         {
@@ -224,7 +225,7 @@ pub(in crate::multi::portable_backup) async fn read_published_lineage(
     let readback = Readback {
         incarnation: candidate, archive_sha256: digest_hex(&manifest), journal_head: plan.journal_head,
         checkpoint: plan.checkpoint, held_versions: plan.versions, object_holds_verified: true,
-        key_hold: Some(key_hold), lineage: Some(lineage.clone()),
+        key_hold: Some(key_hold), hold: Some(plan.hold), lineage: Some(lineage.clone()),
     };
     if readback.digest()? != objects_sha256 { return Err(lineage::invalid()); }
     Ok(lineage)
@@ -255,6 +256,7 @@ pub(super) async fn require_attestation_plan(
             && plan.checkpoint == readback.checkpoint
             && plan.versions == readback.held_versions
             && plan.lineage == readback.lineage
+            && Some(plan.hold) == readback.hold
             && plan.journal_head == readback.journal_head => Ok(()),
         _ => Err(invalid_plan()),
     }
@@ -292,14 +294,18 @@ mod tests {
                 key: format!("multi/{}", object.key(candidate, manifest).unwrap()), version: "exact-version".into(),
             },
         };
+        let sample_hold = HoldRef {
+            id: intent.operation_id, at: legacy_journal::Lsn(4),
+            checkpoint: rtdb_db::CheckpointRef { at: legacy_journal::Lsn(3), through: legacy_journal::Lsn(2), record_sha256: [5; 32] },
+        };
         let mut plan = HoldPlan {
-            key_hold, intent: Some(intent.clone()), journal_head: 10, journal_anchor: None,
+            key_hold, intent: Some(intent.clone()), journal_head: 10, hold: sample_hold,
             checkpoint: "checkpoint".into(), versions: vec![], lineage: Some(held.clone()),
         };
         let readback = Readback {
             incarnation: candidate, archive_sha256: digest_hex(&manifest), journal_head: plan.journal_head,
             checkpoint: plan.checkpoint.clone(), held_versions: plan.versions.clone(), object_holds_verified: true,
-            key_hold: Some(key_hold), lineage: Some(held.clone()),
+            key_hold: Some(key_hold), hold: Some(sample_hold), lineage: Some(held.clone()),
         };
         let digest = readback.digest().unwrap();
         let store = MemoryStore::default();

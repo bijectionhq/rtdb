@@ -95,6 +95,7 @@ enum Command {
         receiver: StoreWatchReceiver,
     },
     BoundJournal { limit: u64, reply: Reply<Option<rtdb_format::journal::ObjectId>> },
+    ReleaseHold { id: [u8; 16], reply: Reply<bool> },
     /// A deferred checkpoint built off the database lock, ready to announce.
     AnnounceCheckpoint {
         prepared: Result<super::deferred::PreparedCheckpoint>,
@@ -208,6 +209,12 @@ impl WritePipeline {
     /// reaches `limit` records.
     pub async fn bound_journal(&self, limit: u64) -> Result<Option<rtdb_format::journal::ObjectId>> {
         self.request(|reply| Command::BoundJournal { limit, reply }).await
+    }
+
+    /// Releases the journal hold `id` between ordered writes, and reports whether
+    /// it was active.
+    pub async fn release_journal_hold(&self, id: [u8; 16]) -> Result<bool> {
+        self.request(|reply| Command::ReleaseHold { id, reply }).await
     }
 
     pub fn start(database: Arc<Mutex<MultiDatabase>>) -> Self {
@@ -554,6 +561,10 @@ async fn run(
                 if let Err(error) = result {
                     tracing::warn!(code = %error.code, "An ordered Store read turn still needs settlement");
                 }
+            }
+            Command::ReleaseHold { id, reply } => {
+                let result = database.lock().await.release_journal_hold(id).await;
+                let _ = reply.send(result);
             }
             Command::BoundJournal { limit, reply } => {
                 let mut guard = database.lock().await;
@@ -1437,52 +1448,6 @@ impl MultiDatabase {
             .await
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         Ok((upper, receipts))
-        }).await
-    }
-
-    /// Announces a checkpoint. P0 shim: removed by P3 and P8. An immutable
-    /// consensus stream installs it atomically with the trim; every other
-    /// stream announces it as a record and trims in `finish_checkpoint`.
-    pub(super) async fn commit_checkpoint(
-        &mut self,
-        lease: Lease,
-        write: Append,
-        covered_through_lsn: Lsn,
-    ) -> Result<bool> {
-        Box::pin(async move {
-            if self.stream.immutable_history() {
-                let authority = self.append_authority(lease.epoch)?;
-                if authority.next != write.at {
-                    let error = order_error("The checkpoint must follow the acknowledged prefix");
-                    return Err(self.begin_write_recovery(AttemptError::Local(error)));
-                }
-                let record = self.stream.encode(write.at, &write.entry).await
-                    .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
-                self.require_authority(lease)?;
-                let tail = Sha256::digest(&record).into();
-                let installation = legacy_journal::CheckpointInstallation {
-                    operation_id: uuid::Uuid::new_v4().as_u128(),
-                    checkpoint_lsn: write.at,
-                    covered_through_lsn,
-                    record,
-                };
-                let receipt = self.stream.install_checkpoint(lease.epoch, installation).await
-                    .map_err(|error| self.begin_write_recovery(AttemptError::Journal(error)))?;
-                if let Some(JournalAck { value: receipt, permit }) = receipt {
-                    if receipt.checkpoint_lsn != write.at
-                        || receipt.covered_through_lsn != covered_through_lsn
-                        || next(covered_through_lsn).ok() != Some(receipt.logical_floor_lsn)
-                    {
-                        let error = order_error("The journal acknowledged a different checkpoint");
-                        return Err(self.begin_write_recovery(AttemptError::Local(error)));
-                    }
-                    self.publish_staged(lease, vec![write], tail, permit.as_ref()).await
-                        .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
-                    return Ok(true);
-                }
-            }
-            self.commit_one(lease, write).await?;
-            Ok(false)
         }).await
     }
 

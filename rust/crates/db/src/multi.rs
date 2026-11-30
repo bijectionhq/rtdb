@@ -36,7 +36,7 @@ mod store_floor;
 pub(crate) mod store_hold;
 mod timed_store;
 mod timing;
-pub use backup::{AuthenticatedCut, BackupFileRelocation, BackupObjectReadback, InstallationAnchor, InstalledBackup, PortableBackup, RecoveryBackup, SalvageSource, SalvagedBackup, VerifiedBackup};
+pub use backup::{AuthenticatedCut, BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, InstallationAnchor, InstalledBackup, PortableBackup, RecoveryBackup, SalvageSource, SalvagedBackup, VerifiedBackup};
 pub use classic_migration::{ClassicInstallation, classic_import_basis};
 pub use pin::{NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport};
 pub use pipeline::WritePipeline;
@@ -252,8 +252,8 @@ impl MultiDatabase {
         self.token_keys.destroy_retired(self.stream.kms.as_ref(), generation).await
     }
 
-    /// P0 shim: removed by P3 and P8. Opens the database on the writer session
-    /// of an immutable consensus stream, which activation still uses.
+    /// P0 shim: removed by P9. Opens the database on the writer session
+    /// of an immutable consensus stream, which lineage recovery still uses.
     pub fn with_immutable_journal(mut self) -> Self {
         self.stream = self.stream.with_immutable_history();
         self
@@ -1028,16 +1028,16 @@ impl MultiDatabase {
                 lease, checkpoint.key_generation, Record::Checkpoint(checkpoint),
             )?;
             let announced = write.at;
-            let installed = self.commit_checkpoint(lease, write, covered_through_lsn).await?;
-            self.finish_checkpoint(lease, announced, until, store_history_floor, installed).await
+            self.commit_one(lease, write).await?;
+            self.finish_checkpoint(lease, announced, until, store_history_floor).await
         }).await
     }
 
-    /// Keeps the applied state over the selected floor when it still covers
-    /// the same checkpoint. Restores and changed histories replay instead.
+    /// Trims through the announced checkpoint and keeps the applied state over
+    /// the new floor when it still covers the same checkpoint. Restores and
+    /// changed histories replay instead.
     async fn finish_checkpoint(
-        &mut self, lease: Lease, announced: Lsn, until: i64,
-        store_history_floor: u64, installed: bool,
+        &mut self, lease: Lease, announced: Lsn, until: i64, store_history_floor: u64,
     ) -> Result<()> {
         let base = self.state().checkpoint_at(announced)?;
         let retired = if store_history_floor != 0 && self.state().store_purge_floor != 0 {
@@ -1045,14 +1045,12 @@ impl MultiDatabase {
         } else {
             BTreeSet::new()
         };
-        if !installed {
-            self.trim_checkpoint(lease, &base).await?;
-        }
+        self.trim_checkpoint(lease, &base).await?;
         if let Some(writer) = self.writer.as_mut() {
             writer.retired_store_checkpoints.extend(retired);
         }
         if let Some(state) = self.committed.as_mut()
-            && (installed || base.checkpoint.through >= state.floor.0)
+            && base.checkpoint.through >= state.floor.0
         {
             state.adopt_checkpoint(base, until, lease.epoch, store_history_floor);
         }

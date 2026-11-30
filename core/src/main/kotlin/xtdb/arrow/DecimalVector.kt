@@ -157,6 +157,47 @@ class DecimalVector private constructor(
         valueCount = maxOf(valueCount, idx + 1)
     }
 
+    private fun addCoefficient256(idx: Int, src: DecimalVector, srcIdx: Int) {
+        ensureCapacity(idx + 1)
+        val lowWord = if (LITTLE_ENDIAN) 0 else 3
+        val step = if (LITTLE_ENDIAN) 1 else -1
+        val srcBase = srcIdx.toLong() * 4 + lowWord
+        val accBase = idx.toLong() * 4 + lowWord
+        val hasAccumulator = !isNull(idx)
+
+        fun source(word: Int) = src.dataBuffer.getLong(srcBase + word * step)
+        fun accumulator(word: Int) = if (hasAccumulator) dataBuffer.getLong(accBase + word * step) else 0L
+
+        val accLow = accumulator(0)
+        val low = accLow + source(0)
+        val lowCarry = carryOut(accLow, low, 0L)
+        val accMiddleLow = accumulator(1)
+        val middleLow = accMiddleLow + source(1) + lowCarry
+        val middleLowCarry = carryOut(accMiddleLow, middleLow, lowCarry)
+        val accMiddleHigh = accumulator(2)
+        val middleHigh = accMiddleHigh + source(2) + middleLowCarry
+        val middleHighCarry = carryOut(accMiddleHigh, middleHigh, middleLowCarry)
+        val accHigh = accumulator(3)
+        val srcHigh = source(3)
+        val high = accHigh + srcHigh + middleHighCarry
+
+        if (((accHigh xor high) and (srcHigh xor high)) < 0) {
+            increment(idx, src.getDecimal(srcIdx))
+            return
+        }
+
+        dataBuffer[accBase] = low
+        dataBuffer[accBase + step] = middleLow
+        dataBuffer[accBase + 2 * step] = middleHigh
+        dataBuffer[accBase + 3 * step] = high
+        setNotNull(idx)
+        valueCount = maxOf(valueCount, idx + 1)
+    }
+
+    // An all-ones source word with a carry-in wraps to the accumulator word and carries out.
+    private fun carryOut(accumulator: Long, sum: Long, carryIn: Long): Long =
+        if (sum.toULong() < accumulator.toULong() || (carryIn != 0L && sum == accumulator)) 1L else 0L
+
     override fun getObject0(idx: Int, keyFn: IKeyFn<*>): BigDecimal = getDecimal(idx)
 
     override fun writeObject0(value: Any) {
@@ -224,6 +265,11 @@ class DecimalVector private constructor(
                 128 -> return VectorSummer { idx, groupIdx ->
                     if (!isNull(idx))
                         outVec.addCoefficient128(groupIdx, this, idx)
+                }
+
+                256 -> return VectorSummer { idx, groupIdx ->
+                    if (!isNull(idx))
+                        outVec.addCoefficient256(groupIdx, this, idx)
                 }
             }
         }

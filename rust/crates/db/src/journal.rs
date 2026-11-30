@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use legacy_journal::{BoxFuture, CheckpointAnchor, Epoch, Journal, JournalError, Lsn, Page, StreamId, WriterFence};
+use legacy_journal::{BoxFuture, Epoch, Journal, JournalError, Lsn, Page, StreamId, WriterFence};
 use rtdb_crypt::{Context, Generation, Kms};
 use rtdb_format::journal::Record;
 use rtdb_stream_journal::{HistoryInclusion, StreamJournal, VerifiedLeaf};
@@ -151,7 +151,7 @@ pub trait JournalBatchAppender: Send + Sync {
         Box::pin(async { Err(JournalError::Unavailable) })
     }
 
-    /// P0 shim: removed by P3 and P8, with immutable consensus streams.
+    /// P0 shim: removed by P9, with immutable consensus streams.
     fn append_session_timed_original(
         &self,
         _fence: WriterFence,
@@ -186,8 +186,8 @@ pub(crate) struct Stream {
     pub(crate) kms: Arc<dyn Kms>,
     pub(crate) manifests: Arc<crate::replay::ManifestCache>,
     tail: Arc<TailPoll>,
-    /// P0 shim: removed by P3 and P8. The writer session of an immutable
-    /// consensus stream, which activation still uses.
+    /// P0 shim: removed by P9. The writer session of an immutable
+    /// consensus stream, which lineage recovery still uses.
     session: Option<Arc<immutable::WriterSession>>,
 }
 
@@ -200,15 +200,8 @@ pub(crate) struct JournalAck<T> {
 pub(crate) struct CertifiedCheckpoint {
     stream_id: StreamId,
     through: Lsn,
-    /// P0 shim: removed by P3 and P8.
+    /// P0 shim: removed by P9.
     immutable: Option<immutable::Certification>,
-}
-
-impl CertifiedCheckpoint {
-    /// P0 shim: removed by P8, with the keeper-side anchors.
-    pub(crate) fn immutable_anchor(&self) -> Option<CheckpointAnchor> {
-        self.immutable.as_ref().map(|certification| certification.anchor)
-    }
 }
 
 /// One journal long poll shared by every waiter of a stream: the first waiter

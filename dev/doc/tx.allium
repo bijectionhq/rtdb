@@ -111,6 +111,8 @@
 -- A prepared Flight SQL query that only projects compatible bindings selects the first row from their Arrow columns.
 -- A Flight SQL statement ticket carries its SQL, Arrow parameters, read basis and clock for stateless redemption within the transport size limit.
 -- Issuing a run ticket writes the base64 parameter IPC directly into its reserved JSON buffer.
+-- Parameter IPC keeps its own allocation charge while the other ticket fields are admitted.
+-- The protobuf envelope writes the inner ticket directly into the final wire buffer.
 -- Ticket redemption retains the received parameter IPC bytes for compatible Arrow buffers and charges their full range until the last buffer view is released.
 -- The ticket keeps the parameter types admitted for its result description across later bindings of the prepared statement.
 -- JVM GetFlightInfo can use plain scalar parameter fields captured when writing the ticket IPC, and reads the first record batch for other layouts before planning the result schema.
@@ -140,6 +142,7 @@
 -- A rebind span distinguishes schema inference from execution, and statement reuse, shared reuse, shared planning and local planning.
 -- Compatible list and struct parameters stay in Arrow through that projection.
 -- A direct prepared Arrow projection can evaluate supported timestamp-to-DATE casts and clock expressions using the execution's session zone and clock.
+-- A direct prepared Arrow projection can shift microsecond timestamp arguments by supported literal durations and qualified intervals using the scalar tick and calendar rules.
 -- Arithmetic on compatible integer and floating-point parameter columns uses the Arrow projection kernel.
 -- Supported comparisons, casts, and string functions can consume bound Arrow columns in the vector expression evaluator.
 -- Native NAMESPACE and LOCAL_NAME over canonical Arrow Keyword cells write the components at the first slash, preserving empty strings and returning null for an unqualified namespace.

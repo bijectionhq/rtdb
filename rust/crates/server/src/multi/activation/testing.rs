@@ -121,7 +121,7 @@ pub(in crate::multi) fn installed(
         manifest_digest: [3; 32],
         destination_cell: None,
         key_hold: None,
-        journal_hold: None,
+        hold: None,
         objects_sha256: None,
         source_head: Some(source_head),
         installation_anchor: Some(installation_anchor),
@@ -182,5 +182,11 @@ pub(in crate::multi) fn fast(mut authority: Arc<ActivationAuthority>) -> Arc<Act
     Arc::get_mut(&mut authority)
         .expect("a fresh authority")
         .clock = Arc::new(move || Some(Duration::from_secs(ticks.fetch_add(6, Ordering::SeqCst))));
+    authority
+}
+
+/// An authority that names its journal connection as `sha256`, as a key custody must.
+pub(in crate::multi) fn connected(mut authority: Arc<ActivationAuthority>, sha256: [u8; 32]) -> Arc<ActivationAuthority> {
+    Arc::get_mut(&mut authority).expect("a fresh authority").connection_sha256 = Some(sha256);
     authority
 }

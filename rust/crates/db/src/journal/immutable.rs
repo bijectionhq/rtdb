@@ -1,18 +1,17 @@
-//! P0 shim: removed by P3 and P8.
+//! P0 shim: removed by P9.
 //!
-//! Writer sessions on immutable consensus streams. Activation, recovery and
-//! portable backup still keep their database streams on the consensus keeper's
-//! immutable histories, which refuse the plain seal, append and trim. A
-//! database opened `with_immutable_history` seals a session, appends under its
-//! fence and installs checkpoints atomically. Every other database uses the
-//! plain contract path in `journal.rs`, and nothing here is reached.
+//! Writer sessions on immutable consensus streams. Recovery's lineage cuts, the
+//! timed Store and settlement still prove history from the consensus keeper's
+//! authenticated catalogue, so their database streams are its immutable
+//! histories, which refuse the plain seal, append and trim. A database opened
+//! `with_immutable_history` seals a session, appends under its fence and trims
+//! under the keeper-side anchor of the announced checkpoint. Every other
+//! database uses the plain contract path in `journal.rs`, and nothing here is
+//! reached. P9 moves lineage onto signed history and deletes this module.
 
 use std::sync::RwLock;
 
-use legacy_journal::{
-    CheckpointAnchor, CheckpointInstallation, CheckpointReceipt, Epoch, JournalError, Lsn, Page, WriterFence,
-    WriterSessionId,
-};
+use legacy_journal::{CheckpointAnchor, Epoch, JournalError, Lsn, Page, WriterFence, WriterSessionId};
 use rtdb_format::journal::Record;
 use rtdb_types::{Anomaly, Result};
 use sha2::{Digest, Sha256};
@@ -32,7 +31,7 @@ pub(super) struct WriterSession {
 /// announcement, bound to the session that certified it.
 pub(super) struct Certification {
     session_id: WriterSessionId,
-    pub(super) anchor: CheckpointAnchor,
+    anchor: CheckpointAnchor,
 }
 
 impl Stream {
@@ -192,40 +191,6 @@ impl Stream {
                 record_sha256: Sha256::digest(bytes).into(),
             },
         })
-    }
-
-    pub(crate) async fn install_checkpoint(
-        &self,
-        epoch: Epoch,
-        checkpoint: CheckpointInstallation,
-    ) -> legacy_journal::Result<Option<JournalAck<CheckpointReceipt>>> {
-        let Some(fence) = self.session_fence(epoch)? else {
-            return Ok(None);
-        };
-        let permit = self.mutation_permit().await?;
-        match self.journal.install_checkpoint(fence, checkpoint).await {
-            Ok(receipt) => Ok(Some(JournalAck { value: receipt, permit })),
-            // Before the cluster finalizes atomic installation, publish the
-            // record and select it with the verified compatibility request.
-            Err(JournalError::Unsupported) => Ok(None),
-            Err(error) => Err(error),
-        }
-    }
-
-    pub(crate) async fn selected_checkpoint(&self) -> Result<Option<CheckpointReceipt>> {
-        if self.session.is_none() {
-            return Ok(None);
-        }
-        self.verify_history().await.map_err(journal_error)?;
-        match self.journal.selected_checkpoint(self.id).await {
-            Ok(receipt) => Ok(receipt),
-            Err(JournalError::Unsupported) => Ok(None),
-            Err(error) => Err(journal_error(error)),
-        }
-    }
-
-    pub(crate) async fn read_checkpoint_record(&self, at: Lsn) -> legacy_journal::Result<Page> {
-        self.page(at, at, 1, std::time::Duration::ZERO).await
     }
 
     pub(super) async fn trim_immutable(
