@@ -1,10 +1,82 @@
 //! The durable empty-placement fence of an owned writer incarnation.
 
 use ring::digest::{SHA256, digest};
-use rtdb_directory::{Cas, Directory, MemberState, WriterAdmission, WriterAssignment, now_ms};
+use rtdb_directory::{
+    Cas, Directory, MemberId, MemberRecord, MemberState, WriterAdmission, WriterAssignment, now_ms,
+};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WriterOwnerBinding {
+    pub authority: Uuid,
+    pub control_connection_sha256: [u8; 32],
+    pub cell: Uuid,
+    pub service_arn: String,
+    pub owner_configuration: [u8; 32],
+    pub minimum_serving_nodes: usize,
+    pub tolerated_zone_losses: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WriterLaunch {
+    pub slot: Uuid,
+    pub attempt: Uuid,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WriterLookup {
+    pub binding: WriterOwnerBinding,
+    pub launch: WriterLaunch,
+    pub task_arn: String,
+}
+
+pub async fn resolve_writer_assignment(
+    directory: &dyn Directory,
+    request: &WriterLookup,
+) -> Result<MemberRecord> {
+    let unavailable = || {
+        Anomaly::new(
+            AnomalyCategory::Unavailable,
+            "rtdb.multi/no-exact-writer-assignment",
+            "The exact writer incarnation is no longer live",
+        )
+    };
+    let member = MemberId(request.launch.attempt.to_string());
+    let current = directory
+        .member(&member)
+        .await?
+        .filter(|current| {
+            matches!(current.state, MemberState::Eligible | MemberState::Draining)
+                && current.is_live(now_ms())
+        })
+        .ok_or_else(unavailable)?;
+    let assignment = &current
+        .assigned_writer
+        .as_ref()
+        .ok_or_else(unavailable)?
+        .assignment;
+    assignment.validate()?;
+    let binding = &request.binding;
+    if binding.minimum_serving_nodes < 2
+        || assignment.authority != binding.authority
+        || assignment.control_connection_sha256 != binding.control_connection_sha256
+        || assignment.cell != binding.cell
+        || assignment.service_arn != binding.service_arn
+        || assignment.owner_configuration != binding.owner_configuration
+        || assignment.slot != request.launch.slot
+        || assignment.attempt != request.launch.attempt
+        || assignment.task_arn != request.task_arn
+        || assignment.zone != current.availability_zone
+    {
+        return Err(unavailable());
+    }
+    Ok(current)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -93,7 +165,6 @@ fn refused() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-
     use rtdb_directory::{MemberPool, MemberRole, MemoryDirectory};
 
     use super::*;
@@ -225,6 +296,63 @@ mod tests {
         lease.admit_writer_claim().await.unwrap();
         assert!(
             seal_unused_writer(directory.as_ref(), request)
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn exact_assignment_resolves_only_the_bound_live_launch() {
+        let directory = MemoryDirectory::new();
+        let request = request();
+        let assignment = &request.assignment;
+        let lease = MemberLease::register(
+            directory.clone(),
+            registration(assignment),
+            LeaseOptions::default(),
+        )
+        .await
+        .unwrap();
+        let mut lookup = WriterLookup {
+            binding: WriterOwnerBinding {
+                authority: assignment.authority,
+                control_connection_sha256: assignment.control_connection_sha256,
+                cell: assignment.cell,
+                service_arn: assignment.service_arn.clone(),
+                owner_configuration: assignment.owner_configuration,
+                minimum_serving_nodes: 2,
+                tolerated_zone_losses: 1,
+            },
+            launch: WriterLaunch {
+                slot: assignment.slot,
+                attempt: assignment.attempt,
+            },
+            task_arn: assignment.task_arn.clone(),
+        };
+        let observed = resolve_writer_assignment(directory.as_ref(), &lookup)
+            .await
+            .unwrap();
+        assert_eq!(observed.assigned_writer.unwrap().assignment, *assignment);
+        lookup.binding.owner_configuration = [7; 32];
+        assert!(
+            resolve_writer_assignment(directory.as_ref(), &lookup)
+                .await
+                .is_err()
+        );
+        lookup.binding.owner_configuration = assignment.owner_configuration;
+        seal_unused_writer(directory.as_ref(), request)
+            .await
+            .unwrap();
+        assert_eq!(
+            resolve_writer_assignment(directory.as_ref(), &lookup)
+                .await
+                .unwrap()
+                .state,
+            MemberState::Draining
+        );
+        lease.retire().await.unwrap();
+        assert!(
+            resolve_writer_assignment(directory.as_ref(), &lookup)
                 .await
                 .is_err()
         );

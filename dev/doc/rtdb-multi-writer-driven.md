@@ -906,6 +906,8 @@ The default RTDB engine continues to serve standalone default deployments.
 A standalone owner supplies its installed signed activation authority and cell, owner binding, logical service, slot, and launch attempt in `RTDB_WRITER_ASSIGNMENT`.
 The ECS entrypoint adds the exact standalone task ARN and its availability zone from task metadata and gives the native node a private `--writer-assignment` file.
 Startup verifies the assignment against the bound activation authority and registers the launch attempt once as the directory member incarnation.
+`rtdb-multi resolve-writer-assignment --directory DIR --request FILE` compares an installed owner binding, slot, launch attempt, and task ARN with the exact live member in one directory point read.
+It returns the authenticated registration and current placement state for the authority's subsequent proof checks.
 The first attempted application placement irreversibly marks that incarnation used before the placement write.
 `rtdb-multi seal-unused-writer --directory DIR --request FILE` takes the exact assignment, operation, reservation, and membership revision and orders the unused member's drain on the same conditional member row.
 Its replayable seal proves empty application decision, data, and duty manifests for that recipient.

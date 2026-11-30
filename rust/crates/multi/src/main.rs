@@ -29,6 +29,7 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi reaper --directory DIR --storage-root PATH --config FILE --cell-secret FILE [--application-recovery-config FILE]\n\
        rtdb-multi list --directory DIR\n\
        rtdb-multi drain --directory DIR --member ID\n\
+       rtdb-multi resolve-writer-assignment --directory DIR --request FILE\n\
        rtdb-multi seal-unused-writer --directory DIR --request FILE\n\
        rtdb-multi roll-engine --directory DIR --version VERSION\n\
        rtdb-multi status --directory DIR [--target-per-node N] [--placements-only]\n\
@@ -409,6 +410,13 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         "drain" => {
             let directory = directory(arguments.required("directory")?).await?;
             admin::drain(directory.as_ref(), &rtdb_directory::MemberId(arguments.required("member")?.into())).await?;
+            Ok(())
+        }
+        "resolve-writer-assignment" => {
+            let request = read_writer_input(arguments.required("request")?)?;
+            let directory = directory(arguments.required("directory")?).await?;
+            let member = rtdb_multi::writer_retirement::resolve_writer_assignment(directory.as_ref(), &request).await?;
+            println!("{}", serde_json::to_string(&member).expect("the member serializes"));
             Ok(())
         }
         "seal-unused-writer" => {
