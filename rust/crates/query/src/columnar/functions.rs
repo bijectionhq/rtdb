@@ -744,6 +744,8 @@ pub(crate) fn bound_lowerable(expr: &Expr) -> bool {
                 let ty = expr.data_type();
                 plain_leaf(&ty) || matches!(plain_scalar(&ty), Some(ScalarType::DateDay | ScalarType::Timestamp { unit: TimeUnit::Microsecond, .. }))
             }
+            Expr::Binary { op: BinaryOp::Add | BinaryOp::Subtract, left, right } if timestamp_offset_operand(right) => lower(left),
+            Expr::Binary { op: BinaryOp::Add, left, right } if timestamp_offset_operand(left) => lower(right),
             Expr::Binary { op: BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo | BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq
                 | BinaryOp::Gt | BinaryOp::GtEq | BinaryOp::And | BinaryOp::Or, left, right } => lower(left) && lower(right),
             Expr::Binary { op: BinaryOp::IsNotDistinctFrom | BinaryOp::IsDistinctFrom, left, right } =>
@@ -835,16 +837,22 @@ fn comparison_wall_clock(left: &Node, left_kinds: &[predicate::CellKind], right:
     (!wall_clock || left.infallible() && right.infallible()).then_some(wall_clock)
 }
 
+fn timestamp_offset_operand(expr: &Expr) -> bool {
+    match expr {
+        Expr::DurationLiteral(_) | Expr::Literal(Value::Duration { .. } | Value::IntervalYearMonth(_) | Value::IntervalMonthDayMicro { .. }) => true,
+        Expr::Call { name, args, .. } =>
+            matches!(name.as_str(), "single_field_interval" | "single-field-interval" | "multi_field_interval" | "multi-field-interval")
+                && args.iter().all(|arg| matches!(arg, Expr::Literal(_))),
+        _ => false,
+    }
+}
+
 /// A failing duration literal, conversion or interval constructor is left to the row evaluator, which raises it at the first reached row.
 fn constant_timestamp_offset(expr: &Expr) -> Option<(ScalarType, TimestampOffset)> {
+    if !timestamp_offset_operand(expr) { return None; }
     let value = match expr {
         Expr::Literal(value) => value.clone(),
-        Expr::DurationLiteral(_) => rtdb_expr::evaluate(expr, &Schema::default(), &[], &rtdb_expr::EvalContext::default()).ok()?,
-        Expr::Call { name, args, .. }
-            if matches!(name.as_str(), "single_field_interval" | "single-field-interval" | "multi_field_interval" | "multi-field-interval")
-                && args.iter().all(|arg| matches!(arg, Expr::Literal(_))) =>
-            rtdb_expr::evaluate(expr, &Schema::default(), &[], &rtdb_expr::EvalContext::default()).ok()?,
-        _ => return None,
+        _ => rtdb_expr::evaluate(expr, &Schema::default(), &[], &rtdb_expr::EvalContext::default()).ok()?,
     };
     let offset = match &value {
         Value::IntervalYearMonth(months) => TimestampOffset::Interval((*months, 0, 0)),

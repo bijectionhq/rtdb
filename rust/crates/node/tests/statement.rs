@@ -335,6 +335,50 @@ async fn prepared_projection_uses_the_execution_clock_and_zone_for_arrow_dates()
 }
 
 #[tokio::test]
+async fn prepared_projection_shifts_arrow_timestamps_by_constant_offsets() {
+    use arrow_array::{RecordBatch, TimestampMicrosecondArray};
+    use arrow_schema::Schema;
+    use rtdb_columnar::{OwnedBatch, to_field};
+    use rtdb_types::TimeUnit;
+
+    let memory = MemoryBudget::new(1 << 24);
+    let context = context(None, &memory);
+    let statement = PreparedSql::prepare(
+        "SELECT $1 + DURATION 'P1DT0.0000019S' AS later, DURATION 'P1DT0.0000019S' + $1 AS also_later, \
+         $1 - DURATION 'P1DT0.0000019S' AS earlier, $1 + INTERVAL '1' DAY AS calendar_later",
+        &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic,
+    ).unwrap();
+    let timezone = "America/New_York";
+    let unit = TimeUnit::Microsecond;
+    let types = [LogicalType::Scalar(ScalarType::Timestamp { unit, timezone: Some(timezone.into()) }).maybe()];
+    let schema = Arc::new(Schema::new(vec![to_field("input", &types[0]).unwrap()]));
+    let bind = |first, second| {
+        let timestamps = TimestampMicrosecondArray::from(vec![first, second]).with_timezone(timezone);
+        let batch = RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(timestamps)]).unwrap();
+        OwnedBatch::new(batch, &memory).unwrap()
+    };
+
+    let at = 1_730_611_800_000_000;
+    for first in [Some(at), None] {
+        let bound = bind(first, Some(i64::MAX));
+        let mut cursor = statement.try_open_parameter_projection(Arc::clone(&context), &bound, &types).await.unwrap().unwrap();
+        let page = cursor.next_batch().await.unwrap().unwrap();
+        let batch = page.batch();
+        assert_eq!((batch.num_rows(), batch.num_columns()), (1, 4));
+        for (index, offset) in [86_400_000_001, 86_400_000_001, -86_400_000_001, 90_000_000_000].into_iter().enumerate() {
+            assert_eq!(batch.column(index).data_type(), schema.field(0).data_type());
+            let expected = first.map_or(Value::Null, |value| Value::Timestamp { value: value + offset, unit, timezone: Some(timezone.into()) });
+            assert_eq!(read_value(batch.schema_ref().field(index), batch.column(index).as_ref(), 0).unwrap(), expected);
+        }
+        assert!(cursor.next_batch().await.unwrap().is_none());
+    }
+
+    let bound = bind(Some(i64::MAX), Some(at));
+    let overflow = statement.try_open_parameter_projection(context, &bound, &types).await.err().expect("first Arrow timestamp overflows");
+    assert_eq!(overflow.code, "xtdb.expression/overflow-error");
+}
+
+#[tokio::test]
 async fn prepared_parameter_projection_copies_only_the_first_fixed_size_list() {
     use arrow_array::{RecordBatch, cast::AsArray};
     use arrow_schema::Schema;
