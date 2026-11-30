@@ -400,13 +400,9 @@ fn disposal_status(record: DeploymentRecord, epoch: NonZeroU64) -> Result<Native
 }
 
 fn require_settled_placement(record: &DeploymentRecord) -> Result<()> {
-    let now = now_ms();
-    if record.move_from.is_some()
-        || record.active_move(now).is_some()
-        || record.has_live_suffix_pins(now)
-    {
+    if record.active_move(now_ms()).is_some() {
         return Err(pending(
-            "The application placement or retained suffix is still in use",
+            "The application placement is still moving",
         ));
     }
     Ok(())

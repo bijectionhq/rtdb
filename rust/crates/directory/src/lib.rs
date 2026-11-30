@@ -270,6 +270,7 @@ impl DeploymentRecord {
 
     /// The affinity key of a residence, stable across writer epochs.
     pub fn storage_identity(&self) -> String { format!("{}/{}", self.id, self.incarnation) }
+}
 
 /// The outcome of a conditional replace.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

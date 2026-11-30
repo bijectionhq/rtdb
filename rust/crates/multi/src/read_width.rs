@@ -133,7 +133,7 @@ impl ReadWidthScaler {
             if record.lifecycle != Lifecycle::Live || record.is_resident_idle()
                 || record.epoch != writer.epoch || record.holder.as_ref() != Some(&writer.member)
                 || record.read_width != writer.width || !record.may_place_on(&members[&writer.member], now)
-                || record.move_from.is_some() || record.active_move(now).is_some()
+                || record.active_move(now).is_some()
             {
                 continue;
             }
