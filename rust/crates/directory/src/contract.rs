@@ -68,7 +68,7 @@ pub async fn run(directory: &dyn Directory) {
     deleting.epoch += 1;
     let deleting = directory.replace_deployment(deleting, applied.version).await.applied().unwrap();
     assert!(directory.deployments_held_by(&holder).await.unwrap().is_empty());
-    let member = MemberRecord { id: MemberId(format!("member-{suffix}")), role: MemberRole::Node, address: "127.0.0.1:1".into(), control_address: Some("127.0.0.1:2".into()),
+    let member = MemberRecord { assigned_writer: None, id: MemberId(format!("member-{suffix}")), role: MemberRole::Node, address: "127.0.0.1:1".into(), control_address: Some("127.0.0.1:2".into()),
         availability_zone: "a".into(), engine_version: "0".into(), lease_expires_at_ms: 10, state: MemberState::Joining, drain_target_engine: None, pool: Default::default(), storage_namespaces: None, version: 0 };
     let registered = directory.register_member(member.clone()).await.unwrap();
     assert_eq!(registered.version, 1);

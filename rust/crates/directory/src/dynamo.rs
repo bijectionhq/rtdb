@@ -192,15 +192,33 @@ impl DynamoDirectory {
 
     /// Writes the item only if its version equals the strongly observed version.
     /// On a failed condition, returns the stored item, if there is one.
-    async fn put_conditional(&self, table: &str, item: Item, expected: Version) -> PutConditional {
+    async fn put_conditional(&self, table: &str, item: Item, expected: Version, member: Option<&MemberRecord>) -> PutConditional {
         let Some(key) = item.get(ID).cloned() else {
             return PutConditional::Refused(Anomaly::fault("rtdb.directory/item", "A directory item has no id"));
         };
+        let assignment = item.get(WRITER_ASSIGNMENT).cloned();
+        let admission = item.get(WRITER_ADMISSION).cloned();
         let request = self.client.put_item().table_name(table).set_item(Some(item))
-            .condition_expression(EXACT_VERSION)
             .expression_attribute_names("#v", VERSION)
             .expression_attribute_values(":expected", number(expected))
             .return_values_on_condition_check_failure(ReturnValuesOnConditionCheckFailure::AllOld);
+        let request = match (member, assignment, admission) {
+            (None, _, _) => request.condition_expression(EXACT_VERSION),
+            (Some(member), Some(assignment), Some(admission)) => {
+                let request = request.expression_attribute_names("#assignment", WRITER_ASSIGNMENT)
+                    .expression_attribute_names("#admission", WRITER_ADMISSION)
+                    .expression_attribute_values(":assignment", assignment)
+                    .expression_attribute_values(":admission", admission);
+                if member.assigned_writer.as_ref().is_some_and(|writer| writer.admission == crate::WriterAdmission::Unused) {
+                    request.condition_expression("#v = :expected AND #assignment = :assignment AND #admission = :admission")
+                } else {
+                    request.condition_expression("#v = :expected AND #assignment = :assignment AND #admission IN (:admission, :unused)")
+                        .expression_attribute_values(":unused", AttributeValue::S("unused".to_owned()))
+                }
+            }
+            (Some(_), _, _) => request.condition_expression("#v = :expected AND attribute_not_exists(#assignment)")
+                .expression_attribute_names("#assignment", WRITER_ASSIGNMENT),
+        };
         match request.send().await {
             Ok(_) => PutConditional::Applied,
             Err(error) => match error.as_service_error() {
@@ -348,10 +366,17 @@ fn decode_deployment(item: &Item) -> Result<DeploymentRecord> {
     Ok(record)
 }
 
+const WRITER_ASSIGNMENT: &str = "writer_assignment";
+const WRITER_ADMISSION: &str = "writer_admission";
+
 fn decode_member(item: &Item) -> Result<MemberRecord> {
     let record: MemberRecord = decode_record(item)?;
-    if item.len() != 3 || record.id.as_str() != string_attribute(item, ID)?
+    record.validate_writer_record()?;
+    let projected = member_item(&record)?;
+    if item.len() != projected.len() || record.id.as_str() != string_attribute(item, ID)?
         || record.version != number_attribute(item, VERSION)?
+        || item.get(WRITER_ASSIGNMENT) != projected.get(WRITER_ASSIGNMENT)
+        || item.get(WRITER_ADMISSION) != projected.get(WRITER_ADMISSION)
     {
         return Err(Anomaly::fault("rtdb.directory/decode", "Invalid member directory item"));
     }
@@ -375,11 +400,16 @@ fn deployment_item(record: &DeploymentRecord) -> Result<Item> {
 }
 
 fn member_item(record: &MemberRecord) -> Result<Item> {
-    Ok(Item::from([
+    let mut item = Item::from([
         (ID.to_owned(), AttributeValue::S(record.id.0.clone())),
         (VERSION.to_owned(), number(record.version)),
         (RECORD.to_owned(), blob(record)?),
-    ]))
+    ]);
+    if let Some(writer) = &record.assigned_writer {
+        item.insert(WRITER_ASSIGNMENT.to_owned(), blob(&writer.assignment)?);
+        item.insert(WRITER_ADMISSION.to_owned(), AttributeValue::S(writer.admission.projected()));
+    }
+    Ok(item)
 }
 
 impl DynamoDirectory {
@@ -493,7 +523,7 @@ impl DynamoDirectory {
             Err(error) => return ReplaceOutcome::Refused(error),
         };
         let Some(occupancy) = occupancy else {
-            return match self.put_conditional(&self.tables.deployments, item, expected).await {
+            return match self.put_conditional(&self.tables.deployments, item, expected, None).await {
                 PutConditional::Applied => ReplaceOutcome::Applied(record),
                 PutConditional::Refused(error) => ReplaceOutcome::Refused(error),
                 PutConditional::Unknown(error) => ReplaceOutcome::Unknown(error),
@@ -677,6 +707,7 @@ impl Directory for DynamoDirectory {
     }
 
     async fn register_member(&self, mut record: MemberRecord) -> Result<MemberRecord> {
+        record.validate_writer_registration()?;
         record.version = 1;
         if self.put_new(&self.tables.members, member_item(&record)?).await? { Ok(record) } else { Err(exists("Member", record.id.as_str())) }
     }
@@ -690,11 +721,18 @@ impl Directory for DynamoDirectory {
     }
 
     async fn replace_member(&self, mut record: MemberRecord, expected: Version) -> Result<Cas<MemberRecord>> {
+        record.validate_writer_record()?;
         record.version = expected + 1;
-        match self.put_conditional(&self.tables.members, member_item(&record)?, expected).await {
+        match self.put_conditional(&self.tables.members, member_item(&record)?, expected, Some(&record)).await {
             PutConditional::Applied => Ok(Cas::Applied(record)),
             PutConditional::Refused(error) | PutConditional::Unknown(error) => Err(error),
-            PutConditional::Conflict(current) => Ok(Cas::Conflict(current.as_ref().map(decode_member).transpose()?)),
+            PutConditional::Conflict(current) => {
+                let current = current.as_ref().map(decode_member).transpose()?;
+                if let Some(current) = &current && current.version == expected {
+                    record.validate_writer_replacement(current)?;
+                }
+                Ok(Cas::Conflict(current))
+            }
         }
     }
 

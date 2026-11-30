@@ -408,7 +408,7 @@ mod tests {
     fn holding_assignment_requires_the_exact_live_member_and_physical_residence() {
         let now = 100;
         let member = MemberRecord {
-            id: MemberId("worker".into()),
+            assigned_writer: None, id: MemberId("worker".into()),
             role: MemberRole::Node,
             address: "127.0.0.1:5432".into(),
             control_address: None,

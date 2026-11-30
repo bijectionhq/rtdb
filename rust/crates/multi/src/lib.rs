@@ -24,3 +24,4 @@ mod replay_admission;
 pub mod process;
 mod receiver_clock;
 pub mod session;
+pub mod writer_retirement;

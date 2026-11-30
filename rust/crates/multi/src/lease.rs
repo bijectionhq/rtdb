@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use rtdb_directory::{Cas, Directory, MemberId, MemberRecord, MemberRole, MemberState, now_ms};
+use rtdb_directory::{AssignedWriter, Cas, Directory, MemberId, MemberRecord, MemberRole, MemberState, WriterAdmission, WriterAssignment, now_ms};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 
@@ -25,6 +25,7 @@ pub struct MemberLease {
 }
 
 pub struct Registration {
+    pub writer_assignment: Option<WriterAssignment>,
     pub role: MemberRole,
     pub address: String,
     pub control_address: Option<String>,
@@ -35,9 +36,11 @@ pub struct Registration {
 }
 
 impl Registration {
-    fn record(self, id: MemberId) -> MemberRecord {
+    fn record(self) -> MemberRecord {
+        let assigned_writer = self.writer_assignment.map(|assignment| AssignedWriter { assignment, admission: WriterAdmission::Unused });
+        let id = assigned_writer.as_ref().map_or_else(MemberId::fresh, |writer| writer.assignment.member());
         MemberRecord {
-            id, role: self.role, address: self.address, control_address: self.control_address,
+            id, assigned_writer, role: self.role, address: self.address, control_address: self.control_address,
             availability_zone: self.availability_zone, engine_version: self.engine_version,
             lease_expires_at_ms: 0, state: MemberState::Eligible, drain_target_engine: None, pool: self.pool, storage_namespaces: self.storage_namespaces, version: 0,
         }
@@ -46,7 +49,7 @@ impl Registration {
 
 impl MemberLease {
     pub async fn register(directory: Arc<dyn Directory>, registration: Registration, options: LeaseOptions) -> Result<Arc<Self>> {
-        let mut candidate = registration.record(MemberId::fresh());
+        let mut candidate = registration.record();
         candidate.lease_expires_at_ms = now_ms() + options.lease.as_millis() as i64;
         let record = directory.register_member(candidate).await?;
         Ok(Arc::new(Self { directory, record: Mutex::new(record), options, lost: CancellationToken::new() }))
@@ -54,6 +57,31 @@ impl MemberLease {
 
     pub fn id(&self) -> MemberId { self.record.lock().id.clone() }
     pub fn record(&self) -> MemberRecord { self.record.lock().clone() }
+
+    pub(crate) async fn admit_writer_claim(&self) -> Result<()> {
+        let local = self.record();
+        let Some(expected) = &local.assigned_writer else { return Ok(()); };
+        if expected.admission == WriterAdmission::Used { return Ok(()); }
+        for _ in 0..8 {
+            let mut observed = self.directory.member(&local.id).await?.ok_or_else(assignment_closed)?;
+            let writer = observed.assigned_writer.as_mut().filter(|writer| writer.assignment == expected.assignment)
+                .ok_or_else(assignment_closed)?;
+            match writer.admission {
+                WriterAdmission::Used => return Ok(()),
+                WriterAdmission::Unused if observed.state == MemberState::Eligible && observed.lease_expires_at_ms > now_ms() => {
+                    writer.admission = WriterAdmission::Used;
+                }
+                _ => return Err(assignment_closed()),
+            }
+            let version = observed.version;
+            if let Cas::Applied(stored) = self.directory.replace_member(observed, version).await? {
+                let mut local = self.record.lock();
+                if local.version < stored.version { *local = stored; }
+                return Ok(());
+            }
+        }
+        Err(assignment_closed())
+    }
 
     /// Cancelled once this member can no longer be sure its lease holds: it could not renew before expiry, or the cell declared it dead.
     /// Whatever it holds is then someone else's to claim, so it stops serving it.
@@ -118,4 +146,8 @@ impl MemberLease {
         }
         Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/retire-contended", "The member's lease could not be retired"))
     }
+}
+
+fn assignment_closed() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/writer-admission-closed", "The exact writer assignment is closed to new placements")
 }

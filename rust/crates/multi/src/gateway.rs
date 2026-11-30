@@ -669,7 +669,7 @@ mod tests {
         let ready = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let target_address = target_control.local_addr().unwrap();
         let member = |id: &str, control: &TcpListener| MemberRecord {
-            id: MemberId(id.into()),
+            assigned_writer: None, id: MemberId(id.into()),
             role: MemberRole::Node,
             address: hinted.local_addr().unwrap().to_string(),
             control_address: Some(control.local_addr().unwrap().to_string()),

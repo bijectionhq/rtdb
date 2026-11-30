@@ -321,6 +321,7 @@ impl NodeAgent {
     }
 
     async fn claim_application(&self, proposed: DeploymentRecord) -> ReplaceOutcome<DeploymentRecord> {
+        if let Err(error) = self.lease.admit_writer_claim().await { return ReplaceOutcome::Refused(error); }
         let claim = HoldingPlacement::new(&proposed);
         let version = proposed.version;
         let outcome = self.directory.replace_deployment(proposed, version).await;

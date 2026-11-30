@@ -902,6 +902,17 @@ The incumbent releases the signed writer and parks that residence.
 The target reopens the selected stream, acquires the lease, and returns the exact holder epoch for directory readback.
 The default RTDB engine continues to serve standalone default deployments.
 
+**Unused owned writer fence.**
+A standalone owner supplies its installed signed activation authority and cell, owner binding, logical service, slot, and launch attempt in `RTDB_WRITER_ASSIGNMENT`.
+The ECS entrypoint adds the exact standalone task ARN and its availability zone from task metadata and gives the native node a private `--writer-assignment` file.
+Startup verifies the assignment against the bound activation authority and registers the launch attempt once as the directory member incarnation.
+The first attempted application placement irreversibly marks that incarnation used before the placement write.
+`rtdb-multi seal-unused-writer --directory DIR --request FILE` takes the exact assignment, operation, reservation, and membership revision and orders the unused member's drain on the same conditional member row.
+Its replayable seal proves empty application decision, data, and duty manifests for that recipient.
+A used member needs the occupied-writer handoff, including custody for any earlier work.
+The empty-placement fence supplies one prerequisite for certified removal.
+The commissioned authority must also verify successor coverage and retain its delivery authorization.
+
 **Hosted serving configuration.**
 Start each node and gateway with a `--config` document that declares its signed application binding as `journal: FILE`.
 The private TLS installation listener on the gateway commissions deployment streams in that binding.

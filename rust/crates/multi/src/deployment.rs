@@ -128,7 +128,7 @@ mod tests {
         use rtdb_directory::{MemberPool, MemberRole, MemberState, MemoryDirectory};
         let directory = MemoryDirectory::new();
         let member = |id: &str, expires, pool| MemberRecord {
-            id: MemberId(id.into()), role: MemberRole::Node, address: String::new(), control_address: None,
+            assigned_writer: None, id: MemberId(id.into()), role: MemberRole::Node, address: String::new(), control_address: None,
             availability_zone: "test".into(), engine_version: "test".into(), lease_expires_at_ms: expires,
             state: MemberState::Eligible, drain_target_engine: None, pool, storage_namespaces: None, version: 1,
         };

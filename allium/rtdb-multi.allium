@@ -83,6 +83,13 @@ contract HostedMulti {
         -- The directory gives preference to one compute member.
         -- Only a writer with the current sealed epoch and RTDB lease can commit to the stream.
 
+    @invariant UnusedOwnedWriterFence
+        -- An owned writer registration binds its scheduler slot, immutable launch attempt and authenticated task identity to its member in the exact signed cell.
+        -- The same member compares and replaces its admission state for the first placement attempt and the unused-writer fence.
+        -- Once a placement attempt wins, the member cannot report empty manifests for its lifetime.
+        -- Once the unused fence wins, the member drains without taking any application placement.
+        -- A retry reports the same seal only for that member, operation, reservation and membership revision.
+
     @invariant OrderedDurability
         -- The writer acknowledges a transaction after its effects commit to a quorum.
         -- An ambiguous append may leave a committed prefix, which the writer reconciles before resuming.

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_directory::{Directory, MemberRole};
+use rtdb_directory::{Directory, MemberRole, WriterAssignment};
 use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle, config::NodeConfiguration};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::net::TcpListener;
@@ -21,6 +21,7 @@ const NODE_DRAIN_TIMEOUT: Duration = Duration::from_secs(45);
 const NODE_RETIRE_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct NodeSettings {
+    pub writer_assignment: Option<WriterAssignment>,
     pub configuration: NodeConfiguration,
     pub allocation_limit_bytes: usize,
     pub control: SocketAddr,
@@ -62,6 +63,10 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
     let application = Arc::new(crate::application::CellApplication::connect(
         binding, &settings.configuration, settings.agent.storage.clone(),
     ).await?);
+    if let Some(assignment) = &settings.writer_assignment {
+        assignment.validate()?;
+        application.require_install_authority(assignment.authority, assignment.control_connection_sha256, Some(assignment.cell))?;
+    }
     let storage_namespaces = application.storage_namespaces().await?;
     if settings.configuration.disk_cache.is_none() {
         settings.configuration.disk_cache = Some(rtdb_server::config::DiskCacheSettings { path: settings.cache_dir.clone(), maximum_bytes: Some(1 << 30), maximum_ratio: 0.5 });
@@ -102,6 +107,7 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
     let flight_endpoint = server.addresses().flight_sql.filter(|_| !private_store)
         .map(|address| advertised(address, settings.advertise_host.as_deref())).transpose()?;
     let lease = MemberLease::register(Arc::clone(&directory), Registration {
+        writer_assignment: settings.writer_assignment,
         role: MemberRole::Node, address: pgwire_endpoint.clone(), control_address: Some(control_endpoint), availability_zone: settings.availability_zone, pool: settings.pool, engine_version, storage_namespaces: Some(storage_namespaces),
     }, settings.lease).await?;
     let agent = NodeAgent::new(
@@ -255,6 +261,7 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let storage = crate::deployment::CellStorage::parse(data.path().to_str().unwrap()).unwrap();
         let settings = NodeSettings {
+            writer_assignment: None,
             configuration: NodeConfiguration::from_yaml("server:\n  port: 0\n").unwrap(),
             allocation_limit_bytes: 1 << 30,
             control: "127.0.0.1:0".parse().unwrap(),

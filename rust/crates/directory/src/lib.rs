@@ -27,6 +27,8 @@ pub mod network;
 pub mod dynamo;
 
 pub use feed::ChangeFeed;
+mod writer;
+pub use writer::{AssignedWriter, WriterAdmission, WriterAssignment};
 pub use policy::{claim, effective_holder, park, suspend_holding};
 pub use watch::watch_deployment;
 #[cfg(feature = "network")]
@@ -72,6 +74,8 @@ pub enum MemberState {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MemberRecord {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assigned_writer: Option<AssignedWriter>,
     pub id: MemberId,
     pub role: MemberRole,
     /// Where clients reach it: the pgwire address of a node or gateway.
@@ -681,6 +685,7 @@ impl Directory for MemoryDirectory {
         self.replace_record(record, expected, Some(limit))
     }
     async fn register_member(&self, mut record: MemberRecord) -> Result<MemberRecord> {
+        record.validate_writer_registration()?;
         let mut state = self.state()?;
         if state.members.contains_key(&record.id) { return Err(exists("Member", record.id.as_str())); }
         record.version = 1;
@@ -694,6 +699,7 @@ impl Directory for MemoryDirectory {
         let mut state = self.state()?;
         let Some(current) = state.members.get(&record.id) else { return Ok(Cas::Conflict(None)); };
         if current.version != expected { return Ok(Cas::Conflict(Some(current.clone()))); }
+        record.validate_writer_replacement(current)?;
         record.version = expected + 1;
         state.members.insert(record.id.clone(), record.clone());
         self.persist(&mut state)?;

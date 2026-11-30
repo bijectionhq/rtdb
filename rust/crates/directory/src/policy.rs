@@ -57,7 +57,7 @@ mod tests {
     use crate::{Lifecycle, MemberPool, MemberRole, MemberState, PlacementMove};
 
     fn node(id: &str, state: MemberState, lease: i64) -> MemberRecord {
-        MemberRecord { id: MemberId(id.into()), role: MemberRole::Node, address: String::new(), control_address: None, availability_zone: "a".into(),
+        MemberRecord { assigned_writer: None, id: MemberId(id.into()), role: MemberRole::Node, address: String::new(), control_address: None, availability_zone: "a".into(),
             engine_version: "0".into(), lease_expires_at_ms: lease, state, drain_target_engine: None, pool: MemberPool::General, storage_namespaces: None, version: 1 }
     }
 

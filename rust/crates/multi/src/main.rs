@@ -20,7 +20,7 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi initialize-directory --state PATH\n\
        rtdb-multi directory --state PATH --listen ADDR\n\
 \
-       rtdb-multi node --directory DIR --storage-root PATH --cache PATH --config FILE [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--engine-version VERSION] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--activations-per-second N] [--isolation] [--no-local-compaction] [--memory-limit BYTES] [--cell-secret FILE]\n\
+       rtdb-multi node --directory DIR --storage-root PATH --cache PATH --config FILE [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--writer-assignment FILE] [--engine-version VERSION] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--activations-per-second N] [--isolation] [--no-local-compaction] [--memory-limit BYTES] [--cell-secret FILE]\n\
        rtdb-multi maintain-application --deployment NAME --node-control ADDR [--cell-secret FILE]\n\
        rtdb-multi gateway --directory DIR --listen ADDR --config FILE [--flight-listen ADDR] [--load-listen LOOPBACK:PORT] [--cell-secret FILE] [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
                           [--install-listen ADDR --install-token-file FILE --install-org ORG --storage-root STORAGE [--install-capacity N]]\n\
@@ -29,6 +29,7 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi reaper --directory DIR --storage-root PATH --config FILE --cell-secret FILE [--application-recovery-config FILE]\n\
        rtdb-multi list --directory DIR\n\
        rtdb-multi drain --directory DIR --member ID\n\
+       rtdb-multi seal-unused-writer --directory DIR --request FILE\n\
        rtdb-multi roll-engine --directory DIR --version VERSION\n\
        rtdb-multi status --directory DIR [--target-per-node N] [--placements-only]\n\
        rtdb-multi observe-holder --directory DIR --id UUID --incarnation N\n\
@@ -177,10 +178,18 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 agent.resident_idle_after = Some(Duration::from_secs(seconds));
             }
             agent.min_residency = Duration::from_secs(arguments.number("min-residency", 0)?);
+            let writer_assignment = arguments.optional("writer-assignment").map(read_writer_input::<rtdb_directory::WriterAssignment>).transpose()?;
+            let availability_zone = match &writer_assignment {
+                Some(assignment) => assignment.zone.clone(),
+                None => arguments.optional("zone").unwrap_or("local").into(),
+            };
+            if arguments.optional("zone").is_some_and(|zone| zone != availability_zone) {
+                return Err(usage("--zone differs from the writer assignment".into()));
+            }
             let node = process::start_node(directory, process::NodeSettings {
-                advertise_host: arguments.optional("advertise-host").map(str::to_owned),
+                writer_assignment, advertise_host: arguments.optional("advertise-host").map(str::to_owned),
                 configuration, allocation_limit_bytes: arguments.number("memory-limit", 1usize << 30)?, control: arguments.address("control", "127.0.0.1:0")?,
-                availability_zone: arguments.optional("zone").unwrap_or("local").into(),
+                availability_zone,
                 engine_version: if arguments.present("engine-version") { Some(arguments.required("engine-version")?.to_owned()) } else { None },
                 agent, lease: LeaseOptions::default(),
                 pool: if arguments.present("isolation") { rtdb_directory::MemberPool::Isolation } else { rtdb_directory::MemberPool::General },
@@ -402,6 +411,13 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             admin::drain(directory.as_ref(), &rtdb_directory::MemberId(arguments.required("member")?.into())).await?;
             Ok(())
         }
+        "seal-unused-writer" => {
+            let request = read_writer_input(arguments.required("request")?)?;
+            let directory = directory(arguments.required("directory")?).await?;
+            let sealed = rtdb_multi::writer_retirement::seal_unused_writer(directory.as_ref(), request).await?;
+            println!("{}", serde_json::to_string(&sealed).expect("a writer seal serializes"));
+            Ok(())
+        }
         "list" => {
             let directory = directory(arguments.required("directory")?).await?;
             let listing = serde_json::json!({ "deployments": directory.deployments().await?, "members": directory.members().await? });
@@ -410,6 +426,23 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         }
         other => Err(usage(format!("Unknown command {other}"))),
     }
+}
+
+fn read_writer_input<T: serde::de::DeserializeOwned>(path: &str) -> Result<T> {
+    const MAXIMUM: u64 = 16 * 1024;
+    let invalid = || usage("Writer assignment or retirement request must be a bounded private JSON file".into());
+    let metadata = std::fs::symlink_metadata(path).map_err(io)?;
+    if !metadata.is_file() || metadata.len() > MAXIMUM { return Err(invalid()); }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o077 != 0 { return Err(invalid()); }
+    }
+    let file = std::fs::File::open(path).map_err(io)?;
+    let mut bytes = Vec::new();
+    file.take(MAXIMUM + 1).read_to_end(&mut bytes).map_err(io)?;
+    if bytes.len() as u64 > MAXIMUM { return Err(invalid()); }
+    serde_json::from_slice(&bytes).map_err(|_| invalid())
 }
 
 async fn shutdown_signal() {
