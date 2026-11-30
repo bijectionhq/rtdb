@@ -24,7 +24,7 @@ import threading
 import time
 import uuid
 
-from gateway_recovery_drill import CASES, Gateway, REAPER_CASES, RETRYABLE, recovery_phases
+from gateway_recovery_drill import CASES, Gateway, POST_PUBLICATION, REAPER_CASES, RETRYABLE, recovery_phases
 
 HERE = Path(__file__).resolve().parent
 REGION = "us-east-1"
@@ -61,7 +61,7 @@ def exchange(endpoint, payload=None, tls=None):
     with ExitStack() as stack:
         if isinstance(endpoint, Path):
             sock = stack.enter_context(socket.socket(socket.AF_UNIX))
-            sock.settimeout(40)
+            sock.settimeout(75)
             sock.connect(str(endpoint))
         else:
             sock = stack.enter_context(socket.create_connection(address(endpoint), timeout=20))
@@ -111,6 +111,51 @@ def lose_publish_reply(connection, broker, observed):
         raise RuntimeError("The activation broker did not publish the requested recovery")
     write_document(observed.with_suffix(".tmp"), published).replace(observed)
     connection.recv(1)
+
+
+def interrupt_checkpoint_update(connection, destination, database, after, observed):
+    connection.settimeout(45)
+    with (connection.makefile("rb") as requests,
+          socket.create_connection(address(destination), timeout=30) as backend,
+          backend.makefile("rb") as replies):
+        for request in requests:
+            message = json.loads(request)
+            update = message["op"].get("replace_deployment", {}) if isinstance(message["op"], dict) else {}
+            record = update.get("record", {})
+            revision = record.get("application_checkpoint_recovery_revision") if record.get("name") == database else None
+            applied = None
+            if revision is None or after == "checkpoint-assessment":
+                backend.sendall(request)
+                reply = replies.readline()
+                if not reply:
+                    return
+                if revision is not None:
+                    applied = json.loads(reply)["result"].get("Ok", {}).get("deployment_replace", {}).get("Applied")
+                if applied is None:
+                    connection.sendall(reply)
+                    continue
+                if applied["application_checkpoint_recovery_revision"] != revision:
+                    raise RuntimeError("The directory applied a different checkpoint revision")
+            write_document(observed.with_suffix(".tmp"), {"revision": revision, "applied": applied is not None}).replace(observed)
+            connection.recv(1)
+            return
+
+
+def reaper_event(process, log, message, operation):
+    if process.poll() is not None:
+        raise RuntimeError(f"The reaper exited. See {log}")
+    for line in log.read_text().splitlines():
+        if not line.startswith("{"):
+            continue
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        fields = event.get("context", {})
+        if (event.get("logger") == "xtdb.recovery" and event.get("message") == message
+                and fields.get("operation_id") == operation):
+            return fields
+    return None
 
 
 def write_private(path, value):
@@ -335,10 +380,10 @@ class LocalCase:
                                            "--authority-socket", self.broker, "--broker-config", self.broker_config)
         wait_until(lambda: exchange(self.broker), "activation broker")
 
-    def start_reaper(self, name):
+    def start_reaper(self, name, directory_endpoint):
         destination = self.cells["destination"]
-        return self.process(
-            name, self.multi, "reaper", "--directory", destination["directory"],
+        process = self.process(
+            name, self.multi, "reaper", "--directory", directory_endpoint,
             "--storage-root", self.storage(destination), "--config", self.root / "destination-node.yaml",
             "--cell-secret", self.secret, "--application-recovery-config", self.recovery_config,
             environment={
@@ -346,29 +391,16 @@ class LocalCase:
                 "XTDB_LOG_JSON_TEMPLATE": "classpath:xtdb/logging/AwsCloudWatchLayout.json",
             },
         )
+        return process, self.output / f"{name}.log"
 
-    def resume_recovery(self):
-        interrupted = self.case == "reaper-after-record"
+    def resume_recovery(self, operation):
+        after = REAPER_CASES[self.case]
+        destination = self.cells["destination"]["directory"]
         report = {}
-        if interrupted:
-            original = self.start_reaper("reaper-interrupted")
-            log = self.output / "reaper-interrupted.log"
-
-            def publication_started():
-                if original.poll() is not None:
-                    raise RuntimeError(f"The first reaper exited. See {log}")
-                for line in log.read_text().splitlines():
-                    if not line.startswith("{"):
-                        continue
-                    try:
-                        event = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    if event.get("logger") == "xtdb.recovery" and event.get("message") == "Hosted recovery publication started":
-                        return event["context"]["operation_id"]
-                return None
-
-            operation = wait_until(publication_started, "reaper publication start", timeout=30)
+        if after == "record":
+            original, log = self.start_reaper("reaper-interrupted", destination)
+            wait_until(lambda: reaper_event(original, log, "Hosted recovery publication started", operation),
+                       "reaper publication start", timeout=30)
             original.send_signal(signal.SIGSTOP)
             pending = json.loads(self.command(
                 "paused-publication", self.rtdb, "multi-activation", "recovery-status", self.name,
@@ -384,8 +416,56 @@ class LocalCase:
         self.broker_process.kill()
         if self.broker_process.wait(timeout=10) != -signal.SIGKILL:
             raise RuntimeError("The original activation broker exited before it could be restarted")
-        self.start_reaper("reaper-replacement")
-        return {**report, "broker_stopped": True, "reaper_restarted": interrupted}
+        if after in POST_PUBLICATION:
+            self.checkpoint_interrupt = self.output / "interrupted-checkpoint-request.json"
+            host, port = listener(self.stack, socketserver.ThreadingTCPServer, ("127.0.0.1", 0),
+                                  lambda connection: interrupt_checkpoint_update(
+                                      connection, destination, self.name, after, self.checkpoint_interrupt))
+            self.reaper = self.start_reaper("reaper-interrupted", f"{host}:{port}")
+        else:
+            self.reaper = self.start_reaper("reaper-replacement", destination)
+        return {**report, "broker_stopped": True, "reaper_restarted": after == "record"}
+
+    def checkpoint_revision(self):
+        result = directory(self.cells["destination"]["directory"], {"deployment_by_name": {"name": self.name}})
+        return result["optional_deployment"].get("application_checkpoint_recovery_revision")
+
+    def wait_recovery(self, operation):
+        after = REAPER_CASES[self.case]
+        process, log = self.reaper
+        report = {}
+        if after in POST_PUBLICATION:
+            wait_until(self.checkpoint_interrupt.exists, "interrupted checkpoint update", timeout=35)
+            process.send_signal(signal.SIGSTOP)
+            request = json.loads(self.checkpoint_interrupt.read_bytes())
+            published = json.loads(self.command(
+                "interrupted-published-status", self.rtdb, "multi-activation", "recovery-status", self.name,
+                "--authority-id", self.authority, "--authority-journal", self.bindings["authority"],
+                "--expected-incarnation", self.incarnation, "--expected-revision", "1", "--operation-id", operation,
+                timeout=8,
+            ))
+            committed = after == "checkpoint-assessment"
+            expected = request["revision"] if committed else None
+            if (published["stage"] != "published" or published["binding"]["revision"] != request["revision"]
+                    or request["applied"] != committed or self.checkpoint_revision() != expected
+                    or reaper_event(process, log, "Hosted recovery work acknowledged", operation) is not None):
+                raise RuntimeError("The first reaper did not stop at the requested post-publication boundary")
+            process.kill()
+            if process.wait(timeout=10) != -signal.SIGKILL:
+                raise RuntimeError("The first reaper exited before it could be killed")
+            report.update(interrupted_publication=published, interrupted_checkpoint_revision=expected, reaper_restarted=True)
+            process, log = self.start_reaper("reaper-replacement", self.cells["destination"]["directory"])
+
+        event = wait_until(lambda: reaper_event(process, log, "Hosted recovery work acknowledged", operation),
+                           "recovery work acknowledgement", timeout=25)
+        observed_at = time.monotonic()
+        revision = self.checkpoint_revision()
+        if self.broker_process.poll() != -signal.SIGKILL:
+            raise RuntimeError("The broker was running during reaper completion")
+        return {
+            **report, "checkpoint_recovery_revision": revision, "observed_at_monotonic": observed_at,
+            "queue_acknowledgement": {**event, "revision": int(event["revision"])},
+        }
 
     def cell_environment(self, cell):
         return {
@@ -479,15 +559,12 @@ server:
                               "--deployment", self.name, "--node-control", self.cells["source"]["control"],
                               "--cell-secret", self.secret))
         if name == "resume_recovery":
-            return self.resume_recovery()
+            return self.resume_recovery(request["operation"])
+        if name == "wait_recovery":
+            return self.wait_recovery(request["operation"])
         if name == "restore_broker":
-            def checkpoint_revision():
-                result = directory(self.cells["destination"]["directory"], {"deployment_by_name": {"name": self.name}})
-                return result["optional_deployment"].get("application_checkpoint_recovery_revision")
-
-            revision = wait_until(checkpoint_revision, "destination checkpoint assessment", timeout=25)
             self.start_broker("broker-restarted")
-            return {"broker_restarted": True, "checkpoint_recovery_revision": revision}
+            return {"broker_restarted": True}
         if name in ("partition_survivor", "reconnect_survivor"):
             self.link.set_paused(name == "partition_survivor")
         elif name == "lose_quorum":
@@ -507,7 +584,7 @@ server:
 
     def plan(self, case):
         hook_path = self.root / "hooks.sock"
-        listener(self.stack, socketserver.UnixStreamServer, str(hook_path), self.handle_hook)
+        listener(self.stack, socketserver.ThreadingUnixStreamServer, str(hook_path), self.handle_hook)
         plan = {
             "disposable": True, "survivor": self.survivor, "rtdb": str(self.rtdb),
             "gateway": {"endpoint": f"grpc+tls://{self.flight}", "database": self.name,
@@ -539,7 +616,7 @@ server:
                 "attester_journal": str(self.bindings["destination"]),
                 "attestation_signing_key": str(self.signing_key),
             })
-            for name in ("resume_recovery", "restore_broker"):
+            for name in ("resume_recovery", "wait_recovery", "restore_broker"):
                 plan["hooks"][name] = [sys.executable, str(Path(__file__).resolve()), "hook", str(hook_path), name]
         return plan
 
@@ -602,6 +679,10 @@ def summarize(runs):
         if seconds:
             entry["recovery_seconds"] = distribution(seconds)
             entry["acknowledged_writes_lost"] = [run["source_acknowledged_writes_lost"] for run in selected]
+        queue = [run["confirmed_loss_to_queue_acknowledgement_seconds"] for run in selected
+                 if "confirmed_loss_to_queue_acknowledgement_seconds" in run]
+        if queue:
+            entry["queue_acknowledgement_seconds"] = distribution(queue)
         summary[case] = entry
     return summary
 
@@ -706,6 +787,7 @@ if __name__ == "__main__":
         reply = exchange(Path(sys.argv[2]), {
             "hook": sys.argv[3], "incarnation": os.environ["RTDB_RECOVERY_DRILL_SOURCE_INCARNATION"],
             "lost_keepers": json.loads(os.environ.get("RTDB_RECOVERY_DRILL_LOST_KEEPERS", "[]")),
+            "operation": os.environ.get("RTDB_RECOVERY_DRILL_OPERATION_ID"),
         })
         if "error" in reply:
             raise RuntimeError(reply["error"])

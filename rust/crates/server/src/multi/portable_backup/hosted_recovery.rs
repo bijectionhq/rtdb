@@ -125,6 +125,11 @@ impl HostedRecovery {
                     RecoveryWorkStatus::Published { binding } => {
                         rearm_checkpoint(name.clone(), binding).await?;
                         self.publisher.acknowledge(authority, route, &item.work, binding).await?;
+                        tracing::info!(
+                            target: "rtdb::recovery", operation_id = %item.work.operation().operation_id,
+                            incarnation = %binding.incarnation, revision = binding.revision,
+                            "Hosted recovery work acknowledged"
+                        );
                         Ok(false)
                     }
                     RecoveryWorkStatus::Pending | RecoveryWorkStatus::Finished => Ok(false),

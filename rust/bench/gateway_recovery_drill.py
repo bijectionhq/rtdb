@@ -3,7 +3,7 @@
 
 import argparse
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 import hashlib
 import json
 import os
@@ -25,7 +25,11 @@ RETRYABLE = (
     flight.FlightCancelledError, flight.FlightUnauthenticatedError,
 )
 RESTARTS = {"restart-after-stage": "stage", "restart-after-acquire": "acquire", "lost-publish-response": "publish"}
-REAPER_CASES = {"reaper-after-stage": "stage", "reaper-after-acquire": "acquire", "reaper-after-record": "record"}
+REAPER_CASES = {
+    "reaper-after-stage": "stage", "reaper-after-acquire": "acquire", "reaper-after-record": "record",
+    "reaper-after-publication": "publication", "reaper-after-checkpoint-assessment": "checkpoint-assessment",
+}
+POST_PUBLICATION = {"publication", "checkpoint-assessment"}
 CASES = ("connected", "lagging", "reconnected", "below-floor", *RESTARTS, *REAPER_CASES)
 PARTITIONED_CASES = ("lagging", "reconnected", "below-floor")
 LOSS_POLICY = "accept-unknown-tail"
@@ -183,7 +187,7 @@ class Commands:
         stderr = self.output / (name + ".stderr")
         with stderr.open("xb") as errors:
             result = subprocess.run(
-                command, env=self.environment, stdout=subprocess.PIPE,
+                command, env=None if self.environment is None else self.environment.copy(), stdout=subprocess.PIPE,
                 stderr=errors, timeout=self.timeout, check=False,
             )
         (self.output / (name + ".stdout")).write_bytes(result.stdout)
@@ -362,6 +366,7 @@ class Drill:
         self.failures = Counter()
         self.worker_error = None
         self.samples = []
+        self.recovery_observer = None
 
     def now(self):
         return self.commands.now()
@@ -452,7 +457,7 @@ class Drill:
         )
         return floor
 
-    def interrupted_recovery(self, operation, after):
+    def interrupted_recovery(self, operation, after, pool):
         first = self.args.output / "attempt-1"
         first.mkdir(mode=0o700)
         publish_reply = self.plan["activation"].get("dropped_publish_reply")
@@ -463,7 +468,8 @@ class Drill:
             return [*worker, str(output), operation, str(self.args.command_timeout), mode]
 
         with (first / "worker.stderr").open("xb") as errors, subprocess.Popen(
-            command(first, after), env=self.environment, stdout=subprocess.DEVNULL, stderr=errors, start_new_session=True,
+            command(first, "record" if after in POST_PUBLICATION else after), env=self.environment,
+            stdout=subprocess.DEVNULL, stderr=errors, start_new_session=True,
         ) as process:
             try:
                 deadline = self.now() + self.args.command_timeout
@@ -478,7 +484,7 @@ class Drill:
         if process.returncode != -signal.SIGKILL:
             raise RuntimeError("The first recovery operator did not stop at the requested interruption")
         if self.args.case in REAPER_CASES:
-            return self.reap_recovery(operation, after, first)
+            return self.reap_recovery(operation, after, first, pool)
         resumed = self.args.output / "attempt-2"
         resumed.mkdir(mode=0o700)
         retry = self.commands.invoke("resume-worker", command(resumed, "resume"), returns_json=True)
@@ -510,26 +516,33 @@ class Drill:
             ],
         }
 
-    def reap_recovery(self, operation, after, first):
-        activation, source, destination = (self.plan[key] for key in ("activation", "source", "destination"))
-        database = self.plan["gateway"]["database"]
-        authority_args = ["--authority-id", activation["id"], "--authority-journal", activation["journal"]]
-        status_args = [
-            "multi-activation", "recovery-status", database, *authority_args,
+    def recovery_status_arguments(self, operation):
+        activation, source = self.plan["activation"], self.plan["source"]
+        return [
+            "multi-activation", "recovery-status", self.plan["gateway"]["database"],
+            "--authority-id", activation["id"], "--authority-journal", activation["journal"],
             "--expected-incarnation", self.source, "--expected-revision", str(source["revision"]),
             "--operation-id", operation,
         ]
+
+    def reap_recovery(self, operation, after, first, pool):
+        activation, source, destination = (self.plan[key] for key in ("activation", "source", "destination"))
+        database = self.plan["gateway"]["database"]
+        status_args = self.recovery_status_arguments(operation)
         stage_path = first / "stage.stdout"
         staged = json.loads(stage_path.read_text())
         pending = self.commands.operator("pre-reaper-status", *status_args)
+        recorded = after == "record" or after in POST_PUBLICATION
         if (pending["stage"] != "pending" or pending["candidate"] != staged["destination_incarnation"]
-                or not pending["grants_closed"] or (pending["installation"] is not None) != (after == "record")):
+                or not pending["grants_closed"] or (pending["installation"] is not None) != recorded):
             raise RuntimeError("The operator stopped at a different durable recovery boundary")
+        self.environment["RTDB_RECOVERY_DRILL_OPERATION_ID"] = operation
         restarted = self.hook("resume_recovery", returns_json=True)
         if not restarted["broker_stopped"] or restarted["reaper_restarted"] != (after == "record"):
             raise RuntimeError("The fixture did not restart the expected recovery processes")
         if after == "record" and restarted["interrupted_publication"] != pending["intent"]["operation"]:
             raise RuntimeError("The interrupted reaper was publishing a different operation")
+        self.recovery_observer = pool.submit(self.hook, "wait_recovery", returns_json=True)
         end = self.now() + self.args.wait_timeout
         attempts = 0
         while self.now() < end:
@@ -541,7 +554,7 @@ class Drill:
         else:
             raise TimeoutError("The hosted reaper did not publish the frozen recovery")
         result = published_result(published, operation, source, staged["destination_incarnation"], staged)
-        if after == "record" and published["installation"] != pending["installation"]:
+        if recorded and published["installation"] != pending["installation"]:
             raise RuntimeError("The reaper changed the already-recorded installation")
         custody = [
             "--database", database, *node_arguments(destination), "--authority-id", activation["id"],
@@ -561,28 +574,54 @@ class Drill:
         if acquire_path.exists():
             if json.loads(acquire_path.read_text()) != verified:
                 raise RuntimeError("The reaper changed the original acquired versions")
-        active = self.commands.operator("reaped-binding", "multi-activation", "status", database, *authority_args)
+        active = self.commands.operator("reaped-binding", "multi-activation", "status", database,
+                                        "--authority-id", activation["id"], "--authority-journal", activation["journal"])
         if (active["incarnation"] != result["successor"] or active["grants_closed"]
                 or active["revision"] != int(source["revision"]) + 1):
             raise RuntimeError("The reaper did not leave exactly one active successor")
-        restored = self.hook("restore_broker", returns_json=True)
-        if restored["checkpoint_recovery_revision"] != active["revision"]:
-            raise RuntimeError("The reaper armed checkpoint assessment for a different revision")
-        broker_status = self.commands.operator(
-            "restarted-broker-status", "multi-activation", "status", database, "--authority-socket", activation["socket"],
-        )
-        if not restored["broker_restarted"] or broker_status != active:
-            raise RuntimeError("The restarted broker observed a different active binding")
         return {
-            **result, **restarted, **restored, "interrupted_after": after, "operator_signal": "SIGKILL",
+            **result, **restarted, "interrupted_after": after, "operator_signal": "SIGKILL",
             "publication_sha256": published["publication_sha256"], "held_objects": len(verified["held_versions"]) + 1,
             "recovery_attempts": [attempt_profile(first, json.loads((first / "interruption.json").read_text()))],
         }
 
-    def recover(self, floor):
+    def finish_reaped_recovery(self, result, observed):
+        operation = result["operation_id"]
+        activation = self.plan["activation"]
+        published = self.commands.operator("acknowledged-reaper-status", *self.recovery_status_arguments(operation))
+        active = json.loads((self.args.output / "reaped-binding.stdout").read_bytes())
+        queue = observed["queue_acknowledgement"]
+        revision = active["revision"]
+        if (queue["operation_id"] != operation or queue["incarnation"] != active["incarnation"]
+                or queue["revision"] != revision or observed["checkpoint_recovery_revision"] != revision
+                or published["binding"] != {"incarnation": active["incarnation"], "revision": revision}
+                or published["publication_sha256"] != result["publication_sha256"]):
+            raise RuntimeError("The work acknowledgement did not preserve the published recovery")
+        after = result["interrupted_after"]
+        if after in POST_PUBLICATION:
+            expected = revision if after == "checkpoint-assessment" else None
+            if (not observed["reaper_restarted"] or observed["interrupted_checkpoint_revision"] != expected
+                    or observed["interrupted_publication"] != published):
+                raise RuntimeError("The restarted reaper changed the signed publication or missed the crash boundary")
+            result.update(reaper_restarted=True, interrupted_checkpoint_revision=expected, reaper_signal="SIGKILL")
+        restored = self.hook("restore_broker", returns_json=True)
+        broker_status = self.commands.operator(
+            "restarted-broker-status", "multi-activation", "status", self.plan["gateway"]["database"],
+            "--authority-socket", activation["socket"],
+        )
+        if not restored["broker_restarted"] or broker_status != active:
+            raise RuntimeError("The restarted broker observed a different active binding")
+        result.update(
+            **restored, checkpoint_recovery_revision=revision, queue_acknowledgement=queue,
+            confirmed_loss_to_queue_acknowledgement_seconds=(
+                observed["observed_at_monotonic"] - self.commands.start - self.commands.timings["lose_quorum"][1]
+            ),
+        )
+
+    def recover(self, floor, pool):
         operation = str(uuid.uuid4())
         after = (RESTARTS | REAPER_CASES).get(self.args.case)
-        result = self.interrupted_recovery(operation, after) if after else recover(self.commands, operation, floor)
+        result = self.interrupted_recovery(operation, after, pool) if after else recover(self.commands, operation, floor)
         if result["outcome"] == "published" and "route_successor" in self.plan["hooks"]:
             self.environment["RTDB_RECOVERY_DRILL_DESTINATION_INCARNATION"] = result["successor"]
             self.environment["RTDB_RECOVERY_DRILL_DESTINATION_CELL"] = self.plan["destination"]["cell"]
@@ -622,13 +661,23 @@ class Drill:
 
         first_successor = None
         healed_after = None
-        with ThreadPoolExecutor(max_workers=self.args.clients) as pool:
+        post_publication = REAPER_CASES.get(self.args.case) in POST_PUBLICATION
+        with ThreadPoolExecutor(max_workers=self.args.clients + (self.args.case in REAPER_CASES)) as pool:
             workers = []
             try:
                 if self.args.case in PARTITIONED_CASES:
                     self.hook("partition_survivor")
                 workers = [pool.submit(self.worker, worker + 1) for worker in range(self.args.clients)]
                 sample = self.sample_until(self.enough_writes)
+                if post_publication:
+                    self.stop.set()
+                    for worker in workers:
+                        worker.result()
+                    self.stop.clear()
+                    frontier = max(ack["position"] for ack in self.acknowledgements)
+                    sample = self.sample_until(lambda sample: (
+                        sample["probe"]["keepers"].get(self.survivor, {}).get("readable_lsn") or 0
+                    ) >= frontier)
                 if self.args.case == "reconnected":
                     with self.condition:
                         goal = max(ack["position"] for ack in self.acknowledgements)
@@ -644,7 +693,9 @@ class Drill:
                 loss = self.hook("lose_quorum", returns_json=True)
                 if loss.get("incarnation") != self.source or sorted(loss.get("lost_keepers", [])) != lost:
                     raise RuntimeError("Fault confirmation does not name the planned source and two keeper identities")
-                result = self.recover(floor)
+                if post_publication:
+                    workers = [pool.submit(self.worker, worker + 1 + self.args.clients) for worker in range(self.args.clients)]
+                result = self.recover(floor, pool)
                 if result["outcome"] == "published":
                     successor = result["successor"]
                     with self.condition:
@@ -659,12 +710,16 @@ class Drill:
                         first_successor = min(
                             ack["at"] for ack in self.acknowledgements if ack["incarnation"] == successor
                         )
+                if self.recovery_observer is not None:
+                    self.finish_reaped_recovery(result, self.recovery_observer.result())
             finally:
                 self.stop.set()
                 try:
                     for worker in workers:
                         worker.result()
                 finally:
+                    if self.recovery_observer is not None:
+                        wait((self.recovery_observer,))
                     self.save("acknowledgements.json", self.acknowledgements)
                     self.save("keeper-samples.json", self.samples)
                     self.save("steps.json", self.commands.timings)
@@ -691,6 +746,8 @@ class Drill:
             )
             rows = self.read_successor(latest_successor)
             result.update(assess_recovery(self.acknowledgements, self.source, result["restored_source_position"], rows))
+            if post_publication and result["source_acknowledged_writes_lost"]:
+                raise RuntimeError("The post-publication drill lost an acknowledged source write")
             result.update(
                 fault_start_to_gateway_write_seconds=first_successor - self.commands.timings["lose_quorum"][0],
                 confirmed_loss_to_gateway_write_seconds=first_successor - self.commands.timings["lose_quorum"][1],
@@ -736,7 +793,7 @@ def main():
     if args.case == "reconnected":
         required_hooks.add("reconnect_survivor")
     if args.case in REAPER_CASES:
-        required_hooks.update(("resume_recovery", "restore_broker"))
+        required_hooks.update(("resume_recovery", "wait_recovery", "restore_broker", "route_successor"))
     if required_hooks - plan["hooks"].keys():
         parser.error("The plan does not define every hook for this case")
     if args.case == "lost-publish-response" and not {"drop_publish_socket", "dropped_publish_reply"} <= plan["activation"].keys():

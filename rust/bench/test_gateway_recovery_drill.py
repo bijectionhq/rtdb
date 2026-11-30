@@ -14,7 +14,7 @@ from gateway_recovery_drill import (
     Commands, Gateway, assess_recovery, decode_basis, measure_keeper_lag, published_result,
     recovery_phases, retryable_gateway_error, stage_phases,
 )
-from local_gateway_recovery import broker_frame, lose_publish_reply, wait_until
+from local_gateway_recovery import broker_frame, interrupt_checkpoint_update, lose_publish_reply, wait_until
 from v1_transact_commits import fields, length_delimited
 
 
@@ -139,6 +139,54 @@ class GatewayRecoveryDrillTest(unittest.TestCase):
                             operator.recv(4)
                     finally:
                         operator.shutdown(socket.SHUT_RDWR)
+                        fault.join(2)
+                    self.assertFalse(fault.is_alive())
+
+    def test_checkpoint_fault_controls_which_side_of_the_directory_commit_is_observed(self):
+        def line(message):
+            return json.dumps(message).encode() + b"\n"
+
+        record = {"name": "drill", "application_checkpoint_recovery_revision": 2}
+        lookup = line({"id": 1, "op": {"deployment_by_name": {"name": "drill"}}})
+        lookup_reply = line({"id": 1, "result": {"Ok": {"optional_deployment": None}}})
+        update = line({"id": 2, "op": {"replace_deployment": {"record": record, "expected": 1}}})
+        applied = line({"id": 2, "result": {"Ok": {"deployment_replace": {"Applied": record}}}})
+        for boundary, commits in (("publication", False), ("checkpoint-assessment", True)):
+            with self.subTest(boundary=boundary), tempfile.TemporaryDirectory() as root, socket.socket() as listener:
+                observed = Path(root) / "interruption.json"
+                listener.bind(("127.0.0.1", 0))
+                listener.listen(1)
+                listener.settimeout(2)
+                reaper, proxy = socket.socketpair()
+                with reaper, proxy:
+                    destination = f"127.0.0.1:{listener.getsockname()[1]}"
+                    fault = threading.Thread(target=interrupt_checkpoint_update,
+                                             args=(proxy, destination, "drill", boundary, observed))
+                    fault.start()
+                    try:
+                        backend, _ = listener.accept()
+                        with backend, backend.makefile("rb") as requests, reaper.makefile("rb") as replies:
+                            backend.settimeout(2)
+                            reaper.settimeout(2)
+                            reaper.sendall(lookup)
+                            self.assertEqual(requests.readline(), lookup)
+                            backend.sendall(lookup_reply)
+                            self.assertEqual(replies.readline(), lookup_reply)
+                            reaper.sendall(update)
+                            if commits:
+                                self.assertEqual(requests.readline(), update)
+                                backend.sendall(applied)
+                            wait_until(observed.exists, "interrupted checkpoint update", timeout=2)
+                            self.assertEqual(json.loads(observed.read_bytes()), {"revision": 2, "applied": commits})
+                            if not commits:
+                                backend.settimeout(.1)
+                                with self.assertRaises(socket.timeout):
+                                    backend.recv(1)
+                            reaper.settimeout(.1)
+                            with self.assertRaises(socket.timeout):
+                                reaper.recv(1)
+                    finally:
+                        reaper.shutdown(socket.SHUT_RDWR)
                         fault.join(2)
                     self.assertFalse(fault.is_alive())
 

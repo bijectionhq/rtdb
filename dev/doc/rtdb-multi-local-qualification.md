@@ -370,7 +370,7 @@ The command builds the native binaries and keeper fixture, starts a scratch MinI
 python3 rust/bench/local_gateway_recovery.py --output /tmp/rtdb-recovery-evidence --rounds 2
 ```
 
-Each round runs connected, lagging, reconnected, below-floor, three operator interruption cases, and three hosted reaper cases in sequence.
+Each round runs connected, lagging, reconnected, below-floor, three operator interruption cases, and five hosted reaper cases in sequence.
 The runner stops its processes and removes its scratch allocations when it exits.
 The output path must be new and retains `comparison.json`, the per-case reports, and the process logs.
 Use `--case` to select a case, or `--no-build --target-dir DIR` to use the three already-built executables from a Cargo target directory.
@@ -389,15 +389,22 @@ Its output retains separate logs and timings for the first operator and the rest
 
 The hosted reaper cases stop the activation broker while the reaper publishes directly to the authority journal.
 The reaper receives its route configuration and discovers the operation through durable recovery work in the authority journal.
-After verifying publication, the driver checks that the destination directory has recorded the successor revision for checkpoint assessment.
-The driver then restarts the broker on its original socket and checks that it observes the same binding.
+The driver routes the successor once it verifies the publication and its custody.
+The recovery observer independently waits for the destination directory to record the successor revision for checkpoint assessment and for the reaper to acknowledge the work in the authority journal.
+The broker restarts on its original socket after the observer sees the acknowledgement, and the driver checks that it observes the same binding.
 
 - `reaper-after-stage` kills the operator after staging and starts the reaper.
 - `reaper-after-acquire` also records the verified provider versions before killing the operator.
 - `reaper-after-record` suspends the first reaper when it starts publication, confirms that the recorded installation is still pending, and kills that reaper before starting its replacement.
+- `reaper-after-publication` withholds the reaper's checkpoint assessment request from the directory, verifies that publication is durable and that the assessment is absent, then kills the reaper.
+- `reaper-after-checkpoint-assessment` lets the directory commit the assessment and withholds its reply, then verifies the recorded revision and kills the reaper before it can acknowledge the work.
 
 The driver verifies the source cut and the candidate, checks the published provider digest against a new readback, and checks the single revision advance before routing the successor.
 In the cases with saved object holds, it checks the exact provider versions against the original readback.
+Both post-publication cases compare the signed publication across the reaper restart.
+They drain the initial clients and confirm the survivor can read through their last acknowledged write before injecting quorum loss, then restart client load during the outage.
+They require every acknowledged write to be present in successor readback.
+The report measures elapsed time from confirmed quorum loss to the first successful successor write and to the recovery observer's acknowledgement event on the same host clock.
 
 ### Release checkpoint profile
 
