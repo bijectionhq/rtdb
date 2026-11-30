@@ -11,7 +11,7 @@ use std::{
 };
 
 use rtdb_stream_journal::{Genesis, JournalTrustAnchor, StreamJournal};
-use rtdb_stream_journal::testing::{self, Cluster, Options};
+use rtdb_stream_journal::testing::{Cluster, Options};
 use uuid::Uuid;
 
 use super::{Access, ActivationAuthority};
@@ -20,7 +20,7 @@ use super::{Access, ActivationAuthority};
 pub(in crate::multi) const OPERATOR: &str = "urn:logkeeper:client:activation-operator";
 /// A second operator racing the first.
 pub(in crate::multi) const PEER: &str = "urn:logkeeper:client:activation-peer";
-const ROOT: u128 = 0xac71;
+const NAMESPACE: u128 = 0xac71;
 
 pub(in crate::multi) struct Control {
     cluster: Cluster,
@@ -43,8 +43,8 @@ impl Control {
         Arc::new(StreamJournal::for_cluster(&self.cluster, principal).unwrap())
     }
 
-    pub(in crate::multi) fn root(&self) -> Genesis {
-        testing::genesis(&self.cluster, ROOT)
+    pub(in crate::multi) fn namespace(&self) -> Genesis {
+        StreamJournal::fixture_namespace(&self.cluster, NAMESPACE)
     }
 
     /// An operator of the control streams, as `principal`.
@@ -53,7 +53,7 @@ impl Control {
         principal: &str,
         identity: Uuid,
     ) -> Arc<ActivationAuthority> {
-        let root = self.root();
+        let root = self.namespace();
         ActivationAuthority::with_journal(self.journal(principal), root.stream_id(), root, identity)
             .await
             .unwrap()
@@ -65,7 +65,7 @@ impl Control {
 
     /// A reader of the same control streams.
     pub(in crate::multi) async fn reader(&self, identity: Uuid) -> Arc<ActivationAuthority> {
-        let root = self.root();
+        let root = self.namespace();
         ActivationAuthority::with_access(
             self.journal(PEER),
             root.stream_id(),

@@ -378,7 +378,8 @@ class LocalCase:
         self.bindings = {}
         for name, profile in profiles.items():
             binding = write_document(self.root / f"{name}.json", {k: v for k, v in profile.items() if k != "keepers"})
-            self.command(f"{name}-journal", self.rtdb, "multi-journal", "init", "--journal", binding)
+            operation = "init-activation" if name == "authority" else "init"
+            self.command(f"{name}-journal", self.rtdb, "multi-journal", operation, "--journal", binding)
             self.bindings[name] = binding
         self.activation_profile = write_document(self.root / "activation.json", {
             "shards": [str(self.bindings["authority"])],

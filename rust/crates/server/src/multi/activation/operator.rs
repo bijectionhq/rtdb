@@ -482,7 +482,7 @@ impl Options {
                     (application, stream)
                 };
                 let proof = authority.publish_signed_lineage_floor(&database, expected, &application, stream, through).await?;
-                lineage_envelope(authority.control_stream(&database).await?, proof)
+                lineage_envelope(authority.control_stream(&database)?, proof)
             }
             Command::VerifySettlement(verification) => verification.run(),
             Command::Direct { authority, request } => {
@@ -1152,7 +1152,7 @@ mod tests {
         let anchor = directory.path().join("control.anchor");
         let control = super::super::testing::Control::start().await;
         control.anchor().write_to(&mut std::fs::File::create(&anchor).unwrap()).unwrap();
-        let genesis = control.root();
+        let genesis = control.namespace();
         let binding = directory.path().join("control.json");
         let endpoints = (1..=3).map(|id| format!("{}@127.0.0.1:{}", Uuid::from_u128(id), 8000 + id))
             .collect::<Vec<_>>().join(",");
@@ -1178,10 +1178,12 @@ mod tests {
         );
         let parse = |arguments: &str| Options::parse(arguments.split_whitespace().map(str::to_owned));
         assert!(parse(&base).is_err());
+        let control_stream = stream_to_text(super::super::ActivationProfile::read(&profile).unwrap().control_stream(database).unwrap());
         let profile = profile.display();
         assert!(parse(&format!("{base} --authority-journal {profile}")).is_err());
         assert!(parse(&format!("{base} --control-stream {stream}")).is_err());
-        let complete = format!("{base} --authority-journal {profile} --control-stream {stream}");
+        assert!(parse(&format!("{base} --authority-journal {profile} --control-stream {stream}")).is_err());
+        let complete = format!("{base} --authority-journal {profile} --control-stream {control_stream}");
         assert!(matches!(parse(&complete).unwrap().0, Command::VerifySettlement(_)));
         let obsolete = complete.replace(
             &format!("--application-anchor {application_anchor} --application-stream {stream}"),

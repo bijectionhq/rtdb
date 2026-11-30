@@ -92,11 +92,12 @@ contract HostedMulti {
         -- The regional controller obtains the serving cell from this verified binding and routes directly to that cell's gateway.
 
     @invariant ActivationRouteIsStable
-        -- The activation authority identity commits to the ordered set of its independently commissioned journal anchors and root streams.
+        -- The activation authority identity commits to its ordered commissioned opening namespaces and journal anchors.
         -- A deployment's canonical name selects its activation shard for the lifetime of the authority, including across application cell moves.
-        -- The selected shard permanently binds the deployment's control stream.
-        -- Activation reads, transitions and proofs use the selected shard's control stream and trust anchor.
-        -- Each shard bounds its binding and epoch caches and recovers evicted entries from its journal.
+        -- The selected namespace certifies the first placement for the deployment's stable control stream key.
+        -- Activation reads, transitions and proofs address that key directly under the selected journal anchor.
+        -- Certified keeper movement preserves the namespace, stream key and signed history.
+        -- Each shard bounds its epoch cache and learns evicted epochs from journal fences.
         -- A hosted recovery queue is scoped to the deployment's activation shard, source cell and destination cell.
         -- Reserving or completing a recovery changes its exact work item in the route queue.
         -- A reaper resumes from a bounded page of active work items, including after a restart.

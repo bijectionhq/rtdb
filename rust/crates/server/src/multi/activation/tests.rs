@@ -11,7 +11,6 @@ use rtdb_types::Timestamp;
 use tokio::sync::Notify;
 
 use super::{
-    super::root_stream::Minting,
     recovery::{Intent, LossPolicy, Operation, Status},
     testing::{self, Control, OPERATOR, PEER},
     *,
@@ -332,7 +331,7 @@ async fn a_retirement_fence_is_terminal_for_its_exact_binding() {
 
 /// Every record of a control stream, decoded, from position 1.
 async fn history(authority: &ActivationAuthority, name: &str) -> Vec<State> {
-    let stream = authority.commissioning_stream_id(name).await.unwrap();
+    let stream = authority.control_stream(name).unwrap();
     let journal = &authority.shard(name).await.unwrap().journal;
     let head = journal.head(stream).await.unwrap();
     let page = journal
@@ -433,7 +432,7 @@ async fn bootstrap_binds_the_control_stream_once_and_is_idempotent() {
             revision: 1
         }
     );
-    let stream = operator.commissioning_stream_id(NAME).await.unwrap();
+    let stream = operator.control_stream(NAME).unwrap();
     assert_eq!(operator.shard(NAME).await.unwrap().journal.head(stream).await.unwrap(), Lsn(1));
 
     // The same bootstrap, by this operator or a racing one, finds its work done.
@@ -444,7 +443,7 @@ async fn bootstrap_binds_the_control_stream_once_and_is_idempotent() {
     );
     assert_eq!(peer.bootstrap(NAME, incarnation).await.unwrap(), binding);
     assert_eq!(
-        peer.commissioning_stream_id(NAME).await.unwrap(),
+        peer.control_stream(NAME).unwrap(),
         stream,
         "one binding wins"
     );
@@ -475,10 +474,10 @@ async fn bootstrap_binds_the_control_stream_once_and_is_idempotent() {
     assert_eq!(from_a.unwrap(), from_b.unwrap());
     assert_eq!(history(&a, "racing").await.len(), 1);
     assert_eq!(
-        a.commissioning_stream_id("racing").await.unwrap(),
-        b.commissioning_stream_id("racing").await.unwrap()
+        a.control_stream("racing").unwrap(),
+        b.control_stream("racing").unwrap()
     );
-    assert_ne!(a.commissioning_stream_id("racing").await.unwrap(), stream);
+    assert_ne!(a.control_stream("racing").unwrap(), stream);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -530,7 +529,7 @@ async fn a_crash_between_seal_and_append_is_resealed_by_the_next_change() {
     let identity = Uuid::new_v4();
     let operator = control.authority(identity).await;
     operator.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
-    let stream = operator.commissioning_stream_id(NAME).await.unwrap();
+    let stream = operator.control_stream(NAME).unwrap();
     let head = operator.shard(NAME).await.unwrap().journal.head(stream).await.unwrap();
 
     // An operator sealed the next epoch and crashed before its append.
@@ -596,7 +595,7 @@ async fn archived_publication_reads_the_control_history() {
     let third = testing::recover(&authority, NAME, second, 9).await;
     assert_eq!((second.revision, third.revision), (2, 3));
     let reopened = control.authority(identity).await;
-    let stream = reopened.control_stream(NAME).await.unwrap();
+    let stream = reopened.control_stream(NAME).unwrap();
     let (head, state) = reopened.read(NAME).await.unwrap();
     let state = state.unwrap();
     assert!(reopened.retired_incarnation(NAME, stream, head, &state, first.incarnation).await.unwrap());
@@ -685,7 +684,7 @@ async fn archived_publication_reads_the_control_history() {
     // Its proof is the inclusion of that record's own position, whatever
     // follows it, and verifies against the control stream and journal anchor.
     let (proof_stream, proof) = authority.lineage_publication_proof(NAME, first).await.unwrap();
-    let stream = authority.commissioning_stream_id(NAME).await.unwrap();
+    let stream = authority.control_stream(NAME).unwrap();
     let anchor = control.anchor();
     let leaf = proof.control_inclusion.verify(&anchor).unwrap();
     assert_eq!(proof_stream, stream);
@@ -715,7 +714,7 @@ async fn grants_renew_until_closed_and_a_reader_cannot_change_them() {
     let operator = control.authority(identity).await;
     let incarnation = Uuid::new_v4();
     let binding = operator.bootstrap(NAME, incarnation).await.unwrap();
-    let stream = operator.commissioning_stream_id(NAME).await.unwrap();
+    let stream = operator.control_stream(NAME).unwrap();
 
     let serving = operator.serving_authority(NAME, binding).unwrap();
     serving.acquire().await.unwrap().check().unwrap();
@@ -850,22 +849,11 @@ impl Journal for MeasuredJournal {
     }
 }
 
-impl Minting for MeasuredJournal {
-    fn mint(&self) -> BoxFuture<'_, rtdb_stream_journal::Result<Genesis>> {
-        self.journal.inner().mint()
-    }
-
-    fn verify_root_record(
-        &self,
-        root: StreamId,
-        at: Lsn,
-        hash: [u8; 32],
-    ) -> BoxFuture<'_, rtdb_stream_journal::Result<()>> {
-        self.journal.inner().verify_root_record(root, at, hash)
-    }
-}
-
 impl ControlJournal for MeasuredJournal {
+    fn open_keyed(&self, key: rtdb_stream_journal::StreamKey) -> BoxFuture<'_, rtdb_stream_journal::Result<StreamId>> {
+        self.journal.inner().open_keyed(key)
+    }
+
     fn inclusion(
         &self,
         stream: StreamId,
@@ -891,7 +879,7 @@ async fn activation_renewal_reuses_payload_only_after_fresh_head_and_retention_r
         journal: FaultJournal::new(control.journal(PEER)),
         payload_bytes: AtomicU64::new(0),
     });
-    let root = control.root();
+    let root = control.namespace();
     let mut reader = ActivationAuthority::with_access(
         journal.clone(),
         root.stream_id(),
@@ -904,7 +892,9 @@ async fn activation_renewal_reuses_payload_only_after_fresh_head_and_retention_r
     let micros = Arc::new(AtomicU64::new(0));
     Arc::get_mut(&mut reader).unwrap().clock =
         manual_clock(micros.clone(), Arc::new(Notify::new()));
-    assert!(reader.stream_of(NAME).await.unwrap().is_some());
+    assert_eq!(reader.control_stream(NAME).unwrap(), operator.control_stream(NAME).unwrap());
+    assert_eq!(journal.journal.calls(Call::Head), 0);
+    assert_eq!(journal.journal.calls(Call::Read), 0);
     let heads = journal.journal.calls(Call::Head);
     let reads = journal.journal.calls(Call::Read);
     let bytes = journal.payload_bytes.load(Ordering::Relaxed);
@@ -1036,7 +1026,7 @@ async fn activation_renewal_refuses_a_trimmed_head_at_the_same_position() {
         .unwrap();
     serving.acquire().await.unwrap();
 
-    let stream = operator.stream_of(NAME).await.unwrap().unwrap();
+    let stream = operator.control_stream(NAME).unwrap();
     let epoch = operator.shard(NAME).await.unwrap().epoch_hint(stream);
     let head = operator.shard(NAME).await.unwrap().journal.head(stream).await.unwrap();
     operator.shard(NAME).await.unwrap().journal.trim(stream, epoch, head).await.unwrap();
@@ -1100,7 +1090,7 @@ async fn recovery_grant_drain_survives_restart_only_after_commit() {
     let incumbent = authority.bootstrap(NAME, predecessor).await.unwrap();
     let serving = authority.serving_authority(NAME, incumbent).unwrap();
     let old_grant = serving.acquire().await.unwrap();
-    let stream = authority.commissioning_stream_id(NAME).await.unwrap();
+    let stream = authority.control_stream(NAME).unwrap();
     assert_eq!(authority.shard(NAME).await.unwrap().journal.head(stream).await.unwrap(), Lsn(1));
 
     let operation = Operation {
@@ -1283,7 +1273,7 @@ async fn a_delayed_renewal_cannot_refresh_its_request_timestamp() {
             .unwrap();
     let incarnation = Uuid::new_v4();
     let binding = authority.bootstrap(NAME, incarnation).await.unwrap();
-    let stream = authority.commissioning_stream_id(NAME).await.unwrap();
+    let stream = authority.control_stream(NAME).unwrap();
     let clock_samples = AtomicU64::new(0);
     Arc::get_mut(&mut authority).unwrap().clock = Arc::new(move || {
         let sample = clock_samples.fetch_add(1, Ordering::SeqCst);

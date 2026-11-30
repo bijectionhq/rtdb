@@ -92,9 +92,7 @@ impl ActivationAuthority {
         if deployment.is_nil() {
             return Err(conflict());
         }
-        if self.stream_of(name).await?.is_none() {
-            self.ensure_control_stream(name).await?;
-        }
+        self.ensure_control_stream(name).await?;
         let state = self
             .change(name, |state| {
                 let mut next = state

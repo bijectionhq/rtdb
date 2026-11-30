@@ -3,7 +3,7 @@ use std::{io, sync::Arc, time::Duration};
 use bytes::Bytes;
 pub use journal_contract::reference;
 pub use journal_contract::{
-    BoxFuture, Epoch, Genesis, Identity, Journal, JournalError, Lsn, Page, Result, StreamId,
+    BoxFuture, Epoch, Genesis, Identity, Journal, JournalError, Lsn, Page, Result, StreamId, StreamKey,
 };
 use signed_logkeeper::stream::{
     transport::{self, TcpTransport},
@@ -120,6 +120,27 @@ impl StreamJournal {
     /// stream ID is known before any I/O. Record it before `create`.
     pub async fn genesis(&self) -> Result<Genesis> {
         self.writer.genesis().await
+    }
+
+    pub async fn namespace_genesis(&self) -> Result<Genesis> {
+        self.writer.namespace_genesis().await
+    }
+
+    pub fn is_opening_namespace(genesis: &Genesis) -> bool {
+        journal_history::StreamGenesis::is_namespace(genesis)
+    }
+
+    pub fn open_keyed(&self, key: StreamKey) -> BoxFuture<'_, Result<StreamId>> {
+        Box::pin(self.writer.open_keyed(key))
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub fn fixture_namespace(cluster: &testing::Cluster, nonce: u128) -> Genesis {
+        let anchor = cluster.anchor();
+        journal_history::namespace_genesis(
+            anchor.journal(), &Identity::from_static("urn:logkeeper:client:namespace-fixture"),
+            nonce, journal_history::LinkIndex(0), &anchor.ensemble(),
+        )
     }
 
     /// Establishes a fresh head under this writer's own sealed epoch.

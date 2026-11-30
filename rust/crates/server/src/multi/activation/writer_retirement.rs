@@ -1,16 +1,16 @@
 use std::{path::Path, time::Duration};
 
 use bytes::Bytes;
-use rtdb_stream_journal::{HistoryInclusion, Lsn, Page, StreamId};
+use rtdb_stream_journal::{HistoryInclusion, Journal, Lsn, Page, StreamId, StreamKey};
 use rtdb_types::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::{
-    Access, ActivationAuthority, ActivationProfile, BindingKey, ConnectedShard, JournalFile, Shard,
-    configuration, journal_error, shards,
+    ActivationAuthority, ActivationProfile, ConnectedShard, JournalFile, Shard,
+    configuration, corrupt, journal_error, shards, unavailable,
 };
-use crate::multi::root_stream::{connect_binding, connect_reader_binding};
+use crate::multi::root_stream::connect_journal;
 
 /// One writer-role stream in the activation profile, scoped to an exact cell.
 pub struct WriterRetirementStream {
@@ -36,23 +36,20 @@ impl WriterRetirementStream {
             return Err(configuration());
         }
         let mut shards = profile.into_shards();
-        let index = role_shard(authority, cell, shards.len());
-        let Shard::Configured { binding, .. } = shards.swap_remove(index) else {
+        let shard = shards.swap_remove(role_shard(authority, cell, shards.len()));
+        let key = role_key(&shard, authority, cell)?;
+        let stream = key.stream_id();
+        let Shard::Configured { binding, .. } = shard else {
             unreachable!("an activation profile selects configured shards");
         };
-        let key = BindingKey::WriterRetirement { authority, cell };
-        let (journal, root) = if commission {
-            connect_binding(&binding).await?
+        let journal = connect_journal(&binding)?;
+        if commission {
+            if journal.open_keyed(key).await.map_err(journal_error)? != stream { return Err(corrupt()); }
         } else {
-            connect_reader_binding(&binding).await?
-        };
-        let stream = if commission {
-            root.bind(key).await?
-        } else {
-            root.lookup(&key).await?.ok_or_else(configuration)?
-        };
+            journal.head(stream).await.map_err(journal_error)?;
+        }
         Ok(Self {
-            shard: ConnectedShard::new(journal, root),
+            shard: ConnectedShard::new(journal, binding.root),
             stream,
         })
     }
@@ -74,12 +71,13 @@ impl WriterRetirementStream {
             .map_err(journal_error)?;
         page.records.retain(|(at, _)| *at <= through);
         for (at, record) in &page.records {
-            let hash = Sha256::digest(record).into();
-            self.shard
-                .journal
-                .verify_root_record(self.stream, *at, hash)
-                .await
-                .map_err(journal_error)?;
+            let journal = &self.shard.journal;
+            let anchor = journal.anchor().ok_or_else(configuration)?;
+            let proof = journal.inclusion(self.stream, *at, *at).await.map_err(journal_error)?.ok_or_else(unavailable)?;
+            let leaf = proof.verify(anchor).map_err(|_| corrupt())?;
+            if leaf.stream != self.stream || leaf.at != *at || leaf.payload_sha256 != <[u8; 32]>::from(Sha256::digest(record)) {
+                return Err(corrupt());
+            }
         }
         Ok(page)
     }
@@ -108,13 +106,9 @@ impl ActivationAuthority {
         completed: (&[u8], &[u8]),
     ) -> Result<()> {
         let cell = self.serving_cell.ok_or_else(configuration)?;
-        let index = role_shard(self.identity, cell, self.shards.len());
-        let shard = self.shards[index].connect(Access::Reader).await?;
-        let key = BindingKey::WriterRetirement {
-            authority: self.identity,
-            cell,
-        };
-        let stream = shard.root.lookup(&key).await?.ok_or_else(configuration)?;
+        let shard = &self.shards[role_shard(self.identity, cell, self.shards.len())];
+        let stream = role_key(shard, self.identity, cell)?.stream_id();
+        let shard = shard.connect().await?;
         let anchor = shard.journal.anchor().ok_or_else(configuration)?;
         let verify = |(record, inclusion): (&[u8], &[u8])| {
             let inclusion = HistoryInclusion::from_bytes(inclusion).map_err(|_| invalid_proof())?;
@@ -139,6 +133,14 @@ impl ActivationAuthority {
 
 fn role_shard(authority: Uuid, cell: Uuid, shards: usize) -> usize {
     shards::select(authority, &format!("~writer-retirement/{cell}"), shards)
+}
+
+fn role_key(shard: &Shard, authority: Uuid, cell: Uuid) -> Result<StreamKey> {
+    let mut hash = Sha256::new();
+    hash.update(b"rtdb.activation.writer-retirement/v1\0");
+    hash.update(authority.as_bytes());
+    hash.update(cell.as_bytes());
+    shard.key(hash.finalize().into())
 }
 
 fn invalid_proof() -> Anomaly {

@@ -7,14 +7,14 @@ use std::{
 };
 
 use lru::LruCache;
-use rtdb_stream_journal::{Epoch, JournalTrustAnchor, StreamId};
+use rtdb_stream_journal::{Epoch, JournalTrustAnchor, StreamId, StreamJournal, StreamKey};
 use rtdb_types::Result;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tokio::sync::OnceCell;
 use uuid::Uuid;
 
-use super::{Access, ControlJournal, RootStream, configuration};
+use super::{ControlJournal, configuration};
 use crate::{config::JournalFile, multi::root_stream};
 
 #[derive(Deserialize)]
@@ -47,9 +47,10 @@ impl ActivationProfile {
     pub(super) fn new(bindings: Vec<JournalFile>) -> Result<Self> {
         if bindings.is_empty() { return Err(configuration()); }
         let mut digest = Sha256::new();
-        digest.update(b"rtdb.activation.shards/v1\0");
+        digest.update(b"rtdb.activation.shards/v2\0");
         digest.update((bindings.len() as u64).to_be_bytes());
         for (index, binding) in bindings.iter().enumerate() {
+            if !StreamJournal::is_opening_namespace(&binding.root_genesis) { return Err(configuration()); }
             if bindings[..index].iter().any(|other| !binding.anchor.independent_of(&other.anchor)) {
                 return Err(configuration());
             }
@@ -76,6 +77,13 @@ impl ActivationProfile {
         rtdb_lineage::validate_deployment_name(name)?;
         let index = select(self.authority_id(), name, self.bindings.len());
         Ok(&self.bindings[index].anchor)
+    }
+
+    pub(super) fn control_stream(&self, name: &str) -> Result<StreamId> {
+        let identity = self.authority_id();
+        let key = super::control_key(identity, name)?;
+        let binding = &self.bindings[select(identity, name, self.bindings.len())];
+        Ok(stream_key(binding.anchor.journal().0, binding.root, key)?.stream_id())
     }
 
     pub(super) fn independent_of(&self, anchor: &JournalTrustAnchor) -> bool {
@@ -113,15 +121,18 @@ impl Shard {
         }
     }
 
-    pub(super) async fn connect(&self, access: Access) -> Result<&ConnectedShard> {
+    pub(super) fn key(&self, key: [u8; 32]) -> Result<StreamKey> {
+        match self {
+            Self::Connected(shard) => stream_key(shard.journal_id, shard.namespace, key),
+            Self::Configured { binding, .. } => stream_key(binding.anchor.journal().0, binding.root, key),
+        }
+    }
+
+    pub(super) async fn connect(&self) -> Result<&ConnectedShard> {
         match self {
             Self::Connected(shard) => Ok(shard),
             Self::Configured { binding, connection } => connection.get_or_try_init(|| async {
-                let (journal, root) = match access {
-                    Access::Operator => root_stream::connect_binding(binding).await?,
-                    Access::Reader => root_stream::connect_reader_binding(binding).await?,
-                };
-                Ok(ConnectedShard::new(journal, root))
+                Ok(ConnectedShard::new(root_stream::connect_journal(binding)?, binding.root))
             }).await,
         }
     }
@@ -129,15 +140,17 @@ impl Shard {
 
 pub(super) struct ConnectedShard {
     pub(super) journal: Arc<dyn ControlJournal>,
-    pub(super) root: Arc<RootStream>,
+    journal_id: u128,
+    namespace: StreamId,
     epochs: Mutex<LruCache<StreamId, Epoch>>,
 }
 
 const EPOCH_HINT_CACHE_ENTRIES: NonZeroUsize = NonZeroUsize::new(4_096).unwrap();
 
 impl ConnectedShard {
-    pub(super) fn new(journal: Arc<dyn ControlJournal>, root: Arc<RootStream>) -> Self {
-        Self { journal, root, epochs: Mutex::new(LruCache::sparse(EPOCH_HINT_CACHE_ENTRIES)) }
+    pub(super) fn new(journal: Arc<dyn ControlJournal>, namespace: StreamId) -> Self {
+        let journal_id = journal.anchor().map_or(1, |anchor| anchor.journal().0);
+        Self { journal, journal_id, namespace, epochs: Mutex::new(LruCache::sparse(EPOCH_HINT_CACHE_ENTRIES)) }
     }
 
     pub(super) fn epoch_hint(&self, stream: StreamId) -> Epoch {
@@ -151,21 +164,26 @@ impl ConnectedShard {
     }
 }
 
+fn stream_key(journal: u128, namespace: StreamId, key: [u8; 32]) -> Result<StreamKey> {
+    StreamKey::new(journal, namespace, key).ok_or_else(configuration)
+}
+
 #[cfg(test)]
 mod tests {
     use std::{fs, path::Path};
 
-    use rtdb_stream_journal::{Lsn, StreamJournal, testing::{Cluster, Options, genesis}, text::{genesis_to_text, stream_to_text}};
+    use rtdb_stream_journal::{Journal, Lsn, testing::{Cluster, Options}, text::{genesis_to_text, stream_to_text}};
     use serde_json::json;
 
     use super::*;
-    use crate::multi::activation::{ActivationAuthority, testing::Control};
+    use crate::multi::activation::{Access, ActivationAuthority, testing::Control};
 
     const OPERATOR: &str = "urn:logkeeper:client:activation-shard";
 
-    fn write_binding(cluster: &Cluster, path: &Path) {
+    async fn write_binding(cluster: &Cluster, path: &Path) {
         cluster.credentials(OPERATOR).unwrap();
-        let root = genesis(cluster, 17);
+        let root = StreamJournal::fixture_namespace(cluster, 17);
+        StreamJournal::for_cluster(cluster, OPERATOR).unwrap().create(root.clone()).await.unwrap();
         fs::write(path, json!({
             "url": cluster.url(),
             "anchor": cluster.anchor_file(),
@@ -181,7 +199,7 @@ mod tests {
         let authority = control.authority(Uuid::new_v4()).await;
         let binding = authority.bootstrap("shop", Uuid::new_v4()).await.unwrap();
         let shard = authority.shard("shop").await.unwrap();
-        let stream = authority.commissioning_stream_id("shop").await.unwrap();
+        let stream = authority.control_stream("shop").unwrap();
         let sealed = Epoch(shard.epoch_hint(stream).0 + 2);
         assert_eq!(shard.journal.seal(stream, sealed).await.unwrap(), Lsn(1));
         shard.remember_epoch(stream, sealed);
@@ -202,9 +220,9 @@ mod tests {
         let mut first = first.unwrap();
         let mut second = second.unwrap();
         let first_binding = directory.path().join("first.json");
-        write_binding(&first, &first_binding);
+        write_binding(&first, &first_binding).await;
         let second_binding = directory.path().join("second.json");
-        write_binding(&second, &second_binding);
+        write_binding(&second, &second_binding).await;
         let profile_file = directory.path().join("activation.json");
         fs::write(&profile_file, json!({"shards": [&first_binding, &second_binding]}).to_string()).unwrap();
         let profile = ActivationProfile::read(&profile_file).unwrap();
@@ -220,7 +238,8 @@ mod tests {
         let first_name = names.find(|name| operator.shard_number(name).unwrap() == 0).unwrap();
         let second_name = names.find(|name| operator.shard_number(name).unwrap() == 1).unwrap();
         operator.bootstrap(&first_name, Uuid::new_v4()).await.unwrap();
-        let first_stream = operator.commissioning_stream_id(&first_name).await.unwrap();
+        let first_stream = operator.control_stream(&first_name).unwrap();
+        assert_eq!(ActivationProfile::read(&profile_file).unwrap().control_stream(&first_name).unwrap(), first_stream);
         let first_anchor = StreamJournal::for_cluster(&first, OPERATOR).unwrap().anchor().clone();
         assert_eq!(operator.control_anchor(&first_name), Some(&first_anchor));
         for keeper in first.keepers() {
@@ -230,7 +249,7 @@ mod tests {
         let expected = operator.bootstrap(&second_name, Uuid::new_v4()).await.unwrap();
         let reader = ActivationAuthority::connect_profile_reader(&profile_file, identity).unwrap();
         assert_eq!(reader.binding(&second_name).await.unwrap(), expected);
-        let second_stream = operator.commissioning_stream_id(&second_name).await.unwrap();
+        let second_stream = operator.control_stream(&second_name).unwrap();
         assert_ne!(first_stream, second_stream);
         let second_shard = reader.shard(&second_name).await.unwrap();
         assert_eq!(second_shard.journal.head(second_stream).await.unwrap(), Lsn(1));

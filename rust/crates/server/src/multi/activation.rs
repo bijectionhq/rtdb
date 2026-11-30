@@ -9,14 +9,13 @@ use bytes::Bytes;
 use rtdb_db::{ServingAuthority, ServingPermit};
 pub use rtdb_lineage::Binding;
 use rtdb_lineage::{ACTIVATION_RECORD_VERSION, SignedApplicationCut, validate_deployment_name};
-use rtdb_stream_journal::{BoxFuture, Epoch, Genesis, JournalError, JournalTrustAnchor, Lsn, StreamId};
+use rtdb_stream_journal::{BoxFuture, Epoch, Genesis, JournalError, JournalTrustAnchor, Lsn, StreamId, StreamJournal};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
-use super::root_stream::{BindingKey, RootStream};
 use crate::config::JournalFile;
 
 mod clock;
@@ -415,26 +414,30 @@ impl ActivationAuthority {
         configured_authority(Some(data_journal), Access::Reader).await
     }
 
-    /// An operator of the control streams on `journal`, whose root stream is
-    /// `root`. All participants in an authority use its same independent journal.
+    /// An operator of the control streams in one commissioned namespace.
     pub async fn with_journal(
         journal: Arc<dyn ControlJournal>,
-        root: rtdb_stream_journal::StreamId,
-        root_genesis: Genesis,
+        namespace: StreamId,
+        namespace_genesis: Genesis,
         identity: Uuid,
     ) -> Result<Arc<Self>> {
-        Self::with_access(journal, root, root_genesis, identity, Access::Operator).await
+        Self::with_access(journal, namespace, namespace_genesis, identity, Access::Operator).await
     }
 
     async fn with_access(
         journal: Arc<dyn ControlJournal>,
-        root: StreamId,
-        root_genesis: Genesis,
+        namespace: StreamId,
+        namespace_genesis: Genesis,
         identity: Uuid,
         access: Access,
     ) -> Result<Arc<Self>> {
-        let root = RootStream::connect(journal.clone(), root, root_genesis).await?;
-        Self::assemble(vec![Shard::Connected(ConnectedShard::new(journal, root))], identity, access, None)
+        if namespace_genesis.stream_id() != namespace || !StreamJournal::is_opening_namespace(&namespace_genesis) {
+            return Err(configuration());
+        }
+        if matches!(access, Access::Operator) {
+            journal.create(namespace_genesis).await.map_err(journal_error)?;
+        }
+        Self::assemble(vec![Shard::Connected(ConnectedShard::new(journal, namespace))], identity, access, None)
     }
 
     fn assemble(
@@ -461,15 +464,8 @@ impl ActivationAuthority {
     /// A single-file local authority, for development and tests.
     pub async fn open_local(path: &Path, identity: Uuid) -> Result<Arc<Self>> {
         let journal = Arc::new(control::LocalJournal::open(path).map_err(super::io_error)?);
-        let genesis = control::local_root();
-        Self::with_access(
-            journal,
-            genesis.stream_id(),
-            genesis,
-            identity,
-            Access::Operator,
-        )
-        .await
+        let namespace = control::local_root().stream_id();
+        Self::assemble(vec![Shard::Connected(ConnectedShard::new(journal, namespace))], identity, Access::Operator, None)
     }
 
     pub fn identity(&self) -> Uuid {
@@ -501,34 +497,21 @@ impl ActivationAuthority {
         rtdb_db::ActivationScope::for_cell(self.identity, name, self.serving_cell)
     }
 
-    fn key(&self, name: &str) -> Result<BindingKey> {
-        validate_deployment_name(name)?;
-        Ok(BindingKey::Control {
-            authority: self.identity,
-            name: name.to_owned(),
-        })
-    }
-
     fn shard_number(&self, name: &str) -> Result<usize> {
         validate_deployment_name(name)?;
         Ok(shards::select(self.identity, name, self.shards.len()))
     }
 
     async fn shard(&self, name: &str) -> Result<&ConnectedShard> {
-        self.shards[self.shard_number(name)?].connect(self.access).await
+        self.shards[self.shard_number(name)?].connect().await
     }
 
     fn independent_of(&self, anchor: &JournalTrustAnchor) -> bool {
         self.shards.iter().all(|shard| shard.anchor().is_some_and(|control| control.independent_of(anchor)))
     }
 
-    /// The bound control stream, created if the binder crashed before creating it.
-    pub async fn commissioning_stream_id(&self, name: &str) -> Result<StreamId> {
-        self.shard(name).await?.root.open(&self.key(name)?).await?.ok_or_else(unavailable)
-    }
-
-    async fn stream_of(&self, name: &str) -> Result<Option<StreamId>> {
-        self.shard(name).await?.root.lookup(&self.key(name)?).await
+    pub(crate) fn control_stream(&self, name: &str) -> Result<StreamId> {
+        Ok(self.shards[self.shard_number(name)?].key(control_key(self.identity, name)?)?.stream_id())
     }
 
     pub fn successor_incarnation(
@@ -550,8 +533,7 @@ impl ActivationAuthority {
         successor_incarnation(self.identity, name, expected, operation, cell)
     }
 
-    /// Binds the control stream of `name` in the root stream and commits its
-    /// first record. Both steps adopt what a racing or crashed operator did.
+    /// Opens the deployment's stable control stream and commits its first record.
     pub async fn bootstrap(&self, name: &str, incarnation: Uuid) -> Result<Binding> {
         if incarnation.is_nil() {
             return Err(conflict());
@@ -568,7 +550,10 @@ impl ActivationAuthority {
 
     async fn ensure_control_stream(&self, name: &str) -> Result<()> {
         self.access.require_operator()?;
-        self.shard(name).await?.root.bind(self.key(name)?).await?;
+        let shard = &self.shards[self.shard_number(name)?];
+        let key = shard.key(control_key(self.identity, name)?)?;
+        let stream = shard.connect().await?.journal.open_keyed(key).await.map_err(journal_error)?;
+        if stream != key.stream_id() { return Err(corrupt()); }
         Ok(())
     }
 
@@ -698,9 +683,7 @@ impl ActivationAuthority {
     /// The head record of the control stream: `h = head()`, then the record at
     /// `h` read through `h`, which is the committed record whatever page serves it.
     async fn read_record(&self, name: &str) -> Result<(Lsn, Option<(State, Bytes)>)> {
-        let Some(stream) = self.stream_of(name).await? else {
-            return Ok((Lsn(0), None));
-        };
+        let stream = self.control_stream(name)?;
         let head = match self.shard(name).await?.journal.head(stream).await {
             Ok(head) => head,
             // Its binder crashed before creating it: no record yet.
@@ -787,7 +770,7 @@ impl ActivationAuthority {
     ) -> Result<State> {
         self.access.require_operator()?;
         let shard = self.shard(name).await?;
-        let stream = self.commissioning_stream_id(name).await?;
+        let stream = self.control_stream(name)?;
         for attempt in 0..ATTEMPTS {
             if attempt > 0 {
                 // Jitter keeps two operators from retrying in step.
@@ -910,10 +893,7 @@ impl BoundAuthority {
         verified: &mut Option<VerifiedGrantState>,
     ) -> Result<ActivationStatus> {
         let authority = &self.authority;
-        let stream = authority
-            .stream_of(&self.name)
-            .await?
-            .ok_or_else(unavailable)?;
+        let stream = authority.control_stream(&self.name)?;
         let journal = &authority.shard(&self.name).await?.journal;
         let head = journal
             .head(stream)
@@ -1050,6 +1030,15 @@ fn conflict() -> Anomaly {
         "rtdb/activation-conflict",
         "The database activation does not match the current incarnation",
     )
+}
+
+fn control_key(authority: Uuid, name: &str) -> Result<[u8; 32]> {
+    validate_deployment_name(name)?;
+    let mut hash = Sha256::new();
+    hash.update(b"rtdb.activation.control/v1\0");
+    hash.update(authority.as_bytes());
+    hash.update(name.as_bytes());
+    Ok(hash.finalize().into())
 }
 
 fn corrupt() -> Anomaly {

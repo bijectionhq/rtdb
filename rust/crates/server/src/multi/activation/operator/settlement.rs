@@ -51,6 +51,7 @@ impl Verification {
         let control_anchor = profile.control_anchor(&database)?.clone();
         let control_stream = rtdb_stream_journal::text::stream_from_text(&take(&mut fields, "--control-stream")?)
             .ok_or_else(arguments_error)?;
+        if control_stream != profile.control_stream(&database)? { return Err(arguments_error()); }
         let predecessor = binding(&mut fields)?;
         let cut = match (
             fields.remove("--successor-incarnation"),
@@ -180,7 +181,7 @@ mod tests {
         let at = Lsn(1);
         journal.append(stream, Epoch(1), at, vec![Bytes::from_static(b"one")]).await.unwrap();
         let publication = authority.publish_signed_lineage_floor(database, predecessor, &journal, stream, at).await.unwrap();
-        let control_stream = authority.control_stream(database).await.unwrap();
+        let control_stream = authority.control_stream(database).unwrap();
         let digest = digest_hex(&Sha256::digest(&publication.control_record).into());
         let inclusion = journal.inclusion(stream, at, at).await.unwrap();
         let authorization = SignedAuthorization {

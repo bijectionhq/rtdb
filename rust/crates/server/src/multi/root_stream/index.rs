@@ -223,29 +223,10 @@ impl Search {
 }
 
 fn key_hash(key: &BindingKey) -> Hash {
+    let BindingKey::Incarnation { incarnation } = key;
     let mut hash = Sha256::new();
-    match key {
-        BindingKey::Control { authority, name } => {
-            hash.update([0]);
-            hash.update(authority.as_bytes());
-            hash.update(name.as_bytes());
-        }
-        BindingKey::Incarnation { incarnation } => {
-            hash.update([1]);
-            hash.update(incarnation.as_bytes());
-        }
-        BindingKey::HostedRecovery { authority, source, destination } => {
-            hash.update([2]);
-            hash.update(authority.as_bytes());
-            hash.update(source.as_bytes());
-            hash.update(destination.as_bytes());
-        }
-        BindingKey::WriterRetirement { authority, cell } => {
-            hash.update([3]);
-            hash.update(authority.as_bytes());
-            hash.update(cell.as_bytes());
-        }
-    }
+    hash.update([1]);
+    hash.update(incarnation.as_bytes());
     hash.finalize().into()
 }
 

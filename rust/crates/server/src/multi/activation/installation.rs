@@ -198,7 +198,7 @@ impl ActivationAuthority {
         if state.status().grants_closed || state.floor.is_none() && state.signed_installation_anchor().is_none() {
             return Ok(None);
         }
-        self.control_proof(name, self.control_stream(name).await?, head, &bytes).await?;
+        self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
         Ok(Some(HostedActiveBinding {
             binding: state.binding,
             cell: state.serving_cell().ok_or_else(corrupt)?,
@@ -234,7 +234,7 @@ impl ActivationAuthority {
             }
             Some(state.binding)
         };
-        self.control_proof(name, self.control_stream(name).await?, head, &bytes).await?;
+        self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
         Ok(HostedRecoveryPlacement { reservation, published })
     }
 

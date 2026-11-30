@@ -1335,7 +1335,7 @@ mod tests {
         let keys = Arc::new(FileKms::open(&vault, || SystemClock.now().0).unwrap());
         let node = Ipv4Addr::LOCALHOST.into();
         let binding = authority.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
-        let control_stream = authority.commissioning_stream_id(NAME).await.unwrap();
+        let control_stream = authority.control_stream(NAME).unwrap();
         let control_at = ControlStream { stream: control_stream, anchor: &anchor };
         let mut database = MultiDatabase::new(
             MultiOptions { database: binding.incarnation, stream, node, lease_micros: 60_000_000, drift_micros: 0 },

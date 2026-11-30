@@ -1,24 +1,21 @@
 //! The journal an activation authority's control streams live on.
 //!
-//! A control stream is an ordinary stream of the writer-driven journal, bound
-//! by the root stream (`BindingKey::Control`). The authority needs the seven
-//! verbs, the root stream's minting and, to publish lineage, the signed
-//! history of what it committed.
+//! The commissioned namespace certifies the first placement of a keyed
+//! control stream. Reads and proofs address that stream directly.
 
 use std::{path::Path, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use rtdb_stream_journal::{
     BoxFuture, Epoch, Genesis, HistoryInclusion, Identity, Journal, JournalError,
-    JournalTrustAnchor, Lsn, Page, StreamId, StreamJournal,
+    JournalTrustAnchor, Lsn, Page, StreamId, StreamJournal, StreamKey,
     reference::{FileJournal, Limits},
 };
-use uuid::Uuid;
-
-use super::super::root_stream::Minting;
 
 /// A journal that holds control streams.
-pub trait ControlJournal: Minting {
+pub trait ControlJournal: Journal {
+    fn open_keyed(&self, key: StreamKey) -> BoxFuture<'_, rtdb_stream_journal::Result<StreamId>>;
+
     /// The proof of the record at `at` under the cut of `size`, or `None`
     /// when the journal keeps no signed history (the local reference journal).
     fn inclusion(
@@ -33,6 +30,9 @@ pub trait ControlJournal: Minting {
 }
 
 impl ControlJournal for StreamJournal {
+    fn open_keyed(&self, key: StreamKey) -> BoxFuture<'_, rtdb_stream_journal::Result<StreamId>> {
+        StreamJournal::open_keyed(self, key)
+    }
     fn inclusion(
         &self,
         stream: StreamId,
@@ -51,8 +51,7 @@ impl ControlJournal for StreamJournal {
     }
 }
 
-/// The root stream of a local authority file. The file holds nothing else
-/// that shares its name, so the genesis is fixed.
+/// The stable key namespace of a local authority file.
 pub(super) fn local_root() -> Genesis {
     Genesis::new(Bytes::from_static(b"rtdb.activation.local-root"))
 }
@@ -121,24 +120,12 @@ impl Journal for LocalJournal {
     }
 }
 
-impl Minting for LocalJournal {
-    fn mint(&self) -> BoxFuture<'_, rtdb_stream_journal::Result<Genesis>> {
-        Box::pin(async {
-            Ok(Genesis::new(Bytes::copy_from_slice(
-                Uuid::new_v4().as_bytes(),
-            )))
-        })
-    }
-
-    fn verify_root_record(
-        &self, _: StreamId, _: Lsn, _: [u8; 32],
-    ) -> BoxFuture<'_, rtdb_stream_journal::Result<()>> {
-        // The local journal supplies the exact committed bytes from its own file.
-        Box::pin(async { Ok(()) })
-    }
-}
-
 impl ControlJournal for LocalJournal {
+    fn open_keyed(&self, key: StreamKey) -> BoxFuture<'_, rtdb_stream_journal::Result<StreamId>> {
+        let genesis = Genesis::from_opening(key, &local_root(), b"local reference journal").expect("local keyed genesis");
+        self.create(genesis)
+    }
+
     fn inclusion(
         &self,
         _: StreamId,

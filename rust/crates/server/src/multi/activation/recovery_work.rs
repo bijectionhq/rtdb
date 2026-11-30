@@ -1,13 +1,13 @@
 use bytes::Bytes;
 use rtdb_lineage::validate_deployment_name;
-use rtdb_stream_journal::{JournalError, Lsn, StreamId};
+use rtdb_stream_journal::{JournalError, Lsn, StreamId, StreamKey};
 use rtdb_types::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::{
-    ATTEMPTS, CONTENTION_BACKOFF, ActivationAuthority, Binding, BindingKey, ConnectedShard, State, conflict,
+    ATTEMPTS, CONTENTION_BACKOFF, ActivationAuthority, Binding, ConnectedShard, State, conflict,
     corrupt, index::{self, Index, Indexed, Key}, journal_error, recovery::{Intent, Operation, Status, recovery_intent_update}, unavailable,
 };
 
@@ -108,7 +108,7 @@ impl ActivationAuthority {
     pub(in crate::multi) async fn hosted_recovery_work(
         &self, route: RecoveryRoute, cursor: &mut HostedRecoveryCursor,
     ) -> Result<Vec<RecoveryWorkItem>> {
-        self.recovery_work_key(route)?;
+        self.recovery_work_key(route, 0)?;
         let count = self.shards.len();
         cursor.positions.resize(count, None);
         for _ in 0..count {
@@ -133,9 +133,8 @@ impl ActivationAuthority {
     async fn recovery_work_in_shard(
         &self, route: RecoveryRoute, index: usize, after: Option<Key>,
     ) -> Result<Vec<RecoveryWorkItem>> {
-        let shard = self.shards[index].connect(self.access).await?;
-        let key = self.recovery_work_key(route)?;
-        let Some(stream) = shard.root.lookup(&key).await? else { return Ok(Vec::new()); };
+        let stream = self.recovery_work_key(route, index)?.stream_id();
+        let shard = self.shards[index].connect().await?;
         let head = queue_head(shard, stream).await?;
         let mut reader = index::Reader::<WorkRecord>::open(shard.journal.as_ref(), stream, head).await?;
         let mut positions = reader.values_after(after, WORK_PER_PASS).await?;
@@ -196,9 +195,8 @@ impl ActivationAuthority {
 
     async fn has_recovery_work(&self, route: RecoveryRoute, work: &RecoveryWork) -> Result<bool> {
         let index = self.shard_number(&work.database)?;
-        let shard = self.shards[index].connect(self.access).await?;
-        let key = self.recovery_work_key(route)?;
-        let Some(stream) = shard.root.lookup(&key).await? else { return Ok(false); };
+        let stream = self.recovery_work_key(route, index)?.stream_id();
+        let shard = self.shards[index].connect().await?;
         let head = queue_head(shard, stream).await?;
         let mut reader = index::Reader::<WorkRecord>::open(shard.journal.as_ref(), stream, head).await?;
         let Some(position) = reader.get(work.key()?).await? else { return Ok(false); };
@@ -220,21 +218,27 @@ impl ActivationAuthority {
         self.change_recovery_work(route, work, false).await
     }
 
-    fn recovery_work_key(&self, route: RecoveryRoute) -> Result<BindingKey> {
+    fn recovery_work_key(&self, route: RecoveryRoute, shard: usize) -> Result<StreamKey> {
         if route.source.is_nil() || route.destination.is_nil() {
             return Err(conflict());
         }
-        Ok(BindingKey::HostedRecovery {
-            authority: self.identity, source: route.source, destination: route.destination,
-        })
+        let mut hash = Sha256::new();
+        hash.update(b"rtdb.activation.recovery-route/v1\0");
+        hash.update(self.identity.as_bytes());
+        hash.update(route.source.as_bytes());
+        hash.update(route.destination.as_bytes());
+        self.shards[shard].key(hash.finalize().into())
     }
 
     async fn change_recovery_work(
         &self, route: RecoveryRoute, work: &RecoveryWork, reserve: bool,
     ) -> Result<()> {
         self.access.require_operator()?;
-        let shard = self.shard(&work.database).await?;
-        let stream = shard.root.bind(self.recovery_work_key(route)?).await?;
+        let index = self.shard_number(&work.database)?;
+        let key = self.recovery_work_key(route, index)?;
+        let shard = self.shards[index].connect().await?;
+        let stream = shard.journal.open_keyed(key).await.map_err(journal_error)?;
+        if stream != key.stream_id() { return Err(corrupt()); }
         let key = work.key()?;
         for attempt in 0..ATTEMPTS {
             if attempt != 0 {
@@ -316,10 +320,10 @@ impl RecoveryWork {
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_stream_journal::{StreamJournal, testing::{Cluster, Options}};
+    use rtdb_stream_journal::{Journal, StreamJournal, testing::{Cluster, Options}};
 
     use super::*;
-    use crate::multi::activation::{Access, HostedDurability, RootStream, Shard, recovery::LossPolicy, testing::{Control, OPERATOR}};
+    use crate::multi::activation::{Access, HostedDurability, Shard, recovery::LossPolicy, testing::{Control, OPERATOR}};
 
     async fn prepare(authority: &mut Arc<ActivationAuthority>, name: &str, cell: Uuid) -> Binding {
         const APPLICATION: &str = "urn:logkeeper:client:recovery-work-application";
@@ -344,9 +348,8 @@ mod tests {
         let mut shards = Vec::new();
         for control in &controls {
             let journal = control.journal(OPERATOR);
-            let genesis = control.root();
-            let root = RootStream::connect(journal.clone(), genesis.stream_id(), genesis).await.unwrap();
-            shards.push(Shard::Connected(ConnectedShard::new(journal, root)));
+            let namespace = journal.create(control.namespace()).await.unwrap();
+            shards.push(Shard::Connected(ConnectedShard::new(journal, namespace)));
         }
         let mut authority = ActivationAuthority::assemble(shards, Uuid::new_v4(), Access::Operator, None).unwrap();
         let route = RecoveryRoute { source: Uuid::new_v4(), destination: Uuid::new_v4() };
@@ -442,7 +445,7 @@ mod tests {
         drop(auth);
         let auth = control.authority(identity).await;
         let shard = auth.shard("first").await.unwrap();
-        let stream = shard.root.lookup(&auth.recovery_work_key(route).unwrap()).await.unwrap().unwrap();
+        let stream = auth.recovery_work_key(route, 0).unwrap().stream_id();
         let page = shard.journal.read(stream, Lsn(1), 8, std::time::Duration::ZERO).await.unwrap();
         assert_eq!(page.floor, Lsn(1));
         assert_eq!(page.head, Lsn(3));
@@ -492,7 +495,7 @@ mod tests {
 
         let auth = control.authority(identity).await;
         let shard = auth.shard("churn").await.unwrap();
-        let stream = shard.root.lookup(&auth.recovery_work_key(route).unwrap()).await.unwrap().unwrap();
+        let stream = auth.recovery_work_key(route, 0).unwrap().stream_id();
         let head = shard.journal.head(stream).await.unwrap();
         let page = shard.journal.read(stream, head, 1, std::time::Duration::ZERO).await.unwrap();
         assert!(page.floor.0 > REFRESH_AFTER);

@@ -40,11 +40,6 @@ const BINDING_CACHE_ENTRIES: NonZeroUsize = NonZeroUsize::new(4_096).unwrap();
 #[derive(Clone, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(deny_unknown_fields)]
 pub enum BindingKey {
-    /// A database's activation control stream.
-    Control { authority: Uuid, name: String },
-    HostedRecovery { authority: Uuid, source: Uuid, destination: Uuid },
-    /// One standalone writer owner's retirement decisions for a cell.
-    WriterRetirement { authority: Uuid, cell: Uuid },
     /// A database incarnation: first, recovery successor or fork child.
     Incarnation { incarnation: Uuid },
 }
@@ -295,6 +290,14 @@ impl SurvivorReplay {
 /// record-then-create rule and records it in the binding file. Run again, it
 /// finishes a creation that crashed after the file was written.
 pub async fn initialize(file: &Path) -> Result<StreamId> {
+    initialize_binding(file, false).await
+}
+
+pub async fn initialize_namespace(file: &Path) -> Result<StreamId> {
+    initialize_binding(file, true).await
+}
+
+async fn initialize_binding(file: &Path, namespace: bool) -> Result<StreamId> {
     let site = crate::config::JournalSite::read(file)?;
     let journal = StreamJournal::open(&site.url, &site.credentials(), site.anchor.clone(), DEADLINE)
         .await
@@ -302,13 +305,23 @@ pub async fn initialize(file: &Path) -> Result<StreamId> {
     let (root, genesis) = match site.root {
         Some(root) => root,
         None => {
-            let genesis = journal.genesis().await.map_err(journal_error)?;
+            let genesis = if namespace { journal.namespace_genesis().await } else { journal.genesis().await }
+                .map_err(journal_error)?;
             let root = genesis.stream_id();
             site.record_root(file, root, &genesis)?;
             (root, genesis)
         }
     };
-    RootStream::connect(Arc::new(journal), root, genesis).await?;
+    if StreamJournal::is_opening_namespace(&genesis) != namespace {
+        return Err(Anomaly::incorrect("rtdb/journal-binding", "The recorded genesis is for another journal binding role"));
+    }
+    if namespace {
+        if journal.head(root).await.is_err() {
+            journal.create(genesis).await.map_err(journal_error)?;
+        }
+    } else {
+        RootStream::connect(Arc::new(journal), root, genesis).await?;
+    }
     Ok(root)
 }
 
@@ -740,7 +753,7 @@ mod tests {
         let (a, b) = (Binder::new(&cluster, A), Binder::new(&cluster, B));
         let (writer, root_stream, genesis) = root(&cluster, &a, 1).await;
         let keys = [
-            BindingKey::Control { authority: Uuid::from_u128(1), name: "xtdb".into() },
+            incarnation(3),
             incarnation(1),
             incarnation(2),
         ];

@@ -84,7 +84,8 @@ The contract is aligned with Logkeeper `writer-driven/endgame-spec`, `verificati
 
 | Verb | RTDB use |
 | --- | --- |
-| `Writer::genesis() -> Genesis`, `journal_history::stream_id(&genesis)`, `create(genesis) -> StreamId` | The genesis ensemble comes from the journal roster by rendezvous, one keeper per zone. The binding is durable before create. Hosted initial installations and recoveries record the selected genesis in activation. Control and local streams use their root binding. |
+| `Writer::genesis() -> Genesis`, `journal_history::stream_id(&genesis)`, `create(genesis) -> StreamId` | The genesis ensemble comes from the journal roster by rendezvous, one keeper per zone. Hosted initial installations and recoveries record the selected genesis in activation. Local application streams use their root binding. |
+| `Writer::open_keyed(StreamKey) -> StreamId` | Activations and hosted recovery queues derive their address before I/O. The selected namespace certifies their exact first placement. |
 | `seal(stream, epoch) -> Lsn` | Writer takeover, activation changes, predecessor seal, root-stream bindings. `Fenced { current }` teaches RTDB the current epoch. |
 | `append(stream, epoch, at, records: Vec<Bytes>) -> Lsn` | Every write. A single record is `vec![payload]`. A group commit is `at = head + 1` with up to 4,096 records and 4 MiB. On `Unavailable` it commits a **prefix** (D7). An identical retry completes it, and an overlap with different bytes returns `Conflict`. |
 | `read(stream, from, max, wait) -> Page` | Replay, tailing and exact reads. `Page { floor, records, head }`. |
@@ -124,7 +125,7 @@ Each commissioned journal binding names a root stream for the mappings that jour
 Its `StreamId` is part of the RTDB journal binding beside the journal trust anchor.
 `rtdb multi-journal init --journal FILE` persists the root ID and genesis before issuing idempotent `create`.
 Readers with read-only credentials open the existing root.
-A root binding maps a local incarnation UUID, or an activation authority and database name, to a stream ID and its exact genesis.
+A root binding maps a local incarnation UUID to a stream ID and its exact genesis.
 Readers check `stream == stream_id(genesis)`.
 
 **Binding protocol: record then create.**
@@ -572,7 +573,7 @@ There is no `install_checkpoint`, `trim`, `preserve_publication` or `Fence` enum
 **History.**
 - `archived_publication(name, predecessor)` finds the first record at the successor revision by binary search and checks that its publication names the exact predecessor.
 - `lineage_publication_proof` produces `HistoryInclusion` of that record's own position.
-- `lineage-proof` exports that proof under `publication` alongside the root-bound `control_stream`, encoded as 32 lowercase hexadecimal digits.
+- `lineage-proof` exports that proof under `publication` alongside the directly addressed `control_stream`, encoded as 32 lowercase hexadecimal digits.
 - Published `recovery-status` and `verify-settlement` with verified publication evidence report the same `publication_sha256` of the original committed control record.
 - An operation-scoped status or publication retry returns its retained publication after subsequent incarnations publish.
 - Selection and supersession update the operation receipt index in the same control record.
@@ -592,8 +593,9 @@ There is no `install_checkpoint`, `trim`, `preserve_publication` or `Fence` enum
 **Lineage is always on.** Every Multi journal has a trust anchor (A6) and every stream is authenticated. So `supports_lineage`, `StreamAuthentication` and `NewStream`, the `Protocol::Plain`/`Lineage` split and the lineage base version all collapse. Every publication carries its `LineageSegment`.
 
 The control proof is the inclusion of the publishing record at its exact position.
-The root in the selected shard permanently binds the control stream.
-Offline, `verify-settlement` selects the named deployment's control anchor from `--authority-journal FILE` and uses the exact `--control-stream HEX` from the lineage publication.
+The certified opening records the first placement for the exact key the deployment derives from its name.
+Offline, `verify-settlement` derives the expected control stream and selects its anchor from `--authority-journal FILE`.
+The `--control-stream HEX` from the lineage publication must match that derived address.
 It verifies the control record and application inclusion against independent journal anchors.
 
 **One protocol version.** No activation record was ever written outside tests. The version ladder (`ABSOLUTE_GRANT_PROTOCOL` … `RANKED_RECOVERY_PROTOCOL`, `unstamp_signed_import`, `upgrade_grants`) collapses to one `ActivationRecord` format, `version: 1`. `close_grants`, intents, installation, seal and publication keep their current rules. Two things the ladder carried are kept as data, not as versions:
@@ -611,19 +613,23 @@ A hosted recovery uses the stream ID of the exact destination genesis selected f
 The standalone successor operation derives its candidate from authority, name, revision and operation.
 
 **Bootstrap.**
-1. `root.bind(Control { authority, name })`: record-then-create, or adopt the winner of a race (section 3).
+1. `open_keyed(StreamKey)`: commit or adopt the first placement selected for the stable control key.
 2. `change(None -> initial)`.
 
-Both steps are idempotent: a second bootstrap of the same incarnation, or a racing one, finds its work done, and another incarnation is refused with `rtdb/activation-conflict`. The binding of a database never changes (B2), so an authority remembers it and reads need no root-stream round trip.
+Both steps are idempotent.
+A second bootstrap of the same incarnation finds its work done, and another incarnation is refused with `rtdb/activation-conflict`.
+Readers and reapers derive the address locally and read the selected stream directly.
 
 An authority names its control shards with a profile file (`--authority-journal FILE`, `RTDB_ACTIVATION_JOURNAL`).
-Commission a journal root for each shard and list the absolute binding paths in a fixed order, for example `{"shards":["/run/activation/shard-0.json","/run/activation/shard-1.json"]}`.
+Commission an opening namespace for each shard with `rtdb multi-journal init-activation --journal FILE` and list the absolute binding paths in a fixed order, for example `{"shards":["/run/activation/shard-0.json","/run/activation/shard-1.json"]}`.
 Shard anchors must be independent of one another and of the application journal's anchor (`JournalTrustAnchor::independent_of`).
 Commission the shard keepers in independent failure domains to isolate service availability as well as trust.
-Use `rtdb multi-activation profile-id --authority-journal FILE` to obtain the authority UUID and full connection fingerprint from the ordered root streams and trust anchors.
+Use `rtdb multi-activation profile-id --authority-journal FILE` to obtain the authority UUID and full connection fingerprint from the ordered namespaces and journal anchors.
 Every participant selects the shard from that authority UUID and the deployment's canonical name.
-The operator and reader profiles preserve the same shard order, anchors and root streams when their credentials or endpoints differ.
-The authority UUID changes if its commissioned journal or root membership changes.
+The operator and reader profiles preserve the same shard order, journal anchors and namespaces when their credentials or endpoints differ.
+Keeper reconfiguration preserves the namespace and authority UUID.
+The authority UUID commits to the commissioned namespace set, which fixes the routing capacity for existing keys.
+Each namespace retains its first-open claims and uses the configured keeper stream quota, which defaults to 8 GiB.
 A local authority file (`--authority-file`) is the same protocol on the single-file reference journal.
 It keeps no signed history, so it proves nothing.
 

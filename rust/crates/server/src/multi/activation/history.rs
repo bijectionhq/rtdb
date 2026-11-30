@@ -123,7 +123,7 @@ impl ActivationAuthority {
     pub(super) async fn indexed_predecessor_retirement(
         &self, name: &str, cell: Uuid, head: Lsn,
     ) -> Result<Option<(Lsn, PredecessorRetirement, Bytes)>> {
-        let stream = self.control_stream(name).await?;
+        let stream = self.control_stream(name)?;
         let shard = self.shard(name).await?;
         let mut reader = index::Reader::<State>::open(shard.journal.as_ref(), stream, head).await?;
         let Some(at) = reader.get(identity_key(CELL_RETIREMENT, cell)).await? else { return Ok(None); };
@@ -134,7 +134,7 @@ impl ActivationAuthority {
     }
 
     pub(super) async fn last_cell_activation(&self, name: &str, cell: Uuid, head: Lsn) -> Result<Option<Lsn>> {
-        let stream = self.control_stream(name).await?;
+        let stream = self.control_stream(name)?;
         let shard = self.shard(name).await?;
         let mut reader = index::Reader::<State>::open(shard.journal.as_ref(), stream, head).await?;
         let Some(at) = reader.get(identity_key(CELL_ACTIVATION, cell)).await? else { return Ok(None); };
@@ -168,7 +168,7 @@ impl ActivationAuthority {
     }
 
     pub(super) async fn recovery_was_superseded(&self, name: &str, operation: Operation, head: Lsn) -> Result<bool> {
-        let stream = self.control_stream(name).await?;
+        let stream = self.control_stream(name)?;
         let shard = self.shard(name).await?;
         let mut reader = index::Reader::<State>::open(shard.journal.as_ref(), stream, head).await?;
         let Some(at) = reader.get(recovery_key(SUPERSEDED, operation)).await? else { return Ok(false); };
@@ -182,7 +182,7 @@ impl ActivationAuthority {
     pub(super) async fn archived_recovery_genesis(
         &self, name: &str, operation: super::recovery::Operation, cell: Option<Uuid>, incarnation: Uuid, head: Lsn,
     ) -> Result<super::HostedGenesis> {
-        let stream = self.control_stream(name).await?;
+        let stream = self.control_stream(name)?;
         let shard = self.shard(name).await?;
         let mut reader = index::Reader::<State>::open(shard.journal.as_ref(), stream, head).await?;
         let at = reader.get(recovery_key(SELECTED_GENESIS, operation)).await?.ok_or_else(conflict)?;
@@ -197,7 +197,7 @@ impl ActivationAuthority {
     pub(super) async fn archived_hosted_application(
         &self, name: &str, incarnation: Uuid, cell: Uuid, application: &JournalTrustAnchor, head: Lsn,
     ) -> Result<ServingApplication> {
-        let stream = self.stream_of(name).await?.ok_or_else(unavailable)?;
+        let stream = self.control_stream(name)?;
         let mut predecessor = None;
         let mut end = head.0;
         while end >= 1 {
@@ -265,9 +265,7 @@ impl ActivationAuthority {
         name: &str,
         predecessor: Binding,
     ) -> Result<Option<(StreamId, Lsn, State, Bytes)>> {
-        let Some(stream) = self.stream_of(name).await? else {
-            return Ok(None);
-        };
+        let stream = self.control_stream(name)?;
         let revision = match predecessor.revision.checked_add(1) {
             Some(revision) => revision,
             None => return Ok(None),
@@ -345,11 +343,6 @@ impl ActivationAuthority {
         })
     }
 
-    /// The control stream a settlement verifies publications against.
-    pub(crate) async fn control_stream(&self, name: &str) -> Result<StreamId> {
-        self.stream_of(name).await?.ok_or_else(unavailable)
-    }
-
     /// The anchor that verifies this authority's control proofs.
     pub(crate) fn control_anchor(&self, name: &str) -> Option<&rtdb_stream_journal::JournalTrustAnchor> {
         self.shards.get(self.shard_number(name).ok()?)?.anchor()
@@ -403,7 +396,7 @@ impl ActivationAuthority {
     ) -> Result<rtdb_lineage::PublicationProof> {
         let floor = self.authenticated_floor(name, expected, application, stream, through).await?;
         self.commit_floor(&floor).await?;
-        let stream = self.control_stream(name).await?;
+        let stream = self.control_stream(name)?;
         let (position, observed) = self.read_record(name).await?;
         let (state, record) = observed.ok_or_else(unavailable)?;
         if state.floor.as_ref().is_none_or(|published| {

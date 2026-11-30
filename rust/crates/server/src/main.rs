@@ -73,8 +73,12 @@ async fn run() -> Result<()> {
         #[cfg(feature = "multi")]
         Command::MultiBackupHelp => { print!("{}", rtdb_server::multi::MULTI_BACKUP_HELP); Ok(()) }
         #[cfg(feature = "multi")]
-        Command::MultiJournalInit { file } => {
-            let root = rtdb_server::multi::root_stream::initialize(&file).await?;
+        Command::MultiJournalInit { file, namespace } => {
+            let root = if namespace {
+                rtdb_server::multi::root_stream::initialize_namespace(&file).await?
+            } else {
+                rtdb_server::multi::root_stream::initialize(&file).await?
+            };
             write_report(std::io::stdout().lock(), |output| writeln!(output, "{}", rtdb_stream_journal::text::stream_to_text(root)))
         }
         #[cfg(feature = "multi")]

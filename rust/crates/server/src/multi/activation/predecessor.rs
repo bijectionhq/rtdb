@@ -161,7 +161,7 @@ impl ActivationAuthority {
         let Some(state) = state.filter(|state| !state.history.is_empty()) else { return Ok(None); };
         let Some((position, retirement, bytes)) = self.indexed_predecessor_retirement(name, source, head).await? else { return Ok(None); };
         state.hosted_reservation(deployment, org)?;
-        self.control_proof(name, self.control_stream(name).await?, position, &bytes).await?;
+        self.control_proof(name, self.control_stream(name)?, position, &bytes).await?;
         Ok(Some(retirement))
     }
 
