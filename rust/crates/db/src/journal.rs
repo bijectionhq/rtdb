@@ -445,6 +445,17 @@ impl Stream {
         Ok(CertifiedCheckpoint { stream_id: self.id, through, announced: base.announced })
     }
 
+    pub(crate) async fn mark_replay(&self, epoch: Epoch, checkpoint: CertifiedCheckpoint) -> JournalResult<()> {
+        if checkpoint.stream_id != self.id {
+            return Err(JournalError::Corrupted);
+        }
+        if let Some(journal) = &self.history {
+            self.authorize_mutation().await?;
+            journal.mark_replay(self.id, epoch, checkpoint.through, checkpoint.announced).await?;
+        }
+        Ok(())
+    }
+
     /// Discards records through the certified position. Only the sealed
     /// epoch may trim.
     pub(crate) async fn trim(

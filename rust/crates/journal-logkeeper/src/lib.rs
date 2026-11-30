@@ -11,7 +11,7 @@ use signed_logkeeper::stream::{
     writer::Writer,
 };
 
-pub use signed_logkeeper::stream::transport::Credentials;
+pub use signed_logkeeper::stream::{transport::Credentials, wire::ReplayBookmark};
 
 /// Upper bound on a keeper's record payload on the installed transport.
 pub const RECORD_FRAME_BYTES: u64 = signed_logkeeper::stream::codec::MAX_FRAME_BYTES as u64;
@@ -41,6 +41,7 @@ pub struct RetainedPrefix {
     pub head: Lsn,
     pub floor: Lsn,
     pub checkpoint: Option<Lsn>,
+    pub replay: Option<ReplayBookmark>,
 }
 
 impl StreamJournal {
@@ -129,7 +130,13 @@ impl StreamJournal {
     /// The published head, retained floor and checkpoint from one quorum view.
     pub async fn retained_prefix(&self, stream: StreamId) -> Result<RetainedPrefix> {
         let view = self.writer.observed_head(stream).await?;
-        Ok(RetainedPrefix { head: view.through, floor: view.first_retained, checkpoint: view.bookmark })
+        Ok(RetainedPrefix { head: view.through, floor: view.first_retained, checkpoint: view.bookmark, replay: view.replay })
+    }
+
+    pub async fn mark_replay(
+        &self, stream: StreamId, epoch: Epoch, through: Lsn, announced: Lsn,
+    ) -> Result<()> {
+        self.writer.mark_replay(stream, epoch, through, announced).await
     }
 
     pub async fn trim_with_checkpoint(

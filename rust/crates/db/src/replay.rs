@@ -7,7 +7,7 @@ use rtdb_format::journal::{Checkpoint, ObjectId, ObjectKind, Record, StoreHoldCh
 use rtdb_index::branches::{BranchCut, BranchEffect, BranchIndex};
 use rtdb_index::branches::store::watch::{StoreWatchIndex, store_key};
 use rtdb_store::{ObjectStore, Reachability, VerifiedManifest, read_manifest};
-use rtdb_stream_journal::{Epoch, JournalError, Lsn, Page, RetainedPrefix};
+use rtdb_stream_journal::{Epoch, JournalError, Lsn, Page, ReplayBookmark, RetainedPrefix};
 use rtdb_tx::transact::{Receipt, TransactState, TransactionRecord};
 use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, Timestamp, rtdb_v1::{Basis, MAIN_BRANCH}};
 use sha2::{Digest, Sha256};
@@ -249,7 +249,9 @@ pub(crate) struct Committed {
     pub(crate) transactions: TransactState,
     pub(crate) floor: Lsn,
     pub(crate) journal_floor: Lsn,
+    pub(crate) projected: bool,
     pub(crate) base: Option<ReplayBase>,
+    pub(crate) latest_checkpoint: Option<ReplayBase>,
     pub(crate) head: Lsn,
     pub(crate) epoch: Epoch,
     pub(crate) generation: u64,
@@ -279,7 +281,9 @@ impl Committed {
             transactions: TransactState::new(*stream.database.as_bytes()),
             floor,
             journal_floor: floor,
+            projected: false,
             base: None,
+            latest_checkpoint: None,
             head: Lsn(floor.0 - 1),
             epoch: Epoch(0),
             generation: 1,
@@ -312,7 +316,7 @@ impl Committed {
     }
 
     pub(crate) async fn read_head(
-        stream: &Stream, store: &dyn ObjectStore, previous: Option<Self>,
+        stream: &Stream, store: &dyn ObjectStore, previous: Option<Self>, project: bool,
     ) -> std::result::Result<Self, ReplayError> {
         let retained = if previous.is_none() {
             stream.retained_prefix().await.map_err(|error| ReplayError::failed(journal_error(error), None))?
@@ -326,7 +330,44 @@ impl Committed {
                 Err(error) => return Err(ReplayError::failed(error, previous)),
             },
         };
+        if project && let Some(prefix) = retained
+            && let Some(mark) = prefix.replay.filter(|mark| mark.through.0 >= prefix.floor.0)
+            && let Ok(Some(state)) = Self::bookmarked(stream, store, prefix, mark).await
+        {
+            match Self::read_through_retained(stream, store, end, Some(state), None).await {
+                Err(ReplayError::Failed { .. }) => {}
+                result => return result,
+            }
+        }
         Self::read_through_retained(stream, store, end, previous, retained).await
+    }
+
+    async fn bookmarked(
+        stream: &Stream, store: &dyn ObjectStore, prefix: RetainedPrefix, mark: ReplayBookmark,
+    ) -> Result<Option<Self>> {
+        let page = stream.read_checkpoint_record(mark.at).await.map_err(journal_error)?;
+        let [(at, bytes)] = page.records.as_slice() else { return Ok(None); };
+        if *at != mark.at || mark.at > prefix.head || page.head < prefix.head || page.floor != prefix.floor {
+            return Ok(None);
+        }
+        let entry = stream.decode_unproven(mark.at, bytes).await?;
+        let Record::Checkpoint(checkpoint) = entry.record else { return Ok(None); };
+        if checkpoint.restore || checkpoint.through != mark.through.0
+            || checkpoint.key_generation != entry.generation || checkpoint.manifest.epoch != entry.epoch.0
+        {
+            return Ok(None);
+        }
+        let mut state = Self::empty(stream, next(mark.through)?);
+        state.install_checkpoint(stream, store, mark.at, entry.epoch, &checkpoint).await?;
+        if state.rotation.is_some() {
+            return Ok(None);
+        }
+        state.epoch = entry.epoch;
+        state.generation = entry.generation;
+        state.journal_floor = prefix.floor;
+        state.projected = true;
+        state.base = Some(ReplayBase { announced: mark.at, checkpoint });
+        Ok(Some(state))
     }
 
     async fn read_through_retained(
@@ -727,6 +768,11 @@ impl Committed {
                         retirement_armed: false,
                     });
                 }
+                if !checkpoint.restore && self.latest_checkpoint.as_ref()
+                    .is_none_or(|current| checkpoint.through >= current.checkpoint.through)
+                {
+                    self.latest_checkpoint = Some(ReplayBase { announced: lsn, checkpoint: checkpoint.clone() });
+                }
                 checkpoint.key_generation
             }
             Record::RankedCatalog(catalog) => {
@@ -905,9 +951,9 @@ impl Committed {
         let Some(first) = checkpoint.through.checked_add(1) else { return false };
         !checkpoint.restore
             && checkpoint.through < self.head.0
-            && first >= self.floor.0
+            && (first >= self.floor.0 || self.projected && first >= self.journal_floor.0)
             && checkpoint.key_generation == self.generation
-            && self.records.get((first - self.floor.0) as usize..).is_some_and(|after| {
+            && self.records.get(first.saturating_sub(self.floor.0) as usize..).is_some_and(|after| {
                 !after.iter().any(|record| matches!(record,
                     Record::Checkpoint(Checkpoint { restore: true, .. }) | Record::KeyRotate { .. } | Record::KeyRetirement { .. }))
             })
@@ -1122,6 +1168,16 @@ impl Committed {
         for hold in holds {
             index.exact(hold.basis)?;
         }
+        let journal_holds = &image.contents().journal_holds;
+        if checkpoint.restore && !journal_holds.is_empty() {
+            return Err(invalid("A restored incarnation has no source journal promises"));
+        }
+        if !checkpoint.restore && (!self.records.is_empty() || self.base.is_some())
+            && *journal_holds != self.holds.checkpoint()
+        {
+            return Err(invalid("The checkpoint does not preserve the settled journal hold inventory"));
+        }
+        self.holds = Holds::from_checkpoint(journal_holds, Lsn(checkpoint.through))?;
         self.store_purge_floor = store_purge_floor;
         self.lease = Some((epoch, until));
         Ok(())

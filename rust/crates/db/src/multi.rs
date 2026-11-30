@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::{
-    journal::{Entry, Stream, journal_error, next, retained_charge},
+    journal::{Entry, Stream, journal_error, journal_head_regressed, next, retained_charge},
     placement::WriterAssignment,
     replay::{ChangeHistory, Committed, JournalCoordinates, ReplayBase, ReplayError},
 };
@@ -173,6 +173,7 @@ struct Writer {
     acknowledged: Lsn,
     recovering: bool,
     checkpoint_pressure: bool,
+    replay_bookmark: Option<Lsn>,
     rotation: Option<ArmedRotation>,
     objects: WriterObjects,
     uploaded: BTreeSet<ObjectId>,
@@ -414,6 +415,7 @@ impl MultiDatabase {
                 acknowledged: self.state().head,
                 recovering: false,
                 checkpoint_pressure: false,
+                replay_bookmark: None,
                 rotation: None,
                 objects: WriterObjects::new(self.options.database, attempt.epoch.0),
                 uploaded: BTreeSet::new(),
@@ -622,13 +624,13 @@ impl MultiDatabase {
     }
 
     pub async fn fresh_index(&mut self) -> Result<&BranchIndex> {
-        self.refresh().await?;
+        self.refresh_projection().await?;
         self.require_active()?;
         Ok(self.durable_transactions().index())
     }
 
     pub async fn fresh_view(&mut self) -> Result<(BranchIndex, u64)> {
-        self.refresh().await?;
+        self.refresh_projection().await?;
         self.require_active()?;
         let state = self.state();
         Ok((
@@ -641,7 +643,7 @@ impl MultiDatabase {
         if self.writer.is_some() || self.candidate.is_some() || self.assigned_follower.strong_count() != 0 {
             return Err(follower_unavailable());
         }
-        self.refresh().await?;
+        self.refresh_projection().await?;
         self.require_active()?;
         self.assigned_follower = Arc::downgrade(owner);
         Ok(())
@@ -692,7 +694,7 @@ impl MultiDatabase {
     }
 
     pub async fn fresh_history(&mut self) -> Result<ChangeHistory<'_>> {
-        self.refresh().await?;
+        self.refresh_with_projection(false).await?;
         self.require_active()?;
         let state = self.state();
         let index = self.durable_transactions().index();
@@ -778,7 +780,10 @@ impl MultiDatabase {
         if !self.checkpoint_due(limit) {
             return Some(state.journal_floor.0.saturating_add(limit).saturating_sub(1));
         }
-        if self.checkpoint_settled() && self.trim_refusal(state.head).is_ok_and(|refusal| refusal.is_none()) {
+        if self.checkpoint_settled() && (self.capture_due(limit) || state.latest_checkpoint.as_ref()
+            .is_some_and(|base| base.checkpoint.through >= state.floor.0
+                && self.trim_refusal(Lsn(base.checkpoint.through)).is_ok_and(|refusal| refusal.is_none())))
+        {
             return Some(state.head.0);
         }
         next(state.head).ok().map(|head| head.0)
@@ -799,6 +804,14 @@ impl MultiDatabase {
             || self.writer.as_ref().is_some_and(|writer| writer.checkpoint_pressure)
             || self.stream.stream_quota_bytes.zip(state.retained_bytes())
                 .is_some_and(|(quota, bytes)| bytes >= quota.div_ceil(2))
+    }
+
+    fn capture_due(&self, limit: u64) -> bool {
+        let state = self.state();
+        self.checkpoint_due(limit) && state.latest_checkpoint.as_ref()
+            .filter(|base| base.checkpoint.key_generation == state.generation
+                && base.checkpoint.through >= state.journal_floor.0)
+            .is_none_or(|base| state.head.0.saturating_sub(base.checkpoint.through) >= limit.max(2))
     }
 
     fn checkpoint_settled(&self) -> bool {
@@ -837,7 +850,7 @@ impl MultiDatabase {
     }
 
     pub fn retained_floor(&self) -> Option<Lsn> {
-        self.committed.as_ref().map(|state| state.floor)
+        self.committed.as_ref().map(|state| if state.projected { state.journal_floor } else { state.floor })
     }
 
     pub async fn write_file(&mut self, data: &[u8]) -> Result<ObjectId> {
@@ -896,7 +909,14 @@ impl MultiDatabase {
             }
             selected = Some((Lsn(state.floor.0 + offset as u64), Lsn(cut.through), cut.manifest));
         }
-        let Some((announced, through, manifest)) = selected else { return Ok(None) };
+        let Some((announced, through, manifest)) = selected else {
+            if let Some(base) = state.latest_checkpoint.clone().filter(|base| {
+                base.checkpoint.through >= state.floor.0 && base.checkpoint.key_generation == state.generation
+            }) {
+                self.index_replay_checkpoint(lease, &base).await?;
+            }
+            return Ok(None);
+        };
         let base = state.checkpoint_at(announced)?;
         Committed::verify_checkpoint_base(&self.stream, self.store.as_ref(), &base).await?;
         let retired = if state.store_purge_floor != 0 {
@@ -941,6 +961,7 @@ impl MultiDatabase {
             files,
             pins: closure.pins().cloned().collect(),
             store_holds: self.state().store_holds.checkpoint(),
+            journal_holds: self.state().holds.checkpoint(),
             payload: Committed::checkpoint_payload_in(
                 self.durable_transactions(),
                 lease.until,
@@ -1117,17 +1138,33 @@ impl MultiDatabase {
         store_history_floor: u64,
     ) -> Result<()> {
         Box::pin(async move {
-            let covered_through_lsn = Lsn(checkpoint.through);
-            if let Some(refusal) = self.trim_refusal(covered_through_lsn)? {
+            let through = Lsn(checkpoint.through);
+            if let Some(refusal) = self.trim_refusal(through)? {
                 return Err(refusal);
             }
-            let write = self.reserve_control(
-                lease, checkpoint.key_generation, Record::Checkpoint(checkpoint),
-            )?;
-            let announced = write.at;
-            self.commit_one(lease, write).await?;
+            let announced = self.append_checkpoint(lease, checkpoint).await?;
             self.finish_checkpoint(lease, announced, until, store_history_floor).await
         }).await
+    }
+
+    async fn append_checkpoint(&mut self, lease: Lease, checkpoint: Checkpoint) -> Result<Lsn> {
+        let write = self.reserve_control(lease, checkpoint.key_generation, Record::Checkpoint(checkpoint))?;
+        let announced = write.at;
+        self.commit_one(lease, write).await?;
+        Ok(announced)
+    }
+
+    async fn index_replay_checkpoint(&mut self, lease: Lease, base: &ReplayBase) -> Result<()> {
+        if self.stream.history.is_none() || self.writer.as_ref().and_then(|writer| writer.replay_bookmark)
+            .is_some_and(|announced| announced >= base.announced)
+        {
+            return Ok(());
+        }
+        let proof = self.stream.certify_checkpoint(base, self.state().head).await?;
+        self.require_authority(lease)?;
+        self.stream.mark_replay(lease.epoch, proof).await.map_err(|error| self.mutation_failed(error))?;
+        self.writer.as_mut().expect("authority checked").replay_bookmark = Some(base.announced);
+        Ok(())
     }
 
     /// Trims through the announced checkpoint and keeps the applied state over
@@ -1330,6 +1367,14 @@ impl MultiDatabase {
     }
 
     async fn refresh(&mut self) -> Result<()> {
+        self.refresh_with_projection(self.assigned_follower.strong_count() != 0).await
+    }
+
+    async fn refresh_projection(&mut self) -> Result<()> {
+        self.refresh_with_projection(true).await
+    }
+
+    async fn refresh_with_projection(&mut self, project: bool) -> Result<()> {
         Box::pin(async move {
         if self
             .writer
@@ -1338,7 +1383,7 @@ impl MultiDatabase {
         {
             self.withdraw_writer();
         }
-        self.replay(None).await?;
+        self.replay(None, project).await?;
         if self.writer.as_ref().is_some_and(|writer| {
             self.state().retired.is_some() || self.state().epoch > writer.lease.epoch || self.state().released == Some(writer.lease.epoch)
                 || !self.before(writer.lease.until)
@@ -1350,15 +1395,20 @@ impl MultiDatabase {
     }
 
     async fn catch_up(&mut self, end: Lsn) -> Result<()> {
-        self.replay(Some(end)).await
+        self.replay(Some(end), self.assigned_follower.strong_count() != 0).await
     }
 
-    async fn replay(&mut self, end: Option<Lsn>) -> Result<()> {
+    async fn replay(&mut self, end: Option<Lsn>, project: bool) -> Result<()> {
         Box::pin(async move {
         if let Some(regressed) = &self.regressed {
             return Err(regressed.clone());
         }
         let previous = self.committed.take();
+        let (previous, projection) = if !project && previous.as_ref().is_some_and(|state| state.projected) {
+            (None, previous)
+        } else {
+            (previous, None)
+        };
         let class = if self.writer.as_ref().is_some_and(|writer| !writer.recovering) {
             IoClass::Foreground
         } else {
@@ -1367,13 +1417,20 @@ impl MultiDatabase {
         let replay = async {
             match end {
                 Some(end) => Committed::read_through(&self.stream, self.store.as_ref(), end, previous).await,
-                None => Committed::read_head(&self.stream, self.store.as_ref(), previous).await,
+                None => Committed::read_head(&self.stream, self.store.as_ref(), previous, project).await,
             }
         };
         let replayed = match IoRegion::in_class(class, replay).await {
             Ok(replayed) => replayed,
+            Err(ReplayError::Failed { error, .. }) if projection.is_some() => {
+                self.committed = projection;
+                return Err(error);
+            }
             Err(error) => return Err(self.keep_replayed(error)),
         };
+        if let Some(previous) = projection && replayed.head < previous.head {
+            return Err(self.fail_regressed(journal_head_regressed(replayed.head, previous.head)));
+        }
         self.install_committed(replayed);
         Ok(())
         }).await

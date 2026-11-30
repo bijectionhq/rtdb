@@ -268,6 +268,8 @@ pub struct Manifest {
     pub pins: Vec<Pin>,
     /// Byte retention promises at the local replay boundary, by hold ID.
     pub store_holds: Vec<OrderedStoreHold>,
+    /// Journal retention promises present at the captured cut.
+    pub journal_holds: Vec<Hold>,
     pub payload: Vec<u8>,
 }
 

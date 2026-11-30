@@ -12,8 +12,8 @@
 //! - T2: no active hold has `from <= T` (`Holds::blocks`);
 //! - T3: Store watch history is preserved through `T` (`preserves_store_watch_history`).
 //!
-//! T2 also keeps every active `Hold` record itself, since its position is at or
-//! above its `from`. A hold therefore never moves into a checkpoint manifest.
+//! Checkpoints carry the unsettled hold inventory so replay can start after
+//! the original hold records while the protected prefix remains retained.
 
 use std::collections::BTreeMap;
 
@@ -65,6 +65,18 @@ impl Holds {
 
     pub(crate) fn contains(&self, id: [u8; 16]) -> bool {
         self.0.contains_key(&id)
+    }
+
+    pub(crate) fn checkpoint(&self) -> Vec<Hold> {
+        self.0.values().copied().collect()
+    }
+
+    pub(crate) fn from_checkpoint(holds: &[Hold], through: Lsn) -> Result<Self> {
+        let mut inventory = Self::default();
+        for &hold in holds {
+            inventory.hold(hold, through.0)?;
+        }
+        Ok(inventory)
     }
 
     pub(crate) fn ids(&self) -> Vec<[u8; 16]> {

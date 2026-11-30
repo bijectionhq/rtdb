@@ -231,6 +231,7 @@ impl MultiDatabase {
                     files: members,
                     pins: Vec::new(),
                     store_holds: Vec::new(),
+                    journal_holds: Vec::new(),
                     payload,
                 },
             )

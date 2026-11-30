@@ -233,6 +233,8 @@ pub(super) struct Manifest {
     payload: Vec<u8>,
     #[prost(message, repeated, tag = "4")]
     store_holds: Vec<OrderedStoreHold>,
+    #[prost(message, repeated, tag = "5")]
+    journal_holds: Vec<Hold>,
 }
 
 impl TryFrom<&super::Record> for Record {
@@ -293,7 +295,7 @@ impl TryFrom<&super::Record> for Record {
                     census_micros: Some(clock.census_micros), lower_bound_micros: Some(clock.lower_bound_micros),
                 })
             },
-            Hold(hold) => Kind::Hold(self::Hold { id: hold.id.to_vec(), from: hold.from, until: hold.until }),
+            Hold(hold) => Kind::Hold(hold.into()),
             Unhold { id } => Kind::Unhold(self::Unhold { id: id.to_vec() }),
             StoreHold { change, lower_bound_micros } => Kind::StoreHold(self::StoreHold {
                 lower_bound_micros: Some(*lower_bound_micros),
@@ -383,11 +385,7 @@ impl TryFrom<Record> for super::Record {
                         keep_from: floor.keep_from, clock,
                     }
                 },
-                Kind::Hold(hold) => Self::Hold(super::Hold {
-                    id: hold.id.try_into().map_err(|_| invalid("A journal hold ID has 16 bytes"))?,
-                    from: hold.from,
-                    until: hold.until,
-                }),
+                Kind::Hold(hold) => Self::Hold(hold.try_into()?),
                 Kind::Unhold(unhold) => Self::Unhold {
                     id: unhold.id.try_into().map_err(|_| invalid("A journal hold ID has 16 bytes"))?,
                 },
@@ -465,6 +463,24 @@ impl TryFrom<Pin> for super::Pin {
     }
 }
 
+impl From<&super::Hold> for Hold {
+    fn from(hold: &super::Hold) -> Self {
+        Self { id: hold.id.to_vec(), from: hold.from, until: hold.until }
+    }
+}
+
+impl TryFrom<Hold> for super::Hold {
+    type Error = Anomaly;
+
+    fn try_from(hold: Hold) -> Result<Self> {
+        Ok(Self {
+            id: hold.id.try_into().map_err(|_| invalid("A journal hold ID has 16 bytes"))?,
+            from: hold.from,
+            until: hold.until,
+        })
+    }
+}
+
 impl TryFrom<&super::Manifest> for Manifest {
     type Error = Anomaly;
 
@@ -481,6 +497,7 @@ impl TryFrom<&super::Manifest> for Manifest {
                 .map(Pin::try_from)
                 .collect::<Result<_>>()?,
             store_holds: manifest.store_holds.iter().map(OrderedStoreHold::from).collect(),
+            journal_holds: manifest.journal_holds.iter().map(Hold::from).collect(),
             payload: manifest.payload.clone(),
         })
     }
@@ -502,6 +519,7 @@ impl TryFrom<Manifest> for super::Manifest {
                 .map(super::Pin::try_from)
                 .collect::<Result<_>>()?,
             store_holds: manifest.store_holds.into_iter().map(super::OrderedStoreHold::try_from).collect::<Result<_>>()?,
+            journal_holds: manifest.journal_holds.into_iter().map(super::Hold::try_from).collect::<Result<_>>()?,
             payload: manifest.payload,
         })
     }

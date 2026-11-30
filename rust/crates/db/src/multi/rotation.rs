@@ -100,6 +100,7 @@ impl MultiDatabase {
             self.state().store_purge_floor,
         )?;
         let store_holds = self.state().store_holds.checkpoint();
+        let journal_holds = self.state().holds.checkpoint();
         let kms = self.stream.kms.as_ref();
         let store = self.store.as_ref();
         let objects = &mut self.writer.as_mut().ok_or_else(no_writer)?.objects;
@@ -117,6 +118,7 @@ impl MultiDatabase {
                     files,
                     pins: Vec::new(),
                     store_holds,
+                    journal_holds,
                     payload,
                 },
             )

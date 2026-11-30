@@ -149,6 +149,7 @@ fn manifest_round_trips_complete_file_and_pin_state() {
         }],
         store_holds: vec![OrderedStoreHold { basis: Basis::new([0xab; 16], 12), id: [1; 16], reader: [2; 32], expires_at_micros: 25,
             change_history: true, watch_turn: Some(OrderedStoreWatchTurn { receipt: [3; 16], receiver: StoreWatchReceiver { session: [4; 16], drain_key: [5; 32] } }) }],
+        journal_holds: vec![Hold { id: [6; 16], from: 4, until: Some(31) }],
         payload: vec![1, 2, 3],
     };
     let encoded = manifest.encode().unwrap();

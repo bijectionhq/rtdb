@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use rtdb_crypt::Generation;
-use rtdb_format::journal::{OrderedStoreHold, Checkpoint, Manifest, ObjectId};
+use rtdb_format::journal::{Checkpoint, Hold, Manifest, ObjectId, OrderedStoreHold};
 use rtdb_storage::{IoClass, IoRegion};
 use rtdb_store::{ObjectStore, ReservedManifest};
 use rtdb_tx::transact::TransactState;
@@ -33,6 +33,7 @@ pub struct CheckpointCapture {
     coordinates: JournalCoordinates,
     store_purge_floor: u64,
     store_holds: Vec<OrderedStoreHold>,
+    journal_holds: Vec<Hold>,
     transactions: TransactState,
     closure: ClosureInputs,
     slot: ReservedManifest,
@@ -95,7 +96,7 @@ impl CheckpointBuilder {
         })
         .await
         .map_err(|error| Anomaly::fault("rtdb/checkpoint-build", error.to_string()))??;
-        let manifest = Manifest { files, pins: closure.pins().cloned().collect(), store_holds: capture.store_holds, payload };
+        let manifest = Manifest { files, pins: closure.pins().cloned().collect(), store_holds: capture.store_holds, journal_holds: capture.journal_holds, payload };
         timing.mark("payload");
         let image = capture.slot.seal(self.stream.kms.as_ref(), capture.generation, &manifest).await?;
         timing.mark("seal");
@@ -132,7 +133,7 @@ impl MultiDatabase {
     /// writer, or an erasure, key rotation or pending transaction must finish
     /// first.
     pub async fn capture_checkpoint(&mut self, limit: u64) -> Result<Option<CheckpointCapture>> {
-        if self.authority().is_err() || !self.checkpoint_due(limit) {
+        if self.authority().is_err() || !self.capture_due(limit) {
             return Ok(None);
         }
         let mut timing = timing::Phases::start();
@@ -140,12 +141,13 @@ impl MultiDatabase {
         timing.mark("refresh");
         let Ok(lease) = self.authority() else { return Ok(None) };
         let state = self.state();
-        if !self.checkpoint_due(limit) || !self.checkpoint_settled() || self.trim_refusal(state.head)?.is_some() {
+        if !self.capture_due(limit) || !self.checkpoint_settled() {
             return Ok(None);
         }
         let (through, generation, coordinates) = (state.head, state.generation, state.coordinates);
         let store_purge_floor = state.store_purge_floor;
         let store_holds = state.store_holds.checkpoint();
+        let journal_holds = state.holds.checkpoint();
         let closure = state.closure_inputs();
         let transactions = self.durable_transactions().clone();
         let slot = self.writer.as_mut().ok_or_else(no_writer)?.objects.reserve_manifest()?;
@@ -158,6 +160,7 @@ impl MultiDatabase {
             coordinates,
             store_purge_floor,
             store_holds,
+            journal_holds,
             transactions,
             closure,
             slot,
@@ -184,7 +187,8 @@ impl MultiDatabase {
         };
         let state = self.state();
         if lease.epoch != prepared.lease.epoch
-            || self.trim_refusal(prepared.through)?.is_some()
+            || prepared.through < state.journal_floor
+            || state.latest_checkpoint.as_ref().is_some_and(|base| base.checkpoint.through >= prepared.through.0)
             || state.generation != prepared.generation
             || state.coordinates.offset != prepared.coordinates.offset
             || state.coordinates.origin != prepared.coordinates.origin
@@ -195,10 +199,18 @@ impl MultiDatabase {
             return Ok(Announcement::Invalidated);
         }
         timing.mark("validate");
-        self.install_checkpoint(lease, checkpoint, prepared.lease.until, prepared.store_history_floor).await?;
+        let announced = self.append_checkpoint(lease, checkpoint).await?;
+        let result = if self.trim_refusal(prepared.through)?.is_some() {
+            let base = self.state().checkpoint_at(announced)?;
+            self.index_replay_checkpoint(lease, &base).await?;
+            Announcement::Retained(prepared.manifest)
+        } else {
+            self.finish_checkpoint(lease, announced, prepared.lease.until, prepared.store_history_floor).await?;
+            Announcement::Announced(prepared.manifest)
+        };
         timing.mark("install");
         timing.report_phase("deferred_announce", self.options.database, 0, prepared.through);
-        Ok(Announcement::Announced(prepared.manifest))
+        Ok(result)
     }
 }
 
@@ -207,6 +219,8 @@ impl MultiDatabase {
 pub enum Announcement {
     /// The checkpoint record committed and the journal was trimmed through its cut.
     Announced(ObjectId),
+    /// A hold keeps the previous floor. The committed checkpoint can seed reads.
+    Retained(ObjectId),
     /// The writer changed since the capture, so nothing was announced; its
     /// manifest is unreachable and collected like any orphan.
     Invalidated,
@@ -216,7 +230,7 @@ impl Announcement {
     pub fn manifest(self) -> Option<ObjectId> {
         match self {
             Self::Announced(manifest) => Some(manifest),
-            Self::Invalidated => None,
+            Self::Retained(_) | Self::Invalidated => None,
         }
     }
 }

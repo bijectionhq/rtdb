@@ -162,7 +162,11 @@ contract HostedMulti {
 
     @invariant CheckpointRecovery
         -- The journal retains the announcement that exactly covers its retained floor minus one.
-        -- Cold replay observes the head, retained floor and checkpoint position in one quorum view.
+        -- Cold replay observes the committed head, physical floor, and both replay bookmarks in one quorum view.
+        -- A writer can index a newer committed checkpoint while a hold retains an earlier prefix.
+        -- A verified checkpoint carries unsettled journal and Store retention promises at its captured cut.
+        -- A cold query or assigned follower can start at the indexed checkpoint and replay its suffix.
+        -- Historical change delivery and writer acquisition recover the complete retained prefix.
         -- Replay verifies the selected manifest and applies the retained suffix in order.
         -- An active hold prevents trim from crossing its protected position.
         -- Append admission charges the full group against the retained record and byte budgets.
@@ -283,7 +287,7 @@ rule PublishCheckpoint {
         CaptureCommittedCut(installation.stream)
         UploadAndVerifyManifest(installation.stream)
         AppendCheckpointAnnouncement(installation.stream)
-        AdvanceFloorBehindCheckpointAndHolds(installation.stream)
+        PublishReplayBookmarkOrAdvanceFloorBehindHolds(installation.stream)
 }
 
 rule ResumeFrozenApplicationRecovery {

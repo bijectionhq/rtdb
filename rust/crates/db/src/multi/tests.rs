@@ -4198,6 +4198,46 @@ async fn a_hold_survives_a_checkpoint_and_its_record_stays_retained() {
 }
 
 #[tokio::test]
+async fn cold_follower_replays_a_later_checkpoint_while_holds_preserve_the_old_suffix() {
+    let keepers = testing::Cluster::start(testing::Options::new(SIGNED_PRINCIPALS)).await.unwrap();
+    let journal = StreamJournal::for_cluster(&keepers, SIGNED_PRINCIPALS[0]).unwrap();
+    let stream = journal.create(testing::genesis(&keepers, 1)).await.unwrap();
+    let cluster = Cluster::new();
+    let mut writer = cluster.signed_node(&keepers, stream, 1);
+    writer.create().await.unwrap();
+    assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    let old = writer.transact(&store_write(1, b"a", Some(b"old"))).await.unwrap().basis;
+    writer.hold_journal([7; 16], Lsn(1), None).await.unwrap();
+    let current = writer.transact(&store_write(2, b"a", Some(b"new"))).await.unwrap().basis;
+    let retain = StoreVersionHoldRequest::Retain { basis: old, expires_at: Timestamp(1_000), change_history: true };
+    let StoreVersionHoldReply::Held(hold) = writer.store_version_hold([1; 32], retain).await.unwrap()
+        else { panic!("expected a Store history hold"); };
+    let capture = writer.capture_checkpoint(1).await.unwrap().unwrap();
+    let through = capture.through();
+    let prepared = writer.checkpoint_builder().build(capture).await.unwrap();
+    let later = writer.transact(&store_write(3, b"b", Some(b"later"))).await.unwrap().basis;
+    assert!(matches!(writer.announce_checkpoint(prepared).await.unwrap(), deferred::Announcement::Retained(_)));
+    assert_eq!(journal.retained_prefix(stream).await.unwrap().floor, Lsn(1));
+
+    let mut follower = cluster.signed_node(&keepers, stream, 2);
+    let owner = Arc::new(());
+    follower.assign_follower(&owner).await.unwrap();
+    assert_eq!(follower.state().floor, next(through).unwrap());
+    assert_eq!(follower.retained_floor(), Some(Lsn(1)));
+    assert_eq!(follower.journal_holds(), vec![[7; 16]]);
+    assert_eq!(follower.follower_view(&owner).unwrap().0.head().basis, later);
+
+    let changes = follower.fresh_history().await.unwrap();
+    assert!(changes.after_floor <= old.position());
+    assert!(changes.groups.iter().any(|group| group.cut.basis == current));
+    assert!(changes.groups.iter().any(|group| group.cut.basis == later));
+    writer.unhold_journal([7; 16]).await.unwrap();
+    writer.store_version_hold([1; 32], StoreVersionHoldRequest::Release(hold.key)).await.unwrap();
+    assert!(writer.checkpoint_retained_suffix(1).await.unwrap().is_some());
+    assert_eq!(journal.retained_prefix(stream).await.unwrap().floor, next(through).unwrap());
+}
+
+#[tokio::test]
 async fn checkpoint_byte_budget_recovers_signed_retained_bytes_and_admits_writes_after_trim() {
     const QUOTA: u64 = 64 << 10;
     const RECORD_LIMIT: u64 = 131_072;
@@ -4258,7 +4298,7 @@ async fn checkpoint_byte_budget_deferred_trim_keeps_post_capture_charges_and_res
     writer.hold_journal([1; 16], Lsn(1), None).await.unwrap();
     writer.transact(&put(1, 1, &value)).await.unwrap();
     writer.transact(&put(2, 2, &value)).await.unwrap();
-    assert!(writer.checkpoint_retained_suffix(RECORD_LIMIT).await.unwrap().is_none());
+    assert_eq!(writer.checkpoint(Vec::new()).await.unwrap_err().code, "rtdb/journal-held");
     assert_eq!(writer.retained_floor(), Some(Lsn(1)));
     assert!(writer.release_journal_hold([1; 16]).await.unwrap());
 

@@ -95,6 +95,7 @@ impl ErasurePlan {
                     files: files.iter().map(PreparedObject::id).collect(),
                     pins,
                     store_holds,
+                    journal_holds: Vec::new(),
                     payload: checkpoint_payload,
                 },
             )
