@@ -3,7 +3,7 @@
 //! leg 0 holding a null in a slot its non-nullable field never otherwise holds.
 
 use std::sync::Arc;
-use arrow_array::{ArrayRef, BooleanArray, RecordBatch, make_array, new_null_array};
+use arrow_array::{ArrayRef, BooleanArray, RecordBatch, RecordBatchOptions, make_array, new_null_array};
 use arrow_buffer::{Buffer, ScalarBuffer};
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, UnionMode};
@@ -18,7 +18,8 @@ pub(super) fn reinstate(batch: RecordBatch) -> Result<RecordBatch> {
         data.validate_full().map_err(invalid)?;
         Ok(make_array(data))
     }).collect::<Result<Vec<ArrayRef>>>()?;
-    RecordBatch::try_new(batch.schema(), columns).map_err(invalid)
+    let options = RecordBatchOptions::new().with_row_count(Some(batch.num_rows()));
+    RecordBatch::try_new_with_options(batch.schema(), columns, &options).map_err(invalid)
 }
 
 /// Replaces `data`'s children and, for a rewritten union, its buffers.

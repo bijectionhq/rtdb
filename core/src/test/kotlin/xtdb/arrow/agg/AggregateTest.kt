@@ -316,6 +316,58 @@ class AggregateTest {
     }
 
     @Test
+    fun `mixed narrow decimal Sum widens scale and skips undefined slots`() {
+        val coarseType = ArrowType.Decimal(7, 2, 32)
+        val fineType = ArrowType.Decimal(10, 4, 64)
+        DenseUnionVector(allocator, "values").use { values ->
+            val coarse = values.vectorFor(coarseType, true)
+            val fine = values.vectorFor(fineType, true)
+            coarse.writeObject(BigDecimal("1.50"))
+            values.writeUndefined()
+            fine.writeObject(BigDecimal("0.0025"))
+            coarse.writeNull()
+            values.writeNull()
+            coarse.writeObject(BigDecimal("-0.25"))
+            fine.writeObject(BigDecimal("-1.0025"))
+            fine.writeNull()
+            values.writeUndefined()
+
+            val groups = listOf(0, 1, 0, 2, 0, 0, 3, 2, 2)
+            Vector.fromList(allocator, "group-mapping", I32, groups).use { groupMapping ->
+                val inRel = RelationReader.from(listOf(values), values.valueCount)
+                val outType = maybe(Sum.outType(values.type))
+                Sum("values", "sum", outType, false).build(allocator, RelationReader.DUAL).use { agg ->
+                    agg.aggregate(inRel, groupMapping, RowMask.all(inRel.rowCount))
+                    agg.openFinishedVector().use { result ->
+                        assertEquals(fineType, result.arrowType)
+                        assertEquals(listOf(BigDecimal("1.2525"), null, null, BigDecimal("-1.0025")), result.asList)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `narrow decimal Sum can cancel a rescaled coefficient outside the signed width`() {
+        val sourceType = ArrowType.Decimal(18, 0, 64)
+        val resultType = ArrowType.Decimal(18, 1, 64)
+        val magnitude = Long.MAX_VALUE / 10 + 1
+        for (sign in listOf(1L, -1L)) {
+            val addend = BigDecimal.valueOf(sign * magnitude)
+            val accumulator = BigDecimal.valueOf(-4L * sign, 1)
+            DecimalVector(allocator, "values", true, sourceType).use { input ->
+                input.setBigDecimal(0, addend)
+                DecimalVector(allocator, "sum", true, resultType).use { result ->
+                    result.setBigDecimal(0, accumulator)
+                    val summer = input.sumInto(result)
+                    summer.sumRow(0, 0)
+                    assertEquals(accumulator.add(addend), result.getDecimal(0))
+                }
+            }
+        }
+    }
+
+    @Test
     fun `narrow decimal Sum reports overflow in both directions`() {
         for ((width, precision) in listOf(32 to 9, 64 to 18)) {
             val decimalType = ArrowType.Decimal(precision, 2, width)

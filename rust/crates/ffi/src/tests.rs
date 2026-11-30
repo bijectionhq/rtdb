@@ -539,6 +539,76 @@ fn c_data_bind_preserves_empty_shapes_and_schema_metadata() {
 }
 
 #[test]
+fn c_data_bind_applies_record_slice_before_validating_child_nullability() {
+    use arrow_buffer::NullBuffer;
+    use rtdb_types::Value;
+
+    let member = Field::new("member", DataType::Int64, false);
+    let validity = NullBuffer::from(vec![false, true]);
+    let nested = StructArray::new(vec![member].into(), vec![Arc::new(Int64Array::from(vec![None, Some(42)]))], Some(validity.clone()));
+    let field = Field::new("", nested.data_type().clone(), false);
+    let schema = Schema::new(vec![field.clone()]);
+    let records = StructArray::new(vec![field].into(), vec![Arc::new(nested)], Some(validity)).into_data();
+    let mut native = Native::open();
+    let operation = native.operation();
+    let statement = native.statement("SELECT ? AS value");
+    let mut error = 0;
+    ok(unsafe { rtdb_v1_statement_prepare(statement, operation, &mut error) }, error);
+
+    for bind in [rtdb_v1_statement_bind, rtdb_v1_statement_bind_retained] {
+        for (offset, null_count, expected_error) in [(1, 0, None), (0, 1, Some("The bound record batch may not contain null rows")),
+            (2, 0, Some("Arrow record selection exceeds a child array"))] {
+            let mut input = FFI_ArrowArray::new(&records);
+            let mut declaration = FFI_ArrowSchema::try_from(&schema).unwrap();
+            input.offset = offset;
+            input.length = 1;
+            input.null_count = null_count;
+            let status = unsafe { bind(statement, &mut input, &mut declaration, &mut error) };
+            assert!(input.release.is_none() && declaration.release.is_none());
+
+            if let Some(message) = expected_error {
+                let anomaly = incorrect_anomaly(status, error, "rtdb.ffi/invalid-argument");
+                assert_eq!(anomaly.message.as_deref(), Some(message));
+            } else {
+                ok(status, error);
+            }
+            assert_eq!(native.query_value(statement, operation), Value::Struct(StructFields::from([("member".into(), Value::I64(42))])));
+        }
+    }
+}
+
+#[test]
+fn c_data_bind_applies_record_slice_to_fixed_size_list_components() {
+    use arrow_array::FixedSizeListArray;
+    use arrow_buffer::NullBuffer;
+
+    let items = Arc::new(Int64Array::from(vec![None, None, Some(12), Some(13)]));
+    let item = Arc::new(Field::new("item", DataType::Int64, false));
+    let lists = FixedSizeListArray::new(item, 2, items, Some(NullBuffer::from(vec![false, true])));
+    let field = Field::new("", lists.data_type().clone(), true);
+    let schema = Schema::new(vec![field.clone()]);
+    let records = StructArray::new(vec![field].into(), vec![Arc::new(lists)], None).into_data();
+    let memory = MemoryBudget::new(1 << 20);
+
+    for bind in [arrow::import_arguments, arrow::import_retained_arguments] {
+        let mut input = FFI_ArrowArray::new(&records);
+        let mut declaration = FFI_ArrowSchema::try_from(&schema).unwrap();
+        input.offset = 1;
+        input.length = 1;
+        let bound = unsafe { bind(&mut input, &mut declaration, &memory) }.unwrap();
+        let lists = bound.arguments.single_arrow_page().unwrap().batch().column(0)
+            .as_any().downcast_ref::<FixedSizeListArray>().unwrap();
+
+        assert!(input.release.is_none() && declaration.release.is_none());
+        assert_eq!(lists.len(), 1);
+        assert_eq!(lists.null_count(), 0);
+        assert_eq!(lists.values().as_any().downcast_ref::<Int64Array>().unwrap().values().as_ref(), &[12, 13]);
+        drop(bound);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+}
+
+#[test]
 fn c_data_bind_releases_both_inputs_when_a_nested_cell_is_unreadable() {
     use arrow_array::{ArrayRef, StringArray};
     use rtdb_types::{LogicalType, ScalarType};

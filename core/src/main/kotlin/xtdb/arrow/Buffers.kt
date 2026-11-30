@@ -201,6 +201,17 @@ internal class ExtensibleBuffer private constructor(private val allocator: Buffe
         oldBuf.close()
     }
 
+    internal fun loadOffsets(arrowBuf: ArrowBuf, valueCount: Int): Int {
+        loadBuffer(arrowBuf)
+        if (valueCount == 0) {
+            writerIndex = 0
+            return 0
+        }
+
+        writerIndex = (valueCount.toLong() + 1) * Int.SIZE_BYTES
+        return getInt(valueCount)
+    }
+
     fun openSlice(al: BufferAllocator) =
         ExtensibleBuffer(al, buf.referenceManager.transferOwnership(buf, al).transferredBuffer)
 

@@ -82,9 +82,7 @@ impl<'a> CalendarInput<'a> {
             Expr::Column { id, .. } => {
                 let position = schema.position(*id)?;
                 let ty = CalendarType::of(plain_scalar(&schema.fields()[position].data_type)?)?;
-                let column = batch.columns.get(position)?;
-                if matches!(column, Column::Values(_)) { return None; }
-                (CalendarSource::Column(column), ty)
+                return Self::column(batch.columns.get(position)?, ty);
             }
             Expr::Parameter { index, data_type } => {
                 let declared = plain_scalar(params.types().get(*index)?)?;
@@ -107,6 +105,10 @@ impl<'a> CalendarInput<'a> {
             _ => return None,
         };
         Some(Self { source, ty })
+    }
+
+    pub(super) fn column(column: &'a Column, ty: CalendarType<'a>) -> Option<Self> {
+        (!matches!(column, Column::Values(_))).then_some(Self { source: CalendarSource::Column(column), ty })
     }
 
     fn value(value: &'a Value) -> Option<(i64, CalendarType<'a>)> {

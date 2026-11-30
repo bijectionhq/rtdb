@@ -12,6 +12,9 @@
 -- With an explicit temporary byte limit, each input pair's admitted lengths count against the job's cumulative temporary input allowance before reading it.
 -- An input too large to retain, from a store that keeps its scan ranges on the node (the disk cache), is read in aligned windows through that store instead of being downloaded.
 -- It writes no temporary file, so its length does not count against the temporary input allowance, and the job holds one window's reservation while it is open.
+-- An aligned uncompressed record block can retain a view of one cache window under the job's input retention allowance.
+-- The separate reservation covers the store's retained allocation for that window across refills, including a shorter window at the end of an object.
+-- It stays live while the reader's window or any retained Arrow view holds the backing.
 -- The native segment executor runs synchronous Arrow reads on a blocking worker under the captured catalog's read custody.
 -- Storage and cancellation anomalies from a window retain their original category and code.
 -- An input object already on the node's disk is read in place.

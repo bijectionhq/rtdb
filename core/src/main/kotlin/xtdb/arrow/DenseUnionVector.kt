@@ -8,6 +8,7 @@ import org.apache.arrow.vector.types.pojo.ArrowType
 import org.apache.arrow.vector.types.pojo.Field
 import xtdb.InternalApi
 import xtdb.TaggedValue
+import xtdb.api.error.Incorrect
 import xtdb.api.query.IKeyFn
 import xtdb.arrow.VectorType.Companion.fromLegs
 import xtdb.arrow.agg.VectorSummer
@@ -494,8 +495,8 @@ class DenseUnionVector private constructor(
         val legSummers = legVectors.map { it.sumInto(outVec) }
 
         override fun sumRow(idx: Int, groupIdx: Int) {
-            legSummers[getTypeId(idx).toInt()]
-                .sumRow(getOffset(idx), groupIdx)
+            val leg = getTypeId(idx).toInt()
+            if (leg >= 0) legSummers[leg].sumRow(getOffset(idx), groupIdx)
         }
     }
 
@@ -597,12 +598,41 @@ class DenseUnionVector private constructor(
         require(vec is ArrowDenseUnionVector)
         val vc = vec.valueCount
 
-        typeBuffer.loadBuffer(vec.typeBuffer, vc.toLong())
+        loadArrowTypeIds(vec)
         offsetBuffer.loadBuffer(vec.offsetBuffer, vc.toLong() * Int.SIZE_BYTES)
 
         legVectors.forEach { it.loadFromArrow(vec.getChild(it.name)) }
 
         valueCount = vc
+    }
+
+    private fun loadArrowTypeIds(vec: ArrowDenseUnionVector) {
+        val field = vec.field
+        val sourceIds = (field.type as ArrowType.Union).typeIds
+        val rowCount = vec.valueCount
+        val alreadyOrdinal = sourceIds.size == legVectors.size && legVectors.indices.all { idx ->
+            sourceIds[idx] == idx && field.children[idx].name == legVectors[idx].name
+        }
+        if (alreadyOrdinal) {
+            typeBuffer.loadBuffer(vec.typeBuffer, rowCount.toLong())
+            return
+        }
+
+        val ordinals = ByteArray(Byte.MAX_VALUE + 1) { -1 }
+        for ((idx, child) in field.children.withIndex())
+            ordinals[sourceIds[idx]] = legVectors.indexOfFirst { it.name == child.name }.toByte()
+
+        allocator.buffer(rowCount.toLong()).use { remapped ->
+            repeat(rowCount) { row ->
+                val id = vec.getTypeId(row)
+                val ordinal = if (id < 0) id else ordinals[id.toInt()]
+                if (id >= 0 && ordinal < 0)
+                    throw Incorrect("Unexpected dense union type ID $id in '${vec.name}'", "xtdb/invalid-arrow-union-type-id")
+
+                remapped.writeByte(ordinal.toInt())
+            }
+            typeBuffer.loadBuffer(remapped)
+        }
     }
 
     override fun openSlice(al: BufferAllocator) = safelyOpening {

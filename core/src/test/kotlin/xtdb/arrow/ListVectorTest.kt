@@ -2,7 +2,10 @@ package xtdb.arrow
 
 import org.apache.arrow.memory.BufferAllocator
 import org.apache.arrow.memory.RootAllocator
+import org.apache.arrow.vector.VarCharVector
+import org.apache.arrow.vector.VectorSchemaRoot
 import org.apache.arrow.vector.VectorUnloader
+import org.apache.arrow.vector.types.pojo.Schema
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
@@ -12,6 +15,7 @@ import xtdb.arrow.VectorType.Companion.maybe
 import xtdb.arrow.VectorType.Companion.structOf
 import xtdb.arrow.VectorType.Companion.ofType
 import xtdb.arrow.VectorType.Companion.fromLegs
+import org.apache.arrow.vector.complex.ListVector as ArrowListVector
 
 class ListVectorTest {
 
@@ -40,6 +44,50 @@ class ListVectorTest {
             }
 
             assertEquals(listOf(listOf(1, 2), listOf(3)), listVec.asList, "the vector it was taken from is unchanged")
+        }
+    }
+
+    @Test
+    fun `a sliced IPC page can append nested lists and their UTF-8 elements`() {
+        val original = listOf(listOf("alpha", "beta"), emptyList())
+        val appended = listOf(listOf("gamma"), listOf("delta", "epsilon"))
+        val field = "items" ofType maybe(listTypeOf(listTypeOf(VectorType.UTF8)))
+
+        Relation(allocator, field).use { source ->
+            source.writeRow(mapOf("items" to listOf(listOf("skipped"))))
+            source.writeRow(mapOf("items" to original))
+            source.writeRow(mapOf("items" to null))
+
+            Relation.openFromArrowStream(allocator, source.toArrowStream(1, 2).toByteArray()).use { loaded ->
+                loaded.writeRow(mapOf("items" to appended))
+
+                val expected = listOf(original, null, appended)
+                assertEquals(expected, loaded["items"].asList)
+                Relation.openFromArrowStream(allocator, loaded.asArrowStream).use { roundTrip ->
+                    assertEquals(expected, roundTrip["items"].asList)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `an Arrow Java list can append before the source exports its buffers`() {
+        val field = "items" ofType maybe(listTypeOf(VectorType.UTF8))
+        VectorSchemaRoot.create(Schema(listOf(field)), allocator).use { root ->
+            root.allocateNew()
+            val items = root.getVector("items") as ArrowListVector
+            val values = items.dataVector as VarCharVector
+            items.startNewValue(0)
+            values.setSafe(0, "alpha".toByteArray())
+            values.setSafe(1, "beta".toByteArray())
+            items.endValue(0, 2)
+            root.rowCount = 1
+
+            Relation.fromRoot(allocator, root).use { loaded ->
+                loaded.writeRow(mapOf("items" to listOf("gamma")))
+
+                assertEquals(listOf(listOf("alpha", "beta"), listOf("gamma")), loaded["items"].asList)
+            }
         }
     }
 

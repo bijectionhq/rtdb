@@ -17,6 +17,8 @@
 -- Native Flight SQL handles and captured-basis execution are in rust/crates/flight-sql/src/{state,lease,execute,actions}.rs.
 -- Native embedded ADBC and Clojure adapters are in rust/crates/ffi and bindings/jvm.
 -- The copying C Data bind gives embedded ADBC independent native buffers and releases the supplied Arrow data before returning.
+-- A C Data bind applies the record array's offset and length to its columns before checking child nullability, and rejects selected null records.
+-- The selected rows carry their nested struct fields and fixed-size list components with them.
 -- Embedded JVM ADBC owns an independent copy of bound Arrow buffers before it lends them to the native statement.
 -- Its result reader imports the stream schema once and reuses it for each Arrow array.
 -- Prepared Flight SQL and embedded ADBC queries can bind an Arrow batch row by position.
@@ -106,6 +108,8 @@
 -- With includeSchema, GetTables finishes reading the ordered catalog pages before looking up and serializing each matched table's Arrow schema.
 -- Embedded prepared statements infer their result schema from caller-supplied Arrow parameter fields by position without replacing bound arguments.
 -- Embedded JVM schema inference accepts union parameter fields with implicit child IDs and treats an empty union as an unknown parameter type.
+-- Importing an Arrow Java batch aligns dense union tags, including nested tags, to the destination's named child order and retains the offsets and child buffers.
+-- A loaded JVM Arrow list or variable-width vector continues from the imported terminal offset when rows are appended.
 -- JSON Bind preserves the spelling of numeric tokens through native type inference.
 -- The decoder borrows tokens while visiting nested input.
 -- A prepared Flight SQL query that only projects compatible bindings selects the first row from their Arrow columns.
@@ -113,6 +117,8 @@
 -- Issuing a run ticket writes the base64 parameter IPC directly into its reserved JSON buffer.
 -- Parameter IPC keeps its own allocation charge while the other ticket fields are admitted.
 -- The protobuf envelope writes the inner ticket directly into the final wire buffer.
+-- Ticket redemption can borrow unescaped base64 parameter text while decoding it into IPC bytes.
+-- Ticket redemption can admit the first record of a flat parameter stream using its validated fixed-width, Boolean or offset-buffer layout.
 -- Ticket redemption retains the received parameter IPC bytes for compatible Arrow buffers and charges their full range until the last buffer view is released.
 -- The ticket keeps the parameter types admitted for its result description across later bindings of the prepared statement.
 -- JVM GetFlightInfo can use plain scalar parameter fields captured when writing the ticket IPC, and reads the first record batch for other layouts before planning the result schema.
@@ -623,6 +629,7 @@
 --      COMMIT and ROLLBACK call the connection's commit and rollback.
 --      COPY (query) TO STDOUT WITH (FORMAT 'arrow-stream') uses the connection's read basis.
 --      The connection encodes each Arrow IPC batch into CopyData payload chunks and releases the batch before awaiting delivery.
+--      COPY TO publishes the signed Arrow decimal precision and scale that COPY FROM restores.
 --      The connection ends the Arrow IPC stream before sending CopyDone and command completion.
 --      A COPY query can offer the history label dictionary through a versioned comment immediately inside its opening parenthesis.
 --      An accepting owner encodes the selected Utf8 label column as a bounded dictionary of durable IDs and exact stored spellings at the same read basis.

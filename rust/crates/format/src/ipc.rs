@@ -101,7 +101,7 @@ impl Seek for SparseFile {
 }
 
 trait RetainedReader: Read + Seek + Send {
-    fn block_slice(&mut self, _range: Range<usize>, _record: bool) -> Option<Buffer> { None }
+    fn block_slice(&mut self, _range: Range<usize>, _record: bool) -> Result<Option<Buffer>> { Ok(None) }
 }
 
 struct StreamReader<R>(R);
@@ -129,15 +129,15 @@ impl<R: Seek, F> Seek for RangeReader<R, F> {
 impl<R, F> RetainedReader for RangeReader<R, F>
 where
     R: Read + Seek + Send,
-    F: FnMut(&R, Range<u64>) -> Option<Bytes> + Send,
+    F: FnMut(&mut R, Range<u64>) -> Result<Option<Bytes>> + Send,
 {
-    fn block_slice(&mut self, range: Range<usize>, record: bool) -> Option<Buffer> {
-        if !record || range.is_empty() { return None; }
-        let bytes = (self.retain)(&self.reader.0, range.start as u64..range.end as u64)?;
+    fn block_slice(&mut self, range: Range<usize>, record: bool) -> Result<Option<Buffer>> {
+        if !record || range.is_empty() { return Ok(None); }
+        let Some(bytes) = (self.retain)(&mut self.reader.0, range.start as u64..range.end as u64)? else { return Ok(None); };
         if bytes.len() != range.len() || bytes.as_ptr().align_offset(std::mem::align_of::<u128>()) != 0 {
-            return None;
+            return Ok(None);
         }
-        Some(Buffer::from(bytes))
+        Ok(Some(Buffer::from(bytes)))
     }
 }
 
@@ -163,11 +163,11 @@ impl Seek for BufferedReader {
     }
 }
 impl RetainedReader for BufferedReader {
-    fn block_slice(&mut self, range: Range<usize>, _record: bool) -> Option<Buffer> {
-        (range.end <= self.buffer.len()).then(|| {
+    fn block_slice(&mut self, range: Range<usize>, _record: bool) -> Result<Option<Buffer>> {
+        Ok((range.end <= self.buffer.len()).then(|| {
             let view = self.buffer.slice_with_length(range.start, range.len());
             rtdb_columnar::retain_buffer_with_owner(&view, Arc::new(()))
-        })
+        }))
     }
 }
 
@@ -205,7 +205,7 @@ impl ArrowFile {
     ) -> Result<Self> {
         let layout = inspect_file(&mut reader)?;
         // SAFETY: the callback has the same immutable-byte requirement as this method.
-        unsafe { Self::from_inspected_reader_with_retained_ranges(reader, projection, layout, move |_, range| retain(range)) }
+        unsafe { Self::from_inspected_reader_with_retained_ranges(reader, projection, layout, move |_, range| Ok(retain(range))) }
     }
 
     /// Opens an inspected file with optional retained record blocks. Returned bytes own their allocation charge.
@@ -214,7 +214,7 @@ impl ArrowFile {
     /// The layout, reader, and every supplied view must describe the same immutable file bytes.
     pub unsafe fn from_inspected_reader_with_retained_ranges<R: Read + Seek + Send + 'static>(
         reader: R, projection: Option<Vec<usize>>, layout: FileLayout,
-        retain: impl FnMut(&R, Range<u64>) -> Option<Bytes> + Send + 'static,
+        retain: impl FnMut(&mut R, Range<u64>) -> Result<Option<Bytes>> + Send + 'static,
     ) -> Result<Self> {
         Self::open_inspected(Box::new(RangeReader { reader: StreamReader(reader), retain }), projection, layout)
     }
@@ -294,7 +294,7 @@ impl ArrowFile {
         let range = self.pages.page_range(page)?;
         let start = usize::try_from(range.start).map_err(invalid)?;
         let end = usize::try_from(range.end).map_err(invalid)?;
-        let wire = match self.reader.block_slice(start..end, true) {
+        let wire = match self.reader.block_slice(start..end, true)? {
             Some(buffer) => {
                 // arrow-flow: rtdb.event.projected/wire-slice stored-page retained-ipc borrow event-page retained - | Slice a page from storage backing already held by its reader.
                 if let Some(flow) = flow {
@@ -657,7 +657,7 @@ fn read_block(reader: &mut dyn RetainedReader, block: &arrow_ipc::Block, record:
     let range = block_range(block)?;
     let start = usize::try_from(range.start).map_err(invalid)?;
     let end = usize::try_from(range.end).map_err(invalid)?;
-    if let Some(buffer) = reader.block_slice(start..end, record) { return Ok(buffer); }
+    if let Some(buffer) = reader.block_slice(start..end, record)? { return Ok(buffer); }
     read_block_copy(reader, range)
 }
 
@@ -809,7 +809,7 @@ impl<R: Read> StreamInput<R> {
                 if record && length != 0 {
                     let start = reader.stream_position().map_err(invalid)?;
                     if let Ok(start) = usize::try_from(start) && let Some(end) = start.checked_add(length) {
-                        if let Some(body) = reader.block_slice(start..end, true) {
+                        if let Some(body) = reader.block_slice(start..end, true)? {
                             reader.seek(SeekFrom::Start(end as u64)).map_err(invalid)?;
                             return Ok(Some((Cow::Owned(metadata), body)));
                         }
@@ -863,7 +863,7 @@ impl ArrowStream<Cursor<Arc<[u8]>>> {
         reader: R, projection: Option<Vec<usize>>,
         mut retain: impl FnMut(Range<u64>) -> Option<Bytes> + Send + 'static,
     ) -> Result<Self> {
-        let retain = move |_: &R, range| retain(range);
+        let retain = move |_: &mut R, range| Ok(retain(range));
         Self::from_input(StreamInput::Ranges(Box::new(RangeReader { reader: StreamReader(reader), retain })), projection)
     }
 }
@@ -1073,9 +1073,7 @@ impl<'a> StreamAdmission<'a> {
         let mut storage = 8192;
         let mut scratch = header_work;
         if let Some(schema) = message.header_as_schema() {
-            validate_decimal_metadata(schema)?;
-            storage = allocation_add(header_work, stream_schema_fields_bound(schema.fields().into_iter().flatten())?)?;
-            storage = allocation_add(storage, stream_metadata_bound(schema.custom_metadata().into_iter().flatten())?)?;
+            storage = stream_schema_bound(schema, header_work)?;
             scratch = storage;
         }
         if let Some(batch) = stream_batch_header(message) {
@@ -1296,6 +1294,13 @@ fn stream_list_view_offsets_overlap<T: arrow_buffer::ArrowNativeType>(data: &arr
         end = end.max(start.saturating_add(size.as_usize()));
         overlaps
     })
+}
+
+fn stream_schema_bound(schema: arrow_ipc::Schema<'_>, header_work: usize) -> Result<usize> {
+    validate_decimal_metadata(schema)?;
+    let fields = stream_schema_fields_bound(schema.fields().into_iter().flatten())?;
+    let metadata = stream_metadata_bound(schema.custom_metadata().into_iter().flatten())?;
+    allocation_add(header_work, allocation_add(fields, metadata)?)
 }
 
 fn stream_schema_fields_bound<'a>(fields: impl Iterator<Item = arrow_ipc::Field<'a>>) -> Result<usize> {
@@ -2155,6 +2160,15 @@ pub fn read_schema_message(bytes: &[u8]) -> Result<Schema> {
     crate::ipc_decimal::decode(schema_message_metadata(bytes)?)
 }
 
+/// Validates the schema metadata and bounds decoding an unframed IPC Schema header with no body.
+pub fn schema_header_allocation_bound(header: &[u8]) -> Result<usize> {
+    let message = arrow_ipc::root_as_message(header).map_err(invalid)?;
+    let schema = message.header_as_schema().ok_or_else(|| invalid("Arrow stream has no schema"))?;
+    if message.bodyLength() != 0 { return Err(invalid("Arrow schema has a body")); }
+    let header_work = allocation_add(8192, allocation_mul(header.len(), 16)?)?;
+    stream_schema_bound(schema, header_work)
+}
+
 /// Decodes an unframed IPC Schema message with full-width decimal scales.
 /// The caller reserves metadata scratch before calling this function.
 pub fn read_schema_header(bytes: &[u8]) -> Result<Schema> {
@@ -2194,9 +2208,7 @@ pub(crate) fn write_java_schema_message(schema: &Schema) -> Result<Vec<u8>> {
 /// Encodes a framed schema using the caller's Arrow alignment and legacy framing options.
 /// The caller reserves codec scratch and retains the returned bytes' allocation charge.
 pub fn write_schema_message_with_options(schema: &Schema, options: &IpcWriteOptions) -> Result<Vec<u8>> {
-    let decimal_schema = crate::ipc_decimal::DecimalSchema::new(schema)?;
-    let mut encoded = IpcDataGenerator::default().schema_to_bytes_with_dictionary_tracker(&decimal_schema.wire, &mut DictionaryTracker::new(true), options);
-    decimal_schema.patch_message(&mut encoded.ipc_message)?;
+    let encoded = encode_schema_message(schema, &mut DictionaryTracker::new(true), options)?;
     let mut bytes = Vec::new();
     write_message(&mut bytes, encoded, options).map_err(invalid)?;
     Ok(bytes)
@@ -2211,10 +2223,16 @@ pub fn write_schema_header(schema: &Schema) -> Result<Vec<u8>> {
 /// Encodes an unframed schema using the caller's Arrow metadata version.
 /// The caller reserves codec scratch and retains the returned bytes' allocation charge.
 pub fn write_schema_header_with_options(schema: &Schema, options: &IpcWriteOptions) -> Result<Vec<u8>> {
+    Ok(encode_schema_message(schema, &mut DictionaryTracker::new(true), options)?.ipc_message)
+}
+
+/// Encodes an unframed schema with signed decimal parameters and assigns IDs in the stream's dictionary tracker.
+/// The caller reserves codec scratch and retains the returned bytes' allocation charge.
+pub fn encode_schema_message(schema: &Schema, tracker: &mut DictionaryTracker, options: &IpcWriteOptions) -> Result<EncodedData> {
     let decimal_schema = crate::ipc_decimal::DecimalSchema::new(schema)?;
-    let mut encoded = IpcDataGenerator::default().schema_to_bytes_with_dictionary_tracker(&decimal_schema.wire, &mut DictionaryTracker::new(true), options);
+    let mut encoded = IpcDataGenerator::default().schema_to_bytes_with_dictionary_tracker(&decimal_schema.wire, tracker, options);
     decimal_schema.patch_message(&mut encoded.ipc_message)?;
-    Ok(encoded.ipc_message)
+    Ok(encoded)
 }
 
 fn patch_schema_frame(bytes: &mut [u8], schema: &crate::ipc_decimal::DecimalSchema) -> Result<()> {
@@ -2378,6 +2396,26 @@ fn ordered_index_uncompressed_reader_borrows_retained_ipc_body() {
     assert!(rtdb_columnar::shared_allocation_size(&decoded).unwrap() < bytes.len());
     drop((reader, bytes));
     assert_eq!(decoded, batch);
+}
+
+#[test]
+fn ipc_file_preserves_row_count_with_no_projected_columns() {
+    use arrow_array::{Int64Array, RecordBatchOptions};
+    use arrow_ipc::writer::FileWriter;
+
+    let batch = RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from(vec![11, 22, 33])) as ArrayRef)]).unwrap();
+    let empty = RecordBatch::try_new_with_options(Arc::new(Schema::empty()), vec![],
+        &RecordBatchOptions::new().with_row_count(Some(batch.num_rows()))).unwrap();
+
+    for (source, projection) in [(&batch, Some(vec![])), (&empty, None)] {
+        let mut writer = FileWriter::try_new(Vec::new(), source.schema_ref()).unwrap();
+        writer.write(source).unwrap();
+        let mut file = ArrowFile::open(writer.into_inner().unwrap().into(), projection).unwrap();
+        let page = file.read_page(0).unwrap();
+
+        assert_eq!(page.num_columns(), 0);
+        assert_eq!(page.num_rows(), source.num_rows());
+    }
 }
 
 #[test]

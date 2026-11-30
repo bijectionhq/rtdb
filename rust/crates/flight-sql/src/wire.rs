@@ -382,8 +382,13 @@ pub(crate) fn parameter_ipc(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> 
     Ok(Some(retain(output, charge)))
 }
 pub(crate) fn parameter_batch(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch, Status> {
-    let mut charge = memory.reserve(ipc_bound(bytes)?).map_err(status)?;
+    let mut position = 0;
+    let header = parameter_header(bytes, &mut position)?.ok_or_else(|| invalid("Arrow stream has no schema"))?;
+    let schema_admission = rtdb_format::ipc::schema_header_allocation_bound(header).map_err(status)?;
+    let mut charge = memory.reserve(schema_admission).map_err(status)?;
     let mut reader = rtdb_format::ipc::ArrowStream::from_bytes(bytes.clone(), None).map_err(status)?;
+    let bound = add(schema_admission, parameter_data_bound(bytes, position, &reader.schema())?)?;
+    Arc::get_mut(&mut charge).expect("ticket decoding owns its reservation").grow_to(bound).map_err(status)?;
     let batch = reader.next().transpose().map_err(status)?.unwrap_or_else(|| RecordBatch::new_empty(reader.schema()));
     drop(reader);
     let retained = add(rtdb_columnar::shared_allocation_size_with_backing(&batch, bytes).map_err(status)?, schema_bound(batch.schema_ref())?)?;
@@ -460,24 +465,49 @@ impl BoundParameters {
         arguments(&self.batch, memory)
     }
 }
-fn ipc_bound(bytes: &[u8]) -> Result<usize, Status> {
-    let mut position = 0usize; let mut bound = 8192;
-    while position < bytes.len() {
-        let mut length = read_i32(bytes, &mut position)?;
-        if length == -1 { length = read_i32(bytes, &mut position)?; }
-        if length == 0 { break; }
-        let end = add(position, usize::try_from(length).map_err(arrow)?)?;
-        let header = bytes.get(position..end).ok_or_else(|| invalid("Truncated parameter schema"))?;
+fn parameter_data_bound(bytes: &[u8], mut position: usize, schema: &Schema) -> Result<usize, Status> {
+    let mut bound = 0;
+    let mut first_record = true;
+    while let Some(header) = parameter_header(bytes, &mut position)? {
         let message = arrow_ipc::root_as_message(header).map_err(arrow)?;
-        let body_end = add(end, usize::try_from(message.bodyLength()).map_err(arrow)?)?;
-        let body = bytes.get(end..body_end).ok_or_else(|| invalid("Truncated parameter body"))?;
-        let (decode_bound, codec) = message_bound(&message, header.len(), body, None)?;
+        let body_end = add(position, usize::try_from(message.bodyLength()).map_err(arrow)?)?;
+        let body = bytes.get(position..body_end).ok_or_else(|| invalid("Truncated parameter body"))?;
+        let mut flat_schema = None;
+        if message.header_type() == arrow_ipc::MessageHeader::RecordBatch {
+            if first_record && message.version() == arrow_ipc::MetadataVersion::V5 {
+                flat_schema = Some(schema);
+            }
+            first_record = false;
+        }
+        let (decode_bound, codec) = match message_bound(&message, header.len(), body, flat_schema) {
+            // The stream reader repairs unknown null counts and accepts unused buffer descriptors.
+            Err(_) if flat_schema.is_some() => message_bound(&message, header.len(), body, None)?,
+            estimate => estimate?,
+        };
         bound = add(bound, add(decode_bound, codec.map_or(0, codec_workspace))?)?;
         position = body_end;
     }
     Ok(bound)
 }
-fn read_i32(bytes: &[u8], position: &mut usize) -> Result<i32, Status> { let end = add(*position, 4)?; let value = i32::from_le_bytes(bytes.get(*position..end).ok_or_else(|| invalid("Truncated parameter IPC"))?.try_into().map_err(arrow)?); *position = end; Ok(value) }
+
+fn parameter_header<'a>(bytes: &'a [u8], position: &mut usize) -> Result<Option<&'a [u8]>, Status> {
+    fn read_length(bytes: &[u8], position: &mut usize) -> Result<i32, Status> {
+        let end = add(*position, 4)?;
+        let length = bytes.get(*position..end).ok_or_else(|| invalid("Truncated parameter IPC"))?;
+        *position = end;
+        Ok(i32::from_le_bytes(length.try_into().map_err(arrow)?))
+    }
+
+    if *position == bytes.len() { return Ok(None); }
+    let mut length = read_length(bytes, position)?;
+    if length == -1 { length = read_length(bytes, position)?; }
+    if length == 0 { return Ok(None); }
+    let end = add(*position, usize::try_from(length).map_err(arrow)?)?;
+    let header = bytes.get(*position..end).ok_or_else(|| invalid("Truncated parameter schema"))?;
+    *position = end;
+    Ok(Some(header))
+}
+
 fn logical_parameter_types(schema: &Schema) -> Result<Vec<LogicalType>, Status> {
     schema.fields().iter().map(|field| from_field(field).map_err(status)).collect()
 }
@@ -776,8 +806,9 @@ mod tests {
         let bytes = Bytes::copy_from_slice(&encoded_bytes);
         drop(encoded_bytes);
         let input = bytes.as_ptr_range();
-        let memory = MemoryBudget::new(ipc_bound(&bytes).unwrap());
+        let memory = MemoryBudget::new(512 << 10);
         let decoded = parameter_batch(&bytes, &memory).unwrap();
+        let decode_peak = memory.peak_bytes();
 
         let column = Arc::clone(decoded.batch().column(0));
         let values = column.as_any().downcast_ref::<Int64Array>().unwrap().values();
@@ -790,12 +821,32 @@ mod tests {
         drop(decoded);
         assert_eq!(args.row_count(), 2048);
         assert_eq!(&*args.rows().next().unwrap().unwrap(), &[Value::I64(42)]);
-        assert!(memory.used_bytes() < memory.limit_bytes() / 16);
+        assert!(memory.used_bytes() < decode_peak);
         drop(args);
         assert_eq!(values[2047], 42);
         assert!(memory.used_bytes() > 0);
         drop(column);
         assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn ticket_arguments_accept_legacy_unknown_null_counts_in_flat_columns() {
+        let memory = MemoryBudget::new(1 << 20);
+        let batch = RecordBatch::try_from_iter([
+            ("arg", Arc::new(Int64Array::from(vec![Some(42), None])) as ArrayRef),
+        ]).unwrap();
+        let mut bytes = parameter_ipc(&batch, &memory).unwrap().unwrap().to_vec();
+        let mut position = 0;
+        parameter_header(&bytes, &mut position).unwrap().unwrap();
+        let header = parameter_header(&bytes, &mut position).unwrap().unwrap();
+        let message = arrow_ipc::root_as_message(header).unwrap();
+        let nodes = message.header_as_record_batch().unwrap().nodes().unwrap();
+        let offset = nodes.get(0).0.as_ptr() as usize - bytes.as_ptr() as usize + 8;
+        bytes[offset..offset + 8].copy_from_slice(&(-1_i64).to_le_bytes());
+
+        let decoded = parameter_batch(&bytes.into(), &memory).unwrap();
+
+        assert_eq!(decoded.batch(), &batch);
     }
 
     #[test]

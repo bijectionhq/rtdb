@@ -6,7 +6,8 @@ use hmac::{Hmac, Mac};
 use rtdb_columnar::MemoryBudget;
 use rtdb_node::QueryBasis;
 use rtdb_types::{Anomaly, Instant, TimeBasis, Timestamp};
-use serde::{Serialize, Serializer, ser::SerializeMap};
+use serde::{Deserialize, Deserializer, Serialize, Serializer,
+    de::{MapAccess, SeqAccess, Visitor, value::{MapAccessDeserializer, SeqAccessDeserializer}}, ser::SerializeMap};
 use serde_json::{Map, Value};
 use sha2::Sha256;
 use tonic::Status;
@@ -175,7 +176,7 @@ impl Ticket {
     /// An inspection signed for another session or by another service reads as unknown; a run ticket decodes for any session.
     /// Anything else, including a ticket an earlier RTDB issued in its binary format, is an invalid ticket, as the reference reports one.
     pub fn decode(bytes: &Bytes, binding: &Binding<'_>) -> Result<Self, Status> {
-        let Ok(Value::Object(mut object)) = serde_json::from_slice::<Value>(bytes) else { return Err(invalid_ticket()); };
+        let TicketJson { mut object, borrowed_params } = serde_json::from_slice(bytes).map_err(|_| invalid_ticket())?;
         let kind = match object.remove("type") {
             Some(Value::String(kind)) => kind,
             None if object.len() == 4 => "run".into(),
@@ -186,7 +187,13 @@ impl Ticket {
             "run" => {
                 let database = take_string(&mut object, "dbName")?;
                 let sql = take_string(&mut object, "sql")?;
-                let params = take_base64(&mut object, "params", &XTDB_BASE64)?.map(Bytes::from);
+                let params = match borrowed_params {
+                    Some(text) => {
+                        object.remove("params");
+                        Some(XTDB_BASE64.decode(text).map_err(|_| invalid_ticket())?)
+                    }
+                    None => take_base64(&mut object, "params", &XTDB_BASE64)?,
+                }.map(Bytes::from);
                 let Some(Value::Object(mut basis)) = object.remove("basis") else { return Err(invalid_ticket()); };
                 let current_time = Instant::parse_iso(&take_string(&mut basis, "currentTime")?).map_err(|_| invalid_ticket())?;
                 let timezone = rtdb_expr::normalize_timezone(&take_string(&mut basis, "defaultTz")?).map_err(|_| invalid_ticket())?;
@@ -224,6 +231,90 @@ impl Ticket {
         };
         if !object.is_empty() { return Err(invalid_ticket()); }
         Ok(ticket)
+    }
+}
+
+struct TicketJson<'a> {
+    object: Map<String, Value>,
+    borrowed_params: Option<&'a str>,
+}
+
+enum ParameterJson<'a> {
+    Borrowed(&'a str),
+    Owned(Value),
+}
+
+impl<'de> Deserialize<'de> for ParameterJson<'de> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ParameterVisitor;
+
+        impl<'de> Visitor<'de> for ParameterVisitor {
+            type Value = ParameterJson<'de>;
+
+            fn expecting(&self, writer: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                writer.write_str("a JSON value")
+            }
+
+            fn visit_borrowed_str<E>(self, text: &'de str) -> Result<Self::Value, E> {
+                Ok(ParameterJson::Borrowed(text))
+            }
+
+            fn visit_str<E>(self, text: &str) -> Result<Self::Value, E> {
+                Ok(ParameterJson::Owned(Value::String(text.to_owned())))
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> { Ok(ParameterJson::Owned(Value::Null)) }
+            fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E> { Ok(ParameterJson::Owned(Value::from(value))) }
+            fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E> { Ok(ParameterJson::Owned(Value::from(value))) }
+            fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E> { Ok(ParameterJson::Owned(Value::from(value))) }
+            fn visit_f64<E>(self, value: f64) -> Result<Self::Value, E> { Ok(ParameterJson::Owned(Value::from(value))) }
+
+            fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<Self::Value, M::Error> {
+                Value::deserialize(MapAccessDeserializer::new(map)).map(ParameterJson::Owned)
+            }
+
+            fn visit_seq<S: SeqAccess<'de>>(self, seq: S) -> Result<Self::Value, S::Error> {
+                Value::deserialize(SeqAccessDeserializer::new(seq)).map(ParameterJson::Owned)
+            }
+        }
+
+        deserializer.deserialize_any(ParameterVisitor)
+    }
+}
+
+impl<'de> Deserialize<'de> for TicketJson<'de> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct TicketVisitor;
+
+        impl<'de> Visitor<'de> for TicketVisitor {
+            type Value = TicketJson<'de>;
+
+            fn expecting(&self, writer: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                writer.write_str("a Flight SQL ticket object")
+            }
+
+            fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
+                let mut object = Map::new();
+                let mut borrowed_params = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    let value = if key == "params" {
+                        let (text, value) = match map.next_value::<ParameterJson<'de>>()? {
+                            // The placeholder keeps this key visible to the legacy field count and unknown-field checks.
+                            ParameterJson::Borrowed(text) => (Some(text), Value::Null),
+                            ParameterJson::Owned(value) => (None, value),
+                        };
+                        borrowed_params = text;
+                        value
+                    } else {
+                        map.next_value()?
+                    };
+                    object.insert(key, value);
+                }
+                Ok(TicketJson { object, borrowed_params })
+            }
+        }
+
+        deserializer.deserialize_map(TicketVisitor)
     }
 }
 
@@ -386,6 +477,33 @@ mod tests {
         assert_eq!(decoded.params, Some(params));
         drop(encoded);
         assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn run_ticket_borrows_parameter_text_and_accepts_escaped_or_repeated_fields() {
+        let signer = binding("session", Owner::Anonymous, b"key");
+        let memory = MemoryBudget::new(1 << 20);
+        let params = Bytes::from_static(b"\x01\x02");
+        let encoded = run(Cut::Snapshot("token".into()), Some(params.clone())).encode(&signer, &memory).unwrap();
+        let parsed: TicketJson<'_> = serde_json::from_slice(&encoded).unwrap();
+        let borrowed = parsed.borrowed_params.unwrap();
+        assert_eq!(borrowed, "AQI=");
+        assert!(borrowed.as_ptr() >= encoded.as_ptr());
+        assert!(borrowed.as_bytes().as_ptr_range().end <= encoded.as_ptr_range().end);
+
+        let json = |fields| Bytes::from(format!(
+                r#"{{"type":"run","dbName":"xtdb","sql":"SELECT ?",{fields},"basis":{{"currentTime":"2020-01-01T00:00:00Z","defaultTz":"Z","snapshotToken":"token","snapshotTime":null}}}}"#,
+        ));
+        for fields in [r#""params":"AQI=""#, r#""params":"\u0041QI\u003d""#,
+            r#""params":null,"params":"AQI=""#, r#""params":"bad!","params":"\u0041QI=""#] {
+            let Ok(Ticket::Run(decoded)) = Ticket::decode(&json(fields), &signer) else { panic!("run ticket") };
+            assert_eq!(decoded.params, Some(params.clone()), "{fields}");
+        }
+        assert!(Ticket::decode(&json(r#""params":"AQI=","params":false"#), &signer).is_err());
+        assert!(Ticket::decode(&Bytes::from_static(br#"{"type":"empty","params":"AQI="}"#), &signer).is_err());
+        let implicit_run = Bytes::from_static(br#"{"dbName":"xtdb","sql":"SELECT ?","params":"AQI=","basis":{"currentTime":"2020-01-01T00:00:00Z","defaultTz":"Z","snapshotToken":"token","snapshotTime":null}}"#);
+        let Ok(Ticket::Run(decoded)) = Ticket::decode(&implicit_run, &signer) else { panic!("implicit run ticket") };
+        assert_eq!(decoded.params, Some(params));
     }
 
     #[test]

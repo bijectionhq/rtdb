@@ -255,7 +255,7 @@ class Relation(
 
         @JvmStatic
         fun fromRoot(al: BufferAllocator, vsr: VectorSchemaRoot) =
-            Relation(al, vsr.fieldVectors.map(Vector::fromArrow), vsr.rowCount)
+            Relation(al, vsr.fieldVectors.safeMap(Vector::fromArrow), vsr.rowCount)
 
         @JvmStatic
         fun fromRecordBatch(allocator: BufferAllocator, schema: Schema, recordBatch: ArrowRecordBatch): Relation =
