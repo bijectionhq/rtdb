@@ -427,9 +427,8 @@ A writer identity change requires updating the host configuration to the newly c
 Supply the pinned writer request key commitment at process launch and reuse the exact prepared writer claim through initial confirmation.
 For a successor, the configured writer point must select the successor's written version once it is current.
 The ordered phase checks both the configured valid instant and the current decision time while preserving the original canonical release request bytes.
-Classic standalone uses `rtdb-multi standalone --store-flight --custody-provider-config FILE`.
+Use `rtdb standalone --custody-provider-config FILE` to bind the provider to the installed standalone principal.
 The file has one `custodyProviders` entry for the original database with `owner: xtdb`.
-The native `rtdb standalone` listener binds the configured provider to its installed standalone principal.
 
 The configuration entry has `database`, `endpoint`, `bearerToken`, `providerPublicKey`, `incarnation`, `sourceHistory`, `installation`, `registry`, `originalWriter`, `writerTable`, `writerId` and `writerValidAtMicros`.
 Use `!Env` for the dedicated bearer credential and lowercase hexadecimal for the public key and authority identifiers.

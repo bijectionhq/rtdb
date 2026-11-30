@@ -1,12 +1,5 @@
 //! Assembling the cell's processes: a node (server, agent, lease, control listener) and a logkeeper (server and lease).
 
-pub(crate) mod standalone;
-
-pub use standalone::{
-    STANDALONE_PROTOCOL, StandaloneSettings, initialize_standalone, initialize_standalone_with_sync,
-    serve_standalone, serve_standalone_with_sync,
-};
-
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;

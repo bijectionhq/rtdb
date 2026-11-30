@@ -19,8 +19,6 @@ use tokio_util::sync::CancellationToken;
 const HELP: &str = "RTDB multi\n\n\
 Usage: rtdb-multi --build-info\n\
        rtdb-multi initialize-directory --state PATH\n\
-       rtdb-multi initialize-standalone --state PATH --name NAME --id UUID\n\
-       rtdb-multi standalone --state PATH --name NAME --id UUID --certificate FILE --private-key FILE --password-file FILE --ready-file FILE [--store-flight [--custody-provider-config FILE]] [--parent-stdin]\n\
        rtdb-multi directory --state PATH --listen ADDR\n\
        rtdb-multi stage-sql-erasure --name NAME --at HOLDER --operation FILE --cell-secret FILE\n\
        rtdb-multi custody-domain --domain UUID --action FILE --replay-broker HOST:PORT --replay-broker-name DNS --replay-broker-ca FILE --replay-broker-token-file FILE [--replay-broker-custody-token-file FILE]
@@ -337,7 +335,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         struct MultiBuildInfo {
             #[serde(flatten)]
             provenance: rtdb_types::BuildInfo,
-            standalone_protocol: u32,
             hosted_protocol: u32,
             #[serde(skip_serializing_if = "Option::is_none")]
             capabilities: Option<HostedCapabilities>,
@@ -347,7 +344,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         }
         let report = MultiBuildInfo {
             provenance: rtdb_types::compiled_build_info(),
-            standalone_protocol: process::STANDALONE_PROTOCOL,
             hosted_protocol: if cfg!(feature = "s3-key-vault") { 227 } else { 56 },
             // Bijection speaks only the ordered-bytes store; scoped store
             // grants admit its workload issuer's fence and provisioning
@@ -379,28 +375,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
     { let cancellation = cancellation.clone(); tokio::spawn(async move { shutdown_signal().await; cancellation.cancel(); }); }
     match command.as_str() {
         "help" | "--help" | "-h" => { print!("{HELP}"); Ok(()) }
-        "initialize-standalone" => {
-            process::initialize_standalone_with_sync(std::path::Path::new(arguments.required("state")?), arguments.required("name")?, installation_id(&arguments)?, apple_sync).await
-        }
-        "standalone" => {
-            const FLAGS: &[&str] = &["state", "name", "id", "certificate", "private-key", "password-file", "ready-file", "store-flight", "custody-provider-config", "parent-stdin"];
-            if let Some(flag) = arguments.flags.keys().find(|flag| !FLAGS.contains(&flag.as_str())) {
-                return Err(usage(format!("Unexpected standalone option --{flag}")));
-            }
-            watch_parent(&arguments, &cancellation);
-            process::serve_standalone_with_sync(process::StandaloneSettings {
-                root: arguments.required("state")?.into(),
-                name: arguments.required("name")?.into(),
-                id: installation_id(&arguments)?,
-                certificate: arguments.required("certificate")?.into(),
-                private_key: arguments.required("private-key")?.into(),
-                password_file: arguments.required("password-file")?.into(),
-                ready_file: arguments.required("ready-file")?.into(),
-                store_flight: arguments.present("store-flight"),
-                custody_provider_config: arguments.present("custody-provider-config")
-                    .then(|| arguments.required("custody-provider-config").map(PathBuf::from)).transpose()?,
-            }, apple_sync, cancellation).await
-        }
         "initialize-directory" => MemoryDirectory::initialize(std::path::Path::new(arguments.required("state")?)),
         "directory" => {
             let directory = MemoryDirectory::open(std::path::Path::new(arguments.required("state")?))?;

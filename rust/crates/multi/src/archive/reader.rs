@@ -2,8 +2,10 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fs::{self, File, OpenOptions},
+    io::{Read as _, Write as _},
     net::IpAddr,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
@@ -20,7 +22,10 @@ use rtdb_storage::sealing::DeliveryIo;
 use rtdb_types::{Anomaly, BlockIndex, Result, StorageEpoch};
 use serde::Serialize;
 use tokio::{io::AsyncWriteExt, net::TcpStream};
-use tokio_rustls::{rustls::ServerConfig, server::TlsStream};
+use tokio_rustls::{
+    rustls::{self, ServerConfig, pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject}},
+    server::TlsStream,
+};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -36,7 +41,6 @@ use crate::{
     deployment::{CellStorage, LOGKEEPER_LOG_TYPE, Role, database_config},
     keys::KeyService,
     logs::frozen_checkpoint,
-    process::standalone::{gateway_tls, read_bounded, write_private},
     reference::{PrefixedStore, key},
     store::{CELL_STORAGE_TYPE, ROOT_MARKER},
 };
@@ -109,7 +113,7 @@ pub async fn serve_staged_checkpoint(
             "The stage reader password must contain 64 hexadecimal digits",
         ));
     }
-    let tls = gateway_tls(&settings.certificate, &settings.private_key)?;
+    let tls = reader_tls(&settings.certificate, &settings.private_key)?;
     let selector = StageSelector {
         destination: settings.destination,
         operation: settings.operation,
@@ -579,7 +583,6 @@ async fn serve_reader(
                 host: address.ip(),
                 port: address.port(),
             },
-            false,
         )?;
         let mut driver = std::pin::pin!(driver.run());
         let result = tokio::select! {
@@ -595,6 +598,62 @@ async fn serve_reader(
         .await
         .map_err(|error| Anomaly::fault("rtdb.multi/checkpoint-reader", error.to_string()))?;
     result.and(complete)
+}
+
+fn reader_tls(certificate: &Path, key: &Path) -> Result<Arc<rustls::ServerConfig>> {
+    let chain = CertificateDer::pem_file_iter(certificate)
+        .map_err(|error| invalid(error.to_string()))?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|error| invalid(error.to_string()))?;
+    let key = PrivateKeyDer::from_pem_file(key).map_err(|error| invalid(error.to_string()))?;
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(|error| invalid(error.to_string()))?
+    .with_no_client_auth()
+    .with_single_cert(chain, key)
+    .map_err(|error| invalid(error.to_string()))?;
+    Ok(Arc::new(config))
+}
+
+fn read_bounded(path: &Path, maximum: usize) -> Result<String> {
+    if !fs::symlink_metadata(path).map_err(io)?.is_file() {
+        return Err(invalid(
+            "The checkpoint reader configuration must be a regular file",
+        ));
+    }
+    let input = File::open(path).map_err(io)?;
+    let mut text = String::new();
+    input
+        .take((maximum + 1) as u64)
+        .read_to_string(&mut text)
+        .map_err(io)?;
+    if text.len() > maximum {
+        return Err(invalid("The checkpoint reader configuration is too large"));
+    }
+    Ok(text)
+}
+
+fn write_private(path: &Path, value: &impl Serialize) -> Result<()> {
+    let mut options = OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path).map_err(io)?;
+    let json = serde_json::to_vec(value).map_err(|error| invalid(error.to_string()))?;
+    file.write_all(&json).map_err(io)
+}
+
+fn io(error: std::io::Error) -> Anomaly {
+    Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/listener", error.to_string())
+}
+
+fn invalid(message: impl Into<String>) -> Anomaly {
+    Anomaly::incorrect("rtdb.multi/checkpoint-reader", message.into())
 }
 
 async fn monitor(authority: &StageReadAuthority, stop: &CancellationToken) -> Result<()> {

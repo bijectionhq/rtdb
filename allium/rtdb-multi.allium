@@ -1042,10 +1042,6 @@ contract LogService {
         -- A live deployment's retained copy leaves that inventory only under JournalCopyLeavesCustodyOnlyByRelease.
         -- A transfer or disposal resolves each retained journal by its durable identity, using its current route when known.
 
-    @invariant LocalJournalHasProcessBoundTransport
-        -- A standalone authority addresses its journal by the retained journal ID.
-        -- Only the process holding the journal can reach that transport.
-
     @invariant VisibilityRequiresAnInstalledDecision
         -- Payload votes authenticate distinct physical journals, the active configuration and the exact recoverable prefix digest.
         -- The decision certificate binds the predecessor and admissible evidence.

@@ -320,18 +320,9 @@ A recovery request supplies that digest and capture ID, and repeats the completi
 - Found reviewing the branch: a reconnection's capability named the user the client claimed rather than the principal its holder authenticated, and the control port served a deployment's rows, and published compactions, for anyone who could reach it.
 - Found reviewing the branch: the control protocol authenticated nothing; in a cell with a secret every control request is now signed with it.
 
-Standalone RTDB uses the same ordered journal and authorized PgWire gateway on one machine.
-`initialize-standalone` creates the original directory, journal and key in a private empty directory supplied by the caller.
-A successful initialization records the deployment UUID, journal ID and key digest.
-`standalone` requires those original records and starts a loopback TLS gateway using a supplied certificate, private key and password file.
-The journal accepts connections only inside the standalone process.
-The gateway reports its bound port and installation UUID in the caller's private readiness file.
-`rtdb-multi --build-info` reports the compiled source revision, time-zone data digest and standalone protocol.
-Set `RTDB_REVISION` to the selected full source commit when building a distributable executable.
-A supervisor can start the process with `--parent-stdin` so closing its private pipe requests shutdown.
-The local directory, journal, keys and objects propagate namespace-flush failures to callers.
-On Windows this uses a write-capable directory handle and `FlushFileBuffers`.
-A missing file on a delete retry still requires a directory flush before confirming removal.
+Use [the native standalone launcher](../../rust/crates/server/README.adoc#installed-local-startup) to install and serve a Default Local authority.
+Use the [Multi development profile](rtdb-multi-local-qualification.md) with an explicitly commissioned signed Logkeeper binding to exercise Multi locally.
+An existing Classic standalone authority requires a data and custody migration before either launcher can serve it.
 
 ## 1. Ground rules
 
@@ -841,7 +832,7 @@ Moves are invisible to clients only if the gateway owns connections and session 
    It wraps the backend's session metadata in an encrypted routing token and checks the writer assignment before forwarding another call.
    Request and response bodies stream through with HTTP/2 flow control, and the gateway holds its admission slots until the response ends.
    After a holder change, a client opens a new authenticated Flight SQL session to reach the new holder.
-   For a single-installation `rtdb-multi standalone` process, pass `--store-flight` to expose byte Store and supported administration actions on a second TLS loopback listener.
+   The native `rtdb standalone` launcher exposes Store and supported administration actions on its TLS loopback Flight listener.
    The protocol 3 readiness record includes `store_flight_port` only when that listener is enabled.
 3. **Crate `affinity`**, ported from Bijection's `crates/affinity` with its score vectors, and routing by it (`RouteRead`), with per-key in-flight bounds and pressure.
    Each pgwire gateway admits at most 4,096 connections overall and 256 for one deployment name by default.
