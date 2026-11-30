@@ -116,34 +116,37 @@ impl HostedRecovery {
         let mut published = 0;
         for item in authority.hosted_recovery_work(route, cursor).await? {
             let name = item.work.database.clone();
+            let operation = item.work.operation();
             let attempted = async {
-                match self.publisher.prepare(authority, route, &item.work).await? {
-                    RecoveryWorkStatus::Pending if can_install(name.clone(), item.work.operation()).await? => {
-                        self.advance(authority, &name, item.work.operation()).await
+                let binding = match self.publisher.prepare(authority, route, &item.work).await? {
+                    RecoveryWorkStatus::Pending if can_install(name.clone(), operation).await? => {
+                        let Some(binding) = self.advance(authority, &name, operation).await? else { return Ok(()); };
+                        published += 1;
+                        binding
                     }
-                    RecoveryWorkStatus::Published { binding } => {
-                        rearm_checkpoint(name.clone(), binding).await?;
-                        self.publisher.acknowledge(authority, route, &item.work, binding).await?;
-                        tracing::info!(
-                            target: "rtdb::recovery", operation_id = %item.work.operation().operation_id,
-                            incarnation = %binding.incarnation, revision = binding.revision,
-                            "Hosted recovery work acknowledged"
-                        );
-                        Ok(false)
-                    }
-                    RecoveryWorkStatus::Pending | RecoveryWorkStatus::Finished => Ok(false),
-                }
+                    RecoveryWorkStatus::Published { binding } => binding,
+                    RecoveryWorkStatus::Pending | RecoveryWorkStatus::Finished => return Ok(()),
+                };
+                rearm_checkpoint(name.clone(), binding).await?;
+                self.publisher.acknowledge(authority, route, &item.work, binding).await?;
+                tracing::info!(
+                    target: "rtdb::recovery", operation_id = %operation.operation_id,
+                    incarnation = %binding.incarnation, revision = binding.revision,
+                    "Hosted recovery work acknowledged"
+                );
+                Ok::<_, Anomaly>(())
             }.await;
-            match attempted {
-                Ok(true) => published += 1,
-                Ok(false) => (),
-                Err(error) => tracing::warn!(database = name, code = %error.code, "Application recovery deferred"),
+            if let Err(error) = attempted {
+                tracing::warn!(
+                    target: "rtdb::recovery", database = name, operation_id = %operation.operation_id,
+                    code = %error.code, "Application recovery deferred"
+                );
             }
         }
         Ok(published)
     }
 
-    async fn advance(&self, authority: &ActivationAuthority, name: &str, expected: Operation) -> Result<bool> {
+    async fn advance(&self, authority: &ActivationAuthority, name: &str, expected: Operation) -> Result<Option<Binding>> {
         let Some((
             source,
             Status::Pending {
@@ -153,13 +156,13 @@ impl HostedRecovery {
             },
         )) = authority.frozen_hosted_recovery(name).await?
         else {
-            return Ok(false);
+            return Ok(None);
         };
         let settings = &self.settings;
         if intent.operation != expected || source != settings.source_cell
             || intent.destination_cell != Some(settings.destination_cell)
         {
-            return Ok(false);
+            return Ok(None);
         }
         let operation = intent.operation;
         let evidence = if installation.is_some() {
@@ -205,8 +208,7 @@ impl HostedRecovery {
             .await?;
             Some((attestation.manifest_sha256(), attestation))
         };
-        self.publisher.complete(authority, name, operation, evidence).await?;
-        Ok(true)
+        self.publisher.complete(authority, name, operation, evidence).await.map(Some)
     }
 }
 

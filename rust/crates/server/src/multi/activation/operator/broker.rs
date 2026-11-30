@@ -196,7 +196,7 @@ impl HostedPublisher {
         database: &str,
         operation: recovery::Operation,
         installation: Option<([u8; 32], Attestation)>,
-    ) -> Result<()> {
+    ) -> Result<super::super::Binding> {
         if let Some((manifest_sha256, attestation)) = installation {
             let proof = RemoteInstallation { cell: self.destination, manifest_sha256, attestation };
             let verified = verify_recovery_installation(
@@ -208,8 +208,10 @@ impl HostedPublisher {
             target: "rtdb::recovery", operation_id = %operation.operation_id,
             "Hosted recovery publication started"
         );
-        authority.publish_recovery(database, operation).await?;
-        Ok(())
+        match authority.publish_recovery(database, operation).await? {
+            recovery::Status::Published { binding, .. } => Ok(binding),
+            recovery::Status::Pending { .. } => Err(super::super::conflict()),
+        }
     }
 }
 

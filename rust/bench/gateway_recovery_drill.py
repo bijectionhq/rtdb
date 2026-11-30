@@ -25,13 +25,17 @@ RETRYABLE = (
     flight.FlightCancelledError, flight.FlightUnauthenticatedError,
 )
 RESTARTS = {"restart-after-stage": "stage", "restart-after-acquire": "acquire", "lost-publish-response": "publish"}
-REGIONAL_CASES = ("regional-standby-reaper", "regional-standby-installer-retry")
+REGIONAL_CASES = {
+    "regional-standby-reaper": "publication", "regional-standby-installer-retry": "publication",
+    "regional-standby-no-crash": "no-crash", "regional-standby-directory-retry": "directory-retry",
+}
 REAPER_CASES = {
     "reaper-after-stage": "stage", "reaper-after-acquire": "acquire", "reaper-after-record": "record",
     "reaper-after-publication": "publication", "reaper-after-checkpoint-assessment": "checkpoint-assessment",
-    **dict.fromkeys(REGIONAL_CASES, "publication"),
+    **REGIONAL_CASES,
 }
 POST_PUBLICATION = {"publication", "checkpoint-assessment"}
+UNINTERRUPTED_REAPER = {"no-crash", "directory-retry"}
 CASES = ("connected", "lagging", "reconnected", "below-floor", *RESTARTS, *REAPER_CASES)
 PARTITIONED_CASES = ("lagging", "reconnected", "below-floor")
 LOSS_POLICY = "accept-unknown-tail"
@@ -239,7 +243,7 @@ def published_result(published, operation, source, successor, staged=None):
     }
 
 
-def recover(commands, operation, floor=None, *, resume=False, interrupt_after=None):
+def recover(commands, operation, floor=None, *, resume=False, interrupt_after=None, stop_after_record=False):
     plan = commands.plan
     activation, source, destination = (plan[key] for key in ("activation", "source", "destination"))
     database = plan["gateway"]["database"]
@@ -325,6 +329,8 @@ def recover(commands, operation, floor=None, *, resume=False, interrupt_after=No
                       "--attestation-signing-key", activation["attestation_key"])
     control("record", "record-install", "--cell-id", destination["cell"], "--manifest-sha256", staged["manifest_sha256"],
             "--installation-proof", str(commands.output / "attest.stdout"))
+    if stop_after_record:
+        return {"outcome": "recorded"}
     checkpoint("record")
     checkpoint("publish")
     if interrupt_after == "publish":
@@ -469,7 +475,7 @@ class Drill:
         )
         return floor
 
-    def interrupted_recovery(self, operation, after, pool):
+    def exercise_recovery(self, operation, after, pool):
         first = self.args.output / "attempt-1"
         first.mkdir(mode=0o700)
         publish_reply = self.plan["activation"].get("dropped_publish_reply")
@@ -478,6 +484,12 @@ class Drill:
 
         def command(output, mode):
             return [*worker, str(output), operation, str(self.args.command_timeout), mode]
+
+        if after in UNINTERRUPTED_REAPER:
+            seeded = self.commands.invoke("seed-reaper", command(first, "seed-reaper"), returns_json=True)
+            if seeded["result"]["outcome"] != "recorded":
+                raise RuntimeError("The operator did not record exactly one installation for the reaper")
+            return self.reap_recovery(operation, after, first, pool, seeded["timings"])
 
         with (first / "worker.stderr").open("xb") as errors, subprocess.Popen(
             command(first, "record" if after in POST_PUBLICATION else after), env=self.environment,
@@ -496,7 +508,7 @@ class Drill:
         if process.returncode != -signal.SIGKILL:
             raise RuntimeError("The first recovery operator did not stop at the requested interruption")
         if self.args.case in REAPER_CASES:
-            return self.reap_recovery(operation, after, first, pool)
+            return self.reap_recovery(operation, after, first, pool, json.loads(ready.read_text()))
         resumed = self.args.output / "attempt-2"
         resumed.mkdir(mode=0o700)
         retry = self.commands.invoke("resume-worker", command(resumed, "resume"), returns_json=True)
@@ -537,14 +549,14 @@ class Drill:
             "--operation-id", operation,
         ]
 
-    def reap_recovery(self, operation, after, first, pool):
+    def reap_recovery(self, operation, after, first, pool, timings):
         activation, source, destination = (self.plan[key] for key in ("activation", "source", "destination"))
         database = self.plan["gateway"]["database"]
         status_args = self.recovery_status_arguments(operation)
         stage_path = first / "stage.stdout"
         staged = json.loads(stage_path.read_text())
         pending = self.commands.operator("pre-reaper-status", *status_args)
-        recorded = after == "record" or after in POST_PUBLICATION
+        recorded = after == "record" or after in POST_PUBLICATION | UNINTERRUPTED_REAPER
         if (pending["stage"] != "pending" or pending["candidate"] != staged["destination_incarnation"]
                 or not pending["grants_closed"] or (pending["installation"] is not None) != recorded):
             raise RuntimeError("The operator stopped at a different durable recovery boundary")
@@ -576,27 +588,32 @@ class Drill:
         acquire_path = first / "acquire.stdout"
         if acquire_path.exists():
             custody.extend(["--readback", str(acquire_path)])
-        verified = self.commands.operator("reaped-holds", "multi-backup", "verify-object-holds", *custody)
+        if after in UNINTERRUPTED_REAPER:
+            evidence = acquire_path.read_bytes().strip()
+            verified = json.loads(evidence)
+        else:
+            verified = self.commands.operator("reaped-holds", "multi-backup", "verify-object-holds", *custody)
+            evidence = (self.args.output / "reaped-holds.stdout").read_bytes().strip()
         if not verified["object_holds_verified"] or not verified["held_versions"]:
             raise RuntimeError("The published installation lost its provider custody")
-        evidence = (self.args.output / "reaped-holds.stdout").read_bytes().strip()
         if hashlib.sha256(b"rtdb.hosted-recovery-readback/v1\0" + evidence).digest() != bytes(
             published["installation"]["objects_sha256"]
         ):
             raise RuntimeError("Verified provider versions differ from the published inventory")
-        if acquire_path.exists():
-            if json.loads(acquire_path.read_text()) != verified:
-                raise RuntimeError("The reaper changed the original acquired versions")
+        if (after not in UNINTERRUPTED_REAPER and acquire_path.exists()
+                and json.loads(acquire_path.read_text()) != verified):
+            raise RuntimeError("The reaper changed the original acquired versions")
         active = self.commands.operator("reaped-binding", "multi-activation", "status", database,
                                         "--authority-id", activation["id"], "--authority-journal", activation["journal"])
         if (active["incarnation"] != result["successor"] or active["grants_closed"]
                 or active["revision"] != int(source["revision"]) + 1):
             raise RuntimeError("The reaper did not leave exactly one active successor")
         return {
-            **result, **restarted, "interrupted_after": after, "operator_signal": "SIGKILL",
+            **result, **restarted, "interrupted_after": after if after not in UNINTERRUPTED_REAPER else None,
+            "operator_signal": "SIGKILL" if after not in UNINTERRUPTED_REAPER else None,
             "publication_sha256": published["publication_sha256"], "held_objects": len(verified["held_versions"]) + 1,
             "confirmed_loss_to_signed_publication_seconds": publication_observed - self.commands.timings["lose_quorum"][1],
-            "recovery_attempts": [attempt_profile(first, json.loads((first / "interruption.json").read_text()))],
+            "recovery_attempts": [attempt_profile(first, timings)],
         }
 
     def finish_reaped_recovery(self, result, observed):
@@ -631,6 +648,11 @@ class Drill:
                 observed["observed_at_monotonic"] - self.commands.start - self.commands.timings["lose_quorum"][1]
             ),
         )
+        if self.args.case == "regional-standby-directory-retry":
+            if (not observed["directory_failure_observed"] or observed["interrupted_publication"] != published
+                    or observed["reaper_restarted"]):
+                raise RuntimeError("The same reaper did not retry the original publication after the directory failure")
+            result["directory_failure_observed"] = True
         if self.args.case in REGIONAL_CASES:
             result.update(
                 regional_standby=observed["regional_standby"],
@@ -642,7 +664,7 @@ class Drill:
     def recover(self, floor, pool):
         operation = str(uuid.uuid4())
         after = (RESTARTS | REAPER_CASES).get(self.args.case)
-        result = self.interrupted_recovery(operation, after, pool) if after else recover(self.commands, operation, floor)
+        result = self.exercise_recovery(operation, after, pool) if after else recover(self.commands, operation, floor)
         if result["outcome"] == "published" and "route_successor" in self.plan["hooks"]:
             self.environment["RTDB_RECOVERY_DRILL_DESTINATION_INCARNATION"] = result["successor"]
             self.environment["RTDB_RECOVERY_DRILL_DESTINATION_CELL"] = self.plan["destination"]["cell"]
@@ -682,7 +704,7 @@ class Drill:
 
         first_successor = None
         healed_after = None
-        post_publication = REAPER_CASES.get(self.args.case) in POST_PUBLICATION
+        require_complete_readback = REAPER_CASES.get(self.args.case) in POST_PUBLICATION | UNINTERRUPTED_REAPER
         with ThreadPoolExecutor(max_workers=self.args.clients + (self.args.case in REAPER_CASES)) as pool:
             workers = []
             try:
@@ -690,7 +712,7 @@ class Drill:
                     self.hook("partition_survivor")
                 workers = [pool.submit(self.worker, worker + 1) for worker in range(self.args.clients)]
                 sample = self.sample_until(self.enough_writes)
-                if post_publication:
+                if require_complete_readback:
                     self.stop.set()
                     for worker in workers:
                         worker.result()
@@ -714,7 +736,7 @@ class Drill:
                 loss = self.hook("lose_quorum", returns_json=True)
                 if loss.get("incarnation") != self.source or sorted(loss.get("lost_keepers", [])) != lost:
                     raise RuntimeError("Fault confirmation does not name the planned source and two keeper identities")
-                if post_publication:
+                if require_complete_readback:
                     workers = [pool.submit(self.worker, worker + 1 + self.args.clients) for worker in range(self.args.clients)]
                 result = self.recover(floor, pool)
                 if result["outcome"] == "published":
@@ -767,7 +789,7 @@ class Drill:
             )
             rows = self.read_successor(latest_successor)
             result.update(assess_recovery(self.acknowledgements, self.source, result["restored_source_position"], rows))
-            if post_publication and result["source_acknowledged_writes_lost"]:
+            if require_complete_readback and result["source_acknowledged_writes_lost"]:
                 raise RuntimeError("The post-publication drill lost an acknowledged source write")
             result.update(
                 fault_start_to_gateway_write_seconds=first_successor - self.commands.timings["lose_quorum"][0],
@@ -833,8 +855,8 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["recovery-worker"]:
         _, _, plan, output, operation, timeout, action = sys.argv
         commands = Commands(json.loads(Path(plan).read_text()), Path(output), float(timeout), os.environ)
-        result = recover(commands, operation, resume=action == "resume",
-                         interrupt_after=None if action == "resume" else action)
+        result = recover(commands, operation, resume=action == "resume", stop_after_record=action == "seed-reaper",
+                         interrupt_after=None if action in ("resume", "seed-reaper") else action)
         print(json.dumps({"result": result, "timings": commands.timings}))
     else:
         main()

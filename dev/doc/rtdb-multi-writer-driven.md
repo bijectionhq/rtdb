@@ -232,6 +232,7 @@ Run the regional standby drill with two loopback gateways, an independent activa
 ```sh
 python3 rust/bench/local_gateway_recovery.py --rounds 1 \
   --case regional-standby-reaper --case regional-standby-installer-retry \
+  --case regional-standby-no-crash --case regional-standby-directory-retry \
   --output /tmp/rtdb-regional-standby
 ```
 
@@ -242,7 +243,12 @@ One case restarts the reaper to activate the standby.
 The other retries `prepare_recovery` with both the original reaper and the broker stopped, then starts a replacement reaper to acknowledge the same work.
 The fixture resolves cutover with `active_binding` and keeps the Flight client endpoint stable across the change of serving cell.
 Both cases check the signed successor and custody receipt and read back every acknowledged write.
+The no-crash case measures publication and activation without a reaper restart or directory fault.
+The directory-retry case refuses the first activation update and checks that the signed standby still refuses writes.
+The same reaper then retries, activates the original signed revision, and acknowledges its work.
+Both cases compare publication with the pinned acquisition readback taken before serving starts.
 The comparison reports four observations from confirmed quorum loss through signed publication, directory activation, the first successful successor write, and queue acknowledgement.
+The publication and directory observers poll independently, so near-simultaneous observations can arrive in either order.
 
 #### Application root bootstrap
 
@@ -1022,8 +1028,10 @@ The authority records the exact recovery preparation in the deployment's activat
 The reaper polls the route's shard-local queues in round-robin order and checks each matching placement by name.
 The reaper resumes interrupted preparations and removes superseded work once signed control state rules out its operation.
 The reaper advances a matching frozen recovery, acquires exact object custody and verifies the attestation against its broker policy before publishing in-process.
-Publication, including a manual publish through the broker, retains the work item until the reaper for the configured route sees the signed successor.
-The reaper records checkpoint assessment for that successor and acknowledges its exact signed binding.
+The publishing reaper attempts to record checkpoint assessment and open the destination placement for the signed successor in the same pass.
+It acknowledges the work after the directory update succeeds.
+A directory failure keeps the work queued for a later pass, which uses the already published binding.
+A manual publication through the broker retains the work item until the configured reaper observes and processes the signed successor.
 Publication can finish while the route reaper is unavailable, and the checkpoint notification remains pending until that reaper resumes.
 A restart resumes the durable operation, including publication when the control journal already records the installation.
 The operator declares loss before freezing the recovery.

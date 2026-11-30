@@ -26,7 +26,9 @@ import uuid
 
 from pyarrow import flight
 
-from gateway_recovery_drill import CASES, Gateway, POST_PUBLICATION, REAPER_CASES, REGIONAL_CASES, RETRYABLE, recovery_phases
+from gateway_recovery_drill import (
+    CASES, Gateway, POST_PUBLICATION, REAPER_CASES, REGIONAL_CASES, RETRYABLE, UNINTERRUPTED_REAPER, recovery_phases,
+)
 
 HERE = Path(__file__).resolve().parent
 REGION = "us-east-1"
@@ -117,7 +119,7 @@ def lose_publish_reply(connection, broker, observed):
     connection.recv(1)
 
 
-def interrupt_checkpoint_update(connection, destination, database, after, observed):
+def interrupt_checkpoint_update(connection, destination, database, after, observed, permit_update=None):
     connection.settimeout(45)
     with (connection.makefile("rb") as requests,
           socket.create_connection(address(destination), timeout=30) as backend,
@@ -127,13 +129,23 @@ def interrupt_checkpoint_update(connection, destination, database, after, observ
             update = message["op"].get("replace_deployment", {}) if isinstance(message["op"], dict) else {}
             record = update.get("record", {})
             revision = record.get("application_checkpoint_recovery_revision") if record.get("name") == database else None
+            if revision is not None and after == "directory-retry":
+                if not observed.exists():
+                    error = {"category": "unavailable", "code": "test/checkpoint-directory-refused",
+                             "message": "Injected failure before committing the checkpoint assessment", "context": {}}
+                    write_document(observed.with_suffix(".tmp"), {"revision": revision, "applied": False}).replace(observed)
+                    refusal = {"id": message["id"], "result": {"Ok": {"deployment_replace": {"Refused": error}}}}
+                    connection.sendall(json.dumps(refusal).encode() + b"\n")
+                    continue
+            if revision is not None and after != "publication" and permit_update is not None and not permit_update.wait(20):
+                raise TimeoutError("The drill did not permit the checkpoint update")
             applied = None
-            if revision is None or after == "checkpoint-assessment":
+            if revision is None or after != "publication":
                 backend.sendall(request)
                 reply = replies.readline()
                 if not reply:
                     return
-                if revision is not None:
+                if revision is not None and after == "checkpoint-assessment":
                     applied = json.loads(reply)["result"].get("Ok", {}).get("deployment_replace", {}).get("Applied")
                 if applied is None:
                     connection.sendall(reply)
@@ -430,23 +442,39 @@ class LocalCase:
             if original.wait(timeout=10) != -signal.SIGKILL:
                 raise RuntimeError("The first reaper exited before its pending publish was interrupted")
             report["interrupted_publication"] = pending["intent"]["operation"]
-        self.broker_process.kill()
-        if self.broker_process.wait(timeout=10) != -signal.SIGKILL:
-            raise RuntimeError("The original activation broker exited before it could be restarted")
-        if after in POST_PUBLICATION:
+        if after in UNINTERRUPTED_REAPER:
+            self.broker_process.terminate()
+            self.expected_broker_exit = 0
+        else:
+            self.broker_process.kill()
+            self.expected_broker_exit = -signal.SIGKILL
+        if self.broker_process.wait(timeout=10) != self.expected_broker_exit:
+            raise RuntimeError("The operator broker did not stop as planned")
+        if after == "no-crash":
+            self.reaper = self.start_reaper("reaper", destination)
+        else:
             self.checkpoint_interrupt = self.output / "interrupted-checkpoint-request.json"
+            self.permit_checkpoint_update = threading.Event()
+            mode = after if after in POST_PUBLICATION | {"directory-retry"} else "verify-custody"
             host, port = listener(self.stack, socketserver.ThreadingTCPServer, ("127.0.0.1", 0),
                                   lambda connection: interrupt_checkpoint_update(
-                                      connection, destination, self.name, after, self.checkpoint_interrupt))
-            self.reaper = self.start_reaper("reaper-interrupted", f"{host}:{port}")
-        else:
-            self.reaper = self.start_reaper("reaper-replacement", destination)
+                                      connection, destination, self.name, mode, self.checkpoint_interrupt,
+                                      self.permit_checkpoint_update))
+            self.reaper = self.start_reaper("reaper-interrupted" if after in POST_PUBLICATION else "reaper", f"{host}:{port}")
         return {**report, "broker_stopped": True, "reaper_restarted": after == "record"}
 
     def destination_record(self):
         return directory(self.cells["destination"]["directory"], {
             "deployment_by_name": {"name": self.name},
         })["optional_deployment"]
+
+    def published_status(self, operation):
+        return json.loads(self.command(
+            "interrupted-published-status", self.rtdb, "multi-activation", "recovery-status", self.name,
+            "--authority-id", self.authority, "--authority-journal", self.activation_profile,
+            "--expected-incarnation", self.incarnation, "--expected-revision", "1", "--operation-id", operation,
+            timeout=8,
+        ))
 
     def wait_recovery(self, operation):
         after = REAPER_CASES[self.case]
@@ -456,12 +484,7 @@ class LocalCase:
             wait_until(self.checkpoint_interrupt.exists, "interrupted checkpoint update", timeout=35)
             process.send_signal(signal.SIGSTOP)
             request = json.loads(self.checkpoint_interrupt.read_bytes())
-            published = json.loads(self.command(
-                "interrupted-published-status", self.rtdb, "multi-activation", "recovery-status", self.name,
-                "--authority-id", self.authority, "--authority-journal", self.activation_profile,
-                "--expected-incarnation", self.incarnation, "--expected-revision", "1", "--operation-id", operation,
-                timeout=8,
-            ))
+            published = self.published_status(operation)
             committed = after == "checkpoint-assessment"
             expected = request["revision"] if committed else None
             if (published["stage"] != "published" or published["binding"]["revision"] != request["revision"]
@@ -475,6 +498,8 @@ class LocalCase:
             if process.wait(timeout=10) != -signal.SIGKILL:
                 raise RuntimeError("The first reaper exited before it could be killed")
             report.update(interrupted_publication=published, interrupted_checkpoint_revision=expected, reaper_restarted=True)
+            if not self.permit_checkpoint_update.wait(20):
+                raise TimeoutError("The drill did not finish the staged custody readback")
             if self.case == "regional-standby-installer-retry":
                 if self.broker_process.poll() != -signal.SIGKILL:
                     raise RuntimeError("Installer retry requires the broker to stay stopped")
@@ -484,11 +509,31 @@ class LocalCase:
             if self.case == "regional-standby-reaper":
                 report["directory_activation_monotonic"] = self.observe_directory_activation(published["binding"]["revision"])
 
+        if after == "directory-retry":
+            wait_until(self.checkpoint_interrupt.exists, "directory update refusal", timeout=25)
+            deferred = wait_until(lambda: reaper_event(process, log, "Application recovery deferred", operation),
+                                  "reaper deferral after the directory refusal", timeout=10)
+            request = json.loads(self.checkpoint_interrupt.read_bytes())
+            published = self.published_status(operation)
+            if (request != {"revision": 2, "applied": False} or published["stage"] != "published"
+                    or deferred["code"] != "test/checkpoint-directory-refused"
+                    or published["binding"]["revision"] != 2
+                    or self.destination_record().get("application_checkpoint_recovery_revision") is not None
+                    or reaper_event(process, log, "Hosted recovery work acknowledged", operation) is not None):
+                raise RuntimeError("The directory refusal did not leave the published standby pending")
+            report.update(regional_standby=self.observe_published_standby(operation, published["binding"]),
+                          directory_failure_observed=True, interrupted_publication=published, reaper_restarted=False)
+            self.permit_checkpoint_update.set()
+
+        if after in UNINTERRUPTED_REAPER:
+            report["directory_activation_monotonic"] = self.observe_directory_activation(2)
+            report.setdefault("regional_standby", {})["live_placement"] = self.require_regional_placement("live")
+
         event = wait_until(lambda: reaper_event(process, log, "Hosted recovery work acknowledged", operation),
                            "recovery work acknowledgement", timeout=25)
         observed_at = time.monotonic()
         revision = self.destination_record().get("application_checkpoint_recovery_revision")
-        if self.broker_process.poll() != -signal.SIGKILL:
+        if self.broker_process.poll() != self.expected_broker_exit:
             raise RuntimeError("The broker was running during reaper completion")
         return {
             **report, "checkpoint_recovery_revision": revision, "observed_at_monotonic": observed_at,
@@ -716,6 +761,8 @@ server:
                 raise RuntimeError("The disposable keeper loss was not confirmed")
             return {"incarnation": self.incarnation, "lost_keepers": self.lost}
         elif name == "route_successor":
+            if self.case in REAPER_CASES and REAPER_CASES[self.case] not in UNINTERRUPTED_REAPER:
+                self.permit_checkpoint_update.set()
             if self.case in REGIONAL_CASES:
                 signed = self.regional_binding("source", {
                     "incarnation": request["destination_incarnation"], "revision": 2,

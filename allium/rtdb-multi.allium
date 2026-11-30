@@ -155,6 +155,9 @@ contract HostedMulti {
         -- A recovery uses a fresh successor and an eligible certified source cut.
         -- Publication records the retired incarnation by its exact identity and excludes all previous incarnations from future selections.
         -- Activation publishes the exact verified destination before granting it serving.
+        -- A reaper that publishes a recovery attempts to open the destination placement for the signed successor in the same pass.
+        -- The recovery work is acknowledged after the destination records checkpoint assessment for that successor or the authority proves that the work is obsolete.
+        -- A failed destination update leaves recovery work queued so a later pass can apply the signed publication.
 
     @invariant RecoveryCustodyUsesSelectedStream
         -- The destination reader checks the authenticated restore checkpoint and its adjacent custody hold in the selected stream under the registered journal anchor.

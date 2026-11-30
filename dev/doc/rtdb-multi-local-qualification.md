@@ -370,7 +370,7 @@ The command builds the native binaries and keeper fixture, starts a scratch MinI
 python3 rust/bench/local_gateway_recovery.py --output /tmp/rtdb-recovery-evidence --rounds 2
 ```
 
-Each round runs connected, lagging, reconnected, below-floor, three operator interruption cases, and five hosted reaper cases in sequence, followed by the two [regional standby cases](rtdb-multi-writer-driven.md#regional-installer).
+Each round runs connected, lagging, reconnected, below-floor, three operator interruption cases, and five hosted reaper cases in sequence, followed by the four [regional standby cases](rtdb-multi-writer-driven.md#regional-installer).
 The runner stops its processes and removes its scratch allocations when it exits.
 The output path must be new and retains `comparison.json`, the per-case reports, and the process logs.
 Use `--case` to select a case, or `--no-build --target-dir DIR` to use the three already-built executables from a Cargo target directory.
@@ -400,6 +400,7 @@ The broker restarts on its original socket after the observer sees the acknowled
 - `reaper-after-checkpoint-assessment` lets the directory commit the assessment and withholds its reply, then verifies the recorded revision and kills the reaper before it can acknowledge the work.
 
 The driver verifies the source cut and the candidate, checks the published provider digest against a new readback, and checks the single revision advance before routing the successor.
+The interruption fixtures hold directory activation until this readback completes so that checkpoint maintenance can start afterwards.
 In the cases with saved object holds, it checks the exact provider versions against the original readback.
 Both post-publication cases compare the signed publication across the reaper restart.
 They drain the initial clients and confirm the survivor can read through their last acknowledged write before injecting quorum loss, then restart client load during the outage.

@@ -232,6 +232,46 @@ class GatewayRecoveryDrillTest(unittest.TestCase):
                         fault.join(2)
                     self.assertFalse(fault.is_alive())
 
+    def test_directory_refusal_forwards_the_retry_after_verification(self):
+        record = {"name": "drill", "application_checkpoint_recovery_revision": 2}
+        update = {"op": {"replace_deployment": {"record": record, "expected": 1}}}
+        permit_retry = threading.Event()
+        with tempfile.TemporaryDirectory() as root, socket.socket() as listener:
+            observed = Path(root) / "refusal.json"
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(1)
+            listener.settimeout(2)
+            reaper, proxy = socket.socketpair()
+            with reaper, proxy:
+                destination = f"127.0.0.1:{listener.getsockname()[1]}"
+                fault = threading.Thread(target=interrupt_checkpoint_update,
+                                         args=(proxy, destination, "drill", "directory-retry", observed, permit_retry))
+                fault.start()
+                try:
+                    backend, _ = listener.accept()
+                    with backend, backend.makefile("rb") as requests, reaper.makefile("rb") as replies:
+                        reaper.settimeout(2)
+                        reaper.sendall(json.dumps({**update, "id": 1}).encode() + b"\n")
+                        refused = json.loads(replies.readline())
+                        self.assertEqual(refused["result"]["Ok"]["deployment_replace"]["Refused"]["code"],
+                                         "test/checkpoint-directory-refused")
+                        self.assertEqual(json.loads(observed.read_bytes()), {"revision": 2, "applied": False})
+                        reaper.sendall(json.dumps({**update, "id": 2}).encode() + b"\n")
+                        backend.settimeout(.1)
+                        with self.assertRaises(socket.timeout):
+                            backend.recv(1)
+                        permit_retry.set()
+                        backend.settimeout(2)
+                        self.assertEqual(json.loads(requests.readline()), {**update, "id": 2})
+                        applied = {"id": 2, "result": {"Ok": {"deployment_replace": {"Applied": record}}}}
+                        backend.sendall(json.dumps(applied).encode() + b"\n")
+                        self.assertEqual(json.loads(replies.readline()), applied)
+                finally:
+                    permit_retry.set()
+                    reaper.shutdown(socket.SHUT_RDWR)
+                    fault.join(2)
+                self.assertFalse(fault.is_alive())
+
     def test_publication_requires_original_cut_generation_and_one_revision(self):
         source = {"incarnation": SOURCE, "revision": 3}
         staged = {"manifest_sha256": "00" * 32, "source_lsn": 8,

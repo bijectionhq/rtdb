@@ -656,26 +656,34 @@ async fn stage_round_trip(source_state: SourceState) {
         assert_eq!(error.code, "rtdb/activation-broker-configuration");
         let operator = ActivationAuthority::hosted_operator_fixture(&control_binding, identity, destination_cell).await.unwrap();
         let route = crate::multi::activation::recovery_work::RecoveryRoute { source: source_cell, destination: destination_cell };
+        let operation = crate::multi::activation::recovery::Operation { predecessor, operation_id: operation };
+        let attempted = std::sync::atomic::AtomicBool::new(false);
+        let attempted_first_pass = &attempted;
+        let reader = &authority;
         assert_eq!(reaper.advance_batch(
             &operator, &mut after, |name, order| async move {
                 assert_eq!(name, DATABASE);
-                assert_eq!(order.predecessor, predecessor);
-                assert_eq!(order.operation_id, operation);
+                assert_eq!(order, operation);
                 Ok(true)
-            }, |_, _| async { panic!("publication has not yet been observed") },
+            }, |name, binding| async move {
+                assert_eq!(name, DATABASE);
+                let crate::multi::activation::recovery::Status::Published { binding: published, .. } =
+                    reader.recovery_status(DATABASE, operation).await.unwrap()
+                else { panic!("the directory update must follow publication"); };
+                assert_eq!(binding, published);
+                assert_eq!(binding.revision, predecessor.revision + 1);
+                attempted_first_pass.store(true, std::sync::atomic::Ordering::Relaxed);
+                Err(Anomaly::incorrect("test/checkpoint-rearm", "Injected checkpoint rearm failure"))
+            },
         ).await.unwrap(), 1);
-        let operation = crate::multi::activation::recovery::Operation { predecessor, operation_id: operation };
+        assert!(attempted.load(std::sync::atomic::Ordering::Relaxed));
         let published = serde_json::to_value(authority.recovery_status(DATABASE, operation).await.unwrap()).unwrap();
         assert_eq!(published["stage"], "published");
         let candidate: Uuid = serde_json::from_value(published["binding"]["incarnation"].clone()).unwrap();
         assert_ne!(candidate, predecessor.incarnation);
-        assert_eq!(reaper.advance_batch(
-            &operator, &mut after, |_, _| async { Ok(true) },
-            |_, _| async { Err(Anomaly::incorrect("test/checkpoint-rearm", "Injected checkpoint rearm failure")) },
-        ).await.unwrap(), 0);
         assert_eq!(authority.hosted_recovery_work(route, &mut crate::multi::HostedRecoveryCursor::default()).await.unwrap().len(), 1);
         assert_eq!(reaper.advance_batch(
-            &operator, &mut after, |_, _| async { Ok(true) },
+            &operator, &mut after, |_, _| async { panic!("a directory retry must reuse the published binding") },
             |name, binding| async move {
                 assert_eq!(name, DATABASE);
                 assert_eq!(binding.incarnation, candidate);
@@ -684,6 +692,7 @@ async fn stage_round_trip(source_state: SourceState) {
             },
         ).await.unwrap(), 0);
         assert!(authority.hosted_recovery_work(route, &mut crate::multi::HostedRecoveryCursor::default()).await.unwrap().is_empty());
+        assert_eq!(serde_json::to_value(authority.recovery_status(DATABASE, operation).await.unwrap()).unwrap(), published);
         assert_eq!(published["installation"]["source"], "backup");
         assert_eq!(published["installation"]["source_cut"]["lsn"], through.0);
         let target = StreamId(candidate.as_u128());
