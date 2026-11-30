@@ -44,7 +44,7 @@ pub use ranked::{RankedBuild, RankedFiles, RankedPublication};
 use pipeline::{Append, AttemptError, Planned, receipt_for};
 use rotation::ArmedRotation;
 pub use rotation::RotationReceipt;
-pub use retirement::DeploymentRetirement;
+pub use retirement::{DeploymentRetirement, RetirementReadback};
 pub use store_hold::{StoreReadTurn, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 pub use timed_store::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 

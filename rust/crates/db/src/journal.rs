@@ -112,7 +112,7 @@ pub(crate) struct Stream {
     genesis: Option<Genesis>,
     pub(crate) history: Option<Arc<StreamJournal>>,
     /// Verified history supplied by offline salvage for replay.
-    pub(crate) archived_timing: Option<Arc<HistoryArchive>>,
+    pub(crate) verified_archive: Option<Arc<HistoryArchive>>,
     pub(crate) serving_authority: Option<Arc<dyn crate::ServingAuthority>>,
     pub(crate) activation_scope: Option<ActivationScope>,
     pub(crate) kms: Arc<dyn Kms>,
@@ -170,7 +170,7 @@ impl Stream {
             journal,
             genesis: None,
             history: None,
-            archived_timing: None,
+            verified_archive: None,
             serving_authority: None,
             activation_scope: None,
             kms,
@@ -321,7 +321,20 @@ impl Stream {
     }
 
     pub(crate) async fn read(&self, from: Lsn) -> JournalResult<Page> {
-        self.page(from, PAGE_SIZE, Duration::ZERO).await
+        let page = self.page(from, PAGE_SIZE, Duration::ZERO).await?;
+        // Materialized salvage pages have already been checked against the archive.
+        if let (Some(_), Some(archive)) = (&self.history, &self.verified_archive) {
+            if page.head != archive.end() {
+                return Err(JournalError::Corrupted);
+            }
+            for (at, bytes) in &page.records {
+                let leaf = archive.leaf(*at).map_err(|_| JournalError::Corrupted)?;
+                if leaf.stream != self.id || leaf.at != *at || leaf.payload_sha256 != <[u8; 32]>::from(Sha256::digest(bytes)) {
+                    return Err(JournalError::Corrupted);
+                }
+            }
+        }
+        Ok(page)
     }
 
     async fn page(&self, from: Lsn, limit: usize, wait: Duration) -> JournalResult<Page> {
@@ -445,12 +458,13 @@ impl Stream {
             && let Some(cutoff) = TransactionRecord::timed_journal_cutoff(payload)?
         {
             let original = self.timed_original(lsn, entry.epoch, bytes, cutoff);
-            if let Some(history) = &self.history {
+            if let Some(archive) = &self.verified_archive {
+                TimedOriginalProof::from_archive(archive, original).map_err(journal_error)?;
+            } else if let Some(history) = &self.history {
                 let inclusion = history.prove_timed_original(original.history_request()).await.map_err(journal_error)?;
                 TimedOriginalProof::from_history(history, &inclusion, original).map_err(journal_error)?;
             } else {
-                let archive = self.archived_timing.as_ref().ok_or_else(rtdb_tx::transact::funding_unsupported)?;
-                TimedOriginalProof::from_archive(archive, original).map_err(journal_error)?;
+                return Err(rtdb_tx::transact::funding_unsupported());
             }
         }
         Ok(entry)

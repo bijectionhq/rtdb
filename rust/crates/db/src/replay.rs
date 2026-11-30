@@ -923,7 +923,7 @@ impl Committed {
                 let authentication: BackupAuthentication = serde_json::from_slice(encoded)
                     .map_err(|_| invalid("The checkpoint has an invalid signed backup"))?;
                 let journal = stream.history.as_ref().map(|history| history.anchor().journal().0)
-                    .or_else(|| stream.archived_timing.as_ref().map(|archive| archive.cut().journal().0));
+                    .or_else(|| stream.verified_archive.as_ref().map(|archive| archive.cut().journal().0));
                 let anchor = authentication.signed_installation
                     .ok_or_else(|| invalid("The backup has no signed installation anchor"))?;
                 let cut = authentication.signed_source;

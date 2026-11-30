@@ -175,7 +175,7 @@ impl SalvagedBackup {
         let retained = Arc::new(phase("read_salvage_records", source.stream, read_retained(source, survivor)).await?);
         phase("verify_salvage_records", source.stream, async { retained.check_leaves(archive) }).await?;
         let mut stream = retained.stream(source);
-        stream.archived_timing = Some(Arc::clone(archive));
+        stream.verified_archive = Some(Arc::clone(archive));
         phase("read_salvage_base", source.stream, retained.check_base(&stream, source.store)).await?;
         phase("replay_salvage", source.stream, Self::replay(source, &stream, cut)).await
     }

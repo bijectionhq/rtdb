@@ -2101,6 +2101,43 @@ async fn deployment_retirement_closes_admission_after_a_lost_reply() {
 }
 
 #[tokio::test]
+async fn signed_retirement_requires_the_exact_drained_unheld_cut() {
+    use rtdb_lineage::{ApplicationStream, SignedApplicationCut};
+    use rtdb_crypt::Generation;
+
+    let cluster = Cluster::new();
+    let (mut keepers, stream) = signed_keepers().await;
+    let scope = crate::ActivationScope::for_cell(Uuid::new_v4(), "example", Some(Uuid::new_v4())).unwrap();
+    let mut writer = cluster.signed_node(&keepers, stream, 1).with_activation_scope(scope).unwrap();
+    writer.create().await.unwrap();
+    let Role::Writer(epoch) = writer.tick(&live(1)).await.unwrap() else { panic!("the application must acquire its lease") };
+    writer.hold_journal([7; 16], Lsn(1), Some(Timestamp(4 * LEASE))).await.unwrap();
+
+    let journal = StreamJournal::for_cluster(&keepers, SIGNED_PRINCIPALS[1]).unwrap();
+    let seal = Epoch(epoch.0 + 1);
+    let through = journal.seal(stream, seal).await.unwrap();
+    let application = ApplicationStream { stream, anchor: journal.anchor() };
+    let cut = SignedApplicationCut::verify(&journal.cut(stream, through).await.unwrap(), application).unwrap();
+    let inspector = cluster.signed_node(&keepers, stream, 3).with_activation_scope(scope).unwrap();
+
+    assert_eq!(inspector.inspect_retirement_cut(cut).await.unwrap_err().code, "rtdb/deployment-lease");
+    cluster.at(2 * LEASE);
+    assert_eq!(inspector.inspect_retirement_cut(cut).await.unwrap_err().code, "rtdb/deployment-held");
+    cluster.at(5 * LEASE);
+    assert!(inspector.inspect_retirement_cut(SignedApplicationCut { root: [9; 32], ..cut }).await.is_err());
+
+    let readback = inspector.inspect_retirement_cut(cut).await.unwrap();
+    assert_eq!(readback.cut(), cut);
+    assert_eq!(readback.generation(), Generation { database: DATABASE, number: 1 });
+    assert_eq!(journal.head(stream).await.unwrap(), through);
+    assert_eq!(inspector.role(), Role::Follower);
+    let at = Lsn(through.0 + 1);
+    journal.append(stream, seal, at, vec![Bytes::from_static(b"a newer committed cut")]).await.unwrap();
+    assert_eq!(inspector.inspect_retirement_cut(cut).await.unwrap_err().code, "rtdb/deployment-retirement-cut");
+    keepers.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn multi_driver_abandoned_seal_allows_one_replacement_after_its_grace_period() {
     let journal = MemoryJournal::default();
     let cluster = Cluster::new();

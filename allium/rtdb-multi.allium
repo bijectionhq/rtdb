@@ -464,6 +464,7 @@ contract CellMap {
         -- Scheduling and inspection return the original pending epoch after observing the committed record.
         -- A custodian resolves the installed incarnation in the configured application root and verifies the seal extends the committed floor.
         -- Only the exact pending retirement epoch may record that terminal application cut after its serving grants drain.
+        -- Journal-side disposal admission replays the exact authenticated terminal cut and refuses live writer, custody, pin, hold and unsettled-write obligations.
 }
 
 contract RecoveryGenerationCustody {

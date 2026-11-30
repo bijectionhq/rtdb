@@ -193,6 +193,10 @@ impl StoreHolds {
         self.0.retain(|_, hold| retains(hold, lower));
     }
 
+    pub(crate) fn has_live_readers(&self, lower: i64) -> bool {
+        self.0.values().any(|hold| retains(hold, lower))
+    }
+
     pub(crate) fn check_floor(&self, keep_from: u64, lower: i64) -> Result<()> {
         if self.0.values().any(|hold| retains(hold, lower) && hold.basis.position() < keep_from) {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.store/purge-retention",
