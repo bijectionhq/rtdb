@@ -692,6 +692,34 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn snapshot_and_wal_arrow_preserve_bytea_escape_values() {
+        let memory = MemoryBudget::new(1 << 20);
+        let columns = [column("payload", 17)];
+        let text = [Some(r"a\000\\\377z"), Some(r"\x61005cff7a"), None, Some("")];
+        let snapshot = decode_columns(&columns, text.len(), &memory, |_| None, |row, _| {
+            Ok(text[row].map(str::as_bytes))
+        }).unwrap();
+
+        let mut decoder = Decoder::new(BTreeSet::new(), Arc::clone(&memory));
+        decoder.receive_arrow(&relation(1, "docs", &[("payload", 17)])).unwrap();
+        decoder.receive_arrow(&[b'B'].into_iter().chain([0; 20]).collect::<Vec<_>>()).unwrap();
+        for cell in text { decoder.receive_arrow(&row(b'I', 1, &[cell])).unwrap(); }
+        let wal = decoder.receive_arrow(&[b'C'].into_iter().chain([0; 25]).collect::<Vec<_>>()).unwrap().unwrap();
+
+        let bytes = || Value::Binary(b"a\x00\\\xffz".to_vec());
+        let values = [bytes(), bytes(), Value::Null, Value::Binary(vec![])];
+        let read = |batch: &RecordBatch, row| {
+            rtdb_columnar::read_value(batch.schema_ref().field(0), batch.column(0).as_ref(), row).unwrap()
+        };
+        assert_eq!(snapshot.batch().num_rows(), values.len());
+        assert_eq!(wal.batches.len(), values.len());
+        for (row, expected) in values.into_iter().enumerate() {
+            assert_eq!(read(snapshot.batch(), row), expected);
+            assert_eq!(read(wal.batches[row].rows.batch(), 0), expected);
+        }
+    }
+
+    #[test]
     fn snapshot_binary_text_fits_the_arrow_budget_and_keeps_the_batch_charge() {
         use arrow_array::{Array, StringArray};
 

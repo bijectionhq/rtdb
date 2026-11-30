@@ -124,6 +124,24 @@ class ArrowStreamTest {
     }
 
     @Test
+    fun `byte aligned ranges omit padding bits from later rows`(al: BufferAllocator) {
+        val flag = Field("flag", FieldType.notNullable(ArrowType.Bool.INSTANCE), null)
+
+        Relation(al, flag, fixedSizeListField).use { source ->
+            repeat(12) { row ->
+                source.writeRow(mapOf("flag" to (row == 11), "fsl" to if (row == 11) listOf(1L, 2L) else null))
+            }
+
+            Relation(al, flag, fixedSizeListField).use { selected ->
+                repeat(3) { selected.writeRow(mapOf("flag" to false, "fsl" to null)) }
+
+                assertArrayEquals(selected.toArrowStream().toByteArray(), source.toArrowStream(8, 3).toByteArray())
+                reload(source, 8, 3) shouldBe selected.asMaps
+            }
+        }
+    }
+
+    @Test
     fun `a stream outlives the relation it was written from`(al: BufferAllocator) {
         val stream = Relation(al).use { rel ->
             rel.writeTwentyRows { idx -> mapOf("i64" to idx.toLong(), "utf8" to "row-$idx") }

@@ -175,33 +175,36 @@ internal class BitBuffer private constructor(
     /**
      * Writes the bits `[startBit, startBit + bitLen)` to [out] as one buffer, shifted down where [startBit]
      * falls mid-byte, because an Arrow page's validity starts at bit zero.
+     * The padding after the selected bits is zero.
      */
     internal fun writePage(out: PageOutput, startBit: Int, bitLen: Int) {
         val byteLen = bufferSize(bitLen)
+        val srcByte = (startBit / 8).toLong()
         val shift = startBit % 8
+        val tailBits = bitLen % 8
 
         when {
             bitLen == 0 -> out.writeEmptyBuffer()
 
-            shift == 0 -> out.writeBuffer(buf, (startBit / 8).toLong(), byteLen)
+            shift == 0 && tailBits == 0 -> out.writeBuffer(buf, srcByte, byteLen)
 
             else -> out.writeBuffer(byteLen) { dst ->
-                val srcByte = (startBit / 8).toLong()
-                val lastByte = byteLen.toInt() - 1
+                val bytes = byteLen.toInt()
+                if (shift == 0) {
+                    buf.getBytes(srcByte, dst, 0, bytes)
+                } else {
+                    for (j in 0..<bytes) {
+                        val lo = (buf.getByte(srcByte + j).toInt() and 0xff) ushr shift
+                        val hiByte = srcByte + j + 1
+                        val hi =
+                            if (hiByte < buf.capacity()) (buf.getByte(hiByte).toInt() and 0xff) shl (8 - shift)
+                            else 0
 
-                for (j in 0..lastByte) {
-                    val lo = (buf.getByte(srcByte + j).toInt() and 0xff) ushr shift
-                    val hiByte = srcByte + j + 1
-                    val hi =
-                        if (hiByte < buf.capacity()) (buf.getByte(hiByte).toInt() and 0xff) shl (8 - shift)
-                        else 0
-
-                    dst[j] = (lo or hi).toByte()
+                        dst[j] = (lo or hi).toByte()
+                    }
                 }
 
-                // without this the trailing bits are whatever followed the range, so a page's bytes
-                // would depend on rows it doesn't contain
-                val tailBits = bitLen % 8
+                val lastByte = bytes - 1
                 if (tailBits != 0) dst[lastByte] = (dst[lastByte].toInt() and ((1 shl tailBits) - 1)).toByte()
             }
         }

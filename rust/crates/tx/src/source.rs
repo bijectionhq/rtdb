@@ -2661,6 +2661,7 @@ impl SourceOperationReader<'_> {
             return Ok(Operation::Removed(name));
         }
         let body = array.as_any().downcast_ref::<StructArray>().ok_or_else(|| invalid("Transaction operation leg is not a struct"))?;
+        let sql_arguments = if name == "sql" { sql_argument_buffer(body, offset) } else { None };
         let value_fields: &[&str] = match name.as_str() {
             "sql" => &["query", "args"],
             "rtdb-owned-search-path-v1" | "rtdb-owned-unique-path-v1" => &["relation", "name", "column"],
@@ -2707,6 +2708,8 @@ impl SourceOperationReader<'_> {
             .try_fold(base, |bytes, (field, column)| {
                 let retained = if field.name() == "iids" && let Some((_, rows)) = iid_list(field, column.as_ref(), offset) {
                     rows.len().checked_mul(std::mem::size_of::<Iid>()).ok_or_else(overflow)?
+                } else if field.name() == "args" && sql_arguments.is_some() {
+                    0
                 } else {
                     estimate_read_value_bytes(field, column.as_ref(), offset)?
                 };
@@ -3098,7 +3101,7 @@ impl SourceOperationReader<'_> {
             }
             "sql" => {
                 let sql = match value("query")? { Value::Utf8(sql) => sql, _ => return Err(invalid("SQL operation has no query")) };
-                let args = if let Some(bytes) = sql_argument_buffer(body, offset) {
+                let args = if let Some(bytes) = sql_arguments {
                     Some(decode_arguments(bytes, memory)?)
                 } else {
                     match value("args")? {
@@ -6302,20 +6305,20 @@ mod tests {
         let values = BinaryArray::from(vec![Some(ipc.as_slice()), None, Some(&b"x"[..]), Some(ipc.as_slice())]);
         let runs = RunArray::<Int16Type>::try_new(&Int16Array::from(vec![2, 3, 4, 5]), &values).unwrap();
         drop(values);
-        let body = StructArray::new(
+        let body = rtdb_columnar::build_struct_array(
             vec![Field::new("query", DataType::Utf8, false), Field::new("args", runs.data_type().clone(), false)].into(),
-            vec![Arc::new(StringArray::from(vec!["SELECT ?"; 5])), Arc::new(runs)], None,
-        );
-        let selected = sql_argument_buffer(&body, 1).unwrap();
-        let child = body.column(1).as_run::<Int16Type>().values().as_binary::<i32>();
+            &[Arc::new(StringArray::from(vec!["SELECT ?"; 5])), Arc::new(runs)], 5, None,
+        ).unwrap();
+        let selected = sql_argument_buffer(body.as_struct(), 1).unwrap();
+        let child = body.as_struct().column(1).as_run::<Int16Type>().values().as_binary::<i32>();
         assert_eq!(selected.as_ptr(), child.value(0).as_ptr());
         assert_eq!(selected.as_slice(), ipc.as_slice());
-        assert!(sql_argument_buffer(&body, 2).is_none());
-        assert!(sql_argument_buffer(&body, 4).is_none());
+        assert!(sql_argument_buffer(body.as_struct(), 2).is_none());
+        assert!(sql_argument_buffer(body.as_struct(), 4).is_none());
         drop(selected);
 
         let fields = UnionFields::try_new([0], [Field::new("sql", body.data_type().clone(), false)]).unwrap();
-        let operations = Arc::new(UnionArray::try_new(fields, vec![0_i8; 5].into(), Some(vec![0_i32, 1, 2, 3, 4].into()), vec![Arc::new(body)]).unwrap());
+        let operations = Arc::new(UnionArray::try_new(fields, vec![0_i8; 5].into(), Some(vec![0_i32, 1, 2, 3, 4].into()), vec![body]).unwrap());
         let schema = Arc::new(Schema::new(vec![Field::new("tx-ops", operations.data_type().clone(), false)]));
         let pages = OwnedBatch::new(RecordBatch::try_new(schema, vec![operations]).unwrap(), &source_memory).unwrap();
         let mut charge = memory.reserve(0).unwrap();
@@ -6345,6 +6348,40 @@ mod tests {
         assert_eq!(replayed.body_digest().unwrap(), canonical.body_digest().unwrap());
         drop(replayed);
         assert_eq!(source_memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn sql_source_replay_charges_only_materialized_argument_cells() {
+        use arrow_array::StringArray;
+
+        let memory = budget();
+        let value = Value::Binary(vec![77; 64 << 10]);
+        let args = SqlArguments::from_rows(vec![vec![value.clone()]], &memory).unwrap();
+        let ipc = encode_arguments(&args, &memory).unwrap();
+        for annotated in [false, true] {
+            let mut args_field = Field::new("args", DataType::Binary, false);
+            if annotated {
+                args_field.set_metadata([("client-note".into(), "keep".into())].into());
+            }
+            let body = StructArray::new(
+                vec![Field::new("query", DataType::Utf8, false), args_field].into(),
+                vec![Arc::new(StringArray::from(vec!["SELECT ?"])), Arc::new(BinaryArray::from(vec![ipc.as_slice()]))],
+                None,
+            );
+            let fields = UnionFields::try_new([0], [Field::new("sql", body.data_type().clone(), false)]).unwrap();
+            let operations = UnionArray::try_new(fields, vec![0].into(), Some(vec![0].into()), vec![Arc::new(body)]).unwrap();
+            let page = RecordBatch::try_from_iter([("tx-ops", Arc::new(operations) as ArrayRef)]).unwrap();
+            let page = OwnedBatch::new(page, &memory).unwrap();
+            let mut parsed = memory.reserve(0).unwrap();
+
+            let operations = decode_operation_pages(&[page], false, &memory, Arc::get_mut(&mut parsed).unwrap()).unwrap();
+
+            assert_eq!(parsed.bytes() >= ipc.as_slice().len(), annotated);
+            let [Operation::Public(TxOp::Sql { args: Some(args), .. })] = operations.as_slice() else {
+                panic!("expected replayed SQL arguments");
+            };
+            assert_eq!(&*args.rows().next().unwrap().unwrap(), std::slice::from_ref(&value));
+        }
     }
 
     #[test]
