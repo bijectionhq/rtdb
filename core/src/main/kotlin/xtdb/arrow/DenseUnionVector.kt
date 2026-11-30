@@ -494,8 +494,8 @@ class DenseUnionVector private constructor(
         val legSummers = legVectors.map { it.sumInto(outVec) }
 
         override fun sumRow(idx: Int, groupIdx: Int) {
-            legSummers[getTypeId(idx).toInt()]
-                .sumRow(getOffset(idx), groupIdx)
+            val leg = getTypeId(idx).toInt()
+            if (leg >= 0) legSummers[leg].sumRow(getOffset(idx), groupIdx)
         }
     }
 

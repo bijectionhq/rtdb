@@ -107,9 +107,15 @@ class DecimalVector private constructor(
     private fun narrowCoefficient(idx: Int): Long =
         if (bitWidth == 32) dataBuffer.getInt(idx).toLong() else dataBuffer.getLong(idx)
 
-    private fun addNarrowCoefficient(idx: Int, src: DecimalVector, srcIdx: Int) {
+    private fun addNarrowCoefficient(idx: Int, src: DecimalVector, srcIdx: Int, scaleMultiplier: Long) {
         ensureCapacity(idx + 1)
-        val input = src.narrowCoefficient(srcIdx)
+        val coefficient = src.narrowCoefficient(srcIdx)
+        val input = try {
+            if (scaleMultiplier == 1L) coefficient else Math.multiplyExact(coefficient, scaleMultiplier)
+        } catch (_: ArithmeticException) {
+            increment(idx, src.getDecimal(srcIdx))
+            return
+        }
         val accumulator = if (isNull(idx)) 0L else narrowCoefficient(idx)
         val sum = accumulator + input
         val overflow =
@@ -255,13 +261,19 @@ class DecimalVector private constructor(
     override fun sumInto(outVec: Vector): VectorSummer {
         if (outVec !is DecimalVector) return super.sumInto(outVec)
 
+        val scaleIncrease = outVec.scale.toLong() - scale
+        if (bitWidth <= 64 && outVec.bitWidth <= 64 && scaleIncrease in 0L..18L) {
+            var multiplier = 1L
+            repeat(scaleIncrease.toInt()) { multiplier *= 10L }
+            val scaleMultiplier = multiplier
+            return VectorSummer { idx, groupIdx ->
+                if (!isNull(idx))
+                    outVec.addNarrowCoefficient(groupIdx, this, idx, scaleMultiplier)
+            }
+        }
+
         if (outVec.scale == scale && outVec.bitWidth == bitWidth) {
             when (bitWidth) {
-                32, 64 -> return VectorSummer { idx, groupIdx ->
-                    if (!isNull(idx))
-                        outVec.addNarrowCoefficient(groupIdx, this, idx)
-                }
-
                 128 -> return VectorSummer { idx, groupIdx ->
                     if (!isNull(idx))
                         outVec.addCoefficient128(groupIdx, this, idx)
