@@ -35,8 +35,26 @@ internal class ConformingUnloader(private val al: BufferAllocator) : AutoCloseab
 
     fun copy(src: VectorReader, target: Field) {
         val out = generated(al.openVector(target))
-        out.append(src)
+        if (out is DenseUnionVector && src.nullable && src.arrowType !is ArrowType.Union)
+            appendNullableToUnion(src, out, target)
+        else out.append(src)
         out.unloadPage(nodes, buffers)
+    }
+
+    private fun appendNullableToUnion(src: VectorReader, out: DenseUnionVector, target: Field) {
+        val typedLegName = src.arrowType.toLeg()
+        val nullLeg = target.children.firstOrNull { it.type == NULL_TYPE && it.isNullable }
+        val requiredTypedLeg = target.children.any { it.name == typedLegName && it.type == src.arrowType && !it.isNullable }
+        if (nullLeg == null || !requiredTypedLeg) {
+            out.append(src)
+            return
+        }
+
+        val copyValue = src.rowCopier(out[typedLegName])
+        val nulls = out[nullLeg.name]
+        repeat(src.valueCount) { row ->
+            if (src.isNull(row)) nulls.writeNull() else copyValue.copyRow(row)
+        }
     }
 
     fun nulls(target: Field, valueCount: Int) {
@@ -68,7 +86,6 @@ internal class ConformingUnloader(private val al: BufferAllocator) : AutoCloseab
     private fun wrapInUnion(vec: Vector, target: Field) {
         val legIdx = target.children.indexOfFirst { it.name == vec.arrowType.toLeg() }
 
-        // a null in a single-typed vector belongs in the union's null leg, which would mean rewriting its values
         if (legIdx < 0 || (vec.nullable && (0 until vec.valueCount).any(vec::isNull))) return copy(vec, target)
 
         nodes.add(ArrowFieldNode(vec.valueCount.toLong(), -1))

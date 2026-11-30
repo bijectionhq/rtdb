@@ -141,6 +141,40 @@ class ConformingUnloadTest {
         assertBothUnloadAsMerged(al, listOf(mapOf("v" to 1L), mapOf("v" to null)), listOf(mapOf("v" to "s")))
 
     @Test
+    fun `nulls of a nullable scalar use the declared null union child`(al: BufferAllocator) {
+        val schema = Schema(listOf(Field(
+            "v", FieldType.notNullable(ArrowType.Union(UnionMode.Dense, intArrayOf(3, 17, 23, 42))),
+            listOf(
+                Field.notNullable("i32", I32_TYPE), Field.notNullable("utf8", UTF8_TYPE),
+                Field.notNullable("undefined", NULL_TYPE), Field.nullable("null", NULL_TYPE)
+            )
+        )))
+        val values = listOf(7, null, 19, null, null, 42)
+        val selection = intArrayOf(1, 5, 0, 1, 2)
+        Relation.openFromRows(al, values.map { mapOf("v" to it) }).use { rel ->
+            for ((page, expected) in listOf(rel to values, rel.select(selection) to selection.map(values::get))) {
+                page.openArrowRecordBatch(al, schema).use { batch ->
+                    VectorSchemaRoot.create(schema, al).use { root ->
+                        VectorLoader(root).load(batch)
+                        ValueVectorUtility.validateFull(root)
+                        val union = root.getVector("v") as ArrowDenseUnionVector
+                        assertEquals(expected.map { if (it == null) 42.toByte() else 3.toByte() },
+                            (0..<root.rowCount).map(union::getTypeId))
+                        val typedChild = union.getChild("i32")
+                        assertEquals(expected.count { it != null }, typedChild.valueCount)
+                        assertEquals(0, typedChild.nullCount)
+                        assertEquals(0, union.getChild("undefined").valueCount)
+                    }
+
+                    Relation.fromRecordBatch(al, schema, batch).use { decoded ->
+                        assertEquals(expected, decoded["v"].asList)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun `an all-null column, into a typed one`(al: BufferAllocator) =
         assertBothUnloadAsMerged(al, listOf(mapOf("v" to null)), listOf(mapOf("v" to 1L)))
 
