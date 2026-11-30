@@ -21,7 +21,8 @@ use rtdb_expr::kernels::{self, Function, LikeMatcher, Selection};
 use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema, UnaryOp, temporal_arithmetic_type};
 use rtdb_types::{Instant, LogicalType, Result, ScalarType, TimeUnit, Value, ZoneId};
 
-use super::{Column, ColumnBatch, PredicateSelection, SelectedColumn, StoredVector, float_vector::nonnull, plain_scalar};
+use super::{Column, ColumnBatch, PredicateSelection, SelectedColumn, StoredVector, calendar::{CalendarInput, CalendarType}, float_vector::nonnull,
+    plain_scalar};
 
 mod predicate;
 mod range;
@@ -419,6 +420,7 @@ enum Kind {
     /// `+`, `-`, `*`, `/` or MOD.
     Arithmetic { op: BinaryOp, left: Box<Node>, right: Box<Node> },
     Shift { source: Box<Node>, offset: TimestampOffset, subtract: bool },
+    DurationShiftColumn { position: usize, unit: TimeUnit, duration: i64, subtract: bool },
     Negate(Box<Node>),
     /// A CAST to the node's declared scalar.
     Cast(Box<Node>),
@@ -457,7 +459,7 @@ impl Kind {
     fn arguments(&self) -> Option<Vec<&Node>> {
         Some(match self {
             Self::Column(_) | Self::StructField { .. } | Self::Literal(_) | Self::Parameter(_) | Self::Clock(_) | Self::Case { .. } | Self::Length { .. } | Self::Double(..) | Self::Widened(_)
-                | Self::RoundFloatColumn { .. } | Self::Nullif { .. } | Self::Extremum { .. } | Self::Coalesce(_)
+                | Self::RoundFloatColumn { .. } | Self::DurationShiftColumn { .. } | Self::Nullif { .. } | Self::Extremum { .. } | Self::Coalesce(_)
                 | Self::Compare { .. } | Self::Identical { .. }
                 | Self::IsNull { .. } | Self::IsTrue(_) | Self::Like { .. } | Self::Between { .. } | Self::Logical { .. } => return None,
             Self::Extract { source: argument, .. } | Self::Round { value: argument, .. } | Self::Abs(argument) | Self::TextCase { text: argument, .. }
@@ -1132,7 +1134,7 @@ impl Node {
                 _ => return None,
             },
             Expr::Binary { op: op @ (BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo), left, right } =>
-                match Self::bind_shift(*op, left, right, &result_ty, schema, params) {
+                match Self::bind_shift(*op, left, right, &result_ty, schema, params, root) {
                     Some(shift) => shift,
                     None => Self::bind_arithmetic(*op, left, right, &declared, &result_ty, schema, params)?,
                 },
@@ -1154,10 +1156,26 @@ impl Node {
             }
             Expr::Binary { op: op @ (BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq), left, right } => {
                 let allow_half = half_comparison(left, right);
-                let left_operand = Self::bind_operand_at(left, schema, params, allow_half)?;
-                let right_operand = Self::bind_operand_at(right, schema, params, allow_half)?;
+                let bind_operand = |expr: &Expr| {
+                    if root && matches!(expr, Expr::Binary { op: BinaryOp::Add | BinaryOp::Subtract, .. }) {
+                        let (node, ty) = Self::bind_root(expr, schema, params)?;
+                        Some((node, ty.cell_kinds()))
+                    } else {
+                        Self::bind_operand_at(expr, schema, params, allow_half)
+                    }
+                };
+                let left_operand = bind_operand(left)?;
+                let right_operand = bind_operand(right)?;
                 let (left_node, left_kinds) = temporal_literal(left, left_operand, &right_operand.1)?;
                 let (right_node, right_kinds) = temporal_literal(right, right_operand, &left_kinds)?;
+                let left_shift = matches!(left_node.kind, Kind::DurationShiftColumn { .. });
+                let right_shift = matches!(right_node.kind, Kind::DurationShiftColumn { .. });
+                // A later null can mask the first operand's payload, and a later operand can fail on an earlier row.
+                if left_shift && (!right_node.infallible() || left_node.declared.nullable() && right_node.declared.nullable())
+                    || right_shift && !left_node.infallible()
+                {
+                    return None;
+                }
                 let wall_clock = comparison_wall_clock(&left_node, &left_kinds, &right_node, &right_kinds)?;
                 let ty = if left_kinds.is_empty() || right_kinds.is_empty() {
                     if !declared.nullable() { return None; }
@@ -1398,6 +1416,7 @@ impl Node {
 
     fn bind_shift(
         op: BinaryOp, left: &Expr, right: &Expr, result_ty: &VectorType, schema: &Schema, params: Option<&[Option<LogicalType>]>,
+        allow_promoted: bool,
     ) -> Option<(Kind, VectorType)> {
         if !matches!(op, BinaryOp::Add | BinaryOp::Subtract) || !matches!(result_ty, VectorType::Micros(_)) { return None; }
         let (source, (offset_type, offset), offset_first) = match constant_timestamp_offset(right) {
@@ -1405,12 +1424,23 @@ impl Node {
             None if op == BinaryOp::Add => (right, constant_timestamp_offset(left)?, true),
             None => return None,
         };
-        let (source, VectorType::Micros(label)) = Self::bind_vector(source, schema, params)? else { return None };
-        if !strict_args_settle(&[&source]) { return None; }
-        let timestamp = ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: label };
+        let subtract = op == BinaryOp::Subtract;
+        let (timestamp, kind) = if let Some((source, VectorType::Micros(timezone))) = Self::bind_vector(source, schema, params) {
+            if !strict_args_settle(&[&source]) { return None; }
+            let timestamp = ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone };
+            (timestamp, Kind::Shift { source: Box::new(source), offset, subtract })
+        } else if allow_promoted {
+            let (Expr::Column { id, data_type }, TimestampOffset::Duration(duration)) = (source, offset) else { return None; };
+            let position = schema.position(*id)?;
+            let timestamp @ ScalarType::Timestamp { unit: unit @ (TimeUnit::Second | TimeUnit::Millisecond), .. } = plain_scalar(data_type)? else { return None; };
+            if schema.fields()[position].data_type != *data_type { return None; }
+            (timestamp.clone(), Kind::DurationShiftColumn { position, unit: *unit, duration, subtract })
+        } else {
+            return None;
+        };
         let result = if offset_first { temporal_arithmetic_type(op, &offset_type, &timestamp) } else { temporal_arithmetic_type(op, &timestamp, &offset_type) }?;
         if VectorType::of(&LogicalType::Scalar(result)).as_ref() != Some(result_ty) { return None; }
-        Some((Kind::Shift { source: Box::new(source), offset, subtract: op == BinaryOp::Subtract }, result_ty.clone()))
+        Some((kind, result_ty.clone()))
     }
 
     fn bind_arithmetic(
@@ -1479,7 +1509,7 @@ impl Node {
             let add = |a: usize, b: usize| a.checked_add(b).ok_or_else(super::size_error);
             let mut bytes = add(size_of::<Self>(), self.declared.retained_bytes()?)?;
             match &self.kind {
-                Kind::Column(_) | Kind::Parameter(_) | Kind::RoundFloatColumn { .. } => {}
+                Kind::Column(_) | Kind::Parameter(_) | Kind::RoundFloatColumn { .. } | Kind::DurationShiftColumn { .. } => {}
                 Kind::Clock(call) => bytes = add(bytes, crate::runtime_schema::expression_bound(call)?)?,
                 Kind::StructField { name, .. } => bytes = add(bytes, name.capacity())?,
                 Kind::Literal(value) => bytes = add(bytes, value.retained_bytes()?)?,
@@ -1544,7 +1574,8 @@ impl Node {
     /// predicate that may be null, an argument of several legs) can't fail.
     fn settles(&self) -> bool {
         stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || match &self.kind {
-            Kind::Column(_) | Kind::StructField { .. } | Kind::Literal(_) | Kind::Parameter(_) | Kind::Clock(_) | Kind::RoundFloatColumn { .. } => true,
+            Kind::Column(_) | Kind::StructField { .. } | Kind::Literal(_) | Kind::Parameter(_) | Kind::Clock(_) | Kind::RoundFloatColumn { .. }
+                | Kind::DurationShiftColumn { .. } => true,
             // A comparison that may be null is answered as it is prepared, so a wall-clock one may fail there.
             Kind::Compare { left, right, wall_clock: true, .. } => left.prepares() && right.prepares() && !self.declared.nullable(),
             Kind::Compare { left, right, .. } | Kind::Identical { left, right, .. } => left.prepares() && right.prepares(),
@@ -1885,6 +1916,20 @@ impl Evaluation<'_> {
                     }
                     _ => None,
                 }
+            }
+            Kind::DurationShiftColumn { position, unit, duration, subtract } => {
+                let Some(ScalarType::Timestamp { timezone, .. }) = plain_scalar(&node.declared) else { return Ok(None); };
+                let Some(source) = self.columns.get(*position)
+                    .and_then(|column| CalendarInput::column(column, CalendarType::Timestamp(*unit, timezone.as_deref()))) else { return Ok(None); };
+                let mut shifted = PrimitiveBuilder::<TimestampMicrosecondType>::with_capacity(len);
+                for row in 0..len {
+                    if !reads(selection, row) { shifted.append_null(); continue; }
+                    let Some(ticks) = source.ticks(row) else { return Ok(None); };
+                    let Some(ticks) = ticks else { shifted.append_null(); continue; };
+                    let ticks = rtdb_expr::rescale_units(ticks, *unit, TimeUnit::Microsecond)?;
+                    shifted.append_value(kernels::timestamp_duration_ticks(ticks, *duration, *subtract)?);
+                }
+                self.built(Some(Vector::Micros(shifted.finish(), timezone.clone())))?
             }
             Kind::Negate(_) => {
                 let operand = argument();
@@ -4022,6 +4067,55 @@ mod tests {
                 rtdb_expr::evaluate(&shifted, &schema, &values, &session_context(session)).err()
             }).unwrap();
             assert_eq!((raised.code, raised.message), (expected.code, expected.message), "{shifted:?}");
+        }
+    }
+
+    #[test]
+    fn promoted_duration_shifts_raise_overflow_only_on_reached_rows() {
+        let memory = MemoryBudget::new(1 << 20);
+        let timestamp = |unit| ScalarType::Timestamp { unit, timezone: Some("Europe/London".into()) };
+        let source = Field { data_type: LogicalType::Scalar(timestamp(TimeUnit::Millisecond)), ..field(0) };
+        let boundary = typed_field(1, timestamp(TimeUnit::Microsecond));
+        let shifted = Expr::binary(BinaryOp::Add, source.expression(),
+            Expr::DurationLiteral(rtdb_types::DurationLiteral::parse("PT1S").unwrap()));
+        let predicate = Expr::binary(BinaryOp::Gt, shifted, boundary.expression());
+        let session = Session { timezone: "UTC", current_time: Instant::default() };
+        let batch = |reaches_rescale: bool, reaches_shift: bool| {
+            let ticks = arrow_array::TimestampMillisecondArray::from(vec![i64::MAX, -1, 0, i64::MAX / 1_000])
+                .with_timezone("Europe/London");
+            let thresholds = TimestampMicrosecondArray::from(vec![reaches_rescale.then_some(0), Some(0), None, reaches_shift.then_some(0)])
+                .with_timezone("Europe/London");
+            arrow_batch(vec![
+                (source.clone(), Arc::new(ticks) as ArrayRef),
+                (boundary.clone(), Arc::new(thresholds)),
+            ], &memory)
+        };
+        let (schema, masked) = batch(false, false);
+        assert_eq!(session_truths(&predicate, &schema, &masked, session), [None, Some(true), None, None]);
+        for (reaches_rescale, reaches_shift) in [(true, false), (false, true)] {
+            let (schema, failure) = batch(reaches_rescale, reaches_shift);
+            assert_eq!(session_error(&predicate, &schema, &failure, session).code, "xtdb.expression/overflow-error");
+        }
+    }
+
+    #[test]
+    fn promoted_duration_shifts_decline_comparisons_that_can_reorder_overflows() {
+        let zone = Some("Europe/London".to_owned());
+        let source = typed_field(0, ScalarType::Timestamp { unit: TimeUnit::Millisecond, timezone: zone.clone() });
+        let nullable_bound = typed_field(1, ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: zone.clone() });
+        let schema = Schema::new(vec![source.clone(), nullable_bound.clone()]).unwrap();
+        let promoted = Expr::binary(BinaryOp::Add, source.expression(),
+            Expr::DurationLiteral(rtdb_types::DurationLiteral::parse("PT1S").unwrap()));
+        let bound = Expr::Literal(Value::Timestamp { value: i64::MAX, unit: TimeUnit::Microsecond, timezone: zone });
+        let shifted_bound = Expr::binary(BinaryOp::Add, bound.clone(), Expr::Literal(Value::IntervalYearMonth(1)));
+
+        assert!(Predicate::bind(&Expr::binary(BinaryOp::Gt, promoted.clone(), bound), &schema).is_some());
+        for (left, right) in [
+            (promoted.clone(), shifted_bound.clone()),
+            (shifted_bound, promoted.clone()),
+            (promoted, nullable_bound.expression()),
+        ] {
+            assert!(Predicate::bind(&Expr::binary(BinaryOp::Gt, left, right), &schema).is_none());
         }
     }
 

@@ -5628,6 +5628,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn promoted_duration_shifts_stay_in_the_filter_kernel() {
+        use rtdb_types::TimeUnit;
+
+        let memory = MemoryBudget::new(1 << 20);
+        let duration = Expr::DurationLiteral(rtdb_types::DurationLiteral::parse("PT0.0000019S").unwrap());
+        for (unit, timezone) in [(TimeUnit::Second, None), (TimeUnit::Millisecond, Some("America/New_York".to_owned()))] {
+            let source = field(0, ScalarType::Timestamp { unit, timezone: timezone.clone() });
+            let schema = Schema::new(vec![source.clone()]).unwrap();
+            let timestamp = |value, unit| Value::Timestamp { value, unit, timezone: timezone.clone() };
+            let values = [timestamp(-1, unit), Value::Null, timestamp(0, unit), timestamp(1, unit)];
+            let array = rtdb_columnar::copy_array(&source.data_type, &values).unwrap();
+            for (shifted, threshold) in [
+                (Expr::binary(BinaryOp::Add, source.expression(), duration.clone()), 1),
+                (Expr::binary(BinaryOp::Add, duration.clone(), source.expression()), 1),
+                (Expr::binary(BinaryOp::Subtract, source.expression(), duration.clone()), -1),
+            ] {
+                let predicate = Expr::binary(BinaryOp::Eq, shifted, Expr::Literal(timestamp(threshold, TimeUnit::Microsecond)));
+                let batch = computed_child_batch(&schema, vec![Arc::clone(&array)], &memory);
+                let execution = session_execution(&memory, "UTC", 0);
+                let mut filter = BatchFilter::new(Box::new(RecordProjectionInput(Some(batch))), schema.clone(), predicate, execution);
+                filter.scalar_fallbacks = Some(0);
+
+                let page = filter.next_batch().await.unwrap().unwrap();
+                assert_eq!(filter.scalar_fallbacks, Some(0));
+                assert_eq!(page.len, 1);
+                assert_eq!(page.columns[0].value(0).unwrap(), timestamp(0, unit));
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn dynamic_list_subscripts_keep_child_positions_and_check_only_reached_sql_indices() {
         let memory = MemoryBudget::new(1 << 22);
         for (scalar, winner) in [

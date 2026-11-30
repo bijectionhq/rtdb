@@ -2780,6 +2780,8 @@ surface QueryAccess {
         -- Each zoned cell is read on the session zone's wall clock cell by cell, with the scalar comparison's or cast's errors in reached row order; a batch with no session or an unparseable zone is evaluated by rows.
         -- A microsecond timestamp plus or minus a constant month-day or year-month interval, including one from a qualified interval literal, can be an operand of those kernels, shifting each cell in its zone label's calendar with the scalar arithmetic's errors.
         -- A microsecond timestamp shifted by a constant elapsed duration can also be an operand of those kernels, preserving its zone label and the scalar tick conversion and overflow rules.
+        -- A second- or millisecond-resolution timestamp column shifted by a constant elapsed duration can produce microseconds in a standalone Arrow projection.
+        -- A direct comparison can use that shift when the other operand is infallible and the kernel can preserve scalar null masking.
         -- Direct comparisons of columns and literals and the ordered numeric range kernel read compatible half-precision cells in place using the scalar floating-point rules for signed zero and NaN.
         -- Compound predicates outside the numeric range admission evaluate their half-precision comparisons in scalar row order.
         -- A literal LIKE matcher can be reused across batches, and a pattern error is reported when evaluation reaches the pattern.
