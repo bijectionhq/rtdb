@@ -147,7 +147,7 @@ impl ActivationAuthority {
     pub(super) async fn recorded_hosted_park(
         &self, name: &str, operation: Uuid, head: Lsn,
     ) -> Result<Option<(HostedParkOrder, SignedApplicationCut)>> {
-        let stream = self.control_stream(name).await?;
+        let stream = self.control_stream(name)?;
         let shard = self.shard(name).await?;
         let mut reader = index::Reader::<State>::open(shard.journal.as_ref(), stream, head).await?;
         let Some(at) = reader.get(identity_key(REGIONAL_PARK, operation)).await? else { return Ok(None); };

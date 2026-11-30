@@ -36,7 +36,8 @@ impl WriterRetirementStream {
             return Err(configuration());
         }
         let mut shards = profile.into_shards();
-        let shard = shards.swap_remove(role_shard(authority, cell, shards.len()));
+        let index = role_shard(authority, cell, shards.len());
+        let shard = shards.swap_remove(index);
         let key = role_key(&shard, authority, cell)?;
         let stream = key.stream_id();
         let Shard::Configured { binding, .. } = shard else {

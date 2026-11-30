@@ -121,7 +121,7 @@ impl ActivationAuthority {
             Some(Placement::Parked { park, cut }) => HostedParkState { order: park, through: Some(cut.through) },
             _ => return Ok(None),
         };
-        self.control_proof(name, self.control_stream(name).await?, head, &bytes).await?;
+        self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
         Ok(Some(park))
     }
 

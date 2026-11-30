@@ -83,7 +83,7 @@ impl ActivationProfile {
         let identity = self.authority_id();
         let key = super::control_key(identity, name)?;
         let binding = &self.bindings[select(identity, name, self.bindings.len())];
-        Ok(stream_key(binding.anchor.journal().0, binding.root, key)?.stream_id())
+        Ok(stream_key(binding.anchor.journal().0.as_u128(), binding.root, key)?.stream_id())
     }
 
     pub(super) fn independent_of(&self, anchor: &JournalTrustAnchor) -> bool {
@@ -124,7 +124,7 @@ impl Shard {
     pub(super) fn key(&self, key: [u8; 32]) -> Result<StreamKey> {
         match self {
             Self::Connected(shard) => stream_key(shard.journal_id, shard.namespace, key),
-            Self::Configured { binding, .. } => stream_key(binding.anchor.journal().0, binding.root, key),
+            Self::Configured { binding, .. } => stream_key(binding.anchor.journal().0.as_u128(), binding.root, key),
         }
     }
 
@@ -149,7 +149,7 @@ const EPOCH_HINT_CACHE_ENTRIES: NonZeroUsize = NonZeroUsize::new(4_096).unwrap()
 
 impl ConnectedShard {
     pub(super) fn new(journal: Arc<dyn ControlJournal>, namespace: StreamId) -> Self {
-        let journal_id = journal.anchor().map_or(1, |anchor| anchor.journal().0);
+        let journal_id = journal.anchor().map_or(1, |anchor| anchor.journal().0.as_u128());
         Self { journal, journal_id, namespace, epochs: Mutex::new(LruCache::sparse(EPOCH_HINT_CACHE_ENTRIES)) }
     }
 
