@@ -1,11 +1,12 @@
 use std::{
-    collections::BTreeMap,
     fs::File,
     io::Read,
+    num::NonZeroUsize,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
+use lru::LruCache;
 use rtdb_stream_journal::{Epoch, JournalTrustAnchor, StreamId};
 use rtdb_types::Result;
 use serde::Deserialize;
@@ -129,12 +130,14 @@ impl Shard {
 pub(super) struct ConnectedShard {
     pub(super) journal: Arc<dyn ControlJournal>,
     pub(super) root: Arc<RootStream>,
-    epochs: Mutex<BTreeMap<StreamId, Epoch>>,
+    epochs: Mutex<LruCache<StreamId, Epoch>>,
 }
+
+const EPOCH_HINT_CACHE_ENTRIES: NonZeroUsize = NonZeroUsize::new(4_096).unwrap();
 
 impl ConnectedShard {
     pub(super) fn new(journal: Arc<dyn ControlJournal>, root: Arc<RootStream>) -> Self {
-        Self { journal, root, epochs: Mutex::default() }
+        Self { journal, root, epochs: Mutex::new(LruCache::sparse(EPOCH_HINT_CACHE_ENTRIES)) }
     }
 
     pub(super) fn epoch_hint(&self, stream: StreamId) -> Epoch {
@@ -143,7 +146,7 @@ impl ConnectedShard {
 
     pub(super) fn remember_epoch(&self, stream: StreamId, epoch: Epoch) {
         let mut epochs = self.epochs.lock().unwrap();
-        let known = epochs.entry(stream).or_insert(epoch);
+        let known = epochs.get_or_insert_mut(stream, || epoch);
         *known = (*known).max(epoch);
     }
 }
@@ -156,7 +159,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::multi::activation::ActivationAuthority;
+    use crate::multi::activation::{ActivationAuthority, testing::Control};
 
     const OPERATOR: &str = "urn:logkeeper:client:activation-shard";
 
@@ -170,6 +173,26 @@ mod tests {
             "root": stream_to_text(root.stream_id()),
             "root_genesis": genesis_to_text(&root),
         }).to_string()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn evicted_epoch_hint_is_recovered_from_the_journal() {
+        let control = Control::start().await;
+        let authority = control.authority(Uuid::new_v4()).await;
+        let binding = authority.bootstrap("shop", Uuid::new_v4()).await.unwrap();
+        let shard = authority.shard("shop").await.unwrap();
+        let stream = authority.commissioning_stream_id("shop").await.unwrap();
+        let sealed = Epoch(shard.epoch_hint(stream).0 + 2);
+        assert_eq!(shard.journal.seal(stream, sealed).await.unwrap(), Lsn(1));
+        shard.remember_epoch(stream, sealed);
+        shard.epochs.lock().unwrap().resize(NonZeroUsize::MIN);
+
+        authority.bootstrap("other-shop", Uuid::new_v4()).await.unwrap();
+        assert_eq!(shard.epoch_hint(stream), Epoch(0));
+        authority.close_grants("shop", binding).await.unwrap();
+        assert!(shard.epoch_hint(stream) > sealed);
+        assert!(authority.status("shop").await.unwrap().grants_closed);
+        assert_eq!(shard.journal.head(stream).await.unwrap(), Lsn(2));
     }
 
     #[tokio::test]

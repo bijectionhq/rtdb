@@ -75,6 +75,7 @@ contract HostedMulti {
         -- A deployment's canonical name selects its activation shard for the lifetime of the authority, including across application cell moves.
         -- The selected shard permanently binds the deployment's control stream.
         -- Activation reads, transitions and proofs use the selected shard's control stream and trust anchor.
+        -- Each shard bounds its binding and epoch caches and recovers evicted entries from its journal.
         -- A hosted recovery queue is scoped to the deployment's activation shard, source cell and destination cell.
 
     @invariant DirectoryOnlyAssigns

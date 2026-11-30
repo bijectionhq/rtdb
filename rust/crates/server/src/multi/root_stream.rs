@@ -10,9 +10,10 @@
 //! that crashed in between (`RootStream::open`). Each append carries the new
 //! index root. The untrimmed journal retains the index paths and binding proofs.
 
-use std::{collections::BTreeMap, path::Path, sync::{Arc, RwLock}, time::Duration};
+use std::{collections::BTreeMap, num::NonZeroUsize, path::Path, sync::{Arc, Mutex}, time::Duration};
 
 use bytes::Bytes;
+use lru::LruCache;
 use rtdb_stream_journal::{
     BoxFuture, Epoch, Genesis, HistoryArchive, Journal, JournalError, Lsn, StreamId, StreamJournal, Survivor,
 };
@@ -33,9 +34,10 @@ const ATTEMPTS: usize = 16;
 const PAGE: usize = 256;
 /// How long `StreamJournal::connect` and its calls wait for a keeper.
 const DEADLINE: Duration = Duration::from_secs(5);
+const BINDING_CACHE_ENTRIES: NonZeroUsize = NonZeroUsize::new(4_096).unwrap();
 
 /// What RTDB identity a stream was created for.
-#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(deny_unknown_fields)]
 pub enum BindingKey {
     /// A database's activation control stream.
@@ -89,13 +91,12 @@ pub struct RootStream {
     journal: Arc<dyn Minting>,
     stream: StreamId,
     epoch: tokio::sync::Mutex<Epoch>,
-    applied: RwLock<Applied>,
+    applied: Mutex<Applied>,
 }
 
-#[derive(Default)]
 struct Applied {
     snapshot: Snapshot,
-    bindings: BTreeMap<BindingKey, Arc<Record>>,
+    bindings: LruCache<BindingKey, Arc<Record>>,
 }
 
 impl RootStream {
@@ -113,7 +114,7 @@ impl RootStream {
         let snapshot = Snapshot::default().refresh(journal.as_ref(), root).await?;
         Ok(Arc::new(Self {
             journal, stream: root, epoch: Epoch(1).into(),
-            applied: RwLock::new(Applied { snapshot, ..Applied::default() }),
+            applied: Mutex::new(Applied { snapshot, bindings: LruCache::sparse(BINDING_CACHE_ENTRIES) }),
         }))
     }
 
@@ -134,21 +135,21 @@ impl RootStream {
     }
 
     fn cached(&self, key: &BindingKey) -> Option<Arc<Record>> {
-        self.applied.read().unwrap().bindings.get(key).cloned()
+        self.applied.lock().unwrap().bindings.get(key).cloned()
     }
 
     fn snapshot(&self) -> Snapshot {
-        self.applied.read().unwrap().snapshot.clone()
+        self.applied.lock().unwrap().snapshot.clone()
     }
 
     fn remember(&self, record: &Arc<Record>) {
-        self.applied.write().unwrap().bindings.insert(record.binding.key.clone(), Arc::clone(record));
+        self.applied.lock().unwrap().bindings.put(record.binding.key.clone(), Arc::clone(record));
     }
 
     // The caller serializes publication with local binds.
     async fn refresh(&self, snapshot: &Snapshot) -> Result<Snapshot> {
         let fresh = snapshot.refresh(self.journal.as_ref(), self.stream).await?;
-        self.applied.write().unwrap().snapshot = fresh.clone();
+        self.applied.lock().unwrap().snapshot = fresh.clone();
         Ok(fresh)
     }
 
@@ -218,9 +219,9 @@ impl RootStream {
             }
             match self.journal.append(self.stream, *epoch, record.at, vec![record.bytes.clone()]).await {
                 Ok(head) if head == record.at => {
-                    let mut applied = self.applied.write().unwrap();
+                    let mut applied = self.applied.lock().unwrap();
                     applied.snapshot = Snapshot::committed(Arc::clone(&record));
-                    applied.bindings.insert(key, Arc::clone(&record));
+                    applied.bindings.put(key, Arc::clone(&record));
                     return Ok(record);
                 }
                 Ok(_) => return Err(fault("The root append acknowledged a different position")),
@@ -398,10 +399,7 @@ fn journal_error(error: JournalError) -> Anomaly {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use std::sync::{
-        Mutex,
-        atomic::{AtomicBool, Ordering},
-    };
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use futures::FutureExt;
     use rtdb_stream_journal::{Page, testing::{self, Cluster, Options}};
@@ -524,6 +522,22 @@ mod tests {
         let root = RootStream::read_existing(reader.clone(), stream).await.unwrap();
         assert_eq!(root.lookup(&key).await.unwrap(), Some(expected));
         assert!(reader.created.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn evicted_root_binding_is_reopened_from_committed_index() {
+        let cluster = cluster().await;
+        let writer = Binder::new(&cluster, A);
+        let (root, stream, _) = root(&cluster, &writer, 1).await;
+        root.applied.lock().unwrap().bindings.resize(NonZeroUsize::MIN);
+        let first = incarnation(7);
+        let expected = root.bind(first.clone()).await.unwrap();
+        root.bind(incarnation(8)).await.unwrap();
+        assert!(root.cached(&first).is_none());
+
+        assert_eq!(root.bind(first).await.unwrap(), expected);
+        assert_eq!(writer.minted.lock().unwrap().len(), 2);
+        assert_eq!(writer.head(stream).await.unwrap(), Lsn(2));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

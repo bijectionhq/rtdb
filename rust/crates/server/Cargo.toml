@@ -13,7 +13,7 @@ path = "src/main.rs"
 [features]
 default = []
 checkpoint-bench = ["rtdb-replication/checkpoint-bench"]
-multi = ["rtdb-node/multi", "rtdb-flight-sql/multi", "dep:rtdb-db", "dep:rtdb-stream-journal", "dep:rtdb-lineage", "dep:sha2", "dep:tonic", "serde_json/arbitrary_precision"]
+multi = ["rtdb-node/multi", "rtdb-flight-sql/multi", "dep:lru", "dep:rtdb-db", "dep:rtdb-stream-journal", "dep:rtdb-lineage", "dep:sha2", "dep:tonic", "serde_json/arbitrary_precision"]
 backup-object-holds = ["multi", "rtdb-s3/versioning"]
 kafka = ["rtdb-node/kafka", "dep:rtdb-kafka", "rtdb-metrics/kafka"]
 kafka-connect = ["kafka", "rtdb-node/kafka-connect"]
@@ -28,6 +28,7 @@ all-backends = ["kafka", "kafka-connect", "s3", "azure", "gcs", "pg-source", "cl
 
 [dependencies]
 dhat = { version = "=0.3.3", optional = true }
+lru = { version = "=0.18.5", optional = true }
 mimalloc = { version = "=0.1.52", default-features = false }
 async-trait.workspace = true
 base64 = { workspace = true, optional = true }
