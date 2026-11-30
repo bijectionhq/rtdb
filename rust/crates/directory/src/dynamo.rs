@@ -83,7 +83,6 @@ pub struct DynamoDirectory {
     client: Client,
     streams: StreamsClient,
     tables: DynamoTables,
-    pack_parked_records: bool,
     /// The deployments table's stream, followed from the first `deployment_changes` until the directory is dropped.
     changes: Arc<ChangeFeed>,
     following: Mutex<bool>,
@@ -91,7 +90,7 @@ pub struct DynamoDirectory {
 
 impl DynamoDirectory {
     pub fn new(client: Client, streams: StreamsClient, tables: DynamoTables) -> Self {
-        Self { client, streams, tables, pack_parked_records: false, changes: Arc::new(ChangeFeed::new()), following: Mutex::new(false) }
+        Self { client, streams, tables, changes: Arc::new(ChangeFeed::new()), following: Mutex::new(false) }
     }
 
     pub fn from_sdk_config(config: &aws_types::SdkConfig, tables: DynamoTables) -> Self { Self::new(Client::new(config), StreamsClient::new(config), tables) }
@@ -126,12 +125,6 @@ impl DynamoDirectory {
     }
 
     pub fn tables(&self) -> &DynamoTables { &self.tables }
-
-    /// Enables binary writes for eligible unheld deployments after every directory reader supports the format.
-    pub fn with_packed_parked_records(mut self) -> Self {
-        self.pack_parked_records = true;
-        self
-    }
 
     /// Creates any of the tables that do not exist, on-demand, with the holder index and the deployments' stream of new images, and waits until all are active.
     /// For tests and local cells; production tables belong to the cell's infrastructure code.
@@ -359,9 +352,13 @@ fn blob<T: Serialize>(record: &T) -> Result<AttributeValue> {
     serde_json::to_string(record).map(AttributeValue::S).map_err(|error| Anomaly::fault("rtdb.directory/encode", error.to_string()))
 }
 
+fn decode_record<T: DeserializeOwned>(item: &Item) -> Result<T> {
+    serde_json::from_str(string_attribute(item, RECORD)?).map_err(|error| Anomaly::fault("rtdb.directory/decode", error.to_string()))
+}
+
 /// The record in `item`, with the item's `version` attribute as its version: that attribute is the one conditions check.
 fn decode<T: DeserializeOwned>(item: &Item, set_version: impl FnOnce(&mut T, Version)) -> Result<T> {
-    let mut record: T = serde_json::from_str(string_attribute(item, RECORD)?).map_err(|error| Anomaly::fault("rtdb.directory/decode", error.to_string()))?;
+    let mut record = decode_record(item)?;
     set_version(&mut record, number_attribute(item, VERSION)?);
     Ok(record)
 }
@@ -370,7 +367,13 @@ fn decode_deployment(item: &Item) -> Result<DeploymentRecord> {
     match item.get(RECORD) {
         Some(AttributeValue::B(bytes)) => parked::decode(bytes.as_ref(), string_attribute(item, ID)?, string_attribute(item, NAME)?,
             number_attribute(item, EPOCH)?, number_attribute(item, VERSION)?),
-        _ => decode(item, |record: &mut DeploymentRecord, version| record.version = version),
+        _ => {
+            let record = decode(item, |record: &mut DeploymentRecord, version| record.version = version)?;
+            if parked::encode(&record).is_some() {
+                return Err(Anomaly::fault("rtdb.directory/parked-record", "This deployment requires a packed directory item"));
+            }
+            Ok(record)
+        }
     }
 }
 
@@ -384,9 +387,8 @@ fn deployment_record(item: Option<&Item>) -> Result<Option<DeploymentRecord>> {
 
 fn decode_member(item: &Item) -> Result<MemberRecord> { decode(item, |record: &mut MemberRecord, version| record.version = version) }
 
-fn deployment_item(record: &DeploymentRecord, pack_parked: bool) -> Result<Item> {
-    let packed = pack_parked.then(|| parked::encode(record)).flatten();
-    let body = match packed { Some(bytes) => AttributeValue::B(Blob::new(bytes)), None => blob(record)? };
+fn deployment_item(record: &DeploymentRecord) -> Result<Item> {
+    let body = match parked::encode(record) { Some(bytes) => AttributeValue::B(Blob::new(bytes)), None => blob(record)? };
     let mut item = Item::from([
         (ID.to_owned(), AttributeValue::S(record.id.clone())),
         (NAME.to_owned(), AttributeValue::S(record.name.clone())),
@@ -468,7 +470,7 @@ impl DynamoDirectory {
             if let Err(error) = crate::require_writer_handoff_update(&current, record) { return Some(ReplaceOutcome::Refused(error)); }
             let mut next = record.clone();
             next.version = expected + 1;
-            let item = match deployment_item(&next, self.pack_parked_records) {
+            let item = match deployment_item(&next) {
                 Ok(item) => item,
                 Err(error) => return Some(ReplaceOutcome::Refused(error)),
             };
@@ -499,15 +501,15 @@ impl DynamoDirectory {
     }
 
     async fn write_owner_and_lineage(&self, record: DeploymentRecord, expected: Version,
-        current: &LineageState, next: &LineageState, legacy: bool) -> Result<Cas<DeploymentRecord>> {
-        let put = Put::builder().table_name(&self.tables.deployments).set_item(Some(deployment_item(&record, self.pack_parked_records)?))
+        current: &LineageState, next: &LineageState) -> Result<Cas<DeploymentRecord>> {
+        let put = Put::builder().table_name(&self.tables.deployments).set_item(Some(deployment_item(&record)?))
             .condition_expression(EXACT_VERSION).expression_attribute_names("#v", VERSION)
             .expression_attribute_values(":expected", number(expected)).build().map_err(build_fault)?;
         let stored = self.deployment(&record.id).await?;
         let fence = self.journal_fence(stored.as_ref(), &record).await?;
         let mut items = vec![
             TransactWriteItem::builder().put(put).build(),
-            self.write_lineage(&record.lineage, next, current.version(), legacy)?,
+            self.write_lineage(&record.lineage, next, current.version())?,
         ];
         items.extend(fence);
         if self.write_retirement(items).await? {
@@ -517,37 +519,30 @@ impl DynamoDirectory {
         }
     }
 
-    async fn read_lineage(&self, lineage: &str) -> Result<(LineageState, bool)> {
+    async fn read_lineage(&self, lineage: &str) -> Result<LineageState> {
         let key = format!("{REFERENCE_REVISION_PREFIX}{lineage}");
         let Some(item) = self.get(&self.tables.deployment_names, NAME, &key).await? else {
-            return Ok((LineageState::default(), true));
+            return Ok(LineageState::default());
         };
-        if !item.contains_key(RECORD) {
-            return Ok((LineageState::legacy(number_attribute(&item, VERSION)?), true));
-        }
         let version = number_attribute(&item, LINEAGE_VERSION)?;
-        let state: LineageState = decode(&item, |_, _| {})?;
-        if state.version() != version || number_attribute(&item, VERSION)? != Version::MAX {
+        let state: LineageState = decode_record(&item)?;
+        if state.version() != version {
             return Err(Anomaly::fault("rtdb.directory/lineage-state", "The stored lineage state has inconsistent versions"));
         }
-        Ok((state, false))
+        Ok(state)
     }
 
-    fn write_lineage(&self, lineage: &str, next: &LineageState, expected: Version, legacy: bool) -> Result<TransactWriteItem> {
-        let mut item = Item::from([(NAME.to_owned(), AttributeValue::S(format!("{REFERENCE_REVISION_PREFIX}{lineage}")))]);
-        if legacy && let Some(revision) = next.legacy_revision() {
-            item.insert(VERSION.to_owned(), number(revision));
-        } else {
-            // Revision-only clients cannot advance the old counter past this value.
-            item.insert(VERSION.to_owned(), number(Version::MAX));
-            item.insert(LINEAGE_VERSION.to_owned(), number(next.version()));
-            item.insert(RECORD.to_owned(), blob(next)?);
-        }
+    fn write_lineage(&self, lineage: &str, next: &LineageState, expected: Version) -> Result<TransactWriteItem> {
+        let item = Item::from([
+            (NAME.to_owned(), AttributeValue::S(format!("{REFERENCE_REVISION_PREFIX}{lineage}"))),
+            (LINEAGE_VERSION.to_owned(), number(next.version())),
+            (RECORD.to_owned(), blob(next)?),
+        ]);
         let put = Put::builder().table_name(&self.tables.deployment_names).set_item(Some(item));
         let put = if expected == 0 {
             put.condition_expression("attribute_not_exists(#n)").expression_attribute_names("#n", NAME)
         } else {
-            put.condition_expression("#v = :expected").expression_attribute_names("#v", if legacy { VERSION } else { LINEAGE_VERSION })
+            put.condition_expression("#v = :expected").expression_attribute_names("#v", LINEAGE_VERSION)
                 .expression_attribute_values(":expected", number(expected))
         };
         Ok(TransactWriteItem::builder().put(put.build().map_err(build_fault)?).build())
@@ -634,7 +629,7 @@ impl Directory for DynamoDirectory {
         require_deployment_name(&record.name)?;
         if record.classic_flight.is_some() || record.classic_catalog_drain.is_some() || record.checkpoint_transfer_fence.is_some() || record.checkpoint_transfer_terminal.is_some() || record.checkpoint_transfer_bootstrap.is_some() || record.checkpoint_transfer_replica.is_some() || record.checkpoint_transfer_activation.is_some() { return Err(transfer_changed()); }
         record.version = 1;
-        let deployment = Put::builder().table_name(&self.tables.deployments).set_item(Some(deployment_item(&record, self.pack_parked_records)?))
+        let deployment = Put::builder().table_name(&self.tables.deployments).set_item(Some(deployment_item(&record)?))
             .condition_expression(NEW_ITEM).expression_attribute_names("#id", ID).build().map_err(build_fault)?;
         let name_item = Item::from([(NAME.to_owned(), AttributeValue::S(record.name.clone())), (ID.to_owned(), AttributeValue::S(record.id.clone()))]);
         let name = Put::builder().table_name(&self.tables.deployment_names).set_item(Some(name_item))
@@ -658,15 +653,15 @@ impl Directory for DynamoDirectory {
     }
 
     async fn lineage_state(&self, lineage: &str) -> Result<LineageState> {
-        Ok(self.read_lineage(lineage).await?.0)
+        self.read_lineage(lineage).await
     }
 
     async fn change_lineage(&self, lineage: &str, change: LineageChange) -> Result<LineageState> {
         for _ in 0..8 {
-            let (state, legacy) = self.read_lineage(lineage).await?;
+            let state = self.read_lineage(lineage).await?;
             let next = state.changed(change.clone())?;
             if next == state { return Ok(state); }
-            let item = self.write_lineage(lineage, &next, state.version(), legacy)?;
+            let item = self.write_lineage(lineage, &next, state.version())?;
             match self.client.transact_write_items().transact_items(item).send().await {
                 Ok(_) => return Ok(next),
                 Err(error) => {
@@ -685,12 +680,12 @@ impl Directory for DynamoDirectory {
 
     async fn authorize_owned_retirement(&self, id: &str, expected: Version, retirement: LineageRetirement) -> Result<LineageState> {
         let owner = self.deployment(id).await?.filter(|owner| owner.version == expected).ok_or_else(lineage_busy)?;
-        let (current, legacy) = self.read_lineage(&owner.lineage).await?;
+        let current = self.read_lineage(&owner.lineage).await?;
         let next = current.authorize_exact_owned(&owner, &retirement)?;
         if current == next { return Ok(next); }
         let items = vec![
             self.require_deployment_version(id, expected)?,
-            self.write_lineage(&owner.lineage, &next, current.version(), legacy)?,
+            self.write_lineage(&owner.lineage, &next, current.version())?,
         ];
         if !self.write_retirement(items).await? { return Err(lineage_busy()); }
         Ok(next)
@@ -699,22 +694,22 @@ impl Directory for DynamoDirectory {
     async fn settle_owned_version(&self, id: &str, expected: Version, retirement: LineageRetirement) -> Result<Cas<DeploymentRecord>> {
         let Some(owner) = self.deployment(id).await? else { return Ok(Cas::Conflict(None)); };
         if owner.version != expected { return Ok(Cas::Conflict(Some(owner))); }
-        let (current, legacy) = self.read_lineage(&owner.lineage).await?;
+        let current = self.read_lineage(&owner.lineage).await?;
         let (next, next_lineage) = current.settle_exact_owned(&owner, &retirement)?;
         require_transfer_update(&owner, &next)?;
-        self.write_owner_and_lineage(next, expected, &current, &next_lineage, legacy).await
+        self.write_owner_and_lineage(next, expected, &current, &next_lineage).await
     }
 
     async fn begin_reference_disposal(&self, id: &str, expected: Version) -> Result<ReferenceDisposal> {
         let owner = self.deployment(id).await?.filter(|owner| owner.version == expected).ok_or_else(disposal_changed)?;
-        let (current, legacy) = self.read_lineage(&owner.lineage).await?;
+        let current = self.read_lineage(&owner.lineage).await?;
         let (permit, next) = current.begin_disposal(&owner)?;
         if current == next {
             return Ok(permit);
         }
         let items = vec![
             self.require_deployment_version(id, expected)?,
-            self.write_lineage(&owner.lineage, &next, current.version(), legacy)?,
+            self.write_lineage(&owner.lineage, &next, current.version())?,
         ];
         if !self.write_retirement(items).await? {
             return Err(lineage_busy());
@@ -728,10 +723,10 @@ impl Directory for DynamoDirectory {
             return Ok(Cas::Conflict(Some(owner)));
         }
         require_transfer_update(&owner, &record)?;
-        let (current, legacy) = self.read_lineage(&permit.lineage).await?;
+        let current = self.read_lineage(&permit.lineage).await?;
         let next = current.finish_disposal(permit, &owner, &record)?;
         record.version = expected + 1;
-        self.write_owner_and_lineage(record, expected, &current, &next, legacy).await
+        self.write_owner_and_lineage(record, expected, &current, &next).await
     }
 
     async fn hosted_task_stopped(&self, task: &HostedTask) -> Result<bool> {
@@ -795,7 +790,7 @@ impl Directory for DynamoDirectory {
         let excluded = excluded.ok_or_else(classic_flight::conflict)?;
         let rebound = classic_flight::prepare_rebind(&source, &excluded, scratch.as_ref(), previous, replacement)?;
         let put = Put::builder().table_name(&self.tables.deployments)
-            .set_item(Some(deployment_item(&rebound, self.pack_parked_records)?))
+            .set_item(Some(deployment_item(&rebound)?))
             .condition_expression(EXACT_VERSION)
             .expression_attribute_names("#v", VERSION)
             .expression_attribute_values(":expected", number(source.version))
@@ -833,7 +828,7 @@ impl Directory for DynamoDirectory {
         let mut items = Vec::with_capacity(2);
         for (record, expected) in [(&fenced, source.version), (&held, destination.version)] {
             let put = Put::builder().table_name(&self.tables.deployments)
-                .set_item(Some(deployment_item(record, self.pack_parked_records)?))
+                .set_item(Some(deployment_item(record)?))
                 .condition_expression(EXACT_VERSION)
                 .expression_attribute_names("#v", VERSION)
                 .expression_attribute_values(":expected", number(expected))
@@ -852,7 +847,7 @@ impl Directory for DynamoDirectory {
         let next = prepare_checkpoint_transfer_terminal(&source, terminal)?;
         if next.version == source.version { return Ok(terminal.clone()); }
         let put = Put::builder().table_name(&self.tables.deployments)
-            .set_item(Some(deployment_item(&next, self.pack_parked_records)?))
+            .set_item(Some(deployment_item(&next)?))
             .condition_expression(EXACT_VERSION)
             .expression_attribute_names("#v", VERSION)
             .expression_attribute_values(":expected", number(source.version))
@@ -872,7 +867,7 @@ impl Directory for DynamoDirectory {
         let next = prepare_checkpoint_transfer_bootstrap(&source, &destination, bootstrap)?;
         if next.version == destination.version { return Ok(bootstrap.clone()); }
         let put = Put::builder().table_name(&self.tables.deployments)
-            .set_item(Some(deployment_item(&next, self.pack_parked_records)?))
+            .set_item(Some(deployment_item(&next)?))
             .condition_expression(EXACT_VERSION)
             .expression_attribute_names("#v", VERSION)
             .expression_attribute_values(":expected", number(destination.version))
@@ -894,7 +889,7 @@ impl Directory for DynamoDirectory {
         let reserved = next.checkpoint_transfer_replica.as_deref().ok_or_else(transfer_changed)?.clone();
         if next.version == destination.version { return Ok(reserved); }
         let put = Put::builder().table_name(&self.tables.deployments)
-            .set_item(Some(deployment_item(&next, self.pack_parked_records)?))
+            .set_item(Some(deployment_item(&next)?))
             .condition_expression(EXACT_VERSION)
             .expression_attribute_names("#v", VERSION)
             .expression_attribute_values(":expected", number(destination.version))
@@ -915,7 +910,7 @@ impl Directory for DynamoDirectory {
         let next = prepare_checkpoint_transfer_activation(&source, &destination, activation)?;
         if next.version == destination.version { return Ok(activation.clone()); }
         let put = Put::builder().table_name(&self.tables.deployments)
-            .set_item(Some(deployment_item(&next, self.pack_parked_records)?))
+            .set_item(Some(deployment_item(&next)?))
             .condition_expression(EXACT_VERSION)
             .expression_attribute_names("#v", VERSION)
             .expression_attribute_values(":expected", number(destination.version))
@@ -943,7 +938,7 @@ impl Directory for DynamoDirectory {
         if let Some(fenced) = self.replace_fenced_deployment(&record, expected).await { return fenced; }
         record.version = expected + 1;
         let name = record.name.clone();
-        let item = match deployment_item(&record, self.pack_parked_records) {
+        let item = match deployment_item(&record) {
             Ok(item) => item,
             Err(error) => return ReplaceOutcome::Refused(error),
         };
@@ -1073,7 +1068,7 @@ mod tests {
         let mut hosted = reopened.clone();
         hosted.replica_journals.extend(["10.42.0.10:7654", "10.42.1.10:7654", "10.42.2.10:7654"].map(rtdb_types::JournalEndpoint::from));
         for (name, record) in [("pristine", &pristine), ("previously active", &reopened), ("with journal custody", &hosted)] {
-            let compact = deployment_item(record, true).unwrap();
+            let compact = deployment_item(record).unwrap();
             assert!(matches!(compact[RECORD], AttributeValue::B(_)));
             assert_eq!(&decode_deployment(&compact).unwrap(), record);
             let item_size = |item: &Item| item.iter().map(|(name, value)| name.len() + match value {
@@ -1082,40 +1077,39 @@ mod tests {
                 AttributeValue::N(number) => number.len().div_ceil(2) + 1,
                 other => panic!("unexpected item attribute {other:?}"),
             }).sum::<usize>();
-            let json = deployment_item(record, false).unwrap();
-            assert_eq!(&decode_deployment(&json).unwrap(), record);
-            println!("{name}: packed item {} bytes, JSON item {} bytes", item_size(&compact), item_size(&json));
+            let mut old_item = compact.clone();
+            old_item.insert(RECORD.to_owned(), blob(record).unwrap());
+            assert!(decode_deployment(&old_item).is_err());
+            println!("{name}: packed item {} bytes", item_size(&compact));
             let mut unreceipted = record.clone();
             if let Some(checkpoint) = &mut unreceipted.checkpoint { checkpoint.root_sha256 = None; }
             unreceipted.recovery_manifest_sha256 = None;
-            let unreceipted = deployment_item(&unreceipted, true).unwrap();
-            let legacy_size = item_size(&unreceipted);
-            assert!(legacy_size < 300);
+            let unreceipted = deployment_item(&unreceipted).unwrap();
+            let unreceipted_size = item_size(&unreceipted);
+            assert!(unreceipted_size < 300);
             let digest_bytes = if record.checkpoint.is_some_and(|checkpoint| checkpoint.root_sha256.is_some()) { 34 } else { 0 };
             let manifest_bytes = if record.recovery_manifest_sha256.is_some() { 34 } else { 0 };
-            assert_eq!(item_size(&compact), legacy_size + digest_bytes + manifest_bytes);
+            assert_eq!(item_size(&compact), unreceipted_size + digest_bytes + manifest_bytes);
         }
 
         reopened.org = "other".into();
         reopened.ensemble[0] = MemberId("legacy-address-based-member".into());
-        let fallback = deployment_item(&reopened, true).unwrap();
+        let fallback = deployment_item(&reopened).unwrap();
         assert!(matches!(fallback[RECORD], AttributeValue::S(_)));
         assert_eq!(decode_deployment(&fallback).unwrap(), reopened);
     }
 
     #[test]
-    fn a_parked_inventory_preserves_its_journal_identity_in_both_formats() {
+    fn a_packed_parked_inventory_preserves_its_journal_identity() {
         let mut record = parked_record();
         record.replica_journals.insert(rtdb_types::JournalEndpoint::Member {
             address: "10.42.0.10:7654".into(),
             journal: record.ensemble[0].0.clone(),
         });
         record.replica_journals.insert("10.42.1.10:7654".into());
-        let compact = deployment_item(&record, true).unwrap();
-        let expanded = deployment_item(&record, false).unwrap();
-        assert!(matches!(&compact[RECORD], AttributeValue::B(bytes) if bytes.as_ref()[0] == 2));
+        let compact = deployment_item(&record).unwrap();
+        assert!(matches!(compact[RECORD], AttributeValue::B(_)));
         assert_eq!(decode_deployment(&compact).unwrap(), record);
-        assert_eq!(decode_deployment(&expanded).unwrap(), record);
     }
 
     #[test]
@@ -1129,38 +1123,36 @@ mod tests {
             through: 11, active: Default::default(), prior_prefixes_discovered: true,
         });
         for record in [with_index, with_catalog] {
-            let item = deployment_item(&record, true).unwrap();
+            let item = deployment_item(&record).unwrap();
             assert!(matches!(item[RECORD], AttributeValue::S(_)));
             assert_eq!(decode_deployment(&item).unwrap(), record);
         }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn packed_and_legacy_items_are_readable_by_both_read_modes_and_the_change_feed() {
-        let Some(reader) = local().await else { return };
-        let writer = DynamoDirectory::new(reader.client.clone(), reader.streams.clone(), reader.tables.clone()).with_packed_parked_records();
-        let legacy = reader.create_deployment(DeploymentRecord::new("legacy", "bench", vec![], 0)).await.unwrap();
-        assert_eq!(writer.deployment_by_name("legacy").await.unwrap().as_ref(), Some(&legacy));
-        let mut feed = reader.deployment_changes().unwrap();
-        await_versions(&mut feed, &[legacy]).await;
+    async fn deployment_layout_follows_parking_across_reads_and_the_change_feed() {
+        let Some(directory) = local().await else { return };
+        let mut feed = directory.deployment_changes().unwrap();
 
-        let packed = writer.create_deployment(parked_record()).await.unwrap();
+        let packed = directory.create_deployment(parked_record()).await.unwrap();
         await_versions(&mut feed, std::slice::from_ref(&packed)).await;
-        let raw = reader.get(&reader.tables.deployments, ID, &packed.id).await.unwrap().unwrap();
+        let raw = directory.get(&directory.tables.deployments, ID, &packed.id).await.unwrap().unwrap();
         assert!(matches!(raw[RECORD], AttributeValue::B(_)));
-        assert_eq!(reader.deployment_by_name(&packed.name).await.unwrap().as_ref(), Some(&packed));
+        assert_eq!(directory.deployment_by_name(&packed.name).await.unwrap().as_ref(), Some(&packed));
         let mut next = packed.clone();
         let holder = MemberId::fresh();
         next.holder = Some(holder.clone());
         next.epoch = 1;
-        let held = writer.replace_deployment(next, packed.version).await.applied().unwrap();
-        assert_eq!(reader.deployments_held_by(&holder).await.unwrap(), [held.clone()]);
+        let held = directory.replace_deployment(next, packed.version).await.applied().unwrap();
+        let raw = directory.get(&directory.tables.deployments, ID, &held.id).await.unwrap().unwrap();
+        assert!(matches!(raw[RECORD], AttributeValue::S(_)));
+        assert_eq!(directory.deployments_held_by(&holder).await.unwrap(), [held.clone()]);
         let mut parked = crate::park(&held, &holder, held.epoch).unwrap();
         parked.checkpoint = Some(crate::Checkpoint { block: 0, boundary: 2, source: 1, system_time: 65, root_sha256: None });
-        let parked = writer.replace_deployment(parked, held.version).await.applied().unwrap();
+        let parked = directory.replace_deployment(parked, held.version).await.applied().unwrap();
         await_versions(&mut feed, std::slice::from_ref(&parked)).await;
-        assert_eq!(reader.deployment(&parked.id).await.unwrap().as_ref(), Some(&parked));
-        assert!(matches!(writer.replace_deployment(packed, held.version).await, ReplaceOutcome::Conflict(Some(current)) if current == parked));
+        assert_eq!(directory.deployment(&parked.id).await.unwrap().as_ref(), Some(&parked));
+        assert!(matches!(directory.replace_deployment(packed, held.version).await, ReplaceOutcome::Conflict(Some(current)) if current == parked));
     }
 
     #[tokio::test]

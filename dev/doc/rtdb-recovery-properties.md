@@ -235,7 +235,7 @@ Recovery, ordinary appends, serving checks, replica repair and retention use tha
 
 Upgrade logkeepers while retaining their journal directories, then quiesce directory writers, holders and cell administration while upgrading the clients that write journal inventories.
 Keep a quorum of logkeepers available within each ensemble during the logkeeper rollout.
-Upgraded readers accept legacy address inventories and packed parked records.
+Directory readers accept legacy address inventories.
 Directory clients that predate bound inventories must be upgraded before those inventories are written.
 A serving receipt that omits rebuildable search objects uses its own digest domain, so every holder that may open the deployment must be upgraded before a holder publishes one.
 Reopen held deployments at a higher epoch to install the identity-bound activation.

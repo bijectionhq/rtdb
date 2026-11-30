@@ -4,9 +4,7 @@ use uuid::Uuid;
 
 use crate::{CatalogAdmissionFloor, Checkpoint, DeploymentRecord, JournalAnchor, Lifecycle, MemberId, StorageNamespaces, Version};
 
-const WIRE_VERSION: u8 = 1;
-const BOUND_JOURNAL_VERSION: u8 = 2;
-const PLACED_RECEIPT_VERSION: u8 = 3;
+const WIRE_VERSION: u8 = 3;
 
 #[derive(Clone, PartialEq, Message)]
 struct ParkedDeployment {
@@ -114,7 +112,7 @@ struct PackedJournalAnchor {
 
 pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
     let DeploymentRecord {
-        id, name: _, org, lineage, incarnation, lifecycle, epoch: _, holder, resident_idle: _, ensemble, created_at_ms, read_width,
+        id, name: _, org, lineage, incarnation, lifecycle, epoch: _, holder, resident_idle, ensemble, created_at_ms, read_width,
         activation_crashes, log_epoch, parent, linearizable_reads, checkpoint, recovery_manifest_sha256, checkpoint_decision, replica_anchor, replica_payload_trim, storage_generation, transfer_replay_namespace,
         storage_namespaces, s3_write_lease_until_ms, engine_pin, placed_receipt_retirement, deletion_observation, move_intent, placement_move, journal_placement, writer_handoffs, move_from, log_copy_servers, cell_move, moved_at_ms,
         source_cleanup, deletion_record, replica_journals, storage_regions, local_publications, catalog_readers, classic_catalog_drain, classic_flight, catalog_admission_floors, ordered_indexes, ordered_index_catalogs,
@@ -122,13 +120,21 @@ pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
         checkpoint_stage, checkpoint_transfer_fence, checkpoint_transfer_terminal, checkpoint_transfer_bootstrap, checkpoint_transfer_replica, checkpoint_transfer_activation, checkpoint_repair_receipts, checkpoint_captures, checkpoint_worlds, checkpoint_suffix_pins, checkpoint_capture_retirements,
         archive_retirement, compaction_replay_cutoff, retired_residences, ensemble_handoff, journal_releases, version: _,
     } = record;
-    if holder.is_some() || !matches!(lifecycle, Lifecycle::Live | Lifecycle::Quarantined)
+    if holder.is_some() || resident_idle.is_some() || !matches!(lifecycle, Lifecycle::Live | Lifecycle::Quarantined)
         || move_intent.is_some() || placement_move.is_some() || journal_placement.is_some() || !writer_handoffs.is_empty() || move_from.is_some() || cell_move.is_some()
         || moved_at_ms.is_some() || source_cleanup.is_some() || deletion_observation.is_some() || deletion_record.is_some() || !log_copy_servers.is_empty()
         || !storage_regions.is_empty() || !local_publications.is_empty() || !catalog_readers.is_empty() || transfer_replay_namespace.is_some() || cell_transfer.is_some() || cell_transfer_replay.is_some() || !abandoned_generations.is_empty() || disposal.is_some() || checkpoint_recovery.is_some() || serving_replay_capture.is_some()
         || !ordered_indexes.is_empty() || !ordered_index_catalogs.is_empty() || replica_payload_trim.is_some() || classic_catalog_drain.is_some() || classic_flight.is_some()
         || checkpoint_stage.is_some() || checkpoint_transfer_fence.is_some() || checkpoint_transfer_terminal.is_some() || checkpoint_transfer_bootstrap.is_some() || checkpoint_transfer_replica.is_some() || checkpoint_transfer_activation.is_some() || !checkpoint_repair_receipts.is_empty() || !checkpoint_capture_retirements.is_empty()
         || !retired_residences.is_empty() || ensemble_handoff.is_some() || !journal_releases.is_empty() || !checkpoint_captures.is_empty() || !checkpoint_worlds.is_empty() || !checkpoint_suffix_pins.is_empty() || archive_retirement.is_some()
+    {
+        return None;
+    }
+
+    if (checkpoint.is_none() && recovery_manifest_sha256.is_some())
+        || checkpoint_decision.as_ref().is_some_and(|witness| {
+            witness.stable.is_empty() || Some(witness.checkpoint) != *checkpoint || Some(witness.manifest) != *recovery_manifest_sha256
+        })
     {
         return None;
     }
@@ -157,13 +163,6 @@ pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
             JournalEndpoint::Address(address) => unbound_journals.push(address.clone()),
         }
     }
-    let wire_version = if *placed_receipt_retirement {
-        PLACED_RECEIPT_VERSION
-    } else if bound_journals.is_empty() {
-        WIRE_VERSION
-    } else {
-        BOUND_JOURNAL_VERSION
-    };
     let packed = ParkedDeployment {
         org: org.clone(),
         lineage: (lineage != id).then(|| lineage.clone()),
@@ -178,10 +177,7 @@ pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
         checkpoint: checkpoint.map(|Checkpoint { block, boundary, source, system_time, root_sha256 }| PackedCheckpoint {
             block, boundary, source, system_time, root_sha256: root_sha256.map_or_else(Vec::new, |bytes| bytes.to_vec()),
             recovery_manifest_sha256: recovery_manifest_sha256.map_or_else(Vec::new, |bytes| bytes.to_vec()),
-            checkpoint_decision: checkpoint_decision.as_ref().filter(|witness| {
-                witness.checkpoint == (Checkpoint { block, boundary, source, system_time, root_sha256 })
-                    && Some(witness.manifest) == *recovery_manifest_sha256
-            }).map_or_else(Vec::new, |witness| witness.stable.clone()),
+            checkpoint_decision: checkpoint_decision.as_ref().map_or_else(Vec::new, |witness| witness.stable.clone()),
         }),
         replica_anchor: replica_anchor.as_deref().map(|anchor| PackedJournalAnchor {
             root_incarnation: anchor.root_incarnation, first: anchor.interval[0], through: anchor.interval[1], digest: anchor.digest.to_vec(),
@@ -206,7 +202,7 @@ pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
         placed_receipt_retirement: *placed_receipt_retirement,
     };
     let mut encoded = Vec::with_capacity(1 + packed.encoded_len());
-    encoded.push(wire_version);
+    encoded.push(WIRE_VERSION);
     packed.encode(&mut encoded).expect("a sized in-memory buffer accepts the record");
     Some(encoded)
 }
@@ -216,16 +212,10 @@ fn invalid(message: impl Into<String>) -> Anomaly {
 }
 
 pub(super) fn decode(bytes: &[u8], id: &str, name: &str, epoch: u64, version: Version) -> Result<DeploymentRecord> {
-    let Some((&wire_version @ (WIRE_VERSION | BOUND_JOURNAL_VERSION | PLACED_RECEIPT_VERSION), body)) = bytes.split_first() else {
+    let Some((&WIRE_VERSION, body)) = bytes.split_first() else {
         return Err(invalid("Unknown parked record version"));
     };
     let packed = ParkedDeployment::decode(body).map_err(|error| invalid(error.to_string()))?;
-    if packed.placed_receipt_retirement != (wire_version == PLACED_RECEIPT_VERSION) {
-        return Err(invalid("Placed receipt retirement requires parked record version 3"));
-    }
-    if wire_version == WIRE_VERSION && !packed.bound_journals.is_empty() {
-        return Err(invalid("Bound journals require parked record version 2"));
-    }
     let mut replica_journals: std::collections::BTreeSet<_> = packed.replica_journals.into_iter().map(JournalEndpoint::Address).collect();
     for journal in packed.bound_journals {
         let id = Uuid::from_slice(&journal.journal).map_err(|_| invalid("Invalid journal identifier"))?;
@@ -404,9 +394,11 @@ mod tests {
         record.engine_pin = Some("rtdb-2026.11.2".into());
         record.placed_receipt_retirement = true;
         let mut bytes = encode(&record).unwrap();
-        assert_eq!(bytes[0], PLACED_RECEIPT_VERSION);
+        assert_eq!(bytes[0], WIRE_VERSION);
         assert_eq!(decode(&bytes, &record.id, &record.name, record.epoch, record.version).unwrap(), record);
-        bytes[0] = BOUND_JOURNAL_VERSION;
-        assert!(decode(&bytes, &record.id, &record.name, record.epoch, record.version).is_err());
+        for previous in [1, 2] {
+            bytes[0] = previous;
+            assert!(decode(&bytes, &record.id, &record.name, record.epoch, record.version).is_err());
+        }
     }
 }

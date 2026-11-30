@@ -115,7 +115,6 @@ struct Scope {
 struct Reply {
     nonce: Uuid,
     result: Result<Answer>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     unavailable: bool,
 }
 
@@ -834,12 +833,14 @@ mod tests {
         assert!(decoded.unavailable);
         assert_eq!(decoded.result.err().unwrap().code, "rtdb/peer-unavailable");
 
-        let legacy = serde_json::json!({
-            "nonce": nonce,
-            "result": { "Err": overloaded() },
-        });
-        let decoded: Reply = serde_json::from_value(legacy).unwrap();
+        let terminal = Reply { nonce, result: Err(overloaded()), unavailable: false };
+        let mut encoded = serde_json::to_value(terminal).unwrap();
+        assert_eq!(encoded["unavailable"], false);
+        let decoded: Reply = serde_json::from_value(encoded.clone()).unwrap();
         assert!(!decoded.unavailable);
         assert_eq!(decoded.result.err().unwrap().code, "rtdb/peer-admission");
+
+        encoded.as_object_mut().unwrap().remove("unavailable");
+        assert!(serde_json::from_value::<Reply>(encoded).is_err());
     }
 }

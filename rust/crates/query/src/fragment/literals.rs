@@ -6,7 +6,7 @@ use arrow_buffer::{OffsetBuffer, ScalarBuffer};
 use arrow_schema::{DataType, Field, Schema};
 use rtdb_columnar::{BatchBuilder, MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, RegexForm, RegexFormBuilder, RegexFormKind, RegexLiteralKind, RegexReplacement, Scan, TemporalFilter};
-use rtdb_types::{CalendarDate, CivilDate, DateUnit, DecimalValue, ListValue, LogicalType, Result, ScalarType, TimeUnit, Value};
+use rtdb_types::{CalendarDate, CivilDate, DateUnit, DecimalValue, ListValue, LogicalType, Result, TimeUnit, Value};
 
 use super::{FragmentBytes, ScanFragment, invalid, numeric_literal, portable};
 
@@ -16,14 +16,6 @@ const REGEX: &str = "\0rtdb.fragment.regex";
 
 impl ScanFragment {
     pub fn for_wire(&self, memory: &Arc<MemoryBudget>) -> Result<(Self, FragmentBytes)> {
-        self.encode_wire_literals(memory, false)
-    }
-
-    pub fn for_wire_v1(&self, memory: &Arc<MemoryBudget>) -> Result<(Self, FragmentBytes)> {
-        self.encode_wire_literals(memory, true)
-    }
-
-    fn encode_wire_literals(&self, memory: &Arc<MemoryBudget>, legacy: bool) -> Result<(Self, FragmentBytes)> {
         let mut fragment = self.clone();
         let mut builder = BatchBuilder::new(4096, memory)?;
         let mut fields = Vec::new();
@@ -50,7 +42,7 @@ impl ScanFragment {
                     result = (|| {
                         match expr {
                             Expr::Literal(value) => {
-                                let index = add(encode_bound(value)?, &mut |name| literal_column(name, value, legacy))?;
+                                let index = add(encode_bound(value)?, &mut |name| literal_column(name, value))?;
                                 *expr = placeholder(index, value.logical_type());
                             }
                             Expr::DurationLiteral(duration) => {
@@ -64,7 +56,7 @@ impl ScanFragment {
                             Expr::RegexReplace { source, recipe, return_type } => {
                                 let scratch = recipe.retained_bytes()?.checked_mul(4)
                                     .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(malformed)?;
-                                let index = if !legacy && let Some(recipe) = regex_atoms(recipe) {
+                                let index = if let Some(recipe) = regex_atoms(recipe) {
                                     add(scratch, &mut |name| typed_struct(name, "regex-fields", recipe.map(|(name, atom)| (name, atom.array()))))?
                                 } else {
                                     let _scratch = memory.reserve(scratch)?;
@@ -73,14 +65,9 @@ impl ScanFragment {
                                     add(bound, &mut |name| Ok(binary_literal(name, "regex", &encoded)))?
                                 };
                                 let source = std::mem::replace(source.as_mut(), Expr::Literal(Value::Null));
-                                let recipe = if legacy {
-                                    placeholder(index, LogicalType::Scalar(ScalarType::Binary))
-                                } else {
-                                    Expr::Parameter { index, data_type: LogicalType::Nothing }
-                                };
                                 *expr = Expr::Call {
                                     name: REGEX.into(),
-                                    args: vec![source, recipe],
+                                    args: vec![source, Expr::Parameter { index, data_type: LogicalType::Nothing }],
                                     return_type: return_type.clone(),
                                 };
                             }
@@ -188,7 +175,7 @@ fn encode_bound(value: &Value) -> Result<usize> {
     }
 }
 
-fn literal_column(name: &str, value: &Value, legacy: bool) -> Result<(Field, ArrayRef)> {
+fn literal_column(name: &str, value: &Value) -> Result<(Field, ArrayRef)> {
     if let Value::List(list) | Value::FixedSizeList(list) = value
         && let Some((field, child)) = list.packed_column()
     {
@@ -205,15 +192,15 @@ fn literal_column(name: &str, value: &Value, legacy: bool) -> Result<(Field, Arr
 
     match value {
         // A literal collection can contain records with different fields and distinguish an absent field from an explicit null.
-        Value::Struct(fields) => literal_struct(name, "record", fields.iter().map(|(name, value)| (name.clone(), value)), legacy),
+        Value::Struct(fields) => literal_struct(name, "record", fields.iter().map(|(name, value)| (name.clone(), value))),
         Value::List(items) | Value::FixedSizeList(items) => {
             let kind = if matches!(value, Value::List(_)) { "list" } else { "fixed-list" };
             let items = items.scalar_values().expect("unpacked literal");
-            literal_struct(name, kind, items.iter().enumerate().map(|(index, value)| (index.to_string(), value)), legacy)
+            literal_struct(name, kind, items.iter().enumerate().map(|(index, value)| (index.to_string(), value)))
         }
-        Value::Set(items) => literal_struct(name, "set", items.iter().enumerate().map(|(index, value)| (index.to_string(), value)), legacy),
+        Value::Set(items) => literal_struct(name, "set", items.iter().enumerate().map(|(index, value)| (index.to_string(), value))),
         Value::Map { entries, sorted } => literal_struct(name, if *sorted { "sorted-map" } else { "map" },
-            entries.iter().flat_map(|(key, value)| [key, value]).enumerate().map(|(index, value)| (index.to_string(), value)), legacy),
+            entries.iter().flat_map(|(key, value)| [key, value]).enumerate().map(|(index, value)| (index.to_string(), value))),
         Value::Undefined => Ok((tagged(Field::new(name, DataType::Null, true), "undefined"), Arc::new(arrow_array::NullArray::new(1)))),
         Value::Date(date) => {
             let kind = match date.unit() { DateUnit::Day => "calendar-day", DateUnit::Millisecond => "calendar-milli" };
@@ -227,7 +214,6 @@ fn literal_column(name: &str, value: &Value, legacy: bool) -> Result<(Field, Arr
             });
             match typed {
                 Ok(typed) => Ok(typed),
-                Err(_) if legacy => Ok(binary_literal(name, "raw-scalar", &serde_json::to_vec(value).map_err(encode_error)?)),
                 Err(error) => wide_scalar(name, value).unwrap_or(Err(error)),
             }
         }
@@ -235,9 +221,9 @@ fn literal_column(name: &str, value: &Value, legacy: bool) -> Result<(Field, Arr
 }
 
 fn literal_struct<'a>(
-    name: &str, kind: &str, children: impl Iterator<Item = (String, &'a Value)>, legacy: bool,
+    name: &str, kind: &str, children: impl Iterator<Item = (String, &'a Value)>,
 ) -> Result<(Field, ArrayRef)> {
-    let (fields, columns): (Vec<_>, Vec<_>) = children.map(|(name, value)| literal_column(&name, value, legacy))
+    let (fields, columns): (Vec<_>, Vec<_>) = children.map(|(name, value)| literal_column(&name, value))
         .collect::<Result<Vec<_>>>()?.into_iter().unzip();
     let array = StructArray::try_new_with_length(fields.into(), columns, None, 1).map_err(encode_error)?;
     Ok((tagged(Field::new(name, array.data_type().clone(), false), kind), Arc::new(array)))
@@ -322,7 +308,7 @@ fn decode_bound(field: &Field, array: &dyn Array) -> Result<usize> {
                 bytes.checked_add(decode_bound(field, column.as_ref())?).ok_or_else(malformed)
             })?
         }
-        Some(kind @ ("raw-scalar" | "regex" | "regex-fields")) => array.get_buffer_memory_size().checked_mul(32)
+        Some(kind @ ("regex" | "regex-fields")) => array.get_buffer_memory_size().checked_mul(32)
             .and_then(|size| size.checked_add(if kind == "regex-fields" { 16 << 10 } else { 0 }))
             .ok_or_else(malformed)?,
         _ => rtdb_columnar::estimate_read_value_bytes(field, array, 0)?,
@@ -347,15 +333,9 @@ fn restore_expression(expr: &mut Expr, batch: Option<&RecordBatch>, unused: &mut
     };
     if name == REGEX {
         let [source, recipe] = args.as_mut_slice() else { return Err(malformed()); };
-        let recipe = match recipe {
-            Expr::Literal(Value::Binary(bytes)) => serde_json::from_slice(bytes).map_err(|_| malformed())?,
-            _ => {
-                let (field, array, slot) = literal_slot(std::slice::from_ref(recipe), batch, unused)?;
-                let recipe = decode_regex(field, array)?;
-                *slot = false;
-                recipe
-            }
-        };
+        let (field, array, slot) = literal_slot(std::slice::from_ref(recipe), batch, unused)?;
+        let recipe = decode_regex(field, array)?;
+        *slot = false;
         let source = Box::new(std::mem::replace(source, Expr::Literal(Value::Null)));
         *expr = Expr::RegexReplace { source, recipe, return_type: return_type.clone() };
         return Ok(());
@@ -464,9 +444,6 @@ fn decode_literal(field: &Field, array: &dyn Array) -> Result<Value> {
             let unit = if kind == Some("calendar-day") { DateUnit::Day } else { DateUnit::Millisecond };
             Ok(Value::Date(CalendarDate::new(CivilDate::from_epoch_day(day)?, unit)))
         }
-        Some("raw-scalar") => {
-            serde_json::from_slice(non_null::<BinaryArray>(array)?.value(0)).map_err(|_| malformed())
-        }
         Some("wide-time") => {
             let array = non_null::<StructArray>(array)?;
             let unit = match struct_child::<UInt8Array>(array, "unit")?.value(0) {
@@ -487,7 +464,8 @@ fn decode_literal(field: &Field, array: &dyn Array) -> Result<Value> {
         }
         Some("raw-uri") => Ok(Value::Uri(non_null::<StringArray>(array)?.value(0).to_owned())),
         Some("undefined") if field.data_type() == &DataType::Null => Ok(Value::Undefined),
-        _ => rtdb_columnar::read_value(field, array, 0),
+        Some(_) => Err(malformed()),
+        None => rtdb_columnar::read_value(field, array, 0),
     }
 }
 

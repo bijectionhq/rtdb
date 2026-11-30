@@ -117,50 +117,6 @@ impl ScanFragment {
     pub fn database(&self) -> &str { &self.scan.table.name.database }
     pub fn table(&self) -> &TableRef { &self.scan.table.name.table }
 
-    /// Binds each predicate slot to a matching column in one uploaded IPC row.
-    /// Predicate insertion is atomic and the returned bindings retain the Arrow data.
-    pub fn bind_wire_predicates(
-        &mut self, predicates: Vec<(usize, rtdb_plan::Expr)>, bytes: FragmentBytes, memory: &Arc<MemoryBudget>,
-    ) -> Result<crate::BoundParameters> {
-        use rtdb_plan::Expr;
-        let malformed = || invalid("fragment-argument", "Invalid delegated predicate argument");
-        let stream = rtdb_format::ipc::OwnedStream::read_buffer(bytes.into_ipc_buffer(), memory)?;
-        let [page] = stream.pages() else { return Err(malformed()); };
-        let batch = page.batch();
-        if batch.num_rows() != 1 || self.scan.predicates.iter().any(|predicate| !portable(predicate)) { return Err(malformed()); }
-        let _schema = memory.reserve(rtdb_format::ipc::schema_translation_bound(batch.schema_ref())?)?;
-        let types = batch.schema_ref().fields().iter().map(|field| rtdb_columnar::from_field(field)).collect::<Result<Vec<_>>>()?;
-        let mut unused = vec![true; batch.num_columns()];
-        for (_, predicate) in &predicates {
-            let mut invalid_parameter = false;
-            let mut portable_shape = predicate.clone();
-            portable_shape.rewrite(&mut |expr| {
-                if let Expr::Parameter { index, data_type } = expr {
-                    if types.get(*index) == Some(&*data_type) && std::mem::take(&mut unused[*index]) {
-                        *expr = Expr::Literal(Value::Null);
-                    } else {
-                        invalid_parameter = true;
-                    }
-                }
-            });
-            if invalid_parameter || !portable(&portable_shape) { return Err(malformed()); }
-        }
-        if unused.into_iter().any(|slot| slot) { return Err(malformed()); }
-        let mut previous = None;
-        let original_count = self.scan.predicates.len();
-        for (inserted, (position, _)) in predicates.iter().enumerate() {
-            if *position > original_count + inserted || previous.is_some_and(|previous| previous >= *position) {
-                return Err(malformed());
-            }
-            previous = Some(*position);
-        }
-        let arguments = crate::BoundParameters::from_arrow(page.clone(), 0, types, memory)?;
-        for (position, predicate) in predicates {
-            self.scan.predicates.insert(position, predicate);
-        }
-        Ok(arguments)
-    }
-
     /// The fragment of `scan` under `prefix`: its predicates and temporal filters stay with the coordinator, which filters
     /// the rows that come back, so the fragment carries only the projection and the bounds already evaluated.
     pub(crate) fn of(scan: &Scan, prefix: TriePrefix, basis: TransactionKey, residence: Option<FragmentResidence>, mut bounds: TemporalBounds, timezone: &str) -> Self {
@@ -220,34 +176,21 @@ pub async fn evaluate_fragment(context: Arc<QueryContext>, fragment: &ScanFragme
 
 /// Evaluates a fragment and keeps the wire allocation charged while the caller sends it.
 pub async fn evaluate_fragment_retained(context: Arc<QueryContext>, fragment: &ScanFragment) -> Result<FragmentBytes> {
-    evaluate_fragment_with_arguments(context, fragment, None).await
-}
-
-/// Evaluates a delegated scan with the bindings paired with its predicates.
-/// Parameter-free fragments need no bindings.
-pub async fn evaluate_fragment_with_arguments(
-    context: Arc<QueryContext>, fragment: &ScanFragment, arguments: Option<crate::BoundParameters>,
-) -> Result<FragmentBytes> {
     let cancellation = context.cancellation.clone();
     let owner = context.owner_cancellation.clone();
-    let work = evaluate_retained_fragment(Arc::clone(&context), fragment, arguments);
+    let work = evaluate_retained_fragment(Arc::clone(&context), fragment);
     let work = owner.run_until_cancelled(cancellation.run_until_cancelled(work));
     context.reading(async { work.await.flatten().ok_or_else(cancelled)? }).await
 }
 
-async fn evaluate_retained_fragment(
-    context: Arc<QueryContext>, fragment: &ScanFragment, arguments: Option<crate::BoundParameters>,
-) -> Result<FragmentBytes> {
+async fn evaluate_retained_fragment(context: Arc<QueryContext>, fragment: &ScanFragment) -> Result<FragmentBytes> {
     let database = context.catalog.database(fragment.database())?.clone();
     let [snapshot] = database.partitions.as_slice() else { return Err(invalid("fragment-partitions", "A fragment reads a database of one partition")) };
     if snapshot.tx_basis() != Some(fragment.basis) || snapshot.has_overlays() {
         return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.query/fragment-basis", format!("This node cannot serve the fragment's basis {:?}", fragment.basis)));
     }
     let memory = Arc::clone(&context.memory);
-    let mut arguments = match arguments {
-        Some(arguments) => arguments,
-        None => crate::BoundParameters::new(Vec::new(), Vec::new(), &memory)?,
-    };
+    let mut arguments = crate::BoundParameters::new(Vec::new(), Vec::new(), &memory)?;
     arguments.use_execution_budget(&memory);
     let execution = Execution { parameters: Arc::new(arguments), outer: OuterRows::empty(&memory)?, context, bindings: None, analysis: None };
     let mut batches = crate::scan::PartitionScan::fragment(snapshot.clone(), Arc::clone(&database.storage), fragment, execution)?;
@@ -796,12 +739,6 @@ mod tests {
         assert_eq!(uri.value(0), "bad uri");
         let _reservation = wire.bind_wire_literals(bytes.as_slice(), &memory).unwrap();
         assert_eq!(wire, original);
-
-        let (mut wire, bytes) = original.for_wire_v1(&memory).unwrap();
-        let read = rtdb_format::ipc::OwnedStream::read(bytes.as_slice(), &memory).unwrap();
-        assert!(read.pages()[0].batch().columns().iter().all(|column| column.as_any().is::<BinaryArray>()));
-        let _reservation = wire.bind_wire_literals(bytes.as_slice(), &memory).unwrap();
-        assert_eq!(wire, original);
     }
 
     #[test]
@@ -839,28 +776,6 @@ mod tests {
         assert!(page.column(3).as_any().is::<BinaryArray>());
         let _reservation = wire.bind_wire_literals(bytes.as_slice(), &memory).unwrap();
         assert_eq!(wire, original);
-
-        let (mut wire, bytes) = original.for_wire_v1(&memory).unwrap();
-        let _reservation = wire.bind_wire_literals(bytes.as_slice(), &memory).unwrap();
-        assert_eq!(wire, original);
-    }
-
-    #[test]
-    fn a_legacy_numeric_predicate_page_still_binds_at_its_original_position() {
-        use rtdb_plan::{BinaryOp, Expr};
-        let vector = Value::list(vec![Value::F32(0.5), Value::Null, Value::F64(-1.0)]);
-        let memory = MemoryBudget::new(4 << 20);
-        let logical = vector.logical_type();
-        let field = rtdb_columnar::to_field("?0", &logical).unwrap();
-        let column = rtdb_columnar::copy_array(&logical, std::slice::from_ref(&vector)).unwrap();
-        let batch = RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![column]).unwrap();
-        let bytes = rtdb_format::ipc::write_stream(batch.schema_ref(), &[batch.clone()]).unwrap();
-        let mut wire = fragment(vec![Expr::Literal(Value::Bool(true)), Expr::Literal(Value::Bool(false))]);
-        let predicate = Expr::binary(BinaryOp::Eq, Expr::Parameter { index: 0, data_type: logical }, Expr::Literal(vector.clone()));
-        let args = wire.bind_wire_predicates(vec![(1, predicate.clone())], FragmentBytes::from_vec(bytes, &memory).unwrap(), &memory).unwrap();
-        assert_eq!(wire.scan.predicates[1], predicate);
-        assert!(args.arrow_input(0).is_some());
-        assert_eq!(args.get(0).unwrap(), Some(&vector));
     }
 
     #[test]

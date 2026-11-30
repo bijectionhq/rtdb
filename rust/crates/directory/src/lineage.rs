@@ -198,30 +198,8 @@ impl Default for Admission {
     fn default() -> Self { Self::Open(BTreeMap::new()) }
 }
 
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(untagged)]
-pub(crate) enum StoredLineage {
-    Current(LineageState),
-    Legacy(Version),
-}
-
-impl StoredLineage {
-    pub(crate) fn state(&self) -> LineageState {
-        match self { Self::Current(state) => state.clone(), Self::Legacy(revision) => LineageState::legacy(*revision) }
-    }
-}
-
 impl LineageState {
-    pub(crate) fn legacy(revision: Version) -> Self {
-        Self { version: revision, references: revision, ..Self::default() }
-    }
-
     pub(crate) fn version(&self) -> Version { self.version }
-    pub(crate) fn legacy_revision(&self) -> Option<Version> {
-        (self.version == self.references && self.retirement_generation == 0
-            && matches!(&self.admission, Admission::Open(preparations) if preparations.is_empty()))
-            .then_some(self.references)
-    }
     pub fn reference_revision(&self) -> Version { self.references }
     pub fn retirement_generation(&self) -> Version { self.retirement_generation }
     pub fn preparations(&self) -> impl Iterator<Item = (ForkPreparation, &PreparationOwner)> {

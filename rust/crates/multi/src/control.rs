@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use base64::{Engine, engine::general_purpose::STANDARD};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_query::FragmentBytes;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -229,8 +228,7 @@ pub enum Response {
     SqlErasureStaged { checkpoint: ordered_logkeeper::ordered::Checkpoint },
     CheckpointSuffixPinned { pin: rtdb_directory::CheckpointSuffixPin },
     Published { position: i64 },
-    /// A fragment's rows: length-prefixed Arrow IPC streams, in base64.
-    Fragment { batches: String },
+    /// Length of the binary fragment body following the reply.
     FragmentIpc { bytes: u64 },
     Refused { code: String, message: String },
 }
@@ -253,13 +251,12 @@ impl std::fmt::Debug for ControlKey {
 
 const CONTROL_SCOPE: &str = "~control";
 
-const FRAGMENT_LITERAL_VERSION: u8 = 2;
-const LEGACY_FRAGMENT_LITERAL_VERSION: u8 = 1;
 /// The longest request a node reads.
 const MAXIMUM_REQUEST_BYTES: u64 = 1 << 20;
-/// The longest response a caller reads: a fragment's rows, in base64, are the largest.
+/// The longest JSON response line a caller reads.
 pub const MAXIMUM_RESPONSE_BYTES: u64 = 96 << 20;
-pub(crate) const MAXIMUM_FRAGMENT_BYTES: u64 = MAXIMUM_RESPONSE_BYTES / 4 * 3 - 1024;
+/// Maximum Arrow IPC payload returned by a fragment reader.
+pub(crate) const MAXIMUM_FRAGMENT_BYTES: u64 = (72 << 20) - 1024;
 
 impl ControlKey {
     fn grant(&self) -> Option<String> { self.0.as_ref().map(|secret| secret.mint(CONTROL_SCOPE, "~cell-member", false, Duration::from_secs(30))) }
@@ -277,29 +274,15 @@ struct Envelope {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     control_grant: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    fragment_ipc: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    fragment_arguments: Option<FragmentArguments>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     fragment_literal_bytes: Option<usize>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    fragment_literal_version: Option<u8>,
     #[serde(flatten)]
     request: Request,
-}
-
-#[derive(Serialize, Deserialize)]
-struct FragmentArguments {
-    length: usize,
-    predicates: Vec<(usize, rtdb_plan::Expr)>,
 }
 
 #[derive(Serialize, Deserialize)]
 struct Reply {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     startup_probe_overflows: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    fragment_literal_version: Option<u8>,
     #[serde(flatten)]
     response: Response,
 }
@@ -312,7 +295,7 @@ impl Response {
 pub trait Handler: Send + Sync + 'static {
     async fn handle(&self, request: Request) -> Response;
 
-    async fn fragment_ipc(&self, _name: &str, _fragment: &rtdb_query::ScanFragment, _grant: &str, _arguments: Option<rtdb_query::BoundParameters>)
+    async fn fragment_ipc(&self, _name: &str, _fragment: &rtdb_query::ScanFragment, _grant: &str)
         -> Option<Result<rtdb_query::FragmentBytes>> { None }
 }
 
@@ -352,121 +335,86 @@ async fn serve_on(listener: TcpListener, handler: Arc<dyn Handler>, key: Control
         let (handler, key, pgwire) = (Arc::clone(&handler), key.clone(), pgwire.clone());
         let stop = cancellation.clone();
         tokio::spawn(async move {
-            let request = stop.run_until_cancelled(read_negotiated_request(&mut stream, &key)).await;
+            let request = stop.run_until_cancelled(read_request(&mut stream, &key)).await;
             let Some(request) = request else { return; };
             let mut startup_probe_overflows = None;
             let response = match request {
-                Ok((envelope, arguments, _literals)) => match envelope.request {
-                        Request::OpenPgwire => {
-                            if let Some(PgwireEndpoint { address, relay_slots: Some(slots), .. }) = pgwire.filter(|_| key.0.is_some()) {
-                                if let Ok(_slot) = slots.try_acquire_owned() {
-                                    if let Ok(Ok(mut destination)) = tokio::time::timeout(Duration::from_secs(1), TcpStream::connect(address)).await {
-                                        let _ = stream.set_nodelay(true);
-                                        let _ = destination.set_nodelay(true);
-                                        if write_message(&mut stream, &Response::Done).await.is_ok() {
-                                            stop.run_until_cancelled(tokio::io::copy_bidirectional(&mut stream, &mut destination)).await;
-                                        }
-                                        return;
+                Ok((request, _literals)) => match request {
+                    Request::OpenPgwire => {
+                        if let Some(PgwireEndpoint { address, relay_slots: Some(slots), .. }) = pgwire.filter(|_| key.0.is_some()) {
+                            if let Ok(_slot) = slots.try_acquire_owned() {
+                                if let Ok(Ok(mut destination)) = tokio::time::timeout(Duration::from_secs(1), TcpStream::connect(address)).await {
+                                    let _ = stream.set_nodelay(true);
+                                    let _ = destination.set_nodelay(true);
+                                    if write_message(&mut stream, &Response::Done).await.is_ok() {
+                                        stop.run_until_cancelled(tokio::io::copy_bidirectional(&mut stream, &mut destination)).await;
                                     }
+                                    return;
                                 }
                             }
-                            Response::Refused { code: "rtdb.multi/pgwire-relay-unavailable".into(), message: "This control endpoint cannot open a Pgwire connection".into() }
                         }
-                        request => {
-                            if let Request::ScanFragment { name, fragment, grant } = &request
-                                && let Some(result) = handler.fragment_ipc(name, fragment, grant, arguments).await
-                            {
-                                match result {
-                                    Ok(batches) if envelope.fragment_ipc != Some(true) => {
-                                        let response = Response::Fragment { batches: STANDARD.encode(batches.as_slice()) };
-                                        let _ = write_message(&mut stream, &Reply { startup_probe_overflows: None, fragment_literal_version: None, response }).await;
-                                        return;
+                        Response::Refused { code: "rtdb.multi/pgwire-relay-unavailable".into(), message: "This control endpoint cannot open a Pgwire connection".into() }
+                    }
+                    request => {
+                        if let Request::ScanFragment { name, fragment, grant } = &request
+                            && let Some(result) = handler.fragment_ipc(name, fragment, grant).await
+                        {
+                            match result {
+                                Ok(batches) => {
+                                    let bytes = batches.as_slice();
+                                    let response = Reply { startup_probe_overflows: None, response: Response::FragmentIpc { bytes: bytes.len() as u64 } };
+                                    if write_message(&mut stream, &response).await.is_ok() {
+                                        let _ = stop.run_until_cancelled(stream.write_all(bytes)).await;
                                     }
-                                    Ok(batches) => {
-                                        let bytes = batches.as_slice();
-                                        let response = Reply { startup_probe_overflows: None, fragment_literal_version: None, response: Response::FragmentIpc { bytes: bytes.len() as u64 } };
-                                        if write_message(&mut stream, &response).await.is_ok() {
-                                            let _ = stop.run_until_cancelled(stream.write_all(bytes)).await;
-                                        }
-                                        return;
-                                    }
-                                    Err(error) => {
-                                        let _ = write_message(&mut stream, &Reply { startup_probe_overflows: None, fragment_literal_version: None, response: Response::refused(&error) }).await;
-                                        return;
-                                    }
+                                    return;
+                                }
+                                Err(error) => {
+                                    let _ = write_message(&mut stream, &Reply { startup_probe_overflows: None, response: Response::refused(&error) }).await;
+                                    return;
                                 }
                             }
-                            let reports_probe = matches!(request, Request::Ping | Request::Activate { .. } | Request::Subscribe { .. }
-                                | Request::SubscribeFresh { .. } | Request::SubscribeOrderedFresh { .. } | Request::Snapshot { .. });
-                            let response = handler.handle(request).await;
-                            if reports_probe {
-                                startup_probe_overflows = pgwire.as_ref().map(|endpoint| endpoint.status.borrow().startup_probe_overflows);
-                            }
-                            response
                         }
-                    },
+                        let reports_probe = matches!(request, Request::Ping | Request::Activate { .. } | Request::Subscribe { .. }
+                            | Request::SubscribeFresh { .. } | Request::SubscribeOrderedFresh { .. } | Request::Snapshot { .. });
+                        let response = handler.handle(request).await;
+                        if reports_probe {
+                            startup_probe_overflows = pgwire.as_ref().map(|endpoint| endpoint.status.borrow().startup_probe_overflows);
+                        }
+                        response
+                    }
+                },
                 Err(error) => Response::refused(&error),
             };
-            let _ = write_message(&mut stream, &Reply { startup_probe_overflows, fragment_literal_version: None, response }).await;
+            let _ = write_message(&mut stream, &Reply { startup_probe_overflows, response }).await;
         });
     }
 }
 
-type ReceivedRequest = (Envelope, Option<rtdb_query::BoundParameters>, Option<Arc<MemoryReservation>>);
+type ReceivedRequest = (Request, Option<Arc<MemoryReservation>>);
 
-async fn read_negotiated_request(stream: &mut TcpStream, key: &ControlKey) -> Result<ReceivedRequest> {
-    let request = read_request(stream, key, false).await?;
-    if request.0.request != Request::Ping || request.0.fragment_ipc != Some(true) {
-        return Ok(request);
-    }
-    // An older agent sees a normal Ping and closes its connection. A positive reply upgrades only this socket.
-    let version = if request.0.fragment_literal_version == Some(FRAGMENT_LITERAL_VERSION) {
-        FRAGMENT_LITERAL_VERSION
-    } else {
-        LEGACY_FRAGMENT_LITERAL_VERSION
-    };
-    write_message(stream, &Reply { startup_probe_overflows: None,
-        fragment_literal_version: Some(version), response: Response::Done }).await.map_err(io)?;
-    tokio::time::timeout(Duration::from_secs(5), read_request(stream, key, true)).await
-        .map_err(|_| Anomaly::incorrect("rtdb.multi/control-request", "Fragment request frame timed out"))?
-}
-
-async fn read_request(stream: &mut TcpStream, key: &ControlKey, literal_frames: bool) -> Result<ReceivedRequest> {
+async fn read_request(stream: &mut TcpStream, key: &ControlKey) -> Result<ReceivedRequest> {
     let malformed = |message| Anomaly::incorrect("rtdb.multi/control-request", message);
     let mut reader = BufReader::new(stream.take(MAXIMUM_REQUEST_BYTES));
     let mut line = String::new();
     reader.read_line(&mut line).await.map_err(io)?;
     if !line.ends_with('\n') { return Err(malformed("Invalid control request frame")); }
-    let mut envelope = serde_json::from_str::<Envelope>(&line)
+    let Envelope { control_grant, fragment_literal_bytes, mut request } = serde_json::from_str::<Envelope>(&line)
         .map_err(|error| Anomaly::incorrect("rtdb.multi/control-request", error.to_string()))?;
-    key.admit(envelope.control_grant.as_deref())?;
-    if let Some(length) = envelope.fragment_literal_bytes.take() {
-        if !literal_frames || envelope.fragment_ipc != Some(true) || envelope.fragment_arguments.is_some()
-            || length as u64 > MAXIMUM_REQUEST_BYTES.saturating_sub(line.len() as u64)
-        {
-            return Err(malformed("Fragment arguments exceed their request frame"));
+    key.admit(control_grant.as_deref())?;
+    let reservation = match (&mut request, fragment_literal_bytes) {
+        (Request::ScanFragment { fragment, .. }, Some(length)) => {
+            if length as u64 > MAXIMUM_REQUEST_BYTES.saturating_sub(line.len() as u64) {
+                return Err(malformed("Fragment arguments exceed their request frame"));
+            }
+            let memory = MemoryBudget::new(16 << 20);
+            let bytes = read_arguments(&mut reader, length, &memory).await?;
+            Some(fragment.bind_wire_literals(bytes.as_slice(), &memory)?)
         }
-        let Request::ScanFragment { fragment, .. } = &mut envelope.request else {
-            return Err(malformed("Unexpected fragment arguments"));
-        };
-        let memory = MemoryBudget::new(16 << 20);
-        let bytes = read_arguments(&mut reader, length, &memory).await?;
-        let reservation = fragment.bind_wire_literals(bytes.as_slice(), &memory)?;
-        return Ok((envelope, None, Some(reservation)));
-    }
-    let Some(arguments) = envelope.fragment_arguments.take() else { return Ok((envelope, None, None)); };
-    let Request::ScanFragment { fragment, .. } = &mut envelope.request else {
-        return Err(malformed("Unexpected fragment arguments"));
+        (Request::ScanFragment { .. }, None) => return Err(malformed("A fragment request needs its literal body length")),
+        (_, Some(_)) => return Err(malformed("Unexpected fragment arguments")),
+        (_, None) => None,
     };
-    if envelope.fragment_ipc != Some(true) || arguments.length == 0 || arguments.predicates.is_empty()
-        || arguments.length as u64 > MAXIMUM_REQUEST_BYTES.saturating_sub(line.len() as u64)
-    {
-        return Err(malformed("Fragment arguments exceed their request frame"));
-    }
-    let memory = MemoryBudget::new(16 << 20);
-    let bytes = read_arguments(&mut reader, arguments.length, &memory).await?;
-    let args = fragment.bind_wire_predicates(arguments.predicates, bytes, &memory)?;
-    Ok((envelope, Some(args), None))
+    Ok((request, reservation))
 }
 
 async fn read_arguments(reader: &mut (impl tokio::io::AsyncRead + Unpin), length: usize, memory: &Arc<MemoryBudget>)
@@ -478,8 +426,7 @@ async fn read_arguments(reader: &mut (impl tokio::io::AsyncRead + Unpin), length
 async fn exchange(address: &str, request: Request, timeout: Duration, key: &ControlKey) -> Result<(TcpStream, Reply)> {
     let transfer = async {
         let mut stream = TcpStream::connect(address).await.map_err(io)?;
-        write_message(&mut stream, &Envelope { control_grant: key.grant(), fragment_ipc: None, fragment_arguments: None,
-            fragment_literal_bytes: None, fragment_literal_version: None, request }).await.map_err(io)?;
+        write_message(&mut stream, &Envelope { control_grant: key.grant(), fragment_literal_bytes: None, request }).await.map_err(io)?;
         let response = read_reply(&mut BufReader::new(&mut stream), address).await?;
         Ok((stream, response))
     };
@@ -498,40 +445,20 @@ pub(crate) async fn start_fragment(
     address: &str, mut request: Request, deadline: tokio::time::Instant, key: &ControlKey, memory: &Arc<MemoryBudget>,
 ) -> Result<TcpStream> {
     let send = async {
-        let mut stream = TcpStream::connect(address).await.map_err(io)?;
-        let mut arguments = None;
-        if let Request::ScanFragment { fragment, .. } = &mut request {
-            write_message(&mut stream, &Envelope { control_grant: key.grant(), fragment_ipc: Some(true),
-                fragment_arguments: None, fragment_literal_bytes: None, fragment_literal_version: Some(FRAGMENT_LITERAL_VERSION),
-                request: Request::Ping }).await.map_err(io)?;
-            let reply = read_reply(&mut BufReader::new(&mut stream), address).await?;
-            match reply {
-                Reply { response: Response::Done, fragment_literal_version: Some(FRAGMENT_LITERAL_VERSION), .. } => {
-                    let (encoded, bytes) = fragment.for_wire(memory)?;
-                    *fragment = encoded;
-                    arguments = Some(bytes);
-                }
-                Reply { response: Response::Done, fragment_literal_version: Some(LEGACY_FRAGMENT_LITERAL_VERSION), .. } => {
-                    let (encoded, bytes) = fragment.for_wire_v1(memory)?;
-                    *fragment = encoded;
-                    arguments = Some(bytes);
-                }
-                Reply { response: Response::Done, .. } => stream = TcpStream::connect(address).await.map_err(io)?,
-                Reply { response: Response::Refused { code, message }, .. } => {
-                    return Err(Anomaly::new(AnomalyCategory::Unavailable, code, message));
-                }
-                _ => return Err(Anomaly::fault("rtdb.multi/fragment-response", "A reader did not answer fragment negotiation")),
-            }
-        }
-        let mut header = serde_json::to_vec(&Envelope { control_grant: key.grant(), fragment_ipc: Some(true),
-            fragment_arguments: None, fragment_literal_bytes: arguments.as_ref().map(|bytes| bytes.as_slice().len()),
-            fragment_literal_version: None, request })
+        let Request::ScanFragment { fragment, .. } = &mut request else {
+            return Err(Anomaly::incorrect("rtdb.multi/control-request", "Expected a fragment request"));
+        };
+        let (encoded, bytes) = fragment.for_wire(memory)?;
+        *fragment = encoded;
+        let payload = bytes.as_slice();
+        let mut header = serde_json::to_vec(&Envelope { control_grant: key.grant(),
+            fragment_literal_bytes: Some(payload.len()), request })
             .map_err(|error| Anomaly::fault("rtdb.multi/control-request", error.to_string()))?;
         header.push(b'\n');
-        let payload = arguments.as_ref().map_or(&[][..], FragmentBytes::as_slice);
         if header.len().saturating_add(payload.len()) as u64 > MAXIMUM_REQUEST_BYTES {
             return Err(Anomaly::incorrect("rtdb.multi/control-request", "Control request exceeds its frame limit"));
         }
+        let mut stream = TcpStream::connect(address).await.map_err(io)?;
         stream.write_all(&header).await.map_err(io)?;
         if !payload.is_empty() { stream.write_all(payload).await.map_err(io)?; }
         Ok(stream)
@@ -548,10 +475,6 @@ pub(crate) async fn receive_fragment(stream: TcpStream, address: &str, deadline:
                 FragmentBytes::read_from(&mut reader, bytes as usize, memory).await
             }
             Response::FragmentIpc { .. } => Err(Anomaly::incorrect("rtdb.multi/fragment-response", "A fragment exceeds the response byte limit")),
-            Response::Fragment { batches } => {
-                let bytes = STANDARD.decode(batches).map_err(|error| Anomaly::fault("rtdb.multi/fragment-response", error.to_string()))?;
-                FragmentBytes::from_vec(bytes, memory)
-            }
             Response::Refused { code, message } => Err(Anomaly::new(AnomalyCategory::Unavailable, code, message)),
             other => Err(Anomaly::fault("rtdb.multi/fragment-response", format!("A reader answered a fragment with {other:?}"))),
         }
@@ -645,46 +568,6 @@ mod tests {
         receive_fragment(stream, address, deadline, memory).await
     }
 
-    #[tokio::test]
-    async fn fragment_negotiation_accepts_binary_and_legacy_replies() {
-        #[derive(Deserialize)]
-        struct LegacyEnvelope {
-            #[serde(flatten)]
-            request: Request,
-        }
-
-        let arrow = &[0xff, 0, b'\n', 0x80, 1];
-        for (response, body) in [
-            (Response::FragmentIpc { bytes: arrow.len() as u64 }, arrow.as_slice()),
-            (Response::Fragment { batches: STANDARD.encode(arrow) }, &[]),
-        ] {
-            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let address = listener.local_addr().unwrap().to_string();
-            let server = tokio::spawn(async move {
-                let (mut stream, _) = listener.accept().await.unwrap();
-                let mut request = String::new();
-                BufReader::new(&mut stream).read_line(&mut request).await.unwrap();
-                assert_eq!(serde_json::from_str::<Envelope>(&request).unwrap().fragment_ipc, Some(true));
-                assert_eq!(serde_json::from_str::<LegacyEnvelope>(&request).unwrap().request, Request::Ping);
-                let reply = Reply { startup_probe_overflows: None, fragment_literal_version: None, response };
-                let mut bytes = serde_json::to_vec(&reply).unwrap();
-                bytes.push(b'\n');
-                bytes.extend_from_slice(body);
-                stream.write_all(&bytes).await.unwrap();
-            });
-            let memory = MemoryBudget::new(1024);
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-            let stream = start_fragment(&address, Request::Ping, deadline, &ControlKey::default(), &MemoryBudget::new(1 << 20)).await.unwrap();
-            assert_eq!(memory.used_bytes(), 0);
-            let received = receive_fragment(stream, &address, deadline, &memory).await.unwrap();
-            assert_eq!(received.as_slice(), arrow);
-            assert!(memory.used_bytes() >= arrow.len());
-            drop(received);
-            assert_eq!(memory.used_bytes(), 0);
-            server.await.unwrap();
-        }
-    }
-
     fn literal_fragment() -> Request {
         use rtdb_plan::{Expr, QualifiedTable, Scan, TableBinding, TemporalFilter};
         use rtdb_types::{Interval, TableRef, TemporalBounds, Timestamp, TransactionKey, TxId, Value};
@@ -718,18 +601,17 @@ mod tests {
             Response::Done
         }
 
-        async fn fragment_ipc(&self, name: &str, fragment: &rtdb_query::ScanFragment, grant: &str,
-            arguments: Option<rtdb_query::BoundParameters>) -> Option<Result<FragmentBytes>> {
+        async fn fragment_ipc(&self, name: &str, fragment: &rtdb_query::ScanFragment, grant: &str)
+            -> Option<Result<FragmentBytes>> {
             let Request::ScanFragment { fragment: expected, .. } = literal_fragment() else { unreachable!() };
             assert_eq!(fragment, &expected);
             assert_eq!((name, grant), ("db", "grant"));
-            assert!(arguments.is_none());
             Some(FragmentBytes::from_vec(vec![0xff, b'\n', 1], &MemoryBudget::new(1024)))
         }
     }
 
     #[tokio::test]
-    async fn negotiated_fragments_use_one_socket_and_a_binary_reply() {
+    async fn fragments_carry_arrow_literals_and_return_a_charged_binary_reply() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap().to_string();
         let stop = CancellationToken::new();
@@ -737,91 +619,53 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let answer = call_fragment(&address, literal_fragment(), Duration::from_secs(5), &ControlKey::default(), &memory).await.unwrap();
         assert_eq!(answer.as_slice(), &[0xff, b'\n', 1]);
-
-        let old = call(&address, &literal_fragment(), Duration::from_secs(5), &ControlKey::default()).await.unwrap();
-        let Response::Fragment { batches } = old else { panic!("old coordinator's reply encoding") };
-        assert_eq!(STANDARD.decode(batches).unwrap(), answer.as_slice());
-
-        let mut socket = TcpStream::connect(&address).await.unwrap();
-        write_message(&mut socket, &Envelope { control_grant: None, fragment_ipc: Some(true), fragment_arguments: None,
-            fragment_literal_bytes: None, fragment_literal_version: None, request: Request::Ping }).await.unwrap();
-        let reply = read_reply(&mut BufReader::new(&mut socket), &address).await.unwrap();
-        assert_eq!(reply.fragment_literal_version, Some(1));
-        let Request::ScanFragment { name, fragment, grant } = literal_fragment() else { unreachable!() };
-        let (fragment, body) = fragment.for_wire_v1(&memory).unwrap();
-        write_message(&mut socket, &Envelope { control_grant: None, fragment_ipc: Some(true), fragment_arguments: None,
-            fragment_literal_bytes: Some(body.as_slice().len()), fragment_literal_version: None,
-            request: Request::ScanFragment { name, fragment, grant } }).await.unwrap();
-        socket.write_all(body.as_slice()).await.unwrap();
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        let v1 = receive_fragment(socket, &address, deadline, &memory).await.unwrap();
-        assert_eq!(v1.as_slice(), answer.as_slice());
-
-        let mut socket = TcpStream::connect(&address).await.unwrap();
-        write_message(&mut socket, &Envelope { control_grant: None, fragment_ipc: Some(true),
-            fragment_arguments: None, fragment_literal_bytes: Some(0), fragment_literal_version: None, request: literal_fragment() }).await.unwrap();
-        let refused = read_reply(&mut BufReader::new(socket), &address).await.unwrap();
-        assert!(matches!(refused.response, Response::Refused { code, .. } if code == "rtdb.multi/control-request"));
+        assert!(memory.used_bytes() >= answer.as_slice().len());
+        drop(answer);
+        assert_eq!(memory.used_bytes(), 0);
         stop.cancel();
         server.await.unwrap().unwrap();
     }
 
     #[tokio::test]
-    async fn a_v1_agent_receives_a_v1_literal_page_on_the_negotiated_socket() {
+    async fn fragments_refuse_missing_length_and_inline_literals() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap().to_string();
-        let server = tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let mut header = String::new();
-            BufReader::new(&mut stream).read_line(&mut header).await.unwrap();
-            let probe = serde_json::from_str::<Envelope>(&header).unwrap();
-            assert_eq!(probe.request, Request::Ping);
-            assert_eq!(probe.fragment_literal_version, Some(2));
-            write_message(&mut stream, &Reply { startup_probe_overflows: None, fragment_literal_version: Some(1),
-                response: Response::Done }).await.unwrap();
+        let stop = CancellationToken::new();
+        let server = tokio::spawn(serve(listener, Arc::new(FragmentAnswers), ControlKey::default(), stop.clone()));
+        let refused = call(&address, &literal_fragment(), Duration::from_secs(5), &ControlKey::default()).await.unwrap();
+        assert!(matches!(refused, Response::Refused { code, .. } if code == "rtdb.multi/control-request"));
 
-            let mut reader = BufReader::new(&mut stream);
-            header.clear();
-            reader.read_line(&mut header).await.unwrap();
-            let request = serde_json::from_str::<Envelope>(&header).unwrap();
-            let Request::ScanFragment { name, fragment, grant } = literal_fragment() else { unreachable!() };
-            let (fragment, expected) = fragment.for_wire_v1(&MemoryBudget::new(1 << 20)).unwrap();
-            assert_eq!(request.request, Request::ScanFragment { name, fragment, grant });
-            assert_eq!(request.fragment_literal_bytes, Some(expected.as_slice().len()));
-            let body = read_arguments(&mut reader, expected.as_slice().len(), &MemoryBudget::new(1 << 20)).await.unwrap();
-            assert_eq!(body.as_slice(), expected.as_slice());
-            write_message(&mut stream, &Response::FragmentIpc { bytes: 1 }).await.unwrap();
-            stream.write_all(&[0xff]).await.unwrap();
-        });
-        let memory = MemoryBudget::new(1 << 20);
-        let answer = call_fragment(&address, literal_fragment(), Duration::from_secs(5), &ControlKey::default(), &memory).await.unwrap();
-        assert_eq!(answer.as_slice(), &[0xff]);
-        server.await.unwrap();
+        let mut socket = TcpStream::connect(&address).await.unwrap();
+        write_message(&mut socket, &Envelope { control_grant: None, fragment_literal_bytes: Some(0), request: literal_fragment() }).await.unwrap();
+        let refused = read_reply(&mut BufReader::new(socket), &address).await.unwrap();
+        assert!(matches!(refused.response, Response::Refused { code, .. } if code == "rtdb.query/fragment-argument"));
+        stop.cancel();
+        server.await.unwrap().unwrap();
+    }
+
+    async fn read_fragment_frame(stream: &mut TcpStream) {
+        let mut reader = BufReader::new(stream);
+        let mut header = String::new();
+        reader.read_line(&mut header).await.unwrap();
+        let envelope: Envelope = serde_json::from_str(&header).unwrap();
+        assert!(matches!(envelope.request, Request::ScanFragment { .. }));
+        let length = envelope.fragment_literal_bytes.unwrap();
+        assert!(length > 0);
+        read_arguments(&mut reader, length, &MemoryBudget::new(1 << 20)).await.unwrap();
     }
 
     #[tokio::test]
-    async fn a_legacy_agent_receives_only_the_original_request_form() {
+    async fn fragments_refuse_the_old_json_reply() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap().to_string();
         let server = tokio::spawn(async move {
-            let (mut probe, _) = listener.accept().await.unwrap();
-            let mut header = String::new();
-            BufReader::new(&mut probe).read_line(&mut header).await.unwrap();
-            assert_eq!(serde_json::from_str::<Envelope>(&header).unwrap().request, Request::Ping);
-            write_message(&mut probe, &Response::Done).await.unwrap();
-            drop(probe);
-
             let (mut stream, _) = listener.accept().await.unwrap();
-            header.clear();
-            BufReader::new(&mut stream).read_line(&mut header).await.unwrap();
-            let request = serde_json::from_str::<Envelope>(&header).unwrap();
-            assert_eq!(request.request, literal_fragment());
-            assert!(request.fragment_arguments.is_none() && request.fragment_literal_bytes.is_none());
-            write_message(&mut stream, &Response::Fragment { batches: STANDARD.encode([0xff, b'\n', 1]) }).await.unwrap();
+            read_fragment_frame(&mut stream).await;
+            stream.write_all(b"{\"outcome\":\"fragment\",\"batches\":\"/woB\"}\n").await.unwrap();
         });
         let memory = MemoryBudget::new(1 << 20);
-        let answer = call_fragment(&address, literal_fragment(), Duration::from_secs(5), &ControlKey::default(), &memory).await.unwrap();
-        assert_eq!(answer.as_slice(), &[0xff, b'\n', 1]);
+        let error = call_fragment(&address, literal_fragment(), Duration::from_secs(5), &ControlKey::default(), &memory).await.unwrap_err();
+        assert_eq!(error.code, "rtdb.multi/control-response");
         server.await.unwrap();
     }
 
@@ -831,13 +675,14 @@ mod tests {
         let address = listener.local_addr().unwrap().to_string();
         let server = tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
-            let mut request = String::new();
-            BufReader::new(&mut stream).read_line(&mut request).await.unwrap();
-            write_message(&mut stream, &Reply { startup_probe_overflows: None, fragment_literal_version: None,
+            read_fragment_frame(&mut stream).await;
+            write_message(&mut stream, &Reply { startup_probe_overflows: None,
                 response: Response::FragmentIpc { bytes: MAXIMUM_FRAGMENT_BYTES } }).await.unwrap();
         });
         let memory = MemoryBudget::new(1024);
-        let error = call_fragment(&address, Request::Ping, Duration::from_secs(5), &ControlKey::default(), &memory).await.unwrap_err();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let stream = start_fragment(&address, literal_fragment(), deadline, &ControlKey::default(), &MemoryBudget::new(1 << 20)).await.unwrap();
+        let error = receive_fragment(stream, &address, deadline, &memory).await.unwrap_err();
         assert_eq!(error.code, "rtdb/memory-budget-exceeded");
         assert_eq!(memory.used_bytes(), 0);
         server.await.unwrap();

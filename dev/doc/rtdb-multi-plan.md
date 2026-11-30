@@ -689,7 +689,6 @@ A deposed holder must be unable to damage storage, and recovery must not depend 
    The node rejects returned expirations beyond that lifetime plus one second of clock allowance.
    The node verifies the current writer or live compaction member against the directory before and after refreshing a session.
    Before the node uses a session, a conditional directory write retains the latest issued expiration for that deployment prefix plus the clock allowance.
-   Upgrade every directory writer before relying on the recorded expiration, including writers of packed parked records.
    The session policy denies deletes and out-of-prefix writes, and requires conditional PUTs by default. [Enforce S3 conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html)
    For providers such as MinIO that reject the S3 condition key, `--s3-compat-write-policy` keeps the prefix and delete restrictions, and the client sends the conditional header.
    Use `--sts-endpoint URL` when the STS service is at a custom endpoint.
@@ -1390,7 +1389,7 @@ That trial recorded 10.12 s recovery p99, 3.30 s cold-start p99, 11.56 s to fini
 **DynamoDB parked item size**
 
 For an unheld deployment with three UUID logkeeper IDs, the prepared DynamoDB item uses the following estimated storage from attribute names and values.
-Both forms round-trip the same directory record.
+The JSON column shows the equivalent record size for comparison.
 
 | Representative deployment | JSON item | Packed item |
 | --- | ---: | ---: |
@@ -1401,15 +1400,11 @@ Both forms round-trip the same directory record.
 The estimates exclude DynamoDB's 100-byte per-item storage overhead and the separate deployment-name item.
 Numeric attributes use DynamoDB's approximate size formula. [DynamoDB item sizes and formats](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/CapacityUnitCalculations.html)
 
-Upgraded readers and Streams followers accept both formats with unchanged lookup keys and CAS conditions.
-Upgrade every direct DynamoDB client, including admin and reaper processes and Streams followers, before enabling packed writes.
-Use `dynamodb+packed:PREFIX` for writers to store eligible unheld deployments in the packed format.
-Writes convert eligible rows as they are created or updated.
-Switching writers back to `dynamodb:PREFIX` stops new packed writes.
-Existing packed rows require a rewrite to JSON before downgrading any reader.
-Held deployments, operation journals and records with non-UUID logkeeper IDs continue to use JSON.
-Parked records with ordered-index fences also use JSON.
-DynamoDB Local verifies mixed layouts, the holder index, conditional updates and Streams delivery.
+The DynamoDB directory writes eligible unheld deployments in the current packed format.
+Held deployments and parked records with state outside the packed layout, such as ordered-index fences, use JSON.
+Both layouts use the same lookup keys and version conditions.
+The directory and its Streams follower enforce the record layout.
+The DynamoDB Local test covers a deployment moving between the packed parked layout and the held layout, including holder lookup, conditional updates and Streams delivery.
 Rebalancing and compaction placement query live members' holdings with bounded concurrency.
 The DynamoDB holder index omits unheld rows and verifies each hit by a strongly consistent read.
 An existing compaction assignment also checks the deployment record when its holder index entry is missing during a handoff.

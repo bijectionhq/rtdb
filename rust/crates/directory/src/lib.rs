@@ -1768,7 +1768,7 @@ pub fn exists(what: &str, key: &str) -> Anomaly {
 mod reference_revision;
 mod lineage;
 pub use lineage::{ExactRetirementGrant, ForkPreparation, LineageChange, LineageRetirement, LineageState, PreparationOwner, ReferenceDisposal, RetirementWork};
-use lineage::{StoredLineage, lineage_busy};
+use lineage::lineage_busy;
 
 mod receiver_clock;
 mod receiver_clock_step;
@@ -2106,7 +2106,7 @@ struct MemoryState {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     installed_journals: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    reference_revisions: BTreeMap<String, StoredLineage>,
+    reference_revisions: BTreeMap<String, LineageState>,
     #[serde(skip)]
     held: BTreeMap<MemberId, BTreeSet<String>>,
     members: BTreeMap<MemberId, MemberRecord>,
@@ -2173,12 +2173,12 @@ impl MemoryDirectory {
         if let Err(error) = require_writer_handoff_update(current, &record) { return ReplaceOutcome::Refused(error); }
         if let Err(error) = journal_fence(Some(current), &record, members.values()) { return ReplaceOutcome::Refused(error); }
         if let Some(permit) = disposal {
-            let references = reference_revisions.get(&permit.lineage).map(StoredLineage::state).unwrap_or_default();
+            let references = reference_revisions.get(&permit.lineage).cloned().unwrap_or_default();
             let next = match references.finish_disposal(permit, current, &record) {
                 Ok(next) => next,
                 Err(error) => return ReplaceOutcome::Refused(error),
             };
-            reference_revisions.insert(permit.lineage.clone(), StoredLineage::Current(next));
+            reference_revisions.insert(permit.lineage.clone(), next);
         }
         if current.holder != record.holder {
             if let Some(previous) = current.holder.clone()
@@ -2251,14 +2251,14 @@ impl Directory for MemoryDirectory {
     }
 
     async fn lineage_state(&self, lineage: &str) -> Result<LineageState> {
-        Ok(self.state()?.reference_revisions.get(lineage).map(StoredLineage::state).unwrap_or_default())
+        Ok(self.state()?.reference_revisions.get(lineage).cloned().unwrap_or_default())
     }
     async fn change_lineage(&self, lineage: &str, change: LineageChange) -> Result<LineageState> {
         let mut state = self.state()?;
-        let current = state.reference_revisions.get(lineage).map(StoredLineage::state).unwrap_or_default();
+        let current = state.reference_revisions.get(lineage).cloned().unwrap_or_default();
         let next = current.changed(change)?;
         if next != current {
-            state.reference_revisions.insert(lineage.to_owned(), StoredLineage::Current(next.clone()));
+            state.reference_revisions.insert(lineage.to_owned(), next.clone());
             self.persist(&mut state)?;
         }
         Ok(next)
@@ -2267,10 +2267,10 @@ impl Directory for MemoryDirectory {
         let mut state = self.state()?;
         let owner = state.deployments.get(id).filter(|owner| owner.version == expected).ok_or_else(lineage_busy)?;
         let lineage = owner.lineage.clone();
-        let current = state.reference_revisions.get(&lineage).map(StoredLineage::state).unwrap_or_default();
+        let current = state.reference_revisions.get(&lineage).cloned().unwrap_or_default();
         let next = current.authorize_exact_owned(owner, &retirement)?;
         if next != current {
-            state.reference_revisions.insert(lineage, StoredLineage::Current(next.clone()));
+            state.reference_revisions.insert(lineage, next.clone());
             self.persist(&mut state)?;
         }
         Ok(next)
@@ -2280,12 +2280,12 @@ impl Directory for MemoryDirectory {
         let Some(owner) = state.deployments.get(id) else { return Ok(Cas::Conflict(None)); };
         if owner.version != expected { return Ok(Cas::Conflict(Some(owner.as_ref().clone()))); }
         let lineage = owner.lineage.clone();
-        let current = state.reference_revisions.get(&lineage).map(StoredLineage::state).unwrap_or_default();
+        let current = state.reference_revisions.get(&lineage).cloned().unwrap_or_default();
         let (next, next_lineage) = current.settle_exact_owned(owner, &retirement)?;
         require_transfer_update(owner, &next)?;
         state.fence_journals(&next)?;
         state.deployments.insert(id.to_owned(), Box::new(next.clone()));
-        state.reference_revisions.insert(lineage, StoredLineage::Current(next_lineage));
+        state.reference_revisions.insert(lineage, next_lineage);
         self.persist(&mut state)?;
         self.changes.publish(next.clone());
         Ok(Cas::Applied(next))
@@ -2294,10 +2294,10 @@ impl Directory for MemoryDirectory {
         let mut state = self.state()?;
         let owner = state.deployments.get(id).filter(|owner| owner.version == expected).ok_or_else(lineage::disposal_changed)?;
         let lineage = owner.lineage.clone();
-        let current = state.reference_revisions.get(&lineage).map(StoredLineage::state).unwrap_or_default();
+        let current = state.reference_revisions.get(&lineage).cloned().unwrap_or_default();
         let (permit, next) = current.begin_disposal(owner)?;
         if current != next {
-            state.reference_revisions.insert(lineage, StoredLineage::Current(next));
+            state.reference_revisions.insert(lineage, next);
             self.persist(&mut state)?;
         }
         Ok(permit)
@@ -2631,29 +2631,33 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    #[test]
+    fn a_local_directory_refuses_a_revision_only_lineage() {
+        let encoded = serde_json::json!({
+            "deployments": {},
+            "names": {},
+            "reference_revisions": { "old-lineage": 2 },
+            "members": {}
+        });
+        assert!(serde_json::from_value::<MemoryState>(encoded).is_err());
+    }
+
     #[tokio::test]
-    async fn a_local_lineage_reservation_survives_reopening_a_revision_only_directory() {
+    async fn a_local_lineage_reservation_survives_reopening_the_directory() {
         let root = std::env::temp_dir().join(format!("rtdb-lineage-{}", uuid::Uuid::new_v4()));
         let lineage = "retained-lineage";
         std::fs::create_dir(&root).unwrap();
         MemoryDirectory::initialize(&root).unwrap();
         let directory = MemoryDirectory::open(&root).unwrap();
-        {
-            let mut state = directory.state().unwrap();
-            state.reference_revisions.insert(lineage.into(), StoredLineage::Legacy(2));
-            directory.persist(&mut state).unwrap();
-        }
-        drop(directory);
-        let directory = MemoryDirectory::open(&root).unwrap();
         let retirement = LineageRetirement { token: uuid::Uuid::new_v4(), source: "retained-residence".into(), work: RetirementWork::Local { local_volume: [1; 32] } };
         directory.change_lineage(lineage, LineageChange::ReserveRetirement {
-            retirement: retirement.clone(), observed_references: 2, generation: 0,
+            retirement: retirement.clone(), observed_references: 0, generation: 0,
         }).await.unwrap();
         drop(directory);
         let directory = MemoryDirectory::open(&root).unwrap();
         let state = directory.lineage_state(lineage).await.unwrap();
         assert_eq!(state.retirement(), Some(&retirement));
-        assert_eq!(state.reference_revision(), 2);
+        assert_eq!(state.reference_revision(), 0);
         assert_eq!(state.retirement_generation(), 1);
         drop(directory);
         std::fs::remove_dir_all(root).unwrap();
