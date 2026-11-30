@@ -2857,6 +2857,7 @@ surface QueryAccess {
         -- A projected dense union with compatible children retains its Arrow array when it already matches the result layout.
         -- A compatible projected array can be aligned to the result's nested fields and union legs in Arrow.
         -- Arrow IPC file reads preserve the batch's declared row count with an empty file schema or an empty column projection.
+        -- A JVM Arrow IPC row slice zeroes the padding after its last selected Boolean or validity bit.
         -- When selected cells need layout alignment before they can share one array, the scan retains their source vectors and positions.
         -- Reading a selected struct during evaluation preserves which keys its source has.
         -- Compatible fixed-size lists stay in Arrow through sparse selection and output.
