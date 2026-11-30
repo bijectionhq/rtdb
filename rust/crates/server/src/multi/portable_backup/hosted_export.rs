@@ -86,7 +86,7 @@ impl Export {
                     if head.0 == 0 {
                         return Err(backup_source());
                     }
-                    let mut database = open(stream, journal)?;
+                    let mut database = open(stream, journal)?.with_history_journal(Arc::clone(&history));
                     database.check_activation_scope(head).await?;
                     database.portable_backup_with_history(&history).await
                 }
