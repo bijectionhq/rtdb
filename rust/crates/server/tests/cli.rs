@@ -371,6 +371,9 @@ fn compiled_build_info_ignores_runtime_version_overrides() {
     let actual: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let mut expected = serde_json::to_value(rtdb_types::compiled_build_info()).unwrap();
     expected["standalone_protocol"] = 3.into();
+    if cfg!(all(unix, feature = "backup-object-holds")) {
+        expected["recovery_reader"] = "signed-journal-v2".into();
+    }
     assert_eq!(actual, expected);
     assert_eq!(actual["tzdb_sha256"].as_str().unwrap().len(), 64);
     assert_ne!(actual["version"], "runtime-only-version");
