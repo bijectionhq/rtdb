@@ -2774,14 +2774,14 @@ fn corrupt_persisted_pages_fail_full_decode_validation() {
 }
 
 #[cfg(test)]
-fn reference_page_with_undefined_union_cells(corrupt: bool) -> (ArrowFile, Buffer) {
+fn reference_page_with_undefined_union_cells(corrupt: Option<u8>) -> (ArrowFile, Buffer) {
     let mut bytes = include_bytes!("ipc/java_layout_docs_data.arrow").to_vec();
-    if corrupt {
+    if let Some(id) = corrupt {
         // The type ids of `struct.a`, whose four null `struct` rows leave it undefined.
         let ids = [0xff, 0xff, 0xff, 0x00, 0xff, 0x01];
         let at: Vec<_> = bytes.windows(ids.len()).enumerate().filter(|(_, window)| *window == ids).map(|(at, _)| at).collect();
         assert_eq!(at.len(), 1);
-        bytes[at[0] + 3] = 5;
+        bytes[at[0] + 3] = id;
     }
     let bytes = Buffer::from(bytes);
     let layout = inspect_file(&mut Cursor::new(bytes.as_slice())).unwrap();
@@ -2793,7 +2793,7 @@ fn reference_page_with_undefined_union_cells(corrupt: bool) -> (ArrowFile, Buffe
 
 #[test]
 fn projected_reads_decode_selected_unions_with_undefined_cells_in_place() {
-    let (mut file, wire) = reference_page_with_undefined_union_cells(false);
+    let (mut file, wire) = reference_page_with_undefined_union_cells(None);
     let full = file.pages.decode_page(0, wire.clone()).unwrap();
     let op = full.schema().index_of("op").unwrap();
     let values = |page: &RecordBatch| (0..page.num_rows())
@@ -2856,8 +2856,15 @@ fn projections_reinstating_undefined_cells_never_reserve_more_than_the_full_page
 }
 
 #[test]
+fn a_negative_union_type_id_other_than_undefined_fails_to_decode() {
+    let (file, wire) = reference_page_with_undefined_union_cells(Some(0x80));
+    let decoded = file.pages.decode_page(0, wire);
+    assert!(decoded.is_err(), "type id -128 decoded as {decoded:?}");
+}
+
+#[test]
 fn corrupt_projected_pages_with_undefined_union_cells_fail_validation() {
-    let (mut file, wire) = reference_page_with_undefined_union_cells(true);
+    let (mut file, wire) = reference_page_with_undefined_union_cells(Some(5));
     let memory = MemoryBudget::new(1 << 20);
     assert!(file.pages.decode_page(0, wire.clone()).is_err());
     for columns in [vec!["struct".to_string()], vec!["_id".into(), "list".into(), "struct".into()]] {

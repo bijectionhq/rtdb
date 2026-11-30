@@ -43,12 +43,13 @@ fn native(data: &ArrayData) -> Result<ArrayData> {
     }).collect::<Result<Vec<_>>>()?;
     let (DataType::Union(fields, _), Some((ids, offsets))) = (data.data_type(), dense_union_ids(data)?) else { return validated(rebuilt(data, None, children)); };
     if !ids.iter().any(|id| *id < 0) { return validated(rebuilt(data, None, children)); }
+    if ids.iter().any(|id| *id < -1) { return Err(invalid("A dense union type id is negative but not the undefined cell's -1")); }
     let (first, _) = fields.iter().next().ok_or_else(|| invalid("A dense union with undefined cells has no legs"))?;
     let first_child = children.first().ok_or_else(|| invalid("A dense union with undefined cells has no children"))?;
     let slot = i32::try_from(first_child.len()).map_err(invalid)?;
     let appended = arrow_select::concat::concat(&[make_array(first_child.clone()).as_ref(), new_null_array(first_child.data_type(), 1).as_ref()]).map_err(invalid)?;
     children[0] = appended.to_data();
-    let (ids, offsets): (Vec<i8>, Vec<i32>) = ids.iter().zip(offsets.iter()).map(|(id, offset)| if *id < 0 { (first, slot) } else { (*id, *offset) }).unzip();
+    let (ids, offsets): (Vec<i8>, Vec<i32>) = ids.iter().zip(offsets.iter()).map(|(id, offset)| if *id == -1 { (first, slot) } else { (*id, *offset) }).unzip();
     validated(rebuilt(data, Some(vec![Buffer::from_vec(ids), Buffer::from_vec(offsets)]), children))
 }
 
