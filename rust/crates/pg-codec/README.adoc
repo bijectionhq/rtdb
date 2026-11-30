@@ -19,6 +19,7 @@ Text input follows `core/src/main/kotlin/xtdb/pgwire/PgType.kt`, `PgTypes.kt`, a
 `bytea` text input decodes the PostgreSQL hexadecimal and escape forms.
 Text Bind accepts JVM hexadecimal floating-point literals and type suffixes for `real` and `double precision` scalars and arrays.
 Binary `text[]` Bind accepts null elements with either the nullable header flag or the legacy zero flag.
+Text `integer[]` and `bigint[]` Bind preserve null elements through execution.
 Binary numerics follow `core/src/main/kotlin/xtdb/pg/codec/NumericBin.kt`, including the pinned sign bit for zero.
 The signed-short fields wrap on output, and a zero digit count returns zero before reading the remaining header.
 Numeric text retains the signed 32-bit scale and Java's bounded canonical scientific notation.

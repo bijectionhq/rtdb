@@ -2225,6 +2225,35 @@ async fn arrow_copy_vectors_rank_after_flush_for_both_ipc_formats() {
 }
 
 #[tokio::test]
+async fn text_integer_array_bind_preserves_null_elements() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+
+    for (portal, oid, payload) in [
+        ("int4", 1007, b"{NULL,-12,NULL,37}".as_slice()),
+        ("int8", 1016, b"{9223372036854775807,NULL,-9223372036854775808}".as_slice()),
+        ("all_null", 1007, b"{NULL,NULL}".as_slice()),
+    ] {
+        client.parse(portal, "SELECT $1 AS value", &[oid]).await;
+        let mut bind = cstring(portal);
+        bind.extend_from_slice(&cstring(portal));
+        bind.extend_from_slice(&[0, 0, 0, 1]);
+        bind.extend_from_slice(&(payload.len() as i32).to_be_bytes());
+        bind.extend_from_slice(payload);
+        bind.extend_from_slice(&[0, 0]);
+        client.send(b'B', &bind).await;
+        client.execute(portal, 0).await;
+        client.send(b'S', &[]).await;
+
+        let frames = client.through(b'Z').await;
+        assert_eq!(tags(&frames), b"12DCZ", "{frames:?}");
+        assert_eq!(rows(&frames), [vec![Some(payload.to_vec())]]);
+    }
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn binary_text_array_bind_round_trips_nullable_elements() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;

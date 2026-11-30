@@ -110,8 +110,8 @@ impl PgType {
             Self::Float4s => return Some(LogicalType::list(Self::Float4.logical_type()?.maybe())),
             Self::Float8s => return Some(LogicalType::list(Self::Float8.logical_type()?.maybe())),
             Self::Texts => return Some(LogicalType::list(Self::Text.logical_type()?.maybe())),
-            Self::Int4s => return Some(LogicalType::list(Self::Int4.logical_type()?)),
-            Self::Int8s => return Some(LogicalType::list(Self::Int8.logical_type()?)),
+            Self::Int4s => return Some(LogicalType::list(Self::Int4.logical_type()?.maybe())),
+            Self::Int8s => return Some(LogicalType::list(Self::Int8.logical_type()?.maybe())),
             Self::Uuid => S::Uuid, Self::Keyword => S::Keyword, Self::Oid => S::Oid,
             Self::RegClass => S::RegClass, Self::RegProc => S::RegProc,
         };
