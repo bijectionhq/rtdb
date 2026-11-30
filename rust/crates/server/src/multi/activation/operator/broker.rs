@@ -101,10 +101,10 @@ fn absolute_location(location: &Destination) -> bool {
 
 pub(super) async fn serve(
     path: &Path,
-    configuration: &Path,
+    config_path: &Path,
     apple_sync: rtdb_storage::AppleSync,
 ) -> Result<()> {
-    let config = Arc::new(Config::read(configuration)?);
+    let config = Arc::new(Config::read(config_path)?);
     let control = crate::config::JournalFile::read(&config.authority_journal)?;
     let require_independent = |binding: &Path| -> Result<()> {
         let application = validated_journal_binding(binding)?;
