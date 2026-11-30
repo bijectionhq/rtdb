@@ -5596,6 +5596,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn duration_shifts_stay_in_the_filter_kernel() {
+        let memory = MemoryBudget::new(1 << 20);
+        let unit = rtdb_types::TimeUnit::Microsecond;
+        let timezone = "America/New_York";
+        let timestamp = |timezone: &str| ScalarType::Timestamp { unit, timezone: Some(timezone.into()) };
+        let schema = Schema::new(vec![field(0, timestamp(timezone))]).unwrap();
+        let at = 1_730_611_800_000_000_i64;
+        let day = Expr::DurationLiteral(rtdb_types::DurationLiteral::parse("P1DT0.0000019S").unwrap());
+        let quarter_second = Expr::Literal(Value::Duration { value: 250, unit: rtdb_types::TimeUnit::Millisecond });
+        let now = Expr::Call { name: "now".into(), args: vec![], return_type: LogicalType::Scalar(timestamp("UTC")) };
+        let now = rtdb_plan::bind_clock_timezone(now, Some(timezone)).unwrap();
+        for (shifted, boundary) in [
+            (Expr::binary(BinaryOp::Add, now.clone(), day.clone()), at + 86_400_000_001),
+            (Expr::binary(BinaryOp::Subtract, now.clone(), day), at - 86_400_000_001),
+            (Expr::binary(BinaryOp::Add, quarter_second, now), at + 250_000),
+        ] {
+            let values = arrow_array::TimestampMicrosecondArray::from(vec![Some(boundary - 1), None, Some(boundary), Some(boundary + 1)])
+                .with_timezone(timezone);
+            let batch = computed_child_batch(&schema, vec![Arc::new(values)], &memory);
+            let predicate = Expr::binary(BinaryOp::Gt, schema.fields()[0].expression(), shifted);
+            let execution = session_execution(&memory, timezone, at);
+            let mut filter = BatchFilter::new(Box::new(RecordProjectionInput(Some(batch))), schema.clone(), predicate, execution);
+            filter.scalar_fallbacks = Some(0);
+
+            let page = filter.next_batch().await.unwrap().unwrap();
+            assert_eq!(filter.scalar_fallbacks, Some(0));
+            assert_eq!(page.len, 1);
+            assert_eq!(page.columns[0].value(0).unwrap(), Value::Timestamp { value: boundary + 1, unit, timezone: Some(timezone.into()) });
+        }
+    }
+
+    #[tokio::test]
     async fn dynamic_list_subscripts_keep_child_positions_and_check_only_reached_sql_indices() {
         let memory = MemoryBudget::new(1 << 22);
         for (scalar, winner) in [

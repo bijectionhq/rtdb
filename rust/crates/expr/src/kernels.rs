@@ -84,6 +84,11 @@ pub fn timestamp_interval_ticks(ticks: i64, source: rtdb_types::TimeUnit, unit: 
     crate::temporal::add_timestamp_interval(ticks, unit, timezone, crate::temporal::IntervalParts { months, days, nanos }, sign)
 }
 
+/// Applies an elapsed duration in the same unit as the timestamp and reports overflow.
+pub fn timestamp_duration_ticks(ticks: i64, duration: i64, subtract: bool) -> Result<i64> {
+    crate::temporal::offset_ticks(ticks, duration, subtract)
+}
+
 /// The duration ticks, in `unit`, of the scalar difference of two timestamps that are both zoned or both local.
 pub fn timestamp_difference_ticks(left: i64, left_unit: rtdb_types::TimeUnit, right: i64, right_unit: rtdb_types::TimeUnit,
     unit: rtdb_types::TimeUnit) -> Result<i64>

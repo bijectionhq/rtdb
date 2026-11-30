@@ -132,6 +132,11 @@ pub(crate) fn add_timestamp_interval(value: i64, unit: TimeUnit, timezone: Optio
     moved.checked_add(duration).ok_or_else(overflow)
 }
 
+pub(crate) fn offset_ticks(value: i64, duration: i64, subtract: bool) -> Result<i64> {
+    let shifted = if subtract { value.checked_sub(duration) } else { value.checked_add(duration) };
+    shifted.ok_or_else(overflow)
+}
+
 pub(crate) fn interval_ticks(nanos: i64, unit: TimeUnit, sign: i64) -> Result<i64> {
     let seconds = nanos.div_euclid(1_000_000_000).checked_mul(unit.units_per_second()).ok_or_else(overflow)?;
     let remainder = nanos.rem_euclid(1_000_000_000);
@@ -201,7 +206,7 @@ fn arithmetic_value(op: BinaryOp, left: &Value, right: &Value, target: &ScalarTy
     let zoned = |value: &Value| matches!(value, Value::Timestamp { timezone: Some(_), .. });
     let localize = op == B::Subtract && matches!(target, ScalarType::Duration(_)) && zoned(left) != zoned(right);
     let (a, b) = (timestamp_units(left, unit, localize, timezone)?, timestamp_units(right, unit, localize, timezone)?);
-    let value = if op == B::Add { a.checked_add(b) } else { a.checked_sub(b) }.ok_or_else(overflow)?;
+    let value = offset_ticks(a, b, op != B::Add)?;
     Ok(match target {
         ScalarType::Duration(unit) => Value::Duration { value, unit: *unit },
         ScalarType::Timestamp { unit, timezone } => Value::Timestamp { value, unit: *unit, timezone: timezone.clone() },

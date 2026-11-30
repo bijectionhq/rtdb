@@ -371,6 +371,12 @@ impl VectorType {
 struct Node { kind: Kind, declared: LogicalType }
 
 #[derive(Clone, Debug)]
+enum TimestampOffset {
+    Interval((i32, i32, i64)),
+    Duration(i64),
+}
+
+#[derive(Clone, Debug)]
 enum Kind {
     /// The batch column at this position.
     Column(usize),
@@ -396,9 +402,7 @@ enum Kind {
     Widened(Box<Node>),
     /// `+`, `-`, `*`, `/` or MOD.
     Arithmetic { op: BinaryOp, left: Box<Node>, right: Box<Node> },
-    /// A microsecond timestamp plus (`sign` 1) or minus (`sign` -1) a constant interval's months, days and nanoseconds,
-    /// moving months and days in the cell's zone label's calendar.
-    Shift { source: Box<Node>, parts: (i32, i32, i64), sign: i64 },
+    Shift { source: Box<Node>, offset: TimestampOffset, subtract: bool },
     Negate(Box<Node>),
     /// A CAST to the node's declared scalar.
     Cast(Box<Node>),
@@ -808,24 +812,25 @@ fn temporal_literal(
     Some((Node { kind: Kind::Literal(cast), declared }, kinds))
 }
 
-/// The interval a literal or an all-literal qualified-interval constructor gives at every row, as its type and its months,
-/// days and nanoseconds, for the interval types a microsecond timestamp shifts by.
-/// A constructor that fails is left to the row evaluator, which raises it at the first reached row.
-fn constant_interval(expr: &Expr) -> Option<(ScalarType, (i32, i32, i64))> {
+/// A failing duration literal, conversion or interval constructor is left to the row evaluator, which raises it at the first reached row.
+fn constant_timestamp_offset(expr: &Expr) -> Option<(ScalarType, TimestampOffset)> {
     let value = match expr {
         Expr::Literal(value) => value.clone(),
+        Expr::DurationLiteral(_) => rtdb_expr::evaluate(expr, &Schema::default(), &[], &rtdb_expr::EvalContext::default()).ok()?,
         Expr::Call { name, args, .. }
             if matches!(name.as_str(), "single_field_interval" | "single-field-interval" | "multi_field_interval" | "multi-field-interval")
                 && args.iter().all(|arg| matches!(arg, Expr::Literal(_))) =>
             rtdb_expr::evaluate(expr, &Schema::default(), &[], &rtdb_expr::EvalContext::default()).ok()?,
         _ => return None,
     };
-    let parts = match &value {
-        Value::IntervalYearMonth(months) => (*months, 0, 0),
-        Value::IntervalMonthDayMicro { months, days, nanoseconds } => (*months, *days, *nanoseconds),
+    let offset = match &value {
+        Value::IntervalYearMonth(months) => TimestampOffset::Interval((*months, 0, 0)),
+        Value::IntervalMonthDayMicro { months, days, nanoseconds } => TimestampOffset::Interval((*months, *days, *nanoseconds)),
+        Value::Duration { value, unit } if *unit <= TimeUnit::Microsecond =>
+            TimestampOffset::Duration(rtdb_expr::rescale_units(*value, *unit, TimeUnit::Microsecond).ok()?),
         _ => return None,
     };
-    Some((plain_scalar(&value.logical_type())?.clone(), parts))
+    Some((plain_scalar(&value.logical_type())?.clone(), offset))
 }
 
 /// Whether `name` called with `args` reads only the query's clock and zone, as a timestamp or a date.
@@ -1352,24 +1357,21 @@ impl Node {
         Some((Kind::Round { value: Box::new(value), scale }, ty))
     }
 
-    /// A microsecond timestamp plus or minus a constant interval, or the interval plus the timestamp, where the row
-    /// evaluator's result stays microseconds.
     fn bind_shift(
         op: BinaryOp, left: &Expr, right: &Expr, result_ty: &VectorType, schema: &Schema, params: Option<&[Option<LogicalType>]>,
     ) -> Option<(Kind, VectorType)> {
         if !matches!(op, BinaryOp::Add | BinaryOp::Subtract) || !matches!(result_ty, VectorType::Micros(_)) { return None; }
-        let (source, (interval, parts), interval_first) = match constant_interval(right) {
-            Some(interval) => (left, interval, false),
-            None if op == BinaryOp::Add => (right, constant_interval(left)?, true),
+        let (source, (offset_type, offset), offset_first) = match constant_timestamp_offset(right) {
+            Some(offset) => (left, offset, false),
+            None if op == BinaryOp::Add => (right, constant_timestamp_offset(left)?, true),
             None => return None,
         };
         let (source, VectorType::Micros(label)) = Self::bind_vector(source, schema, params)? else { return None };
         if !strict_args_settle(&[&source]) { return None; }
         let timestamp = ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: label };
-        let result = if interval_first { temporal_arithmetic_type(op, &interval, &timestamp) } else { temporal_arithmetic_type(op, &timestamp, &interval) }?;
+        let result = if offset_first { temporal_arithmetic_type(op, &offset_type, &timestamp) } else { temporal_arithmetic_type(op, &timestamp, &offset_type) }?;
         if VectorType::of(&LogicalType::Scalar(result)).as_ref() != Some(result_ty) { return None; }
-        let sign = if op == BinaryOp::Subtract { -1 } else { 1 };
-        Some((Kind::Shift { source: Box::new(source), parts, sign }, result_ty.clone()))
+        Some((Kind::Shift { source: Box::new(source), offset, subtract: op == BinaryOp::Subtract }, result_ty.clone()))
     }
 
     fn bind_arithmetic(
@@ -1817,7 +1819,7 @@ impl Evaluation<'_> {
                     _ => None,
                 }
             }
-            Kind::Shift { parts, sign, .. } => {
+            Kind::Shift { offset, subtract, .. } => {
                 let source = argument();
                 match &source.vector {
                     Vector::Null => return null(),
@@ -1825,8 +1827,13 @@ impl Evaluation<'_> {
                         let mut shifted = PrimitiveBuilder::<TimestampMicrosecondType>::with_capacity(len);
                         for row in 0..len {
                             if !reads(selection, row) || values.is_null(row) { shifted.append_null(); continue; }
-                            shifted.append_value(kernels::timestamp_interval_ticks(values.value(row), TimeUnit::Microsecond, TimeUnit::Microsecond,
-                                label.as_deref(), *parts, *sign)?);
+                            let ticks = values.value(row);
+                            let result = match offset {
+                                TimestampOffset::Interval(parts) => kernels::timestamp_interval_ticks(ticks, TimeUnit::Microsecond, TimeUnit::Microsecond,
+                                    label.as_deref(), *parts, if *subtract { -1 } else { 1 })?,
+                                TimestampOffset::Duration(duration) => kernels::timestamp_duration_ticks(ticks, *duration, *subtract)?,
+                            };
+                            shifted.append_value(result);
                         }
                         self.built(Some(Vector::Micros(shifted.finish(), label.clone())))?
                     }
@@ -3928,8 +3935,11 @@ mod tests {
             (zoned.clone(), Arc::new(TimestampMicrosecondArray::from(vec![Some(0), None, Some(i64::MAX - 1), Some(i64::MIN)]).with_timezone("Europe/London")) as ArrayRef),
         ], &memory);
         let session = Session { timezone: "UTC", current_time: Instant::default() };
-        for interval in [single_field_interval("1", "HOUR"), single_field_interval("1", "DAY"), Expr::Literal(Value::IntervalYearMonth(1))] {
-            let shifted = Expr::binary(BinaryOp::Add, zoned.expression(), interval);
+        for offset in [
+            single_field_interval("1", "HOUR"), single_field_interval("1", "DAY"), Expr::Literal(Value::IntervalYearMonth(1)),
+            Expr::DurationLiteral(rtdb_types::DurationLiteral::parse("PT1S").unwrap()),
+        ] {
+            let shifted = Expr::binary(BinaryOp::Add, zoned.expression(), offset);
             session_error(&Expr::binary(BinaryOp::Gt, shifted.clone(), zoned.expression()), &schema, &batch, session);
             let raised = Projection::bind(&shifted, &schema).unwrap().column_in(&batch, rtdb_expr::Parameters::Values(&[]), session, &memory)
                 .err().unwrap_or_else(|| panic!("{shifted:?} overflows"));
