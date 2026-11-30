@@ -13,7 +13,7 @@ use rtdb_types::{Anomaly, Result};
 use super::{
     PageProjection, align_ipc_body, allocation_add, allocation_mul, arrow_descriptors, codec_workspace,
     compressed_buffer_length, decoded_buffer_bound, decoded_buffer_span, field_metadata_bound, invalid,
-    ipc_body_aligned, nulls, schema_metadata_bound, validate_lz4_frame,
+    ipc_body_aligned, nulls, schema_metadata_bound, undefined, validate_lz4_frame,
 };
 
 #[derive(Clone, Copy)]
@@ -261,12 +261,16 @@ struct Inventory<'a> {
     unknown_null_counts: bool,
     native_incompatible: bool,
     dense_union: bool,
-    /// A selected dictionary, or a selected union that may hold the reference's undefined cells.
+    /// A selected dense union may hold the reference's undefined cells, which `undefined::reinstate` restores.
+    undefined_cells: bool,
+    /// A selected dictionary, or a selected sparse union that may hold the reference's undefined cells.
     requires_full_decoder: bool,
     bound: usize,
 }
 
 impl<G> Plan<'_, G> {
+    pub(super) fn reinstates_undefined_cells(&self) -> bool { self.inventory.undefined_cells }
+
     /// Unknown null counts are normalized only in a page written under the footer's metadata version.
     pub(super) fn declines(&self, native_version: bool) -> bool {
         self.inventory.unknown_null_counts && !native_version
@@ -300,15 +304,7 @@ impl<G> Plan<'_, G> {
             && batch.buffers().is_some()
             && usize::try_from(batch.length()).is_ok()
         {
-            return arrow_ipc::reader::read_record_batch(
-                body,
-                batch,
-                Arc::clone(source),
-                &HashMap::new(),
-                indices,
-                &self.version,
-            )
-            .map_err(invalid);
+            return self.read(body, batch, Arc::clone(source), indices);
         }
 
         let schema = output_schema(self.inventory.nested)?;
@@ -374,8 +370,22 @@ impl<G> Plan<'_, G> {
             builder.finish(batch, None);
             flatbuffers::root::<arrow_ipc::RecordBatch<'_>>(builder.finished_data()).map_err(invalid)?
         };
-        arrow_ipc::reader::read_record_batch(body, batch, schema, &HashMap::new(), None, &self.version)
-            .map_err(invalid)
+        self.read(body, batch, schema, None)
+    }
+
+    fn read(
+        &self, body: &Buffer, batch: arrow_ipc::RecordBatch<'_>, schema: SchemaRef, indices: Option<&[usize]>,
+    ) -> Result<RecordBatch> {
+        if !self.inventory.undefined_cells {
+            return arrow_ipc::reader::read_record_batch(body, batch, schema, &HashMap::new(), indices, &self.version)
+                .map_err(invalid);
+        }
+        // SAFETY: `reinstate` restores the reference's `-1` undefined cells and validates every column in full.
+        let batch = unsafe {
+            arrow_ipc::reader::read_record_batch_unchecked(body, batch, schema, &HashMap::new(), indices, &self.version)
+        }
+        .map_err(invalid)?;
+        undefined::reinstate(batch)
     }
 }
 
@@ -488,7 +498,7 @@ impl<'a, 'b> Layout<'a, 'b> {
         Ok(())
     }
 
-    /// The reference marks a union cell its row lacks with type id -1, which only the full decoder repairs.
+    /// The reference marks a union cell its row lacks with type id -1, which fails Arrow validation until reinstated.
     /// Compressed type ids cannot be inspected before decode, so they may hold such cells.
     fn may_hold_undefined_cells(&self, type_ids: usize, rows: i64) -> Result<bool> {
         let Some(buffers) = self.batch.buffers() else { return Ok(false) };
@@ -567,11 +577,16 @@ impl<'a, 'b> Layout<'a, 'b> {
         if self.wire_error.is_some() {
             return Ok(());
         }
+        let mut reinstated = false;
         if keep {
-            self.retained.dense_union |= matches!(physical, DataType::Union(_, UnionMode::Dense));
-            self.retained.requires_full_decoder |= matches!(field.data_type(), DataType::Dictionary(..))
-                || (matches!(physical, DataType::Union(..))
-                    && self.may_hold_undefined_cells(start.buffer + usize::from(self.version < MetadataVersion::V5), node.length())?);
+            let dense = matches!(physical, DataType::Union(_, UnionMode::Dense));
+            let undefined = matches!(physical, DataType::Union(..))
+                && self.may_hold_undefined_cells(start.buffer + usize::from(self.version < MetadataVersion::V5), node.length())?;
+            reinstated = dense && undefined;
+            self.retained.dense_union |= dense;
+            self.retained.undefined_cells |= reinstated;
+            self.retained.requires_full_decoder |=
+                matches!(field.data_type(), DataType::Dictionary(..)) || (undefined && !dense);
             if self.measure {
                 let mut descriptor = field_metadata_bound(field)?;
                 if let DataType::Timestamp(_, Some(zone)) = field.data_type() {
@@ -580,6 +595,11 @@ impl<'a, 'b> Layout<'a, 'b> {
                 let rows = node.length() as usize;
                 self.retained.bound =
                     allocation_add(self.retained.bound, allocation_add(arrow_descriptors(rows)?, descriptor)?)?;
+                if reinstated {
+                    // `reinstate` writes a new type id and offset per row.
+                    self.retained.bound =
+                        allocation_add(self.retained.bound, allocation_add(4096, allocation_mul(rows, 5)?)?)?;
+                }
             }
             let end = self.position;
             if let Some(last) = self.retained.spans.last_mut().filter(|last| last.end == start) {
@@ -592,20 +612,21 @@ impl<'a, 'b> Layout<'a, 'b> {
             self.retained.selected.variadic += end.variadic - start.variadic;
         }
 
-        let mut child = |index, field: &FieldRef| {
-            let child = selection.child(index, field)?;
-            self.retained.nested |= keep && !child.keeps();
-            self.field(field, child)
-        };
         match physical {
             DataType::Struct(fields) => {
                 for (index, field) in fields.iter().enumerate() {
-                    child(index, field)?;
+                    self.child(selection, keep, index, field)?;
                 }
             }
             DataType::Union(fields, _) => {
                 for (index, (_, field)) in fields.iter().enumerate() {
-                    child(index, field)?;
+                    let before = self.retained.bound;
+                    self.child(selection, keep, index, field)?;
+                    if reinstated && index == 0 && self.measure {
+                        // `reinstate` copies leg 0's decoded subtree with one null appended.
+                        let copy = allocation_add(self.retained.bound - before, appended_null_bound(field.data_type(), 1)?)?;
+                        self.retained.bound = allocation_add(self.retained.bound, copy)?;
+                    }
                 }
             }
             DataType::List(field)
@@ -613,15 +634,53 @@ impl<'a, 'b> Layout<'a, 'b> {
             | DataType::Map(field, _)
             | DataType::FixedSizeList(field, _)
             | DataType::ListView(field)
-            | DataType::LargeListView(field) => child(0, field)?,
+            | DataType::LargeListView(field) => self.child(selection, keep, 0, field)?,
             DataType::RunEndEncoded(ends, values) => {
-                child(0, ends)?;
-                child(1, values)?;
+                self.child(selection, keep, 0, ends)?;
+                self.child(selection, keep, 1, values)?;
             }
             _ => {}
         }
         Ok(())
     }
+
+    fn child(&mut self, selection: Selection<'_>, keep: bool, index: usize, field: &FieldRef) -> Result<()> {
+        let child = selection.child(index, field)?;
+        self.retained.nested |= keep && !child.keeps();
+        self.field(field, child)
+    }
+}
+
+/// Bounds a null array of `slots` rows and those rows' share of a concatenation that appends it.
+fn appended_null_bound(data_type: &DataType, slots: usize) -> Result<usize> {
+    let width = match data_type {
+        DataType::FixedSizeBinary(width) => usize::try_from(*width).map_err(invalid)?,
+        _ => 0,
+    };
+    let mut bound = allocation_add(1024, allocation_mul(slots, allocation_add(128, allocation_mul(width, 2)?)?)?)?;
+    let mut add = |data_type: &DataType, slots: usize| -> Result<()> {
+        bound = allocation_add(bound, appended_null_bound(data_type, slots)?)?;
+        Ok(())
+    };
+    match data_type {
+        DataType::Struct(fields) => fields.iter().try_for_each(|field| add(field.data_type(), slots))?,
+        DataType::Union(fields, _) => fields.iter().try_for_each(|(_, field)| add(field.data_type(), slots))?,
+        DataType::FixedSizeList(field, size) => {
+            add(field.data_type(), allocation_mul(slots, usize::try_from(*size).map_err(invalid)?)?)?
+        }
+        DataType::List(field)
+        | DataType::LargeList(field)
+        | DataType::Map(field, _)
+        | DataType::ListView(field)
+        | DataType::LargeListView(field) => add(field.data_type(), 0)?,
+        DataType::RunEndEncoded(ends, values) => {
+            add(ends.data_type(), slots)?;
+            add(values.data_type(), slots)?;
+        }
+        DataType::Dictionary(_, values) => add(values, slots)?,
+        _ => {}
+    }
+    Ok(bound)
 }
 
 #[cfg(test)]

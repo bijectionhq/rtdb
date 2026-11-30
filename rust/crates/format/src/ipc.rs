@@ -604,6 +604,10 @@ impl PageDecoder {
             .filter(|plan| !plan.declines(self.native(version))) else {
             return Ok(ProjectionAttempt::Fallback(ProjectionFallback::PlanDeclined));
         };
+        // Reinstating copies leg 0, so a projection covering most of a page can cost more than decoding all of it.
+        if plan.reinstates_undefined_cells() && plan.bound >= self.full_page_decode_bound(page, bytes)? {
+            return Ok(ProjectionAttempt::Fallback(ProjectionFallback::PlanDeclined));
+        }
         let charge = reserve(plan.bound)?;
         let _workspace = (plan.workspace != 0).then(|| reserve(plan.workspace)).transpose()?;
         let batch = self.decode_projection(&plan, version, selection, indices.as_ref().map(|indices| indices.as_slice()))?;
@@ -2767,6 +2771,103 @@ fn corrupt_persisted_pages_fail_full_decode_validation() {
     assert!(file.pages.decode_page(0, wire.clone()).is_err());
     assert!(file.pages.decode_iid_page(0, wire.clone()).is_err(), "a corrupt projected page must not be retried in full");
     assert!(file.pages.decode_event_page(0, wire, &[]).is_err());
+}
+
+#[cfg(test)]
+fn reference_page_with_undefined_union_cells(corrupt: bool) -> (ArrowFile, Buffer) {
+    let mut bytes = include_bytes!("ipc/java_layout_docs_data.arrow").to_vec();
+    if corrupt {
+        // The type ids of `struct.a`, whose four null `struct` rows leave it undefined.
+        let ids = [0xff, 0xff, 0xff, 0x00, 0xff, 0x01];
+        let at: Vec<_> = bytes.windows(ids.len()).enumerate().filter(|(_, window)| *window == ids).map(|(at, _)| at).collect();
+        assert_eq!(at.len(), 1);
+        bytes[at[0] + 3] = 5;
+    }
+    let bytes = Buffer::from(bytes);
+    let layout = inspect_file(&mut Cursor::new(bytes.as_slice())).unwrap();
+    let file = ArrowFile::from_inspected_buffer(bytes.clone(), None, layout).unwrap();
+    let range = file.pages.page_range(0).unwrap();
+    let wire = bytes.slice_with_length(range.start as usize, (range.end - range.start) as usize);
+    (file, wire)
+}
+
+#[test]
+fn projected_reads_decode_selected_unions_with_undefined_cells_in_place() {
+    let (mut file, wire) = reference_page_with_undefined_union_cells(false);
+    let full = file.pages.decode_page(0, wire.clone()).unwrap();
+    let op = full.schema().index_of("op").unwrap();
+    let values = |page: &RecordBatch| (0..page.num_rows())
+        .map(|row| rtdb_columnar::read_value(page.schema().field(op), page.column(op).as_ref(), row).unwrap())
+        .collect::<Vec<_>>();
+    let expected = values(&full);
+    let memory = MemoryBudget::new(1 << 20);
+    for columns in [vec!["struct".to_string()], vec!["_id".into(), "list".into(), "struct".into()]] {
+        let selection = PageProjection::PutColumns(&columns);
+        let attempt = file.pages.decode_projected_buffer_reserved(0, &wire, selection, |size| memory.reserve(size)).unwrap();
+        let ProjectionAttempt::Selected(page, charge) = attempt else { panic!("{columns:?} fell back to the full page") };
+        let decoded = rtdb_columnar::new_buffer_backing_bytes(&page, &wire).unwrap();
+        assert!(decoded > 0 && charge.bytes() >= decoded, "{columns:?}: {} bytes funded for {decoded}", charge.bytes());
+        assert!(file.pages.decode_projected_page(0, &wire, selection).unwrap().is_some());
+        if columns.len() == 3 {
+            assert_eq!(page, full);
+        } else {
+            let actual = values(&page);
+            for (actual, expected) in actual.iter().zip(&expected) {
+                assert_eq!(actual.field("struct"), expected.field("struct"));
+                assert_eq!(actual.field("_id"), None);
+            }
+            assert!(actual.iter().filter_map(|value| value.field("struct")).any(|value| value.field("a").is_some()));
+        }
+        drop((page, charge));
+        assert_eq!(memory.used_bytes(), 0);
+    }
+    file.project_event_payload(&["struct".into()]);
+    let page = file.read_page(0).unwrap();
+    for (actual, expected) in values(&page).iter().zip(&expected) {
+        assert_eq!(actual.field("struct"), expected.field("struct"));
+    }
+}
+
+#[test]
+fn projections_reinstating_undefined_cells_never_reserve_more_than_the_full_page() {
+    use arrow_array::{Array, Int64Array, StringArray, StructArray, UnionArray};
+    use arrow_buffer::NullBuffer;
+    use arrow_schema::{Field, UnionFields};
+    let fields: Vec<Field> = (0..200).map(|i| Field::new(format!("f{i}"), DataType::Utf8, true)).collect();
+    let columns: Vec<ArrayRef> = (0..200).map(|i| Arc::new(StringArray::from(vec![Some(format!("v{i}"))])) as ArrayRef).collect();
+    let wide = StructArray::try_new(fields.into(), columns, Some(NullBuffer::from(vec![false]))).unwrap();
+    let legs = UnionFields::try_new([0, 1], [Field::new("wide", wide.data_type().clone(), false), Field::new("n", DataType::Int64, false)]).unwrap();
+    let union = UnionArray::try_new(legs, vec![0, 1].into(), Some(vec![0, 0].into()), vec![Arc::new(wide) as ArrayRef, Arc::new(Int64Array::from(vec![7]))]).unwrap();
+    let page = RecordBatch::try_from_iter([("u", Arc::new(union) as ArrayRef)]).unwrap();
+    let bytes = Buffer::from(write_file(page.schema_ref(), std::slice::from_ref(&page)).unwrap());
+    let layout = inspect_file(&mut Cursor::new(bytes.as_slice())).unwrap();
+    let file = ArrowFile::from_inspected_buffer(bytes.clone(), None, layout).unwrap();
+    let range = file.pages.page_range(0).unwrap();
+    let wire = bytes.slice_with_length(range.start as usize, (range.end - range.start) as usize);
+    let full = file.pages.full_page_decode_bound(0, &wire).unwrap();
+    let asked = std::cell::Cell::new(0);
+    let memory = MemoryBudget::new(1 << 30);
+    let attempt = file.pages.decode_projected_buffer_reserved(0, &wire, PageProjection::PutColumns(&[]), |size| {
+        asked.set(asked.get().max(size));
+        memory.reserve(size)
+    }).unwrap();
+    assert!(asked.get() < full, "{} bytes asked of a page that decodes whole in {full}", asked.get());
+    assert!(matches!(attempt, ProjectionAttempt::Fallback(ProjectionFallback::PlanDeclined)));
+}
+
+#[test]
+fn corrupt_projected_pages_with_undefined_union_cells_fail_validation() {
+    let (mut file, wire) = reference_page_with_undefined_union_cells(true);
+    let memory = MemoryBudget::new(1 << 20);
+    assert!(file.pages.decode_page(0, wire.clone()).is_err());
+    for columns in [vec!["struct".to_string()], vec!["_id".into(), "list".into(), "struct".into()]] {
+        let selection = PageProjection::PutColumns(&columns);
+        assert!(file.pages.decode_projected_buffer_reserved(0, &wire, selection, |size| memory.reserve(size)).is_err());
+        assert!(file.pages.decode_projected_page(0, &wire, selection).is_err());
+        assert_eq!(memory.used_bytes(), 0);
+    }
+    file.project_event_payload(&["struct".into()]);
+    assert!(file.read_page(0).is_err());
 }
 
 #[test]
