@@ -401,7 +401,13 @@ impl ActivationAuthority {
         Self::connect(binding, identity, Access::Reader).await
     }
 
-    pub(super) fn scope(&self, name: &str) -> Result<rtdb_db::ActivationScope> {
+    /// Opens the independent activation authority installed for a hosted cell.
+    #[cfg(feature = "s3")]
+    pub async fn for_bound_cell(database: &JournalFile) -> Result<Arc<Self>> {
+        installed(Some(database)).await?.ok_or_else(configuration)
+    }
+
+    pub fn scope(&self, name: &str) -> Result<rtdb_db::ActivationScope> {
         rtdb_db::ActivationScope::for_cell(self.identity, name, self.serving_cell)
     }
 
@@ -550,7 +556,7 @@ impl ActivationAuthority {
         Ok(next)
     }
 
-    pub(super) fn serving_authority(
+    pub fn serving_authority(
         self: &Arc<Self>,
         name: &str,
         incarnation: Uuid,

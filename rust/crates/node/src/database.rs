@@ -50,6 +50,7 @@ pub struct Database {
     pub(crate) replication: ReplicationHandle,
     pub(crate) prepares_local_interactive: bool,
     serving: Option<Arc<dyn crate::serving::ServingDriver>>,
+    pub(crate) journal_native_sql: bool,
     pub(crate) native_serving_authority: Option<crate::serving::NativeServingAuthority>,
     pub(crate) default_native_handle: Option<rtdb_replication::NativeServingHandle>,
     pub(crate) custody_provider: crate::serving::custody_release::CustodyProviderSlot,
@@ -444,7 +445,8 @@ impl DatabaseFactory {
         let name = source.type_url.rsplit('/').next().unwrap_or_default();
         self.external_sources.get(name).cloned().ok_or_else(|| Anomaly::incorrect("xtdb.db-catalog/invalid-db-config", format!("No native external-source factory is registered for {}", source.type_url)))
     }
-    pub async fn open(&self, name: String, configuration: DatabaseConfig, catalog: Arc<DatabaseCatalog>, commands: mpsc::Sender<CatalogCommand>, parent: &CancellationToken) -> Result<OpenedDatabase> {
+    pub async fn open(&self, name: String, configuration: DatabaseConfig,
+        placed_serving: Option<Arc<dyn crate::serving::ServingDriver>>, catalog: Arc<DatabaseCatalog>, commands: mpsc::Sender<CatalogCommand>, parent: &CancellationToken) -> Result<OpenedDatabase> {
         Box::pin(async move {
         self.validate(&name, &configuration)?;
         let default_restore = crate::node::default_restore::read_install(&name, &configuration)?;
@@ -615,7 +617,11 @@ impl DatabaseFactory {
             let fragment_residence = resources.fragment_storage.map(|storage| rtdb_query::FragmentResidence {
                 storage, replica_epoch: logs.replica_epoch.0,
             });
-            let mut serving = self.resources.serving_driver(&name, &configuration, &cancellation)?;
+            let journal_native_sql = placed_serving.is_some() || self.resources.journal_native_sql();
+            let mut serving = match placed_serving {
+                Some(driver) => Some(driver),
+                None => self.resources.serving_driver(&name, &configuration, &cancellation)?,
+            };
             let can_attach_native = serving.is_none() && self.options.replication.enabled && configuration.external_source.is_none();
             if default_restore.is_some() && !can_attach_native { return Err(crate::node::default_restore::unsupported()); }
             if sealed_local_erasure && (!can_attach_native || !self.options.default_v1_serving || self.options.owned_relations) {
@@ -689,7 +695,7 @@ impl DatabaseFactory {
             }
             static ATTACHMENTS: AtomicU64 = AtomicU64::new(0);
             let database = Arc::new(Database { attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), writes_event_history: event_history, protected_equality_epoch: uuid::Uuid::new_v4(), tokens, name, configuration, read_only, partition, storage, resolve,
-                installed_journal: resources.installed_journal, logs, replication, prepares_local_interactive, serving, native_serving_authority: native_authority, default_native_handle,
+                installed_journal: resources.installed_journal, logs, replication, prepares_local_interactive, serving, journal_native_sql, native_serving_authority: native_authority, default_native_handle,
                 custody_provider: Default::default(), replica_read_index: opened_logs.replica_read_index,
                 await_authority: opened_logs.await_authority,
                 transaction_admission: RwLock::default(), submitted_bytes: AtomicU64::new(0), replica_read_sessions: AtomicUsize::new(0), latest_stored_block: AtomicI64::new(-1),

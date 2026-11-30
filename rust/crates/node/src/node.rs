@@ -233,7 +233,12 @@ struct LocalOpen {
 }
 
 enum LocalRequest {
-    Attach { configuration: DatabaseConfig, slot: OwnedSemaphorePermit, completion: AttachResult },
+    Attach {
+        configuration: DatabaseConfig,
+        serving: Option<Arc<dyn crate::serving::ServingDriver>>,
+        slot: OwnedSemaphorePermit,
+        completion: AttachResult,
+    },
     Detach { completion: oneshot::Sender<Result<()>> },
 }
 
@@ -317,7 +322,7 @@ impl Node {
         match node.factory.options.membership.clone() {
             Membership::Durable { primary, skipped } => {
                 if skipped.contains("xtdb") { return Err(Anomaly::incorrect("xtdb/cannot-skip-primary", "The primary database must run on this node")); }
-                let opened = node.factory.open("xtdb".into(), primary, Arc::clone(&node.catalog), node.commands.clone(), &node.run.token).await?;
+                let opened = node.factory.open("xtdb".into(), primary, None, Arc::clone(&node.catalog), node.commands.clone(), &node.run.token).await?;
                 let secondaries = opened.secondaries;
                 node.catalog.insert_open(Arc::clone(&opened.database))?;
                 initial.push((opened.database, opened.driver));
@@ -326,7 +331,7 @@ impl Node {
                     crate::resources::validate_database_shape(&name, &configuration)?;
                     if node.catalog.skipped(&name) { node.catalog.insert_skipped(name, configuration)?; }
                     else {
-                        let opened = node.factory.open(name, configuration, Arc::clone(&node.catalog), node.commands.clone(), &node.run.token).await?;
+                        let opened = node.factory.open(name, configuration, None, Arc::clone(&node.catalog), node.commands.clone(), &node.run.token).await?;
                         node.catalog.insert_open(Arc::clone(&opened.database))?;
                         initial.push((opened.database, opened.driver));
                     }
@@ -334,7 +339,7 @@ impl Node {
             }
             Membership::Placed => {}
             Membership::Fixed(databases) | Membership::Managed(databases) => for (name, configuration) in databases {
-                let opened = node.factory.open(name, configuration, Arc::clone(&node.catalog), node.commands.clone(), &node.run.token).await?;
+                let opened = node.factory.open(name, configuration, None, Arc::clone(&node.catalog), node.commands.clone(), &node.run.token).await?;
                 node.catalog.insert_open(Arc::clone(&opened.database))?;
                 initial.push((opened.database, opened.driver));
             },
@@ -821,6 +826,9 @@ impl Node {
             return Err(owned_relations_disabled());
         }
         let database = self.attached_database(database, placement)?;
+        if database.journal_native_sql {
+            return Err(Anomaly::unsupported("rtdb.multi/sql-write", "Multi writes use rtdb.v1.Transact"));
+        }
         if mode == CommitMode::Async && database.logs.uses_volatile_intake()
             && matches!(database.await_authority, AwaitAuthority::SourcePosition)
         {
@@ -1177,16 +1185,36 @@ impl Node {
         self.await_transaction("xtdb", TxId(position.0), identity, cancellation).await
     }
     pub async fn database_or_attach(&self, name: String, configuration: DatabaseConfig) -> Result<Option<Arc<Database>>> {
+        self.attach_local_driver(name, configuration, None).await
+    }
+
+    /// Attaches the exact serving residence selected by a placed node's host.
+    #[cfg(feature = "multi")]
+    pub async fn attach_multi(&self, name: String, serving: Arc<crate::MultiServing>) -> Result<Arc<Database>> {
+        if !self.catalog.is_placed() {
+            return Err(Anomaly::incorrect("rtdb/multi-attachment", "A cell residence requires placed catalog membership"));
+        }
+        self.attach_local_driver(name, rtdb_format::config::default_database_config(), Some(serving))
+            .await?.ok_or_else(closed)
+    }
+
+    async fn attach_local_driver(
+        &self, name: String, configuration: DatabaseConfig, serving: Option<Arc<dyn crate::serving::ServingDriver>>,
+    ) -> Result<Option<Arc<Database>>> {
         self.ensure_open()?;
-        if let Ok(database) = self.catalog.database(&name) { return Ok(Some(database)); }
+        if let Ok(database) = self.catalog.database(&name) {
+            return same_serving_attachment(database, serving.as_deref());
+        }
         let slot = if let Some(slots) = &self.placement_slots {
             let permit = self.run.token.run_until_cancelled(Arc::clone(slots).acquire_owned()).await
                 .ok_or_else(closed)?.map_err(|_| closed())?;
-            if let Ok(database) = self.catalog.database(&name) { return Ok(Some(database)); }
+            if let Ok(database) = self.catalog.database(&name) {
+                return same_serving_attachment(database, serving.as_deref());
+            }
             Some(permit)
         } else { None };
         let (completion, result) = oneshot::channel();
-        self.commands.send(CatalogCommand::AttachLocal { name, configuration, slot, completion }).await.map_err(|_| closed())?;
+        self.commands.send(CatalogCommand::AttachLocal { name, configuration, serving, slot, completion }).await.map_err(|_| closed())?;
         result.await.map_err(|_| closed())?
     }
     /// Creates or reopens a database through the deployment host's durable registration.
@@ -1280,6 +1308,15 @@ impl Node {
         self.commands.send(CatalogCommand::DetachLocal { name, completion }).await.map_err(|_| closed())?;
         result.await.map_err(|_| closed())?
     }
+}
+
+fn same_serving_attachment(
+    database: Arc<Database>, requested: Option<&dyn crate::serving::ServingDriver>,
+) -> Result<Option<Arc<Database>>> {
+    if requested.is_some_and(|requested| database.serving_driver().is_none_or(|current| !std::ptr::addr_eq(current, requested))) {
+        return Err(Anomaly::new(AnomalyCategory::Unavailable, NOT_HELD, "Another residence is attached at this database name"));
+    }
+    Ok(Some(database))
 }
 
 impl NodeDriver {
@@ -1381,9 +1418,9 @@ impl NodeDriver {
             return;
         }
         match request {
-            LocalRequest::Attach { configuration, slot, completion } => {
+            LocalRequest::Attach { configuration, serving, slot, completion } => {
                 if let Ok(database) = self.node.catalog.database(&name) {
-                    let _ = completion.send(Ok(Some(database)));
+                    let _ = completion.send(same_serving_attachment(database, serving.as_deref()));
                     return;
                 }
                 if let Err(error) = self.node.catalog.check_local_attach(&name, &configuration) {
@@ -1393,7 +1430,7 @@ impl NodeDriver {
                 self.local_opens.insert(name.clone(), LocalOpen { _slot: slot, completion, queued: VecDeque::new() });
                 let node = self.node.clone();
                 tasks.spawn(async move {
-                    let prepare = node.factory.open(name.clone(), configuration, Arc::clone(&node.catalog), node.commands.clone(), &node.run.token);
+                    let prepare = node.factory.open(name.clone(), configuration, serving, Arc::clone(&node.catalog), node.commands.clone(), &node.run.token);
                     let result = node.run.token.run_until_cancelled(prepare).await.unwrap_or_else(|| Err(closed()));
                     DatabaseCompletion::LocalOpened { name, result }
                 });
@@ -1440,13 +1477,13 @@ impl NodeDriver {
                 };
                 let _ = completion.send(result);
             }
-            CatalogCommand::AttachLocal { name, configuration, slot: Some(slot), completion } => {
-                self.dispatch_local(name, LocalRequest::Attach { configuration, slot, completion }, tasks);
+            CatalogCommand::AttachLocal { name, configuration, serving, slot: Some(slot), completion } => {
+                self.dispatch_local(name, LocalRequest::Attach { configuration, serving, slot, completion }, tasks);
             }
             CatalogCommand::DetachLocal { name, completion } if self.node.catalog.is_placed() => {
                 self.dispatch_local(name, LocalRequest::Detach { completion }, tasks);
             }
-            CatalogCommand::AttachLocal { name, configuration, slot: None, completion } => {
+            CatalogCommand::AttachLocal { name, configuration, slot: None, completion, .. } => {
                 let result = match self.node.catalog.database(&name) { Ok(database) => Ok(Some(database)), Err(_) => self.attach(name, configuration, true, tasks).await };
                 let _ = completion.send(result);
             }
@@ -1460,7 +1497,7 @@ impl NodeDriver {
         if local { self.node.catalog.check_local_attach(&name, &configuration)?; } else { self.node.catalog.check_attach(&name, &configuration)?; }
         if local && default_restore::read_install(&name, &configuration)?.is_some() { return Err(default_restore::unsupported()); }
         if self.node.catalog.skipped(&name) { self.node.catalog.insert_skipped(name, configuration)?; return Ok(None); }
-        let opened = self.node.factory.open(name, configuration, Arc::clone(&self.node.catalog), self.node.commands.clone(), &self.node.run.token).await?;
+        let opened = self.node.factory.open(name, configuration, None, Arc::clone(&self.node.catalog), self.node.commands.clone(), &self.node.run.token).await?;
         let database = Arc::clone(&opened.database);
         let published = async {
             if !local { default_restore::mark_ordered_attachment(&database).await?; }
@@ -4550,8 +4587,9 @@ impl NativeSessionService {
             database, basis, self.identity.as_ref(), self.placement.as_ref(), cut, cancellation,
         ).await?;
         #[cfg(feature = "multi")]
-        if self.node.factory.resources.journal_native_sql() {
-            let attachment = self.node.catalog().database(database)?;
+        if let Ok(attachment) = self.node.catalog().database(database)
+            && attachment.journal_native_sql
+        {
             let driver = attachment.serving_driver().ok_or_else(|| Anomaly::fault("rtdb/multi-attachment", "Multi SQL requires a journal attachment"))?;
             let time = basis.snapshot_time.unwrap_or(basis.current_time.as_micros()?);
             let view = driver.query(crate::serving::QuerySource {

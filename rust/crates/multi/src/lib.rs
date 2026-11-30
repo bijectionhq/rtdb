@@ -5,6 +5,7 @@
 #![recursion_limit = "256"]
 
 pub mod admin;
+mod application;
 pub mod agent;
 pub mod archive;
 pub mod capability;

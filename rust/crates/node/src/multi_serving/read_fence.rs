@@ -23,7 +23,7 @@ use super::*;
 
 impl MultiServing {
     /// Refuses unless this node's state covers every commit now. See the module.
-    pub(super) async fn confirm_linearizable(&self) -> Result<()> {
+    pub async fn confirm_linearizable(&self) -> Result<()> {
         self.writes.confirm_read().await.map_err(|error| {
             if error.is(AnomalyKind::NoWriter) {
                 Anomaly::new(
