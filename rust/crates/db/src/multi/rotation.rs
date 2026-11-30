@@ -98,7 +98,6 @@ impl MultiDatabase {
             true,
             self.state().coordinates,
             self.state().store_purge_floor,
-            self.binary_checkpoints,
         )?;
         let store_holds = self.state().store_holds.checkpoint();
         let kms = self.stream.kms.as_ref();

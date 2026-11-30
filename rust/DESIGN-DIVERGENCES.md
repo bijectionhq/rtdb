@@ -728,7 +728,7 @@ Upstream XTDB embeds via `Xtdb.openNode`, `Xtdb.Connection`, Clojure `xtdb.api`,
 RTDB exposes a C ABI and a JDK 25 FFM binding through `NativeDatabase`, ADBC, and Clojure `Connectable`.
 The binding supports native config files, listener and catalog discovery, a JDBC connection builder, typed transaction settings, and portable document and SQL operations.
 Config loading uses native YAML or data-only EDN.
-RTDB adds CLI subcommands (`dev`, `standalone`, `initialize-standalone`, `admin`, `classic-opening`, `native-dependent-custody`, `repair-checkpoint`, `retain-repair-base`, `inspect`, `--memory-limit`, `--build-info`), JSON output for file inspectors, the offline `rtdb-config` qualification binary, RTDB-only YAML keys and environment variables, and the separate `rtdb-multi` shared-cell runtime (`multiCheckpoints: {deferred, binary}`, binary branch records, gateways, logkeeper quorums, and deployment admin RPCs).
+RTDB adds CLI subcommands (`dev`, `standalone`, `initialize-standalone`, `admin`, `classic-opening`, `native-dependent-custody`, `repair-checkpoint`, `retain-repair-base`, `inspect`, `--memory-limit`, `--build-info`), JSON output for file inspectors, the offline `rtdb-config` qualification binary, RTDB-only YAML keys and environment variables, and the separate `rtdb-multi` shared-cell runtime (deferred application checkpoints, binary branch records, gateways, logkeeper quorums, and deployment admin RPCs).
 
 **Why.**
 A native Rust engine cannot host arbitrary JVM extension plugins and needs native C/FFM embedding, offline config checks, and a multi-tenant cell runtime.

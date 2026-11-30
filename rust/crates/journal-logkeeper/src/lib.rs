@@ -30,6 +30,7 @@ pub fn validate_named_url(url: &str) -> io::Result<()> {
 pub struct StreamJournal {
     writer: Writer,
     anchor: JournalTrustAnchor,
+    stream_quota_bytes: u64,
 }
 
 impl StreamJournal {
@@ -39,7 +40,8 @@ impl StreamJournal {
     pub async fn connect(binding: &JournalBinding, deadline: Duration) -> io::Result<Self> {
         Self::check_root(binding)?;
         let credentials = Credentials::from_directory(&binding.tls_dir);
-        Self::open(&binding.url, &credentials, binding.anchor.clone(), deadline).await
+        let journal = Self::open(&binding.url, &credentials, binding.anchor.clone(), deadline).await?;
+        Ok(journal.with_quota(binding))
     }
 
     /// Opens known keeper routes without waiting for every keeper to answer.
@@ -49,7 +51,14 @@ impl StreamJournal {
         Self::check_root(binding)?;
         let credentials = Credentials::from_directory(&binding.tls_dir);
         let (transport, keepers) = TcpTransport::open(&binding.url, &credentials, deadline)?;
-        Self::from_transport(transport, keepers, binding.anchor.clone())
+        Self::from_transport(transport, keepers, binding.anchor.clone()).map(|journal| journal.with_quota(binding))
+    }
+
+    fn with_quota(mut self, binding: &JournalBinding) -> Self {
+        if let Some(quota) = binding.stream_quota_bytes {
+            self.stream_quota_bytes = quota.get();
+        }
+        self
     }
 
     fn check_root(binding: &JournalBinding) -> io::Result<()> {
@@ -89,7 +98,7 @@ impl StreamJournal {
             .map_err(io::Error::other)?
             // The writer clamps this to what the keepers' wire carries.
             .with_timed_original(usize::MAX);
-        Ok(Self { writer, anchor })
+        Ok(Self { writer, anchor, stream_quota_bytes: signed_logkeeper::stream::keeper::Limits::default().stream_quota_bytes })
     }
 
     /// A journal on a testing cluster, acting as `principal`.
@@ -101,8 +110,11 @@ impl StreamJournal {
         Ok(Self {
             writer: cluster.journal(principal)?,
             anchor: JournalTrustAnchor(cluster.anchor().clone()),
+            stream_quota_bytes: signed_logkeeper::stream::keeper::Limits::default().stream_quota_bytes,
         })
     }
+
+    pub fn stream_quota_bytes(&self) -> u64 { self.stream_quota_bytes }
 
     /// The anchor every proof this journal returns was verified against.
     pub fn anchor(&self) -> &JournalTrustAnchor {

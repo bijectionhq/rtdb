@@ -603,29 +603,7 @@ Exercise derivative staging across that handoff with its commissioned provider.
   RTDB enables funded admission only when the application stream advertises
   timed-record capacity. Offline salvage checks retained timing against its
   verified history archive.
-- **Journal size.** A consensus stream refuses appends at 262,144 retained records.
-  The Multi writer checkpoints and trims once its retained journal suffix reaches 131,072 records, half that bound, so a checkpoint held back by a pending erasure has 131,072 records of headroom.
-  The stream's byte quota must also hold that many records.
-  Each residence keeps its retained suffix decoded in memory and replays it on open, so both grow with the bound.
-  Before the writer checkpointed on its own, the server only checkpointed for erasure, so a long-running writer would have stalled on consensus streams.
-  The stream Writer is limited only by its byte quota.
-- **Checkpoints off the commit path.** By default that checkpoint runs under
-  the database lock, so commits wait for it. With
-  `multiCheckpoints: {deferred: true}` the writer captures the state under the
-  lock, builds and uploads the manifest without it, then announces a
-  checkpoint whose cut precedes the announcement and trims only through the
-  cut. Replay installs the first retained checkpoint whose cut is the record
-  before the floor and applies every retained record from the floor.
-  `multiCheckpoints: {binary: true}` writes the checkpoint's transaction state
-  in CBOR instead of JSON. Readers of this release install both kinds, and
-  JSON checkpoints keep replaying. An older reader refuses a deferred floor
-  and a binary checkpoint, so enable both only once every node of a
-  deployment runs this release. The variables
-  `RTDB_MULTI_DEFERRED_CHECKPOINTS` and `RTDB_MULTI_BINARY_CHECKPOINTS` still
-  set a mode the configuration leaves out, with a deprecation warning. The
-  phase timings of each checkpoint are a debug event, logged with
-  `XTDB_LOGGING_LEVEL_DB_CHECKPOINT=debug`. The benches take
-  `--checkpoints classic|binary|deferred`, default `deferred`.
+- **Application checkpoints.** See the [writer-driven replay budget and checkpoint protocol](rtdb-multi-writer-driven.md#43-checkpoints).
 
 ## Portable application backups
 

@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     sync::{Arc, Mutex},
 };
 
@@ -18,7 +18,7 @@ use crate::multi::{hold::Holds, store_hold::StoreHolds};
 const ROTATING_CHECKPOINT: u8 = 1;
 const RESTORED_HISTORY: u8 = 2;
 const CHECKPOINT_SOURCE: u8 = 4;
-/// The transaction state is CBOR rather than JSON. Readers accept both.
+/// The transaction state uses the current CBOR encoding.
 const BINARY_STATE: u8 = 8;
 const PORTABLE_BACKUP_SOURCE: u8 = 16;
 const PORTABLE_FILE_INDEX: u8 = 32;
@@ -242,6 +242,9 @@ pub(crate) struct Committed {
     pub(crate) released: Option<Epoch>,
     pub(crate) retired: Option<(Lsn, i64)>,
     pub(crate) records: Vec<Record>,
+    record_charges: VecDeque<u64>,
+    retained_bytes: u64,
+    retained_bytes_complete: bool,
     pub(crate) effects: Vec<AppliedEffects>,
     pub(crate) rotation: Option<Rotation>,
     pub(crate) coordinates: JournalCoordinates,
@@ -267,6 +270,9 @@ impl Committed {
             released: None,
             retired: None,
             records: Vec::new(),
+            record_charges: VecDeque::new(),
+            retained_bytes: 0,
+            retained_bytes_complete: true,
             effects: Vec::new(),
             rotation: None,
             coordinates: JournalCoordinates::default(),
@@ -355,6 +361,8 @@ impl Committed {
             let mut state = previous
                 .take()
                 .unwrap_or_else(|| Self::empty(stream, page.floor));
+            // An erasure can remove access to records the keeper still charges for.
+            state.retained_bytes_complete = state.floor == page.floor;
             // Retirement can make a later clean checkpoint the replay start before the journal trims to it.
             if state.awaiting_base() && state.floor == page.floor {
                 match find_base(stream, &page).await
@@ -385,14 +393,14 @@ impl Committed {
                 }
             }
             for (lsn, bytes) in records {
-                let entry = match stream.decode(lsn, &bytes).await {
+                let (entry, charge) = match stream.decode_charged(lsn, &bytes).await {
                     Ok(entry) => entry,
                     Err(error) => return Err(ReplayError::failed(error, Some(state))),
                 };
                 // A failed entry may have applied part of itself, so the state
                 // is no longer a prefix of the journal.
                 state
-                    .apply_entry(stream, store, lsn, entry)
+                    .apply_entry(stream, store, lsn, entry, charge)
                     .await
                     .map_err(|error| ReplayError::failed(error, None))?;
                 state.tail = Some(Sha256::digest(&bytes).into());
@@ -418,6 +426,10 @@ impl Committed {
             index.head().basis.incarnation(), self.coordinates.position(next(through)?)?,
         );
         Ok(index.before(first_retained)?.map_or(0, |cut| cut.basis.position()))
+    }
+
+    pub(crate) fn retained_bytes(&self) -> Option<u64> {
+        self.retained_bytes_complete.then_some(self.retained_bytes)
     }
 
     pub(crate) fn retained_changes_after(&self) -> Result<u64> {
@@ -502,7 +514,7 @@ impl Committed {
     }
 
     pub(crate) async fn apply_entry(
-        &mut self, stream: &Stream, store: &dyn ObjectStore, lsn: Lsn, entry: Entry,
+        &mut self, stream: &Stream, store: &dyn ObjectStore, lsn: Lsn, entry: Entry, charge: u64,
     ) -> Result<Option<Receipt>> {
         if let Record::Checkpoint(checkpoint) = &entry.record {
             let first = self.records.is_empty() && self.base.is_none();
@@ -523,10 +535,10 @@ impl Committed {
         } else if self.awaiting_base() {
             return Err(invalid("The retained floor does not name a checkpoint"));
         }
-        self.apply(lsn, entry)
+        self.apply(lsn, entry, charge)
     }
 
-    pub(crate) fn apply(&mut self, lsn: Lsn, entry: Entry) -> Result<Option<Receipt>> {
+    pub(crate) fn apply(&mut self, lsn: Lsn, entry: Entry, charge: u64) -> Result<Option<Receipt>> {
         if lsn != next(self.head)? || entry.epoch < self.epoch {
             return Err(invalid("The journal records are out of order"));
         }
@@ -794,6 +806,8 @@ impl Committed {
         self.head = lsn;
         self.tail = None;
         self.records.push(entry.record);
+        self.record_charges.push_back(charge);
+        self.retained_bytes += charge;
         if let (Some(receipt), Some(effects)) = (&receipt, effects)
             && !effects.is_empty()
         {
@@ -842,6 +856,11 @@ impl Committed {
         self.base.iter().map(|base| base.checkpoint.manifest).chain(manifests).collect()
     }
 
+    pub(crate) async fn verify_checkpoint_base(stream: &Stream, store: &dyn ObjectStore, base: &ReplayBase) -> Result<()> {
+        let mut state = Self::empty(stream, next(Lsn(base.checkpoint.through))?);
+        state.install_checkpoint(stream, store, base.announced, Epoch(base.checkpoint.manifest.epoch), &base.checkpoint).await
+    }
+
     /// Installs a checkpoint of every record through `self.head`. A classic or
     /// restored checkpoint is announced at the next position. A deferred base
     /// is announced later and is never rotating or restored.
@@ -876,7 +895,7 @@ impl Committed {
         let flags = header[24];
         let known_flags = ROTATING_CHECKPOINT | RESTORED_HISTORY | CHECKPOINT_SOURCE | BINARY_STATE
             | PORTABLE_BACKUP_SOURCE | PORTABLE_FILE_INDEX | STORE_PURGE_FLOOR;
-        if flags & !known_flags != 0
+        if flags & BINARY_STATE == 0 || flags & !known_flags != 0
             || flags & (CHECKPOINT_SOURCE | PORTABLE_BACKUP_SOURCE) != 0 && flags & RESTORED_HISTORY == 0
             || flags & (CHECKPOINT_SOURCE | PORTABLE_BACKUP_SOURCE) == (CHECKPOINT_SOURCE | PORTABLE_BACKUP_SOURCE)
             || flags & PORTABLE_FILE_INDEX != 0 && flags & PORTABLE_BACKUP_SOURCE == 0
@@ -995,11 +1014,7 @@ impl Committed {
             basis: Basis::new(*stream.database.as_bytes(), position),
             system_time,
         };
-        self.transactions = if flags & BINARY_STATE != 0 {
-            TransactState::decode_binary_checkpoint(bytes, expected)?
-        } else {
-            TransactState::decode_checkpoint(bytes, expected)?
-        };
+        self.transactions = TransactState::decode_binary_checkpoint(bytes, expected)?;
         let index = self.transactions.index();
         let holds = &image.contents().store_holds;
         if checkpoint.restore && !holds.is_empty() {
@@ -1027,21 +1042,18 @@ impl Committed {
         rotating: bool,
         coordinates: JournalCoordinates,
     ) -> Result<Vec<u8>> {
-        Self::checkpoint_payload_in(transactions, until, rotating, coordinates, 0, false)
+        Self::checkpoint_payload_in(transactions, until, rotating, coordinates, 0)
     }
 
-    /// The checkpoint payload with the transaction state in CBOR when
-    /// `binary`, which only readers that know [`BINARY_STATE`] install.
     pub(crate) fn checkpoint_payload_in(
         transactions: &TransactState,
         until: i64,
         rotating: bool,
         coordinates: JournalCoordinates,
         store_purge_floor: u64,
-        binary: bool,
     ) -> Result<Vec<u8>> {
         let cut = transactions.index().head();
-        let bytes = if binary { transactions.encode_binary_checkpoint()? } else { transactions.encode_checkpoint()? };
+        let bytes = transactions.encode_binary_checkpoint()?;
         let source = coordinates.origin.and_then(|origin| origin.source);
         let backup = coordinates.origin.and_then(|origin| origin.backup);
         let authentication = backup.map(|backup| {
@@ -1052,7 +1064,7 @@ impl Committed {
         }).transpose()?;
         let portable_file_index = coordinates.origin.and_then(|origin| origin.portable_file_index).map(|id| id.to_string());
         let flags = if rotating { ROTATING_CHECKPOINT } else { 0 }
-            | if binary { BINARY_STATE } else { 0 }
+            | BINARY_STATE
             | if coordinates.origin.is_some() { RESTORED_HISTORY } else { 0 }
             | if source.is_some() { CHECKPOINT_SOURCE } else { 0 }
             | if backup.is_some() { PORTABLE_BACKUP_SOURCE } else { 0 }
@@ -1140,7 +1152,10 @@ impl Committed {
             return false;
         }
         let Ok(position) = self.coordinates.position(floor) else { return false };
-        self.records.drain(..(floor.0 - self.floor.0) as usize);
+        let removed = (floor.0 - self.floor.0) as usize;
+        self.records.drain(..removed);
+        self.retained_bytes -= self.record_charges.drain(..removed).sum::<u64>();
+        self.retained_bytes_complete = true;
         self.effects.retain(|group| group.cut.basis.position() >= position);
         self.floor = floor;
         self.base = Some(base);

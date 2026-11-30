@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::{
-    journal::{Entry, Stream, journal_error, next},
+    journal::{Entry, Stream, journal_error, next, retained_charge},
     placement::WriterAssignment,
     replay::{ChangeHistory, Committed, JournalCoordinates, ReplayBase, ReplayError},
 };
@@ -115,11 +115,49 @@ struct Lease {
     until: i64,
 }
 
+#[derive(Clone, Copy)]
+struct JournalBudget {
+    quota: u64,
+    retained: Option<u64>,
+}
+
+#[derive(Clone, Copy)]
+enum JournalAppend {
+    Transaction,
+    Control,
+    Settlement,
+    Checkpoint,
+    EstablishLease,
+}
+
+impl JournalBudget {
+    fn admit(self, charge: u64, append: JournalAppend) -> Result<()> {
+        let reserve = (self.quota / 16).min(4096);
+        let available = match append {
+            JournalAppend::Transaction => self.quota - self.quota / 4,
+            JournalAppend::Control => self.quota - 3 * reserve,
+            JournalAppend::Settlement => self.quota - 2 * reserve,
+            JournalAppend::Checkpoint => self.quota - reserve,
+            JournalAppend::EstablishLease => self.quota,
+        };
+        let retained = self.retained.unwrap_or_else(|| match append {
+            JournalAppend::Transaction => self.quota,
+            _ => 0,
+        });
+        if charge > available.saturating_sub(retained) {
+            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/journal-checkpoint-pressure",
+                "The retained journal needs a checkpoint before accepting more bytes"));
+        }
+        Ok(())
+    }
+}
+
 struct Writer {
     lease: Lease,
     pipeline: TransactPipeline,
     acknowledged: Lsn,
     recovering: bool,
+    checkpoint_pressure: bool,
     rotation: Option<ArmedRotation>,
     objects: WriterObjects,
     uploaded: BTreeSet<ObjectId>,
@@ -145,8 +183,6 @@ pub struct MultiDatabase {
     competing_seal: Option<Lease>,
     assigned_follower: Weak<()>,
     store_reads: store_hold::StoreReads,
-    deferred_checkpoints: bool,
-    binary_checkpoints: bool,
     /// Set once the journal moved backwards (`rtdb/journal-regressed`). Every
     /// later catch-up refuses with it: nothing rebuilds a rewound journal.
     regressed: Option<Anomaly>,
@@ -189,8 +225,6 @@ impl MultiDatabase {
             competing_seal: None,
             assigned_follower: Weak::new(),
             store_reads: store_hold::StoreReads::default(),
-            deferred_checkpoints: false,
-            binary_checkpoints: false,
             regressed: None,
         })
     }
@@ -224,25 +258,6 @@ impl MultiDatabase {
     }
 
     pub fn supports_row_custody(&self) -> bool { self.row_custody }
-
-    /// Takes journal-bound checkpoints off the commit path: the writer
-    /// captures the state under its lock, builds and uploads the manifest
-    /// without it, and announces a checkpoint whose cut precedes the
-    /// announcement. Enable only once every reader of the stream replays a
-    /// deferred base.
-    pub fn with_deferred_checkpoints(mut self, enabled: bool) -> Self {
-        self.deferred_checkpoints = enabled;
-        self
-    }
-
-    pub fn deferred_checkpoints(&self) -> bool { self.deferred_checkpoints }
-
-    /// Writes checkpoint transaction state in CBOR instead of JSON. Enable
-    /// only once every reader of the stream installs binary checkpoints.
-    pub fn with_binary_checkpoints(mut self, enabled: bool) -> Self {
-        self.binary_checkpoints = enabled;
-        self
-    }
 
     pub async fn finish_token_rotation(&mut self, generation: u64, unreadable_by: i64) -> Result<()> {
         self.refresh().await?;
@@ -378,6 +393,7 @@ impl MultiDatabase {
                 pipeline: self.new_pipeline()?,
                 acknowledged: self.state().head,
                 recovering: false,
+                checkpoint_pressure: false,
                 rotation: None,
                 objects: WriterObjects::new(self.options.database, attempt.epoch.0),
                 uploaded: BTreeSet::new(),
@@ -734,14 +750,50 @@ impl MultiDatabase {
         earliest.map(|at| Duration::from_micros(at.saturating_sub(now).max(0) as u64))
     }
 
-    /// The journal position at which `checkpoint_retained_suffix(limit)` becomes due,
-    /// or `None` when this node is not an active writer.
+    /// The next checkpoint wake position for the active writer.
     pub fn next_checkpoint_lsn(&self, limit: u64) -> Option<u64> {
-        if self.writer.is_none() || self.authority().is_err() {
-            return None;
-        }
+        self.authority().ok()?;
         let state = self.committed.as_ref()?;
-        Some(state.floor.0.saturating_add(limit).saturating_sub(1))
+        if !self.checkpoint_due(limit) {
+            return Some(state.floor.0.saturating_add(limit).saturating_sub(1));
+        }
+        if self.checkpoint_settled() && self.trim_refusal(state.head).is_ok_and(|refusal| refusal.is_none()) {
+            return Some(state.head.0);
+        }
+        next(state.head).ok().map(|head| head.0)
+    }
+
+    fn checkpoint_bytes_due(&self) -> bool {
+        let (Some(writer), Some(quota), Some(bytes)) = (
+            self.writer.as_ref(), self.stream.stream_quota_bytes, self.state().retained_bytes(),
+        ) else { return false };
+        writer.checkpoint_pressure || bytes >= quota.div_ceil(2)
+    }
+
+    fn checkpoint_due(&self, limit: u64) -> bool {
+        self.state().head.0.saturating_add(1).saturating_sub(self.state().floor.0) >= limit
+            || self.checkpoint_bytes_due()
+    }
+
+    fn checkpoint_settled(&self) -> bool {
+        let state = self.state();
+        state.transactions.pending_erasure().is_none()
+            && state.transactions.recover_pending().is_none()
+            && self.require_destroyed_generation().is_ok()
+    }
+
+    fn journal_budget(&self) -> Option<JournalBudget> {
+        self.stream.stream_quota_bytes.map(|quota| JournalBudget {
+            quota, retained: self.state().retained_bytes(),
+        })
+    }
+
+    fn note_checkpoint_pressure(&mut self) {
+        if let Some(writer) = &mut self.writer
+            && !std::mem::replace(&mut writer.checkpoint_pressure, true)
+        {
+            self.applied.send_modify(|_| {});
+        }
     }
 
     fn install_committed(&mut self, state: Committed) {
@@ -779,30 +831,57 @@ impl MultiDatabase {
         Ok(file.id())
     }
 
-    /// Checkpoints and trims when the writer retains at least `limit`
-    /// journal records. A journal that bounds its retained records, such as
-    /// a consensus stream, refuses appends once it reaches that bound.
-    /// Returns the new checkpoint, or `None` when no checkpoint is due or
-    /// this node is not the writer.
+    /// Checkpoints when the retained suffix reaches the count or byte threshold.
+    /// Returns the checkpoint whose cut was trimmed, if any.
     pub async fn checkpoint_retained_suffix(&mut self, limit: u64) -> Result<Option<ObjectId>> {
-        if self.writer.is_none() || self.authority().is_err() {
-            return Ok(None);
+        if let Some(manifest) = self.retry_checkpoint_trim(limit).await? {
+            return Ok(Some(manifest));
         }
-        let Some(state) = self.committed.as_ref() else {
-            return Ok(None);
-        };
-        let retained = state.head.0.saturating_add(1).saturating_sub(state.floor.0);
-        if retained < limit || self.state().transactions.pending_erasure().is_some()
-            || self.trim_refusal(state.head)?.is_some()
+        let Some(capture) = self.capture_checkpoint(limit).await? else { return Ok(None) };
+        let prepared = self.checkpoint_builder().build(capture).await?;
+        self.announce_checkpoint(prepared).await.map(deferred::Announcement::manifest)
+    }
+
+    async fn retry_checkpoint_trim(&mut self, limit: u64) -> Result<Option<ObjectId>> {
+        if self.authority().is_err() || !self.checkpoint_due(limit)
+            || !self.state().records.iter().any(|record| {
+                matches!(record, Record::Checkpoint(cut) if !cut.restore && cut.through >= self.state().floor.0)
+            })
         {
             return Ok(None);
         }
-        if self.deferred_checkpoints {
-            let Some(capture) = self.capture_checkpoint(limit).await? else { return Ok(None) };
-            let prepared = self.checkpoint_builder().build(capture).await?;
-            return self.announce_checkpoint(prepared).await.map(deferred::Announcement::manifest);
+        self.refresh().await?;
+        let Ok(lease) = self.authority() else { return Ok(None) };
+        let state = self.state();
+        if !self.checkpoint_due(limit) || !self.checkpoint_settled() {
+            return Ok(None);
         }
-        self.checkpoint(Vec::new()).await.map(Some)
+        let mut selected = None;
+        for (offset, record) in state.records.iter().enumerate() {
+            let Record::Checkpoint(cut) = record else { continue };
+            if cut.restore || cut.key_generation != state.generation || cut.through < state.floor.0
+                || selected.is_some_and(|(_, through, _): (_, Lsn, _)| through.0 >= cut.through)
+                || self.trim_refusal(Lsn(cut.through))?.is_some()
+            {
+                continue;
+            }
+            selected = Some((Lsn(state.floor.0 + offset as u64), Lsn(cut.through), cut.manifest));
+        }
+        let Some((announced, through, manifest)) = selected else { return Ok(None) };
+        let base = state.checkpoint_at(announced)?;
+        Committed::verify_checkpoint_base(&self.stream, self.store.as_ref(), &base).await?;
+        let retired = if state.store_purge_floor != 0 {
+            state.checkpoint_manifests_through(through)
+        } else {
+            BTreeSet::new()
+        };
+        self.trim_committed_checkpoint(lease, announced, through).await?;
+        if self.state().checkpointed_store_history_floor >= self.state().store_purge_floor
+            && let Some(writer) = self.writer.as_mut()
+        {
+            writer.retired_store_checkpoints.extend(retired);
+        }
+        Ok(Some(manifest))
     }
 
     pub async fn checkpoint(&mut self, files: Vec<ObjectId>) -> Result<ObjectId> {
@@ -839,7 +918,6 @@ impl MultiDatabase {
                 false,
                 self.state().coordinates,
                 self.state().store_purge_floor,
-                self.binary_checkpoints,
             )?,
         };
         timing.mark("payload");
@@ -1074,7 +1152,11 @@ impl MultiDatabase {
         self.stream
             .trim(lease.epoch, checkpoint)
             .await
-            .map_err(|error| self.mutation_failed(error))
+            .map_err(|error| self.mutation_failed(error))?;
+        if let Some(writer) = self.writer.as_mut() {
+            writer.checkpoint_pressure = false;
+        }
+        Ok(())
     }
 
     async fn append(&mut self, lease: Lease, record: Record) -> Result<Option<Receipt>> {
@@ -1086,7 +1168,11 @@ impl MultiDatabase {
         };
         let bytes = self.stream.encode(at, &entry).await?;
         let tail = Sha256::digest(&bytes).into();
+        let charge = retained_charge(bytes.len(), false);
         self.require_authority(lease)?;
+        if let Some(budget) = self.journal_budget() {
+            budget.admit(charge, JournalAppend::Settlement)?;
+        }
         let clock = Arc::clone(&self.clock);
         let drift_micros = self.options.drift_micros;
         let permit = match self.stream.append(lease.epoch, vec![(at, bytes)], || {
@@ -1107,7 +1193,7 @@ impl MultiDatabase {
             .committed
             .take()
             .expect("append requires a recovered prefix");
-        let receipt = match state.apply(at, entry) {
+        let receipt = match state.apply(at, entry, charge) {
             Ok(receipt) => receipt,
             Err(error) => {
                 self.writer = None;

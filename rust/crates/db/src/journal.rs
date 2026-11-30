@@ -17,6 +17,12 @@ const APPEND_RECORDS: usize = 4096;
 const APPEND_BYTES: usize = 4 * 1024 * 1024;
 /// How long a commissioner waits for the winner of a commissioning race.
 const COMMISSIONING_WAIT: Duration = Duration::from_millis(25);
+/// Bounds Logkeeper's 280-byte timed evidence envelope, which ordinary reads strip.
+const TIMED_EVIDENCE_CHARGE: u64 = 512;
+
+pub(crate) fn retained_charge(payload_len: usize, timed: bool) -> u64 {
+    (payload_len.max(1) as u64).saturating_add(if timed { TIMED_EVIDENCE_CHARGE } else { 0 })
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimedOriginal {
@@ -53,6 +59,10 @@ impl PreparedTimedAppend {
 
     pub(crate) fn len(&self) -> usize {
         self.payload.len()
+    }
+
+    pub(crate) fn retained_charge(&self) -> u64 {
+        retained_charge(self.len(), true)
     }
 }
 
@@ -111,6 +121,7 @@ pub(crate) struct Stream {
     journal: Arc<dyn Journal>,
     genesis: Option<Genesis>,
     pub(crate) history: Option<Arc<StreamJournal>>,
+    pub(crate) stream_quota_bytes: Option<u64>,
     /// Verified history supplied by offline salvage for replay.
     pub(crate) verified_archive: Option<Arc<HistoryArchive>>,
     pub(crate) serving_authority: Option<Arc<dyn crate::ServingAuthority>>,
@@ -170,6 +181,7 @@ impl Stream {
             journal,
             genesis: None,
             history: None,
+            stream_quota_bytes: None,
             verified_archive: None,
             serving_authority: None,
             activation_scope: None,
@@ -189,6 +201,7 @@ impl Stream {
 
     pub(crate) fn with_history(mut self, journal: Arc<StreamJournal>) -> Self {
         self.journal = journal.clone();
+        self.stream_quota_bytes = Some(journal.stream_quota_bytes());
         self.history = Some(journal);
         self
     }
@@ -453,10 +466,16 @@ impl Stream {
     }
 
     pub(crate) async fn decode(&self, lsn: Lsn, bytes: &[u8]) -> Result<Entry> {
+        self.decode_charged(lsn, bytes).await.map(|(entry, _)| entry)
+    }
+
+    pub(crate) async fn decode_charged(&self, lsn: Lsn, bytes: &[u8]) -> Result<(Entry, u64)> {
         let entry = self.decode_unproven(lsn, bytes).await?;
+        let mut timed = false;
         if let Record::Tx { payload, .. } = &entry.record
             && let Some(cutoff) = TransactionRecord::timed_journal_cutoff(payload)?
         {
+            timed = true;
             let original = self.timed_original(lsn, entry.epoch, bytes, cutoff);
             if let Some(archive) = &self.verified_archive {
                 TimedOriginalProof::from_archive(archive, original).map_err(journal_error)?;
@@ -467,7 +486,7 @@ impl Stream {
                 return Err(rtdb_tx::transact::funding_unsupported());
             }
         }
-        Ok(entry)
+        Ok((entry, retained_charge(bytes.len(), timed)))
     }
 
     /// Decodes an entry without proving a funded transaction's timed

@@ -51,6 +51,8 @@ Each leaf certificate must name a distinct Logkeeper client URI.
 Writers keep the same client order across secret rotations and claim one identity per process using numbered locks under their shared `RTDB_KEY_DIRECTORY`.
 A native follower uses its dedicated read-only identity under a separate lock keyed by its client URI and opens existing root bindings.
 Development uses `rtdb dev --multi --multi-journal FILE`.
+Both binding formats accept a positive integer `stream_quota_bytes` for the writer checkpoint budget.
+Supply a value no greater than the stream quota of any eligible keeper when using a quota below the Logkeeper default of 8 GiB.
 
 [[funded-decision-clock-receiver]]
 == Certified receiver clock

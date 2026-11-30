@@ -45,7 +45,7 @@
 -- Recovery past a lost quorum restores a new incarnation and journals under a fresh stream ID.
 -- Logkeeper owns placement and repair.
 -- Signed stream history proves the exact records committed by the original quorum, including the durability bound of a timed original.
--- With deferred checkpoints the writer captures that checkpoint under its database lock, builds and uploads it without the lock, and announces it later, so commits continue while it builds.
+-- The application writer captures an automatic checkpoint under its database lock, builds and uploads it without the lock, and announces it later so commits can continue during the build.
 -- The writer pipeline owns the build and cancels its upload future when the pipeline stops.
 -- The stream driver submits contiguous append groups in LSN order and acknowledges the group after every record in it commits.
 -- An unavailable append can leave a committed prefix, which the driver recovers from the journal before resuming writes.
@@ -674,6 +674,15 @@ contract LogService {
         -- A decoded activation preserves the journal's recorded publication mode.
         -- Replay stops at the first incomplete or damaged frame.
         -- A read at a retained record location consumes exactly the recorded frame extent.
+
+    @invariant WriterCheckpointsBoundRetainedReplay
+        -- The application writer requests a checkpoint when its retained record count or charged byte total reaches the replay threshold.
+        -- Each record contributes its sealed length and a bound on any keeper timing evidence.
+        -- Replay reconstructs the charge for the retained positions.
+        -- Admission checks the projected charge of the complete append group and reserves space for ordered progress, a checkpoint announcement and a successor lease.
+        -- A timed Store operation includes both its authorization and its timed effect in that check.
+        -- The writer may retry an already committed checkpoint's trim under the same hold and floor obligations.
+        -- A successful trim removes charges through the certified cut and keeps the charges for all later records.
 
     @invariant WriterReplacementRetainsInstalledJournals
         -- A worker opening an installed deployment uses its installed journal ensemble.

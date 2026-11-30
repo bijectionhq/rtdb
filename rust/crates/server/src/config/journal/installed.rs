@@ -23,6 +23,7 @@ pub(crate) struct InstalledJournal {
     anchor: JournalTrustAnchor,
     root: StreamId,
     root_genesis: Genesis,
+    stream_quota_bytes: Option<std::num::NonZeroU64>,
     clients: Vec<(String, Client)>,
 }
 
@@ -33,6 +34,7 @@ struct Manifest {
     anchor: String,
     root: String,
     root_genesis: String,
+    stream_quota_bytes: Option<std::num::NonZeroU64>,
     clients: Vec<Client>,
 }
 
@@ -73,6 +75,7 @@ impl InstalledJournal {
             anchor,
             root,
             root_genesis,
+            stream_quota_bytes,
             clients,
         } = serde_json::from_str(&document)
             .map_err(|_| invalid(format!("Invalid {BINDING_VARIABLE} manifest")))?;
@@ -112,6 +115,7 @@ impl InstalledJournal {
             anchor,
             root,
             root_genesis,
+            stream_quota_bytes,
             clients,
         })
     }
@@ -157,6 +161,7 @@ impl InstalledJournal {
             anchor: self.anchor,
             root: self.root,
             root_genesis: self.root_genesis,
+            stream_quota_bytes: self.stream_quota_bytes,
             tls_dir: directory.path().to_owned(),
         };
         Ok((binding, directory))
@@ -233,6 +238,7 @@ mod tests {
                 "anchor": STANDARD.encode(anchor),
                 "root": stream_to_text(genesis.stream_id()),
                 "root_genesis": genesis_to_text(&genesis),
+                "stream_quota_bytes": 1 << 20,
                 "clients": [client("first"), client("second")],
             }),
             genesis,
@@ -263,6 +269,7 @@ mod tests {
         let (binding, files) = installed.materialize(1).unwrap();
         assert_eq!(binding.root, genesis.stream_id());
         assert_eq!(binding.root_genesis, genesis);
+        assert_eq!(binding.binding().stream_quota_bytes.unwrap().get(), 1 << 20);
         let credentials = binding.credentials();
         assert_eq!(
             std::fs::read_to_string(&credentials.certificate).unwrap(),

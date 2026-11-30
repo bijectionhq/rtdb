@@ -123,7 +123,7 @@ impl MultiDatabase {
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         let companion_position = coordinates.position(write.at)?;
         write.admit_before = Some(decision_before);
-        let (_, receipts) = self.commit_one(lease, write).await?;
+        let (_, receipts) = self.commit_one_reserving(lease, write, prepared.retained_charge()).await?;
         let authorized = receipt_for(receipts, companion_position, &confirmed.key)?;
         if !matches!(authorized.outcome, Outcome::Then) {
             return Err(invalid("The Kernel's authorization did not apply"));
@@ -140,11 +140,12 @@ impl MultiDatabase {
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         let evidence = authority.dispatch_timed(prepared, decision_before).await
             .map_err(|error| self.begin_write_recovery(error))?;
-        let receipts = self.publish_staged(lease, vec![write], evidence.value.original.payload_sha256, evidence.permit.as_ref()).await
+        let (proof, charge) = evidence.value;
+        let receipts = self.publish_staged(lease, vec![write], vec![charge], proof.original.payload_sha256, evidence.permit.as_ref()).await
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         Ok(TimedStoreReceipt {
             receipt: receipt_for(receipts, coordinates.position(candidate.at)?, &effect.key)?,
-            evidence: evidence.value,
+            evidence: proof,
         })
     }
 }

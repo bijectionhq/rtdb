@@ -35,7 +35,6 @@ pub struct CheckpointCapture {
     transactions: TransactState,
     closure: ClosureInputs,
     slot: ReservedManifest,
-    binary: bool,
 }
 
 impl CheckpointCapture {
@@ -83,11 +82,11 @@ impl CheckpointBuilder {
         timing.mark("reachability");
         // Serializing the whole state is the longest step; keep it off the
         // runtime's worker threads.
-        let (transactions, until, coordinates, store_purge_floor, binary) =
-            (capture.transactions, capture.lease.until, capture.coordinates, capture.store_purge_floor, capture.binary);
+        let (transactions, until, coordinates, store_purge_floor) =
+            (capture.transactions, capture.lease.until, capture.coordinates, capture.store_purge_floor);
         let store_history_floor = transactions.index().store_history_floor();
         let payload = tokio::task::spawn_blocking(move || {
-            Committed::checkpoint_payload_in(&transactions, until, false, coordinates, store_purge_floor, binary)
+            Committed::checkpoint_payload_in(&transactions, until, false, coordinates, store_purge_floor)
         })
         .await
         .map_err(|error| Anomaly::fault("rtdb/checkpoint-build", error.to_string()))??;
@@ -128,7 +127,7 @@ impl MultiDatabase {
     /// writer, or an erasure, key rotation or pending transaction must finish
     /// first.
     pub async fn capture_checkpoint(&mut self, limit: u64) -> Result<Option<CheckpointCapture>> {
-        if self.writer.is_none() || self.authority().is_err() {
+        if self.authority().is_err() || !self.checkpoint_due(limit) {
             return Ok(None);
         }
         let mut timing = timing::Phases::start();
@@ -136,13 +135,7 @@ impl MultiDatabase {
         timing.mark("refresh");
         let Ok(lease) = self.authority() else { return Ok(None) };
         let state = self.state();
-        let retained = state.head.0.saturating_add(1).saturating_sub(state.floor.0);
-        if retained < limit
-            || self.trim_refusal(state.head)?.is_some()
-            || state.transactions.pending_erasure().is_some()
-            || state.transactions.recover_pending().is_some()
-            || state.rotation.is_some()
-        {
+        if !self.checkpoint_due(limit) || !self.checkpoint_settled() || self.trim_refusal(state.head)?.is_some() {
             return Ok(None);
         }
         let (through, generation, coordinates) = (state.head, state.generation, state.coordinates);
@@ -163,7 +156,6 @@ impl MultiDatabase {
             transactions,
             closure,
             slot,
-            binary: self.binary_checkpoints,
         }))
     }
 
@@ -192,7 +184,7 @@ impl MultiDatabase {
             || state.coordinates.offset != prepared.coordinates.offset
             || state.coordinates.origin != prepared.coordinates.origin
             || state.transactions.pending_erasure().is_some()
-            || state.rotation.is_some()
+            || self.require_destroyed_generation().is_err()
             || !(prepared.through == state.head || state.announces_deferred(&checkpoint))
         {
             return Ok(Announcement::Invalidated);

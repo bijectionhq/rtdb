@@ -223,7 +223,6 @@ impl MultiRuntime {
             return Err(invalid("Multi development data belongs to another incarnation"));
         }
         let journal_path = path.join("journal");
-        let local_journal = stream_journal.is_none();
         let (journal, writer_lock, streams): (Arc<dyn Journal>, _, _) =
             match stream_journal {
                 Some(stream) => {
@@ -260,7 +259,6 @@ impl MultiRuntime {
             vault,
             node: Ipv4Addr::LOCALHOST.into(),
             peers: None,
-            checkpoints: config.multi_checkpoints.with_deferred_default(local_journal),
             activation,
             #[cfg(all(feature = "s3", feature = "backup-object-holds"))]
             ranked_provider: None,
@@ -375,7 +373,6 @@ impl MultiRuntime {
             vault,
             node,
             peers,
-            checkpoints: config.multi_checkpoints,
             activation,
             #[cfg(feature = "backup-object-holds")]
             ranked_provider: Some(s3),
@@ -1488,7 +1485,6 @@ struct Backends {
     vault: PathBuf,
     node: IpAddr,
     peers: Option<String>,
-    checkpoints: crate::config::MultiCheckpointSettings,
     activation: Option<Arc<ActivationAuthority>>,
     #[cfg(all(feature = "s3", feature = "backup-object-holds"))]
     ranked_provider: Option<rtdb_s3::S3Config>,
@@ -1622,9 +1618,6 @@ async fn open_database_for_name(
         #[cfg(test)]
         Streams::Named => database = database.with_stream_genesis(reference_genesis(id))?,
     }
-    database = database
-        .with_deferred_checkpoints(backends.checkpoints.deferred.unwrap_or_default())
-        .with_binary_checkpoints(backends.checkpoints.binary);
     if let Some(name) = application_name {
         database = backends.bound_database(database, name, id).await?;
     }
@@ -2230,7 +2223,6 @@ mod tests {
             vault,
             node: Ipv4Addr::LOCALHOST.into(),
             peers: None,
-            checkpoints: crate::config::MultiCheckpointSettings::default(),
             activation: None,
             #[cfg(all(feature = "s3", feature = "backup-object-holds"))]
             ranked_provider: None,

@@ -21,11 +21,11 @@ use tokio::{
 };
 
 use crate::replay::JournalCoordinates;
-use crate::journal::{JournalAck, PreparedTimedAppend, TimedOriginalProof};
+use crate::journal::{JournalAck, PreparedTimedAppend, TimedOriginalProof, retained_charge};
 use crate::ServingPermit;
 
 use super::{
-    Entry, Lease, MultiDatabase, PinnedExport, Role, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply,
+    Entry, JournalAppend, JournalBudget, Lease, MultiDatabase, PinnedExport, Role, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply,
     StoreVersionHoldRequest, Stream, Uuid, missing_receipt, next, no_writer,
     store_hold::{StoreReadPoint, StoreWatchDrain},
 };
@@ -360,13 +360,21 @@ pub(super) struct Authority {
     drift_micros: i64,
     pub(super) lease: Lease,
     next: Lsn,
+    budget: Option<JournalBudget>,
+    lease_established: bool,
+}
+
+pub(super) struct Appended {
+    upper: Timestamp,
+    tail: [u8; 32],
+    charges: Vec<u64>,
 }
 
 impl Authority {
     async fn append_funded(
         &self, write: &Append, decision_before: Timestamp, cutoff: rtdb_types::TimedJournalCutoff,
         managed: Option<(&workload::ManagedAppointment, &TransactState)>,
-    ) -> std::result::Result<JournalAck<TimedOriginalProof>, AttemptError> {
+    ) -> std::result::Result<JournalAck<(TimedOriginalProof, u64)>, AttemptError> {
         self.stream.timed_original_capacity().await.map_err(AttemptError::Local)?
             .ok_or_else(|| AttemptError::Local(rtdb_tx::transact::funding_unsupported()))?;
         if self.next != write.at || self.lease.epoch != write.entry.epoch {
@@ -391,16 +399,20 @@ impl Authority {
         &self,
         prepared: PreparedTimedAppend,
         decision_before: Timestamp,
-    ) -> std::result::Result<JournalAck<TimedOriginalProof>, AttemptError> {
+    ) -> std::result::Result<JournalAck<(TimedOriginalProof, u64)>, AttemptError> {
         let original = prepared.commitment();
         if self.next != original.at || self.lease.epoch != original.epoch {
             return Err(AttemptError::Local(order_error("The timed append no longer follows its writer's acknowledged prefix")));
         }
         self.check_timed_window(decision_before, original.cutoff).map_err(AttemptError::Local)?;
+        let charge = prepared.retained_charge();
+        if let Some(budget) = self.budget {
+            budget.admit(charge, JournalAppend::Transaction).map_err(AttemptError::Local)?;
+        }
         let proof = self.stream.append_timed_original(prepared, || self.upper() < decision_before)
             .await.map_err(AttemptError::Journal)?;
         proof.value.verify_exact(original).map_err(AttemptError::Local)?;
-        Ok(proof)
+        Ok(JournalAck { value: (proof.value, charge), permit: proof.permit })
     }
 
     pub(super) fn check_timed_window(&self, decision_before: Timestamp, cutoff: rtdb_types::TimedJournalCutoff) -> Result<()> {
@@ -419,7 +431,8 @@ impl Authority {
     pub(super) async fn append(
         &self,
         writes: &[Append],
-    ) -> std::result::Result<JournalAck<(Timestamp, [u8; 32])>, AttemptError> {
+        reserve: u64,
+    ) -> std::result::Result<JournalAck<Appended>, AttemptError> {
         let mut records = Vec::with_capacity(writes.len());
         for (offset, write) in writes.iter().enumerate() {
             if matches!(&write.entry.record, Record::Tx { payload, .. } if TransactionRecord::is_timed_store_record(payload)) {
@@ -445,6 +458,24 @@ impl Authority {
         if cutoff.is_some_and(|cutoff| upper >= cutoff) {
             return Err(AttemptError::Local(workload::denied()));
         }
+        let charges: Vec<_> = records.iter().map(|(_, bytes)| retained_charge(bytes.len(), false)).collect();
+        if let Some(budget) = self.budget {
+            let append = if writes.iter().any(|write| matches!(write.entry.record, Record::Tx { .. })) {
+                JournalAppend::Transaction
+            } else {
+                use rtdb_format::journal::StoreHoldChange;
+                match &writes[0].entry.record {
+                    Record::Checkpoint(_) => JournalAppend::Checkpoint,
+                    Record::Lease { .. } if !self.lease_established => JournalAppend::EstablishLease,
+                    Record::Unhold { .. } | Record::Unpin { .. } | Record::Settle { .. } | Record::Refuse { .. }
+                    | Record::KeyRotate { .. } | Record::KeyRetirement { .. }
+                    | Record::StoreHold { change: StoreHoldChange::Release(_) | StoreHoldChange::DrainedWatch { .. }, .. }
+                        => JournalAppend::Settlement,
+                    _ => JournalAppend::Control,
+                }
+            };
+            budget.admit(charges.iter().sum::<u64>().saturating_add(reserve), append).map_err(AttemptError::Local)?;
+        }
         let expected = writes.last().expect("nonempty append group").at;
         let tail = Sha256::digest(&records.last().expect("nonempty append group").1).into();
         let appended = self
@@ -461,7 +492,7 @@ impl Authority {
                 "The journal acknowledged a different group head",
             )));
         }
-        Ok(JournalAck { value: (upper, tail), permit: appended.permit })
+        Ok(JournalAck { value: Appended { upper, tail, charges }, permit: appended.permit })
     }
 }
 
@@ -568,16 +599,20 @@ async fn run(
             }
             Command::BoundJournal { limit, reply } => {
                 let mut guard = database.lock().await;
-                if !guard.deferred_checkpoints() {
-                    let result = Box::pin(guard.checkpoint_retained_suffix(limit)).await;
-                    let result = match result {
-                        Ok(checkpoint) => guard.reclaim_store_checkpoint_manifests().await.map(|()| checkpoint),
-                        Err(error) => Err(error),
-                    };
-                    answer_checkpoint(reply, result);
-                } else if !build.is_empty() {
+                if !build.is_empty() {
                     answer_checkpoint(reply, Ok(None));
                 } else {
+                    match Box::pin(guard.retry_checkpoint_trim(limit)).await {
+                        Ok(None) => (),
+                        Ok(Some(manifest)) => {
+                            answer_checkpoint(reply, guard.reclaim_store_checkpoint_manifests().await.map(|()| Some(manifest)));
+                            continue;
+                        }
+                        Err(error) => {
+                            answer_checkpoint(reply, Err(error));
+                            continue;
+                        }
+                    }
                     match Box::pin(guard.capture_checkpoint(limit)).await {
                         Ok(Some(capture)) => {
                             let builder = guard.checkpoint_builder();
@@ -697,7 +732,7 @@ async fn burst(
             }
         }
         let result = {
-            let append = authority.append(&writes);
+            let append = authority.append(&writes, 0);
             tokio::pin!(append);
             loop {
                 let occupied = staged.len() + writes.len();
@@ -717,7 +752,7 @@ async fn burst(
                 }
             }
         };
-        let JournalAck { value: (upper, tail), permit } = match result {
+        let JournalAck { value: Appended { upper, tail, charges }, permit } = match result {
             Ok(appended) => appended,
             Err(error) => {
                 fail(database, &mut staged, waiters, error).await;
@@ -726,7 +761,7 @@ async fn burst(
         };
         let positions: Vec<_> = writes.iter().map(|write| write.at).collect();
         let mut database_guard = database.lock().await;
-        let mut receipts = match database_guard.publish_staged(authority.lease, writes, tail, permit.as_ref()).await {
+        let mut receipts = match database_guard.publish_staged(authority.lease, writes, charges, tail, permit.as_ref()).await {
             Ok(receipts) => receipts.into_iter(),
             Err(error) => {
                 drop(database_guard);
@@ -997,7 +1032,8 @@ impl MultiDatabase {
                     return Err(error);
                 }
             };
-            self.publish_staged(lease, vec![write], ack.value.original.payload_sha256, ack.permit.as_ref()).await
+            let (proof, charge) = ack.value;
+            self.publish_staged(lease, vec![write], vec![charge], proof.original.payload_sha256, ack.permit.as_ref()).await
                 .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?
         } else {
             self.commit_one(lease, write).await?.1
@@ -1251,6 +1287,8 @@ impl MultiDatabase {
             drift_micros: self.options.drift_micros,
             lease,
             next: next(acknowledged)?,
+            budget: self.journal_budget(),
+            lease_established: self.state().lease.is_some_and(|(epoch, _)| epoch == lease.epoch),
         })
     }
 
@@ -1259,6 +1297,7 @@ impl MultiDatabase {
         &mut self,
         lease: Lease,
         writes: Vec<Append>,
+        charges: Vec<u64>,
         tail: [u8; 32],
         permit: Option<&ServingPermit>,
     ) -> Result<Vec<Receipt>> {
@@ -1272,9 +1311,10 @@ impl MultiDatabase {
             self.catch_up(through).await?;
         }
         let mut state = self.committed.take().ok_or_else(no_writer)?;
-        for Append { at, entry, .. } in writes {
+        assert_eq!(writes.len(), charges.len());
+        for (Append { at, entry, .. }, charge) in writes.into_iter().zip(charges) {
             if at > state.head {
-                state.apply_entry(&self.stream, self.store.as_ref(), at, entry).await?;
+                state.apply_entry(&self.stream, self.store.as_ref(), at, entry, charge).await?;
                 if at == through {
                     state.read_back(tail);
                 }
@@ -1320,11 +1360,15 @@ impl MultiDatabase {
             AttemptError::Journal(error) => super::journal_error(error),
             AttemptError::Local(error) => error,
         };
+        let pressure = anomaly.code == "rtdb/journal-checkpoint-pressure";
+        if self.stream.stream_quota_bytes.is_some() && (pressure || anomaly.code == "rtdb/journal-full") {
+            self.note_checkpoint_pressure();
+        }
         if let Some(writer) = &mut self.writer {
             writer.pipeline.withdraw();
             writer.recovering = true;
         }
-        interrupted(anomaly)
+        if pressure { anomaly } else { interrupted(anomaly) }
     }
 
     /// Recovers a writer that a failed write left recovering, without waiting
@@ -1431,15 +1475,24 @@ impl MultiDatabase {
         lease: Lease,
         write: Append,
     ) -> Result<(Timestamp, Vec<Receipt>)> {
+        self.commit_one_reserving(lease, write, 0).await
+    }
+
+    pub(super) async fn commit_one_reserving(
+        &mut self,
+        lease: Lease,
+        write: Append,
+        reserve: u64,
+    ) -> Result<(Timestamp, Vec<Receipt>)> {
         Box::pin(async move {
         let authority = self.append_authority(lease.epoch)?;
         let writes = vec![write];
-        let JournalAck { value: (upper, tail), permit } = authority
-            .append(&writes)
+        let JournalAck { value: Appended { upper, tail, charges }, permit } = authority
+            .append(&writes, reserve)
             .await
             .map_err(|error| self.begin_write_recovery(error))?;
         let receipts = self
-            .publish_staged(lease, writes, tail, permit.as_ref())
+            .publish_staged(lease, writes, charges, tail, permit.as_ref())
             .await
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         Ok((upper, receipts))

@@ -838,6 +838,7 @@ async fn guarded_client() {
         tls_dir: keepers.credentials_dir(PRINCIPAL),
         root: root_genesis.stream_id(),
         root_genesis,
+        stream_quota_bytes: None,
     });
     let authority = ActivationAuthority::open_local(&data.path().join("authority"), Uuid::new_v4())
         .await

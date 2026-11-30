@@ -108,7 +108,7 @@ async fn tls_round_trip(placed: bool) {
         let mut config = flight_configuration();
         config.journal = Some(crate::config::JournalFile {
             url: keepers.url().to_string(), anchor: application.anchor().clone(), tls_dir,
-            root: root_id, root_genesis: genesis,
+            root: root_id, root_genesis: genesis, stream_quota_bytes: None,
         });
         let limit = 256 << 20;
         let memory = MemoryBudget::new(config.node_options(limit).unwrap().execution_memory_bytes);
@@ -379,7 +379,6 @@ async fn open_runtime(
         vault: data.join("keys"),
         node: Ipv4Addr::LOCALHOST.into(),
         peers: None,
-        checkpoints: config.multi_checkpoints,
         activation: Some(authority),
         #[cfg(all(feature = "s3", feature = "backup-object-holds"))]
         ranked_provider: None,

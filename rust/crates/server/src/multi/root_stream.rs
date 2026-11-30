@@ -668,6 +668,7 @@ mod tests {
             tls_dir: cluster.credentials_dir(B),
             root: stream,
             root_genesis: genesis,
+            stream_quota_bytes: None,
         };
         let (journal, resolved) = connect_recovery_reader_binding(&binding, &key).await.unwrap();
         assert_eq!(resolved, Some(expected));

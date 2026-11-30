@@ -60,6 +60,8 @@ pub struct JournalBinding {
     pub root: StreamId,
     /// The root stream's genesis, recorded before the stream is created.
     pub root_genesis: Genesis,
+    /// A lower bound on the stream quota of every keeper that may serve this journal.
+    pub stream_quota_bytes: Option<std::num::NonZeroU64>,
     /// The client credentials: `certificate.pem`, `private-key.pem` and `ca.pem`.
     pub tls_dir: PathBuf,
 }

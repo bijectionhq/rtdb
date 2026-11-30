@@ -106,7 +106,6 @@ impl Cluster {
             Arc::new(move || Timestamp(time.load(Ordering::SeqCst))),
         )
         .unwrap()
-        .with_binary_checkpoints(true)
         .with_manifest_budget(rtdb_types::MemoryBudget::new(16 << 20))
     }
 }
@@ -446,7 +445,6 @@ async fn store_purge_floor_replays_through_deferred_and_classic_checkpoints() {
     let pin = Uuid::from_u128(9);
     assert_eq!(writer.pin_checkpoint_at(pin, first, None).await.unwrap_err().code, "rtdb/cursor-expired");
     writer.pin_checkpoint_at(pin, second, None).await.unwrap();
-    let mut writer = writer.with_binary_checkpoints(false);
     writer.checkpoint(Vec::new()).await.unwrap();
     assert!(writer.retained_floor().unwrap() > publication);
     let mut reader = cluster.node(3, Arc::new(journal.handle(NODE_3_IDENTITY)));
@@ -1715,7 +1713,7 @@ async fn portable_backup_relocates_verified_files_without_source_storage() {
         backup_options(target_id, target_stream, node), &target_journal, target_store.clone(), target_keys.clone(),
         Arc::new(|| Timestamp(10)),
     );
-    let mut target = open(2).with_deferred_checkpoints(true);
+    let mut target = open(2);
     target.create().await.unwrap();
     target.tick(&live(2)).await.unwrap();
     let installed = target.install_portable_backup(verified).await.unwrap();
@@ -3553,8 +3551,8 @@ async fn first_record(node: &MultiDatabase, at: Lsn) -> Record {
     node.stream.decode(*lsn, bytes).await.unwrap().record
 }
 
-async fn writer_with_deferred_checkpoints(cluster: &Cluster, journal: Arc<dyn Journal>) -> MultiDatabase {
-    let mut writer = cluster.node(1, journal).with_deferred_checkpoints(true);
+async fn checkpoint_writer(cluster: &Cluster, journal: Arc<dyn Journal>) -> MultiDatabase {
+    let mut writer = cluster.node(1, journal);
     writer.create().await.unwrap();
     assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
     writer
@@ -3576,7 +3574,7 @@ async fn assert_texts(node: &mut MultiDatabase, expected: &[(i64, &str)]) {
 async fn deferred_checkpoint_keeps_the_commits_between_its_cut_and_its_announcement() {
     let journal = MemoryJournal::default();
     let cluster = Cluster::new();
-    let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
+    let mut writer = checkpoint_writer(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
     let mut trace = JournalTrace::new("deferred-checkpoint");
     commit_range(&mut writer, 1..=3, "before the cut").await;
     // A follower that replays from LSN 1 and keeps its prefix across the trim.
@@ -3631,7 +3629,7 @@ async fn deferred_checkpoint_keeps_the_commits_between_its_cut_and_its_announcem
 async fn replay_installs_a_classic_floor_then_two_deferred_floors_in_a_row() {
     let journal = MemoryJournal::default();
     let cluster = Cluster::new();
-    let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
+    let mut writer = checkpoint_writer(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
     let mut trace = JournalTrace::new("classic-then-two-deferred");
     commit_range(&mut writer, 1..=2, "first").await;
     // A classic checkpoint: the floor names the checkpoint itself.
@@ -3687,7 +3685,7 @@ async fn replay_installs_a_classic_floor_then_two_deferred_floors_in_a_row() {
 async fn deferred_announcement_is_refused_after_a_key_rotation_or_a_new_writer() {
     let journal = MemoryJournal::default();
     let cluster = Cluster::new();
-    let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
+    let mut writer = checkpoint_writer(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
     commit_range(&mut writer, 1..=2, "kept").await;
     let capture = writer.capture_checkpoint(1).await.unwrap().unwrap();
     let prepared = writer.checkpoint_builder().build(capture).await.unwrap();
@@ -3702,12 +3700,12 @@ async fn deferred_announcement_is_refused_after_a_key_rotation_or_a_new_writer()
     // A capture under one writer epoch is never announced by another.
     let journal = MemoryJournal::default();
     let cluster = Cluster::new();
-    let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
+    let mut writer = checkpoint_writer(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
     commit_range(&mut writer, 1..=2, "kept").await;
     let capture = writer.capture_checkpoint(1).await.unwrap().unwrap();
     let prepared = writer.checkpoint_builder().build(capture).await.unwrap();
     cluster.at(120);
-    let mut successor = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY))).with_deferred_checkpoints(true);
+    let mut successor = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
     assert_eq!(successor.tick(&live(2)).await.unwrap(), Role::Writer(Epoch(2)));
     assert!(!matches!(writer.announce_checkpoint(prepared).await, Ok(deferred::Announcement::Announced(_))));
     assert_eq!(successor.retained_floor(), Some(Lsn(1)));
@@ -3720,7 +3718,7 @@ async fn deferred_announcement_is_refused_after_a_key_rotation_or_a_new_writer()
 async fn an_unannounced_deferred_manifest_leaves_replay_unchanged_and_is_reclaimed() {
     let journal = MemoryJournal::default();
     let cluster = Cluster::new();
-    let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
+    let mut writer = checkpoint_writer(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
     commit_range(&mut writer, 1..=3, "committed").await;
     let capture = writer.capture_checkpoint(1).await.unwrap().unwrap();
     let prepared = writer.checkpoint_builder().build(capture).await.unwrap();
@@ -3744,7 +3742,7 @@ async fn an_announced_deferred_checkpoint_replays_from_the_old_floor_until_the_n
     let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let gate = Arc::new(GateJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
-    let mut writer = writer_with_deferred_checkpoints(&cluster, gate.clone()).await;
+    let mut writer = checkpoint_writer(&cluster, gate.clone()).await;
     commit_range(&mut writer, 1..=2, "before").await;
     assert!(writer.checkpoint_retained_suffix(1).await.unwrap().is_some());
     let old_floor = writer.retained_floor().unwrap();
@@ -3768,9 +3766,8 @@ async fn an_announced_deferred_checkpoint_replays_from_the_old_floor_until_the_n
         Record::Checkpoint(checkpoint) if checkpoint.through == cut.0)));
     assert_texts(&mut fresh, &expected).await;
 
-    // The next writer checkpoints again and trims past the old floor.
     cluster.at(120);
-    let mut successor = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY))).with_deferred_checkpoints(true);
+    let mut successor = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
     assert_eq!(successor.tick(&live(2)).await.unwrap(), Role::Writer(Epoch(2)));
     assert!(successor.checkpoint_retained_suffix(1).await.unwrap().is_some());
     assert!(successor.retained_floor().unwrap() > Lsn(cut.0));
@@ -3870,7 +3867,7 @@ async fn the_pipeline_commits_while_a_deferred_checkpoint_uploads_and_replays_th
     let path = files.path().join("journal");
     let journal = FileJournal::open(&path, Limits::default()).unwrap();
     let cluster = Cluster::new();
-    let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
+    let mut writer = checkpoint_writer(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
     let upload = Arc::new(PausedCheckpointUpload::new(Arc::clone(&cluster.store)));
     writer.store = upload.clone();
     let database = Arc::new(Mutex::new(writer));
@@ -3910,7 +3907,7 @@ async fn the_pipeline_commits_while_a_deferred_checkpoint_uploads_and_replays_th
 async fn stopping_the_pipeline_cancels_a_deferred_checkpoint_upload() {
     let journal = MemoryJournal::default();
     let cluster = Cluster::new();
-    let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
+    let mut writer = checkpoint_writer(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
     writer.transact(&put(1, 1, "before")).await.unwrap();
     let upload = Arc::new(PausedCheckpointUpload::new(Arc::clone(&cluster.store)));
     writer.store = upload.clone();
@@ -3972,36 +3969,6 @@ impl ObjectStore for PausedCheckpointUpload {
     async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> {
         self.store.delete(key).await
     }
-}
-
-#[tokio::test]
-async fn binary_checkpoints_replay_over_json_checkpoints_and_the_reverse() {
-    let journal = MemoryJournal::default();
-    let cluster = Cluster::new();
-    let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY))).with_binary_checkpoints(false);
-    writer.create().await.unwrap();
-    writer.tick(&live(1)).await.unwrap();
-    commit_range(&mut writer, 1..=2, "json").await;
-    let json = writer.checkpoint(Vec::new()).await.unwrap();
-    let image = read_manifest(cluster.store.as_ref(), cluster.kms.as_ref(), json).await.unwrap();
-    assert_eq!(image.contents().payload[24] & 8, 0);
-    cluster.at(50);
-    let mut reader = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY))).with_binary_checkpoints(true);
-    assert_eq!(reader.tick(&live(1)).await.unwrap(), Role::Follower);
-    assert_texts(&mut reader, &[(1, "json"), (2, "json")]).await;
-    assert_same_replay(&writer, &reader);
-
-    let mut writer = writer.with_binary_checkpoints(true);
-    commit_range(&mut writer, 3..=3, "binary").await;
-    let binary = writer.checkpoint(Vec::new()).await.unwrap();
-    let image = read_manifest(cluster.store.as_ref(), cluster.kms.as_ref(), binary).await.unwrap();
-    assert_eq!(image.contents().payload[24] & 8, 8);
-    assert!(image.contents().payload.len() < 25 + writer.state().transactions.encode_checkpoint().unwrap().len());
-    cluster.at(60);
-    let mut reader = cluster.node(3, Arc::new(journal.handle(NODE_3_IDENTITY))).with_binary_checkpoints(false);
-    assert_eq!(reader.tick(&live(1)).await.unwrap(), Role::Follower);
-    assert_texts(&mut reader, &[(1, "json"), (3, "binary")]).await;
-    assert_same_replay(&writer, &reader);
 }
 
 #[tokio::test]
@@ -4167,7 +4134,7 @@ async fn next_deadline_tracks_writer_renewal_and_follower_lapse() {
 async fn a_trim_at_or_past_an_active_hold_is_refused_until_it_is_released_or_expires() {
     let journal = MemoryJournal::default();
     let cluster = Cluster::new();
-    let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
+    let mut writer = checkpoint_writer(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
     commit_range(&mut writer, 1..=3, "held").await;
     let from = writer.state().head;
     writer.hold_journal([1; 16], from, None).await.unwrap();
@@ -4201,7 +4168,7 @@ async fn a_trim_at_or_past_an_active_hold_is_refused_until_it_is_released_or_exp
 async fn an_unhold_without_a_hold_faults_replay() {
     let journal = MemoryJournal::default();
     let cluster = Cluster::new();
-    let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
+    let mut writer = checkpoint_writer(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
     commit_range(&mut writer, 1..=2, "x").await;
     let lease = writer.authority().unwrap();
     let error = writer.append_control(lease, Record::Unhold { id: [7; 16] }).await.unwrap_err();
@@ -4212,7 +4179,7 @@ async fn an_unhold_without_a_hold_faults_replay() {
 async fn a_hold_survives_a_checkpoint_and_its_record_stays_retained() {
     let journal = MemoryJournal::default();
     let cluster = Cluster::new();
-    let mut writer = writer_with_deferred_checkpoints(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
+    let mut writer = checkpoint_writer(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
     commit_range(&mut writer, 1..=3, "before the cut").await;
     let capture = writer.capture_checkpoint(1).await.unwrap().unwrap();
     let cut = capture.through();
@@ -4241,4 +4208,144 @@ async fn a_hold_survives_a_checkpoint_and_its_record_stays_retained() {
     writer.unhold_journal([3; 16]).await.unwrap();
     writer.checkpoint(Vec::new()).await.unwrap();
     assert!(writer.retained_floor().unwrap() > from);
+}
+
+#[tokio::test]
+async fn checkpoint_byte_budget_recovers_signed_retained_bytes_and_admits_writes_after_trim() {
+    const QUOTA: u64 = 64 << 10;
+    const RECORD_LIMIT: u64 = 131_072;
+    let mut options = testing::Options::new(SIGNED_PRINCIPALS);
+    options.limits.stream_quota_bytes = QUOTA;
+    let keepers = testing::Cluster::start(options).await.unwrap();
+    let journal = StreamJournal::for_cluster(&keepers, SIGNED_PRINCIPALS[0]).unwrap();
+    let stream = journal.create(testing::genesis(&keepers, 1)).await.unwrap();
+    let cluster = Cluster::new();
+    let mut writer = cluster.signed_node(&keepers, stream, 1);
+    writer.stream.stream_quota_bytes = Some(QUOTA);
+    writer.create().await.unwrap();
+    assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+
+    let value = "x".repeat(9 << 10);
+    writer.transact(&put(1, 1, &value)).await.unwrap();
+    assert_eq!(writer.next_checkpoint_lsn(RECORD_LIMIT), Some(RECORD_LIMIT));
+    let second = writer.transact(&put(2, 2, &value)).await.unwrap();
+    let before = writer.state().head;
+    assert_eq!(writer.next_checkpoint_lsn(RECORD_LIMIT), Some(before.0));
+    let rejected = put(3, 3, &value);
+    let error = writer.transact(&rejected).await.unwrap_err();
+    assert_eq!(error.code, "rtdb/journal-checkpoint-pressure");
+    assert_eq!(journal.head(stream).await.unwrap(), before);
+    drop(writer);
+
+    cluster.at(10 + LEASE + DRIFT + 1);
+    let mut successor = cluster.signed_node(&keepers, stream, 2);
+    successor.stream.stream_quota_bytes = Some(QUOTA);
+    assert_eq!(successor.tick(&live(2)).await.unwrap(), Role::Writer(Epoch(2)));
+    let head = successor.state().head;
+    let page = journal.read(stream, Lsn(1), 16, Duration::ZERO).await.unwrap();
+    let charged = page.records.iter().map(|(_, bytes)| bytes.len() as u64).sum::<u64>();
+    assert_eq!(successor.state().retained_bytes(), Some(charged));
+    assert!((QUOTA / 2..3 * QUOTA / 4).contains(&charged));
+    assert_eq!(successor.next_checkpoint_lsn(RECORD_LIMIT), Some(head.0));
+
+    assert!(successor.checkpoint_retained_suffix(RECORD_LIMIT).await.unwrap().is_some());
+    let after = journal.read(stream, Lsn(head.0 + 1), 16, Duration::ZERO).await.unwrap();
+    assert_eq!(after.records.len(), 1);
+    assert_eq!(successor.state().retained_bytes(), Some(after.records[0].1.len() as u64));
+    assert!(successor.checkpoint_retained_suffix(RECORD_LIMIT).await.unwrap().is_none());
+    successor.transact(&rejected).await.unwrap();
+    assert_eq!(successor.tx_status(&put(2, 2, &value).key).await.unwrap().basis, second.basis);
+}
+
+#[tokio::test]
+async fn checkpoint_byte_budget_deferred_trim_keeps_post_capture_charges_and_respects_holds() {
+    const QUOTA: u64 = 128 << 10;
+    const RECORD_LIMIT: u64 = 131_072;
+    let journal = MemoryJournal::default();
+    let cluster = Cluster::new();
+    let handle = Arc::new(journal.handle(NODE_1_IDENTITY));
+    let mut writer = checkpoint_writer(&cluster, handle.clone()).await;
+    writer.stream.stream_quota_bytes = Some(QUOTA);
+    let value = "x".repeat(17 << 10);
+
+    writer.hold_journal([1; 16], Lsn(1), None).await.unwrap();
+    writer.transact(&put(1, 1, &value)).await.unwrap();
+    writer.transact(&put(2, 2, &value)).await.unwrap();
+    assert!(writer.checkpoint_retained_suffix(RECORD_LIMIT).await.unwrap().is_none());
+    assert_eq!(writer.retained_floor(), Some(Lsn(1)));
+    assert!(writer.release_journal_hold([1; 16]).await.unwrap());
+
+    let upload = Arc::new(PausedCheckpointUpload::new(Arc::clone(&cluster.store)));
+    writer.store = upload.clone();
+    let database = Arc::new(Mutex::new(writer));
+    let writes = Arc::new(WritePipeline::start(Arc::clone(&database)));
+    let cut = database.lock().await.state().head;
+    let checkpoint = {
+        let writes = writes.clone();
+        tokio::spawn(async move { writes.bound_journal(RECORD_LIMIT).await })
+    };
+    tokio::time::timeout(Duration::from_secs(5), upload.started.notified()).await.unwrap();
+    let later = put(3, 3, &"y".repeat(6 << 10));
+    let receipt = writes.transact(later.clone()).await.unwrap();
+    assert_eq!(writes.transact(put(4, 4, &value)).await.unwrap_err().code, "rtdb/journal-checkpoint-pressure");
+    upload.resume.notify_one();
+    assert!(checkpoint.await.unwrap().unwrap().is_some());
+
+    let database = database.lock().await;
+    let floor = Lsn(cut.0 + 1);
+    let page = handle.read(database.journal_stream(), floor, 16, Duration::ZERO).await.unwrap();
+    assert_eq!(page.floor, floor);
+    assert_eq!(page.records.len(), 2);
+    assert_eq!(database.state().retained_bytes(), Some(page.records.iter().map(|(_, bytes)| bytes.len() as u64).sum()));
+    assert_eq!(database.next_checkpoint_lsn(RECORD_LIMIT), Some(floor.0 + RECORD_LIMIT - 1));
+    drop(database);
+    assert_eq!(writes.transact(later).await.unwrap().basis, receipt.basis);
+}
+
+#[tokio::test]
+async fn checkpoint_byte_budget_retries_a_committed_announcement_without_appending() {
+    const QUOTA: u64 = 64 << 10;
+    const RECORD_LIMIT: u64 = 131_072;
+    let journal = MemoryJournal::default();
+    let cluster = Cluster::new();
+    let first = Arc::new(FaultJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
+    let mut writer = cluster.node(1, first.clone());
+    writer.stream.stream_quota_bytes = Some(QUOTA);
+    writer.create().await.unwrap();
+    assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+
+    let value = "z".repeat(9 << 10);
+    writer.transact(&put(1, 1, &value)).await.unwrap();
+    writer.transact(&put(2, 2, &value)).await.unwrap();
+    let through = writer.state().head;
+    let announced = Lsn(through.0 + 1);
+    first.inject(Call::Trim, Fault::Unavailable);
+    assert_eq!(writer.checkpoint_retained_suffix(RECORD_LIMIT).await.unwrap_err().code, "rtdb/journal-unavailable");
+    assert_eq!(first.head(writer.journal_stream()).await.unwrap(), announced);
+    drop(writer);
+
+    cluster.at(10 + LEASE + DRIFT + 1);
+    let second = Arc::new(FaultJournal::new(Arc::new(journal.handle(NODE_2_IDENTITY))));
+    let mut writer = cluster.node(2, second.clone());
+    writer.stream.stream_quota_bytes = Some(QUOTA);
+    assert_eq!(writer.tick(&live(2)).await.unwrap(), Role::Writer(Epoch(2)));
+    let manifest = writer.state().checkpoint_at(announced).unwrap().checkpoint.manifest;
+    let appends = second.calls(Call::Append);
+    assert_eq!(writer.checkpoint_retained_suffix(RECORD_LIMIT).await.unwrap(), Some(manifest));
+    assert_eq!(second.calls(Call::Append), appends);
+    assert_eq!(writer.retained_floor(), Some(announced));
+    assert_texts(&mut writer, &[(1, &value), (2, &value)]).await;
+}
+
+#[test]
+fn checkpoint_byte_budget_reserves_settlement_announcement_and_successor_lease_bytes() {
+    let control_full = JournalBudget { quota: 64 << 10, retained: Some(52 << 10) };
+    assert!(control_full.admit(1, JournalAppend::Control).is_err());
+    assert!(control_full.admit(4 << 10, JournalAppend::Settlement).is_ok());
+    let settlement_full = JournalBudget { retained: Some(56 << 10), ..control_full };
+    assert!(settlement_full.admit(1, JournalAppend::Settlement).is_err());
+    assert!(settlement_full.admit(4 << 10, JournalAppend::Checkpoint).is_ok());
+    let checkpoint_full = JournalBudget { retained: Some(60 << 10), ..control_full };
+    assert!(checkpoint_full.admit(1, JournalAppend::Checkpoint).is_err());
+    assert!(checkpoint_full.admit(4 << 10, JournalAppend::EstablishLease).is_ok());
 }

@@ -386,12 +386,14 @@ async fn a_binding_connects_over_tls_and_refuses_a_root_that_is_not_its_genesis(
         anchor: anchor_of(&cluster),
         root: root_genesis.stream_id(),
         root_genesis,
+        stream_quota_bytes: std::num::NonZeroU64::new(1 << 20),
         tls_dir: cluster.credentials_dir(APP),
     };
     let connected = StreamJournal::connect(&binding, Duration::from_secs(5))
         .await
         .unwrap();
     assert_eq!(connected.anchor(), &binding.anchor);
+    assert_eq!(connected.stream_quota_bytes(), 1 << 20);
     let stream = connected.create(testing::genesis(&cluster, 2)).await.unwrap();
     assert_eq!(connected.seal(stream, E1).await, Ok(Lsn(0)));
     assert_eq!(

@@ -79,9 +79,7 @@ impl AsRef<[u8]> for ChargedBytes {
     }
 }
 
-/// The retained journal records that trigger a writer checkpoint. A
-/// consensus journal stream refuses appends at 262,144 retained records, so
-/// the writer checkpoints and trims at half that bound.
+/// The retained record threshold for writer checkpoints, alongside the byte budget.
 pub const JOURNAL_CHECKPOINT_RECORDS: u64 = 131_072;
 
 /// The next journal position and ranked-catalog timestamps that wake
@@ -94,8 +92,6 @@ pub struct MaintenanceSchedule {
 }
 
 impl MultiServing {
-    /// Checkpoints and trims once the writer's retained journal suffix
-    /// reaches [`JOURNAL_CHECKPOINT_RECORDS`].
     /// The journal stream number of this database when this node is its
     /// writer.
     pub async fn written_stream(&self) -> Option<u128> {
@@ -122,6 +118,7 @@ impl MultiServing {
         }
     }
 
+    /// Checkpoints when the retained journal reaches its record or byte threshold.
     pub async fn maintain_journal_bound(&self) -> Result<()> {
         self.checkpoint_journal(JOURNAL_CHECKPOINT_RECORDS).await.map(|_| ())
     }

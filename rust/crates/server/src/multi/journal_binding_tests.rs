@@ -31,6 +31,7 @@ fn unrooted(cluster: &Cluster) -> PathBuf {
         "url": cluster.url(),
         "anchor": cluster.anchor_file(),
         "tls_dir": cluster.credentials_dir(PRINCIPAL),
+        "stream_quota_bytes": 1 << 20,
     }).to_string()).unwrap();
     file
 }
@@ -83,6 +84,7 @@ async fn init_records_the_root_and_is_idempotent() {
     // The root exists, empty, and a second init confirms the one recorded.
     let (journal, _root) = root_stream::connect_binding(&recorded).await.unwrap();
     assert_eq!(journal.head(root).await, Ok(rtdb_stream_journal::Lsn(0)));
+    assert_eq!(journal.stream_quota_bytes(), 1 << 20);
     assert_eq!(root_stream::initialize(&file).await.unwrap(), root);
     // A crash after the file was written but before `create` is the same state
     // as a deployment whose root was never created: the next open creates it.

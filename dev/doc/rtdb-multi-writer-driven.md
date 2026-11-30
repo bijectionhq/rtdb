@@ -272,6 +272,22 @@ The recorded `h` is compared on retry, and a mismatch fails closed (`rtdb/activa
 
 ### 4.3 Checkpoints
 
+**Replay budget.** The writer schedules a checkpoint at 131,072 retained records or half the journal binding's stream byte quota, whichever comes first.
+The byte budget charges sealed record lengths and a conservative allowance for each timed original's keeper evidence.
+Replay reconstructs the same charges from the retained suffix, and a successful trim drops only the charges through the checkpoint cut.
+Before dispatch, the writer tests the entire sealed transaction group against the three-quarter quota limit, including both writes of a timed Store operation.
+At that limit the writer asks the client to retry and marks a checkpoint due.
+The remaining space includes separate allowances for settling ordered obligations such as holds, for the checkpoint announcement and for a successor lease if trim is interrupted.
+If the announcement already committed, the writer can retry its trim under the same hold and floor checks without consuming another journal slot.
+
+The binding's optional positive integer `stream_quota_bytes` is a lower bound on the configured per-stream quota across all keepers eligible to serve it.
+When omitted, RTDB assumes Logkeeper's default quota of 8 GiB.
+Set the binding explicitly when any eligible keeper has a smaller quota.
+This policy covers the application stream's active writer.
+
+The writer captures the automatic checkpoint under the database lock and builds it outside the lock.
+Multi manifests store transaction state in the current CBOR format.
+
 **Announce.** The writer uploads and reads back the manifest, then appends `Checkpoint { manifest, through: T, key_generation, restore }` at position `a > T` through the normal append path (`commit_one`). The immutable `commit_checkpoint` branch is deleted.
 
 **Install.** The writer applies the trim rule (section 4.4) and calls `trim(epoch, T)`. There is no atomic install-and-select. The two steps are separate, and a crash between them is harmless: the checkpoint is announced but not installed. Any later writer may trim through it once the trim rule holds.
@@ -297,7 +313,7 @@ The recorded `h` is compared on retry, and a mismatch fails closed (`rtdb/activa
 | G7 | No `Checkpoint` at `F - 1` at or above the floor fails replay (`rtdb/multi-replay`, "The retained floor names no checkpoint"). A missing manifest fails closed. |
 
 **Failures.**
-- Crash after announce, before trim: nothing to repair.
+- Crash after announcement and before trim: the next writer can verify the committed announcement and trim through its cut.
 - Floor moves during a base search: `BaseSearch::Moved`, and the search restarts (unchanged).
 - A competing writer trims during a reader's replay: `Trimmed { floor }`, and the reader re-bases.
 
@@ -841,7 +857,7 @@ was published.
 Run the application reaper with `rtdb-multi reaper --config FILE --directory DIR --storage-root STORAGE --cell-secret FILE`.
 Give the reaper the cell's operator binding for the independent activation authority.
 It reads the same application binding and key-vault namespace.
-It takes up to 64 due probes per pass from the directory and requests maintenance when the parked application's retained journal reaches the engine checkpoint threshold.
+It takes up to 64 due probes per pass from the directory and requests maintenance when the parked application's retained journal reaches the record threshold.
 A probe becomes due again after a minute if the placement stays parked, including when the reaper stops after taking the batch.
 The node compares the exact directory placement and signed application incarnation before taking the journal writer role for maintenance.
 

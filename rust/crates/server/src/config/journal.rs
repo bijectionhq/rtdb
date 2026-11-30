@@ -1,6 +1,7 @@
 use std::{
     fs::File,
     io::{Read, Write},
+    num::NonZeroU64,
     path::{Path, PathBuf},
 };
 
@@ -41,6 +42,7 @@ pub struct JournalFile {
     pub tls_dir: PathBuf,
     pub root: StreamId,
     pub root_genesis: Genesis,
+    pub stream_quota_bytes: Option<NonZeroU64>,
 }
 
 /// A binding file as `logkeeper dev` leaves it, with or without its root.
@@ -50,6 +52,7 @@ pub(crate) struct JournalSite {
     pub anchor: JournalTrustAnchor,
     pub tls_dir: PathBuf,
     pub root: Option<(StreamId, Genesis)>,
+    pub stream_quota_bytes: Option<NonZeroU64>,
 }
 
 #[derive(Deserialize)]
@@ -60,6 +63,7 @@ struct Raw {
     tls_dir: PathBuf,
     root: Option<String>,
     root_genesis: Option<String>,
+    stream_quota_bytes: Option<NonZeroU64>,
 }
 
 impl JournalSite {
@@ -85,7 +89,7 @@ impl JournalSite {
             (Some(root), Some(genesis)) => Some(parse_root(&root, &genesis)?),
             _ => return Err(invalid("A journal binding records root and root_genesis together")),
         };
-        Ok(Self { url: raw.url, anchor, tls_dir, root })
+        Ok(Self { url: raw.url, anchor, tls_dir, root, stream_quota_bytes: raw.stream_quota_bytes })
     }
 
     /// The client credentials in `tls_dir`: `certificate.pem`,
@@ -124,11 +128,11 @@ impl JournalFile {
     /// - Errors: those of the site, and a file that records no root stream:
     ///   run `rtdb multi-journal init` first.
     pub fn read(path: &Path) -> Result<Self> {
-        let JournalSite { url, anchor, tls_dir, root } = JournalSite::read(path)?;
+        let JournalSite { url, anchor, tls_dir, root, stream_quota_bytes } = JournalSite::read(path)?;
         let (root, root_genesis) = root.ok_or_else(|| {
             invalid(format!("Journal binding {} has no root stream: run `rtdb multi-journal init --journal FILE`", path.display()))
         })?;
-        Ok(Self { url, anchor, tls_dir, root, root_genesis })
+        Ok(Self { url, anchor, tls_dir, root, root_genesis, stream_quota_bytes })
     }
 
     /// The client credentials in `tls_dir`: `certificate.pem`,
@@ -148,6 +152,7 @@ impl JournalFile {
             anchor: self.anchor.clone(),
             root: self.root,
             root_genesis: self.root_genesis.clone(),
+            stream_quota_bytes: self.stream_quota_bytes,
             tls_dir: self.tls_dir.clone(),
         }
     }
