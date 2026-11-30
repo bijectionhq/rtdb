@@ -29,6 +29,9 @@ The recipe resolves additional build and runtime packages from a dated, signed D
 For the JVM reference, use the pinned XTDB custom-JRE builder image and Alpine 3.23.7 runtime image.
 Both must be passed by digest even when their human-readable tags are retained in the reference.
 Container builds require Docker Buildx and a builder capable of the selected architecture.
+For a native build, supply `RTDB_RELEASE_GITHUB_TOKEN` with read access to `bijectionhq/bijection` at the locked revision.
+BuildKit mounts the token only while Cargo fetches dependencies, and Git uses it only for that repository.
+Compilation uses the fetched dependencies offline. The recorded command names the environment variable and carries no credential value.
 
 [source,shell]
 ----

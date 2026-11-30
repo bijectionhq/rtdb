@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import os
 import re
 import shutil
 import sys
@@ -233,8 +234,16 @@ def extract_artifacts(commands, image, engine, output, variant=None):
     return [{"path": str(path.relative_to(output)), "sha256": digest(path), "bytes": path.stat().st_size} for path in sorted(destination.iterdir())]
 
 
+def native_git_secret():
+    variable = "RTDB_RELEASE_GITHUB_TOKEN"
+    if not os.environ.get(variable):
+        raise ValueError(f"native release packaging requires {variable} with read access to bijectionhq/bijection")
+    return f"id=rtdb_github_token,env={variable}"
+
+
 def build(args):
     require_phase_two(REPOSITORY, args.phase_two)
+    git_secret = native_git_secret() if args.engine == "rust" else None
     immutable_image(args.builder_image)
     immutable_image(args.runtime_image)
     if args.timeout <= 0 or not re.fullmatch(r"\d{8}T\d{6}Z", args.debian_snapshot):
@@ -289,6 +298,7 @@ def build(args):
                        "--iidfile", str(image_file), "--tag", tag, "--build-arg", "SOURCE_DATE_EPOCH=" + epoch]
             if args.engine == "rust":
                 command += ["--file", str(source_directory / "rust/release/Dockerfile"),
+                            "--secret", git_secret,
                             "--build-arg", "RUST_IMAGE=" + args.builder_image, "--build-arg", "RUNTIME_IMAGE=" + args.runtime_image,
                             "--build-arg", "DEBIAN_SNAPSHOT=" + args.debian_snapshot,
                             "--build-arg", "RTDB_FEATURES=" + ",".join(features),

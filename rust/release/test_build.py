@@ -62,6 +62,13 @@ class ExtractionCommands:
 
 
 class ReleaseSelectionTests(unittest.TestCase):
+    def test_native_git_secret_uses_the_environment_name(self):
+        with mock.patch.dict(release.os.environ, {}, clear=True):
+            with self.assertRaisesRegex(ValueError, "RTDB_RELEASE_GITHUB_TOKEN"):
+                release.native_git_secret()
+        with mock.patch.dict(release.os.environ, {"RTDB_RELEASE_GITHUB_TOKEN": "fixture-token"}):
+            self.assertEqual(release.native_git_secret(), "id=rtdb_github_token,env=RTDB_RELEASE_GITHUB_TOKEN")
+
     def test_multi_image_hosted_protocol_matches_compiled_protocol(self):
         image = {"Config": {"Labels": {"io.rtdb.hosted-protocol": "8"}}}
         release.verify_hosted_protocol(image, {"hosted_protocol": 8})

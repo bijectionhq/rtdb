@@ -7,11 +7,18 @@ RUN . /etc/os-release && test "$VERSION_CODENAME" = bookworm \
     && rm -f /etc/apt/sources.list.d/debian.sources \
     && printf 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/%s bookworm main\n' "$DEBIAN_SNAPSHOT" > /etc/apt/sources.list \
     && apt-get update \
-    && apt-get install --no-install-recommends -y cmake make pkg-config perl libsasl2-dev \
+    && apt-get install --no-install-recommends -y cmake git make pkg-config perl libsasl2-dev \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /source
 COPY . .
+RUN --mount=type=secret,id=rtdb_github_token,required=true \
+    authorization=$( { printf 'x-access-token:'; cat /run/secrets/rtdb_github_token; } | base64 -w0) \
+    && CARGO_NET_GIT_FETCH_WITH_CLI=true GIT_TERMINAL_PROMPT=0 \
+       GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/bijectionhq/bijection.extraHeader \
+       GIT_CONFIG_VALUE_0="Authorization: Basic $authorization" \
+       cargo fetch --manifest-path rust/Cargo.toml --locked --target "$(rustc --print host-tuple)"
+
 ARG RTDB_FEATURES
 ARG RTDB_REVISION
 ARG SOURCE_DATE_EPOCH
@@ -21,14 +28,14 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
 
 FROM build-environment AS multi-build
 RUN test "$(rustc --version | cut -d ' ' -f 2)" = 1.94.1 \
-    && cargo build --manifest-path rust/Cargo.toml --release --locked -p rtdb-multi --features dynamodb,s3-key-vault
+    && cargo build --manifest-path rust/Cargo.toml --release --locked --offline -p rtdb-multi --features dynamodb,s3-key-vault
 
 FROM build-environment AS build
 RUN test "$(rustc --version | cut -d ' ' -f 2)" = 1.94.1 \
     && if [ -n "$RTDB_FEATURES" ]; then \
-         cargo build --manifest-path rust/Cargo.toml --release --locked --no-default-features -p rtdb-server -p rtdb-config -p rtdb-ffi --features "$RTDB_FEATURES"; \
+         cargo build --manifest-path rust/Cargo.toml --release --locked --offline --no-default-features -p rtdb-server -p rtdb-config -p rtdb-ffi --features "$RTDB_FEATURES"; \
        else \
-         cargo build --manifest-path rust/Cargo.toml --release --locked --no-default-features -p rtdb-server -p rtdb-config -p rtdb-ffi; \
+         cargo build --manifest-path rust/Cargo.toml --release --locked --offline --no-default-features -p rtdb-server -p rtdb-config -p rtdb-ffi; \
        fi
 
 FROM ${RUNTIME_IMAGE} AS runtime-environment
