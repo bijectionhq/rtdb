@@ -23,6 +23,7 @@
 -- Embedded JVM ADBC owns an independent copy of bound Arrow buffers before it lends them to the native statement.
 -- Its result reader imports the stream schema once and reuses it for each Arrow array.
 -- C Data result schemas preserve the sorted-key flag on each Arrow map, including nested maps.
+-- A C Data schema import retains the ordering flag on each dictionary field, including nested fields.
 -- Prepared Flight SQL and embedded ADBC queries can bind an Arrow batch row by position.
 -- A v1 Query can bind an admitted batch by position for unencoded scalar fields and nullable Arrow Null fields.
 -- List and positive-width FixedSizeList cells can bind in Arrow when their fields are unannotated and their Float32 or Float64 children use the canonical name.
