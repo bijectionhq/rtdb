@@ -151,6 +151,7 @@ contract HostedMulti {
         -- Every retry of the same operation adopts the recorded genesis.
         -- A superseded operation cannot reopen, and its selected genesis remains available by its exact operation identity.
         -- A recovery uses a fresh successor and an eligible certified source cut.
+        -- Publication records the retired incarnation by its exact identity and excludes all previous incarnations from future selections.
         -- Activation publishes the exact verified destination before granting it serving.
 
     @invariant RecoveryCustodyUsesSelectedStream

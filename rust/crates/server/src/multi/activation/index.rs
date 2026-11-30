@@ -77,6 +77,7 @@ pub(super) struct Reader<'a, R> {
     committed_head: Lsn,
     journal_floor: Lsn,
     root: Option<Link>,
+    select: fn(&R) -> &Index,
     records: BTreeMap<Lsn, (R, Bytes)>,
 }
 
@@ -88,9 +89,18 @@ struct Path {
 
 impl<'a, R: Indexed> Reader<'a, R> {
     pub(super) async fn open(journal: &'a dyn Journal, stream: StreamId, head: Lsn) -> Result<Self> {
-        let mut reader = Self { journal, stream, head, committed_head: head, journal_floor: Lsn(1), root: None, records: BTreeMap::new() };
+        Self::open_index(journal, stream, head, R::index).await
+    }
+
+    pub(super) async fn open_index(
+        journal: &'a dyn Journal, stream: StreamId, head: Lsn, select: fn(&R) -> &Index,
+    ) -> Result<Self> {
+        let mut reader = Self {
+            journal, stream, head, committed_head: head, journal_floor: Lsn(1), root: None,
+            select, records: BTreeMap::new(),
+        };
         if head.0 != 0 {
-            reader.root = reader.record(head).await?.0.index().root;
+            reader.root = select(&reader.record(head).await?.0).root;
         }
         Ok(reader)
     }
@@ -113,7 +123,8 @@ impl<'a, R: Indexed> Reader<'a, R> {
     }
 
     async fn node(&mut self, link: Link, prior_bit: Option<u8>) -> Result<Node> {
-        let nodes = &self.record(link.position).await?.0.index().nodes;
+        let select = self.select;
+        let nodes = &select(&self.record(link.position).await?.0).nodes;
         let node = *nodes.get(usize::from(link.slot)).ok_or_else(corrupt)?;
         if link.floor.0 == 0 || link.floor > link.position || link.floor != node.floor() {
             return Err(corrupt());
@@ -162,7 +173,7 @@ impl<'a, R: Indexed> Reader<'a, R> {
 
     pub(super) fn stage(&mut self, record: R, bytes: Bytes) -> Result<()> {
         self.head = next(self.head)?;
-        self.root = record.index().root;
+        self.root = (self.select)(&record).root;
         self.records.insert(self.head, (record, bytes));
         Ok(())
     }

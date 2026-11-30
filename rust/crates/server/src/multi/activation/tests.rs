@@ -464,21 +464,18 @@ async fn two_operators_racing_change_produce_one_append_per_position() {
     );
     first.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
 
-    // Every change adds one identity to the state it read. A change evaluated
-    // on a stale head would drop another's identity.
-    let added: Vec<Uuid> = (0..6).map(|_| Uuid::new_v4()).collect();
-    let changes = added.iter().enumerate().map(|(index, added)| {
+    let changes_count = 6;
+    let changes = (0..changes_count).map(|index| {
         let operator = if index % 2 == 0 {
             first.clone()
         } else {
             second.clone()
         };
-        let added = *added;
         tokio::spawn(async move {
             operator
                 .change(NAME, |state| {
                     let mut next = state.unwrap().clone();
-                    next.retired.insert(added);
+                    next.grants_closed = !next.grants_closed;
                     Ok(Some(next))
                 })
                 .await
@@ -491,21 +488,13 @@ async fn two_operators_racing_change_produce_one_append_per_position() {
     let states = history(&first, NAME).await;
     assert_eq!(
         states.len(),
-        1 + added.len(),
+        1 + changes_count,
         "one append per change, one change per position"
     );
     for (before, after) in states.iter().zip(&states[1..]) {
-        assert_eq!(
-            after.retired.len(),
-            before.retired.len() + 1,
-            "each record extends the one before it"
-        );
-        assert!(before.retired.is_subset(&after.retired));
+        assert_eq!(after.grants_closed, !before.grants_closed);
     }
-    assert_eq!(
-        states.last().unwrap().retired,
-        added.iter().copied().collect::<BTreeSet<_>>()
-    );
+    assert!(!states.last().unwrap().grants_closed);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -579,6 +568,23 @@ async fn archived_publication_reads_the_control_history() {
     let second = testing::recover(&authority, NAME, first, 5).await;
     let third = testing::recover(&authority, NAME, second, 9).await;
     assert_eq!((second.revision, third.revision), (2, 3));
+    let reopened = control.authority(identity).await;
+    let stream = reopened.control_stream(NAME).await.unwrap();
+    let (head, state) = reopened.read(NAME).await.unwrap();
+    let state = state.unwrap();
+    assert!(reopened.retired_incarnation(NAME, stream, head, &state, first.incarnation).await.unwrap());
+    assert!(reopened.retired_incarnation(NAME, stream, head, &state, second.incarnation).await.unwrap());
+    assert!(!reopened.retired_incarnation(NAME, stream, head, &state, third.incarnation).await.unwrap());
+    let reused = Binding { incarnation: first.incarnation, revision: third.revision + 1 };
+    let attempted = reopened.change(NAME, |state| {
+        let state = state.unwrap();
+        let mut publication = state.publication.clone().unwrap();
+        publication.predecessor = third;
+        publication.signed_segment.predecessor = third;
+        publication.signed_segment.successor = reused;
+        Ok(Some(reopened.install_binding(state, &publication, reused.incarnation)?))
+    }).await;
+    assert_eq!(attempted.unwrap_err().code, "rtdb/activation-conflict");
 
     // The state holds the latest publication, and the history holds the others.
     let first_publication = authority

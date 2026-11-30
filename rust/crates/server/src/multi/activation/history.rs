@@ -33,11 +33,12 @@ const SUPERSEDED: &[u8] = b"rtdb.activation.superseded/v1\0";
 const SELECTED_GENESIS: &[u8] = b"rtdb.activation.selected-genesis/v1\0";
 const CELL_ACTIVATION: &[u8] = b"rtdb.activation.cell-activation/v1\0";
 const CELL_RETIREMENT: &[u8] = b"rtdb.activation.cell-retirement/v1\0";
+const RETIRED_INCARNATION: &[u8] = b"rtdb.activation.retired-incarnation/v1\0";
 
-fn cell_key(kind: &[u8], cell: Uuid) -> index::Key {
+fn identity_key(kind: &[u8], identity: Uuid) -> index::Key {
     let mut hash = Sha256::new();
     hash.update(kind);
-    hash.update(cell.as_bytes());
+    hash.update(identity.as_bytes());
     hash.finalize().into()
 }
 
@@ -50,9 +51,9 @@ pub(super) async fn index_change(
         next.predecessor_retirement = None;
     }
     let (key, replace) = if let Some(record) = next.predecessor_retirement {
-        (cell_key(CELL_RETIREMENT, record.source), true)
+        (identity_key(CELL_RETIREMENT, record.source), true)
     } else if let Some(cell) = next.destination_cell() && previous.is_none_or(|state| state.binding != next.binding) {
-        (cell_key(CELL_ACTIVATION, cell), true)
+        (identity_key(CELL_ACTIVATION, cell), true)
     } else if let Some(pending) = next.recovery {
         let previous_operation = previous.and_then(|state| state.recovery).map(|pending| pending.intent.operation);
         if let Some(prior) = previous_operation && prior != pending.intent.operation {
@@ -75,14 +76,50 @@ pub(super) async fn index_change(
     Ok(())
 }
 
+pub(super) async fn index_retired_incarnation(
+    shard: &ConnectedShard, stream: StreamId, head: Lsn, previous: Option<&State>, next: &mut State,
+) -> Result<()> {
+    let Some(previous) = previous else { return Ok(()); };
+    next.retired_incarnations = previous.retired_incarnations.carry();
+    if next.binding == previous.binding { return Ok(()); }
+    let publication = next.publication.as_ref().ok_or_else(corrupt)?;
+    if publication.predecessor != previous.binding || publication.signed_segment.successor != next.binding {
+        return Err(corrupt());
+    }
+    let mut reader = index::Reader::<State>::open_index(shard.journal.as_ref(), stream, head, |state| &state.retired_incarnations).await?;
+    if retired(&mut reader, next.binding.incarnation).await? { return Err(conflict()); }
+    let key = identity_key(RETIRED_INCARNATION, previous.binding.incarnation);
+    next.retired_incarnations = reader.insert(key).await?.ok_or_else(corrupt)?;
+    Ok(())
+}
+
+async fn retired(reader: &mut index::Reader<'_, State>, incarnation: Uuid) -> Result<bool> {
+    let Some(at) = reader.get(identity_key(RETIRED_INCARNATION, incarnation)).await? else { return Ok(false); };
+    let (state, _) = reader.record(at).await?;
+    let publication = state.publication.as_ref().ok_or_else(corrupt)?;
+    if publication.predecessor.incarnation != incarnation || !publication.signed_segment.valid()
+        || publication.predecessor != publication.signed_segment.predecessor || state.binding != publication.signed_segment.successor
+    {
+        return Err(corrupt());
+    }
+    Ok(true)
+}
+
 impl ActivationAuthority {
+    pub(super) async fn retired_incarnation(&self, name: &str, stream: StreamId, head: Lsn, state: &State, incarnation: Uuid) -> Result<bool> {
+        if state.retired_incarnations.is_empty() { return Ok(false); }
+        let shard = self.shard(name).await?;
+        let mut reader = index::Reader::<State>::open_index(shard.journal.as_ref(), stream, head, |state| &state.retired_incarnations).await?;
+        retired(&mut reader, incarnation).await
+    }
+
     pub(super) async fn indexed_predecessor_retirement(
         &self, name: &str, cell: Uuid, head: Lsn,
     ) -> Result<Option<(Lsn, PredecessorRetirement, Bytes)>> {
         let stream = self.control_stream(name).await?;
         let shard = self.shard(name).await?;
         let mut reader = index::Reader::<State>::open(shard.journal.as_ref(), stream, head).await?;
-        let Some(at) = reader.get(cell_key(CELL_RETIREMENT, cell)).await? else { return Ok(None); };
+        let Some(at) = reader.get(identity_key(CELL_RETIREMENT, cell)).await? else { return Ok(None); };
         let (state, bytes) = reader.record(at).await?;
         self.validate(name, state)?;
         let record = state.predecessor_retirement.filter(|record| record.source == cell).ok_or_else(corrupt)?;
@@ -93,7 +130,7 @@ impl ActivationAuthority {
         let stream = self.control_stream(name).await?;
         let shard = self.shard(name).await?;
         let mut reader = index::Reader::<State>::open(shard.journal.as_ref(), stream, head).await?;
-        let Some(at) = reader.get(cell_key(CELL_ACTIVATION, cell)).await? else { return Ok(None); };
+        let Some(at) = reader.get(identity_key(CELL_ACTIVATION, cell)).await? else { return Ok(None); };
         let (state, _) = reader.record(at).await?;
         self.validate(name, state)?;
         if state.destination_cell() != Some(cell) { return Err(corrupt()); }

@@ -532,6 +532,7 @@ There is no `install_checkpoint`, `trim`, `preserve_publication` or `Fence` enum
 - The head carries the latest index root, and a point lookup retrieves the original record for an exact operation.
 - The index records a cell's latest activation and its exact predecessor disposal receipt.
 - Recovery checks the destination's permanent exclusion at the same head on which it starts the operation.
+- Publication records the predecessor under its exact retired incarnation key and compares its successor against that index at the sealed head.
 - The hosted route queue appends one work item and its changed index path, or removes that item's path from the current root.
 - Once its oldest live item trails the queue by 32 records, a mutation relocates the item before the requested append in the same journal batch, unless the mutation removes that item.
 - A partial commit of the batch can relocate an item without changing the active work set.
@@ -578,7 +579,7 @@ It keeps no signed history, so it proves nothing.
 
 **Records:**
 - `ActivationRecord` (section 4.1), JSON.
-- An ordinary record holds the current decision and one index root.
+- An ordinary record holds the current decision and the roots of its history and retired incarnation indexes.
 - A transition that changes an indexed decision also holds that decision's changed path.
 - Quota: 8 GiB per stream is about 10^5 maximum-size changes, which is far beyond any activation lifetime.
 

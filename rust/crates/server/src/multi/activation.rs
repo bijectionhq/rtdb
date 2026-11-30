@@ -1,5 +1,4 @@
 use std::{
-    collections::BTreeSet,
     num::NonZeroU64,
     path::Path,
     sync::{Arc, RwLock},
@@ -180,7 +179,7 @@ struct State {
     placement: Option<placement::Placement>,
     retirement: Option<retirement::Retirement>,
     predecessor_retirement: Option<PredecessorRetirementRecord>,
-    retired: BTreeSet<Uuid>,
+    retired_incarnations: index::Index,
     custody: Custody,
     ranked: Option<ranked::RankedState>,
     publication: Option<Publication>,
@@ -210,7 +209,8 @@ struct StateRecord {
     retirement_plan: Option<HostedDisposalPlan>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     predecessor_retirement: Option<PredecessorRetirementRecord>,
-    retired: BTreeSet<Uuid>,
+    #[serde(default, skip_serializing_if = "index::Index::is_empty")]
+    retired_incarnations: index::Index,
     #[serde(default, skip_serializing_if = "is_unused")]
     custody: Custody,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -251,7 +251,7 @@ impl TryFrom<StateRecord> for State {
             placement: record.placement,
             retirement,
             predecessor_retirement: record.predecessor_retirement,
-            retired: record.retired,
+            retired_incarnations: record.retired_incarnations,
             custody: record.custody,
             ranked: record.ranked,
             publication: record.publication,
@@ -276,7 +276,7 @@ impl From<State> for StateRecord {
             retirement_cut: state.retirement.and_then(|retirement| retirement.cut),
             retirement_plan: state.retirement.and_then(|retirement| retirement.plan),
             predecessor_retirement: state.predecessor_retirement,
-            retired: state.retired,
+            retired_incarnations: state.retired_incarnations,
             custody: state.custody,
             ranked: state.ranked,
             publication: state.publication,
@@ -301,7 +301,7 @@ impl State {
             placement: None,
             retirement: None,
             predecessor_retirement: None,
-            retired: BTreeSet::new(),
+            retired_incarnations: index::Index::default(),
             custody: Custody::Unused,
             ranked: None,
             publication: None,
@@ -376,7 +376,7 @@ impl State {
             return Err(conflict());
         }
         self.require(publication.predecessor)?;
-        if !self.grants_closed || self.retired.contains(&successor) {
+        if !self.grants_closed || self.binding.incarnation == successor {
             return Err(conflict());
         }
         Ok(false)
@@ -630,10 +630,6 @@ impl ActivationAuthority {
     ) -> Result<State> {
         let mut next = state.clone();
         let predecessor = publication.predecessor;
-        let recovered_predecessor = state.publication.as_ref().map(|prior| prior.signed_segment.successor.incarnation);
-        if recovered_predecessor != Some(predecessor.incarnation) {
-            next.retired.insert(predecessor.incarnation);
-        }
         next.binding = Binding {
             incarnation,
             revision: predecessor.revision.checked_add(1).ok_or_else(conflict)?,
@@ -712,7 +708,15 @@ impl ActivationAuthority {
         if head == Lsn(0) {
             return Ok((head, None));
         }
-        Ok((head, Some(self.record_at(name, stream, head, head).await?)))
+        Ok((head, Some(self.checked_head_record(name, stream, head).await?)))
+    }
+
+    async fn checked_head_record(&self, name: &str, stream: StreamId, head: Lsn) -> Result<(State, Bytes)> {
+        let (state, bytes) = self.record_at(name, stream, head, head).await?;
+        if self.retired_incarnation(name, stream, head, &state, state.binding.incarnation).await? {
+            return Err(corrupt());
+        }
+        Ok((state, bytes))
     }
 
     /// The record committed at `at`, read through `through`.
@@ -747,7 +751,6 @@ impl ActivationAuthority {
             || state.destination_cell().is_some_and(|cell| cell.is_nil())
             || state.binding.incarnation.is_nil()
             || state.binding.revision == 0
-            || state.retired.contains(&state.binding.incarnation)
             || state.retirement.is_some_and(|retirement| !retirement.valid(state))
             || !state.valid_predecessor_retirement()
             || !state.valid_ranked()
@@ -807,6 +810,7 @@ impl ActivationAuthority {
             if let Some((intent, preparation)) = prepare(&state)? {
                 self.reserve_hosted_recovery(name, &state, intent, preparation).await?;
             }
+            history::index_retired_incarnation(shard, stream, head, prior, &mut state).await?;
             history::index_change(shard, stream, head, prior, &mut state).await?;
             let bytes = serde_json::to_vec(&state)
                 .map(Bytes::from)
@@ -930,7 +934,7 @@ impl BoundAuthority {
             }
         }
 
-        let (state, _) = authority.record_at(&self.name, stream, head, head).await?;
+        let (state, _) = authority.checked_head_record(&self.name, stream, head).await?;
         let status = state.status();
         *verified = Some(VerifiedGrantState {
             stream,
