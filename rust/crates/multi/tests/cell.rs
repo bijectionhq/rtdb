@@ -1448,6 +1448,10 @@ async fn the_controller_widens_for_read_sessions_and_retires_replicas_when_they_
     };
     let verify = async {
         wait_for_width(3).await;
+        for replica in (0..3).filter(|&node| node != holder) {
+            assert!(matches!(cell.node(replica).agent.subscribe("shop").await.unwrap(),
+                rtdb_multi::control::Response::Subscribed { .. }));
+        }
         for _ in 0..2 {
             let (reader, connection) = tokio_postgres::Config::new().host("127.0.0.1").port(cell.gateway.port())
                 .user("xtdb").password("cell-test").dbname("shop").options("-c default_transaction_read_only=on")
@@ -3397,17 +3401,6 @@ impl KeyService for InterruptedJournalKey {
     }
     async fn withdraw_unit_key(&self, slot: rtdb_multi::keys::UnitSlot, io: &Arc<rtdb_storage::IoRegion>) -> rtdb_types::Result<()> {
         self.keys.withdraw_unit_key(slot, io).await
-    }
-    async fn provision_journal_key(&self, key: rtdb_multi::keys::JournalKey) -> rtdb_types::Result<()> { self.keys.provision_journal_key(key).await }
-    async fn seal_journal_payload(&self, key: rtdb_multi::keys::JournalKey, io: &Arc<rtdb_storage::IoRegion>, plaintext: bytes::Bytes)
-        -> rtdb_storage::Result<bytes::Bytes>
-    {
-        self.keys.seal_journal_payload(key, io, plaintext).await
-    }
-    async fn open_journal_payload(&self, key: rtdb_multi::keys::JournalKey, io: &Arc<rtdb_storage::IoRegion>, ciphertext: bytes::Bytes)
-        -> rtdb_storage::Result<bytes::Bytes>
-    {
-        self.keys.open_journal_payload(key, io, ciphertext).await
     }
     async fn archive_key(&self, id: &str, provision: bool, region: Arc<rtdb_storage::IoRegion>) -> rtdb_types::Result<Arc<dyn rtdb_multi::keys::ArchiveKey>> {
         self.keys.archive_key(id, provision, region).await
