@@ -342,7 +342,7 @@ impl MultiServing {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let mut database = self.database.lock().await;
-                let history = database.fresh_history().await?;
+                let history = database.fresh_history_since(Some(changes.after)).await?;
                 history.index.require_local_custody()?;
                 if history.index.has_custody_groups() || history.index.has_visibility_history() {
                     return Err(Anomaly::unsupported("rtdb.store/unsupported", "The ordered-bytes store serves only an unlabelled database"));
@@ -365,7 +365,7 @@ impl MultiServing {
                     applied.mark_seen();
                     {
                         let mut database = self.database.lock().await;
-                        let history = database.fresh_history().await?;
+                        let history = database.fresh_history_since(Some(watch.after)).await?;
                         history.index.require_local_custody()?;
                         if history.index.has_custody_groups() || history.index.has_visibility_history() {
                             return Err(Anomaly::unsupported("rtdb.store/unsupported", "The ordered-bytes store serves only an unlabelled database"));
@@ -1207,7 +1207,7 @@ impl ServingDriver for MultiServing {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let mut database = self.database.lock().await;
-                let history = database.fresh_history().await?;
+                let history = database.fresh_history_since(request.after).await?;
                 history.index.require_local_custody()?;
                 if request.branch != rtdb_types::rtdb_v1::MAIN_BRANCH || history.index.has_visibility_history()
                     || cut.incarnation() != self.incarnation
@@ -1404,7 +1404,7 @@ impl ServingDriver for MultiServing {
                     loop {
                         applied.mark_seen();
                         let mut database = self.database.lock().await;
-                        let history = database.fresh_history().await?;
+                        let history = database.fresh_history_since(request.after).await?;
                         history.index.require_local_custody()?;
                         let page = changes_page(&history, &request, self.incarnation)?;
                         let remaining = request.wait.saturating_sub(start.elapsed());

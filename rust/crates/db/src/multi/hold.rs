@@ -117,7 +117,7 @@ impl MultiDatabase {
         let state = self.state();
         if id == [0; 16]
             || state.holds.contains(id)
-            || from < state.floor
+            || from < state.journal_floor
             || from > next(state.head)?
             || until.is_some_and(|until| until.0 <= self.lower())
         {

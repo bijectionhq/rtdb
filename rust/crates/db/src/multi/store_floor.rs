@@ -10,7 +10,7 @@ impl MultiDatabase {
         if self.authority().is_err() || !self.committed.as_ref().is_some_and(|state| state.store_purge_floor != 0) {
             return Ok(());
         }
-        self.refresh().await?;
+        self.refresh_with_projection(false).await?;
         let lease = self.authority()?;
         let state = self.state();
         let floor = state.floor;
@@ -59,7 +59,7 @@ impl MultiDatabase {
         &mut self, since: Basis, keep_from: u64, retention_micros: i64, reads: &[KeyRange], writer: Option<StoreWriterClaim>,
     ) -> Result<Option<(Lease, StorePurgeClock)>> {
         self.stream.require_serving().await?;
-        self.refresh().await?;
+        self.refresh_with_projection(false).await?;
         let lease = self.settled_store_writer()?;
         let state = self.state();
         let head = state.head;
@@ -90,7 +90,7 @@ impl MultiDatabase {
                     "An ordered checkpoint pin still retains history"));
             }
         }
-        self.refresh().await?;
+        self.refresh_with_projection(false).await?;
         if self.authority()?.epoch != lease.epoch || self.state().head != head || self.state().floor != journal_floor {
             return Err(prefix_unsettled());
         }

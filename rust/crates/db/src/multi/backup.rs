@@ -314,7 +314,7 @@ impl MultiDatabase {
     pub async fn portable_backup(&mut self) -> Result<PortableBackup> {
         Box::pin(async move {
             require_durable_custody(self.stream.kms.as_ref())?;
-            self.refresh().await?;
+            self.refresh_with_projection(false).await?;
             self.require_active()?;
             self.require_destroyed_generation()?;
             let state = self.state();
@@ -412,7 +412,7 @@ impl MultiDatabase {
             if source.cut.basis.incarnation() == self.incarnation() {
                 return Err(Anomaly::incorrect("rtdb/restore-same-deployment", "Restore needs a fresh deployment identity"));
             }
-            self.refresh().await?;
+            self.refresh_with_projection(false).await?;
             self.require_active()?;
             if let Some(installed) = self.applied_backup()? {
                 if installed.manifest_sha256 == manifest_sha256 && installed.source.cut == source.cut
@@ -528,7 +528,7 @@ impl MultiDatabase {
     /// still covers, and each of the two records is proved included in the
     /// journal's signed history at the observed head.
     pub async fn installed_hold(&mut self) -> Result<Option<HoldRef>> {
-        self.refresh().await?;
+        self.refresh_with_projection(false).await?;
         self.require_active()?;
         let Some(base) = self.restored_base() else {
             return Ok(None);
@@ -578,7 +578,7 @@ impl MultiDatabase {
     /// newer base moved the floor above the held checkpoint. Anyone with the
     /// journal's keys verifies it by reading.
     pub async fn hold_released(&mut self, hold: &HoldRef) -> Result<bool> {
-        self.refresh().await?;
+        self.refresh_with_projection(false).await?;
         Ok(!self.state().holds.contains(*hold.id.as_bytes()) && hold.released(self.state().floor))
     }
 
@@ -592,14 +592,14 @@ impl MultiDatabase {
     }
 
     pub async fn installed_backup(&mut self) -> Result<Option<InstalledBackup>> {
-        self.refresh().await?;
+        self.refresh_with_projection(false).await?;
         self.require_active()?;
         self.verify_installed_files().await?;
         self.applied_backup()
     }
 
     pub async fn installed_backup_file_relocations(&mut self) -> Result<Vec<BackupFileRelocation>> {
-        self.refresh().await?;
+        self.refresh_with_projection(false).await?;
         self.require_active()?;
         self.verify_installed_files().await
     }
@@ -619,7 +619,7 @@ impl MultiDatabase {
     async fn read_installed_backup_objects(
         &mut self, archive_sha256: [u8; 32], holds: Option<&dyn ObjectVersionHold>,
     ) -> Result<BackupObjectReadback> {
-        self.refresh().await?;
+        self.refresh_with_projection(false).await?;
         self.require_active()?;
         let installed = self.applied_backup()?.filter(|installed| {
             installed.activation_scope().is_some() && installed.manifest_sha256() == archive_sha256
@@ -659,7 +659,7 @@ impl MultiDatabase {
         }
         versions.push(self.token_keys.read_object_version(checkpoint.key_generation, kms, holds).await?);
         let hold = self.installed_hold().await?;
-        self.refresh().await?;
+        self.refresh_with_projection(false).await?;
         if self.state().head != head || self.staged_backup_checkpoint()? != &checkpoint {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/backup-installation-changed",
                 "The staged backup changed during the object hold readback"));

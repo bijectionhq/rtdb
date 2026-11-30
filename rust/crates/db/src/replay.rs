@@ -127,6 +127,12 @@ pub(crate) enum ReplayError {
 }
 
 impl ReplayError {
+    pub(crate) fn anomaly(self) -> Anomaly {
+        match self {
+            Self::Regressed(error) | Self::Failed { error, .. } => error,
+        }
+    }
+
     fn failed(error: Anomaly, resume: Option<Committed>) -> Self {
         // A state with no records was never seeded from the journal.
         let resume = resume.filter(|state| !state.records.is_empty()).map(Box::new);
@@ -336,7 +342,16 @@ impl Committed {
         {
             match Self::read_through_retained(stream, store, end, Some(state), None).await {
                 Err(ReplayError::Failed { .. }) => {}
-                result => return result,
+                Ok(mut state) => {
+                    if state.projected && state.journal_floor == prefix.floor && state.head == prefix.head
+                        && let Some(bytes) = prefix.retained_bytes
+                    {
+                        state.retained_bytes = bytes;
+                        state.retained_bytes_complete = true;
+                    }
+                    return Ok(state);
+                }
+                Err(error) => return Err(error),
             }
         }
         Self::read_through_retained(stream, store, end, previous, retained).await
@@ -366,6 +381,7 @@ impl Committed {
         state.generation = entry.generation;
         state.journal_floor = prefix.floor;
         state.projected = true;
+        state.retained_bytes_complete = false;
         state.base = Some(ReplayBase { announced: mark.at, checkpoint });
         Ok(Some(state))
     }
@@ -462,9 +478,15 @@ impl Committed {
             let mut state = previous
                 .take()
                 .unwrap_or_else(|| Self::empty(stream, floor));
-            // An erasure can remove access to records the keeper still charges for.
+            if state.projected && state.floor == floor {
+                state.retained_bytes = state.record_charges.iter().sum();
+                state.projected = false;
+                state.retained_bytes_complete = true;
+            } else if state.journal_floor != floor || !state.projected {
+                // Erasure can make records unreadable before their charge is reclaimed.
+                state.retained_bytes_complete = state.floor == floor;
+            }
             state.journal_floor = floor;
-            state.retained_bytes_complete = state.floor == floor;
             // Retirement can make a later clean checkpoint the replay start before the journal trims to it.
             if state.awaiting_base() && state.floor == floor {
                 let base = if let Some(retained) = retained {
@@ -544,7 +566,8 @@ impl Committed {
     }
 
     pub(crate) fn retained_changes_after(&self) -> Result<u64> {
-        Ok(self.changes_lost_through(Lsn(self.floor.0 - 1))?
+        let floor = if self.projected { self.journal_floor } else { self.floor };
+        Ok(self.changes_lost_through(Lsn(floor.0 - 1))?
             .max(self.coordinates.origin.map_or(0, |origin| origin.through))
             .max(self.store_purge_floor)
             .max(self.transactions.index().store_history_floor()))
@@ -1311,8 +1334,10 @@ impl Committed {
         let Ok(position) = self.coordinates.position(floor) else { return false };
         let removed = (floor.0 - self.floor.0) as usize;
         self.records.drain(..removed);
-        self.retained_bytes -= self.record_charges.drain(..removed).sum::<u64>();
+        self.record_charges.drain(..removed);
+        self.retained_bytes = self.record_charges.iter().sum();
         self.retained_bytes_complete = true;
+        self.projected = false;
         let trimmed = self.effects.partition_point(|group| group.cut.basis.position() < position);
         for group in self.effects.drain(..trimmed) {
             for key in group.store_keys() {

@@ -4202,7 +4202,7 @@ async fn a_hold_survives_a_checkpoint_and_its_record_stays_retained() {
 }
 
 #[tokio::test]
-async fn cold_follower_replays_a_later_checkpoint_while_holds_preserve_the_old_suffix() {
+async fn cold_residences_replay_a_later_checkpoint_while_holds_preserve_the_old_suffix() {
     let keepers = testing::Cluster::start(testing::Options::new(SIGNED_PRINCIPALS)).await.unwrap();
     let journal = StreamJournal::for_cluster(&keepers, SIGNED_PRINCIPALS[0]).unwrap();
     let stream = journal.create(testing::genesis(&keepers, 1)).await.unwrap();
@@ -4231,13 +4231,28 @@ async fn cold_follower_replays_a_later_checkpoint_while_holds_preserve_the_old_s
     assert_eq!(follower.journal_holds(), vec![[7; 16]]);
     assert_eq!(follower.follower_view(&owner).unwrap().0.head().basis, later);
 
+    let suffix = follower.fresh_history_since(Some(current)).await.unwrap();
+    assert_eq!(suffix.groups.len(), 1);
+    assert_eq!(suffix.groups[0].cut.basis, later);
+    assert!(follower.state().projected);
+
     let changes = follower.fresh_history().await.unwrap();
     assert!(changes.after_floor <= old.position());
     assert!(changes.groups.iter().any(|group| group.cut.basis == current));
     assert!(changes.groups.iter().any(|group| group.cut.basis == later));
-    writer.unhold_journal([7; 16]).await.unwrap();
-    writer.store_version_hold([1; 32], StoreVersionHoldRequest::Release(hold.key)).await.unwrap();
-    assert!(writer.checkpoint_retained_suffix(1).await.unwrap().is_some());
+    cluster.at(200);
+    let mut successor = cluster.signed_node(&keepers, stream, 3);
+    assert_eq!(successor.tick(&live(3)).await.unwrap(), Role::Writer(Epoch(2)));
+    assert!(successor.state().projected);
+    assert_eq!(successor.state().floor, next(through).unwrap());
+    successor.transact(&store_write(4, b"c", Some(b"successor"))).await.unwrap();
+    let prefix = journal.retained_prefix(stream).await.unwrap();
+    assert_eq!(successor.state().retained_bytes(), prefix.retained_bytes);
+    assert!(prefix.retained_bytes.unwrap() > 0);
+    successor.unhold_journal([7; 16]).await.unwrap();
+    successor.store_version_hold([1; 32], StoreVersionHoldRequest::Release(hold.key)).await.unwrap();
+    assert!(successor.checkpoint_retained_suffix(1).await.unwrap().is_some());
+    assert!(!successor.state().projected);
     assert_eq!(journal.retained_prefix(stream).await.unwrap().floor, next(through).unwrap());
 }
 

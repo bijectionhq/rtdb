@@ -142,7 +142,7 @@ impl MultiDatabase {
 
     async fn pin_exact_checkpoint(&mut self, id: Uuid, basis: Basis, until: Option<Timestamp>, target: Option<ManagedCheckpointTarget>) -> Result<Pin> {
         Box::pin(async move {
-        self.refresh().await?;
+        self.refresh_with_projection(false).await?;
         let lease = self.authority()?;
         self.require_destroyed_generation()?;
         if id.is_nil() { return Err(Anomaly::incorrect("rtdb/invalid-pin", "An export pin needs a nonzero ID")); }
@@ -242,7 +242,7 @@ impl MultiDatabase {
     /// Orders release of the exact export once its trusted owner has drained the transfer.
     pub async fn release_export_ticket(&mut self, ticket: &[u8]) -> Result<()> {
         let ticket = self.tokens.open_export(ticket).await?;
-        self.refresh().await?;
+        self.refresh_with_projection(false).await?;
         let lease = self.authority()?;
         let closure = self.reachability(lease).await?;
         let Some(pin) = closure.pins().find(|pin| pin.id == ticket.pin) else { return Ok(()); };
@@ -258,7 +258,7 @@ impl MultiDatabase {
     pub async fn release_managed_checkpoint(&mut self, reservation: ManagedCheckpointReservation) -> Result<()> {
         Box::pin(async move {
         if self.incarnation() != reservation.source.basis.incarnation() { return Err(managed_export_required()); }
-        self.refresh().await?;
+        self.refresh_with_projection(false).await?;
         let lease = self.authority()?;
         let id = Uuid::from_bytes(reservation.source.pin);
         let closure = self.reachability(lease).await?;
@@ -396,7 +396,7 @@ impl MultiDatabase {
     }
 
     pub async fn require_managed_checkpoint_writer(&mut self) -> Result<()> {
-        self.refresh().await?;
+        self.refresh_with_projection(false).await?;
         self.require_active()?;
         self.authority()?;
         Ok(())
@@ -404,7 +404,7 @@ impl MultiDatabase {
 
     /// The host holds the private catalog reservation while checking this writer.
     pub async fn require_managed_checkpoint_destination(&mut self, reservation: ManagedCheckpointReservation) -> Result<()> {
-        self.refresh().await?;
+        self.refresh_with_projection(false).await?;
         let lease = self.authority()?;
         let state = self.state();
         if self.incarnation() != reservation.target.incarnation || state.coordinates.origin.is_some()
@@ -427,7 +427,7 @@ impl MultiDatabase {
         if !export.manifest().files.is_empty() || matches!(restore, Restore::Native(_)) && !export.manifest().pins.is_empty() {
             return Err(Anomaly::unsupported("rtdb/export-files", "This export needs independent destination file placement"));
         }
-        self.refresh().await?;
+        self.refresh_with_projection(false).await?;
         let lease = self.authority()?;
         let source_identity = manifest_identity(source);
         let state = self.state();
@@ -469,12 +469,12 @@ impl MultiDatabase {
     }
 
     pub async fn checkpoint_source(&mut self) -> Result<Option<CheckpointSource>> {
-        self.refresh().await?;
+        self.refresh_with_projection(false).await?;
         Ok(self.state().coordinates.origin.and_then(|origin| origin.source))
     }
 
     pub async fn require_managed_checkpoint_restore(&mut self, reservation: ManagedCheckpointReservation) -> Result<(Basis, BranchIndex, u64)> {
-        self.refresh().await?;
+        self.refresh_with_projection(false).await?;
         self.require_active()?;
         let state = self.state();
         let origin = state.coordinates.origin.ok_or_else(managed_export_required)?;
@@ -500,7 +500,7 @@ impl MultiDatabase {
         read: &NativeDependentRead,
         writer: &CustodyWriterFence,
     ) -> Result<NativeDependentOriginal> {
-        self.refresh().await?;
+        self.refresh_with_projection(false).await?;
         let lease = self.authority()?;
         let generation = self.state().generation;
         self.check_generation(generation).await?;
@@ -552,7 +552,7 @@ impl MultiDatabase {
         &mut self,
         scope: NativeDependentCustodyScope,
     ) -> Result<NativeDependentSourceGeneration> {
-        self.refresh().await?;
+        self.refresh_with_projection(false).await?;
         let lease = self.authority()?;
         self.durable_transactions().index().native_dependent_custody(scope)?;
         let generation = self.state().generation;
@@ -567,7 +567,7 @@ impl MultiDatabase {
 
     /// Recovers the applied destination terminal even after the source pin has expired.
     pub async fn restored_checkpoint_basis(&mut self, manifest_digest: [u8; 32]) -> Result<Option<Basis>> {
-        self.refresh().await?;
+        self.refresh_with_projection(false).await?;
         match self.state().coordinates.origin {
             None => Ok(None),
             Some(origin) if origin.digest == manifest_digest =>

@@ -42,6 +42,7 @@ pub struct RetainedPrefix {
     pub floor: Lsn,
     pub checkpoint: Option<Lsn>,
     pub replay: Option<ReplayBookmark>,
+    pub retained_bytes: Option<u64>,
 }
 
 impl StreamJournal {
@@ -151,7 +152,7 @@ impl StreamJournal {
     /// The published head, retained floor and checkpoint from one quorum view.
     pub async fn retained_prefix(&self, stream: StreamId) -> Result<RetainedPrefix> {
         let view = self.writer.observed_head(stream).await?;
-        Ok(RetainedPrefix { head: view.through, floor: view.first_retained, checkpoint: view.bookmark, replay: view.replay })
+        Ok(RetainedPrefix { head: view.through, floor: view.first_retained, checkpoint: view.bookmark, replay: view.replay, retained_bytes: view.retained_bytes })
     }
 
     pub async fn mark_replay(
