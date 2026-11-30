@@ -207,6 +207,8 @@ A capture retained by a repair, selected serving replay, or active Held publicat
 For a local checkpoint archive, the optional `--keys local-broker:PATH` authority creates new capture keys in operation-only custody.
 A capture and its archived replica suffixes use opaque handles for sealing and opening under that authority.
 An independent stage copy re-encrypts its verified plaintext under the destination installation key.
+Archives and stages use the complete replay inventory and bind the authenticated frame header of every ranged object.
+Recovery receipts bind the serving manifest digest. Replica copies verify their full inventory separately.
 A captured handle must reenter the broker on each operation and becomes unusable after revocation even when it has retained ciphertext.
 All processes handling an enrolled archive must use a broker-aware binary and the original vault.
 Vault custody assumes the vault directory has exclusive access and that retained backups cannot recover its withdrawn material.

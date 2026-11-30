@@ -106,7 +106,7 @@ async fn read_base_catalog_at_view(
         .ok_or_else(|| inconsistent("The suffix capture omitted its root catalog"))?;
     let files = PrefixedStore::new(bucket, format!("checkpoint-captures/{}/{}/objects", point.deployment, point.operation));
     let root_bytes = read_object(&files, &root, root_object).await?;
-    let catalog = BlockCatalog::decode(&root_object.open(cipher.as_ref(), &root, root_bytes).await?)?;
+    let catalog = BlockCatalog::decode(&cipher.open_object(&root, root_bytes).await?)?;
     verify_cut(&catalog, point.checkpoint, StorageEpoch(point.log_epoch))?;
     Ok((catalog, cipher))
 }
@@ -1381,7 +1381,7 @@ mod custody_tests {
         let archive_key = keys.archive_key(&archive_key_id(&point), true, IoRegion::new()).await?;
         let sealed = archive_key.seal_object(&root, root_bytes.into()).await?;
         let captured = Capture {
-            point: point.clone(), format: rtdb_format::catalog::CheckpointContents::Replay,
+            point: point.clone(), format: crate::archive::CaptureFormat::Replay,
             objects: vec![ArchivedObject { name: root.to_string(), bytes: sealed.len() as u64, sha256: digest(&sealed), frame_header_sha256: None }],
         };
         let archive_bucket = archive.bucket(IoRegion::new()).await?;

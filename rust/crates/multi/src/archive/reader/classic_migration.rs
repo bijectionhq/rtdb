@@ -19,7 +19,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_directory::{
     CheckpointTransferBootstrap, DeploymentRecord, Directory, HostedTask, Lifecycle,
 };
-use rtdb_format::{catalog::CheckpointContents, data::{EncodedEvent, EventBatch}};
+use rtdb_format::data::{EncodedEvent, EventBatch};
 use rtdb_node::ReadFence;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext};
 use rtdb_storage::cache::BufferPool;
@@ -177,14 +177,7 @@ pub(crate) async fn read_classic_migration(
             let cancellation = CancellationToken::new();
             let stop = &cancellation;
             let result = tokio::time::timeout(Duration::from_secs(60), async move {
-                verified.require_serving_envelope()?;
-                if verified.contents != CheckpointContents::Replay
-                    || authority
-                        .stage
-                        .intent
-                        .classic_migration
-                        .is_none_or(|migration| migration.destination != destination)
-                {
+                if authority.stage.intent.classic_migration.is_none_or(|migration| migration.destination != destination) {
                     return Err(inconsistent(
                         "The held stage does not cover this Classic migration destination",
                     ));

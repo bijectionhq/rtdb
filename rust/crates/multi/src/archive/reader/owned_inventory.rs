@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_directory::{CheckpointTransferBootstrap, Directory, HostedTask, Lifecycle};
-use rtdb_format::{catalog::{BlockCatalog, CheckpointContents}, envelope::ReplicaEnvelope, keys::{CURRENT_STORAGE_VERSION, block_key}};
+use rtdb_format::{catalog::BlockCatalog, envelope::ReplicaEnvelope, keys::{CURRENT_STORAGE_VERSION, block_key}};
 use rtdb_node::{NodeOptions, ReadFence};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, read_owned_schema_catalog};
 use rtdb_replication::{BlockDiscovery, BlockStore, PublishedCheckpoint, RecoveredPartition, TermFence};
@@ -47,9 +47,6 @@ pub(crate) async fn inspect_staged_owned_relations(
         return Err(inconsistent("Owned relation inventory requires the original stage source"));
     }
     with_stage(directory, storage, keys, selector, hosted_task, |authority, _, verified| async move {
-        if verified.contents != CheckpointContents::Replay {
-            return Err(inconsistent("Owned relation inventory requires a complete replay stage"));
-        }
         let stop = CancellationToken::new();
         let result = tokio::time::timeout(Duration::from_secs(25), inspect(&authority, verified.store, &stop)).await;
         stop.cancel();
@@ -91,9 +88,7 @@ pub(crate) async fn verify_checkpoint_transfer_target(
     let replay_directory = Arc::clone(&directory);
     let hosted_task_for_write = hosted_task.clone();
     with_stage(directory, storage, keys, selector, hosted_task, |authority, record, verified| async move {
-        verified.require_serving_envelope()?;
-        if verified.contents != CheckpointContents::Replay
-            || record.checkpoint_transfer_fence.as_deref() != Some(&terminal.fence)
+        if record.checkpoint_transfer_fence.as_deref() != Some(&terminal.fence)
             || authority.stage != terminal.fence.destination
         {
             return Err(inconsistent("The destination inventory has another transfer fence"));
@@ -452,7 +447,6 @@ pub(crate) async fn activate_checkpoint_transfer_target(
                 return Err(inconsistent("The durable serving root has another owner"));
             }
             let staged = super::open_inventory(storage, keys, &record, stage, Arc::clone(&region)).await?;
-            staged.require_serving_envelope()?;
             let memory = MemoryBudget::new(NodeOptions::default().execution_memory_bytes);
             let publications = crate::store::directory_publications(keys, &record, Arc::clone(&region))?;
             let raw = Arc::new(PrefixedStore::new(Arc::clone(&bucket), root.clone()));
@@ -493,9 +487,6 @@ pub(crate) async fn stream_staged_owned_event_files(
         return Err(inconsistent("Owned event files require the original stage source"));
     }
     with_stage(directory, storage, keys, selector, hosted_task, |authority, _, verified| async move {
-        if verified.contents != CheckpointContents::Replay {
-            return Err(inconsistent("Owned event files require a complete replay stage"));
-        }
         // The cancelled operation drops its storage readers before with_stage releases the region.
         stop.run_until_cancelled(write_event_files(&authority, verified.store, &mut stream))
             .await.ok_or_else(|| unavailable("The staged owned event stream was cancelled"))?

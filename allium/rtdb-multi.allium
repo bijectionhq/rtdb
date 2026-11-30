@@ -3770,7 +3770,7 @@ rule RecoverHostedReleaseWitness {
 rule HostedCheckpointCapture {
     -- A new archive receipt covers the verified replay inventory.
     -- Shared group artefacts are recorded once. Required files must be available before the receipt is published.
-    -- A historical stage carries the inventory format of its source archive.
+    -- A historical stage records the complete replay inventory of its source archive.
     -- An archive copy from serving storage registers a metadata hold on the selected checkpoint.
     -- A new hold may cover the published checkpoint or inherit uninterrupted coverage from an older admission.
     -- The hold persists until its provider work drains. A verified existing archive can be returned after the source hold ends.
@@ -3781,7 +3781,7 @@ rule HostedCheckpointCapture {
     -- A plan without complete version evidence retains the lineage preparation.
     -- Unrelated provider versions remain eligible for retirement during the copy.
     -- A serving read supplied by an archive carries the archive's physical identity.
-    -- A legacy archive range is sliced from the bytes resealed for the serving key.
+    -- Archives and stages require an authenticated frame header for every ranged object in their inventory.
     -- The capture region retains its destination and its serving archive source independently.
     -- A local source copy holds the cell maintenance witness through admitted I/O.
     -- A cell transfer that materializes repair data retains the archive in its original directory and custody.

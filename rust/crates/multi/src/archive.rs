@@ -302,9 +302,7 @@ impl ArchivedCheckpoint {
         let capture = read::<Capture>(&scope, &key("capture.json")?)
             .await?
             .ok_or_else(|| unavailable("The recovery archive is unavailable"))?;
-        if capture.point != source.point || capture.manifest_sha256()? != source.manifest
-            || (record.serving_replay_capture.is_some() && capture.format != CheckpointContents::Replay)
-        {
+        if capture.point != source.point || capture.manifest_sha256()? != source.manifest {
             return Err(inconsistent(
                 "The recovery archive differs from its accepted manifest",
             ));
@@ -312,12 +310,8 @@ impl ArchivedCheckpoint {
         let objects = capture
             .objects
             .into_iter()
-            .map(|object| Ok((key(&object.name)?, object)))
+            .map(|object| Ok((object.inventory_key()?, object)))
             .collect::<Result<BTreeMap<_, _>>>()?;
-        let legacy_trie = objects.iter().any(|(key, object)| object.is_legacy_trie(key));
-        if legacy_trie {
-            return Err(inconsistent("Serving replay requires authenticated frame inventory"));
-        }
         Ok(Some(Self {
             files: PrefixedStore::new(bucket, format!("{prefix}/objects")),
             objects,
@@ -341,7 +335,7 @@ impl ArchivedCheckpoint {
 
     async fn read_plaintext(&self, name: &ObjectKey, object: &ArchivedObject) -> rtdb_storage::Result<Bytes> {
         let ciphertext = read_object(&self.files, name, object).await?;
-        object.open(self.archive_cipher.as_ref(), name, ciphertext).await
+        self.archive_cipher.open_object(name, ciphertext).await
     }
 
     async fn archived_envelope(&self, name: &ObjectKey, object: &ArchivedObject) -> rtdb_storage::Result<Bytes> {
@@ -458,7 +452,7 @@ pub(crate) async fn verify_cell_move_checkpoint(
     let plaintext = EncryptingStore::published(raw.clone(), cipher.clone());
     let catalog = BlockCatalog::decode(&plaintext.get_fresh(&key(&block_key(BlockIndex(checkpoint.block))?)?).await?)?;
     verify_cut(&catalog, checkpoint, StorageEpoch(record.log_epoch))?;
-    let closure = catalog_objects(&plaintext, &catalog, CheckpointContents::Replay).await?;
+    let closure = catalog_objects(&plaintext, &catalog).await?;
     let tries = closure.iter().filter_map(|(name, member)| member.digest.is_none().then_some(name));
     futures::stream::iter(tries.map(Ok)).try_for_each_concurrent(16, |name| {
         let raw = raw.as_ref();
@@ -790,24 +784,36 @@ impl ArchivedObject {
         Ok(Self { name: name.to_string(), bytes: sealed.len() as u64, sha256: digest(sealed), frame_header_sha256 })
     }
 
+    fn matches_layout(&self, name: &ObjectKey) -> bool {
+        crate::cipher::object::framed(name) == self.frame_header_sha256.is_some()
+    }
+
+    fn inventory_key(&self) -> Result<ObjectKey> {
+        let name = key(&self.name)?;
+        if !self.matches_layout(&name) {
+            return Err(inconsistent("The archive inventory does not match the required object framing"));
+        }
+        Ok(name)
+    }
+
     fn matches_sealed(&self, name: &ObjectKey, sealed: &[u8]) -> bool {
         use inventory_identity::matches_bytes;
 
-        sealed.len() as u64 == self.bytes
+        self.matches_layout(name)
+            && sealed.len() as u64 == self.bytes
             && matches_bytes(name.as_str().as_bytes(), self.name.as_bytes())
             && matches_bytes(digest(sealed).as_bytes(), self.sha256.as_bytes())
-            && self.frame_header_sha256.as_ref().is_none_or(|expected|
-                crate::cipher::object::framed(name)
-                    && sealed.get(..crate::cipher::object::SEALED_HEADER_BYTES)
-                        .is_some_and(|header| matches_bytes(digest(header).as_bytes(), expected.as_bytes())))
-    }
-
-    fn is_legacy_trie(&self, name: &ObjectKey) -> bool {
-        crate::cipher::object::framed(name) && self.frame_header_sha256.is_none()
+            && self.frame_header_sha256.as_ref().is_none_or(|expected| {
+                sealed.get(..crate::cipher::object::SEALED_HEADER_BYTES)
+                    .is_some_and(|header| matches_bytes(digest(header).as_bytes(), expected.as_bytes()))
+            })
     }
 
     fn plaintext_bytes(&self, name: &ObjectKey) -> rtdb_storage::Result<u64> {
-        if self.frame_header_sha256.is_some() {
+        if !self.matches_layout(name) {
+            return Err(Error::ConflictingObject(name.to_string()));
+        }
+        if crate::cipher::object::framed(name) {
             crate::cipher::object::plaintext_size(name, self.bytes)
         } else {
             self.bytes.checked_sub(crate::cipher::SEALED_OVERHEAD as u64)
@@ -819,40 +825,26 @@ impl ArchivedObject {
         self.bytes.checked_add(PUBLICATION_ID_BYTES as u64)
             .ok_or_else(|| Error::ConflictingObject(name.to_string()))
     }
-
-    async fn open(&self, cipher: &dyn ArchiveKey, name: &ObjectKey, sealed: Bytes) -> rtdb_storage::Result<Bytes> {
-        if !self.is_legacy_trie(name) {
-            cipher.open_object(name, sealed).await
-        } else {
-            cipher.open(name.as_str(), sealed).await
-        }
-    }
 }
 
-fn primary_contents(contents: &CheckpointContents) -> bool { *contents == CheckpointContents::Primary }
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum CaptureFormat {
+    Replay,
+}
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Capture {
     pub point: CapturePoint,
     pub objects: Vec<ArchivedObject>,
-    #[serde(default, skip_serializing_if = "primary_contents")]
-    format: CheckpointContents,
+    format: CaptureFormat,
 }
 
 impl Capture {
     /// The identity of the canonical manifest stored in the independent archive.
     pub fn manifest_sha256(&self) -> Result<String> {
         Ok(digest(&encode(self)?))
-    }
-
-    fn require_serving_replay_frames(&self) -> Result<()> {
-        for object in &self.objects {
-            if object.is_legacy_trie(&key(&object.name)?) {
-                return Err(inconsistent("Serving replay requires authenticated frame inventory"));
-            }
-        }
-        Ok(())
     }
 
     async fn verify(
@@ -873,7 +865,7 @@ impl Capture {
                 bytes = bytes.checked_add(object.bytes)
                     .filter(|total| *total <= MAXIMUM_BYTES)
                     .ok_or_else(|| unavailable("Checkpoint exceeds the archive byte budget"))?;
-                Ok((key(&object.name)?, object))
+                Ok((object.inventory_key()?, object))
             })
             .collect::<Result<std::collections::BTreeMap<_, _>>>()?;
         let plaintext = read_world::CapturedObjects {
@@ -881,7 +873,7 @@ impl Capture {
             objects: objects.iter().map(|(name, object)| (name.clone(), (*object).clone())).collect(),
             cipher: Arc::clone(cipher),
         };
-        let closure = checkpoint_objects_at_view(&plaintext, &self.point, self.format, held).await?;
+        let closure = checkpoint_objects_at_view(&plaintext, &self.point, held).await?;
         if objects.len() != self.objects.len() || (!held && objects.keys().ne(closure.keys())) {
             return Err(inconsistent(
                 "The archive object list differs from the checkpoint closure",
@@ -1162,12 +1154,8 @@ pub async fn retain_serving_replay(
                     return Err(inconsistent("The archive belongs to another captured checkpoint"));
                 }
                 let (capture, cipher) = verified_archive(Arc::clone(&bucket), point, manifest, keys, region).await?;
-                if capture.format != CheckpointContents::Replay {
-                    return Err(inconsistent("Serving replay requires a complete replay archive"));
-                }
                 keys.existing_key(&record.key_id()).await?
                     .ok_or_else(|| unavailable("The current installation key is unavailable"))?;
-                capture.require_serving_replay_frames()?;
                 let files = PrefixedStore::new(bucket, format!("checkpoint-captures/{deployment}/{operation}/objects"));
                 let objects = capture.objects.into_iter().map(|object| Ok((key(&object.name)?, object))).collect::<Result<_>>()?;
                 let plaintext = read_world::CapturedObjects { files, objects, cipher };
@@ -1270,7 +1258,7 @@ const OBSERVATION_BATCH_MEMBERS: usize = 256;
 
 #[derive(Clone, Copy)]
 enum CheckpointInventory {
-    Copy(CheckpointContents),
+    Copy,
     Serving,
 }
 
@@ -1292,26 +1280,22 @@ fn require_bound_metadata(expected: Option<[u8; 32]>, bytes: &[u8]) -> Result<()
     Ok(())
 }
 
-async fn checkpoint_objects(plaintext: &dyn ObjectStore, point: &CapturePoint, contents: CheckpointContents) -> Result<CheckpointObjects> {
-    checkpoint_objects_at_view(plaintext, point, contents, false).await
+async fn checkpoint_objects(plaintext: &dyn ObjectStore, point: &CapturePoint) -> Result<CheckpointObjects> {
+    checkpoint_objects_at_view(plaintext, point, false).await
 }
 
-async fn checkpoint_objects_at_view(plaintext: &dyn ObjectStore, point: &CapturePoint, contents: CheckpointContents, held: bool) -> Result<CheckpointObjects> {
+async fn checkpoint_objects_at_view(plaintext: &dyn ObjectStore, point: &CapturePoint, held: bool) -> Result<CheckpointObjects> {
     let catalog_key = key(&block_key(BlockIndex(point.checkpoint.block))?)?;
     let catalog = BlockCatalog::decode(&plaintext.get_fresh(&catalog_key).await?)?;
     verify_cut(&catalog, point.checkpoint, StorageEpoch(point.log_epoch))?;
-    catalog_objects_at_view(plaintext, &catalog, CheckpointInventory::Copy(contents), held).await
+    catalog_objects_at_view(plaintext, &catalog, CheckpointInventory::Copy, held).await
 }
 
-async fn catalog_objects(plaintext: &dyn ObjectStore, catalog: &BlockCatalog, contents: CheckpointContents) -> Result<CheckpointObjects> {
-    catalog_objects_at_view(plaintext, catalog, CheckpointInventory::Copy(contents), false).await
+async fn catalog_objects(plaintext: &dyn ObjectStore, catalog: &BlockCatalog) -> Result<CheckpointObjects> {
+    catalog_objects_at_view(plaintext, catalog, CheckpointInventory::Copy, false).await
 }
 
 async fn catalog_objects_at_view(plaintext: &dyn ObjectStore, catalog: &BlockCatalog, inventory: CheckpointInventory, held: bool) -> Result<CheckpointObjects> {
-    let contents = match inventory {
-        CheckpointInventory::Copy(contents) => contents,
-        CheckpointInventory::Serving => CheckpointContents::Replay,
-    };
     let block = catalog.block_index();
     let root_digest = catalog.publication_sha256().ok_or_else(|| inconsistent("Checkpoint root bytes were not observed"))?;
     let mut closure = BTreeMap::from([(key(&block_key(block)?)?, CheckpointMember::metadata(root_digest))]);
@@ -1333,7 +1317,7 @@ async fn catalog_objects_at_view(plaintext: &dyn ObjectStore, catalog: &BlockCat
         }
         let prefix = rtdb_format::entity_directory::prefix(&table.slug);
         let pages = rtdb_storage::cow_pages::FreshPages { store: plaintext, prefix: &prefix };
-        for object in metadata.checkpoint_trie_files_with_pages(&table, contents, &pages).await? {
+        for object in metadata.checkpoint_trie_files_with_pages(&table, CheckpointContents::Replay, &pages).await? {
             if rebuildable_search && rtdb_format::search_manifest::is_run_key(&object) { continue; }
             let member = rtdb_format::entity_directory::page_digest(&object)
                 .map_or_else(CheckpointMember::default, |page| CheckpointMember::metadata(page.0));
@@ -1354,7 +1338,7 @@ async fn catalog_objects_at_view(plaintext: &dyn ObjectStore, catalog: &BlockCat
                 member.bind_extent(extent)?;
             }
         }
-        if contents == CheckpointContents::Replay && !rebuildable_search {
+        if !rebuildable_search {
             for run in &metadata.as_proto().search_runs {
                 let name = key(&run.object_key(&table.slug)?)?;
                 let extent = u64::try_from(run.file_size()).map_err(|_| inconsistent("A checkpoint search run has a negative extent"))?;
@@ -1407,15 +1391,13 @@ pub(crate) async fn recovery_manifest_sha256(
 pub(crate) async fn replay_inventory_sha256(
     store: &dyn ObjectStore, checkpoint: Checkpoint, epoch: StorageEpoch,
 ) -> Result<[u8; 32]> {
-    hash_recovery_inventory(store, checkpoint, epoch, CheckpointInventory::Copy(CheckpointContents::Replay)).await
+    hash_recovery_inventory(store, checkpoint, epoch, CheckpointInventory::Copy).await
 }
 
 pub(crate) async fn matches_recovery_manifest(
     store: &dyn ObjectStore, checkpoint: Checkpoint, epoch: StorageEpoch, expected: [u8; 32],
 ) -> Result<bool> {
-    if recovery_manifest_sha256(store, checkpoint, epoch).await? == expected { return Ok(true); }
-    // Older receipts committed to the full replay copy inventory, which a lost derived search object leaves unobservable.
-    Ok(replay_inventory_sha256(store, checkpoint, epoch).await.is_ok_and(|digest| digest == expected))
+    Ok(recovery_manifest_sha256(store, checkpoint, epoch).await? == expected)
 }
 
 async fn hash_recovery_inventory(
@@ -1433,7 +1415,7 @@ async fn hash_recovery_inventory(
     let mut manifest = ring::digest::Context::new(&ring::digest::SHA256);
     manifest.update(match inventory {
         CheckpointInventory::Serving => b"rtdb/recovery-manifest/serving/v1\0".as_slice(),
-        CheckpointInventory::Copy(_) => b"rtdb/recovery-manifest/v1\0".as_slice(),
+        CheckpointInventory::Copy => b"rtdb/recovery-manifest/v1\0".as_slice(),
     });
     manifest.update(&encode(&(root, epoch.0, first_required))?);
     loop {
@@ -1507,7 +1489,7 @@ pub(crate) async fn ordered_checkpoint_sources(
     let root = key(&block_key(BlockIndex(checkpoint.block))?)?;
     let catalog = BlockCatalog::decode(&store.get_fresh(&root).await?)?;
     verify_cut(&catalog, checkpoint, epoch)?;
-    let closure = catalog_objects(store, &catalog, CheckpointContents::Replay).await?;
+    let closure = catalog_objects(store, &catalog).await?;
     let sources = plan_checkpoint_copy(store, closure, Some(reserved)).await?;
     for source in &sources { source.witness.require_extent(source.observed_bytes as u64)?; }
     Ok(sources)
@@ -1890,8 +1872,7 @@ async fn capture_registered(
     )
     .await?;
     let plaintext = EncryptingStore::published(sealed, publications);
-    let format = CheckpointContents::Replay;
-    let closure = checkpoint_objects(&plaintext, &point, format).await?;
+    let closure = checkpoint_objects(&plaintext, &point).await?;
 
     let sources = plan_checkpoint_copy(&plaintext, closure, Some(MAXIMUM_BYTES)).await?;
     if let (Some(bucket), Some(task)) = (source_scope.as_deref(), hosted_task)
@@ -1943,7 +1924,7 @@ async fn capture_registered(
             .await?;
         objects.push(archived);
     }
-    let capture = Capture { point, objects, format };
+    let capture = Capture { point, objects, format: CaptureFormat::Replay };
     let encoded = encode(&capture)?;
     if encoded.len() as u64 > MAXIMUM_MANIFEST_BYTES {
         return Err(unavailable(
@@ -2075,7 +2056,7 @@ async fn admit_lifetime_restore(
     directory: &dyn Directory, archive: &CellStorage, keys: &dyn KeyService,
     point: &CapturePoint, manifest: &str, hosted_task: Option<&rtdb_directory::HostedTask>,
     allow_lifetime_floors: bool,
-    require_replay: bool,
+    require_full_inventory: bool,
 ) -> Result<()> {
     let mut node = rtdb_node::NodeOptions::default();
     node.owned_relations = true;
@@ -2085,7 +2066,7 @@ async fn admit_lifetime_restore(
     read_world::with_registered_capture_context(
         directory, archive, keys, hosted_task,
         read_world::CaptureSelection { deployment: point.deployment, capture: point.operation,
-            manifest, suffix: None, expected_basis: None, require_replay },
+            manifest, suffix: None, expected_basis: None, require_full_inventory },
         CheckpointReadResources { node: &node, memory: &memory, cache, cancellation: &cancellation },
         |context, basis| async move {
             if basis.system_time.0 != point.checkpoint.system_time {
@@ -2262,7 +2243,7 @@ pub(crate) async fn seal_checkpoint_transfer(
                 directory, archive, keys, hosted_task,
                 read_world::CaptureSelection {
                     deployment: intent.source, capture: intent.capture,
-                    manifest: &intent.source_manifest_sha256, suffix: None, expected_basis: None, require_replay: false,
+                    manifest: &intent.source_manifest_sha256, suffix: None, expected_basis: None, require_full_inventory: false,
                 },
                 CheckpointReadResources { node: &node, memory: &memory, cache, cancellation: &cancellation },
                 Some(read_world::TerminalReplay { broker, source_region, source_io, fence, stream: &stream, certificate: certificate.as_ref(), through: sealed }),
@@ -2872,7 +2853,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn replay_archives_require_all_dependencies_and_open_old_primary_manifests() -> Result<()> {
+    async fn replay_archives_require_all_dependencies_and_an_explicit_replay_format() -> Result<()> {
         let fixture = replay_fixture()?;
         let bucket: Arc<dyn ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
         let files = PrefixedStore::new(bucket.clone(), "capture/objects");
@@ -2884,7 +2865,7 @@ mod tests {
             objects.push(ArchivedObject::from_sealed(name, &ciphertext)?);
             files.put(name, ciphertext).await?;
         }
-        let capture = Capture { point: fixture.point, format: CheckpointContents::Replay, objects };
+        let capture = Capture { point: fixture.point, format: CaptureFormat::Replay, objects };
         let archive_key = crate::keys::legacy_archive_key(&material)?;
         capture.verify(bucket.clone(), "capture", &archive_key).await?;
         let mut omitted = capture.clone();
@@ -2896,14 +2877,13 @@ mod tests {
         let error = capture.verify(bucket.clone(), "capture", &archive_key).await.unwrap_err();
         assert_eq!(error.code, "rtdb.storage/missing-object");
 
-        let mut primary = omitted;
-        primary.objects.retain(|object| fixture.retained.iter().all(|name| name.as_str() != object.name));
-        primary.format = CheckpointContents::Primary;
-        let legacy = encode(&primary)?;
-        assert!(serde_json::from_slice::<serde_json::Value>(&legacy).unwrap().get("format").is_none());
-        let reopened: Capture = serde_json::from_slice(&legacy).unwrap();
-        assert_eq!(encode(&reopened)?, legacy);
-        reopened.verify(bucket, "capture", &archive_key).await?;
+        let mut encoded = serde_json::to_value(&capture).unwrap();
+        assert_eq!(encoded["format"], "replay");
+        assert_eq!(serde_json::from_value::<Capture>(encoded.clone()).unwrap(), capture);
+        encoded["format"] = serde_json::json!("primary");
+        assert!(serde_json::from_value::<Capture>(encoded.clone()).is_err());
+        encoded.as_object_mut().unwrap().remove("format");
+        assert!(serde_json::from_value::<Capture>(encoded).is_err());
         Ok(())
     }
 
@@ -2975,13 +2955,12 @@ mod tests {
 
         let epoch = StorageEpoch(fixture.point.log_epoch);
         let published = recovery_manifest_sha256(store.as_ref(), checkpoint, epoch).await?;
-        let legacy = replay_inventory_sha256(store.as_ref(), checkpoint, epoch).await?;
-        assert_ne!(legacy, published);
-        assert!(matches_recovery_manifest(store.as_ref(), checkpoint, epoch, legacy).await?);
+        let copy = replay_inventory_sha256(store.as_ref(), checkpoint, epoch).await?;
+        assert_ne!(copy, published);
+        assert!(!matches_recovery_manifest(store.as_ref(), checkpoint, epoch, copy).await?);
         store.delete(&posting).await?;
         assert!(matches_recovery_manifest(store.as_ref(), checkpoint, epoch, published).await?);
-        assert!(!matches_recovery_manifest(store.as_ref(), checkpoint, epoch, legacy).await?,
-            "a legacy receipt over a lost posting run no longer matches");
+        assert!(replay_inventory_sha256(store.as_ref(), checkpoint, epoch).await.is_err());
 
         let primary = key(&entry.slug.data_key(&TrieKey::new(2, None, vec![0], BlockIndex(checkpoint.block))?))?;
         for required in [primary, page] {
@@ -3076,7 +3055,7 @@ mod tests {
         let sealed = Cipher::new(&legacy_key)?.seal_deterministic(name.as_str(), &body)?;
         let capture = Capture {
             point,
-            format: CheckpointContents::Replay,
+            format: CaptureFormat::Replay,
             objects: vec![ArchivedObject {
                 name: name.to_string(),
                 bytes: sealed.len() as u64,
@@ -3104,14 +3083,14 @@ mod tests {
             checkpoint_metadata_from: None, checkpoint_replay_from: None,
         });
 
-        let refused = ArchivedCheckpoint::load(&record, &keys, region, IoRegion::new()).await;
-        assert!(refused.is_err());
+        let refused = ArchivedCheckpoint::load(&record, &keys, region, IoRegion::new()).await.err().unwrap();
+        assert_eq!(refused.message.as_deref(), Some("The archive inventory does not match the required object framing"));
         Ok(())
     }
 
     #[tokio::test]
-    async fn a_legacy_archive_range_observation_carries_its_authenticated_version() -> Result<()> {
-        let name = key("tables/t/data/l00-rc-b00.arrow")?;
+    async fn an_unframed_archive_control_object_range_carries_its_authenticated_version() -> Result<()> {
+        let name = key("blocks/b00.binpb")?;
         let provider = Arc::new(crate::packing::tests::VersionedPacks::default());
         let files = PrefixedStore::new(provider, "capture/objects");
         let material = [3; crate::keys::KEY_BYTES];
@@ -3256,7 +3235,7 @@ mod tests {
         let different = Bytes::new();
         assert_eq!(TableBlock::decode(&different)?.row_count(), 0);
         store.put(&fixture.table, different).await?;
-        let error = checkpoint_objects(&store, &fixture.point, CheckpointContents::Replay).await.err();
+        let error = checkpoint_objects(&store, &fixture.point).await.err();
         assert_eq!(error.and_then(|error| error.message).as_deref(), Some("Checkpoint table bytes do not match the root manifest"),
             "archive discovery must authenticate a decodable table block before using its dependencies");
         Ok(())

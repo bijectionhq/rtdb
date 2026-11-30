@@ -176,7 +176,7 @@ where
 {
     with_registered_capture_context(
         directory, archive, keys, hosted_task,
-        CaptureSelection { deployment: world.deployment, capture: world.capture, manifest: &world.manifest_sha256, suffix: world.suffix, expected_basis: Some(world.basis), require_replay: false },
+        CaptureSelection { deployment: world.deployment, capture: world.capture, manifest: &world.manifest_sha256, suffix: world.suffix, expected_basis: Some(world.basis), require_full_inventory: false },
         resources, |context, _| run(context),
     ).await
 }
@@ -187,7 +187,7 @@ pub(super) struct CaptureSelection<'a> {
     pub manifest: &'a str,
     pub suffix: Option<Uuid>,
     pub expected_basis: Option<TransactionKey>,
-    pub require_replay: bool,
+    pub require_full_inventory: bool,
 }
 
 pub(super) async fn with_registered_capture_context<T, F, Fut>(
@@ -297,19 +297,13 @@ where
                         "The archive belongs to another captured checkpoint",
                     ));
                 }
-                let held = !selected.require_replay && terminal.is_none()
+                let held = !selected.require_full_inventory && terminal.is_none()
                     && suffix.as_ref().is_none_or(|pin| pin.custody == rtdb_directory::CheckpointSuffixCustody::World);
                 let (manifest, cipher) = if held {
                     verified_held_archive(bucket.clone(), &capture, selected.manifest, keys, Arc::clone(&region)).await?
                 } else {
                     verified_archive(bucket.clone(), &capture, selected.manifest, keys, Arc::clone(&region)).await?
                 };
-                if selected.require_replay {
-                    if manifest.format != rtdb_format::catalog::CheckpointContents::Replay {
-                        return Err(inconsistent("An installation serving from a replay archive requires a complete replay restore"));
-                    }
-                    manifest.require_serving_replay_frames()?;
-                }
                 let store: Arc<dyn ObjectStore> = Arc::new(CapturedObjects {
                     files: PrefixedStore::new(
                         Arc::clone(&bucket),
@@ -496,13 +490,13 @@ impl ObjectStore for CapturedObjects {
             return Err(Error::ConflictingObject(name.to_string()));
         }
         let observed = observe_archive_object(&self.files, name, object).await?;
-        let value = object.open(self.cipher.as_ref(), name, observed.value).await?;
+        let value = self.cipher.open_object(name, observed.value).await?;
         Ok(ObjectObservation { value, version: observed.version })
     }
 
     async fn get(&self, name: &ObjectKey) -> rtdb_storage::Result<Bytes> {
         let sealed = read_object(&self.files, name, self.object(name)?).await?;
-        self.object(name)?.open(self.cipher.as_ref(), name, sealed).await
+        self.cipher.open_object(name, sealed).await
     }
 
     async fn get_range(&self, name: &ObjectKey, range: Range<u64>) -> rtdb_storage::Result<Bytes> {

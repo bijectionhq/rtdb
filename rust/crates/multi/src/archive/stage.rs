@@ -7,7 +7,6 @@ use rtdb_directory::{
     CellMedia, CheckpointStage, CheckpointStageIntent, DeploymentRecord, Directory,
     DisposalReceipt, HostedTask, Lifecycle,
 };
-use rtdb_format::catalog::CheckpointContents;
 use rtdb_storage::{Error, IoRegion, ObjectStore};
 use rtdb_types::Result;
 use serde::{Deserialize, Serialize};
@@ -41,18 +40,19 @@ pub(crate) fn staged_key_id(record: &DeploymentRecord) -> String {
 }
 
 #[derive(Deserialize, Serialize)]
-#[serde(untagged, deny_unknown_fields)]
-pub(super) enum StageInventory {
-    Primary(Vec<ArchivedObject>),
-    Replay { objects: Vec<ArchivedObject> },
+#[serde(deny_unknown_fields)]
+pub(super) struct StageInventory {
+    pub(super) objects: Vec<ArchivedObject>,
 }
 
 impl StageInventory {
-    pub(super) fn into_contents(self) -> (CheckpointContents, Vec<ArchivedObject>) {
-        match self {
-            Self::Primary(objects) => (CheckpointContents::Primary, objects),
-            Self::Replay { objects } => (CheckpointContents::Replay, objects),
+    pub(super) fn decode(bytes: &[u8]) -> Result<Self> {
+        let first = bytes.iter().copied().find(|byte| !byte.is_ascii_whitespace());
+        if first != Some(b'{') {
+            return Err(inconsistent("The staged checkpoint inventory is malformed"));
         }
+        serde_json::from_slice(bytes)
+            .map_err(|_| inconsistent("The staged checkpoint inventory is malformed"))
     }
 }
 
@@ -465,7 +465,7 @@ async fn copy_checkpoint(
     for object in &capture.objects {
         let name = key(&object.name)?;
         let ciphertext = read_object(&source, &name, object).await?;
-        let plaintext = object.open(source_cipher.as_ref(), &name, ciphertext).await?;
+        let plaintext = source_cipher.open_object(&name, ciphertext).await?;
         let resealed = stage_key.seal_object(&name, plaintext).await?;
         let staged = ArchivedObject::from_sealed(&name, &resealed)?;
         put_exact(&destination, &name, resealed).await?;
@@ -473,11 +473,7 @@ async fn copy_checkpoint(
         objects.push(staged);
     }
     // The final stage receipt binds the exact inventory under this root.
-    let inventory = match capture.format {
-        CheckpointContents::Primary => StageInventory::Primary(objects),
-        CheckpointContents::Replay => StageInventory::Replay { objects },
-    };
-    let inventory = encode(&inventory)?;
+    let inventory = encode(&StageInventory { objects })?;
     if inventory.len() as u64 > MAXIMUM_MANIFEST_BYTES {
         return Err(inconsistent("Staged checkpoint inventory exceeds its bound"));
     }

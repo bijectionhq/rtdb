@@ -11,7 +11,7 @@ use std::{
 use prost_types::Any;
 use rtdb_columnar::MemoryBudget;
 use rtdb_directory::{CheckpointStage, DeploymentRecord, Directory, HostedTask, Lifecycle};
-use rtdb_format::{catalog::CheckpointContents, database::proto::database_config};
+use rtdb_format::database::proto::database_config;
 use rtdb_node::{Database, LogAccess, LogFactory, OpenedLogs, ReadFence, RemoteStorageFactory};
 use rtdb_replication::BlockDiscovery;
 use rtdb_server::{PlacedOptions, ServerDriver, config::NodeConfiguration};
@@ -179,11 +179,7 @@ pub(super) async fn admit_transfer_destination(
     if !selector.transfer_only || selector.source.is_none() {
         return Err(inconsistent("Terminal transfer requires a private held target stage"));
     }
-    with_stage(directory, storage, keys, selector, hosted_task, |authority, _, verified| async move {
-        if verified.contents != CheckpointContents::Replay {
-            return Err(inconsistent("Terminal transfer requires a complete replay checkpoint"));
-        }
-        verified.require_serving_envelope()?;
+    with_stage(directory, storage, keys, selector, hosted_task, |authority, _, _| async move {
         Ok(authority.stage)
     }).await
 }
@@ -305,17 +301,6 @@ impl ReadFence for StageReadAuthority {
 struct VerifiedStage {
     store: Arc<dyn ObjectStore>,
     region: Arc<IoRegion>,
-    contents: CheckpointContents,
-    legacy_trie_data: bool,
-}
-
-impl VerifiedStage {
-    fn require_serving_envelope(&self) -> Result<()> {
-        if self.legacy_trie_data {
-            return Err(unavailable("Checkpoint transfer requires framed trie data in the staged installation"));
-        }
-        Ok(())
-    }
 }
 
 async fn open_inventory(
@@ -349,18 +334,16 @@ async fn open_inventory(
             "The staged inventory differs from its accepted digest",
         ));
     }
-    let manifest: StageInventory = serde_json::from_slice(&bytes)
-        .map_err(|_| inconsistent("The staged checkpoint inventory is malformed"))?;
-    let (contents, manifest) = manifest.into_contents();
+    let manifest = StageInventory::decode(&bytes)?;
     let root_marker = key(ROOT_MARKER)?;
     let mut objects = BTreeMap::new();
     let mut bytes = 0u64;
-    for object in manifest {
+    for object in manifest.objects {
         bytes = bytes
             .checked_add(object.bytes)
             .filter(|total| *total <= super::MAXIMUM_BYTES)
             .ok_or_else(|| inconsistent("The staged objects exceed the accepted byte budget"))?;
-        let name = key(&object.name)?;
+        let name = object.inventory_key()?;
         if name == root_marker || name == manifest_path {
             return Err(inconsistent("The staged inventory claims a control object"));
         }
@@ -384,7 +367,6 @@ async fn open_inventory(
             "The staged storage root differs from its accepted inventory",
         ));
     }
-    let legacy_trie_data = objects.iter().any(|(name, object)| object.is_legacy_trie(name));
     let plaintext = Arc::new(CapturedObjects { files, objects, cipher });
     let point = CapturePoint {
         operation: stage.intent.capture,
@@ -393,7 +375,7 @@ async fn open_inventory(
         log_epoch: stage.source_log_epoch,
         checkpoint: stage.checkpoint,
     };
-    let closure = checkpoint_objects(plaintext.as_ref(), &point, contents).await?;
+    let closure = checkpoint_objects(plaintext.as_ref(), &point).await?;
     expected.remove(&root_marker);
     expected.remove(&manifest_path);
     if closure.keys().ne(expected.iter()) {
@@ -401,7 +383,7 @@ async fn open_inventory(
             "The staged object inventory differs from the checkpoint closure",
         ));
     }
-    Ok(VerifiedStage { store: plaintext, region, contents, legacy_trie_data })
+    Ok(VerifiedStage { store: plaintext, region })
 }
 
 struct StageStorage {
@@ -633,6 +615,32 @@ mod tests {
     use bytes::Bytes;
     use rtdb_storage::Error;
 
+    #[test]
+    fn staged_replay_inventory_requires_an_objects_envelope() {
+        let inventory = StageInventory::decode(br#"{"objects":[]}"#).unwrap();
+        assert!(inventory.objects.is_empty());
+        assert!(StageInventory::decode(b"[]").is_err());
+        assert!(StageInventory::decode(b"[[]]").is_err());
+    }
+
+    #[tokio::test]
+    async fn kept_stage_objects_reject_unframed_trie_media() -> Result<()> {
+        let files = PrefixedStore::new(Arc::new(rtdb_storage::MemoryStore::default()), "stage");
+        let name = key("tables/t/data/selected.arrow")?;
+        let material = [3; crate::keys::KEY_BYTES];
+        let sealed = Cipher::new(&material)?.seal_deterministic(name.as_str(), b"old rows")?;
+        let object = ArchivedObject {
+            name: name.to_string(), bytes: sealed.len() as u64, sha256: digest(&sealed), frame_header_sha256: None,
+        };
+        assert!(object.inventory_key().is_err());
+        files.put(&name, sealed).await?;
+        let store = CapturedObjects {
+            files, objects: BTreeMap::from([(name.clone(), object)]), cipher: crate::keys::legacy_archive_key(&material)?,
+        };
+        assert!(matches!(store.get(&name).await, Err(Error::ConflictingObject(_))));
+        Ok(())
+    }
+
     #[tokio::test]
     async fn kept_stage_objects_disallow_writes_and_substituted_bytes() -> Result<()> {
         let files = PrefixedStore::new(Arc::new(rtdb_storage::MemoryStore::default()), "stage");
@@ -644,14 +652,12 @@ mod tests {
         let cipher = Cipher::new(&material)?;
         let mut objects = BTreeMap::new();
         for name in [&selected, &substitute] {
-            let sealed = cipher.seal_deterministic(name.as_str(), &bytes)?;
-            objects.insert(name.clone(), ArchivedObject {
-                name: name.to_string(), bytes: sealed.len() as u64, sha256: digest(&sealed), frame_header_sha256: None,
-            });
-            let stored = if name == &substitute { cipher.seal_deterministic(name.as_str(), b"replaced")? } else { sealed };
+            let sealed = cipher.seal_object(name, &bytes)?;
+            objects.insert(name.clone(), ArchivedObject::from_sealed(name, &sealed)?);
+            let stored = if name == &substitute { cipher.seal_object(name, b"replaced")? } else { sealed };
             files.put(name, stored).await?;
         }
-        files.put(&unsigned, cipher.seal_deterministic(unsigned.as_str(), &bytes)?).await?;
+        files.put(&unsigned, cipher.seal_object(&unsigned, &bytes)?).await?;
         let store = CapturedObjects { files, objects, cipher: crate::keys::legacy_archive_key(&material)? };
         assert_eq!(store.get(&selected).await?, bytes);
         assert!(matches!(
@@ -664,8 +670,6 @@ mod tests {
         ));
         assert!(store.put(&selected, bytes).await.is_err());
         assert!(store.delete(&selected).await.is_err());
-        let stage = VerifiedStage { store: Arc::new(store), region: IoRegion::new(), contents: CheckpointContents::Replay, legacy_trie_data: true };
-        assert!(stage.require_serving_envelope().is_err());
         Ok(())
     }
 }
