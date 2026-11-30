@@ -48,6 +48,20 @@ pub(crate) struct PrimaryProbe {
 pub(crate) enum PrimaryMetadataPhase { Directory, Encode }
 
 #[cfg(feature = "checkpoint-bench")]
+#[derive(Clone, Copy, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PageDirectoryMode { Legacy, Reader }
+
+#[cfg(feature = "checkpoint-bench")]
+pub(crate) fn page_directory_mode() -> PageDirectoryMode {
+    static MODE: std::sync::OnceLock<PageDirectoryMode> = std::sync::OnceLock::new();
+    *MODE.get_or_init(|| match std::env::var("RTDB_BENCH_PAGE_DIRECTORY").as_deref() {
+        Ok("legacy") => PageDirectoryMode::Legacy,
+        _ => PageDirectoryMode::Reader,
+    })
+}
+
+#[cfg(feature = "checkpoint-bench")]
 #[derive(Clone, Copy, Default, serde::Serialize)]
 struct PrimarySample {
     tables: u64,
@@ -187,6 +201,7 @@ impl BlockProbe {
                 "primary_wall_ns": _primary_wall_ns,
                 "catalog_wall_ns": _catalog_wall_ns,
                 "publish_wall_ns": _publish_wall_ns,
+                "page_directory_mode": page_directory_mode(),
                 "primary": primary,
                 "last_worker": self.last_worker.map(|(_, worker)| worker),
             }));

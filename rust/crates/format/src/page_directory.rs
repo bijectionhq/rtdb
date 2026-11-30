@@ -1,9 +1,9 @@
 use std::{io::{Read, Seek, SeekFrom}, sync::Arc};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
+use page_sha2::{Digest, Sha256};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_types::{Anomaly, Result};
-use sha2::{Digest, Sha256};
 
 use crate::ipc::PageDecoder;
 
@@ -21,6 +21,28 @@ pub struct PageDirectory {
 
 impl PageDirectory {
     pub fn capture(reader: &mut (impl Read + Seek), memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Self::capture_with(reader, memory, |reader, length, buffer| {
+            let mut digest = Sha256::new();
+            read_frame(reader, length, buffer, |bytes| digest.update(bytes))?;
+            Ok(digest.finalize().into())
+        })
+    }
+
+    #[cfg(feature = "checkpoint-bench")]
+    pub fn capture_legacy_for_benchmark(reader: &mut (impl Read + Seek), memory: &Arc<MemoryBudget>) -> Result<Self> {
+        use sha2::{Digest as _, Sha256 as LegacySha256};
+
+        Self::capture_with(reader, memory, |reader, length, buffer| {
+            let mut digest = LegacySha256::new();
+            read_frame(reader, length, buffer, |bytes| digest.update(bytes))?;
+            Ok(digest.finalize().into())
+        })
+    }
+
+    fn capture_with<R: Read + Seek>(
+        reader: &mut R, memory: &Arc<MemoryBudget>,
+        mut digest: impl FnMut(&mut R, u64, &mut [u8]) -> Result<[u8; DIGEST_LEN]>,
+    ) -> Result<Self> {
         let file_size = reader.seek(SeekFrom::End(0)).map_err(invalid)?;
         let trailer_start = file_size.checked_sub(10).ok_or_else(|| invalid("Run has no IPC trailer"))?;
         reader.seek(SeekFrom::Start(trailer_start)).map_err(invalid)?;
@@ -39,15 +61,7 @@ impl PageDirectory {
         for page in 0..decoder.page_count() {
             let range = decoder.page_range(page)?;
             reader.seek(SeekFrom::Start(range.start)).map_err(invalid)?;
-            let mut remaining = range.end - range.start;
-            let mut digest = Sha256::new();
-            while remaining != 0 {
-                let length = remaining.min(buffer.len() as u64) as usize;
-                reader.read_exact(&mut buffer[..length]).map_err(invalid)?;
-                digest.update(&buffer[..length]);
-                remaining -= length as u64;
-            }
-            digests.push(digest.finalize().into());
+            digests.push(digest(reader, range.end - range.start, &mut buffer)?);
         }
         Ok(Self { footer_start, footer, digests, charge })
     }
@@ -111,6 +125,16 @@ impl PageDirectory {
     pub fn reservation(&self) -> &Arc<MemoryReservation> { &self.charge }
 }
 
+fn read_frame(mut reader: impl Read, mut remaining: u64, buffer: &mut [u8], mut feed: impl FnMut(&[u8])) -> Result<()> {
+    while remaining != 0 {
+        let length = remaining.min(buffer.len() as u64) as usize;
+        reader.read_exact(&mut buffer[..length]).map_err(invalid)?;
+        feed(&buffer[..length]);
+        remaining -= length as u64;
+    }
+    Ok(())
+}
+
 pub fn frame_digest<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> [u8; DIGEST_LEN] {
     let mut digest = Sha256::new();
     for part in parts { digest.update(part); }
@@ -149,11 +173,26 @@ mod tests {
     use crate::ipc::write_file;
 
     #[test]
+    fn page_frame_hash_matches_the_legacy_backend_across_chunks() {
+        use sha2::{Digest, Sha256};
+
+        let bytes = vec![0x6d; 19_321];
+        let expected: [u8; 32] = Sha256::digest(&bytes).into();
+        assert_eq!(super::frame_digest(bytes.chunks(8192)), expected);
+        assert_eq!(super::frame_digest([bytes.as_slice()]), expected);
+    }
+
+    #[test]
     fn published_directory_detects_changed_frame_bytes() {
         let batch = RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from(vec![17])) as arrow_array::ArrayRef)]).unwrap();
         let mut data = write_file(&batch.schema(), &[batch.clone(), batch]).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let published = PageDirectory::capture(&mut Cursor::new(data.as_slice()), &memory).unwrap();
+        #[cfg(feature = "checkpoint-bench")]
+        {
+            let legacy = PageDirectory::capture_legacy_for_benchmark(&mut Cursor::new(data.as_slice()), &memory).unwrap();
+            assert_eq!(legacy.encode().unwrap(), published.encode().unwrap());
+        }
         let (directory, decoder) = PageDirectory::decode(&published.encode().unwrap(), |bound| memory.reserve(bound)).unwrap();
         let frame = decoder.page_range(1).unwrap();
         let frame = frame.start as usize..frame.end as usize;

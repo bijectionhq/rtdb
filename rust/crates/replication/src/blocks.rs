@@ -1275,7 +1275,12 @@ async fn stage_segment_primary(live: &rtdb_index::LiveTable, prepared: Option<&P
     let (data, ()) = data.finish(encoded)?;
     let metadata_started = probe.mark();
     let directory = probe.metadata(PrimaryMetadataPhase::Directory, || {
-        PageDirectory::capture(&mut std::io::Cursor::new(data.as_ref()), memory)
+        let mut reader = std::io::Cursor::new(data.as_ref());
+        #[cfg(feature = "checkpoint-bench")]
+        if matches!(crate::checkpoint_bench::page_directory_mode(), crate::checkpoint_bench::PageDirectoryMode::Legacy) {
+            return PageDirectory::capture_legacy_for_benchmark(&mut reader, memory);
+        }
+        PageDirectory::capture(&mut reader, memory)
     })?;
     let (mut charge, bytes, summary) = probe.metadata(PrimaryMetadataPhase::Encode, || {
         let charge = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
