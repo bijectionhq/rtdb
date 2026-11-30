@@ -124,6 +124,21 @@ class ArrowStreamTest {
     }
 
     @Test
+    fun `nested contiguous selections serialize only their own rows`(al: BufferAllocator) {
+        Relation(al).use { rel ->
+            rel.writeMixedRows()
+            val slice = rel.select(3, 13).select(4, 6)
+
+            assertArrayEquals(rel.toArrowStream(7, 6).toByteArray(), slice.toArrowStream().toByteArray())
+            al.reload(slice, 1, 3) shouldBe rel.select(8, 3).asMaps
+            al.reload(slice, 6, 0) shouldBe emptyList<Any>()
+
+            assertThrows<IllegalArgumentException> { slice.select(4, 3) }
+            assertThrows<IllegalArgumentException> { slice.toArrowStream(4, 3) }
+        }
+    }
+
+    @Test
     fun `byte aligned ranges omit padding bits from later rows`(al: BufferAllocator) {
         val flag = Field("flag", FieldType.notNullable(ArrowType.Bool.INSTANCE), null)
 
@@ -160,10 +175,10 @@ class ArrowStreamTest {
     fun `a selection cannot be written as a stream`(al: BufferAllocator) {
         Relation(al).use { rel ->
             rel.writeTwentyRows { idx -> mapOf("i64" to idx.toLong()) }
+            val selection = rel.select(intArrayOf(3, 1, 2))
 
-            assertThrows<UnsupportedOperationException> {
-                rel.select(intArrayOf(3, 1, 2)).toArrowStream(0, 3)
-            }
+            assertThrows<UnsupportedOperationException> { selection.toArrowStream(0, 3) }
+            assertThrows<UnsupportedOperationException> { selection.select(1, 2).toArrowStream() }
         }
     }
 }

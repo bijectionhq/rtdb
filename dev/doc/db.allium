@@ -2876,6 +2876,7 @@ surface QueryAccess {
         -- Event payload projection preserves the selected top-level Arrow file columns in their requested order while narrowing the put children.
         -- A JVM Arrow IPC row slice zeroes the padding after its last selected Boolean or validity bit.
         -- A JVM Arrow IPC row slice keeps the run-end width and writes only reached run values, with exclusive ends rebased to the slice.
+        -- Composed contiguous JVM Arrow row slices serialize only the rows in the final window.
         -- When selected cells need layout alignment before they can share one array, the scan retains their source vectors and positions.
         -- Reading a selected struct during evaluation preserves which keys its source has.
         -- Compatible fixed-size lists stay in Arrow through sparse selection and output.

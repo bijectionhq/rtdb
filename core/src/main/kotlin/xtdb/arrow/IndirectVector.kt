@@ -70,6 +70,7 @@ class IndirectVector(internal val inner: VectorReader, private val sel: VectorIn
     @InternalApi
     override fun write(out: PageOutput, startIdx: Int, len: Int) {
         if (sel !is Slice) unsupported("write over a selection")
+        require(startIdx in 0..valueCount && len in 0..(valueCount - startIdx))
 
         inner.write(out, sel.startIdx + startIdx, len)
     }
@@ -79,8 +80,15 @@ class IndirectVector(internal val inner: VectorReader, private val sel: VectorIn
     override fun select(idxs: IntArray): VectorReader =
         inner.select(sel.select(idxs))
 
-    override fun select(startIdx: Int, len: Int): VectorReader =
-        IndirectVector(inner, selection(sel.select(startIdx, len)))
+    override fun select(startIdx: Int, len: Int): VectorReader {
+        val subrange = if (sel is Slice) {
+            require(startIdx in 0..valueCount && len in 0..(valueCount - startIdx))
+            Slice(sel.startIdx + startIdx, len)
+        } else {
+            selection(sel.select(startIdx, len))
+        }
+        return IndirectVector(inner, subrange)
+    }
 
     override fun rowCopier(dest: VectorWriter): RowCopier {
         val innerCopier = inner.rowCopier(dest)
