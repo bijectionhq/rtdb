@@ -1,10 +1,11 @@
-use std::{collections::BTreeSet, ops::Range};
+use std::{collections::{BTreeMap, BTreeSet}, ops::Range};
 
 use rtdb_crypt::Plaintext;
 use rtdb_format::journal::{ObjectId, ObjectKind};
 use rtdb_index::branches::BranchCut;
 use rtdb_tx::transact::TransactState;
-use rtdb_types::Result;
+use rtdb_types::{PhysicalObjectVersion, Result};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::{backup_too_large, invalid_backup, prestage::MAX_RECEIPT_BYTES};
@@ -12,7 +13,8 @@ use super::{backup_too_large, invalid_backup, prestage::MAX_RECEIPT_BYTES};
 const MAX_FILES: usize = 4_096;
 const FILE_ID_BYTES: usize = 16 + 8 + 8 + 32;
 const INDEX_HEADER: &[u8] = b"RTDBBFI\x01";
-pub(super) const MAX_INDEX_BYTES: usize = INDEX_HEADER.len() + 4 + 2 * FILE_ID_BYTES * MAX_FILES + 4096;
+const VERSIONED_INDEX_HEADER: &[u8] = b"RTDBBFI\x02";
+pub(super) const MAX_INDEX_BYTES: usize = INDEX_HEADER.len() + 4 + (2 * FILE_ID_BYTES + 33) * MAX_FILES + 4096;
 
 pub(super) struct ArchivedFiles {
     plaintext: Plaintext,
@@ -92,23 +94,44 @@ pub struct BackupFileRelocation {
     pub destination_file: ObjectId,
 }
 
-pub(super) fn encode_relocations(relocations: &[BackupFileRelocation]) -> Result<Vec<u8>> {
-    let mut output = INDEX_HEADER.to_vec();
+#[derive(Default)]
+pub(super) struct RelocationIndex {
+    pub relocations: Vec<BackupFileRelocation>,
+    pub prepared_versions: BTreeMap<ObjectId, [u8; 32]>,
+}
+
+pub(super) fn encode_relocations(index: &RelocationIndex) -> Result<Vec<u8>> {
+    let versioned = !index.prepared_versions.is_empty();
+    let mut output = if versioned { VERSIONED_INDEX_HEADER } else { INDEX_HEADER }.to_vec();
+    let relocations = &index.relocations;
     write_count(&mut output, relocations.len())?;
     for relocation in relocations {
         write_id(&mut output, relocation.source_file);
         write_id(&mut output, relocation.destination_file);
+        if versioned {
+            if let Some(version) = index.prepared_versions.get(&relocation.destination_file) {
+                output.push(1);
+                output.extend_from_slice(version);
+            } else {
+                output.push(0);
+            }
+        }
     }
     Ok(output)
 }
 
 pub(super) fn decode_relocations(
     input: &[u8], source_database: Uuid, index_id: ObjectId,
-) -> Result<Vec<BackupFileRelocation>> {
-    let mut input = input.strip_prefix(INDEX_HEADER).ok_or_else(invalid_backup)?;
+) -> Result<RelocationIndex> {
+    let (versioned, mut input) = if let Some(input) = input.strip_prefix(VERSIONED_INDEX_HEADER) {
+        (true, input)
+    } else {
+        (false, input.strip_prefix(INDEX_HEADER).ok_or_else(invalid_backup)?)
+    };
     let count = read_count(&mut input)?;
     let mut relocations: Vec<BackupFileRelocation> = Vec::with_capacity(count);
     let mut destinations = BTreeSet::new();
+    let mut prepared_versions = BTreeMap::new();
     for _ in 0..count {
         let source_file = read_id(&mut input)?;
         let destination_file = read_id(&mut input)?;
@@ -121,11 +144,35 @@ pub(super) fn decode_relocations(
             return Err(invalid_backup());
         }
         relocations.push(BackupFileRelocation { source_file, destination_file });
+        if versioned {
+            match take(&mut input, 1)?[0] {
+                0 => (),
+                1 => { prepared_versions.insert(destination_file, take(&mut input, 32)?.try_into().unwrap()); }
+                _ => return Err(invalid_backup()),
+            }
+        }
     }
     if !input.is_empty() {
         return Err(invalid_backup());
     }
-    Ok(relocations)
+    Ok(RelocationIndex { relocations, prepared_versions })
+}
+
+pub(super) fn version_digest(version: &PhysicalObjectVersion) -> [u8; 32] {
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb.recovery.prepared-version/v1\0");
+    for field in [
+        Some(version.namespace.bucket.as_str()), version.namespace.endpoint.as_deref(),
+        version.namespace.region.as_deref(), Some(version.key.as_str()), Some(version.version.as_str()),
+    ] {
+        if let Some(value) = field {
+            digest.update((value.len() as u64).to_be_bytes());
+            digest.update(value.as_bytes());
+        } else {
+            digest.update(u64::MAX.to_be_bytes());
+        }
+    }
+    digest.finalize().into()
 }
 
 fn write_id(output: &mut Vec<u8>, id: ObjectId) {

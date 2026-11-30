@@ -271,6 +271,7 @@ contract HostedMulti {
         -- A receipt binds the exact source file identity to a verified destination ciphertext and provider version.
         -- The final installer enumerates reachable files at the certified sealed source cut.
         -- It reuses the recorded destination version for an exact match and copies each remaining file from that cut.
+        -- Object custody acquisition accepts a pre-staged file only at the provider version bound into the installed checkpoint.
         -- A verified destination checkpoint and its independent custody hold precede signed publication.
 }
 

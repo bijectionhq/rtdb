@@ -278,6 +278,7 @@ Repeating the pre-stage adopts verified receipts already stored for the same ope
 Freeze the recovery and seal the source once the pre-stage is ready.
 Final staging authenticates the exact sealed history and its reachable files.
 It adds references to the verified pre-staged versions for matching file identities and transfers the remaining payloads.
+The installed checkpoint binds each reused provider version, and custody acquisition checks that binding before taking the holds.
 The installer restores the exact sealed checkpoint, records key custody, and verifies complete object custody before signed publication can grant serving to the successor.
 The normal source-selection path remains available for a lossless move without a pre-stage and for recovery from quorum loss.
 

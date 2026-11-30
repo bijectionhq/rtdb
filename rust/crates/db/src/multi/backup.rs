@@ -23,7 +23,7 @@ mod files;
 mod prestage;
 pub use prestage::PreparedBackupFiles;
 pub use files::BackupFileRelocation;
-use files::ArchivedFiles;
+use files::{ArchivedFiles, RelocationIndex};
 mod salvage;
 pub use salvage::{RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup};
 
@@ -459,7 +459,7 @@ impl MultiDatabase {
             }
             let (portable_file_index, destination_files) = match files {
                 Some(files) => {
-                    let mut relocations = Vec::with_capacity(files.entries().len());
+                    let mut index = RelocationIndex::default();
                     let generation = Generation { database: self.options.database, number: state.generation };
                     for (source_file, attachment) in files.entries() {
                         source_kms.check_readable(source_generation).await?;
@@ -469,15 +469,17 @@ impl MultiDatabase {
                                 let prepared = PreparedBackupFiles {
                                     store: self.store.as_ref(), keys: self.stream.kms.as_ref(), generation,
                                 };
-                                prepared.destination(source_file, receipt).await?
+                                let (destination, version) = prepared.destination(source_file, receipt).await?;
+                                index.prepared_versions.insert(destination, files::version_digest(&version));
+                                destination
                             }
                             files::Attachment::Prepared(_) => return Err(invalid_backup()),
                         };
-                        relocations.push(BackupFileRelocation { source_file, destination_file });
+                        index.relocations.push(BackupFileRelocation { source_file, destination_file });
                     }
                     source_kms.check_readable(source_generation).await?;
-                    let index = self.write_file(&files::encode_relocations(&relocations)?).await?;
-                    (Some(index), relocation_ids(index, &relocations).collect())
+                    let index_id = self.write_file(&files::encode_relocations(&index)?).await?;
+                    (Some(index_id), relocation_ids(index_id, &index.relocations).collect())
                 }
                 None => (None, Vec::new()),
             };
@@ -652,20 +654,27 @@ impl MultiDatabase {
         let mut versions = Vec::with_capacity(members.len() + 2);
         versions.push(checkpoint_version);
         let index_id = state.coordinates.origin.and_then(|origin| origin.portable_file_index);
-        if let Some(index_id) = index_id {
+        let index = if let Some(index_id) = index_id {
             if !members.contains(&index_id) {
                 return Err(invalid_backup());
             }
             let (index, version) = read_versioned_file(store, kms, index_id, files::MAX_INDEX_BYTES, holds).await?;
-            let relocations = files::decode_relocations(&index.bytes, installed.source_incarnation(), index_id)?;
-            if relocations.iter().any(|relocation| !members.contains(&relocation.destination_file)) {
+            let index = files::decode_relocations(&index.bytes, installed.source_incarnation(), index_id)?;
+            if index.relocations.iter().any(|relocation| !members.contains(&relocation.destination_file)) {
                 return Err(invalid_backup());
             }
             versions.push(version);
-        }
+            index
+        } else {
+            RelocationIndex::default()
+        };
         for &file in members {
             if Some(file) != index_id {
                 let (_, version) = read_versioned_file(store, kms, file, PortableBackup::MAX_BYTES, holds).await?;
+                if index.prepared_versions.get(&file).is_some_and(|expected| *expected != files::version_digest(&version)) {
+                    return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/backup-prepared-version-changed",
+                        "A pre-staged backup file no longer resolves to its verified provider version"));
+                }
                 versions.push(version);
             }
         }
@@ -808,7 +817,7 @@ async fn read_relocation_index(
     let source_database = Uuid::from_bytes(backup.ok_or_else(invalid_backup)?.cut.basis.incarnation());
     let index = read_file_bounded(store, stream.kms.as_ref(), index_id, files::MAX_INDEX_BYTES).await?;
     let relocations = files::decode_relocations(&index.bytes, source_database, index_id)?;
-    Ok(Some((index_id, relocations)))
+    Ok(Some((index_id, relocations.relocations)))
 }
 
 fn relocation_ids(index_id: ObjectId, relocations: &[BackupFileRelocation]) -> impl Iterator<Item = ObjectId> + '_ {

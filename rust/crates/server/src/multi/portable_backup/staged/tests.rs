@@ -338,7 +338,24 @@ async fn stage_round_trip(source_state: SourceState) {
     database.checkpoint(attachments.clone()).await.unwrap();
     if source_state == SourceState::Prestage {
         use crate::multi::activation::{operator::HostedPublisher, recovery::{Intent, PredecessorStream}};
+        use rtdb_tx::transact::{Cell, Op, Outcome, Row, Transact, Window};
+        use rtdb_types::{EntityId, StructFields, TableRef, Value as CellValue, rtdb_v1::MAIN_BRANCH};
 
+        let write = |key| Transact {
+            key: vec![key; 16],
+            require: Vec::new(), window: Window::default(), guards: Vec::new(),
+            ops: vec![Op::Put {
+                branch: MAIN_BRANCH.into(), table: TableRef::new("public", "move_writes"), if_absent: false,
+                rows: vec![Row {
+                    id: EntityId::Integer(i64::from(key)), valid: None, custody_group: None,
+                    protected_columns: Vec::new(), custody_payload: None,
+                    cells: StructFields::from([("value".into(), Cell::Value(CellValue::I64(i64::from(key))))]),
+                }],
+            }],
+            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None,
+        };
+        let early_write = database.transact(&write(1)).await.unwrap();
+        assert_eq!(early_write.outcome, Outcome::Then);
         let reader = ActivationAuthority::hosted_operator_fixture(&control_binding, identity, destination_cell).await.unwrap();
         let operation = Operation { predecessor, operation_id: Uuid::new_v4() };
         let intent = Intent { operation, destination_cell: Some(destination_cell), loss_policy: LossPolicy::Lossless };
@@ -394,6 +411,8 @@ async fn stage_round_trip(source_state: SourceState) {
         let [(prepared_key, prepared_version, _)] = <[_; 1]>::try_from(inventory.data_versions_under(&prepared_prefix).await.unwrap()).unwrap();
         let early_destination: rtdb_format::journal::ObjectId = prepared_key.to_string().parse().unwrap();
         acquire_writer(&mut database).await.unwrap();
+        let late_write = database.transact(&write(2)).await.unwrap();
+        assert_eq!(late_write.outcome, Outcome::Then);
         let late = database.write_file(b"the final delta").await.unwrap();
         database.checkpoint(vec![first, late]).await.unwrap();
         database.shutdown_writer().await.unwrap();
@@ -414,11 +433,25 @@ async fn stage_round_trip(source_state: SourceState) {
         assert_eq!(relocations.len(), 2);
         let reused = relocations.iter().find(|file| file.source_file == first).unwrap().destination_file;
         assert_eq!(reused, early_destination);
-        assert_eq!(inventory.data_versions(&prepared_key).await.unwrap(), [prepared_version]);
+        assert_eq!(inventory.data_versions(&prepared_key).await.unwrap(), [prepared_version.clone()]);
         let new = relocations.iter().find(|file| file.source_file == late).unwrap().destination_file;
         assert!(new.epoch > reused.epoch);
+        let path = files.path().join("pre-staged-ciphertext");
+        aws(&destination.objects, "get-object", &[
+            "--key", &prepared_version.key, "--version-id", &prepared_version.version, path.to_str().unwrap(),
+        ]);
+        let replacement = aws(&destination.objects, "put-object", &[
+            "--key", &prepared_version.key, "--body", path.to_str().unwrap(),
+        ]);
+        let replacement = replacement["VersionId"].as_str().unwrap();
+        assert_ne!(replacement, prepared_version.version);
+        let verifier = Verifier::from_stage(destination.clone(), receipt.clone()).unwrap();
+        let error = Acquirer::from_stage(verifier).acquire_readback(&reader).await.unwrap_err();
+        assert_eq!(error.code, "rtdb/backup-prepared-version-changed");
+        aws(&destination.objects, "delete-object", &["--key", &prepared_version.key, "--version-id", replacement]);
         let verifier = Verifier::from_stage(destination.clone(), receipt.clone()).unwrap();
         let report = Acquirer::from_stage(verifier).acquire_readback(&reader).await.unwrap();
+        assert!(report.held_versions.contains(&prepared_version));
         let publisher = HostedPublisher::read(&broker_config, destination_cell, &destination.journal, inventory.namespace()).unwrap();
         let verifier = Verifier::from_stage(destination, receipt).unwrap();
         let proof = Attester::for_readback(verifier, report.clone(), signing_key).attest(&reader).await.unwrap();
@@ -427,6 +460,12 @@ async fn stage_round_trip(source_state: SourceState) {
         let result = serde_json::to_value(reader.recovery_status(DATABASE, operation).await.unwrap()).unwrap();
         assert_eq!(result["installation"]["source_cut"]["lsn"], final_cut.through.0);
         assert_eq!(result["installation"]["objects_sha256"], json!(report.digest().unwrap()));
+        for original in [early_write, late_write] {
+            let recovered = current.tx_status(&original.key).await.unwrap();
+            assert_eq!(recovered.outcome, original.outcome);
+            assert_eq!(recovered.basis.position(), original.basis.position());
+            assert_eq!(recovered.basis.incarnation(), *published.incarnation.as_bytes());
+        }
         broker.abort();
         source_io.close_and_wait().await;
         destination_io.close_and_wait().await;

@@ -37,7 +37,7 @@ impl PreparedBackupFiles<'_> {
         Ok(Some(sealed))
     }
 
-    pub(super) async fn destination(&self, source: ObjectId, sealed: &[u8]) -> Result<ObjectId> {
+    pub(super) async fn destination(&self, source: ObjectId, sealed: &[u8]) -> Result<(ObjectId, PhysicalObjectVersion)> {
         let opened = rtdb_crypt::open(self.keys, self.generation.database, receipt_context(source), sealed).await?;
         let receipt: FileReceipt = serde_json::from_slice(&opened.bytes).map_err(|_| invalid_backup())?;
         let destination: ObjectId = receipt.destination.parse().map_err(|_| invalid_backup())?;
@@ -50,7 +50,7 @@ impl PreparedBackupFiles<'_> {
         if observed.version.as_ref() != Some(&receipt.version) || observed.value.size != receipt.ciphertext_bytes as u64 {
             return Err(invalid_backup());
         }
-        Ok(destination)
+        Ok((destination, receipt.version))
     }
 }
 
