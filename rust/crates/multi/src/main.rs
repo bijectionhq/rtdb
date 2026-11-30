@@ -191,7 +191,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         }
         let report = MultiBuildInfo {
             provenance: rtdb_types::compiled_build_info(),
-            hosted_protocol: if cfg!(feature = "dynamodb") { 229 } else { 58 },
+            hosted_protocol: if cfg!(feature = "dynamodb") { 230 } else { 59 },
             hosted_configuration_fields: serde_json::from_str(rtdb_server::config::HOSTED_CONFIGURATION_FIELDS)
                 .expect("the embedded hosted configuration contract is valid JSON"),
             // Bijection speaks only the ordered-bytes store; scoped store

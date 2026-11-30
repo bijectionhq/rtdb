@@ -56,7 +56,7 @@ The output directory must not exist.
 `package.json` records the actual image ID, source revision and manifest, build arguments, platform, extracted artifact hashes and saved image archive hash.
 The driver creates an owned container to extract artifacts, checks that jemalloc is loaded in the native image, and starts its build-information commands before removing it.
 `rtdb --build-info` and `rtdb-config --build-info` report compiled version, full source revision, TZDB version and TZDB SHA-256, independently of runtime version overrides.
-Hosted Multi packages report protocol 229 and attest the configuration fields compiled into the launcher.
+Hosted Multi packages report protocol 230 and attest the configuration fields compiled into the launcher.
 The release driver binds both to the image configuration.
 Packaging compares both reports with the archived source revision and selected time-zone bytes, and retains the reports and `tzdb.dat` alongside executable hashes.
 Client, recovery and performance runners validate those same retained reports and bytes before starting a packaged server, and the client evidence importer repeats that validation after relocation.
@@ -114,6 +114,7 @@ The reaper verifies the existing frozen recovery and publishes it in-process usi
 Mount the profile and the broker policy on the reaper's credential volume.
 The earlier source journal, generation vault and S3 read credentials must be commissioned for the recovery source.
 Use the Logkeeper keeper image for the journal processes and Logkeeper repair for keeper placement.
+Protocol 230 requires the Cargo-locked Logkeeper release with the v3 private wire and freshly commissioned keeper storage.
 See link:../../dev/doc/rtdb-multi-writer-driven.md[the hosted application journal configuration] for the independent activation binding and generation key vault.
 
 Use the link:../conformance/README.adoc[packaged client runner] against the produced image and manifest.
