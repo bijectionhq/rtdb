@@ -913,9 +913,12 @@ async fn seal_source(
 
 async fn recovery_report(authority: &ActivationAuthority, database: &str, status: recovery::Status) -> Result<Value> {
     let mut response = serde_json::to_value(status).map_err(|_| super::corrupt())?;
-    if let recovery::Status::Published { intent, .. } = status {
+    if let recovery::Status::Published { intent, installation, .. } = status {
         let digest = authority.publication_sha256(database, intent.operation.predecessor).await?;
         response["publication_sha256"] = Value::String(digest_hex(&digest));
+        if let Some(source) = installation.signed_source() {
+            response["predecessor_stream"] = Value::String(rtdb_stream_journal::text::stream_to_text(source.stream));
+        }
     }
     Ok(response)
 }

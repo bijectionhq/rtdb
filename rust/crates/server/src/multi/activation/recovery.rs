@@ -5,7 +5,7 @@ use super::{
 
 use legacy_journal::{Epoch, Journal, JournalError, Lsn, SealReceipt, StreamId, WriterSessionId};
 use rtdb_db::{AuthenticatedCut, HoldRef, InstallationAnchor};
-use rtdb_lineage::LineageSegment;
+use rtdb_lineage::{LineageSegment, SignedApplicationCut, SignedInstallationAnchor, SignedLineageSegment};
 use rtdb_stream_journal::ConsensusJournal;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
@@ -61,6 +61,13 @@ impl Authentication {
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SignedAuthentication {
+    pub(super) source: SignedApplicationCut,
+    pub(super) anchor: SignedInstallationAnchor,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(try_from = "InstallationRecord", into = "InstallationRecord")]
 pub(crate) struct Installation {
     pub(super) manifest_digest: [u8; 32],
@@ -69,6 +76,7 @@ pub(crate) struct Installation {
     pub(super) hold: Option<HoldRef>,
     pub(super) objects_sha256: Option<[u8; 32]>,
     pub(super) authentication: Option<Authentication>,
+    pub(super) signed_authentication: Option<SignedAuthentication>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -86,20 +94,27 @@ struct InstallationRecord {
     source_head: Option<AuthenticatedCut>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     installation_anchor: Option<InstallationAnchor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    signed_authentication: Option<SignedAuthentication>,
 }
 
 impl TryFrom<InstallationRecord> for Installation {
     type Error = &'static str;
 
     fn try_from(record: InstallationRecord) -> std::result::Result<Self, Self::Error> {
+        let authentication = Authentication::from_parts(record.source_head, record.installation_anchor)
+            .ok_or(UNPAIRED_AUTHENTICATION)?;
+        if authentication.is_some() && record.signed_authentication.is_some() {
+            return Err("the installation carries two application proof domains");
+        }
         Ok(Self {
             manifest_digest: record.manifest_digest,
             source_cut: record.source_cut,
             key_hold: record.key_hold,
             hold: record.hold,
             objects_sha256: record.objects_sha256,
-            authentication: Authentication::from_parts(record.source_head, record.installation_anchor)
-                .ok_or(UNPAIRED_AUTHENTICATION)?,
+            authentication,
+            signed_authentication: record.signed_authentication,
         })
     }
 }
@@ -114,6 +129,7 @@ impl From<Installation> for InstallationRecord {
             objects_sha256: installation.objects_sha256,
             source_head: installation.authentication.map(|authentication| authentication.source),
             installation_anchor: installation.authentication.map(|authentication| authentication.anchor),
+            signed_authentication: installation.signed_authentication,
         }
     }
 }
@@ -134,6 +150,7 @@ pub(super) enum SourceSeal {
     Unsealed,
     /// The authenticated cut whose head ends the lineage segment.
     Cut(AuthenticatedCut),
+    Signed(SignedApplicationCut),
 }
 
 impl SourceSeal {
@@ -141,13 +158,29 @@ impl SourceSeal {
         match self {
             Self::Unsealed => None,
             Self::Cut(cut) => Some(cut.end()),
+            Self::Signed(cut) => Some(cut.through),
         }
     }
 
     fn cut(self) -> Option<AuthenticatedCut> {
         match self {
             Self::Cut(cut) => Some(cut),
-            Self::Unsealed => None,
+            Self::Signed(_) | Self::Unsealed => None,
+        }
+    }
+
+    fn signed(self) -> Option<SignedApplicationCut> {
+        match self {
+            Self::Signed(cut) => Some(cut),
+            Self::Cut(_) | Self::Unsealed => None,
+        }
+    }
+
+    fn matches(self, installation: Installation) -> bool {
+        match self {
+            Self::Cut(sealed) => installation.authentication.is_some_and(|auth| same_source_tree(sealed, auth.source)),
+            Self::Signed(sealed) => installation.signed_source() == Some(sealed),
+            Self::Unsealed => false,
         }
     }
 }
@@ -161,15 +194,18 @@ struct PendingRecord {
     sealed_segment_end: Option<Lsn>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sealed_head: Option<AuthenticatedCut>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sealed_source: Option<SignedApplicationCut>,
 }
 
 impl TryFrom<PendingRecord> for Pending {
     type Error = &'static str;
 
     fn try_from(record: PendingRecord) -> std::result::Result<Self, Self::Error> {
-        let seal = match (record.sealed_segment_end, record.sealed_head) {
-            (None, None) => SourceSeal::Unsealed,
-            (Some(end), Some(cut)) if cut.end() == end => SourceSeal::Cut(cut),
+        let seal = match (record.sealed_segment_end, record.sealed_head, record.sealed_source) {
+            (None, None, None) => SourceSeal::Unsealed,
+            (Some(end), Some(cut), None) if cut.end() == end => SourceSeal::Cut(cut),
+            (Some(end), None, Some(cut)) if cut.valid() && cut.through == end => SourceSeal::Signed(cut),
             _ => return Err("a pending recovery's sealed head does not end at its sealed end"),
         };
         Ok(Self { intent: record.intent, installation: record.installation, seal })
@@ -183,6 +219,7 @@ impl From<Pending> for PendingRecord {
             installation: pending.installation,
             sealed_segment_end: pending.seal.end(),
             sealed_head: pending.seal.cut(),
+            sealed_source: pending.seal.signed(),
         }
     }
 }
@@ -199,6 +236,7 @@ pub(super) struct Completed {
     hold: Option<HoldRef>,
     objects_sha256: Option<[u8; 32]>,
     anchor: Option<InstallationAnchor>,
+    signed_anchor: Option<SignedInstallationAnchor>,
 }
 
 /// The persisted form of a publication, which older activation readers
@@ -215,6 +253,8 @@ pub(super) struct PublicationRecord {
     recovery: Option<CompletedRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     segment: Option<LineageSegment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    signed_segment: Option<SignedLineageSegment>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -236,18 +276,25 @@ struct CompletedRecord {
     source_head: Option<AuthenticatedCut>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     installation_anchor: Option<InstallationAnchor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    signed_installation_anchor: Option<SignedInstallationAnchor>,
 }
 
 impl TryFrom<PublicationRecord> for Publication {
     type Error = &'static str;
 
     fn try_from(record: PublicationRecord) -> std::result::Result<Self, Self::Error> {
+        if record.segment.is_some() && record.signed_segment.is_some() {
+            return Err("the publication carries two application proof domains");
+        }
         let source = record.segment.as_ref().map(|segment| segment.source);
         let recovery = record.recovery.map(|completed| {
             if completed.source_head != source {
                 return Err("a recovery's source cut differs from its lineage segment's");
             }
-            if Authentication::from_parts(completed.source_head, completed.installation_anchor).is_none() {
+            if Authentication::from_parts(completed.source_head, completed.installation_anchor).is_none()
+                || completed.signed_installation_anchor.is_some() != record.signed_segment.is_some()
+            {
                 return Err(UNPAIRED_AUTHENTICATION);
             }
             Ok(Completed {
@@ -259,6 +306,7 @@ impl TryFrom<PublicationRecord> for Publication {
                 hold: completed.hold,
                 objects_sha256: completed.objects_sha256,
                 anchor: completed.installation_anchor,
+                signed_anchor: completed.signed_installation_anchor,
             })
         }).transpose()?;
         Ok(Self {
@@ -268,6 +316,7 @@ impl TryFrom<PublicationRecord> for Publication {
             destination_cell: record.destination_cell,
             recovery,
             segment: record.segment,
+            signed_segment: record.signed_segment,
         })
     }
 }
@@ -290,8 +339,10 @@ impl From<Publication> for PublicationRecord {
                 objects_sha256: completed.objects_sha256,
                 source_head,
                 installation_anchor: completed.anchor,
+                signed_installation_anchor: completed.signed_anchor,
             }),
             segment: publication.segment,
+            signed_segment: publication.signed_segment,
         }
     }
 }
@@ -306,6 +357,8 @@ pub(crate) enum Status {
         installation: Option<Installation>,
         #[serde(rename = "final_source_lsn")]
         sealed_segment_end: Option<Lsn>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        sealed_source: Option<SignedApplicationCut>,
         #[serde(skip_serializing_if = "Option::is_none")]
         ranked_closure: Option<super::ranked::RankedClosure>,
     },
@@ -348,10 +401,25 @@ impl State {
         self.publication.as_ref()?.recovery.as_ref()?.anchor
     }
 
+    fn signed_installation_anchor(&self) -> Option<SignedInstallationAnchor> {
+        self.publication.as_ref()?.recovery.as_ref()?.signed_anchor
+    }
+
     /// Whether a cut through `end` keeps every append the serving
     /// incarnation already published as its lineage floor.
     pub(super) fn keeps_lineage_floor(&self, end: Lsn) -> bool {
         self.floor.as_ref().is_none_or(|floor| floor.end() <= end)
+    }
+
+    fn keeps_application_floor(&self, installation: Installation) -> bool {
+        self.keeps_lineage_floor(Lsn(installation.source_cut.lsn)) && match self.floor.as_ref() {
+            Some(super::history::ApplicationFloor::Signed(floor)) => installation.signed_source().is_some_and(|source| {
+                source.journal == floor.source.journal && source.stream == floor.source.stream
+                    && (source.through > floor.source.through || source.root == floor.source.root)
+            }),
+            Some(super::history::ApplicationFloor::Catalog(_)) => installation.authentication.is_some(),
+            None => true,
+        }
     }
 
     pub(super) fn valid_recovery(&self) -> bool {
@@ -377,16 +445,16 @@ impl State {
                 && match pending.seal {
                     SourceSeal::Unsealed => true,
                     SourceSeal::Cut(cut) => cut.matches(*self.binding.incarnation.as_bytes(), cut.end()),
+                    SourceSeal::Signed(cut) => cut.valid()
+                        && self.signed_installation_anchor().is_none_or(|anchor| anchor.is_in(cut)),
                 }
                 && pending.installation.is_none_or(|installation| {
                     installation.source_cut.lsn != 0
-                        && installation.valid_authentication(self.binding, self.installation_anchor())
+                        && installation.valid_authentication(self.binding, self.installation_anchor(), self.signed_installation_anchor())
                         && installation_custody(installation.key_hold, installation.hold, installation.objects_sha256)
                             .is_some_and(|custody| self.custody >= custody)
                         && match pending.intent.loss_policy {
-                            LossPolicy::Lossless => {
-                                pending.seal.end() == Some(Lsn(installation.source_cut.lsn))
-                            }
+                            LossPolicy::Lossless => pending.seal.matches(installation),
                             LossPolicy::AcceptUnknownTail => pending.seal == SourceSeal::Unsealed,
                         }
                 })
@@ -395,11 +463,14 @@ impl State {
             if let Some(completed) = &publication.recovery {
                 completed.source_cut.lsn != 0
                     && publication.installation()
-                        .is_some_and(|installation| installation.valid_authentication(publication.predecessor, None))
-                    && publication.segment.as_ref().is_some_and(|segment| {
+                        .is_some_and(|installation| installation.valid_authentication(publication.predecessor, None, None))
+                    && (publication.segment.as_ref().is_some_and(|segment| {
                         segment.predecessor == publication.predecessor && segment.successor == self.binding
                             && segment.end() == Lsn(completed.source_cut.lsn)
-                    })
+                    }) || publication.signed_segment.as_ref().is_some_and(|segment| {
+                        segment.predecessor == publication.predecessor && segment.successor == self.binding
+                            && segment.source.through == Lsn(completed.source_cut.lsn)
+                    }))
                     && installation_custody(completed.key_hold, completed.hold, completed.objects_sha256)
                         .is_some_and(|custody| self.custody >= custody)
                     && completed.ranked_closure.is_none_or(|closure| {
@@ -473,6 +544,8 @@ impl Publication {
             objects_sha256: completed.objects_sha256,
             authentication: self.segment.as_ref().zip(completed.anchor)
                 .map(|(segment, anchor)| Authentication { source: segment.source, anchor }),
+            signed_authentication: self.signed_segment.as_ref().zip(completed.signed_anchor)
+                .map(|(segment, anchor)| SignedAuthentication { source: segment.source, anchor }),
         })
     }
 }
@@ -484,16 +557,35 @@ impl Installation {
         Some((self.manifest_digest, self.key_hold?, self.objects_sha256?, self.authentication?.source))
     }
 
-    /// Every installation carries the authenticated cut of its source and the
-    /// anchor that commits it in the destination.
-    fn valid_authentication(self, predecessor: Binding, inherited: Option<InstallationAnchor>) -> bool {
-        match self.authentication {
-            Some(Authentication { source, anchor }) => anchor.valid()
+    pub(super) fn signed_source(&self) -> Option<SignedApplicationCut> {
+        self.signed_authentication.map(|authentication| authentication.source)
+    }
+
+    #[cfg(feature = "backup-object-holds")]
+    pub(in crate::multi) fn signed_lineage_custody(self) -> Option<([u8; 32], rtdb_crypt::RecoveryKeyHold, [u8; 32], SignedApplicationCut)> {
+        self.hold?;
+        Some((self.manifest_digest, self.key_hold?, self.objects_sha256?, self.signed_source()?))
+    }
+
+    /// An installation carries the source cut and the coordinate that commits it in the destination.
+    fn valid_authentication(
+        self, predecessor: Binding, inherited: Option<InstallationAnchor>,
+        signed_inherited: Option<SignedInstallationAnchor>,
+    ) -> bool {
+        match (self.authentication, self.signed_authentication) {
+            (Some(Authentication { source, anchor }), None) => signed_inherited.is_none() && anchor.valid()
                 && source.matches(*predecessor.incarnation.as_bytes(), Lsn(self.source_cut.lsn))
                 && inherited.is_none_or(|anchor| anchor.is_in(source)),
-            None => false,
+            (None, Some(SignedAuthentication { source, anchor })) => {
+                inherited.is_none() && source.valid() && source.through == Lsn(self.source_cut.lsn)
+                    && anchor.valid() && (anchor.journal != source.journal || anchor.stream != source.stream)
+                    && self.hold.is_some_and(|hold| hold.checkpoint.at == anchor.position)
+                    && signed_inherited.is_none_or(|anchor| anchor.is_in(source))
+            }
+            _ => false,
         }
     }
+
 }
 
 fn same_source_tree(left: AuthenticatedCut, right: AuthenticatedCut) -> bool {
@@ -573,6 +665,17 @@ impl ActivationAuthority {
             })
             .await?;
         self.recovery_status_at(name, &state, operation)
+    }
+
+    pub(in crate::multi) async fn recovery_signed_floor(&self, name: &str, operation: Operation) -> Result<Option<SignedApplicationCut>> {
+        let (_, state) = self.read(name).await?;
+        let state = state.ok_or_else(unavailable)?;
+        state.pending(operation)?;
+        match state.floor {
+            Some(super::history::ApplicationFloor::Signed(floor)) => Ok(Some(floor.source)),
+            Some(super::history::ApplicationFloor::Catalog(_)) => Err(conflict()),
+            None => Ok(None),
+        }
     }
 
     /// The recovery that published `incarnation`, while it is the database's
@@ -703,6 +806,7 @@ impl ActivationAuthority {
             grants_closed: state.grants_closed,
             installation: pending.installation,
             sealed_segment_end: pending.seal.end(),
+            sealed_source: pending.seal.signed(),
             ranked_closure: state.ranked.and_then(|ranked| ranked.closure),
         })
     }
@@ -740,8 +844,9 @@ impl ActivationAuthority {
             objects_sha256: installed.objects_sha256,
             authentication: Authentication::from_parts(installed.source_head, installed.installation_anchor)
                 .ok_or_else(conflict)?,
+            signed_authentication: installed.signed_authentication,
         };
-        if installation.source_cut.lsn == 0 || !installation.valid_authentication(operation.predecessor, None) {
+        if installation.source_cut.lsn == 0 || !installation.valid_authentication(operation.predecessor, None, None) {
             return Err(conflict());
         }
         let custody = installation_custody(installation.key_hold, installation.hold, installation.objects_sha256)
@@ -777,13 +882,12 @@ impl ActivationAuthority {
                 return Err(conflict());
             }
             let mut pending = state.pending(operation)?;
-            if matches!(state.floor.as_ref(), Some(super::history::ApplicationFloor::Signed(_)))
-                || !installation.valid_authentication(operation.predecessor, state.installation_anchor())
-                || pending.seal.cut().is_some_and(|sealed| {
-                    installation.authentication.is_none_or(|authentication| !same_source_tree(sealed, authentication.source))
-                })
-                || pending.intent.loss_policy == LossPolicy::Lossless
-                    && (installation.authentication.is_some() != pending.seal.cut().is_some())
+            if !state.keeps_application_floor(installation)
+                || !installation.valid_authentication(operation.predecessor, state.installation_anchor(), state.signed_installation_anchor())
+                || match pending.intent.loss_policy {
+                    LossPolicy::Lossless => !pending.seal.matches(installation),
+                    LossPolicy::AcceptUnknownTail => pending.seal != SourceSeal::Unsealed,
+                }
             {
                 return Err(conflict());
             }
@@ -841,36 +945,82 @@ impl ActivationAuthority {
             if !cut.matches(*operation.predecessor.incarnation.as_bytes(), sealed_segment_end) { return Err(conflict()); }
             SourceSeal::Cut(cut)
         };
-        let state = self
-            .change(name, |state| {
-                let state = state.ok_or_else(unavailable)?;
-                if let Some(Status::Published {
-                    sealed_segment_end: prior,
-                    ..
-                }) = state.publication_status(operation)?
-                {
-                    return if prior == Some(sealed_segment_end) {
-                        Ok(None)
-                    } else {
-                        Err(conflict())
-                    };
-                }
-                let mut pending = state.pending(operation)?;
-                if !state.grants_closed
-                    || pending.intent.loss_policy != LossPolicy::Lossless
-                    || state.destination_cell() != source_cell
-                {
-                    return Err(conflict());
-                }
-                if let Some(prior) = pending.seal.end() {
-                    return if prior == sealed_segment_end { Ok(None) } else { Err(conflict()) };
-                }
-                pending.seal = sealed;
-                let mut next = state.clone();
-                next.recovery = Some(pending);
-                Ok(Some(next))
+        self.record_source_seal(name, operation, source_cell, sealed).await
+    }
+
+    pub(super) async fn seal_signed_source(
+        &self,
+        name: &str,
+        operation: Operation,
+        source: &rtdb_stream_journal::StreamJournal,
+        stream: StreamId,
+        source_cell: Option<Uuid>,
+    ) -> Result<Status> {
+        use rtdb_stream_journal::Journal as _;
+
+        self.access.require_operator()?;
+        let (_, state) = self.read(name).await?;
+        let state = state.ok_or_else(unavailable)?;
+        if let Some(status) = state.publication_status(operation)? {
+            return Ok(status);
+        }
+        let pending = state.pending(operation)?;
+        if !state.grants_closed || pending.intent.loss_policy != LossPolicy::Lossless
+            || state.destination_cell() != source_cell
+            || !self.control_anchor().ok_or_else(unavailable)?.independent_of(source.anchor())
+            || state.installation_anchor().is_some()
+            || state.signed_installation_anchor().is_some_and(|anchor| {
+                anchor.journal != source.anchor().journal().0 || anchor.stream != stream
             })
-            .await?;
+        {
+            return Err(conflict());
+        }
+        if pending.seal != SourceSeal::Unsealed {
+            return self.recovery_status_at(name, &state, operation);
+        }
+        clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW).await?;
+        let mut epoch = Epoch(1);
+        for _ in 0..super::ATTEMPTS {
+            match source.seal(stream, epoch).await {
+                Ok(head) => {
+                    let certified = source.cut(stream, head).await.map_err(super::journal_error)?;
+                    let cut = SignedApplicationCut::verify(
+                        &certified, rtdb_lineage::ApplicationStream { stream, anchor: source.anchor() },
+                    )?;
+                    if cut.through != head {
+                        return Err(conflict());
+                    }
+                    return self.record_source_seal(name, operation, source_cell, SourceSeal::Signed(cut)).await;
+                }
+                Err(rtdb_stream_journal::JournalError::Fenced { current }) => {
+                    epoch = Epoch(current.0.checked_add(1).ok_or_else(conflict)?);
+                }
+                Err(error) => return Err(super::journal_error(error)),
+            }
+        }
+        Err(unavailable())
+    }
+
+    async fn record_source_seal(&self, name: &str, operation: Operation, source_cell: Option<Uuid>, sealed: SourceSeal) -> Result<Status> {
+        let state = self.change(name, |state| {
+            let state = state.ok_or_else(unavailable)?;
+            if let Some(Status::Published { installation, .. }) = state.publication_status(operation)? {
+                return if sealed.matches(installation) { Ok(None) } else { Err(conflict()) };
+            }
+            let mut pending = state.pending(operation)?;
+            if !state.grants_closed || pending.intent.loss_policy != LossPolicy::Lossless
+                || state.destination_cell() != source_cell
+            {
+                return Err(conflict());
+            }
+            if pending.seal != SourceSeal::Unsealed {
+                return if pending.seal == sealed { Ok(None) } else { Err(conflict()) };
+            }
+            pending.seal = sealed;
+            let mut next = state.clone();
+            next.recovery = Some(pending);
+            Ok(Some(next))
+        }).await?;
         self.recovery_status_at(name, &state, operation)
     }
 
@@ -898,10 +1048,10 @@ impl ActivationAuthority {
                 "Recovery requires a verified installation recorded by the authority",
             )
         })?;
-        if !installation.valid_authentication(operation.predecessor, frozen.installation_anchor()) {
+        if !installation.valid_authentication(operation.predecessor, frozen.installation_anchor(), frozen.signed_installation_anchor()) {
             return Err(conflict());
         }
-        if !frozen.keeps_lineage_floor(Lsn(installation.source_cut.lsn)) {
+        if !frozen.keeps_application_floor(installation) {
             return Err(below_lineage_floor());
         }
         let ranked_closure = frozen.require_ranked_closure()?;
@@ -919,6 +1069,15 @@ impl ActivationAuthority {
             previous: frozen.publication.as_ref().and_then(|prior| prior.segment.as_ref()).map(|segment| segment.digest()),
         });
         if segment.as_ref().is_some_and(|segment| !segment.valid()) { return Err(conflict()); }
+        let signed_segment = installation.signed_source().map(|source| SignedLineageSegment {
+            authority: self.identity,
+            database: name.to_owned(),
+            predecessor: operation.predecessor,
+            successor: successor_binding,
+            source,
+            previous: frozen.publication.as_ref().and_then(|prior| prior.signed_segment.as_ref()).map(SignedLineageSegment::digest),
+        });
+        if signed_segment.as_ref().is_some_and(|segment| !segment.valid()) { return Err(conflict()); }
         let publication = Publication {
             operation: operation.operation_id,
             predecessor: operation.predecessor,
@@ -933,8 +1092,10 @@ impl ActivationAuthority {
                 hold: installation.hold,
                 objects_sha256: installation.objects_sha256,
                 anchor: installation.authentication.map(|authentication| authentication.anchor),
+                signed_anchor: installation.signed_authentication.map(|authentication| authentication.anchor),
             }),
             segment,
+            signed_segment,
         };
         clock::wait_out(
             self.clock.as_ref(),
@@ -953,7 +1114,7 @@ impl ActivationAuthority {
                 {
                     return Err(conflict());
                 }
-                if !state.keeps_lineage_floor(Lsn(installation.source_cut.lsn)) {
+                if !state.keeps_application_floor(installation) {
                     return Err(below_lineage_floor());
                 }
                 Ok(Some(self.install_binding(name, state, &publication, successor)?))

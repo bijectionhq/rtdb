@@ -15,7 +15,7 @@ pub const ACTIVATION_RECORD_VERSION: u8 = 1;
 
 mod signed;
 pub use signed::{
-    ApplicationStream, AuthorizedTiming, SignedApplicationCut, SignedAuthorization, SignedLineageFloor, SignedLineageSegment,
+    ApplicationStream, AuthorizedTiming, SignedApplicationCut, SignedAuthorization, SignedInstallationAnchor, SignedLineageFloor, SignedLineageSegment,
     verify_signed_settlement,
 };
 

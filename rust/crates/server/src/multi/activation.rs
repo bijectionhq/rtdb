@@ -100,6 +100,7 @@ struct Publication {
     destination_cell: Option<Uuid>,
     recovery: Option<recovery::Completed>,
     segment: Option<rtdb_lineage::LineageSegment>,
+    signed_segment: Option<rtdb_lineage::SignedLineageSegment>,
 }
 
 /// Produced by the destination installer after its reconstruction is committed.
@@ -115,6 +116,7 @@ pub struct VerifiedSuccessor {
     objects_sha256: Option<[u8; 32]>,
     source_head: Option<rtdb_db::AuthenticatedCut>,
     installation_anchor: Option<rtdb_db::InstallationAnchor>,
+    signed_authentication: Option<recovery::SignedAuthentication>,
     source_cut: recovery::SourceCut,
 }
 
@@ -131,6 +133,8 @@ impl VerifiedSuccessor {
             objects_sha256: None,
             source_head: installed.authenticated_cut(),
             installation_anchor: installed.installation_anchor(),
+            signed_authentication: installed.signed_source_cut().zip(installed.signed_installation_anchor())
+                .map(|(source, anchor)| recovery::SignedAuthentication { source, anchor }),
             source_cut: recovery::SourceCut {
                 lsn: installed.source_lsn().0,
                 position: installed.source_basis().position(),
@@ -658,6 +662,8 @@ impl ActivationAuthority {
             .is_some_and(|segment| {
                 !segment.valid() || segment.authority != self.identity || segment.database != name
             })
+            || state.publication.as_ref().and_then(|publication| publication.signed_segment.as_ref())
+                .is_some_and(|segment| !segment.valid() || segment.authority != self.identity || segment.database != name)
             || state
                 .floor
                 .as_ref()

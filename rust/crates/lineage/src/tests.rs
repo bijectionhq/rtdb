@@ -571,7 +571,7 @@ async fn signed_settlement_verifies_the_root_bound_application_cut() {
     let record = serde_json::to_vec(&serde_json::json!({
         "version": ACTIVATION_RECORD_VERSION,
         "binding": SUCCESSOR,
-        "publication": { "predecessor": PREDECESSOR, "segment": segment },
+        "publication": { "predecessor": PREDECESSOR, "signed_segment": segment },
     })).unwrap();
     control_journal.append(control_stream, Epoch(1), Lsn(1), vec![Bytes::from(record.clone())]).await.unwrap();
     let proof = PublicationProof {

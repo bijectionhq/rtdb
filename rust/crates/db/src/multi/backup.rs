@@ -325,6 +325,10 @@ impl InstalledBackup {
         self.source.authentication.source
     }
 
+    pub fn signed_installation_anchor(&self) -> Option<rtdb_lineage::SignedInstallationAnchor> {
+        self.source.authentication.signed_installation
+    }
+
     pub fn installation_anchor(&self) -> Option<InstallationAnchor> {
         self.source.authentication.installation
     }
@@ -584,8 +588,15 @@ impl MultiDatabase {
                 }
                 None => (None, Vec::new()),
             };
-            if source.authentication.signed_source.is_none()
-                && let Some(journal) = &self.stream.authenticated_journal
+            if source.authentication.signed_source.is_some() {
+                if let Some(journal) = &self.stream.history {
+                    source.authentication.signed_installation = Some(rtdb_lineage::SignedInstallationAnchor {
+                        journal: journal.anchor().journal().0,
+                        stream: self.journal_stream(),
+                        position: next(self.state().head)?,
+                    });
+                }
+            } else if let Some(journal) = &self.stream.authenticated_journal
                 && has_authentication(journal, self.journal_stream()).await?
             {
                 let history = journal.catalog_history().await.map_err(journal_error)?;

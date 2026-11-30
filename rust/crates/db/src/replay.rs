@@ -70,6 +70,8 @@ pub(crate) struct BackupAuthentication {
     pub(crate) installation: Option<crate::InstallationAnchor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) signed_source: Option<rtdb_lineage::SignedApplicationCut>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) signed_installation: Option<rtdb_lineage::SignedInstallationAnchor>,
 }
 
 /// The original ordered pin and cut, authenticated by the source manifest and retained by the destination.
@@ -934,6 +936,11 @@ impl Committed {
                         || authentication.source.is_some_and(|source| !source.matches(basis.incarnation(), through_lsn))
                         || authentication.signed_source.is_some_and(|cut| {
                             !cut.valid() || cut.through != through_lsn || authentication.source.is_some() || authentication.installation.is_some()
+                        })
+                        || authentication.signed_installation.is_some_and(|anchor| {
+                            authentication.signed_source.is_none() || !anchor.valid() || anchor.stream != stream.id
+                                || stream.history.as_ref().is_some_and(|journal| journal.anchor().journal().0 != anchor.journal)
+                                || anchor.position > lsn || checkpoint.restore && anchor.position != lsn
                         })
                         || authentication.installation.is_some_and(|anchor| {
                             !anchor.valid() || anchor.position > lsn || checkpoint.restore && anchor.position != lsn

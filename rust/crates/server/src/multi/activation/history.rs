@@ -180,7 +180,7 @@ impl ActivationAuthority {
             .ok_or_else(unavailable)?;
         if state
             .publication
-            .is_none_or(|publication| publication.segment.is_none())
+            .is_none_or(|publication| publication.segment.is_none() && publication.signed_segment.is_none())
         {
             return Err(conflict());
         }

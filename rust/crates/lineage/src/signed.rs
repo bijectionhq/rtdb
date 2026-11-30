@@ -1,6 +1,7 @@
 use journal_contract::{Epoch, Lsn, StreamId};
 use rtdb_stream_journal::{AuthenticatedCut, HistoryInclusion, JournalTrustAnchor, text};
 use rtdb_types::Result;
+use sha2::{Digest, Sha256};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use uuid::Uuid;
 
@@ -48,6 +49,26 @@ impl SignedApplicationCut {
     }
 }
 
+/// The destination journal coordinate that commits an installed recovery.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignedInstallationAnchor {
+    pub journal: Uuid,
+    #[serde(with = "stream_hex")]
+    pub stream: StreamId,
+    pub position: Lsn,
+}
+
+impl SignedInstallationAnchor {
+    pub fn valid(self) -> bool {
+        !self.journal.is_nil() && self.stream.0 != 0 && self.position.0 != 0
+    }
+
+    pub fn is_in(self, cut: SignedApplicationCut) -> bool {
+        self.journal == cut.journal && self.stream == cut.stream && self.position <= cut.through
+    }
+}
+
 /// The signed application prefix selected by an activation publication.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -58,6 +79,23 @@ pub struct SignedLineageSegment {
     pub successor: Binding,
     pub source: SignedApplicationCut,
     pub previous: Option<Hash>,
+}
+
+impl SignedLineageSegment {
+    pub fn valid(&self) -> bool {
+        !self.authority.is_nil()
+            && validate_deployment_name(&self.database).is_ok()
+            && valid_successor(self.predecessor, self.successor)
+            && self.source.valid()
+            && self.previous.is_none_or(|digest| digest != [0; 32])
+    }
+
+    pub fn digest(&self) -> Hash {
+        let mut digest = Sha256::new();
+        digest.update(b"rtdb.lineage-segment/v2\0");
+        digest.update(serde_json::to_vec(self).expect("a lineage segment encodes as JSON"));
+        digest.finalize().into()
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -81,7 +119,7 @@ struct ActivationRecord {
 #[derive(Deserialize)]
 struct Publication {
     predecessor: Binding,
-    segment: SignedLineageSegment,
+    signed_segment: SignedLineageSegment,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -157,10 +195,9 @@ pub fn verify_signed_settlement(
     } else {
         let publication: Publication = serde_json::from_value(record.publication.ok_or_else(|| invalid("The control record publishes no application lineage"))?)
             .map_err(|_| invalid("The control record does not carry a signed application segment"))?;
-        let segment = publication.segment;
-        if segment.authority != authority || segment.database != database
+        let segment = publication.signed_segment;
+        if !segment.valid() || segment.authority != authority || segment.database != database
             || segment.predecessor != publication.predecessor || segment.successor != record.binding
-            || !valid_successor(segment.predecessor, segment.successor)
             || selected.is_some_and(|cut| {
                 cut.predecessor != segment.predecessor || cut.successor != segment.successor || cut.end != segment.source.through
             })

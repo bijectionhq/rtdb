@@ -125,6 +125,7 @@ pub(in crate::multi) fn installed(
         objects_sha256: None,
         source_head: Some(source_head),
         installation_anchor: Some(installation_anchor),
+        signed_authentication: None,
         source_cut: super::recovery::SourceCut {
             lsn,
             position: lsn,
