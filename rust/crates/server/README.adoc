@@ -110,6 +110,10 @@ With segments enabled, a Classic Local writer can prepare L0 statistics and Arro
 Preparation is bounded by the node memory budget, and the writer builds any remaining pages at the cut.
 In a `checkpoint-bench` build, `RTDB_BENCH_IPC_CACHE=false` disables background IPC encoding while retaining preparation of page statistics and table sketches.
 In the same build, `RTDB_BENCH_SEGMENT_WRITEV=false` selects streaming writes for memory-backed checkpoint segments.
+`RTDB_BENCH_SEGMENT_PUBLISHERS` sets the number of concurrent segment publications per process in a `checkpoint-bench` build.
+An absent value or `0` leaves publication admission unrestricted.
+An invalid value fails the segment publication.
+`RTDB_CHECKPOINT_STORAGE` reports the permit wait as `publication_queue_ns`, and checkpoint timing through the durable append includes that wait.
 `RTDB_BENCH_L0_POOL_SIZE` enables reusable workers for deferred segment staging on Apple full-sync storage when set to an integer from 1 to 8.
 The value caps concurrent table groups per local block store, and an absent or invalid value uses a fresh set of scoped threads at each cut.
 The benchmark build reports per-block IPC hits and worker timings for deferred segment production, along with segment sync and replica append timings.

@@ -4,10 +4,48 @@
 use std::{fs::{self, File}, io::{BufWriter, Read}, path::PathBuf};
 
 use bytes::Bytes;
+#[cfg(feature = "checkpoint-bench")]
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 use crate::{AppleSync, Error, ObjectKey, Result, pack::{PackWriter, write_buffered_pack}, segments::{SegmentFile, Segments}, sync_file};
 
 use super::{Directory, StagedObject};
+
+#[cfg(feature = "checkpoint-bench")]
+pub(super) struct PublicationAdmission<'a> {
+    _permit: SemaphorePermit<'a>,
+    waited_ns: u64,
+}
+
+#[cfg(feature = "checkpoint-bench")]
+impl<'a> PublicationAdmission<'a> {
+    async fn acquire(slots: &'a Semaphore) -> Result<Self> {
+        let started = std::time::Instant::now();
+        let permit = slots.acquire().await.map_err(|error| Error::Task(error.to_string()))?;
+        Ok(Self { _permit: permit, waited_ns: started.elapsed().as_nanos() as u64 })
+    }
+}
+
+#[cfg(feature = "checkpoint-bench")]
+pub(super) async fn admit_publication() -> Result<Option<PublicationAdmission<'static>>> {
+    static SLOTS: std::sync::OnceLock<std::result::Result<Option<Semaphore>, &'static str>> = std::sync::OnceLock::new();
+    let slots = SLOTS.get_or_init(|| {
+        let limit = match std::env::var("RTDB_BENCH_SEGMENT_PUBLISHERS") {
+            Ok(value) => value.parse::<usize>().ok(),
+            Err(std::env::VarError::NotPresent) => Some(0),
+            Err(std::env::VarError::NotUnicode(_)) => None,
+        };
+        match limit {
+            Some(0) => Ok(None),
+            Some(limit) if limit <= Semaphore::MAX_PERMITS => Ok(Some(Semaphore::new(limit))),
+            _ => Err("RTDB_BENCH_SEGMENT_PUBLISHERS must be a nonnegative semaphore capacity"),
+        }
+    }).as_ref().map_err(|error| Error::Task((*error).into()))?;
+    match slots {
+        Some(slots) => Ok(Some(PublicationAdmission::acquire(slots).await?)),
+        None => Ok(None),
+    }
+}
 
 /// Whether block GC removes `key` with its block: a per-table block file or the block catalog.
 fn collected_with_block(key: &ObjectKey) -> bool {
@@ -53,7 +91,10 @@ impl PublicationTiming {
     }
 }
 
-pub(super) fn publish(root: &Directory, segments: &Segments, staged: Vec<StagedObject>, bytes: Vec<(ObjectKey, Bytes)>, policy: AppleSync) -> Result<()> {
+pub(super) fn publish(
+    root: &Directory, segments: &Segments, staged: Vec<StagedObject>, bytes: Vec<(ObjectKey, Bytes)>, policy: AppleSync,
+    #[cfg(feature = "checkpoint-bench")] admission: Option<PublicationAdmission<'_>>,
+) -> Result<()> {
     #[cfg(feature = "checkpoint-bench")]
     static ORIGIN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     #[cfg(feature = "checkpoint-bench")]
@@ -151,6 +192,7 @@ pub(super) fn publish(root: &Directory, segments: &Segments, staged: Vec<StagedO
             "sync_ns": timing.sync_ns(),
             "phases": &timing,
             "vectored_packs": vectored_packs,
+            "publication_queue_ns": admission.as_ref().map_or(0, |admission| admission.waited_ns),
             "storage_started_ns": started.duration_since(*origin).as_nanos() as u64,
             "publish_entered_ns": publish_entered_ns,
             "storage_wall_ns": storage_wall_ns,
@@ -207,6 +249,23 @@ mod tests {
         assert!(collected_with_block(&key("tables/public$docs/blocks/b0a.binpb")));
         assert!(!collected_with_block(&key("tables/public$docs/data/l00-rc-b0a.arrow")));
         assert!(!collected_with_block(&key("tables/public$docs/meta/l00-rc-b0a.arrow")));
+    }
+
+    #[cfg(feature = "checkpoint-bench")]
+    #[tokio::test]
+    async fn segment_publication_waits_for_a_free_slot() {
+        use std::{future::{Future, poll_fn}, pin::pin, task::Poll};
+
+        let slots = super::Semaphore::new(2);
+        let first = super::PublicationAdmission::acquire(&slots).await.unwrap();
+        let second = super::PublicationAdmission::acquire(&slots).await.unwrap();
+        let mut queued = pin!(super::PublicationAdmission::acquire(&slots));
+        assert!(poll_fn(|cx| Poll::Ready(queued.as_mut().poll(cx).is_pending())).await);
+        drop(first);
+        let third = queued.await.unwrap();
+        assert_eq!(slots.available_permits(), 0);
+        drop((second, third));
+        assert_eq!(slots.available_permits(), 2);
     }
 
     #[cfg(feature = "checkpoint-bench")]

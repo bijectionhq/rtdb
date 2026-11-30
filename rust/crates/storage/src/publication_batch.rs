@@ -301,7 +301,13 @@ impl<'a> LocalPublicationBatch<'a> {
         if self.store.checkpoint_segments() {
             let store_segments = Arc::clone(self.store.segments());
             let bytes = std::mem::take(&mut self.segment_bytes);
-            self.store.io_region().run(move || segments::publish(&root, &store_segments, pending, bytes, policy)).await?;
+            #[cfg(feature = "checkpoint-bench")]
+            let admission = segments::admit_publication().await?;
+            self.store.io_region().run(move || segments::publish(
+                &root, &store_segments, pending, bytes, policy,
+                #[cfg(feature = "checkpoint-bench")]
+                admission,
+            )).await?;
             self.pending = Some(Vec::new());
             return Ok(());
         }
