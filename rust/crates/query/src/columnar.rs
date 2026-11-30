@@ -8132,8 +8132,9 @@ mod tests {
         let mut cursor = record_projection_cursor(batch(vec![Some(15), None, Some(-3)]), schema.clone(), vec![cast.clone()], &memory);
         let page = cursor.next_batch().await.unwrap().unwrap();
         let Column::Arrow { array, field, logical } = &page.columns[0] else { panic!("A decimal page packs to one Arrow column") };
-        let expected = rtdb_columnar::to_field("value", &declared.maybe()).unwrap();
-        assert_eq!(logical.as_ref(), Some(&declared.maybe()));
+        let nullable = declared.maybe();
+        let expected = rtdb_columnar::to_field("value", &nullable).unwrap();
+        assert_eq!(logical.as_ref(), Some(&nullable));
         assert_eq!(field.data_type(), expected.data_type());
         assert_eq!(field.metadata(), expected.metadata());
         assert!(field.is_nullable());
