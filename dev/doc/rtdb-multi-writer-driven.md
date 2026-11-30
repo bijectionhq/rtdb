@@ -534,15 +534,17 @@ If neither source satisfies its checks, recovery refuses (`rtdb/recovery-no-veri
 ### 4.10 Placement
 
 RTDB does no placement. Configuration is the **journal binding**:
-- `url`: `logkeeper+tls://HOST:PORT,…`, the bootstrap addresses of keepers;
+- `url`: `logkeeper+tls://UUID@HOST:PORT,…`, the configured keeper routes;
 - `anchor`: the journal's anchor file (A6);
 - `root`: the root stream ID (section 3);
 - `tls_dir`: client credentials.
 
 Server Multi reads it as `journal: FILE`. The cell reads it from its descriptor.
+With keeper identities in every route, a recovery reader can connect while other configured keepers are unavailable and read a verified cut from a reachable survivor.
+An address without a keeper identity requires discovery before the binding opens.
 
 **Where streams go.**
-- `Writer::genesis` takes its ensemble from the **journal roster** in the journal chain, by rendezvous on the stream, one keeper per zone. The URL is only for discovery.
+- `Writer::genesis` takes its ensemble from the **journal roster** in the journal chain, by rendezvous on the stream, one keeper per zone.
 - Spares are roster members, and the URL need not list them.
 - A genesis member that is down at create leaves the stream degraded on two members, and the first writer reconfigures it.
 
