@@ -41,6 +41,7 @@
 -- Flight SQL admits full V5 dictionary batches with flat values separately by their value buffer layout.
 -- Flight SQL uploads recover unknown Arrow null counts from the admitted validity buffers, including in dictionary values.
 -- Flight SQL decodes flat uploads and ticket parameters with Arrow Null columns using a reservation that reflects their bufferless layout.
+-- Flight SQL admits zero-width fixed-size binary columns by their validity and buffer metadata.
 -- The Flight SQL IPC decoder preserves the row count of a record batch with zero columns.
 -- Flight SQL admits command decoding from the descriptor and releases its grant as the decoded fields are consumed.
 -- Scalar evaluation reads a bound parameter from its Arrow column when the expression reaches it.

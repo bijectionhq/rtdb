@@ -360,7 +360,7 @@ fn flat_layout(data_type: &DataType) -> Option<FlatLayout> {
         DataType::Boolean => Some(FlatLayout::Bits),
         DataType::Binary | DataType::Utf8 => Some(FlatLayout::Offsets(4)),
         DataType::LargeBinary | DataType::LargeUtf8 => Some(FlatLayout::Offsets(8)),
-        DataType::FixedSizeBinary(width) if *width > 0 => Some(FlatLayout::Fixed(*width as usize)),
+        DataType::FixedSizeBinary(width) => usize::try_from(*width).ok().map(FlatLayout::Fixed),
         DataType::Dictionary(keys, _) if keys.is_dictionary_key_type() => keys.primitive_width().map(FlatLayout::Fixed),
         data_type => data_type.primitive_width().map(FlatLayout::Fixed),
     }
@@ -1102,6 +1102,35 @@ mod tests {
         let bytes = parameter_ipc(&nulls, &encoding).unwrap().unwrap();
         let memory = MemoryBudget::new(64 << 10);
         assert_eq!(parameter_batch(&bytes, &memory).unwrap().batch(), &nulls);
+    }
+
+    #[test]
+    fn flight_admits_zero_width_fixed_binary_in_uploads_and_tickets() {
+        use arrow_array::FixedSizeBinaryArray;
+        use arrow_buffer::NullBuffer;
+
+        let rows = 65_536;
+        let present = FixedSizeBinaryArray::new(0, Buffer::default(), Some(NullBuffer::new_valid(rows)));
+        let validity = NullBuffer::from((0..rows).map(|row| row % 5 != 0).collect::<Vec<_>>());
+        let nullable = FixedSizeBinaryArray::new(0, Buffer::default(), Some(validity));
+        let batch = RecordBatch::try_from_iter_with_nullable([
+            ("present", Arc::new(present) as ArrayRef, false),
+            ("nullable", Arc::new(nullable) as ArrayRef, true),
+        ]).unwrap();
+        let encoding = MemoryBudget::new(1 << 20);
+        let memory = MemoryBudget::new(256 << 10);
+        let mut encoder = Encoder::new(batch.schema_ref(), &encoding).unwrap();
+        let mut decoder = Decoder::new(Arc::clone(&memory));
+        decoder.decode(schema_data(batch.schema_ref(), &encoding).unwrap()).unwrap();
+        let data = encoder.batch(&batch, &encoding).unwrap().pop().unwrap();
+
+        assert_eq!(decoder.decode(data).unwrap().unwrap().batch(), &batch);
+        drop(decoder);
+        assert_eq!(memory.used_bytes(), 0);
+
+        let ticket = parameter_ipc(&batch, &encoding).unwrap().unwrap();
+        assert_eq!(parameter_batch(&ticket, &memory).unwrap().batch(), &batch);
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]
