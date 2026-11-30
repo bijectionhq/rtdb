@@ -527,7 +527,7 @@ fn floor_keeps_its_published_form() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn signed_settlement_verifies_the_root_bound_application_cut() {
-    use rtdb_stream_journal::TimedOriginal;
+    use rtdb_stream_journal::history::TimedOriginal;
 
     let application = Cluster::in_memory(Options::new([PRINCIPAL]).timed()).await.unwrap();
     let application_journal = StreamJournal::for_cluster(&application, PRINCIPAL).unwrap();
