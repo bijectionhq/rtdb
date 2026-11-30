@@ -58,10 +58,18 @@ pub fn encode_value(mut ty: PgType, format: Format, value: &Value, environment: 
             let integer = rtdb_expr::integer(value).ok_or_else(|| incompatible(ty, value))?;
             integer_bytes(ty, format, integer)?
         }
-        PgType::Float4 | PgType::Float8 => {
+        PgType::Float4 => {
+            let number = match value {
+                Value::F32(number) => *number,
+                value => rtdb_expr::number(value).ok_or_else(|| incompatible(ty, value))? as f32,
+            };
+            if binary { number.to_be_bytes().to_vec() }
+            else { rtdb_types::java_f32_text(number).into_bytes() }
+        }
+        PgType::Float8 => {
             let number = rtdb_expr::number(value).ok_or_else(|| incompatible(ty, value))?;
-            if binary { if ty == PgType::Float4 { (number as f32).to_be_bytes().to_vec() } else { number.to_be_bytes().to_vec() } }
-            else { if ty == PgType::Float4 { float_text(f64::from(number as f32), Some(number as f32)) } else { float_text(number, None) }.into_bytes() }
+            if binary { number.to_be_bytes().to_vec() }
+            else { rtdb_types::java_f64_text(number).into_bytes() }
         }
         PgType::Bool => { let Value::Bool(value) = value else { return Err(incompatible(ty, value)); }; if binary { vec![u8::from(*value)] } else { if *value { b"t" } else { b"f" }.to_vec() } }
         PgType::Null | PgType::Text | PgType::VarChar | PgType::Keyword => match value { Value::Utf8(value) => value.as_bytes().to_vec(), Value::Keyword(value) => value.as_str().as_bytes().to_vec(), _ => return Err(incompatible(ty, value)) },

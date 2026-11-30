@@ -90,6 +90,7 @@
 -- Transit chooses its simple or compound map representation from supported Arrow key layouts, validating URI keys in the order they are reached.
 -- Pgwire accepts one-dimensional real and double precision arrays with nullable elements in text and binary format.
 -- Pgwire emits floating-point list results from Arrow components with PostgreSQL array framing.
+-- Binary pgwire real and double precision results preserve the bits of same-width Arrow scalars.
 -- Transit JSON and MessagePack readers collect floating-point components in typed buffers and resolve tags and cache references in wire order.
 -- Embedded Transit SQL binds and transaction arguments retain compatible parameters in Arrow with the row writer's source layout.
 -- Embedded Transit deletes and erases bind string, keyword, UUID and signed integer IDs from typed Arrow columns.

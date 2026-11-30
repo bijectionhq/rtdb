@@ -158,3 +158,19 @@ fn bind_fixed_layouts_keep_parse_and_range_errors() {
     assert_eq!(error.code, "xtdb/date-out-of-range");
     assert_eq!(memory.used_bytes(), 0);
 }
+
+#[test]
+fn binary_float_arrow_output_preserves_same_width_bits() {
+    let memory = MemoryBudget::new(1 << 20);
+    let environment = rtdb_pg_codec::SessionEnvironment::default();
+    let real = 0x7fa0_0042u32.to_be_bytes();
+    let double = 0xfff0_0000_0000_0042u64.to_be_bytes();
+    for (ty, payload) in [(PgType::Float4, real.as_slice()), (PgType::Float8, double.as_slice())] {
+        let (field, array, _charge) = decode_argument("v", ty, Format::Binary, payload, &memory).unwrap();
+        let logical = rtdb_columnar::from_field(&field).unwrap();
+        let cell = rtdb_columnar::ArrowCell { field: &field, array: array.as_ref(), row: 0 };
+        let encoded = rtdb_pg_codec::encode_arrow(ty, Format::Binary, &logical, cell, &environment, &memory)
+            .unwrap().unwrap();
+        assert_eq!(encoded.as_slice(), payload);
+    }
+}
