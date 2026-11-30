@@ -105,6 +105,8 @@ pub struct CountingProxy {
     accepted_commits: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     held_overwrites: tokio::sync::watch::Sender<bool>,
     held_overwrite_count: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    held_entries: tokio::sync::watch::Sender<bool>,
+    entries_held: std::sync::Arc<tokio::sync::Notify>,
     append_refusal_epoch: std::sync::Arc<std::sync::atomic::AtomicU64>,
     held: tokio::sync::watch::Sender<bool>,
 }
@@ -131,6 +133,8 @@ struct ResponseWithRefusal {
     refusal: Option<Refusal>,
     #[prost(bytes = "bytes", optional, tag = "2")]
     accepted: Option<Bytes>,
+    #[prost(bytes = "bytes", optional, tag = "5")]
+    entries: Option<Bytes>,
     #[prost(bytes = "bytes", optional, tag = "12")]
     installed_decision: Option<Bytes>,
 }
@@ -168,6 +172,10 @@ impl CountingProxy {
         let mutating = held_overwrites.clone();
         let held_overwrite_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let overwrite_counter = std::sync::Arc::clone(&held_overwrite_count);
+        let held_entries = tokio::sync::watch::channel(false).0;
+        let holding_entries = held_entries.clone();
+        let entries_held = std::sync::Arc::new(tokio::sync::Notify::new());
+        let reply_held = std::sync::Arc::clone(&entries_held);
         tokio::spawn(async move {
             while let Ok((client, _)) = listener.accept().await {
                 let Ok(server) = tokio::net::TcpStream::connect(target).await else { continue };
@@ -188,6 +196,8 @@ impl CountingProxy {
                 let mut holding = holding.subscribe();
                 let mut held_overwrites = mutating.subscribe();
                 let held_overwrite_count = std::sync::Arc::clone(&overwrite_counter);
+                let mut held_entries = holding_entries.subscribe();
+                let reply_held = std::sync::Arc::clone(&reply_held);
                 tokio::spawn(async move {
                     loop {
                         let Ok(length) = client_reader.read_u32().await else { break };
@@ -219,6 +229,10 @@ impl CountingProxy {
                         let mut body = vec![0; length as usize];
                         if server_reader.read_exact(&mut body).await.is_err() { break; }
                         if let Ok(response) = ResponseWithRefusal::decode(body.as_slice()) {
+                            if response.entries.is_some() && *held_entries.borrow() {
+                                reply_held.notify_one();
+                                if held_entries.wait_for(|held| !held).await.is_err() { break; }
+                            }
                             if pending_commits.lock().remove(&response.id)
                                 && (response.accepted.is_some() || response.installed_decision.is_some()) {
                                 commit_accepts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -237,13 +251,16 @@ impl CountingProxy {
                 });
             }
         });
-        Self { address, requests, appends, commits, drop_commits, drop_appends, accepted_appends, accepted_commits, held_overwrites, held_overwrite_count, append_refusal_epoch, held }
+        Self { address, requests, appends, commits, drop_commits, drop_appends, accepted_appends, accepted_commits, held_overwrites, held_overwrite_count, held_entries, entries_held, append_refusal_epoch, held }
     }
 
     pub fn hold(&self, held: bool) { self.held.send_replace(held); }
 
     pub fn hold_overwrites(&self, held: bool) { self.held_overwrites.send_replace(held); }
     pub fn held_overwrites(&self) -> usize { self.held_overwrite_count.load(std::sync::atomic::Ordering::SeqCst) }
+
+    pub fn hold_entries(&self, held: bool) { self.held_entries.send_replace(held); }
+    pub async fn wait_for_held_entries(&self) { self.entries_held.notified().await; }
 
     pub fn requests(&self) -> usize { self.requests.load(std::sync::atomic::Ordering::SeqCst) }
     pub fn appends(&self) -> usize { self.appends.load(std::sync::atomic::Ordering::SeqCst) }

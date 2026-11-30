@@ -1,7 +1,7 @@
 mod common;
 
 use bytes::Bytes;
-use common::{Ensemble, append};
+use common::{CountingProxy, Ensemble, append};
 use rtdb_logkeeper::{CopyFrom, Loglet, QuorumLog, StreamConfig, open_reader, open_reader_on, open_writer, open_writer_on};
 use rtdb_storage::Error;
 use rtdb_storage::log::{Log, LogOffset, LogRecord};
@@ -40,6 +40,40 @@ async fn history_with_a_minority_suffix(ensemble: &mut Ensemble, stream: &str) -
 
 fn expected(through: i64) -> Vec<String> {
     (0..5).map(|position| format!("a{position}")).chain((5..=through).map(|position| format!("b{position}"))).collect()
+}
+
+#[tokio::test]
+async fn stalled_takeover_history_does_not_block_an_unrelated_durable_append() {
+    let mut ensemble = Ensemble::start(2).await;
+    let proxy = CountingProxy::start(ensemble.addresses[0]).await;
+    let old = StreamConfig { write_quorum: 1, ..ensemble.members(&[(0, proxy.address)], "moving") };
+    let new = StreamConfig { write_quorum: 1, ..ensemble.members(&[(1, ensemble.addresses[1])], "moving") };
+    let warm = StreamConfig { stream: "warm".into(), ..old.clone() };
+    let previous = open_writer(old.clone(), 1, CancellationToken::new()).await.unwrap();
+    let warm = open_writer(warm, 1, CancellationToken::new()).await.unwrap();
+    assert_eq!(append(previous.as_ref(), "before move", 1).await.offset, LogOffset(0));
+    assert_eq!(append(warm.as_ref(), "before recovery", 1).await.offset, LogOffset(0));
+
+    let chain = vec![Loglet { servers: old.servers, start_lsn: 0, write_quorum: old.write_quorum }];
+    proxy.hold_entries(true);
+    let takeover = tokio::spawn(open_writer_on(chain, new.clone(), 2, CopyFrom::Retained, CancellationToken::new()));
+    tokio::time::timeout(Duration::from_secs(5), proxy.wait_for_held_entries()).await
+        .expect("the takeover must fetch history from the warm writer's journal");
+
+    let receipt = tokio::time::timeout(Duration::from_secs(5), append(warm.as_ref(), "during recovery", 2)).await
+        .expect("a durable append can complete while the recovery reply is held");
+    assert_eq!(receipt.offset, LogOffset(1));
+    assert!(!takeover.is_finished());
+
+    proxy.hold_entries(false);
+    let successor = takeover.await.unwrap().unwrap();
+    assert_eq!(append(successor.as_ref(), "after move", 2).await.offset, LogOffset(1));
+    assert_eq!(previous.confirm_leadership().await.unwrap_err().category, AnomalyCategory::Conflict);
+    let reader = open_reader(new, CancellationToken::new()).await.unwrap();
+    assert_eq!(committed(reader.as_ref()).await, ["before move", "after move"]);
+
+    ensemble.stop(0).await;
+    ensemble.stop(1).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

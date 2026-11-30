@@ -1019,6 +1019,8 @@ Placement must follow load and the fleet must scale both ways (spec surface `Con
    When the drained source has at most 64 live rows and 16 replica records since its last adopted boundary, it can park without uploading a block.
    The successor seals the quorum and recovers the durable tail before it confirms leadership.
    It checks the newest eight replica records for the source position before scanning older history.
+   Native Logkeeper uses a separate connection per journal address for history pages fetched to copy or verify the takeover cut.
+   A gated transport test holds one of those replies, verifies an unrelated stream can still append durably, then verifies the successor's recovered history and the predecessor's fence.
    A node reuses encrypted disk-cache data for the same physical deployment across writer epochs, subscribers and snapshots.
    A new storage generation has a different cache identity.
    Once a write quorum acknowledges the recovered commit position, the successor can leave a delayed replica to background repair.
@@ -1497,6 +1499,7 @@ Those trials ran alongside JVM verification jobs and measured 100.9–276.2 ms p
 Three repeats after those verification jobs finished verified the same counter totals and measured 38.1–164.7 ms p99 during scale-out and 70.5–100.8 ms during scale-in.
 Other workloads remained active on the shared host.
 The 30 ms acceptance target remains open.
+Production p99 with the isolated recovery reply queue remains unmeasured.
 
 ## 6. Existing specs affected
 

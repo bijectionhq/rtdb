@@ -233,7 +233,7 @@ async fn copy(source: (&Ensemble, usize), target: (&Ensemble, usize), epoch: u64
     let ((source, source_server), (target, server)) = (source, target);
     loop {
         let entries = if from > to { Vec::new() } else {
-            let fetched = source.fetch(source_server, from, to + 1, MAXIMUM_BATCH_ENTRIES).await?;
+            let fetched = source.fetch_for_recovery(source_server, from, to + 1, MAXIMUM_BATCH_ENTRIES).await?;
             super::ensemble::check_retained(from, &fetched)?;
             if fetched.entries.first().is_none_or(|entry| entry.lsn != from) {
                 return Err(Error::Remote { key: target.config.stream.clone(), message: format!("the recovery source no longer holds lsn {from}") });
@@ -253,7 +253,7 @@ async fn recovery_digest(source: (&Ensemble, usize), first: i64, through: i64) -
     let mut chain = RetainedChain::new(&ensemble.config.stream, first);
     let mut next = first;
     while next <= through {
-        let page = ensemble.fetch(server, next, through.saturating_add(1), MAXIMUM_BATCH_ENTRIES).await?;
+        let page = ensemble.fetch_for_recovery(server, next, through.saturating_add(1), MAXIMUM_BATCH_ENTRIES).await?;
         if page.entries.is_empty() {
             return Err(Error::ConflictingObject(ensemble.stream()));
         }
@@ -430,7 +430,7 @@ async fn proves_sealed_decision(
     let mut chain = RetainedChain::from_bytes(predecessor);
     let mut next = cut.predecessor + 1;
     while next <= cut.through {
-        let Ok(fetched) = ensemble.fetch(server, next, cut.through.saturating_add(1), MAXIMUM_BATCH_ENTRIES).await else {
+        let Ok(fetched) = ensemble.fetch_for_recovery(server, next, cut.through.saturating_add(1), MAXIMUM_BATCH_ENTRIES).await else {
             return false;
         };
         if fetched.entries.is_empty() { return false; }

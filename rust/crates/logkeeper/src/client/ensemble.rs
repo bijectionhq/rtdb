@@ -350,9 +350,20 @@ impl Ensemble {
 
     /// Held entries in `[from, to)`, committed or not.
     pub async fn fetch(&self, server: usize, from: i64, to: i64, max_entries: u32) -> Result<Entries> {
-        let body = RequestBody::Fetch(Fetch { stream: self.stream(), from_lsn: from, to_lsn: to, max_entries, max_bytes: MAXIMUM_BATCH_BYTES });
+        let body = RequestBody::Fetch(self.fetch_request(from, to, max_entries));
         let reply = self.links[server].call(body).await;
         self.entries(server, reply)
+    }
+
+    pub async fn fetch_for_recovery(&self, server: usize, from: i64, to: i64, max_entries: u32) -> Result<Entries> {
+        let peer = &self.links[server];
+        let fetch = self.fetch_request(from, to, max_entries);
+        let reply = peer.connection.fetch_for_recovery(peer.binding.clone(), fetch).await;
+        self.entries(server, reply)
+    }
+
+    fn fetch_request(&self, from: i64, to: i64, max_entries: u32) -> Fetch {
+        Fetch { stream: self.stream(), from_lsn: from, to_lsn: to, max_entries, max_bytes: MAXIMUM_BATCH_BYTES }
     }
 
     pub async fn digest_page(&self, server: usize, from_lsn: i64, through_lsn: i64, preceding_digest: Option<[u8; 32]>) -> Result<PageDigest> {

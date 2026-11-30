@@ -1,8 +1,8 @@
-//! One multiplexed connection per server address in this process, shared by every stream that names it.
+//! One serving session and one lazy recovery-read session per server address, shared by every stream that names it.
 //! Sending never waits: a request joins the session's outbox in call order, and its reply is handed to a callback or a future.
-//! A failed session fails every outstanding request, and the next request opens a new one.
+//! A failed session fails its outstanding requests, and the next request on that slot opens a replacement.
 
-use crate::protocol::{FrameParts, WIRE_BATCH_FRAMES, Identify, Request, RequestBody, Response, ResponseBody, encode_frame, read_frame};
+use crate::protocol::{Fetch, FrameParts, WIRE_BATCH_FRAMES, Identify, Request, RequestBody, Response, ResponseBody, encode_frame, read_frame};
 use bytes::BytesMut;
 use parking_lot::Mutex;
 use rtdb_storage::{Error, Result};
@@ -23,7 +23,8 @@ static POOL: LazyLock<Mutex<HashMap<String, Weak<Connection>>>> = LazyLock::new(
 
 pub(crate) struct Connection {
     address: String,
-    session: Mutex<Option<Session>>,
+    serving: Mutex<Option<Session>>,
+    recovery_reads: Mutex<Option<Session>>,
 }
 
 struct Session {
@@ -88,7 +89,7 @@ pub(crate) fn connection(address: &str) -> Arc<Connection> {
     let mut pool = POOL.lock();
     if let Some(connection) = pool.get(address).and_then(Weak::upgrade) { return connection; }
     pool.retain(|_, connection| connection.strong_count() > 0);
-    let connection = Arc::new(Connection { address: address.to_owned(), session: Mutex::new(None) });
+    let connection = Arc::new(Connection { address: address.to_owned(), serving: Mutex::new(None), recovery_reads: Mutex::new(None) });
     pool.insert(address.to_owned(), Arc::downgrade(&connection));
     connection
 }
@@ -98,8 +99,12 @@ impl Connection {
 
     /// The callback runs on the connection's own task, or on a task of its own when the session has already failed, never on the caller's: callers send while holding locks their callbacks take.
     pub fn send(&self, binding: Binding, body: RequestBody, callback: Callback) {
+        self.send_on(&self.serving, binding, body, callback)
+    }
+
+    fn send_on(&self, slot: &Mutex<Option<Session>>, binding: Binding, body: RequestBody, callback: Callback) {
         let (outbox, waiters) = {
-            let mut session = self.session.lock();
+            let mut session = slot.lock();
             if session.as_ref().is_none_or(|session| session.waiters.failed() || session.outbox.is_closed()) {
                 *session = Some(Session::open(self.address.clone()));
             }
@@ -124,8 +129,16 @@ impl Connection {
     }
 
     pub async fn call(&self, binding: Binding, body: RequestBody) -> Result<ResponseBody> {
+        self.call_on(&self.serving, binding, body).await
+    }
+
+    pub async fn fetch_for_recovery(&self, binding: Binding, fetch: Fetch) -> Result<ResponseBody> {
+        self.call_on(&self.recovery_reads, binding, RequestBody::Fetch(fetch)).await
+    }
+
+    async fn call_on(&self, slot: &Mutex<Option<Session>>, binding: Binding, body: RequestBody) -> Result<ResponseBody> {
         let (sender, receiver) = oneshot::channel();
-        self.send(binding, body, Box::new(move |result| { let _ = sender.send(result); }));
+        self.send_on(slot, binding, body, Box::new(move |result| { let _ = sender.send(result); }));
         match tokio::time::timeout(CALL_TIMEOUT, receiver).await {
             Ok(Ok(result)) => result,
             Ok(Err(_)) => Err(remote(&self.address, "the connection dropped a request")),
