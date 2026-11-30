@@ -2,7 +2,7 @@
 //!
 //! One table per record kind, keyed by id, plus a names table that makes deployment names unique.
 //! Each item carries a versioned record beside the attributes DynamoDB uses for lookups, conditions and the holder index.
-//! Every replace is a `PutItem` conditional on `version = expected`, and every read is strongly consistent except the holder index query.
+//! Every replace is a `PutItem` conditional on `version = expected`. Secondary index queries are eventually consistent.
 //! The deployments table streams its new images, which the directory follows as its change feed.
 
 use std::collections::HashMap;
@@ -33,8 +33,11 @@ use crate::{
     classic_flight, installed_journal_id, require_transfer_update, transfer_changed,
 };
 
+mod application_checkpoint;
 mod parked;
 mod streams;
+
+use application_checkpoint::{DUE as CHECKPOINT_DUE, INDEX as CHECKPOINT_INDEX, SCOPE as CHECKPOINT_SCOPE};
 
 type Item = HashMap<String, AttributeValue>;
 
@@ -126,7 +129,7 @@ impl DynamoDirectory {
 
     pub fn tables(&self) -> &DynamoTables { &self.tables }
 
-    /// Creates any of the tables that do not exist, on-demand, with the holder index and the deployments' stream of new images, and waits until all are active.
+    /// Creates missing tables with their indexes, then waits until they are active.
     /// For tests and local cells; production tables belong to the cell's infrastructure code.
     pub async fn create_tables(&self) -> Result<()> {
         self.create_table(&self.tables.deployments, ID).await?;
@@ -139,15 +142,23 @@ impl DynamoDirectory {
 
     async fn create_table(&self, table: &str, key: &str) -> Result<()> {
         let mut request = self.client.create_table().table_name(table)
-            .attribute_definitions(attribute_definition(key)?)
+            .attribute_definitions(attribute_definition(key, ScalarAttributeType::S)?)
             .key_schema(key_schema(key)?)
             .billing_mode(BillingMode::PayPerRequest);
         if table == self.tables.deployments {
             let index = GlobalSecondaryIndex::builder().index_name(HOLDER_INDEX).key_schema(key_schema(HOLDER)?)
                 .projection(Projection::builder().projection_type(ProjectionType::KeysOnly).build())
                 .build().map_err(build_fault)?;
+            let due = KeySchemaElement::builder().attribute_name(CHECKPOINT_DUE).key_type(KeyType::Range).build().map_err(build_fault)?;
+            let checkpoints = GlobalSecondaryIndex::builder().index_name(CHECKPOINT_INDEX)
+                .key_schema(key_schema(CHECKPOINT_SCOPE)?).key_schema(due)
+                .projection(Projection::builder().projection_type(ProjectionType::KeysOnly).build())
+                .build().map_err(build_fault)?;
             let stream = StreamSpecification::builder().stream_enabled(true).stream_view_type(StreamViewType::NewImage).build().map_err(build_fault)?;
-            request = request.attribute_definitions(attribute_definition(HOLDER)?).global_secondary_indexes(index).stream_specification(stream);
+            request = request.attribute_definitions(attribute_definition(HOLDER, ScalarAttributeType::S)?)
+                .attribute_definitions(attribute_definition(CHECKPOINT_SCOPE, ScalarAttributeType::B)?)
+                .attribute_definitions(attribute_definition(CHECKPOINT_DUE, ScalarAttributeType::B)?)
+                .global_secondary_indexes(index).global_secondary_indexes(checkpoints).stream_specification(stream);
         }
         match request.send().await {
             Ok(_) => Ok(()),
@@ -278,8 +289,8 @@ async fn get_item(client: &Client, table: &str, key: &str, value: &str) -> Resul
     Ok(output.item)
 }
 
-fn attribute_definition(name: &str) -> Result<AttributeDefinition> {
-    AttributeDefinition::builder().attribute_name(name).attribute_type(ScalarAttributeType::S).build().map_err(build_fault)
+fn attribute_definition(name: &str, kind: ScalarAttributeType) -> Result<AttributeDefinition> {
+    AttributeDefinition::builder().attribute_name(name).attribute_type(kind).build().map_err(build_fault)
 }
 
 fn key_schema(name: &str) -> Result<KeySchemaElement> {
@@ -403,6 +414,7 @@ fn deployment_item(record: &DeploymentRecord) -> Result<Item> {
         item.insert(CHECKPOINT_TRANSFER_FENCE.to_owned(), AttributeValue::Bool(true));
     }
     if record.classic_flight.is_some() { item.insert(CLASSIC_FLIGHT.to_owned(), AttributeValue::Bool(true)); }
+    application_checkpoint::index_placement(&mut item, record);
     Ok(item)
 }
 
@@ -753,6 +765,10 @@ impl Directory for DynamoDirectory {
         self.scan(&self.tables.deployments).await?.iter().filter(|item| !is_installed_journal(item)).map(decode_deployment).collect()
     }
 
+    async fn take_application_checkpoint_probes(&self, namespaces: crate::StorageNamespaces, now: i64) -> Result<Vec<DeploymentRecord>> {
+        self.take_due_application_checkpoints(namespaces, now).await
+    }
+
     /// The index lags writes, so a deployment claimed a moment ago may be missing; every hit is re-read strongly, so none is stale.
     async fn deployments_held_by(&self, member: &MemberId) -> Result<Vec<DeploymentRecord>> {
         const CONCURRENT_POINT_READS: usize = 16;
@@ -1035,7 +1051,7 @@ mod tests {
     /// DynamoDB Local's endpoint, e.g. `http://localhost:8000`; the tests are skipped without it.
     const ENDPOINT: &str = "RTDB_DYNAMODB_ENDPOINT";
 
-    async fn local() -> Option<DynamoDirectory> {
+    pub(super) async fn local() -> Option<DynamoDirectory> {
         let Ok(endpoint) = std::env::var(ENDPOINT) else {
             eprintln!("skipped: set {ENDPOINT} (e.g. http://localhost:8000) to run the DynamoDB directory tests against DynamoDB Local");
             return None;

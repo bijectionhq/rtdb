@@ -628,6 +628,12 @@ contract Directory {
         -- An indexed candidate's current record is checked before it affects placement.
         -- An index entry that has yet to appear is picked up on a later pass.
         -- A compaction worker checks the current record before treating an absent index entry as a revocation.
+
+    @invariant ParkedApplicationCheckpointDiscoveryIsBounded
+        -- Each pass takes a bounded batch of due parked application placements from its storage namespace in the directory.
+        -- Parking makes the placement discoverable, and a move reservation defers discovery until the reservation expires or clears.
+        -- A placement that remains parked is discoverable again after a missed probe or a reaper restart.
+        -- Maintenance claims the exact directory placement that was probed and obtains its writer role for the observed application incarnation.
 }
 
 contract LogService {

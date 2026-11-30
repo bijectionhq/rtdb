@@ -10,7 +10,6 @@ use super::CellApplication;
 use crate::control::{self, ControlKey, ParkedApplication, Request, Response};
 
 const INTERVAL: Duration = Duration::from_secs(10);
-const PROBES_PER_PASS: usize = 64;
 const MAINTENANCE_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl CellApplication {
@@ -18,7 +17,6 @@ impl CellApplication {
         &self, directory: Arc<dyn Directory>, control: ControlKey, cancellation: CancellationToken,
     ) -> Result<()> {
         let namespaces = self.storage_namespaces().await?;
-        let mut next = 0;
         let mut interval = tokio::time::interval(INTERVAL);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -26,7 +24,7 @@ impl CellApplication {
                 _ = cancellation.cancelled() => return Ok(()),
                 _ = interval.tick() => (),
             }
-            match cancellation.run_until_cancelled(self.maintenance_pass(directory.as_ref(), namespaces, &control, &mut next)).await {
+            match cancellation.run_until_cancelled(self.maintenance_pass(directory.as_ref(), namespaces, &control)).await {
                 Some(Err(error)) => tracing::warn!(code = %error.code, "Application maintenance pass deferred"),
                 Some(Ok(())) => (),
                 None => return Ok(()),
@@ -35,40 +33,36 @@ impl CellApplication {
     }
 
     async fn maintenance_pass(
-        &self, directory: &dyn Directory, namespaces: StorageNamespaces, control: &ControlKey, next: &mut usize,
+        &self, directory: &dyn Directory, namespaces: StorageNamespaces, control: &ControlKey,
     ) -> Result<()> {
-        let now = now_ms();
-        let mut parked: Vec<_> = directory.deployments().await?.into_iter()
-            .filter(|record| record.storage_namespaces == Some(namespaces) && ParkedApplication::eligible(record, now))
-            .collect();
+        let parked = directory.take_application_checkpoint_probes(namespaces, now_ms()).await?;
         if parked.is_empty() { return Ok(()); }
-        parked.sort_by(|a, b| a.id.cmp(&b.id));
         let members = directory.members().await?;
-        let start = *next % parked.len();
-        let count = parked.len().min(PROBES_PER_PASS);
-        for record in parked.iter().cycle().skip(start).take(count) {
+        for record in &parked {
             let Some(node) = maintenance_node(record, &members, now_ms()) else { continue; };
             if let Err(error) = self.checkpoint_parked(record, node, control).await {
                 tracing::warn!(database = record.name, code = %error.code, "Parked application checkpoint deferred");
             }
         }
-        *next = (start + count) % parked.len();
         Ok(())
+    }
+
+    pub(crate) async fn maintenance_incarnation(&self, name: &str) -> Result<Option<uuid::Uuid>> {
+        let status = self.authority.status(name).await?;
+        Ok((!status.grants_closed).then_some(status.binding.incarnation))
     }
 
     async fn checkpoint_parked(
         &self, record: &DeploymentRecord, node: &str, control: &ControlKey,
     ) -> Result<()> {
-        let status = self.authority.status(&record.name).await?;
-        if status.grants_closed { return Ok(()); }
-        let incarnation = status.binding.incarnation;
+        let Some(incarnation) = self.maintenance_incarnation(&record.name).await? else { return Ok(()); };
+        let Some(placement) = ParkedApplication::observe(record, now_ms(), incarnation) else { return Ok(()); };
         let Some(stream) = self.root.lookup(&rtdb_server::multi::root_stream::BindingKey::Incarnation { incarnation }).await?
         else { return Ok(()); };
         let head = self.journal.head(stream).await.map_err(journal_error)?;
         if head.0 < JOURNAL_CHECKPOINT_RECORDS { return Ok(()); }
         let page = self.journal.read(stream, head, 1, Duration::ZERO).await.map_err(journal_error)?;
         if !checkpoint_due(page.head, page.floor) { return Ok(()); }
-        let Some(placement) = ParkedApplication::observe(record, now_ms(), incarnation) else { return Ok(()); };
         let request = Request::MaintainApplication { name: record.name.clone(), parked: Some(placement) };
         match control::call(node, &request, MAINTENANCE_TIMEOUT, control).await? {
             Response::ApplicationMaintained { .. } => Ok(()),
@@ -101,7 +95,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn checkpoint_work_requires_a_full_retained_suffix() {
+    fn application_checkpoint_work_requires_a_full_retained_suffix() {
         let floor = Lsn(7_000);
         assert!(!checkpoint_due(Lsn(floor.0 - 1), floor));
         assert!(!checkpoint_due(Lsn(floor.0 + JOURNAL_CHECKPOINT_RECORDS - 2), floor));
@@ -110,11 +104,15 @@ mod tests {
     }
 
     #[test]
-    fn maintenance_observation_excludes_assigned_and_moving_deployments() {
+    fn application_checkpoint_observation_excludes_reparked_recreated_and_moving_deployments() {
         let mut record = DeploymentRecord::new("example", "organization", Vec::new(), 0);
+        record.storage_namespaces = Some(StorageNamespaces { objects: uuid::Uuid::new_v4(), keys: [1; 32] });
         let application = uuid::Uuid::new_v4();
         let parked = ParkedApplication::observe(&record, 0, application).unwrap();
         assert!(parked.matches(&record, 0));
+        let mut recreated = record.clone();
+        recreated.incarnation += 1;
+        assert!(!parked.matches(&recreated, 0));
         record.version += 1;
         assert!(!parked.matches(&record, 0));
         let node = rtdb_directory::MemberId("worker".into());

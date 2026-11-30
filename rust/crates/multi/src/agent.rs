@@ -988,12 +988,18 @@ impl NodeAgent {
         let turn = self.turn(name);
         let _turn = turn.lock().await;
         let record = self.record(name).await?;
-        if parked.as_ref().is_some_and(|expected| !expected.matches(&record, now_ms())) {
-            return Err(crate::application::not_held());
+        if let Some(expected) = &parked {
+            if record.storage_namespaces != Some(self.storage_namespaces)
+                || !expected.matches(&record, now_ms())
+                || application.maintenance_incarnation(name).await? != Some(expected.application)
+            {
+                return Err(crate::application::not_held());
+            }
         }
         let minimum_retained = if parked.is_some() { rtdb_node::JOURNAL_CHECKPOINT_RECORDS } else { 2 };
         let attached = self.holdings.lock().get(name).and_then(|holding| holding.application.clone());
         if let Some(attached) = attached {
+            if parked.is_some() { return Err(crate::application::not_held()); }
             self.application_assignment(&attached).await?;
             let manifest = attached.driver.checkpoint_journal(minimum_retained).await?.map(|id| id.to_string());
             return Ok(Response::ApplicationMaintained { manifest });

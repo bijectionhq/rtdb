@@ -801,9 +801,13 @@ through the same pipeline and released before it is parked again. The result car
 was published.
 
 Run the application reaper with `rtdb-multi reaper --config FILE --directory DIR --storage-root STORAGE --cell-secret FILE`.
-It reads the same application binding and key-vault namespace. It requests maintenance only when the parked application's
-retained journal reaches the engine checkpoint threshold. The node compares the exact directory placement and signed
-application incarnation before taking the journal writer role for maintenance.
+It reads the same application binding and key-vault namespace.
+It takes up to 64 due probes per pass from the directory and requests maintenance when the parked application's retained journal reaches the engine checkpoint threshold.
+A probe becomes due again after a minute if the placement stays parked, including when the reaper stops after taking the batch.
+The node compares the exact directory placement and signed application incarnation before taking the journal writer role for maintenance.
+
+Create the DynamoDB deployments table with an `application-checkpoints` global secondary index using binary partition key `application_checkpoint_scope`, binary sort key `application_checkpoint_due`, and a `KEYS_ONLY` projection.
+The reaper needs `Query` on the index and `UpdateItem` on the deployments table to defer exact probe observations.
 
 **Feature parity.** The cell serves features that are built on `rtdb_node::Database` and do not yet exist in `MultiServing`. Appendix A (piece M1) is the complete inventory. It corrects the first list (forks, owned search/text, world clock, merged changes, read fences, recovered partitions) in four ways:
 - The six are parts of one larger feature, the **owned surface**: 173 `rtdb.owned.*` Flight actions, served on the cell through `rtdb_flight_sql::OwnedWorldHost`. It covers owned relations, worlds, world clocks, Proposal settlement, held reads and **assertion families**.

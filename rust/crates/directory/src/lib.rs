@@ -16,6 +16,8 @@ use serde::{Deserialize, Serialize};
 
 mod state_file;
 mod installed_reservation;
+mod application_checkpoint;
+use application_checkpoint::ApplicationCheckpointIndex;
 pub mod classic_flight;
 pub mod feed;
 pub mod policy;
@@ -272,7 +274,7 @@ pub enum SourceCleanup {
     ObjectsAndKeyErased,
 }
 
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StorageNamespaces {
     pub objects: uuid::Uuid,
@@ -1662,6 +1664,11 @@ pub trait Directory: Send + Sync {
     async fn deployment(&self, id: &str) -> Result<Option<DeploymentRecord>>;
     async fn deployment_by_name(&self, name: &str) -> Result<Option<DeploymentRecord>>;
     async fn deployments(&self) -> Result<Vec<DeploymentRecord>>;
+    /// Takes up to 64 due parked placements in this storage scope and defers their next probe.
+    /// Returned records are observations. A maintenance claim must still compare the exact placement.
+    async fn take_application_checkpoint_probes(&self, _namespaces: StorageNamespaces, _now: i64) -> Result<Vec<DeploymentRecord>> {
+        Err(Anomaly::unsupported("rtdb.directory/application-checkpoints", "The directory has no application checkpoint schedule"))
+    }
     /// Every deployment whose holder field names this member, whatever the member's liveness.
     async fn deployments_held_by(&self, member: &MemberId) -> Result<Vec<DeploymentRecord>>;
     /// Replaces the record with `record` only if the stored version is `expected`; the stored version becomes `expected + 1`.
@@ -2076,12 +2083,19 @@ struct MemoryState {
     reference_revisions: BTreeMap<String, LineageState>,
     #[serde(skip)]
     held: BTreeMap<MemberId, BTreeSet<String>>,
+    #[serde(skip)]
+    application_checkpoints: ApplicationCheckpointIndex,
     members: BTreeMap<MemberId, MemberRecord>,
     #[serde(skip)]
     failed: bool,
 }
 
 impl MemoryState {
+    fn store_deployment(&mut self, record: &DeploymentRecord) {
+        let previous = self.deployments.insert(record.id.clone(), Box::new(record.clone()));
+        self.application_checkpoints.replace(previous.as_deref(), record, now_ms());
+    }
+
     /// The fence is checked under the same lock as the write, so the eligibility it observes is the one the write commits under.
     fn fence_journals(&self, next: &DeploymentRecord) -> Result<()> {
         journal_fence(self.deployments.get(&next.id).map(Box::as_ref), next, self.members.values()).map(|_| ())
@@ -2098,10 +2112,12 @@ impl MemoryDirectory {
     pub fn open(root: &Path) -> Result<Arc<Self>> {
         let file = state_file::StateFile::lock(root)?;
         let mut state = file.load()?;
+        let now = now_ms();
         for deployment in state.deployments.values() {
             if let Some(holder) = &deployment.holder {
                 state.held.entry(holder.clone()).or_default().insert(deployment.id.clone());
             }
+            state.application_checkpoints.replace(None, deployment, now);
         }
         Ok(Arc::new(Self { state: Mutex::new(state), changes: ChangeFeed::default(), file: Some(file) }))
     }
@@ -2131,7 +2147,7 @@ impl MemoryDirectory {
             Err(error) => return ReplaceOutcome::Refused(error),
         };
         let MemoryState { deployments, held, reference_revisions, members, .. } = &mut *state;
-        let Some(current) = deployments.get_mut(&record.id) else { return ReplaceOutcome::Conflict(None); };
+        let Some(current) = deployments.get(&record.id) else { return ReplaceOutcome::Conflict(None); };
         if current.version != expected { return ReplaceOutcome::Conflict(Some(current.as_ref().clone())); }
         if current.name != record.name {
             return ReplaceOutcome::Refused(Anomaly::incorrect("rtdb.directory/rename", "A deployment's name never changes"));
@@ -2159,7 +2175,7 @@ impl MemoryDirectory {
             }
         }
         record.version = expected + 1;
-        **current = record.clone();
+        state.store_deployment(&record);
         if let Err(error) = self.persist(&mut state) {
             return ReplaceOutcome::Unknown(error);
         }
@@ -2211,7 +2227,7 @@ impl Directory for MemoryDirectory {
         if let Some(holder) = &record.holder {
             state.held.entry(holder.clone()).or_default().insert(record.id.clone());
         }
-        state.deployments.insert(record.id.clone(), Box::new(record.clone()));
+        state.store_deployment(&record);
         self.persist(&mut state)?;
         self.changes.publish(record.clone());
         Ok(record)
@@ -2251,7 +2267,7 @@ impl Directory for MemoryDirectory {
         let (next, next_lineage) = current.settle_exact_owned(owner, &retirement)?;
         require_transfer_update(owner, &next)?;
         state.fence_journals(&next)?;
-        state.deployments.insert(id.to_owned(), Box::new(next.clone()));
+        state.store_deployment(&next);
         state.reference_revisions.insert(lineage, next_lineage);
         self.persist(&mut state)?;
         self.changes.publish(next.clone());
@@ -2279,6 +2295,11 @@ impl Directory for MemoryDirectory {
         Ok(state.names.get(name).and_then(|id| state.deployments.get(id)).map(Box::as_ref).cloned())
     }
     async fn deployments(&self) -> Result<Vec<DeploymentRecord>> { Ok(self.state()?.deployments.values().map(Box::as_ref).cloned().collect()) }
+    async fn take_application_checkpoint_probes(&self, namespaces: StorageNamespaces, now: i64) -> Result<Vec<DeploymentRecord>> {
+        let mut state = self.state()?;
+        let ids = state.application_checkpoints.take_due(namespaces, now);
+        Ok(ids.into_iter().map(|id| state.deployments[&id].as_ref().clone()).collect())
+    }
     async fn deployments_held_by(&self, member: &MemberId) -> Result<Vec<DeploymentRecord>> {
         let state = self.state()?;
         Ok(state.held.get(member).into_iter().flatten().map(|id| state.deployments[id].as_ref().clone()).collect())
@@ -2294,7 +2315,7 @@ impl Directory for MemoryDirectory {
         let scratch = state.deployments.get(&scratch_id).map(Box::as_ref);
         let rebound = classic_flight::prepare_rebind(source, excluded, scratch, previous, replacement)?;
         state.fence_journals(&rebound)?;
-        state.deployments.insert(id, Box::new(rebound.clone()));
+        state.store_deployment(&rebound);
         self.persist(&mut state)?;
         self.changes.publish(rebound);
         Ok(())
@@ -2315,8 +2336,8 @@ impl Directory for MemoryDirectory {
             installations.remove(&source_id);
             if installations.is_empty() { state.held.remove(&previous); }
         }
-        state.deployments.insert(source_id, Box::new(fenced.clone()));
-        state.deployments.insert(destination_id, Box::new(held.clone()));
+        state.store_deployment(&fenced);
+        state.store_deployment(&held);
         self.persist(&mut state)?;
         self.changes.publish(fenced);
         self.changes.publish(held);
@@ -2330,7 +2351,7 @@ impl Directory for MemoryDirectory {
         let next = prepare_checkpoint_transfer_terminal(source, terminal)?;
         if next.version != source.version {
             state.fence_journals(&next)?;
-            state.deployments.insert(id, Box::new(next.clone()));
+            state.store_deployment(&next);
             self.persist(&mut state)?;
             self.changes.publish(next);
         }
@@ -2346,7 +2367,7 @@ impl Directory for MemoryDirectory {
         let next = prepare_checkpoint_transfer_bootstrap(source, destination, bootstrap)?;
         if next.version != destination.version {
             state.fence_journals(&next)?;
-            state.deployments.insert(id, Box::new(next.clone()));
+            state.store_deployment(&next);
             self.persist(&mut state)?;
             self.changes.publish(next);
         }
@@ -2363,7 +2384,7 @@ impl Directory for MemoryDirectory {
         let reserved = next.checkpoint_transfer_replica.as_deref().ok_or_else(transfer_changed)?.clone();
         if next.version != destination.version {
             state.fence_journals(&next)?;
-            state.deployments.insert(id, Box::new(next.clone()));
+            state.store_deployment(&next);
             self.persist(&mut state)?;
             self.changes.publish(next);
         }
@@ -2379,7 +2400,7 @@ impl Directory for MemoryDirectory {
         let next = prepare_checkpoint_transfer_activation(source, destination, activation)?;
         if next.version != destination.version {
             state.fence_journals(&next)?;
-            state.deployments.insert(id, Box::new(next.clone()));
+            state.store_deployment(&next);
             self.persist(&mut state)?;
             self.changes.publish(next);
         }

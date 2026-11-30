@@ -21,7 +21,7 @@ use tokio::sync::{Semaphore, broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::{Cas, ChangeFeed, DeploymentRecord, Directory, ReferenceDisposal, ReplaceOutcome, LineageChange, LineageRetirement, LineageState, MemberId, MemberRecord, Version};
+use crate::{Cas, ChangeFeed, DeploymentRecord, Directory, ReferenceDisposal, ReplaceOutcome, LineageChange, LineageRetirement, LineageState, MemberId, MemberRecord, StorageNamespaces, Version};
 
 /// A longer line closes the connection rather than growing the buffer without bound.
 const MAX_LINE: u64 = 64 << 20;
@@ -59,6 +59,7 @@ enum Op {
     Deployment { id: String },
     DeploymentByName { name: String },
     Deployments,
+    TakeApplicationCheckpointProbes { namespaces: StorageNamespaces, now: i64 },
     DeploymentsHeldBy { member: MemberId },
     ReplaceDeployment { record: DeploymentRecord, expected: Version },
     RegisterMember { record: MemberRecord },
@@ -144,6 +145,9 @@ async fn dispatch(directory: &dyn Directory, op: Op) -> Result<Reply> {
         Op::Deployment { id } => Reply::OptionalDeployment(directory.deployment(&id).await?),
         Op::DeploymentByName { name } => Reply::OptionalDeployment(directory.deployment_by_name(&name).await?),
         Op::Deployments => Reply::Deployments(directory.deployments().await?),
+        Op::TakeApplicationCheckpointProbes { namespaces, now } => {
+            Reply::Deployments(directory.take_application_checkpoint_probes(namespaces, now).await?)
+        }
         Op::DeploymentsHeldBy { member } => Reply::Deployments(directory.deployments_held_by(&member).await?),
         Op::ReplaceDeployment { record, expected } => Reply::DeploymentReplace(directory.replace_deployment(record, expected).await),
         Op::RegisterMember { record } => Reply::Member(directory.register_member(record).await?),
@@ -607,6 +611,12 @@ impl Directory for RemoteDirectory {
     }
     async fn deployments(&self) -> Result<Vec<DeploymentRecord>> {
         match self.call(Op::Deployments).await? { Reply::Deployments(records) => Ok(records), other => Err(protocol(other)) }
+    }
+    async fn take_application_checkpoint_probes(&self, namespaces: StorageNamespaces, now: i64) -> Result<Vec<DeploymentRecord>> {
+        match self.call(Op::TakeApplicationCheckpointProbes { namespaces, now }).await? {
+            Reply::Deployments(records) => Ok(records),
+            other => Err(protocol(other)),
+        }
     }
     async fn deployments_held_by(&self, member: &MemberId) -> Result<Vec<DeploymentRecord>> {
         match self.call(Op::DeploymentsHeldBy { member: member.clone() }).await? { Reply::Deployments(records) => Ok(records), other => Err(protocol(other)) }

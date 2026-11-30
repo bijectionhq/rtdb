@@ -191,8 +191,7 @@ pub struct ParkedApplication {
 
 impl ParkedApplication {
     pub(crate) fn eligible(record: &rtdb_directory::DeploymentRecord, now: i64) -> bool {
-        record.holder.is_none() && record.active_move(now).is_none() && record.ensemble.is_empty()
-            && record.writer_pool().is_some()
+        record.application_checkpoint_due(now).is_some_and(|(_, due)| due <= now)
     }
 
     pub(crate) fn observe(record: &rtdb_directory::DeploymentRecord, now: i64, application: uuid::Uuid) -> Option<Self> {
