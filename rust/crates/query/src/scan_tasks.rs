@@ -1,7 +1,10 @@
-use std::sync::Arc;
+use std::{collections::VecDeque, sync::Arc};
 use rtdb_columnar::{MemoryBudget,MemoryReservation};
 use rtdb_types::{Iid,Result};
 use crate::invalid;
+
+pub(super) const SCAN_LOOK_AHEAD_TASKS: usize = 63;
+const READY_TASK_BYTES: usize = SCAN_LOOK_AHEAD_TASKS * std::mem::size_of::<ScanTask>() + 256;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(super) struct PageRange { pub lower: Iid, pub upper: Iid }
@@ -17,15 +20,16 @@ impl PageRange {
 
 pub(super) struct ScanTask { pub range: PageRange, pub pages: Vec<usize>, _reservation: Arc<MemoryReservation> }
 struct Work { task: ScanTask, depth: u8 }
+struct ReadyTasks { tasks: VecDeque<ScanTask>, _reservation: Arc<MemoryReservation> }
 /// Tasks leave the plan in ascending order of their IID ranges, or in descending order where `descending` is set.
-pub(super) struct ScanTaskPlan { ranges: Vec<PageRange>, stack: Vec<Work>, descending: bool, memory: Arc<MemoryBudget>, _reservation: Arc<MemoryReservation> }
+pub(super) struct ScanTaskPlan { ranges: Vec<PageRange>, stack: Vec<Work>, ready: Option<ReadyTasks>, descending: bool, memory: Arc<MemoryBudget>, _reservation: Arc<MemoryReservation> }
 impl ScanTaskPlan {
     pub fn new(ranges: impl ExactSizeIterator<Item=PageRange>, descending: bool, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let bound = ranges.len().checked_mul(std::mem::size_of::<PageRange>()).and_then(|bytes|bytes.checked_add(193 * std::mem::size_of::<Work>() + 512)).ok_or_else(size)?;
         let reservation = memory.reserve(bound)?;
         let ranges: Vec<_> = ranges.collect();
         if ranges.iter().any(|range|range.lower > range.upper) { return Err(invalid("scan-page-range","Source page has inverted IID bounds")); }
-        let mut plan = Self { ranges,stack: Vec::with_capacity(193),descending,memory: Arc::clone(memory),_reservation: reservation };
+        let mut plan = Self { ranges,stack: Vec::with_capacity(193),ready: None,descending,memory: Arc::clone(memory),_reservation: reservation };
         if !plan.ranges.is_empty() {
             let reservation = plan.memory.reserve(index_bytes(plan.ranges.len())?)?;
             plan.stack.push(Work { task: ScanTask { range: PageRange { lower: Iid([0;16]),upper: Iid([255;16]) },pages: (0..plan.ranges.len()).collect(),_reservation: reservation },depth: 0 });
@@ -33,19 +37,48 @@ impl ScanTaskPlan {
         Ok(plan)
     }
     pub fn next(&mut self) -> Result<Option<ScanTask>> {
-        while let Some(work) = self.stack.pop() {
-            if work.task.pages.iter().all(|index|self.ranges[*index].contains(work.task.range)) { return Ok(Some(work.task)); }
+        if let Some(ready) = &mut self.ready {
+            let task = ready.tasks.pop_front().expect("the lookahead holds a task");
+            if ready.tasks.is_empty() { self.ready = None; }
+            return Ok(Some(task));
+        }
+        self.advance()
+    }
+
+    pub fn look_ahead(&mut self, offset: usize) -> Option<&ScanTask> {
+        if offset >= SCAN_LOOK_AHEAD_TASKS { return None; }
+        if offset == self.ready.as_ref().map_or(0, |ready| ready.tasks.len()) {
+            let new_ready = if self.ready.is_none() {
+                let reservation = self.memory.reserve(READY_TASK_BYTES).ok()?;
+                Some(ReadyTasks { tasks: VecDeque::with_capacity(SCAN_LOOK_AHEAD_TASKS), _reservation: reservation })
+            } else { None };
+            let task = self.advance().ok().flatten()?;
+            if let Some(ready) = new_ready { self.ready = Some(ready); }
+            self.ready.as_mut().expect("the tasks are funded").tasks.push_back(task);
+        }
+        self.ready.as_ref()?.tasks.get(offset)
+    }
+
+    fn advance(&mut self) -> Result<Option<ScanTask>> {
+        while let Some(work) = self.stack.last() {
+            if work.task.pages.iter().all(|index|self.ranges[*index].contains(work.task.range)) {
+                return Ok(self.stack.pop().map(|work| work.task));
+            }
             if work.depth == 64 { return Err(invalid("scan-page-range","Page bounds cannot be partitioned by IID")); }
             // The stack hands back the bucket pushed last, which is the one to read first.
-            for bucket in if self.descending { [0, 1, 2, 3] } else { [3, 2, 1, 0] } {
+            let mut children = [const { None }; 4];
+            let buckets = if self.descending { [0, 1, 2, 3] } else { [3, 2, 1, 0] };
+            for (child, bucket) in children.iter_mut().zip(buckets) {
                 let range = work.task.range.child(work.depth,bucket);
                 let count = work.task.pages.iter().filter(|index|self.ranges[**index].intersects(range)).count();
                 if count == 0 { continue; }
                 let reservation = self.memory.reserve(index_bytes(count)?)?;
                 let mut pages = Vec::with_capacity(count);
                 pages.extend(work.task.pages.iter().copied().filter(|index|self.ranges[*index].intersects(range)));
-                self.stack.push(Work { task: ScanTask { range,pages,_reservation: reservation },depth: work.depth + 1 });
+                *child = Some(Work { task: ScanTask { range,pages,_reservation: reservation },depth: work.depth + 1 });
             }
+            self.stack.pop();
+            self.stack.extend(children.into_iter().flatten());
         }
         Ok(None)
     }
@@ -96,6 +129,25 @@ mod tests {
         let task = plan.next().unwrap().unwrap();
         drop(plan);assert!(memory.used_bytes() > 0);
         drop(task);assert_eq!(memory.used_bytes(),0);
+    }
+
+    #[test]
+    fn scan_read_ahead_retries_unfunded_task_splits_in_order() {
+        let memory = MemoryBudget::new(1 << 20);
+        let ranges = [0, 1, 2, 3].map(|bucket| root().child(0, bucket));
+        let mut plan = ScanTaskPlan::new(ranges.into_iter(), false, &memory).unwrap();
+        let reserved = memory.used_bytes();
+        let pressure = memory.reserve(memory.limit_bytes() - reserved - READY_TASK_BYTES - index_bytes(1).unwrap() * 2).unwrap();
+
+        assert!(plan.look_ahead(0).is_none());
+        assert_eq!(memory.used_bytes(), reserved + pressure.bytes());
+        drop(pressure);
+        assert_eq!(plan.look_ahead(0).unwrap().pages, [0]);
+        assert_eq!(plan.look_ahead(1).unwrap().pages, [1]);
+        for page in 0..4 {
+            assert_eq!(plan.next().unwrap().unwrap().pages, [page]);
+        }
+        assert!(plan.next().unwrap().is_none());
     }
 
     #[test]

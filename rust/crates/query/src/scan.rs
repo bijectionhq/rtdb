@@ -28,7 +28,7 @@ use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, HOSTED_RECEIPT_TX_ID, OWNED_EVE
 
 use crate::columnar::{BatchCursor, BatchFilter, BoxBatchCursor, Column, ColumnBatch, admitted_predicate_selection};
 use crate::compiled::{Admission, Predicates};
-use crate::{CandidateIids, ConstantEvaluator, PreparedSearchQuery, QueryContext, accelerate::{ExecutionConstants, SearchQueries}, context::Execution, fragment::{ScanFragment, ScanFragmenter}, pages::{OwnedPage,PageBuilder}, scan_tasks::{PageRange,ScanTask,ScanTaskPlan}, invalid};
+use crate::{CandidateIids, ConstantEvaluator, PreparedSearchQuery, QueryContext, accelerate::{ExecutionConstants, SearchQueries}, context::Execution, fragment::{ScanFragment, ScanFragmenter}, pages::{OwnedPage,PageBuilder}, scan_tasks::{PageRange,ScanTask,ScanTaskPlan,SCAN_LOOK_AHEAD_TASKS}, invalid};
 
 const POINT_READ_AHEAD_WORKSPACE: usize = 32 << 10;
 const SCAN_BATCH_PAGES: usize = 4;
@@ -62,6 +62,11 @@ impl VersionedFile {
 struct ScanBatch {
     remaining: usize,
     pages: BoxStream<'static, rtdb_storage::Result<CacheLease>>,
+}
+
+struct ScanReadAhead {
+    next_index: usize,
+    batch: ScanBatch,
 }
 
 struct OpenedLayout {
@@ -1094,6 +1099,7 @@ pub(crate) struct PartitionScan {
     files: FileDescriptors,
     pages: PageDescriptors,
     tasks: Option<ScanTaskPlan>,
+    read_ahead: Option<ScanReadAhead>,
     loaded: BTreeMap<usize, LoadedPage>,
     output: VecDeque<crate::columnar::ColumnBatch>,
     output_reservation: Option<Arc<MemoryReservation>>,
@@ -1678,7 +1684,7 @@ impl ScanCursor {
                     snapshot: snapshot.clone(), storage: Arc::clone(storage), matches, ranking: ranking.clone(), candidate_iids: candidate_iids.clone(), metadata_time: None,
                     slots: slots.clone(), scan: local_scan.clone(), execution: execution.clone(), bounds,
                     initialized: false, files: FileDescriptors::default(), pages: PageDescriptors::default(),
-                    tasks: None, loaded: BTreeMap::new(), output: VecDeque::new(),
+                    tasks: None, read_ahead: None, loaded: BTreeMap::new(), output: VecDeque::new(),
                     output_reservation: None, filter: None, evidence: observe.then(ProjectionEvidence::default), counts: ScanCounts::default(), pushdowns: pushdowns.clone(),
                     canonical_entity_iids, observe_join_iids, confined, order, page_test: None,
                 };
@@ -1719,7 +1725,7 @@ impl PartitionScan {
             fragment
         });
         let observe_join_iids = pushdowns.is_some() && crate::trace::operator_evidence_enabled(&execution.context);
-        Self { snapshot, storage, scan, execution, bounds, matches: Vec::new(), ranking: None, candidate_iids: None, slots, metadata_time: None, initialized: false, files: FileDescriptors::default(), pages: PageDescriptors::default(), tasks: None, loaded: BTreeMap::new(),
+        Self { snapshot, storage, scan, execution, bounds, matches: Vec::new(), ranking: None, candidate_iids: None, slots, metadata_time: None, initialized: false, files: FileDescriptors::default(), pages: PageDescriptors::default(), tasks: None, read_ahead: None, loaded: BTreeMap::new(),
             output: VecDeque::new(), output_reservation: None, filter: None, evidence: None, counts: ScanCounts::default(), pushdowns, canonical_entity_iids,
             observe_join_iids, confined, order: None, page_test: None }
     }
@@ -2684,6 +2690,7 @@ impl PartitionScan {
         self.files = FileDescriptors::default();
         self.pages = PageDescriptors::default();
         self.tasks = None;
+        self.read_ahead = None;
         self.page_test = None;
     }
 
@@ -2961,6 +2968,58 @@ impl PartitionScan {
         }
     }
 
+    fn scan_ahead(&mut self, index: usize, pruning: PruningOptions) -> Result<Option<ScanBatch>> {
+        if self.counts.rows_read == 0 || self.order.is_some() || self.confined.is_some() || self.scan.iids.is_some()
+            || self.candidate_iids.is_some() || self.pushdowns.is_some() || self.execution.context.spatial_refinement
+        {
+            return Ok(None);
+        }
+        let PageSource::File { file, page, .. } = self.pages.entries[index].source else { return Ok(None); };
+        let data = &self.files.entries[file].reader;
+        let Some(opened) = &data.opened else { return Ok(None); };
+        let Some(directory) = &opened.layout.directory else { return Ok(None); };
+        if !data.storage.object_store().keeps_scan_ranges(&data.key) { return Ok(None); }
+        let is_loaded = |index, page| self.loaded.contains_key(&index)
+            || data.storage.view::<CachedPage>(data.view_key(), View::Page(page)).is_some();
+        if is_loaded(index, page) { return Ok(None); }
+        let Some(tasks) = &mut self.tasks else { return Ok(None); };
+        let memory = &self.execution.context.memory;
+        let headroom = memory.limit_bytes().saturating_sub(memory.used_bytes()) / 8;
+        let maximum_bytes = MAX_SCAN_BATCH_BYTES.min(headroom as u64);
+        let pages = SCAN_LOOK_AHEAD_TASKS + 1;
+        let Ok(_reservation) = memory.reserve(pages * std::mem::size_of::<FrameRange>()) else { return Ok(None); };
+        let layout = &opened.layout;
+        let first = layout.decoder.page_range(page)?;
+        let start = first.start;
+        let mut end = first.end;
+        let mut frames = Vec::with_capacity(pages);
+        frames.push(FrameRange { range: first, digest: directory.digest(page)? });
+        for offset in 0..SCAN_LOOK_AHEAD_TASKS {
+            let Some(task) = tasks.look_ahead(offset) else { break; };
+            let [next] = task.pages.as_slice() else { break; };
+            if *next != index + offset + 1 { break; }
+            let entry = &self.pages.entries[*next];
+            let PageSource::File { file: next_file, page, .. } = entry.source else { break; };
+            if next_file != file || is_loaded(*next, page)
+                || select_pages_from_iter(std::iter::once(&entry.summary), pruning, |_| entry.content_matches).is_empty()
+            {
+                break;
+            }
+            let range = layout.decoder.page_range(page)?;
+            if range.start != end || range.end - start > maximum_bytes { break; }
+            end = range.end;
+            frames.push(FrameRange { range, digest: directory.digest(page)? });
+        }
+        let remaining = frames.len();
+        if remaining < 2 { return Ok(None); }
+        let version = data.publication.as_ref().map(|publication| &publication.version);
+        match data.storage.scan_frames(&data.key, layout.file_size, version, frames, memory) {
+            Ok(pages) => Ok(Some(ScanBatch { remaining, pages })),
+            Err(rtdb_storage::Error::MemoryLimit { .. }) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     async fn load(&mut self, index: usize, wire: Option<CacheLease>) -> Result<()> {
         self.execution.context.check_cancelled()?;
         if self.loaded.contains_key(&index) { return Ok(()); }
@@ -3073,7 +3132,7 @@ impl PartitionScan {
         loop {
             self.execution.context.check_cancelled()?;
             let task = self.tasks.as_mut().map(ScanTaskPlan::next).transpose()?.flatten();
-            let Some(task) = task else { self.loaded.clear(); return Ok(None); };
+            let Some(task) = task else { self.read_ahead = None; self.loaded.clear(); return Ok(None); };
             if self.path_matches(task.range.lower, task.range.upper) {
                 return self.resolve_task(task).await.map(Some);
             }
@@ -3103,7 +3162,14 @@ impl PartitionScan {
         let mut groups = Vec::with_capacity(selected.len());
         let mut group_reservations = Vec::with_capacity(selected.len());
         let mut heads = BinaryHeap::with_capacity(selected.len());
-        let mut batch = None;
+        let ahead = self.read_ahead.take();
+        let mut batch = match selected.as_slice() {
+            [index] => match ahead {
+                Some(ahead) if ahead.next_index == *index => Some(ahead.batch),
+                _ => self.scan_ahead(*index, pruning)?,
+            },
+            _ => None,
+        };
         for (group,index) in selected.iter().copied().enumerate() {
             if batch.is_none() { batch = self.scan_batch(&selected[group..]).await?; }
             let wire = match &mut batch {
@@ -3132,6 +3198,9 @@ impl PartitionScan {
                 let header = rows.header(low)?;
                 if header.iid <= range_upper { heads.push(Head { header,active: group,priority: self.pages.entries[index].priority,ordinal: low }); }
             }
+        }
+        if let (Some(batch), [index]) = (batch, selected.as_slice()) {
+            self.read_ahead = Some(ScanReadAhead { next_index: index + 1, batch });
         }
         let archive_history = projects_archive_history(&self.scan);
         if archive_history && !self.execution.context.catalog.admits_archive_history(&self.scan.table.name) {
@@ -5047,6 +5116,7 @@ mod tests {
     #[async_trait]
     impl ObjectStore for ScanStore {
         fn supports_scan_ranges(&self, key: &ObjectKey) -> bool { key != &self.data || self.ranged }
+        fn permits_shared_read_cache(&self) -> bool { self.inner.permits_shared_read_cache() }
         async fn head(&self, key: &ObjectKey) -> StorageResult<StoredObject> {
             assert!(!self.reject_data_head || key != &self.data);
             self.inner.head(key).await
@@ -5121,6 +5191,57 @@ mod tests {
                 assert_eq!(reads.len(), events.len());
                 assert!(reads.iter().all(|range| range.end <= footer as u64));
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn scan_read_ahead_coalesces_adjacent_tasks_and_delivers_verified_pages() {
+        let (state, table, _, inner, _) = persisted_pages_with_directory(false, true).await;
+        let key = inner.list(None).await.unwrap().into_iter()
+            .find(|object| object.key.as_str().contains("/data/")).unwrap().key;
+        let bytes = inner.get(&key).await.unwrap();
+        let tail = bytes.len() - 10;
+        let footer = tail - arrow_footer_length(&bytes[tail..]).unwrap();
+        let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
+        let first = decoder.page_range(0).unwrap();
+        let second = decoder.page_range(1).unwrap();
+        let last = decoder.page_range(2).unwrap();
+
+        for (stop_after_first, corrupt) in [(true, false), (false, false), (false, true)] {
+            if corrupt {
+                let mut damaged = bytes.to_vec();
+                damaged[last.start as usize] ^= 1;
+                inner.delete(&key).await.unwrap();
+                inner.put(&key, damaged.into()).await.unwrap();
+            }
+            let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: key.clone(), ranged: true,
+                reject_data_head: true, reads: Default::default() });
+            let directory = tempfile::tempdir().unwrap();
+            let cache = rtdb_storage::disk_cache::DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(64 << 20)).unwrap();
+            let scoped = cache.scope(ObjectKey::new("db").unwrap(), observed.clone()).unwrap();
+            let storage = Arc::new(BufferPool::new(scoped, 8 << 20));
+            let (scan, execution, _) = descriptor_scan(state.value().snapshot(), table.clone(), storage);
+            let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
+            let page = cursor.next_batch().await.unwrap().unwrap();
+            assert_eq!(page.len, 1);
+            assert_eq!(page.columns[0].value(0).unwrap(), Value::I64(1));
+            assert_eq!(observed.reads.lock().unwrap().as_slice(), [first.clone()]);
+            if !stop_after_first {
+                let page = cursor.next_batch().await.unwrap().unwrap();
+                assert_eq!(page.len, 1);
+                assert_eq!(page.columns[0].value(0).unwrap(), Value::I64(2));
+                if corrupt {
+                    assert!(cursor.next_batch().await.err().unwrap().to_string().contains("published digest"));
+                } else {
+                    let page = cursor.next_batch().await.unwrap().unwrap();
+                    assert_eq!(page.len, 1);
+                    assert_eq!(page.columns[0].value(0).unwrap(), Value::I64(3));
+                    assert!(cursor.next_batch().await.unwrap().is_none());
+                }
+                assert_eq!(observed.reads.lock().unwrap().as_slice(), [first.clone(), second.start..last.end]);
+            }
+            drop(cursor);
+            cache.close_and_wait().await;
         }
     }
 

@@ -29,8 +29,8 @@ impl PartitionScan {
     ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
         if !is_projected(&self.scan) || !has_sidecar(&self.snapshot) { return Ok(None); }
         let Some(head) = self.snapshot.tx_basis() else { return Ok(None); };
-        let memory = &self.execution.context.memory;
-        let mut inventory = reserve_rows(memory, rows.len(), 256)?;
+        let memory = Arc::clone(&self.execution.context.memory);
+        let mut inventory = reserve_rows(&memory, rows.len(), 256)?;
         let snapshot = self.snapshot.clone().with_system_time_cap(Some(head.system_time))?;
         let time = if let Some(time) = &self.metadata_time {
             time.clone()
@@ -55,7 +55,7 @@ impl PartitionScan {
             let mut keep = false;
             for row in 0..page.len {
                 let Value::I64(id) = page.columns[0].value(row)? else { continue; };
-                page.columns[1].validate_readable_cell(row, memory)?;
+                page.columns[1].validate_readable_cell(row, &memory)?;
                 reserve_more(&mut inventory, 128)?;
                 if payloads.insert(id, (source, row)).is_some() {
                     return Err(invalid("transaction-metadata", "Multiple retained values for one transaction"));
@@ -85,11 +85,11 @@ impl PartitionScan {
                 cells.push(MetadataCell::Original(event_cell(batch, offset, "user_metadata")?));
             }
         }
-        project_metadata(&cells, memory).map(Some)
+        project_metadata(&cells, &memory).map(Some)
     }
 
     async fn transaction_metadata_time(
-        &self, snapshot: &Snapshot, head: rtdb_types::TransactionKey,
+        &mut self, snapshot: &Snapshot, head: rtdb_types::TransactionKey,
     ) -> Result<Option<Value>> {
         let clock_id = rtdb_types::EntityId::Integer(head.tx_id.0).iid();
         for iids in [Some([clock_id].into()), None] {
@@ -131,7 +131,7 @@ impl PartitionScan {
     }
 
     async fn retention_scan(
-        &self, snapshot: &Snapshot, table: TableRef, iids: Option<BTreeSet<Iid>>,
+        &mut self, snapshot: &Snapshot, table: TableRef, iids: Option<BTreeSet<Iid>>,
         names: &[&str], valid_time: TemporalFilter,
     ) -> Result<Option<ScanCursor>> {
         let qualified = QualifiedTable { database: self.scan.table.name.database.clone(), table };

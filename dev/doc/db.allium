@@ -2565,6 +2565,8 @@ surface QueryAccess {
         -- The directory supplies a schema, exact frame locations and per-frame digests for the published data object.
         -- A serving read of a native published trie checks the directory against its recorded data length and verifies each reached frame before decoding.
         -- A point or scan holding that directory supplies exact page ranges without reading the data object's footer.
+        -- An unordered scan without an IID restriction can offer a bounded window of adjacent selected frames from consecutive single-page tasks after its first page.
+        -- The cursor consumes window frames in task order and drops unused subscriptions when it closes.
         -- The coverage index uses byte offsets for both published frames and other stored ranges.
         -- A published frame read claims its exact uncovered bytes.
         -- Retained disk ranges verify checksums relative to the start of each range, including ranges that start at unaligned object offsets.
