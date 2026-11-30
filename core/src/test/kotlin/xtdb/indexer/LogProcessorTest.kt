@@ -406,15 +406,15 @@ class LogProcessorTest {
     }
 
     @Test
-    fun `a reader resuming after a boundary with no position takes the next record's as given`() = runTest {
+    fun `a reader resuming from an unsequenced boundary applies the unsequenced term`() = runTest {
         withFreshLogs { sourceLog, replicaLog ->
             TestNode(sourceLog, replicaLog, boundaryTermId = 3, readOnly = true).use { node ->
                 replicaLog.appendMessage(tx(1, termId = 3, termSeq = 9))
                 replicaLog.appendMessage(tx(2, termId = 3, termSeq = 10))
-                val voided = replicaLog.appendMessage(tx(3, termId = 3, termSeq = 12))
+                val last = replicaLog.appendMessage(tx(3, termId = 3, termSeq = 12))
 
-                awaitReplicaMsg(node, voided.msgId)
-                assertEquals(2L, node.watchers.latestTxId)
+                awaitReplicaMsg(node, last.msgId)
+                assertEquals(3L, node.watchers.latestTxId)
             }
         }
     }

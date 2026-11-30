@@ -283,9 +283,7 @@ class KafkaClusterTest {
                     assertEquals(42, it.blockIndex)
                     assertEquals(100, it.latestProcessedMsgId)
                     assertEquals(Storage.VERSION, it.storageVersion)
-                    assertEquals(256, it.tries.size)
-                    assertEquals("table-0", it.tries[0].tableName)
-                    assertEquals("trie-key-255", it.tries[255].trieKey)
+                    assertEquals(blockUploaded.tries, it.tries)
                 }
             } finally {
                 largeMessageContainer.stop()

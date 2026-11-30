@@ -27,7 +27,6 @@ import java.nio.ByteBuffer
 import java.nio.file.Path
 import java.time.Instant
 import xtdb.table.TableEntry
-import xtdb.table.fromSchemaAndTable
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -39,7 +38,7 @@ class BlockGarbageCollectorTest {
     private fun tableCatalogAt(block: Block?) =
         TableCatalog(MutableStateFlow(TableCatalog.initialState(block)))
 
-    private fun writeBlock(bufferPool: BufferPool, index: Long, tableNames: List<String>, basePaths: List<Path>) {
+    private fun writeBlock(bufferPool: BufferPool, index: Long, tableRefs: List<TableRef>, basePaths: List<Path>) {
         val block = block {
             blockIndex = index
             latestCompletedTx = txKey {
@@ -51,8 +50,8 @@ class BlockGarbageCollectorTest {
             termId = 0
             boundaryTermSeq = -1L
             relationOidOrder = 1
-            tables.addAll(tableNames.mapIndexed { ordinal, name ->
-                TableEntry.mint(TableEntry.FIRST_OID + ordinal, fromSchemaAndTable(name)).toProto()
+            tables.addAll(tableRefs.mapIndexed { ordinal, table ->
+                TableEntry.mint(TableEntry.FIRST_OID + ordinal, table).toProto()
             })
         }
         val bytes = ByteBuffer.wrap(block.toByteArray())
@@ -75,7 +74,7 @@ class BlockGarbageCollectorTest {
 
                 (1L..10L).forEach { index ->
                     writeBlock(
-                        bufferPool, index, listOf("public/foo", "public/bar"),
+                        bufferPool, index, listOf(TableRef(tableName = "foo"), TableRef(tableName = "bar")),
                         listOf(blocksPath, table1BlockPath, table2BlockPath)
                     )
                 }
@@ -122,7 +121,7 @@ class BlockGarbageCollectorTest {
             Storage.local(tempDir).open(al, memoryCache, null, "xtdb").use { bufferPool ->
                 val blocksPath = "blocks".asPath
 
-                (1L..10L).forEach { index -> writeBlock(bufferPool, index, listOf("public/foo"), listOf(blocksPath)) }
+                (1L..10L).forEach { index -> writeBlock(bufferPool, index, listOf(TableRef(tableName = "foo")), listOf(blocksPath)) }
 
                 fun payloadAt(blockIndex: Long) =
                     OversizedMessage(Storage.VERSION, bufferPool.epoch, blockIndex, "payload-$blockIndex", termId = 1)
@@ -156,7 +155,7 @@ class BlockGarbageCollectorTest {
 
                     for (pool in listOf(p0, p1)) {
                         (1L..10L).forEach { index ->
-                            writeBlock(pool, index, listOf("public/foo"), listOf(blocksPath, tableBlockPath))
+                            writeBlock(pool, index, listOf(TableRef(tableName = "foo")), listOf(blocksPath, tableBlockPath))
                         }
                     }
 
@@ -189,7 +188,7 @@ class BlockGarbageCollectorTest {
                 val tableBlockPath = TableSlug.of(TableRef("public", "foo")).tablePath.resolve(blocksPath)
 
                 (1L..40L).forEach { index ->
-                    writeBlock(bufferPool, index, listOf("public/foo"), listOf(blocksPath, tableBlockPath))
+                    writeBlock(bufferPool, index, listOf(TableRef(tableName = "foo")), listOf(blocksPath, tableBlockPath))
                 }
 
                 // deletes that suspend, as an object store's do
@@ -237,7 +236,7 @@ class BlockGarbageCollectorTest {
         val tableBlockPath = "foo".tablePath.resolve(blocksPath)
 
         (1L..50000L).forEach { index ->
-            writeBlock(bufferPool, index, listOf("foo"), listOf(blocksPath, tableBlockPath))
+            writeBlock(bufferPool, index, listOf(TableRef(tableName = "foo")), listOf(blocksPath, tableBlockPath))
         }
 
         val allBlockKeys = bufferPool.listAllObjects(blocksPath).map { it.key }
