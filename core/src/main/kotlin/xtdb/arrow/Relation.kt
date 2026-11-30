@@ -195,24 +195,23 @@ class Relation(
             throw InterruptedException()
         }
 
-        override val schema: Schema
-
-        init {
-            val schemaMessage = (readNext() ?: error("empty stream")).message
-            check(schemaMessage.headerType() == MessageHeader.Schema) { "expected schema message" }
-
-            schema = MessageSerializer.deserializeSchema(schemaMessage)
+        override val schema: Schema = reader.closeOnCatch {
+            val schemaMessage = readNext() ?: error("empty stream")
+            schemaMessage.bodyBuffer.use {
+                check(schemaMessage.message.headerType() == MessageHeader.Schema) { "expected schema message" }
+                MessageSerializer.deserializeSchema(schemaMessage.message)
+            }
         }
 
         override fun loadNextPage(rel: Relation): Boolean {
             val msg = readNext() ?: return false
 
-            msg.message.headerType().let {
-                check(it == MessageHeader.RecordBatch) { "unexpected Type message type: $it" }
+            val batch = (msg.bodyBuffer ?: al.empty).closeOnCatch { body ->
+                val headerType = msg.message.headerType()
+                check(headerType == MessageHeader.RecordBatch) { "unexpected Type message type: $headerType" }
+                MessageSerializer.deserializeRecordBatch(msg.message, body)
             }
-
-            MessageSerializer.deserializeRecordBatch(msg.message, msg.bodyBuffer ?: al.empty)
-                .use { rel.load(it, schema) }
+            batch.use { rel.load(it, schema) }
 
             return true
         }

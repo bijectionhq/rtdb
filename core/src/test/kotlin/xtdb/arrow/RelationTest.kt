@@ -6,13 +6,20 @@ import org.apache.arrow.memory.RootAllocator
 import org.apache.arrow.vector.compression.CompressionUtil.CodecType
 import org.apache.arrow.vector.ipc.ArrowFileWriter
 import org.apache.arrow.vector.ipc.ArrowStreamWriter
+import org.apache.arrow.vector.ipc.WriteChannel
+import org.apache.arrow.vector.ipc.message.ArrowDictionaryBatch
 import org.apache.arrow.vector.ipc.message.IpcOption
+import org.apache.arrow.vector.ipc.message.MessageSerializer
 import org.apache.arrow.vector.types.DateUnit
 import org.apache.arrow.vector.types.TimeUnit.MICROSECOND
 import org.apache.arrow.vector.types.TimeUnit.MILLISECOND
 import org.apache.arrow.vector.types.TimeUnit.NANOSECOND
 import org.apache.arrow.vector.types.TimeUnit.SECOND
 import org.apache.arrow.vector.types.pojo.ArrowType
+import org.apache.arrow.vector.types.pojo.DictionaryEncoding
+import org.apache.arrow.vector.types.pojo.Field
+import org.apache.arrow.vector.types.pojo.FieldType
+import org.apache.arrow.vector.types.pojo.Schema
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
@@ -28,6 +35,7 @@ import xtdb.arrow.VectorType.Companion.listTypeOf
 import xtdb.arrow.VectorType.Companion.maybe
 import xtdb.arrow.VectorType.Companion.ofType
 import xtdb.arrow.Vector.Companion.openVector
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.math.BigDecimal
 import java.nio.ByteBuffer
@@ -960,6 +968,47 @@ class RelationTest {
                 assertTrue(loader.loadNextPage(rel))
                 assertEquals(listOf(4, 8), rel["i32"].asList)
                 assertFalse(loader.loadNextPage(rel))
+            }
+        }
+    }
+
+    @Test
+    fun `a stream that starts with a record batch releases its body and input channel`() {
+        val bytes = ByteArrayOutputStream()
+        Relation(allocator, "i32" ofType VectorType.I32).use { rel ->
+            rel.writeRow(mapOf("i32" to 1))
+            WriteChannel(Channels.newChannel(bytes)).use { ch ->
+                rel.openArrowRecordBatch().use { MessageSerializer.serialize(ch, it) }
+            }
+        }
+
+        Channels.newChannel(ByteArrayInputStream(bytes.toByteArray())).use { ch ->
+            assertThrows<IllegalStateException> { Relation.StreamLoader(allocator, ch).use {} }
+            assertFalse(ch.isOpen)
+        }
+        assertEquals(0, allocator.allocatedMemory)
+    }
+
+    @Test
+    fun `a rejected stream dictionary batch releases its body`() {
+        val bytes = ByteArrayOutputStream()
+        val i32 = ArrowType.Int(32, true)
+        val encoding = DictionaryEncoding(42, false, i32)
+        val field = Field("i32", FieldType(false, i32, encoding), emptyList())
+        Relation(allocator, "i32" ofType VectorType.I32).use { rel ->
+            rel.writeRows(mapOf("i32" to 0), mapOf("i32" to 1))
+            WriteChannel(Channels.newChannel(bytes)).use { ch ->
+                MessageSerializer.serialize(ch, Schema(listOf(field)))
+                ArrowDictionaryBatch(encoding.id, rel.openArrowRecordBatch(), false).use { MessageSerializer.serialize(ch, it) }
+                rel.openArrowRecordBatch().use { MessageSerializer.serialize(ch, it) }
+                ch.writeIntLittleEndian(0)
+            }
+        }
+
+        Relation.streamLoader(allocator, bytes.toByteArray()).use { loader ->
+            Relation(allocator, loader.schema).use { rel ->
+                assertThrows<IllegalStateException> { loader.loadNextPage(rel) }
+                assertEquals(0, allocator.allocatedMemory)
             }
         }
     }
