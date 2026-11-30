@@ -3,8 +3,8 @@
 2026-11-29. Design spec, branch `writer-driven-spec`, from RTDB `origin/main` `b4375da8d8`.
 Status: native startup, signed recovery, and the seven-verb journal path are implemented.
 The Classic deployment fork and owned Flight entry points are retired.
-Hosted nodes, gateways and the installer have dropped the preview ordered-serving configuration.
-The Classic cell still exposes offline ordered keeper operations and uses the old data model in some shared engine and archive code.
+Hosted nodes, gateways and the installer have dropped the preview ordered-serving configuration and control messages.
+The Classic cell still exposes the legacy Ordered keeper and custodian commands and uses the old data model in some shared engine and archive code.
 
 This document says how RTDB Multi runs on Logkeeper's writer-driven stream journal. RTDB owns every feature the journal no longer provides.
 

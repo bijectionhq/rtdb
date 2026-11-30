@@ -49,7 +49,6 @@ pub(crate) async fn retry_activation<T, F: Future<Output = Result<T>>>(window: D
 pub enum Request {
     /// Become the deployment's holder, or name who is.
     Activate { name: String },
-    ActivateOrdered { name: String, activation: OrderedActivation },
     ActivateForMove { name: String, ticket: MoveTicket },
     WriterHandoff { name: String, command: WriterHandoffCommand },
     /// Flush, release the placement, and stop running the deployment.
@@ -67,12 +66,6 @@ pub enum Request {
     Subscribe { name: String },
     /// Serve a deployment using a read index before capturing an implicit basis.
     SubscribeFresh { name: String },
-    SubscribeOrderedFresh {
-        name: String,
-        placement: ordered_logkeeper::ordered::Placement,
-        enrollment: ordered_logkeeper::ordered::Enrollment,
-        epoch: u64,
-    },
     /// Serve the deployment's reads as of its checkpoint, from object storage alone.
     Snapshot { name: String },
     /// Flush the deployment this node holds and wait for the block's adoption, keeping the holding.
@@ -94,52 +87,6 @@ pub enum Request {
     /// Read a fragment of another node's scan of the deployment, at the fragment's basis (`RefineKeyForLargeDeployments`).
     #[serde(rename = "scan_scoped_fragment")]
     ScanFragment { name: String, fragment: rtdb_query::ScanFragment, grant: String },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OrderedPredecessor {
-    pub epoch: u64,
-    pub enrollment: Option<ordered_logkeeper::ordered::Enrollment>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OrderedActivation {
-    pub predecessor: OrderedPredecessor,
-    pub target: ordered_logkeeper::ordered::Enrollment,
-    pub takeover: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) placement: Option<ordered_logkeeper::ordered::Placement>,
-    nonce: uuid::Uuid,
-    proof: [u8; 32],
-}
-
-impl OrderedActivation {
-    pub(crate) fn issue(
-        secret: &crate::capability::CellSecret, name: &str, placement: ordered_logkeeper::ordered::Placement,
-        predecessor: OrderedPredecessor, target: ordered_logkeeper::ordered::Enrollment, takeover: bool,
-    ) -> Self {
-        let mut activation = Self { predecessor, target, takeover, placement: Some(placement), nonce: uuid::Uuid::new_v4(), proof: [0; 32] };
-        activation.proof = secret.sign_route(&activation.forward(name, placement));
-        activation
-    }
-
-    pub(crate) fn authentic(
-        &self, secret: &crate::capability::CellSecret, name: &str, placement: ordered_logkeeper::ordered::Placement,
-    ) -> bool {
-        !self.nonce.is_nil() && secret.verify_route(&self.forward(name, placement), &self.proof)
-    }
-
-    fn forward(&self, name: &str, placement: ordered_logkeeper::ordered::Placement) -> Vec<u8> {
-        serde_json::to_vec(&("rtdb.multi/ordered-activation/v1", name, placement,
-            self.predecessor, self.target, self.takeover, self.nonce)).expect("ordered activation serializes")
-    }
-
-    pub(crate) fn reply_binding(
-        &self, placement: ordered_logkeeper::ordered::Placement, epoch: u64, address: &str,
-    ) -> Vec<u8> {
-        serde_json::to_vec(&("rtdb.multi/ordered-ready/v1", placement, self.target, self.nonce,
-            epoch, address)).expect("ordered readiness serializes")
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -211,13 +158,11 @@ impl ParkedApplication {
 pub enum Response {
     /// This member holds the deployment under `epoch`; clients reach it at `address`.
     Held { epoch: u64, address: String },
-    OrderedHeld { epoch: u64, address: String, proof: [u8; 32] },
     WriterHandoff { witness: Vec<u8>, proof: [u8; 32] },
     /// Another live member holds it; clients reach that one at `address`.
     Redirect { holder: String, address: String },
     /// This member serves the deployment's reads from a replica; clients reach it at `address`.
     Subscribed { address: String },
-    OrderedRead { address: String, flight: Option<String>, proof: [u8; 32] },
     FlightEndpoint { address: String },
     HoldingLoads { holdings: Vec<crate::load::HoldingLoad> },
     ReadLoads { loads: Vec<crate::read_width::ReadLoad> },
@@ -230,14 +175,6 @@ pub enum Response {
     /// Length of the binary fragment body following the reply.
     FragmentIpc { bytes: u64 },
     Refused { code: String, message: String },
-}
-
-pub(crate) fn ordered_read_binding(
-    name: &str, placement: ordered_logkeeper::ordered::Placement,
-    enrollment: ordered_logkeeper::ordered::Enrollment, epoch: u64, address: &str, flight: Option<&str>,
-) -> Vec<u8> {
-    serde_json::to_vec(&("rtdb.multi/ordered-reader/v1", name, placement, enrollment, epoch, address, flight))
-        .expect("ordered reader coordinates encode")
 }
 
 /// The secret a cell's members sign their control requests with; a cell without one sends them unsigned, to nodes that take them unsigned.
@@ -374,7 +311,7 @@ async fn serve_on(listener: TcpListener, handler: Arc<dyn Handler>, key: Control
                             }
                         }
                         let reports_probe = matches!(request, Request::Ping | Request::Activate { .. } | Request::Subscribe { .. }
-                            | Request::SubscribeFresh { .. } | Request::SubscribeOrderedFresh { .. } | Request::Snapshot { .. });
+                            | Request::SubscribeFresh { .. } | Request::Snapshot { .. });
                         let response = handler.handle(request).await;
                         if reports_probe {
                             startup_probe_overflows = pgwire.as_ref().map(|endpoint| endpoint.status.borrow().startup_probe_overflows);
@@ -512,6 +449,18 @@ fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavaila
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn control_accepts_directory_activation_and_rejects_retired_ordered_commands() {
+        let request = serde_json::from_str::<Request>(r#"{"op":"activate","name":"shop"}"#);
+        assert!(matches!(request, Ok(Request::Activate { name }) if name == "shop"));
+
+        for op in ["activate_ordered", "subscribe_ordered_fresh"] {
+            let request = serde_json::json!({ "op": op, "name": "shop" });
+            let error = serde_json::from_value::<Request>(request).unwrap_err();
+            assert!(error.to_string().contains("unknown variant"));
+        }
+    }
 
     #[tokio::test]
     async fn activation_retries_temporary_refusals_and_reports_a_terminal_failure() {

@@ -65,13 +65,6 @@ impl CellSecret {
         self.mint(&fresh_flight_peer_scope(deployment, epoch, log_epoch, stream, storage_prefix), &peer.to_string(), true, Duration::from_secs(60))
     }
 
-    pub(crate) fn ordered_reader_peer(
-        &self, placement: ordered_logkeeper::ordered::Placement, epoch: u64,
-        enrollment: ordered_logkeeper::ordered::Enrollment, peer: IpAddr,
-    ) -> String {
-        self.mint(&ordered_reader_scope(placement, epoch, enrollment), &peer.to_string(), true, Duration::from_secs(60))
-    }
-
     /// A capability for `principal` on `deployment`, valid for `ttl`.
     pub fn mint(&self, deployment: &str, principal: &str, read_only: bool, ttl: Duration) -> String {
         let claims = Claims { deployment: deployment.into(), principal: principal.into(), read_only, expires_at_ms: rtdb_directory::now_ms() + ttl.as_millis() as i64 };

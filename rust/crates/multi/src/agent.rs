@@ -496,185 +496,6 @@ impl NodeAgent {
         }
     }
 
-    async fn activate_ordered(
-        &self,
-        name: &str,
-        placement: &crate::journal::hosted::Placement,
-        predecessor: crate::control::OrderedPredecessor,
-    ) -> Result<Response> {
-        let turn = self.turn(name);
-        let _turn = turn.lock().await;
-        let route = placement.worker.route().await?;
-        // Budget an older upload, a possible in-flight pair, and an
-        // additional claim/completion before the custodian can trim.
-        const MINIMUM_MAINTENANCE_BYTES: u64 = 5 * (
-            crate::process::MAXIMUM_LOG_MESSAGE_BYTES as u64
-                + ordered_logkeeper::ordered::APPEND_RECORD_CHARGE_BYTES
-        );
-        if route.maintenance_limit < MINIMUM_MAINTENANCE_BYTES {
-            return Err(Anomaly::incorrect("rtdb.multi/unfunded-checkpoint-progress",
-                format!("The journal must prepay at least {MINIMUM_MAINTENANCE_BYTES} maintenance bytes")));
-        }
-        let observed = crate::control::OrderedPredecessor {
-            epoch: route.writer.epoch,
-            enrollment: route.writer.grant.map(|grant| grant.enrollment),
-        };
-        let crate::journal::Authority::Worker { enrollment } = placement.worker.authority() else {
-            return Err(Anomaly::incorrect("rtdb.multi/ordered-placement", "This node has no ordered worker credential"));
-        };
-        if let Some(grant) = route.writer.grant.filter(|grant| grant.enrollment == enrollment) {
-            let mut holdings = self.holdings.lock();
-            if let Some(current) = holdings.get_mut(name).filter(|holding| {
-                matches!(&holding.authority, HoldingAuthority::Journal(admission) if admission.grant == grant)
-                && holding.database.upgrade().is_some_and(|database| matches!(database.status().role, DriverRole::Leading(_)))
-            }) {
-                current.last_touch = Instant::now();
-                return Ok(Response::Held { epoch: grant.epoch, address: self.address.clone() });
-            }
-        }
-        if predecessor != observed {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, CLAIM_CONTENDED, "The installed journal chose another writer"));
-        }
-        if self.execution_memory_pressured() {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, NODE_UNDER_PRESSURE, "The node has no execution-memory headroom for another deployment"));
-        }
-        if !self.activations.lock().admit(Instant::now(), self.options.activations_per_second) {
-            return Err(Anomaly::new(AnomalyCategory::Busy, ACTIVATION_RATE_LIMITED, "The node has reached its deployment activation rate"));
-        }
-        self.stop_running(name).await;
-        let admission = placement.nominate(&route).await?;
-        let opened = async {
-            let config = placement.configuration(admission, self.classic_keys()?).await?;
-            let database = self.node.database_or_attach(name.to_owned(), config).await?
-                .ok_or_else(|| Anomaly::fault("rtdb.multi/not-opened", "The node declined the ordered database attachment"))?;
-            self.await_leadership(name, &database).await?;
-            self.await_ordered_cut(&database, placement.worker.log_epoch(), admission.recovery.through).await?;
-            if placement.worker.route().await?.writer.grant != Some(admission.grant) {
-                return Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_node::NOT_HELD, "The installed journal already advanced the writer grant"));
-            }
-            Ok::<_, Anomaly>(database)
-        }.await;
-        match opened {
-            Ok(database) => {
-                let opened = Instant::now();
-                self.holdings.lock().insert(name.to_owned(), LocalHolding {
-                    id: placement.record.id.clone(), epoch: admission.grant.epoch,
-                    active_calls: 0, last_touch: opened, opened,
-                    linearizable: true, trimmed_through: None, database: Arc::downgrade(&database),
-                    application: None,
-                    authority: HoldingAuthority::Journal(admission),
-                });
-                Ok(Response::Held { epoch: admission.grant.epoch, address: self.address.clone() })
-            }
-            Err(error) => {
-                self.stop_running(name).await;
-                let _ = placement.worker.release(admission.recovery).await;
-                let _ = placement.worker.vacate(admission.grant).await;
-                Err(error)
-            }
-        }
-    }
-
-    async fn authenticated_ordered_activation(&self, name: &str, activation: crate::control::OrderedActivation) -> Result<Response> {
-        let unavailable = || Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/ordered-route", "The request has no exact authenticated ordered worker route");
-        let secret = self.secret.as_ref().ok_or_else(unavailable)?;
-        if activation.placement.is_some_and(|scope| !activation.authentic(secret, name, scope)) {
-            return Err(unavailable());
-        }
-        let placement = self.ordered.resolve_runtime(name, activation.placement).await?.ok_or_else(unavailable)?;
-        let scope = placement.worker.placement();
-        if !activation.authentic(secret, name, scope)
-            || !matches!(placement.worker.authority(), crate::journal::Authority::Worker { enrollment } if enrollment == activation.target)
-        {
-            return Err(unavailable());
-        }
-        if !activation.takeover && activation.predecessor.enrollment != Some(activation.target) {
-            return Err(unavailable());
-        }
-        let response = self.activate_ordered(name, &placement, activation.predecessor).await?;
-        if let Response::Held { epoch, address } = response {
-            let proof = secret.sign_route(&activation.reply_binding(scope, epoch, &address));
-            Ok(Response::OrderedHeld { epoch, address, proof })
-        } else {
-            Ok(response)
-        }
-    }
-
-    async fn subscribe_ordered_fresh(
-        &self, name: &str, scope: ordered_logkeeper::ordered::Placement,
-        enrollment: ordered_logkeeper::ordered::Enrollment, epoch: u64,
-    ) -> Result<Response> {
-        let unavailable = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/ordered-reader",
-            "The enrolled reader cannot open this ordered basis");
-        let secret = self.secret.as_ref().ok_or_else(unavailable)?;
-        let placement = self.ordered.resolve_runtime(name, Some(scope)).await?
-            .ok_or_else(unavailable)?;
-        if !matches!(placement.worker.authority(), crate::journal::Authority::Worker { enrollment: own } if own == enrollment) {
-            return Err(unavailable());
-        }
-        let turn = self.turn(name);
-        let _turn = turn.lock().await;
-        let route = placement.worker.route().await?;
-        if route.writer.epoch != epoch || route.writer.grant.is_some_and(|grant| grant.enrollment == enrollment) {
-            return Err(unavailable());
-        }
-        let response = || {
-            let flight = self.flight_endpoint.clone();
-            let proof = secret.sign_route(&crate::control::ordered_read_binding(
-                name, scope, enrollment, epoch, &self.address, flight.as_deref(),
-            ));
-            Response::OrderedRead { address: self.address.clone(), flight, proof }
-        };
-        if let Some(current) = self.subscriptions.lock().get_mut(name).filter(|current| current.database.upgrade()
-            .and_then(|database| ordered_reader(&database)).is_some_and(|parts| parts == (scope, epoch, enrollment)))
-        {
-            current.last_touch = Instant::now();
-            return Ok(response());
-        }
-        if self.execution_memory_pressured() || !self.activations.lock().admit(Instant::now(), self.options.activations_per_second) {
-            return Err(unavailable());
-        }
-        self.stop_running(name).await;
-        let (configuration, recovery) = placement.reader_configuration(&route, self.classic_keys()?, &self.ordered_releases, &self.ordered_release_stop).await?;
-        let opened = async {
-            let database = self.node.database_or_attach(name.to_owned(), configuration).await?.ok_or_else(unavailable)?;
-            self.await_ordered_cut(&database, placement.worker.log_epoch(), recovery.scope().through).await?;
-            placement.worker.read_lease(recovery.scope(), epoch).await?;
-            Ok::<_, Anomaly>(database)
-        }.await;
-        match opened {
-            Ok(database) => {
-                let opened = Instant::now();
-                self.subscriptions.lock().insert(name.into(), LocalSubscription {
-                    id: placement.record.id.clone(), database: Arc::downgrade(&database), last_touch: opened,
-                    opened, role: Role::Subscriber, fragments: false,
-                });
-                Ok(response())
-            }
-            Err(error) => {
-                self.stop_running(name).await;
-                Err(error)
-            }
-        }
-    }
-
-    async fn await_ordered_cut(
-        &self, database: &Database, epoch: StorageEpoch, cut: ordered_logkeeper::ordered::Cut,
-    ) -> Result<()> {
-        if cut.next_lsn == 0 { return Ok(()); }
-        let boundary = rtdb_types::ReplicaPosition::from_epoch_offset(epoch, crate::journal::latest(cut)?.0)?;
-        let mut status = database.watch_status();
-        let watch = status.wait_for(|status| status.role == DriverRole::Stopped
-            || status.installed.is_some_and(|prefix| prefix.replica >= boundary));
-        let reached = tokio::time::timeout(self.options.activation_timeout, watch).await
-            .ok().and_then(std::result::Result::ok)
-            .is_some_and(|status| status.role != DriverRole::Stopped);
-        if !reached {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/ordered-cut-not-applied", "The database did not materialize the protected journal cut"));
-        }
-        Ok(())
-    }
-
     async fn open(&self, record: DeploymentRecord, members: &BTreeMap<MemberId, MemberRecord>) -> Result<Response> {
         self.open_with_handoff(record, members, false).await
     }
@@ -2224,7 +2045,6 @@ impl Handler for NodeAgent {
     async fn handle(&self, request: Request) -> Response {
         let result = match request {
             Request::Activate { name } => self.activate(&name).await,
-            Request::ActivateOrdered { name, activation } => self.authenticated_ordered_activation(&name, activation).await,
             Request::WriterHandoff { name, command } => self.writer_handoff(&name, command).await,
             Request::ActivateForMove { name, ticket } => self.activate_holding(&name, Some(&ticket)).await,
             Request::Park { name } => match self.require_directory_route(&name) {
@@ -2241,8 +2061,6 @@ impl Handler for NodeAgent {
                 .ok_or_else(|| Anomaly::incorrect("rtdb.multi/no-flight-endpoint", "The holder does not have a Flight SQL endpoint")),
             Request::Subscribe { name } => self.subscribe(&name).await,
             Request::SubscribeFresh { name } => self.subscribe_for(&name, SubscriptionUse::FreshQuery).await,
-            Request::SubscribeOrderedFresh { name, placement, enrollment, epoch } =>
-                self.subscribe_ordered_fresh(&name, placement, enrollment, epoch).await,
             Request::Snapshot { name } => self.snapshot(&name).await,
             Request::MaintainApplication { name, parked } => self.maintain_application(&name, parked).await,
             Request::Flush { name } => match self.require_directory_route(&name) {
