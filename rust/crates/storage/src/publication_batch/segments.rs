@@ -30,19 +30,47 @@ impl Payload {
     }
 }
 
+#[derive(Default)]
+#[cfg_attr(feature = "checkpoint-bench", derive(serde::Serialize))]
+struct PublicationTiming {
+    lock_wait_ns: u64,
+    member_checks_ns: u64,
+    directory_setup_ns: u64,
+    pack_ns: u64,
+    payload_ordering_ns: u64,
+    namespace_ordering_ns: u64,
+    install_names_ns: u64,
+    initial_directory_sync_ns: u64,
+    final_sync_ns: u64,
+    install_index_ns: u64,
+}
+
+#[cfg(feature = "checkpoint-bench")]
+impl PublicationTiming {
+    fn sync_ns(&self) -> u64 {
+        self.payload_ordering_ns + self.namespace_ordering_ns
+            + self.initial_directory_sync_ns + self.final_sync_ns
+    }
+}
+
 pub(super) fn publish(root: &Directory, segments: &Segments, staged: Vec<StagedObject>, bytes: Vec<(ObjectKey, Bytes)>, policy: AppleSync) -> Result<()> {
     #[cfg(feature = "checkpoint-bench")]
+    static ORIGIN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    #[cfg(feature = "checkpoint-bench")]
+    let origin = ORIGIN.get_or_init(std::time::Instant::now);
+    #[cfg(feature = "checkpoint-bench")]
     let started = std::time::Instant::now();
-    let mut sync_ns = 0;
-    let mut pack_ns = 0;
+    let mut timing = PublicationTiming::default();
     #[cfg(feature = "checkpoint-bench")]
     let mut vectored_packs = 0;
-    let _publishing = segments.publishing();
+    let _publishing = measure(&mut timing.lock_wait_ns, || segments.publishing());
+    #[cfg(feature = "checkpoint-bench")]
+    let publish_entered_ns = origin.elapsed().as_nanos() as u64;
     let mut data = Vec::new();
     let mut collected = Vec::new();
     let files = staged.into_iter().map(|object| (object.key, Payload::File(object.upload)));
     for (key, payload) in files.chain(bytes.into_iter().map(|(key, bytes)| (key, Payload::Bytes(bytes)))) {
-        if already_stored(root, segments, &key, &payload)? { continue; }
+        if measure(&mut timing.member_checks_ns, || already_stored(root, segments, &key, &payload))? { continue; }
         if collected_with_block(&key) { collected.push((key, payload)) } else { data.push((key, payload)) }
     }
     #[cfg(feature = "checkpoint-bench")]
@@ -54,15 +82,16 @@ pub(super) fn publish(root: &Directory, segments: &Segments, staged: Vec<StagedO
     if groups.is_empty() { return Ok(()); }
 
     let directory = segments.directory();
-    fs::create_dir_all(&directory).map_err(|error| Error::io(&directory, error))?;
+    measure(&mut timing.directory_setup_ns, || fs::create_dir_all(&directory))
+        .map_err(|error| Error::io(&directory, error))?;
     let scratch = root.path.join(".tmp");
     // Each segment's bytes and name reach the device with ordinary syncs; one full flush at the end settles them all.
     let ordinary = if policy == AppleSync::Full { AppleSync::Fsync } else { policy };
     let mut written: Vec<(PathBuf, crate::pack::PackIndex)> = Vec::with_capacity(groups.len());
-    let segment_directory = Directory::open(directory.clone())?;
+    let segment_directory = measure(&mut timing.directory_setup_ns, || Directory::open(directory.clone()))?;
     let result = (|| {
         for (position, group) in groups.into_iter().enumerate() {
-            let (upload, index) = measure(&mut pack_ns, || {
+            let (upload, index) = measure(&mut timing.pack_ns, || {
                 let mut upload = tempfile::NamedTempFile::new_in(&scratch).map_err(|error| Error::io(&scratch, error))?;
                 if vectored_packing_enabled()
                     && let Some(members) = group.iter().map(|(key, payload)| match payload {
@@ -84,37 +113,47 @@ pub(super) fn publish(root: &Directory, segments: &Segments, staged: Vec<StagedO
                 Ok::<_, Error>((upload, index))
             })?;
             // A segment's contents must reach the device before its name does.
-            measure(&mut sync_ns, || crate::durability::order_before_later_writes(upload.as_file(), policy))
+            measure(&mut timing.payload_ordering_ns, || crate::durability::order_before_later_writes(upload.as_file(), policy))
                 .map_err(|error| Error::io(upload.path(), error))?;
             if position > 0 {
                 // The block's L0 name must reach the device before the catalog name that refers to it.
-                measure(&mut sync_ns, || crate::durability::order_before_later_writes(&segment_directory.file, policy))
+                measure(&mut timing.namespace_ordering_ns, || crate::durability::order_before_later_writes(&segment_directory.file, policy))
                     .map_err(|error| Error::io(&directory, error))?;
             }
-            let path = SegmentFile::first(&directory);
-            upload.persist_noclobber(&path).map_err(|error| Error::io(&path, error.error))?;
+            let path = measure(&mut timing.install_names_ns, || {
+                let path = SegmentFile::first(&directory);
+                upload.persist_noclobber(&path).map_err(|error| Error::io(&path, error.error))?;
+                Ok::<_, Error>(path)
+            })?;
             written.push((path, index));
         }
         if segments.root_unsynced() {
-            measure(&mut sync_ns, || sync_file(&segment_directory.file, ordinary)).map_err(|error| Error::io(&directory, error))?;
-            measure(&mut sync_ns, || sync_file(&root.file, policy)).map_err(|error| Error::io(&root.path, error))?;
+            measure(&mut timing.initial_directory_sync_ns, || sync_file(&segment_directory.file, ordinary))
+                .map_err(|error| Error::io(&directory, error))?;
+            measure(&mut timing.final_sync_ns, || sync_file(&root.file, policy))
+                .map_err(|error| Error::io(&root.path, error))?;
             segments.note_root_synced();
         } else {
-            measure(&mut sync_ns, || sync_file(&segment_directory.file, policy)).map_err(|error| Error::io(&directory, error))?;
+            measure(&mut timing.final_sync_ns, || sync_file(&segment_directory.file, policy))
+                .map_err(|error| Error::io(&directory, error))?;
         }
-        segments.install(&written)
+        measure(&mut timing.install_index_ns, || segments.install(&written))
     })();
     if result.is_err() {
         for (path, _) in &written { let _ = fs::remove_file(path); }
     }
     #[cfg(feature = "checkpoint-bench")]
     if let Some(block) = block.filter(|_| result.is_ok()) {
+        let storage_wall_ns = started.elapsed().as_nanos() as u64;
         eprintln!("RTDB_CHECKPOINT_STORAGE {}", serde_json::json!({
             "block": block.0,
-            "pack_ns": pack_ns,
-            "sync_ns": sync_ns,
+            "pack_ns": timing.pack_ns,
+            "sync_ns": timing.sync_ns(),
+            "phases": &timing,
             "vectored_packs": vectored_packs,
-            "storage_wall_ns": started.elapsed().as_nanos() as u64,
+            "storage_started_ns": started.duration_since(*origin).as_nanos() as u64,
+            "publish_entered_ns": publish_entered_ns,
+            "storage_wall_ns": storage_wall_ns,
         }));
     }
     result
@@ -168,5 +207,23 @@ mod tests {
         assert!(collected_with_block(&key("tables/public$docs/blocks/b0a.binpb")));
         assert!(!collected_with_block(&key("tables/public$docs/data/l00-rc-b0a.arrow")));
         assert!(!collected_with_block(&key("tables/public$docs/meta/l00-rc-b0a.arrow")));
+    }
+
+    #[cfg(feature = "checkpoint-bench")]
+    #[test]
+    fn checkpoint_segment_timing_sums_only_durability_calls() {
+        let timing = super::PublicationTiming {
+            payload_ordering_ns: 7,
+            namespace_ordering_ns: 11,
+            initial_directory_sync_ns: 5,
+            final_sync_ns: 23,
+            install_names_ns: 80,
+            install_index_ns: 100,
+            ..Default::default()
+        };
+        assert_eq!(timing.sync_ns(), 46);
+        let phases = serde_json::to_value(timing).unwrap();
+        assert_eq!(phases["install_names_ns"], 80);
+        assert_eq!(phases["final_sync_ns"], 23);
     }
 }
