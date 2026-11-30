@@ -136,6 +136,9 @@ impl<W: Write> FileWriter<W> {
         Ok(())
     }
 
+    #[cfg(feature = "checkpoint-bench")]
+    pub(super) fn position(&self) -> u64 { self.position }
+
     pub(super) fn sink(&mut self) -> &mut W { &mut self.sink }
 
     pub(super) fn finish(mut self) -> Result<W> {

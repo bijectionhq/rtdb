@@ -1814,6 +1814,9 @@ impl<W: Write> ArrowFileEncoder<W> {
         Ok(Self { file, schema: grant, blocks, per_page })
     }
 
+    #[cfg(feature = "checkpoint-bench")]
+    pub fn position(&self) -> u64 { self.file.writer.position() }
+
     pub fn write(&mut self, page: &RecordBatch) -> Result<()> {
         let scratch = allocation_add(self.schema.bytes(), allocation_mul(page.get_array_memory_size(), 4)?)?;
         let _scratch = self.schema.budget().reserve(scratch)?;

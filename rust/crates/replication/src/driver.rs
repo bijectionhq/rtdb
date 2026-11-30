@@ -2235,7 +2235,13 @@ impl ReplicationDriver {
                 let write = PendingWrite::new(WriteBody::Message(message), pending.block_index(), None, &self.resolve.memory)?;
                 leader.pending.push_back(Arc::clone(&write));
                 let appender = leader.appender.clone();
-                leader.production = Some(Production::Appending(started, Box::pin(async move { appender.append_durable(write).await }), seal));
+                let block = pending.block_index();
+                leader.production = Some(Production::Appending(started, Box::pin(async move {
+                    let mark = crate::checkpoint_bench::Mark::start(true);
+                    let result = appender.append_durable(write).await;
+                    if result.is_ok() { mark.emit_replica_append(block); }
+                    result
+                }), seal));
             }
             ProductionResult::Appended(started, result, seal) => {
                 let receipt = result?;

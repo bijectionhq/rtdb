@@ -5,6 +5,7 @@ mod admission_step;
 mod appender;
 mod blocks;
 mod checkpoint_admin;
+mod checkpoint_bench;
 mod catalog_cut;
 mod checkpoint_discovery;
 mod checkpoint_preparation;

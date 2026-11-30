@@ -6,7 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-checkpoint-bench = ["rtdb-index/checkpoint-bench"]
+checkpoint-bench = ["rtdb-index/checkpoint-bench", "rtdb-format/checkpoint-bench", "rtdb-storage/checkpoint-bench"]
 
 [dependencies]
 arrow-array.workspace = true
