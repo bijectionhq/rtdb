@@ -1397,7 +1397,7 @@ mod tests {
         assert!(matches!(options.0,
                 Command::Direct { request: Request { action: Action::Recovery {
                     operation: recovery::Operation { predecessor: Binding { incarnation, revision: 7 }, operation_id },
-                    action: RecoveryAction::RecordInstall { installation: None, source: Default::default() },
+                    action: RecoveryAction::RecordInstall { installation: None, source: recovery::InstallationSource::Backup },
                 }, .. }, destination: Some(_), .. }
                 if incarnation == predecessor && operation_id == operation));
         assert!(Options::parse(arguments.split_whitespace().map(str::to_owned).take(12)).is_err());
