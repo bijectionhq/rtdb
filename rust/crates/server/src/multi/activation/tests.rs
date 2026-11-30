@@ -202,16 +202,13 @@ async fn a_crash_between_seal_and_append_is_resealed_by_the_next_change() {
     assert!(fresh.status(NAME).await.unwrap().grants_closed);
 
     // The operator whose epoch was taken over re-seals on its next change too.
-    let state = operator
-        .change(NAME, |state| {
-            Ok(Some(State {
-                grants_end: Some(1),
-                ..state.unwrap().clone()
-            }))
-        })
-        .await
-        .unwrap();
-    assert_eq!(state.grants_end, Some(1));
+    let intent = Intent {
+        operation: Operation { predecessor: binding, operation_id: Uuid::new_v4() },
+        destination_cell: None,
+        loss_policy: LossPolicy::AcceptUnknownTail,
+    };
+    let status = operator.begin_recovery(NAME, intent, None).await.unwrap();
+    assert!(matches!(status, Status::Pending { intent: recorded, .. } if recorded == intent));
     assert_eq!(
         operator.control.head(stream).await.unwrap(),
         Lsn(head.0 + 2)
@@ -298,12 +295,13 @@ async fn archived_publication_reads_the_control_history() {
 
     // Its proof is the inclusion of that record's own position, whatever
     // follows it, and verifies against the control stream and journal anchor.
-    let proof = authority
+    let (proof_stream, proof) = authority
         .lineage_publication_proof(NAME, first)
         .await
         .unwrap();
     let stream = authority.commissioning_stream_id(NAME).await.unwrap();
     let anchor = control.anchor();
+    assert_eq!(proof_stream, stream);
     let at = proof.control_inclusion.verify(&anchor).unwrap().at;
     assert_eq!(at.0 as usize, published + 1);
     let segment = proof
@@ -318,10 +316,11 @@ async fn archived_publication_reads_the_control_history() {
         .unwrap();
     assert_eq!((segment.predecessor, segment.successor), (first, second));
     assert_eq!(segment.end(), Lsn(5));
-    let later = authority
+    let (later_stream, later) = authority
         .lineage_publication_proof(NAME, second)
         .await
         .unwrap();
+    assert_eq!(later_stream, stream);
     let segment = later
         .verify(
             identity,
@@ -586,7 +585,7 @@ async fn freeze_waits_from_each_publisher_observation() {
         tokio::spawn(async move { authority.publish_recovery(NAME, operation).await })
     };
     started.notified().await;
-    let drain = u64::try_from(clock::drain_window(false).as_micros()).unwrap();
+    let drain = u64::try_from(clock::DRAIN_WINDOW.as_micros()).unwrap();
     micros.store(holder_end + drain - 1, Ordering::SeqCst);
     assert_eq!(authority.binding(NAME).await.unwrap(), incumbent);
     assert!(!restarted.is_finished());

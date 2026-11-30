@@ -564,7 +564,14 @@ impl ActivationAuthority {
 
     pub(crate) async fn recovery_status(&self, name: &str, operation: Operation) -> Result<Status> {
         let (_, state) = self.read(name).await?;
-        self.recovery_status_at(name, &state.ok_or_else(unavailable)?, operation)
+        let state = state.ok_or_else(unavailable)?;
+        if state.binding.revision <= operation.predecessor.revision {
+            return self.recovery_status_at(name, &state, operation);
+        }
+        match self.recovery_status_for_predecessor(name, operation.predecessor).await? {
+            status @ Status::Published { intent, .. } if intent.operation == operation => Ok(status),
+            _ => Err(conflict()),
+        }
     }
 
     pub(in crate::multi) async fn recovery_status_for_predecessor(&self, name: &str, predecessor: Binding) -> Result<Status> {
@@ -796,7 +803,7 @@ impl ActivationAuthority {
         authenticated.require_authenticated(StreamId(operation.predecessor.incarnation.as_u128())).await.map_err(journal_error)?;
         clock::wait_out(
             self.clock.as_ref(),
-            clock::drain_window(state.grants_end.is_some()),
+            clock::DRAIN_WINDOW,
         )
         .await?;
         // The source verifier has opened this commissioned predecessor. A new quorum
@@ -855,6 +862,9 @@ impl ActivationAuthority {
         if let Some(status) = frozen.publication_status(operation)? {
             return Ok(status);
         }
+        if frozen.binding.revision > operation.predecessor.revision {
+            return self.recovery_status(name, operation).await;
+        }
         let pending = frozen.pending(operation)?;
         if !frozen.grants_closed {
             return Err(conflict());
@@ -905,7 +915,7 @@ impl ActivationAuthority {
         };
         clock::wait_out(
             self.clock.as_ref(),
-            clock::drain_window(frozen.grants_end.is_some()),
+            clock::DRAIN_WINDOW,
         )
         .await?;
         let state = self
@@ -914,10 +924,14 @@ impl ActivationAuthority {
                 if state.already_published(&publication, successor)? {
                     return Ok(None);
                 }
-                if state.pending(operation)? != pending
+                if !state.grants_closed
+                    || state.pending(operation)? != pending
                     || state.require_ranked_closure()? != ranked_closure
                 {
                     return Err(conflict());
+                }
+                if !state.keeps_lineage_floor(Lsn(installation.source_cut.lsn)) {
+                    return Err(below_lineage_floor());
                 }
                 Ok(Some(self.install_binding(name, state, &publication, successor)?))
             })
@@ -1283,7 +1297,7 @@ mod tests {
         authority.freeze_recovery(NAME, operation).await.unwrap();
         let Status::Published { binding, .. } = authority.publish_recovery(NAME, operation).await.unwrap()
             else { panic!("expected a published recovery") };
-        let proof = authority.lineage_publication_proof(NAME, predecessor).await.unwrap();
+        let (control_stream, proof) = authority.lineage_publication_proof(NAME, predecessor).await.unwrap();
 
         let next = Operation { predecessor: binding, operation_id: Uuid::new_v4() };
         let Status::Pending { candidate, .. } = authority.begin_recovery(NAME, Intent { operation: next, ..intent }, None).await.unwrap()
@@ -1308,7 +1322,9 @@ mod tests {
         let at = proof.control_inclusion.verify(&anchor).unwrap().at;
         let kept = authority.control.read(stream, at, 1, Duration::ZERO).await.unwrap();
         assert_eq!(kept.records, vec![(at, Bytes::from(proof.control_record.clone()))]);
-        let archived = authority.lineage_publication_proof(NAME, predecessor).await.unwrap();
+        let (archived_stream, archived) = authority.lineage_publication_proof(NAME, predecessor).await.unwrap();
+        assert_eq!(control_stream, stream);
+        assert_eq!(archived_stream, stream);
         assert_eq!(proof.control_record, archived.control_record);
         assert_eq!(at, archived.control_inclusion.verify(&anchor).unwrap().at);
         destination.shutdown().await.unwrap();

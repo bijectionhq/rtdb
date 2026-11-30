@@ -364,6 +364,9 @@ There is no `install_checkpoint`, `trim`, `preserve_publication` or `Fence` enum
 **History.**
 - `archived_publication(name, predecessor)` reads backwards from the head for the last record whose `publication.predecessor == predecessor`. Records are small and changes are rare.
 - `lineage_publication_proof` produces `HistoryInclusion` of that record's own position.
+- `lineage-proof` exports that proof under `publication` alongside the root-bound `control_stream`, encoded as 32 lowercase hexadecimal digits.
+- Published `recovery-status` and `verify-settlement` with verified publication evidence report the same `publication_sha256` of the original committed control record.
+- An operation-scoped status or publication retry returns its retained publication after subsequent incarnations publish.
 - `publish_lineage_floor` changes the state, then returns the inclusion of the new head record.
 
 `ArchivedControlRecord` and `history_stream` are deleted.
@@ -375,6 +378,9 @@ The control proof is the `HistoryInclusion` of the publishing record's own posit
 **One protocol version.** No activation record was ever written outside tests. The version ladder (`ABSOLUTE_GRANT_PROTOCOL` … `RANKED_RECOVERY_PROTOCOL`, `unstamp_signed_import`, `upgrade_grants`) collapses to one `ActivationRecord` format, `version: 1`. `close_grants`, intents, installation, seal and publication keep their current rules. Two things the ladder carried are kept as data, not as versions:
 - `custody` (`unused < intent < key < journal < hosted`) is the strongest custody any recovery recorded. It only rises, so once a recovery retained a key, every later one must. `close_grants` is refused once it is above `unused` or the record has `ranked` state, because a recovery freezes grants itself.
 - `ranked` is present or absent. Its per-state protocol number is gone.
+
+All serving grants use one elapsed-clock contract.
+Recovery drains the same conservative window after observing committed closure.
 
 The plain, non-recovery publication (`publish_successor`, `Action::Publish`, `upgrade-grants`) is deleted with the ladder: with lineage always on, every successor is a recovery's and carries its segment. A lossless recovery accepts only the cut its seal committed, so the separate final-source-cut check is gone. The candidate incarnation is derived from `(authority, name, revision, operation[, cell])` directly, with the `.v2` domain, because the control stream is bound and cannot be an input.
 

@@ -529,8 +529,12 @@ impl Options {
         match self.0 {
             Command::LineageProof { database, identity, journal, predecessor } => {
                 let authority = ActivationAuthority::connect(&JournalFile::read(&journal)?, identity, Access::Reader).await?;
-                let proof = authority.lineage_publication_proof(&database, predecessor).await?;
-                serde_json::to_value(proof).map_err(|_| super::corrupt())
+                let (stream, proof) = authority.lineage_publication_proof(&database, predecessor).await?;
+                let publication = serde_json::to_value(proof).map_err(|_| super::corrupt())?;
+                Ok(json!({
+                    "control_stream": rtdb_stream_journal::text::stream_to_text(stream),
+                    "publication": publication,
+                }))
             }
             Command::LineageFloor { database, identity, journal, expected, through, journal_url, journal_tls } => {
                 let authority = ActivationAuthority::connect(&JournalFile::read(&journal)?, identity, Access::Operator).await?;
@@ -682,7 +686,8 @@ impl Request {
         match self.action {
             Action::Status => (),
             Action::RecoveryStatus { predecessor } => {
-                return Ok(json!(authority.recovery_status_for_predecessor(&database, predecessor).await?));
+                let status = authority.recovery_status_for_predecessor(&database, predecessor).await?;
+                return recovery_report(authority, &database, status).await;
             }
             Action::RankedOutcomes { predecessor, after } => {
                 return ranked.outcomes(authority, &database, predecessor, None, after).await;
@@ -764,7 +769,10 @@ impl Request {
                 let status = match action {
                     RecoveryAction::Begin { cell, loss_policy, supersedes } => authority
                         .begin_recovery(&database, recovery::Intent { operation, destination_cell: cell, loss_policy }, supersedes).await?,
-                    RecoveryAction::Status => authority.recovery_status(&database, operation).await?,
+                    RecoveryAction::Status => {
+                        let status = authority.recovery_status(&database, operation).await?;
+                        return recovery_report(authority, &database, status).await;
+                    }
                     RecoveryAction::Freeze => ranked.freeze(authority, &database, operation).await?,
                     RecoveryAction::RankedOutcomes { after } => {
                         return ranked.outcomes(authority, &database, operation.predecessor, Some(operation.operation_id), after).await;
@@ -937,6 +945,19 @@ async fn seal_source(
     Err(Anomaly::unsupported("rtdb/activation-source", "Source sealing requires the activation broker"))
 }
 
+async fn recovery_report(authority: &ActivationAuthority, database: &str, status: recovery::Status) -> Result<Value> {
+    let mut response = serde_json::to_value(status).map_err(|_| super::corrupt())?;
+    if let recovery::Status::Published { intent, .. } = status {
+        let digest = authority.publication_sha256(database, intent.operation.predecessor).await?;
+        response["publication_sha256"] = Value::String(digest_hex(&digest));
+    }
+    Ok(response)
+}
+
+fn digest_hex(digest: &[u8; 32]) -> String {
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 fn report(database: &str, status: ActivationStatus) -> Value {
     json!({
         "database": database,
@@ -944,7 +965,6 @@ fn report(database: &str, status: ActivationStatus) -> Value {
         "revision": status.binding.revision,
         "destination_cell": status.destination_cell,
         "grants_closed": status.grants_closed,
-        "grants_end_micros": status.grants_end_micros,
     })
 }
 
@@ -1476,10 +1496,17 @@ mod tests {
             predecessor: Binding { incarnation: candidate, revision: 2 },
             operation_id: Uuid::new_v4(),
         };
-        authority
+        let Status::Pending { candidate: later, .. } = authority
             .begin_recovery(&database, RecoveryIntent { operation: next, ..intent }, None)
             .await
+            .unwrap()
+        else { panic!("expected a second pending recovery") };
+        authority
+            .record_recovery_installation(&database, next, testing::installed(&authority, &database, next.predecessor, later, 5))
+            .await
             .unwrap();
+        authority.freeze_recovery(&database, next).await.unwrap();
+        authority.publish_recovery(&database, next).await.unwrap();
 
         let request = |operation| Request {
             database: database.clone(),
@@ -1502,6 +1529,17 @@ mod tests {
             }
         };
         assert_eq!(execute(request(operation)).await.unwrap(), json!(published));
+        let expected_digest = digest_hex(&authority.publication_sha256(&database, expected).await.unwrap());
+        let archived = execute(Request {
+            database: database.clone(),
+            action: Action::RecoveryStatus { predecessor: expected },
+        }).await.unwrap();
+        let exact = execute(Request {
+            database: database.clone(),
+            action: Action::Recovery { operation, action: RecoveryAction::Status },
+        }).await.unwrap();
+        assert_eq!(archived["publication_sha256"], expected_digest);
+        assert_eq!(archived, exact);
         let wrong = recovery::Operation { predecessor: Binding { incarnation: Uuid::new_v4(), ..expected }, ..operation };
         assert_eq!(execute(request(wrong)).await.unwrap_err().code, "rtdb/activation-conflict");
     }

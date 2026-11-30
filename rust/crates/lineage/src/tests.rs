@@ -125,7 +125,6 @@ fn activation_record(binding: Binding) -> serde_json::Value {
         "version": ACTIVATION_RECORD_VERSION,
         "binding": binding,
         "grants_closed": false,
-        "grants_end": null,
         "retired": [],
         "publication": null,
     })

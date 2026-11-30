@@ -84,6 +84,11 @@ impl ActivationAuthority {
             .and_then(|(_, _, state, _)| state.publication))
     }
 
+    pub(super) async fn publication_sha256(&self, name: &str, predecessor: Binding) -> Result<[u8; 32]> {
+        let (_, _, _, record) = self.publication_record(name, predecessor).await?.ok_or_else(unavailable)?;
+        Ok(Sha256::digest(record).into())
+    }
+
     /// The inclusion of the control record `record` at `position`, verified
     /// against the control journal's anchor.
     async fn control_proof(
@@ -126,7 +131,7 @@ impl ActivationAuthority {
         &self,
         name: &str,
         predecessor: Binding,
-    ) -> Result<rtdb_lineage::PublicationProof> {
+    ) -> Result<(StreamId, rtdb_lineage::PublicationProof)> {
         let (stream, position, state, record) = self
             .publication_record(name, predecessor)
             .await?
@@ -137,7 +142,8 @@ impl ActivationAuthority {
         {
             return Err(conflict());
         }
-        self.control_proof(stream, position, &record).await
+        let proof = self.control_proof(stream, position, &record).await?;
+        Ok((stream, proof))
     }
 
     /// Publishes the serving incarnation's authenticated prefix through

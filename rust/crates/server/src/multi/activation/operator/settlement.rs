@@ -8,9 +8,10 @@ use rtdb_stream_journal::{
 use rtdb_types::{Anomaly, Result};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{arguments_error, binding, hex_digest, id, take};
+use super::{arguments_error, binding, digest_hex, hex_digest, id, take};
 use rtdb_lineage::{Authorization, Binding, ControlStream, PublicationProof, SettlementCut, verify_settlement_at};
 
 const MAX_EVIDENCE_BYTES: u64 = 16 * 1024 * 1024;
@@ -92,7 +93,11 @@ impl Verification {
             self.application_root,
             authorization, publication.as_ref(), inclusion.as_ref(), self.cut,
         )?;
-        Ok(json!({ "format": 1, "settlement": settlement }))
+        let mut reply = json!({ "format": 1, "settlement": settlement });
+        if let Some(proof) = publication {
+            reply["publication_sha256"] = Value::String(digest_hex(&Sha256::digest(proof.control_record).into()));
+        }
+        Ok(reply)
     }
 }
 
@@ -140,4 +145,40 @@ mod tests {
         std::fs::write(evidence.path(), format!(r#"{{"authorization":{authorization},"control_stream":[]}}"#)).unwrap();
         assert_eq!(verify.run().unwrap_err().code, "rtdb/lineage-evidence");
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn closed_settlement_returns_the_verified_publication_digest() {
+        use crate::multi::activation::testing;
+
+        let database = "lineagetest";
+        let identity = Uuid::from_u128(1);
+        let control = testing::Control::start().await;
+        let authority = testing::fast(control.authority(identity).await);
+        let predecessor = authority.bootstrap(database, Uuid::from_u128(2)).await.unwrap();
+        let successor = testing::recover(&authority, database, predecessor, 5).await;
+        let (control_stream, publication) = authority.lineage_publication_proof(database, predecessor).await.unwrap();
+        let digest = digest_hex(&Sha256::digest(&publication.control_record).into());
+        let (source, _) = testing::authenticated(predecessor.incarnation, 5);
+        let authorization = Authorization {
+            catalog: source.head.catalog,
+            stream: source.head.stream,
+            writer_epoch: Epoch(1),
+            at: Lsn(6),
+            payload_sha256: [5; 32],
+            timing: Timing { exclusive_cutoff_micros: 100, receiver_certificate_sha256: [6; 32] },
+        };
+        let evidence = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(evidence.path(), json!({ "authorization": authorization, "publication": publication }).to_string()).unwrap();
+        let verification = Verification {
+            database: database.to_owned(),
+            authority: identity,
+            application_root: source.catalog_root,
+            control_anchor: control.anchor(),
+            control_stream,
+            cut: Some(SettlementCut { predecessor, successor, end: Lsn(5) }),
+            evidence: evidence.path().to_owned(),
+        };
+        assert_eq!(verification.run().unwrap(), json!({ "format": 1, "settlement": "release", "publication_sha256": digest }));
+    }
+
 }

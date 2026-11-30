@@ -86,7 +86,6 @@ pub struct ActivationStatus {
     pub binding: Binding,
     pub destination_cell: Option<Uuid>,
     pub grants_closed: bool,
-    pub grants_end_micros: Option<i64>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -166,7 +165,6 @@ enum Custody {
 struct State {
     binding: Binding,
     grants_closed: bool,
-    grants_end: Option<i64>,
     retired: BTreeSet<Uuid>,
     custody: Custody,
     ranked: Option<ranked::RankedState>,
@@ -183,7 +181,6 @@ struct StateRecord {
     version: u8,
     binding: Binding,
     grants_closed: bool,
-    grants_end: Option<i64>,
     retired: BTreeSet<Uuid>,
     #[serde(default, skip_serializing_if = "is_unused")]
     custody: Custody,
@@ -212,7 +209,6 @@ impl TryFrom<StateRecord> for State {
         Ok(Self {
             binding: record.binding,
             grants_closed: record.grants_closed,
-            grants_end: record.grants_end,
             retired: record.retired,
             custody: record.custody,
             ranked: record.ranked,
@@ -230,7 +226,6 @@ impl From<State> for StateRecord {
             version: ACTIVATION_RECORD_VERSION,
             binding: state.binding,
             grants_closed: state.grants_closed,
-            grants_end: state.grants_end,
             retired: state.retired,
             custody: state.custody,
             ranked: state.ranked,
@@ -250,7 +245,6 @@ impl State {
                 revision: 1,
             },
             grants_closed: false,
-            grants_end: None,
             retired: BTreeSet::new(),
             custody: Custody::Unused,
             ranked: None,
@@ -487,7 +481,6 @@ impl ActivationAuthority {
             binding: state.binding,
             destination_cell: state.destination_cell(),
             grants_closed: state.grants_closed,
-            grants_end_micros: state.grants_end,
         })
     }
 
@@ -539,7 +532,6 @@ impl ActivationAuthority {
             revision: predecessor.revision.checked_add(1).ok_or_else(conflict)?,
         };
         next.grants_closed = false;
-        next.grants_end = None;
         next.publication = Some(publication.clone());
         next.recovery = None;
         next.superseded_recoveries.clear();

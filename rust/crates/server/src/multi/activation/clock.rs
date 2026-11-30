@@ -7,20 +7,14 @@ pub(super) type ElapsedClock = dyn Fn() -> Option<Duration> + Send + Sync;
 pub(super) const MAX_GRANT_MICROS: u64 = 5_000_000;
 const CLOCK_RATE_BOUND_PPM: u64 = 1_000;
 const PARTS_PER_MILLION: u64 = 1_000_000;
-const LEGACY_CLOCK_OFFSET_MICROS: u64 = 250_000;
 
 pub(super) const HOLDER_WINDOW: Duration = Duration::from_micros(
     MAX_GRANT_MICROS - rate_margin_micros(MAX_GRANT_MICROS),
 );
 
-pub(super) fn drain_window(legacy_grants: bool) -> Duration {
-    let max_window = if legacy_grants {
-        MAX_GRANT_MICROS + 2 * LEGACY_CLOCK_OFFSET_MICROS
-    } else {
-        MAX_GRANT_MICROS
-    };
-    Duration::from_micros(max_window + rate_margin_micros(max_window))
-}
+pub(super) const DRAIN_WINDOW: Duration = Duration::from_micros(
+    MAX_GRANT_MICROS + rate_margin_micros(MAX_GRANT_MICROS),
+);
 
 const fn rate_margin_micros(window: u64) -> u64 {
     (window * CLOCK_RATE_BOUND_PPM).div_ceil(PARTS_PER_MILLION)
