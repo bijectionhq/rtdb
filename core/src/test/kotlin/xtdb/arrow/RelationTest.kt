@@ -1,7 +1,12 @@
 package xtdb.arrow
 
+import org.apache.arrow.compression.CommonsCompressionFactory
 import org.apache.arrow.memory.BufferAllocator
 import org.apache.arrow.memory.RootAllocator
+import org.apache.arrow.vector.compression.CompressionUtil.CodecType
+import org.apache.arrow.vector.ipc.ArrowFileWriter
+import org.apache.arrow.vector.ipc.ArrowStreamWriter
+import org.apache.arrow.vector.ipc.message.IpcOption
 import org.apache.arrow.vector.types.DateUnit
 import org.apache.arrow.vector.types.TimeUnit.MICROSECOND
 import org.apache.arrow.vector.types.TimeUnit.MILLISECOND
@@ -805,6 +810,43 @@ class RelationTest {
                 assertEquals(listOf(1, 2), rel["i32"].asList)
             }
         }
+    }
+
+    @Test
+    fun `Arrow files and streams load compressed record batches`() {
+        val values = List(256) { if (it % 11 == 0) null else 7 }
+        Relation(allocator, "i32" ofType maybe(VectorType.I32)).use { rel ->
+            values.forEach { rel.writeRow(mapOf("i32" to it)) }
+
+            rel.openAsRoot(allocator).use { root ->
+                val factory = CommonsCompressionFactory.INSTANCE
+                for (codec in listOf(CodecType.LZ4_FRAME, CodecType.ZSTD)) {
+                    val stream = ByteArrayOutputStream()
+                    ArrowStreamWriter(root, null, Channels.newChannel(stream), IpcOption.DEFAULT, factory, codec).use {
+                        it.start()
+                        it.writeBatch()
+                        it.end()
+                    }
+
+                    Relation.openFromArrowStream(allocator, stream.toByteArray()).use {
+                        assertEquals(values, it["i32"].asList)
+                    }
+
+                    val file = ByteArrayOutputStream()
+                    ArrowFileWriter(root, null, Channels.newChannel(file), emptyMap(), IpcOption.DEFAULT, factory, codec).use {
+                        it.start()
+                        it.writeBatch()
+                        it.end()
+                    }
+
+                    loader(allocator, file.toByteArray()).use { it.loadPage(0, allocator) }.use {
+                        assertEquals(values, it["i32"].asList)
+                    }
+                }
+            }
+        }
+
+        assertEquals(0, allocator.allocatedMemory)
     }
 
     @Test

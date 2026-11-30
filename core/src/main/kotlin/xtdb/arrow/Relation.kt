@@ -2,11 +2,14 @@ package xtdb.arrow
 
 import clojure.lang.Keyword
 import clojure.lang.Symbol
+import org.apache.arrow.compression.CommonsCompressionFactory
+import org.apache.arrow.flatbuf.BodyCompressionMethod
 import org.apache.arrow.flatbuf.MessageHeader
 import org.apache.arrow.memory.ArrowBuf
 import org.apache.arrow.memory.BufferAllocator
 import org.apache.arrow.vector.VectorLoader
 import org.apache.arrow.vector.VectorSchemaRoot
+import org.apache.arrow.vector.compression.CompressionUtil.CodecType
 import org.apache.arrow.vector.ipc.ReadChannel
 import org.apache.arrow.vector.ipc.message.ArrowFieldNode
 import org.apache.arrow.vector.ipc.message.ArrowRecordBatch
@@ -16,6 +19,7 @@ import org.apache.arrow.vector.types.pojo.ArrowType
 import org.apache.arrow.vector.types.pojo.Field
 import org.apache.arrow.vector.types.pojo.Schema
 import xtdb.api.ICursor
+import xtdb.api.error.Incorrect
 import xtdb.arrow.ArrowUnloader.Mode
 import xtdb.arrow.ArrowUnloader.Mode.FILE
 import xtdb.arrow.ArrowUnloader.Mode.STREAM
@@ -138,8 +142,37 @@ class Relation(
     fun load(recordBatch: ArrowRecordBatch) = load(recordBatch, null)
 
     private fun load(recordBatch: ArrowRecordBatch, sourceSchema: Schema?) {
+        val compression = recordBatch.bodyCompression
+        if (compression.codec == CodecType.NO_COMPRESSION.type) {
+            load(recordBatch, sourceSchema, recordBatch.buffers)
+            return
+        }
+
+        if (compression.method != BodyCompressionMethod.BUFFER) throw Incorrect(
+            "Unsupported Arrow IPC body compression method ${compression.method}",
+            errorCode = "xtdb/unsupported-arrow-compression-method"
+        )
+
+        val codecType = CodecType.fromCompressionType(compression.codec)
+        if (codecType == CodecType.NO_COMPRESSION) throw Incorrect(
+            "Unsupported Arrow IPC body compression codec ${compression.codec}",
+            errorCode = "xtdb/unsupported-arrow-compression-codec"
+        )
+
+        val codec = CommonsCompressionFactory.INSTANCE.createCodec(codecType)
+        recordBatch.buffers.safeMap { buf ->
+            if (buf.writerIndex() == 0L) al.empty
+            else {
+                // The codec consumes one reference on success.
+                buf.referenceManager.retain()
+                buf.closeOnCatch { codec.decompress(al, it) }
+            }
+        }.useAll { load(recordBatch, sourceSchema, it) }
+    }
+
+    private fun load(recordBatch: ArrowRecordBatch, sourceSchema: Schema?, pageBuffers: List<ArrowBuf>) {
         val nodes = recordBatch.nodes.toMutableList()
-        val buffers = recordBatch.buffers.toMutableList()
+        val buffers = pageBuffers.toMutableList()
         vecs.values.forEachIndexed { idx, vec -> vec.loadPage(nodes, buffers, sourceSchema?.fields?.get(idx)) }
         require(nodes.isEmpty()) { "Unconsumed nodes: $nodes" }
         require(buffers.isEmpty()) { "Unconsumed buffers: $buffers" }
