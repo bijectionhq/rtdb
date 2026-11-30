@@ -408,16 +408,15 @@ impl State {
     /// Whether a cut through `end` keeps every append the serving
     /// incarnation already published as its lineage floor.
     pub(super) fn keeps_lineage_floor(&self, end: Lsn) -> bool {
-        self.floor.as_ref().is_none_or(|floor| floor.end() <= end)
+        self.floor.as_ref().is_none_or(|floor| floor.source.through <= end)
     }
 
     fn keeps_application_floor(&self, installation: Installation) -> bool {
         self.keeps_lineage_floor(Lsn(installation.source_cut.lsn)) && match self.floor.as_ref() {
-            Some(super::history::ApplicationFloor::Signed(floor)) => installation.signed_source().is_some_and(|source| {
+            Some(floor) => installation.signed_source().is_some_and(|source| {
                 source.journal == floor.source.journal && source.stream == floor.source.stream
                     && (source.through > floor.source.through || source.root == floor.source.root)
             }),
-            Some(super::history::ApplicationFloor::Catalog(_)) => installation.authentication.is_some(),
             None => true,
         }
     }
@@ -667,11 +666,7 @@ impl ActivationAuthority {
         let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
         state.pending(operation)?;
-        match state.floor {
-            Some(super::history::ApplicationFloor::Signed(floor)) => Ok(Some(floor.source)),
-            Some(super::history::ApplicationFloor::Catalog(_)) => Err(conflict()),
-            None => Ok(None),
-        }
+        Ok(state.floor.map(|floor| floor.source))
     }
 
     /// The recovery that published `incarnation`, while it is the database's
@@ -921,7 +916,7 @@ impl ActivationAuthority {
             || pending.intent.loss_policy != LossPolicy::Lossless
             || state.destination_cell() != source_cell
             || state.signed_installation_anchor().is_some()
-            || matches!(state.floor, Some(super::history::ApplicationFloor::Signed(_)))
+            || state.floor.is_some()
         {
             return Err(conflict());
         }
@@ -966,11 +961,7 @@ impl ActivationAuthority {
             return Ok(status);
         }
         let pending = state.pending(operation)?;
-        let floor = match state.floor.as_ref() {
-            Some(super::history::ApplicationFloor::Signed(floor)) => Some(floor.source),
-            Some(super::history::ApplicationFloor::Catalog(_)) => return Err(conflict()),
-            None => None,
-        };
+        let floor = state.floor.as_ref().map(|floor| floor.source);
         if !state.grants_closed || pending.intent.loss_policy != LossPolicy::Lossless
             || state.destination_cell() != source_cell
             || !self.control_anchor().ok_or_else(unavailable)?.independent_of(source.anchor())
@@ -1397,15 +1388,16 @@ mod tests {
         use rtdb_node::{Clock, SystemClock};
         use rtdb_storage::MemoryStore;
         use rtdb_tx::transact::Transact;
-        use rtdb_lineage::{Authorization, ControlStream, Published, Settlement, verify_settlement};
+        use rtdb_lineage::{ApplicationStream, AuthorizedTiming, ControlStream, Settlement, SignedAuthorization, verify_signed_settlement};
+        use rtdb_stream_journal::{Journal as _, StreamJournal};
+        use stream_logkeeper::stream::testing::{Cluster, Options};
 
         const NAME: &str = "floor";
         const PRINCIPAL: &str = "urn:logkeeper:client:lineage-floor";
         let control = Control::start().await;
-        let source = LocalCluster::start_authenticated(&[PRINCIPAL]).await.unwrap();
-        let source_journal = Arc::new(source.journal(PRINCIPAL, &source.journal_config(64 << 20, 4 << 20)).unwrap());
-        source_journal.finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap();
-        let source_root = source.catalog_root().unwrap();
+        let source = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
+        let source_journal = Arc::new(StreamJournal::for_cluster(&source, PRINCIPAL).unwrap());
+        let stream = source_journal.create(source.genesis(23)).await.unwrap();
         let identity = Uuid::new_v4();
         let authority = control.authority(identity).await;
         let anchor = control.anchor();
@@ -1419,9 +1411,10 @@ mod tests {
         let control_stream = authority.commissioning_stream_id(NAME).await.unwrap();
         let control_at = ControlStream { stream: control_stream, anchor: &anchor };
         let mut database = MultiDatabase::new(
-            MultiOptions { database: binding.incarnation, stream: rtdb_db::legacy_stream(binding.incarnation), node, lease_micros: 60_000_000, drift_micros: 0 },
-            source_journal.clone(), Arc::new(MemoryStore::default()), keys, Arc::new(|| SystemClock.now()),
-        ).unwrap().with_immutable_journal().with_authenticated_journal(source_journal.clone(), rtdb_db::NewStream::Authenticated)
+            MultiOptions { database: binding.incarnation, stream, node, lease_micros: 60_000_000, drift_micros: 0 },
+            Arc::new(legacy_journal::ContractAsLegacy::bound((*source_journal).clone())),
+            Arc::new(MemoryStore::default()), keys, Arc::new(|| SystemClock.now()),
+        ).unwrap().with_history_journal(source_journal.clone())
             .with_activation_scope(ActivationScope::new(identity, NAME).unwrap()).unwrap();
         database.create().await.unwrap();
         assert!(matches!(database.tick(&BTreeSet::from([node])).await.unwrap(), Role::Writer(_)));
@@ -1430,40 +1423,35 @@ mod tests {
             window: Default::default(), guards: vec![], requires: vec![], otherwise: vec![], ops: vec![],
         }).await.unwrap();
 
-        let through = source_journal.head(StreamId(binding.incarnation.as_u128())).await.unwrap();
-        let proof = authority.publish_lineage_floor(NAME, binding, &source_journal, through).await.unwrap();
-        let stream = StreamId(binding.incarnation.as_u128());
-        let Published::Open(floor) = proof.published(identity, NAME, control_at, Some(stream)).unwrap()
-            else { panic!("expected an open lineage floor") };
-        assert_eq!(floor.binding, binding);
-        assert_eq!(floor.end(), through);
-        assert_eq!(authority.publish_lineage_floor(NAME, binding, &source_journal, Lsn(through.0 - 1)).await.unwrap()
-            .published(identity, NAME, control_at, Some(stream)).unwrap(), Published::Open(floor.clone()));
+        let through = source_journal.head(stream).await.unwrap();
+        let proof = authority.publish_signed_lineage_floor(NAME, binding, &source_journal, stream, through).await.unwrap();
+        let earlier = authority.publish_signed_lineage_floor(NAME, binding, &source_journal, stream, Lsn(through.0 - 1)).await.unwrap();
+        assert_eq!(earlier.control_record, proof.control_record);
 
-        let at = floor.end();
-        let inclusion = source_journal.inclusion(stream, at, Some(at.0)).await.unwrap();
-        let committed = inclusion.verify(source_root).unwrap();
-        let authorization = Authorization {
-            catalog: floor.source.head.catalog,
+        let inclusion = source_journal.inclusion(stream, through, through).await.unwrap();
+        let committed = inclusion.verify(source_journal.anchor()).unwrap();
+        let application = ApplicationStream { stream, anchor: source_journal.anchor() };
+        let authorization = SignedAuthorization {
+            journal: application.anchor.journal().0,
             stream,
             writer_epoch: committed.writer_epoch,
-            at,
+            at: through,
             payload_sha256: [9; 32],
-            timing: rtdb_stream_journal::authenticated::Timing {
+            timing: AuthorizedTiming {
                 exclusive_cutoff_micros: i64::MAX,
                 receiver_certificate_sha256: [8; 32],
             },
         };
-        let settle = |authorization, inclusion| verify_settlement(
-            identity, NAME, control_at, source_root, authorization, Some(&proof), inclusion,
+        let settle = |authorization, inclusion| verify_signed_settlement(
+            identity, NAME, control_at, application, binding, authorization, Some(&proof), inclusion, None,
         ).unwrap();
         assert_eq!(settle(authorization, Some(&inclusion)), Settlement::Release);
-        assert_eq!(settle(Authorization { at: Lsn(at.0 + 1), ..authorization }, None), Settlement::Pending);
+        assert_eq!(settle(SignedAuthorization { at: Lsn(through.0 + 1), ..authorization }, None), Settlement::Pending);
 
         let (_, state) = authority.read(NAME).await.unwrap();
         let state = state.unwrap();
-        assert!(state.keeps_lineage_floor(at));
-        assert!(!state.keeps_lineage_floor(Lsn(at.0 - 1)));
+        assert!(state.keeps_lineage_floor(through));
+        assert!(!state.keeps_lineage_floor(Lsn(through.0 - 1)));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

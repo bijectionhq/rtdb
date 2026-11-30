@@ -279,7 +279,7 @@ enum Command {
         journal: PathBuf,
         expected: Binding,
         through: legacy_journal::Lsn,
-        source: FloorSource,
+        source: PathBuf,
     },
     VerifySettlement(settlement::Verification),
     Direct {
@@ -395,14 +395,7 @@ impl Options {
             let through = legacy_journal::Lsn(take(&mut fields, "--through")?.parse().map_err(|_| arguments_error())?);
             let identity = id(take(&mut fields, "--authority-id")?)?;
             let journal = take(&mut fields, "--authority-journal")?.into();
-            let source = if let Some(path) = fields.remove("--application-journal") {
-                FloorSource::Bound(path.into())
-            } else {
-                FloorSource::Catalog {
-                    url: take(&mut fields, "--journal-url")?,
-                    tls: take(&mut fields, "--journal-reader-tls-dir")?.into(),
-                }
-            };
+            let source = take(&mut fields, "--application-journal")?.into();
             if immutable_streams || !fields.is_empty() {
                 return Err(arguments_error());
             }
@@ -541,23 +534,11 @@ impl Options {
             }
             Command::LineageFloor { database, identity, journal, expected, through, source } => {
                 let authority = ActivationAuthority::connect(&JournalFile::read(&journal)?, identity, Access::Operator).await?;
-                match source {
-                    FloorSource::Bound(path) => {
-                        let (application, root) = root_stream::connect_reader_binding(&JournalFile::read(&path)?).await?;
-                        let scope = root_stream::BindingKey::Incarnation { incarnation: expected.incarnation };
-                        let stream = root.lookup(&scope).await?.ok_or_else(super::unavailable)?;
-                        let proof = authority.publish_signed_lineage_floor(&database, expected, &application, stream, through).await?;
-                        lineage_envelope(authority.control_stream(&database).await?, proof)
-                    }
-                    FloorSource::Catalog { url, tls } => {
-                        let connection = crate::cli::development_stream_journal(&url, &tls, true)?;
-                        let path = connection.url.strip_prefix(CONSENSUS_SCHEME).ok_or_else(arguments_error)?;
-                        let config = crate::multi::JournalConfig::read(std::path::Path::new(path)).map_err(crate::multi::io_error)?;
-                        let journal = rtdb_stream_journal::ConsensusJournal::new(&connection.credentials, &config).map_err(crate::multi::io_error)?;
-                        let proof = authority.publish_lineage_floor(&database, expected, &journal, through).await?;
-                        serde_json::to_value(proof).map_err(|_| super::corrupt())
-                    }
-                }
+                let (application, root) = root_stream::connect_reader_binding(&JournalFile::read(&source)?).await?;
+                let key = root_stream::BindingKey::Incarnation { incarnation: expected.incarnation };
+                let stream = root.lookup(&key).await?.ok_or_else(super::unavailable)?;
+                let proof = authority.publish_signed_lineage_floor(&database, expected, &application, stream, through).await?;
+                lineage_envelope(authority.control_stream(&database).await?, proof)
             }
             Command::VerifySettlement(verification) => verification.run(),
             Command::Direct {

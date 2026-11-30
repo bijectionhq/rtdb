@@ -5,46 +5,15 @@
 
 use super::*;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) enum ApplicationFloor {
-    Signed(rtdb_lineage::SignedLineageFloor),
-    Catalog(rtdb_lineage::LineageFloor),
+use rtdb_lineage::SignedLineageFloor;
+
+pub(super) fn valid_floor(floor: &SignedLineageFloor, authority: Uuid, name: &str, binding: Binding) -> bool {
+    floor.binding == binding && floor.authority == authority && floor.database == name && floor.source.valid()
 }
 
-impl ApplicationFloor {
-    fn binding(&self) -> Binding {
-        match self {
-            Self::Signed(floor) => floor.binding,
-            Self::Catalog(floor) => floor.binding,
-        }
-    }
-
-    pub(super) fn end(&self) -> Lsn {
-        match self {
-            Self::Signed(floor) => floor.source.through,
-            Self::Catalog(floor) => floor.end(),
-        }
-    }
-
-    pub(super) fn valid_for(&self, authority: Uuid, name: &str, binding: Binding) -> bool {
-        self.binding() == binding && match self {
-            Self::Catalog(floor) => floor.valid(),
-            Self::Signed(floor) => floor.authority == authority && floor.database == name
-                && floor.source.valid(),
-        }
-    }
-
-    fn same_source(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Signed(a), Self::Signed(b)) => a.source.journal == b.source.journal
-                && a.source.stream == b.source.stream
-                && (a.source.through != b.source.through || a.source.root == b.source.root),
-            (Self::Catalog(a), Self::Catalog(b)) => a.source.catalog_root == b.source.catalog_root
-                && a.source.head.catalog == b.source.head.catalog && a.source.head.stream == b.source.head.stream
-                && (a.source.end() != b.source.end() || a.source.head.root == b.source.head.root),
-            _ => false,
-        }
-    }
+fn same_source(left: &SignedLineageFloor, right: &SignedLineageFloor) -> bool {
+    left.source.journal == right.source.journal && left.source.stream == right.source.stream
+        && (left.source.through != right.source.through || left.source.root == right.source.root)
 }
 
 impl ActivationAuthority {
@@ -192,28 +161,6 @@ impl ActivationAuthority {
     /// `through` as its lineage floor and returns the control proof an issuer
     /// settles against. Every later cut keeps the floor, so `through` is a
     /// prefix the operator can restore, such as a retained backup's cut.
-    pub(crate) async fn publish_lineage_floor(
-        &self,
-        name: &str,
-        expected: Binding,
-        application: &rtdb_stream_journal::ConsensusJournal,
-        through: Lsn,
-    ) -> Result<rtdb_lineage::PublicationProof> {
-        self.access.require_operator()?;
-        let (head, certification) = application
-            .authenticated_head(StreamId(expected.incarnation.as_u128()), Some(through.0))
-            .await
-            .map_err(legacy_journal_error)?;
-        let floor = rtdb_lineage::LineageFloor {
-            binding: expected,
-            source: rtdb_db::AuthenticatedCut {
-                head: head.head,
-                catalog_root: certification.history.genesis.root(),
-            },
-        };
-        self.record_floor(name, ApplicationFloor::Catalog(floor)).await
-    }
-
     pub(crate) async fn publish_signed_lineage_floor(
         &self,
         name: &str,
@@ -234,32 +181,29 @@ impl ActivationAuthority {
         if source.through != through {
             return Err(conflict());
         }
-        self.record_floor(name, ApplicationFloor::Signed(rtdb_lineage::SignedLineageFloor {
+        self.record_floor(name, SignedLineageFloor {
             authority: self.identity, database: name.to_owned(), binding: expected, source,
-        })).await
+        }).await
     }
 
-    async fn record_floor(&self, name: &str, floor: ApplicationFloor) -> Result<rtdb_lineage::PublicationProof> {
-        let expected = floor.binding();
-        if !floor.valid_for(self.identity, name, expected) {
+    async fn record_floor(&self, name: &str, floor: SignedLineageFloor) -> Result<rtdb_lineage::PublicationProof> {
+        let expected = floor.binding;
+        if !valid_floor(&floor, self.identity, name, expected) {
             return Err(conflict());
         }
         self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             state.require(expected)?;
-            if state.recovery.is_some() || state.signed_installation_anchor().is_some_and(|anchor| {
-                match &floor {
-                    ApplicationFloor::Signed(floor) => !anchor.is_in(floor.source),
-                    ApplicationFloor::Catalog(_) => true,
-                }
-            }) {
+            if state.recovery.is_some()
+                || state.signed_installation_anchor().is_some_and(|anchor| !anchor.is_in(floor.source))
+            {
                 return Err(conflict());
             }
             if let Some(prior) = &state.floor {
-                if !prior.same_source(&floor) {
+                if !same_source(prior, &floor) {
                     return Err(conflict());
                 }
-                if prior.end() >= floor.end() {
+                if prior.source.through >= floor.source.through {
                     return Ok(None);
                 }
             }
@@ -274,7 +218,7 @@ impl ActivationAuthority {
         if state
             .floor
             .as_ref()
-            .is_none_or(|published| published.binding() != expected || published.end() < floor.end() || !published.same_source(&floor))
+            .is_none_or(|published| published.binding != expected || published.source.through < floor.source.through || !same_source(published, &floor))
         {
             return Err(unavailable());
         }

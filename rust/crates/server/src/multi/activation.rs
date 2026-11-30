@@ -175,7 +175,7 @@ struct State {
     publication: Option<Publication>,
     recovery: Option<recovery::Pending>,
     superseded_recoveries: BTreeSet<Uuid>,
-    floor: Option<history::ApplicationFloor>,
+    floor: Option<rtdb_lineage::SignedLineageFloor>,
 }
 
 /// The persisted form of a record, which the offline verifier parses.
@@ -196,8 +196,6 @@ struct StateRecord {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     superseded_recoveries: BTreeSet<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    floor: Option<rtdb_lineage::LineageFloor>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     signed_floor: Option<rtdb_lineage::SignedLineageFloor>,
 }
 
@@ -212,12 +210,6 @@ impl TryFrom<StateRecord> for State {
         if record.version != ACTIVATION_RECORD_VERSION {
             return Err("the activation record is of another version");
         }
-        let floor = match (record.floor, record.signed_floor) {
-            (Some(floor), None) => Some(history::ApplicationFloor::Catalog(floor)),
-            (None, Some(floor)) => Some(history::ApplicationFloor::Signed(floor)),
-            (None, None) => None,
-            (Some(_), Some(_)) => return Err("the activation record carries two lineage floors"),
-        };
         Ok(Self {
             binding: record.binding,
             grants_closed: record.grants_closed,
@@ -227,18 +219,13 @@ impl TryFrom<StateRecord> for State {
             publication: record.publication,
             recovery: record.recovery,
             superseded_recoveries: record.superseded_recoveries,
-            floor,
+            floor: record.signed_floor,
         })
     }
 }
 
 impl From<State> for StateRecord {
     fn from(state: State) -> Self {
-        let (floor, signed_floor) = match state.floor {
-            Some(history::ApplicationFloor::Catalog(floor)) => (Some(floor), None),
-            Some(history::ApplicationFloor::Signed(floor)) => (None, Some(floor)),
-            None => (None, None),
-        };
         Self {
             version: ACTIVATION_RECORD_VERSION,
             binding: state.binding,
@@ -249,8 +236,7 @@ impl From<State> for StateRecord {
             publication: state.publication,
             recovery: state.recovery,
             superseded_recoveries: state.superseded_recoveries,
-            floor,
-            signed_floor,
+            signed_floor: state.floor,
         }
     }
 }
@@ -667,7 +653,7 @@ impl ActivationAuthority {
             || state
                 .floor
                 .as_ref()
-                .is_some_and(|floor| !floor.valid_for(self.identity, name, state.binding))
+                .is_some_and(|floor| !history::valid_floor(floor, self.identity, name, state.binding))
             || state.destination_cell().is_some_and(|cell| cell.is_nil())
             || state.binding.incarnation.is_nil()
             || state.binding.revision == 0
