@@ -69,7 +69,7 @@ impl ServerDriver {
     /// Bind the commissioned timed Store writer to one private TLS interface.
     #[cfg(feature = "multi")]
     pub async fn bind_timed_store_tls(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, tls: rustls::ServerConfig) -> Result<(ServerHandle, Self)> {
-        if config.timed_store_clock.is_none() || !timed_store_address(config.address.ip()) {
+        if config.timed_store_writer.is_none() || !timed_store_address(config.address.ip()) {
             return Err(Anomaly::incorrect(
                 "rtdb.flight-sql/timed-store-listener",
                 "Timed Store requires a commissioned clock and an explicit loopback, RFC 1918 or IPv6 unique-local address",
@@ -110,7 +110,7 @@ impl ServerDriver {
     }
     fn bind_listener(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn Clock>, tls: Option<TlsAcceptor>, listener: TcpListener, binding: Binding) -> Result<(ServerHandle, Self)> {
         #[cfg(feature = "multi")]
-        if config.timed_store_clock.is_some() && (tls.is_none() || !matches!(&binding, Binding::Ordinary)) {
+        if config.timed_store_writer.is_some() && (tls.is_none() || !matches!(&binding, Binding::Ordinary)) {
             return Err(Anomaly::incorrect("rtdb.flight-sql/timed-store-listener", "Timed Store requires an ordinary TLS writer listener"));
         }
         let address = listener.local_addr().map_err(network)?;

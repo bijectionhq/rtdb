@@ -351,7 +351,7 @@ impl TimedHost {
 
 fn flight_configuration() -> NodeConfiguration {
     NodeConfiguration::from_yaml_with_environment(
-        "flightSql:\n  kernelTimedStore: true\n  ownedNativeActions: true\n  hostedControls: {owner: xtdb, relations: [bj_installation]}\n",
+        "flightSql:\n  kernelTimedStorePrincipal: xtdb\n",
         &|name| (name == "XTDB_PASSWORD").then(|| "secret".into()), false,
     ).unwrap()
 }

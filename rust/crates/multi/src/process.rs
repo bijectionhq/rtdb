@@ -230,13 +230,13 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
         .filter(|_| settings.capabilities.is_some() && !settings.configuration.auth.uses_remote_address())
         .map(|server| server.connections);
     if let Some(flight) = settings.configuration.flight_sql.as_mut()
-        && flight.kernel_timed_store && flight.host == "0.0.0.0"
+        && flight.kernel_timed_store_principal.is_some() && flight.host == "0.0.0.0"
         && let Some(host) = settings.advertise_host.as_deref()
         && let Ok(address) = host.parse::<std::net::Ipv4Addr>()
     {
         flight.host = address.to_string();
     }
-    let private_store = settings.configuration.flight_sql.as_ref().is_some_and(|flight| flight.kernel_timed_store);
+    let private_store = settings.configuration.flight_sql.as_ref().is_some_and(|flight| flight.kernel_timed_store_principal.is_some());
     let (server, driver) = if application.is_some() {
         Box::pin(ServerDriver::open_placed_application(settings.configuration, settings.allocation_limit_bytes, memory, placed)).await?
     } else {

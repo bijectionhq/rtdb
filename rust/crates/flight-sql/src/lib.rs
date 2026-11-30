@@ -18,7 +18,7 @@ mod follower;
 #[cfg(feature = "multi")]
 pub use follower::NativeFollowerAssignment;
 
-pub use config::{FORWARDED_PEER_HEADER, ClassicFlightExclusion, ClassicRetainedAdmission, ClassicRetainedRead, FlightConfig, FlightPeerVerifier, HostedControlConfig};
+pub use config::{FORWARDED_PEER_HEADER, ClassicFlightExclusion, ClassicRetainedAdmission, ClassicRetainedRead, FlightConfig, FlightPeerVerifier, HostedControlConfig, TimedStoreWriter};
 pub use actions::classic_retained_action;
 pub use server::{FlightEgress, FlightEgressIo, ServerDriver, ServerHandle, ServerStatus};
 pub use service::store_drain::{REQUEST_STORE_DRAIN_HEADER, STORE_DRAIN_PROOF_HEADER};

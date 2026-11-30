@@ -86,27 +86,27 @@ enum Backend {
     Installed { resources: Box<NativeResources>, tls: Option<Tls> },
 }
 
-fn kernel_timed_store_clock(
+fn kernel_timed_store_writer(
     config: &NodeConfiguration, backend: &Backend, clock: Option<&Arc<rtdb_node::CertifiedDecisionClock>>,
-) -> Result<Option<Arc<rtdb_node::CertifiedDecisionClock>>> {
-    let Some(flight) = config.flight_sql.as_ref().filter(|flight| flight.kernel_timed_store) else {
+) -> Result<Option<rtdb_flight_sql::TimedStoreWriter>> {
+    let Some((flight, principal)) = config.flight_sql.as_ref().and_then(|flight| {
+        flight.kernel_timed_store_principal.as_ref().map(|principal| (flight, principal))
+    }) else {
         return Ok(None);
     };
     let unavailable = || rtdb_tx::transact::funding_kernel_unavailable()
-        .with_context("configuration", "flightSql.kernelTimedStore requires a writable commissioned Multi writer with private TLS, a hosted control owner, and an installed receiver clock".into());
+        .with_context("configuration", "flightSql.kernelTimedStorePrincipal requires a writable commissioned Multi writer with private TLS and an installed receiver clock".into());
     let private_writer = match backend {
         Backend::Configured(Some(_), Some(_)) => true,
         #[cfg(feature = "multi")]
         Backend::PlacedApplication(Some(_)) => true,
         _ => false,
     };
-    if !cfg!(feature = "multi") || config.playground || config.read_only_databases
-        || flight.port < 0 || !flight.owned_native_actions || flight.hosted_controls.is_none()
-        || !private_writer
-    {
+    if !cfg!(feature = "multi") || config.playground || config.read_only_databases || flight.port < 0 || !private_writer {
         return Err(unavailable());
     }
-    clock.cloned().map(Some).ok_or_else(unavailable)
+    let clock = clock.cloned().ok_or_else(unavailable)?;
+    Ok(Some(rtdb_flight_sql::TimedStoreWriter { principal: principal.clone(), clock }))
 }
 
 pub struct ServerDriver {
@@ -163,7 +163,7 @@ impl ServerDriver {
     pub async fn open_placed_application(
         mut config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions,
     ) -> Result<(ServerHandle, Self)> {
-        let (tls, clock) = if let Some(settings) = config.flight_sql.as_ref().filter(|flight| flight.kernel_timed_store) {
+        let (tls, clock) = if let Some(settings) = config.flight_sql.as_ref().filter(|flight| flight.kernel_timed_store_principal.is_some()) {
             let directory = settings.kernel_timed_store_tls_directory.as_deref()
                 .ok_or_else(rtdb_tx::transact::funding_kernel_unavailable)?;
             let tls = crate::cli::private_flight_tls(directory)?;
@@ -234,7 +234,7 @@ impl ServerDriver {
         tls: Option<tokio_rustls::rustls::ServerConfig>, clock: Option<Arc<rtdb_node::CertifiedDecisionClock>>,
     ) -> Result<(ServerHandle, Self)> {
         multi.validate_assignment_peer_auth(&config.auth)?;
-        if config.flight_sql.as_ref().is_some_and(|flight| flight.kernel_timed_store)
+        if config.flight_sql.as_ref().is_some_and(|flight| flight.kernel_timed_store_principal.is_some())
             && !multi.timed_original_writes_configured()
         {
             return Err(rtdb_tx::transact::funding_kernel_unavailable());
@@ -299,7 +299,18 @@ impl ServerDriver {
         if config.funded_receiver_clock.is_some() {
             return Err(rtdb_tx::transact::funding_kernel_unavailable());
         }
-        let _timed_store_clock = kernel_timed_store_clock(&config, &backend, certified_clock.as_ref())?;
+        let native_application = match &backend {
+            Backend::Configured(Some(_), _) => true,
+            #[cfg(feature = "multi")]
+            Backend::PlacedApplication(_) => true,
+            _ => false,
+        };
+        if native_application && config.flight_sql.as_ref()
+            .is_some_and(|flight| flight.owned_native_actions || flight.hosted_controls.is_some())
+        {
+            return Err(Anomaly::incorrect("rtdb.flight-sql/configuration", "Native Multi requires flightSql.ownedNativeActions and flightSql.hostedControls to be disabled"));
+        }
+        let _timed_store_writer = kernel_timed_store_writer(&config, &backend, certified_clock.as_ref())?;
         if matches!(&config.auth, AuthConfig::ManagedWorkloadOidc(_))
             && !matches!(&backend, Backend::Configured(Some(_), _))
         {
@@ -453,7 +464,7 @@ impl ServerDriver {
                 forwarded_peer: flight_peer, classic_flight_exclusion, owned_world_host: flight_owned_worlds, owned_native_actions: settings.owned_native_actions, store_only: settings.store_only,
                 hosted_controls: settings.hosted_controls.clone(), custody_providers,
                 #[cfg(feature = "multi")]
-                timed_store_clock: _timed_store_clock,
+                timed_store_writer: _timed_store_writer,
                 #[cfg(feature = "multi")]
                 deployment_admin: config.deployment_admin.clone(),
                 #[cfg(feature = "multi")]
@@ -462,7 +473,7 @@ impl ServerDriver {
             let (handle, driver) = match (&installed_tls, &development_tls) {
                 (Some(tls), _) => rtdb_flight_sql::ServerDriver::bind_standalone(ordinary, node.clone(), auth.clone(), tls.as_ref().clone()).await?,
                 #[cfg(feature = "multi")]
-                (None, Some(tls)) if settings.kernel_timed_store => rtdb_flight_sql::ServerDriver::bind_timed_store_tls(ordinary, node.clone(), auth.clone(), tls.as_ref().clone()).await?,
+                (None, Some(tls)) if settings.kernel_timed_store_principal.is_some() => rtdb_flight_sql::ServerDriver::bind_timed_store_tls(ordinary, node.clone(), auth.clone(), tls.as_ref().clone()).await?,
                 (None, Some(tls)) => rtdb_flight_sql::ServerDriver::bind_loopback_tls(ordinary, node.clone(), auth.clone(), tls.as_ref().clone()).await?,
                 (None, None) => rtdb_flight_sql::ServerDriver::bind(ordinary, node.clone(), auth.clone()).await?,
             };
@@ -557,12 +568,15 @@ mod timed_store_configuration_tests {
 
     #[tokio::test]
     async fn timed_append_requires_a_certified_private_multi_writer() {
+        assert!(NodeConfiguration::from_yaml_with_environment(
+            "flightSql: { port: 0, kernelTimedStore: true }", &|_| None, false,
+        ).is_err());
         let config = NodeConfiguration::from_yaml_with_environment(
-            "flightSql: { port: 0, ownedNativeActions: true, hostedControls: { owner: xtdb, relations: [bj_installation] }, kernelTimedStore: true }",
+            "flightSql: { port: 0, kernelTimedStorePrincipal: xtdb }",
             &|_| None,
             false,
         ).unwrap();
-        assert!(config.flight_sql.as_ref().unwrap().kernel_timed_store);
+        assert_eq!(config.flight_sql.as_ref().unwrap().kernel_timed_store_principal.as_deref(), Some("xtdb"));
         let error = ServerDriver::open(config, 128 * 1024 * 1024).await.err().unwrap();
         assert_eq!(error.category, rtdb_types::AnomalyCategory::Unavailable);
         assert_eq!(error.code, "rtdb/funding-kernel-unavailable");
