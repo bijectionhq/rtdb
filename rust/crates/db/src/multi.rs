@@ -29,6 +29,7 @@ pub(crate) mod hold;
 mod pin;
 mod pipeline;
 mod ranked;
+mod read_fence;
 mod rotation;
 mod retirement;
 mod store_floor;

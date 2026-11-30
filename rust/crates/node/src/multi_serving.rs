@@ -28,6 +28,7 @@ use crate::serving::{
 use crate::{Database, DatabaseCatalog};
 
 mod ranked;
+mod read_fence;
 pub use ranked::MaintenanceSchedule;
 
 pub(crate) struct MultiSqlDelivery {
@@ -119,6 +120,7 @@ impl MultiFollower {
     ) -> Result<(StorePage, FollowerStoreDelivery)> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
+                let at = self.confirmed(at).await?;
                 let database = self.serving.database.lock().await;
                 let (index, generation) = database.follower_view(&self.owner)?;
                 require_plain_follower(&index)?;
@@ -229,6 +231,7 @@ impl MultiFollower {
     ) -> Result<QueryView> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
+                let at = self.confirmed(at).await?;
                 let (index, generation) = self.serving.database.lock().await.follower_view(&self.owner)?;
                 require_plain_follower(&index)?;
                 match at {
@@ -952,6 +955,7 @@ impl ServingDriver for MultiServing {
         self.serve(async {
             cancellation
                 .run_until_cancelled(async {
+                    if source.at == At::Linearizable { self.confirm_linearizable().await?; }
                     let (index, generation) = self.database.lock().await.fresh_view().await?;
                     index.require_local_custody()?;
                     let at = if source.at == At::Linearizable {
@@ -997,6 +1001,7 @@ impl ServingDriver for MultiServing {
     ) -> Result<rtdb_index::branches::store::StorePage> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
+                if at == At::Linearizable { self.confirm_linearizable().await?; }
                 let (index, generation) = self.database.lock().await.fresh_view().await?;
                 if index.has_custody_groups() || index.has_visibility_history() {
                     return Err(Anomaly::unsupported("rtdb.store/unsupported", "The ordered-bytes store serves only an unlabelled database"));

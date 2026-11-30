@@ -56,6 +56,7 @@ enum Command {
     },
     Workload(workload::Request, Reply<workload::Reply>),
     Tick(crate::Assigned, Reply<Role>),
+    ConfirmRead(Reply<()>),
     Shutdown(Reply<()>),
     PublishRanked {
         build: super::RankedBuild,
@@ -289,6 +290,13 @@ impl WritePipeline {
         self.request(|reply| Command::Tick(assigned, reply)).await
     }
 
+    /// Admits a linearizable read under the seal: it runs between commit
+    /// groups, and returns only once the residence covers every commit
+    /// (`MultiDatabase::confirm_linearizable`).
+    pub async fn confirm_read(&self) -> Result<()> {
+        self.request(Command::ConfirmRead).await
+    }
+
     pub async fn shutdown(&self) -> Result<()> {
         self.request(Command::Shutdown).await
     }
@@ -498,6 +506,10 @@ async fn run(
             }
             Command::Tick(assigned, reply) => {
                 let result = Box::pin(async { database.lock().await.tick(&assigned).await }).await;
+                let _ = reply.send(result);
+            }
+            Command::ConfirmRead(reply) => {
+                let result = Box::pin(async { database.lock().await.confirm_linearizable().await.map(|_| ()) }).await;
                 let _ = reply.send(result);
             }
             Command::Shutdown(reply) => {
