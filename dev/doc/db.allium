@@ -2663,7 +2663,7 @@ surface QueryAccess {
         -- JVM continuous percentiles interpolate the reached primitive numbers without changing the order of the arithmetic.
         -- JVM variable-width extrema compare borrowed candidates in unsigned byte order and retain a copy only when the winner changes.
         -- JVM extrema over a single decimal type compare signed coefficients in place and copy only a replacement winner's coefficient into its group.
-        -- JVM SUM of a 32-, 64- or 128-bit decimal into a result of the same width and scale adds the signed coefficients in place.
+        -- JVM SUM of a 32-, 64-, 128- or 256-bit decimal into a result of the same width and scale adds the signed coefficients in place.
         -- A sum beyond that signed width fails as the decoded route does.
         -- A compatible scalar membership join indexes the build key vectors and appends nullable Boolean marks to the probe batches.
         -- Scalar membership uses the raw vector hash to select candidates before comparing them.

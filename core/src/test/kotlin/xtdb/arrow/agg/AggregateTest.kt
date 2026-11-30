@@ -329,6 +329,77 @@ class AggregateTest {
     }
 
     @Test
+    fun `decimal256 Sum carries across every word and preserves signed endpoints`() {
+        val one = BigInteger.ONE
+        val max = one.shiftLeft(255) - one
+        val min = one.shiftLeft(255).negate()
+        val precisionLimit = BigInteger.TEN.pow(76)
+        val carries = listOf(64, 128, 192).flatMap { bits ->
+            val boundary = one.shiftLeft(bits)
+            listOf(listOf(boundary - one, one), listOf(one, boundary - one), listOf(boundary.negate(), one))
+        }
+        val groups: List<List<BigInteger?>> = carries + listOf(
+            listOf(max - one, one),
+            listOf(min + one, one.negate()),
+            listOf(max, min),
+            listOf(precisionLimit - one, one),
+            listOf(null, null),
+        )
+        val values = groups.flatten()
+        val groupMapping = groups.flatMapIndexed { group, rows -> rows.map { group } }
+
+        for (scale in listOf(-2, 2)) {
+            val decimalType = ArrowType.Decimal(76, scale, 256)
+            val expected = groups.map { rows -> rows.filterNotNull().reduceOrNull(BigInteger::add)?.let { BigDecimal(it, scale) } }
+            assertEquals(expected, decimalSumOfCoefficients(decimalType, values, groupMapping))
+            assertEquals(listOf(null), decimalSum(decimalType, emptyList(), emptyList(), hasZeroRow = true))
+        }
+    }
+
+    @Test
+    fun `decimal256 Sum preserves scale conversion and width widening`() {
+        val cases = listOf(
+            ArrowType.Decimal(76, 2, 256) to ArrowType.Decimal(76, 4, 256),
+            ArrowType.Decimal(38, 2, 128) to ArrowType.Decimal(76, 2, 256),
+        )
+        for ((sourceType, resultType) in cases) {
+            DecimalVector(allocator, "values", true, sourceType).use { input ->
+                input.writeObject(BigDecimal("1.50"))
+                input.writeNull()
+                input.writeObject(BigDecimal("-0.25"))
+                DecimalVector(allocator, "sum", true, resultType).use { result ->
+                    result.writeNull()
+                    val summer = input.sumInto(result)
+                    repeat(input.valueCount) { summer.sumRow(it, 0) }
+                    assertEquals(BigDecimal("1.25").setScale(resultType.scale), result.getDecimal(0))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `decimal256 Sum reports signed overflow without replacing the accumulator`() {
+        val decimalType = ArrowType.Decimal(76, 2, 256)
+        val limit = BigInteger.ONE.shiftLeft(255)
+        val cases = listOf(limit - BigInteger.ONE to BigInteger.ONE, limit.negate() to BigInteger.valueOf(-1))
+        for ((coefficient, offset) in cases) {
+            val original = BigDecimal(coefficient, decimalType.scale)
+            val addend = BigDecimal(offset, decimalType.scale)
+            DecimalVector(allocator, "values", true, decimalType).use { input ->
+                input.setBigDecimal(0, addend)
+                DecimalVector(allocator, "sum", true, decimalType).use { result ->
+                    result.setBigDecimal(0, original)
+                    val expected = assertThrows<UnsupportedOperationException> { result.increment(0, addend) }
+                    val summer = input.sumInto(result)
+                    val actual = assertThrows<UnsupportedOperationException> { summer.sumRow(0, 0) }
+                    assertEquals(expected.message, actual.message)
+                    assertEquals(original, result.getDecimal(0))
+                }
+            }
+        }
+    }
+
+    @Test
     fun `Average calculates mean of decimal values`() {
         val decimalType = scalar(ArrowType.Decimal(10, 2, 128))
         Vector.fromList(allocator, "values", decimalType,
