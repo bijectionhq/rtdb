@@ -33,14 +33,7 @@ struct Settings {
     attester_journal: PathBuf,
     attestation_signing_key: PathBuf,
     #[serde(default)]
-    archives: BTreeMap<Uuid, Archive>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Archive {
-    portable: PathBuf,
-    root_proof: PathBuf,
+    archives: BTreeMap<Uuid, PathBuf>,
 }
 
 pub struct HostedRecovery {
@@ -74,9 +67,7 @@ impl HostedRecovery {
             .any(|path| !path.is_absolute())
             || !key_vault.is_absolute()
             || settings.archives.iter().any(|(operation, archive)| {
-                operation.is_nil()
-                    || !archive.portable.is_absolute()
-                    || !archive.root_proof.is_absolute()
+                operation.is_nil() || !archive.is_absolute()
             })
         {
             return Err(configuration());
@@ -136,11 +127,10 @@ impl HostedRecovery {
                 objects: self.objects.clone(),
             };
             let receipt = Stage {
-                archive: archive.map(|archive| archive.portable.clone()),
+                archive: archive.cloned(),
                 source_key_vault: settings.source_key_vault.clone(),
                 source: BoundSource {
                     journal: self.source.clone(),
-                    root_proof: archive.map(|archive| archive.root_proof.clone()),
                     cell: source,
                     objects: settings.source_objects.clone(),
                 },

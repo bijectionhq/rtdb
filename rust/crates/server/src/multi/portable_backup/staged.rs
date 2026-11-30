@@ -28,7 +28,6 @@ pub(super) struct Stage {
 #[derive(Clone, Debug)]
 pub(super) struct BoundSource {
     pub(super) journal: crate::config::JournalFile,
-    pub(super) root_proof: Option<PathBuf>,
     pub(super) cell: Uuid,
     pub(super) objects: rtdb_s3::S3Config,
 }
@@ -174,7 +173,6 @@ impl Stage {
         objects.endpoint = fields.remove("--source-s3-endpoint");
         let source = BoundSource {
             journal: crate::config::JournalFile::read(Path::new(&journal))?,
-            root_proof: fields.remove("--source-root-proof").map(PathBuf::from),
             cell, objects,
         };
         if !fields.is_empty() {
@@ -305,58 +303,36 @@ impl Stage {
         let source = &self.source;
         let name = &self.destination.name;
         let incarnation = self.operation.predecessor.incarnation;
-        let floor = authority.recovery_signed_floor(name, self.operation).await?;
         let anchor = &source.journal.anchor;
-        if !authority.control_anchor().is_some_and(|control| control.independent_of(anchor)) {
-            return Err(stage_source());
-        }
+        let (selected, floor) = authority.hosted_recovery_source(name, self.operation, source.cell, anchor).await?;
+        let application = ApplicationStream { anchor, stream: selected.stream };
+        let boundary = SourceBoundary {
+            floor,
+            minimum: selected.minimum_head.max(candidate.sealed_end.unwrap_or(Lsn(0))),
+        };
         let archive_key = uploads.source_archive_key();
         let saved = read_staged_source(store, archive_key).await?;
-        let expected = candidate.sealed_source.or(floor);
-        if expected.is_some_and(|cut| cut.journal != anchor.journal().0) { return Err(stage_source()); }
-        if let (Some(bytes), Some(expected)) = (&saved, expected) {
-            let application = ApplicationStream { anchor, stream: expected.stream };
-            return open_staged_source(bytes.clone(), incarnation, application, keys, candidate, target, floor, None).await;
-        }
-        let (journal, stream) = if let Some(expected) = expected {
-            (None, expected.stream)
-        } else {
-            let key = BindingKey::Incarnation { incarnation };
-            if let Some(path) = &source.root_proof {
-                let proof: root_stream::BindingProof = super::held_objects::read_receipt(path, root_stream::BindingProof::MAX_BYTES as u64)?;
-                (None, proof.verify(&source.journal, &key)?)
-            } else {
-                let (journal, stream) = phase(self.operation.operation_id, "discover_source_binding",
-                    root_stream::connect_recovery_reader_binding(&source.journal, &key)).await?;
-                (Some(journal), stream.ok_or_else(stage_source)?)
-            }
-        };
-        let application = ApplicationStream { anchor, stream };
         if let Some(bytes) = saved {
-            return open_staged_source(bytes, incarnation, application, keys, candidate, target, floor, None).await;
+            return open_staged_source(bytes, incarnation, application, keys, candidate, target, boundary, None).await;
         }
         if candidate.loss_policy == LossPolicy::AcceptUnknownTail {
             phase(self.operation.operation_id, "drain_source_grants", authority.wait_recovery_grants_drained(name, self.operation)).await?;
         }
         let scope = ActivationScope::for_cell(authority.identity(), name, Some(source.cell))?;
-        let minimum = floor.map_or(Lsn(0), |cut| cut.through).max(candidate.sealed_end.unwrap_or(Lsn(0)));
         let io = IoRegion::new();
         let mut evidence = SalvageEvidence::default();
         let selected: Result<(Bytes, InstallationSource)> = async {
-            let journal = match journal {
-                Some(journal) => journal,
-                None => root_stream::connect_journal(&source.journal)?,
-            };
+            let journal = root_stream::connect_journal(&source.journal)?;
             let root = rtdb_storage::ObjectKey::new("multi")?;
             let store = source.objects.open(&root, &BTreeMap::new(), Arc::clone(&io)).await?;
-            let source = SalvageSource { journal: &journal, stream, database: incarnation, activation_scope: Some(scope), kms: keys.clone(), store: store.as_ref() };
+            let source = SalvageSource { journal: &journal, stream: application.stream, database: incarnation, activation_scope: Some(scope), kms: keys.clone(), store: store.as_ref() };
             let supplied = self.archive.as_deref().map(read_archive).transpose()?;
             let portable = match &supplied {
                 Some(bytes) => vec![phase(self.operation.operation_id, "verify_portable_backup", PortableBackup::verify_history(bytes, &source)).await?],
                 None => Vec::new(),
             };
-            let (chosen, keeper) = RecoveryBackup::select_with_evidence(&source, minimum, portable, &mut evidence).await?;
-            verify_selected_cut(&chosen, application, candidate, floor)?;
+            let (chosen, keeper) = RecoveryBackup::select_with_evidence(&source, boundary.minimum, portable, &mut evidence).await?;
+            verify_selected_cut(&chosen, application, candidate, boundary)?;
             let attribution = match (candidate.loss_policy, keeper) {
                 (LossPolicy::AcceptUnknownTail, Some(keeper)) => InstallationSource::Salvage {
                     keeper: Uuid::from_u128(keeper.keeper().0),
@@ -372,7 +348,7 @@ impl Stage {
         io.close_and_wait().await;
         let (bytes, attribution) = selected?;
         let selected = phase(self.operation.operation_id, "verify_staged_source", verify_staged_source(
-            bytes.clone(), incarnation, application, keys.clone(), candidate, floor, attribution, None,
+            bytes.clone(), incarnation, application, keys.clone(), candidate, boundary, attribution, None,
         )).await?;
         let order = target.order(candidate, &selected)?;
         drop(selected);
@@ -383,7 +359,7 @@ impl Stage {
             Some(bytes) => bytes,
             None => { write?; return Err(stage_closed()); }
         };
-        open_staged_source(bytes, incarnation, application, keys, candidate, target, floor, Some(&evidence)).await
+        open_staged_source(bytes, incarnation, application, keys, candidate, target, boundary, Some(&evidence)).await
     }
 }
 
@@ -416,22 +392,28 @@ fn encode_staged_source(order: &StagingOrder, backup: Bytes) -> Result<Bytes> {
     Ok(Bytes::from(bytes))
 }
 
+#[derive(Clone, Copy)]
+struct SourceBoundary {
+    floor: Option<SignedApplicationCut>,
+    minimum: Lsn,
+}
+
 async fn open_staged_source(
     bytes: Bytes, incarnation: Uuid, application: ApplicationStream<'_>, keys: Arc<FileKms>,
-    candidate: &Candidate, target: &StageTarget, floor: Option<SignedApplicationCut>,
+    candidate: &Candidate, target: &StageTarget, boundary: SourceBoundary,
     evidence: Option<&SalvageEvidence>,
 ) -> Result<SelectedBackup> {
     let size = order_size(bytes.get(..4).ok_or_else(stage_source)?)?;
     let order: StagingOrder = serde_json::from_slice(bytes.get(4..(4 + size)).ok_or_else(stage_source)?)
         .map_err(|_| stage_source())?;
-    let selected = verify_staged_source(bytes.slice((4 + size)..), incarnation, application, keys, candidate, floor, order.source, evidence).await?;
+    let selected = verify_staged_source(bytes.slice((4 + size)..), incarnation, application, keys, candidate, boundary, order.source, evidence).await?;
     if order != target.order(candidate, &selected)? { return Err(stage_source()); }
     Ok(selected)
 }
 
 async fn verify_staged_source(
     bytes: Bytes, incarnation: Uuid, application: ApplicationStream<'_>, keys: Arc<FileKms>,
-    candidate: &Candidate, floor: Option<SignedApplicationCut>, source: InstallationSource,
+    candidate: &Candidate, boundary: SourceBoundary, source: InstallationSource,
     evidence: Option<&SalvageEvidence>,
 ) -> Result<SelectedBackup> {
     if let InstallationSource::Salvage { keeper } = source {
@@ -439,7 +421,7 @@ async fn verify_staged_source(
     }
     let chosen = PortableBackup::verify_history_for(&bytes, incarnation, application, keys).await?;
     if let Some(evidence) = evidence { evidence.require_agreement(chosen.archive())?; }
-    verify_selected_cut(&chosen, application, candidate, floor)?;
+    verify_selected_cut(&chosen, application, candidate, boundary)?;
     let backup = chosen.into_backup();
     let proof = Bytes::copy_from_slice(backup.lineage_proof_bytes(&bytes)?);
     Ok(SelectedBackup { backup, proof, source })
@@ -447,14 +429,14 @@ async fn verify_staged_source(
 
 fn verify_selected_cut(
     chosen: &RecoveryBackup, application: ApplicationStream<'_>, candidate: &Candidate,
-    floor: Option<SignedApplicationCut>,
+    boundary: SourceBoundary,
 ) -> Result<()> {
     let cut = SignedApplicationCut::verify(chosen.cut(), application)?;
     candidate.check_cut(cut)?;
-    if let Some(floor) = floor {
-        if cut.through < floor.through {
-            return Err(Anomaly::incorrect("rtdb/lineage-floor", "The recovery cut precedes the published application floor"));
-        }
+    if cut.through < boundary.minimum {
+        return Err(Anomaly::incorrect("rtdb/lineage-floor", "The recovery cut precedes the published application floor"));
+    }
+    if let Some(floor) = boundary.floor {
         let root = chosen.archive().prefix_root(floor.through).map_err(|_| stage_source())?;
         if floor.journal != cut.journal || floor.stream != cut.stream || floor.root != root {
             return Err(stage_source());

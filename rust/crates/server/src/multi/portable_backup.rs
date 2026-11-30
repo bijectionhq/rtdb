@@ -28,18 +28,19 @@ Usage: rtdb multi-backup export --data DIR --archive FILE --journal FILE [--auth
        rtdb multi-backup restore --data DIR --incarnation UUID --source-data DIR --source-journal FILE
                                  [--archive FILE] --journal FILE [--authority-id UUID [--cell-id UUID] [--operation-id UUID]]
        rtdb multi-backup recovery-lag --journal FILE --incarnation UUID
+                    [--authority-journal FILE --authority-id UUID --cell-id UUID [--database NAME]]
        rtdb multi-backup lineage-inclusion --archive FILE --application-anchor FILE --application-stream HEX --position N
        rtdb multi-backup lineage-inclusion-held --authority-id UUID --authority-journal FILE
                     --expected-incarnation UUID --expected-revision N [--database NAME]
                     --application-anchor FILE --application-stream HEX --position N --bucket BUCKET [--region REGION] [--s3-endpoint URL]
-       rtdb multi-backup export-hosted --archive FILE --incarnation UUID --authority-id UUID [--cell-id UUID]
-                    [--database NAME] [--root-proof FILE]
+       rtdb multi-backup export-hosted --archive FILE --incarnation UUID --authority-journal FILE
+                    --authority-id UUID --cell-id UUID [--database NAME]
                     --journal FILE --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
        rtdb multi-backup stage --source-journal FILE --source-cell-id UUID --source-bucket BUCKET
                     --source-key-vault DIR [--archive FILE] --operation-id UUID
                     --expected-incarnation UUID --expected-revision REVISION [--database NAME]
                     --journal FILE --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
-                    [--source-root-proof FILE] [--source-region REGION] [--source-s3-endpoint URL]
+                    [--source-region REGION] [--source-s3-endpoint URL]
        rtdb multi-backup verify-object-holds [--archive FILE] --incarnation UUID --authority-id UUID --cell-id UUID
                     [--database NAME]
                     --journal FILE --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
@@ -115,7 +116,7 @@ impl LineageSource {
 #[derive(Clone, Debug)]
 enum BackupCommand {
     Local(LocalBackupOptions),
-    RecoveryLag { journal: PathBuf, incarnation: Uuid },
+    RecoveryLag { journal: PathBuf, incarnation: Uuid, hosted: Option<recovery_lag::HostedSelection> },
     LineageInclusion {
         archive: PathBuf,
         source: LineageSource,
@@ -152,8 +153,17 @@ impl MultiBackupOptions {
         if operation == "recovery-lag" {
             let journal = backup_field(&mut fields, "--journal")?.into();
             let incarnation = backup_uuid(&backup_field(&mut fields, "--incarnation")?)?;
+            let hosted = match fields.remove("--authority-journal") {
+                Some(journal) => Some(recovery_lag::HostedSelection {
+                    authority_journal: journal.into(),
+                    authority: backup_uuid(&backup_field(&mut fields, "--authority-id")?)?,
+                    cell: backup_uuid(&backup_field(&mut fields, "--cell-id")?)?,
+                    name: fields.remove("--database").unwrap_or_else(|| DEVELOPMENT_DATABASE.to_owned()),
+                }),
+                None => None,
+            };
             if !fields.is_empty() { return Err(arguments_error()); }
-            return Ok(Self(BackupCommand::RecoveryLag { journal, incarnation }));
+            return Ok(Self(BackupCommand::RecoveryLag { journal, incarnation, hosted }));
         }
         if operation == "lineage-inclusion" {
             let archive = fields.remove("--archive").ok_or_else(arguments_error)?.into();
@@ -230,7 +240,7 @@ impl MultiBackupOptions {
     pub async fn run(self, apple_sync: rtdb_storage::AppleSync) -> Result<Value> {
         match self.0 {
             BackupCommand::Local(options) => options.run(apple_sync).await,
-            BackupCommand::RecoveryLag { journal, incarnation } => recovery_lag::run(&journal, incarnation).await,
+            BackupCommand::RecoveryLag { journal, incarnation, hosted } => recovery_lag::run(&journal, incarnation, hosted).await,
             BackupCommand::LineageInclusion { archive, source, position } => {
                 let bytes = read_archive(&archive)?;
                 let missing = || Anomaly::incorrect("rtdb/lineage-proof", "The backup does not contain this lineage position");

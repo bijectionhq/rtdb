@@ -10,13 +10,12 @@ use rtdb_server::{
     config::{JournalFile, NodeConfiguration},
     multi::{
         activation::{ActivationAuthority, Binding, HostedDisposalPlan},
-        root_stream::{BindingKey, connect_journal},
+        root_stream::connect_journal,
     },
 };
 use rtdb_storage::{IoRegion, ObjectKey, ObjectStore};
 use rtdb_stream_journal::{Journal, JournalError, Lsn};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
-use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 use super::{CellApplication, application_keys, namespaces};
@@ -41,8 +40,6 @@ impl CellApplication {
         let journal = connect_journal(binding)?;
         Ok(Self {
             journal,
-            root_id: binding.root,
-            root: OnceCell::new(),
             authority,
             kms,
             storage,
@@ -161,12 +158,6 @@ impl CellApplication {
             let HostedDisposalPlan::Commissioned { stream, terminal, generation } = plan else {
                 return Err(uncommissioned());
             };
-            let key = BindingKey::Incarnation {
-                incarnation: binding.incarnation,
-            };
-            if self.application_root().await?.lookup(&key).await? != Some(stream) {
-                return Err(identity());
-            }
             match self.journal.head(stream).await {
                 Ok(head) if head == terminal => {}
                 Ok(_) => return Err(identity()),
@@ -268,10 +259,9 @@ impl CellApplication {
         scheduled: NonZeroU64,
         store: Arc<dyn ObjectStore>,
     ) -> Result<HostedDisposalPlan> {
-        let root = self.application_root().await?;
         let evidence = self
             .authority
-            .inspect_disposal_source(&record.name, binding, &self.journal, root)
+            .inspect_disposal_source(&record.name, binding, &self.journal)
             .await?;
         if let Some(plan) = evidence.plan {
             return Ok(plan);
@@ -285,7 +275,7 @@ impl CellApplication {
         let database = self.database_for_maintenance(&record.name, binding.incarnation, stream, store)?;
         database.check_activation_scope(head).await?;
         let cut = self.authority
-            .seal_bound_retirement(&record.name, binding, scheduled, &self.journal, root)
+            .seal_bound_retirement(&record.name, binding, scheduled, &self.journal)
             .await?;
         let readback = Box::pin(database.inspect_retirement_cut(cut)).await?;
         let work = HostedDisposalPlan::Commissioned {

@@ -29,21 +29,42 @@ async fn serving_application_uses_the_commissioned_stream_without_the_applicatio
     let cell = Uuid::new_v4();
     let mut operator = testing::fast(control.authority(identity).await);
     Arc::get_mut(&mut operator).unwrap().serving_cell = Some(cell);
-    let binding = operator.bootstrap_bound_cell(NAME, Uuid::new_v4()).await.unwrap();
-
+    let binding = Binding { incarnation: Uuid::new_v4(), revision: 1 };
     let cluster = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
     let journal = Arc::new(StreamJournal::for_cluster(&cluster, PRINCIPAL).unwrap());
-    let configured = genesis(&cluster, 21);
-    let root_id = configured.stream_id();
-    let root = RootStream::connect(journal.clone(), root_id, configured).await.unwrap();
-    let stream = root.bind(BindingKey::Incarnation { incarnation: binding.incarnation }).await.unwrap();
+    let mut contender = control.authority_as(PEER, identity).await;
+    Arc::get_mut(&mut contender).unwrap().serving_cell = Some(cell);
+    let (prepared, raced) = tokio::join!(
+        operator.prepare_hosted_application(NAME, binding.incarnation, &journal),
+        contender.prepare_hosted_application(NAME, binding.incarnation, &journal),
+    );
+    let prepared = prepared.unwrap();
+    assert_eq!(raced.unwrap(), prepared);
+    let HostedPreparation::NeedsCommissioning(prepared) = prepared else { panic!("no stream exists yet"); };
+    let stream = prepared.stream_id();
+    assert_eq!(journal.head(stream).await, Err(JournalError::NotFound));
+    assert!(operator.prepare_hosted_application(NAME, Uuid::new_v4(), &journal).await.is_err());
+    drop(operator);
+    drop(contender);
+
+    let mut operator = testing::fast(control.authority_as(PEER, identity).await);
+    Arc::get_mut(&mut operator).unwrap().serving_cell = Some(cell);
+    let resumed = operator.prepare_hosted_application(NAME, binding.incarnation, &journal).await.unwrap();
+    assert_eq!(resumed, HostedPreparation::NeedsCommissioning(prepared.clone()));
+    assert_eq!(journal.create(prepared).await.unwrap(), stream);
     journal.seal(stream, Epoch(1)).await.unwrap();
     journal.append(stream, Epoch(1), Lsn(1), vec![Bytes::from_static(b"commissioned")]).await.unwrap();
 
     assert_eq!(operator.serving_application(NAME, journal.anchor()).await.unwrap(), None);
-    operator.commission_bound_application(NAME, binding, &journal, &root).await.unwrap();
-    journal.delete(root_id).await.unwrap();
-    assert_eq!(journal.head(root_id).await, Err(JournalError::Deleted));
+    let foreign = journal.create(genesis(&cluster, 21)).await.unwrap();
+    journal.seal(foreign, Epoch(1)).await.unwrap();
+    journal.append(foreign, Epoch(1), Lsn(1), vec![Bytes::from_static(b"unselected")]).await.unwrap();
+    assert!(operator.publish_signed_lineage_floor(NAME, binding, &journal, foreign, Lsn(1)).await.is_err());
+    operator.commission_bound_application(NAME, binding, &journal).await.unwrap();
+    assert_eq!(
+        operator.prepare_hosted_application(NAME, binding.incarnation, &journal).await.unwrap(),
+        HostedPreparation::Commissioned,
+    );
 
     let mut reader = control.reader(identity).await;
     assert_eq!(reader.serving_application(NAME, journal.anchor()).await.unwrap(), None);
@@ -84,12 +105,18 @@ fn manual_clock(micros: Arc<AtomicU64>, sampled: Arc<Notify>) -> Arc<ElapsedCloc
 
 #[tokio::test]
 async fn a_retirement_fence_is_terminal_for_its_exact_binding() {
+    use rtdb_stream_journal::{StreamJournal, testing::{Cluster, Options}};
+
+    const APPLICATION: &str = "urn:logkeeper:client:retirement-binding";
     let control = Control::start().await;
+    let application = Cluster::in_memory(Options::new([APPLICATION])).await.unwrap();
+    let journal = StreamJournal::for_cluster(&application, APPLICATION).unwrap();
     let identity = Uuid::new_v4();
     let cell = Uuid::new_v4();
     let mut operator = control.authority(identity).await;
     Arc::get_mut(&mut operator).unwrap().serving_cell = Some(cell);
-    let binding = operator.bootstrap_bound_cell(NAME, Uuid::new_v4()).await.unwrap();
+    let binding = Binding { incarnation: Uuid::new_v4(), revision: 1 };
+    operator.prepare_hosted_application(NAME, binding.incarnation, &journal).await.unwrap();
     assert!(operator.serving_authority(NAME, binding.incarnation).unwrap().acquire().await.is_ok());
     let epoch = NonZeroU64::new(7).unwrap();
     let wrong = Binding { revision: binding.revision + 1, ..binding };
@@ -117,7 +144,8 @@ async fn a_retirement_fence_is_terminal_for_its_exact_binding() {
     assert_eq!(operator.begin_recovery(NAME, intent(binding), None).await.unwrap_err().code, "rtdb/activation-conflict");
     assert_eq!(operator.serving_authority(NAME, binding.incarnation).unwrap().acquire().await.unwrap_err().code, "rtdb/activation-fenced");
 
-    let recovering = operator.bootstrap_bound_cell("recovering", Uuid::new_v4()).await.unwrap();
+    let recovering = Binding { incarnation: Uuid::new_v4(), revision: 1 };
+    operator.prepare_hosted_application("recovering", recovering.incarnation, &journal).await.unwrap();
     operator.begin_recovery("recovering", intent(recovering), None).await.unwrap();
     assert!(operator.schedule_retirement("recovering", recovering, epoch).await.is_err());
     let status = operator.status("recovering").await.unwrap();
@@ -148,21 +176,25 @@ async fn history(authority: &ActivationAuthority, name: &str) -> Vec<State> {
 
 #[tokio::test]
 async fn commissioned_initial_grants_are_bound_to_the_hosted_cell() {
-    let files = tempfile::tempdir().unwrap();
-    let path = files.path().join("authority");
+    use rtdb_stream_journal::{StreamJournal, testing::{Cluster, Options}};
+
+    const APPLICATION: &str = "urn:logkeeper:client:hosted-grants";
+    let control = Control::start().await;
+    let application = Cluster::in_memory(Options::new([APPLICATION])).await.unwrap();
+    let journal = StreamJournal::for_cluster(&application, APPLICATION).unwrap();
     let cell = Uuid::new_v4();
     let identity = Uuid::new_v4();
     let incarnation = Uuid::new_v4();
-    let mut authority = ActivationAuthority::open_local(&path, identity).await.unwrap();
+    let mut authority = control.authority(identity).await;
     Arc::get_mut(&mut authority).unwrap().serving_cell = Some(cell);
-    let binding = authority.bootstrap_bound_cell(NAME, incarnation).await.unwrap();
-    assert_eq!(authority.bootstrap_bound_cell(NAME, incarnation).await.unwrap(), binding);
+    let prepared = authority.prepare_hosted_application(NAME, incarnation, &journal).await.unwrap();
+    assert_eq!(authority.prepare_hosted_application(NAME, incarnation, &journal).await.unwrap(), prepared);
     assert_eq!(authority.status(NAME).await.unwrap().destination_cell, Some(cell));
     assert!(authority.bootstrap(NAME, incarnation).await.is_err());
     assert!(authority.serving_authority(NAME, incarnation).unwrap().acquire().await.is_ok());
 
     drop(authority);
-    let peer = ActivationAuthority::open_local(&path, identity).await.unwrap();
+    let peer = control.authority_as(PEER, identity).await;
     assert_eq!(peer.status(NAME).await.unwrap().destination_cell, Some(cell));
     assert!(peer.serving_authority(NAME, incarnation).unwrap().acquire().await.is_err());
 }

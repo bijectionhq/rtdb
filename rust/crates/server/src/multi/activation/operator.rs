@@ -461,9 +461,20 @@ impl Options {
             }
             Command::LineageFloor { database, identity, journal, expected, through, source } => {
                 let authority = ActivationAuthority::connect(&JournalFile::read(&journal)?, identity, Access::Operator).await?;
-                let (application, root) = root_stream::connect_reader_binding(&JournalFile::read(&source)?).await?;
-                let key = root_stream::BindingKey::Incarnation { incarnation: expected.incarnation };
-                let stream = root.lookup(&key).await?.ok_or_else(super::unavailable)?;
+                let status = authority.status(&database).await?;
+                if status.binding != expected { return Err(super::conflict()); }
+                let binding = JournalFile::read(&source)?;
+                let (application, stream) = if let Some(cell) = status.destination_cell {
+                    let selected = authority.commissioned_hosted_application(
+                        &database, expected.incarnation, cell, &binding.anchor,
+                    ).await?;
+                    (root_stream::connect_journal(&binding)?, selected.stream)
+                } else {
+                    let (application, root) = root_stream::connect_reader_binding(&binding).await?;
+                    let key = root_stream::BindingKey::Incarnation { incarnation: expected.incarnation };
+                    let stream = root.lookup(&key).await?.ok_or_else(super::unavailable)?;
+                    (application, stream)
+                };
                 let proof = authority.publish_signed_lineage_floor(&database, expected, &application, stream, through).await?;
                 lineage_envelope(authority.control_stream(&database).await?, proof)
             }

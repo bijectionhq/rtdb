@@ -14,7 +14,7 @@ use std::{collections::BTreeMap, path::Path, sync::{Arc, RwLock}, time::Duration
 
 use bytes::Bytes;
 use rtdb_stream_journal::{
-    BoxFuture, Epoch, Genesis, HistoryArchive, HistoryInclusion, Journal, JournalError, Lsn, StreamId, StreamJournal, Survivor,
+    BoxFuture, Epoch, Genesis, HistoryArchive, Journal, JournalError, Lsn, StreamId, StreamJournal, Survivor,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
@@ -51,32 +51,6 @@ pub struct StreamBinding {
     pub key: BindingKey,
     pub stream: StreamId,
     pub genesis: Genesis,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct BindingProof {
-    record: Vec<u8>,
-    inclusion: Vec<u8>,
-}
-
-impl BindingProof {
-    pub(super) const MAX_BYTES: usize = 8 << 20;
-
-    pub(super) fn verify(&self, journal: &JournalFile, key: &BindingKey) -> Result<StreamId> {
-        let proof = HistoryInclusion::from_bytes(&self.inclusion).map_err(|_| invalid_binding_proof())?;
-        let leaf = proof.verify(&journal.anchor).map_err(|_| invalid_binding_proof())?;
-        if leaf.stream != journal.root || leaf.payload_sha256 != <[u8; 32]>::from(Sha256::digest(&self.record)) {
-            return Err(invalid_binding_proof());
-        }
-        let binding = Record::decode(leaf.at, Bytes::copy_from_slice(&self.record))?.binding;
-        if &binding.key != key { return Err(invalid_binding_proof()); }
-        Ok(binding.stream)
-    }
-}
-
-fn invalid_binding_proof() -> Anomaly {
-    Anomaly::incorrect("rtdb/root-binding-proof", "The proof does not bind this incarnation in the configured root stream")
 }
 
 /// A journal that can mint the genesis of a stream before creating it.
@@ -197,12 +171,6 @@ impl RootStream {
             self.remember(record);
         }
         Ok(record)
-    }
-
-    pub(super) async fn prove_binding(&self, journal: &StreamJournal, key: &BindingKey) -> Result<BindingProof> {
-        let record = self.resolve(key).await?.ok_or_else(invalid_binding_proof)?;
-        let inclusion = journal.inclusion(self.stream, record.at, self.snapshot().head()).await.map_err(journal_error)?;
-        Ok(BindingProof { record: record.bytes.to_vec(), inclusion: inclusion.to_bytes() })
     }
 
     /// The stream bound to `key`: the existing binding, or a new one that
@@ -588,11 +556,11 @@ mod tests {
         assert_eq!(restarted.lookup(&incarnation(129)).await.unwrap(), None);
         assert!(reader.created.lock().unwrap().is_empty());
 
-        let proof = restarted.prove_binding(&reader.writer, &incarnation(1)).await.unwrap();
-        let inclusion = HistoryInclusion::from_bytes(&proof.inclusion).unwrap();
+        let oldest = restarted.resolve(&incarnation(1)).await.unwrap().unwrap();
+        let inclusion = reader.writer.inclusion(stream, oldest.at, restarted.snapshot().head()).await.unwrap();
         let leaf = inclusion.verify(reader.writer.anchor()).unwrap();
         assert_eq!((leaf.stream, leaf.at), (stream, Lsn(1)));
-        assert_eq!(leaf.payload_sha256, <[u8; 32]>::from(Sha256::digest(&proof.record)));
+        assert_eq!(leaf.payload_sha256, <[u8; 32]>::from(Sha256::digest(&oldest.bytes)));
     }
 
     #[tokio::test]

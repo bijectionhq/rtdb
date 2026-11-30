@@ -23,6 +23,7 @@ use crate::config::JournalFile;
 mod clock;
 mod control;
 mod history;
+mod installation;
 pub(super) mod destination;
 pub(crate) mod operator;
 #[cfg(test)]
@@ -37,6 +38,7 @@ pub use control::ControlJournal;
 pub use operator::{HELP as ACTIVATION_HELP, Options as ActivationOptions};
 
 use clock::{ElapsedClock, HOLDER_WINDOW};
+use installation::HostedInstallation;
 
 #[cfg(any(unix, feature = "backup-object-holds"))]
 const BROKER_FRAME_BYTES: usize = 16 * 1024;
@@ -97,6 +99,12 @@ pub struct ServingApplication {
     pub minimum_head: Lsn,
 }
 
+#[derive(Debug, Eq, PartialEq)]
+pub enum HostedPreparation {
+    NeedsCommissioning(Genesis),
+    Commissioned,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Publication {
@@ -147,7 +155,7 @@ enum Custody {
 #[serde(try_from = "StateRecord", into = "StateRecord")]
 struct State {
     binding: Binding,
-    initial_cell: Option<Uuid>,
+    hosted: Option<HostedInstallation>,
     grants_closed: bool,
     retirement: Option<retirement::Retirement>,
     retired: BTreeSet<Uuid>,
@@ -166,7 +174,7 @@ struct StateRecord {
     version: u8,
     binding: Binding,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    initial_cell: Option<Uuid>,
+    hosted: Option<HostedInstallation>,
     grants_closed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     retirement_epoch: Option<NonZeroU64>,
@@ -206,7 +214,7 @@ impl TryFrom<StateRecord> for State {
         };
         Ok(Self {
             binding: record.binding,
-            initial_cell: record.initial_cell,
+            hosted: record.hosted,
             grants_closed: record.grants_closed,
             retirement,
             retired: record.retired,
@@ -225,7 +233,7 @@ impl From<State> for StateRecord {
         Self {
             version: ACTIVATION_RECORD_VERSION,
             binding: state.binding,
-            initial_cell: state.initial_cell,
+            hosted: state.hosted,
             grants_closed: state.grants_closed,
             retirement_epoch: state.retirement.map(|retirement| retirement.epoch),
             retirement_cut: state.retirement.and_then(|retirement| retirement.cut),
@@ -242,13 +250,13 @@ impl From<State> for StateRecord {
 }
 
 impl State {
-    fn initial(incarnation: Uuid, initial_cell: Option<Uuid>) -> Self {
+    fn initial(incarnation: Uuid, hosted: Option<HostedInstallation>) -> Self {
         Self {
             binding: Binding {
                 incarnation,
                 revision: 1,
             },
-            initial_cell,
+            hosted,
             grants_closed: false,
             retirement: None,
             retired: BTreeSet::new(),
@@ -264,7 +272,7 @@ impl State {
     fn destination_cell(&self) -> Option<Uuid> {
         self.publication
             .as_ref()
-            .map_or(self.initial_cell, |publication| publication.destination_cell)
+            .map_or_else(|| self.hosted.as_ref().map(|hosted| hosted.cell), |publication| publication.destination_cell)
     }
 
     fn status(&self) -> ActivationStatus {
@@ -426,7 +434,6 @@ impl ActivationAuthority {
         self.connection_sha256.ok_or_else(configuration)
     }
 
-    #[cfg(any(feature = "s3", feature = "backup-object-holds"))]
     pub(super) async fn connect_reader(binding: &JournalFile, identity: Uuid) -> Result<Arc<Self>> {
         Self::connect(binding, identity, Access::Reader).await
     }
@@ -502,40 +509,24 @@ impl ActivationAuthority {
     /// Binds the control stream of `name` in the root stream and commits its
     /// first record. Both steps adopt what a racing or crashed operator did.
     pub async fn bootstrap(&self, name: &str, incarnation: Uuid) -> Result<Binding> {
-        self.bootstrap_in_cell(name, incarnation, None).await
-    }
-
-    /// Commissions a hosted deployment in the cell authenticated by this configuration.
-    pub async fn bootstrap_bound_cell(&self, name: &str, incarnation: Uuid) -> Result<Binding> {
-        let cell = self.serving_cell.ok_or_else(configuration)?;
-        self.bootstrap_in_cell(name, incarnation, Some(cell)).await
-    }
-
-    #[cfg(all(test, unix, feature = "backup-object-holds"))]
-    pub(super) async fn bootstrap_hosted_fixture(
-        control: &JournalFile, identity: Uuid, name: &str, incarnation: Uuid, cell: Uuid,
-    ) -> Result<Arc<Self>> {
-        let authority = Self::connect(control, identity, Access::Operator).await?;
-        authority.bootstrap_in_cell(name, incarnation, Some(cell)).await?;
-        Ok(authority)
-    }
-
-    async fn bootstrap_in_cell(&self, name: &str, incarnation: Uuid, cell: Option<Uuid>) -> Result<Binding> {
-        self.access.require_operator()?;
         if incarnation.is_nil() {
             return Err(conflict());
         }
+        self.ensure_control_stream(name).await?;
+        let initial = State::initial(incarnation, None);
+        let state = self.change(name, |state| match state {
+            None => Ok(Some(initial.clone())),
+            Some(state) if state.binding == initial.binding && state.hosted.is_none() => Ok(None),
+            Some(_) => Err(conflict()),
+        }).await?;
+        Ok(state.binding)
+    }
+
+    async fn ensure_control_stream(&self, name: &str) -> Result<()> {
+        self.access.require_operator()?;
         let stream = self.root.bind(self.key(name)?).await?;
         self.streams.lock().unwrap().insert(name.to_owned(), stream);
-        let initial = State::initial(incarnation, cell);
-        let state = self
-            .change(name, |state| match state {
-                None => Ok(Some(initial.clone())),
-                Some(state) if state.binding == initial.binding && state.initial_cell == cell => Ok(None),
-                Some(_) => Err(conflict()),
-            })
-            .await?;
-        Ok(state.binding)
+        Ok(())
     }
 
     pub async fn binding(&self, name: &str) -> Result<Binding> {
@@ -714,6 +705,7 @@ impl ActivationAuthority {
             || state.retired.contains(&state.binding.incarnation)
             || state.retirement.is_some_and(|retirement| !retirement.valid(state))
             || !state.valid_ranked()
+            || !state.valid_hosted_installation()
             || !state.valid_recovery()
         {
             return Err(corrupt());

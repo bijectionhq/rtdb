@@ -50,8 +50,9 @@ impl Retirement {
 
     fn valid_disposal_plan(self, state: &State, plan: HostedDisposalPlan) -> bool {
         match plan {
-            HostedDisposalPlan::Uncommissioned { .. } => {
+            HostedDisposalPlan::Uncommissioned { stream } => {
                 state.floor.is_none() && self.cut.is_none()
+                    && stream == state.initial_application().map(|application| application.genesis.stream_id())
             }
             HostedDisposalPlan::Commissioned {
                 stream,
@@ -83,13 +84,16 @@ impl ActivationAuthority {
             return Err(conflict());
         }
         if self.stream_of(name).await?.is_none() {
-            self.root.bind(self.key(name)?).await?;
+            self.ensure_control_stream(name).await?;
         }
         let state = self
             .change(name, |state| {
                 let mut next = state
                     .cloned()
-                    .unwrap_or_else(|| State::initial(expected.incarnation, Some(cell)));
+                    .unwrap_or_else(|| State::initial(expected.incarnation, Some(HostedInstallation {
+                        cell,
+                        application: None,
+                    })));
                 self.require_cell_binding(&next, expected)?;
                 if next.custody != Custody::Unused || next.ranked.is_some() {
                     return Err(conflict());
@@ -127,45 +131,19 @@ impl ActivationAuthority {
 
     /// Seals the scheduled incarnation under its commissioned application prefix
     /// and records the authenticated end on the activation control stream.
-    pub async fn seal_application_retirement(
-        &self,
-        name: &str,
-        expected: Binding,
-        epoch: NonZeroU64,
-        application: &JournalFile,
-    ) -> Result<SignedApplicationCut> {
-        self.access.require_operator()?;
-        let (journal, root) =
-            crate::multi::root_stream::connect_reader_binding(application).await?;
-        self.seal_bound_retirement(name, expected, epoch, &journal, &root)
-            .await
-    }
-
     pub async fn seal_bound_retirement(
         &self,
         name: &str,
         expected: Binding,
         epoch: NonZeroU64,
         journal: &StreamJournal,
-        root: &RootStream,
     ) -> Result<SignedApplicationCut> {
         self.access.require_operator()?;
         let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
         let (retirement, floor) = self.retirement_source(&state, expected, epoch)?;
-        let stream = root
-            .lookup(&BindingKey::Incarnation {
-                incarnation: expected.incarnation,
-            })
-            .await?
-            .ok_or_else(conflict)?;
-        if floor.journal != journal.anchor().journal().0
-            || floor.stream != stream
-            || !self
-                .control_anchor()
-                .ok_or_else(unavailable)?
-                .independent_of(journal.anchor())
-        {
+        self.require_independent_application(journal.anchor())?;
+        if floor.journal != journal.anchor().journal().0 {
             return Err(conflict());
         }
         if let Some(cut) = retirement.cut {
@@ -173,7 +151,7 @@ impl ActivationAuthority {
         }
 
         let cut = self
-            .seal_application_prefix(journal, stream, Some(floor))
+            .seal_application_prefix(journal, floor.stream, Some(floor))
             .await?;
         let state = self
             .change(name, |state| {
@@ -204,30 +182,18 @@ impl ActivationAuthority {
         name: &str,
         expected: Binding,
         journal: &StreamJournal,
-        root: &RootStream,
     ) -> Result<ApplicationRetirementEvidence> {
         let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
         self.require_cell_binding(&state, expected)?;
         let retirement = state.retirement.ok_or_else(conflict)?;
-        let bound = root
-            .lookup(&BindingKey::Incarnation {
-                incarnation: expected.incarnation,
-            })
-            .await?;
-        if !self
-            .control_anchor()
-            .ok_or_else(unavailable)?
-            .independent_of(journal.anchor())
-            || state.floor.as_ref().is_some_and(|floor| {
-                floor.source.journal != journal.anchor().journal().0
-                    || Some(floor.source.stream) != bound
-            })
+        self.require_independent_application(journal.anchor())?;
+        if state.initial_application().is_some_and(|initial| initial.journal != journal.anchor().journal().0)
         {
             return Err(conflict());
         }
         Ok(ApplicationRetirementEvidence {
-            stream: bound,
+            stream: state.selected_application(journal.anchor())?.map(|application| application.stream),
             plan: retirement.plan,
         })
     }
@@ -293,7 +259,7 @@ mod tests {
     use rtdb_lineage::ApplicationStream;
     use rtdb_stream_journal::{
         Journal as _,
-        testing::{Cluster, Options, genesis},
+        testing::{Cluster, Options},
     };
 
     use super::*;
@@ -321,41 +287,53 @@ mod tests {
         let cell = Uuid::new_v4();
         let mut operator = testing::fast(control.authority(identity).await);
         Arc::get_mut(&mut operator).unwrap().serving_cell = Some(cell);
-        let binding = operator.bootstrap_bound_cell(NAME, Uuid::new_v4()).await.unwrap();
+        let binding = Binding { incarnation: Uuid::new_v4(), revision: 1 };
         let epoch = NonZeroU64::new(7).unwrap();
 
         let cluster = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
         let journal = Arc::new(StreamJournal::for_cluster(&cluster, PRINCIPAL).unwrap());
-        let configured = genesis(&cluster, 71);
-        let root = RootStream::connect(journal.clone(), configured.stream_id(), configured).await.unwrap();
-        let key = BindingKey::Incarnation { incarnation: binding.incarnation };
-        let stream = root.bind(key.clone()).await.unwrap();
+        let HostedPreparation::NeedsCommissioning(genesis) = operator
+            .prepare_hosted_application(NAME, binding.incarnation, &journal).await.unwrap()
+        else { panic!("the first application needs commissioning"); };
+        let stream = journal.create(genesis).await.unwrap();
         let first = Lsn(1);
         journal.seal(stream, Epoch(1)).await.unwrap();
         journal.append(stream, Epoch(1), first, vec![Bytes::from_static(b"commissioned")]).await.unwrap();
-        operator.commission_bound_application(NAME, binding, &journal, &root).await.unwrap();
-        operator.commission_bound_application(NAME, binding, &journal, &root).await.unwrap();
+        operator.commission_bound_application(NAME, binding, &journal).await.unwrap();
+        operator.commission_bound_application(NAME, binding, &journal).await.unwrap();
         let (_, state) = operator.read(NAME).await.unwrap();
         let floor = state.unwrap().floor.unwrap().source;
         let application = ApplicationStream { stream, anchor: journal.anchor() };
         assert_eq!(floor, SignedApplicationCut::verify(&journal.cut(stream, first).await.unwrap(), application).unwrap());
-        assert!(operator.seal_bound_retirement(NAME, binding, epoch, &journal, &root).await.is_err());
+        assert!(operator.seal_bound_retirement(NAME, binding, epoch, &journal).await.is_err());
 
-        let unregistered = operator.bootstrap_bound_cell("unregistered", Uuid::new_v4()).await.unwrap();
+        let unregistered = Binding { incarnation: Uuid::new_v4(), revision: 1 };
+        let HostedPreparation::NeedsCommissioning(candidate) = operator
+            .prepare_hosted_application("unregistered", unregistered.incarnation, &journal).await.unwrap()
+        else { panic!("the first application needs commissioning"); };
         operator.schedule_retirement("unregistered", unregistered, epoch).await.unwrap();
-        assert!(operator.seal_bound_retirement("unregistered", unregistered, epoch, &journal, &root).await.is_err());
+        assert!(operator.prepare_hosted_application("unregistered", unregistered.incarnation, &journal).await.is_err());
+        let uncommissioned = journal.create(candidate).await.unwrap();
+        journal.seal(uncommissioned, Epoch(1)).await.unwrap();
+        journal.append(uncommissioned, Epoch(1), Lsn(1), vec![Bytes::from_static(b"never published")]).await.unwrap();
+        assert!(operator.commission_bound_application("unregistered", unregistered, &journal).await.is_err());
+        assert!(operator.seal_bound_retirement("unregistered", unregistered, epoch, &journal).await.is_err());
+        assert!(operator.authorize_hosted_disposal("unregistered", unregistered, HostedDisposalPlan::Uncommissioned {
+            stream: Some(stream),
+        }).await.is_err());
+        operator.authorize_hosted_disposal("unregistered", unregistered, HostedDisposalPlan::Uncommissioned {
+            stream: Some(uncommissioned),
+        }).await.unwrap();
 
         operator.schedule_retirement(NAME, binding, epoch).await.unwrap();
-        assert!(operator.seal_bound_retirement(NAME, binding, NonZeroU64::new(8).unwrap(), &journal, &root).await.is_err());
-        let alternate = genesis(&cluster, 72);
-        let other_root = RootStream::connect(journal.clone(), alternate.stream_id(), alternate).await.unwrap();
-        let other_stream = other_root.bind(key).await.unwrap();
-        assert_ne!(stream, other_stream);
-        assert!(operator.seal_bound_retirement(NAME, binding, epoch, &journal, &other_root).await.is_err());
+        assert!(operator.seal_bound_retirement(NAME, binding, NonZeroU64::new(8).unwrap(), &journal).await.is_err());
+        let other_cluster = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
+        let alternate = StreamJournal::for_cluster(&other_cluster, PRINCIPAL).unwrap();
+        assert!(operator.seal_bound_retirement(NAME, binding, epoch, &alternate).await.is_err());
         let through = Lsn(2);
         journal.append(stream, Epoch(1), through, vec![Bytes::from_static(b"admitted before close")]).await.unwrap();
 
-        let sealed = operator.seal_bound_retirement(NAME, binding, epoch, &journal, &root).await.unwrap();
+        let sealed = operator.seal_bound_retirement(NAME, binding, epoch, &journal).await.unwrap();
         assert_eq!(sealed.through, through);
         let certificate = journal.cut(stream, through).await.unwrap();
         assert_eq!(sealed, SignedApplicationCut::verify(&certificate, application).unwrap());
@@ -366,7 +344,7 @@ mod tests {
 
         let mut reopened = control.authority_as(testing::PEER, identity).await;
         Arc::get_mut(&mut reopened).unwrap().serving_cell = Some(cell);
-        assert_eq!(reopened.seal_bound_retirement(NAME, binding, epoch, &journal, &root).await.unwrap(), sealed);
+        assert_eq!(reopened.seal_bound_retirement(NAME, binding, epoch, &journal).await.unwrap(), sealed);
         let (_, state) = reopened.read(NAME).await.unwrap();
         let state = state.unwrap();
         assert_eq!(state.retirement, Some(Retirement { epoch, cut: Some(sealed), plan: None }));

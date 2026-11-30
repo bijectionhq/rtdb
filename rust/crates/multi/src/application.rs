@@ -12,14 +12,13 @@ use rtdb_node::{Clock, MultiServing, SystemClock};
 use rtdb_server::{
     config::{JournalFile, NodeConfiguration},
     multi::{
-        activation::{ActivationAuthority, ServingApplication},
-        root_stream::{BindingKey, RootStream, connect_binding, connect_journal},
+        activation::{ActivationAuthority, Binding, HostedPreparation, ServingApplication},
+        root_stream::connect_journal,
     },
 };
 use rtdb_storage::{IoRegion, ObjectKey, ObjectStore};
 use rtdb_stream_journal::{Journal, StreamId, StreamJournal};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
-use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 use crate::deployment::{CellStorage, existing_storage_namespace, storage_namespace};
@@ -29,8 +28,6 @@ const WRITER_DRIFT_MICROS: i64 = 250_000;
 /// The application journal, storage allocation and key provider of a cell.
 pub(crate) struct CellApplication {
     journal: Arc<StreamJournal>,
-    root_id: StreamId,
-    root: OnceCell<Arc<RootStream>>,
     authority: Arc<ActivationAuthority>,
     kms: Arc<FileKms>,
     storage: CellStorage,
@@ -51,7 +48,7 @@ impl CellApplication {
         let authority = ActivationAuthority::for_bound_cell(binding).await?;
         let journal = connect_journal(binding)?;
         Ok(Self {
-            journal, root_id: binding.root, root: OnceCell::new(), authority, kms, storage,
+            journal, authority, kms, storage,
             apple_sync: settings.apple_sync,
         })
     }
@@ -61,16 +58,11 @@ impl CellApplication {
     ) -> Result<Self> {
         let kms = application_keys(settings)?;
         let authority = ActivationAuthority::for_bound_cell_operator(binding).await?;
-        let (journal, root) = connect_binding(binding).await?;
+        let journal = connect_journal(binding)?;
         Ok(Self {
-            journal, root_id: binding.root, root: OnceCell::new_with(Some(root)), authority, kms, storage,
+            journal, authority, kms, storage,
             apple_sync: settings.apple_sync,
         })
-    }
-
-    async fn application_root(&self) -> Result<&RootStream> {
-        self.root.get_or_try_init(|| RootStream::read_existing(self.journal.clone(), self.root_id))
-            .await.map(Arc::as_ref)
     }
 
     async fn serving_application(&self, name: &str) -> Result<Option<ServingApplication>> {
@@ -136,18 +128,24 @@ impl CellApplication {
             }
         }
 
-        let binding = self.authority.bootstrap_bound_cell(name, deployment).await?;
+        let HostedPreparation::NeedsCommissioning(genesis) = self.authority
+            .prepare_hosted_application(name, deployment, &self.journal)
+            .await?
+        else {
+            return Ok(());
+        };
+        let binding = Binding { incarnation: deployment, revision: 1 };
         let serving = self.authority.serving_authority(name, deployment)?;
         let permit = serving.acquire().await?;
         let remaining = permit.remaining()?;
         let io = IoRegion::new();
         let commissioned = tokio::time::timeout(remaining, async {
-            let root = self.application_root().await?;
-            let stream = root.bind(BindingKey::Incarnation { incarnation: deployment }).await?;
-            let database = self.database(name, deployment, stream, self.objects(io.clone()).await?)?;
+            let stream = genesis.stream_id();
+            let database = self.database(name, deployment, stream, self.objects(io.clone()).await?)?
+                .with_stream_genesis(genesis)?;
             permit.check()?;
             database.create().await?;
-            self.authority.commission_bound_application(name, binding, &self.journal, root).await?;
+            self.authority.commission_bound_application(name, binding, &self.journal).await?;
             permit.check()
         }).await.unwrap_or_else(|_| Err(not_held()));
         io.close_and_wait().await;

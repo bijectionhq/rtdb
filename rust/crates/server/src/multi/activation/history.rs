@@ -17,6 +17,41 @@ fn same_source(left: &SignedLineageFloor, right: &SignedLineageFloor) -> bool {
 }
 
 impl ActivationAuthority {
+    pub(super) async fn archived_hosted_application(
+        &self, name: &str, incarnation: Uuid, cell: Uuid, application: &JournalTrustAnchor, head: Lsn,
+    ) -> Result<ServingApplication> {
+        let stream = self.stream_of(name).await?.ok_or_else(unavailable)?;
+        let mut predecessor = None;
+        let mut end = head.0;
+        while end >= 1 {
+            let from = end.saturating_sub(SCAN_PAGE - 1).max(1);
+            for (at, bytes) in self.records(stream, from, end).await?.into_iter().rev() {
+                let state: State = serde_json::from_slice(&bytes).map_err(|_| corrupt())?;
+                self.validate(name, &state)?;
+                if state.binding.incarnation == incarnation {
+                    let (binding, cut): (Binding, SignedApplicationCut) = predecessor.ok_or_else(conflict)?;
+                    state.require(binding)?;
+                    let selected = state.commissioned_hosted_application(incarnation, cell, application)?;
+                    if cut.journal != application.journal().0 || cut.stream != selected.stream
+                        || cut.through < selected.minimum_head
+                    {
+                        return Err(corrupt());
+                    }
+                    self.control_proof(stream, at, &bytes).await?;
+                    return Ok(selected);
+                }
+                if predecessor.is_none()
+                    && let Some(publication) = state.publication.filter(|publication| publication.predecessor.incarnation == incarnation)
+                {
+                    self.control_proof(stream, at, &bytes).await?;
+                    predecessor = Some((publication.predecessor, publication.signed_segment.source));
+                }
+            }
+            end = from - 1;
+        }
+        Err(conflict())
+    }
+
     /// The records `[from, to]` of a control stream, read through `to`.
     async fn records(&self, stream: StreamId, from: u64, to: u64) -> Result<Vec<(Lsn, Bytes)>> {
         let mut records = Vec::new();
@@ -153,16 +188,20 @@ impl ActivationAuthority {
 
     /// Pins the certified commissioning record of a newly installed application.
     pub async fn commission_bound_application(
-        &self, name: &str, expected: Binding, application: &rtdb_stream_journal::StreamJournal, root: &RootStream,
+        &self, name: &str, expected: Binding, application: &rtdb_stream_journal::StreamJournal,
     ) -> Result<()> {
         self.access.require_operator()?;
         let (_, state) = self.read(name).await?;
-        self.require_cell_binding(&state.ok_or_else(unavailable)?, expected)?;
-        if expected.revision != 1 {
+        let state = state.ok_or_else(unavailable)?;
+        self.require_cell_binding(&state, expected)?;
+        if expected.revision != 1 || state.grants_closed {
             return Err(conflict());
         }
-        let stream = root.lookup(&BindingKey::Incarnation { incarnation: expected.incarnation })
-            .await?.ok_or_else(conflict)?;
+        let selected = state.initial_application().ok_or_else(conflict)?;
+        if selected.journal != application.anchor().journal().0 {
+            return Err(conflict());
+        }
+        let stream = selected.genesis.stream_id();
         let floor = self.authenticated_floor(name, expected, application, stream, Lsn(1)).await?;
         self.commit_floor(&floor).await
     }
@@ -222,6 +261,12 @@ impl ActivationAuthority {
         self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             state.require(expected)?;
+            if expected.revision == 1 && state.hosted.is_some()
+                && (state.initial_application().is_none_or(|candidate| !candidate.matches(floor.source.journal, floor.source.stream))
+                    || state.grants_closed && state.floor.is_none())
+            {
+                return Err(conflict());
+            }
             if state.recovery.is_some()
                 || state.signed_installation_anchor().is_some_and(|anchor| !anchor.is_in(floor.source))
             {

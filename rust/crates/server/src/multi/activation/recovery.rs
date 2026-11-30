@@ -1,9 +1,9 @@
 use super::{
-    ActivationAuthority, Binding, Custody, Publication, State, VerifiedSuccessor,
+    ActivationAuthority, Binding, Custody, Publication, ServingApplication, State, VerifiedSuccessor,
     clock, conflict, unavailable,
 };
 
-use rtdb_stream_journal::{Epoch, Lsn, StreamId};
+use rtdb_stream_journal::{Epoch, JournalTrustAnchor, Lsn, StreamId};
 use rtdb_db::HoldRef;
 use rtdb_lineage::{SignedApplicationCut, SignedInstallationAnchor, SignedLineageSegment};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -412,11 +412,15 @@ impl ActivationAuthority {
         clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW).await
     }
 
-    pub(in crate::multi) async fn recovery_signed_floor(&self, name: &str, operation: Operation) -> Result<Option<SignedApplicationCut>> {
+    pub(in crate::multi) async fn hosted_recovery_source(
+        &self, name: &str, operation: Operation, cell: Uuid, journal: &JournalTrustAnchor,
+    ) -> Result<(ServingApplication, Option<SignedApplicationCut>)> {
+        self.require_independent_application(journal)?;
         let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
         state.pending(operation)?;
-        Ok(state.floor.map(|floor| floor.source))
+        let application = state.commissioned_hosted_application(operation.predecessor.incarnation, cell, journal)?;
+        Ok((application, state.floor.map(|floor| floor.source)))
     }
 
     /// The recovery that published `incarnation`, while it is the database's

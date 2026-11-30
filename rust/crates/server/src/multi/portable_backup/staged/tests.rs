@@ -159,7 +159,6 @@ async fn stage_round_trip(source_state: SourceState) {
     let destination_file = files.path().join("destination.json");
     let control_file = files.path().join("control.json");
     let archive_file = files.path().join("portable-backup");
-    let root_proof_file = files.path().join("root-proof.json");
 
     let identity = Uuid::new_v4();
     let source_cell = Uuid::new_v4();
@@ -169,7 +168,7 @@ async fn stage_round_trip(source_state: SourceState) {
     let mut source_cluster = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
     let mut destination_cluster = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
     bound_journal(&control_cluster, &control_file).await;
-    let (source, source_bindings) = bound_journal(&source_cluster, &source_file).await;
+    let (source, _) = bound_journal(&source_cluster, &source_file).await;
     let (destination, destination_bindings) = bound_journal(&destination_cluster, &destination_file).await;
 
     let prefix = ObjectKey::new("multi").unwrap();
@@ -238,36 +237,14 @@ async fn stage_round_trip(source_state: SourceState) {
         panic!("activation broker failed to start: {:?}", broker.await);
     }
     let control_binding = crate::config::JournalFile::read(&control_file).unwrap();
-    let hosted_operator = if source_state == SourceState::Reaper {
-        Some(ActivationAuthority::bootstrap_hosted_fixture(
-            &control_binding, identity, DATABASE, source_incarnation, source_cell,
-        ).await.unwrap())
-    } else {
-        ActivationOptions::parse(
-            [
-                "bootstrap".into(),
-                DATABASE.into(),
-                "--authority-socket".into(),
-                path_text(&socket),
-                "--incarnation".into(),
-                source_incarnation.to_string(),
-            ]
-            .into_iter(),
-        )
-        .unwrap()
-        .run(SYNC)
-        .await
-        .unwrap();
-        None
-    };
+    let (commissioner, source_genesis) = ActivationAuthority::prepare_hosted_fixture(
+        &control_binding, identity, DATABASE, source_incarnation, source_cell, &source,
+    ).await.unwrap();
     let authority = ActivationAuthority::connect_reader(&control_binding, identity).await.unwrap();
     let predecessor = authority.binding(DATABASE).await.unwrap();
-    let source_stream = source_bindings
-        .bind(BindingKey::Incarnation {
-            incarnation: predecessor.incarnation,
-        })
-        .await
-        .unwrap();
+    let source_stream = source_genesis.stream_id();
+    let source_binding = crate::config::JournalFile::read(&source_file).unwrap();
+    source.delete(source_binding.root).await.unwrap();
     let scope = ActivationScope::for_cell(identity, DATABASE, Some(source_cell)).unwrap();
     let source_io = IoRegion::new();
     let store = source_objects.open(&prefix, &BTreeMap::new(), source_io.clone()).await.unwrap();
@@ -288,16 +265,16 @@ async fn stage_round_trip(source_state: SourceState) {
     .unwrap()
     .with_history_journal(source.clone())
     .with_activation_scope(scope)
+    .unwrap()
+    .with_stream_genesis(source_genesis)
     .unwrap();
     database.create().await.unwrap();
+    commissioner.commission_bound_application(DATABASE, predecessor, &source).await.unwrap();
     acquire_writer(&mut database).await.unwrap();
     let attachment = database.write_file(b"portable object").await.unwrap();
     database.checkpoint(vec![attachment]).await.unwrap();
     let keepers = source_cluster.keepers();
     let survivor = keepers[0];
-    let source_binding = crate::config::JournalFile::read(&source_file).unwrap();
-    let root = source_binding.root;
-    let root_head = source.head(root).await.unwrap();
     let wait_for_survivor = async |stream, end| {
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {
@@ -310,7 +287,6 @@ async fn stage_round_trip(source_state: SourceState) {
             }
         }).await.unwrap();
     };
-    wait_for_survivor(root, root_head).await;
     let earlier = if source_state == SourceState::OlderSurvivor {
         let earlier = source.head(source_stream).await.unwrap();
         wait_for_survivor(source_stream, earlier).await;
@@ -330,7 +306,7 @@ async fn stage_round_trip(source_state: SourceState) {
     let exported_manifest = if supply_archive {
         let export = super::super::hosted_export::Export::parse(BTreeMap::from([
             ("--archive".into(), path_text(&archive_file)),
-            ("--root-proof".into(), path_text(&root_proof_file)),
+            ("--authority-journal".into(), path_text(&control_file)),
             ("--incarnation".into(), predecessor.incarnation.to_string()),
             ("--authority-id".into(), identity.to_string()),
             ("--cell-id".into(), source_cell.to_string()),
@@ -342,8 +318,6 @@ async fn stage_round_trip(source_state: SourceState) {
             ("--s3-endpoint".into(), endpoint.clone()),
         ])).unwrap();
         let report = export.run(SYNC).await.unwrap();
-        let proof: root_stream::BindingProof = serde_json::from_slice(&fs::read(&root_proof_file).unwrap()).unwrap();
-        assert!(proof.verify(&source_binding, &BindingKey::Incarnation { incarnation: Uuid::new_v4() }).is_err());
         Some(report["manifest_sha256"].clone())
     } else {
         None
@@ -410,7 +384,6 @@ async fn stage_round_trip(source_state: SourceState) {
         ]);
         if supply_archive {
             args.insert("--archive".into(), path_text(&archive_file));
-            args.insert("--source-root-proof".into(), path_text(&root_proof_file));
         }
         Stage::parse(args).unwrap().run_with_authority(&authority)
     };
@@ -568,7 +541,7 @@ async fn stage_round_trip(source_state: SourceState) {
             "source_objects": source_objects,
             "attester_journal": destination_file,
             "attestation_signing_key": signing_key,
-            "archives": { (operation.to_string()): { "portable": archive_file, "root_proof": root_proof_file } },
+            "archives": { (operation.to_string()): archive_file },
         }));
         let reaper = crate::multi::HostedRecovery::read(
             &recovery_config, &crate::config::JournalFile::read(&destination_file).unwrap(),
@@ -577,9 +550,9 @@ async fn stage_round_trip(source_state: SourceState) {
         let unrelated = ActivationAuthority::connect_reader(&control_binding, Uuid::new_v4()).await.unwrap();
         let error = reaper.advance(&unrelated, DATABASE).await.unwrap_err();
         assert_eq!(error.code, "rtdb/activation-broker-configuration");
-        let operator = hosted_operator.as_deref().unwrap();
-        assert!(reaper.advance(operator, DATABASE).await.unwrap());
-        assert!(!reaper.advance(operator, DATABASE).await.unwrap());
+        let operator = ActivationAuthority::hosted_operator_fixture(&control_binding, identity, destination_cell).await.unwrap();
+        assert!(reaper.advance(&operator, DATABASE).await.unwrap());
+        assert!(!reaper.advance(&operator, DATABASE).await.unwrap());
         let operation = crate::multi::activation::recovery::Operation { predecessor, operation_id: operation };
         let published = serde_json::to_value(authority.recovery_status(DATABASE, operation).await.unwrap()).unwrap();
         assert_eq!(published["stage"], "published");
@@ -718,6 +691,14 @@ async fn stage_round_trip(source_state: SourceState) {
     assert_eq!(published["binding"]["incarnation"], candidate.to_string());
     assert_eq!(published["installation"], recorded["installation"]);
     assert_eq!(recover("publish-recovery", operation, vec![]).await.unwrap(), published);
+    let archived = authority.commissioned_hosted_application(
+        DATABASE, predecessor.incarnation, source_cell, &source_binding.anchor,
+    ).await.unwrap();
+    assert_eq!(archived.binding, predecessor);
+    assert_eq!(archived.stream, source_stream);
+    assert!(authority.commissioned_hosted_application(
+        DATABASE, predecessor.incarnation, destination_cell, &source_binding.anchor,
+    ).await.is_err());
     let inclusion_proof = inclusion().await.unwrap();
     let included: rtdb_stream_journal::HistoryInclusion = serde_json::from_value(inclusion_proof.clone()).unwrap();
     assert!(included.cut().same_prefix(&sealed));

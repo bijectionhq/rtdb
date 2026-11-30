@@ -1,0 +1,157 @@
+#[cfg(all(test, unix, feature = "backup-object-holds"))]
+use std::sync::Arc;
+
+use rtdb_stream_journal::{Genesis, JournalTrustAnchor, StreamId, StreamJournal, text};
+use rtdb_types::Result;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+#[cfg(all(test, unix, feature = "backup-object-holds"))]
+use super::{Access, JournalFile};
+use super::{ActivationAuthority, Binding, HostedPreparation, ServingApplication, State, configuration, conflict, journal_error, unavailable};
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct HostedInstallation {
+    pub(super) cell: Uuid,
+    pub(super) application: Option<HostedGenesis>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct HostedGenesis {
+    pub(super) journal: Uuid,
+    #[serde(with = "genesis_text")]
+    pub(super) genesis: Genesis,
+}
+
+impl HostedGenesis {
+    pub(super) fn matches(&self, journal: Uuid, stream: StreamId) -> bool {
+        self.journal == journal && self.genesis.stream_id() == stream
+    }
+}
+
+impl State {
+    pub(super) fn initial_application(&self) -> Option<&HostedGenesis> {
+        self.hosted.as_ref()?.application.as_ref()
+    }
+
+    pub(super) fn valid_hosted_installation(&self) -> bool {
+        let Some(hosted) = &self.hosted else { return true };
+        if hosted.cell.is_nil() {
+            return false;
+        }
+        let Some(application) = &hosted.application else {
+            return self.binding.revision == 1 && self.retirement.is_some() && self.floor.is_none();
+        };
+        !application.journal.is_nil() && application.genesis.stream_id().0 != 0
+            && (self.binding.revision != 1 || self.floor.as_ref().is_none_or(|floor| {
+                application.matches(floor.source.journal, floor.source.stream)
+            }))
+    }
+
+    pub(super) fn commissioned_hosted_application(
+        &self, incarnation: Uuid, cell: Uuid, journal: &JournalTrustAnchor,
+    ) -> Result<ServingApplication> {
+        if self.binding.incarnation != incarnation || self.destination_cell() != Some(cell) {
+            return Err(conflict());
+        }
+        self.selected_application(journal)?.ok_or_else(conflict)
+    }
+}
+
+impl ActivationAuthority {
+    pub async fn prepare_hosted_application(
+        &self, name: &str, incarnation: Uuid, application: &StreamJournal,
+    ) -> Result<HostedPreparation> {
+        self.access.require_operator()?;
+        let cell = self.serving_cell.ok_or_else(configuration)?;
+        if incarnation.is_nil() {
+            return Err(conflict());
+        }
+        self.require_independent_application(application.anchor())?;
+        let expected = Binding { incarnation, revision: 1 };
+        let journal = application.anchor().journal().0;
+        let prepared = |state: &State| {
+            self.require_cell_binding(state, expected)?;
+            if state.grants_closed {
+                return Err(conflict());
+            }
+            let candidate = state.initial_application().filter(|candidate| candidate.journal == journal)
+                .ok_or_else(conflict)?;
+            Ok(if state.floor.is_some() {
+                HostedPreparation::Commissioned
+            } else {
+                HostedPreparation::NeedsCommissioning(candidate.genesis.clone())
+            })
+        };
+        if let (_, Some(state)) = self.read(name).await? {
+            return prepared(&state);
+        }
+
+        let genesis = application.genesis().await.map_err(journal_error)?;
+        self.ensure_control_stream(name).await?;
+        let initial = State::initial(incarnation, Some(HostedInstallation {
+            cell,
+            application: Some(HostedGenesis { journal, genesis }),
+        }));
+        let recorded = self.change(name, |state| match state {
+            None => Ok(Some(initial.clone())),
+            Some(state) => prepared(state).map(|_| None),
+        }).await?;
+        prepared(&recorded)
+    }
+
+    pub(super) fn require_independent_application(&self, application: &JournalTrustAnchor) -> Result<()> {
+        if !self.control_anchor().ok_or_else(unavailable)?.independent_of(application) {
+            return Err(conflict());
+        }
+        Ok(())
+    }
+
+    pub(in crate::multi) async fn commissioned_hosted_application(
+        &self, name: &str, incarnation: Uuid, cell: Uuid, application: &JournalTrustAnchor,
+    ) -> Result<ServingApplication> {
+        self.require_independent_application(application)?;
+        let (head, state) = self.read(name).await?;
+        let state = state.ok_or_else(unavailable)?;
+        if state.binding.incarnation == incarnation {
+            return state.commissioned_hosted_application(incarnation, cell, application);
+        }
+        self.archived_hosted_application(name, incarnation, cell, application, head).await
+    }
+
+    #[cfg(all(test, unix, feature = "backup-object-holds"))]
+    pub(in crate::multi) async fn hosted_operator_fixture(
+        control: &JournalFile, identity: Uuid, cell: Uuid,
+    ) -> Result<Arc<Self>> {
+        let mut authority = Self::connect(control, identity, Access::Operator).await?;
+        Arc::get_mut(&mut authority).unwrap().serving_cell = Some(cell);
+        Ok(authority)
+    }
+
+    #[cfg(all(test, unix, feature = "backup-object-holds"))]
+    pub(in crate::multi) async fn prepare_hosted_fixture(
+        control: &JournalFile, identity: Uuid, name: &str, incarnation: Uuid, cell: Uuid,
+        application: &StreamJournal,
+    ) -> Result<(Arc<Self>, Genesis)> {
+        let authority = Self::hosted_operator_fixture(control, identity, cell).await?;
+        let HostedPreparation::NeedsCommissioning(genesis) = authority.prepare_hosted_application(name, incarnation, application).await?
+        else { return Err(conflict()); };
+        Ok((authority, genesis))
+    }
+}
+
+mod genesis_text {
+    use rtdb_stream_journal::{Genesis, text};
+    use serde::{Deserialize, Deserializer, Serializer, de};
+
+    pub(super) fn serialize<S: Serializer>(genesis: &Genesis, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_str(&text::genesis_to_text(genesis))
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Genesis, D::Error> {
+        let encoded = String::deserialize(deserializer)?;
+        text::genesis_from_text(&encoded).ok_or_else(|| de::Error::custom("invalid hosted application genesis"))
+    }
+}

@@ -29,7 +29,12 @@ References:
 
 **One idea.** Every concept the consensus keeper held for RTDB becomes either an RTDB record in the database's own stream or a check RTDB makes from that stream's records. The journal sequences bytes, fences writers and signs prefixes. Nothing else.
 
-**Streams.** Each database incarnation keeps one stream, and each activated database has one control stream. Logkeeper stream IDs are content-addressed: `StreamId = H(genesis)`, computable client-side (`journal_history::stream_id`), and `create(genesis)` is idempotent. Logkeeper registers no names, so RTDB derives no stream IDs. It uses **record-then-create**: build a genesis with a fresh nonce, record the mapping, then `create(genesis)`. This leaves no orphans and needs no reclamation. The **root stream**, whose ID sits in the RTDB binding beside the `JournalTrustAnchor`, records every `StreamBinding { key → StreamId }`, and the first binding for a key wins. Keys are incarnations, control streams, recovery successors and forks. The binding records also resolve creation races. Activation's publication-history streams are deleted, because the control stream is never trimmed and keeps its whole history.
+**Streams.** Each database incarnation keeps one stream, and each activated database has one control stream.
+Logkeeper derives the stream ID from its genesis and creates it idempotently.
+RTDB commits the exact genesis before creating a stream, so a competing or restarted installer adopts the same stream.
+For a hosted deployment's initial installation, the independent control stream commits the genesis and later the certified commissioning position.
+The root stream retains bindings for control streams, local incarnations, forks and staged successors.
+The control stream retains its publication history.
 
 **Writers.** A writer seals its epoch with `seal(epoch)`. The Logkeeper `Writer` instance's proposal ID is the session. Takeover stays RTDB's lease rule: the `Lease`, `WriterRelease` and `DeploymentRetirement` records that already exist. `WriterFence`, `WriterSessionId`, `seal_session` and `append_session_batch` are deleted.
 
@@ -106,14 +111,16 @@ The contract is aligned with Logkeeper `writer-driven/endgame-spec`, `verificati
 
 ## 3. Streams and identities
 
-**No derived stream IDs.** A `StreamId` is `H(genesis)`, computed client-side before `create(genesis)`. RTDB keeps its own identities (incarnation UUIDs derived as today from `(authority, name, revision, operation[, cell])`, activation names, fork IDs) and maps them to streams in one place.
+**Stream identity.** A `StreamId` is derived from the genesis before `create(genesis)`.
+An incarnation UUID identifies the RTDB database for its keys and objects.
+Initial hosted activation records its incarnation's exact genesis as part of the installation.
 
 **The root stream.**
 Each RTDB deployment has one root stream.
 Its `StreamId` is part of the RTDB journal binding beside the journal trust anchor.
 `rtdb multi-journal init --journal FILE` persists the root ID and genesis before issuing idempotent `create`.
 Readers with read-only credentials open the existing root.
-A binding maps either an incarnation UUID or the pair (activation authority, database name) to a stream ID and its exact genesis.
+A root binding maps a local or staged incarnation UUID, or the pair (activation authority, database name), to a stream ID and its exact genesis.
 Readers check `stream == stream_id(genesis)`.
 
 **Binding protocol: record then create.**
@@ -143,7 +150,8 @@ The journal or ordered control surface that commits a fact owns that fact.
 Every derived discovery view identifies its source, scope and exact applied revision.
 It may expose candidates or committed facts at that revision.
 Operations that grant serving, move ownership, claim work, or dispose of media still use their source's admission checks, comparison revisions and fences.
-For example, a root binding establishes an incarnation's stream identity, while the target journal decides whether that stream exists or is retired and the independent activation authority decides whether the incarnation may serve.
+The independent activation journal selects a hosted installation's stream and grants permission to serve it.
+The application journal enforces the stream's writer epoch and terminal deletion.
 A routing roster, a reaper due-work index and an edge feed each describe their own scope and carry the authority checks of their own consumers.
 
 - **Snapshot and catch-up.** Bind a snapshot's identity, scope, format, applied revision and content to the authoritative source, and verify these before installing it.
@@ -558,13 +566,13 @@ An archive must match the exact cut discovered on that keeper.
 The writer-driven portable format binds the exact history archive into the source checkpoint's authenticated encryption context.
 Verification pins the caller's source journal anchor, predecessor stream and incarnation.
 The engine's `RecoveryBackup::select` ranks verified portable and live survivor cuts together and compares Merkle roots for the overlapping authenticated prefixes, including timing where present.
-Hosted `multi-backup export-hosted --journal FILE` resolves the application stream from its root and writes the same verified archive from the hosted object store.
+Hosted `multi-backup export-hosted` resolves the exact installation and cell through `--authority-journal FILE` and writes a verified archive from the original journal, object store and key vault.
+For an older incarnation, export and hosted lag use its original cell and stream from certified activation history.
 Hosted staging carries a writer-driven cut into the candidate checkpoint and the signed installation attestation.
 Hosted `multi-backup stage` uses the same selector for certified survivor cuts and an optional portable backup supplied with `--archive`.
-The installer identifies the predecessor stream from a published floor or sealed cut, or from a verified root binding.
-With `export-hosted --root-proof FILE`, retain the generated proof beside the portable backup and give it to staging with `--source-root-proof FILE`.
-The proof lets staging identify the predecessor stream offline when all source keepers are down.
-Keep it available for staging retries until the authority records the installation.
+The installer reads the selected predecessor and cell from the pending operation's activation record.
+The signed lineage floor or published installation anchor selects the application stream even when every application keeper is offline.
+The application archive proves the records and cut under that application's independent journal anchor.
 A contradictory certified prefix or records that fail verification stop staging.
 After staging retains a verified archive, retries reopen that archive and preserve its source.
 The staging order, installation and signed attestation all require explicit source provenance.
@@ -763,7 +771,8 @@ RTDB never names keepers, ensembles, keys or signatures. Under chained authority
 
 The signed offline settlement command takes `--application-anchor FILE --application-stream HEX` and `--control-anchor FILE --control-stream HEX`.
 Expected predecessor and successor coordinates select one control publication, and the reply includes the digest of its exact control record.
-The signed `lineage-floor --application-journal FILE` command reads the incarnation binding from the application root and authenticates its prefix under the same anchor.
+The signed `lineage-floor --application-journal FILE` command reads a hosted incarnation from its activation selection or a local incarnation from its root binding.
+It authenticates the prefix under the selected application's journal anchor.
 A recovery using catalog evidence cannot replace a signed floor.
 
 **Consensus-only calls in server Multi, and their replacements.**
@@ -833,8 +842,8 @@ pub struct DirectoryAssignment { directory: Directory } // cell: the directory's
 
 | Concept | Ordered / classic cell | One engine |
 | --- | --- | --- |
-| Where a deployment's log lives | `Placement` (a group of voters) + published routes | Activation directly selects the stream for hosted serving and parked maintenance. Installation binds the incarnation in the application's root before creating its stream. |
-| Creating a deployment | `InstallGroup` + route discovery | `MultiDatabase::create` at install (gateway `--install-listen` path): `root.bind(Incarnation)` + commissioning. Two gateways installing the same deployment race on the binding. The loser created nothing. |
+| Where a deployment's log lives | `Placement` (a group of voters) + published routes | Activation records the initial hosted stream's genesis and selects the commissioned stream for serving and maintenance. |
+| Creating a deployment | `InstallGroup` + route discovery | The installation gateway commits one genesis in activation before `MultiDatabase::create` and publishes the certified commissioning cut before acknowledging installation. Concurrent or restarted installers adopt that genesis. |
 | Routing a client | `service::Route`, `ApplicationRoute`, `PublishedRoute`, `VoterRoute`, `ordered-route` | Gateways route to the directory's assigned node, unchanged. Journal routing needs nothing: every node reaches every stream through the cell URL, and Logkeeper's writer follows ensemble moves. |
 | Who may write | `Enrollment`, `Principal`, `Grant`, `ordered-enroll/-withdraw/-dispose-*` | `WriterAssignment` + serving grant + seal + lease. The keepers' `writers` list admits the cell's node, custodian and reaper identities. |
 | Checkpoints, retention, trim | cell modules over the log provider | `MultiDatabase` checkpoints + the trim rule (sections 4.3–4.4) |
@@ -854,8 +863,8 @@ The availability of each stream follows its own quorum.
 
 A hosted worker opens the stream named by the selected incarnation's signed lineage floor or recovery installation anchor.
 Its configured application journal must match that selection, and its head must cover the selected position before the activation scope is checked.
-Parked maintenance uses the same selection, and the worker loads the application root only when a root operation is requested.
-The gateway needs credentials for binding and commissioning. Node credentials can read activation control and obtain a writer
+Parked maintenance uses the same activation selection.
+The gateway needs credentials for activation preparation and commissioning. Node credentials can read activation control and obtain a writer
 epoch on the application journal. The installer and all candidate nodes share the generation key vault at
 `RTDB_V1_CHECKPOINT_KEY_VAULT` and the same `--storage-root` as hosted recovery. The S3 application prefix, relative to the configured
 bucket prefix, is `multi`.
@@ -894,7 +903,7 @@ Use absolute paths and mount the profile and private broker policy on the reaper
 The `activation_broker` policy pins the independent control journal, the attestor, and the destination journal reader and object namespace.
 For a custom path-style S3 endpoint with no path, include the trailing `/` in the reader's `object_namespace.endpoint`.
 `source_objects` uses the S3 storage configuration.
-The optional `archives` map keys entries by recovery operation UUID and gives each entry the absolute `portable` and `root_proof` paths.
+The optional `archives` map associates each recovery operation UUID with its absolute portable archive path.
 The destination must have the installation registered in its directory and use its commissioned application storage and journal.
 The reaper advances a matching frozen recovery, acquires exact object custody and verifies the attestation against its broker policy before publishing in-process.
 A restart resumes the durable operation, including publication when the control journal already records the installation.

@@ -614,11 +614,11 @@ For lossless recovery, export after `seal-source` so the archive covers the seal
 
 ```sh
 rtdb multi-backup export-hosted --archive "$ARCHIVE" --incarnation "$PREDECESSOR" \
-  --authority-id "$AUTHORITY" --journal-url "$SOURCE_JOURNAL" --tls-dir "$SOURCE_READER_TLS" \
+  --authority-id "$AUTHORITY" --authority-journal "$CONTROL_JOURNAL" --cell-id "$SOURCE_CELL" \
+  --journal "$SOURCE_JOURNAL" \
   --key-vault "$SOURCE_KEY_VAULT" --bucket "$SOURCE_BUCKET" --region "$SOURCE_REGION"
 ```
 
-For a source commissioned in a cell, also pass its original `--cell-id`.
 Use `--database NAME` on hosted export, staging, object hold and attestation commands to select a commissioned name other than `xtdb`.
 The object release command reads that name from the signed installation proof.
 

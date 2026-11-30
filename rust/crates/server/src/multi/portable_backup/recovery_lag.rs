@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, path::Path};
+use std::{collections::BTreeMap, path::{Path, PathBuf}};
 
 use futures::future::join_all;
 use rtdb_node::{Clock, SystemClock};
@@ -8,7 +8,17 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::{config::JournalFile, multi::root_stream::{BindingKey, connect_recovery_reader_binding}};
+use crate::{config::JournalFile, multi::{
+    activation::ActivationAuthority, root_stream::{BindingKey, connect_journal, connect_recovery_reader_binding},
+}};
+
+#[derive(Clone, Debug)]
+pub(super) struct HostedSelection {
+    pub(super) authority_journal: PathBuf,
+    pub(super) authority: Uuid,
+    pub(super) cell: Uuid,
+    pub(super) name: String,
+}
 
 #[derive(Default, Serialize)]
 struct KeeperObservation {
@@ -18,8 +28,17 @@ struct KeeperObservation {
     lag_records: Option<u64>,
 }
 
-pub(super) async fn run(path: &Path, incarnation: Uuid) -> Result<Value> {
+pub(super) async fn run(path: &Path, incarnation: Uuid, hosted: Option<HostedSelection>) -> Result<Value> {
     let binding = JournalFile::read(path)?;
+    if let Some(hosted) = hosted {
+        let authority = JournalFile::read(&hosted.authority_journal)?;
+        let authority = ActivationAuthority::connect_reader(&authority, hosted.authority).await?;
+        let selected = authority.commissioned_hosted_application(
+            &hosted.name, incarnation, hosted.cell, &binding.anchor,
+        ).await?;
+        let journal = connect_journal(&binding)?;
+        return Ok(observe(&journal, selected.stream, incarnation).await);
+    }
     let (journal, stream) = connect_recovery_reader_binding(&binding, &BindingKey::Incarnation { incarnation }).await?;
     let stream = stream.ok_or_else(|| Anomaly::incorrect(
         "rtdb/recovery-lag-incarnation",

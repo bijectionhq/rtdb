@@ -436,8 +436,12 @@ contract CellMap {
         -- A deployment is live in exactly one cell at a time.
         -- A move flips the row only after the source cell has fenced the deployment (MoveCutover).
 
-    @invariant PermanentApplicationRootBinding
-        -- Each incarnation is bound to one application stream before that stream is created.
+    @invariant ImmutableApplicationStreamAssignment
+        -- The independent activation journal records a hosted deployment's initial application journal and candidate genesis before any installer creates that stream.
+        -- A retry adopts the recorded genesis for the exact installation and cell.
+        -- A commissioned hosted installation has a certified lineage floor in its recorded stream.
+        -- An installation retry acknowledges the published floor without provisioning its keys or stream again.
+        -- A local incarnation or a staged successor has a permanent root binding before creation.
         -- An observed committed binding resolves the same stream independently of later root reads, including after the bound stream is tombstoned.
         -- A live root lookup reports absence only after reading through a quorum-confirmed root head.
         -- Opening the bound stream observes its tombstone, and serving requires the incarnation's own checks and any applicable activation grant.
@@ -487,7 +491,8 @@ contract CellMap {
         -- The activation journal permanently closes serving grants and retains the scheduled retirement epoch in one record.
         -- A pending custody recovery and an application retirement exclude each other in the control journal.
         -- Scheduling and inspection return the original pending epoch after observing the committed record.
-        -- A custodian resolves the installed incarnation in the configured application root and verifies the seal extends the committed floor.
+        -- A custodian seals the stream selected by the installed incarnation's committed floor under the configured independent journal.
+        -- A retirement committed before commissioning closes the original binding and permits only its exact uncommissioned stream disposition.
         -- Only the exact pending retirement epoch may record that terminal application cut after its serving grants drain.
         -- Journal-side disposal admission replays the exact authenticated terminal cut and refuses live writer, custody, pin, hold and unsettled-write obligations.
 }
@@ -1364,7 +1369,7 @@ contract RootBindingDiscovery {
 
     @invariant LiveRootDiscoveryUsesVerifiedSnapshots
         -- A root reader opens the index at a quorum-confirmed head and verifies its boundary against certified journal history.
-        -- A point read verifies its addressed journal records and preserves the original binding record for proofs.
+        -- A point read verifies the addressed journal records and the original binding record.
         -- A worker may use an observed binding at a later revision.
         -- A worker reports absence only from a fresh quorum-confirmed head.
         -- Bootstrap and resynchronisation open the selected head directly with a bounded number of binding record reads.
@@ -1373,12 +1378,14 @@ contract RootBindingDiscovery {
 
 contract PortableApplicationBackup {
     @invariant HostedSourceExport
-        -- Hosted export resolves the commissioned incarnation through the application root stream and reads its original object allocation and generation keys.
+        -- Hosted export resolves the commissioned incarnation through independent activation and reads its original object allocation and generation keys.
+        -- An explicitly selected predecessor resolves through its certified control state and the successor publication for that exact binding.
         -- It records the observed cut in the encrypted archive without acquiring a source writer session.
         -- Hosted export, staging and attestation use the selected database name in their commissioning scope.
 
     @invariant RecoverySourceBinding
-        -- After source root quorum loss, recovery may resolve an existing incarnation from a keeper's certified root prefix.
+        -- Hosted recovery resolves its exact pending predecessor from the independent activation state.
+        -- After local source root quorum loss, recovery may resolve an existing incarnation from a keeper's certified root prefix.
         -- Replay verifies every binding record through that cut under the source anchor. The unknown tail is outside the recovery lookup.
         -- Recovery creates its successor under a live destination root.
 
@@ -1398,10 +1405,10 @@ contract PortableApplicationBackup {
         -- The archive authenticates each ordinary checkpoint file under its exact source object identity.
         -- The writer reads each file from the current generation's custody and verifies its stored identity before capture.
         -- Publication follows durable archive creation under the source generation's independently available key custody.
-        -- A writer-driven archive binds the configured journal, the root-bound source stream and the Merkle root at its exact certified cut.
+        -- A writer-driven archive binds the configured journal, the selected source stream and the Merkle root at its exact certified cut.
         -- Hosted staging selects the greatest restorable cut among the certified survivors and a supplied verified portable backup.
         -- The chosen archive and its source are retained together for staging retries.
-        -- A certified root binding retained with a portable backup identifies its predecessor stream during a source outage.
+        -- The independent activation journal identifies the hosted predecessor stream during an application journal outage.
         -- A salvage attestation binds the survivor's identity to the restored cut and the verified custody of the destination checkpoint.
         -- Installation and publication preserve the source recorded in the attestation.
         -- Authenticated prefixes used to select a cut agree at their common position.
