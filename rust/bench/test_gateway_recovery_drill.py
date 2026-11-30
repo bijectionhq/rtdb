@@ -105,6 +105,14 @@ class GatewayRecoveryDrillTest(unittest.TestCase):
                     with self.assertRaises(RuntimeError):
                         commands.invoke(f"stage-{index}", command, expected_error="rtdb/lineage-floor")
 
+    def test_stage_uses_destination_cell_without_rebinding_other_operator_commands(self):
+        with tempfile.TemporaryDirectory() as directory:
+            commands = Commands({"rtdb": sys.executable}, Path(directory), 2,
+                                {"RTDB_ACTIVATION_CELL_ID": SOURCE})
+            report_cell = "import json, os; print(json.dumps(os.environ['RTDB_ACTIVATION_CELL_ID']))"
+            self.assertEqual(commands.operator("stage", "-c", report_cell, cell=DESTINATION), DESTINATION)
+            self.assertEqual(commands.operator("status", "-c", report_cell), SOURCE)
+
     def test_publish_fault_forwards_request_and_keeps_success_from_operator(self):
         def frame(value):
             body = json.dumps(value).encode()

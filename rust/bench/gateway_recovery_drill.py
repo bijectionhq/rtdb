@@ -182,12 +182,14 @@ class Commands:
     def now(self):
         return time.monotonic() - self.start
 
-    def invoke(self, name, command, *, returns_json=False, expected_error=None):
+    def invoke(self, name, command, *, returns_json=False, expected_error=None, environment=None):
         before = self.now()
         stderr = self.output / (name + ".stderr")
+        if environment is None and self.environment is not None:
+            environment = self.environment.copy()
         with stderr.open("xb") as errors:
             result = subprocess.run(
-                command, env=None if self.environment is None else self.environment.copy(), stdout=subprocess.PIPE,
+                command, env=environment, stdout=subprocess.PIPE,
                 stderr=errors, timeout=self.timeout, check=False,
             )
         (self.output / (name + ".stdout")).write_bytes(result.stdout)
@@ -201,8 +203,10 @@ class Commands:
         result.check_returncode()
         return json.loads(result.stdout) if returns_json else None
 
-    def operator(self, name, *arguments, expected_error=None):
-        return self.invoke(name, [self.plan["rtdb"], *arguments], returns_json=True, expected_error=expected_error)
+    def operator(self, name, *arguments, expected_error=None, cell=None):
+        environment = None if cell is None else {**self.environment, "RTDB_ACTIVATION_CELL_ID": cell}
+        return self.invoke(name, [self.plan["rtdb"], *arguments], returns_json=True,
+                           expected_error=expected_error, environment=environment)
 
 
 def node_arguments(node, prefix=""):
@@ -273,18 +277,17 @@ def recover(commands, operation, floor=None, *, resume=False, interrupt_after=No
     else:
         begun = control("begin", "begin-recovery", "--cell-id", destination["cell"], "--loss-policy", LOSS_POLICY)
         frozen = control("freeze", "freeze-recovery")
-        if frozen["candidate"] != begun["candidate"]:
+        if frozen.get("candidate") != begun.get("candidate"):
             raise RuntimeError("Freezing changed the recovery candidate")
-    successor = str(uuid.UUID(frozen["candidate"]))
-    if successor == predecessor or frozen["intent"]["loss_policy"] != LOSS_POLICY:
-        raise RuntimeError("The authority did not allocate a fresh incarnation under the requested loss policy")
+    if frozen["intent"]["loss_policy"] != LOSS_POLICY:
+        raise RuntimeError("The authority selected a different loss policy")
     if not frozen["grants_closed"] or frozen["sealed_segment_end"] is not None:
         raise RuntimeError("Unknown-tail recovery requires closed grants and an unsealed source end")
     target = ["--database", database, *node_arguments(destination)]
     staged = commands.operator(
         "stage", "multi-backup", "stage", *target, *expected,
         "--source-cell-id", source["cell"], *node_arguments(source, "source-"),
-        expected_error="rtdb/lineage-floor" if floor is not None else None,
+        expected_error="rtdb/lineage-floor" if floor is not None else None, cell=destination["cell"],
     )
     if floor is not None:
         publish_refusal = control("publish", "publish-recovery", expected_error="rtdb/activation-installation-required")
@@ -298,8 +301,12 @@ def recover(commands, operation, floor=None, *, resume=False, interrupt_after=No
             "outcome": "rejected", "lineage_floor_lsn": floor,
             "staging_refusal": staged, "publish_refusal": publish_refusal,
         }
+    successor = str(uuid.UUID(staged["destination_incarnation"]))
+    selected = control("staged-status", "recovery-status")
     survivor = str(uuid.UUID(plan["survivor"]))
-    if staged["destination_incarnation"] != successor or staged["source"] != {"salvage": {"keeper": survivor}}:
+    if (successor == predecessor or selected.get("candidate") != successor
+            or frozen.get("candidate") not in (None, successor)
+            or staged["source"] != {"salvage": {"keeper": survivor}}):
         raise RuntimeError("Stage did not restore the designated survivor into the candidate")
     checkpoint("stage")
     custody = [*target, "--authority-id", activation["id"], "--cell-id", destination["cell"],

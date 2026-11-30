@@ -306,8 +306,7 @@ class LocalCase:
         self.environment = environment
         self.stack = stack
         self.name = "local-recovery"
-        self.incarnation = str(uuid.uuid4())
-        self.authority = str(uuid.uuid4())
+        self.deployment = str(uuid.uuid4())
         self.password = write_private(root / "password", secrets.token_hex(24).encode())
         self.token = write_private(root / "token", secrets.token_hex(32).encode())
         self.secret = write_private(root / "cell-secret", secrets.token_bytes(32))
@@ -341,6 +340,12 @@ class LocalCase:
             binding = write_document(self.root / f"{name}.json", {k: v for k, v in profile.items() if k != "keepers"})
             self.command(f"{name}-journal", self.rtdb, "multi-journal", "init", "--journal", binding)
             self.bindings[name] = binding
+        self.activation_profile = write_document(self.root / "activation.json", {
+            "shards": [str(self.bindings["authority"])],
+        })
+        identity = self.command("activation-profile-id", self.rtdb, "multi-activation", "profile-id",
+                                "--authority-journal", self.activation_profile)
+        self.authority = str(uuid.UUID(json.loads(identity)["authority_id"]))
         self.survivor, *self.lost = profiles["source"]["keepers"]
         profile = json.loads(self.bindings["source"].read_text())
         route = re.search(rf"{self.survivor}@(127\.0\.0\.1:[0-9]+)", profile["url"])
@@ -365,7 +370,7 @@ class LocalCase:
                               "-pubout", "-outform", "DER")[-32:]
         destination = self.cells["destination"]
         self.broker_config = write_document(self.root / "broker.json", {
-            "authority_id": self.authority, "authority_journal": str(self.bindings["authority"]),
+            "authority_id": self.authority, "authority_journal": str(self.activation_profile),
             "operator_uids": [os.getuid()], "destination_attestors": {destination["id"]: list(public)},
             "destination_journal_readers": {destination["id"]: {
                 "journal_binding": str(self.bindings["destination"]), "require_object_custody": True,
@@ -470,7 +475,7 @@ class LocalCase:
     def cell_environment(self, cell):
         return {
             **self.environment, "RTDB_V1_CHECKPOINT_KEY_VAULT": str(cell["vault"]),
-            "RTDB_ACTIVATION_JOURNAL": str(self.bindings["authority"]),
+            "RTDB_ACTIVATION_JOURNAL": str(self.activation_profile),
             "RTDB_ACTIVATION_AUTHORITY_ID": self.authority, "RTDB_ACTIVATION_CELL_ID": cell["id"],
         }
 
@@ -534,9 +539,12 @@ server:
         wait_until(lambda: exchange(self.installer), "source installer")
         tls = ssl.create_default_context(cafile=str(self.certificate))
         installed = exchange(self.installer, {"operation": "install", "token": self.token.read_text(),
-                             "name": self.name, "authority": self.incarnation, "incarnation": 1}, tls=tls)
+                             "name": self.name, "authority": self.deployment, "incarnation": 1}, tls=tls)
         if installed["outcome"] != "installed":
             raise RuntimeError(f"Source installation returned {installed['outcome']}")
+        active = json.loads(self.command("source-activation", self.rtdb, "multi-activation", "status", self.name,
+                                         "--authority-socket", self.broker))
+        self.incarnation = str(uuid.UUID(active["incarnation"]))
         record = directory(self.cells["source"]["directory"], {"deployment_by_name": {"name": self.name}})
         record = record["optional_deployment"]
         record["storage_namespaces"] = destination["storage_namespaces"]
@@ -589,7 +597,7 @@ server:
             "disposable": True, "survivor": self.survivor, "rtdb": str(self.rtdb),
             "gateway": {"endpoint": f"grpc+tls://{self.flight}", "database": self.name,
                         "user": "xtdb", "password_file": str(self.password), "ca_file": str(self.certificate)},
-            "activation": {"id": self.authority, "journal": str(self.bindings["authority"]),
+            "activation": {"id": self.authority, "journal": str(self.activation_profile),
                            "socket": str(self.broker), "attestation_key": str(self.signing_key)},
             "hooks": {name: [sys.executable, str(Path(__file__).resolve()), "hook", str(hook_path), name] for name in
                       ("checkpoint", "partition_survivor", "reconnect_survivor", "lose_quorum", "route_successor")},
