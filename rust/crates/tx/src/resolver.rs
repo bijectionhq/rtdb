@@ -122,7 +122,7 @@ enum ResolvedInput {
 
 impl ResolvedInput {
     fn position(self) -> SourcePosition {
-        match self { Self::Position(position) => position, Self::Placed { attempt, .. } => attempt.position() }
+        match self { Self::Position(position) => position, Self::Placed(attempt) => attempt.position() }
     }
 }
 
