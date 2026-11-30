@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{MemberId, MemberRecord, MemberRole, MemberState};
+use crate::{DeploymentRecord, MemberId, MemberRecord, MemberRole, MemberState, now_ms};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +57,19 @@ impl WriterAssignment {
     pub fn member(&self) -> MemberId {
         MemberId(self.attempt.to_string())
     }
+
+    pub(crate) fn require_claim(&self, deployment: &DeploymentRecord, member: Option<&MemberRecord>) -> Result<()> {
+        if member.is_some_and(|member| {
+            deployment.holder.as_ref() == Some(&member.id)
+                && member.may_receive_placements(now_ms())
+                && member.assigned_writer.as_ref().is_some_and(|writer| {
+                    writer.assignment == *self && writer.admission == WriterAdmission::Used
+                })
+        }) {
+            return Ok(());
+        }
+        Err(claim_closed())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +84,11 @@ pub struct AssignedWriter {
 pub enum WriterAdmission {
     Unused,
     Used,
+    Closing {
+        operation: Uuid,
+        reservation: Uuid,
+        membership_revision: u64,
+    },
     Sealed {
         operation: Uuid,
         reservation: Uuid,
@@ -79,11 +97,22 @@ pub enum WriterAdmission {
 }
 
 impl WriterAdmission {
+    pub(crate) fn previous(self) -> Option<Self> {
+        match self {
+            Self::Unused => None,
+            Self::Used | Self::Sealed { .. } => Some(Self::Unused),
+            Self::Closing { .. } => Some(Self::Used),
+        }
+    }
+
     #[cfg(feature = "dynamodb")]
     pub(crate) fn projected(&self) -> String {
         match self {
             Self::Unused => "unused".to_owned(),
             Self::Used => "used".to_owned(),
+            Self::Closing { operation, reservation, membership_revision } => {
+                format!("closing:{operation}:{reservation}:{membership_revision}")
+            }
             Self::Sealed {
                 operation,
                 reservation,
@@ -107,6 +136,10 @@ impl MemberRecord {
             return Err(invalid());
         }
         if let WriterAdmission::Sealed {
+            operation,
+            reservation,
+            membership_revision,
+        } | WriterAdmission::Closing {
             operation,
             reservation,
             membership_revision,
@@ -140,13 +173,18 @@ impl MemberRecord {
             (Some(current_writer), Some(writer))
                 if current_writer.assignment == writer.assignment
                     && (current_writer.admission == writer.admission
-                        || current_writer.admission == WriterAdmission::Unused) =>
+                        || writer.admission.previous() == Some(current_writer.admission)) =>
             {
                 Ok(())
             }
             _ => Err(invalid()),
         }
     }
+}
+
+pub(crate) fn claim_closed() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, "rtdb.directory/writer-claim-closed",
+        "The exact writer incarnation is no longer admitting placements")
 }
 
 pub(crate) fn invalid() -> Anomaly {

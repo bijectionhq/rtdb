@@ -15,7 +15,7 @@ use aws_sdk_dynamodb::Client;
 use aws_sdk_dynamodb::error::{DisplayErrorContext, ProvideErrorMetadata, SdkError};
 use aws_sdk_dynamodb::primitives::Blob;
 use aws_sdk_dynamodb::types::{
-    AttributeDefinition, AttributeValue, BillingMode, GlobalSecondaryIndex, IndexStatus, KeySchemaElement, KeyType, Projection, ProjectionType, Put,
+    AttributeDefinition, AttributeValue, BillingMode, ConditionCheck, GlobalSecondaryIndex, IndexStatus, KeySchemaElement, KeyType, Projection, ProjectionType, Put,
     ReturnValuesOnConditionCheckFailure, ScalarAttributeType, StreamSpecification, StreamViewType, TableStatus, TransactWriteItem, Update,
 };
 use aws_sdk_dynamodbstreams::Client as StreamsClient;
@@ -24,7 +24,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::{Cas, ChangeFeed, DeploymentRecord, Directory, ReplaceOutcome, MemberId, MemberRecord, Version, exists, require_deployment_name};
+use crate::{Cas, ChangeFeed, DeploymentRecord, Directory, ReplaceOutcome, MemberId, MemberRecord, MemberState, Version, WriterAdmission, WriterAssignment, exists, require_deployment_name};
 use crate::{OCCUPANCY_KEY, reserved_deployment_name};
 use crate::require_deployment_update;
 
@@ -209,11 +209,11 @@ impl DynamoDirectory {
                     .expression_attribute_names("#admission", WRITER_ADMISSION)
                     .expression_attribute_values(":assignment", assignment)
                     .expression_attribute_values(":admission", admission);
-                if member.assigned_writer.as_ref().is_some_and(|writer| writer.admission == crate::WriterAdmission::Unused) {
-                    request.condition_expression("#v = :expected AND #assignment = :assignment AND #admission = :admission")
+                if let Some(previous) = member.assigned_writer.as_ref().and_then(|writer| writer.admission.previous()) {
+                    request.condition_expression("#v = :expected AND #assignment = :assignment AND #admission IN (:admission, :previous)")
+                        .expression_attribute_values(":previous", AttributeValue::S(previous.projected()))
                 } else {
-                    request.condition_expression("#v = :expected AND #assignment = :assignment AND #admission IN (:admission, :unused)")
-                        .expression_attribute_values(":unused", AttributeValue::S("unused".to_owned()))
+                    request.condition_expression("#v = :expected AND #assignment = :assignment AND #admission = :admission")
                 }
             }
             (Some(_), _, _) => request.condition_expression("#v = :expected AND attribute_not_exists(#assignment)")
@@ -368,6 +368,7 @@ fn decode_deployment(item: &Item) -> Result<DeploymentRecord> {
 
 const WRITER_ASSIGNMENT: &str = "writer_assignment";
 const WRITER_ADMISSION: &str = "writer_admission";
+const WRITER_CLAIM_UNTIL: &str = "writer_claim_until";
 
 fn decode_member(item: &Item) -> Result<MemberRecord> {
     let record: MemberRecord = decode_record(item)?;
@@ -377,6 +378,7 @@ fn decode_member(item: &Item) -> Result<MemberRecord> {
         || record.version != number_attribute(item, VERSION)?
         || item.get(WRITER_ASSIGNMENT) != projected.get(WRITER_ASSIGNMENT)
         || item.get(WRITER_ADMISSION) != projected.get(WRITER_ADMISSION)
+        || item.get(WRITER_CLAIM_UNTIL) != projected.get(WRITER_CLAIM_UNTIL)
     {
         return Err(Anomaly::fault("rtdb.directory/decode", "Invalid member directory item"));
     }
@@ -408,6 +410,9 @@ fn member_item(record: &MemberRecord) -> Result<Item> {
     if let Some(writer) = &record.assigned_writer {
         item.insert(WRITER_ASSIGNMENT.to_owned(), blob(&writer.assignment)?);
         item.insert(WRITER_ADMISSION.to_owned(), AttributeValue::S(writer.admission.projected()));
+        if writer.admission == WriterAdmission::Used && record.state == MemberState::Eligible {
+            item.insert(WRITER_CLAIM_UNTIL.to_owned(), AttributeValue::N(record.lease_expires_at_ms.to_string()));
+        }
     }
     Ok(item)
 }
@@ -496,7 +501,23 @@ impl DynamoDirectory {
         }
     }
 
-    async fn replace_record(&self, mut record: DeploymentRecord, expected: Version, limit: Option<u64>) -> ReplaceOutcome<DeploymentRecord> {
+    fn check_writer_claim(&self, record: &DeploymentRecord, writer: &WriterAssignment) -> Result<TransactWriteItem> {
+        let member = writer.member();
+        if record.holder.as_ref() != Some(&member) {
+            return Err(crate::writer::claim_closed());
+        }
+        let guard = ConditionCheck::builder().table_name(&self.tables.members)
+            .key(ID, AttributeValue::S(member.0))
+            .condition_expression("#assignment = :assignment AND #claim_until > :now")
+            .expression_attribute_names("#assignment", WRITER_ASSIGNMENT)
+            .expression_attribute_names("#claim_until", WRITER_CLAIM_UNTIL)
+            .expression_attribute_values(":assignment", blob(writer)?)
+            .expression_attribute_values(":now", AttributeValue::N(crate::now_ms().to_string()))
+            .build().map_err(build_fault)?;
+        Ok(TransactWriteItem::builder().condition_check(guard).build())
+    }
+
+    async fn replace_record(&self, mut record: DeploymentRecord, expected: Version, limit: Option<u64>, writer: Option<&WriterAssignment>) -> ReplaceOutcome<DeploymentRecord> {
         let current = match self.deployment(&record.id).await {
             Ok(Some(current)) => current,
             Ok(None) => return ReplaceOutcome::Conflict(None),
@@ -522,7 +543,7 @@ impl DynamoDirectory {
             Ok(item) => item,
             Err(error) => return ReplaceOutcome::Refused(error),
         };
-        let Some(occupancy) = occupancy else {
+        if occupancy.is_none() && writer.is_none() {
             return match self.put_conditional(&self.tables.deployments, item, expected, None).await {
                 PutConditional::Applied => ReplaceOutcome::Applied(record),
                 PutConditional::Refused(error) => ReplaceOutcome::Refused(error),
@@ -532,7 +553,7 @@ impl DynamoDirectory {
                     Err(error) => ReplaceOutcome::Refused(error),
                 },
             };
-        };
+        }
 
         use aws_sdk_dynamodb::operation::transact_write_items::TransactWriteItemsError;
         let put = match Put::builder().table_name(&self.tables.deployments).set_item(Some(item))
@@ -542,7 +563,15 @@ impl DynamoDirectory {
             Ok(put) => put,
             Err(error) => return ReplaceOutcome::Refused(error),
         };
-        let items = vec![TransactWriteItem::builder().put(put).build(), occupancy];
+        let mut items = vec![TransactWriteItem::builder().put(put).build()];
+        if let Some(writer) = writer {
+            match self.check_writer_claim(&record, writer) {
+                Ok(guard) => items.push(guard),
+                Err(error) => return ReplaceOutcome::Refused(error),
+            }
+        }
+        let occupancy_index = items.len();
+        items.extend(occupancy);
         for _ in 0..8 {
             match self.client.transact_write_items().set_transact_items(Some(items.clone())).send().await {
                 Ok(_) => return ReplaceOutcome::Applied(record),
@@ -556,7 +585,10 @@ impl DynamoDirectory {
                                 Err(error) => ReplaceOutcome::Refused(error),
                             };
                         }
-                        if limit.is_some() && reason(1) == Some("ConditionalCheckFailed") {
+                        if writer.is_some() && reason(1) == Some("ConditionalCheckFailed") {
+                            return ReplaceOutcome::Refused(crate::writer::claim_closed());
+                        }
+                        if limit.is_some() && reason(occupancy_index) == Some("ConditionalCheckFailed") {
                             return ReplaceOutcome::Refused(crate::cell_full());
                         }
                         if !reasons.iter().any(|reason| reason.code() == Some("TransactionConflict")) {
@@ -699,11 +731,15 @@ impl Directory for DynamoDirectory {
     }
 
     async fn admit_replacement(&self, record: DeploymentRecord, expected: Version, limit: u64) -> ReplaceOutcome<DeploymentRecord> {
-        self.replace_record(record, expected, Some(limit)).await
+        self.replace_record(record, expected, Some(limit), None).await
     }
 
     async fn replace_deployment(&self, record: DeploymentRecord, expected: Version) -> ReplaceOutcome<DeploymentRecord> {
-        self.replace_record(record, expected, None).await
+        self.replace_record(record, expected, None, None).await
+    }
+
+    async fn claim_owned_deployment(&self, record: DeploymentRecord, expected: Version, writer: &WriterAssignment) -> ReplaceOutcome<DeploymentRecord> {
+        self.replace_record(record, expected, None, Some(writer)).await
     }
 
     async fn register_member(&self, mut record: MemberRecord) -> Result<MemberRecord> {
@@ -782,6 +818,12 @@ mod tests {
     async fn dynamodb_directory_meets_the_contract() {
         let Some(directory) = local().await else { return };
         contract::run(&directory).await;
+    }
+
+    #[tokio::test]
+    async fn atomic_owned_writer_claim_on_dynamodb() {
+        let Some(directory) = local().await else { return };
+        contract::atomic_owned_writer_claim(&directory).await;
     }
 
     #[tokio::test]

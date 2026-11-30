@@ -311,7 +311,10 @@ impl NodeAgent {
         if let Err(error) = self.lease.admit_writer_claim().await { return ReplaceOutcome::Refused(error); }
         let claim = HoldingPlacement::new(&proposed);
         let version = proposed.version;
-        let outcome = self.directory.replace_deployment(proposed, version).await;
+        let outcome = match self.lease.record().assigned_writer {
+            Some(writer) => self.directory.claim_owned_deployment(proposed, version, &writer.assignment).await,
+            None => self.directory.replace_deployment(proposed, version).await,
+        };
         let ReplaceOutcome::Unknown(error) = outcome else { return outcome; };
         match self.directory.deployment(&claim.deployment).await {
             Ok(Some(observed)) if claim.confirms_claim(&observed, &self.member(), self.storage_namespaces) => {

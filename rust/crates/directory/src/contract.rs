@@ -6,6 +6,59 @@ use std::sync::Arc;
 use crate::{claim, now_ms, park, Cas, DeploymentRecord, Directory, Lifecycle, ReplaceOutcome, MemberId, MemberRecord, MemberRole, MemberState};
 
 #[cfg(test)]
+pub(crate) async fn atomic_owned_writer_claim(directory: &dyn Directory) {
+    use crate::{AssignedWriter, WriterAdmission, WriterAssignment};
+    use uuid::Uuid;
+
+    let writer = WriterAssignment {
+        authority: Uuid::new_v4(),
+        control_connection_sha256: [1; 32],
+        cell: Uuid::new_v4(),
+        service_arn: "arn:aws:ecs:local:123456789012:service/cell/rtdb-node".into(),
+        owner_configuration: [2; 32],
+        slot: Uuid::new_v4(),
+        attempt: Uuid::new_v4(),
+        task_arn: format!("arn:aws:ecs:local:123456789012:task/cell/{}", Uuid::new_v4().simple()),
+        zone: "local-a".into(),
+    };
+    let member = directory.register_member(MemberRecord {
+        id: writer.member(),
+        assigned_writer: Some(AssignedWriter { assignment: writer.clone(), admission: WriterAdmission::Unused }),
+        role: MemberRole::Node, address: "127.0.0.1:1".into(), control_address: Some("127.0.0.1:2".into()),
+        availability_zone: writer.zone.clone(), engine_version: "0".into(), lease_expires_at_ms: now_ms() + 60_000,
+        state: MemberState::Eligible, drain_target_engine: None, pool: Default::default(), storage_namespaces: None, version: 0,
+    }).await.unwrap();
+    let proposal = |mut created: DeploymentRecord| {
+        created.holder = Some(writer.member());
+        created.epoch += 1;
+        created
+    };
+    let first = directory.create_deployment(DeploymentRecord::new(format!("first-{}", writer.slot), "acme", 0)).await.unwrap();
+    let second = directory.create_deployment(DeploymentRecord::new(format!("second-{}", writer.slot), "acme", 0)).await.unwrap();
+    let denied = directory.claim_owned_deployment(proposal(first.clone()), first.version, &writer).await.refused().unwrap();
+    assert_eq!(denied.code, "rtdb.directory/writer-claim-closed");
+    let mut used = member.clone();
+    used.assigned_writer.as_mut().unwrap().admission = WriterAdmission::Used;
+    let used = directory.replace_member(used, member.version).await.unwrap().applied().unwrap();
+    let held = directory.claim_owned_deployment(proposal(first.clone()), first.version, &writer).await.applied().unwrap();
+    let mut changed = writer.clone();
+    changed.owner_configuration = [3; 32];
+    let denied = directory.claim_owned_deployment(proposal(second.clone()), second.version, &changed).await.refused().unwrap();
+    assert_eq!(denied.code, "rtdb.directory/writer-claim-closed");
+    let mut closing = used.clone();
+    closing.state = MemberState::Draining;
+    closing.assigned_writer.as_mut().unwrap().admission = WriterAdmission::Closing {
+        operation: Uuid::new_v4(), reservation: Uuid::new_v4(), membership_revision: 20,
+    };
+    let closing = directory.replace_member(closing, used.version).await.unwrap().applied().unwrap();
+    let denied = directory.claim_owned_deployment(proposal(second.clone()), second.version, &writer).await.refused().unwrap();
+    assert_eq!(denied.code, "rtdb.directory/writer-claim-closed");
+    assert!(directory.replace_member(used, closing.version).await.is_err());
+    assert_eq!(directory.deployment(&held.id).await.unwrap(), Some(held));
+    assert_eq!(directory.deployment(&second.id).await.unwrap(), Some(second));
+}
+
+#[cfg(test)]
 pub(crate) async fn replacement_admission(directory: &dyn Directory) {
     let first = DeploymentRecord::new("occupied", "acme", 0);
     let first = directory.create_deployment(first).await.unwrap();

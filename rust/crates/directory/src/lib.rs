@@ -388,6 +388,11 @@ pub trait Directory: Send + Sync {
     /// Replaces the record with `record` only if the stored version is `expected`; the stored version becomes `expected + 1`.
     /// The name of a deployment never changes.
     async fn replace_deployment(&self, record: DeploymentRecord, expected: Version) -> ReplaceOutcome<DeploymentRecord>;
+    /// Commits a commissioned writer claim only while that same incarnation admits placements.
+    /// The member check and the placement write must be ordered in one backend operation.
+    async fn claim_owned_deployment(&self, _record: DeploymentRecord, _expected: Version, _writer: &WriterAssignment) -> ReplaceOutcome<DeploymentRecord> {
+        ReplaceOutcome::Refused(Anomaly::unsupported("rtdb.directory/writer-claim", "The directory has no atomic owned writer claim"))
+    }
 
     async fn register_member(&self, record: MemberRecord) -> Result<MemberRecord>;
     async fn member(&self, id: &MemberId) -> Result<Option<MemberRecord>>;
@@ -569,11 +574,16 @@ impl MemoryDirectory {
         Ok(record)
     }
 
-    fn replace_record(&self, mut record: DeploymentRecord, expected: Version, limit: Option<u64>) -> ReplaceOutcome<DeploymentRecord> {
+    fn replace_record(&self, mut record: DeploymentRecord, expected: Version, limit: Option<u64>, writer: Option<&WriterAssignment>) -> ReplaceOutcome<DeploymentRecord> {
         let mut state = match self.state() {
             Ok(state) => state,
             Err(error) => return ReplaceOutcome::Refused(error),
         };
+        if let Some(writer) = writer
+            && let Err(error) = writer.require_claim(&record, state.members.get(&writer.member()))
+        {
+            return ReplaceOutcome::Refused(error);
+        }
         let MemoryState { deployments, occupancy, held, .. } = &mut *state;
         let Some(current) = deployments.get(&record.id) else { return ReplaceOutcome::Conflict(None); };
         if current.version != expected { return ReplaceOutcome::Conflict(Some(current.as_ref().clone())); }
@@ -677,10 +687,14 @@ impl Directory for MemoryDirectory {
         Ok(state.held.get(member).into_iter().flatten().map(|id| state.deployments[id].as_ref().clone()).collect())
     }
     async fn replace_deployment(&self, record: DeploymentRecord, expected: Version) -> ReplaceOutcome<DeploymentRecord> {
-        self.replace_record(record, expected, None)
+        self.replace_record(record, expected, None, None)
+    }
+
+    async fn claim_owned_deployment(&self, record: DeploymentRecord, expected: Version, writer: &WriterAssignment) -> ReplaceOutcome<DeploymentRecord> {
+        self.replace_record(record, expected, None, Some(writer))
     }
     async fn admit_replacement(&self, record: DeploymentRecord, expected: Version, limit: u64) -> ReplaceOutcome<DeploymentRecord> {
-        self.replace_record(record, expected, Some(limit))
+        self.replace_record(record, expected, Some(limit), None)
     }
     async fn register_member(&self, mut record: MemberRecord) -> Result<MemberRecord> {
         record.validate_writer_registration()?;
@@ -825,5 +839,10 @@ mod tests {
     async fn concurrent_claims_on_memory_have_one_winner_per_epoch() {
         let directory: Arc<dyn Directory> = MemoryDirectory::new();
         contract::concurrent_claims(&[directory], 16, 25).await;
+    }
+
+    #[tokio::test]
+    async fn atomic_owned_writer_claim_on_memory() {
+        contract::atomic_owned_writer_claim(MemoryDirectory::new().as_ref()).await;
     }
 }

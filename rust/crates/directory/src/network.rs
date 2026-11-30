@@ -22,7 +22,7 @@ use tokio::sync::{Semaphore, broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::{Cas, ChangeFeed, DeploymentRecord, Directory, ReplaceOutcome, MemberId, MemberRecord, StorageNamespaces, Version};
+use crate::{Cas, ChangeFeed, DeploymentRecord, Directory, ReplaceOutcome, MemberId, MemberRecord, StorageNamespaces, Version, WriterAssignment};
 
 /// A longer line closes the connection rather than growing the buffer without bound.
 const MAX_LINE: u64 = 64 << 20;
@@ -61,6 +61,7 @@ enum Op {
     TakeApplicationRetirements { namespaces: StorageNamespaces, now: i64 },
     DeploymentsHeldBy { member: MemberId },
     ReplaceDeployment { record: DeploymentRecord, expected: Version },
+    ClaimOwnedDeployment { record: DeploymentRecord, expected: Version, writer: WriterAssignment },
     AdmitReplacement { record: DeploymentRecord, expected: Version, limit: u64 },
     RegisterMember { record: MemberRecord },
     Member { id: MemberId },
@@ -148,6 +149,7 @@ async fn dispatch(directory: &dyn Directory, op: Op) -> Result<Reply> {
         }
         Op::DeploymentsHeldBy { member } => Reply::Deployments(directory.deployments_held_by(&member).await?),
         Op::ReplaceDeployment { record, expected } => Reply::DeploymentReplace(directory.replace_deployment(record, expected).await),
+        Op::ClaimOwnedDeployment { record, expected, writer } => Reply::DeploymentReplace(directory.claim_owned_deployment(record, expected, &writer).await),
         Op::AdmitReplacement { record, expected, limit } => Reply::DeploymentReplace(directory.admit_replacement(record, expected, limit).await),
         Op::RegisterMember { record } => Reply::Member(directory.register_member(record).await?),
         Op::Member { id } => Reply::OptionalMember(directory.member(&id).await?),
@@ -466,6 +468,15 @@ impl RemoteDirectory {
         match answer { Ok(result) => Attempt::Answered(result), Err(_) => Attempt::Lost }
     }
 
+    async fn write_deployment(&self, op: Op) -> ReplaceOutcome<DeploymentRecord> {
+        match self.call_tracked(op).await {
+            CallOutcome::Answered(Ok(Reply::DeploymentReplace(outcome))) => outcome,
+            CallOutcome::Answered(Ok(other)) => ReplaceOutcome::Unknown(protocol(other)),
+            CallOutcome::Answered(Err(error)) | CallOutcome::Refused(error) => ReplaceOutcome::Refused(error),
+            CallOutcome::Unknown(error) => ReplaceOutcome::Unknown(error),
+        }
+    }
+
     async fn call_tracked(&self, op: Op) -> CallOutcome {
         let write = !op.is_read();
         let mut sent = false;
@@ -611,20 +622,13 @@ impl Directory for RemoteDirectory {
         match self.call(Op::DeploymentsHeldBy { member: member.clone() }).await? { Reply::Deployments(records) => Ok(records), other => Err(protocol(other)) }
     }
     async fn replace_deployment(&self, record: DeploymentRecord, expected: Version) -> ReplaceOutcome<DeploymentRecord> {
-        match self.call_tracked(Op::ReplaceDeployment { record, expected }).await {
-            CallOutcome::Answered(Ok(Reply::DeploymentReplace(outcome))) => outcome,
-            CallOutcome::Answered(Ok(other)) => ReplaceOutcome::Unknown(protocol(other)),
-            CallOutcome::Answered(Err(error)) | CallOutcome::Refused(error) => ReplaceOutcome::Refused(error),
-            CallOutcome::Unknown(error) => ReplaceOutcome::Unknown(error),
-        }
+        self.write_deployment(Op::ReplaceDeployment { record, expected }).await
+    }
+    async fn claim_owned_deployment(&self, record: DeploymentRecord, expected: Version, writer: &WriterAssignment) -> ReplaceOutcome<DeploymentRecord> {
+        self.write_deployment(Op::ClaimOwnedDeployment { record, expected, writer: writer.clone() }).await
     }
     async fn admit_replacement(&self, record: DeploymentRecord, expected: Version, limit: u64) -> ReplaceOutcome<DeploymentRecord> {
-        match self.call_tracked(Op::AdmitReplacement { record, expected, limit }).await {
-            CallOutcome::Answered(Ok(Reply::DeploymentReplace(outcome))) => outcome,
-            CallOutcome::Answered(Ok(other)) => ReplaceOutcome::Unknown(protocol(other)),
-            CallOutcome::Answered(Err(error)) | CallOutcome::Refused(error) => ReplaceOutcome::Refused(error),
-            CallOutcome::Unknown(error) => ReplaceOutcome::Unknown(error),
-        }
+        self.write_deployment(Op::AdmitReplacement { record, expected, limit }).await
     }
     async fn register_member(&self, record: MemberRecord) -> Result<MemberRecord> {
         match self.call(Op::RegisterMember { record }).await? { Reply::Member(record) => Ok(record), other => Err(protocol(other)) }
@@ -700,6 +704,15 @@ mod tests {
         let served = served(MemoryDirectory::new()).await;
         let remote = RemoteDirectory::connect(&served.address).await.unwrap();
         contract::run(remote.as_ref()).await;
+        drop(remote);
+        served.stop().await;
+    }
+
+    #[tokio::test]
+    async fn atomic_owned_writer_claim_over_the_network() {
+        let served = served(MemoryDirectory::new()).await;
+        let remote = RemoteDirectory::connect(&served.address).await.unwrap();
+        contract::atomic_owned_writer_claim(remote.as_ref()).await;
         drop(remote);
         served.stop().await;
     }
