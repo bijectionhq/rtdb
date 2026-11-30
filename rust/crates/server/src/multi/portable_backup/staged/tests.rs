@@ -867,8 +867,10 @@ async fn stage_round_trip(source_state: SourceState) {
     assert_eq!(release_key().await.unwrap_err().code, "rtdb/activation-custody-replacement");
 
     let scope = ActivationScope::for_cell(identity, DATABASE, Some(destination_cell)).unwrap();
+    let binding = authority.binding(DATABASE).await.unwrap();
+    assert_eq!(binding.incarnation, candidate);
     let serving = authority
-        .serving_authority_for_cell(DATABASE, candidate, Some(destination_cell))
+        .serving_authority_for_cell(DATABASE, binding, Some(destination_cell))
         .unwrap();
     let mut database = MultiDatabase::new(
         MultiOptions {

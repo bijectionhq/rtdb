@@ -1426,8 +1426,12 @@ impl Backends {
     async fn bound_database(&self, database: MultiDatabase, name: &str, id: Uuid) -> Result<MultiDatabase> {
         match &self.activation {
             Some(activation) => {
+                let binding = activation.binding(name).await?;
+                if binding.incarnation != id {
+                    return Err(follower_unavailable());
+                }
                 let database = database.with_activation_scope(activation.scope(name)?)?
-                    .with_serving_authority(activation.serving_authority(name, id)?);
+                    .with_serving_authority(activation.serving_authority(name, binding)?);
                 #[cfg(all(feature = "s3", feature = "backup-object-holds"))]
                 if let Some(config) = &self.ranked_provider {
                     match activation.open_ranked_writer(name, id, config, Arc::clone(&self.io)).await {
@@ -2204,7 +2208,7 @@ mod tests {
         let control = activation::testing::Control::start().await;
         let activation = control.authority(Uuid::new_v4()).await;
         let incarnation = Uuid::new_v4();
-        activation.bootstrap("xtdb", incarnation).await.unwrap();
+        let binding = activation.bootstrap("xtdb", incarnation).await.unwrap();
         let node = Ipv4Addr::LOCALHOST.into();
         let stream = journal.create(genesis(&keepers, 2)).await.unwrap();
         let mut database = MultiDatabase::new(
@@ -2218,7 +2222,7 @@ mod tests {
         assert!(matches!(database.tick(&BTreeSet::from([node])).await.unwrap(), Role::Writer(_)));
         assert!(database.supports_funded_transact());
         assert!(database.supports_funded_appointment());
-        let database = database.with_serving_authority(activation.serving_authority("xtdb", incarnation).unwrap());
+        let database = database.with_serving_authority(activation.serving_authority("xtdb", binding).unwrap());
         assert!(!database.supports_funded_transact());
         assert!(!database.supports_funded_appointment());
 
@@ -2274,7 +2278,7 @@ mod tests {
         let control = activation::testing::Control::start().await;
         let authority = control.authority(Uuid::new_v4()).await;
         let incarnation = Uuid::new_v4();
-        authority.bootstrap("xtdb", incarnation).await.unwrap();
+        let binding = authority.bootstrap("xtdb", incarnation).await.unwrap();
         let node = Ipv4Addr::LOCALHOST.into();
         let store = Arc::new(rtdb_storage::MemoryStore::default());
         let keys = Arc::new(rtdb_crypt::LocalKms::new(|| SystemClock.now().0));
@@ -2284,7 +2288,7 @@ mod tests {
             store.clone(), keys.clone(), Arc::new(|| SystemClock.now()),
         ).unwrap().with_history_journal(application.clone())
             .with_activation_scope(ActivationScope::new(authority.identity(), "xtdb").unwrap()).unwrap()
-            .with_serving_authority(authority.serving_authority("xtdb", incarnation).unwrap());
+            .with_serving_authority(authority.serving_authority("xtdb", binding).unwrap());
         let mut database = residence();
         database.create().await.unwrap();
         assert!(matches!(database.tick(&BTreeSet::from([node])).await.unwrap(), Role::Writer(_)));

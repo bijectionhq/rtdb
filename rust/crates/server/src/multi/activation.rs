@@ -610,22 +610,22 @@ impl ActivationAuthority {
     pub fn serving_authority(
         self: &Arc<Self>,
         name: &str,
-        incarnation: Uuid,
+        binding: Binding,
     ) -> Result<Arc<dyn ServingAuthority>> {
-        self.serving_authority_for_cell(name, incarnation, self.serving_cell)
+        self.serving_authority_for_cell(name, binding, self.serving_cell)
     }
 
     pub(super) fn serving_authority_for_cell(
         self: &Arc<Self>,
         name: &str,
-        incarnation: Uuid,
+        binding: Binding,
         cell: Option<Uuid>,
     ) -> Result<Arc<dyn ServingAuthority>> {
         validate_deployment_name(name)?;
         Ok(Arc::new(ServingBinding(Arc::new(BoundAuthority {
             authority: Arc::clone(self),
             name: name.to_owned(),
-            incarnation,
+            binding,
             cell,
             grant: RwLock::new(None),
             renewal: Arc::new(Mutex::new(None)),
@@ -793,7 +793,7 @@ impl ConnectedShard {
 struct BoundAuthority {
     authority: Arc<ActivationAuthority>,
     name: String,
-    incarnation: Uuid,
+    binding: Binding,
     cell: Option<Uuid>,
     grant: RwLock<Option<ServingPermit>>,
     renewal: Arc<Mutex<Option<VerifiedGrantState>>>,
@@ -864,7 +864,7 @@ impl BoundAuthority {
         let requested_at = clock().ok_or_else(clock::unavailable)?;
         let status = self.grant_state(verified).await?;
         if status.grants_closed
-            || status.binding.incarnation != self.incarnation
+            || status.binding != self.binding
             || status.destination_cell != self.cell
         {
             return Err(not_active());

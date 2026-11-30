@@ -209,6 +209,7 @@ Only a returned `admission_closed` permits the controller to advance an unpublis
 Recovery publishes a new active incarnation under the same retained original installation identity.
 The regional controller uses `active_binding` to resolve the serving cell and connects the client directly to that cell's gateway.
 The Pgwire gateway resolves an eligible holder in its own directory, and the node checks the selected binding and serving grant.
+The holder renews grants for the exact activation revision and cell it originally opened.
 
 Parked installations retain their regional activation binding.
 Releasing that binding and opening the same committed state in any eligible cell requires durability independent of the serving cell, including the checkpoint, journal suffix and recovery key authority.

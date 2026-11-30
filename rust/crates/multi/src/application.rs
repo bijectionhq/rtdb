@@ -167,12 +167,12 @@ impl CellApplication {
         let stream = genesis.stream_id();
         let incarnation = Uuid::from_u128(stream.0);
         let binding = Binding { incarnation, revision: 1 };
-        let serving = self.authority.serving_authority(name, incarnation)?;
+        let serving = self.authority.serving_authority(name, binding)?;
         let permit = serving.acquire().await?;
         let remaining = permit.remaining()?;
         let io = IoRegion::new();
         let commissioned = tokio::time::timeout(remaining, async {
-            let database = self.database(name, incarnation, stream, self.objects(io.clone()).await?)?
+            let database = self.database(name, binding, stream, self.objects(io.clone()).await?)?
                 .with_stream_genesis(genesis)?;
             permit.check()?;
             database.create().await?;
@@ -219,7 +219,6 @@ impl CellApplication {
     pub(crate) async fn open(&self, placement: &DeploymentRecord, memory: Arc<MemoryBudget>) -> Result<ApplicationResidence> {
         let name = &placement.name;
         let selected = self.serving_application(name).await?.ok_or_else(not_held)?;
-        let incarnation = selected.binding.incarnation;
         let stream = selected.stream;
         let head = self.journal.head(stream).await.map_err(|error| {
             Anomaly::new(AnomalyCategory::Unavailable, rtdb_node::NOT_HELD, error.to_string())
@@ -227,7 +226,7 @@ impl CellApplication {
         if head < selected.minimum_head { return Err(not_held()); }
         let io = IoRegion::new();
         let opened = IoRegion::in_class(IoClass::Replay, async {
-            let database = self.database(name, incarnation, stream, self.objects(io.clone()).await?)?;
+            let database = self.database(name, selected.binding, stream, self.objects(io.clone()).await?)?;
             database.check_activation_scope(head).await?;
             Ok(Arc::new(MultiServing::new(database, memory)))
         }).await;
@@ -240,10 +239,10 @@ impl CellApplication {
     }
 
     fn database(
-        &self, name: &str, incarnation: Uuid, stream: StreamId, store: Arc<dyn ObjectStore>,
+        &self, name: &str, binding: Binding, stream: StreamId, store: Arc<dyn ObjectStore>,
     ) -> Result<MultiDatabase> {
-        Ok(self.database_for_maintenance(name, incarnation, stream, store)?
-            .with_serving_authority(self.authority.serving_authority(name, incarnation)?))
+        Ok(self.database_for_maintenance(name, binding.incarnation, stream, store)?
+            .with_serving_authority(self.authority.serving_authority(name, binding)?))
     }
 
     fn database_for_maintenance(

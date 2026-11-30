@@ -167,7 +167,7 @@ async fn a_retirement_fence_is_terminal_for_its_exact_binding() {
     let deployment = Uuid::new_v4();
     operator.prepare_hosted_application(NAME, deployment, &journal).await.unwrap();
     let binding = operator.binding(NAME).await.unwrap();
-    assert!(operator.serving_authority(NAME, binding.incarnation).unwrap().acquire().await.is_ok());
+    assert!(operator.serving_authority(NAME, binding).unwrap().acquire().await.is_ok());
     let epoch = NonZeroU64::new(7).unwrap();
     assert!(operator.schedule_retirement(NAME, binding.incarnation, epoch).await.is_err());
     let wrong_cell = control.authority_as(PEER, identity).await;
@@ -191,7 +191,7 @@ async fn a_retirement_fence_is_terminal_for_its_exact_binding() {
         loss_policy: LossPolicy::AcceptUnknownTail,
     };
     assert_eq!(operator.begin_recovery(NAME, intent(binding), None).await.unwrap_err().code, "rtdb/activation-conflict");
-    assert_eq!(operator.serving_authority(NAME, binding.incarnation).unwrap().acquire().await.unwrap_err().code, "rtdb/activation-fenced");
+    assert_eq!(operator.serving_authority(NAME, binding).unwrap().acquire().await.unwrap_err().code, "rtdb/activation-fenced");
 
     let recovering_deployment = Uuid::new_v4();
     operator.prepare_hosted_application("recovering", recovering_deployment, &journal).await.unwrap();
@@ -243,12 +243,12 @@ async fn commissioned_initial_grants_are_bound_to_the_hosted_cell() {
     assert_eq!(status.destination_cell, Some(cell));
     let incarnation = status.binding.incarnation;
     assert!(authority.bootstrap(NAME, incarnation).await.is_err());
-    assert!(authority.serving_authority(NAME, incarnation).unwrap().acquire().await.is_ok());
+    assert!(authority.serving_authority(NAME, status.binding).unwrap().acquire().await.is_ok());
 
     drop(authority);
     let peer = control.authority_as(PEER, identity).await;
     assert_eq!(peer.status(NAME).await.unwrap().destination_cell, Some(cell));
-    assert!(peer.serving_authority(NAME, incarnation).unwrap().acquire().await.is_err());
+    assert!(peer.serving_authority(NAME, status.binding).unwrap().acquire().await.is_err());
 }
 
 #[tokio::test]
@@ -265,7 +265,7 @@ async fn hosted_disposal_fences_recovery_and_retains_the_exact_terminal_on_resta
     assert_eq!(authority.schedule_retirement(NAME, incarnation, epoch).await.unwrap(), epoch);
     assert_eq!(authority.schedule_retirement(NAME, incarnation, NonZeroU64::new(3).unwrap()).await.unwrap(), epoch);
     assert!(authority.schedule_retirement(NAME, Uuid::new_v4(), epoch).await.is_err());
-    assert!(authority.serving_authority(NAME, incarnation).unwrap().acquire().await.is_err());
+    assert!(authority.serving_authority(NAME, binding).unwrap().acquire().await.is_err());
     let operation = recovery::Operation { predecessor: binding, operation_id: Uuid::new_v4() };
     assert!(authority.begin_recovery(NAME, recovery::Intent {
         operation, destination_cell: Some(cell), loss_policy: recovery::LossPolicy::AcceptUnknownTail,
@@ -575,7 +575,7 @@ async fn grants_renew_until_closed_and_a_reader_cannot_change_them() {
     let binding = operator.bootstrap(NAME, incarnation).await.unwrap();
     let stream = operator.commissioning_stream_id(NAME).await.unwrap();
 
-    let serving = operator.serving_authority(NAME, incarnation).unwrap();
+    let serving = operator.serving_authority(NAME, binding).unwrap();
     serving.acquire().await.unwrap().check().unwrap();
     serving.acquire().await.unwrap().check().unwrap();
     assert_eq!(
@@ -585,7 +585,7 @@ async fn grants_renew_until_closed_and_a_reader_cannot_change_them() {
     );
     assert_eq!(
         operator
-            .serving_authority(NAME, Uuid::new_v4())
+            .serving_authority(NAME, Binding { incarnation: Uuid::new_v4(), ..binding })
             .unwrap()
             .acquire()
             .await
@@ -598,7 +598,7 @@ async fn grants_renew_until_closed_and_a_reader_cannot_change_them() {
     let reader = control.reader(identity).await;
     assert_eq!(reader.binding(NAME).await.unwrap(), binding);
     reader
-        .serving_authority(NAME, incarnation)
+        .serving_authority(NAME, binding)
         .unwrap()
         .acquire()
         .await
@@ -621,7 +621,7 @@ async fn grants_renew_until_closed_and_a_reader_cannot_change_them() {
     assert!(reader.status(NAME).await.unwrap().grants_closed);
     assert_eq!(
         operator
-            .serving_authority(NAME, incarnation)
+            .serving_authority(NAME, binding)
             .unwrap()
             .acquire()
             .await
@@ -744,7 +744,7 @@ async fn activation_renewal_reuses_payload_only_after_fresh_head_and_retention_r
     let identity = Uuid::new_v4();
     let operator = control.authority(identity).await;
     let incarnation = Uuid::new_v4();
-    operator.bootstrap(NAME, incarnation).await.unwrap();
+    let binding = operator.bootstrap(NAME, incarnation).await.unwrap();
     let journal = Arc::new(MeasuredJournal {
         journal: FaultJournal::new(control.journal(PEER)),
         payload_bytes: AtomicU64::new(0),
@@ -767,7 +767,7 @@ async fn activation_renewal_reuses_payload_only_after_fresh_head_and_retention_r
     let reads = journal.journal.calls(Call::Read);
     let bytes = journal.payload_bytes.load(Ordering::Relaxed);
 
-    let serving = reader.serving_authority(NAME, incarnation).unwrap();
+    let serving = reader.serving_authority(NAME, binding).unwrap();
     let old_permit = serving.acquire().await.unwrap();
     let cold_bytes = journal.payload_bytes.load(Ordering::Relaxed);
     assert!(cold_bytes > bytes);
@@ -820,9 +820,9 @@ async fn activation_renewal_rechecks_closed_grants_and_a_successor_revision() {
         manual_clock(micros.clone(), Arc::new(Notify::new()));
 
     let initial = operator.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
-    let serving = reader.serving_authority(NAME, initial.incarnation).unwrap();
+    let serving = reader.serving_authority(NAME, initial).unwrap();
     let old_permit = serving.acquire().await.unwrap();
-    let other_residence = reader.serving_authority(NAME, initial.incarnation).unwrap();
+    let other_residence = reader.serving_authority(NAME, initial).unwrap();
     other_residence.acquire().await.unwrap();
     operator.close_grants(NAME, initial).await.unwrap();
     assert_eq!(operator.binding(NAME).await.unwrap(), initial);
@@ -841,11 +841,41 @@ async fn activation_renewal_rechecks_closed_grants_and_a_successor_revision() {
         "rtdb/activation-fenced"
     );
     reader
-        .serving_authority(NAME, successor.incarnation)
+        .serving_authority(NAME, successor)
         .unwrap()
         .acquire()
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn activation_renewal_refuses_an_old_revision_of_the_same_incarnation() {
+    let control = Control::start().await;
+    let identity = Uuid::new_v4();
+    let operator = control.authority(identity).await;
+    let mut reader = control.reader(identity).await;
+    let micros = Arc::new(AtomicU64::new(0));
+    Arc::get_mut(&mut reader).unwrap().clock =
+        manual_clock(micros.clone(), Arc::new(Notify::new()));
+
+    let original = operator.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
+    let serving = reader.serving_authority(NAME, original).unwrap();
+    let old_grant = serving.acquire().await.unwrap();
+    operator.close_grants(NAME, original).await.unwrap();
+    micros.store(clock::DRAIN_WINDOW.as_micros() as u64, Ordering::SeqCst);
+    assert!(old_grant.check().is_err());
+
+    let next = Binding { revision: original.revision + 1, ..original };
+    operator.change(NAME, |state| {
+        let mut state = state.unwrap().clone();
+        assert!(state.grants_closed);
+        state.binding = next;
+        state.grants_closed = false;
+        Ok(Some(state))
+    }).await.unwrap();
+
+    assert_eq!(serving.acquire().await.unwrap_err().code, "rtdb/activation-fenced");
+    reader.serving_authority(NAME, next).unwrap().acquire().await.unwrap();
 }
 
 #[tokio::test]
@@ -860,7 +890,7 @@ async fn activation_renewal_refuses_a_trimmed_head_at_the_same_position() {
         manual_clock(micros.clone(), Arc::new(Notify::new()));
     let initial = operator.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
     let serving = operator
-        .serving_authority(NAME, initial.incarnation)
+        .serving_authority(NAME, initial)
         .unwrap();
     serving.acquire().await.unwrap();
 
@@ -926,7 +956,7 @@ async fn freeze_waits_from_each_publisher_observation() {
     Arc::get_mut(&mut authority).unwrap().clock = manual_clock(micros.clone(), sampled.clone());
     let predecessor = Uuid::new_v4();
     let incumbent = authority.bootstrap(NAME, predecessor).await.unwrap();
-    let serving = authority.serving_authority(NAME, predecessor).unwrap();
+    let serving = authority.serving_authority(NAME, incumbent).unwrap();
     let old_grant = serving.acquire().await.unwrap();
     let stream = authority.commissioning_stream_id(NAME).await.unwrap();
     assert_eq!(authority.shard(NAME).await.unwrap().journal.head(stream).await.unwrap(), Lsn(1));
@@ -963,7 +993,7 @@ async fn freeze_waits_from_each_publisher_observation() {
         .unwrap();
     assert_eq!(
         authority
-            .serving_authority(NAME, successor)
+            .serving_authority(NAME, Binding { incarnation: successor, revision: incumbent.revision + 1 })
             .unwrap()
             .acquire()
             .await
@@ -974,7 +1004,7 @@ async fn freeze_waits_from_each_publisher_observation() {
     authority.freeze_recovery(NAME, operation).await.unwrap();
     assert_eq!(
         authority
-            .serving_authority(NAME, predecessor)
+            .serving_authority(NAME, incumbent)
             .unwrap()
             .acquire()
             .await
@@ -1054,7 +1084,7 @@ async fn freeze_waits_from_each_publisher_observation() {
         "rtdb/activation-conflict"
     );
     authority
-        .serving_authority(NAME, successor)
+        .serving_authority(NAME, active)
         .unwrap()
         .acquire()
         .await
@@ -1069,7 +1099,7 @@ async fn a_delayed_renewal_cannot_refresh_its_request_timestamp() {
             .await
             .unwrap();
     let incarnation = Uuid::new_v4();
-    authority.bootstrap(NAME, incarnation).await.unwrap();
+    let binding = authority.bootstrap(NAME, incarnation).await.unwrap();
     let stream = authority.commissioning_stream_id(NAME).await.unwrap();
     let clock_samples = AtomicU64::new(0);
     Arc::get_mut(&mut authority).unwrap().clock = Arc::new(move || {
@@ -1082,7 +1112,7 @@ async fn a_delayed_renewal_cannot_refresh_its_request_timestamp() {
     });
     assert_eq!(
         authority
-            .serving_authority(NAME, incarnation)
+            .serving_authority(NAME, binding)
             .unwrap()
             .acquire()
             .await

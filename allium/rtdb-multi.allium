@@ -56,6 +56,7 @@ contract HostedMulti {
     @invariant ExactServingScope
         -- A request names the installation and incarnation selected by activation.
         -- The node checks the selected stream, storage namespace and a live serving grant.
+        -- Serving grant renewal compares the incarnation, activation revision and serving cell of its original binding.
 
     @invariant HostedIncarnationIdentity
         -- A hosted incarnation is the stream ID derived from its recorded genesis.

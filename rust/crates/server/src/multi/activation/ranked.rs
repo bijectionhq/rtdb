@@ -632,7 +632,7 @@ mod tests {
         }, journal.clone(), store, keys.clone(), Arc::new(|| SystemClock.now())).unwrap()
             .with_history_journal(journal.clone())
             .with_activation_scope(authority.scope("xtdb").unwrap()).unwrap()
-            .with_serving_authority(authority.serving_authority("xtdb", binding.incarnation).unwrap())
+            .with_serving_authority(authority.serving_authority("xtdb", binding).unwrap())
             .with_ranked_admission(ranked).unwrap();
         database.create().await.unwrap();
         let serving = MultiServing::new(database, MemoryBudget::new(64 << 20));

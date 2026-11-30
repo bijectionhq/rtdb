@@ -83,7 +83,7 @@ async fn tls_round_trip(placed: bool) {
     let application_journal = application.anchor().journal();
     let control = super::testing::Control::start().await;
     let authority = control.authority(Uuid::new_v4()).await;
-    authority
+    let binding = authority
         .bootstrap(DEVELOPMENT_DATABASE, incarnation)
         .await
         .unwrap();
@@ -122,7 +122,7 @@ async fn tls_round_trip(placed: bool) {
             Arc::new(rtdb_storage::MemoryStore::default()), Arc::new(rtdb_crypt::LocalKms::new(|| SystemClock.now().0)),
             Arc::new(|| SystemClock.now()),
         ).unwrap().with_activation_scope(authority.scope(DEVELOPMENT_DATABASE).unwrap()).unwrap()
-            .with_serving_authority(authority.serving_authority(DEVELOPMENT_DATABASE, incarnation).unwrap())
+            .with_serving_authority(authority.serving_authority(DEVELOPMENT_DATABASE, binding).unwrap())
             .with_history_journal(application.clone());
         database.create().await.unwrap();
         let driver = Arc::new(MultiServing::new(database, memory.clone()));
