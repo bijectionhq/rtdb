@@ -244,6 +244,9 @@ def native_git_secret():
 def build(args):
     require_phase_two(REPOSITORY, args.phase_two)
     git_secret = native_git_secret() if args.engine == "rust" else None
+    build_jobs = os.environ.get("CARGO_BUILD_JOBS") if args.engine == "rust" else None
+    if build_jobs is not None and not re.fullmatch(r"[1-9][0-9]*", build_jobs):
+        raise ValueError("CARGO_BUILD_JOBS must be a positive integer")
     immutable_image(args.builder_image)
     immutable_image(args.runtime_image)
     if args.timeout <= 0 or not re.fullmatch(r"\d{8}T\d{6}Z", args.debian_snapshot):
@@ -256,7 +259,7 @@ def build(args):
         raise ValueError("release packaging requires a clean source checkout")
     if git(REPOSITORY, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("release driver requires a clean implementation checkout")
-    driver_inputs = capture_driver_inputs(REPOSITORY, [Path(__file__).resolve(), HERE / "matrix.json", HERE / "Dockerfile", HERE / "default.yaml", HERE / "install-recovery-reader.sh", HERE / "cluster-default.yaml", HERE / "cluster-multi.yaml",
+    driver_inputs = capture_driver_inputs(REPOSITORY, [Path(__file__).resolve(), HERE / "matrix.json", HERE / "Dockerfile", HERE / "build-git/git", HERE / "default.yaml", HERE / "install-recovery-reader.sh", HERE / "cluster-default.yaml", HERE / "cluster-multi.yaml",
         HERE.parent / "conformance/run_controls.py", HERE.parent / "conformance/run_clients.py", HERE.parent / "conformance/client_results.py"])
     input_digests = {item["path"]: item["sha256"] for item in driver_inputs["files"]}
     matrix = json.loads((HERE / "matrix.json").read_bytes())
@@ -304,6 +307,8 @@ def build(args):
                             "--build-arg", "RTDB_FEATURES=" + ",".join(features),
                             "--build-arg", "RTDB_REVISION=" + revision, "--build-arg", "RTDB_VERSION=" + version,
                             "--build-arg", "RTDB_VARIANT=" + args.variant]
+                if build_jobs is not None:
+                    command += ["--build-arg", "CARGO_BUILD_JOBS=" + build_jobs]
                 if args.variant == "multi":
                     command += ["--target", "multi"]
                 if "rtdb-server/all-backends" in features:

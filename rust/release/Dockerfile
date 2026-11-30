@@ -11,15 +11,20 @@ RUN . /etc/os-release && test "$VERSION_CODENAME" = bookworm \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /source
-COPY . .
+COPY LICENSE release-tzdb.dat ./
+COPY api/ ./api/
+COPY core/ ./core/
+COPY modules/ ./modules/
+COPY rust/ ./rust/
 RUN --mount=type=secret,id=rtdb_github_token,required=true \
     authorization=$( { printf 'x-access-token:'; cat /run/secrets/rtdb_github_token; } | base64 -w0) \
-    && CARGO_NET_GIT_FETCH_WITH_CLI=true GIT_TERMINAL_PROMPT=0 \
+    && PATH="/source/rust/release/build-git:$PATH" CARGO_NET_GIT_FETCH_WITH_CLI=true GIT_TERMINAL_PROMPT=0 \
        GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/bijectionhq/bijection.extraHeader \
        GIT_CONFIG_VALUE_0="Authorization: Basic $authorization" \
        cargo fetch --manifest-path rust/Cargo.toml --locked --target "$(rustc --print host-tuple)"
 
 ARG RTDB_FEATURES
+ARG CARGO_BUILD_JOBS
 ARG RTDB_REVISION
 ARG SOURCE_DATE_EPOCH
 ENV RTDB_REVISION=${RTDB_REVISION}

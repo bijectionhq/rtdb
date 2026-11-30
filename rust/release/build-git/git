@@ -1,0 +1,7 @@
+#!/bin/sh
+
+if [ "${1:-}" = fetch ]; then
+    shift
+    set -- fetch --depth=1 "$@"
+fi
+exec /usr/bin/git "$@"

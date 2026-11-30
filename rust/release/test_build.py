@@ -1,4 +1,5 @@
 import json
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -68,6 +69,27 @@ class ReleaseSelectionTests(unittest.TestCase):
                 release.native_git_secret()
         with mock.patch.dict(release.os.environ, {"RTDB_RELEASE_GITHUB_TOKEN": "fixture-token"}):
             self.assertEqual(release.native_git_secret(), "id=rtdb_github_token,env=RTDB_RELEASE_GITHUB_TOKEN")
+
+    def test_native_git_fetch_reuses_exact_commits_without_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, cache = (Path(directory) / name for name in ("source", "cache"))
+
+            def git(path, *args):
+                return subprocess.check_output(["git", "-C", path, *args], text=True, stderr=subprocess.PIPE).strip()
+
+            source.mkdir()
+            cache.mkdir()
+            git(source, "init")
+            git(cache, "init", "--bare")
+            for message in ("first", "second"):
+                git(source, "-c", "user.name=Release fixture", "-c", "user.email=release@example.invalid",
+                    "commit", "--allow-empty", "-m", message)
+            revision = git(source, "rev-parse", "HEAD")
+            subprocess.run([HERE / "build-git/git", "fetch", "--no-tags", "--force",
+                            source.as_uri(), f"+{revision}:refs/commit/{revision}"],
+                           cwd=cache, check=True, capture_output=True)
+            self.assertEqual(git(cache, "rev-parse", f"refs/commit/{revision}"), revision)
+            self.assertEqual(git(cache, "rev-list", "--count", revision), "1")
 
     def test_multi_image_hosted_protocol_matches_compiled_protocol(self):
         image = {"Config": {"Labels": {"io.rtdb.hosted-protocol": "8"}}}
