@@ -1,6 +1,7 @@
 use super::{AppendReceipt, AppendTimestampSource, LOG_RECORD_OVERHEAD_BYTES, Log, LogMetadata, LogOffset, LogRecord, LogReplayTail, LogTail, Progress, ReplayHead, SuppliedTimestamp, await_tip};
 use super::journal_file::JournalFile;
 use crate::{AppleSync, Error, IoRegion, Result, object_store::ReadReservation, sealing::{ClassicKeyVault, ClassicObjectKeys, LOG_SEAL_OVERHEAD}};
+use crate::write_vectored::write_all_vectored;
 use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_types::Timestamp;
@@ -491,7 +492,7 @@ impl Writer {
             let mut slices: Vec<_> = frames.iter().flat_map(|(header, payload, trailer)| {
                 [IoSlice::new(header), IoSlice::new(payload), IoSlice::new(trailer)]
             }).collect();
-            write_frames(&mut self.file, &mut slices).map_err(|error| Error::io(self.path.as_ref(), error))?;
+            write_all_vectored(&mut self.file, &mut slices).map_err(|error| Error::io(self.path.as_ref(), error))?;
             self.file.sync().map_err(|error| Error::io(self.path.as_ref(), error))?;
             self.end = offset;
             Ok(heads)
@@ -515,23 +516,11 @@ fn record_header(separator: u8, payload_len: usize, timestamp: Timestamp) -> [u8
     header
 }
 
-fn write_frames(writer: &mut impl Write, mut remaining: &mut [IoSlice<'_>]) -> io::Result<()> {
-    while !remaining.is_empty() {
-        match writer.write_vectored(&remaining[..remaining.len().min(1024)]) {
-            Ok(0) => return Err(io::Error::new(ErrorKind::WriteZero, "failed to write whole buffer")),
-            Ok(written) => IoSlice::advance_slices(&mut remaining, written),
-            Err(error) if error.kind() == ErrorKind::Interrupted => (),
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 fn write_record(writer: &mut impl Write, separator: u8, payload: &[u8], timestamp: Timestamp, offset: u64) -> io::Result<()> {
     let header = record_header(separator, payload.len(), timestamp);
     let trailer = (offset as i64).to_be_bytes();
-    write_frames(writer, &mut [IoSlice::new(&header), IoSlice::new(payload), IoSlice::new(&trailer)])
+    write_all_vectored(writer, &mut [IoSlice::new(&header), IoSlice::new(payload), IoSlice::new(&trailer)])
 }
 
 #[cfg(test)]
