@@ -959,8 +959,9 @@ impl<R: Read> Iterator for ArrowStream<R> {
 }
 
 fn read_message_header(reader: &mut (impl Read + ?Sized)) -> Result<Option<(Vec<u8>, usize, bool)>> {
+    let Some(first) = (&mut *reader).bytes().next().transpose().map_err(invalid)? else { return Ok(None); };
     let mut prefix = [0; 4];
-    if reader.read(&mut prefix[..1]).map_err(invalid)? == 0 { return Ok(None); }
+    prefix[0] = first;
     reader.read_exact(&mut prefix[1..]).map_err(invalid)?;
     let mut length = i32::from_le_bytes(prefix);
     if length == -1 { reader.read_exact(&mut prefix).map_err(invalid)?; length = i32::from_le_bytes(prefix); }
@@ -2499,6 +2500,31 @@ fn standard_ipc_writes_empty_run_slices() {
     let page = ArrowStream::from_reader(bytes.as_slice(), None).unwrap().next().unwrap().unwrap();
     assert_eq!(page, nested);
     assert!(page.column(0).as_list::<i32>().values().as_run::<Int16Type>().run_ends().values().is_empty());
+}
+
+#[test]
+fn arrow_stream_retries_interrupted_message_prefix_reads() {
+    use arrow_array::Int64Array;
+    use std::io::{self, ErrorKind};
+
+    struct InterruptingReader<R> { inner: R, interrupt: bool }
+    impl<R: Read> Read for InterruptingReader<R> {
+        fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+            self.interrupt = !self.interrupt;
+            if self.interrupt { Err(ErrorKind::Interrupted.into()) } else { self.inner.read(bytes) }
+        }
+    }
+
+    let page = RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from(vec![Some(7), None])) as ArrayRef)]).unwrap();
+    let bytes = write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page), IpcWriteOptions::default()).unwrap();
+    let end = [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0];
+    let without_end = bytes.strip_suffix(&end).unwrap();
+    for input in [bytes.as_slice(), without_end] {
+        let reader = InterruptingReader { inner: input, interrupt: false };
+        let mut stream = ArrowStream::from_reader(reader, None).unwrap();
+        assert_eq!(stream.next().unwrap().unwrap(), page);
+        assert!(stream.next().is_none());
+    }
 }
 
 #[test]
