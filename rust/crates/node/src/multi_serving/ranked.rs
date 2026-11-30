@@ -572,10 +572,13 @@ fn mount(
 }
 
 fn verify_primary(data: &Bytes, metadata: &Bytes, memory: &Arc<MemoryBudget>) -> Result<()> {
-    let mut metadata = Cursor::new(metadata.clone());
-    let layout = inspect_file_reserved(&mut metadata, |bytes| memory.reserve(bytes))?;
+    let layout = inspect_file_reserved(&mut Cursor::new(metadata.as_ref()), |bytes| memory.reserve(bytes))?;
     let _metadata = memory.reserve(layout.full_allocation_bound()?)?;
-    let tree = MetadataFile::read_file(ArrowFile::from_inspected_reader(metadata, None, layout)?)?;
+    let tree = MetadataFile::read_file(if layout.uncompressed && layout.dictionary_encoded_bytes == 0 {
+        ArrowFile::from_inspected_buffer(arrow_buffer::Buffer::from(metadata.clone()), None, layout)?
+    } else {
+        ArrowFile::from_inspected_reader(Cursor::new(metadata.clone()), None, layout)?
+    })?;
     let mut data = Cursor::new(data.clone());
     let layout = inspect_file_reserved(&mut data, |bytes| memory.reserve(bytes))?;
     let _data = memory.reserve(layout.opening_allocation_bound()?)?;
