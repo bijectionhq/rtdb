@@ -44,6 +44,26 @@ async fn history(authority: &ActivationAuthority, name: &str) -> Vec<State> {
         .collect()
 }
 
+#[tokio::test]
+async fn commissioned_initial_grants_are_bound_to_the_hosted_cell() {
+    let files = tempfile::tempdir().unwrap();
+    let path = files.path().join("authority");
+    let cell = Uuid::new_v4();
+    let identity = Uuid::new_v4();
+    let incarnation = Uuid::new_v4();
+    let mut authority = ActivationAuthority::open_local(&path, identity).await.unwrap();
+    Arc::get_mut(&mut authority).unwrap().serving_cell = Some(cell);
+    let binding = authority.bootstrap_bound_cell(NAME, incarnation).await.unwrap();
+    assert_eq!(authority.bootstrap_bound_cell(NAME, incarnation).await.unwrap(), binding);
+    assert_eq!(authority.status(NAME).await.unwrap().destination_cell, Some(cell));
+    assert!(authority.bootstrap(NAME, incarnation).await.is_err());
+    assert!(authority.serving_authority(NAME, incarnation).unwrap().acquire().await.is_ok());
+
+    let peer = ActivationAuthority::open_local(&path, identity).await.unwrap();
+    assert_eq!(peer.status(NAME).await.unwrap().destination_cell, Some(cell));
+    assert!(peer.serving_authority(NAME, incarnation).unwrap().acquire().await.is_err());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn bootstrap_binds_the_control_stream_once_and_is_idempotent() {
     let control = Control::start().await;

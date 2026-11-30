@@ -47,7 +47,7 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi init-storage --storage-root PATH --keys PATH\n\
        rtdb-multi enroll-terminal-storage --storage-root URL --qualification FILE\n\
        rtdb-multi gateway [--directory DIR] [--installed-journals FILE | --installed-cell FILE] --listen ADDR [--flight-listen ADDR] [--config FILE] [--cell NAME --cell-map ADDR] [--cell-secret FILE] [--classic-retained-flight-key FILE] [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
-                          [--install-listen ADDR --install-token-file FILE --install-org ORG --install-replicas N]\n\
+                          [--install-listen ADDR --install-token-file FILE --install-org ORG --install-replicas N --storage-root STORAGE]\n\
                           [--disposal-token-file FILE]\n\
        rtdb-multi cell-map --listen ADDR [--dynamodb-prefix PREFIX]\n\
        rtdb-multi move-cell --cell-map ADDR --name NAME --from CELL --from-directory DIR --from-storage-root PATH --from-keys PATH --to CELL --to-directory DIR --to-storage-root PATH --to-keys PATH [--ecs-cluster ARN]\n\
@@ -641,14 +641,18 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             };
             let listener = tokio::net::TcpListener::bind(arguments.address("listen", "127.0.0.1:5432")?).await.map_err(io)?;
             tracing::info!("gateway listening on {}", listener.local_addr().map_err(io)?);
-            let tls = if let Some(path) = arguments.optional("config") {
-                let configuration = NodeConfiguration::from_yaml(&std::fs::read_to_string(path).map_err(io)?)?;
-                let settings = configuration.server.and_then(|server| server.ssl)
+            let configuration = arguments.optional("config")
+                .map(|path| NodeConfiguration::from_yaml(&std::fs::read_to_string(path).map_err(io)?))
+                .transpose()?;
+            let application = configuration.as_ref().filter(|config| config.journal.is_some());
+            if application.is_some() && (installed_cell.is_some() || installed_journals.is_some()) {
+                return Err(usage("Configure a single application journal".into()));
+            }
+            let tls = configuration.as_ref().map(|configuration| {
+                let settings = configuration.server.as_ref().and_then(|server| server.ssl.as_ref())
                     .ok_or_else(|| usage("The gateway configuration must provide server.ssl".into()))?;
-                Some(rtdb_server::tls::load(&settings, &rtdb_columnar::MemoryBudget::new(16 << 20))?)
-            } else {
-                None
-            };
+                rtdb_server::tls::load(settings, &rtdb_columnar::MemoryBudget::new(16 << 20))
+            }).transpose()?;
             let mut options = gateway::GatewayOptions {
                 capabilities: cell_secret(&arguments)?, tls: tls.clone(), installed_journals,
                 classic_retained_flight_key: arguments.optional("classic-retained-flight-key").map(PathBuf::from),
@@ -702,6 +706,10 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                     ),
                     None => installer,
                 };
+                let installer = if let Some(application) = application {
+                    let storage = CellStorage::parse(arguments.required("storage-root")?)?;
+                    Box::pin(installer.with_application_journal(application, storage)).await?
+                } else { installer };
                 let installs = tokio::net::TcpListener::bind(arguments.address("install-listen", "127.0.0.1:0")?).await.map_err(io)?;
                 let installation = rtdb_multi::install::serve(installs, tls, directory.clone(), Arc::new(installer), cancellation.clone());
                 tokio::try_join!(serving, flight, installation)?;

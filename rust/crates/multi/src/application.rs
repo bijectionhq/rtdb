@@ -3,14 +3,14 @@ use std::{collections::BTreeMap, net::{IpAddr, Ipv4Addr}, sync::Arc};
 use rtdb_columnar::MemoryBudget;
 use rtdb_crypt::FileKms;
 use rtdb_db::{MultiDatabase, MultiOptions, WriterAssignment};
-use rtdb_directory::{DeploymentRecord, MemberRecord, StorageNamespaces, Version};
+use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, MemberRecord, StorageNamespaces, Version};
 use rtdb_node::{Clock, MultiServing, SystemClock};
 use rtdb_server::{
     config::{JournalFile, NodeConfiguration},
-    multi::{activation::ActivationAuthority, root_stream::{BindingKey, RootStream, connect_reader_binding}},
+    multi::{activation::ActivationAuthority, root_stream::{BindingKey, RootStream, connect_binding, connect_reader_binding}},
 };
 use rtdb_storage::{IoRegion, ObjectKey, ObjectStore};
-use rtdb_stream_journal::{Journal, StreamJournal};
+use rtdb_stream_journal::{Journal, Lsn, StreamId, StreamJournal};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
@@ -36,13 +36,18 @@ impl CellApplication {
     pub(crate) async fn connect(
         binding: &JournalFile, settings: &NodeConfiguration, storage: CellStorage,
     ) -> Result<Self> {
-        let key_vault = settings.key_vaults.v1_checkpoint.as_ref()
-            .filter(|path| path.is_absolute()).ok_or_else(|| Anomaly::incorrect(
-                "rtdb.multi/application-key-vault", "The cell application requires its original generation key vault",
-            ))?;
+        let kms = application_keys(settings)?;
         let authority = ActivationAuthority::for_bound_cell(binding).await?;
-        let kms = Arc::new(FileKms::open(key_vault, || SystemClock.now().0)?);
         let (journal, root) = connect_reader_binding(binding).await?;
+        Ok(Self { journal, root, authority, kms, storage, apple_sync: settings.apple_sync })
+    }
+
+    pub(crate) async fn connect_installer(
+        binding: &JournalFile, settings: &NodeConfiguration, storage: CellStorage,
+    ) -> Result<Self> {
+        let kms = application_keys(settings)?;
+        let authority = ActivationAuthority::for_bound_cell_operator(binding).await?;
+        let (journal, root) = connect_binding(binding).await?;
         Ok(Self { journal, root, authority, kms, storage, apple_sync: settings.apple_sync })
     }
 
@@ -65,6 +70,50 @@ impl CellApplication {
         identity
     }
 
+    pub(crate) async fn install(
+        &self, directory: &dyn Directory, name: &str, org: &str, deployment: Uuid,
+    ) -> Result<()> {
+        let mut request = crate::admin::installation_record(deployment, name, org)?;
+        request.storage_namespaces = Some(self.storage_namespaces().await?);
+        let confirm = |record: DeploymentRecord| {
+            if record.id == request.id && record.org == request.org && record.lineage == request.lineage
+                && record.parent.is_none() && record.incarnation == request.incarnation
+                && record.ensemble.is_empty() && record.storage_namespaces == request.storage_namespaces
+                && record.linearizable_reads && matches!(record.lifecycle, Lifecycle::Live | Lifecycle::Quarantined)
+            {
+                Ok(())
+            } else {
+                Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/install-conflict", "The application name belongs to another installation"))
+            }
+        };
+        if let Some(record) = directory.deployment_by_name(name).await? {
+            confirm(record)?;
+        } else {
+            match directory.create_deployment(request.clone()).await {
+                Ok(record) => confirm(record)?,
+                Err(error) => match directory.deployment_by_name(name).await? {
+                    Some(record) => confirm(record)?,
+                    None => return Err(error),
+                },
+            }
+        }
+
+        self.authority.bootstrap_bound_cell(name, deployment).await?;
+        let serving = self.authority.serving_authority(name, deployment)?;
+        let permit = serving.acquire().await?;
+        let remaining = permit.remaining()?;
+        let io = IoRegion::new();
+        let commissioned = tokio::time::timeout(remaining, async {
+            let stream = self.root.bind(BindingKey::Incarnation { incarnation: deployment }).await?;
+            let database = self.database(name, deployment, stream, self.objects(io.clone()).await?)?;
+            permit.check()?;
+            database.create().await?;
+            permit.check()
+        }).await.unwrap_or_else(|_| Err(not_held()));
+        io.close_and_wait().await;
+        commissioned
+    }
+
     pub(crate) async fn open(&self, placement: &DeploymentRecord, memory: Arc<MemoryBudget>) -> Result<ApplicationResidence> {
         let name = &placement.name;
         let published = self.authority.binding(name).await?;
@@ -74,21 +123,10 @@ impl CellApplication {
         let head = self.journal.head(stream).await.map_err(|error| {
             Anomaly::new(AnomalyCategory::Unavailable, rtdb_node::NOT_HELD, error.to_string())
         })?;
-        if head.0 == 0 { return Err(not_held()); }
-        let scope = self.authority.scope(name)?;
-        let serving = self.authority.serving_authority(name, incarnation)?;
+        if head == Lsn(0) { return Err(not_held()); }
         let io = IoRegion::new();
         let opened = async {
-            let store = self.objects(io.clone()).await?;
-            let journal = Arc::new(legacy_journal::ContractAsLegacy::bound((*self.journal).clone()));
-            let database = MultiDatabase::new(
-                MultiOptions {
-                    database: incarnation, stream, node: local_address(), lease_micros: 5_000_000, drift_micros: 250_000,
-                },
-                journal, store, self.kms.clone(), Arc::new(|| SystemClock.now()),
-            )?.with_history_journal(self.journal.clone())
-                .with_row_custody()?
-                .with_activation_scope(scope)?.with_serving_authority(serving);
+            let database = self.database(name, incarnation, stream, self.objects(io.clone()).await?)?;
             database.check_activation_scope(head).await?;
             Ok(Arc::new(MultiServing::new(database, memory)))
         }.await;
@@ -97,6 +135,30 @@ impl CellApplication {
             Err(error) => { io.close_and_wait().await; Err(error) }
         }
     }
+
+    fn database(
+        &self, name: &str, incarnation: Uuid, stream: StreamId, store: Arc<dyn ObjectStore>,
+    ) -> Result<MultiDatabase> {
+        let scope = self.authority.scope(name)?;
+        let serving = self.authority.serving_authority(name, incarnation)?;
+        let journal = Arc::new(legacy_journal::ContractAsLegacy::bound((*self.journal).clone()));
+        Ok(MultiDatabase::new(
+            MultiOptions {
+                database: incarnation, stream, node: local_address(), lease_micros: 5_000_000, drift_micros: 250_000,
+            },
+            journal, store, self.kms.clone(), Arc::new(|| SystemClock.now()),
+        )?.with_history_journal(self.journal.clone())
+            .with_row_custody()?
+            .with_activation_scope(scope)?.with_serving_authority(serving))
+    }
+}
+
+fn application_keys(settings: &NodeConfiguration) -> Result<Arc<FileKms>> {
+    let key_vault = settings.key_vaults.v1_checkpoint.as_ref()
+        .filter(|path| path.is_absolute()).ok_or_else(|| Anomaly::incorrect(
+            "rtdb.multi/application-key-vault", "The cell application requires its original generation key vault",
+        ))?;
+    Ok(Arc::new(FileKms::open(key_vault, || SystemClock.now().0)?))
 }
 
 impl ApplicationResidence {

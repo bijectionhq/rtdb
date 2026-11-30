@@ -168,6 +168,7 @@ enum Custody {
 #[serde(try_from = "StateRecord", into = "StateRecord")]
 struct State {
     binding: Binding,
+    initial_cell: Option<Uuid>,
     grants_closed: bool,
     retired: BTreeSet<Uuid>,
     custody: Custody,
@@ -184,6 +185,8 @@ struct State {
 struct StateRecord {
     version: u8,
     binding: Binding,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    initial_cell: Option<Uuid>,
     grants_closed: bool,
     retired: BTreeSet<Uuid>,
     #[serde(default, skip_serializing_if = "is_unused")]
@@ -212,6 +215,7 @@ impl TryFrom<StateRecord> for State {
         }
         Ok(Self {
             binding: record.binding,
+            initial_cell: record.initial_cell,
             grants_closed: record.grants_closed,
             retired: record.retired,
             custody: record.custody,
@@ -229,6 +233,7 @@ impl From<State> for StateRecord {
         Self {
             version: ACTIVATION_RECORD_VERSION,
             binding: state.binding,
+            initial_cell: state.initial_cell,
             grants_closed: state.grants_closed,
             retired: state.retired,
             custody: state.custody,
@@ -242,12 +247,13 @@ impl From<State> for StateRecord {
 }
 
 impl State {
-    fn initial(incarnation: Uuid) -> Self {
+    fn initial(incarnation: Uuid, initial_cell: Option<Uuid>) -> Self {
         Self {
             binding: Binding {
                 incarnation,
                 revision: 1,
             },
+            initial_cell,
             grants_closed: false,
             retired: BTreeSet::new(),
             custody: Custody::Unused,
@@ -262,7 +268,7 @@ impl State {
     fn destination_cell(&self) -> Option<Uuid> {
         self.publication
             .as_ref()
-            .and_then(|publication| publication.destination_cell)
+            .map_or(self.initial_cell, |publication| publication.destination_cell)
     }
 
     fn require(&self, expected: Binding) -> Result<()> {
@@ -407,6 +413,12 @@ impl ActivationAuthority {
         installed(Some(database)).await?.ok_or_else(configuration)
     }
 
+    /// Opens activation control with commissioning credentials for a hosted cell.
+    #[cfg(feature = "s3")]
+    pub async fn for_bound_cell_operator(database: &JournalFile) -> Result<Arc<Self>> {
+        configured_authority(Some(database), Access::Operator).await?.ok_or_else(configuration)
+    }
+
     pub fn scope(&self, name: &str) -> Result<rtdb_db::ActivationScope> {
         rtdb_db::ActivationScope::for_cell(self.identity, name, self.serving_cell)
     }
@@ -466,17 +478,27 @@ impl ActivationAuthority {
     /// Binds the control stream of `name` in the root stream and commits its
     /// first record. Both steps adopt what a racing or crashed operator did.
     pub async fn bootstrap(&self, name: &str, incarnation: Uuid) -> Result<Binding> {
+        self.bootstrap_in_cell(name, incarnation, None).await
+    }
+
+    /// Commissions a hosted deployment in the cell authenticated by this configuration.
+    pub async fn bootstrap_bound_cell(&self, name: &str, incarnation: Uuid) -> Result<Binding> {
+        let cell = self.serving_cell.ok_or_else(configuration)?;
+        self.bootstrap_in_cell(name, incarnation, Some(cell)).await
+    }
+
+    async fn bootstrap_in_cell(&self, name: &str, incarnation: Uuid, cell: Option<Uuid>) -> Result<Binding> {
         self.access.require_operator()?;
         if incarnation.is_nil() {
             return Err(conflict());
         }
         let stream = self.root.bind(self.key(name)?).await?;
         self.streams.lock().unwrap().insert(name.to_owned(), stream);
-        let initial = State::initial(incarnation);
+        let initial = State::initial(incarnation, cell);
         let state = self
             .change(name, |state| match state {
                 None => Ok(Some(initial.clone())),
-                Some(state) if state.binding == initial.binding => Ok(None),
+                Some(state) if state.binding == initial.binding && state.initial_cell == cell => Ok(None),
                 Some(_) => Err(conflict()),
             })
             .await?;
@@ -886,13 +908,19 @@ fn legacy_journal_error(error: LegacyJournalError) -> Anomaly {
 pub(super) async fn installed(
     database: Option<&JournalFile>,
 ) -> Result<Option<Arc<ActivationAuthority>>> {
+    configured_authority(database, Access::Reader).await
+}
+
+async fn configured_authority(
+    database: Option<&JournalFile>, access: Access,
+) -> Result<Option<Arc<ActivationAuthority>>> {
     let Some((binding, identity, cell)) = environment()? else {
         return Ok(None);
     };
     if let Some(database) = database {
         require_journal_independence(&binding, database)?;
     }
-    let mut authority = ActivationAuthority::connect_reader(&binding, identity).await?;
+    let mut authority = ActivationAuthority::connect(&binding, identity, access).await?;
     Arc::get_mut(&mut authority)
         .expect("just connected")
         .serving_cell = cell;

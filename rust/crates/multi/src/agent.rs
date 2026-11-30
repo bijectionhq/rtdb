@@ -817,7 +817,9 @@ impl NodeAgent {
 
     async fn confirm_application(&self, residence: &ApplicationResidence) -> Result<()> {
         self.application_assignment(residence).await?;
-        residence.driver.confirm_linearizable().await
+        residence.driver.confirm_linearizable().await?;
+        if !residence.driver.is_writer().await { return Err(crate::application::not_held()); }
+        Ok(())
     }
 
     async fn confirm_holder(&self, name: &str, id: &str) -> Result<()> {

@@ -37,7 +37,10 @@ use tokio_rustls::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::{admin, journal::cell::CellAccess, keys::KeyService};
+use crate::{
+    admin, application::CellApplication, deployment::CellStorage, journal::cell::CellAccess, keys::KeyService,
+};
+use rtdb_server::config::NodeConfiguration;
 
 const FRAME_BYTES: u64 = 2048;
 const DEADLINE: Duration = Duration::from_secs(15);
@@ -117,6 +120,7 @@ pub struct Installer {
     disposal: Option<Token>,
     org: String,
     replicas: usize,
+    application: Option<CellApplication>,
     installed: Option<(Arc<CellAccess>, Arc<dyn KeyService>)>,
 }
 
@@ -173,6 +177,7 @@ impl Installer {
             disposal,
             org,
             replicas,
+            application: None,
             installed: None,
         })
     }
@@ -180,6 +185,13 @@ impl Installer {
     pub fn with_installed_cell(mut self, cell: Arc<CellAccess>, keys: Arc<dyn KeyService>) -> Self {
         self.installed = Some((cell, keys));
         self
+    }
+
+    pub async fn with_application_journal(mut self, settings: &NodeConfiguration, storage: CellStorage) -> Result<Self> {
+        let journal = settings.journal.as_ref().ok_or_else(|| invalid("The installation requires an application journal"))?;
+        if self.installed.is_some() { return Err(invalid("Configure a single installation journal")); }
+        self.application = Some(CellApplication::connect_installer(journal, settings, storage).await?);
+        Ok(self)
     }
 
     async fn handle(&self, directory: &dyn Directory, line: &str) -> Reply {
@@ -213,6 +225,16 @@ impl Installer {
             || request.observation.is_some() != matches!(request.operation, Operation::ConfirmRecoveryArchive)
         {
             return Ok(Reply::Refused);
+        }
+        if let Some(application) = &self.application {
+            if request.incarnation != 1 { return Ok(Reply::Refused); }
+            return match request.operation {
+                Operation::Install => {
+                    application.install(directory, &request.name, &self.org, request.authority).await?;
+                    Ok(Reply::Installed { name: request.name, authority: request.authority })
+                }
+                _ => Ok(Reply::Deferred),
+            };
         }
         if let Some((cell, keys)) = &self.installed {
             if request.incarnation != 1 {
