@@ -5,15 +5,9 @@ pub(super) struct Export {
     archive: PathBuf,
     incarnation: Uuid,
     scope: ActivationScope,
-    source: SourceJournal,
+    source: PathBuf,
     key_vault: PathBuf,
     objects: rtdb_s3::S3Config,
-}
-
-#[derive(Clone, Debug)]
-enum SourceJournal {
-    Bound(PathBuf),
-    Catalog { url: String, tls: PathBuf },
 }
 
 impl Export {
@@ -26,16 +20,10 @@ impl Export {
             .as_deref()
             .map(backup_uuid)
             .transpose()?;
-        let (source, name, key_vault, objects) = if let Some(binding) = fields.remove("--journal") {
-            let name = fields.remove("--database").unwrap_or_else(|| DEVELOPMENT_DATABASE.to_owned());
-            let key_vault = PathBuf::from(backup_field(&mut fields, "--key-vault")?);
-            let objects = hosted_s3(&mut fields)?;
-            (SourceJournal::Bound(binding.into()), name, key_vault, objects)
-        } else {
-            let HostedDatabase { name, journal, key_vault, objects } = HostedDatabase::parse(&mut fields)?;
-            let HostedJournal::Consensus { url, tls } = journal else { return Err(arguments_error()); };
-            (SourceJournal::Catalog { url, tls }, name, key_vault, objects)
-        };
+        let source = PathBuf::from(backup_field(&mut fields, "--journal")?);
+        let name = fields.remove("--database").unwrap_or_else(|| DEVELOPMENT_DATABASE.to_owned());
+        let key_vault = PathBuf::from(backup_field(&mut fields, "--key-vault")?);
+        let objects = hosted_s3(&mut fields)?;
         let scope = ActivationScope::for_cell(authority, &name, cell)?;
         if !fields.is_empty() {
             return Err(arguments_error());
@@ -74,35 +62,18 @@ impl Export {
                 .with_activation_scope(self.scope)
                 .map(|db| db.with_manifest_budget(MemoryBudget::new(PortableBackup::MAX_BYTES)))
             };
-            match &self.source {
-                SourceJournal::Bound(path) => {
-                    let binding = crate::config::JournalFile::read(path)?;
-                    let (history, root) = root_stream::connect_reader_binding(&binding).await?;
-                    let stream = root.lookup(&BindingKey::Incarnation { incarnation: self.incarnation })
-                        .await?.ok_or_else(backup_source)?;
-                    let journal = Arc::new(legacy_journal::ContractAsLegacy::bound((*history).clone()));
-                    let head = journal.head(stream).await.map_err(|error| {
-                        Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-unavailable", error.to_string())
-                    })?;
-                    if head.0 == 0 {
-                        return Err(backup_source());
-                    }
-                    let mut database = open(stream, journal)?.with_history_journal(Arc::clone(&history));
-                    database.check_activation_scope(head).await?;
-                    database.portable_backup_with_history(&history).await
-                }
-                SourceJournal::Catalog { url, tls } => {
-                    let credentials = crate::cli::journal_credentials(tls)?;
-                    let JournalBackend { journal, batch, authenticated, .. } = connect_consensus_journal(url, &credentials)?;
-                    let authenticated = authenticated.ok_or_else(backup_source)?;
-                    let batch = batch.ok_or_else(backup_source)?;
-                    let mut database = open(rtdb_db::legacy_stream(self.incarnation), journal)?
-                        .with_immutable_journal()
-                        .with_authenticated_journal(authenticated, rtdb_db::NewStream::Immutable)
-                        .with_batch_appender(batch);
-                    database.portable_backup().await
-                }
-            }
+            let binding = crate::config::JournalFile::read(&self.source)?;
+            let (history, root) = root_stream::connect_reader_binding(&binding).await?;
+            let stream = root.lookup(&BindingKey::Incarnation { incarnation: self.incarnation })
+                .await?.ok_or_else(backup_source)?;
+            let journal = Arc::new(legacy_journal::ContractAsLegacy::bound((*history).clone()));
+            let head = journal.head(stream).await.map_err(|error| {
+                Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-unavailable", error.to_string())
+            })?;
+            if head.0 == 0 { return Err(backup_source()); }
+            let mut database = open(stream, journal)?.with_history_journal(Arc::clone(&history));
+            database.check_activation_scope(head).await?;
+            database.portable_backup_with_history(&history).await
         }.await;
         io.close_and_wait().await;
         export_archive(&self.archive, backup?, apple_sync)
@@ -111,10 +82,9 @@ impl Export {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
-
     use super::*;
-    use stream_logkeeper::stream::consensus::{CLUSTER_VERSION_CURRENT, Config, testing::LocalCluster};
+    use rtdb_stream_journal::{Journal as _, StreamJournal, text::{genesis_to_text, stream_to_text}};
+    use stream_logkeeper::stream::{testing::{Cluster, Options}, transport::Config};
 
     #[test]
     fn signed_hosted_export_uses_one_root_binding() {
@@ -129,7 +99,7 @@ mod tests {
             ])
         };
         let backup = Export::parse(invocation()).unwrap();
-        assert!(matches!(backup.source, SourceJournal::Bound(path) if path == Path::new("/tmp/journal.json")));
+        assert_eq!(backup.source, Path::new("/tmp/journal.json"));
         let mut ambiguous = invocation();
         ambiguous.insert("--journal-url".into(), "logkeeper-consensus:///tmp/old".into());
         assert!(Export::parse(ambiguous).is_err());
@@ -151,10 +121,11 @@ mod tests {
 
         const WRITER: &str = "urn:logkeeper:client:hosted-export-writer";
         const READER: &str = "urn:logkeeper:client:hosted-export-reader";
-        let mut keepers = LocalCluster::start_replicated_catalog(&[WRITER]).await.unwrap();
-        let placement = keepers.journal_config(64 << 20, 4 << 20);
-        let journal = Arc::new(keepers.journal(WRITER, &placement).unwrap());
-        journal.finalize_version(CLUSTER_VERSION_CURRENT).await.unwrap();
+        let mut keepers = Cluster::start(Options::new([WRITER, READER])).await.unwrap();
+        let journal = Arc::new(StreamJournal::for_cluster(&keepers, WRITER).unwrap());
+        let genesis = keepers.genesis(27);
+        let root_id = journal.create(genesis.clone()).await.unwrap();
+        let bindings = RootStream::connect(journal.clone(), root_id, genesis.clone()).await.unwrap();
         let home = tempfile::tempdir().unwrap();
         let vault = home.path().join("keys");
         FileKms::create_directory(&vault).unwrap();
@@ -163,10 +134,11 @@ mod tests {
         let name = "hosted-records";
         let scope = ActivationScope::for_cell(authority, name, Some(cell)).unwrap();
         let node = Ipv4Addr::LOCALHOST.into();
+        let stream = bindings.bind(BindingKey::Incarnation { incarnation }).await.unwrap();
         let mut database = MultiDatabase::new(MultiOptions {
-            database: incarnation, stream: rtdb_db::legacy_stream(incarnation), node, lease_micros: WRITER_LEASE_MICROS, drift_micros: CLOCK_DRIFT_MICROS,
-        }, journal.clone(), store, keys.clone(), Arc::new(|| SystemClock.now())).unwrap()
-            .with_immutable_journal().with_activation_scope(scope).unwrap();
+            database: incarnation, stream, node, lease_micros: WRITER_LEASE_MICROS, drift_micros: CLOCK_DRIFT_MICROS,
+        }, Arc::new(legacy_journal::ContractAsLegacy::bound((*journal).clone())), store, keys.clone(), Arc::new(|| SystemClock.now())).unwrap()
+            .with_history_journal(journal.clone()).with_activation_scope(scope).unwrap();
         database.create().await.unwrap();
         assert!(matches!(database.tick(&BTreeSet::from([node])).await.unwrap(), Role::Writer(_)));
         let attachment = database.write_file(b"hosted source attachment").await.unwrap();
@@ -177,21 +149,25 @@ mod tests {
         drop(database);
         io.close_and_wait().await;
 
-        let credentials = keepers.credentials(READER).unwrap();
-        let tls = home.path().join("reader");
-        fs::create_dir(&tls).unwrap();
-        for (source, name) in [
-            (credentials.certificate, "journal-certificate.pem"),
-            (credentials.private_key, "journal-key.pem"),
-            (credentials.ca, "journal-ca.pem"),
-        ] {
-            let file = tls.join(name);
-            fs::copy(source, &file).unwrap();
-            fs::set_permissions(file, fs::Permissions::from_mode(0o600)).unwrap();
-        }
-        let configs = keepers.keepers().keys().map(|id| {
-            let mut config = Config::read(&keepers.write_config(*id).unwrap()).unwrap();
-            config.readers.push(READER.into());
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if journal.survivors(stream).await.unwrap().iter().any(|survivor| survivor.cut.end() == head) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }).await.unwrap();
+        keepers.credentials(READER).unwrap();
+        let journal_config = home.path().join("journal.json");
+        fs::write(&journal_config, json!({
+            "url": keepers.url(), "anchor": keepers.anchor_file(),
+            "tls_dir": keepers.credentials_dir(READER),
+            "root": stream_to_text(root_id), "root_genesis": genesis_to_text(&genesis),
+        }).to_string()).unwrap();
+        let configs = keepers.keepers().into_iter().map(|id| {
+            let mut config = Config::read(&keepers.config_file(id).unwrap()).unwrap();
+            config.writers.retain(|principal| principal != READER);
+            config.metrics_listen = None;
             config
         }).collect::<Vec<_>>();
         keepers.shutdown().await.unwrap();
@@ -201,13 +177,6 @@ mod tests {
             let listener = tokio::net::TcpListener::bind(config.listen).await.unwrap();
             tasks.push(tokio::spawn(config.serve(listener, stop.child_token())));
         }
-        let journal_config = home.path().join("journal.json");
-        fs::write(&journal_config, serde_json::to_vec(&json!({
-            "keepers": placement.keepers, "catalog": placement.catalog, "voters": placement.voters,
-            "catalog_voters": placement.catalog_voters, "quota_bytes": placement.quota_bytes,
-            "max_record_bytes": placement.max_record_bytes,
-        })).unwrap()).unwrap();
-        let url = format!("{CONSENSUS_SCHEME}{}", journal_config.display());
         let archive = home.path().join("archive");
         let command = |authority: Uuid, name: &str| MultiBackupOptions::parse([
             "export-hosted".to_owned(),
@@ -216,8 +185,7 @@ mod tests {
             "--database".into(), name.to_owned(),
             "--authority-id".into(), authority.to_string(),
             "--cell-id".into(), cell.to_string(),
-            "--journal-url".into(), url.clone(),
-            "--tls-dir".into(), tls.display().to_string(),
+            "--journal".into(), journal_config.display().to_string(),
             "--key-vault".into(), vault.display().to_string(),
             "--bucket".into(), bucket.clone(),
             "--region".into(), "us-east-1".into(),
@@ -228,10 +196,12 @@ mod tests {
         assert_eq!(command(authority, "another-database").run(sync).await.unwrap_err().code, "rtdb/activation-scope");
         assert!(!archive.exists());
         let report = command(authority, name).run(sync).await.unwrap();
-        let original = PortableBackup::verify(&fs::read(&archive).unwrap(), keys).await.unwrap();
+        let original = PortableBackup::verify_history_for(
+            &fs::read(&archive).unwrap(), incarnation, ApplicationStream { stream, anchor: journal.anchor() }, keys,
+        ).await.unwrap();
         assert_eq!(report["manifest_sha256"], digest_hex(&original.manifest_sha256()));
-        assert_eq!(original.source_basis().incarnation(), *incarnation.as_bytes());
-        assert_eq!(original.source_lsn(), head);
+        assert_eq!(original.cut().end(), head);
+        assert_eq!(original.into_backup().source_basis().incarnation(), *incarnation.as_bytes());
         assert_eq!(journal.head(stream).await.unwrap(), head);
         assert_eq!(command(authority, name).run(sync).await.unwrap_err().code, "rtdb/backup-exists");
         stop.cancel();

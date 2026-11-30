@@ -17,7 +17,7 @@ use super::lineage::LineageObject;
 pub(super) struct Stage {
     archive: Option<PathBuf>,
     source_key_vault: PathBuf,
-    source: Option<BoundSource>,
+    source: BoundSource,
     operation: Operation,
     destination: HostedDatabase,
 }
@@ -151,18 +151,12 @@ impl Stage {
         let revision = backup_field(&mut fields, "--expected-revision")?.parse::<u64>()
             .ok().filter(|revision| *revision != 0).ok_or_else(arguments_error)?;
         let destination = HostedDatabase::parse(&mut fields)?;
-        let source = match &destination.journal {
-            HostedJournal::Bound(_) => {
-                let journal = backup_field(&mut fields, "--source-journal")?;
-                let cell = backup_uuid(&backup_field(&mut fields, "--source-cell-id")?)?;
-                let mut objects = rtdb_s3::S3Config::new(backup_field(&mut fields, "--source-bucket")?);
-                objects.region = fields.remove("--source-region");
-                objects.endpoint = fields.remove("--source-s3-endpoint");
-                Some(BoundSource { journal: crate::config::JournalFile::read(Path::new(&journal))?, cell, objects })
-            }
-            HostedJournal::Consensus { .. } if archive.is_some() => None,
-            HostedJournal::Consensus { .. } => return Err(arguments_error()),
-        };
+        let journal = backup_field(&mut fields, "--source-journal")?;
+        let cell = backup_uuid(&backup_field(&mut fields, "--source-cell-id")?)?;
+        let mut objects = rtdb_s3::S3Config::new(backup_field(&mut fields, "--source-bucket")?);
+        objects.region = fields.remove("--source-region");
+        objects.endpoint = fields.remove("--source-s3-endpoint");
+        let source = BoundSource { journal: crate::config::JournalFile::read(Path::new(&journal))?, cell, objects };
         if !fields.is_empty() {
             return Err(arguments_error());
         }
@@ -178,7 +172,7 @@ impl Stage {
 
     pub(super) async fn run_with_authority(self, authority: &ActivationAuthority) -> Result<Value> {
         let candidate = Candidate::load(authority, &self.destination.name, self.operation).await?;
-        if self.source.is_some() && !candidate.grants_closed { return Err(stage_source()); }
+        if !candidate.grants_closed { return Err(stage_source()); }
         let evidence = KeyEvidence {
             generation: 1,
             authority_sha256: authority.connection_digest()?,
@@ -189,7 +183,7 @@ impl Stage {
         inventory.require_versioned().await?;
         let keys = Arc::new(FileKms::open(&self.destination.key_vault, || SystemClock.now().0)?);
         let target = StageTarget {
-            evidence, journal_sha256: self.destination.journal.connection_digest()?,
+            evidence, journal_sha256: activation::destination::DestinationJournal::bound_digest(&self.destination.journal)?,
             vault_identity: keys.enroll_recovery_vault().await?,
         };
         let io = IoRegion::new();
@@ -292,13 +286,7 @@ impl Stage {
         uploads: &rtdb_s3::StagingUploads, store: &dyn ObjectStore,
     ) -> Result<(VerifiedBackup, Option<Bytes>)> {
         let keys = Arc::new(FileKms::open(&self.source_key_vault, || SystemClock.now().0)?);
-        let Some(source) = &self.source else {
-            let archive = Bytes::from(read_archive(self.archive.as_deref().ok_or_else(arguments_error)?)?);
-            let backup = PortableBackup::verify(&archive, keys).await?;
-            if backup.authenticated_cut().is_none() { return Err(stage_source()); }
-            let proof = backup.lineage_proof_bytes(&archive)?.map(|proof| archive.slice_ref(proof));
-            return Ok((backup, proof));
-        };
+        let source = &self.source;
         let name = &self.destination.name;
         let incarnation = self.operation.predecessor.incarnation;
         let floor = authority.recovery_signed_floor(name, self.operation).await?;
