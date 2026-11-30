@@ -664,18 +664,26 @@ impl PageDecoder {
         normalized: Option<Vec<u8>>, has_undefined_union: bool,
     ) -> Result<RecordBatch> {
         if let Some(normalized) = normalized {
-            // Normalize only the small metadata header so aligned body buffers stay zero-copy
-            // slices of `bytes` when no union carries the reference's `-1` undefined cells.
-            if !has_undefined_union && self.dictionaries.is_empty() {
+            // Normalize only the small metadata header so aligned body buffers stay zero-copy slices of `bytes`.
+            if self.dictionaries.is_empty() {
                 let message = arrow_ipc::root_as_message(&normalized).map_err(invalid)?;
                 if self.version != arrow_ipc::MetadataVersion::V1 && message.version() != self.version {
                     return Err(invalid("Could not read IPC message as metadata versions mismatch"));
                 }
                 let record_batch = message.header_as_record_batch().ok_or_else(|| invalid("Arrow file ended before its declared page"))?;
                 let body = align_ipc_body(bytes.slice(body_start));
+                let projection = self.projection.as_ref().map(|projection| projection.input_columns.as_slice());
+                if has_undefined_union {
+                    // SAFETY: `reinstate` restores the reference's `-1` undefined cells and validates every column.
+                    let batch = unsafe {
+                        arrow_ipc::reader::read_record_batch_unchecked(
+                            &body, record_batch, Arc::clone(&self.decoded_schema), &HashMap::new(), projection, &message.version(),
+                        )
+                    }.map_err(invalid)?;
+                    return undefined::reinstate(batch);
+                }
                 let batch = arrow_ipc::reader::read_record_batch(
-                    &body, record_batch, Arc::clone(&self.decoded_schema), &HashMap::new(),
-                    self.projection.as_ref().map(|projection| projection.input_columns.as_slice()), &message.version(),
+                    &body, record_batch, Arc::clone(&self.decoded_schema), &HashMap::new(), projection, &message.version(),
                 ).map_err(invalid)?;
                 for column in batch.columns() {
                     column.to_data().validate_full().map_err(invalid)?;

@@ -103,6 +103,20 @@ fn a_reference_undefined_union_cell_reads_as_its_absent_field() {
 }
 
 #[test]
+fn a_page_with_reference_undefined_union_cells_decodes_in_place() {
+    let bytes: &[u8] = include_bytes!("java_layout_docs_data.arrow");
+    let source: std::sync::Arc<[u8]> = bytes.into();
+    let range = source.as_ptr_range();
+    let mut file = crate::ipc::ArrowFile::open(std::sync::Arc::clone(&source), None).unwrap();
+    let page = file.read_page(0).unwrap();
+    let mut copied = crate::ipc::ArrowFile::from_reader(std::io::Cursor::new(bytes.to_vec()), None).unwrap();
+    assert_eq!(page, copied.read_page(0).unwrap());
+    let in_place = page.columns().iter().flat_map(|column| column.to_data().buffers().to_vec())
+        .filter(|buffer| range.contains(&buffer.as_ptr())).count();
+    assert!(in_place > 0, "every buffer of the page was copied out of its file");
+}
+
+#[test]
 fn rewriting_reference_files_reproduces_their_bytes() {
     for (name, bytes) in REFERENCE_FILES {
         let mut file = crate::ipc::ArrowFile::open(bytes.into(), None).unwrap();
