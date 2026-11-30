@@ -91,6 +91,79 @@ async fn abandoned_recovery_generation_blocks_late_creation_and_rejects_another_
 }
 
 #[tokio::test]
+async fn file_kms_inventories_exactly_one_enrolled_incarnation_without_writing() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("vault");
+    FileKms::create_directory(&path).unwrap();
+    let vault = FileKms::open(&path, || 0).unwrap();
+    let database = generation(1).database;
+    assert!(vault.provisioned_generations(Uuid::new_v4(), database).await.is_err());
+    let identity = vault.enroll_recovery_vault().await.unwrap();
+
+    let live = generation(9);
+    let destroyed = generation(1);
+    let held = recovery_hold(generation(2));
+    let abandoned = recovery_hold(generation(5));
+    let foreign = Generation { database: Uuid::new_v4(), number: 3 };
+    for generation in [live, destroyed, held.generation, abandoned.generation, foreign] {
+        vault.create(generation).await.unwrap();
+    }
+    vault.retire(destroyed, 0).await.unwrap();
+    vault.destroy(destroyed).await.unwrap();
+    vault.retain_recovery_key(held).await.unwrap();
+    vault.retain_recovery_key(abandoned).await.unwrap();
+    vault.abandon_recovery_key(identity, abandoned).await.unwrap();
+    assert!(!vault.generation_destroyed(generation(6)).await.unwrap());
+    let live_lock = path.join(format!("{}-{:016x}.lock", database.simple(), live.number));
+    std::fs::remove_file(&live_lock).unwrap();
+
+    assert!(vault.provisioned_generations(Uuid::new_v4(), database).await.is_err());
+    assert!(vault.provisioned_generations(identity, Uuid::nil()).await.is_err());
+    assert_eq!(vault.provisioned_generations(identity, database).await.unwrap(), [
+        destroyed, held.generation, abandoned.generation, live,
+    ]);
+    assert_eq!(vault.provisioned_generations(identity, foreign.database).await.unwrap(), [foreign]);
+    assert!(!live_lock.exists());
+}
+
+#[tokio::test]
+async fn file_kms_refuses_orphaned_or_malformed_generation_records() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("vault");
+    FileKms::create_directory(&path).unwrap();
+    let vault = FileKms::open(&path, || 0).unwrap();
+    let identity = vault.enroll_recovery_vault().await.unwrap();
+    let live = generation(1);
+    let database = live.database;
+    let stem = format!("{}-{:016x}", database.simple(), live.number);
+    let retirement = path.join(format!("{stem}.retirement"));
+    std::fs::write(&retirement, 1_i64.to_be_bytes()).unwrap();
+    assert!(vault.provisioned_generations(identity, database).await.is_err());
+    std::fs::remove_file(&retirement).unwrap();
+
+    let bad_slot = path.join(format!("{}-0002.key", database.simple()));
+    std::fs::write(&bad_slot, [2]).unwrap();
+    assert!(vault.provisioned_generations(identity, database).await.is_err());
+    std::fs::remove_file(&bad_slot).unwrap();
+
+    let key = path.join(format!("{stem}.key"));
+    std::fs::write(&key, [2]).unwrap();
+    assert!(vault.provisioned_generations(identity, database).await.is_err());
+    std::fs::remove_file(&key).unwrap();
+
+    vault.create(live).await.unwrap();
+    let hold = recovery_hold(live);
+    vault.retain_recovery_key(hold).await.unwrap();
+    vault.abandon_recovery_key(identity, hold).await.unwrap();
+    let changed = recovery_hold(generation(2));
+    std::fs::write(&retirement, serde_json::to_vec(&serde_json::json!({
+        "state": "held", "hold": changed,
+    })).unwrap()).unwrap();
+    assert!(vault.provisioned_generations(identity, database).await.is_err());
+    assert!(vault.provisioned_generations(identity, Uuid::new_v4()).await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn recovery_key_hold_and_retirement_cannot_both_win_admission() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("vault");
