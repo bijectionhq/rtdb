@@ -578,6 +578,56 @@ fn c_data_bind_applies_record_slice_before_validating_child_nullability() {
 }
 
 #[test]
+fn c_data_bind_applies_independent_nested_struct_slices() {
+    use arrow_array::{ArrayRef, ListArray, MapArray};
+    use arrow_buffer::{NullBuffer, OffsetBuffer};
+    use rtdb_types::Value;
+
+    let nested = StructArray::new(
+        vec![Field::new("key", DataType::Int64, false), Field::new("value", DataType::Int64, false)].into(),
+        vec![Arc::new(Int64Array::from(vec![10, 11])), Arc::new(Int64Array::from(vec![None, Some(42)]))],
+        Some(NullBuffer::from(vec![false, true])),
+    );
+    let selected = nested.slice(1, 1);
+    let item = Arc::new(Field::new("item", selected.data_type().clone(), false));
+    let entries = Arc::new(Field::new("entries", selected.data_type().clone(), false));
+    let offsets = OffsetBuffer::new(vec![0, 1].into());
+    let list = ListArray::new(item, offsets.clone(), Arc::new(selected.clone()), None);
+    let map = MapArray::new(entries, offsets, selected.clone(), None, false);
+    let value = Value::Struct(StructFields::from([("key".into(), Value::I64(11)), ("value".into(), Value::I64(42))]));
+    let cases: [(ArrayRef, Value, bool); 3] = [
+        (Arc::new(selected), value.clone(), false),
+        (Arc::new(list), Value::list(vec![value]), true),
+        (Arc::new(map), Value::Map { entries: vec![(Value::I64(11), Value::I64(42))], sorted: false }, true),
+    ];
+    let mut native = Native::open();
+    let operation = native.operation();
+    let statement = native.statement("SELECT ? AS value");
+    let mut error = 0;
+    ok(unsafe { rtdb_v1_statement_prepare(statement, operation, &mut error) }, error);
+
+    for (column, expected, inside_container) in cases {
+        let field = Field::new("", column.data_type().clone(), false);
+        let schema = Schema::new(vec![field.clone()]);
+        let records = StructArray::new(vec![field].into(), vec![column], None).into_data();
+        for bind in [rtdb_v1_statement_bind, rtdb_v1_statement_bind_retained] {
+            let mut input = FFI_ArrowArray::new(&records);
+            let mut declaration = FFI_ArrowSchema::try_from(&schema).unwrap();
+            let child = unsafe { &mut **input.children };
+            let child = if inside_container { unsafe { &mut **child.children } } else { child };
+            *child = FFI_ArrowArray::new(&nested.to_data());
+            child.length = 1;
+            child.offset = 1;
+            child.null_count = 0;
+
+            ok(unsafe { bind(statement, &mut input, &mut declaration, &mut error) }, error);
+            assert!(input.release.is_none() && declaration.release.is_none());
+            assert_eq!(native.query_value(statement, operation), expected);
+        }
+    }
+}
+
+#[test]
 fn c_data_bind_applies_record_slice_to_fixed_size_list_components() {
     use arrow_array::FixedSizeListArray;
     use arrow_buffer::NullBuffer;
@@ -591,20 +641,29 @@ fn c_data_bind_applies_record_slice_to_fixed_size_list_components() {
     let memory = MemoryBudget::new(1 << 20);
 
     for bind in [arrow::import_arguments, arrow::import_retained_arguments] {
-        let mut input = FFI_ArrowArray::new(&records);
-        let mut declaration = FFI_ArrowSchema::try_from(&schema).unwrap();
-        input.offset = 1;
-        input.length = 1;
-        let bound = unsafe { bind(&mut input, &mut declaration, &memory) }.unwrap();
-        let lists = bound.arguments.single_arrow_page().unwrap().batch().column(0)
-            .as_any().downcast_ref::<FixedSizeListArray>().unwrap();
+        for independent_slice in [false, true] {
+            let mut input = FFI_ArrowArray::new(&records);
+            let mut declaration = FFI_ArrowSchema::try_from(&schema).unwrap();
+            input.length = 1;
+            if independent_slice {
+                let child = unsafe { &mut **input.children };
+                child.length = 1;
+                child.offset = 1;
+                child.null_count = 0;
+            } else {
+                input.offset = 1;
+            }
+            let bound = unsafe { bind(&mut input, &mut declaration, &memory) }.unwrap();
+            let lists = bound.arguments.single_arrow_page().unwrap().batch().column(0)
+                .as_any().downcast_ref::<FixedSizeListArray>().unwrap();
 
-        assert!(input.release.is_none() && declaration.release.is_none());
-        assert_eq!(lists.len(), 1);
-        assert_eq!(lists.null_count(), 0);
-        assert_eq!(lists.values().as_any().downcast_ref::<Int64Array>().unwrap().values().as_ref(), &[12, 13]);
-        drop(bound);
-        assert_eq!(memory.used_bytes(), 0);
+            assert!(input.release.is_none() && declaration.release.is_none());
+            assert_eq!(lists.len(), 1);
+            assert_eq!(lists.null_count(), 0);
+            assert_eq!(lists.values().as_any().downcast_ref::<Int64Array>().unwrap().values().as_ref(), &[12, 13]);
+            drop(bound);
+            assert_eq!(memory.used_bytes(), 0);
+        }
     }
 }
 
