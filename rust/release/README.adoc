@@ -93,6 +93,14 @@ On a durable Default Local installation, export selects a retained plain checkpo
 Set `defaultCheckpointRestoreDirectory` to an absolute, provisioned Local directory to enable RestoreDeployment and ForkDeployment on that installation.
 The selected destination first installs independent storage and its fresh incarnation. The Default catalog then orders its attachment.
 
+The separate `rtdb-multi` image hosts directory-managed deployments.
+Supply YAML containing `journal: FILE` in `RTDB_CONFIGURATION` for its node, gateway and reaper roles.
+The file names the commissioned application journal binding.
+The gateway's private TLS installation listener commissions each deployment's stream.
+Supply `--application-recovery-config FILE` to the reaper for hosted S3 recovery.
+Use the Logkeeper keeper image for the journal processes and Logkeeper repair for keeper placement.
+See link:../../dev/doc/rtdb-multi-writer-driven.md[the hosted application journal configuration] for the independent activation binding and generation key vault.
+
 Use the link:../conformance/README.adoc[packaged client runner] against the produced image and manifest.
 Backend, fault, storage-interoperability, performance and rollback receipts remain separate release requirements in the matrix.
 Use the paired `rtdb-config` artifact for link:../crates/config/README.adoc[offline configuration qualification] before cutover.

@@ -3,7 +3,7 @@
 This AWS module runs one ECS service of RTDB nodes behind a private Arrow Flight endpoint.
 Use the same immutable Linux ARM64 `rtdb` image for both modes.
 The default-mode image needs the Kafka and S3 backends, such as the `all-backends` runtime image.
-The legacy `rtdb-multi` image remains available to installations using its role-based runtime.
+The separate `rtdb-multi` image hosts directory-managed cells with a commissioned signed application journal.
 
 Supply a DNS-enabled VPC, routed private subnets in at least two availability zones, and the security groups of the Flight clients.
 Supply a private DNS zone and a matching ACM certificate for `tls.hostname`.
