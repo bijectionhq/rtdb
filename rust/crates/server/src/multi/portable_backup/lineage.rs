@@ -102,6 +102,9 @@ impl HeldInclusion {
             authority_id: self.authority, database: self.database, expected: self.predecessor,
             operation_id: key_hold.operation, cell: intent.destination_cell,
         };
+        if intent.candidate()? != binding.incarnation {
+            return Err(invalid());
+        }
         let root = ObjectKey::new("multi")?;
         let remotes = BTreeMap::new();
         let inventory = self.objects.versioned_inventory(&root, &remotes).await?;

@@ -381,7 +381,7 @@ There is no `install_checkpoint`, `trim`, `preserve_publication` or `Fence` enum
 
 **Lineage is always on.** Every Multi journal has a trust anchor (A6) and every stream is authenticated. So `supports_lineage`, `StreamAuthentication` and `NewStream`, the `Protocol::Plain`/`Lineage` split and the lineage base version all collapse. Every publication carries its `LineageSegment`.
 
-The control proof is the `HistoryInclusion` of the publishing record's own position, and it verifies against the control stream and the journal's anchor together (`rtdb_lineage::ControlStream { stream, anchor }`). The stream is the one the root stream bound, so no verifier derives it from a name, and `activation_stream_id` is gone. Offline, `verify-settlement` takes `--control-anchor FILE --control-stream HEX`. The application side is still a consensus catalog proof (`--application-root`) until P9 moves it onto history proofs and compares anchors, so the two sides are independent by construction and the catalog-independence check is dropped until then.
+The control proof is the `HistoryInclusion` of the publishing record's own position, and it verifies against the control stream and the journal's anchor together (`rtdb_lineage::ControlStream { stream, anchor }`). The stream is the one the root stream bound, so no verifier derives it from a name, and `activation_stream_id` is gone. Offline, `verify-settlement` takes `--control-anchor FILE --control-stream HEX` and `--application-anchor FILE --application-stream HEX`. It verifies the control record and the application inclusion against independent journal anchors.
 
 **One protocol version.** No activation record was ever written outside tests. The version ladder (`ABSOLUTE_GRANT_PROTOCOL` … `RANKED_RECOVERY_PROTOCOL`, `unstamp_signed_import`, `upgrade_grants`) collapses to one `ActivationRecord` format, `version: 1`. `close_grants`, intents, installation, seal and publication keep their current rules. Two things the ladder carried are kept as data, not as versions:
 - `custody` (`unused < intent < key < journal < hosted`) is the strongest custody any recovery recorded. It only rises, so once a recovery retained a key, every later one must. `close_grants` is refused once it is above `unused` or the record has `ranked` state, because a recovery freezes grants itself.
@@ -969,7 +969,7 @@ Bijection (`bijectionhq/bijection` `origin/main` `7313343b9ea`) depends on RTDB 
 ```text
 rtdb multi-activation <verb> NAME --authority-id UUID --authority-journal FILE ...
 rtdb multi-activation verify-settlement NAME --authority-id UUID
-     --application-anchor FILE --control-anchor FILE
+     --application-anchor FILE --application-stream HEX --control-anchor FILE --control-stream HEX
      --expected-incarnation UUID --expected-revision N
      --successor-incarnation UUID --successor-revision N --selected-end LSN --evidence -
 rtdb multi-backup <verb> ... --journal FILE ...

@@ -521,12 +521,10 @@ A writer takeover can fence an earlier epoch within the application stream while
 While an incarnation serves, the authority can publish its authenticated prefix as the incarnation's open lineage floor.
 Every later cut of that incarnation keeps the floor, so a recovery whose cut ends before it is refused with `rtdb/lineage-floor` until a backup through the floor is restored.
 An append inside a published floor is part of the lineage, so its authorization settles without waiting for the incarnation to end.
-Use `rtdb multi-activation lineage-floor` with direct control-catalog operator credentials, the current incarnation and revision, and application journal reader credentials.
+Use `rtdb multi-activation lineage-floor` with control-journal operator credentials, the current incarnation and revision, and `--application-journal` pointing to the application reader's signed journal binding.
 Pass `--through` a journal position you can restore, such as the source LSN of a retained portable backup, because no cut may end before the floor.
 It prints the floor's control publication proof, which verifies like a lineage proof.
 A floor only grows, and publishing an equal or lower prefix returns the current floor.
-Publish floors only once every activation authority reader runs a release that reads them.
-The settlement verifier ignores activation fields it does not settle against, so it accepts records written by later releases.
 
 RTDB pins each catalog's root in its journal configuration's `catalog_root`, and refuses authenticated history without one.
 A database whose control catalog is authenticated settles against its lineage, so its application catalog must support authenticated streams.
@@ -540,42 +538,23 @@ Recovery publishes the segment from the verified application cut and carries its
 An authenticated control binding requires an authenticated source cut and a committed installation on an authenticated destination journal for every recovery.
 Existing legacy control bindings continue to use ordinary recovery and their legacy archives.
 
-Use `rtdb multi-activation lineage-proof` with direct control-catalog reader credentials and the predecessor incarnation and revision to export the publication and its control inclusion.
-Use `rtdb multi-backup lineage-inclusion --archive FILE --catalog-root HEX --position N` to export an application inclusion from a saved portable cut without the source keepers.
-Hosted staging retains the source proof in the destination S3 allocation and the recovery object attestation binds its exact held version to the selected archive.
-Use `rtdb multi-backup lineage-inclusion-held` to reopen that proof by the historical predecessor incarnation and revision with the selected destination's S3 settings.
-The reader needs `s3:GetObject` on the acquisition record and `s3:GetObjectVersion` and `s3:GetObjectLegalHold` on the proof object under `multi/db/<candidate>/lineage/`.
-It uses the installed activation reader and the pinned application catalog root and returns the same inclusion JSON as `lineage-inclusion`.
-The proof remains held when the successor replaces its staged checkpoint and releases the temporary destination-object holds.
-Abandonment retires the proof with the original acquisition.
-Published proof retention has no automatic release while the Kernel can still need the historical proof.
-The Kernel's `BIJECTION_RTDB_RECOVERY_SOURCE` binding supplies `funded_settlement_roots` with independent `application` and `control` digests.
-Set `funded_settlement_provider` with the selected destination's `bucket` and its optional `region` and `endpoint`.
-The Kernel uses the installed RTDB CLI to verify the fetched evidence offline before ordering a funding fate.
+The current proof commands require writer-driven journal bindings and anchors.
+See [the writer-driven Multi design](rtdb-multi-writer-driven.md) for the signed history procedure.
+The Kernel recovery binding supplies the application and control anchor files and the selected destination's proof bucket.
+Published lineages retain the exact held proof through the recovery object attestation.
+The proof reader needs `s3:GetObject` on the acquisition record and `s3:GetObjectVersion` and `s3:GetObjectLegalHold` on the proof object under `multi/db/<candidate>/lineage/`.
+The proof remains held when the successor releases the temporary destination-object holds. Abandonment retires it with the original acquisition.
 
-```sh
-rtdb multi-activation verify-settlement "$DATABASE" \
-  --authority-id "$ACTIVATION_AUTHORITY" \
-  --application-root "$APPLICATION_CATALOG_ROOT_HEX" \
-  --control-root "$CONTROL_CATALOG_ROOT_HEX" \
-  --expected-incarnation "$PREDECESSOR_INCARNATION" \
-  --expected-revision "$PREDECESSOR_REVISION" \
-  --successor-incarnation "$SUCCESSOR_INCARNATION" \
-  --successor-revision "$SUCCESSOR_REVISION" \
-  --selected-end "$SELECTED_JOURNAL_LSN" \
-  --evidence "$EVIDENCE_JSON"
-```
-
-To settle against an open floor, omit the successor and selected end and use the proof printed by `lineage-floor` as the publication.
+To settle against an open floor, omit the successor and selected end and use the `publication` from the `lineage-floor` response.
 
 Take both bindings and the exact selected journal LSN from the independently accepted recovery.
 The selected end is a journal position separate from the application Store version.
-Supply the catalog roots as 64 hexadecimal digits from trusted configuration.
+Supply the independent application and control anchor files and their respective 32-digit lowercase hexadecimal stream IDs.
 The evidence file is a JSON object with a required `authorization` and optional `publication` and `inclusion`.
-Use the original Kernel authorization with fields `catalog`, `stream`, `writer_epoch`, `at`, `payload_sha256` and `timing`.
-The catalog is a UUID string, the stream is its own unsigned 128-bit journal identity as a JSON integer and the digests are 32-byte integer arrays.
+Use the original Kernel authorization with fields `journal`, `stream`, `writer_epoch`, `at`, `payload_sha256` and `timing`.
+The journal is a UUID string, the stream is a 32-digit lowercase hexadecimal string and the digests are 32-byte integer arrays.
 The timing object contains the integer `exclusive_cutoff_micros` and the digest `receiver_certificate_sha256`.
-Use the unmodified JSON objects printed by `lineage-proof` and `lineage-inclusion` for `publication` and `inclusion`.
+Use the `publication` object from the `lineage-proof` response and the unmodified object from `lineage-inclusion` for `inclusion`.
 Either missing proof may be omitted or set to `null`.
 Successful verification prints a versioned object such as `{"format":1,"settlement":"pending"}`.
 The other settlement values are `capture` and `release`.
@@ -602,7 +581,7 @@ Exercise derivative staging across that handoff with its commissioned provider.
 
 ## Batches, placement, funded appends and journal size
 
-- **Batches.** The consensus `JournalBatchAppender` sends a Multi group as
+- **Batches.** The consensus journal sends a Multi group as
   keeper batches of up to 256 records and 4 MiB. The keeper checks a whole
   batch before applying any record and commits it as one Raft entry. A
   retained prefix must match exactly, and an error can leave a committed
@@ -617,15 +596,11 @@ Exercise derivative staging across that handoff with its commissioned provider.
   voter stays. A keeper that is down but still eligible is never replaced,
   because the quorum tolerates it. Operators drain a keeper by listing it in
   `draining` and stop it once no stream names it.
-- **Funded appends.** With `RTDB_TIMED_ORIGINAL_TRUST_FILE`, the same keeper
-  trust registry the stream Writer reads, consensus journals append and
-  prove timed originals. The writer stages the exact payload on the first
-  two voters of the stream's sorted roster. Each voter syncs it, samples its
-  commissioned clock and signs the bound. The record then commits with both
-  samples as evidence. Keepers need `timed_original` in their configuration
-  in the stream keeper's mount format. Without trust,
-  `maximum_timed_original_bytes` is `None` and funded appends stay
-  unsupported, as before.
+- **Funded appends.** The writer-driven journal appends timed originals and
+  proves the exact payload and quorum durability bound through signed history.
+  RTDB enables funded admission only when the application stream advertises
+  timed-record capacity. Offline salvage checks retained timing against its
+  verified history archive.
 - **Journal size.** A consensus stream refuses appends at 262,144 retained records.
   The Multi writer checkpoints and trims once its retained journal suffix reaches 131,072 records, half that bound, so a checkpoint held back by a pending erasure has 131,072 records of headroom.
   The stream's byte quota must also hold that many records.

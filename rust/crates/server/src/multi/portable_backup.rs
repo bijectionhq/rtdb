@@ -112,7 +112,8 @@ impl LineageSource {
         let stream = backup_field(fields, "--application-stream")?;
         Ok(Self {
             anchor: JournalTrustAnchor::read(&anchor).map_err(|_| arguments_error())?,
-            stream: rtdb_stream_journal::text::stream_from_text(&stream).ok_or_else(arguments_error)?,
+            stream: rtdb_stream_journal::text::stream_from_text(&stream)
+                .filter(|stream| stream.0 != 0).ok_or_else(arguments_error)?,
         })
     }
 }
@@ -339,7 +340,6 @@ fn hosted_s3(fields: &mut BTreeMap<String, String>) -> Result<rtdb_s3::S3Config>
     Ok(objects)
 }
 
-#[cfg(feature = "backup-object-holds")]
 fn backup_field(fields: &mut BTreeMap<String, String>, name: &str) -> Result<String> {
     fields.remove(name).ok_or_else(arguments_error)
 }

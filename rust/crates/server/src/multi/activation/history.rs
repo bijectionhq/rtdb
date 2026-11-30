@@ -143,14 +143,29 @@ impl ActivationAuthority {
         name: &str,
         predecessor: Binding,
     ) -> Result<(StreamId, rtdb_lineage::PublicationProof)> {
+        self.prove_publication(name, predecessor, |publication| publication.signed_segment.is_some()).await
+    }
+
+    #[cfg(test)]
+    pub(super) async fn catalog_lineage_publication_proof(
+        &self,
+        name: &str,
+        predecessor: Binding,
+    ) -> Result<(StreamId, rtdb_lineage::PublicationProof)> {
+        self.prove_publication(name, predecessor, |publication| publication.segment.is_some()).await
+    }
+
+    async fn prove_publication(
+        &self,
+        name: &str,
+        predecessor: Binding,
+        matches: impl FnOnce(Publication) -> bool,
+    ) -> Result<(StreamId, rtdb_lineage::PublicationProof)> {
         let (stream, position, state, record) = self
             .publication_record(name, predecessor)
             .await?
             .ok_or_else(unavailable)?;
-        if state
-            .publication
-            .is_none_or(|publication| publication.segment.is_none() && publication.signed_segment.is_none())
-        {
+        if !state.publication.is_some_and(matches) {
             return Err(conflict());
         }
         let proof = self.control_proof(stream, position, &record).await?;
