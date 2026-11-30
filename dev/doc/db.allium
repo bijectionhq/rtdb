@@ -1152,6 +1152,8 @@ config {
 --   It makes every per-table block durable before installing the root name.
 --   Native local storage with checkpoint segments holds the staged members until the batch flushes, then writes one segment for the L0 pairs and one for the per-table blocks and the block file.
 --   The producer can hand off funded IPC buffers directly as members, and can stage an L0 member through a private file when buffer admission fails.
+--   A deferred segment batch accepts parallel L0 results only after every group completes successfully from the same block capture.
+--   If the parallel attempt lacks buffer admission, the producer releases its staged buffers before retrying per table.
 --   It makes the segments and their names durable before any member is readable, and the members of one flush become readable together.
 --   Where the batch defers its phases, which is Apple full-sync storage without a serving checkpoint, the L0 pairs, the per-table blocks and the block file share one flush.
 --   Otherwise each phase is its own flush, durable before the next one starts, and the block file is stored as a file of its own after the last.

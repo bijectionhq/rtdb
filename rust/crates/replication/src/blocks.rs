@@ -17,7 +17,12 @@ use rtdb_types::{Anomaly, BlockIndex, ReplicaPosition, Result, SourcePosition, S
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use crate::checkpoint_bench::{BlockProbe, CatalogEncoding, CatalogProbe, Mark, PrimaryPhase, PrimaryProbe, WorkerLaunch};
+mod segment_workers;
+
+use segment_workers::{MAX_WORKERS, SegmentStaging};
+#[cfg(feature = "checkpoint-bench")]
+use segment_workers::{SegmentWorkerPool, configured_pool_size};
+use crate::checkpoint_bench::{BlockProbe, CatalogEncoding, CatalogProbe, Mark, PrimaryPhase, PrimaryProbe};
 #[cfg(feature = "checkpoint-bench")]
 use crate::checkpoint_bench::{PageDirectoryMode, page_directory_mode};
 use crate::logs::PartitionReplay;
@@ -296,12 +301,18 @@ pub struct BlockStore {
     cache: Arc<BufferPool>,
     memory: Arc<MemoryBudget>,
     file_size_target: i64,
+    #[cfg(feature = "checkpoint-bench")]
+    segment_workers: Option<Arc<SegmentWorkerPool>>,
 }
 impl BlockStore {
     /// The object store and cache must share this database partition's storage prefix.
     pub fn new(store: Arc<dyn ObjectStore>, cache: Arc<BufferPool>, memory: Arc<MemoryBudget>, file_size_target: i64) -> Result<Arc<Self>> {
         TrieCatalog::new(file_size_target)?;
-        Ok(Arc::new(Self { store, cache, memory, file_size_target }))
+        Ok(Arc::new(Self {
+            store, cache, memory, file_size_target,
+            #[cfg(feature = "checkpoint-bench")]
+            segment_workers: configured_pool_size().map(|limit| Arc::new(SegmentWorkerPool::new(limit))),
+        }))
     }
     pub async fn recover(&self, config: TrieConfig, source_floor: SourcePosition, now: Timestamp, discovery: BlockDiscovery) -> Result<RecoveredPartition> {
         let published = match discovery {
@@ -978,7 +989,6 @@ impl BlockStore {
         publication: &mut rtdb_storage::LocalPublicationBatch<'_>, cancellation: &CancellationToken,
         prepare_metadata: bool, probe: &mut BlockProbe, primary_started: Mark,
     ) -> Result<BTreeMap<rtdb_types::TableRef, CatalogTrie>> {
-        const WORKERS: usize = 8;
         let trie = TrieKey::l0(prepared.block_index())?;
         let mut jobs = Vec::new();
         let mut keys = Vec::new();
@@ -999,60 +1009,35 @@ impl BlockStore {
         if jobs.len() < 4 {
             return Ok(BTreeMap::new());
         }
-        let tables_per_worker = jobs.len().div_ceil(WORKERS);
+        #[cfg(feature = "checkpoint-bench")]
+        let pool = self.segment_workers.as_ref().filter(|_| publication.uses_segments());
+        #[cfg(feature = "checkpoint-bench")]
+        let (worker_limit, worker_pool) = (pool.map_or(MAX_WORKERS, |pool| pool.limit()), pool.is_some());
+        #[cfg(not(feature = "checkpoint-bench"))]
+        let (worker_limit, worker_pool) = (MAX_WORKERS, false);
+        let tables_per_worker = jobs.len().div_ceil(worker_limit);
         let mut keys = keys.into_iter();
         let groups: Vec<Vec<ObjectKey>> = jobs.chunks(tables_per_worker).map(|tables| {
             keys.by_ref().take(tables.len() * 2).collect()
         }).collect();
         let memory = parallel_staging_budget(&self.memory);
         let cancellation = cancellation.clone();
-        let captured = prepare_metadata.then(|| prepared.clone());
         let notices = if publication.uses_segments() {
-            let prepared = prepared.clone();
             let measure = probe.enabled();
+            let staging = SegmentStaging { prepared: prepared.clone(), prepare_metadata, memory,
+                cancellation, started: primary_started, measure };
+            #[cfg(feature = "checkpoint-bench")]
+            let pool = pool.cloned();
             let submitted_ns = primary_started.elapsed_ns();
-            probe.prepared_parallel_jobs(job_list_ready_ns, submitted_ns);
+            probe.prepared_parallel_jobs(job_list_ready_ns, submitted_ns, worker_pool);
             let staged = tokio::task::spawn_blocking(move || {
                 let entered_ns = primary_started.elapsed_ns();
-                let (staged, launched_ns) = std::thread::scope(|scope| {
-                    let mut workers = Vec::new();
-                    for (tables, keys) in jobs.chunks(tables_per_worker).zip(groups) {
-                        let (memory, cancellation, captured) = (&memory, &cancellation, &captured);
-                        let prepared = &prepared;
-                        let builder = std::thread::Builder::new();
-                        let called_ns = primary_started.elapsed_ns();
-                        let worker = builder.spawn_scoped(scope, move || {
-                            let started_ns = primary_started.elapsed_ns();
-                            futures::executor::block_on(async {
-                                let mut objects = Vec::with_capacity(keys.len());
-                                let mut notices = Vec::with_capacity(tables.len());
-                                let mut keys = keys.into_iter();
-                                let mut worker = PrimaryProbe::new(measure);
-                                let first_table_ns = primary_started.elapsed_ns();
-                                for live in tables {
-                                    check_cancelled(cancellation)?;
-                                    let metadata = worker.measure(PrimaryPhase::TableSketch, || {
-                                        captured.as_ref().map(|prepared| prepared.prepare_table_metadata(live.table())).transpose()
-                                    })?.flatten();
-                                    let (notice, data, bytes) = stage_segment_primary(live, prepared.prepared_table(live.table()), memory, cancellation, &mut worker).await?;
-                                    objects.push((keys.next().expect("L0 data key"), data));
-                                    objects.push((keys.next().expect("L0 metadata key"), bytes));
-                                    notices.push((live.table().clone(), notice, metadata));
-                                }
-                                Ok::<_, Anomaly>((objects, notices, worker, started_ns, first_table_ns, primary_started.elapsed_ns()))
-                            })
-                        }).map_err(io_error)?;
-                        workers.push((worker, called_ns, primary_started.elapsed_ns()));
-                    }
-                    let launched_ns = primary_started.elapsed_ns();
-                    let staged = workers.into_iter().map(|(worker, called_ns, returned_ns)| {
-                        let (objects, notices, worker, started_ns, first_table_ns, finished_ns) =
-                            worker.join().map_err(|_| invalid("Segment staging worker panicked"))??;
-                        let launch = WorkerLaunch::new(called_ns, returned_ns, started_ns, first_table_ns, finished_ns);
-                        Ok((objects, notices, worker, started_ns, finished_ns, launch))
-                    }).collect::<Result<Vec<_>>>()?;
-                    Ok::<_, Anomaly>((staged, launched_ns))
-                })?;
+                #[cfg(feature = "checkpoint-bench")]
+                if let Some(pool) = pool {
+                    let (staged, launched_ns) = pool.stage(staging, &jobs, groups, tables_per_worker)?;
+                    return Ok((staged, entered_ns, launched_ns, primary_started.elapsed_ns()));
+                }
+                let (staged, launched_ns) = staging.stage_scoped(&jobs, groups, tables_per_worker)?;
                 Ok::<_, Anomaly>((staged, entered_ns, launched_ns, primary_started.elapsed_ns()))
             }).await.map_err(io_error)?;
             let resumed_ns = primary_started.elapsed_ns();
@@ -1062,11 +1047,11 @@ impl BlockStore {
                     let handoff_started = Mark::start(measure);
                     let mut objects = Vec::new();
                     let mut notices = Vec::new();
-                    for (group, prepared, worker, started_ns, finished_ns, launch) in staged {
-                        probe.record(worker, started_ns, finished_ns);
+                    for (group, launch) in staged {
+                        probe.record(group.probe, group.started_ns, group.finished_ns);
                         probe.launched_worker(launch);
-                        objects.extend(group);
-                        notices.push(prepared);
+                        objects.extend(group.objects);
+                        notices.push(group.tables);
                     }
                     probe.joined_workers(workers, submitted_ns, entered_ns, launched_ns, joined_ns, resumed_ns);
                     publication.stage_segment_bytes(objects)?;
@@ -1076,28 +1061,31 @@ impl BlockStore {
                 Err(error) if error.code == "rtdb/memory-budget-exceeded" => None,
                 Err(error) => return Err(error),
             }
-        } else { publication.stage_parallel_files(groups, move |index, files| {
-            let tables = jobs.chunks(tables_per_worker).nth(index).expect("staging groups follow the table groups");
-            let attempt = futures::executor::block_on(async {
-                let mut notices = Vec::with_capacity(tables.len());
-                for (live, pair) in tables.iter().zip(files.chunks_exact(2)) {
-                    check_cancelled(&cancellation)?;
-                    let metadata = captured.as_ref().map(|prepared| prepared.prepare_table_metadata(live.table()))
-                        .transpose()?.flatten();
-                    let (notice, data, bytes) = stage_live_primary_at(live, &memory, &cancellation, pair[0], true).await?;
-                    drop(data);
-                    let mut metadata_file = pair[1];
-                    metadata_file.write_all(&bytes).map_err(io_error)?;
-                    notices.push((live.table().clone(), notice, metadata));
+        } else {
+            let captured = prepare_metadata.then(|| prepared.clone());
+            publication.stage_parallel_files(groups, move |index, files| {
+                let tables = jobs.chunks(tables_per_worker).nth(index).expect("staging groups follow the table groups");
+                let attempt = futures::executor::block_on(async {
+                    let mut notices = Vec::with_capacity(tables.len());
+                    for (live, pair) in tables.iter().zip(files.chunks_exact(2)) {
+                        check_cancelled(&cancellation)?;
+                        let metadata = captured.as_ref().map(|prepared| prepared.prepare_table_metadata(live.table()))
+                            .transpose()?.flatten();
+                        let (notice, data, bytes) = stage_live_primary_at(live, &memory, &cancellation, pair[0], true).await?;
+                        drop(data);
+                        let mut metadata_file = pair[1];
+                        metadata_file.write_all(&bytes).map_err(io_error)?;
+                        notices.push((live.table().clone(), notice, metadata));
+                    }
+                    Ok::<_, Anomaly>(notices)
+                });
+                match attempt {
+                    Ok(notices) => Ok(Some(notices)),
+                    Err(error) if error.code == "rtdb/memory-budget-exceeded" => Ok(None),
+                    Err(error) => Err(error),
                 }
-                Ok::<_, Anomaly>(notices)
-            });
-            match attempt {
-                Ok(notices) => Ok(Some(notices)),
-                Err(error) if error.code == "rtdb/memory-budget-exceeded" => Ok(None),
-                Err(error) => Err(error),
-            }
-        }).await? };
+            }).await?
+        };
         let Some(notices) = notices else { return Ok(BTreeMap::new()); };
         let mut primaries = BTreeMap::new();
         let mut metadata = Vec::new();

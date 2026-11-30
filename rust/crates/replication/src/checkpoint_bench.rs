@@ -174,6 +174,7 @@ struct PrimaryStaging {
     catalog_ready_ns: u64,
     job_list_ready_ns: u64,
     blocking_submitted_ns: u64,
+    worker_pool: bool,
     parallel: Option<WorkerDispatch>,
     worker_launches: Vec<WorkerLaunch>,
     buffer_handoff_wall_ns: u64,
@@ -286,11 +287,12 @@ impl BlockProbe {
         { self.staging.catalog_ready_ns = _finished_ns; }
     }
 
-    pub(crate) fn prepared_parallel_jobs(&mut self, _listed_ns: u64, _submitted_ns: u64) {
+    pub(crate) fn prepared_parallel_jobs(&mut self, _listed_ns: u64, _submitted_ns: u64, _worker_pool: bool) {
         #[cfg(feature = "checkpoint-bench")]
         {
             self.staging.job_list_ready_ns = _listed_ns;
             self.staging.blocking_submitted_ns = _submitted_ns;
+            self.staging.worker_pool = _worker_pool;
         }
     }
 
@@ -463,7 +465,7 @@ fn thread_cpu_ns() -> Option<u64> { None }
 fn checkpoint_staging_probe_excludes_worker_time_from_join_tail() {
     let mut probe = BlockProbe::new(true);
     probe.prepared_catalog(1);
-    probe.prepared_parallel_jobs(2, 3);
+    probe.prepared_parallel_jobs(2, 3, false);
     probe.record(PrimaryProbe::new(true), 7, 30);
     probe.launched_worker(WorkerLaunch::new(5, 8, 7, 8, 30));
     probe.record(PrimaryProbe::new(true), 13, 25);
@@ -476,6 +478,7 @@ fn checkpoint_staging_probe_excludes_worker_time_from_join_tail() {
     assert_eq!(staging["catalog_ready_ns"], 1);
     assert_eq!(staging["job_list_ready_ns"], 2);
     assert_eq!(staging["blocking_submitted_ns"], 3);
+    assert_eq!(staging["worker_pool"], false);
     let workers = staging["worker_launches"].as_array().unwrap();
     assert_eq!(workers[0], serde_json::json!({
         "spawn_called_ns": 5, "spawn_returned_ns": 8, "started_ns": 7, "first_table_ns": 8, "finished_ns": 30,

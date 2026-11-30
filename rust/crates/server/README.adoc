@@ -109,6 +109,8 @@ With segments enabled, a Classic Local writer can prepare L0 statistics and Arro
 Preparation is bounded by the node memory budget, and the writer builds any remaining pages at the cut.
 In a `checkpoint-bench` build, `RTDB_BENCH_IPC_CACHE=false` disables background IPC encoding while retaining preparation of page statistics and table sketches.
 In the same build, `RTDB_BENCH_SEGMENT_WRITEV=false` selects streaming writes for memory-backed checkpoint segments.
+`RTDB_BENCH_L0_POOL_SIZE` enables reusable workers for deferred segment staging on Apple full-sync storage when set to an integer from 1 to 8.
+The value caps concurrent table groups per local block store, and an absent or invalid value uses a fresh set of scoped threads at each cut.
 The benchmark build reports per-block IPC hits and worker timings for deferred segment production, along with segment sync and replica append timings.
 It also reports catalog assembly, encoding, and staging wall times, with thread CPU time for the synchronous work on Linux and macOS.
 Primary worker timings distinguish page-directory capture from metadata assembly and encoding, with the same two clocks.
@@ -116,6 +118,7 @@ They also report table sketches and Arrow writer setup and finish.
 The per-cut staging trace brackets worker dispatch, the tail after the final worker finishes, buffer handoff and staged artefact lookup.
 Worker launch can overlap workers' measured work.
 The staging trace uses the L0 start as a shared origin for catalog preparation, job enumeration, dispatch submission, and every worker's spawn call, return, entry, and first table.
+When the trace marks `worker_pool` true, the worker's call and return timestamps bracket enqueueing the job.
 `RTDB_BENCH_PAGE_DIRECTORY=legacy` selects streaming page-directory capture with the older SHA-256 backend, and `reader` selects streaming capture with the current backend.
 The default `slice` mode hashes the finalized IPC buffer in place.
 One process owns a storage root's segments at a time, so offline repair and restore commands run against a stopped node.
