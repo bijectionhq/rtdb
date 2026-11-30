@@ -22,10 +22,8 @@ pub(crate) fn installation_record(id: uuid::Uuid, name: &str, org: &str) -> Resu
     if id.is_nil() || !valid_installation_name(name) || !valid_installation_name(org) {
         return Err(Anomaly::incorrect("rtdb.multi/install-identity", "Invalid deployment installation identity"));
     }
-    let mut installation = DeploymentRecord::new(name, org, Vec::new(), now_ms());
+    let mut installation = DeploymentRecord::new(name, org, now_ms());
     installation.id = id.to_string();
-    installation.lineage = installation.id.clone();
-    installation.linearizable_reads = true;
     Ok(installation)
 }
 
@@ -124,7 +122,7 @@ pub async fn move_observed_holder(
         directory, &name, target, Some((&original.holder, original.epoch)), Some(original), control,
     ).await?;
     let successor = observe_holder(directory, original.authority, original.incarnation).await?;
-    if &successor.holder != target || successor.log_epoch != original.log_epoch
+    if &successor.holder != target
         || !holder_handoff::exact_holder_handoff(original.epoch, settled_epoch, successor.epoch)
         || successor.directory_version <= original.directory_version
         || successor.engine_version != original.engine_version
@@ -163,7 +161,6 @@ async fn move_placement(directory: &dyn Directory, name: &str, target: &MemberId
         if observed.is_some_and(|observed| {
             record.id != observed.authority.to_string()
                 || record.incarnation != observed.incarnation
-                || record.log_epoch != observed.log_epoch
                 || record.version < observed.directory_version
                 || [&observed.holder, target].into_iter().any(|member| {
                     members.get(member).is_none_or(|member| member.engine_version != observed.engine_version)
@@ -295,10 +292,6 @@ pub async fn set_read_width(directory: &dyn Directory, name: &str, width: u32) -
     update(directory, name, |record| { record.read_width = width.max(1); Ok(()) }).await
 }
 
-pub async fn set_linearizable_reads(directory: &dyn Directory, name: &str, on: bool) -> Result<DeploymentRecord> {
-    update(directory, name, |record| { record.linearizable_reads = on; Ok(()) }).await
-}
-
 pub async fn unquarantine(directory: &dyn Directory, name: &str) -> Result<DeploymentRecord> {
     update(directory, name, |record| {
         if record.lifecycle == Lifecycle::Quarantined {
@@ -344,9 +337,8 @@ pub(crate) async fn begin_hosted_disposal(directory: &dyn Directory, id: uuid::U
             if incarnation != 1 {
                 return Err(Anomaly::incorrect("rtdb.multi/disposal-identity", "A transferred residence must already exist"));
             }
-            let mut record = DeploymentRecord::new(name, org, Vec::new(), now_ms());
+            let mut record = DeploymentRecord::new(name, org, now_ms());
             record.id = id.clone();
-            record.lineage = id.clone();
             record.lifecycle = Lifecycle::Deleting;
             record.epoch = 1;
             match directory.create_deployment(record).await {
@@ -355,7 +347,7 @@ pub(crate) async fn begin_hosted_disposal(directory: &dyn Directory, id: uuid::U
             }
         }
     };
-    if installed.id != id || installed.org != org || installed.parent.is_some() {
+    if installed.id != id || installed.org != org {
         return Err(Anomaly::incorrect("rtdb.multi/disposal-identity", "The requested name belongs to another installation"));
     }
     update_installation(directory, &id, |current| {
@@ -389,7 +381,6 @@ async fn mark_draining(directory: &dyn Directory, member: &MemberId, target_engi
         let mut draining = current.clone();
         draining.state = MemberState::Draining;
         draining.drain_target_engine = target_engine.map(str::to_owned);
-        draining.follow(&current);
         if let Cas::Applied(_) = directory.replace_member(draining, current.version).await? { return Ok(true); }
     }
     Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/drain-contended", "The member kept changing while being drained"))
@@ -414,7 +405,7 @@ pub async fn roll_engine(directory: &dyn Directory, version: &str) -> Result<Vec
     }
     let mut draining = Vec::new();
     for older in members.values().filter(|member| member.engine_version != version && member.may_receive_placements(now)
-        && member.control_address.is_some() && member.pool != MemberPool::Compaction)
+        && member.control_address.is_some())
     {
         let serves_bound_pin = parked_pins.remove(&(older.engine_version.as_str(), older.pool, older.storage_namespaces));
         let serves_unbound_pin = parked_pins.remove(&(older.engine_version.as_str(), older.pool, None));
@@ -438,13 +429,11 @@ pub async fn reap_members(directory: &dyn Directory, grace: Duration) -> Result<
     let threshold = now_ms() - grace.as_millis() as i64;
     for member in directory.members().await? {
         if matches!(member.state, MemberState::Dead | MemberState::Retired) || member.lease_expires_at_ms > threshold
-            || (member.role == MemberRole::Logkeeper && member.state == MemberState::Draining)
         {
             continue;
         }
         let mut dead = member.clone();
         dead.state = MemberState::Dead;
-        dead.follow(&member);
         if let Cas::Applied(_) = directory.replace_member(dead, member.version).await? { reaped += 1; }
     }
     Ok(reaped)
@@ -521,7 +510,6 @@ pub async fn confirm_suspicions(directory: &dyn Directory, failures: &mut BTreeM
                 if matches!(current.state, MemberState::Dead | MemberState::Retired) || !failure.matches(&current) { break; }
                 let mut dead = current.clone();
                 dead.state = MemberState::Dead;
-                dead.follow(&current);
                 match directory.replace_member(dead, current.version).await? {
                     Cas::Applied(_) => { confirmed += 1; break; }
                     Cas::Conflict(Some(stored)) => current = stored,
@@ -619,14 +607,13 @@ pub struct PlacementStatus {
     pub general: PlacementPoolStatus,
     pub isolation: PlacementPoolStatus,
     pub nodes: BTreeMap<String, usize>,
-    pub compaction_workers: usize,
 }
 
 /// Placement demand per pool, read through the holder index rather than the deployment inventory.
 pub async fn placement_status(directory: &dyn Directory, target_per_node: usize) -> Result<PlacementStatus> {
     let members = members(directory).await?;
     let now = now_ms();
-    let mut nodes: BTreeMap<_, (usize, usize)> = members.values().filter(|member| member.may_hold(now) && member.pool != MemberPool::Compaction)
+    let mut nodes: BTreeMap<_, (usize, usize)> = members.values().filter(|member| member.may_hold(now))
         .map(|member| (&member.id, (0, 0))).collect();
     for record in live_holdings(directory, &members, now).await? {
         if let Some((held, idle)) = effective_holder(&record, &members, now).and_then(|holder| nodes.get_mut(holder)) {
@@ -651,6 +638,5 @@ pub async fn placement_status(directory: &dyn Directory, target_per_node: usize)
         general: pool_status(MemberPool::General, 1),
         isolation: pool_status(MemberPool::Isolation, 0),
         nodes: nodes.into_iter().map(|(id, (held, _))| (id.to_string(), held)).collect(),
-        compaction_workers: members.values().filter(|member| member.role == MemberRole::Node && member.pool == MemberPool::Compaction && member.is_live(now)).count(),
     })
 }

@@ -5073,7 +5073,6 @@ def main():
         "rust/crates/pg-source/src/token.rs",
         "rust/crates/directory/src/lib.rs",
         "rust/crates/directory/src/dynamo/parked.rs",
-        "rust/crates/directory/src/lineage.rs",
         "rust/crates/node/src/resources.rs",
         "rust/crates/node/src/node.rs",
         "rust/crates/node/src/placed_receipts.rs",

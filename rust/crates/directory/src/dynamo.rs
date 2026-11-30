@@ -2,7 +2,7 @@
 //!
 //! One table per record kind, keyed by id, plus a names table that makes deployment names unique.
 //! Each item carries a versioned record beside the attributes DynamoDB uses for lookups, conditions and the holder index.
-//! Every replace is a `PutItem` conditional on `version = expected`. Secondary index queries are eventually consistent.
+//! Replacements compare the observed version and update occupancy atomically when it changes. Secondary index queries are eventually consistent.
 //! The deployments table streams its new images, which the directory follows as its change feed.
 
 use std::collections::HashMap;
@@ -10,13 +10,12 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::installed_reservation::dynamo::{EXACT_VERSION, ID, INSTALLED_JOURNAL, NEW_ITEM, VERSION};
 use async_trait::async_trait;
 use aws_sdk_dynamodb::Client;
 use aws_sdk_dynamodb::error::{DisplayErrorContext, ProvideErrorMetadata, SdkError};
 use aws_sdk_dynamodb::primitives::Blob;
 use aws_sdk_dynamodb::types::{
-    AttributeDefinition, AttributeValue, BillingMode, ConditionCheck, GlobalSecondaryIndex, IndexStatus, KeySchemaElement, KeyType, Projection, ProjectionType, Put,
+    AttributeDefinition, AttributeValue, BillingMode, GlobalSecondaryIndex, IndexStatus, KeySchemaElement, KeyType, Projection, ProjectionType, Put,
     ReturnValuesOnConditionCheckFailure, ScalarAttributeType, StreamSpecification, StreamViewType, TableStatus, TransactWriteItem, Update,
 };
 use aws_sdk_dynamodbstreams::Client as StreamsClient;
@@ -25,9 +24,9 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::{Cas, ChangeFeed, DeploymentRecord, Directory, ReplaceOutcome, HostedTask, MemberId, MemberRecord, Version, exists, require_deployment_name};
+use crate::{Cas, ChangeFeed, DeploymentRecord, Directory, ReplaceOutcome, MemberId, MemberRecord, Version, exists, require_deployment_name};
 use crate::{OCCUPANCY_KEY, reserved_deployment_name};
-use crate::{require_transfer_update, transfer_changed};
+use crate::require_deployment_update;
 
 mod application_work;
 mod parked;
@@ -44,6 +43,10 @@ enum PutConditional {
     Unknown(Anomaly),
 }
 
+const ID: &str = "id";
+const VERSION: &str = "version";
+const EXACT_VERSION: &str = "#v = :expected";
+const NEW_ITEM: &str = "attribute_not_exists(#id)";
 const NAME: &str = "name";
 const OCCUPANCY: &str = "occupancy";
 const CLOSED_CREATION: &str = "closed_creation";
@@ -51,11 +54,6 @@ const OCCUPIES_SLOT: &str = "occupies_slot";
 const EPOCH: &str = "epoch";
 const HOLDER: &str = "holder";
 const RECORD: &str = "record";
-const CHECKPOINT_TRANSFER_FENCE: &str = "checkpoint_transfer_fence";
-const CLASSIC_FLIGHT: &str = "classic_flight";
-const WRITER_HANDOFF: &str = "writer_handoff";
-const ELIGIBILITY_EPOCH: &str = "eligibility_epoch";
-const ELIGIBILITY: &str = "eligibility";
 /// The index on the deployments table answering `deployments_held_by`; it projects only keys, since every hit is re-read strongly.
 pub const HOLDER_INDEX: &str = "holder";
 
@@ -66,16 +64,14 @@ pub struct DynamoTables {
     /// One item per deployment name, written in the same transaction as the deployment it names.
     pub deployment_names: String,
     pub members: String,
-    /// Written by the ECS stop-event owner, never by serving nodes.
-    pub stopped_tasks: String,
 }
 
 impl DynamoTables {
-    /// The deployment, name, member and stopped-task tables for this cell.
+    /// The deployment, name and member tables for the cell.
     pub fn with_prefix(prefix: &str) -> Self {
         Self {
             deployments: format!("{prefix}-deployments"), deployment_names: format!("{prefix}-deployment-names"),
-            members: format!("{prefix}-members"), stopped_tasks: format!("{prefix}-stopped-tasks"),
+            members: format!("{prefix}-members"),
         }
     }
 }
@@ -133,8 +129,7 @@ impl DynamoDirectory {
         self.create_table(&self.tables.deployments, ID).await?;
         self.create_table(&self.tables.deployment_names, NAME).await?;
         self.create_table(&self.tables.members, ID).await?;
-        self.create_table(&self.tables.stopped_tasks, ID).await?;
-        for table in [&self.tables.deployments, &self.tables.deployment_names, &self.tables.members, &self.tables.stopped_tasks] { self.await_active(table).await?; }
+        for table in [&self.tables.deployments, &self.tables.deployment_names, &self.tables.members] { self.await_active(table).await?; }
         Ok(())
     }
 
@@ -195,45 +190,17 @@ impl DynamoDirectory {
         }
     }
 
-    /// Writes `item` only if the stored item's version is `expected` and, when `name` is given, its name is `name`.
+    /// Writes the item only if its version equals the strongly observed version.
     /// On a failed condition, returns the stored item, if there is one.
-    async fn put_conditional(&self, table: &str, item: Item, expected: Version, name: Option<&str>) -> PutConditional {
+    async fn put_conditional(&self, table: &str, item: Item, expected: Version) -> PutConditional {
         let Some(key) = item.get(ID).cloned() else {
             return PutConditional::Refused(Anomaly::fault("rtdb.directory/item", "A directory item has no id"));
         };
-        let occupies_slot = item.get(OCCUPIES_SLOT).cloned().expect("deployment occupancy attribute");
-        let transfer = item.contains_key(CHECKPOINT_TRANSFER_FENCE);
-        let writer_handoff = item.contains_key(WRITER_HANDOFF);
-        let classic_flight = item.contains_key(CLASSIC_FLIGHT);
-        let mut request = self.client.put_item().table_name(table).set_item(Some(item))
+        let request = self.client.put_item().table_name(table).set_item(Some(item))
+            .condition_expression(EXACT_VERSION)
             .expression_attribute_names("#v", VERSION)
             .expression_attribute_values(":expected", number(expected))
             .return_values_on_condition_check_failure(ReturnValuesOnConditionCheckFailure::AllOld);
-        request = match name {
-            Some(name) => {
-                let condition = if transfer {
-                    "#v = :expected AND #n = :name AND attribute_exists(#transfer)"
-                } else {
-                    "#v = :expected AND #n = :name AND attribute_not_exists(#transfer)"
-                };
-                request = request.expression_attribute_names("#n", NAME)
-                    .expression_attribute_names("#transfer", CHECKPOINT_TRANSFER_FENCE)
-                    .expression_attribute_values(":name", AttributeValue::S(name.to_owned()));
-                let mut condition = format!("{condition} AND #occupies = :occupies");
-                request = request.expression_attribute_names("#occupies", OCCUPIES_SLOT)
-                    .expression_attribute_values(":occupies", occupies_slot);
-                if !writer_handoff {
-                    condition.push_str(" AND attribute_not_exists(#handoff)");
-                    request = request.expression_attribute_names("#handoff", WRITER_HANDOFF);
-                }
-                if !classic_flight {
-                    condition.push_str(" AND attribute_not_exists(#classicFlight)");
-                    request = request.expression_attribute_names("#classicFlight", CLASSIC_FLIGHT);
-                }
-                request.condition_expression(condition)
-            }
-            None => request.condition_expression(EXACT_VERSION),
-        };
         match request.send().await {
             Ok(_) => PutConditional::Applied,
             Err(error) => match error.as_service_error() {
@@ -258,11 +225,6 @@ impl DynamoDirectory {
             },
         }
     }
-}
-
-fn journal_eligibility_changed(deployment: &str) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, "rtdb.directory/journal-eligibility-changed",
-        format!("A logkeeper that deployment {deployment} newly names changed its eligibility during the write"))
 }
 
 async fn scan_items(client: &Client, table: &str) -> Result<Vec<Item>> {
@@ -358,36 +320,43 @@ fn decode_record<T: DeserializeOwned>(item: &Item) -> Result<T> {
     serde_json::from_str(string_attribute(item, RECORD)?).map_err(|error| Anomaly::fault("rtdb.directory/decode", error.to_string()))
 }
 
-/// The record in `item`, with the item's `version` attribute as its version: that attribute is the one conditions check.
-fn decode<T: DeserializeOwned>(item: &Item, set_version: impl FnOnce(&mut T, Version)) -> Result<T> {
-    let mut record = decode_record(item)?;
-    set_version(&mut record, number_attribute(item, VERSION)?);
+fn decode_json_deployment(json: &str) -> Result<DeploymentRecord> {
+    let record = serde_json::from_str(json)
+        .map_err(|error| Anomaly::fault("rtdb.directory/decode", error.to_string()))?;
+    if parked::encode(&record).is_some() {
+        return Err(Anomaly::fault("rtdb.directory/parked-record", "This deployment requires a packed directory item"));
+    }
     Ok(record)
 }
 
 fn decode_deployment(item: &Item) -> Result<DeploymentRecord> {
-    match item.get(RECORD) {
-        Some(AttributeValue::B(bytes)) => parked::decode(bytes.as_ref(), string_attribute(item, ID)?, string_attribute(item, NAME)?,
-            number_attribute(item, EPOCH)?, number_attribute(item, VERSION)?),
-        _ => {
-            let record = decode(item, |record: &mut DeploymentRecord, version| record.version = version)?;
-            if parked::encode(&record).is_some() {
-                return Err(Anomaly::fault("rtdb.directory/parked-record", "This deployment requires a packed directory item"));
-            }
-            Ok(record)
-        }
+    let id = string_attribute(item, ID)?;
+    let name = string_attribute(item, NAME)?;
+    let epoch = number_attribute(item, EPOCH)?;
+    let version = number_attribute(item, VERSION)?;
+    let record = match item.get(RECORD) {
+        Some(AttributeValue::B(bytes)) => parked::decode(bytes.as_ref(), id, name, epoch, version)?,
+        _ => decode_json_deployment(string_attribute(item, RECORD)?)?,
+    };
+    let holder = record.holder.as_ref().map(|holder| AttributeValue::S(holder.0.clone()));
+    if record.id != id || record.name != name || record.epoch != epoch || record.version != version
+        || item.get(HOLDER) != holder.as_ref()
+        || item.get(OCCUPIES_SLOT) != Some(&AttributeValue::Bool(crate::occupies_slot(&record)))
+    {
+        return Err(Anomaly::fault("rtdb.directory/decode", "Deployment fields differ from their indexed attributes"));
     }
+    Ok(record)
 }
 
-fn is_installed_journal(item: &Item) -> bool {
-    item.get(INSTALLED_JOURNAL) == Some(&AttributeValue::Bool(true))
+fn decode_member(item: &Item) -> Result<MemberRecord> {
+    let record: MemberRecord = decode_record(item)?;
+    if item.len() != 3 || record.id.as_str() != string_attribute(item, ID)?
+        || record.version != number_attribute(item, VERSION)?
+    {
+        return Err(Anomaly::fault("rtdb.directory/decode", "Invalid member directory item"));
+    }
+    Ok(record)
 }
-
-fn deployment_record(item: Option<&Item>) -> Result<Option<DeploymentRecord>> {
-    item.filter(|item| !is_installed_journal(item)).map(decode_deployment).transpose()
-}
-
-fn decode_member(item: &Item) -> Result<MemberRecord> { decode(item, |record: &mut MemberRecord, version| record.version = version) }
 
 fn deployment_item(record: &DeploymentRecord) -> Result<Item> {
     let body = match parked::encode(record) { Some(bytes) => AttributeValue::B(Blob::new(bytes)), None => blob(record)? };
@@ -401,11 +370,6 @@ fn deployment_item(record: &DeploymentRecord) -> Result<Item> {
     ]);
     // Absent rather than null, so an unheld deployment is not in the sparse holder index at all.
     if let Some(holder) = &record.holder { item.insert(HOLDER.to_owned(), AttributeValue::S(holder.0.clone())); }
-    if !record.writer_handoffs.is_empty() { item.insert(WRITER_HANDOFF.to_owned(), AttributeValue::Bool(true)); }
-    if record.checkpoint_transfer_fence.is_some() {
-        item.insert(CHECKPOINT_TRANSFER_FENCE.to_owned(), AttributeValue::Bool(true));
-    }
-    if record.classic_flight.is_some() { item.insert(CLASSIC_FLIGHT.to_owned(), AttributeValue::Bool(true)); }
     application_work::index_placement(&mut item, record);
     Ok(item)
 }
@@ -414,16 +378,8 @@ fn member_item(record: &MemberRecord) -> Result<Item> {
     Ok(Item::from([
         (ID.to_owned(), AttributeValue::S(record.id.0.clone())),
         (VERSION.to_owned(), number(record.version)),
-        (ELIGIBILITY_EPOCH.to_owned(), number(record.eligibility_epoch)),
-        (ELIGIBILITY.to_owned(), eligibility(record)?),
         (RECORD.to_owned(), blob(record)?),
     ]))
-}
-
-/// The member's state and decommission, compared when a write keeps its eligibility epoch.
-fn eligibility(record: &MemberRecord) -> Result<AttributeValue> {
-    serde_json::to_string(&(record.state, &record.decommission)).map(AttributeValue::S)
-        .map_err(|error| Anomaly::fault("rtdb.directory/encode", error.to_string()))
 }
 
 impl DynamoDirectory {
@@ -450,7 +406,6 @@ impl DynamoDirectory {
     async fn insert_deployment(&self, mut record: DeploymentRecord, limit: Option<u64>, attempt: Option<NonZeroU64>) -> Result<DeploymentRecord> {
         require_deployment_name(&record.name)?;
         record.require_install_attempt(attempt)?;
-        if record.classic_flight.is_some() || record.classic_catalog_drain.is_some() || record.checkpoint_transfer_fence.is_some() || record.checkpoint_transfer_terminal.is_some() || record.checkpoint_transfer_bootstrap.is_some() || record.checkpoint_transfer_replica.is_some() || record.checkpoint_transfer_activation.is_some() { return Err(transfer_changed()); }
         record.version = 1;
         let deployment = Put::builder().table_name(&self.tables.deployments).set_item(Some(deployment_item(&record)?))
             .condition_expression(NEW_ITEM).expression_attribute_names("#id", ID).build().map_err(build_fault)?;
@@ -465,7 +420,6 @@ impl DynamoDirectory {
             name.condition_expression("attribute_not_exists(#id)")
         }.build().map_err(build_fault)?;
         let mut items = vec![TransactWriteItem::builder().put(deployment).build(), TransactWriteItem::builder().put(name).build()];
-        items.extend(self.journal_fence(None, &record).await?);
         let occupancy_index = items.len();
         let occupancy = self.occupancy_update(crate::occupancy_changed(None, &record), limit)?;
         let has_occupancy_update = occupancy.is_some();
@@ -487,7 +441,6 @@ impl DynamoDirectory {
                     if has_occupancy_update && limit.is_some() && refused(occupancy_index, reasons) {
                         return Err(crate::cell_full());
                     }
-                    if (2..occupancy_index).any(|index| refused(index, reasons)) { return Err(journal_eligibility_changed(&record.id)); }
                 }
                 Err(sdk_anomaly("TransactWriteItems", error))
             }
@@ -513,83 +466,79 @@ impl DynamoDirectory {
         }
     }
 
-    async fn journal_fence(&self, current: Option<&DeploymentRecord>, next: &DeploymentRecord) -> Result<Vec<TransactWriteItem>> {
-        if !crate::may_add_journal_references(current, next) { return Ok(Vec::new()); }
-        let members = self.members().await?;
-        crate::journal_fence(current, next, &members)?.into_iter().map(|(id, epoch)| {
-            let condition = if epoch == 0 { "attribute_not_exists(#epoch) OR #epoch = :epoch" } else { "#epoch = :epoch" };
-            let check = ConditionCheck::builder().table_name(&self.tables.members).key(ID, AttributeValue::S(id.0))
-                .condition_expression(condition).expression_attribute_names("#epoch", ELIGIBILITY_EPOCH)
-                .expression_attribute_values(":epoch", number(epoch)).build().map_err(build_fault)?;
-            Ok(TransactWriteItem::builder().condition_check(check).build())
-        }).collect()
-    }
+    async fn replace_record(&self, mut record: DeploymentRecord, expected: Version, limit: Option<u64>) -> ReplaceOutcome<DeploymentRecord> {
+        let current = match self.deployment(&record.id).await {
+            Ok(Some(current)) => current,
+            Ok(None) => return ReplaceOutcome::Conflict(None),
+            Err(error) => return ReplaceOutcome::Refused(error),
+        };
+        if current.version != expected { return ReplaceOutcome::Conflict(Some(current)); }
+        if current.name != record.name {
+            return ReplaceOutcome::Refused(Anomaly::incorrect("rtdb.directory/rename", "A deployment's name never changes"));
+        }
+        if let Err(error) = require_deployment_update(&current, &record) {
+            return ReplaceOutcome::Refused(error);
+        }
+        let delta = crate::occupancy_changed(Some(&current), &record);
+        if limit.is_some() && delta != 1 {
+            return ReplaceOutcome::Refused(crate::replacement_without_new_slot());
+        }
+        let occupancy = match self.occupancy_update(delta, limit) {
+            Ok(update) => update,
+            Err(error) => return ReplaceOutcome::Refused(error),
+        };
+        record.version = expected + 1;
+        let item = match deployment_item(&record) {
+            Ok(item) => item,
+            Err(error) => return ReplaceOutcome::Refused(error),
+        };
+        let Some(occupancy) = occupancy else {
+            return match self.put_conditional(&self.tables.deployments, item, expected).await {
+                PutConditional::Applied => ReplaceOutcome::Applied(record),
+                PutConditional::Refused(error) => ReplaceOutcome::Refused(error),
+                PutConditional::Unknown(error) => ReplaceOutcome::Unknown(error),
+                PutConditional::Conflict(current) => match current.as_ref().map(decode_deployment).transpose() {
+                    Ok(current) => ReplaceOutcome::Conflict(current),
+                    Err(error) => ReplaceOutcome::Refused(error),
+                },
+            };
+        };
 
-    /// Replaces a deployment that may newly name a logkeeper in one transaction with the fence on its eligibility, or None when the write needs no fence.
-    /// The record it diffs against is the one at `expected`, which the conditional put then requires, so the fence covers exactly what the write adds.
-    async fn replace_fenced_deployment(&self, record: &DeploymentRecord, expected: Version, limit: Option<u64>) -> Option<ReplaceOutcome<DeploymentRecord>> {
         use aws_sdk_dynamodb::operation::transact_write_items::TransactWriteItemsError;
-
+        let put = match Put::builder().table_name(&self.tables.deployments).set_item(Some(item))
+            .condition_expression(EXACT_VERSION).expression_attribute_names("#v", VERSION)
+            .expression_attribute_values(":expected", number(expected)).build().map_err(build_fault)
+        {
+            Ok(put) => put,
+            Err(error) => return ReplaceOutcome::Refused(error),
+        };
+        let items = vec![TransactWriteItem::builder().put(put).build(), occupancy];
         for _ in 0..8 {
-            let current = match self.deployment(&record.id).await {
-                Ok(Some(current)) => current,
-                Ok(None) => return Some(ReplaceOutcome::Conflict(None)),
-                Err(error) => return Some(ReplaceOutcome::Refused(error)),
-            };
-            if current.version != expected { return Some(ReplaceOutcome::Conflict(Some(current))); }
-            let fence = match self.journal_fence(Some(&current), record).await {
-                Ok(fence) => fence,
-                Err(error) => return Some(ReplaceOutcome::Refused(error)),
-            };
-            let delta = crate::occupancy_changed(Some(&current), record);
-            if limit.is_some() && delta != 1 {
-                return Some(ReplaceOutcome::Refused(crate::replacement_without_new_slot()));
-            }
-            let occupancy = match self.occupancy_update(delta, limit) {
-                Ok(update) => update,
-                Err(error) => return Some(ReplaceOutcome::Refused(error)),
-            };
-            if fence.is_empty() && occupancy.is_none() { return None; }
-            if current.name != record.name {
-                return Some(ReplaceOutcome::Refused(Anomaly::incorrect("rtdb.directory/rename", "A deployment's name never changes")));
-            }
-            if let Err(error) = require_transfer_update(&current, record) { return Some(ReplaceOutcome::Refused(error)); }
-            if let Err(error) = crate::require_writer_handoff_update(&current, record) { return Some(ReplaceOutcome::Refused(error)); }
-            let mut next = record.clone();
-            next.version = expected + 1;
-            let item = match deployment_item(&next) {
-                Ok(item) => item,
-                Err(error) => return Some(ReplaceOutcome::Refused(error)),
-            };
-            let put = match Put::builder().table_name(&self.tables.deployments).set_item(Some(item))
-                .condition_expression(EXACT_VERSION).expression_attribute_names("#v", VERSION)
-                .expression_attribute_values(":expected", number(expected)).build().map_err(build_fault)
-            {
-                Ok(put) => put,
-                Err(error) => return Some(ReplaceOutcome::Refused(error)),
-            };
-            let mut items = vec![TransactWriteItem::builder().put(put).build()];
-            items.extend(fence);
-            let occupancy_index = items.len();
-            items.extend(occupancy);
-            match self.client.transact_write_items().set_transact_items(Some(items)).send().await {
-                Ok(_) => return Some(ReplaceOutcome::Applied(next)),
+            match self.client.transact_write_items().set_transact_items(Some(items.clone())).send().await {
+                Ok(_) => return ReplaceOutcome::Applied(record),
                 Err(error) => match error.as_service_error() {
-                    Some(TransactWriteItemsError::TransactionCanceledException(refusal))
-                        if limit.is_some()
-                            && refusal.cancellation_reasons().get(occupancy_index).and_then(|reason| reason.code()) == Some("ConditionalCheckFailed")
-                            && refusal.cancellation_reasons()[0].code() != Some("ConditionalCheckFailed") =>
-                    {
-                        return Some(ReplaceOutcome::Refused(crate::cell_full()));
+                    Some(TransactWriteItemsError::TransactionCanceledException(cancelled)) => {
+                        let reasons = cancelled.cancellation_reasons();
+                        let reason = |index: usize| reasons.get(index).and_then(|reason| reason.code());
+                        if reason(0) == Some("ConditionalCheckFailed") {
+                            return match self.deployment(&record.id).await {
+                                Ok(current) => ReplaceOutcome::Conflict(current),
+                                Err(error) => ReplaceOutcome::Refused(error),
+                            };
+                        }
+                        if limit.is_some() && reason(1) == Some("ConditionalCheckFailed") {
+                            return ReplaceOutcome::Refused(crate::cell_full());
+                        }
+                        if !reasons.iter().any(|reason| reason.code() == Some("TransactionConflict")) {
+                            return write_sdk_outcome("TransactWriteItems", error);
+                        }
                     }
-                    Some(TransactWriteItemsError::TransactionCanceledException(refusal))
-                        if refusal.cancellation_reasons().iter().any(|reason|
-                            matches!(reason.code(), Some("ConditionalCheckFailed" | "TransactionConflict"))) => {}
-                    _ => return Some(write_sdk_outcome("TransactWriteItems", error)),
+                    _ => return write_sdk_outcome("TransactWriteItems", error),
                 },
             }
         }
-        Some(ReplaceOutcome::Refused(journal_eligibility_changed(&record.id)))
+        ReplaceOutcome::Refused(Anomaly::new(AnomalyCategory::Conflict, "rtdb.directory/occupancy-contention",
+            "The deployment and its occupancy slot are busy"))
     }
 }
 
@@ -660,18 +609,8 @@ impl Directory for DynamoDirectory {
         Ok(!named.contains_key(ID) && number_attribute(&named, CLOSED_CREATION)? >= attempt.get())
     }
 
-    async fn hosted_task_stopped(&self, task: &HostedTask) -> Result<bool> {
-        HostedTask::new(task.cluster_arn(), task.task_arn())?;
-        let Some(item) = self.get(&self.tables.stopped_tasks, ID, task.task_arn()).await? else {
-            return Ok(false);
-        };
-        Ok(string_attribute(&item, ID)? == task.task_arn()
-            && string_attribute(&item, "cluster_arn")? == task.cluster_arn()
-            && string_attribute(&item, "status")? == "STOPPED")
-    }
-
     async fn deployment(&self, id: &str) -> Result<Option<DeploymentRecord>> {
-        deployment_record(self.get(&self.tables.deployments, ID, id).await?.as_ref())
+        self.get(&self.tables.deployments, ID, id).await?.as_ref().map(decode_deployment).transpose()
     }
 
     async fn deployment_by_name(&self, name: &str) -> Result<Option<DeploymentRecord>> {
@@ -685,7 +624,7 @@ impl Directory for DynamoDirectory {
     }
 
     async fn deployments(&self) -> Result<Vec<DeploymentRecord>> {
-        self.scan(&self.tables.deployments).await?.iter().filter(|item| !is_installed_journal(item)).map(decode_deployment).collect()
+        self.scan(&self.tables.deployments).await?.iter().map(decode_deployment).collect()
     }
 
     async fn take_application_checkpoint_probes(&self, namespaces: crate::StorageNamespaces, now: i64) -> Result<Vec<crate::ApplicationCheckpointProbe>> {
@@ -730,49 +669,11 @@ impl Directory for DynamoDirectory {
     }
 
     async fn admit_replacement(&self, record: DeploymentRecord, expected: Version, limit: u64) -> ReplaceOutcome<DeploymentRecord> {
-        self.replace_fenced_deployment(&record, expected, Some(limit)).await
-            .unwrap_or_else(|| ReplaceOutcome::Refused(crate::replacement_without_new_slot()))
+        self.replace_record(record, expected, Some(limit)).await
     }
 
-    async fn replace_deployment(&self, mut record: DeploymentRecord, expected: Version) -> ReplaceOutcome<DeploymentRecord> {
-        if !record.writer_handoffs.is_empty() || record.classic_flight.is_some() || record.classic_catalog_drain.is_some() || record.checkpoint_transfer_fence.is_some() || record.checkpoint_transfer_terminal.is_some() || record.checkpoint_transfer_bootstrap.is_some() || record.checkpoint_transfer_replica.is_some() || record.checkpoint_transfer_activation.is_some() {
-            let current = match self.deployment(&record.id).await {
-                Ok(Some(current)) => current,
-                Ok(None) => return ReplaceOutcome::Conflict(None),
-                Err(error) => return ReplaceOutcome::Refused(error),
-            };
-            if current.version != expected { return ReplaceOutcome::Conflict(Some(current)); }
-            if let Err(error) = require_transfer_update(&current, &record) { return ReplaceOutcome::Refused(error); }
-            if let Err(error) = crate::require_writer_handoff_update(&current, &record) { return ReplaceOutcome::Refused(error); }
-        }
-        if let Some(fenced) = self.replace_fenced_deployment(&record, expected, None).await { return fenced; }
-        record.version = expected + 1;
-        let name = record.name.clone();
-        let item = match deployment_item(&record) {
-            Ok(item) => item,
-            Err(error) => return ReplaceOutcome::Refused(error),
-        };
-        match self.put_conditional(&self.tables.deployments, item, expected, Some(&name)).await {
-            PutConditional::Applied => ReplaceOutcome::Applied(record),
-            PutConditional::Refused(error) => ReplaceOutcome::Refused(error),
-            PutConditional::Unknown(error) => ReplaceOutcome::Unknown(error),
-            PutConditional::Conflict(None) => ReplaceOutcome::Conflict(None),
-            PutConditional::Conflict(Some(current)) => {
-                let current = match deployment_record(Some(&current)) {
-                    Ok(Some(current)) => current,
-                    Ok(None) => return ReplaceOutcome::Conflict(None),
-                    Err(error) => return ReplaceOutcome::Refused(error),
-                };
-                if current.version == expected && current.name != name {
-                    return ReplaceOutcome::Refused(Anomaly::incorrect("rtdb.directory/rename", "A deployment's name never changes"));
-                }
-                if current.version == expected {
-                    if let Err(error) = require_transfer_update(&current, &record) { return ReplaceOutcome::Refused(error); }
-                    if let Err(error) = crate::require_writer_handoff_update(&current, &record) { return ReplaceOutcome::Refused(error); }
-                }
-                ReplaceOutcome::Conflict(Some(current))
-            }
-        }
+    async fn replace_deployment(&self, record: DeploymentRecord, expected: Version) -> ReplaceOutcome<DeploymentRecord> {
+        self.replace_record(record, expected, None).await
     }
 
     async fn register_member(&self, mut record: MemberRecord) -> Result<MemberRecord> {
@@ -790,27 +691,10 @@ impl Directory for DynamoDirectory {
 
     async fn replace_member(&self, mut record: MemberRecord, expected: Version) -> Result<Cas<MemberRecord>> {
         record.version = expected + 1;
-        let request = self.client.put_item().table_name(&self.tables.members).set_item(Some(member_item(&record)?))
-            .condition_expression("#v = :expected AND (attribute_not_exists(#epoch) OR #epoch < :epoch OR (#epoch = :epoch AND #eligibility = :eligibility))")
-            .expression_attribute_names("#v", VERSION).expression_attribute_names("#epoch", ELIGIBILITY_EPOCH)
-            .expression_attribute_names("#eligibility", ELIGIBILITY)
-            .expression_attribute_values(":expected", number(expected)).expression_attribute_values(":epoch", number(record.eligibility_epoch))
-            .expression_attribute_values(":eligibility", eligibility(&record)?)
-            .return_values_on_condition_check_failure(ReturnValuesOnConditionCheckFailure::AllOld);
-        match request.send().await {
-            Ok(_) => Ok(Cas::Applied(record)),
-            Err(error) => match error.as_service_error() {
-                Some(aws_sdk_dynamodb::operation::put_item::PutItemError::ConditionalCheckFailedException(failed)) => {
-                    let current = match failed.item.clone() {
-                        Some(item) => Some(item),
-                        None => self.get(&self.tables.members, ID, record.id.as_str()).await?,
-                    };
-                    let Some(current) = current.as_ref().map(decode_member).transpose()? else { return Ok(Cas::Conflict(None)) };
-                    if current.version == expected { crate::require_epoch_follows(&current, &record)?; }
-                    Ok(Cas::Conflict(Some(current)))
-                }
-                _ => Err(sdk_anomaly("PutItem", error)),
-            },
+        match self.put_conditional(&self.tables.members, member_item(&record)?, expected).await {
+            PutConditional::Applied => Ok(Cas::Applied(record)),
+            PutConditional::Refused(error) | PutConditional::Unknown(error) => Err(error),
+            PutConditional::Conflict(current) => Ok(Cas::Conflict(current.as_ref().map(decode_member).transpose()?)),
         }
     }
 
@@ -865,9 +749,10 @@ mod tests {
     #[tokio::test]
     async fn dynamodb_fleet_creation_refusal_fences_an_old_attempt_after_capacity_reopens() {
         let Some(directory) = local().await else { return };
-        let filler = directory.create_deployment(DeploymentRecord::new("filler", "acme", vec![], 0)).await.unwrap();
-        let request = DeploymentRecord::new("shop", "acme", vec![], 0);
+        let filler = directory.create_deployment(DeploymentRecord::new("filler", "acme", 0)).await.unwrap();
+        let mut request = DeploymentRecord::new("shop", "acme", 0);
         let first = NonZeroU64::MIN;
+        request.install_attempt = Some(first);
         assert_eq!(directory.admit_fleet_deployment(request.clone(), 1, first).await.unwrap_err().code, "rtdb.multi/cell-admission-closed");
         assert!(directory.fleet_creation_closed("shop", first).await.unwrap());
         assert!(directory.deployment_by_name("shop").await.unwrap().is_none());
@@ -876,10 +761,18 @@ mod tests {
         deleted.lifecycle = crate::Lifecycle::Deleted;
         directory.replace_deployment(deleted, filler.version).await.applied().unwrap();
         assert_eq!(directory.admit_fleet_deployment(request.clone(), 1, first).await.unwrap_err().code, "rtdb.multi/cell-admission-closed");
-        let installed = directory.admit_fleet_deployment(request.clone(), 1, first.checked_add(1).unwrap()).await.unwrap();
+        let next = first.checked_add(1).unwrap();
+        let mut retried = request.clone();
+        retried.install_attempt = Some(next);
+        let installed = directory.admit_fleet_deployment(retried, 1, next).await.unwrap();
         assert_eq!(installed.id, request.id);
         assert_eq!(directory.deployment_occupancy().await.unwrap(), 1);
         assert_eq!(directory.admit_fleet_deployment(request, 0, first).await.unwrap_err().code, "rtdb.directory/exists");
+        let mut read_back = directory.deployment_by_name("shop").await.unwrap().unwrap();
+        assert_eq!(read_back.install_attempt, Some(next));
+        read_back.install_attempt = Some(first);
+        let version = read_back.version;
+        assert_eq!(directory.replace_deployment(read_back, version).await.refused().unwrap().code, "rtdb.directory/install-attempt");
     }
 
     #[tokio::test]
@@ -889,7 +782,7 @@ mod tests {
     }
 
     fn parked_record() -> DeploymentRecord {
-        DeploymentRecord::new("parked-999999", "bench", (0..3).map(|_| MemberId::fresh()).collect(), 1_795_224_375_000)
+        DeploymentRecord::new("parked-999999", "bench", 1_795_224_375_000)
     }
 
     #[test]
@@ -898,73 +791,31 @@ mod tests {
         let mut reopened = pristine.clone();
         reopened.epoch = 17;
         reopened.version = 65;
-        reopened.checkpoint = Some(crate::Checkpoint { block: 87, boundary: 34_567, source: 31_234, system_time: 1_795_224_375_000_000, root_sha256: Some([42; 32]) });
-        reopened.recovery_manifest_sha256 = Some([43; 32]);
-        reopened.storage_namespaces = Some(crate::StorageNamespaces { objects: uuid::Uuid::new_v4(), keys: [42; 32] });
-        let mut hosted = reopened.clone();
-        hosted.replica_journals.extend(reopened.ensemble.iter().enumerate().map(|(slot, member)| rtdb_types::JournalEndpoint {
-            address: format!("10.42.{slot}.10:7654"),
-            journal: member.0.clone(),
-        }));
-        for (name, record) in [("pristine", &pristine), ("previously active", &reopened), ("with journal custody", &hosted)] {
-            let compact = deployment_item(record).unwrap();
-            assert!(matches!(compact[RECORD], AttributeValue::B(_)));
-            assert_eq!(&decode_deployment(&compact).unwrap(), record);
-            let item_size = |item: &Item| item.iter().map(|(name, value)| name.len() + match value {
-                AttributeValue::S(text) => text.len(),
-                AttributeValue::B(bytes) => bytes.as_ref().len(),
-                AttributeValue::N(number) => number.len().div_ceil(2) + 1,
-                other => panic!("unexpected item attribute {other:?}"),
-            }).sum::<usize>();
-            let mut old_item = compact.clone();
-            old_item.insert(RECORD.to_owned(), blob(record).unwrap());
-            assert!(decode_deployment(&old_item).is_err());
-            println!("{name}: packed item {} bytes", item_size(&compact));
-            let mut unreceipted = record.clone();
-            if let Some(checkpoint) = &mut unreceipted.checkpoint { checkpoint.root_sha256 = None; }
-            unreceipted.recovery_manifest_sha256 = None;
-            let unreceipted = deployment_item(&unreceipted).unwrap();
-            let unreceipted_size = item_size(&unreceipted);
-            assert!(unreceipted_size < 350);
-            let digest_bytes = if record.checkpoint.is_some_and(|checkpoint| checkpoint.root_sha256.is_some()) { 34 } else { 0 };
-            let manifest_bytes = if record.recovery_manifest_sha256.is_some() { 34 } else { 0 };
-            assert_eq!(item_size(&compact), unreceipted_size + digest_bytes + manifest_bytes);
+        reopened.engine_pin = Some("rtdb-2026.11.2".into());
+        let namespaces = crate::StorageNamespaces { objects: uuid::Uuid::new_v4(), keys: [42; 32] };
+        reopened.storage_namespaces = Some(namespaces);
+        reopened.completed_application_checkpoint = Some(crate::CompletedApplicationCheckpoint {
+            incarnation: reopened.incarnation, epoch: reopened.epoch, namespaces,
+        });
+        for record in [pristine, reopened] {
+            let compact = deployment_item(&record).unwrap();
+            let AttributeValue::B(bytes) = &compact[RECORD] else { panic!("expected a packed item"); };
+            assert!(bytes.as_ref().len() < 150);
+            assert_eq!(decode_deployment(&compact).unwrap(), record);
+            let mut json = compact.clone();
+            json.insert(RECORD.to_owned(), blob(&record).unwrap());
+            assert!(decode_deployment(&json).is_err());
         }
-
-        reopened.org = "other".into();
-        reopened.ensemble[0] = MemberId("legacy-address-based-member".into());
-        let fallback = deployment_item(&reopened).unwrap();
-        assert!(matches!(fallback[RECORD], AttributeValue::S(_)));
-        assert_eq!(decode_deployment(&fallback).unwrap(), reopened);
     }
 
     #[test]
-    fn a_packed_parked_inventory_preserves_its_journal_identity() {
+    fn regional_standbys_use_the_current_json_form() {
         let mut record = parked_record();
-        record.replica_journals.insert(rtdb_types::JournalEndpoint {
-            address: "10.42.0.10:7654".into(),
-            journal: record.ensemble[0].0.clone(),
-        });
-        let compact = deployment_item(&record).unwrap();
-        assert!(matches!(compact[RECORD], AttributeValue::B(_)));
-        assert_eq!(decode_deployment(&compact).unwrap(), record);
-    }
-
-    #[test]
-    fn parked_items_preserve_ordered_index_fences_in_json() {
-        let mut with_index = parked_record();
-        with_index.ordered_indexes.insert("index".into(), crate::OrderedIndexStorage {
-            oldest_generation: 7, dropped: true, ..Default::default()
-        });
-        let mut with_catalog = parked_record();
-        with_catalog.ordered_index_catalogs.insert("store".into(), crate::OrderedIndexCatalog {
-            through: 11, active: Default::default(), prior_prefixes_discovered: true,
-        });
-        for record in [with_index, with_catalog] {
-            let item = deployment_item(&record).unwrap();
-            assert!(matches!(item[RECORD], AttributeValue::S(_)));
-            assert_eq!(decode_deployment(&item).unwrap(), record);
-        }
+        record.lifecycle = crate::Lifecycle::Restoring;
+        record.install_attempt = NonZeroU64::new(8);
+        let item = deployment_item(&record).unwrap();
+        assert!(matches!(item[RECORD], AttributeValue::S(_)));
+        assert_eq!(decode_deployment(&item).unwrap(), record);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -985,33 +836,11 @@ mod tests {
         let raw = directory.get(&directory.tables.deployments, ID, &held.id).await.unwrap().unwrap();
         assert!(matches!(raw[RECORD], AttributeValue::S(_)));
         assert_eq!(directory.deployments_held_by(&holder).await.unwrap(), [held.clone()]);
-        let mut parked = crate::park(&held, &holder, held.epoch).unwrap();
-        parked.checkpoint = Some(crate::Checkpoint { block: 0, boundary: 2, source: 1, system_time: 65, root_sha256: None });
+        let parked = crate::park(&held, &holder, held.epoch).unwrap();
         let parked = directory.replace_deployment(parked, held.version).await.applied().unwrap();
         await_versions(&mut feed, std::slice::from_ref(&parked)).await;
         assert_eq!(directory.deployment(&parked.id).await.unwrap().as_ref(), Some(&parked));
         assert!(matches!(directory.replace_deployment(packed, held.version).await, ReplaceOutcome::Conflict(Some(current)) if current == parked));
-    }
-
-    #[tokio::test]
-    async fn hosted_stop_evidence_matches_the_exact_task_and_terminal_state() {
-        let Some(directory) = local().await else { return };
-        let cluster = "arn:aws:ecs:us-east-1:111122223333:cluster/fixture";
-        let task = HostedTask::new(cluster, "arn:aws:ecs:us-east-1:111122223333:task/fixture/84d0704dd3e548d496883a065ccc01c7").unwrap();
-        assert!(!directory.hosted_task_stopped(&task).await.unwrap());
-
-        for (observed_cluster, status, accepted) in [
-            ("another-cluster", "STOPPED", false),
-            (cluster, "STOPPING", false),
-            (cluster, "STOPPED", true),
-        ] {
-            directory.client.put_item().table_name(&directory.tables().stopped_tasks)
-                .item(ID, AttributeValue::S(task.task_arn().into()))
-                .item("cluster_arn", AttributeValue::S(observed_cluster.into()))
-                .item("status", AttributeValue::S(status.into()))
-                .send().await.unwrap();
-            assert_eq!(directory.hosted_task_stopped(&task).await.unwrap(), accepted);
-        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1025,7 +854,7 @@ mod tests {
     async fn an_unheld_deployment_leaves_the_holder_index() {
         let Some(directory) = local().await else { return };
         let holder = MemberId(format!("m-{}", uuid::Uuid::new_v4().simple()));
-        let created = directory.create_deployment(DeploymentRecord::new(format!("held-{}", holder.0), "acme", vec![], 0)).await.unwrap();
+        let created = directory.create_deployment(DeploymentRecord::new(format!("held-{}", holder.0), "acme", 0)).await.unwrap();
         let mut held = created.clone();
         held.holder = Some(holder.clone());
         held.epoch = 1;
@@ -1052,7 +881,7 @@ mod tests {
         let Some(directory) = local().await else { return };
         let directory = Arc::new(directory);
         let mut records = Vec::new();
-        for index in 0..3 { records.push(directory.create_deployment(DeploymentRecord::new(format!("shop-{index}"), "acme", vec![], 0)).await.unwrap()); }
+        for index in 0..3 { records.push(directory.create_deployment(DeploymentRecord::new(format!("shop-{index}"), "acme", 0)).await.unwrap()); }
         let mut receiver = directory.deployment_changes().expect("the DynamoDB directory follows its stream");
         await_versions(&mut receiver, &records).await;
 
@@ -1060,7 +889,7 @@ mod tests {
         let last = crate::feed::tests::replace_concurrently(directory.clone(), records, 10).await;
         crate::feed::tests::expect_every_change(&mut receiver, seen, &last).await;
 
-        let created = directory.create_deployment(DeploymentRecord::new("shop-late", "acme", vec![], 0)).await.unwrap();
+        let created = directory.create_deployment(DeploymentRecord::new("shop-late", "acme", 0)).await.unwrap();
         await_versions(&mut receiver, std::slice::from_ref(&created)).await;
     }
 
@@ -1105,7 +934,7 @@ mod tests {
     #[tokio::test]
     async fn a_keyed_dynamodb_watch_recovers_an_update_during_startup_without_scanning_the_table() {
         let Some(writer) = local().await else { return };
-        let mut record = writer.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let mut record = writer.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let scans = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let ready = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let client = Client::from_conf(writer.client.config().to_builder().interceptor(CountScans(scans.clone())).build());
@@ -1128,7 +957,7 @@ mod tests {
     async fn a_watch_over_the_dynamodb_stream_sees_a_change_long_before_the_next_poll() {
         let Some(directory) = local().await else { return };
         let directory = Arc::new(directory);
-        let created = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let created = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let mut probe = directory.deployment_changes().unwrap();
         await_versions(&mut probe, std::slice::from_ref(&created)).await;
         let mut watched = crate::watch_deployment(directory.clone(), created.id.clone(), Duration::from_secs(60));

@@ -657,7 +657,7 @@ mod tests {
 
     #[test]
     fn directory_refuses_retired_fork_requests() {
-        let child = DeploymentRecord::new("child", "acme", Vec::new(), 0);
+        let child = DeploymentRecord::new("child", "acme", 0);
         let requests = [
             serde_json::json!({"stage_fork": {"child": child, "preparation": {"token": uuid::Uuid::new_v4(), "generation": 0}}}),
             serde_json::json!({"create_fork": {"child": child, "expected_parent": 1}}),
@@ -669,7 +669,7 @@ mod tests {
 
     #[test]
     fn deployment_records_reject_retired_fork_stage_metadata() {
-        let mut record = serde_json::to_value(DeploymentRecord::new("child", "acme", Vec::new(), 0)).unwrap();
+        let mut record = serde_json::to_value(DeploymentRecord::new("child", "acme", 0)).unwrap();
         record["fork_stage"] = serde_json::json!({
             "source_lineage": "parent",
             "preparation": {"token": uuid::Uuid::new_v4(), "generation": 0},
@@ -718,8 +718,8 @@ mod tests {
     async fn a_server_side_conflict_stays_a_conflict() {
         let served = served(MemoryDirectory::new()).await;
         let remote = RemoteDirectory::connect(&served.address).await.unwrap();
-        remote.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
-        let refused = remote.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap_err();
+        remote.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
+        let refused = remote.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap_err();
         assert_eq!(refused, crate::exists("Deployment name", "shop"));
         drop(remote);
         served.stop().await;
@@ -731,7 +731,7 @@ mod tests {
         let served = served(directory.clone()).await;
         let address = served.address.clone();
         let remote = RemoteDirectory::connect(&address).await.unwrap();
-        let created = remote.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let created = remote.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         served.stop().await;
 
         assert!(remote.deployment(&created.id).await.is_err(), "nothing answers while the server is down");
@@ -781,7 +781,7 @@ mod tests {
         let served = served(directory.clone()).await;
         let remote = RemoteDirectory::connect(&served.address).await.unwrap();
         let mut records = Vec::new();
-        for index in 0..4 { records.push(remote.create_deployment(DeploymentRecord::new(format!("shop-{index}"), "acme", vec![], 0)).await.unwrap()); }
+        for index in 0..4 { records.push(remote.create_deployment(DeploymentRecord::new(format!("shop-{index}"), "acme", 0)).await.unwrap()); }
         let mut receiver = remote.deployment_changes().expect("the remote directory relays the server's feed");
         await_versions(&mut receiver, &records).await;
 
@@ -798,7 +798,7 @@ mod tests {
         let served = served(directory.clone()).await;
         let address = served.address.clone();
         let remote = RemoteDirectory::connect(&address).await.unwrap();
-        let created = remote.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let created = remote.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let mut receiver = remote.deployment_changes().unwrap();
         await_version(&mut receiver, &created).await;
         served.stop().await;
@@ -820,7 +820,7 @@ mod tests {
     async fn a_subscriber_that_stops_reading_loses_the_feed_instead_of_the_server_buffering_it() {
         let directory = MemoryDirectory::new();
         let served = served(directory.clone()).await;
-        let mut record = directory.create_deployment(DeploymentRecord::new("x".repeat(4096), "acme", vec![], 0)).await.unwrap();
+        let mut record = directory.create_deployment(DeploymentRecord::new("x".repeat(4096), "acme", 0)).await.unwrap();
         let mut subscriber = TcpStream::connect(&served.address).await.unwrap();
         subscriber.write_all(b"{\"id\":1,\"subscribe\":\"deployments\"}\n").await.unwrap();
         let mut lines = BufReader::new(subscriber).lines();
@@ -846,7 +846,7 @@ mod tests {
     async fn a_request_connection_refuses_a_subscription_and_keeps_answering_requests() {
         let directory = MemoryDirectory::new();
         let served = served(directory.clone()).await;
-        let created = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let created = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let mut client = TcpStream::connect(&served.address).await.unwrap();
         client.write_all(b"{\"id\":1,\"op\":\"deployments\"}\n{\"id\":2,\"subscribe\":\"deployments\"}\n{\"id\":3,\"op\":\"deployments\"}\n").await.unwrap();
         let mut lines = BufReader::new(client).lines();
@@ -877,7 +877,7 @@ mod tests {
     async fn a_watch_over_the_network_sees_a_change_within_milliseconds() {
         let served = served(MemoryDirectory::new()).await;
         let remote = RemoteDirectory::connect(&served.address).await.unwrap();
-        let created = remote.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let created = remote.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let mut probe = remote.deployment_changes().unwrap();
         await_version(&mut probe, &created).await;
         let mut watched = crate::watch_deployment(remote.clone(), created.id.clone(), Duration::from_secs(60));
@@ -898,7 +898,7 @@ mod tests {
         let directory = MemoryDirectory::new();
         let served = served(directory.clone()).await;
         let remote = RemoteDirectory::connect(&served.address).await.unwrap();
-        let created = remote.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let created = remote.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
 
         let mut renamed = created.clone();
         renamed.name = "renamed".into();

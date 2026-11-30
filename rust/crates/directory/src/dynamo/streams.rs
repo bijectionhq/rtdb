@@ -14,7 +14,8 @@ use aws_sdk_dynamodbstreams::Client as StreamsClient;
 use aws_sdk_dynamodbstreams::types::{AttributeValue, ShardIteratorType};
 use rtdb_types::{Anomaly, Result};
 
-use super::{EPOCH, ID, NAME, RECORD, VERSION, deployment_record, parked, sdk_anomaly};
+use super::{EPOCH, HOLDER, ID, NAME, OCCUPIES_SLOT, RECORD, VERSION, decode_deployment,
+    decode_json_deployment, parked, sdk_anomaly};
 use crate::{ChangeFeed, DeploymentRecord};
 
 /// How long an idle follower waits before reading its shards again; a shard allows five reads a second.
@@ -98,7 +99,7 @@ impl Follower {
         while self.changes.upgrade().is_some_and(|feed| feed.has_broadcast_receivers()) {
             let Some(page) = pages.next().await else { break };
             for item in page.map_err(|error| sdk_anomaly("Scan", error))?.items() {
-                if let Ok(Some(record)) = deployment_record(Some(item)) { self.publish(record); }
+                if let Ok(record) = decode_deployment(item) { self.publish(record); }
             }
         }
         Ok(())
@@ -202,17 +203,20 @@ impl Follower {
 
 struct ListedShard { id: String, parent: Option<String>, open: bool }
 
-/// The deployment in a stream image, with the item's `version` attribute as its version; `None` for an image that is not a deployment item.
+/// Decodes the same record formats as a direct read and verifies the indexed fields.
 fn decode_image(image: &HashMap<String, AttributeValue>) -> Option<DeploymentRecord> {
+    let id = image.get(ID)?.as_s().ok()?;
+    let name = image.get(NAME)?.as_s().ok()?;
+    let epoch = image.get(EPOCH)?.as_n().ok()?.parse().ok()?;
     let version = image.get(VERSION)?.as_n().ok()?.parse().ok()?;
-    match image.get(RECORD)? {
-        AttributeValue::S(json) => {
-            let mut record: DeploymentRecord = serde_json::from_str(json).ok()?;
-            record.version = version;
-            Some(record)
-        }
-        AttributeValue::B(bytes) => parked::decode(bytes.as_ref(), image.get(ID)?.as_s().ok()?, image.get(NAME)?.as_s().ok()?,
-            image.get(EPOCH)?.as_n().ok()?.parse().ok()?, version).ok(),
-        _ => None,
-    }
+    let record = match image.get(RECORD)? {
+        AttributeValue::S(json) => decode_json_deployment(json).ok()?,
+        AttributeValue::B(bytes) => parked::decode(bytes.as_ref(), id, name, epoch, version).ok()?,
+        _ => return None,
+    };
+    let holder = record.holder.as_ref().map(|holder| holder.as_str());
+    let indexed_holder = image.get(HOLDER).map(|value| value.as_s().map(String::as_str)).transpose().ok()?;
+    let AttributeValue::Bool(occupies_slot) = image.get(OCCUPIES_SLOT)? else { return None; };
+    (record.id.as_str() == id.as_str() && record.name.as_str() == name.as_str() && record.epoch == epoch && record.version == version
+        && holder == indexed_holder && *occupies_slot == crate::occupies_slot(&record)).then_some(record)
 }

@@ -2,7 +2,7 @@ use std::{net::SocketAddr, sync::Arc};
 
 use arrow_flight::{HandshakeRequest, flight_service_client::FlightServiceClient};
 use base64::Engine as _;
-use rtdb_directory::{DeploymentRecord, Directory, MemberId, MemoryDirectory};
+use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, MemoryDirectory};
 use rtdb_multi::{capability::CellSecret, flight_gateway, gateway::GatewayOptions};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -13,10 +13,10 @@ async fn channel(address: SocketAddr) -> Channel {
 }
 
 #[tokio::test]
-async fn an_application_gateway_refuses_classic_flight_handshakes() {
+async fn a_restoring_application_refuses_flight_handshakes() {
     let directory: Arc<dyn Directory> = MemoryDirectory::new();
-    let mut record = DeploymentRecord::new("shop", "acme", vec![MemberId("classic".into())], 0);
-    record.linearizable_reads = true;
+    let mut record = DeploymentRecord::new("shop", "acme", 0);
+    record.lifecycle = Lifecycle::Restoring;
     directory.create_deployment(record).await.unwrap();
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -36,7 +36,7 @@ async fn an_application_gateway_refuses_classic_flight_handshakes() {
         if fresh {
             request.metadata_mut().insert("x-rtdb-fresh-read", "1".parse().unwrap());
         }
-        assert_eq!(flight.handshake(request).await.unwrap_err().code(), Code::NotFound);
+        assert_eq!(flight.handshake(request).await.unwrap_err().code(), Code::Unavailable);
     }
     cancellation.cancel();
     driver.await.unwrap().unwrap();

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{MemoryState, exists};
 
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
 pub(super) struct StateFile {
     root: PathBuf,

@@ -3,7 +3,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::time::Duration;
 
 use futures::StreamExt;
-use rtdb_directory::{Directory, Lifecycle, MemberId, MemberPool, MemberState, ReplaceOutcome, now_ms};
+use rtdb_directory::{Directory, Lifecycle, MemberId, MemberState, ReplaceOutcome, now_ms};
 use rtdb_types::Result;
 use serde::{Deserialize, Serialize};
 
@@ -70,7 +70,7 @@ impl ReadWidthScaler {
         let mut previous = std::mem::take(&mut self.quiet);
         let now = now_ms();
         let members: BTreeMap<_, _> = directory.members().await?.into_iter().map(|member| (member.id.clone(), member)).collect();
-        let readers: Vec<_> = members.values().filter(|member| member.may_hold(now) && member.pool != MemberPool::Compaction)
+        let readers: Vec<_> = members.values().filter(|member| member.may_hold(now))
             .map(|member| (member.id.clone(), member.control_address.clone())).collect();
         let probes: Vec<_> = futures::stream::iter(readers.into_iter().map(|(member, address)| async move {
             let loads = match address {

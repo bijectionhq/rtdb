@@ -19,7 +19,7 @@ async fn parked_directory_density_with_an_active_watch() {
     let count: usize = std::env::var("RTDB_PARKED_BENCH_DEPLOYMENTS").ok().and_then(|value| value.parse().ok()).unwrap_or(100_000);
     assert!(count > 0);
     let directory: Arc<dyn Directory> = MemoryDirectory::new();
-    let hot = directory.create_deployment(DeploymentRecord::new("active", "bench", Vec::new(), 0)).await.unwrap();
+    let hot = directory.create_deployment(DeploymentRecord::new("active", "bench", 0)).await.unwrap();
     let mut watch = watch_deployment(directory.clone(), hot.id, Duration::from_millis(100));
     drop(watch.wait_for(|current| current.is_some()).await.unwrap());
     let runtime = tokio::runtime::Handle::current();
@@ -28,7 +28,7 @@ async fn parked_directory_density_with_an_active_watch() {
 
     let started = Instant::now();
     for index in 0..count {
-        let record = DeploymentRecord::new(format!("parked-{index}"), "bench", Vec::new(), 0);
+        let record = DeploymentRecord::new(format!("parked-{index}"), "bench", 0);
         directory.create_deployment(record).await.unwrap();
     }
     let created_in = started.elapsed();

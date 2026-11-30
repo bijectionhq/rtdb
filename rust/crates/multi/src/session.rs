@@ -819,8 +819,7 @@ fn placement(record: &Option<DeploymentRecord>) -> Option<(u64, Lifecycle)> {
 
 async fn wait_for_retirement(record: &mut watch::Receiver<Option<DeploymentRecord>>) {
     let _ = record.wait_for(|record| record.as_ref().is_some_and(|record| {
-        matches!(record.lifecycle, Lifecycle::Deleting | Lifecycle::Restoring)
-            || record.lifecycle == Lifecycle::Deleted && record.moved_at_ms.is_none()
+        matches!(record.lifecycle, Lifecycle::Deleting | Lifecycle::Restoring | Lifecycle::Deleted)
     })).await;
 }
 
@@ -1014,7 +1013,7 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(5), async {
             for explicit in [false, true] {
                 let directory = rtdb_directory::MemoryDirectory::new();
-                let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+                let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
                 let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
                 let (mut client, gateway) = pair(&listener).await;
                 let (first, mut replica) = pair(&listener).await;
@@ -1060,7 +1059,7 @@ mod tests {
     #[tokio::test]
     async fn a_gateway_refuses_a_frame_from_its_header_when_its_budget_cannot_hold_the_body() {
         let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway) = pair(&listener).await;
         let (first, mut backend) = pair(&listener).await;
@@ -1086,7 +1085,7 @@ mod tests {
     #[tokio::test]
     async fn a_pipelined_command_retries_under_its_own_key_after_the_previous_command_replies() {
         let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway) = pair(&listener).await;
         let (first, mut dying) = pair(&listener).await;
@@ -1137,7 +1136,7 @@ mod tests {
     #[tokio::test]
     async fn copy_input_can_stream_before_ready_and_the_next_update_gets_a_fresh_key() {
         let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway) = pair(&listener).await;
         let (first, mut backend) = pair(&listener).await;
@@ -1186,7 +1185,7 @@ mod tests {
     #[tokio::test]
     async fn a_backend_that_accepts_the_connection_but_never_greets_expires_startup() {
         let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway) = pair(&listener).await;
         let (first, _silent_backend) = pair(&listener).await;
@@ -1203,7 +1202,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_placement_change_wakes_a_reconnect_before_its_fallback_timer() {
-        let mut record = DeploymentRecord::new("shop", "acme", vec![], 0);
+        let mut record = DeploymentRecord::new("shop", "acme", 0);
         let (changes, mut watched) = watch::channel(Some(record.clone()));
         let original = placement(&watched.borrow());
         let retry = tokio::spawn(async move { wait_for_placement(&mut watched, original, Duration::from_secs(30)).await });
@@ -1220,7 +1219,7 @@ mod tests {
     #[tokio::test]
     async fn a_session_keeps_a_route_newer_than_its_directory_watch() {
         let directory = rtdb_directory::MemoryDirectory::new();
-        let mut record = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let mut record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (stream, _peer) = pair(&listener).await;
         let backend = Backend::new(stream, 1, MemoryBudget::new(DEFAULT_GATEWAY_FRAME_BYTES));
@@ -1239,7 +1238,7 @@ mod tests {
     #[tokio::test]
     async fn a_command_whose_backend_goes_away_unanswered_is_resent_under_the_same_key() {
         let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway_side) = pair(&listener).await;
         let (first, mut dying) = pair(&listener).await;
@@ -1278,7 +1277,7 @@ mod tests {
     #[tokio::test]
     async fn an_unanswered_keyed_command_is_replayed_when_the_driver_stops() {
         let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway) = pair(&listener).await;
         let (first, mut source) = pair(&listener).await;
@@ -1318,7 +1317,7 @@ mod tests {
     #[tokio::test]
     async fn a_reset_during_dispatch_retries_the_whole_command_under_the_same_key() {
         let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway_side) = pair(&listener).await;
         let (first, mut dying) = pair(&listener).await;
@@ -1363,7 +1362,7 @@ mod tests {
     #[tokio::test]
     async fn a_replayed_extended_exchange_flushes_before_the_client_sends_sync() {
         let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway_side) = pair(&listener).await;
         let (first, mut dying) = pair(&listener).await;
@@ -1405,7 +1404,7 @@ mod tests {
     #[tokio::test]
     async fn an_execute_received_while_draining_a_refusal_is_never_replayed_as_setup() {
         let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway) = pair(&listener).await;
         let (first, mut refusing) = pair(&listener).await;
@@ -1438,7 +1437,7 @@ mod tests {
     #[tokio::test]
     async fn a_writer_that_advertises_guarded_keys_gets_the_key_and_command_without_an_acknowledgement() {
         let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway) = pair(&listener).await;
         let (first, mut writer) = pair(&listener).await;
@@ -1489,7 +1488,7 @@ mod tests {
     #[tokio::test]
     async fn a_pending_command_times_out_across_successive_replacements() {
         let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway) = pair(&listener).await;
         let (first, mut dying) = pair(&listener).await;
@@ -1538,7 +1537,7 @@ mod tests {
     #[tokio::test]
     async fn a_writer_advertising_the_old_permit_cannot_originate_a_replay() {
         let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway) = pair(&listener).await;
         let (first, mut legacy) = pair(&listener).await;
@@ -1610,7 +1609,7 @@ mod tests {
             BackendFailure::NotHeld { replacement } | BackendFailure::StorageClosed { replacement } => *replacement,
         };
         let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway_side) = pair(&listener).await;
         let (first, mut refusing) = pair(&listener).await;
@@ -1702,7 +1701,7 @@ mod tests {
     #[tokio::test]
     async fn a_replacement_that_refuses_the_command_shape_leaves_the_original_outcome_unknown() {
         let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway_side) = pair(&listener).await;
         let (first, mut crashing) = pair(&listener).await;
@@ -1739,7 +1738,7 @@ mod tests {
     #[tokio::test]
     async fn an_unanswered_write_that_outlives_its_original_permit_is_not_replayed() {
         let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway) = pair(&listener).await;
         let (first, mut dying) = pair(&listener).await;
@@ -1785,7 +1784,7 @@ mod tests {
     #[tokio::test]
     async fn a_command_waits_for_a_key_after_the_original_backend_refuses_it() {
         let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway_side) = pair(&listener).await;
         let (first, mut dying) = pair(&listener).await;

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) async fn live_holdings(directory: &dyn Directory, members: &BTreeMap<MemberId, MemberRecord>, now_ms: i64) -> Result<Vec<DeploymentRecord>> {
     const CONCURRENT_HOLDER_QUERIES: usize = 8;
-    let eligible: Vec<_> = members.values().filter(|member| member.may_hold(now_ms) && member.pool != rtdb_directory::MemberPool::Compaction)
+    let eligible: Vec<_> = members.values().filter(|member| member.may_hold(now_ms))
         .map(|member| member.id.clone()).collect();
     let mut eligible = eligible.into_iter();
     let mut queries = FuturesUnordered::<BoxFuture<'_, Result<Vec<DeploymentRecord>>>>::new();
@@ -130,19 +130,18 @@ mod tests {
         let member = |id: &str, expires, pool| MemberRecord {
             id: MemberId(id.into()), role: MemberRole::Node, address: String::new(), control_address: None,
             availability_zone: "test".into(), engine_version: "test".into(), lease_expires_at_ms: expires,
-            state: MemberState::Eligible, drain_target_engine: None, pool, storage_namespaces: None, decommission: None, eligibility_epoch: 0, version: 1,
+            state: MemberState::Eligible, drain_target_engine: None, pool, storage_namespaces: None, version: 1,
         };
         let members: BTreeMap<_, _> = [
             member("node", 20, MemberPool::General),
             member("isolated", 20, MemberPool::Isolation),
             member("expired", 5, MemberPool::General),
-            member("worker", 20, MemberPool::Compaction),
         ].into_iter().map(|member| (member.id.clone(), member)).collect();
-        let mut active = DeploymentRecord::new("active", "acme", vec![], 0);
+        let mut active = DeploymentRecord::new("active", "acme", 0);
         active.holder = Some(MemberId("node".into()));
         let active = directory.create_deployment(active).await.unwrap();
-        for holder in [None, Some("expired"), Some("worker")] {
-            let mut record = DeploymentRecord::new(holder.unwrap_or("parked"), "acme", vec![], 0);
+        for holder in [None, Some("expired")] {
+            let mut record = DeploymentRecord::new(holder.unwrap_or("parked"), "acme", 0);
             record.holder = holder.map(|id| MemberId(id.into()));
             directory.create_deployment(record).await.unwrap();
         }

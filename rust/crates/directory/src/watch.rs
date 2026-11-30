@@ -121,7 +121,7 @@ mod tests {
     #[tokio::test]
     async fn a_watch_publishes_newer_versions_and_skips_older_ones() {
         let inner = MemoryDirectory::new();
-        let created = inner.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let created = inner.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let mut held = created.clone();
         held.epoch = 1;
         let held = inner.replace_deployment(held, created.version).await.applied().unwrap();
@@ -147,7 +147,7 @@ mod tests {
     #[tokio::test]
     async fn a_watch_over_the_feed_sees_a_change_within_milliseconds() {
         let directory = MemoryDirectory::new();
-        let created = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let created = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let mut receiver = watch_deployment(directory.clone(), created.id.clone(), Duration::from_secs(60));
         assert_eq!(next_version(&mut receiver).await, created.version, "the first read is at once");
 
@@ -163,7 +163,7 @@ mod tests {
     #[tokio::test]
     async fn a_watch_whose_feed_drops_changes_converges_through_the_safety_net() {
         let inner = MemoryDirectory::new();
-        let created = inner.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let created = inner.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let directory = Arc::new(Scripted { replies: Mutex::new(vec![]), inner: inner.clone(), changes: Some(ChangeFeed::new()) });
         let mut receiver = watch_deployment(directory, created.id.clone(), Duration::from_millis(5));
         assert_eq!(next_version(&mut receiver).await, created.version);

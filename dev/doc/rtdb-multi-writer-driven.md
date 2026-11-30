@@ -877,6 +877,13 @@ The hosted recovery reaper records the new signed activation revision in the des
 A writer from an earlier incarnation cannot clear the new obligation when it parks.
 The current serving writer releases its published recovery's journal hold before completing the new parked generation.
 
+Install a fresh directory for this record format.
+The directory retains the installation identity, exact regional admission attempt, compute placement, application maintenance state and signed-disposal observation.
+The activation journal selects the application incarnation.
+The application journal and verified manifests carry the recovery boundaries, checkpoints and replay holds.
+The DynamoDB directory uses the deployments, deployment-names and members tables.
+The local directory uses snapshot format 2.
+
 Create the DynamoDB deployments table with an `application-checkpoints` global secondary index using binary partition key `application_checkpoint_scope`, binary sort key `application_checkpoint_due`, and a `KEYS_ONLY` projection.
 Create an `application-retirements` global secondary index with binary partition key `application_retirement_scope`, binary sort key `application_retirement_due`, and a `KEYS_ONLY` projection.
 Installation control durably marks the exact directory installation before scheduling its signed retirement.

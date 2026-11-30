@@ -604,7 +604,7 @@ async fn simulate(config: Config) -> Result<Summary, Violation> {
     let listen = || async { TcpListener::bind("127.0.0.1:0").await.map_err(|error| violation(0, format!("cannot listen on loopback: {error}"))) };
     let (backends, clients) = (listen().await?, listen().await?);
     let directory = MemoryDirectory::new();
-    let mut record = DeploymentRecord::new("shop", "acme", Vec::new(), 0);
+    let mut record = DeploymentRecord::new("shop", "acme", 0);
     record.id = "shop".to_owned();
     let record = directory.create_deployment(record).await.map_err(|error| violation(0, error.to_string()))?;
     let client = Client {

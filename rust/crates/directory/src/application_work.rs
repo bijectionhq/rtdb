@@ -49,7 +49,7 @@ impl DeploymentRecord {
 
     fn parked_application_checkpoint(&self) -> Option<CompletedApplicationCheckpoint> {
         let namespaces = self.storage_namespaces?;
-        (self.linearizable_reads && self.ensemble.is_empty() && self.holder.is_none() && self.writer_pool().is_some()).then_some(
+        (self.holder.is_none() && self.writer_pool().is_some()).then_some(
             CompletedApplicationCheckpoint { incarnation: self.incarnation, epoch: self.epoch, namespaces },
         )
     }
@@ -85,9 +85,6 @@ impl ApplicationWork {
 
     pub(crate) fn due(self, record: &DeploymentRecord, now: i64) -> Option<(StorageNamespaces, i64)> {
         let namespaces = record.storage_namespaces?;
-        if !record.ensemble.is_empty() {
-            return None;
-        }
         match self {
             Self::Checkpoint => {
                 let generation = record.parked_application_checkpoint()?;
@@ -96,7 +93,7 @@ impl ApplicationWork {
                 Some((namespaces, due))
             }
             Self::Retirement => {
-                (record.application_retirement_requested && record.linearizable_reads && matches!(
+                (record.application_retirement_requested && matches!(
                     record.lifecycle, crate::Lifecycle::Live | crate::Lifecycle::Quarantined | crate::Lifecycle::Deleting
                 )).then_some((namespaces, now))
             }
@@ -157,9 +154,8 @@ mod tests {
     use uuid::Uuid;
 
     fn application(name: &str, namespaces: StorageNamespaces) -> DeploymentRecord {
-        let mut record = DeploymentRecord::new(name, "acme", vec![], now_ms());
+        let mut record = DeploymentRecord::new(name, "acme", now_ms());
         record.storage_namespaces = Some(namespaces);
-        record.linearizable_reads = true;
         record
     }
 
@@ -230,13 +226,11 @@ mod tests {
         let namespaces = StorageNamespaces { objects: Uuid::new_v4(), keys: [1; 32] };
         let elsewhere = StorageNamespaces { keys: [2; 32], ..namespaces };
         let mut other = application("elsewhere", elsewhere);
-        other.linearizable_reads = true;
         other.application_retirement_requested = true;
         directory.create_deployment(other).await.unwrap();
         directory.create_deployment(application("dormant", namespaces)).await.unwrap();
         for index in 0..=WORK_PER_PASS {
             let mut record = application(&format!("app-{index}"), namespaces);
-            record.linearizable_reads = true;
             record.application_retirement_requested = true;
             directory.create_deployment(record).await.unwrap();
         }
@@ -260,8 +254,7 @@ mod tests {
         MemoryDirectory::initialize(&root).unwrap();
         let directory = MemoryDirectory::open(&root).unwrap();
         let namespaces = StorageNamespaces { objects: Uuid::new_v4(), keys: [1; 32] };
-        let mut original = application("shop", namespaces);
-        original.linearizable_reads = true;
+        let original = application("shop", namespaces);
         let original = directory.create_deployment(original).await.unwrap();
         let mut requested = original.clone();
         requested.application_retirement_requested = true;

@@ -293,5 +293,6 @@ regressions passed against the disk-backed PgWire engine.
 Use Lean 4.35.0, Bijection's pinned Verus toolchain, and TLC from the authorized proof environment.
 Write generated proof products and TLC state under an ignored task target directory.
 Compile `Temporal.lean`, `Buckets.lean`, `DistinctPage.lean`, and `OrderedRead.lean` into the module search path before checking `Recovery.lean`, then run `Axioms.lean` against the compiled modules.
-Run Verus on `domain.rs`, `seek.rs`, and `scope.rs` so the included paths resolve to the production sources used by RTDB.
+Run Verus on `domain.rs` and `seek.rs` against the current sources.
+The Classic directory scope check is retained in the source revision named by the historical evidence above.
 Run TLC against each configuration, retaining the source identity, tool version, and each diagnostic trace.

@@ -220,7 +220,6 @@ impl CellApplication {
                 deployment: record.id.clone(),
                 incarnation: record.incarnation,
                 epoch: record.epoch,
-                journals: Default::default(),
                 journals_retired_at_ms,
                 key_withdrawn_at_ms,
                 serving_prefix_observed_empty_at_ms,
@@ -428,12 +427,8 @@ fn require_installation(
 ) -> Result<()> {
     if record.id == id.to_string()
         && record.org == org
-        && record.lineage == record.id
         && record.incarnation == 1
-        && record.parent.is_none()
         && record.storage_namespaces == Some(namespaces)
-        && record.ensemble.is_empty()
-        && record.linearizable_reads
     {
         Ok(())
     } else {
@@ -598,7 +593,6 @@ mod tests {
             deployment: reserved.id.clone(),
             incarnation: reserved.incarnation,
             epoch: reserved.epoch,
-            journals: Default::default(),
             journals_retired_at_ms: 1,
             key_withdrawn_at_ms: 1,
             serving_prefix_observed_empty_at_ms: 1,

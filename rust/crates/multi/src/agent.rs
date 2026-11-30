@@ -65,7 +65,6 @@ struct LocalHolding {
     active_calls: usize,
     last_touch: Instant,
     opened: Instant,
-    linearizable: bool,
     database: std::sync::Weak<Database>,
     application: Arc<ApplicationResidence>,
     claimed_version: Version,
@@ -230,7 +229,6 @@ impl NodeAgent {
     async fn record(&self, name: &str) -> Result<DeploymentRecord> {
         let record = self.directory.deployment_by_name(name).await?
             .ok_or_else(|| Anomaly::incorrect("rtdb.multi/unknown-deployment", format!("No deployment is named {name}")))?;
-        if !record.ensemble.is_empty() { return Err(crate::application::not_held()); }
         crate::deployment::require_storage_namespaces(&record, self.storage_namespaces)?;
         Ok(record)
     }
@@ -260,7 +258,6 @@ impl NodeAgent {
                 let mut holdings = self.holdings.lock();
                 let holding = holdings.get_mut(name).filter(|holding| locally_open(holding))?;
                 holding.last_touch = Instant::now();
-                holding.linearizable = record.linearizable_reads;
                 Some(Response::Held { epoch: record.epoch, address: self.address.clone() })
             };
             let can_reuse = record.holder.as_ref() == Some(&me) && self.holdings.lock().get(name).is_some_and(locally_open);
@@ -360,7 +357,7 @@ impl NodeAgent {
         let opened = Instant::now();
         self.holdings.lock().insert(record.name.clone(), LocalHolding {
             id: record.id.clone(), epoch: record.epoch, active_calls: 0, last_touch: opened, opened,
-            linearizable: record.linearizable_reads, database: Arc::downgrade(&database),
+            database: Arc::downgrade(&database),
             application: residence,
             claimed_version: record.version, placement,
         });
@@ -391,14 +388,14 @@ impl NodeAgent {
     /// Confirms the directory assignment and the signed stream's writer epoch before a read.
     pub async fn confirm_read(&self, name: &str) -> Result<()> {
         let residence = self.holdings.lock().get(name)
-            .filter(|holding| holding.linearizable).map(|holding| holding.application.clone());
-        let Some(residence) = residence else { return Ok(()) };
+            .map(|holding| holding.application.clone())
+            .ok_or_else(crate::application::not_held)?;
         self.confirm_application(&residence).await
     }
 
     pub async fn confirm_hosted_read(&self, database: &Database) -> Result<String> {
         let (id, residence) = self.holdings.lock().get(database.name())
-            .filter(|holding| holding.linearizable && std::ptr::eq(holding.database.as_ptr(), database))
+            .filter(|holding| std::ptr::eq(holding.database.as_ptr(), database))
             .map(|holding| (holding.id.clone(), holding.application.clone()))
             .ok_or_else(crate::application::not_held)?;
         self.confirm_application(&residence).await?;

@@ -197,7 +197,7 @@ pub(crate) mod tests {
     fn a_feed_never_publishes_an_older_version_of_a_record() {
         let feed = ChangeFeed::new();
         let mut receiver = feed.subscribe();
-        let mut record = DeploymentRecord::new("shop", "acme", vec![], 0);
+        let mut record = DeploymentRecord::new("shop", "acme", 0);
         record.version = 3;
         assert!(feed.publish(record.clone()));
         record.version = 2;
@@ -214,19 +214,19 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn keyed_watches_leave_unwatched_deployments_out_of_the_feed_state() {
         let feed = ChangeFeed::new();
-        let mut active = DeploymentRecord::new("shop", "acme", vec![], 0);
+        let mut active = DeploymentRecord::new("shop", "acme", 0);
         active.version = 1;
         let (_receiver, watch) = feed.acquire_watch(&active.id, Duration::from_millis(100));
         feed.publish(active.clone());
 
         let broadcast = feed.subscribe();
-        let mut parked = DeploymentRecord::new("parked", "acme", vec![], 0);
+        let mut parked = DeploymentRecord::new("parked", "acme", 0);
         parked.version = 1;
         feed.publish(parked);
         assert_eq!(feed.state.lock().published.len(), 1);
         drop(broadcast);
         for _ in 0..10_000 {
-            feed.publish(DeploymentRecord::new("parked", "acme", vec![], 0));
+            feed.publish(DeploymentRecord::new("parked", "acme", 0));
         }
 
         let watched = watch.unwrap().next().await.unwrap();
@@ -239,12 +239,12 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn an_active_keyed_watch_releases_broadcast_history_after_the_feed_goes_quiet() {
         let directory = MemoryDirectory::new();
-        let active = directory.create_deployment(DeploymentRecord::new("active", "acme", vec![], 0)).await.unwrap();
+        let active = directory.create_deployment(DeploymentRecord::new("active", "acme", 0)).await.unwrap();
         let mut watcher = crate::watch_deployment(directory.clone(), active.id, Duration::from_millis(5));
         drop(watcher.wait_for(|record| record.is_some()).await.unwrap());
         let feed = directory.change_feed().unwrap();
         let broadcast = feed.subscribe();
-        directory.create_deployment(DeploymentRecord::new("parked", "acme", vec![], 0)).await.unwrap();
+        directory.create_deployment(DeploymentRecord::new("parked", "acme", 0)).await.unwrap();
         assert_eq!(feed.state.lock().published.len(), 1);
         drop(broadcast);
 
@@ -256,7 +256,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn only_the_last_receiver_releases_a_shared_watch() {
         let directory = MemoryDirectory::new();
-        let created = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let created = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let interval = Duration::from_secs(60);
         let receivers = (0..1000).map(|_| crate::watch_deployment(directory.clone(), created.id.clone(), interval)).collect::<Vec<_>>();
         let mut last = crate::watch_deployment(directory.clone(), created.id.clone(), interval);
@@ -281,7 +281,7 @@ pub(crate) mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn holding_a_watch_snapshot_does_not_block_directory_writes() {
         let directory = MemoryDirectory::new();
-        let created = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
+        let created = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let mut receiver = crate::watch_deployment(directory.clone(), created.id.clone(), Duration::from_secs(60));
         let snapshot = receiver.wait_for(|record| record.is_some()).await.unwrap();
         let write = tokio::spawn(async move {
@@ -301,7 +301,7 @@ pub(crate) mod tests {
         let directory = MemoryDirectory::new();
         let mut receiver = directory.deployment_changes().expect("the memory directory has a feed");
         let mut records = Vec::new();
-        for index in 0..4 { records.push(directory.create_deployment(DeploymentRecord::new(format!("shop-{index}"), "acme", vec![], 0)).await.unwrap()); }
+        for index in 0..4 { records.push(directory.create_deployment(DeploymentRecord::new(format!("shop-{index}"), "acme", 0)).await.unwrap()); }
         let last = replace_concurrently(directory, records, 50).await;
         expect_every_change(&mut receiver, BTreeMap::new(), &last).await;
     }

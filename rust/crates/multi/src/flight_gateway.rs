@@ -209,14 +209,13 @@ impl Router {
             return self.fresh_target(name, installation).await;
         }
         let record = self.directory.deployment_by_name(name).await.map_err(directory_error)?
-            .filter(|record| record.ensemble.is_empty()
-                && installation.is_none_or(|expected| expected.to_string() == record.id))
+            .filter(|record| installation.is_none_or(|expected| expected.to_string() == record.id))
             .ok_or_else(|| Status::not_found("No matching local Flight SQL deployment"))?;
         if record.writer_pool().is_none() { return Err(moved()); }
         let holder = admin::ensure_held(self.directory.as_ref(), name, &self.control).await
             .map_err(|_| Status::unavailable("The Flight SQL deployment has no available writer"))?;
         let (current, member) = tokio::try_join!(self.directory.deployment(&record.id), self.directory.member(&holder)).map_err(directory_error)?;
-        let current = current.filter(|record| record.ensemble.is_empty() && record.writer_pool().is_some() && record.holder.as_ref() == Some(&holder)).ok_or_else(moved)?;
+        let current = current.filter(|record| record.writer_pool().is_some() && record.holder.as_ref() == Some(&holder)).ok_or_else(moved)?;
         let member = member.filter(|member| holder_is_current(&current, member)).ok_or_else(moved)?;
         let control = member.control_address.as_deref().ok_or_else(moved)?;
         let reply = control::call(control, &control::Request::FlightEndpoint, self.timeout, &self.control).await
@@ -230,10 +229,9 @@ impl Router {
     /// Bind fresh reads to the current writer and let it establish the read cut.
     async fn fresh_target(&self, name: &str, installation: Option<Uuid>) -> std::result::Result<Target, Status> {
         let record = self.directory.deployment_by_name(name).await.map_err(directory_error)?
-            .filter(|record| record.ensemble.is_empty()
-                && installation.is_none_or(|expected| expected.to_string() == record.id))
+            .filter(|record| installation.is_none_or(|expected| expected.to_string() == record.id))
             .ok_or_else(|| Status::not_found("No matching local Flight SQL deployment"))?;
-        if !record.linearizable_reads || record.lifecycle != Lifecycle::Live || record.move_from.is_some() {
+        if record.lifecycle != Lifecycle::Live {
             return Err(moved());
         }
         let holder = record.holder.as_ref().ok_or_else(moved)?;
@@ -260,7 +258,7 @@ impl Router {
             self.directory.deployment(&target.deployment), self.directory.member(&target.holder),
         ).map_err(directory_error)?;
         record.zip(member).filter(|(record, member)| {
-            record.ensemble.is_empty() && record.name == target.name && record.epoch == target.epoch && holder_is_current(record, member)
+            record.name == target.name && record.epoch == target.epoch && holder_is_current(record, member)
         }).ok_or_else(moved)?;
         Ok(())
     }

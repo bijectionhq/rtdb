@@ -72,7 +72,6 @@ impl CellApplication {
             |name, order| async move {
                 let Some(record) = directory.deployment_by_name(&name).await?.filter(|record| {
                     record.storage_namespaces == Some(namespaces)
-                        && record.ensemble.is_empty() && record.linearizable_reads
                 }) else { return Ok(false); };
                 match record.lifecycle {
                     Lifecycle::Live | Lifecycle::Quarantined => Ok(true),
@@ -122,7 +121,7 @@ impl CellApplication {
         if current != binding { return Err(pending()); }
         for _ in 0..8 {
             let Some(mut record) = directory.deployment_by_name(name).await?.filter(|record| {
-                record.storage_namespaces == Some(namespaces) && record.ensemble.is_empty() && record.linearizable_reads
+                record.storage_namespaces == Some(namespaces)
             }) else { return Err(pending()); };
             let rearmed = record.rearm_application_checkpoint(binding.revision);
             if record.lifecycle == Lifecycle::Restoring {
@@ -212,8 +211,7 @@ mod tests {
 
     #[test]
     fn application_checkpoint_observation_excludes_reparked_recreated_and_moving_deployments() {
-        let mut record = DeploymentRecord::new("example", "organization", Vec::new(), 0);
-        record.linearizable_reads = true;
+        let mut record = DeploymentRecord::new("example", "organization", 0);
         record.storage_namespaces = Some(StorageNamespaces { objects: uuid::Uuid::new_v4(), keys: [1; 32] });
         let application = uuid::Uuid::new_v4();
         let parked = ParkedApplication::observe(&record, 0, application).unwrap();

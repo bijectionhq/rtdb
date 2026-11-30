@@ -11,7 +11,6 @@ use serde::{Deserialize, Serialize};
 pub struct HolderObservation {
     pub authority: uuid::Uuid,
     pub incarnation: u64,
-    pub log_epoch: i32,
     pub epoch: u64,
     pub holder: MemberId,
     pub engine_version: String,
@@ -51,7 +50,6 @@ pub(crate) async fn observe_holder_record(
         let observed_at_ms = now_ms();
         if before.id != after.id
             || before.incarnation != after.incarnation
-            || before.log_epoch != after.log_epoch
             || before.epoch != after.epoch
             || before.holder != after.holder
             || before.lifecycle != after.lifecycle
@@ -66,7 +64,6 @@ pub(crate) async fn observe_holder_record(
         let observed = HolderObservation {
             authority,
             incarnation,
-            log_epoch: after.log_epoch,
             epoch: after.epoch,
             holder: holder.clone(),
             engine_version: member.engine_version.clone(),

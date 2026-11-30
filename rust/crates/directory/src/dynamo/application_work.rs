@@ -157,9 +157,8 @@ mod tests {
     async fn application_retirements_reopen_and_reject_stale_index_entries() {
         let Some(directory) = local().await else { return; };
         let namespaces = StorageNamespaces { objects: Uuid::new_v4(), keys: [1; 32] };
-        let mut app = DeploymentRecord::new("app", "acme", vec![], now_ms());
+        let mut app = DeploymentRecord::new("app", "acme", now_ms());
         app.storage_namespaces = Some(namespaces);
-        app.linearizable_reads = true;
         let original = directory.create_deployment(app).await.unwrap();
         assert!(directory.take_application_retirements(namespaces, now_ms()).await.unwrap().is_empty());
 
@@ -185,9 +184,8 @@ mod tests {
     async fn application_checkpoint_completion_does_not_remove_new_work() {
         let Some(directory) = local().await else { return; };
         let namespaces = StorageNamespaces { objects: Uuid::new_v4(), keys: [1; 32] };
-        let mut app = DeploymentRecord::new("app", "acme", vec![], now_ms());
+        let mut app = DeploymentRecord::new("app", "acme", now_ms());
         app.storage_namespaces = Some(namespaces);
-        app.linearizable_reads = true;
         app.application_retirement_requested = true;
         let original = directory.create_deployment(app).await.unwrap();
 
@@ -234,9 +232,8 @@ mod tests {
     async fn application_checkpoint_probes_reopen_and_reject_stale_index_entries() {
         let Some(directory) = local().await else { return; };
         let namespaces = StorageNamespaces { objects: Uuid::new_v4(), keys: [1; 32] };
-        let mut app = DeploymentRecord::new("app", "acme", vec![], now_ms());
+        let mut app = DeploymentRecord::new("app", "acme", now_ms());
         app.storage_namespaces = Some(namespaces);
-        app.linearizable_reads = true;
         let parked = directory.create_deployment(app).await.unwrap();
         let now = now_ms();
         assert_eq!(directory.take_application_checkpoint_probes(namespaces, now).await.unwrap()[0].record, parked);

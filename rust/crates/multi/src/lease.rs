@@ -39,7 +39,7 @@ impl Registration {
         MemberRecord {
             id, role: self.role, address: self.address, control_address: self.control_address,
             availability_zone: self.availability_zone, engine_version: self.engine_version,
-            lease_expires_at_ms: 0, state: MemberState::Eligible, drain_target_engine: None, pool: self.pool, storage_namespaces: self.storage_namespaces, decommission: None, eligibility_epoch: 0, version: 0,
+            lease_expires_at_ms: 0, state: MemberState::Eligible, drain_target_engine: None, pool: self.pool, storage_namespaces: self.storage_namespaces, version: 0,
         }
     }
 }
@@ -109,7 +109,6 @@ impl MemberLease {
         for _ in 0..8 {
             let mut next = current.clone();
             next.state = MemberState::Retired;
-            next.follow(&current);
             match self.directory.replace_member(next, current.version).await? {
                 Cas::Applied(stored) => { *self.record.lock() = stored; return Ok(()); }
                 // A drain moved a node's record after this lease last read it.

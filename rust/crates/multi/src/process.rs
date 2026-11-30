@@ -66,7 +66,7 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
     if settings.configuration.disk_cache.is_none() {
         settings.configuration.disk_cache = Some(rtdb_server::config::DiskCacheSettings { path: settings.cache_dir.clone(), maximum_bytes: Some(1 << 30), maximum_ratio: 0.5 });
     }
-    if !settings.local_compaction && settings.pool != rtdb_directory::MemberPool::Compaction { settings.configuration.compactor.threads = 0; }
+    if !settings.local_compaction { settings.configuration.compactor.threads = 0; }
     let options = settings.configuration.node_options(settings.allocation_limit_bytes)?;
     let memory = MemoryBudget::new(options.execution_memory_bytes);
     let fence = Arc::new(FenceSlot { agent: Default::default() });
@@ -210,10 +210,8 @@ impl rtdb_node::ReadFence for FenceSlot {
     }
 
     async fn confirm(&self, database: &str) -> Result<()> {
-        match self.agent.get() {
-            Some(agent) => agent.upgrade().ok_or_else(stopped_agent)?.confirm_read(database).await,
-            None => Ok(()),
-        }
+        let agent = self.agent.get().and_then(std::sync::Weak::upgrade).ok_or_else(stopped_agent)?;
+        agent.confirm_read(database).await
     }
 
     async fn confirm_hosted(&self, database: &rtdb_node::Database) -> Result<String> {

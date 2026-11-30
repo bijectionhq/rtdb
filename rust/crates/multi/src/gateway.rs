@@ -348,15 +348,11 @@ async fn route(router: &GatewayRouter) -> Result<(TcpStream, Option<String>, u64
     let options = &router.options;
     let record = directory.deployment_by_name(name).await?
         .ok_or_else(|| Anomaly::incorrect("rtdb.multi/unknown-deployment", format!("No deployment is named {name}")))?;
-    if !record.ensemble.is_empty() {
-        return Err(Anomaly::unsupported("rtdb.multi/classic-deployment", "The gateway requires a signed application deployment"));
-    }
     if router.deployment.as_deref().is_some_and(|id| id != record.id.as_str()) {
         return Err(Anomaly::incorrect("rtdb.multi/install-identity", format!("Database {name} has another installation ID")));
     }
     match record.lifecycle {
         Lifecycle::Live | Lifecycle::Quarantined => {}
-        Lifecycle::Moving => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/moving", format!("{name} is moving to another cell; retry shortly"))),
         Lifecycle::Restoring => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/restoring", format!("{name}'s checkpoint is being restored; retry shortly"))),
         Lifecycle::Deleting | Lifecycle::Deleted => return Err(Anomaly::incorrect("rtdb.multi/deleted", format!("{name} has been deleted"))),
     }
@@ -466,8 +462,7 @@ async fn attach_writer(directory: &dyn Directory, record: &DeploymentRecord, can
             let stream = connect_serving(&address, &control, probe, options).await?;
             let (fresh, member) = tokio::try_join!(directory.deployment(&record.id), directory.member(&member_id))?;
             if !matches!((fresh, member), (Some(fresh), Some(member))
-                if fresh.ensemble.is_empty()
-                    && fresh.epoch == epoch && fresh.holder.as_ref() == Some(&member.id)
+                if fresh.epoch == epoch && fresh.holder.as_ref() == Some(&member.id)
                     && matches!(fresh.lifecycle, Lifecycle::Live | Lifecycle::Quarantined)
                     && fresh.may_hold_on(&member, now_ms()) && member.control_address.as_deref() == Some(control.as_str()))
             {
@@ -645,9 +640,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_application_gateway_refuses_classic_placements() {
+    async fn the_gateway_refuses_a_restoring_placement() {
         let directory = rtdb_directory::MemoryDirectory::new();
-        let record = DeploymentRecord::new("shop", "acme", vec![MemberId("keeper".into())], 0);
+        let mut record = DeploymentRecord::new("shop", "acme", 0);
+        record.lifecycle = Lifecycle::Restoring;
         directory.create_deployment(record).await.unwrap();
         let router = GatewayRouter {
             directory,
@@ -657,13 +653,13 @@ mod tests {
             heartbeats: Arc::default(),
             roster: Arc::default(),
         };
-        assert_eq!(route(&router).await.unwrap_err().code, "rtdb.multi/classic-deployment");
+        assert_eq!(route(&router).await.unwrap_err().code, "rtdb.multi/restoring");
     }
 
     #[tokio::test]
     async fn reconnect_refuses_a_different_deployment_with_the_same_name() {
         let directory = rtdb_directory::MemoryDirectory::new();
-        directory.create_deployment(DeploymentRecord::new("shop", "acme", Vec::new(), 0)).await.unwrap();
+        directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let router = GatewayRouter {
             directory, name: "shop".into(), deployment: Some("original".into()),
             options: GatewayOptions::default(), heartbeats: Arc::new(Heartbeats::default()),
@@ -711,12 +707,11 @@ mod tests {
             drain_target_engine: None,
             pool: MemberPool::General,
             storage_namespaces: None,
-            decommission: None, eligibility_epoch: 0,
             version: 0,
         };
         let source = directory.register_member(member("source", &source_control)).await.unwrap();
         let target = directory.register_member(member("target", &target_control)).await.unwrap();
-        let mut deployment = DeploymentRecord::new("shop", "acme", Vec::new(), 0);
+        let mut deployment = DeploymentRecord::new("shop", "acme", 0);
         deployment.holder = Some(source.id);
         deployment.epoch = 1;
         let deployment = directory.create_deployment(deployment).await.unwrap();

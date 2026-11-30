@@ -259,9 +259,9 @@ impl CellApplication {
 
 fn same_installation(request: &DeploymentRecord, observed: &DeploymentRecord) -> bool {
     observed.id == request.id && observed.name == request.name && observed.org == request.org
-        && observed.lineage == request.lineage && observed.parent.is_none() && observed.incarnation == request.incarnation
-        && observed.install_attempt == request.install_attempt && observed.ensemble.is_empty()
-        && observed.storage_namespaces == request.storage_namespaces && observed.linearizable_reads
+        && observed.incarnation == request.incarnation
+        && observed.install_attempt == request.install_attempt
+        && observed.storage_namespaces == request.storage_namespaces
 }
 
 fn install_conflict() -> Anomaly {
@@ -320,7 +320,7 @@ impl HoldingPlacement {
     pub(crate) fn confirms_claim(&self, observed: &DeploymentRecord, member: &MemberId, namespaces: StorageNamespaces) -> bool {
         self.same_holding(observed) && observed.version > self.version
             && observed.holder.as_ref() == Some(member) && !observed.is_resident_idle()
-            && observed.writer_pool().is_some() && observed.ensemble.is_empty()
+            && observed.writer_pool().is_some()
             && observed.storage_namespaces == Some(namespaces)
     }
 
@@ -378,7 +378,7 @@ mod tests {
     fn ambiguous_claim_requires_the_exact_applied_placement() {
         let namespaces = StorageNamespaces { objects: Uuid::new_v4(), keys: [7; 32] };
         let member = MemberId("worker".into());
-        let mut proposed = DeploymentRecord::new("example", "organization", Vec::new(), 0);
+        let mut proposed = DeploymentRecord::new("example", "organization", 0);
         proposed.holder = Some(member.clone());
         proposed.epoch = 4;
         proposed.version = 8;
@@ -414,11 +414,9 @@ mod tests {
             drain_target_engine: None,
             pool: MemberPool::General,
             storage_namespaces: None,
-            decommission: None,
-            eligibility_epoch: 0,
             version: 1,
         };
-        let mut record = DeploymentRecord::new("example", "organization", Vec::new(), now);
+        let mut record = DeploymentRecord::new("example", "organization", now);
         record.holder = Some(member.id.clone());
         record.epoch = 4;
         record.version = 8;
