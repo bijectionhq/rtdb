@@ -5,7 +5,15 @@ pub(super) struct Export {
     archive: PathBuf,
     incarnation: Uuid,
     scope: ActivationScope,
-    source: HostedDatabase,
+    source: SourceJournal,
+    key_vault: PathBuf,
+    objects: rtdb_s3::S3Config,
+}
+
+#[derive(Clone, Debug)]
+enum SourceJournal {
+    Bound(PathBuf),
+    Catalog { url: String, tls: PathBuf },
 }
 
 impl Export {
@@ -18,8 +26,16 @@ impl Export {
             .as_deref()
             .map(backup_uuid)
             .transpose()?;
-        let source = HostedDatabase::parse(&mut fields)?;
-        let scope = ActivationScope::for_cell(authority, &source.name, cell)?;
+        let (source, name, key_vault, objects) = if let Some(binding) = fields.remove("--journal") {
+            let name = fields.remove("--database").unwrap_or_else(|| DEVELOPMENT_DATABASE.to_owned());
+            let key_vault = PathBuf::from(backup_field(&mut fields, "--key-vault")?);
+            let objects = hosted_s3(&mut fields)?;
+            (SourceJournal::Bound(binding.into()), name, key_vault, objects)
+        } else {
+            let HostedDatabase { name, journal_url, journal_tls, key_vault, objects } = HostedDatabase::parse(&mut fields)?;
+            (SourceJournal::Catalog { url: journal_url, tls: journal_tls }, name, key_vault, objects)
+        };
+        let scope = ActivationScope::for_cell(authority, &name, cell)?;
         if !fields.is_empty() {
             return Err(arguments_error());
         }
@@ -28,6 +44,8 @@ impl Export {
             incarnation,
             scope,
             source,
+            key_vault,
+            objects,
         })
     }
 
@@ -39,43 +57,52 @@ impl Export {
                 "The portable backup path is already occupied",
             ));
         }
-        let credentials = crate::cli::journal_credentials(&self.source.journal_tls)?;
-        let JournalBackend { journal, batch, authenticated, .. } =
-            connect_consensus_journal(&self.source.journal_url, &credentials)?;
-        let authenticated = authenticated.ok_or_else(backup_source)?;
-        let batch = batch.ok_or_else(backup_source)?;
-        let keys = Arc::new(FileKms::open(&self.source.key_vault, || {
-            SystemClock.now().0
-        })?);
+        let keys = Arc::new(FileKms::open(&self.key_vault, || SystemClock.now().0)?);
         let io = IoRegion::new();
         let backup = async {
             let root = rtdb_storage::ObjectKey::new("multi")?;
-            let store = self
-                .source
-                .objects
-                .open(&root, &BTreeMap::new(), Arc::clone(&io))
-                .await?;
-            let mut database = MultiDatabase::new(
-                MultiOptions {
-                    database: self.incarnation,
-                    stream: rtdb_db::legacy_stream(self.incarnation),
-                    node: Ipv4Addr::LOCALHOST.into(),
-                    lease_micros: WRITER_LEASE_MICROS,
-                    drift_micros: CLOCK_DRIFT_MICROS,
-                },
-                journal,
-                store,
-                keys,
-                Arc::new(|| SystemClock.now()),
-            )?
-            .with_immutable_journal()
-            .with_authenticated_journal(authenticated, rtdb_db::NewStream::Immutable)
-            .with_activation_scope(self.scope)?
-            .with_batch_appender(batch)
-            .with_manifest_budget(MemoryBudget::new(PortableBackup::MAX_BYTES));
-            database.portable_backup().await
-        }
-        .await;
+            let store = self.objects.open(&root, &BTreeMap::new(), Arc::clone(&io)).await?;
+            let open = |stream, journal: Arc<dyn legacy_journal::Journal>| {
+                MultiDatabase::new(
+                    MultiOptions {
+                        database: self.incarnation, stream, node: Ipv4Addr::LOCALHOST.into(),
+                        lease_micros: WRITER_LEASE_MICROS, drift_micros: CLOCK_DRIFT_MICROS,
+                    },
+                    journal, store, keys, Arc::new(|| SystemClock.now()),
+                )?
+                .with_activation_scope(self.scope)
+                .map(|db| db.with_manifest_budget(MemoryBudget::new(PortableBackup::MAX_BYTES)))
+            };
+            match &self.source {
+                SourceJournal::Bound(path) => {
+                    let binding = crate::config::JournalFile::read(path)?;
+                    let (history, root) = root_stream::connect_reader_binding(&binding).await?;
+                    let stream = root.lookup(&BindingKey::Incarnation { incarnation: self.incarnation })
+                        .await?.ok_or_else(backup_source)?;
+                    let journal = Arc::new(legacy_journal::ContractAsLegacy::bound((*history).clone()));
+                    let head = journal.head(stream).await.map_err(|error| {
+                        Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-unavailable", error.to_string())
+                    })?;
+                    if head.0 == 0 {
+                        return Err(backup_source());
+                    }
+                    let mut database = open(stream, journal)?;
+                    database.check_activation_scope(head).await?;
+                    database.portable_backup_with_history(&history).await
+                }
+                SourceJournal::Catalog { url, tls } => {
+                    let credentials = crate::cli::journal_credentials(tls)?;
+                    let JournalBackend { journal, batch, authenticated, .. } = connect_consensus_journal(url, &credentials)?;
+                    let authenticated = authenticated.ok_or_else(backup_source)?;
+                    let batch = batch.ok_or_else(backup_source)?;
+                    let mut database = open(rtdb_db::legacy_stream(self.incarnation), journal)?
+                        .with_immutable_journal()
+                        .with_authenticated_journal(authenticated, rtdb_db::NewStream::Immutable)
+                        .with_batch_appender(batch);
+                    database.portable_backup().await
+                }
+            }
+        }.await;
         io.close_and_wait().await;
         export_archive(&self.archive, backup?, apple_sync)
     }
@@ -87,6 +114,25 @@ mod tests {
 
     use super::*;
     use stream_logkeeper::stream::consensus::{CLUSTER_VERSION_CURRENT, Config, testing::LocalCluster};
+
+    #[test]
+    fn signed_hosted_export_uses_one_root_binding() {
+        let invocation = || {
+            BTreeMap::from([
+                ("--archive".into(), "/tmp/backup".into()),
+                ("--incarnation".into(), Uuid::new_v4().to_string()),
+                ("--authority-id".into(), Uuid::new_v4().to_string()),
+                ("--journal".into(), "/tmp/journal.json".into()),
+                ("--key-vault".into(), "/tmp/keys".into()),
+                ("--bucket".into(), "backup-test".into()),
+            ])
+        };
+        let backup = Export::parse(invocation()).unwrap();
+        assert!(matches!(backup.source, SourceJournal::Bound(path) if path == Path::new("/tmp/journal.json")));
+        let mut ambiguous = invocation();
+        ambiguous.insert("--journal-url".into(), "logkeeper-consensus:///tmp/old".into());
+        assert!(Export::parse(ambiguous).is_err());
+    }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     #[ignore = "requires a disposable S3-compatible loopback bucket"]

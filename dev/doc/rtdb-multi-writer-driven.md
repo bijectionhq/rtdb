@@ -486,6 +486,7 @@ An archive must match the exact cut discovered on that keeper.
 The writer-driven portable format binds the exact history archive into the source checkpoint's authenticated encryption context.
 Verification pins the caller's source journal anchor, predecessor stream and incarnation.
 The engine's `RecoveryBackup::select` ranks verified portable and live survivor cuts together and compares Merkle roots for the overlapping authenticated prefixes, including timing where present.
+Hosted `multi-backup export-hosted --journal FILE` resolves the application stream from its root and writes the same verified archive from the hosted object store.
 The hosted activation staging command still uses the consensus catalog format until P9 binds its installed ancestry to writer-driven history.
 The local `multi-backup export --journal FILE` command opens the bound source without claiming its writer epoch.
 It exports the exact observed head once its certificate is readable and reports unavailability when it cannot prove that head.
@@ -671,6 +672,11 @@ RTDB never names keepers, ensembles, keys or signatures. Under chained authority
 - **The lineage chain** is the sequence of `LineageSegment { authority, database, predecessor, successor, source: AuthenticatedCut, previous: digest }` already in the code. `previous` links segments by digest, and each segment lives in a control-stream record.
 - **The chain's tip** is proved by a `HistoryInclusion` of that control record under the control anchor (`PublicationProof`). So "lineage root" means *the control anchor plus the authority ID*. A settlement verifier needs exactly `(authority, control anchor, application anchor)`, which is what `verify-settlement` takes.
 - **The application pin** in timed Store (`TimedStoreCommitment.journal`) is the application anchor's `JournalId`. It names which anchor a later settlement verifies under. It replaces the 32-byte catalog root, and the 16-byte catalog UUID merges into it.
+
+The signed offline settlement command takes `--application-anchor FILE --application-stream HEX` and `--control-anchor FILE --control-stream HEX`.
+Expected predecessor and successor coordinates select one control publication, and the reply includes the digest of its exact control record.
+The signed `lineage-floor --application-journal FILE` command reads the incarnation binding from the application root and authenticates its prefix under the same anchor.
+A recovery using catalog evidence cannot replace a signed floor.
 
 **Consensus-only calls in server Multi, and their replacements.**
 

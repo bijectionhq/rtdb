@@ -5,6 +5,49 @@
 
 use super::*;
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum ApplicationFloor {
+    Signed(rtdb_lineage::SignedLineageFloor),
+    Catalog(rtdb_lineage::LineageFloor),
+}
+
+impl ApplicationFloor {
+    fn binding(&self) -> Binding {
+        match self {
+            Self::Signed(floor) => floor.binding,
+            Self::Catalog(floor) => floor.binding,
+        }
+    }
+
+    pub(super) fn end(&self) -> Lsn {
+        match self {
+            Self::Signed(floor) => floor.source.through,
+            Self::Catalog(floor) => floor.end(),
+        }
+    }
+
+    pub(super) fn valid_for(&self, authority: Uuid, name: &str, binding: Binding) -> bool {
+        self.binding() == binding && match self {
+            Self::Catalog(floor) => floor.valid(),
+            Self::Signed(floor) => floor.authority == authority && floor.database == name
+                && !floor.source.journal.is_nil() && floor.source.stream.0 != 0
+                && floor.source.through.0 != 0 && floor.source.root != [0; 32],
+        }
+    }
+
+    fn same_source(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Signed(a), Self::Signed(b)) => a.source.journal == b.source.journal
+                && a.source.stream == b.source.stream
+                && (a.source.through != b.source.through || a.source.root == b.source.root),
+            (Self::Catalog(a), Self::Catalog(b)) => a.source.catalog_root == b.source.catalog_root
+                && a.source.head.catalog == b.source.head.catalog && a.source.head.stream == b.source.head.stream
+                && (a.source.end() != b.source.end() || a.source.head.root == b.source.head.root),
+            _ => false,
+        }
+    }
+}
+
 impl ActivationAuthority {
     /// The records `[from, to]` of a control stream, read through `to`.
     async fn records(&self, stream: StreamId, from: u64, to: u64) -> Result<Vec<(Lsn, Bytes)>> {
@@ -169,7 +212,37 @@ impl ActivationAuthority {
                 catalog_root: certification.history.genesis.root(),
             },
         };
-        if !floor.valid() {
+        self.record_floor(name, ApplicationFloor::Catalog(floor)).await
+    }
+
+    pub(crate) async fn publish_signed_lineage_floor(
+        &self,
+        name: &str,
+        expected: Binding,
+        application: &rtdb_stream_journal::StreamJournal,
+        stream: StreamId,
+        through: Lsn,
+    ) -> Result<rtdb_lineage::PublicationProof> {
+        self.access.require_operator()?;
+        let control = self.control_anchor().ok_or_else(unavailable)?;
+        if !control.independent_of(application.anchor()) {
+            return Err(conflict());
+        }
+        let cut = application.cut(stream, through).await.map_err(journal_error)?;
+        let source = rtdb_lineage::SignedApplicationCut::verify(
+            &cut, rtdb_lineage::ApplicationStream { stream, anchor: application.anchor() },
+        )?;
+        if source.through != through {
+            return Err(conflict());
+        }
+        self.record_floor(name, ApplicationFloor::Signed(rtdb_lineage::SignedLineageFloor {
+            authority: self.identity, database: name.to_owned(), binding: expected, source,
+        })).await
+    }
+
+    async fn record_floor(&self, name: &str, floor: ApplicationFloor) -> Result<rtdb_lineage::PublicationProof> {
+        let expected = floor.binding();
+        if !floor.valid_for(self.identity, name, expected) {
             return Err(conflict());
         }
         self.change(name, |state| {
@@ -178,12 +251,13 @@ impl ActivationAuthority {
             if state.recovery.is_some() {
                 return Err(conflict());
             }
-            if state
-                .floor
-                .as_ref()
-                .is_some_and(|prior| prior.end() >= floor.end())
-            {
-                return Ok(None);
+            if let Some(prior) = &state.floor {
+                if !prior.same_source(&floor) {
+                    return Err(conflict());
+                }
+                if prior.end() >= floor.end() {
+                    return Ok(None);
+                }
             }
             let mut next = state.clone();
             next.floor = Some(floor.clone());
@@ -196,7 +270,7 @@ impl ActivationAuthority {
         if state
             .floor
             .as_ref()
-            .is_none_or(|published| published.binding != expected || published.end() < floor.end())
+            .is_none_or(|published| published.binding() != expected || published.end() < floor.end() || !published.same_source(&floor))
         {
             return Err(unavailable());
         }

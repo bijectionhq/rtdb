@@ -171,7 +171,7 @@ struct State {
     publication: Option<Publication>,
     recovery: Option<recovery::Pending>,
     superseded_recoveries: BTreeSet<Uuid>,
-    floor: Option<rtdb_lineage::LineageFloor>,
+    floor: Option<history::ApplicationFloor>,
 }
 
 /// The persisted form of a record, which the offline verifier parses.
@@ -193,6 +193,8 @@ struct StateRecord {
     superseded_recoveries: BTreeSet<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     floor: Option<rtdb_lineage::LineageFloor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    signed_floor: Option<rtdb_lineage::SignedLineageFloor>,
 }
 
 fn is_unused(custody: &Custody) -> bool {
@@ -206,6 +208,12 @@ impl TryFrom<StateRecord> for State {
         if record.version != ACTIVATION_RECORD_VERSION {
             return Err("the activation record is of another version");
         }
+        let floor = match (record.floor, record.signed_floor) {
+            (Some(floor), None) => Some(history::ApplicationFloor::Catalog(floor)),
+            (None, Some(floor)) => Some(history::ApplicationFloor::Signed(floor)),
+            (None, None) => None,
+            (Some(_), Some(_)) => return Err("the activation record carries two lineage floors"),
+        };
         Ok(Self {
             binding: record.binding,
             grants_closed: record.grants_closed,
@@ -215,13 +223,18 @@ impl TryFrom<StateRecord> for State {
             publication: record.publication,
             recovery: record.recovery,
             superseded_recoveries: record.superseded_recoveries,
-            floor: record.floor,
+            floor,
         })
     }
 }
 
 impl From<State> for StateRecord {
     fn from(state: State) -> Self {
+        let (floor, signed_floor) = match state.floor {
+            Some(history::ApplicationFloor::Catalog(floor)) => (Some(floor), None),
+            Some(history::ApplicationFloor::Signed(floor)) => (None, Some(floor)),
+            None => (None, None),
+        };
         Self {
             version: ACTIVATION_RECORD_VERSION,
             binding: state.binding,
@@ -232,7 +245,8 @@ impl From<State> for StateRecord {
             publication: state.publication,
             recovery: state.recovery,
             superseded_recoveries: state.superseded_recoveries,
-            floor: state.floor,
+            floor,
+            signed_floor,
         }
     }
 }
@@ -290,7 +304,10 @@ impl State {
 impl ActivationAuthority {
     /// The authority of the control journal a binding file names.
     async fn connect(binding: &JournalFile, identity: Uuid, access: Access) -> Result<Arc<Self>> {
-        let (journal, root) = super::root_stream::connect_binding(binding).await?;
+        let (journal, root) = match access {
+            Access::Operator => super::root_stream::connect_binding(binding).await?,
+            Access::Reader => super::root_stream::connect_reader_binding(binding).await?,
+        };
         let mut hashed = Sha256::new();
         hashed.update(b"rtdb.activation.connection/v1\0");
         hashed.update(binding.anchor.journal().0.as_bytes());
@@ -644,7 +661,7 @@ impl ActivationAuthority {
             || state
                 .floor
                 .as_ref()
-                .is_some_and(|floor| !floor.valid() || floor.binding != state.binding)
+                .is_some_and(|floor| !floor.valid_for(self.identity, name, state.binding))
             || state.destination_cell().is_some_and(|cell| cell.is_nil())
             || state.binding.incarnation.is_nil()
             || state.binding.revision == 0

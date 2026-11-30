@@ -117,6 +117,10 @@ impl RootStream {
             return Err(fault("The journal binding's root stream is not the ID of its root genesis"));
         }
         journal.create(genesis).await.map_err(journal_error)?;
+        Self::read_existing(journal, root).await
+    }
+
+    async fn read_existing(journal: Arc<dyn Minting>, root: StreamId) -> Result<Arc<Self>> {
         let replay = Replay { head: Lsn(0), epoch: Epoch(0), bindings: BTreeMap::new() };
         let this = Arc::new(Self { journal, stream: root, replay: replay.into() });
         this.replay.lock().await.catch_up(&this).await?;
@@ -261,12 +265,23 @@ pub async fn initialize(file: &Path) -> Result<StreamId> {
 
 /// Connects the journal and the root stream a binding file names.
 pub async fn connect_binding(binding: &JournalFile) -> Result<(Arc<StreamJournal>, Arc<RootStream>)> {
-    let journal = StreamJournal::connect(&binding.binding(), DEADLINE)
-        .await
-        .map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-connect", error.to_string()))?;
-    let journal = Arc::new(journal);
+    let journal = binding_journal(binding).await?;
     let root = RootStream::connect(journal.clone(), binding.root, binding.root_genesis.clone()).await?;
     Ok((journal, root))
+}
+
+/// Resolves a root binding with credentials that can only read the journal.
+pub async fn connect_reader_binding(binding: &JournalFile) -> Result<(Arc<StreamJournal>, Arc<RootStream>)> {
+    let journal = binding_journal(binding).await?;
+    let root = RootStream::read_existing(journal.clone(), binding.root).await?;
+    Ok((journal, root))
+}
+
+async fn binding_journal(binding: &JournalFile) -> Result<Arc<StreamJournal>> {
+    StreamJournal::connect(&binding.binding(), DEADLINE)
+        .await
+        .map(Arc::new)
+        .map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-connect", error.to_string()))
 }
 
 fn fault(message: &str) -> Anomaly {
@@ -383,6 +398,20 @@ mod tests {
         let genesis = cluster.genesis(nonce);
         let stream = genesis.stream_id();
         (RootStream::connect(binder.clone(), stream, genesis.clone()).await.unwrap(), stream, genesis)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn reader_opens_existing_root_without_create() {
+        let cluster = cluster().await;
+        let (writer, reader) = (Binder::new(&cluster, A), Binder::new(&cluster, B));
+        let (root, stream, _) = root(&cluster, &writer, 1).await;
+        let key = incarnation(7);
+        let expected = root.bind(key.clone()).await.unwrap();
+
+        reader.crashed.store(true, Ordering::SeqCst);
+        let root = RootStream::read_existing(reader.clone(), stream).await.unwrap();
+        assert_eq!(root.lookup(&key).await.unwrap(), Some(expected));
+        assert!(reader.created.lock().unwrap().is_empty());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

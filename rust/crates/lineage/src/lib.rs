@@ -13,6 +13,12 @@ use uuid::Uuid;
 /// The one version of an activation control record.
 pub const ACTIVATION_RECORD_VERSION: u8 = 1;
 
+mod signed;
+pub use signed::{
+    ApplicationStream, AuthorizedTiming, SignedApplicationCut, SignedAuthorization, SignedLineageFloor, SignedLineageSegment,
+    verify_signed_settlement,
+};
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Binding {
@@ -302,6 +308,11 @@ impl PublicationProof {
     }
 
     fn record(&self, authority: Uuid, database: &str, control: ControlStream<'_>) -> Result<LineageRecord> {
+        serde_json::from_slice(self.checked_record(authority, database, control)?)
+            .map_err(|_| invalid("The control record is not a supported activation record"))
+    }
+
+    fn checked_record(&self, authority: Uuid, database: &str, control: ControlStream<'_>) -> Result<&[u8]> {
         if authority.is_nil() {
             return Err(invalid("Invalid activation authority"));
         }
@@ -316,8 +327,7 @@ impl PublicationProof {
                 "The control leaf does not bind this activation publication",
             ));
         }
-        serde_json::from_slice(&self.control_record)
-            .map_err(|_| invalid("The control record is not a supported activation record"))
+        Ok(&self.control_record)
     }
 }
 

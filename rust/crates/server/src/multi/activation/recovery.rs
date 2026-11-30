@@ -755,7 +755,8 @@ impl ActivationAuthority {
                 return Err(conflict());
             }
             let mut pending = state.pending(operation)?;
-            if !installation.valid_authentication(operation.predecessor, state.installation_anchor())
+            if matches!(state.floor.as_ref(), Some(super::history::ApplicationFloor::Signed(_)))
+                || !installation.valid_authentication(operation.predecessor, state.installation_anchor())
                 || pending.seal.cut().is_some_and(|sealed| {
                     installation.authentication.is_none_or(|authentication| !same_source_tree(sealed, authentication.source))
                 })

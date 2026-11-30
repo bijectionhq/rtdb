@@ -10,7 +10,7 @@ use super::journal_custody::KeeperJournal;
 use super::{Access, ActivationAuthority, ActivationStatus, Binding, VerifiedSuccessor, recovery};
 use crate::{
     config::{JournalFile, NodeConfiguration},
-    multi::{CONSENSUS_SCHEME, DEVELOPMENT_DATABASE, MultiRuntime},
+    multi::{CONSENSUS_SCHEME, DEVELOPMENT_DATABASE, MultiRuntime, root_stream},
 };
 
 pub(in crate::multi) mod attestation;
@@ -22,8 +22,8 @@ pub const HELP: &str = "Usage: rtdb multi-activation status DATABASE AUTHORITY
        rtdb multi-activation lineage-proof DATABASE --authority-id UUID --authority-journal FILE
                  --expected-incarnation UUID --expected-revision N
        rtdb multi-activation lineage-floor DATABASE --authority-id UUID --authority-journal FILE
-                 --expected-incarnation UUID --expected-revision N --through N --journal-url URL --journal-reader-tls-dir DIR
-       rtdb multi-activation verify-settlement DATABASE --authority-id UUID --application-root HEX
+                 --expected-incarnation UUID --expected-revision N --through N --application-journal FILE
+       rtdb multi-activation verify-settlement DATABASE --authority-id UUID --application-anchor FILE --application-stream HEX
                  --control-anchor FILE --control-stream HEX --expected-incarnation UUID --expected-revision N
                  [--successor-incarnation UUID --successor-revision N --selected-end N] --evidence FILE
        rtdb multi-activation bootstrap DATABASE AUTHORITY --incarnation UUID
@@ -246,6 +246,12 @@ struct ProofFile {
 }
 
 #[derive(Clone, Debug)]
+enum FloorSource {
+    Bound(PathBuf),
+    Catalog { url: String, tls: PathBuf },
+}
+
+#[derive(Clone, Debug)]
 enum Command {
     LineageProof {
         database: String,
@@ -259,8 +265,7 @@ enum Command {
         journal: PathBuf,
         expected: Binding,
         through: legacy_journal::Lsn,
-        journal_url: String,
-        journal_tls: PathBuf,
+        source: FloorSource,
     },
     VerifySettlement(settlement::Verification),
     Direct {
@@ -394,12 +399,18 @@ impl Options {
             let through = legacy_journal::Lsn(take(&mut fields, "--through")?.parse().map_err(|_| arguments_error())?);
             let identity = id(take(&mut fields, "--authority-id")?)?;
             let journal = take(&mut fields, "--authority-journal")?.into();
-            let journal_url = take(&mut fields, "--journal-url")?;
-            let journal_tls = take(&mut fields, "--journal-reader-tls-dir")?.into();
+            let source = if let Some(path) = fields.remove("--application-journal") {
+                FloorSource::Bound(path.into())
+            } else {
+                FloorSource::Catalog {
+                    url: take(&mut fields, "--journal-url")?,
+                    tls: take(&mut fields, "--journal-reader-tls-dir")?.into(),
+                }
+            };
             if immutable_streams || !fields.is_empty() {
                 return Err(arguments_error());
             }
-            return Ok(Self(Command::LineageFloor { database, identity, journal, expected, through, journal_url, journal_tls }));
+            return Ok(Self(Command::LineageFloor { database, identity, journal, expected, through, source }));
         }
 
         let action = match operation.as_str() {
@@ -530,20 +541,27 @@ impl Options {
             Command::LineageProof { database, identity, journal, predecessor } => {
                 let authority = ActivationAuthority::connect(&JournalFile::read(&journal)?, identity, Access::Reader).await?;
                 let (stream, proof) = authority.lineage_publication_proof(&database, predecessor).await?;
-                let publication = serde_json::to_value(proof).map_err(|_| super::corrupt())?;
-                Ok(json!({
-                    "control_stream": rtdb_stream_journal::text::stream_to_text(stream),
-                    "publication": publication,
-                }))
+                lineage_envelope(stream, proof)
             }
-            Command::LineageFloor { database, identity, journal, expected, through, journal_url, journal_tls } => {
+            Command::LineageFloor { database, identity, journal, expected, through, source } => {
                 let authority = ActivationAuthority::connect(&JournalFile::read(&journal)?, identity, Access::Operator).await?;
-                let connection = crate::cli::development_stream_journal(&journal_url, &journal_tls, true)?;
-                let path = connection.url.strip_prefix(CONSENSUS_SCHEME).ok_or_else(arguments_error)?;
-                let config = crate::multi::JournalConfig::read(std::path::Path::new(path)).map_err(crate::multi::io_error)?;
-                let journal = rtdb_stream_journal::ConsensusJournal::new(&connection.credentials, &config).map_err(crate::multi::io_error)?;
-                let proof = authority.publish_lineage_floor(&database, expected, &journal, through).await?;
-                serde_json::to_value(proof).map_err(|_| super::corrupt())
+                match source {
+                    FloorSource::Bound(path) => {
+                        let (application, root) = root_stream::connect_reader_binding(&JournalFile::read(&path)?).await?;
+                        let scope = root_stream::BindingKey::Incarnation { incarnation: expected.incarnation };
+                        let stream = root.lookup(&scope).await?.ok_or_else(super::unavailable)?;
+                        let proof = authority.publish_signed_lineage_floor(&database, expected, &application, stream, through).await?;
+                        lineage_envelope(authority.control_stream(&database).await?, proof)
+                    }
+                    FloorSource::Catalog { url, tls } => {
+                        let connection = crate::cli::development_stream_journal(&url, &tls, true)?;
+                        let path = connection.url.strip_prefix(CONSENSUS_SCHEME).ok_or_else(arguments_error)?;
+                        let config = crate::multi::JournalConfig::read(std::path::Path::new(path)).map_err(crate::multi::io_error)?;
+                        let journal = rtdb_stream_journal::ConsensusJournal::new(&connection.credentials, &config).map_err(crate::multi::io_error)?;
+                        let proof = authority.publish_lineage_floor(&database, expected, &journal, through).await?;
+                        serde_json::to_value(proof).map_err(|_| super::corrupt())
+                    }
+                }
             }
             Command::VerifySettlement(verification) => verification.run(),
             Command::Direct {
@@ -1012,6 +1030,14 @@ fn binding(fields: &mut BTreeMap<String, String>) -> Result<Binding> {
         incarnation,
         revision,
     })
+}
+
+fn lineage_envelope(stream: rtdb_stream_journal::StreamId, proof: rtdb_lineage::PublicationProof) -> Result<Value> {
+    let publication = serde_json::to_value(proof).map_err(|_| super::corrupt())?;
+    Ok(json!({
+        "control_stream": rtdb_stream_journal::text::stream_to_text(stream),
+        "publication": publication,
+    }))
 }
 
 fn arguments_error() -> Anomaly {
