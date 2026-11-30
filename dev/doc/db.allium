@@ -2554,6 +2554,7 @@ surface QueryAccess {
         -- A scan without a recorded footer length opens the layout through the file's trailer.
         -- A cached scan with a published length fetches missing checksum blocks for the requested bytes.
         -- Several missing block runs can share a provider request under the read's range and memory limits.
+        -- Provider fetches from the disk cache share a bounded request queue across its readers.
         -- When the admitted store matches a recorded provider publication, scan bytes and cached blocks are bound to that exact version.
         -- Object invalidation removes cached ranges for every version of that object, including across cache restart.
         -- A claimed fetch of a known-length object retains its read authority through completion when its first reader cancels.

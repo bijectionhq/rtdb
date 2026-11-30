@@ -20,7 +20,7 @@ use fs2::FileExt;
 use futures::{StreamExt, TryStreamExt, stream};
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, SemaphorePermit, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::{Error, IoRegion, ObjectKey, ObjectStore, ReadReservation, Result, RetainedBytes};
@@ -43,6 +43,7 @@ const BUFFER_SHARE: usize = 8;
 /// Rounds of waiting for extents other reads are fetching before a read goes to the provider without the cache.
 const WAIT_ROUNDS: usize = 4;
 const FETCH_AHEAD: usize = 4;
+const MAX_CONCURRENT_FETCHES: usize = 16;
 const MAX_FETCH_BYTES: usize = 4 << 20;
 const VERSIONED_KEYS: &str = "~rtdb-versioned";
 
@@ -135,6 +136,7 @@ pub struct DiskCache {
     keeping: Option<Keeping>,
     operations: Arc<IoRegion>,
     cancellation: CancellationToken,
+    fetch_slots: Semaphore,
     traffic: Traffic,
     _lock: File,
 }
@@ -187,7 +189,8 @@ impl DiskCache {
                 None
             }
         };
-        Ok(Arc::new(Self { maximum_bytes, memory, keeping, operations: IoRegion::new(), cancellation: CancellationToken::new(), traffic: Traffic::default(), _lock: lock }))
+        Ok(Arc::new(Self { maximum_bytes, memory, keeping, operations: IoRegion::new(), cancellation: CancellationToken::new(),
+            fetch_slots: Semaphore::new(MAX_CONCURRENT_FETCHES), traffic: Traffic::default(), _lock: lock }))
     }
 
     fn reopen(root: &Path, regions: PathBuf, geometry: Geometry, region_bytes: u64, maximum_bytes: u64, memory: &Arc<MemoryBudget>) -> Result<Keeping> {
@@ -271,6 +274,7 @@ impl DiskCache {
     async fn size(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, key: &ObjectKey) -> Result<u64> {
         let Some(keeping) = &self.keeping else { return Ok(self.cancelled(remote.head(remote_key)).await?.size) };
         if let Some(size) = keeping.shared.index.lock().known_size(key) { return Ok(size); }
+        let _slot = self.fetch_slot().await?;
         if !remote.supports_scan_ranges(remote_key) {
             let size = self.cancelled(remote.head(remote_key)).await?.size;
             keeping.shared.index.lock().note_size(key, size);
@@ -300,6 +304,11 @@ impl DiskCache {
 
     async fn cancelled<T>(&self, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
         self.cancellation.run_until_cancelled(work).await.ok_or_else(cache_closed)?
+    }
+
+    async fn fetch_slot(&self) -> Result<SemaphorePermit<'_>> {
+        self.cancellation.run_until_cancelled(self.fetch_slots.acquire()).await
+            .ok_or_else(cache_closed)?.map_err(|_| cache_closed())
     }
 
     /// Hands a fetched extent to the writer where the index kept it.
@@ -468,6 +477,7 @@ impl DiskCache {
         if !ranged {
             let length = usize::try_from(size).map_err(|error| Error::Task(error.to_string()))?;
             let reservation = crate::cache::reserve_read(length, remote.whole_object_allocation(remote_key, length)?, |bytes| self.reserve(bytes))?;
+            let _slot = self.fetch_slot().await?;
             let object = match version {
                 Some(version) => self.cancelled(remote.get_reserved_versioned_scan_range(remote_key, version, size, 0..size, reservation)).await?,
                 None => self.cancelled(remote.get_reserved_object(remote_key, reservation)).await?,
@@ -494,6 +504,7 @@ impl DiskCache {
 
     async fn fetch_range(&self, remote: &dyn ObjectStore, key: &ObjectKey, size: u64, range: Range<u64>, reservation: ReadReservation,
         version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<RetainedBytes> {
+        let _slot = self.fetch_slot().await?;
         match version {
             Some(version) => self.cancelled(remote.get_reserved_versioned_scan_range(key, version, size, range, reservation)).await,
             None => self.cancelled(remote.get_reserved_scan_range(key, range, reservation)).await,
@@ -506,6 +517,7 @@ impl DiskCache {
         let bytes = if version.is_some() || remote.supports_scan_ranges(remote_key) {
             self.fetch_range(remote, remote_key, size, range, reservation, version).await?
         } else {
+            let _slot = self.fetch_slot().await?;
             self.cancelled(remote.get_reserved_range(remote_key, range, reservation)).await?
         };
         self.fetched(length);
