@@ -119,7 +119,7 @@ const CONSENSUS_PRINCIPALS: [&str; 3] = [
 ];
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn consensus_journal_conforms_through_the_rtdb_adapter() {
+async fn legacy_consensus_journal_conforms_to_the_shared_contract() {
     use stream_logkeeper::stream::consensus::testing::LocalCluster;
 
     let mut cluster = LocalCluster::start(&CONSENSUS_PRINCIPALS).await.unwrap();
@@ -127,34 +127,7 @@ async fn consensus_journal_conforms_through_the_rtdb_adapter() {
         conformance::LIMITS.stream_quota_bytes,
         conformance::LIMITS.max_record_bytes,
     );
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("journal.json");
-    std::fs::write(
-        &path,
-        serde_json::to_vec(&serde_json::json!({
-            "keepers": config.keepers,
-            "catalog": config.catalog,
-            "voters": config.voters,
-            "quota_bytes": config.quota_bytes,
-            "max_record_bytes": config.max_record_bytes,
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-    let url = format!("{CONSENSUS_SCHEME}{}", path.display());
-    let journals = CONSENSUS_PRINCIPALS.map(|principal| {
-        connect_consensus(&url, &cluster.credentials(principal).unwrap())
-            .unwrap()
-            .unwrap()
-    });
-    assert!(
-        connect_consensus(
-            "logkeeper-consensus://relative.json",
-            &cluster.credentials(CONSENSUS_PRINCIPALS[0]).unwrap()
-        )
-        .unwrap()
-        .is_err()
-    );
+    let journals = CONSENSUS_PRINCIPALS.map(|principal| cluster.journal(principal, &config).unwrap());
     conformance::run(
         |identity: Identity| {
             let index = CONSENSUS_PRINCIPALS

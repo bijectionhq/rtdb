@@ -39,6 +39,13 @@ pub struct PreparedPages<'a> {
 
 impl PreparedLiveBlock {
     pub fn prepare(live: &LiveIndex, previous: Option<&Self>, memory: &Arc<MemoryBudget>, cancelled: impl Fn() -> bool) -> Self {
+        Self::prepare_with_ipc(live, previous, memory, cancelled, checkpoint_ipc_cache_enabled())
+    }
+
+    fn prepare_with_ipc(
+        live: &LiveIndex, previous: Option<&Self>, memory: &Arc<MemoryBudget>, cancelled: impl Fn() -> bool,
+        prepare_ipc: bool,
+    ) -> Self {
         let block = live.block_index();
         let previous = previous.filter(|previous| previous.block == block);
         let mut tables = BTreeMap::new();
@@ -49,7 +56,7 @@ impl PreparedLiveBlock {
             let prepared = if let Some(old) = old.filter(|old| old.table.as_ptr() == Arc::as_ptr(table)) {
                 Some(Arc::clone(old))
             } else {
-                PreparedLiveTable::prepare(table, old.map(Arc::as_ref), memory, &cancelled).ok().map(Arc::new)
+                PreparedLiveTable::prepare(table, old.map(Arc::as_ref), memory, &cancelled, prepare_ipc).ok().map(Arc::new)
             };
             if let Some(prepared) = prepared.or_else(|| old.cloned()) {
                 tables.insert(name.clone(), prepared);
@@ -64,7 +71,7 @@ impl PreparedLiveBlock {
 }
 
 impl PreparedLiveTable {
-    fn prepare(table: &Arc<LiveTable>, previous: Option<&Self>, memory: &Arc<MemoryBudget>, cancelled: &impl Fn() -> bool) -> Result<Self> {
+    fn prepare(table: &Arc<LiveTable>, previous: Option<&Self>, memory: &Arc<MemoryBudget>, cancelled: &impl Fn() -> bool, prepare_ipc: bool) -> Result<Self> {
         let pages = table.block_pages(memory)?;
         let previous_pages = previous.and_then(|previous| previous.pages_for(&pages));
         let bound = schema_translation_bound(pages.schema())?.checked_add(table.batches().count().saturating_mul(32))
@@ -76,7 +83,7 @@ impl PreparedLiveTable {
             None => EventSketches::new(table.batches().map(|batch| (batch.arrow(), 0..batch.len())), memory)?,
         };
         let mut leaves = HashMap::new();
-        Self::prepare_leaves(table.trie().root(), &pages, previous_pages.as_ref(), &mut leaves, memory, cancelled)?;
+        Self::prepare_leaves(table.trie().root(), &pages, previous_pages.as_ref(), &mut leaves, memory, cancelled, prepare_ipc)?;
         Ok(Self { table: Arc::downgrade(table), rows: table.row_count(), lineage: table.row_lineage().proof(),
             batches: table.batches().map(Arc::downgrade).collect(), schema: Arc::clone(pages.schema()), aligned: pages.uses_aligned_sources(),
             leaves, sketches, _inventory: inventory })
@@ -85,12 +92,13 @@ impl PreparedLiveTable {
     fn prepare_leaves(
         node: &Arc<TrieNode>, pages: &BlockPages<'_>, previous: Option<&PreparedPages<'_>>,
         leaves: &mut HashMap<usize, PreparedLeaf>, memory: &Arc<MemoryBudget>, cancelled: &impl Fn() -> bool,
+        prepare_ipc: bool,
     ) -> Result<()> {
         if cancelled() { return Ok(()); }
         match node.as_ref() {
             TrieNode::Branch { children, .. } => {
                 for child in children.iter().flatten() {
-                    Self::prepare_leaves(child, pages, previous, leaves, memory, cancelled)?;
+                    Self::prepare_leaves(child, pages, previous, leaves, memory, cancelled, prepare_ipc)?;
                 }
             }
             TrieNode::Leaf(leaf) => {
@@ -101,7 +109,7 @@ impl PreparedLiveTable {
                     let Some(&last_row) = rows.iter().max() else { return Ok(()); };
                     let batch = pages.copy(&rows)?;
                     let metadata = PreparedLeafMetadata::new(batch.batch(), memory)?;
-                    let encoded = PreparedArrowPage::encode(batch.batch(), memory).ok();
+                    let encoded = if prepare_ipc { PreparedArrowPage::encode(batch.batch(), memory).ok() } else { None };
                     (last_row, metadata, encoded)
                 };
                 leaves.insert(Arc::as_ptr(node) as usize, PreparedLeaf { node: Arc::downgrade(node), last_row, metadata, encoded });
@@ -129,6 +137,15 @@ impl PreparedLiveTable {
         self.sketch_prefix(table).then_some((&self.sketches, self.rows))
     }
 }
+
+#[cfg(feature = "checkpoint-bench")]
+fn checkpoint_ipc_cache_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("RTDB_BENCH_IPC_CACHE").as_deref() != Ok("false"))
+}
+
+#[cfg(not(feature = "checkpoint-bench"))]
+const fn checkpoint_ipc_cache_enabled() -> bool { true }
 
 impl std::fmt::Debug for PreparedLiveBlock {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -184,7 +201,7 @@ mod tests {
         apply(0, 0..32, false);
         let value = state.value();
         let live = &value.live().tables()[&table];
-        let warm = Arc::new(PreparedLiveBlock::prepare(value.live(), None, &memory, || false));
+        let warm = Arc::new(PreparedLiveBlock::prepare_with_ipc(value.live(), None, &memory, || false, false));
         let prepared = warm.table(&table).unwrap();
         let pages = live.block_pages(&memory).unwrap();
         let prepared_pages = prepared.pages_for(&pages).unwrap();
@@ -205,6 +222,7 @@ mod tests {
                     index
                 }
                 TrieNode::Leaf(leaf) => {
+                    assert!(prepared.encoded(node).is_none());
                     let rows = leaf.sorted_rows(pages.live_table()).unwrap();
                     let page = pages.copy(&rows).unwrap();
                     let index = fresh.write_leaf(page.batch()).unwrap();

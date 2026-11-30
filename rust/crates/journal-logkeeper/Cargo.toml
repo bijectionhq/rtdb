@@ -25,9 +25,7 @@ legacy-journal.workspace = true
 journal-contract = { workspace = true, features = ["conformance"] }
 stream-logkeeper = { workspace = true, features = ["consensus-testing", "testing"] }
 signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "bea1b68fd6abffa69eb4e8bc47501608eaf573c3", features = ["testing"] }
-serde_json.workspace = true
 sha2.workspace = true
-tempfile.workspace = true
 tokio.workspace = true
 
 [lints]
