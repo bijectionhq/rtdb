@@ -19,7 +19,7 @@ use rtdb_types::PhysicalObjectVersion;
 
 use super::super::held_objects::{Acquirer, Attester, Readback, Verifier};
 use super::*;
-use crate::multi::activation::ActivationOptions;
+use crate::multi::activation::{ActivationOptions, HostedDurability, HostedParkOrder, HostedPreparation, HostedReservation};
 
 const PRINCIPAL: &str = "urn:logkeeper:client:signed-hosted-stage";
 const DATABASE: &str = "xtdb";
@@ -117,6 +117,12 @@ fn signed_hosted_reaper_recovers_offline_source_without_a_broker_socket() {
 }
 
 #[test]
+#[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
+fn signed_hosted_reaper_adopts_the_exact_parked_cut_after_source_quorum_loss() {
+    run_hosted_stage(SourceState::ParkedReaper);
+}
+
+#[test]
 #[ignore = "profiles recovery against disposable loopback S3 with Object Lock and the AWS CLI"]
 fn signed_hosted_recovery_profiles_checkpoint_bytes_and_object_count() {
     crate::logging::install(
@@ -135,6 +141,7 @@ enum SourceState {
     Offline,
     OlderSurvivor,
     Reaper,
+    ParkedReaper,
     Profile { bytes: usize, objects: usize },
 }
 
@@ -156,7 +163,8 @@ fn run_hosted_stage(source_state: SourceState) {
 }
 
 async fn stage_round_trip(source_state: SourceState) {
-    let supply_archive = matches!(source_state, SourceState::Offline | SourceState::OlderSurvivor | SourceState::Reaper);
+    let parked = source_state == SourceState::ParkedReaper;
+    let supply_archive = matches!(source_state, SourceState::Offline | SourceState::OlderSurvivor | SourceState::Reaper | SourceState::ParkedReaper);
     let endpoint = std::env::var("RTDB_BACKUP_HOLD_TEST_ENDPOINT").unwrap();
     assert_eq!(url::Url::parse(&endpoint).unwrap().host_str(), Some("127.0.0.1"));
     let source_objects = locked_bucket(&endpoint);
@@ -255,9 +263,17 @@ async fn stage_round_trip(source_state: SourceState) {
         panic!("activation broker failed to start: {:?}", broker.await);
     }
     let control_binding = crate::config::JournalFile::read(&control_file).unwrap();
-    let (commissioner, source_genesis) = ActivationAuthority::prepare_hosted_fixture(
-        &control_binding, identity, DATABASE, source_deployment, source_cell, &source,
-    ).await.unwrap();
+    let media = HostedDurability::new(source.anchor(), Uuid::new_v4(), [7; 32]).unwrap();
+    let (commissioner, source_genesis) = if parked {
+        let commissioner = ActivationAuthority::hosted_operator_fixture(&control_binding, identity, source_cell).await.unwrap();
+        let reservation = HostedReservation { installation: source_deployment, org: "acme".into(), attempt: std::num::NonZeroU64::MIN };
+        let HostedPreparation::NeedsCommissioning(genesis) = commissioner
+            .prepare_reserved_hosted_application(DATABASE, &source, media, reservation).await.unwrap()
+        else { panic!("expected a fresh hosted installation"); };
+        (commissioner, genesis)
+    } else {
+        ActivationAuthority::prepare_hosted_fixture(&control_binding, identity, DATABASE, source_deployment, source_cell, &source).await.unwrap()
+    };
     let authority = ActivationAuthority::connect_reader(&control_binding, identity).await.unwrap();
     let predecessor = authority.binding(DATABASE).await.unwrap();
     let source_stream = source_genesis.stream_id();
@@ -329,6 +345,11 @@ async fn stage_round_trip(source_state: SourceState) {
     drop(database);
     source_io.close_and_wait().await;
     let through = source.head(source_stream).await.unwrap();
+    if parked {
+        let order = HostedParkOrder { operation_id: Uuid::new_v4(), binding: predecessor, cell: source_cell, serving_epoch: 0 };
+        let cut = commissioner.park_hosted(DATABASE, source_deployment, "acme", order, &source, media).await.unwrap();
+        assert_eq!(cut.through, through);
+    }
     if earlier.is_none() {
         wait_for_survivor(source_stream, through).await;
     }
@@ -379,7 +400,7 @@ async fn stage_round_trip(source_state: SourceState) {
             "--cell-id".into(),
             destination_cell.to_string(),
             "--loss-policy".into(),
-            "accept-unknown-tail".into(),
+            if parked { "lossless" } else { "accept-unknown-tail" }.into(),
         ];
         if let Some(prior) = supersedes {
             fields.extend(["--supersede-operation-id".into(), prior.to_string()]);
@@ -387,6 +408,7 @@ async fn stage_round_trip(source_state: SourceState) {
         let status = recover("begin-recovery", operation, fields).await.unwrap();
         assert_eq!(status["stage"], "pending");
         assert!(status["candidate"].is_null());
+        if parked { assert_eq!(status["sealed_source"]["through"], through.0); }
         recover("freeze-recovery", operation, vec![]).await.unwrap();
         operation
     };
@@ -629,7 +651,7 @@ async fn stage_round_trip(source_state: SourceState) {
         assert_eq!(older.keeper().keeper(), survivor);
         io.close_and_wait().await;
     }
-    if source_state == SourceState::Reaper {
+    if matches!(source_state, SourceState::Reaper | SourceState::ParkedReaper) {
         let pending = recover("recovery-status", operation, vec![]).await.unwrap();
         assert!(pending["candidate"].is_null());
         broker.abort();
