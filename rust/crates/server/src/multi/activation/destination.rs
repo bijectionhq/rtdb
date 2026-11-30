@@ -66,17 +66,26 @@ impl DestinationJournal {
         })
     }
 
-    pub(in crate::multi) async fn require_signed_installation(
-        &self, candidate: Uuid, anchor: rtdb_lineage::SignedInstallationAnchor, hold: HoldRef,
+    pub(in crate::multi) async fn require_signed_binding(
+        &self, candidate: Uuid, anchor: rtdb_lineage::SignedInstallationAnchor,
     ) -> Result<()> {
         let JournalConnection::Bound { journal, root } = &self.journal else { return Err(conflict()); };
         if !anchor.valid() || anchor.journal != journal.anchor().journal().0
-            || hold.checkpoint.at != anchor.position
-            || anchor.position.0.checked_add(1) != Some(hold.at.0)
             || root.lookup(&BindingKey::Incarnation { incarnation: candidate }).await? != Some(anchor.stream)
         {
             return Err(conflict());
         }
+        Ok(())
+    }
+
+    pub(in crate::multi) async fn require_signed_installation(
+        &self, candidate: Uuid, anchor: rtdb_lineage::SignedInstallationAnchor, hold: HoldRef,
+    ) -> Result<()> {
+        let JournalConnection::Bound { journal, .. } = &self.journal else { return Err(conflict()); };
+        if hold.checkpoint.at != anchor.position || anchor.position.0.checked_add(1) != Some(hold.at.0) {
+            return Err(conflict());
+        }
+        self.require_signed_binding(candidate, anchor).await?;
         let read_error = |error| journal_error(legacy_journal::legacy_error(error));
         let page = journal.read(anchor.stream, anchor.position, 2, Duration::ZERO).await.map_err(read_error)?;
         let [(checkpoint_at, checkpoint), (hold_at, held)] = page.records.as_slice() else { return Err(conflict()); };
