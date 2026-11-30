@@ -1,11 +1,12 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use base64::{Engine, engine::general_purpose::STANDARD};
+use base64::{Engine, display::Base64Display, engine::general_purpose::STANDARD};
 use bytes::Bytes;
 use hmac::{Hmac, Mac};
 use rtdb_columnar::MemoryBudget;
 use rtdb_node::QueryBasis;
 use rtdb_types::{Anomaly, Instant, TimeBasis, Timestamp};
+use serde::{Serialize, Serializer, ser::SerializeMap};
 use serde_json::{Map, Value};
 use sha2::Sha256;
 use tonic::Status;
@@ -119,20 +120,19 @@ impl Ticket {
     /// An upper bound on the encoded ticket: JSON escapes a byte to at most six, and base64 grows by a third.
     pub fn encoded_bound(&self) -> Result<usize, Status> {
         let text = |length: usize| wire::add(wire::mul(length, 6)?, 8);
-        let base64 = |length: usize| wire::add(wire::mul(length.div_ceil(3), 4)?, 8);
         let strings = |values: &[String]| values.iter().try_fold(8usize, |bytes, value| wire::add(bytes, text(value.len())?));
         let body = match self {
             Self::Empty => 0,
             Self::Inspect(inspection) => [text(inspection.database.len())?, text(inspection.sql.len())?, strings(&inspection.search_path)?,
-                base64(inspection.transaction.as_ref().map_or(0, Bytes::len))?, base64(NONCE_BYTES)?, base64(MAC_BYTES)?]
+                base64_bound(inspection.transaction.as_ref().map_or(0, Bytes::len))?, base64_bound(NONCE_BYTES)?, base64_bound(MAC_BYTES)?]
                 .into_iter().try_fold(0usize, wire::add)?,
             Self::Run(run) => {
                 let cut = match &run.basis.cut {
                     Cut::Snapshot(token) => text(token.len())?,
-                    Cut::Visible(databases) => base64(databases.keys().try_fold(0usize, |bytes, name| wire::add(bytes, wire::add(name.len(), 32)?))?)?,
+                    Cut::Visible(databases) => base64_bound(databases.keys().try_fold(0usize, |bytes, name| wire::add(bytes, wire::add(name.len(), 32)?))?)?,
                 };
                 [text(run.database.len())?, text(run.sql.len())?, strings(&run.search_path)?, text(run.basis.timezone.len())?, cut,
-                    base64(run.params.as_ref().map_or(0, Bytes::len))?]
+                    base64_bound(run.params.as_ref().map_or(0, Bytes::len))?]
                     .into_iter().try_fold(0usize, wire::add)?
             }
         };
@@ -140,15 +140,22 @@ impl Ticket {
     }
 
     pub fn encode(&self, binding: &Binding<'_>, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
+        if matches!(self, Self::Empty) { return Self::empty(memory); }
         let bound = self.encoded_bound()?;
-        let charge = memory.reserve(wire::add(wire::mul(bound, 2)?, 128)?).map_err(status)?;
-        let mut object = Map::new();
+        let scratch = match self {
+            Self::Run(QueryRun { params: Some(params), .. }) => bound - base64_bound(params.len())?,
+            _ => bound,
+        };
+        let mut charge = memory.reserve(wire::add(wire::add(bound, scratch)?, 128)?).map_err(status)?;
+        let mut bytes = Vec::with_capacity(bound);
         match self {
-            Self::Empty => return Self::empty(memory),
+            Self::Empty => unreachable!("Empty tickets are encoded above"),
+            Self::Run(run) => write_run_ticket(run, &mut bytes)?,
             Self::Inspect(inspection) => {
                 let nonce = *uuid::Uuid::new_v4().as_bytes();
                 let transaction = inspection.transaction.as_deref().map(|handle| binding.mask(&nonce, handle));
                 let tag = binding.sign(&inspection_payload(&inspection.database, &nonce, transaction.as_deref(), &inspection.sql, &inspection.search_path)?).finalize().into_bytes();
+                let mut object = Map::new();
                 object.insert("type".into(), "inspect".into());
                 object.insert("dbName".into(), inspection.database.clone().into());
                 object.insert("sql".into(), inspection.sql.clone().into());
@@ -156,32 +163,12 @@ impl Ticket {
                 object.insert("nonce".into(), STANDARD.encode(nonce).into());
                 object.insert("transaction".into(), transaction.map_or(Value::Null, |handle| STANDARD.encode(handle).into()));
                 object.insert("mac".into(), STANDARD.encode(tag).into());
-            }
-            Self::Run(run) => {
-                let basis = &run.basis;
-                let snapshot_token = match &basis.cut {
-                    Cut::Snapshot(token) => token.clone(),
-                    Cut::Visible(databases) => rtdb_format::basis::encode_time_basis(&TimeBasis {
-                        databases: databases.iter().map(|(name, through)| (name.clone(), vec![*through])).collect(),
-                    }),
-                };
-                let mut query_basis = Map::new();
-                query_basis.insert("currentTime".into(), basis.current_time.to_iso_string().map_err(status)?.into());
-                query_basis.insert("defaultTz".into(), basis.timezone.clone().into());
-                query_basis.insert("snapshotToken".into(), snapshot_token.into());
-                query_basis.insert("snapshotTime".into(), basis.snapshot_time.map(timestamp).transpose()?.map_or(Value::Null, Value::from));
-                object.insert("type".into(), "run".into());
-                object.insert("dbName".into(), run.database.clone().into());
-                object.insert("sql".into(), run.sql.clone().into());
-                object.insert("params".into(), run.params.as_ref().map_or(Value::Null, |params| STANDARD.encode(params).into()));
-                object.insert("basis".into(), query_basis.into());
-                // XTDB's decoder refuses unknown keys, so omit the default search path.
-                if run.search_path != default_search_path() { object.insert("searchPath".into(), run.search_path.clone().into()); }
+                serde_json::to_writer(&mut bytes, &object).map_err(json_error)?;
             }
         }
-        let mut bytes = Vec::with_capacity(bound);
-        serde_json::to_writer(&mut bytes, &Value::Object(object)).map_err(|error| Status::internal(error.to_string()))?;
         if bytes.len() > bound { return Err(Status::internal("Query ticket exceeds its encoding reservation")); }
+        Arc::get_mut(&mut charge).expect("Ticket encoding owns its reservation")
+            .shrink_to(wire::add(bytes.capacity(), 128)?).map_err(status)?;
         Ok(wire::retain(bytes, charge))
     }
 
@@ -239,6 +226,48 @@ impl Ticket {
         Ok(ticket)
     }
 }
+
+fn base64_bound(length: usize) -> Result<usize, Status> {
+    wire::add(wire::mul(length.div_ceil(3), 4)?, 8)
+}
+
+struct ParameterIpc<'a>(&'a [u8]);
+
+impl Serialize for ParameterIpc<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&Base64Display::new(self.0, &STANDARD))
+    }
+}
+
+fn write_run_ticket(run: &QueryRun, output: &mut impl std::io::Write) -> Result<(), Status> {
+    let basis = &run.basis;
+    let snapshot_token = match &basis.cut {
+        Cut::Snapshot(token) => token.clone(),
+        Cut::Visible(databases) => rtdb_format::basis::encode_time_basis(&TimeBasis {
+            databases: databases.iter().map(|(name, through)| (name.clone(), vec![*through])).collect(),
+        }),
+    };
+    let mut query_basis = Map::new();
+    query_basis.insert("currentTime".into(), basis.current_time.to_iso_string().map_err(status)?.into());
+    query_basis.insert("defaultTz".into(), basis.timezone.clone().into());
+    query_basis.insert("snapshotToken".into(), snapshot_token.into());
+    query_basis.insert("snapshotTime".into(), basis.snapshot_time.map(timestamp).transpose()?.map_or(Value::Null, Value::from));
+    // XTDB's decoder refuses unknown keys, so omit the default search path.
+    let search_path = (run.search_path != default_search_path()).then_some(&run.search_path);
+    let mut serializer = serde_json::Serializer::new(output);
+    let mut object = serializer.serialize_map(Some(5 + usize::from(search_path.is_some()))).map_err(json_error)?;
+    object.serialize_entry("type", "run").map_err(json_error)?;
+    object.serialize_entry("dbName", &run.database).map_err(json_error)?;
+    object.serialize_entry("sql", &run.sql).map_err(json_error)?;
+    object.serialize_entry("params", &run.params.as_deref().map(ParameterIpc)).map_err(json_error)?;
+    object.serialize_entry("basis", &query_basis).map_err(json_error)?;
+    if let Some(search_path) = search_path {
+        object.serialize_entry("searchPath", search_path).map_err(json_error)?;
+    }
+    object.end().map_err(json_error)
+}
+
+fn json_error(error: serde_json::Error) -> Status { Status::internal(error.to_string()) }
 
 /// The reference's `QueryTicket.Empty`.
 const EMPTY: &str = r#"{"type":"empty"}"#;
@@ -338,6 +367,21 @@ mod tests {
             let basis = decoded.basis.query_basis(BTreeSet::from(["attached".to_owned()]));
             assert_eq!((basis.resume_token.as_deref(), basis.snapshot.databases.len(), decoded.params), (Some("token"), 0, None));
         }
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn run_ticket_writes_large_parameter_ipc_with_one_payload_reservation() {
+        let signer = binding("session", Owner::Anonymous, b"key");
+        let params = Bytes::from((0..(64 << 10) + 1).map(|offset| (offset % 251) as u8).collect::<Vec<_>>());
+        let ticket = run(Cut::Snapshot("token".into()), Some(params.clone()));
+        let bound = ticket.encoded_bound().unwrap();
+        let memory = MemoryBudget::new(bound + 4096);
+        let encoded = ticket.encode(&signer, &memory).unwrap();
+        assert!(memory.used_bytes() <= bound + 128);
+        let Ok(Ticket::Run(decoded)) = Ticket::decode(&encoded, &signer) else { panic!("run ticket") };
+        assert_eq!(decoded.params, Some(params));
+        drop(encoded);
         assert_eq!(memory.used_bytes(), 0);
     }
 

@@ -110,6 +110,7 @@
 -- The decoder borrows tokens while visiting nested input.
 -- A prepared Flight SQL query that only projects compatible bindings selects the first row from their Arrow columns.
 -- A Flight SQL statement ticket carries its SQL, Arrow parameters, read basis and clock for stateless redemption within the transport size limit.
+-- Issuing a run ticket writes the base64 parameter IPC directly into its reserved JSON buffer.
 -- Ticket redemption retains the received parameter IPC bytes for compatible Arrow buffers and charges their full range until the last buffer view is released.
 -- The ticket keeps the parameter types admitted for its result description across later bindings of the prepared statement.
 -- JVM GetFlightInfo can use plain scalar parameter fields captured when writing the ticket IPC, and reads the first record batch for other layouts before planning the result schema.
