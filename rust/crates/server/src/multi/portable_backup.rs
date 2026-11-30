@@ -315,7 +315,6 @@ fn backup_field(fields: &mut BTreeMap<String, String>, name: &str) -> Result<Str
     fields.remove(name).ok_or_else(arguments_error)
 }
 
-#[cfg(feature = "backup-object-holds")]
 fn backup_uuid(value: &str) -> Result<Uuid> {
     Uuid::parse_str(value).ok().filter(|id| !id.is_nil()).ok_or_else(arguments_error)
 }
@@ -519,6 +518,20 @@ fn arguments_error() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovery_lag_accepts_a_non_nil_incarnation() {
+        let parse = |value: &str| {
+            MultiBackupOptions::parse(
+                ["recovery-lag", "--journal", "journal.json", "--incarnation", value]
+                    .into_iter().map(str::to_owned),
+            )
+        };
+        let incarnation = Uuid::from_u128(1);
+        let options = parse(&incarnation.to_string()).unwrap();
+        assert!(matches!(options.0, BackupCommand::RecoveryLag { incarnation: parsed, .. } if parsed == incarnation));
+        assert!(parse(&Uuid::nil().to_string()).is_err());
+    }
 
     #[test]
     fn bound_backup_commands_export_and_restore_the_same_certified_cut() {
