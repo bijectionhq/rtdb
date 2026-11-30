@@ -34,21 +34,15 @@ pub struct StreamJournal {
 }
 
 impl StreamJournal {
-    /// Opens a writer on the keepers `binding.url` names with the client
-    /// identity in `binding.tls_dir`, verifying everything it acts on against
-    /// `binding.anchor`. The root stream is the binding's: `RootStream` owns it.
-    pub async fn connect(binding: &JournalBinding, deadline: Duration) -> io::Result<Self> {
-        Self::check_root(binding)?;
-        let credentials = Credentials::from_directory(&binding.tls_dir);
-        let journal = Self::open(&binding.url, &credentials, binding.anchor.clone(), deadline).await?;
-        Ok(journal.with_quota(binding))
-    }
-
-    /// Opens known keeper routes without waiting for every keeper to answer.
-    /// The transport checks each connected keeper's identity against its route,
-    /// and the anchor governs the writer's verification of certified history.
-    pub async fn connect_for_recovery(binding: &JournalBinding, deadline: Duration) -> io::Result<Self> {
-        Self::check_root(binding)?;
+    /// Installs named routes and verifies each keeper's identity when it connects.
+    /// Call within a Tokio runtime for background proximity probes.
+    pub fn connect(binding: &JournalBinding, deadline: Duration) -> io::Result<Self> {
+        if binding.root_genesis.stream_id() != binding.root {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "the journal binding's root stream is not the ID of its root genesis",
+            ));
+        }
         let credentials = Credentials::from_directory(&binding.tls_dir);
         let (transport, keepers) = TcpTransport::open(&binding.url, &credentials, deadline)?;
         Self::from_transport(transport, keepers, binding.anchor.clone()).map(|journal| journal.with_quota(binding))
@@ -59,16 +53,6 @@ impl StreamJournal {
             self.stream_quota_bytes = quota.get();
         }
         self
-    }
-
-    fn check_root(binding: &JournalBinding) -> io::Result<()> {
-        if binding.root_genesis.stream_id() != binding.root {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "the journal binding's root stream is not the ID of its root genesis",
-            ));
-        }
-        validate_named_url(&binding.url)
     }
 
     /// Opens a writer before the deployment has a root stream, which is only

@@ -845,6 +845,9 @@ pub struct DirectoryAssignment { directory: Directory } // cell: the directory's
 `journal: FILE` in their respective `--config` documents. The configured activation journal is independent of that application
 journal. Set `RTDB_ACTIVATION_JOURNAL`, `RTDB_ACTIVATION_AUTHORITY_ID` and `RTDB_ACTIVATION_CELL_ID` on both processes.
 
+An installed binding loads named keeper routes and authenticates each peer when opening its connection.
+The availability of each stream follows its own quorum.
+
 A hosted worker opens the stream named by the selected incarnation's signed lineage floor or recovery installation anchor.
 Its configured application journal must match that selection, and its head must cover the selected position before the activation scope is checked.
 Parked maintenance uses the same selection, and the worker loads the application root only when a root operation is requested.

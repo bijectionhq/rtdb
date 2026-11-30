@@ -792,7 +792,7 @@ async fn seal_source(
     }
     let binding = broker::validated_journal_binding(&source.journal_binding)?;
     let (journal, predecessor) = if let Some(cell) = source.cell {
-        (root_stream::connect_journal(&binding).await?, recovery::PredecessorStream::Hosted(cell))
+        (root_stream::connect_journal(&binding)?, recovery::PredecessorStream::Hosted(cell))
     } else {
         let (journal, root) = root_stream::connect_reader_binding(&binding).await?;
         let key = root_stream::BindingKey::Incarnation { incarnation: source.incarnation };

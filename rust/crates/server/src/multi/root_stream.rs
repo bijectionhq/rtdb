@@ -342,14 +342,14 @@ pub async fn initialize(file: &Path) -> Result<StreamId> {
 
 /// Connects the journal and the root stream a binding file names.
 pub async fn connect_binding(binding: &JournalFile) -> Result<(Arc<StreamJournal>, Arc<RootStream>)> {
-    let journal = connect_journal(binding).await?;
+    let journal = connect_journal(binding)?;
     let root = RootStream::connect(journal.clone(), binding.root, binding.root_genesis.clone()).await?;
     Ok((journal, root))
 }
 
 /// Resolves a root binding with credentials that can only read the journal.
 pub async fn connect_reader_binding(binding: &JournalFile) -> Result<(Arc<StreamJournal>, Arc<RootStream>)> {
-    let journal = connect_journal(binding).await?;
+    let journal = connect_journal(binding)?;
     let root = RootStream::read_existing(journal.clone(), binding.root).await?;
     Ok((journal, root))
 }
@@ -358,7 +358,7 @@ pub async fn connect_reader_binding(binding: &JournalFile) -> Result<(Arc<Stream
 /// with a certified root prefix remains. A binding found there is immutable.
 /// Absence from that prefix says nothing about its unknown tail.
 pub async fn connect_recovery_reader_binding(binding: &JournalFile, key: &BindingKey) -> Result<(Arc<StreamJournal>, Option<StreamId>)> {
-    let journal = connect_recovery_journal(binding).await?;
+    let journal = connect_journal(binding)?;
     let live = async { RootStream::read_existing(journal.clone(), binding.root).await?.lookup(key).await };
     let stream = match live.await {
         Ok(stream) => stream,
@@ -402,13 +402,8 @@ async fn surviving_root(journal: &StreamJournal, root: StreamId) -> Result<Survi
     replay.ok_or_else(unavailable)
 }
 
-pub(super) async fn connect_recovery_journal(binding: &JournalFile) -> Result<Arc<StreamJournal>> {
-    StreamJournal::connect_for_recovery(&binding.binding(), DEADLINE).await.map(Arc::new).map_err(connect_error)
-}
-
-pub async fn connect_journal(binding: &JournalFile) -> Result<Arc<StreamJournal>> {
+pub fn connect_journal(binding: &JournalFile) -> Result<Arc<StreamJournal>> {
     StreamJournal::connect(&binding.binding(), DEADLINE)
-        .await
         .map(Arc::new)
         .map_err(connect_error)
 }

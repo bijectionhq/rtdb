@@ -345,7 +345,7 @@ impl Stage {
         let selected: Result<(Bytes, InstallationSource)> = async {
             let journal = match journal {
                 Some(journal) => journal,
-                None => root_stream::connect_recovery_journal(&source.journal).await?,
+                None => root_stream::connect_journal(&source.journal)?,
             };
             let root = rtdb_storage::ObjectKey::new("multi")?;
             let store = source.objects.open(&root, &BTreeMap::new(), Arc::clone(&io)).await?;

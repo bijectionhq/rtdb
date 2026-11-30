@@ -389,9 +389,7 @@ async fn a_binding_connects_over_tls_and_refuses_a_root_that_is_not_its_genesis(
         stream_quota_bytes: std::num::NonZeroU64::new(1 << 20),
         tls_dir: cluster.credentials_dir(APP),
     };
-    let connected = StreamJournal::connect(&binding, Duration::from_secs(5))
-        .await
-        .unwrap();
+    let connected = StreamJournal::connect(&binding, Duration::from_secs(5)).unwrap();
     assert_eq!(connected.anchor(), &binding.anchor);
     assert_eq!(connected.stream_quota_bytes(), 1 << 20);
     let stream = connected.create(testing::genesis(&cluster, 2)).await.unwrap();
@@ -407,9 +405,39 @@ async fn a_binding_connects_over_tls_and_refuses_a_root_that_is_not_its_genesis(
         root: testing::genesis(&cluster, 3).stream_id(),
         ..binding
     };
-    let refused = StreamJournal::connect(&other, Duration::from_secs(5)).await;
+    let refused = StreamJournal::connect(&other, Duration::from_secs(5));
     assert_eq!(
         refused.err().map(|error| error.kind()),
         Some(io::ErrorKind::InvalidData)
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_installed_journal_connects_with_a_named_keeper_down() {
+    let mut cluster = Cluster::start(Options::new([APP])).await.unwrap();
+    cluster.credentials(APP).unwrap();
+    let root_genesis = testing::genesis(&cluster, 1);
+    let binding = JournalBinding {
+        url: cluster.url(),
+        anchor: anchor_of(&cluster),
+        root: root_genesis.stream_id(),
+        root_genesis,
+        stream_quota_bytes: None,
+        tls_dir: cluster.credentials_dir(APP),
+    };
+    let deadline = Duration::from_secs(5);
+    let writer = StreamJournal::connect(&binding, deadline).unwrap();
+    let stream = stream_with(&cluster, &writer, 2, 1).await;
+    let keepers = cluster.keepers();
+    cluster.stop(keepers[0]).await.unwrap();
+
+    let reopened = StreamJournal::connect(&binding, deadline).unwrap();
+    assert_eq!(reopened.head(stream).await, Ok(Lsn(1)));
+    let epoch = Epoch(2);
+    assert_eq!(reopened.seal(stream, epoch).await, Ok(Lsn(1)));
+    assert_eq!(reopened.append(stream, epoch, Lsn(2), vec![record(2)]).await, Ok(Lsn(2)));
+    reopened.cut(stream, Lsn(2)).await.unwrap().verify(&binding.anchor).unwrap();
+
+    cluster.stop(keepers[1]).await.unwrap();
+    assert_eq!(reopened.head(stream).await, Err(JournalError::Unavailable));
 }

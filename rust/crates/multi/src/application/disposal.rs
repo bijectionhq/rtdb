@@ -38,7 +38,7 @@ impl CellApplication {
     ) -> Result<Self> {
         let kms = application_keys(settings)?;
         let authority = ActivationAuthority::for_bound_cell_operator(binding).await?;
-        let journal = connect_journal(binding).await?;
+        let journal = connect_journal(binding)?;
         Ok(Self {
             journal,
             root_id: binding.root,
