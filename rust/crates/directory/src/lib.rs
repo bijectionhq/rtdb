@@ -1024,9 +1024,14 @@ pub struct ArchiveRetirement {
     pub observed_empty_at_ms: Option<i64>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CellMovePrestagePhase { Open, Cancelling, Cancelled }
+
 /// Both directories retain the same intent through a cell transfer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CellMovePrestage {
+    pub phase: CellMovePrestagePhase,
     pub intent: CellTransferIntent,
     pub source_incarnation: u64,
     pub generation: uuid::Uuid,
@@ -1035,8 +1040,13 @@ pub struct CellMovePrestage {
 }
 
 impl CellMovePrestage {
+    pub fn with_phase(&self, phase: CellMovePrestagePhase) -> Self {
+        Self { phase, ..self.clone() }
+    }
+
     pub fn matches_transfer(&self, transfer: &CellTransfer) -> bool {
-        self.intent == transfer.intent && self.source_incarnation == transfer.source_incarnation
+        self.phase == CellMovePrestagePhase::Open
+            && self.intent == transfer.intent && self.source_incarnation == transfer.source_incarnation
             && self.source_media == transfer.source_media && self.destination_media == transfer.destination_media
             && self.generation == transfer.attempt.generation
     }
@@ -1690,6 +1700,10 @@ pub trait Directory: Send + Sync {
     async fn fleet_creation_closed(&self, _name: &str, _attempt: NonZeroU64) -> Result<bool> {
         Err(Anomaly::unsupported("rtdb.directory/occupancy", "The directory has no fleet admission authority"))
     }
+    /// Reoccupies a tombstone's slot if the exact record and available headroom permit it.
+    async fn admit_replacement(&self, _record: DeploymentRecord, _expected: Version, _limit: u64) -> ReplaceOutcome<DeploymentRecord> {
+        ReplaceOutcome::Refused(Anomaly::unsupported("rtdb.directory/occupancy", "The directory has no replacement admission authority"))
+    }
     async fn lineage_state(&self, lineage: &str) -> Result<LineageState>;
     /// Authorizes the reserved effect against the owner revision that established its fence.
     async fn authorize_owned_retirement(&self, id: &str, expected: Version, retirement: LineageRetirement) -> Result<LineageState>;
@@ -1804,6 +1818,10 @@ fn occupancy_changed(previous: Option<&DeploymentRecord>, next: &DeploymentRecor
 
 fn cell_full() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/cell-full", "The cell is at its deployment limit")
+}
+
+fn replacement_without_new_slot() -> Anomaly {
+    Anomaly::incorrect("rtdb.directory/replacement-admission", "Replacement admission requires a tombstone and a new occupied residence")
 }
 
 fn creation_closed() -> Anomaly {
@@ -2245,14 +2263,20 @@ impl MemoryDirectory {
         Ok(record)
     }
 
-    fn replace_record(&self, mut record: DeploymentRecord, expected: Version, disposal: Option<&ReferenceDisposal>) -> ReplaceOutcome<DeploymentRecord> {
+    fn replace_record(&self, mut record: DeploymentRecord, expected: Version, disposal: Option<&ReferenceDisposal>, limit: Option<u64>) -> ReplaceOutcome<DeploymentRecord> {
         let mut state = match self.state() {
             Ok(state) => state,
             Err(error) => return ReplaceOutcome::Refused(error),
         };
-        let MemoryState { deployments, held, reference_revisions, members, .. } = &mut *state;
+        let MemoryState { deployments, occupancy, held, reference_revisions, members, .. } = &mut *state;
         let Some(current) = deployments.get(&record.id) else { return ReplaceOutcome::Conflict(None); };
         if current.version != expected { return ReplaceOutcome::Conflict(Some(current.as_ref().clone())); }
+        if let Some(limit) = limit {
+            if occupancy_changed(Some(current), &record) != 1 {
+                return ReplaceOutcome::Refused(replacement_without_new_slot());
+            }
+            if *occupancy >= limit { return ReplaceOutcome::Refused(cell_full()); }
+        }
         if current.name != record.name {
             return ReplaceOutcome::Refused(Anomaly::incorrect("rtdb.directory/rename", "A deployment's name never changes"));
         }
@@ -2386,7 +2410,7 @@ impl Directory for MemoryDirectory {
         Ok(permit)
     }
     async fn settle_reference_disposal(&self, permit: &ReferenceDisposal, record: DeploymentRecord, expected: Version) -> Result<Cas<DeploymentRecord>> {
-        self.replace_record(record, expected, Some(permit)).into_cas()
+        self.replace_record(record, expected, Some(permit), None).into_cas()
     }
     async fn deployment(&self, id: &str) -> Result<Option<DeploymentRecord>> { Ok(self.state()?.deployments.get(id).map(Box::as_ref).cloned()) }
     async fn deployment_by_name(&self, name: &str) -> Result<Option<DeploymentRecord>> {
@@ -2526,7 +2550,10 @@ impl Directory for MemoryDirectory {
     }
 
     async fn replace_deployment(&self, record: DeploymentRecord, expected: Version) -> ReplaceOutcome<DeploymentRecord> {
-        self.replace_record(record, expected, None)
+        self.replace_record(record, expected, None, None)
+    }
+    async fn admit_replacement(&self, record: DeploymentRecord, expected: Version, limit: u64) -> ReplaceOutcome<DeploymentRecord> {
+        self.replace_record(record, expected, None, Some(limit))
     }
     async fn register_member(&self, mut record: MemberRecord) -> Result<MemberRecord> {
         let mut state = self.state()?;
@@ -2715,6 +2742,11 @@ mod tests {
             }],
         };
         assert!(prepare_checkpoint_transfer_replica(&sealed, &staged, &replica).is_err());
+    }
+
+    #[tokio::test]
+    async fn memory_replacement_admission_checks_headroom() {
+        contract::replacement_admission(MemoryDirectory::new().as_ref()).await;
     }
 
     #[tokio::test]

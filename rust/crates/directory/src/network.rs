@@ -69,6 +69,7 @@ enum Op {
     TakeApplicationRetirements { namespaces: StorageNamespaces, now: i64 },
     DeploymentsHeldBy { member: MemberId },
     ReplaceDeployment { record: DeploymentRecord, expected: Version },
+    AdmitReplacement { record: DeploymentRecord, expected: Version, limit: u64 },
     RegisterMember { record: MemberRecord },
     Member { id: MemberId },
     Members,
@@ -171,6 +172,7 @@ async fn dispatch(directory: &dyn Directory, op: Op) -> Result<Reply> {
         }
         Op::DeploymentsHeldBy { member } => Reply::Deployments(directory.deployments_held_by(&member).await?),
         Op::ReplaceDeployment { record, expected } => Reply::DeploymentReplace(directory.replace_deployment(record, expected).await),
+        Op::AdmitReplacement { record, expected, limit } => Reply::DeploymentReplace(directory.admit_replacement(record, expected, limit).await),
         Op::RegisterMember { record } => Reply::Member(directory.register_member(record).await?),
         Op::Member { id } => Reply::OptionalMember(directory.member(&id).await?),
         Op::Members => Reply::Members(directory.members().await?),
@@ -668,6 +670,14 @@ impl Directory for RemoteDirectory {
     }
     async fn replace_deployment(&self, record: DeploymentRecord, expected: Version) -> ReplaceOutcome<DeploymentRecord> {
         match self.call_tracked(Op::ReplaceDeployment { record, expected }).await {
+            CallOutcome::Answered(Ok(Reply::DeploymentReplace(outcome))) => outcome,
+            CallOutcome::Answered(Ok(other)) => ReplaceOutcome::Unknown(protocol(other)),
+            CallOutcome::Answered(Err(error)) | CallOutcome::Refused(error) => ReplaceOutcome::Refused(error),
+            CallOutcome::Unknown(error) => ReplaceOutcome::Unknown(error),
+        }
+    }
+    async fn admit_replacement(&self, record: DeploymentRecord, expected: Version, limit: u64) -> ReplaceOutcome<DeploymentRecord> {
+        match self.call_tracked(Op::AdmitReplacement { record, expected, limit }).await {
             CallOutcome::Answered(Ok(Reply::DeploymentReplace(outcome))) => outcome,
             CallOutcome::Answered(Ok(other)) => ReplaceOutcome::Unknown(protocol(other)),
             CallOutcome::Answered(Err(error)) | CallOutcome::Refused(error) => ReplaceOutcome::Refused(error),

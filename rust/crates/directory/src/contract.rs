@@ -7,6 +7,27 @@ use rtdb_types::JournalEndpoint;
 
 use crate::{claim, now_ms, park, Cas, DecommissionCertificate, LogkeeperDecommission, DeploymentRecord, Directory, DisposalReceipt, ForkPreparation, Lifecycle, ReplaceOutcome, ServingInventory, LineageChange, LineageRetirement, MemberId, MemberRecord, MemberRole, MemberState};
 
+#[cfg(test)]
+pub(crate) async fn replacement_admission(directory: &dyn Directory) {
+    let first = DeploymentRecord::new("occupied", "acme", vec![], 0);
+    let first = directory.create_deployment(first).await.unwrap();
+    let mut vacant = DeploymentRecord::new("vacated", "acme", vec![], 0);
+    vacant.lifecycle = Lifecycle::Deleted;
+    vacant = directory.create_deployment(vacant).await.unwrap();
+
+    let mut next = vacant.clone();
+    next.lifecycle = Lifecycle::Moving;
+    let full = directory.admit_replacement(next.clone(), vacant.version, 1).await.refused().unwrap();
+    assert_eq!(full.code, "rtdb.multi/cell-full");
+    assert_eq!(directory.deployment(&vacant.id).await.unwrap(), Some(vacant.clone()));
+    let mut first_deleted = first.clone();
+    first_deleted.lifecycle = Lifecycle::Deleted;
+    directory.replace_deployment(first_deleted, first.version).await.applied().unwrap();
+    let admitted = directory.admit_replacement(next.clone(), vacant.version, 1).await.applied().unwrap();
+    assert_eq!(directory.deployment_occupancy().await.unwrap(), 1);
+    assert_eq!(directory.admit_replacement(next, vacant.version, 1).await.into_cas().unwrap(), Cas::Conflict(Some(admitted)));
+}
+
 /// Panics on the first violation.
 /// Uses fresh ids and names, so it can run against a shared, non-empty directory.
 pub async fn run(directory: &dyn Directory) {

@@ -4230,6 +4230,26 @@ rule PrestageLocalCellMove {
         VerifyPrestageCheckpointPacks(record, target_cell)
 }
 
+rule CancelLocalCellMovePrestage {
+    -- Cancellation compares the exact unpublished generation and both cells' custody bindings.
+    -- The source records cancellation before the destination is changed, excluding a delayed source fence.
+    -- A cancellation can record the destination tombstone before a delayed initial admission wins the name.
+    -- An admitted destination retains occupancy until its writes drain and its exact prefix and publication keys are erased.
+    -- A cancelled row prevents reuse of the same generation and a fresh generation must gain a slot again.
+    -- The source keeps its writer epoch, storage, keys and route.
+    when: LocalCellMovePrestageCancellationRequested(record, target_cell, generation)
+
+    requires: UnfencedSource(record)
+    requires: ExactLocalMoveGeneration(record, target_cell, generation)
+
+    ensures:
+        FenceLocalPrestageCutover(record, generation)
+        CloseAndDrainIncomingPrestage(target_cell, generation)
+        EraseIncomingPrestagePublications(target_cell, generation)
+        RecordPrestageTombstoneAndReleaseSlot(target_cell, generation)
+        ClearSourcePrestageReservation(record, generation)
+}
+
 rule BeginCellMove {
     -- The source and target have distinct object and key namespaces.
     -- Each cell's object namespace lies outside the other's cleanup prefix for the deployment.

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use rtdb_directory::DeletionRecord;
-use rtdb_directory::{Cas, CellMedia, CellMovePrestage, CellResidence, CellTransfer, CellTransferIntent, PreparedCellTransfer, RetiredResidence, DeletionFacts, DeploymentRecord, DisposalReceipt, DeletionObservation, DeletionInventory, ServingInventory, Directory, Lifecycle, LineageChange, MemberId, MemberPool, MemberRecord, MemberRole, MemberState, PlacementMove, ReplaceOutcome, StorageNamespaces, effective_holder, now_ms};
+use rtdb_directory::{Cas, CellMedia, CellMovePrestage, CellMovePrestagePhase, CellResidence, CellTransfer, CellTransferIntent, PreparedCellTransfer, RetiredResidence, DeletionFacts, DeploymentRecord, DisposalReceipt, DeletionObservation, DeletionInventory, ServingInventory, Directory, Lifecycle, LineageChange, MemberId, MemberPool, MemberRecord, MemberRole, MemberState, PlacementMove, ReplaceOutcome, StorageNamespaces, effective_holder, now_ms};
 use rtdb_format::catalog::BlockCatalog;
 use rtdb_logkeeper::StreamConfig;
 use rtdb_storage::{IoRegion, ObjectStore, log::Log};
@@ -18,6 +18,7 @@ use crate::keys::KeyService;
 use crate::hold_release::ChangeFailure;
 
 mod cell_attempts;
+mod cell_prestage;
 pub use cell_attempts::dispose_abandoned;
 pub(crate) use cell_attempts::{dispose_generations, has_pending_disposal};
 
@@ -739,6 +740,24 @@ pub async fn move_cell(
     Ok(dispose_after_settlement(to, arrived).await)
 }
 
+/// Cancels one unpublished local pre-stage while the source retains its route.
+pub async fn cancel_cell_move(
+    map: &dyn crate::cells::CellMap, from: &CellHandle<'_>, to: &CellHandle<'_>, name: &str, generation: uuid::Uuid,
+) -> Result<()> {
+    if map.cell_of(name).await?.as_deref() != Some(from.name) {
+        return Err(cell_move_conflict(from, to, name));
+    }
+    cell_prestage::cancel(from, to, name, generation, None).await
+}
+
+/// Cancels an unpublished local pre-stage of the external catalog's exact intent.
+pub async fn cancel_managed_cell_transfer(
+    from: &CellHandle<'_>, to: &CellHandle<'_>, intent: &CellTransferIntent, generation: uuid::Uuid,
+) -> Result<()> {
+    validate_managed_cell_move(from, to, intent)?;
+    cell_prestage::cancel(from, to, &intent.name, generation, Some(intent)).await
+}
+
 /// Stages the exact move reserved by an external placement catalog. Effect
 /// callers bind both cell handles to the catalog's immutable placements.
 pub async fn prepare_managed_cell_transfer(
@@ -1040,6 +1059,10 @@ async fn prepare_cell_move(
     let _target_maintenance = to.storage.try_local_maintenance()?;
     let target = to.directory.deployment_by_name(&intent.name).await?;
 
+    if current.cell_move_prestage.as_ref().is_some_and(|plan| plan.phase == CellMovePrestagePhase::Cancelling) {
+        return Err(cell_prestage::cancellation_pending(&current.name));
+    }
+
     let same_media = |record: &DeploymentRecord| record.cell_transfer.as_ref().is_some_and(|transfer| {
         transfer.source_media == source_media && transfer.destination_media == destination_media
     });
@@ -1059,6 +1082,7 @@ async fn prepare_cell_move(
     let mut pending = None;
     let mut provisional = None;
     let mut prior_residence = None;
+    let mut cancelled_residence = None;
     let target = match target {
         Some(previous) if previous.lifecycle == Lifecycle::Moving && previous.incarnation == arrival.incarnation
             && previous.move_from.is_some() && previous.cell_transfer.is_some()
@@ -1077,7 +1101,7 @@ async fn prepare_cell_move(
         match previous.lifecycle {
             Lifecycle::Moving if previous.incarnation == arrival.incarnation && previous.cell_transfer.is_none()
                 && previous.move_from.is_some() && previous.cell_move_prestage.as_ref().is_some_and(|planned| {
-                    previous.storage_generation == Some(planned.generation)
+                    planned.phase == CellMovePrestagePhase::Open && previous.storage_generation == Some(planned.generation)
                         && (current.cell_move_prestage.as_ref() == Some(planned)
                             || current.cell_transfer.as_ref().is_some_and(|transfer| planned.matches_transfer(transfer)))
                 }) =>
@@ -1093,6 +1117,15 @@ async fn prepare_cell_move(
                 }
                 arrival.ensemble.clone_from(&previous.ensemble);
                 pending = Some(previous);
+            }
+            Lifecycle::Deleted if cell_prestage::cancelled(&previous)
+                && previous.incarnation <= arrival.incarnation && previous.lineage == current.lineage
+                && previous.cell_move_prestage.as_ref().is_some_and(|closed| {
+                    closed.destination_media == destination_media && closed.intent.destination == intent.destination
+                        && current.cell_move_prestage.as_ref().is_none_or(|planned| planned.generation != closed.generation)
+                }) =>
+            {
+                cancelled_residence = Some(previous);
             }
             Lifecycle::Deleted if previous.incarnation < current.incarnation && previous.epoch <= current.epoch => {
                 let transfer = previous.cell_transfer.as_ref()
@@ -1176,9 +1209,11 @@ async fn prepare_cell_move(
         _ => None,
     };
     let prestage_plan = if current.lifecycle == Lifecycle::Live && local_roots.is_some()
-        && (current.cell_move_prestage.is_some() || prior_residence.is_none() && current.checkpoint.is_some() && serving_archive.is_none())
+        && (current.cell_move_prestage.is_some() || cancelled_residence.is_some()
+            || prior_residence.is_none() && current.checkpoint.is_some() && serving_archive.is_none())
     {
         Some(current.cell_move_prestage.clone().unwrap_or_else(|| Box::new(CellMovePrestage {
+            phase: CellMovePrestagePhase::Open,
             intent: intent.clone(),
             source_incarnation: current.incarnation,
             generation: uuid::Uuid::new_v4(),
@@ -1259,7 +1294,15 @@ async fn prepare_cell_move(
             let mut staging = cell_move_arrival(&preview, &arrival, target_binding, &source_servers, &target_servers, None, &conflict)?;
             staging.cell_transfer = None;
             staging.cell_move_prestage = Some(plan.clone());
-            provisional = Some(match to.directory.admit_deployment(staging.clone(), to.maximum_deployments as u64).await {
+            staging.writer_handoffs.clear();
+            let limit = to.maximum_deployments as u64;
+            let stored = if let Some(cancelled) = &cancelled_residence {
+                to.directory.admit_replacement(staging.clone(), cancelled.version, limit).await.into_cas()
+                    .and_then(|cas| cas.applied().ok_or_else(&conflict))
+            } else {
+                to.directory.admit_deployment(staging.clone(), limit).await
+            };
+            provisional = Some(match stored {
                 Ok(stored) => stored,
                 Err(error) => to.directory.deployment(&staging.id).await?.filter(|stored| {
                     same_cell_move(stored, &staging) && stored.cell_move_prestage == staging.cell_move_prestage
@@ -1296,8 +1339,13 @@ async fn prepare_cell_move(
                 .ok_or_else(&conflict)?;
             require_storage_drained(&previous)?;
             staged.cell_move_prestage.clone_from(&previous.cell_move_prestage);
+            staged.writer_handoffs.clone_from(&previous.writer_handoffs);
             to.directory.replace_deployment(staged.clone(), previous.version).await.into_cas()
                 .and_then(|result| result.applied().ok_or_else(&conflict))
+        } else if let Some(cancelled) = cancelled_residence {
+            staged.writer_handoffs.clear();
+            to.directory.admit_replacement(staged.clone(), cancelled.version, to.maximum_deployments as u64).await.into_cas()
+                .and_then(|cas| cas.applied().ok_or_else(&conflict))
         } else if let Some(prior) = prior_residence {
             to.directory.replace_deployment(staged.clone(), prior.version).await.into_cas()
                 .and_then(|result| result.applied().ok_or_else(&conflict))
@@ -1471,6 +1519,7 @@ async fn stage_cell_storage(
     let admitted = change_installation(to.directory.as_ref(), &staged.id, |record| {
         if !same_cell_move(record, staged) || record.epoch != staged.epoch
             || record.cell_move_prestage != staged.cell_move_prestage
+            || record.cell_move_prestage.as_ref().is_some_and(|plan| plan.phase != CellMovePrestagePhase::Open)
             || record.lifecycle != Lifecycle::Moving || record.move_from != staged.move_from
             || record.storage_generation.is_some_and(|generation| record.abandoned_generations.contains_key(&generation))
         {
@@ -1489,7 +1538,8 @@ async fn stage_cell_storage(
         admitted?;
         use rtdb_storage::ObjectKey;
 
-        to.keys.key(&staged.key_id()).await?;
+        let prestaging = matches!(&copy, crate::reference::TransferCopy::Prestage { .. });
+        if !prestaging { to.keys.key(&staged.key_id()).await?; }
         let source_cipher = crate::store::directory_publications(from.keys, source, Arc::clone(&io))?;
         let destination_cipher = crate::store::directory_publications(to.keys, staged, Arc::clone(&io))?;
         let destination_origin = crate::keys::UnitScope::publication_origin(&staged.storage_prefix());
@@ -1536,7 +1586,6 @@ async fn stage_cell_storage(
         };
         let source_bucket = from.storage.bucket(io.clone()).await?;
         let target_bucket = to.storage.bucket(io.clone()).await?;
-        let prestaging = matches!(copy, crate::reference::TransferCopy::Prestage { .. });
         crate::reference::copy_cell_storage(
             source_bucket.as_ref(), &source.storage_prefix(), target_bucket.as_ref(), &staged.storage_prefix(), reseal, matches, copy,
         ).await?;

@@ -556,7 +556,7 @@ impl DynamoDirectory {
 
     /// Replaces a deployment that may newly name a logkeeper in one transaction with the fence on its eligibility, or None when the write needs no fence.
     /// The record it diffs against is the one at `expected`, which the conditional put then requires, so the fence covers exactly what the write adds.
-    async fn replace_fenced_deployment(&self, record: &DeploymentRecord, expected: Version) -> Option<ReplaceOutcome<DeploymentRecord>> {
+    async fn replace_fenced_deployment(&self, record: &DeploymentRecord, expected: Version, limit: Option<u64>) -> Option<ReplaceOutcome<DeploymentRecord>> {
         use aws_sdk_dynamodb::operation::transact_write_items::TransactWriteItemsError;
 
         for _ in 0..8 {
@@ -570,7 +570,11 @@ impl DynamoDirectory {
                 Ok(fence) => fence,
                 Err(error) => return Some(ReplaceOutcome::Refused(error)),
             };
-            let occupancy = match self.occupancy_update(crate::occupancy_changed(Some(&current), record), None) {
+            let delta = crate::occupancy_changed(Some(&current), record);
+            if limit.is_some() && delta != 1 {
+                return Some(ReplaceOutcome::Refused(crate::replacement_without_new_slot()));
+            }
+            let occupancy = match self.occupancy_update(delta, limit) {
                 Ok(update) => update,
                 Err(error) => return Some(ReplaceOutcome::Refused(error)),
             };
@@ -595,10 +599,18 @@ impl DynamoDirectory {
             };
             let mut items = vec![TransactWriteItem::builder().put(put).build()];
             items.extend(fence);
+            let occupancy_index = items.len();
             items.extend(occupancy);
             match self.client.transact_write_items().set_transact_items(Some(items)).send().await {
                 Ok(_) => return Some(ReplaceOutcome::Applied(next)),
                 Err(error) => match error.as_service_error() {
+                    Some(TransactWriteItemsError::TransactionCanceledException(refusal))
+                        if limit.is_some()
+                            && refusal.cancellation_reasons().get(occupancy_index).and_then(|reason| reason.code()) == Some("ConditionalCheckFailed")
+                            && refusal.cancellation_reasons()[0].code() != Some("ConditionalCheckFailed") =>
+                    {
+                        return Some(ReplaceOutcome::Refused(crate::cell_full()));
+                    }
                     Some(TransactWriteItemsError::TransactionCanceledException(refusal))
                         if refusal.cancellation_reasons().iter().any(|reason|
                             matches!(reason.code(), Some("ConditionalCheckFailed" | "TransactionConflict"))) => {}
@@ -1059,6 +1071,11 @@ impl Directory for DynamoDirectory {
         Ok(activation.clone())
     }
 
+    async fn admit_replacement(&self, record: DeploymentRecord, expected: Version, limit: u64) -> ReplaceOutcome<DeploymentRecord> {
+        self.replace_fenced_deployment(&record, expected, Some(limit)).await
+            .unwrap_or_else(|| ReplaceOutcome::Refused(crate::replacement_without_new_slot()))
+    }
+
     async fn replace_deployment(&self, mut record: DeploymentRecord, expected: Version) -> ReplaceOutcome<DeploymentRecord> {
         if !record.writer_handoffs.is_empty() || record.classic_flight.is_some() || record.classic_catalog_drain.is_some() || record.checkpoint_transfer_fence.is_some() || record.checkpoint_transfer_terminal.is_some() || record.checkpoint_transfer_bootstrap.is_some() || record.checkpoint_transfer_replica.is_some() || record.checkpoint_transfer_activation.is_some() {
             let current = match self.deployment(&record.id).await {
@@ -1070,7 +1087,7 @@ impl Directory for DynamoDirectory {
             if let Err(error) = require_transfer_update(&current, &record) { return ReplaceOutcome::Refused(error); }
             if let Err(error) = crate::require_writer_handoff_update(&current, &record) { return ReplaceOutcome::Refused(error); }
         }
-        if let Some(fenced) = self.replace_fenced_deployment(&record, expected).await { return fenced; }
+        if let Some(fenced) = self.replace_fenced_deployment(&record, expected, None).await { return fenced; }
         record.version = expected + 1;
         let name = record.name.clone();
         let item = match deployment_item(&record) {
@@ -1205,6 +1222,12 @@ mod tests {
         assert_eq!(installed.id, request.id);
         assert_eq!(directory.deployment_occupancy().await.unwrap(), 1);
         assert_eq!(directory.admit_fleet_deployment(request, 0, first).await.unwrap_err().code, "rtdb.directory/exists");
+    }
+
+    #[tokio::test]
+    async fn dynamodb_replacement_admission_checks_headroom() {
+        let Some(directory) = local().await else { return };
+        contract::replacement_admission(&directory).await;
     }
 
     fn parked_record() -> DeploymentRecord {

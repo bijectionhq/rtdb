@@ -3389,7 +3389,27 @@ impl rtdb_multi::cells::CellMap for InterruptedCutover {
 struct InterruptedJournalKey {
     keys: rtdb_multi::keys::LocalKeyService,
     failed: std::sync::atomic::AtomicBool,
+    interrupt_prestage_cancellation: AtomicBool,
     prestage_gate: std::sync::Mutex<Option<Arc<RecoveryGate>>>,
+}
+
+struct GatedPrestagingCipher {
+    inner: Arc<dyn rtdb_storage::sealing::ObjectCipher>,
+    gate: Arc<RecoveryGate>,
+    gated: AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl rtdb_storage::sealing::ObjectCipher for GatedPrestagingCipher {
+    async fn operate(
+        &self, name: &rtdb_storage::ObjectKey, operation: rtdb_storage::sealing::UnitOperation,
+    ) -> rtdb_storage::Result<rtdb_storage::sealing::UnitOutput> {
+        if !self.gated.swap(true, Ordering::SeqCst) {
+            self.gate.registered.notify_one();
+            self.gate.resume.notified().await;
+        }
+        self.inner.operate(name, operation).await
+    }
 }
 
 #[async_trait::async_trait]
@@ -3421,26 +3441,26 @@ impl KeyService for InterruptedJournalKey {
     async fn withdraw_unit_scope(&self, scope: rtdb_multi::keys::UnitScope, io: &Arc<rtdb_storage::IoRegion>)
         -> rtdb_types::Result<()>
     {
+        if self.interrupt_prestage_cancellation.swap(false, Ordering::SeqCst) {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "test/cancellation-interrupted", "Key withdrawal was interrupted"));
+        }
         self.keys.withdraw_unit_scope(scope, io).await
     }
     fn retained_unit_ledger(&self, scope: rtdb_multi::keys::UnitScope, io: Arc<rtdb_storage::IoRegion>)
         -> rtdb_types::Result<Arc<dyn rtdb_storage::sealing::ObjectCipher>>
     {
-        self.keys.retained_unit_ledger(scope, io)
+        let inner = self.keys.retained_unit_ledger(scope, io)?;
+        match self.prestage_gate.lock().unwrap().take() {
+            Some(gate) => Ok(Arc::new(GatedPrestagingCipher { inner, gate, gated: AtomicBool::new(false) })),
+            None => Ok(inner),
+        }
     }
     fn custody_namespace(&self) -> rtdb_types::Result<String> { self.keys.custody_namespace() }
     fn hold_local_storage_region(&self, region: uuid::Uuid) -> rtdb_types::Result<Option<std::fs::File>> { self.keys.hold_local_storage_region(region) }
     fn local_storage_region_drained(&self, region: uuid::Uuid) -> rtdb_types::Result<bool> { self.keys.local_storage_region_drained(region) }
     fn forget_local_storage_region(&self, region: uuid::Uuid) -> rtdb_types::Result<()> { self.keys.forget_local_storage_region(region) }
     async fn namespace_id(&self) -> rtdb_types::Result<[u8; 32]> { self.keys.namespace_id().await }
-    async fn key(&self, deployment: &str) -> rtdb_types::Result<[u8; 32]> {
-        let gate = self.prestage_gate.lock().unwrap().take();
-        if let Some(gate) = gate {
-            gate.registered.notify_one();
-            gate.resume.notified().await;
-        }
-        self.keys.key(deployment).await
-    }
+    async fn key(&self, deployment: &str) -> rtdb_types::Result<[u8; 32]> { self.keys.key(deployment).await }
     async fn existing(&self, deployment: &str) -> rtdb_types::Result<[u8; 32]> { self.keys.existing(deployment).await }
     async fn existing_key(&self, deployment: &str) -> rtdb_types::Result<Option<[u8; 32]>> { self.keys.existing_key(deployment).await }
     async fn grant_deployment_key(&self, deployment: &str, binding: [u8; 32]) -> rtdb_storage::Result<rtdb_multi::keys::UnitOutput> {
@@ -3472,6 +3492,15 @@ async fn s3_a_cell_move_resumes_after_journal_key_and_cutover_interruptions() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_local_cell_move_prestages_while_the_source_can_advance_its_checkpoint() {
+    exercise_open_local_prestage(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_local_cell_move_can_cancel_an_open_prestage_and_move_again() {
+    exercise_open_local_prestage(true).await;
+}
+
+async fn exercise_open_local_prestage(cancel: bool) {
     let map = MemoryCellMap::new();
     let east = Cell::start_in("east", map.clone(), 1).await;
     let west = Cell::start_in("west", map.clone(), 1).await;
@@ -3479,10 +3508,11 @@ async fn a_local_cell_move_prestages_while_the_source_can_advance_its_checkpoint
     let east_keys = east.keys();
     let gate = Arc::new(RecoveryGate::default());
     let west_keys = InterruptedJournalKey {
-        keys: west.keys(), failed: AtomicBool::new(true), prestage_gate: std::sync::Mutex::new(Some(gate.clone())),
+        keys: west.keys(), failed: AtomicBool::new(true), interrupt_prestage_cancellation: AtomicBool::new(cancel),
+        prestage_gate: std::sync::Mutex::new(Some(gate.clone())),
     };
     let from = admin::CellHandle { name: "east", directory: &east.directory, storage: &east_storage, keys: &east_keys, broker: None, maximum_deployments: 10 };
-    let to = admin::CellHandle { name: "west", directory: &west.directory, storage: &west_storage, keys: &west_keys, broker: None, maximum_deployments: 10 };
+    let to = admin::CellHandle { name: "west", directory: &west.directory, storage: &west_storage, keys: &west_keys, broker: None, maximum_deployments: 1 };
     let (_, installed) = admin::create_in_cells(map.as_ref(), std::slice::from_ref(&from), "shop", "acme", 3).await.unwrap();
     let client = east.connect("shop").await;
     let holder = east.holder("shop").await.unwrap();
@@ -3514,8 +3544,40 @@ async fn a_local_cell_move_prestages_while_the_source_can_advance_its_checkpoint
     client.simple_query("INSERT INTO orders (_id, total) VALUES (3, 30)").await.unwrap();
     drop(client);
 
+    if cancel {
+        use rtdb_directory::CellMovePrestagePhase;
+        use rtdb_storage::{IoRegion, ObjectKey};
+
+        let stored = west.directory.deployment(&installed.id).await.unwrap().unwrap();
+        let generation = stored.storage_generation.unwrap();
+        let old_prefix = ObjectKey::new(stored.storage_prefix()).unwrap();
+        let bucket = west_storage.bucket(IoRegion::new()).await.unwrap();
+        assert!(!bucket.list(Some(&old_prefix)).await.unwrap().is_empty());
+        assert!(west_keys.existing_key(&stored.key_id()).await.unwrap().is_none());
+        let cancel_shop = || admin::cancel_cell_move(map.as_ref(), &from, &to, "shop", generation);
+        assert!(admin::cancel_cell_move(map.as_ref(), &from, &to, "shop", uuid::Uuid::new_v4()).await.is_err());
+        assert_eq!(cancel_shop().await.unwrap_err().code, "test/cancellation-interrupted");
+        assert_eq!(move_shop().await.unwrap_err().code, "rtdb.multi/cell-prestage-cancelling");
+        assert_eq!(west.directory.deployment_occupancy().await.unwrap(), 1);
+        assert_eq!(map.cell_of("shop").await.unwrap().as_deref(), Some("east"));
+
+        cancel_shop().await.unwrap();
+        cancel_shop().await.unwrap();
+        let source = east.directory.deployment(&installed.id).await.unwrap().unwrap();
+        assert_eq!(source.lifecycle, Lifecycle::Live);
+        assert_eq!(source.epoch, original.epoch);
+        assert!(source.cell_move_prestage.is_none());
+        let tombstone = west.directory.deployment(&installed.id).await.unwrap().unwrap();
+        assert_eq!(tombstone.lifecycle, Lifecycle::Deleted);
+        assert_eq!(tombstone.cell_move_prestage.unwrap().phase, CellMovePrestagePhase::Cancelled);
+        assert_eq!(west.directory.deployment_occupancy().await.unwrap(), 0);
+        assert!(bucket.list(Some(&old_prefix)).await.unwrap().is_empty());
+        assert!(matches!(west.directory.replace_deployment(stored.clone(), stored.version).await, rtdb_directory::ReplaceOutcome::Conflict(_)));
+        let stale_cipher = rtdb_multi::store::directory_publications(&west_keys, &stored, IoRegion::new()).unwrap();
+        assert!(stale_cipher.seal(&ObjectKey::new("blocks/b00.binpb").unwrap(), bytes::Bytes::from_static(b"stale")).await.is_err());
+    }
     let arrived = move_shop().await.unwrap();
-    assert_eq!(arrived.storage_generation, provisional.storage_generation);
+    assert_eq!(arrived.storage_generation == provisional.storage_generation, !cancel);
     assert_eq!(map.cell_of("shop").await.unwrap().as_deref(), Some("west"));
     assert_eq!(east.directory.deployment(&installed.id).await.unwrap().unwrap().lifecycle, Lifecycle::Deleted);
     let reader = west.connect("shop").await;
@@ -3531,7 +3593,7 @@ async fn exercise_interrupted_cell_move(east: Option<CellStorage>, west: Option<
     let west = Cell::start_on(west, vec![MemberPool::General; 2], None, None, Some((map.clone(), "west".into()))).await;
     let (east_storage, west_storage) = (east.storage(), west.storage());
     let east_keys = east.keys();
-    let west_keys = InterruptedJournalKey { keys: west.keys(), failed: Default::default(), prestage_gate: Default::default() };
+    let west_keys = InterruptedJournalKey { keys: west.keys(), failed: Default::default(), interrupt_prestage_cancellation: Default::default(), prestage_gate: Default::default() };
     let from = admin::CellHandle { name: "east", directory: &east.directory, storage: &east_storage, keys: &east_keys, broker: None, maximum_deployments: 10 };
     let to = admin::CellHandle { name: "west", directory: &west.directory, storage: &west_storage, keys: &west_keys, broker: None, maximum_deployments: 10 };
     let (_, original) = admin::create_in_cells(map.as_ref(), std::slice::from_ref(&from), "shop", "acme", 3).await.unwrap();
@@ -4789,7 +4851,7 @@ async fn exercise_conflicting_copy(managed: bool) {
     let west = Cell::start_on(None, vec![MemberPool::General; 2], None, None, Some((map.clone(), "west".into()))).await;
     let (east_storage, west_storage) = (east.storage(), west.storage());
     let east_keys = east.keys();
-    let west_keys = InterruptedJournalKey { keys: west.keys(), failed: Default::default(), prestage_gate: Default::default() };
+    let west_keys = InterruptedJournalKey { keys: west.keys(), failed: Default::default(), interrupt_prestage_cancellation: Default::default(), prestage_gate: Default::default() };
     let from = admin::CellHandle { name: "east", directory: &east.directory, storage: &east_storage, keys: &east_keys, broker: None, maximum_deployments: 10 };
     let to = admin::CellHandle { name: "west", directory: &west.directory, storage: &west_storage, keys: &west_keys, broker: None, maximum_deployments: 10 };
     let (_, original) = admin::create_in_cells(map.as_ref(), std::slice::from_ref(&from), "shop", "acme", 3).await.unwrap();
@@ -4931,7 +4993,7 @@ async fn exercise_interrupted_replacement(case: Replacement) {
     let west = Cell::start_on(None, vec![MemberPool::General], None, None, Some((map.clone(), "west".into()))).await;
     let (east_storage, west_storage) = (east.storage(), west.storage());
     let east_keys = east.keys();
-    let west_keys = InterruptedJournalKey { keys: west.keys(), failed: Default::default(), prestage_gate: Default::default() };
+    let west_keys = InterruptedJournalKey { keys: west.keys(), failed: Default::default(), interrupt_prestage_cancellation: Default::default(), prestage_gate: Default::default() };
     let from = admin::CellHandle { name: "east", directory: &east.directory, storage: &east_storage, keys: &east_keys, broker: None, maximum_deployments: 10 };
     let to = admin::CellHandle { name: "west", directory: &west.directory, storage: &west_storage, keys: &west_keys, broker: None, maximum_deployments: 10 };
     let (_, original) = admin::create_in_cells(map.as_ref(), std::slice::from_ref(&from), "shop", "acme", 3).await.unwrap();

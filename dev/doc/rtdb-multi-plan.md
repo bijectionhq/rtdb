@@ -26,7 +26,7 @@ Paths are relative to `rust/crates/` unless they start with another top-level di
 What runs on the `rtdb-multi` branch, stage by stage, and where it still departs from the spec.
 Update this section as work lands.
 
-`rtdb-multi` runs every cell process: `directory`, `cell-map`, `node`, `gateway`, `controller`, `reaper`, plus the administrative commands `list`, `status`, `drain`, `pin-engine`, `roll-engine`, `move`, `move-cell`, `read-width`, `unquarantine`, `decommission-logkeeper`, `delete`, `deletion-key`, `verify-deletion`, `audit` and `audit-log`.
+`rtdb-multi` runs every cell process: `directory`, `cell-map`, `node`, `gateway`, `controller`, `reaper`, plus the administrative commands `list`, `status`, `drain`, `pin-engine`, `roll-engine`, `move`, `move-cell`, `cancel-cell-move`, `read-width`, `unquarantine`, `decommission-logkeeper`, `delete`, `deletion-key`, `verify-deletion`, `audit` and `audit-log`.
 `crates/multi/tests/cell.rs` drives an in-process cell (or two) through tokio-postgres; `tests/chaos.rs` runs a writer against a seeded sequence of faults and audits the history afterwards; `tests/footprint.rs` measures an idle deployment.
 
 | Stage | Built | Departures and gaps |
@@ -1259,9 +1259,16 @@ Unbounded means adding cells (spec contract `CellMap`).
    The final pass checks both files' identities and copies the remaining exact inventory and certified journal tail after seal and storage drain.
    If the source advances its checkpoint while pre-staging, retry the move against the new cut while the source continues to serve.
    When the final inventory excludes a staged pack, preparation closes that generation and starts a fresh copy.
-   Until the move settles, retry the same recorded transfer before deleting the source.
-   Hosted storage, return moves to a previous residence, and archive-backed source copies use fenced materialization.
-   Online pre-staging for those cases and cancellation of an open pre-stage remain separate stages.
+   To cancel an open local pre-stage, use `cancel-cell-move` with the same cell map, name and cell bindings as `move-cell` and pass `--generation` from the source record's `cell_move_prestage.generation` in `rtdb-multi list --directory DIR`.
+   A catalog-managed local transfer can cancel with its exact intent and generation through `admin::cancel_managed_cell_transfer`.
+   Cancellation fences cutover at the source, drains the destination's admitted writes, erases the staged prefix and withdraws its publication keys.
+   The destination releases its slot after cleanup and retains a tombstone that excludes the cancelled generation.
+   The source keeps its active route and writer epoch.
+   Retry interrupted cancellation with the same generation.
+   A fresh move into this destination admits a new generation under the normal capacity limit.
+   After the source fences its writer for cutover, finish the transfer with `move-cell`.
+   Hosted storage, return moves to a previously serving residence, and archive-backed source copies use fenced materialization.
+   Online pre-staging for those cases remains a separate stage.
    It checks the source checkpoint's visible trie frames before fencing and verifies the root owner, exact catalog, required trie metadata and frame headers in the destination.
    The destination records preparation after its storage regions drain.
    An activation retry for an already prepared destination rechecks the checkpoint in the recorded storage generation before settling the source.

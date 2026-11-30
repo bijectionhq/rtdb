@@ -32,6 +32,7 @@ Usage: rtdb-multi --build-info\n\
                           [--disposal-token-file FILE]\n\
        rtdb-multi cell-map --listen ADDR [--dynamodb-prefix PREFIX]\n\
        rtdb-multi move-cell --cell-map ADDR --name NAME --from CELL --from-directory DIR --from-storage-root PATH --from-keys PATH --to CELL --to-directory DIR --to-storage-root PATH --to-keys PATH [--ecs-cluster ARN]\n\
+       rtdb-multi cancel-cell-move --cell-map ADDR --name NAME --generation UUID --from CELL --from-directory DIR --from-storage-root PATH --from-keys PATH --to CELL --to-directory DIR --to-storage-root PATH --to-keys PATH\n\
        rtdb-multi prepare-cell-transfer [--transfer FILE | --transfer-bucket BUCKET --transfer-digest SHA256] --from CELL --from-directory DIR --from-storage-root PATH --from-keys PATH --to CELL --to-directory DIR --to-storage-root PATH --to-keys PATH [--ecs-cluster ARN]\n\
        rtdb-multi activate-cell-transfer [--transfer FILE | --transfer-bucket BUCKET --transfer-digest SHA256] --from CELL --from-directory DIR --from-storage-root PATH --from-keys PATH --to CELL --to-directory DIR --to-storage-root PATH --to-keys PATH\n\
        rtdb-multi controller --directory DIR [--rebalance MOVES] [--rebalance-write-bytes-per-second BYTES] [--rebalance-tail-bytes BYTES] [--rebalance-cache-bytes BYTES] [--rebalance-query-cpu-ms-per-second MS] [--read-sessions-per-node N --max-read-width N] [--cell-secret FILE]\n\
@@ -155,7 +156,7 @@ async fn admit_hosted_transfer(command: &str, arguments: &Arguments) -> Result<(
             return Err(usage(format!("Hosted transfer --{flag} differs from its installed destination")));
         }
     }
-    if command == "move-cell" || arguments.present("transfer") {
+    if matches!(command, "move-cell" | "cancel-cell-move") || arguments.present("transfer") {
         return Err(usage("The hosted task requires a catalog-managed transfer exchange".into()));
     }
     let expected_gate = arguments.required("to-directory")?.strip_prefix("dynamodb:")
@@ -570,7 +571,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             tracing::info!("cell map listening on {}", listener.local_addr().map_err(io)?);
             rtdb_multi::cells::serve(listener, map, cancellation).await
         }
-        "move-cell" | "prepare-cell-transfer" | "activate-cell-transfer" => {
+        "move-cell" | "cancel-cell-move" | "prepare-cell-transfer" | "activate-cell-transfer" => {
             admit_hosted_transfer(&command, &arguments).await?;
             let (from_directory, to_directory) = (directory(arguments.required("from-directory")?).await?, directory(arguments.required("to-directory")?).await?);
             let from_storage = CellStorage::parse(arguments.required("from-storage-root")?)?;
@@ -586,6 +587,10 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                     let map = rtdb_multi::cells::RemoteCellMap::new(arguments.required("cell-map")?);
                     let record = admin::move_cell(map.as_ref(), &from, &to, arguments.required("name")?, 4 << 20, hosted_task(&arguments)?).await?;
                     println!("{}", serde_json::to_string_pretty(&record).expect("a record serializes"));
+                },
+                "cancel-cell-move" => {
+                    let map = rtdb_multi::cells::RemoteCellMap::new(arguments.required("cell-map")?);
+                    admin::cancel_cell_move(map.as_ref(), &from, &to, arguments.required("name")?, required_uuid(&arguments, "generation")?).await?;
                 },
                 "prepare-cell-transfer" | "activate-cell-transfer" => {
                     execute_managed_transfer(&command, &arguments, &from, &to).await?;
