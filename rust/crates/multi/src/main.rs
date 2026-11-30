@@ -346,7 +346,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         #[derive(serde::Serialize)]
         struct HostedCapabilities {
             api: &'static str,
-            features: [&'static str; 2],
+            features: [&'static str; 3],
         }
         #[derive(serde::Serialize)]
         struct MultiBuildInfo {
@@ -369,7 +369,11 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             // sessions inside their key scopes.
             capabilities: cfg!(feature = "s3-key-vault").then_some(HostedCapabilities {
                 api: rtdb_flight_sql::STORE_API,
-                features: [rtdb_flight_sql::STORE_SCOPED_GRANTS_FEATURE, "store.funded-journal-v1"],
+                features: [
+                    rtdb_flight_sql::STORE_SCOPED_GRANTS_FEATURE,
+                    "store.funded-journal-v1",
+                    "store.signed-application-v1",
+                ],
             }),
             pgwire_arrow_copy_out: true,
             held_root_catalog: true,
@@ -550,7 +554,14 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 Some(path) => NodeConfiguration::from_yaml(&std::fs::read_to_string(path).map_err(io)?)?,
                 None => NodeConfiguration::from_yaml("server:\n  port: 0\n")?,
             };
-            let keys = arguments.required("keys")?;
+            let classic_keys = if configuration.journal.is_some() {
+                if arguments.present("keys") {
+                    return Err(usage("An application journal node uses its configured checkpoint key vault".into()));
+                }
+                None
+            } else {
+                Some(key_service(arguments.required("keys")?).await?)
+            };
             let directory = directory(arguments.required("directory")?).await?;
             let mut agent = AgentOptions::new(CellStorage::parse(arguments.required("storage-root")?)?);
             agent.replay_broker = replay_broker_client(&arguments, "")?;
@@ -580,7 +591,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 agent, lease: LeaseOptions::default(), claim_wait: Duration::from_millis(2),
                 pool: if arguments.present("isolation") { rtdb_directory::MemberPool::Isolation } else if arguments.present("compaction-worker") { rtdb_directory::MemberPool::Compaction } else { rtdb_directory::MemberPool::General },
                 local_compaction: !arguments.present("no-local-compaction"), capabilities: cell_secret(&arguments)?,
-                keys: key_service(keys).await?, cache_dir: PathBuf::from(arguments.required("cache")?),
+                classic_keys, cache_dir: PathBuf::from(arguments.required("cache")?),
             }).await?;
             tracing::info!("node {} serving pgwire on {}, control on {}", node.lease.id(), node.pgwire_address, node.control_address);
             cancellation.cancelled().await;

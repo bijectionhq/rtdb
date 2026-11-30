@@ -45,7 +45,7 @@ pub struct NodeSettings {
     pub lease: LeaseOptions,
     pub pool: rtdb_directory::MemberPool,
     pub claim_wait: Duration,
-    pub keys: Arc<dyn crate::keys::KeyService>,
+    pub classic_keys: Option<Arc<dyn crate::keys::KeyService>>,
     /// Where this node keeps its cache of the cell's objects.
     pub cache_dir: PathBuf,
     /// Whether this node's holders compact their own deployments; off when the cell has compaction workers.
@@ -75,29 +75,9 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
     if (settings.agent.installed_journal_manifest.is_some() || settings.agent.installed_cell.is_some()) && settings.capabilities.is_none() {
         return Err(Anomaly::incorrect("rtdb.multi/ordered-worker", "Installed journal workers require a cell route credential"));
     }
-    let application = match &settings.configuration.journal {
-        Some(binding) => {
-            if settings.agent.installed_journal_manifest.is_some() || settings.agent.installed_cell.is_some() {
-                return Err(Anomaly::incorrect("rtdb.multi/application-journal", "Configure a single application journal"));
-            }
-            Some(Arc::new(crate::application::CellApplication::connect(
-                binding, &settings.configuration, settings.agent.storage.clone(),
-            ).await?))
-        }
-        None => None,
-    };
-    let ordered = Arc::new(match (&settings.agent.installed_journal_manifest, &settings.agent.installed_cell) {
-        (Some(_), Some(_)) => return Err(Anomaly::incorrect("rtdb.multi/installed-cell", "Choose one installed journal configuration")),
-        (None, Some(cell)) => crate::journal::hosted::Routes::runtime(
-            Arc::clone(cell), settings.agent.storage.clone(),
-        )?,
-        (Some(path), None) => crate::journal::hosted::Routes::read(path, &settings.agent.storage, settings.agent.replay_broker.as_ref())?,
-        (None, None) => crate::journal::hosted::Routes::default(),
-    });
-    ordered.reserve_deployments(directory.as_ref()).await?;
     let engine_version = settings.engine_version.take().unwrap_or_else(|| ENGINE_VERSION.into());
     crate::admin::validate_engine_version(&engine_version)?;
-    if application.is_some() && settings.agent.s3_write_role.is_some() {
+    if settings.configuration.journal.is_some() && settings.agent.s3_write_role.is_some() {
         return Err(Anomaly::incorrect("rtdb.multi/application-storage", "An application journal node requires direct access to its object namespace"));
     }
     let scoped_writes = match (&settings.agent.s3_write_role, &settings.agent.storage) {
@@ -111,18 +91,39 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
     };
     let apple_sync = settings.configuration.apple_sync;
     settings.agent.apple_sync = apple_sync;
-    let storage_namespaces = if let Some(application) = &application {
-        application.storage_namespaces().await?
-    } else {
-        let bucket = Box::pin(settings.agent.storage.bucket_with_sync(rtdb_storage::IoRegion::new(), apple_sync)).await?;
-        if scoped_writes.is_some() {
-            let objects = crate::deployment::existing_storage_namespace(bucket.as_ref()).await?
-                .ok_or_else(|| Anomaly::incorrect("rtdb.multi/storage-namespace-missing", "Initialize the cell object namespace before starting a scoped writer"))?;
-            rtdb_directory::StorageNamespaces { objects, keys: settings.keys.namespace_id().await? }
-        } else {
-            crate::deployment::storage_namespaces(bucket.as_ref(), settings.keys.as_ref()).await?
+    let (application, storage_namespaces) = match (&settings.configuration.journal, &settings.classic_keys) {
+        (Some(binding), None) => {
+            if settings.agent.installed_journal_manifest.is_some() || settings.agent.installed_cell.is_some() {
+                return Err(Anomaly::incorrect("rtdb.multi/application-journal", "Configure a single application journal"));
+            }
+            let application = Arc::new(crate::application::CellApplication::connect(
+                binding, &settings.configuration, settings.agent.storage.clone(),
+            ).await?);
+            let storage_namespaces = application.storage_namespaces().await?;
+            (Some(application), storage_namespaces)
         }
+        (None, Some(keys)) => {
+            let bucket = Box::pin(settings.agent.storage.bucket_with_sync(rtdb_storage::IoRegion::new(), apple_sync)).await?;
+            let storage_namespaces = if scoped_writes.is_some() {
+                let objects = crate::deployment::existing_storage_namespace(bucket.as_ref()).await?
+                    .ok_or_else(|| Anomaly::incorrect("rtdb.multi/storage-namespace-missing", "Initialize the cell object namespace before starting a scoped writer"))?;
+                rtdb_directory::StorageNamespaces { objects, keys: keys.namespace_id().await? }
+            } else {
+                crate::deployment::storage_namespaces(bucket.as_ref(), keys.as_ref()).await?
+            };
+            (None, storage_namespaces)
+        }
+        _ => return Err(Anomaly::incorrect("rtdb.multi/node-key-authority", "Configure an application journal or a Classic key service")),
     };
+    let ordered = Arc::new(match (&settings.agent.installed_journal_manifest, &settings.agent.installed_cell) {
+        (Some(_), Some(_)) => return Err(Anomaly::incorrect("rtdb.multi/installed-cell", "Choose one installed journal configuration")),
+        (None, Some(cell)) => crate::journal::hosted::Routes::runtime(
+            Arc::clone(cell), settings.agent.storage.clone(),
+        )?,
+        (Some(path), None) => crate::journal::hosted::Routes::read(path, &settings.agent.storage, settings.agent.replay_broker.as_ref())?,
+        (None, None) => crate::journal::hosted::Routes::default(),
+    });
+    ordered.reserve_deployments(directory.as_ref()).await?;
     if settings.configuration.disk_cache.is_none() {
         settings.configuration.disk_cache = Some(rtdb_server::config::DiskCacheSettings { path: settings.cache_dir.clone(), maximum_bytes: Some(1 << 30), maximum_ratio: 0.5 });
     }
@@ -137,49 +138,13 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
     let fence = Arc::new(FenceSlot { agent: Default::default() });
     let cache_bytes = settings.configuration.disk_cache.as_ref().and_then(|cache| cache.maximum_bytes).unwrap_or(u64::MAX);
     let fragmenter = crate::fragments::CellFragmenter::new(Arc::clone(&directory), storage_namespaces.objects, &settings.agent.fragments, cache_bytes, settings.capabilities.clone());
-    let local_witnesses = matches!(&settings.agent.storage, crate::deployment::CellStorage::Local { .. })
-        .then(|| crate::store::LocalWitnessPool::new(Arc::clone(&settings.keys), &storage_regions));
-    let holds = Arc::new(crate::recovery_holds::RecoveryHolds {
-        directory: Arc::clone(&directory),
-        keys: Arc::clone(&settings.keys),
-        broker: settings.agent.replay_broker.clone(),
-        custody: if local_witnesses.is_some() { rtdb_directory::ReplayCustody::Local }
-            else { rtdb_directory::ReplayCustody::Hosted { owner: settings.hosted_task.clone() } },
-        tasks: storage_regions.clone(),
-        stop: release_cancellation.child_token(),
-    });
-    let storage = Arc::new(crate::store::CellStoreFactory {
-        directory: Arc::clone(&directory),
-        keys: Arc::clone(&settings.keys),
-        storage_namespaces,
-        scoped_writes: scoped_writes.clone(),
-        hosted_task: settings.hosted_task,
-        storage_regions: storage_regions.clone(),
-        release_stop: release_cancellation.child_token(),
-        local_witnesses,
-        replay_broker: settings.agent.replay_broker.clone(),
-        apple_sync,
-    });
     let receiver_clock = crate::receiver_clock::ReceiverClock::new(Arc::clone(&directory), storage_namespaces.objects);
     let decision_clock: Arc<dyn rtdb_node::DecisionClock> = receiver_clock.clone();
     let publish_clock = settings.pool == rtdb_directory::MemberPool::General;
-    let placed = PlacedOptions {
+    let mut placed = PlacedOptions {
         decision_clock: Some(decision_clock),
-        log_factories: if application.is_some() { Vec::new() } else { vec![
-            (LOGKEEPER_LOG_TYPE.into(), LogkeeperLogFactory::new(MAXIMUM_LOG_MESSAGE_BYTES, Arc::clone(&writers), holds)),
-            (crate::journal::hosted::LOG_TYPE.into(), Arc::new(crate::journal::hosted::Logs {
-                routes: Arc::clone(&ordered), keys: Arc::clone(&settings.keys), releases: storage_regions.clone(),
-                release_stop: release_cancellation.child_token(),
-            })),
-        ] },
-        storage_factories: if application.is_some() { Vec::new() } else { vec![
-            (crate::store::CELL_STORAGE_TYPE.into(), storage),
-            (crate::journal::hosted::STORE_TYPE.into(), Arc::new(crate::journal::hosted::StoreFactory {
-                routes: Arc::clone(&ordered), storage: settings.agent.storage.clone(),
-                keys: Arc::clone(&settings.keys), scoped_writes: scoped_writes.clone(),
-                releases: storage_regions.clone(), apple_sync, release_stop: release_cancellation.child_token(),
-            })),
-        ] },
+        log_factories: Vec::new(),
+        storage_factories: Vec::new(),
         claim_wait: settings.claim_wait,
         capabilities: settings.capabilities.clone().map(|secret| secret as Arc<dyn rtdb_pgwire::CapabilityVerifier>),
         flight_peer: settings.capabilities.clone().map(|secret| secret as Arc<dyn rtdb_flight_sql::FlightPeerVerifier>),
@@ -194,6 +159,44 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
             (false, _) => None,
         },
     };
+    if let Some(keys) = &settings.classic_keys {
+        let local_witnesses = matches!(&settings.agent.storage, crate::deployment::CellStorage::Local { .. })
+            .then(|| crate::store::LocalWitnessPool::new(Arc::clone(keys), &storage_regions));
+        let holds = Arc::new(crate::recovery_holds::RecoveryHolds {
+            directory: Arc::clone(&directory),
+            keys: Arc::clone(keys),
+            broker: settings.agent.replay_broker.clone(),
+            custody: if local_witnesses.is_some() { rtdb_directory::ReplayCustody::Local }
+                else { rtdb_directory::ReplayCustody::Hosted { owner: settings.hosted_task.clone() } },
+            tasks: storage_regions.clone(),
+            stop: release_cancellation.child_token(),
+        });
+        let storage = Arc::new(crate::store::CellStoreFactory {
+            directory: Arc::clone(&directory),
+            keys: Arc::clone(keys),
+            storage_namespaces,
+            scoped_writes: scoped_writes.clone(),
+            hosted_task: settings.hosted_task,
+            storage_regions: storage_regions.clone(),
+            release_stop: release_cancellation.child_token(),
+            local_witnesses,
+            replay_broker: settings.agent.replay_broker.clone(),
+            apple_sync,
+        });
+        placed.log_factories.push((LOGKEEPER_LOG_TYPE.into(), LogkeeperLogFactory::new(
+            MAXIMUM_LOG_MESSAGE_BYTES, Arc::clone(&writers), holds,
+        )));
+        placed.log_factories.push((crate::journal::hosted::LOG_TYPE.into(), Arc::new(crate::journal::hosted::Logs {
+            routes: Arc::clone(&ordered), keys: Arc::clone(keys), releases: storage_regions.clone(),
+            release_stop: release_cancellation.child_token(),
+        })));
+        placed.storage_factories.push((crate::store::CELL_STORAGE_TYPE.into(), storage));
+        placed.storage_factories.push((crate::journal::hosted::STORE_TYPE.into(), Arc::new(crate::journal::hosted::StoreFactory {
+            routes: Arc::clone(&ordered), storage: settings.agent.storage.clone(),
+            keys: Arc::clone(keys), scoped_writes: scoped_writes.clone(),
+            releases: storage_regions.clone(), apple_sync, release_stop: release_cancellation.child_token(),
+        })));
+    }
     let relay_limit = settings.configuration.server.as_ref()
         .filter(|_| settings.capabilities.is_some() && !settings.configuration.auth.uses_remote_address())
         .map(|server| server.connections);
@@ -223,7 +226,7 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
     }, settings.lease).await?;
     if let Some(writes) = scoped_writes { writes.set_member(lease.id()); }
     fragmenter.set_member(lease.id());
-    let agent = NodeAgent::new(directory, Arc::clone(&settings.keys), server.node().clone(), Arc::clone(&lease), pgwire_endpoint, flight_endpoint, settings.agent, storage_namespaces, writers, ordered, storage_regions.clone(), release_cancellation.child_token(), settings.capabilities.clone(), application);
+    let agent = NodeAgent::new(directory, settings.classic_keys, server.node().clone(), Arc::clone(&lease), pgwire_endpoint, flight_endpoint, settings.agent, storage_namespaces, writers, ordered, storage_regions.clone(), release_cancellation.child_token(), settings.capabilities.clone(), application);
     let _ = fence.agent.set(Arc::downgrade(&agent));
     let cancellation = CancellationToken::new();
     let lease_cancellation = CancellationToken::new();
@@ -440,6 +443,33 @@ fn advertised(bound: SocketAddr, host: Option<&str>) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_classic_node_requires_a_key_service_before_registering() {
+        let directory = rtdb_directory::MemoryDirectory::new();
+        let data = tempfile::tempdir().unwrap();
+        let storage = crate::deployment::CellStorage::parse(data.path().to_str().unwrap()).unwrap();
+        let settings = NodeSettings {
+            configuration: NodeConfiguration::from_yaml("server:\n  port: 0\n").unwrap(),
+            allocation_limit_bytes: 1 << 30,
+            control: "127.0.0.1:0".parse().unwrap(),
+            advertise_host: None,
+            hosted_task: None,
+            availability_zone: "local".into(),
+            engine_version: None,
+            agent: AgentOptions::new(storage),
+            lease: LeaseOptions::default(),
+            pool: rtdb_directory::MemberPool::General,
+            claim_wait: Duration::from_millis(2),
+            classic_keys: None,
+            cache_dir: data.path().join("cache"),
+            local_compaction: true,
+            capabilities: None,
+        };
+        let result = start_node(directory.clone(), settings).await;
+        assert_eq!(result.err().unwrap().code, "rtdb.multi/node-key-authority");
+        assert!(directory.members().await.unwrap().is_empty());
+    }
 
     #[tokio::test]
     async fn a_locked_journal_is_never_advertised_as_a_second_logkeeper() {

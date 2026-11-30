@@ -782,7 +782,9 @@ journal. Set `RTDB_ACTIVATION_JOURNAL`, `RTDB_ACTIVATION_AUTHORITY_ID` and `RTDB
 The gateway needs credentials for binding and commissioning. Node credentials can read activation control and obtain a writer
 epoch on the application journal. The installer and all candidate nodes share the generation key vault at
 `RTDB_V1_CHECKPOINT_KEY_VAULT` and the same `--storage-root` as hosted recovery. The S3 application prefix, relative to the configured
-bucket prefix, is `multi`. Installation reserves the directory identity before commissioning and can safely resume with the same identity.
+bucket prefix, is `multi`.
+The application binding selects the node’s checkpoint key vault, and the node rejects a separate `--keys` argument.
+Installation reserves the directory identity before commissioning and can safely resume with the same identity.
 
 Ordinary gateway sessions prove the stable deployment ID and directory epoch at the selected attachment.
 The private timed Store listener uses the node's direct HTTPS Flight address with `flightSql.kernelTimedStorePrincipal`,

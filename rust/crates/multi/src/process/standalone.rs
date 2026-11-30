@@ -251,7 +251,7 @@ pub async fn serve_standalone_with_sync(
                 lease: LeaseOptions::default(),
                 pool: MemberPool::General,
                 claim_wait: Duration::from_millis(20),
-                keys: Arc::clone(&keys),
+                classic_keys: Some(Arc::clone(&keys)),
                 cache_dir: settings.root.join(CACHE),
                 local_compaction: true,
                 capabilities: Some(Arc::clone(&capabilities)),

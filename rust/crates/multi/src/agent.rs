@@ -251,7 +251,7 @@ enum SubscriptionUse { Query, FreshQuery, Fragment }
 pub struct NodeAgent {
     storage_namespaces: rtdb_directory::StorageNamespaces,
     directory: Arc<dyn Directory>,
-    keys: Arc<dyn crate::keys::KeyService>,
+    classic_keys: Option<Arc<dyn crate::keys::KeyService>>,
     node: Node,
     lease: Arc<MemberLease>,
     address: String,
@@ -282,9 +282,15 @@ impl NodeAgent {
         self.options.replay_broker.as_ref()
     }
 
-    pub(crate) fn new(directory: Arc<dyn Directory>, keys: Arc<dyn crate::keys::KeyService>, node: Node, lease: Arc<MemberLease>, address: String, flight_endpoint: Option<String>, options: AgentOptions, storage_namespaces: rtdb_directory::StorageNamespaces, writers: crate::logs::Writers, ordered: Arc<crate::journal::hosted::Routes>, ordered_releases: tokio_util::task::TaskTracker, ordered_release_stop: CancellationToken, secret: Option<Arc<crate::capability::CellSecret>>,
+    fn classic_keys(&self) -> Result<&Arc<dyn crate::keys::KeyService>> {
+        self.classic_keys.as_ref().ok_or_else(|| Anomaly::unsupported(
+            "rtdb.multi/classic-key-authority", "The operation requires a Classic key service",
+        ))
+    }
+
+    pub(crate) fn new(directory: Arc<dyn Directory>, classic_keys: Option<Arc<dyn crate::keys::KeyService>>, node: Node, lease: Arc<MemberLease>, address: String, flight_endpoint: Option<String>, options: AgentOptions, storage_namespaces: rtdb_directory::StorageNamespaces, writers: crate::logs::Writers, ordered: Arc<crate::journal::hosted::Routes>, ordered_releases: tokio_util::task::TaskTracker, ordered_release_stop: CancellationToken, secret: Option<Arc<crate::capability::CellSecret>>,
                       application: Option<Arc<CellApplication>>) -> Arc<Self> {
-        Arc::new(Self { directory, keys, node, lease, address, flight_endpoint, options, application, storage_namespaces, secret, warming: Mutex::new(BTreeSet::new()), holdings: Mutex::new(BTreeMap::new()), writers, ordered, ordered_releases, ordered_release_stop, subscriptions: Mutex::new(BTreeMap::new()), turns: Mutex::new(HashMap::new()), activations: Default::default(), resident_deadlines: Mutex::default(), memory_relief: Default::default(), fragments_read: Mutex::new(BTreeMap::new()) })
+        Arc::new(Self { directory, classic_keys, node, lease, address, flight_endpoint, options, application, storage_namespaces, secret, warming: Mutex::new(BTreeSet::new()), holdings: Mutex::new(BTreeMap::new()), writers, ordered, ordered_releases, ordered_release_stop, subscriptions: Mutex::new(BTreeMap::new()), turns: Mutex::new(HashMap::new()), activations: Default::default(), resident_deadlines: Mutex::default(), memory_relief: Default::default(), fragments_read: Mutex::new(BTreeMap::new()) })
     }
 
     pub fn member(&self) -> MemberId { self.lease.id() }
@@ -540,7 +546,7 @@ impl NodeAgent {
         self.stop_running(name).await;
         let admission = placement.nominate(&route).await?;
         let opened = async {
-            let config = placement.configuration(admission, &self.keys).await?;
+            let config = placement.configuration(admission, self.classic_keys()?).await?;
             let database = self.node.database_or_attach(name.to_owned(), config).await?
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/not-opened", "The node declined the ordered database attachment"))?;
             self.await_leadership(name, &database).await?;
@@ -631,7 +637,7 @@ impl NodeAgent {
             return Err(unavailable());
         }
         self.stop_running(name).await;
-        let (configuration, recovery) = placement.reader_configuration(&route, &self.keys, &self.ordered_releases, &self.ordered_release_stop).await?;
+        let (configuration, recovery) = placement.reader_configuration(&route, self.classic_keys()?, &self.ordered_releases, &self.ordered_release_stop).await?;
         let opened = async {
             let database = self.node.database_or_attach(name.to_owned(), configuration).await?.ok_or_else(unavailable)?;
             self.await_ordered_cut(&database, placement.worker.log_epoch(), recovery.scope().through).await?;
@@ -972,7 +978,7 @@ impl NodeAgent {
         let cancellation = CancellationToken::new();
         let _cancel = cancellation.clone().drop_guard();
         let checkpoint = tokio::time::timeout(self.options.activation_timeout,
-            placement.stage_sql_erasure(&self.node, &database, admission, broker, &self.keys, request, &cancellation))
+            placement.stage_sql_erasure(&self.node, &database, admission, broker, self.classic_keys()?, request, &cancellation))
             .await.map_err(|_| checkpoint_timeout(name))??;
         Ok(Response::SqlErasureStaged { checkpoint })
     }
@@ -1061,7 +1067,7 @@ impl NodeAgent {
                     return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/sql-erasure-pending",
                         "An earlier committed SQL erase owns the next checkpoint"));
                 }
-                placement.publish_checkpoint(&self.keys, Some((admission, checkpoint)),
+                placement.publish_checkpoint(self.classic_keys()?, Some((admission, checkpoint)),
                     &self.options.storage, self.node.memory(), &self.ordered_releases, &self.ordered_release_stop).await?.ok_or_else(||
                         Anomaly::fault("rtdb.multi/flush-checkpoint", "The flush did not choose a checkpoint"))
             }).await.map_err(|_| checkpoint_timeout(name))??;
@@ -1766,6 +1772,7 @@ impl NodeAgent {
 
     // The retained boundary record supplies the source position where the next holder resumes intake.
     async fn publish_and_trim(&self, name: &str, current: &DeploymentRecord) {
+        let Some(keys) = self.classic_keys.as_ref() else { return };
         let epoch = current.epoch;
         let Ok(database) = self.node.catalog().database(name) else { return };
         let Some(block) = database.status().adopted_block else { return };
@@ -1785,15 +1792,15 @@ impl NodeAgent {
         let detached = matches!(self.options.storage, CellStorage::S3 { .. }) && self.replay_broker().is_some();
         let record = if detached {
             let Ok(Some(record)) = Box::pin(advance_body_fence(
-                self.directory.as_ref(), &members, self.keys.as_ref(), record, checkpoint.boundary,
+                self.directory.as_ref(), &members, keys.as_ref(), record, checkpoint.boundary,
             )).await else { return; };
             record
         } else {
             record
         };
         let Some(plan) = ReplicaTrimPlan::new(record, witness, checkpoint.boundary, trimmed_through, now_ms()) else { return; };
-        let Ok(Some(grant)) = Box::pin(plan.authorize(self.directory.as_ref(), &members, self.keys.as_ref(), detached)).await else { return; };
-        if let Ok(through) = grant.apply(self.directory.as_ref(), self.keys.as_ref()).await
+        let Ok(Some(grant)) = Box::pin(plan.authorize(self.directory.as_ref(), &members, keys.as_ref(), detached)).await else { return; };
+        if let Ok(through) = grant.apply(self.directory.as_ref(), keys.as_ref()).await
             && let Some(holding) = self.holdings.lock().get_mut(name).filter(|holding| holding.id == current.id && holding.epoch == epoch)
         {
             holding.trimmed_through = Some(through);
@@ -2053,6 +2060,7 @@ impl NodeAgent {
     }
 
     async fn reconcile_ordered(&self) {
+        let Some(keys) = self.classic_keys.as_ref() else { return };
         for placement in self.ordered.all_placements() {
             placement.worker.reconcile_pending_releases().await;
         }
@@ -2086,7 +2094,7 @@ impl NodeAgent {
                     let cancellation = CancellationToken::new();
                     let _cancel = cancellation.clone().drop_guard();
                     let start = placement.start_committed_erasure(&self.node, &database, admission, broker,
-                        &self.keys, &cancellation);
+                        keys, &cancellation);
                     if let Ok(Err(error)) = tokio::time::timeout(self.options.activation_timeout, start).await {
                         tracing::warn!(code = %error.code, "Committed SQL erasure awaits successor staging");
                     }
@@ -2105,7 +2113,7 @@ impl NodeAgent {
         }
 
         for (name, placement) in self.ordered.custody_placements() {
-            custodian::maintain_with_sync(placement, offered.remove(name), self.replay_broker(), &self.keys,
+            custodian::maintain_with_sync(placement, offered.remove(name), self.replay_broker(), keys,
                 &self.options.storage, self.node.memory(), &self.ordered_releases, &self.ordered_release_stop, self.options.activation_timeout, self.options.apple_sync).await;
         }
     }
