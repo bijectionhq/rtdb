@@ -126,6 +126,11 @@ impl MultiServing {
         self.writes.bound_journal(JOURNAL_CHECKPOINT_RECORDS).await.map(|_| ())
     }
 
+    /// Checkpoints the retained application journal in the ordered writer pipeline.
+    pub async fn checkpoint_journal(&self) -> Result<Option<rtdb_format::journal::ObjectId>> {
+        self.writes.bound_journal(2).await
+    }
+
     pub async fn maintain_ranked_catalog(&self, cancellation: &CancellationToken) -> Result<()> {
         {
             let mut schedule = self.ranked_schedule.lock().await;

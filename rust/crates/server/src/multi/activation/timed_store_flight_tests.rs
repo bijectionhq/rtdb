@@ -31,9 +31,18 @@ const EFFECT_KEY: &[u8] = b"\0\0effect";
 
 #[test]
 fn timed_store_round_trips_over_exact_tls_flight() {
+    run_tls_round_trip(false);
+}
+
+#[test]
+fn placed_timed_store_round_trips_over_exact_tls_flight() {
+    run_tls_round_trip(true);
+}
+
+fn run_tls_round_trip(placed: bool) {
     std::thread::Builder::new()
         .stack_size(rtdb_node::WORKER_STACK_BYTES)
-        .spawn(|| {
+        .spawn(move || {
             tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(4)
                 .thread_stack_size(rtdb_node::WORKER_STACK_BYTES)
@@ -41,7 +50,7 @@ fn timed_store_round_trips_over_exact_tls_flight() {
                 .build()
                 .unwrap()
                 .block_on(async {
-                    tokio::time::timeout(Duration::from_secs(90), tls_round_trip())
+                    tokio::time::timeout(Duration::from_secs(90), tls_round_trip(placed))
                         .await
                         .expect("local timed Store fixture did not finish");
                 });
@@ -51,7 +60,7 @@ fn timed_store_round_trips_over_exact_tls_flight() {
         .unwrap();
 }
 
-async fn tls_round_trip() {
+async fn tls_round_trip(placed: bool) {
     let incarnation = Uuid::new_v4();
     let certificate = receiver_certificate(incarnation);
     let receiver_digest = certificate.digest();
@@ -59,6 +68,7 @@ async fn tls_round_trip() {
         .await
         .unwrap();
     let identity = keepers.credentials(PRINCIPAL).unwrap();
+    let tls_dir = identity.certificate.parent().unwrap().to_owned();
     let credentials = Credentials { certificate: identity.certificate, private_key: identity.private_key, ca: identity.ca };
     let anchor = JournalTrustAnchor::read(&keepers.anchor_file()).unwrap();
     let application = Arc::new(
@@ -68,7 +78,7 @@ async fn tls_round_trip() {
     );
     let genesis = application.genesis().await.unwrap();
     let root_id = application.create(genesis.clone()).await.unwrap();
-    let root = RootStream::connect(application.clone(), root_id, genesis).await.unwrap();
+    let root = RootStream::connect(application.clone(), root_id, genesis.clone()).await.unwrap();
     let journal_stream = root.bind(BindingKey::Incarnation { incarnation }).await.unwrap();
     let application_journal = application.anchor().journal();
     let control = super::testing::Control::start().await;
@@ -79,14 +89,6 @@ async fn tls_round_trip() {
         .unwrap();
 
     let data = tempfile::tempdir().unwrap();
-    let (config, limit, memory, runtime) = open_runtime(
-        data.path(),
-        incarnation,
-        application.clone(),
-        root,
-        authority,
-    )
-    .await;
     let clock = Arc::new(
         CertifiedDecisionClock::new(
             Arc::new(LiveReceiver(AtomicU64::new(1))),
@@ -102,17 +104,53 @@ async fn tls_round_trip() {
         identity.signing_key.serialize_pem().as_bytes(),
     )
     .unwrap();
-    let (handle, server) = crate::ServerDriver::open_with_multi_certified_clock(
-        config,
-        limit,
-        memory,
-        &runtime,
-        Some(tls),
-        clock,
-    )
-    .await
-    .unwrap();
+    let (handle, server, host) = if placed {
+        let mut config = flight_configuration();
+        config.journal = Some(crate::config::JournalFile {
+            url: keepers.url().to_string(), anchor: application.anchor().clone(), tls_dir,
+            root: root_id, root_genesis: genesis,
+        });
+        let limit = 256 << 20;
+        let memory = MemoryBudget::new(config.node_options(limit).unwrap().execution_memory_bytes);
+        let database = MultiDatabase::new(
+            MultiOptions {
+                database: incarnation, stream: journal_stream,
+                node: Ipv4Addr::LOCALHOST.into(), lease_micros: WRITER_LEASE_MICROS,
+                drift_micros: CLOCK_DRIFT_MICROS,
+            },
+            Arc::new(legacy_journal::ContractAsLegacy::bound((*application).clone())),
+            Arc::new(rtdb_storage::MemoryStore::default()), Arc::new(rtdb_crypt::LocalKms::new(|| SystemClock.now().0)),
+            Arc::new(|| SystemClock.now()),
+        ).unwrap().with_activation_scope(authority.scope(DEVELOPMENT_DATABASE).unwrap()).unwrap()
+            .with_serving_authority(authority.serving_authority(DEVELOPMENT_DATABASE, incarnation).unwrap())
+            .with_history_journal(application.clone());
+        database.create().await.unwrap();
+        let driver = Arc::new(MultiServing::new(database, memory.clone()));
+        let options = crate::PlacedOptions {
+            decision_clock: None, log_factories: Vec::new(), storage_factories: Vec::new(),
+            claim_wait: Duration::from_millis(2), capabilities: None, flight_peer: None,
+            classic_flight_exclusion: None, flight_owned_worlds: None, world_constraints: None,
+            read_fence: None, scan_fragmenter: None, compaction_relay: None,
+        };
+        let (handle, server) = crate::ServerDriver::open_placed_application_with_clock(
+            config, limit, memory, options, Some(Arc::new(tls)), Some(clock),
+        ).await.unwrap();
+        (handle, server, TimedHost::Placed(driver))
+    } else {
+        let (config, limit, memory, runtime) = open_runtime(
+            data.path(), incarnation, application.clone(), root, authority,
+        ).await;
+        let (handle, server) = crate::ServerDriver::open_with_multi_certified_clock(
+            config, limit, memory, &runtime, Some(tls), clock,
+        ).await.unwrap();
+        (handle, server, TimedHost::Managed(runtime))
+    };
     let server = tokio::spawn(server.run());
+    if let TimedHost::Placed(driver) = &host {
+        handle.node().attach_multi(DEVELOPMENT_DATABASE.into(), driver.clone(), rtdb_node::ApplicationPlacement {
+            installation: incarnation, directory_epoch: 1,
+        }).await.unwrap();
+    }
     let address = handle.addresses().flight_sql.unwrap();
     let mut client = FlightServiceClient::new(
         Endpoint::from_shared(format!("https://{address}"))
@@ -131,23 +169,10 @@ async fn tls_round_trip() {
     // lease renewals cannot change the journal head during a challenged turn.
     tokio::time::timeout(Duration::from_secs(30), async {
         loop {
-            runtime.tick(handle.node()).await.unwrap();
-            if runtime
-                .ready_driver(DEVELOPMENT_DATABASE, incarnation)
-                .await
-                .is_ok_and(|driver| driver.incarnation() == *incarnation.as_bytes())
-            {
-                let attachment = handle
-                    .node()
-                    .catalog()
-                    .database(DEVELOPMENT_DATABASE)
-                    .unwrap();
-                if attachment
-                    .serving_driver()
-                    .unwrap()
-                    .supports_timed_store_append()
-                    .await
-                {
+            host.tick(handle.node()).await;
+            if let Ok(attachment) = handle.node().catalog().database(DEVELOPMENT_DATABASE) {
+                let driver = attachment.serving_driver().unwrap();
+                if driver.incarnation() == *incarnation.as_bytes() && driver.supports_timed_store_append().await {
                     break;
                 }
             }
@@ -193,7 +218,7 @@ async fn tls_round_trip() {
     assert_eq!(read.incarnation.as_slice(), incarnation.as_bytes());
     assert!(read.pages[0].entries.is_empty());
 
-    runtime.tick(handle.node()).await.unwrap();
+    host.tick(handle.node()).await;
     let before = application.head(journal_stream).await.unwrap();
     let begin = append_pair(
         incarnation,
@@ -219,7 +244,7 @@ async fn tls_round_trip() {
     );
     assert_eq!(application.head(journal_stream).await.unwrap(), before);
 
-    runtime.tick(handle.node()).await.unwrap();
+    host.tick(handle.node()).await;
     let before = application.head(journal_stream).await.unwrap();
     let begin = append_pair(
         incarnation,
@@ -296,8 +321,39 @@ async fn tls_round_trip() {
     handle.shutdown();
     server.await.unwrap().unwrap();
     drop(handle);
-    runtime.close().await;
+    host.close().await;
     keepers.shutdown().await.unwrap();
+}
+
+enum TimedHost {
+    Managed(MultiRuntime),
+    Placed(Arc<MultiServing>),
+}
+
+impl TimedHost {
+    async fn tick(&self, node: &rtdb_node::Node) {
+        match self {
+            Self::Managed(runtime) => runtime.tick(node).await.unwrap(),
+            Self::Placed(driver) => {
+                let assigned = rtdb_db::Assigned { preferred: Some(Ipv4Addr::LOCALHOST.into()), known: true };
+                driver.tick(&assigned).await.unwrap();
+            }
+        }
+    }
+
+    async fn close(self) {
+        match self {
+            Self::Managed(runtime) => runtime.close().await,
+            Self::Placed(driver) => driver.shutdown_writer().await.unwrap(),
+        }
+    }
+}
+
+fn flight_configuration() -> NodeConfiguration {
+    NodeConfiguration::from_yaml_with_environment(
+        "flightSql:\n  kernelTimedStore: true\n  ownedNativeActions: true\n  hostedControls: {owner: xtdb, relations: [bj_installation]}\n",
+        &|name| (name == "XTDB_PASSWORD").then(|| "secret".into()), false,
+    ).unwrap()
 }
 
 async fn open_runtime(
@@ -307,10 +363,7 @@ async fn open_runtime(
     root: Arc<RootStream>,
     authority: Arc<ActivationAuthority>,
 ) -> (NodeConfiguration, usize, Arc<MemoryBudget>, MultiRuntime) {
-    let mut config = NodeConfiguration::from_yaml_with_environment(
-        "flightSql:\n  kernelTimedStore: true\n  ownedNativeActions: true\n  hostedControls: {owner: xtdb, relations: [bj_installation]}\n",
-        &|name| (name == "XTDB_PASSWORD").then(|| "secret".into()), false,
-    ).unwrap();
+    let mut config = flight_configuration();
     config.primary.storage = Some(Storage::LocalStorage(LocalStorage {
         path: Some(data.join("catalog").to_str().unwrap().to_owned()),
         epoch: Some(0),

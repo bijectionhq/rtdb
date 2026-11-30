@@ -30,7 +30,7 @@ mod placed_receipts;
 pub use placed_receipts::{AwaitAuthority, ClosedEpochRecovery, PlacedReceiptCodec};
 pub use catalog::{DatabaseCatalog, Membership};
 pub use config::*;
-pub use database::{CompactionRelay, Database};
+pub use database::{ApplicationPlacement, CompactionRelay, Database};
 pub mod serving;
 #[cfg(feature = "multi")]
 mod multi_serving;

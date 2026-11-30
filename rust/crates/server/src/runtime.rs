@@ -81,6 +81,8 @@ type Tls = Arc<tokio_rustls::rustls::ServerConfig>;
 
 enum Backend {
     Configured(Option<ResourceOverride>, Option<Tls>),
+    #[cfg(feature = "multi")]
+    PlacedApplication(Option<Tls>),
     Installed { resources: Box<NativeResources>, tls: Option<Tls> },
 }
 
@@ -92,9 +94,15 @@ fn kernel_timed_store_clock(
     };
     let unavailable = || rtdb_tx::transact::funding_kernel_unavailable()
         .with_context("configuration", "flightSql.kernelTimedStore requires a writable commissioned Multi writer with private TLS, a hosted control owner, and an installed receiver clock".into());
+    let private_writer = match backend {
+        Backend::Configured(Some(_), Some(_)) => true,
+        #[cfg(feature = "multi")]
+        Backend::PlacedApplication(Some(_)) => true,
+        _ => false,
+    };
     if !cfg!(feature = "multi") || config.playground || config.read_only_databases
         || flight.port < 0 || !flight.owned_native_actions || flight.hosted_controls.is_none()
-        || !matches!(backend, Backend::Configured(Some(_), Some(_)))
+        || !private_writer
     {
         return Err(unavailable());
     }
@@ -148,6 +156,36 @@ impl ServerDriver {
     /// Its holders claim as soon as they reach the tip and append nothing while idle.
     pub async fn open_placed(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions) -> Result<(ServerHandle, Self)> {
         Self::open_mode(config, allocation_limit_bytes, memory, false, None, Some(placed), Backend::Configured(None, None), None).await
+    }
+
+    /// Opens the placed application engine, optionally with its direct, private timed Store writer listener.
+    #[cfg(feature = "multi")]
+    pub async fn open_placed_application(
+        mut config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions,
+    ) -> Result<(ServerHandle, Self)> {
+        let (tls, clock) = if let Some(settings) = config.flight_sql.as_ref().filter(|flight| flight.kernel_timed_store) {
+            let directory = settings.kernel_timed_store_tls_directory.as_deref()
+                .ok_or_else(rtdb_tx::transact::funding_kernel_unavailable)?;
+            let tls = crate::cli::private_flight_tls(directory)?;
+            let clock = config.take_native_receiver_clock(true)?;
+            (Some(Arc::new(tls)), clock)
+        } else {
+            (None, None)
+        };
+        Self::open_placed_application_with_clock(config, allocation_limit_bytes, memory, placed, tls, clock).await
+    }
+
+    #[cfg(feature = "multi")]
+    pub(crate) async fn open_placed_application_with_clock(
+        config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions,
+        tls: Option<Tls>, clock: Option<Arc<rtdb_node::CertifiedDecisionClock>>,
+    ) -> Result<(ServerHandle, Self)> {
+        if config.journal.is_none() || !placed.log_factories.is_empty() || !placed.storage_factories.is_empty() {
+            return Err(Anomaly::incorrect("rtdb.server/placed-application", "A placed application node requires a bound journal and its native storage"));
+        }
+        Self::open_mode(
+            config, allocation_limit_bytes, memory, false, None, Some(placed), Backend::PlacedApplication(tls), clock,
+        ).await
     }
 
     /// Uses a host clock for transactions appended to in-memory and local source logs.
@@ -304,6 +342,11 @@ impl ServerDriver {
             Backend::Configured(install, tls) => {
                 let (resources, sources, registrations) = crate::resources::open(&config, &memory, &metrics)?;
                 (resources, sources, registrations, install, tls, None)
+            }
+            #[cfg(feature = "multi")]
+            Backend::PlacedApplication(tls) => {
+                let (resources, sources, registrations) = crate::resources::open(&config, &memory, &metrics)?;
+                (resources, sources, registrations, None, tls, None)
             }
             Backend::Installed { resources, tls } => {
                 options.replication.deferred_checkpoints = resources.uses_single_journal();

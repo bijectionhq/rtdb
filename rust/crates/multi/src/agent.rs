@@ -702,19 +702,12 @@ impl NodeAgent {
     async fn open_application(&self, application: &CellApplication, record: &DeploymentRecord) -> Result<Response> {
         let residence = Arc::new(application.open(record, self.node.memory().clone()).await?);
         let ready = async {
-            tokio::time::timeout(self.options.activation_timeout, async {
-                loop {
-                    let assignment = self.application_assignment(&residence).await?;
-                    if matches!(residence.driver.tick(&assignment).await?, rtdb_db::Role::Writer(_)) {
-                        return Ok::<_, Anomaly>(());
-                    }
-                    let delay = residence.driver.next_deadline(&assignment).await
-                        .unwrap_or(self.options.watch_interval).min(self.options.watch_interval);
-                    tokio::time::sleep(delay.max(Duration::from_millis(10))).await;
-                }
-            }).await.map_err(|_| crate::application::not_held())??;
+            self.await_application_writer(&residence).await?;
             self.application_assignment(&residence).await?;
-            self.node.attach_multi(record.name.clone(), residence.driver.clone()).await
+            let installation = uuid::Uuid::parse_str(&record.id).map_err(|_| crate::application::not_held())?;
+            self.node.attach_multi(record.name.clone(), residence.driver.clone(), rtdb_node::ApplicationPlacement {
+                installation, directory_epoch: record.epoch,
+            }).await
         }.await;
         let database = match ready {
             Ok(database) => database,
@@ -729,6 +722,20 @@ impl NodeAgent {
             authority: HoldingAuthority::Directory { claimed_version: record.version, placement },
         });
         Ok(Response::Held { epoch: record.epoch, address: self.address.clone() })
+    }
+
+    async fn await_application_writer(&self, residence: &ApplicationResidence) -> Result<()> {
+        tokio::time::timeout(self.options.activation_timeout, async {
+            loop {
+                let assignment = self.application_assignment(residence).await?;
+                if matches!(residence.driver.tick(&assignment).await?, rtdb_db::Role::Writer(_)) {
+                    return Ok(());
+                }
+                let delay = residence.driver.next_deadline(&assignment).await
+                    .unwrap_or(self.options.watch_interval).min(self.options.watch_interval);
+                tokio::time::sleep(delay.max(Duration::from_millis(10))).await;
+            }
+        }).await.map_err(|_| crate::application::not_held())?
     }
 
     async fn application_assignment(&self, residence: &ApplicationResidence) -> Result<DirectoryAssignment> {
@@ -945,6 +952,46 @@ impl NodeAgent {
             placement.stage_sql_erasure(&self.node, &database, admission, broker, &self.keys, request, &cancellation))
             .await.map_err(|_| checkpoint_timeout(name))??;
         Ok(Response::SqlErasureStaged { checkpoint })
+    }
+
+    async fn maintain_application(&self, name: &str) -> Result<Response> {
+        let application = self.application.as_ref().ok_or_else(crate::application::not_held)?;
+        let turn = self.turn(name);
+        let _turn = turn.lock().await;
+        let record = self.record(name).await?;
+        let attached = self.holdings.lock().get(name).and_then(|holding| holding.application.clone());
+        if let Some(attached) = attached {
+            self.application_assignment(&attached).await?;
+            let manifest = attached.driver.checkpoint_journal().await?.map(|id| id.to_string());
+            return Ok(Response::ApplicationMaintained { manifest });
+        }
+        if record.holder.is_some() { return Err(crate::application::not_held()); }
+        crate::deployment::require_storage_namespaces(&record, self.storage_namespaces)?;
+        let member = self.member();
+        let members = self.claim_members(&record, &member).await?;
+        let claimed = claim(&record, &member, &members, now_ms()).ok_or_else(crate::application::not_held)?;
+        let held = self.directory.replace_deployment(claimed, record.version).await.into_applied()?
+            .ok_or_else(crate::application::not_held)?;
+        let residence = match application.open(&held, self.node.memory().clone()).await {
+            Ok(residence) => residence,
+            Err(error) => {
+                self.release_failed_holding(&held.id, held.epoch, false).await;
+                return Err(error);
+            }
+        };
+        let checkpoint = async {
+            self.await_application_writer(&residence).await?;
+            residence.driver.checkpoint_journal().await
+        }.await;
+        residence.close().await?;
+
+        let released = self.directory.deployment(&held.id).await?
+            .and_then(|current| park(&current, &member, held.epoch).map(|next| (next, current.version)));
+        let (next, version) = released.ok_or_else(crate::application::not_held)?;
+        self.directory.replace_deployment(next, version).await.into_applied()?
+            .ok_or_else(crate::application::not_held)?;
+        let manifest = checkpoint?.map(|id| id.to_string());
+        Ok(Response::ApplicationMaintained { manifest })
     }
 
     pub async fn flush(&self, name: &str) -> Result<Response> {
@@ -2123,6 +2170,7 @@ impl Handler for NodeAgent {
             Request::SubscribeOrderedFresh { name, placement, enrollment, epoch } =>
                 self.subscribe_ordered_fresh(&name, placement, enrollment, epoch).await,
             Request::Snapshot { name } => self.snapshot(&name).await,
+            Request::MaintainApplication { name } => self.maintain_application(&name).await,
             Request::Flush { name } => match self.require_directory_route(&name) {
                 Ok(()) => self.flush(&name).await,
                 Err(error) => Err(error),

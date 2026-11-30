@@ -235,7 +235,7 @@ struct LocalOpen {
 enum LocalRequest {
     Attach {
         configuration: DatabaseConfig,
-        serving: Option<Arc<dyn crate::serving::ServingDriver>>,
+        serving: Option<crate::database::PlacedServingAttachment>,
         slot: OwnedSemaphorePermit,
         completion: AttachResult,
     },
@@ -1190,26 +1190,29 @@ impl Node {
 
     /// Attaches the exact serving residence selected by a placed node's host.
     #[cfg(feature = "multi")]
-    pub async fn attach_multi(&self, name: String, serving: Arc<crate::MultiServing>) -> Result<Arc<Database>> {
+    pub async fn attach_multi(
+        &self, name: String, driver: Arc<crate::MultiServing>, placement: crate::ApplicationPlacement,
+    ) -> Result<Arc<Database>> {
         if !self.catalog.is_placed() {
             return Err(Anomaly::incorrect("rtdb/multi-attachment", "A cell residence requires placed catalog membership"));
         }
+        let serving = crate::database::PlacedServingAttachment { driver, placement };
         self.attach_local_driver(name, rtdb_format::config::default_database_config(), Some(serving))
             .await?.ok_or_else(closed)
     }
 
     async fn attach_local_driver(
-        &self, name: String, configuration: DatabaseConfig, serving: Option<Arc<dyn crate::serving::ServingDriver>>,
+        &self, name: String, configuration: DatabaseConfig, serving: Option<crate::database::PlacedServingAttachment>,
     ) -> Result<Option<Arc<Database>>> {
         self.ensure_open()?;
         if let Ok(database) = self.catalog.database(&name) {
-            return same_serving_attachment(database, serving.as_deref());
+            return same_serving_attachment(database, serving.as_ref());
         }
         let slot = if let Some(slots) = &self.placement_slots {
             let permit = self.run.token.run_until_cancelled(Arc::clone(slots).acquire_owned()).await
                 .ok_or_else(closed)?.map_err(|_| closed())?;
             if let Ok(database) = self.catalog.database(&name) {
-                return same_serving_attachment(database, serving.as_deref());
+                return same_serving_attachment(database, serving.as_ref());
             }
             Some(permit)
         } else { None };
@@ -1311,9 +1314,12 @@ impl Node {
 }
 
 fn same_serving_attachment(
-    database: Arc<Database>, requested: Option<&dyn crate::serving::ServingDriver>,
+    database: Arc<Database>, requested: Option<&crate::database::PlacedServingAttachment>,
 ) -> Result<Option<Arc<Database>>> {
-    if requested.is_some_and(|requested| database.serving_driver().is_none_or(|current| !std::ptr::addr_eq(current, requested))) {
+    if requested.is_some_and(|requested| {
+        database.application_placement() != Some(requested.placement)
+            || database.serving_driver().is_none_or(|current| !std::ptr::addr_eq(current, requested.driver.as_ref()))
+    }) {
         return Err(Anomaly::new(AnomalyCategory::Unavailable, NOT_HELD, "Another residence is attached at this database name"));
     }
     Ok(Some(database))
@@ -1420,7 +1426,7 @@ impl NodeDriver {
         match request {
             LocalRequest::Attach { configuration, serving, slot, completion } => {
                 if let Ok(database) = self.node.catalog.database(&name) {
-                    let _ = completion.send(same_serving_attachment(database, serving.as_deref()));
+                    let _ = completion.send(same_serving_attachment(database, serving.as_ref()));
                     return;
                 }
                 if let Err(error) = self.node.catalog.check_local_attach(&name, &configuration) {

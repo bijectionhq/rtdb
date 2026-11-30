@@ -78,6 +78,7 @@ pub enum Request {
     Snapshot { name: String },
     /// Flush the deployment this node holds and wait for the block's adoption, keeping the holding.
     Flush { name: String },
+    MaintainApplication { name: String },
     FenceClassicMigration { name: String, stage: Box<rtdb_directory::CheckpointStage> },
     StageSqlErasure { name: String, request: crate::journal::hosted::erasure::SqlErasureRequest },
     EnrollInstalledFork { parent: String, child: String },
@@ -198,6 +199,7 @@ pub enum Response {
     ReadLoads { loads: Vec<crate::read_width::ReadLoad> },
     Done,
     Flushed { checkpoint: rtdb_directory::Checkpoint },
+    ApplicationMaintained { manifest: Option<String> },
     InstalledForkEnrolled,
     SqlErasureStaged { checkpoint: ordered_logkeeper::ordered::Checkpoint },
     CheckpointSuffixPinned { pin: rtdb_directory::CheckpointSuffixPin },

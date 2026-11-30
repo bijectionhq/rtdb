@@ -33,6 +33,19 @@ impl Drop for ReplicaReadSession {
     }
 }
 
+/// Cell routing coordinates. The directory epoch identifies the placement
+/// session while the application series acquires its own journal writer epoch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ApplicationPlacement {
+    pub installation: uuid::Uuid,
+    pub directory_epoch: u64,
+}
+
+pub(crate) struct PlacedServingAttachment {
+    pub driver: Arc<dyn crate::serving::ServingDriver>,
+    pub placement: ApplicationPlacement,
+}
+
 pub struct Database {
     attachment: u64,
     writes_event_history: bool,
@@ -51,6 +64,7 @@ pub struct Database {
     pub(crate) prepares_local_interactive: bool,
     serving: Option<Arc<dyn crate::serving::ServingDriver>>,
     pub(crate) journal_native_sql: bool,
+    application_placement: Option<ApplicationPlacement>,
     pub(crate) native_serving_authority: Option<crate::serving::NativeServingAuthority>,
     pub(crate) default_native_handle: Option<rtdb_replication::NativeServingHandle>,
     pub(crate) custody_provider: crate::serving::custody_release::CustodyProviderSlot,
@@ -71,6 +85,7 @@ pub struct Database {
 }
 
 impl Database {
+    pub fn application_placement(&self) -> Option<ApplicationPlacement> { self.application_placement }
     pub fn serving_driver(&self) -> Option<&dyn crate::serving::ServingDriver> { self.serving.as_deref() }
 
     pub(crate) fn original_custody_carrier_journal<'a>(
@@ -446,7 +461,7 @@ impl DatabaseFactory {
         self.external_sources.get(name).cloned().ok_or_else(|| Anomaly::incorrect("xtdb.db-catalog/invalid-db-config", format!("No native external-source factory is registered for {}", source.type_url)))
     }
     pub async fn open(&self, name: String, configuration: DatabaseConfig,
-        placed_serving: Option<Arc<dyn crate::serving::ServingDriver>>, catalog: Arc<DatabaseCatalog>, commands: mpsc::Sender<CatalogCommand>, parent: &CancellationToken) -> Result<OpenedDatabase> {
+        placed_serving: Option<PlacedServingAttachment>, catalog: Arc<DatabaseCatalog>, commands: mpsc::Sender<CatalogCommand>, parent: &CancellationToken) -> Result<OpenedDatabase> {
         Box::pin(async move {
         self.validate(&name, &configuration)?;
         let default_restore = crate::node::default_restore::read_install(&name, &configuration)?;
@@ -617,9 +632,10 @@ impl DatabaseFactory {
             let fragment_residence = resources.fragment_storage.map(|storage| rtdb_query::FragmentResidence {
                 storage, replica_epoch: logs.replica_epoch.0,
             });
-            let journal_native_sql = placed_serving.is_some() || self.resources.journal_native_sql();
+            let application_placement = placed_serving.as_ref().map(|attachment| attachment.placement);
+            let journal_native_sql = application_placement.is_some() || self.resources.journal_native_sql();
             let mut serving = match placed_serving {
-                Some(driver) => Some(driver),
+                Some(attachment) => Some(attachment.driver),
                 None => self.resources.serving_driver(&name, &configuration, &cancellation)?,
             };
             let can_attach_native = serving.is_none() && self.options.replication.enabled && configuration.external_source.is_none();
@@ -695,7 +711,7 @@ impl DatabaseFactory {
             }
             static ATTACHMENTS: AtomicU64 = AtomicU64::new(0);
             let database = Arc::new(Database { attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), writes_event_history: event_history, protected_equality_epoch: uuid::Uuid::new_v4(), tokens, name, configuration, read_only, partition, storage, resolve,
-                installed_journal: resources.installed_journal, logs, replication, prepares_local_interactive, serving, journal_native_sql, native_serving_authority: native_authority, default_native_handle,
+                installed_journal: resources.installed_journal, logs, replication, prepares_local_interactive, serving, journal_native_sql, application_placement, native_serving_authority: native_authority, default_native_handle,
                 custody_provider: Default::default(), replica_read_index: opened_logs.replica_read_index,
                 await_authority: opened_logs.await_authority,
                 transaction_admission: RwLock::default(), submitted_bytes: AtomicU64::new(0), replica_read_sessions: AtomicUsize::new(0), latest_stored_block: AtomicI64::new(-1),

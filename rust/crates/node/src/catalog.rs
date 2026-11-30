@@ -297,7 +297,7 @@ pub(crate) enum CatalogCommand {
     AttachLocal {
         name: String,
         configuration: DatabaseConfig,
-        serving: Option<Arc<dyn crate::serving::ServingDriver>>,
+        serving: Option<crate::database::PlacedServingAttachment>,
         slot: Option<OwnedSemaphorePermit>,
         completion: oneshot::Sender<Result<Option<Arc<Database>>>>,
     },

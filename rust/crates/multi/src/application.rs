@@ -63,8 +63,11 @@ impl CellApplication {
         let io = IoRegion::new();
         let identity = async {
             let objects = storage_namespace(self.objects(io.clone()).await?.as_ref()).await?;
-            let keys = self.kms.enroll_recovery_vault().await?;
-            Ok(StorageNamespaces { objects, keys })
+            let vault = self.kms.enroll_recovery_vault().await?;
+            let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
+            hash.update(b"rtdb.multi/application-key-vault/v1\0");
+            hash.update(vault.as_bytes());
+            Ok(StorageNamespaces { objects, keys: hash.finish().as_ref().try_into().expect("a SHA-256 digest has 32 bytes") })
         }.await;
         io.close_and_wait().await;
         identity

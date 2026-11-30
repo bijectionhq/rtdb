@@ -191,7 +191,7 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
     let receiver_clock = crate::receiver_clock::ReceiverClock::new(Arc::clone(&directory), storage_namespaces.objects);
     let decision_clock: Arc<dyn rtdb_node::DecisionClock> = receiver_clock.clone();
     let publish_clock = settings.pool == rtdb_directory::MemberPool::General;
-    let placed = PlacedOptions {
+    let mut placed = PlacedOptions {
         decision_clock: Some(decision_clock),
         log_factories: vec![
             (LOGKEEPER_LOG_TYPE.into(), LogkeeperLogFactory::new(MAXIMUM_LOG_MESSAGE_BYTES, Arc::clone(&writers), holds)),
@@ -224,17 +224,28 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
             (false, _) => None,
         },
     };
+    if application.is_some() {
+        placed.log_factories.clear();
+        placed.storage_factories.clear();
+        placed.classic_flight_exclusion = None;
+        placed.compaction_relay = None;
+    }
     let relay_limit = settings.configuration.server.as_ref()
         .filter(|_| settings.capabilities.is_some() && !settings.configuration.auth.uses_remote_address())
         .map(|server| server.connections);
-    let (server, driver) = Box::pin(ServerDriver::open_placed(settings.configuration, settings.allocation_limit_bytes, memory, placed)).await?;
+    let private_store = settings.configuration.flight_sql.as_ref().is_some_and(|flight| flight.kernel_timed_store);
+    let (server, driver) = if application.is_some() {
+        Box::pin(ServerDriver::open_placed_application(settings.configuration, settings.allocation_limit_bytes, memory, placed)).await?
+    } else {
+        Box::pin(ServerDriver::open_placed(settings.configuration, settings.allocation_limit_bytes, memory, placed)).await?
+    };
     let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::incorrect("rtdb.multi/no-pgwire", "A cell node needs a pgwire listener"))?;
     let pgwire_address = pgwire.address();
     let control = TcpListener::bind(settings.control).await.map_err(io)?;
     let control_address = control.local_addr().map_err(io)?;
     let pgwire_endpoint = advertised(pgwire_address, settings.advertise_host.as_deref())?;
     let control_endpoint = advertised(control_address, settings.advertise_host.as_deref())?;
-    let flight_endpoint = server.addresses().flight_sql
+    let flight_endpoint = server.addresses().flight_sql.filter(|_| !private_store)
         .map(|address| advertised(address, settings.advertise_host.as_deref())).transpose()?;
     let lease = MemberLease::register(Arc::clone(&directory), Registration {
         role: MemberRole::Node, address: pgwire_endpoint.clone(), control_address: Some(control_endpoint), availability_zone: settings.availability_zone, pool: settings.pool, engine_version, storage_namespaces: Some(storage_namespaces),

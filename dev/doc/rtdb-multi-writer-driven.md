@@ -762,6 +762,24 @@ pub struct DirectoryAssignment { directory: Directory } // cell: the directory's
 | Certified ranges | `certify_committed_range` and friends | `HistoryArchive`, `HistoryInclusion`, `AuthenticatedCut` |
 | Journal repair | `ordered-*-repair` tickets, controller `--journal-balance` | Logkeeper repair (section 4.10). Quorum loss goes to the reaper's activation recovery with salvage (section 4.8). |
 
+**Hosted serving configuration.** The node and the private installation gateway read the application binding from
+`journal: FILE` in their respective `--config` documents. The configured activation journal is independent of that application
+journal. Set `RTDB_ACTIVATION_JOURNAL`, `RTDB_ACTIVATION_AUTHORITY_ID` and `RTDB_ACTIVATION_CELL_ID` on both processes.
+The gateway needs credentials for binding and commissioning. Node credentials can read activation control and obtain a writer
+epoch on the application journal. The installer and all candidate nodes share the generation key vault at
+`RTDB_V1_CHECKPOINT_KEY_VAULT` and the same `--storage-root` as hosted recovery. The S3 application prefix, relative to the configured
+bucket prefix, is `multi`. Installation reserves the directory identity before commissioning and can safely resume with the same identity.
+
+Ordinary gateway sessions prove the stable deployment ID and directory epoch at the selected attachment.
+The private timed Store listener uses the node's direct HTTPS Flight address with `flightSql.kernelTimedStore`,
+`flightSql.kernelTimedStoreTlsDirectory`, its configured hosted-control principal and the provisioned `fundedReceiverClock`.
+The timed listener accepts a direct writer handshake and is distinct from the gateway's ordinary HTTP forwarding endpoint.
+
+Run `rtdb-multi maintain-application --deployment NAME --node-control ADDR` with the cell control credential.
+An assigned holder checkpoints through its normal ordered pipeline. A parked deployment is claimed for maintenance, checkpointed
+through the same pipeline and released before it is parked again. The result carries the checkpoint manifest identity when one
+was published.
+
 **Feature parity.** The cell serves features that are built on `rtdb_node::Database` and do not yet exist in `MultiServing`. Appendix A (piece M1) is the complete inventory. It corrects the first list (forks, owned search/text, world clock, merged changes, read fences, recovered partitions) in four ways:
 - The six are parts of one larger feature, the **owned surface**: 173 `rtdb.owned.*` Flight actions, served on the cell through `rtdb_flight_sql::OwnedWorldHost`. It covers owned relations, worlds, world clocks, Proposal settlement, held reads and **assertion families**.
 - **Deployment forks** and **world forks** are different features.

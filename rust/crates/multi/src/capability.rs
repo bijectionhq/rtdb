@@ -142,6 +142,9 @@ impl rtdb_flight_sql::FlightPeerVerifier for CellSecret {
 }
 
 fn attachment_identity(attachment: &rtdb_node::Database) -> Result<(String, Option<u64>)> {
+    if let Some(placement) = attachment.application_placement() {
+        return Ok((placement.installation.to_string(), Some(placement.directory_epoch)));
+    }
     if let Some(value) = ordered_attachment(attachment) {
         return crate::journal::hosted::attachment_identity(value);
     }

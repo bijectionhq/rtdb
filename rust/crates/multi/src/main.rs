@@ -13,7 +13,7 @@ use rtdb_directory::{Directory, MemoryDirectory, RemoteDirectory};
 use rtdb_multi::cells::{CellMap, MemoryCellMap, RemoteCellMap};
 use rtdb_multi::{admin, agent::AgentOptions, deployment::CellStorage, gateway, lease::LeaseOptions, process};
 use rtdb_server::config::NodeConfiguration;
-use rtdb_types::{Anomaly, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 
 mod ordered_admin;
@@ -46,6 +46,7 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi node [--directory DIR] [--installed-journals FILE | --installed-cell FILE] --storage-root PATH [--keys PATH] --cache PATH [--archive-root PATH] [--config FILE] [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--engine-version VERSION] [--ecs-cluster ARN] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--activations-per-second N] [--s3-write-role ARN] [--sts-endpoint URL] [--s3-compat-write-policy] [--replay-broker HOST:PORT --replay-broker-name DNS --replay-broker-ca FILE --replay-broker-token-file FILE] [--max-tail-rows N] [--isolation | --compaction-worker] [--no-local-compaction] [--memory-limit BYTES] [--cell-secret FILE] [--classic-retained-flight-key FILE]\n\
        rtdb-multi init-storage --storage-root PATH --keys PATH\n\
        rtdb-multi enroll-terminal-storage --storage-root URL --qualification FILE\n\
+       rtdb-multi maintain-application --deployment NAME --node-control ADDR [--cell-secret FILE]\n\
        rtdb-multi gateway [--directory DIR] [--installed-journals FILE | --installed-cell FILE] --listen ADDR [--flight-listen ADDR] [--config FILE] [--cell NAME --cell-map ADDR] [--cell-secret FILE] [--classic-retained-flight-key FILE] [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
                           [--install-listen ADDR --install-token-file FILE --install-org ORG --install-replicas N --storage-root STORAGE]\n\
                           [--disposal-token-file FILE]\n\
@@ -613,6 +614,23 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             tracing::info!("node {} serving pgwire on {}, control on {}", node.lease.id(), node.pgwire_address, node.control_address);
             cancellation.cancelled().await;
             node.shutdown().await
+        }
+        "maintain-application" => {
+            let name = arguments.required("deployment")?.to_owned();
+            let node = arguments.required("node-control")?;
+            let key = rtdb_multi::control::ControlKey(cell_secret(&arguments)?);
+            let request = rtdb_multi::control::Request::MaintainApplication { name };
+            let response = rtdb_multi::control::call(node, &request, Duration::from_secs(30), &key).await?;
+            match response {
+                rtdb_multi::control::Response::ApplicationMaintained { manifest } => {
+                    println!("{}", serde_json::json!({ "manifest": manifest }));
+                    Ok(())
+                }
+                rtdb_multi::control::Response::Refused { code, message } => {
+                    Err(Anomaly::new(AnomalyCategory::Unavailable, code, message))
+                }
+                _ => Err(usage("The node did not acknowledge application maintenance".into())),
+            }
         }
         "init-storage" => {
             let storage = CellStorage::parse(arguments.required("storage-root")?)?;
