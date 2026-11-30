@@ -38,6 +38,13 @@ pub struct PredecessorRetirement {
     pub receipt: Option<[u8; 32]>,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PredecessorRetirementRecord {
+    pub(super) source: Uuid,
+    pub(super) retirement: PredecessorRetirement,
+}
+
 impl PredecessorRetirement {
     fn contains(self, cut: SignedApplicationCut) -> bool {
         cut.valid() && cut.journal == self.restored.journal && cut.stream == self.restored.stream
@@ -50,24 +57,20 @@ impl PredecessorRetirement {
 }
 
 impl State {
-    pub(super) fn valid_predecessor_retirements(&self) -> bool {
-        self.predecessor_retirements.iter().all(|(&cell, retirement)| {
+    pub(super) fn valid_predecessor_retirement(&self) -> bool {
+        self.predecessor_retirement.is_none_or(|PredecessorRetirementRecord { source, retirement }| {
             self.hosted.as_ref().and_then(|hosted| hosted.reservation.as_ref())
                 .is_some_and(|reservation| reservation.attempt == retirement.install_attempt)
                 && self.custody == Custody::Hosted
-                && retirement.handoff.valid(cell) && retirement.restored.valid()
+                && retirement.handoff.valid(source) && retirement.restored.valid()
                 && retirement.handoff.predecessor.incarnation.as_u128() == retirement.restored.stream.0
                 && retirement.handoff.successor.revision <= self.binding.revision
                 && (retirement.handoff.successor.revision < self.binding.revision || retirement.handoff.successor == self.binding)
-                && self.destination_cell() != Some(cell)
-                && self.recovery.is_none_or(|pending| pending.intent.destination_cell != Some(cell))
+                && self.destination_cell() != Some(source)
+                && self.recovery.is_none_or(|pending| pending.intent.destination_cell != Some(source))
                 && retirement.plan.is_none_or(|plan| plan.generation > 0 && retirement.contains(plan.cut))
                 && retirement.receipt.is_none_or(|digest| digest != [0; 32] && retirement.plan.is_some())
         })
-    }
-
-    fn require_predecessor_retirement(&self, source: Uuid, order: HostedPredecessorHandoff) -> Result<PredecessorRetirement> {
-        self.predecessor_retirements.get(&source).copied().filter(|retirement| retirement.handoff == order).ok_or_else(conflict)
     }
 }
 
@@ -84,7 +87,7 @@ impl ActivationAuthority {
         let state = state.ok_or_else(unavailable)?;
         let install_attempt = state.hosted_reservation(deployment, org)?.attempt;
         let observed_binding = state.binding;
-        if let Some(retirement) = state.predecessor_retirements.get(&source) {
+        if let Some((_, retirement, _)) = self.indexed_predecessor_retirement(name, source, head).await? {
             if retirement.handoff != order || retirement.restored.journal != application.anchor().journal().0 {
                 return Err(conflict());
             }
@@ -98,30 +101,28 @@ impl ActivationAuthority {
             return Err(conflict());
         }
         self.control_proof(name, stream, at, &bytes).await?;
-        let selected = self.archived_hosted_application(name, order.predecessor.incarnation, source, application.anchor(), head).await?;
+        let predecessor_at = Lsn(at.0.checked_sub(1).filter(|position| *position > 0).ok_or_else(corrupt)?);
+        let (predecessor, bytes) = self.record_at(name, stream, predecessor_at, head).await?;
+        predecessor.require(order.predecessor)?;
+        let selected = predecessor.commissioned_hosted_application(order.predecessor.incarnation, source, application.anchor())?;
+        self.control_proof(name, stream, predecessor_at, &bytes).await?;
         let restored = publication.signed_segment.source;
         if selected.binding != order.predecessor || selected.stream != restored.stream
             || restored.journal != application.anchor().journal().0 || restored.stream.0 != order.predecessor.incarnation.as_u128()
+            || restored.through < selected.minimum_head
         {
             return Err(conflict());
         }
-        let mut end = head.0;
-        while end > at.0 {
-            let from = end.saturating_sub(SCAN_PAGE - 1).max(at.0 + 1);
-            for (_, bytes) in self.records(name, stream, from, end).await? {
-                let later: State = serde_json::from_slice(&bytes).map_err(|_| corrupt())?;
-                self.validate(name, &later)?;
-                if later.destination_cell() == Some(source) { return Err(conflict()); }
-            }
-            end = from - 1;
+        if self.last_cell_activation(name, source, head).await?.ok_or_else(corrupt)? > at {
+            return Err(conflict());
         }
         let retirement = PredecessorRetirement {
             handoff: order, install_attempt, restored, sealed: publication.predecessor_was_sealed(), plan: None, receipt: None,
         };
-        self.change(name, |state| {
+        self.change_with_preparation(name, TransitionRead::Predecessor(source), |state, existing| {
             let state = state.ok_or_else(unavailable)?;
             state.hosted_reservation(deployment, org)?;
-            if let Some(existing) = state.predecessor_retirements.get(&source) {
+            if let Some(existing) = existing {
                 return (existing.handoff == order && existing.restored == restored).then_some(None).ok_or_else(conflict);
             }
             if state.binding != observed_binding { return Err(unavailable()); }
@@ -131,9 +132,9 @@ impl ActivationAuthority {
                 return Err(conflict());
             }
             let mut next = state.clone();
-            next.predecessor_retirements.insert(source, retirement);
+            next.predecessor_retirement = Some(PredecessorRetirementRecord { source, retirement });
             Ok(Some(next))
-        }).await.map(drop)
+        }, |_| Ok(None)).await.map(drop)
     }
 
     pub async fn predecessor_retirement(&self, name: &str, deployment: Uuid, org: &str, application: &StreamJournal) -> Result<Option<PredecessorRetirement>> {
@@ -156,11 +157,11 @@ impl ActivationAuthority {
     }
 
     async fn read_predecessor_retirement(&self, name: &str, deployment: Uuid, org: &str, source: Uuid) -> Result<Option<PredecessorRetirement>> {
-        let (head, record) = self.read_record(name).await?;
-        let Some((state, bytes)) = record else { return Ok(None); };
-        let Some(retirement) = state.predecessor_retirements.get(&source).copied() else { return Ok(None); };
+        let (head, state) = self.read(name).await?;
+        let Some(state) = state.filter(|state| !state.history.is_empty()) else { return Ok(None); };
+        let Some((position, retirement, bytes)) = self.indexed_predecessor_retirement(name, source, head).await? else { return Ok(None); };
         state.hosted_reservation(deployment, org)?;
-        self.control_proof(name, self.control_stream(name).await?, head, &bytes).await?;
+        self.control_proof(name, self.control_stream(name).await?, position, &bytes).await?;
         Ok(Some(retirement))
     }
 
@@ -205,15 +206,15 @@ impl ActivationAuthority {
         update: impl Fn(PredecessorRetirement) -> Result<PredecessorRetirement>,
     ) -> Result<()> {
         let source = self.serving_cell.ok_or_else(configuration)?;
-        self.change(name, |state| {
+        self.change_with_preparation(name, TransitionRead::Predecessor(source), |state, current| {
             let state = state.ok_or_else(unavailable)?;
             state.hosted_reservation(deployment, org)?;
-            let current = state.require_predecessor_retirement(source, order)?;
+            let current = current.filter(|retirement| retirement.handoff == order).ok_or_else(conflict)?;
             let updated = update(current)?;
             if updated == current { return Ok(None); }
             let mut next = state.clone();
-            next.predecessor_retirements.insert(source, updated);
+            next.predecessor_retirement = Some(PredecessorRetirementRecord { source, retirement: updated });
             Ok(Some(next))
-        }).await.map(drop)
+        }, |_| Ok(None)).await.map(drop)
     }
 }

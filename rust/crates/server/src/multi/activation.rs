@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     num::NonZeroU64,
     path::Path,
     sync::{Arc, RwLock},
@@ -50,6 +50,7 @@ pub use operator::{HELP as ACTIVATION_HELP, Options as ActivationOptions};
 
 use clock::{ElapsedClock, HOLDER_WINDOW};
 use installation::{HostedGenesis, HostedInstallation};
+use predecessor::PredecessorRetirementRecord;
 use shards::{ActivationProfile, ConnectedShard, Shard};
 
 #[cfg(any(unix, feature = "backup-object-holds"))]
@@ -178,7 +179,7 @@ struct State {
     grants_closed: bool,
     placement: Option<placement::Placement>,
     retirement: Option<retirement::Retirement>,
-    predecessor_retirements: BTreeMap<Uuid, PredecessorRetirement>,
+    predecessor_retirement: Option<PredecessorRetirementRecord>,
     retired: BTreeSet<Uuid>,
     custody: Custody,
     ranked: Option<ranked::RankedState>,
@@ -186,7 +187,7 @@ struct State {
     recovery: Option<recovery::Pending>,
     recovery_genesis: Option<HostedGenesis>,
     superseded_recovery: Option<recovery::Operation>,
-    recovery_history: index::Index,
+    history: index::Index,
     floor: Option<rtdb_lineage::SignedLineageFloor>,
 }
 
@@ -207,8 +208,8 @@ struct StateRecord {
     retirement_cut: Option<SignedApplicationCut>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     retirement_plan: Option<HostedDisposalPlan>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    predecessor_retirements: BTreeMap<Uuid, PredecessorRetirement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    predecessor_retirement: Option<PredecessorRetirementRecord>,
     retired: BTreeSet<Uuid>,
     #[serde(default, skip_serializing_if = "is_unused")]
     custody: Custody,
@@ -222,7 +223,7 @@ struct StateRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     superseded_recovery: Option<recovery::Operation>,
     #[serde(default, skip_serializing_if = "index::Index::is_empty")]
-    recovery_history: index::Index,
+    history: index::Index,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     signed_floor: Option<rtdb_lineage::SignedLineageFloor>,
 }
@@ -249,7 +250,7 @@ impl TryFrom<StateRecord> for State {
             grants_closed: record.grants_closed,
             placement: record.placement,
             retirement,
-            predecessor_retirements: record.predecessor_retirements,
+            predecessor_retirement: record.predecessor_retirement,
             retired: record.retired,
             custody: record.custody,
             ranked: record.ranked,
@@ -257,7 +258,7 @@ impl TryFrom<StateRecord> for State {
             recovery: record.recovery,
             recovery_genesis: record.recovery_genesis,
             superseded_recovery: record.superseded_recovery,
-            recovery_history: record.recovery_history,
+            history: record.history,
             floor: record.signed_floor,
         })
     }
@@ -274,7 +275,7 @@ impl From<State> for StateRecord {
             retirement_epoch: state.retirement.map(|retirement| retirement.epoch),
             retirement_cut: state.retirement.and_then(|retirement| retirement.cut),
             retirement_plan: state.retirement.and_then(|retirement| retirement.plan),
-            predecessor_retirements: state.predecessor_retirements,
+            predecessor_retirement: state.predecessor_retirement,
             retired: state.retired,
             custody: state.custody,
             ranked: state.ranked,
@@ -282,7 +283,7 @@ impl From<State> for StateRecord {
             recovery: state.recovery,
             recovery_genesis: state.recovery_genesis,
             superseded_recovery: state.superseded_recovery,
-            recovery_history: state.recovery_history,
+            history: state.history,
             signed_floor: state.floor,
         }
     }
@@ -299,7 +300,7 @@ impl State {
             grants_closed: false,
             placement: None,
             retirement: None,
-            predecessor_retirements: BTreeMap::new(),
+            predecessor_retirement: None,
             retired: BTreeSet::new(),
             custody: Custody::Unused,
             ranked: None,
@@ -307,7 +308,7 @@ impl State {
             recovery: None,
             recovery_genesis: None,
             superseded_recovery: None,
-            recovery_history: index::Index::default(),
+            history: index::Index::default(),
             floor: None,
         }
     }
@@ -748,7 +749,7 @@ impl ActivationAuthority {
             || state.binding.revision == 0
             || state.retired.contains(&state.binding.incarnation)
             || state.retirement.is_some_and(|retirement| !retirement.valid(state))
-            || !state.valid_predecessor_retirements()
+            || !state.valid_predecessor_retirement()
             || !state.valid_ranked()
             || !state.valid_hosted_installation()
             || !state.valid_placement()
@@ -767,16 +768,16 @@ impl ActivationAuthority {
     async fn change(
         &self,
         name: &str,
-        next: impl FnMut(Option<&State>) -> Result<Option<State>>,
+        mut next: impl FnMut(Option<&State>) -> Result<Option<State>>,
     ) -> Result<State> {
-        self.change_with_preparation(name, None, next, |_| Ok(None)).await
+        self.change_with_preparation(name, TransitionRead::None, |state, _| next(state), |_| Ok(None)).await
     }
 
     async fn change_with_preparation(
         &self,
         name: &str,
-        beginning: Option<recovery::Operation>,
-        mut next: impl FnMut(Option<&State>) -> Result<Option<State>>,
+        read: TransitionRead,
+        mut next: impl FnMut(Option<&State>, Option<PredecessorRetirement>) -> Result<Option<State>>,
         mut prepare: impl FnMut(&State) -> Result<Option<(recovery::Intent, recovery_work::RecoveryPreparation)>>,
     ) -> Result<State> {
         self.access.require_operator()?;
@@ -790,19 +791,23 @@ impl ActivationAuthority {
             }
             let (head, observed) = self.read_record(name).await?;
             let prior = observed.as_ref().map(|(state, _)| state);
-            if let Some(operation) = beginning
-                && prior.is_some_and(|state| state.binding == operation.predecessor && !state.recovery_history.is_empty())
-                && self.recovery_was_superseded(name, operation, head).await?
-            {
-                return Err(conflict());
-            }
-            let Some(mut state) = next(prior)? else {
+            let retirement = match (read, prior) {
+                (TransitionRead::Begin(intent), Some(state)) if state.binding == intent.operation.predecessor => {
+                    if !self.can_begin_recovery(name, state, head, intent).await? { return Err(conflict()); }
+                    None
+                }
+                (TransitionRead::Predecessor(cell), Some(state)) if !state.history.is_empty() => {
+                    self.indexed_predecessor_retirement(name, cell, head).await?.map(|(_, retirement, _)| retirement)
+                }
+                _ => None,
+            };
+            let Some(mut state) = next(prior, retirement)? else {
                 return observed.map(|(state, _)| state).ok_or_else(corrupt);
             };
             if let Some((intent, preparation)) = prepare(&state)? {
                 self.reserve_hosted_recovery(name, &state, intent, preparation).await?;
             }
-            self.index_recovery_history(shard, stream, head, prior, &mut state).await?;
+            history::index_change(shard, stream, head, prior, &mut state).await?;
             let bytes = serde_json::to_vec(&state)
                 .map(Bytes::from)
                 .map_err(|_| corrupt())?;
@@ -813,6 +818,13 @@ impl ActivationAuthority {
         Err(unavailable())
     }
 
+}
+
+#[derive(Clone, Copy)]
+enum TransitionRead {
+    None,
+    Begin(recovery::Intent),
+    Predecessor(Uuid),
 }
 
 impl ConnectedShard {

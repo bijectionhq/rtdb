@@ -17,7 +17,7 @@ fn same_source(left: &SignedLineageFloor, right: &SignedLineageFloor) -> bool {
 }
 
 impl index::Indexed for State {
-    fn index(&self) -> &index::Index { &self.recovery_history }
+    fn index(&self) -> &index::Index { &self.history }
 }
 
 fn recovery_key(kind: &[u8], operation: Operation) -> index::Key {
@@ -31,26 +31,82 @@ fn recovery_key(kind: &[u8], operation: Operation) -> index::Key {
 
 const SUPERSEDED: &[u8] = b"rtdb.activation.superseded/v1\0";
 const SELECTED_GENESIS: &[u8] = b"rtdb.activation.selected-genesis/v1\0";
+const CELL_ACTIVATION: &[u8] = b"rtdb.activation.cell-activation/v1\0";
+const CELL_RETIREMENT: &[u8] = b"rtdb.activation.cell-retirement/v1\0";
 
-impl ActivationAuthority {
-    pub(super) async fn index_recovery_history(
-        &self, shard: &ConnectedShard, stream: StreamId, head: Lsn, previous: Option<&State>, next: &mut State,
-    ) -> Result<()> {
-        next.recovery_history = previous.map(|state| state.recovery_history.carry()).unwrap_or_default();
-        next.superseded_recovery = None;
-        let Some(pending) = next.recovery else { return Ok(()); };
+fn cell_key(kind: &[u8], cell: Uuid) -> index::Key {
+    let mut hash = Sha256::new();
+    hash.update(kind);
+    hash.update(cell.as_bytes());
+    hash.finalize().into()
+}
+
+pub(super) async fn index_change(
+    shard: &ConnectedShard, stream: StreamId, head: Lsn, previous: Option<&State>, next: &mut State,
+) -> Result<()> {
+    next.history = previous.map(|state| state.history.carry()).unwrap_or_default();
+    next.superseded_recovery = None;
+    if next.predecessor_retirement == previous.and_then(|state| state.predecessor_retirement) {
+        next.predecessor_retirement = None;
+    }
+    let (key, replace) = if let Some(record) = next.predecessor_retirement {
+        (cell_key(CELL_RETIREMENT, record.source), true)
+    } else if let Some(cell) = next.destination_cell() && previous.is_none_or(|state| state.binding != next.binding) {
+        (cell_key(CELL_ACTIVATION, cell), true)
+    } else if let Some(pending) = next.recovery {
         let previous_operation = previous.and_then(|state| state.recovery).map(|pending| pending.intent.operation);
-        let key = if let Some(prior) = previous_operation && prior != pending.intent.operation {
+        if let Some(prior) = previous_operation && prior != pending.intent.operation {
             next.superseded_recovery = Some(prior);
-            recovery_key(SUPERSEDED, prior)
+            (recovery_key(SUPERSEDED, prior), false)
         } else if next.recovery_genesis.is_some() && previous.is_none_or(|state| state.recovery_genesis.is_none()) {
-            recovery_key(SELECTED_GENESIS, pending.intent.operation)
+            (recovery_key(SELECTED_GENESIS, pending.intent.operation), false)
         } else {
             return Ok(());
-        };
+        }
+    } else {
+        return Ok(());
+    };
+    let mut reader = index::Reader::<State>::open(shard.journal.as_ref(), stream, head).await?;
+    next.history = if replace && let Some(at) = reader.get(key).await? {
+        reader.relocate(key, at).await?
+    } else {
+        reader.insert(key).await?.ok_or_else(corrupt)?
+    };
+    Ok(())
+}
+
+impl ActivationAuthority {
+    pub(super) async fn indexed_predecessor_retirement(
+        &self, name: &str, cell: Uuid, head: Lsn,
+    ) -> Result<Option<(Lsn, PredecessorRetirement, Bytes)>> {
+        let stream = self.control_stream(name).await?;
+        let shard = self.shard(name).await?;
         let mut reader = index::Reader::<State>::open(shard.journal.as_ref(), stream, head).await?;
-        next.recovery_history = reader.insert(key).await?.ok_or_else(corrupt)?;
-        Ok(())
+        let Some(at) = reader.get(cell_key(CELL_RETIREMENT, cell)).await? else { return Ok(None); };
+        let (state, bytes) = reader.record(at).await?;
+        self.validate(name, state)?;
+        let record = state.predecessor_retirement.filter(|record| record.source == cell).ok_or_else(corrupt)?;
+        Ok(Some((at, record.retirement, bytes.clone())))
+    }
+
+    pub(super) async fn last_cell_activation(&self, name: &str, cell: Uuid, head: Lsn) -> Result<Option<Lsn>> {
+        let stream = self.control_stream(name).await?;
+        let shard = self.shard(name).await?;
+        let mut reader = index::Reader::<State>::open(shard.journal.as_ref(), stream, head).await?;
+        let Some(at) = reader.get(cell_key(CELL_ACTIVATION, cell)).await? else { return Ok(None); };
+        let (state, _) = reader.record(at).await?;
+        self.validate(name, state)?;
+        if state.destination_cell() != Some(cell) { return Err(corrupt()); }
+        Ok(Some(at))
+    }
+
+    pub(super) async fn can_begin_recovery(
+        &self, name: &str, state: &State, head: Lsn, intent: recovery::Intent,
+    ) -> Result<bool> {
+        if state.history.is_empty() { return Ok(true); }
+        if self.recovery_was_superseded(name, intent.operation, head).await? { return Ok(false); }
+        let Some(cell) = intent.destination_cell else { return Ok(true); };
+        Ok(self.indexed_predecessor_retirement(name, cell, head).await?.is_none())
     }
 
     pub(super) async fn recovery_was_superseded(&self, name: &str, operation: Operation, head: Lsn) -> Result<bool> {

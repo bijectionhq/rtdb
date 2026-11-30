@@ -225,7 +225,6 @@ impl State {
             return self.recovery.is_none()
                 && self.recovery_genesis.is_none()
                 && self.superseded_recovery.is_none()
-                && self.recovery_history.is_empty()
                 && self.publication.is_none();
         }
         let pending_valid = self.recovery.is_some_and(|pending| {
@@ -420,8 +419,8 @@ impl ActivationAuthority {
         let state = self
             .change_with_preparation(
                 name,
-                Some(operation),
-                |state| recovery_intent_update(state.ok_or_else(unavailable)?, intent, supersedes),
+                super::TransitionRead::Begin(intent),
+                |state, _| recovery_intent_update(state.ok_or_else(unavailable)?, intent, supersedes),
                 |next| Ok(next.grants_closed.then_some((intent, RecoveryPreparation::Begin { supersedes }))),
             )
             .await?;
@@ -534,7 +533,7 @@ impl ActivationAuthority {
             return Err(conflict());
         }
         let selected_revision = operation.predecessor.revision.checked_add(1).ok_or_else(conflict)?;
-        let superseded = state.binding == operation.predecessor && !state.recovery_history.is_empty()
+        let superseded = state.binding == operation.predecessor && !state.history.is_empty()
             && self.recovery_was_superseded(name, operation, head).await?;
         let publication = match state.binding.revision.cmp(&selected_revision) {
             std::cmp::Ordering::Greater => self.archived_publication(name, operation.predecessor).await?,
@@ -605,8 +604,8 @@ impl ActivationAuthority {
         let state = self
             .change_with_preparation(
                 name,
-                None,
-                |state| {
+                super::TransitionRead::None,
+                |state, _| {
                     let state = state.ok_or_else(unavailable)?;
                     if state.publication_status(operation)?.is_some() {
                         return Ok(None);
@@ -939,9 +938,6 @@ pub(super) fn recovery_intent_update(
         return Err(conflict());
     }
     if state.hosted.is_some() && intent.destination_cell.is_none() { return Err(conflict()); }
-    if intent.destination_cell.is_some_and(|cell| state.predecessor_retirements.contains_key(&cell)) {
-        return Err(conflict());
-    }
     let mut next = state.clone();
     let mut seal = None;
     if let Some(pending) = state.recovery {
@@ -1159,6 +1155,17 @@ mod tests {
         assert!(source.publish_predecessor_receipt(NAME, install, ORG, handoff, [5; 32]).await.is_err());
         assert_eq!(destination.inspect_predecessor_receipt(NAME, install, ORG, source_cell.unwrap(), handoff).await.unwrap(), Some([3; 32]));
         assert!(destination.inspect_predecessor_receipt(NAME, install, ORG, source_cell.unwrap(), wrong).await.is_err());
+
+        let onward = Intent {
+            operation: Operation { predecessor: successor, operation_id: Uuid::new_v4() },
+            destination_cell: Some(Uuid::new_v4()),
+            loss_policy: LossPolicy::Lossless,
+        };
+        destination.begin_recovery(NAME, onward, None).await.unwrap();
+        assert!(destination.read(NAME).await.unwrap().1.unwrap().predecessor_retirement.is_none());
+        let restarted = control.reader(identity).await;
+        assert_eq!(restarted.inspect_predecessor_receipt(NAME, install, ORG, source_cell.unwrap(), handoff).await.unwrap(), Some([3; 32]));
+        assert!(destination.begin_recovery(NAME, reroute, Some(onward.operation.operation_id)).await.is_err());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

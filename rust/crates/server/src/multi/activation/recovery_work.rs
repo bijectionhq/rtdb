@@ -208,8 +208,8 @@ impl ActivationAuthority {
 
     async fn recovery_work_decision(&self, route: RecoveryRoute, work: &RecoveryWork, head: Lsn, state: &State) -> Result<WorkDecision> {
         let decision = work.decision(route, state)?;
-        if matches!(decision, WorkDecision::Begin { .. }) && !state.recovery_history.is_empty()
-            && self.recovery_was_superseded(&work.database, work.operation(), head).await?
+        if matches!(decision, WorkDecision::Begin { .. })
+            && !self.can_begin_recovery(&work.database, state, head, work.intent).await?
         {
             return Ok(WorkDecision::Retire);
         }
