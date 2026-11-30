@@ -84,7 +84,7 @@ impl Export {
 mod tests {
     use super::*;
     use rtdb_stream_journal::{Journal as _, StreamJournal, text::{genesis_to_text, stream_to_text}};
-    use stream_logkeeper::stream::{testing::{Cluster, Options}, transport::Config};
+    use rtdb_stream_journal::testing::{Cluster, Config, Options, genesis};
 
     #[test]
     fn signed_hosted_export_uses_one_root_binding() {

@@ -101,7 +101,7 @@ impl DestinationJournal {
     pub(in crate::multi) async fn delete_candidate(&self, candidate: Uuid) -> Result<()> {
         let journal = &self.journal;
         let root = &self.root;
-        let key = BindingKey::Incarnation { incarnation };
+        let key = BindingKey::Incarnation { incarnation: candidate };
         let selected = match root.lookup(&key).await? {
             Some(stream) => match journal.head(stream).await {
                 Ok(_) => Ok(stream),
