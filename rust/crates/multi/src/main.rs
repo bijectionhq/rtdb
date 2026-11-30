@@ -34,13 +34,12 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi move-cell --cell-map ADDR --name NAME --from CELL --from-directory DIR --from-storage-root PATH --from-keys PATH --to CELL --to-directory DIR --to-storage-root PATH --to-keys PATH [--ecs-cluster ARN]\n\
        rtdb-multi prepare-cell-transfer [--transfer FILE | --transfer-bucket BUCKET --transfer-digest SHA256] --from CELL --from-directory DIR --from-storage-root PATH --from-keys PATH --to CELL --to-directory DIR --to-storage-root PATH --to-keys PATH [--ecs-cluster ARN]\n\
        rtdb-multi activate-cell-transfer [--transfer FILE | --transfer-bucket BUCKET --transfer-digest SHA256] --from CELL --from-directory DIR --from-storage-root PATH --from-keys PATH --to CELL --to-directory DIR --to-storage-root PATH --to-keys PATH\n\
-       rtdb-multi controller --directory DIR [--rebalance MOVES] [--rebalance-write-bytes-per-second BYTES] [--rebalance-tail-bytes BYTES] [--rebalance-cache-bytes BYTES] [--rebalance-query-cpu-ms-per-second MS] [--read-sessions-per-node N --max-read-width N] [--journal-balance MOVES] [--cell-secret FILE]\n\
+       rtdb-multi controller --directory DIR [--rebalance MOVES] [--rebalance-write-bytes-per-second BYTES] [--rebalance-tail-bytes BYTES] [--rebalance-cache-bytes BYTES] [--rebalance-query-cpu-ms-per-second MS] [--read-sessions-per-node N --max-read-width N] [--cell-secret FILE]\n\
        rtdb-multi reaper --directory DIR --storage-root PATH --config FILE --cell-secret FILE [--application-recovery-config FILE]\n\
        rtdb-multi list --directory DIR\n\
        rtdb-multi drain --directory DIR --member ID\n\
        rtdb-multi decommission-logkeeper --directory DIR --member ID\n\
        rtdb-multi release-journal-copy --directory DIR --name NAME --member ID\n\
-       rtdb-multi place-journals --directory DIR --name NAME --journals ID,ID,ID [--cell-secret FILE]\n\
        rtdb-multi roll-engine --directory DIR --version VERSION\n\
        rtdb-multi status --directory DIR [--target-per-node N] [--placements-only]\n\
        rtdb-multi observe-holder --directory DIR --id UUID --incarnation N\n\
@@ -534,6 +533,9 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             Ok(())
         }
         "controller" => {
+            if arguments.present("journal-balance") {
+                return Err(usage("Use Logkeeper repair to change journal placement".into()));
+            }
             let directory = directory(arguments.required("directory")?).await?;
             let limit = |flag| -> Result<Option<std::num::NonZeroU64>> {
                 if !arguments.present(flag) { return Ok(None); }
@@ -556,7 +558,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             }
             let options = admin::ControllerOptions { rebalance_moves: arguments.number("rebalance", default_moves)?,
                 load_limits, read_width, control: rtdb_multi::control::ControlKey(cell_secret(&arguments)?),
-                journal_moves: arguments.number("journal-balance", 0usize)?, ..Default::default() };
+                ..Default::default() };
             admin::run_controller(directory, options, cancellation).await;
             Ok(())
         }
@@ -908,13 +910,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                     return Err(Anomaly::fault("rtdb.multi/audit-log", "The retained journal digest differs from the expected value"));
                 }
             }
-            Ok(())
-        }
-        "place-journals" => {
-            let directory = directory(arguments.required("directory")?).await?;
-            let journals = arguments.required("journals")?.split(',').map(|id| rtdb_directory::MemberId(id.trim().to_owned())).collect();
-            let placed = admin::place_journals(directory.as_ref(), arguments.required("name")?, journals, &rtdb_multi::control::ControlKey(cell_secret(&arguments)?)).await?;
-            println!("{}", serde_json::to_string_pretty(&placed.ensemble).expect("an ensemble serializes"));
             Ok(())
         }
         "drain" => {

@@ -574,11 +574,12 @@ A cell needs a quorum log shared by every deployment, with group commit across d
    Assignment spreads an ensemble across distinct declared zones where possible.
    A replacement holder opens the installed journals and must reach their original quorum.
    A separate durability placement operation changes which journals hold the deployment.
-   `rtdb-multi place-journals` records that decision as the deployment's journal placement, parks a held deployment and activates it again.
+   The Classic placement operation recorded its decision in the directory, parked a held deployment and activated it again.
    The claiming holder copies the retained history onto the destination under a handoff certificate, and records the new ensemble and clears the placement in one directory change.
    A placement whose destination is not live waits for a later claim.
    Installed ordered journals do not read the directory placement.
-   `rtdb-multi controller --journal-balance MOVES` records up to that many placements per pass: off logkeepers drained with `rtdb-multi drain`, then from the busiest eligible logkeeper to one carrying at least two fewer deployments.
+   The Classic controller balanced placements off draining and oversubscribed logkeepers.
+   Hosted application journals change keeper placement through Logkeeper repair.
    The balancer never parks a holder, so a placement applies at the deployment's next park, move or failover.
    A drained logkeeper keeps its lease and its draining state across restarts.
    It reads every deployment record on each pass; an indexed or paged scan remains open.
@@ -587,7 +588,7 @@ A cell needs a quorum log shared by every deployment, with group commit across d
    Each member carries an eligibility epoch that moves on with every change to its state or decommission, and every deployment write that newly names a logkeeper commits only while that logkeeper is uncertified at the epoch the directory observed: atomically under the local directory's lock, and as a DynamoDB condition check in the same transaction.
    A placement, repair or fork planned before a certificate therefore cannot land after it, and the decommission's last check sees every reference.
    A logkeeper still referenced, or never certified, is refused.
-   A journal placement leaves the evacuated journal in the deployment's copy custody until a release: the claim that applies the placement records the handoff certificate's source, destination and copied interval with the new ensemble, and `rtdb-multi release-journal-copy` or the controller's journal balance pass then retires the deployment's stream on the drained journal and drops it from the record under a release certificate.
+   A journal placement leaves the evacuated journal in the deployment's copy custody until a release: the claim that applies the placement records the handoff certificate's source, destination and copied interval with the new ensemble, and `rtdb-multi release-journal-copy` then retires the deployment's stream on the drained journal and drops it from the record under a release certificate.
    A release is refused while the journal still serves, before a recorded handoff installed the current ensemble, or while a pending placement, move, transfer, writer handoff, recovery, replay hold, unapplied trim, suffix pin, staged fork, checkpoint decision, deletion or installed-journal reservation still depends on the copy.
    So drain, balance, release and decommission retire a logkeeper while its deployments keep serving.
 

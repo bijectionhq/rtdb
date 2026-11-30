@@ -48,7 +48,7 @@
 -- A journal seal advances the writer epoch and records the sealed head.
 -- Appends and trims carry the current writer epoch.
 -- Recovery past a lost quorum restores a new incarnation and journals under a fresh stream ID.
--- Logkeeper owns placement and repair.
+-- Logkeeper owns application journal placement and repair.
 -- Signed stream history proves the exact records committed by the original quorum, including the durability bound of a timed original.
 -- The application writer captures an automatic checkpoint under its database lock, builds and uploads it without the lock, and announces it later so commits can continue during the build.
 -- The writer pipeline owns the build and cancels its upload future when the pipeline stops.
