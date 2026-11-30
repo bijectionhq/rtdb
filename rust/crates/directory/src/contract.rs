@@ -84,3 +84,43 @@ pub async fn run(directory: &dyn Directory) {
     let missing = DeploymentRecord::new(format!("missing-{suffix}"), "acme", 0);
     assert!(matches!(directory.replace_deployment(missing, 1).await, ReplaceOutcome::Conflict(None)), "replacing an absent record conflicts");
 }
+
+#[cfg(test)]
+pub async fn concurrent_claims(directories: &[Arc<dyn Directory>], claimants: usize, rounds: usize) {
+    let suffix = uuid::Uuid::new_v4().simple().to_string();
+    let admin = &directories[0];
+    let lease = now_ms() + 3_600_000;
+    let mut members = BTreeMap::new();
+    for index in 0..claimants {
+        let member = MemberRecord { assigned_writer: None, id: MemberId(format!("claimant-{index}-{suffix}")), role: MemberRole::Node, address: String::new(), control_address: None,
+            availability_zone: "a".into(), engine_version: "0".into(), lease_expires_at_ms: lease, state: MemberState::Eligible, drain_target_engine: None, pool: Default::default(), storage_namespaces: None, version: 0 };
+        let registered = admin.register_member(member).await.expect("register claimant");
+        members.insert(registered.id.clone(), registered);
+    }
+    let members = Arc::new(members);
+    let id = admin.create_deployment(DeploymentRecord::new(format!("race-{suffix}"), "acme", 0)).await.expect("create").id;
+
+    let mut last_epoch = 0;
+    for round in 0..rounds {
+        let mut attempts = tokio::task::JoinSet::new();
+        for (index, claimant) in members.keys().cloned().enumerate() {
+            let directory = directories[index % directories.len()].clone();
+            let (members, id) = (members.clone(), id.clone());
+            attempts.spawn(async move {
+                let current = directory.deployment(&id).await.expect("read").expect("the deployment exists");
+                let next = claim(&current, &claimant, &members, now_ms())?;
+                directory.replace_deployment(next, current.version).await.into_cas().expect("replace").applied()
+            });
+        }
+        let mut winners = Vec::new();
+        while let Some(attempt) = attempts.join_next().await {
+            winners.extend(attempt.expect("claimant task"));
+        }
+        assert_eq!(winners.len(), 1, "round {round}: exactly one claimant wins, not {winners:?}");
+        let won = winners.pop().unwrap();
+        assert!(won.epoch > last_epoch, "EpochsOnlyRise: {} after {last_epoch}", won.epoch);
+        let holder = won.holder.clone().expect("a claim names its holder");
+        let parked = park(&won, &holder, won.epoch).expect("the winner may park");
+        last_epoch = admin.replace_deployment(parked, won.version).await.into_cas().expect("park").applied().expect("nobody else writes a held deployment").epoch;
+    }
+}
