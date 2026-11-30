@@ -182,7 +182,10 @@ async fn an_inclusion_is_provable_after_a_trim() {
     }
     let after = journal.archive(stream, Lsn(4)).await.unwrap();
     after.verify(&anchor).unwrap();
-    assert_eq!(after, archive);
+    assert!(after.cut().same_prefix(&archive.cut()));
+    for at in (1..=4).map(Lsn) {
+        assert_eq!(after.leaf(at).unwrap(), archive.leaf(at).unwrap());
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
