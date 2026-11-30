@@ -191,7 +191,6 @@ impl AppliedErasure {
             targets: &self.targets,
             cut,
             source_position: self.cut.source,
-            inherited_erasure: None,
             custody: &custody,
             store,
             memory: logs.memory(),

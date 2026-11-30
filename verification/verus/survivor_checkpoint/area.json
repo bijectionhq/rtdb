@@ -9,31 +9,8 @@
     "--verify-module",
     "member_production"
   ],
-  "min_verified_functions": 8,
+  "min_verified_functions": 7,
   "controls": {
-    "keep_erased_origin": {
-      "defect": "Retain an event selected by inherited erasure.",
-      "mutate": [
-        {
-          "file": "rust/crates/replication/src/sql_survivor/selection.rs",
-          "find": "keep == !origin_selected,",
-          "replace": "keep == true,"
-        },
-        {
-          "file": "rust/crates/replication/src/sql_survivor/selection.rs",
-          "find": "    !origin_selected\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/survivor_checkpoint/laws.rs",
-          "function": "selects_exactly_the_surviving_events",
-          "category": "assertion failed"
-        }
-      ],
-      "min_verified_functions": 7
-    },
     "keep_erased_ordinal": {
       "defect": "Keep an earlier row in the same transaction as the local erase marker.",
       "mutate": [
@@ -55,7 +32,7 @@
           "category": "assertion failed"
         }
       ],
-      "min_verified_functions": 7
+      "min_verified_functions": 6
     },
     "drop_surviving_marker": {
       "defect": "Drop the erase marker at its own exact position.",
@@ -78,7 +55,7 @@
           "category": "assertion failed"
         }
       ],
-      "min_verified_functions": 7
+      "min_verified_functions": 6
     },
     "skip_nonempty_trie": {
       "defect": "Omit the only trie for a table with one surviving event.",
@@ -101,7 +78,7 @@
           "category": "assertion failed"
         }
       ],
-      "min_verified_functions": 7
+      "min_verified_functions": 6
     },
     "reuse_previous_allocation": {
       "defect": "Allow the old physical allocation to supply the successor members.",
@@ -124,7 +101,7 @@
           "category": "assertion failed"
         }
       ],
-      "min_verified_functions": 7
+      "min_verified_functions": 6
     },
     "reference_old_member": {
       "defect": "Declare a member of the same extent at an old physical address.",
@@ -147,7 +124,7 @@
           "category": "assertion failed"
         }
       ],
-      "min_verified_functions": 7
+      "min_verified_functions": 6
     }
   }
 }

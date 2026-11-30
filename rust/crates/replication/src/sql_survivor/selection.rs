@@ -3,11 +3,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(verus_keep_ghost, verus_spec(keep => ensures keep == !origin_selected,))]
-pub(super) fn keep_inherited_event(origin_selected: bool) -> bool {
-    !origin_selected
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(keep => ensures
     keep == match before {
         Some((tx, row)) => !(transaction < tx || (transaction == tx && ordinal < row)),

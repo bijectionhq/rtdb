@@ -12,7 +12,7 @@ import subprocess
 import tarfile
 import tempfile
 
-from residence_trace import FORK_EDGE, FORK_INVENTORY, REPAIR_INVENTORY, project, verify_joined, verify_native
+from residence_trace import FORK_EDGE, REPAIR_INVENTORY, project, verify_joined, verify_native
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -4470,20 +4470,13 @@ def verify_checkpoint_replay_closure(args, source):
     catalog = [*cargo, "rtdb-format", "--test", "catalog_retention"]
     manifest = "archive::tests::replay_archives_require_all_dependencies_and_open_old_primary_manifests"
     discovery = "archive::tests::archive_discovery_refuses_substituted_table_bytes"
-    fork = "archive::tests::an_independent_fork_copies_the_replay_closure_before_its_root"
     inventory = "replay_closure_preserves_l0_inputs_and_usable_artefacts"
     archive_path = "rust/crates/multi/src/archive.rs"
     catalog_path = "rust/crates/format/src/catalog.rs"
     inventory_failure = "replay closure must include retained L0 and one copy per usable artefact"
-    publish_root = "    packed.put(&catalog_key, cipher.seal_deterministic(catalog_key.as_str(), &catalog_bytes)?).await?;"
-    copy_loop = """    for source in sources {
-        let content = source.read(&plaintext).await?;
-        packed.put(&source.name, cipher.seal_deterministic(source.name.as_str(), &content)?).await?;
-    }"""
     cases = (
         ("manifest", archive, manifest, None),
         ("discovery", archive, discovery, None),
-        ("fork", archive, fork, None),
         ("inventory", catalog, inventory, None),
         ("omit-retained-source", catalog, inventory, (
             catalog_path, "if state == TrieState::Garbage && (contents == CheckpointContents::Primary || trie.level() != 0) { continue; }",
@@ -4502,10 +4495,6 @@ def verify_checkpoint_replay_closure(args, source):
             archive_path, "if objects.len() != self.objects.len() || objects.keys().ne(closure.keys()) {",
             "if false && (objects.len() != self.objects.len() || objects.keys().ne(closure.keys())) {",
             "a replay manifest must name the shared artefact",
-        )),
-        ("publish-fork-root-first", archive, fork, (
-            archive_path, f"{copy_loop}\n{publish_root}", f"{publish_root}\n{copy_loop}",
-            "the fork must contain every replay dependency",
         )),
     )
     for name, command, test, control in cases:
@@ -4527,7 +4516,7 @@ def verify_checkpoint_replay_closure(args, source):
         if (checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
             or failure not in checked.stdout or "0 passed; 1 failed" not in checked.stdout):
             raise ValueError(f"checkpoint replay closure control {name} missed its declared assertion")
-    print("rust-checkpoint-replay-closure: four replays passed and five controls failed")
+    print("rust-checkpoint-replay-closure: three replays passed and four controls failed")
 
 
 def verify_published_checkpoint_replay(args, source):
@@ -4874,46 +4863,6 @@ def verify_native_reference_revision(args, source):
             path.write_bytes(original)
         print(f"rust-lineage-reference-{name}: atomic publication passed and its control failed as expected")
 
-
-
-
-def verify_native_reference_disposal(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-    }
-    test = "admin::tests::disposal_restart_copies_live_referrers_and_rejects_an_old_fork_preparation"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-multi", "--features", "dynamodb", "--lib", test, "--", "--exact"]
-    baseline = run_case(command, source / "rust", args.evidence, "rust-reference-disposal-baseline", env)
-    if baseline.returncode or f"{test} ... ok" not in baseline.stdout:
-        raise ValueError("the reference disposal restart replay did not pass")
-    root = source / "rust/crates/directory/src"
-    controls = {
-        "lose-gate": (
-            "lineage.rs", "next.admission = Admission::Disposing(residence.clone());",
-            "next.admission = Admission::default();", "a restarted directory retains the disposal cut",
-        ),
-        "split-receipt": (
-            "lib.rs", "self.replace_record(record, expected, Some(permit))",
-            "self.replace_record(record, expected, None)", "the durable receipt reopens its disposal generation",
-        ),
-        "publish-stale": (
-            "lineage.rs", "if !reference_revision::may_publish_reference(self.retirement_generation, open, Some(generation))",
-            "if !open", "a stale preparation cannot publish after disposal",
-        ),
-    }
-    for name, (file, before, after, expected) in controls.items():
-        path = root / file
-        original = path.read_bytes()
-        try:
-            replace_once(path, before, after)
-            result = run_case(command, source / "rust", args.evidence, f"rust-reference-disposal-{name}", env)
-            if (result.returncode != 101 or f"{test} ... FAILED" not in result.stdout
-                or expected not in (result.stdout + result.stderr) or "0 passed; 1 failed" not in result.stdout):
-                raise ValueError(f"{name}: reference disposal control failed outside its assertion")
-        finally:
-            path.write_bytes(original)
-        print(f"rust-reference-disposal-{name}: control rejected at its declared assertion")
 
 
 
@@ -5338,7 +5287,7 @@ def verify_native_recovery_trace(args, source):
     validate_recovery_revisions(args, label, trace)
     verify_native_payload_replay(args, source)
     verify_native_detached_deletion(args, source)
-    verify_native_fork_inventories(args, source)
+    verify_native_reference_replacement(args, source)
 
 
 def verify_native_payload_replay(args, source):
@@ -5464,29 +5413,13 @@ def verify_native_detached_deletion(args, source):
             raise ValueError(f"{label}: expected rejection for {message}")
 
 
-def verify_native_fork_inventories(args, source):
+def verify_native_reference_replacement(args, source):
     import copy
 
     env = os.environ | {
         "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
         "CARGO_PROFILE_TEST_DEBUG": "0",
     }
-    for kind, test in (
-        ("copy", "a_cross_organisation_fork_owns_its_checkpoint_and_survives_erasure_of_its_source"),
-        ("reference", "a_fork_starts_from_its_parents_data_and_diverges_and_a_deletion_leaves_nothing_readable"),
-    ):
-        label = f"rust-fork-inventory-{kind}"
-        command = ["cargo", "test", "--locked", "-p", "rtdb-multi", "--test", "cell", test, "--", "--exact"]
-        captures = capture_inventory_replay(args, source, label, command, test, env, sorted(FORK_INVENTORY))
-        incomplete = copy.deepcopy(captures)
-        verified = next(event for capture in incomplete for event in capture if event["event"] == "fork-inventory-verified")
-        if verified["kind"] != kind or verified["inventory"]["members"] == 0:
-            raise ValueError(f"{label}: did not exercise the selected fork inventory")
-        verified["inventory"]["members"] -= 1
-        reject_inventory_replay(label, incomplete, "fork destination differs from its selected source inventory")
-        reject_inventory_replay(label, [capture for capture in captures if capture[0]["event"] != "fork-inventory-verified"],
-                                "fork publication lacks its verified inventory")
-
     label = "rust-fork-pack-edge"
     test = "store::exact_retirement::tests::a_fork_pack_edge_withdraws_only_after_its_exact_replacement_contains_the_release"
     command = ["cargo", "test", "--locked", "-p", "rtdb-multi", "--lib", test, "--", "--exact"]
@@ -6556,7 +6489,6 @@ def main():
             verify_native_reference_revision(args, source)
             verify_native_reference_manifest(args, source)
             verify_native_reference_read(args, source)
-            verify_native_reference_disposal(args, source)
             verify_native_residence_trace(args, source, directory)
             verify_native_trie_gc_retry(args, source)
             verify_native_reader_drain(args, source)

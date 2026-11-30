@@ -1,7 +1,9 @@
 # RTDB Multi on the writer-driven journal
 
 2026-11-29. Design spec, branch `writer-driven-spec`, from RTDB `origin/main` `b4375da8d8`.
-Status: native startup, recovery, and the seven-verb journal path are implemented. The Classic cell runtime still owns the ordered journal paths described in the implementation plan.
+Status: native startup, signed recovery, and the seven-verb journal path are implemented.
+Classic deployment fork entry points are retired.
+The Classic cell still owns the ordered journal paths and the opt-in owned Flight surface.
 
 This document says how RTDB Multi runs on Logkeeper's writer-driven stream journal. RTDB owns every feature the journal no longer provides.
 
@@ -14,7 +16,7 @@ This document says how RTDB Multi runs on Logkeeper's writer-driven stream journ
 | Design standard | The ideal design, judged on simplicity, speed, minimal surface, modularity and consistent names. Implementation effort does not decide. |
 | Logkeeper surface | Seven verbs (`create`, `seal`, `append`, `read`, `head`, `trim`, `delete`) plus signed history (Logkeeper `verification/target-journal.md`). The journal knows no checkpoints, pins, keys, holds or principals. |
 | Signed history | Chained authority. A head is valid when a majority of the stream's own ensemble at that position signs it. Ensemble changes and writer epochs are in-stream authority records. Verification walks from a genesis trust anchor. RTDB configures one opaque `JournalTrustAnchor` and leaves every signature check to Logkeeper. |
-| The owned surface is deleted (2026-11-29) | The `rtdb.owned.*` Flight surface (173 actions) has no consumer, so it is deleted, not ported. Bijection stopped calling it on 2026-11-26 and re-implemented the owned model over `rtdb.store.v1`. The rule is "everything needed, nothing more". The wire, its engine half on `rtdb_node::Node`, the cell's owned world host and every world and family feature go with no replacement. A feature survives only where something outside the owned wire uses it (Appendix A.6). The surface was an opt-in Flight feature (`flightSql.ownedNativeActions`), so the default mode's engine is untouched. |
+| Retire the owned surface with Classic Multi | Bijection stopped calling `rtdb.owned.*` on 2026-11-26 and implements the owned model over `rtdb.store.v1`. Native Multi refuses the opt-in Classic Flight settings. The cell's wire, engine support, owned world host and the features they alone serve are removed with Classic Multi (Appendix A.6). |
 
 References:
 - Logkeeper `verification/target-journal.md`, `writer-driven-authenticated.md` (its RTDB inventory table) and `writer-driven-repair.md`.
@@ -502,7 +504,8 @@ Keep it available for staging retries until the authority records the installati
 A contradictory certified prefix or records that fail verification stop staging.
 Source mode applies to the first selection.
 After staging retains a verified archive, retries reopen that archive and preserve its source.
-Upgrade activation readers and attesters before enabling staging that writes salvage provenance.
+The staging order, installation and signed attestation all require explicit source provenance.
+The attestation signs the backup or salvage variant and the keeper identity for salvage.
 The activation broker registers bound source and destination journals with `source.journal_binding` and `destination_journal_readers.<cell>.journal_binding`.
 It seals a lossless recovery on the registered predecessor stream and verifies a candidate's held checkpoint under its registered destination anchor.
 Published recovery reports identify the exact predecessor stream and control record. The held lineage command reads that predecessor's retained S3 archive using the caller's `--application-anchor FILE --application-stream HEX`.
@@ -785,9 +788,10 @@ epoch on the application journal. The installer and all candidate nodes share th
 bucket prefix, is `multi`. Installation reserves the directory identity before commissioning and can safely resume with the same identity.
 
 Ordinary gateway sessions prove the stable deployment ID and directory epoch at the selected attachment.
-The private timed Store listener uses the node's direct HTTPS Flight address with `flightSql.kernelTimedStore`,
-`flightSql.kernelTimedStoreTlsDirectory`, its configured hosted-control principal and the provisioned `fundedReceiverClock`.
+The private timed Store listener uses the node's direct HTTPS Flight address with `flightSql.kernelTimedStorePrincipal`,
+`flightSql.kernelTimedStoreTlsDirectory` and the provisioned `fundedReceiverClock`.
 The timed listener accepts a direct writer handshake and is distinct from the gateway's ordinary HTTP forwarding endpoint.
+Native Multi requires `flightSql.ownedNativeActions` and `flightSql.hostedControls` to be disabled.
 
 Run `rtdb-multi maintain-application --deployment NAME --node-control ADDR` with the cell control credential.
 An assigned holder checkpoints through its normal ordered pipeline. A parked deployment is claimed for maintenance, checkpointed

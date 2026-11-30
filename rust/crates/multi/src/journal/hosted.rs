@@ -446,68 +446,6 @@ fn worker_endpoints(peers: Vec<WorkerEndpoint>) -> Result<BTreeMap<Enrollment, W
 }
 
 impl Placement {
-    pub(crate) async fn enroll_installed_fork(
-        &self, child: &Self, broker: &crate::replay_broker::Client, keys: &Arc<dyn KeyService>,
-        memory: &Arc<MemoryBudget>, tasks: &TaskTracker, stop: &CancellationToken,
-    ) -> Result<()> {
-        let unavailable = || invalid("The installed fork needs both original provider authorities and custody signers");
-        let parent_owner = self.custody_work.as_ref().ok_or_else(unavailable)?;
-        let child_owner = child.custody_work.as_ref().ok_or_else(unavailable)?;
-        let (parent_custodian, parent_signer) = (
-            self.custodian.as_ref().ok_or_else(unavailable)?, self.erasure_signer.as_ref().ok_or_else(unavailable)?,
-        );
-        let (child_custodian, child_signer) = (
-            child.custodian.as_ref().ok_or_else(unavailable)?, child.erasure_signer.as_ref().ok_or_else(unavailable)?,
-        );
-        let parent = parent_custodian.placement();
-        let destination = child_custodian.placement();
-        let domain = parent_owner.domain();
-        if parent == destination || child_owner.domain() != domain
-            || child.record.parent.as_deref() != Some(self.record.id.as_str())
-        {
-            return Err(invalid("The installed child does not name its enrolled parent"));
-        }
-        let _parent_work = parent_owner.hold(erasure::CustodyWork::Copy, tasks, stop).await?;
-        let _child_work = child_owner.hold(erasure::CustodyWork::Copy, tasks, stop).await?;
-        let parent_route = parent_custodian.route().await?;
-        let child_route = child_custodian.route().await?;
-        let parent_cut = parent_route.checkpoint;
-        let child_cut = child_route.checkpoint;
-        if genesis(parent_cut) || child_cut.custody.revision != 2 || child_route.head != child_cut.cut
-            || parent_route.head != parent_cut.cut
-        {
-            return Err(invalid("Enrollment requires the original selected fork checkpoints and the child's first allocation"));
-        }
-        let io = IoRegion::new().child_holding(Some(Arc::new((_parent_work, _child_work))));
-        let result = async {
-            let parent_provider = self.checkpoint_custody(io.clone(), Arc::clone(keys)).await?;
-            let child_provider = child.checkpoint_custody(io.clone(), Arc::clone(keys)).await?;
-            let source = parent_provider.open(parent_cut).await?;
-            let destination_root = child_provider.open(child_cut).await?;
-            let parent_events = crate::archive::checkpoint_fork_events(source.store.as_ref(), source.checkpoint,
-                self.worker.log_epoch(), Arc::clone(memory)).await?;
-            let child_events = crate::archive::checkpoint_fork_events(destination_root.store.as_ref(),
-                destination_root.checkpoint, child.worker.log_epoch(), Arc::clone(memory)).await?;
-            if parent_custodian.route().await?.checkpoint != parent_cut || child_custodian.route().await?.checkpoint != child_cut {
-                return Err(invalid("The selected fork checkpoints changed during enrollment"));
-            }
-            let events = child_events.pair_with_parent(&parent_events)?.encode(crate::replay_broker::MAX_BODY)?;
-            let mut fork = crate::replay_broker::domain::InstalledFork {
-                parent, child: destination, parent_cut: super::head_identity(parent, parent_cut.cut),
-                child_cut: super::head_identity(destination, child_cut.cut),
-                parent_manifest: parent_cut.manifest, child_manifest: child_cut.manifest,
-                event_map: rtdb_format::catalog::publication_digest(&events),
-                parent_signature: Vec::new(), child_signature: Vec::new(),
-            };
-            let statement = fork.signing_bytes(domain)?;
-            fork.parent_signature = parent_signer.sign(&statement).to_vec();
-            fork.child_signature = child_signer.sign(&statement).to_vec();
-            broker.enroll_installed_fork(domain, fork, events).await
-        }.await;
-        io.close_and_wait().await;
-        result
-    }
-
     pub(crate) async fn checkpoint_precedes_erasure(
         &self, status: &rtdb_replication::DriverStatus, candidate: Option<RtdbCheckpoint>,
     ) -> Result<bool> {
@@ -702,9 +640,6 @@ impl Placement {
             return Err(invalid("The local erase selectors changed after broker selection"));
         }
         let Some(selection) = view.selection else { return Ok(None); };
-        let origins = broker.projected_erasure(operation, placement.deployment, history).await?
-            .ok_or_else(|| invalid("The selected domain erasure has no authenticated projection"))?;
-        let source = local.with_inherited_erasure(origins);
         let records = provider.erasure_records(placement, operation.erase)?;
         let rotation = match (records.get("installed-rotation").await?, request.map(|request| request.rotation)) {
             (Some(bytes), requested) => {
@@ -729,7 +664,7 @@ impl Placement {
         let staged = coordinator.stage_survivor(erasure::Erasure {
             placement, operation: operation.erase, custody_domain: operation.domain,
             incumbent: admission.grant, timing: erasure::ErasureTiming::OperationalTarget,
-        }, rotation, reservation, &source, cancellation).await?;
+        }, rotation, reservation, &local, cancellation).await?;
         erasure::installed::Installed::remember(&provider, erasure::installed::Staged {
             prepared: staged, base: route.checkpoint, selection,
         }).await?;

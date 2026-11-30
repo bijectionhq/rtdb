@@ -4,7 +4,7 @@ mod selection;
 
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, BTreeSet, btree_map::Entry},
+    collections::{BTreeMap, btree_map::Entry},
     io::{self, Cursor, Write},
     sync::Arc,
 };
@@ -32,7 +32,7 @@ use rtdb_types::{
 use tokio_util::sync::CancellationToken;
 
 use crate::{ErasureTarget, SqlErasureSource, TermFence, TermPosition};
-use selection::{keep_inherited_event, keep_local_event, write_survivor_trie};
+use selection::{keep_local_event, write_survivor_trie};
 
 pub struct SqlSurvivor {
     pub catalog: BlockCatalog,
@@ -53,7 +53,7 @@ impl SqlErasureSource {
     ) -> Result<SqlSurvivor> {
         SurvivorInput {
             snapshot: self.snapshot(), targets: self.targets(), cut: self.cut(), source_position: self.source_position(),
-            inherited_erasure: self.inherited_erasure.as_ref(), custody: &self.custody, store: self.store.as_ref(),
+            custody: &self.custody, store: self.store.as_ref(),
             memory: &self.memory, fence: &self.fence, external_token: self.external_token.as_deref(),
         }.build(provider_bytes, cancellation).await
     }
@@ -64,7 +64,6 @@ pub(crate) struct SurvivorInput<'a> {
     pub targets: &'a [ErasureTarget],
     pub cut: CatalogCut,
     pub source_position: SourcePosition,
-    pub inherited_erasure: Option<&'a BTreeSet<EventOrigin>>,
     pub custody: &'a Arc<dyn Send + Sync>,
     pub store: &'a dyn ObjectStore,
     pub memory: &'a Arc<MemoryBudget>,
@@ -228,7 +227,6 @@ impl SurvivorInput<'_> {
             memory: self.memory,
             rows: BTreeMap::new(),
             targets,
-            inherited_erasure: self.inherited_erasure,
             positions: positions && declarations.is_empty(),
             used_positions,
         };
@@ -264,7 +262,6 @@ struct Events<'a> {
     memory: &'a Arc<MemoryBudget>,
     rows: BTreeMap<EventPosition, SurvivorRow>,
     targets: &'a BTreeMap<Iid, EventPosition>,
-    inherited_erasure: Option<&'a BTreeSet<EventOrigin>>,
     positions: bool,
     used_positions: &'a mut bool,
 }
@@ -326,12 +323,6 @@ impl Events<'_> {
         let mut source = None;
         for row in 0..batch.len() {
             let header = batch.header(row)?;
-            if let Some(origins) = self.inherited_erasure {
-                let origin = batch.origin(row)?.ok_or_else(|| invalid("A dependent event has no authenticated origin"))?;
-                if !keep_inherited_event(origins.contains(&origin)) {
-                    continue;
-                }
-            }
             let position = header
                 .position
                 .ok_or_else(|| invalid("A surviving event has no original transaction position"))?;
@@ -968,7 +959,7 @@ mod tests {
             let mut used_positions = false;
             let mut rows = Events {
                 memory: &memory, rows: BTreeMap::new(), targets: &targets,
-                inherited_erasure: None, positions, used_positions: &mut used_positions,
+                positions, used_positions: &mut used_positions,
             };
             read_trie(&source, &key, length, &mut rows, &cancellation).await?;
             rows.add(&live, None)?;
@@ -1040,7 +1031,7 @@ mod tests {
         ]))], &declarations, &memory)?;
         let mut used_positions = false;
         let mut events = Events { memory: &memory, rows: BTreeMap::new(), targets: &BTreeMap::new(),
-            inherited_erasure: None, positions: true, used_positions: &mut used_positions };
+            positions: true, used_positions: &mut used_positions };
         for page in [&third, &second, &first, &first] {
             events.add(page.view(), None)?;
         }
@@ -1082,7 +1073,7 @@ mod tests {
             for positions in [true, false] {
                 let mut used_positions = false;
                 let mut events = Events { memory: &memory, rows: BTreeMap::new(), targets: &BTreeMap::new(),
-                    inherited_erasure: None, positions, used_positions: &mut used_positions };
+                    positions, used_positions: &mut used_positions };
                 for page in input {
                     events.add(page.view(), None)?;
                 }
@@ -1136,7 +1127,7 @@ mod tests {
         let different = batch(StructFields::from([("padding".into(), Value::I64(9))]))?;
         let mut used_positions = false;
         let mut rows = Events { memory: &memory, rows: BTreeMap::new(), targets: &BTreeMap::new(),
-            inherited_erasure: None, positions: true, used_positions: &mut used_positions };
+            positions: true, used_positions: &mut used_positions };
         rows.add(padded.view(), None)?;
         rows.add(empty.view(), None)?;
         assert_eq!(rows.rows.len(), 1);
@@ -1182,7 +1173,7 @@ mod tests {
         let targets = BTreeMap::from([(iid, position(3))]);
         let mut used_positions = false;
         let mut rows = Events { memory: &memory, rows: BTreeMap::new(), targets: &targets,
-            inherited_erasure: None, positions: false, used_positions: &mut used_positions };
+            positions: false, used_positions: &mut used_positions };
         rows.add(batch.view(), None)?;
         let entry = TableEntry::new(1, TableRef::new("public", "orders"))?;
         let declarations =

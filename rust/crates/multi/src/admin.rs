@@ -1,15 +1,15 @@
-//! Cell administration: creating, moving, rebalancing, forking and deleting deployments, and confirming dead members (`CreateDeployment`, `IntendMove`, `Rebalance`, `Fork`, `BeginDeletion`, `EraseAndProve`, `ExpireLease`).
+//! Cell administration: creating, moving, rebalancing and deleting deployments, and confirming dead members (`CreateDeployment`, `IntendMove`, `Rebalance`, `BeginDeletion`, `EraseAndProve`, `ExpireLease`).
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
 pub use rtdb_directory::DeletionRecord;
-use rtdb_directory::{Cas, CellMedia, CellResidence, CellTransfer, CellTransferIntent, PreparedCellTransfer, RetiredResidence, DeletionFacts, DeploymentRecord, DisposalReceipt, DeletionObservation, DeletionInventory, ServingInventory, Directory, ForkPreparation, ForkPublication, Lifecycle, LineageChange, MemberId, MemberPool, MemberRecord, MemberRole, MemberState, PlacementMove, ReplaceOutcome, StorageNamespaces, effective_holder, now_ms};
-use rtdb_format::{catalog::BlockCatalog, keys::block_key};
+use rtdb_directory::{Cas, CellMedia, CellResidence, CellTransfer, CellTransferIntent, PreparedCellTransfer, RetiredResidence, DeletionFacts, DeploymentRecord, DisposalReceipt, DeletionObservation, DeletionInventory, ServingInventory, Directory, Lifecycle, LineageChange, MemberId, MemberPool, MemberRecord, MemberRole, MemberState, PlacementMove, ReplaceOutcome, StorageNamespaces, effective_holder, now_ms};
+use rtdb_format::catalog::BlockCatalog;
 use rtdb_logkeeper::StreamConfig;
 use rtdb_storage::{IoRegion, ObjectStore, log::Log};
-use rtdb_types::{Anomaly, AnomalyCategory, BlockIndex, JournalEndpoint, Result, StorageEpoch};
+use rtdb_types::{Anomaly, AnomalyCategory, JournalEndpoint, Result};
 use tokio_util::sync::CancellationToken;
 
 use crate::control::{self, ControlKey, MoveTicket, Request, Response};
@@ -582,346 +582,6 @@ pub async fn unquarantine(directory: &dyn Directory, name: &str) -> Result<Deplo
         record.activation_crashes = 0;
         Ok(())
     }).await
-}
-
-async fn fork_source(directory: &dyn Directory, parent: &str) -> Result<DeploymentRecord> {
-    let source = record(directory, parent).await?;
-    if !source.can_fork() || source.serving_replay_capture.is_some() {
-        return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/fork-unavailable", format!("{parent} cannot be forked in its current state")));
-    }
-    Ok(source)
-}
-
-struct ForkAccess {
-    bucket: crate::reference::Bucket,
-    io: Arc<rtdb_storage::IoRegion>,
-    preparation: ForkPublication,
-}
-
-async fn with_fork_access<F: std::future::Future<Output = Result<DeploymentRecord>>>(
-    directory: &dyn Directory,
-    storage: &CellStorage,
-    keys: &dyn KeyService,
-    source: &DeploymentRecord,
-    task: Option<&rtdb_directory::HostedTask>,
-    operation: impl FnOnce(ForkAccess) -> F,
-) -> Result<DeploymentRecord> {
-    let maintenance = storage.try_local_maintenance()?.map(Arc::new);
-    let lineage = &source.lineage;
-    let generation = directory.lineage_state(lineage).await?.retirement_generation();
-    let preparation = ForkPreparation { token: uuid::Uuid::new_v4(), generation };
-    let (change, publication) = if maintenance.is_some() {
-        let local_volume = storage.custody_namespace()?;
-        (LineageChange::PrepareFork { preparation, local_volume }, ForkPublication::Local(preparation))
-    } else {
-        (LineageChange::PrepareHostedFork { preparation, task: task.cloned() }, ForkPublication::Hosted(preparation))
-    };
-    directory.change_lineage(lineage, change).await?;
-    let io = rtdb_storage::IoRegion::new().child_holding(maintenance.clone().map(|lock| lock as Arc<dyn Send + Sync>));
-    let result = async {
-        let admitted = directory.deployment(&source.id).await?.is_some_and(|current| {
-            current.can_fork() && current.serving_replay_capture.is_none()
-                && current.epoch == source.epoch && current.storage_prefix() == source.storage_prefix()
-        });
-        if !admitted { return Err(fork_unavailable(&source.name)); }
-        let bucket = storage.bucket(Arc::clone(&io)).await?;
-        require_storage_namespaces(source, storage_namespaces(bucket.as_ref(), keys).await?)?;
-        operation(ForkAccess { bucket, io: Arc::clone(&io), preparation: publication }).await
-    }.await;
-    io.close_and_wait().await;
-    if result.is_err() && let Err(error) = directory.change_lineage(lineage, LineageChange::ReleaseFork { preparation }).await
-    {
-        tracing::warn!(preparation = %preparation.token, code = %error.code, "RTDB fork preparation is retained");
-    }
-    result
-}
-
-#[derive(Clone, Copy)]
-pub struct ForkDestination<'a> {
-    pub name: &'a str,
-    pub org: Option<&'a str>,
-    pub hosted_task: Option<&'a rtdb_directory::HostedTask>,
-    pub broker: Option<&'a crate::replay_broker::Client>,
-}
-
-/// Forks `parent` into a new deployment in its lineage.
-/// The parent is flushed, and the child references its objects and starts on fresh logs.
-pub async fn fork(directory: &Arc<dyn Directory>, storage: &CellStorage, keys: &dyn KeyService, parent: &str, name: &str, broker: Option<&crate::replay_broker::Client>, control: &ControlKey) -> Result<DeploymentRecord> {
-    fork_into(directory, storage, keys, parent, ForkDestination { name, org: None, hosted_task: None, broker }, control).await
-}
-
-pub async fn fork_into(directory: &Arc<dyn Directory>, storage: &CellStorage, keys: &dyn KeyService, parent: &str, destination: ForkDestination<'_>, control: &ControlKey) -> Result<DeploymentRecord> {
-    let original = fork_source(directory.as_ref(), parent).await?;
-    if let Some(org) = destination.org { validate_org(org)?; }
-    let source = flush_checkpoint(directory.as_ref(), &original, control).await?;
-    let source = &source;
-    with_fork_access(directory.as_ref(), storage, keys, source, destination.hosted_task, |access|
-        fork_with_tail(directory.clone(), storage, access, keys, source, destination, None, Vec::new(), 4 << 20)).await
-}
-
-/// Forks `parent` as of one of its past blocks: the fork's state is that block's, and what the parent wrote after it is not the fork's.
-/// The fork is admitted only while the selected block's complete checkpoint inventory is still available.
-pub async fn fork_at_block(directory: &Arc<dyn Directory>, storage: &CellStorage, keys: &dyn KeyService, parent: &str, name: &str, broker: Option<&crate::replay_broker::Client>, block: i64) -> Result<DeploymentRecord> {
-    fork_block_into(directory, storage, keys, parent, ForkDestination { name, org: None, hosted_task: None, broker }, block).await
-}
-
-pub async fn fork_block_into(directory: &Arc<dyn Directory>, storage: &CellStorage, keys: &dyn KeyService, parent: &str, destination: ForkDestination<'_>, block: i64) -> Result<DeploymentRecord> {
-    let source = fork_source(directory.as_ref(), parent).await?;
-    let source = &source;
-    with_fork_access(directory.as_ref(), storage, keys, source, destination.hosted_task, |access|
-        fork_with_tail(directory.clone(), storage, access, keys, source, destination, Some(block), Vec::new(), 4 << 20)).await
-}
-
-/// Forks `parent` as of a system time at or after its checkpoint: the fork starts from the checkpoint's block, with the parent's transactions after it up to `system_time` copied into its own stream.
-/// A time before the checkpoint is a past block's, which `fork_at_block` forks from.
-pub async fn fork_at_time(directory: &Arc<dyn Directory>, storage: &CellStorage, keys: &dyn KeyService, parent: &str, name: &str, broker: Option<&crate::replay_broker::Client>, system_time: rtdb_types::Timestamp, maximum_message_bytes: usize) -> Result<DeploymentRecord> {
-    fork_time_into(directory, storage, keys, parent, ForkDestination { name, org: None, hosted_task: None, broker }, broker, system_time, maximum_message_bytes).await
-}
-
-pub async fn fork_time_into(directory: &Arc<dyn Directory>, storage: &CellStorage, keys: &dyn KeyService, parent: &str, destination: ForkDestination<'_>, broker: Option<&crate::replay_broker::Client>, system_time: rtdb_types::Timestamp, maximum_message_bytes: usize) -> Result<DeploymentRecord> {
-    let source = fork_source(directory.as_ref(), parent).await?;
-    let checkpoint = source.checkpoint.ok_or_else(|| Anomaly::incorrect("rtdb.multi/no-checkpoint", format!("{parent} has published no block to fork from")))?;
-    if system_time.0 < checkpoint.system_time { return Err(Anomaly::incorrect("rtdb.multi/before-checkpoint", format!("{parent}'s last published block is after that time: fork at a past block instead"))); }
-    let source = &source;
-    with_fork_access(directory.as_ref(), storage, keys, source, destination.hosted_task, |access| async move {
-        let tail = crate::archive::stage::with_region(
-            directory.as_ref(), keys, &source.id, storage, destination.hosted_task, None, None,
-            |current| {
-                if current.incarnation != source.incarnation || current.log_epoch != source.log_epoch
-                    || !current.can_fork() || current.serving_replay_capture.is_some()
-                {
-                    return Err(fork_unavailable(parent));
-                }
-                Ok(Some(crate::hosted_recovery::replay_start(current, checkpoint.boundary)?))
-            },
-            |current, region, io| async move {
-                let bucket = storage.bucket(Arc::clone(&io)).await?;
-                let scope = format!("{}/{}", source.storage_prefix(), crate::archive::checkpoint_storage_root()?);
-                let store = crate::store::open_deployment_store(bucket, &scope, crate::packing::PackDiscovery::From(checkpoint.block), crate::store::wall_clock()).await?;
-                let publications = crate::store::directory_publications(keys, &current, Arc::clone(&io))?;
-                let store = crate::store::EncryptingStore::published(store, publications);
-                let root = crate::reference::key(&block_key(BlockIndex(checkpoint.block))?)?;
-                let catalog = BlockCatalog::decode(&store.get_fresh(&root).await?)?;
-                crate::archive::verify_cut(&catalog, checkpoint, StorageEpoch(source.log_epoch))?;
-                let stream = administration_stream(directory.as_ref(), &current, maximum_message_bytes.max(4 << 20)).await?;
-                tokio::time::timeout(CONTROL_TIMEOUT, async {
-                    let reader = rtdb_logkeeper::open_reader(stream, CancellationToken::new()).await?;
-                    let through = reader.read_index(current.epoch).await?.through();
-                    let reader = crate::logs::SealedLog::new(reader, keys, &current.key_id(), &current.replica_seal_scope(), io).await?;
-                    let history = crate::replay_broker::History::of(&current)?;
-                    let memory = rtdb_columnar::MemoryBudget::new(rtdb_node::NodeOptions::default().execution_memory_bytes);
-                    crate::logs::transactions_until(&reader, &catalog, checkpoint.boundary, through, system_time,
-                        async |position, frame| {
-                            let broker = broker.ok_or_else(|| fork_unavailable(parent))?;
-                            broker.read(history, region, position, frame, &memory).await
-                        },
-                    ).await
-                }).await.map_err(|_| fork_unavailable(parent))?
-            },
-        ).await?;
-        fork_with_tail(directory.clone(), storage, access, keys, source, destination, Some(checkpoint.block), tail, maximum_message_bytes).await
-    }).await
-}
-
-fn fork_unavailable(name: &str) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/fork-unavailable", format!("{name} changed or cannot be forked in its current state"))
-}
-
-async fn fork_with_tail(directory: Arc<dyn Directory>, storage: &CellStorage, access: ForkAccess, keys: &dyn KeyService, source: &DeploymentRecord, destination: ForkDestination<'_>, at_block: Option<i64>, mut tail: Vec<rtdb_format::envelope::ReplicaEnvelope>, maximum_message_bytes: usize) -> Result<DeploymentRecord> {
-    let ForkAccess { bucket, io, preparation, .. } = access;
-    let org = destination.org.unwrap_or(&source.org);
-    validate_org(org)?;
-    let same_organisation = org == source.org;
-    let mut child = DeploymentRecord::new(destination.name, org, Vec::new(), now_ms());
-    if same_organisation { child.lineage.clone_from(&source.lineage); }
-    child.parent = Some(source.id.clone());
-    child.engine_pin = source.engine_pin.clone();
-    child.log_epoch = source.log_epoch + 1;
-    child.storage_namespaces = source.storage_namespaces;
-    // The parent's checkpoint names positions in the parent's logs, not the fork's: the fork's first holder finds its block by listing, and publishes the fork's own.
-    child.ensemble = choose_ensemble(directory.as_ref(), &child, source.ensemble.len()).await?;
-    let published = source.checkpoint.ok_or_else(|| fork_unavailable(&source.name))?;
-    let selected = at_block.unwrap_or(published.block);
-    if selected > published.block { return Err(fork_unavailable(&source.name)); }
-    if tail.iter().any(|envelope| matches!(&envelope.message,
-        rtdb_format::envelope::ReplicaBody::ResolvedTx(tx)
-            if tx.table_data.keys().any(|name| name.split_once('/').is_some_and(|(schema, _)| rtdb_types::TableRef::owned_schema(schema)))
-    )) {
-        return Err(fork_unavailable(&source.name));
-    }
-    let mut inherited = same_organisation.then(|| rtdb_replication::ForkEvents::new(
-        rtdb_columnar::MemoryBudget::new(rtdb_node::NodeOptions::default().execution_memory_bytes)
-    ));
-    if let Some(events) = &mut inherited {
-        for envelope in &tail {
-            if let rtdb_format::envelope::ReplicaBody::ResolvedTx(transaction) = &envelope.message {
-                events.add_replica(transaction)?;
-            }
-        }
-    }
-    let inherited_tail = if same_organisation {
-        use ring::digest::{Context, SHA256};
-        let mut digest = Context::new(&SHA256);
-        digest.update(b"rtdb.multi/fork-original-resolved-suffix/v1\0");
-        for envelope in &tail {
-            let original = envelope.encode();
-            digest.update(&(original.len() as u64).to_be_bytes());
-            digest.update(&original);
-        }
-        Some((tail.len() as u64, digest.finish().as_ref().try_into().expect("SHA-256 width")))
-    } else {
-        None
-    };
-    let child_stream = if tail.is_empty() {
-        None
-    } else {
-        // The first holder claims the next epoch and seals the fork's tail.
-        child.epoch = 1;
-        crate::logs::renumber_into(&mut tail, rtdb_types::StorageEpoch(child.log_epoch))?;
-        let servers = replica_servers(directory.as_ref(), &child).await?;
-        child.replica_journals.extend(servers.iter().cloned());
-        Some(StreamConfig { write_quorum: write_quorum(servers.len()), servers, stream: child.stream("replica"), maximum_message_bytes })
-    };
-    let custody_broker = if same_organisation {
-        Some(destination.broker.ok_or_else(||
-            Anomaly::incorrect("rtdb.multi/fork-custody", "A shared fork needs the original custody broker"))?)
-    } else {
-        None
-    };
-    let fork_preparation = match preparation {
-        ForkPublication::Local(preparation) | ForkPublication::Hosted(preparation) => preparation,
-        ForkPublication::Remote { .. } => return Err(fork_unavailable(&source.name)),
-    };
-    let stage = directory.stage_fork(child.clone(), fork_preparation).await?;
-    let hosted = matches!(preparation, ForkPublication::Hosted(_));
-    let target_io = if hosted {
-        let mut target_io = io.child();
-        crate::store::track_hosted_fork_publications(&mut target_io, directory.clone(), child.id.clone(), fork_preparation.token);
-        Some(target_io)
-    } else {
-        None
-    };
-    let prepared = async {
-        if let Some(broker) = custody_broker {
-            use crate::replay_broker::History;
-            broker.enroll_fork(History::of(source)?, History::of(&child)?, fork_preparation).await?;
-        }
-        let bucket = match &target_io {
-            Some(target_io) => storage.bucket(target_io.clone()).await?,
-            None => bucket,
-        };
-        let checkpoint = if same_organisation {
-            crate::archive::reference_fork_checkpoint(bucket, source, keys, &child, selected,
-                Arc::clone(&io), inherited.as_mut()).await?
-        } else {
-            crate::archive::copy_fork_checkpoint(bucket, source, keys, &child, Some(selected), Arc::clone(&io)).await?
-        };
-        keys.key(&child.key_id()).await?;
-        if let Some(stream) = &child_stream {
-            let writer = rtdb_logkeeper::open_writer(stream.clone(), child.epoch, CancellationToken::new()).await?;
-            let writer = crate::logs::SealedLog::new(writer, keys, &child.key_id(), &child.replica_seal_scope(), Arc::clone(&io)).await?;
-            for envelope in tail {
-                writer.enqueue(bytes::Bytes::from(envelope.encode()), rtdb_types::Timestamp(now_ms() * 1000)).await?.durable().await?;
-            }
-        }
-        if let (Some(broker), Some((transactions, suffix_digest)), Some(events)) =
-            (custody_broker, inherited_tail, inherited)
-        {
-            let events = events.encode(crate::replay_broker::MAX_BODY)?;
-            let event_map = rtdb_format::catalog::publication_digest(&events);
-            broker.record_fork_basis(crate::replay_broker::History::of(&child)?, fork_preparation,
-                crate::replay_broker::domain::ForkBasis { checkpoint, suffix_digest, transactions, event_map }, events).await?;
-        }
-        Ok(checkpoint)
-    }.await;
-    io.close_and_wait().await;
-    let prepared = if hosted {
-        let released = crate::store::release_region(directory.as_ref(), &child.id, fork_preparation.token, false).await;
-        prepared.and_then(|checkpoint| released.map(|()| checkpoint))
-    } else {
-        prepared
-    };
-    let published = match prepared {
-        Ok(checkpoint) => publish_fork(directory.as_ref(), source, &child, preparation).await.map(|stored| {
-            crate::residence_trace::record("fork-directory-published", || {
-                let mut fields = crate::archive::fork_trace_scope(source, &stored, checkpoint);
-                fields["revision"] = serde_json::json!(stored.version);
-                fields
-            });
-            stored
-        }),
-        Err(error) => Err(ForkPublicationError::Rejected(error)),
-    };
-    match published {
-        Ok(stored) => Ok(stored),
-        Err(ForkPublicationError::Uncertain(error)) => Err(error),
-        Err(ForkPublicationError::Rejected(error)) => {
-            let cleanup = async {
-                if let Some(current) = directory.deployment(&stage.id).await?
-                    .filter(|current| current.lifecycle == Lifecycle::Restoring && current.fork_stage == stage.fork_stage)
-                {
-                    close_fork_stage(directory.as_ref(), current).await?;
-                }
-                Ok::<(), Anomaly>(())
-            }.await;
-            if let Err(cleanup) = cleanup {
-                tracing::warn!(child = %child.id, code = %cleanup.code, "RTDB fork cleanup failed: {cleanup}");
-            }
-            Err(error)
-        }
-    }
-}
-
-enum ForkPublicationError { Rejected(Anomaly), Uncertain(Anomaly) }
-
-async fn publish_fork(directory: &dyn Directory, source: &DeploymentRecord, child: &DeploymentRecord, preparation: ForkPublication) -> std::result::Result<DeploymentRecord, ForkPublicationError> {
-    for _ in 0..8 {
-        let current = directory.deployment(&source.id).await.map_err(ForkPublicationError::Rejected)?
-            .filter(|current| current.can_fork() && current.epoch == source.epoch
-                && current.log_epoch == source.log_epoch && current.storage_prefix() == source.storage_prefix()
-                && current.storage_namespaces == child.storage_namespaces && current.engine_pin == child.engine_pin)
-            .ok_or_else(|| ForkPublicationError::Rejected(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/fork-unavailable", format!("{} changed while the fork was prepared", source.name))))?;
-        match directory.publish_fork(child.clone(), current.version, Some(preparation)).await {
-            Ok(stored) => return Ok(stored),
-            Err(error) if error.code == "rtdb.directory/fork-parent-changed" => continue,
-            Err(error) => {
-                // Once the write is sent, a transport failure can hide successful publication.
-                match directory.deployment(&child.id).await {
-                    Ok(Some(stored)) if stored.parent == child.parent && stored.name == child.name && stored.fork_stage.is_none() => return Ok(stored),
-                    Ok(_) if matches!(error.code.as_str(), "rtdb.directory/exists" | "rtdb.directory/lineage-changed" | "rtdb.directory/fork-stage-changed") => {
-                        return Err(ForkPublicationError::Rejected(error));
-                    }
-                    _ => return Err(ForkPublicationError::Uncertain(error)),
-                }
-            }
-        }
-    }
-    Err(ForkPublicationError::Rejected(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/update-contended", format!("{} kept changing while its fork was published", source.name))))
-}
-
-async fn close_fork_stage(directory: &dyn Directory, mut stage: DeploymentRecord) -> Result<()> {
-    let Some(prepared) = &stage.fork_stage else { return Ok(()); };
-    let region = prepared.preparation.token;
-    match stage.storage_regions.get_mut(&region) {
-        Some(rtdb_directory::StorageRegion::Remote { closed, publications, .. }) if !publications.is_empty() => *closed = true,
-        Some(rtdb_directory::StorageRegion::Remote { .. }) => { stage.storage_regions.remove(&region); }
-        _ => {}
-    }
-    let version = stage.version;
-    stage.lifecycle = Lifecycle::Deleting;
-    stage.epoch = stage.epoch.checked_add(1).ok_or_else(|| {
-        Anomaly::fault("rtdb.multi/epoch-exhausted", format!("Installation {} has no remaining writer epochs", stage.id))
-    })?;
-    directory.replace_deployment(stage, version).await.into_cas()?;
-    Ok(())
-}
-
-pub(crate) async fn close_abandoned_fork(directory: &dyn Directory, record: &DeploymentRecord) -> Result<()> {
-    let Some(stage) = &record.fork_stage else { return Ok(()); };
-    if record.lifecycle != Lifecycle::Restoring { return Ok(()); }
-    let lineage = crate::store::recover_hosted_lineage(directory, &stage.source_lineage).await?;
-    if lineage.preparations().any(|(preparation, _)| preparation == stage.preparation) { return Ok(()); }
-    close_fork_stage(directory, record.clone()).await
 }
 
 pub(crate) struct ResidenceErasure<'a>(ErasureAuthority<'a>);
@@ -2817,36 +2477,6 @@ mod tests {
     use super::{CellStorage, DeploymentRecord, Directory, ErasureAuthority, KeyService, Lifecycle, ResidenceErasure, create_deployment, delete_deployment, erase_and_sign_local_disposal};
     use crate::keys::LocalKeyService;
 
-    async fn publish_test_fork_cut(
-        directory: &dyn Directory, bucket: &crate::reference::Bucket, mut record: DeploymentRecord,
-        keys: &LocalKeyService, block: i64,
-    ) -> DeploymentRecord {
-        use rtdb_format::{block::proto, catalog::BlockCatalog, keys::block_key};
-        use rtdb_types::{BlockIndex, ReplicaPosition, SourcePosition, StorageEpoch};
-
-        let root = format!("{}/{}", record.storage_prefix(), crate::archive::checkpoint_storage_root().unwrap());
-        let store = crate::reference::PrefixedStore::new(bucket.clone(), root);
-        crate::store::check_root(&store, &record.id, true).await.unwrap();
-        let packed = crate::packing::PackingStore::open(std::sync::Arc::new(store), crate::packing::PackDiscovery::List).await.unwrap();
-        keys.key(&record.key_id()).await.unwrap();
-        let publications = crate::store::directory_publications(keys, &record, rtdb_storage::IoRegion::new()).unwrap();
-        let plaintext = crate::store::EncryptingStore::published(packed, publications);
-        let epoch = StorageEpoch(record.log_epoch);
-        let mut catalog = BlockCatalog::from_proto(proto::Block {
-            block_index: Some(block),
-            boundary_replica_msg_id: Some(ReplicaPosition::from_epoch_offset(epoch, 0).unwrap().0),
-            latest_processed_msg_id: Some(SourcePosition::from_epoch_offset(epoch, 0).unwrap().0),
-            latest_completed_tx: Some(proto::TxKey { tx_id: Some(0), system_time: Some(1) }),
-            ..Default::default()
-        }).unwrap();
-        plaintext.put(&ObjectKey::new(block_key(BlockIndex(block)).unwrap()).unwrap(), catalog.encode_for_publication().into()).await.unwrap();
-        record.checkpoint = Some(rtdb_directory::Checkpoint {
-            block, boundary: 0, source: 0, system_time: 1, root_sha256: catalog.publication_sha256(),
-        });
-        let version = record.version;
-        directory.replace_deployment(record, version).await.applied().unwrap()
-    }
-
     #[tokio::test]
     async fn a_new_deployment_rejects_an_organisation_with_multiple_path_components() {
         let directory = MemoryDirectory::new();
@@ -2899,7 +2529,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn local_deletion_and_fork_retry_before_mutating_storage_when_maintenance_is_active() {
+    async fn local_deletion_retries_before_mutating_storage_when_maintenance_is_active() {
         let directory: std::sync::Arc<dyn Directory> = MemoryDirectory::new();
         let data = tempfile::tempdir().unwrap();
         let storage = CellStorage::Local { root: data.path().join("objects") };
@@ -2910,10 +2540,7 @@ mod tests {
 
         let deletion = delete_deployment(directory.as_ref(), &storage, &keys, "shop", 4 << 20).await.unwrap_err();
         assert_eq!(deletion.code, "rtdb.multi/storage-maintenance-busy");
-        let fork = super::fork_at_block(&directory, &storage, &keys, "shop", "fork", None, 0).await.unwrap_err();
-        assert_eq!(fork.code, "rtdb.multi/storage-maintenance-busy");
         assert_eq!(directory.deployment(&deployment.id).await.unwrap(), Some(deployment.clone()));
-        assert!(directory.deployment_by_name("fork").await.unwrap().is_none());
         assert_eq!(keys.existing(&deployment.key_id()).await.unwrap(), key);
 
         drop(maintenance);
@@ -3025,48 +2652,6 @@ mod tests {
         async fn delete(&self, _: &ObjectKey) -> rtdb_storage::Result<()> { Ok(()) }
     }
 
-    fn fork_broker(directory: &std::sync::Arc<dyn Directory>, storage: &CellStorage, root: &std::path::Path)
-        -> crate::replay_broker::Client
-    {
-        crate::replay_broker::Client::standalone(
-            directory.clone(), CellStorage::Local { root: root.join("fork-custody") }, storage,
-            std::sync::Arc::new(LocalKeyService::new(root.join("fork-custody-keys")).unwrap()),
-            tokio_util::task::TaskTracker::new(),
-            tokio_util::sync::CancellationToken::new(),
-        ).unwrap()
-    }
-
-    #[tokio::test]
-    async fn a_hosted_fork_survives_restart_until_its_preparation_has_drained() {
-        use rtdb_directory::{ForkPreparation, LineageChange};
-
-        let root = tempfile::tempdir().unwrap();
-        MemoryDirectory::initialize(root.path()).unwrap();
-        let directory = MemoryDirectory::open(root.path()).unwrap();
-        let parent = directory.create_deployment(DeploymentRecord::new("shop", "acme", vec![], 0)).await.unwrap();
-        let mut child = DeploymentRecord::new("preview", "acme", vec![], 0);
-        child.parent = Some(parent.id.clone());
-        child.lineage.clone_from(&parent.lineage);
-        let preparation = ForkPreparation { token: uuid::Uuid::new_v4(), generation: 0 };
-        directory.change_lineage(&parent.lineage, LineageChange::PrepareHostedFork { preparation, task: None }).await.unwrap();
-        let stage = directory.stage_fork(child.clone(), preparation).await.unwrap();
-        drop(directory);
-
-        let directory = MemoryDirectory::open(root.path()).unwrap();
-        let stage = directory.deployment(&stage.id).await.unwrap().unwrap();
-        super::close_abandoned_fork(directory.as_ref(), &stage).await.unwrap();
-        assert_eq!(directory.deployment(&stage.id).await.unwrap().as_ref(), Some(&stage));
-        directory.change_lineage(&parent.lineage, LineageChange::ReleaseFork { preparation }).await.unwrap();
-        super::close_abandoned_fork(directory.as_ref(), &stage).await.unwrap();
-
-        let closed = directory.deployment(&stage.id).await.unwrap().unwrap();
-        assert_eq!(closed.lifecycle, Lifecycle::Deleting);
-        assert_eq!(closed.storage_prefix(), child.storage_prefix());
-        assert_eq!(closed.fork_stage, stage.fork_stage);
-        assert!(closed.storage_regions.is_empty());
-        assert!(directory.deployment_by_name(&child.name).await.unwrap().is_none());
-    }
-
     #[tokio::test]
     async fn hosted_disposal_materializes_inherited_objects_before_provider_erasure() {
         use crate::reference::{preserve_residence, simulate_fork};
@@ -3153,120 +2738,6 @@ mod tests {
         assert!(proof.facts.verified_empty);
         assert!(bucket.list(Some(&ObjectKey::new(deployment.storage_prefix()).unwrap())).await.unwrap().is_empty());
         assert_eq!(keys.existing(&deployment.key_id()).await.unwrap_err().code, "rtdb.multi/key-destroyed");
-    }
-
-    #[tokio::test]
-    async fn a_fork_survives_a_parent_record_update_but_discards_its_prepared_state_after_a_fence() {
-        let directory: std::sync::Arc<dyn Directory> = MemoryDirectory::new();
-        let data = tempfile::tempdir().unwrap();
-        let key_dir = data.path().join("keys");
-        let keys = LocalKeyService::new(&key_dir).unwrap();
-        let storage = CellStorage::Local { root: data.path().join("objects") };
-        let broker = fork_broker(&directory, &storage, data.path());
-        let bucket = storage.bucket(rtdb_storage::IoRegion::new()).await.unwrap();
-        let mut source = DeploymentRecord::new("shop", "acme", vec![], 0);
-        source.storage_namespaces = Some(super::storage_namespaces(bucket.as_ref(), &keys).await.unwrap());
-        let source = directory.create_deployment(source).await.unwrap();
-        let source = publish_test_fork_cut(directory.as_ref(), &bucket, source, &keys, 0).await;
-        let key = keys.key(&source.key_id()).await.unwrap();
-        let object = ObjectKey::new(format!("{}/v06/rows", source.storage_prefix())).unwrap();
-        bucket.put(&object, Bytes::from_static(b"data")).await.unwrap();
-
-        let mut updated = source.clone();
-        updated.read_width = 2;
-        let updated = directory.replace_deployment(updated, source.version).await.applied().unwrap();
-        let child = super::with_fork_access(directory.as_ref(), &storage, &keys, &source, None, |access|
-            super::fork_with_tail(directory.clone(), &storage, access, &keys, &source,
-                super::ForkDestination { name: "child", org: None, hosted_task: None, broker: Some(&broker) }, None, Vec::new(), 4 << 20)).await.unwrap();
-        assert_ne!(keys.existing(&child.key_id()).await.unwrap(), key, "a fork seals under its own key");
-        let before = bucket.list(None).await.unwrap().into_iter().map(|item| item.key).collect::<Vec<_>>();
-
-        let mut deleting = updated.clone();
-        deleting.lifecycle = Lifecycle::Deleting;
-        deleting.epoch += 1;
-        directory.replace_deployment(deleting, updated.version).await.applied().unwrap();
-        let error = super::with_fork_access(directory.as_ref(), &storage, &keys, &updated, None, |access|
-            super::fork_with_tail(directory.clone(), &storage, access, &keys, &updated,
-                super::ForkDestination { name: "refused", org: None, hosted_task: None, broker: Some(&broker) }, None, Vec::new(), 4 << 20)).await.unwrap_err();
-        assert_eq!(error.code, "rtdb.multi/fork-unavailable");
-        assert!(directory.deployment_by_name("refused").await.unwrap().is_none());
-        let after = bucket.list(None).await.unwrap().into_iter().map(|item| item.key).collect::<Vec<_>>();
-        assert_eq!(after, before);
-        let live_keys = std::fs::read_dir(key_dir).unwrap().map(|entry| entry.unwrap())
-            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "key")
-                && entry.metadata().unwrap().len() == crate::keys::KEY_BYTES as u64).count();
-        assert_eq!(live_keys, 2);
-    }
-
-    #[tokio::test]
-    async fn disposal_restart_copies_live_referrers_and_rejects_an_old_fork_preparation() {
-        let data = tempfile::tempdir().unwrap();
-        let state = data.path().join("directory");
-        std::fs::create_dir(&state).unwrap();
-        MemoryDirectory::initialize(&state).unwrap();
-        let directory: std::sync::Arc<dyn Directory> = MemoryDirectory::open(&state).unwrap();
-        let keys = LocalKeyService::new(data.path().join("keys")).unwrap();
-        let storage = CellStorage::Local { root: data.path().join("objects") };
-        let bucket = storage.bucket(rtdb_storage::IoRegion::new()).await.unwrap();
-        let mut source = DeploymentRecord::new("source", "acme", Vec::new(), 0);
-        let namespaces = super::storage_namespaces(bucket.as_ref(), &keys).await.unwrap();
-        source.storage_namespaces = Some(namespaces);
-        let source = directory.create_deployment(source).await.unwrap();
-        let source = publish_test_fork_cut(directory.as_ref(), &bucket, source, &keys, 0).await;
-        let version = crate::archive::checkpoint_storage_root().unwrap();
-        let pack = |block| crate::packing::block_pack(&rtdb_format::keys::block_key(rtdb_types::BlockIndex(block)).unwrap());
-        let first_pack = pack(0);
-        let object = ObjectKey::new(format!("{}/{version}/{first_pack}", source.storage_prefix())).unwrap();
-        let bytes = bucket.get(&object).await.unwrap();
-
-        let broker = fork_broker(&directory, &storage, data.path());
-        let destination = super::ForkDestination { name: "child", org: None, hosted_task: None, broker: Some(&broker) };
-        let child = super::with_fork_access(directory.as_ref(), &storage, &keys, &source, None, |access|
-            super::fork_with_tail(directory.clone(), &storage, access, &keys, &source, destination, None, Vec::new(), 4 << 20)).await.unwrap();
-        let destination = super::ForkDestination { name: "grandchild", org: None, hosted_task: None, broker: Some(&broker) };
-        let old_generation = directory.lineage_state(&child.lineage).await.unwrap().open_generation().unwrap();
-        let held = super::ForkPreparation { token: uuid::Uuid::new_v4(), generation: old_generation };
-        let preparation = super::ForkPublication::Local(held);
-        directory.change_lineage(&child.lineage, super::LineageChange::PrepareFork {
-            preparation: held, local_volume: storage.custody_namespace().unwrap(),
-        }).await.unwrap();
-        let mut staged = DeploymentRecord::new(destination.name, &child.org, Vec::new(), 0);
-        staged.parent = Some(child.id.clone());
-        staged.lineage.clone_from(&child.lineage);
-        staged.storage_namespaces = child.storage_namespaces;
-        let stage = directory.stage_fork(staged.clone(), held).await.unwrap();
-        crate::reference::simulate_fork(bucket.as_ref(), &child.storage_prefix(), &staged.storage_prefix(), None).await.unwrap();
-
-        directory.change_lineage(&child.lineage, super::LineageChange::ReleaseFork { preparation: held }).await.unwrap();
-        let fenced = super::begin_disposal(directory.as_ref(), &source.id).await.unwrap();
-        directory.begin_reference_disposal(&fenced.id, fenced.version).await.unwrap();
-        drop(broker);
-        drop(directory);
-        let directory: std::sync::Arc<dyn Directory> = MemoryDirectory::open(&state).unwrap();
-        let restarted = directory.lineage_state(&child.lineage).await.unwrap();
-        assert_eq!(restarted.open_generation(), None, "a restarted directory retains the disposal cut");
-        super::finish_disposal(directory.as_ref(), &storage, &keys, &source.id, 4 << 20).await.unwrap();
-        assert_eq!(directory.lineage_state(&child.lineage).await.unwrap().open_generation(), Some(old_generation + 1),
-            "the durable receipt reopens its disposal generation");
-
-        let stale = super::publish_fork(directory.as_ref(), &child, &staged, preparation).await;
-        assert!(matches!(stale, Err(super::ForkPublicationError::Rejected(ref error)) if error.code == "rtdb.directory/lineage-changed"),
-            "a stale preparation cannot publish after disposal");
-        assert!(directory.deployment_by_name(&staged.name).await.unwrap().is_none());
-        super::close_fork_stage(directory.as_ref(), stage).await.unwrap();
-        super::finish_disposal(directory.as_ref(), &storage, &keys, &staged.id, 4 << 20).await.unwrap();
-        assert!(matches!(bucket.get(&object).await, Err(rtdb_storage::Error::MissingObject(_))));
-        let copied = ObjectKey::new(format!("{}/{version}/{first_pack}", child.storage_prefix())).unwrap();
-        assert_eq!(bucket.get(&copied).await.unwrap(), bytes);
-
-        let child = publish_test_fork_cut(directory.as_ref(), &bucket, child, &keys, 1).await;
-        let broker = fork_broker(&directory, &storage, data.path());
-        let destination = super::ForkDestination { name: "grandchild", org: None, hosted_task: None, broker: Some(&broker) };
-        let grandchild = super::with_fork_access(directory.as_ref(), &storage, &keys, &child, None, |access|
-            super::fork_with_tail(directory.clone(), &storage, access, &keys, &child, destination, None, Vec::new(), 4 << 20)).await.unwrap();
-        let child_store = format!("{}/{version}", child.storage_prefix());
-        let manifest = crate::reference::Base::load(bucket.as_ref(), &format!("{}/{version}", grandchild.storage_prefix())).await.unwrap();
-        assert_eq!(manifest.objects.get(&pack(1)), Some(&child_store));
     }
 
     #[tokio::test]

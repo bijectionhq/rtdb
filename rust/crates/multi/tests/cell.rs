@@ -140,12 +140,11 @@ struct ObservedDirectory {
     reads: std::sync::atomic::AtomicUsize,
     holder_queries: std::sync::atomic::AtomicUsize,
     membership_scans: std::sync::atomic::AtomicUsize,
-    local_retirement_completed: std::sync::Mutex<Option<(String, Arc<tokio::sync::Notify>)>>,
 }
 
 impl ObservedDirectory {
     fn new() -> Arc<Self> {
-        Arc::new(Self { inner: MemoryDirectory::new(), recovery_gate: Default::default(), opening_gate: Default::default(), lost_anchor_reply: Default::default(), restore_interruption: Default::default(), reads: Default::default(), holder_queries: Default::default(), membership_scans: Default::default(), local_retirement_completed: Default::default() })
+        Arc::new(Self { inner: MemoryDirectory::new(), recovery_gate: Default::default(), opening_gate: Default::default(), lost_anchor_reply: Default::default(), restore_interruption: Default::default(), reads: Default::default(), holder_queries: Default::default(), membership_scans: Default::default() })
     }
 }
 
@@ -182,14 +181,7 @@ impl Directory for ObservedDirectory {
     async fn publish_fork(&self, child: DeploymentRecord, expected: rtdb_directory::Version, preparation: Option<rtdb_directory::ForkPublication>) -> Result<DeploymentRecord> { self.inner.publish_fork(child, expected, preparation).await }
     async fn lineage_state(&self, lineage: &str) -> Result<rtdb_directory::LineageState> { self.inner.lineage_state(lineage).await }
     async fn change_lineage(&self, lineage: &str, change: rtdb_directory::LineageChange) -> Result<rtdb_directory::LineageState> {
-        let completed = match &change {
-            rtdb_directory::LineageChange::SettleRetirement { retirement } => self.local_retirement_completed.lock().unwrap()
-                .as_ref().filter(|(source, _)| source == &retirement.source).map(|(_, completed)| Arc::clone(completed)),
-            _ => None,
-        };
-        let result = self.inner.change_lineage(lineage, change).await?;
-        if let Some(completed) = completed { completed.notify_one(); }
-        Ok(result)
+        self.inner.change_lineage(lineage, change).await
     }
     async fn authorize_owned_retirement(&self, id: &str, expected: rtdb_directory::Version, retirement: rtdb_directory::LineageRetirement) -> Result<rtdb_directory::LineageState> {
         self.inner.authorize_owned_retirement(id, expected, retirement).await
@@ -1629,31 +1621,15 @@ fn install_residence_trace() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_fork_starts_from_its_parents_data_and_diverges_and_a_deletion_leaves_nothing_readable() {
+async fn scheduled_disposal_erases_the_deployment_and_refuses_reopened_sessions() {
     install_residence_trace();
     let cell = Cell::start(2, None).await;
     let parent = admin::create_deployment(cell.directory.as_ref(), "shop", "acme", 3).await.unwrap();
-    let client = cell.connect("shop").await;
-    client.simple_query("INSERT INTO orders (_id, total) VALUES (1, 10)").await.unwrap();
-    client.simple_query("INSERT INTO orders (_id, total) VALUES (2, 20)").await.unwrap();
-    drop(client);
-
-    let child = admin::fork(&cell.directory, &cell.storage(), &cell.keys(), "shop", "shop-preview", Some(&cell.fork_broker()), &control()).await.unwrap();
-    assert_eq!((child.lineage.as_str(), child.parent.as_deref()), (parent.lineage.as_str(), Some(parent.id.as_str())));
-    let root = cell.data.path().join("objects");
-    let own = |prefix: &str| files_under(&root.join(prefix)).into_iter().filter(|path| !path.components().any(|part| part.as_os_str() == rtdb_multi::reference::BASE_MANIFEST)).count();
-    assert_eq!(own(&child.storage_prefix()), 0, "a fork copies nothing: it references its parent's objects");
-    let preview = cell.connect("shop-preview").await;
-    assert_eq!(values(&preview, "SELECT total FROM orders").await, ["10", "20"], "the fork starts from its parent's state");
-    preview.simple_query("INSERT INTO orders (_id, total) VALUES (3, 30)").await.unwrap();
     let shop = cell.connect("shop").await;
-    assert_eq!(values(&shop, "SELECT total FROM orders").await, ["10", "20"], "the fork's writes stay in the fork");
-    shop.simple_query("INSERT INTO orders (_id, total) VALUES (4, 40)").await.unwrap();
-    assert_eq!(values(&preview, "SELECT total FROM orders").await, ["10", "20", "30"], "and the parent's in the parent");
-    drop(preview);
-    let holder = cell.holder("shop-preview").await.unwrap();
-    cell.node(holder).agent.park("shop-preview").await.unwrap();
-    let written = own(&child.storage_prefix());
+    shop.simple_query("INSERT INTO orders (_id, total) VALUES (1, 10)").await.unwrap();
+    let holder = cell.holder("shop").await.unwrap();
+    cell.node(holder).agent.flush("shop").await.unwrap();
+    let root = cell.data.path().join("objects");
 
     let keys = cell.keys();
     let before = cell.directory.deployment(&parent.id).await.unwrap().unwrap();
@@ -1689,7 +1665,6 @@ async fn a_fork_starts_from_its_parents_data_and_diverges_and_a_deletion_leaves_
     assert_eq!(deletion.epoch, pending.epoch);
     assert_eq!(deletion.deployment, parent.id);
     assert!(files_under(&root.join(parent.storage_prefix())).is_empty(), "the parent's objects are erased");
-    assert!(own(&child.storage_prefix()) > written, "after the fork's shared objects were copied into it");
     assert!(rtdb_multi::keys::KeyService::key(&cell.keys(), &parent.key_id()).await.is_err(), "its key is withdrawn");
     let tombstone = cell.directory.deployment_by_name("shop").await.unwrap().unwrap();
     assert_eq!(tombstone.lifecycle, rtdb_directory::Lifecycle::Deleted);
@@ -1709,9 +1684,6 @@ async fn a_fork_starts_from_its_parents_data_and_diverges_and_a_deletion_leaves_
     assert_eq!(&retry, signed);
     rtdb_multi::keys::verify_deletion(&retry, &cell.keys().deletion_verification_key().await.unwrap()).unwrap();
     assert!(tokio_postgres::connect(&format!("host=127.0.0.1 port={} user=xtdb password=cell-test dbname=shop", cell.gateway.port()), NoTls).await.is_err(), "a deleted deployment is refused");
-    let preview = connect_eventually(&cell, "shop-preview").await;
-    assert_eq!(values(&preview, "SELECT total FROM orders").await, ["10", "20", "30"], "a fork outlives its parent's deletion");
-    drop(preview);
     cell.stop().await;
 }
 
@@ -2089,8 +2061,7 @@ async fn parked_checkpoint_keeps_serving_and_recapturing_after_original_packs_go
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_local_reaper_retires_an_original_l0_pack_under_verified_archive_custody() {
-    let directory = ObservedDirectory::new();
-    let cell = Cell::start_with_directory(directory.clone()).await;
+    let cell = Cell::start(1, None).await;
     let id = uuid::Uuid::new_v4();
     let deployment = id.to_string();
     admin::install_deployment(cell.directory.as_ref(), id, "shop", "acme", 3).await.unwrap();
@@ -2113,9 +2084,6 @@ async fn the_local_reaper_retires_an_original_l0_pack_under_verified_archive_cus
     agent.park("shop").await.unwrap();
     let storage = cell.storage();
     let keys = cell.keys();
-    let child = admin::fork_at_block(
-        &cell.directory, &storage, &keys, "shop", "preview", Some(&cell.fork_broker()), first.block,
-    ).await.unwrap();
     let parked = cell.directory.deployment(&deployment).await.unwrap().unwrap();
     let current = parked.checkpoint.unwrap();
     assert!(current.block > first.block);
@@ -2130,6 +2098,7 @@ async fn the_local_reaper_retires_an_original_l0_pack_under_verified_archive_cus
     rtdb_multi::archive::retain_serving_replay(
         cell.directory.as_ref(), &storage, &archive, &keys, &registered, operation, &manifest, None,
     ).await.unwrap();
+    let registered = cell.directory.deployment(&deployment).await.unwrap().unwrap();
 
     let CellStorage::Local { root } = &storage else { panic!("local cell fixture") };
     let version = rtdb_format::keys::StorageRoot::new(
@@ -2146,36 +2115,17 @@ async fn the_local_reaper_retires_an_original_l0_pack_under_verified_archive_cus
     let original_archive = std::fs::read(&object).unwrap();
     let mut corrupt = original_archive.clone();
     corrupt[0] ^= 1;
-    let completed = Arc::new(tokio::sync::Notify::new());
-    *directory.local_retirement_completed.lock().unwrap() = Some((parked.storage_prefix(), completed.clone()));
+    std::fs::write(&object, corrupt).unwrap();
     let stop = tokio_util::sync::CancellationToken::new();
     let reaper = tokio::spawn(rtdb_multi::store::run_reaper(
         cell.directory.clone(), storage.clone(), Some(Arc::new(cell.keys())),
         None,
         Duration::from_millis(15), stop.clone(),
     ));
-    tokio::time::timeout(Duration::from_secs(10), completed.notified()).await
-        .expect("the local reaper completed the parent's sweep with a descendant");
-    assert!(original_pack.is_file());
-    std::fs::write(&object, corrupt).unwrap();
-    let preview = cell.connect("preview").await;
-    assert_eq!(values(&preview, "SELECT total FROM orders ORDER BY _id").await, ["10"]);
-    let preview_holder = cell.holder("preview").await.unwrap();
-    drop(preview);
-    cell.node(preview_holder).agent.park("preview").await.unwrap();
-    admin::begin_disposal(cell.directory.as_ref(), &child.id).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            let record = cell.directory.deployment(&child.id).await.unwrap().unwrap();
-            if record.disposal.is_some() { break; }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    }).await.expect("the child relinquished its original pack references");
-    let attached = cell.directory.deployment(&deployment).await.unwrap().unwrap();
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let record = cell.directory.deployment(&deployment).await.unwrap().unwrap();
-            if record.version > attached.version && record.storage_regions.is_empty() { break; }
+            if record.version > registered.version && record.storage_regions.is_empty() { break; }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }).await.expect("the reaper checked the damaged archive and closed its read region");
@@ -4621,182 +4571,6 @@ async fn a_fragment_whose_reader_does_not_answer_is_read_by_the_coordinator() {
     let holder = cell.holder("big").await.unwrap();
     assert!(cell.node(holder).fragmenter.failures() > 0, "the vanished reader's fragments failed and were read by the holder");
     drop(client);
-    cell.stop().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_fork_at_a_past_block_holds_that_blocks_state_and_diverges_from_it() {
-    let cell = Cell::start(2, None).await;
-    admin::create_deployment(cell.directory.as_ref(), "shop", "acme", 3).await.unwrap();
-    let client = cell.connect("shop").await;
-    for id in 0..3 { client.simple_query(&format!("INSERT INTO orders (_id, total) VALUES ({id}, 1)")).await.unwrap(); }
-    let holder = cell.holder("shop").await.unwrap();
-    cell.node(holder).agent.flush("shop").await.unwrap();
-    for id in 3..6 { client.simple_query(&format!("INSERT INTO orders (_id, total) VALUES ({id}, 1)")).await.unwrap(); }
-    cell.node(holder).agent.flush("shop").await.unwrap();
-    client.simple_query("INSERT INTO orders (_id, total) VALUES (99, 1)").await.unwrap();
-
-    admin::fork_at_block(&cell.directory, &cell.storage(), &cell.keys(), "shop", "shop-then", Some(&cell.fork_broker()), 0).await.unwrap();
-    let then = cell.connect("shop-then").await;
-    assert_eq!(values(&then, "SELECT _id FROM orders").await, ["0", "1", "2"], "the fork holds the first block's state, and none of what came after");
-    then.simple_query("INSERT INTO orders (_id, total) VALUES (50, 1)").await.unwrap();
-    let fork_holder = cell.holder("shop-then").await.unwrap();
-    cell.node(fork_holder).agent.flush("shop-then").await.unwrap();
-    then.simple_query("INSERT INTO orders (_id, total) VALUES (51, 1)").await.unwrap();
-    assert_eq!(values(&then, "SELECT _id FROM orders").await, ["0", "1", "2", "50", "51"], "and writes and flushes its own blocks");
-    assert_eq!(values(&client, "SELECT _id FROM orders").await, ["0", "1", "2", "3", "4", "5", "99"], "while the parent is untouched");
-    drop((then, client));
-    cell.stop().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_fork_at_a_time_after_the_checkpoint_holds_the_tail_up_to_it() {
-    let cell = Cell::start(2, None).await;
-    admin::create_deployment(cell.directory.as_ref(), "shop", "acme", 3).await.unwrap();
-    let client = cell.connect("shop").await;
-    for id in 0..3 { client.simple_query(&format!("INSERT INTO orders (_id, total) VALUES ({id}, 1)")).await.unwrap(); }
-    let holder = cell.holder("shop").await.unwrap();
-    cell.node(holder).agent.flush("shop").await.unwrap();
-    for _ in 0..50 {
-        if cell.directory.deployment_by_name("shop").await.unwrap().unwrap().checkpoint.is_some() { break; }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    for id in 3..5 { client.simple_query(&format!("INSERT INTO orders (_id, total) VALUES ({id}, 1)")).await.unwrap(); }
-    let written = values(&client, "SELECT _system_from FROM orders WHERE _id = 4").await.remove(0);
-    let then = rtdb_types::Timestamp(chrono::DateTime::parse_from_str(&written, "%Y-%m-%d %H:%M:%S%.f%:z").unwrap().timestamp_micros());
-    for id in 5..7 { client.simple_query(&format!("INSERT INTO orders (_id, total) VALUES ({id}, 1)")).await.unwrap(); }
-
-    assert!(admin::fork_at_time(&cell.directory, &cell.storage(), &cell.keys(), "shop", "too-early", None, rtdb_types::Timestamp(0), 4 << 20).await.is_err(),
-        "a time before the checkpoint is a past block's");
-    admin::fork_at_time(&cell.directory, &cell.storage(), &cell.keys(), "shop", "shop-then", Some(&cell.fork_broker()), then, 4 << 20).await.unwrap();
-    admin::fork_time_into(
-        &cell.directory, &cell.storage(), &cell.keys(), "shop",
-        admin::ForkDestination { name: "shop-external-then", org: Some("recipient-org"), hosted_task: None, broker: None },
-        None, then, 4 << 20,
-    ).await.unwrap();
-    let external = connect_eventually(&cell, "shop-external-then").await;
-    assert_eq!(values(&external, "SELECT _id FROM orders").await, ["0", "1", "2", "3", "4"]);
-    drop(external);
-    let fork = connect_eventually(&cell, "shop-then").await;
-    assert_eq!(values(&fork, "SELECT _id FROM orders").await, ["0", "1", "2", "3", "4"], "the fork holds the block and the tail up to the time, and nothing after");
-    fork.simple_query("INSERT INTO orders (_id, total) VALUES (50, 1)").await.unwrap();
-    assert_eq!(values(&fork, "SELECT _id FROM orders").await, ["0", "1", "2", "3", "4", "50"], "and takes writes of its own");
-    assert_eq!(values(&client, "SELECT _id FROM orders").await, ["0", "1", "2", "3", "4", "5", "6"], "while the parent is untouched");
-    drop((fork, client));
-    let mut cell = cell;
-    let fork_holder = cell.holder("shop-then").await.unwrap();
-    cell.nodes[fork_holder].take().unwrap().kill().await.unwrap();
-    cell.add_node().await;
-    let fork = connect_eventually(&cell, "shop-then").await;
-    assert_eq!(values(&fork, "SELECT _id FROM orders").await, ["0", "1", "2", "3", "4", "50"], "the copied tail is the fork's history, recovered by its next holder");
-    drop(fork);
-    cell.stop().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_cross_organisation_fork_owns_its_checkpoint_and_survives_erasure_of_its_source() {
-    use rtdb_format::keys::{CURRENT_STORAGE_VERSION, StorageRoot, block_key};
-    use rtdb_multi::{packing::PackDiscovery, reference::Base, store};
-    use rtdb_storage::ObjectStore;
-    use rtdb_types::BlockIndex;
-
-    install_residence_trace();
-    let cell = Cell::start(2, None).await;
-    let directory = cell.directory.as_ref();
-    let storage = cell.storage();
-    let keys = cell.keys();
-    let parent = admin::create_deployment(directory, "shop", "source-org", 3).await.unwrap();
-    let client = cell.connect("shop").await;
-    client.simple_query("INSERT INTO orders (_id, total) VALUES (1, 10)").await.unwrap();
-    let first = admin::flush_checkpoint(directory, &parent, &control()).await.unwrap().checkpoint.unwrap();
-    client.simple_query("INSERT INTO orders (_id, total) VALUES (2, 20)").await.unwrap();
-    drop(client);
-
-    let current = admin::fork_into(
-        &cell.directory, &storage, &keys, "shop",
-        admin::ForkDestination { name: "shop-current", org: Some("recipient-org"), hosted_task: None, broker: None }, &control(),
-    ).await.unwrap();
-    let historical = admin::fork_block_into(
-        &cell.directory, &storage, &keys, "shop",
-        admin::ForkDestination { name: "shop-historical", org: Some("recipient-org"), hosted_task: None, broker: None },
-        first.block,
-    ).await.unwrap();
-
-    let bucket = storage.bucket(rtdb_storage::IoRegion::new()).await.unwrap();
-    let version = StorageRoot::new(CURRENT_STORAGE_VERSION, rtdb_types::StorageEpoch(0)).unwrap().key();
-    let root = |record: &DeploymentRecord| format!("{}/{version}", record.storage_prefix());
-    let parent_key = keys.existing_key(&parent.key_id()).await.unwrap().unwrap();
-    let child_key = keys.existing_key(&historical.key_id()).await.unwrap().unwrap();
-    assert_ne!(parent_key, child_key);
-    let parent_cipher = store::directory_publications(&keys, &parent, rtdb_storage::IoRegion::new()).unwrap();
-    let child_cipher = store::directory_publications(&keys, &historical, rtdb_storage::IoRegion::new()).unwrap();
-    for child in [&current, &historical] {
-        assert_eq!(child.parent.as_deref(), Some(parent.id.as_str()));
-        assert_eq!((child.org.as_str(), child.lineage.as_str()), ("recipient-org", child.id.as_str()));
-        assert!(Base::load(bucket.as_ref(), &root(child)).await.unwrap().objects.is_empty());
-    }
-    let catalog = rtdb_storage::ObjectKey::new(block_key(BlockIndex(first.block)).unwrap()).unwrap();
-    let parent_store = store::open_deployment_store(bucket.clone(), &root(&parent), PackDiscovery::List, store::wall_clock()).await.unwrap();
-    let child_store = store::open_deployment_store(bucket.clone(), &root(&historical), PackDiscovery::List, store::wall_clock()).await.unwrap();
-    let source = parent_store.get(&catalog).await.unwrap();
-    let copied = child_store.get(&catalog).await.unwrap();
-    assert_eq!(parent_cipher.open(&catalog, source).await.unwrap(), child_cipher.open(&catalog, copied.clone()).await.unwrap());
-    assert!(parent_cipher.open(&catalog, copied).await.is_err());
-
-    admin::delete_deployment(directory, &storage, &keys, "shop", 4 << 20).await.unwrap();
-    assert_eq!(keys.existing_key(&parent.key_id()).await.unwrap_err().code, "rtdb.multi/key-destroyed");
-    let preview = connect_eventually(&cell, "shop-current").await;
-    assert_eq!(values(&preview, "SELECT total FROM orders").await, ["10", "20"]);
-    let past = connect_eventually(&cell, "shop-historical").await;
-    assert_eq!(values(&past, "SELECT total FROM orders").await, ["10"]);
-    past.simple_query("INSERT INTO orders (_id, total) VALUES (3, 30)").await.unwrap();
-    assert_eq!(values(&past, "SELECT total FROM orders").await, ["10", "30"]);
-    drop((preview, past));
-    cell.stop().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_fork_publishes_and_trims_only_after_adopting_a_block_from_its_own_log() {
-    use rtdb_storage::log::{Log, LogOffset};
-
-    let cell = Cell::start_watching(vec![rtdb_directory::MemberPool::General], None, Some(Duration::from_secs(60))).await;
-    admin::create_deployment(cell.directory.as_ref(), "shop", "acme", 3).await.unwrap();
-    let parent = cell.connect("shop").await;
-    for id in 0..8 {
-        parent.simple_query(&format!("INSERT INTO orders (_id) VALUES ({id})")).await.unwrap();
-    }
-    let child = admin::fork(&cell.directory, &cell.storage(), &cell.keys(), "shop", "shop-preview", Some(&cell.fork_broker()), &control()).await.unwrap();
-    let preview = cell.connect("shop-preview").await;
-    preview.simple_query("INSERT INTO orders (_id) VALUES (8)").await.unwrap();
-    let holder = cell.holder("shop-preview").await.unwrap();
-    let agent = &cell.node(holder).agent;
-    agent.reconcile().await;
-    assert!(cell.directory.deployment(&child.id).await.unwrap().unwrap().checkpoint.is_none());
-    let members: std::collections::BTreeMap<_, _> = cell.directory.members().await.unwrap().into_iter().map(|member| (member.id.clone(), member)).collect();
-    let servers = child.ensemble.iter().map(|id| members[id].address.clone().into()).collect();
-    let reader = rtdb_logkeeper::open_reader(rtdb_logkeeper::StreamConfig {
-        write_quorum: 2, servers, stream: child.stream("replica"), maximum_message_bytes: 4 << 20,
-    }, Default::default()).await.unwrap();
-    assert_eq!(reader.read_range(LogOffset(0), LogOffset(1)).await.unwrap().len(), 1);
-
-    agent.flush("shop-preview").await.unwrap();
-    agent.reconcile().await;
-    let checkpoint = cell.directory.deployment(&child.id).await.unwrap().unwrap().checkpoint.unwrap();
-    assert!(checkpoint.boundary > 0 && checkpoint.source >= 0);
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            match reader.read_range(LogOffset(0), LogOffset(1)).await {
-                Err(rtdb_storage::Error::UnavailableLogRange { .. }) => break,
-                Ok(_) => (),
-                Err(error) => panic!("could not read the child replica prefix: {error}"),
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            agent.reconcile().await;
-        }
-    }).await.expect("the child replica prefix was trimmed after its own block was adopted");
-    assert_eq!(reader.read_range(LogOffset(checkpoint.boundary), LogOffset(checkpoint.boundary + 1)).await.unwrap().len(), 1);
-    assert_eq!(values(&preview, "SELECT _id FROM orders").await, ["0", "1", "2", "3", "4", "5", "6", "7", "8"]);
-    drop((parent, preview));
     cell.stop().await;
 }
 

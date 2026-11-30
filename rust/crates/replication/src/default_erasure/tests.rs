@@ -254,7 +254,6 @@ async fn a_native_erase_rewrites_classic_and_native_rows_into_independent_files(
             through: boundary,
         },
         source_position: SourcePosition(3),
-        inherited_erasure: None,
         custody: &held,
         store: &store,
         memory: &memory,

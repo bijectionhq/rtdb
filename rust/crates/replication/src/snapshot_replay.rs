@@ -4,7 +4,7 @@ use rtdb_format::{catalog::legacy_table_ref, envelope::{ReplicaBody, decode_repl
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_index::{BlockPreparation, Snapshot, StagedWrite};
 use rtdb_storage::{ObjectStore, cache::BufferPool, object_store::ReadReservation};
-use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, EventOp, EventOrigin, EventPosition, Iid, PlacedReservation, PlacedTerminal, ReplicaPosition, Result, SourcePosition, TableRef, Term, Timestamp};
+use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, EventOp, EventPosition, Iid, PlacedReservation, PlacedTerminal, ReplicaPosition, Result, SourcePosition, TableRef, Term, Timestamp};
 use tokio_util::sync::CancellationToken;
 
 use crate::{BlockStore, NativeServingAuthority, PartitionLogs, RecoveredPartition, ReplicaRecord,
@@ -72,7 +72,6 @@ pub struct SqlErasureSource {
     source_position: SourcePosition,
     first_marker: Option<crate::CommittedErasure>,
     targets: Vec<ErasureTarget>,
-    pub(crate) inherited_erasure: Option<BTreeSet<EventOrigin>>,
     pub(crate) custody: Arc<dyn Send + Sync>,
     snapshot: Snapshot,
     pub(crate) store: Arc<dyn ObjectStore>,
@@ -88,10 +87,6 @@ impl SqlErasureSource {
     pub fn source_position(&self) -> SourcePosition { self.source_position }
     pub fn first_marker(&self) -> Option<crate::CommittedErasure> { self.first_marker }
 
-    pub fn with_inherited_erasure(mut self, origins: BTreeSet<EventOrigin>) -> Self {
-        if !origins.is_empty() { self.inherited_erasure = Some(origins); }
-        self
-    }
     pub fn targets(&self) -> &[ErasureTarget] { &self.targets }
     pub fn snapshot(&self) -> &Snapshot { &self.snapshot }
 }
@@ -122,7 +117,7 @@ impl RecoveredPartition {
         }, true).await?.ok_or_else(missing_erasure)?;
         Ok(SqlErasureSource {
             authenticated_head, cut, checkpoint, source_position: self.progress.source_position, first_marker,
-            targets, inherited_erasure: None, custody, snapshot: self.partition.snapshot(),
+            targets, custody, snapshot: self.partition.snapshot(),
             store: Arc::clone(blocks.storage().object_store()), memory: Arc::clone(memory),
             fence: self.fence.clone(), external_token: self.progress.external_token.clone(),
         })
@@ -485,7 +480,7 @@ mod tests {
         let config = rtdb_trie::TrieConfig::default();
         let empty = blocks.empty_snapshot_base(config.clone(), SourcePosition(-1), Timestamp(0))?;
         let table = TableRef::new("public", "orders");
-        let put = |partition: &RecoveredPartition, tx, id| -> Result<EventOrigin> {
+        let put = |partition: &RecoveredPartition, tx, id| -> Result<rtdb_types::EventOrigin> {
             let key = TransactionKey { tx_id: TxId(tx), system_time: Timestamp(tx) };
             let mut write = TransactionBuffer::new(partition.partition.snapshot(), key, Arc::clone(&memory))?;
             write.put(table.clone(), StructFields::from([
@@ -510,7 +505,6 @@ mod tests {
             source_position: SourcePosition(head),
             first_marker: None,
             targets,
-            inherited_erasure: None,
             custody: Arc::new(()),
             snapshot: partition.partition.snapshot(),
             store: store.clone(),
@@ -520,7 +514,7 @@ mod tests {
         };
 
         put(&empty, 1, 10)?;
-        let inherited = put(&empty, 2, 20)?;
+        let independent = put(&empty, 2, 20)?;
         let persisted = put(&empty, 3, 30)?;
         let base = source(&empty, 3, None, Vec::new())
             .build_survivor(16 << 20, &cancellation).await?;
@@ -547,8 +541,7 @@ mod tests {
         let marker_origin = write.tables()[&table].batch().unwrap().view().origin(0)?.unwrap();
         recovered.partition.apply(&write)?;
         let later = put(&recovered, 5, 10)?;
-        let exact = source(&recovered, 5, Some(checkpoint), targets)
-            .with_inherited_erasure(BTreeSet::from([inherited]));
+        let exact = source(&recovered, 5, Some(checkpoint), targets);
         put(&recovered, 6, 60)?;
 
         let output = exact.build_survivor(16 << 20, &cancellation).await?;
@@ -570,7 +563,7 @@ mod tests {
                 assert_eq!(metadata.row_count(), 0);
                 continue;
             }
-            assert_eq!(metadata.row_count(), 3);
+            assert_eq!(metadata.row_count(), 4);
             let trie = TrieKey::l0(block)?;
             let bytes = output.store().get(&ObjectKey::new(entry.slug.data_key(&trie))?).await?;
             let mut data = ArrowFile::from_reader(Cursor::new(bytes), None)?;
@@ -589,6 +582,7 @@ mod tests {
         let coordinate = |tx| EventPosition { transaction: TxId(tx), ordinal: 0 };
         let iid = |id| EntityId::Integer(id).iid();
         assert_eq!(events, BTreeMap::from([
+            (coordinate(2), (Some(independent), iid(20), put_event(20, 2))),
             (coordinate(3), (Some(persisted), iid(30), put_event(30, 3))),
             (coordinate(4), (Some(marker_origin), iid(10), StoredOperation::Erase)),
             (coordinate(5), (Some(later), iid(10), put_event(10, 5))),

@@ -81,7 +81,6 @@ pub enum Request {
     MaintainApplication { name: String, parked: Option<ParkedApplication> },
     FenceClassicMigration { name: String, stage: Box<rtdb_directory::CheckpointStage> },
     StageSqlErasure { name: String, request: crate::journal::hosted::erasure::SqlErasureRequest },
-    EnrollInstalledFork { parent: String, child: String },
     /// Pin the named captured checkpoint through this writer's exact installed basis.
     PinCheckpointSuffix {
         name: String,
@@ -227,7 +226,6 @@ pub enum Response {
     Done,
     Flushed { checkpoint: rtdb_directory::Checkpoint },
     ApplicationMaintained { manifest: Option<String> },
-    InstalledForkEnrolled,
     SqlErasureStaged { checkpoint: ordered_logkeeper::ordered::Checkpoint },
     CheckpointSuffixPinned { pin: rtdb_directory::CheckpointSuffixPin },
     Published { position: i64 },

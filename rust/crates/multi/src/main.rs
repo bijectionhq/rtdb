@@ -27,7 +27,6 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi stage-sql-erasure --name NAME --at HOLDER --operation FILE --cell-secret FILE\n\
        rtdb-multi custody-domain --domain UUID --action FILE --replay-broker HOST:PORT --replay-broker-name DNS --replay-broker-ca FILE --replay-broker-token-file FILE [--replay-broker-custody-token-file FILE]
 \
-       rtdb-multi custody-enroll-installed-fork --parent NAME --child NAME --at CUSTODIAN --cell-secret FILE\n\
        rtdb-multi replay-broker --directory DIR --listen ADDR --payload-storage-root PATH --payload-keys PATH --serving-storage-root PATH --token-file FILE [--transfer-token-file FILE] [--custody-token-file FILE] --config FILE [--ecs-cluster ARN]\n\
        rtdb-multi custodian --installed-cell FILE --storage-root PATH [--archive-root PATH] [--keys PATH] [--installed-journals FILE] [--directory DIR]\n\
        rtdb-multi ordered-journal --manifest FILE\n\
@@ -76,7 +75,6 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi enable-placed-receipt-retirement --directory DIR --name NAME\n\
        rtdb-multi read-width --directory DIR --name NAME --width N\n\
        rtdb-multi unquarantine --directory DIR --name NAME\n\
-       rtdb-multi fork --directory DIR --storage-root PATH --keys PATH --from NAME --name NAME [--org ORG] [--at-block N | --at-time RFC3339] [--cell-secret FILE]\n\
        rtdb-multi bind-journal-inventory --directory DIR --id UUID --version N --bindings FILE\n\
        rtdb-multi delete --directory DIR --storage-root PATH --keys PATH (--name NAME | --id UUID)\n\
        rtdb-multi schedule-disposal --directory DIR --id UUID\n\
@@ -471,19 +469,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let receipt = broker.custody_domain(domain, command).await?;
             println!("{}", serde_json::to_string(&receipt).map_err(|error| usage(error.to_string()))?);
             Ok(())
-        }
-        "custody-enroll-installed-fork" => {
-            let control = rtdb_multi::control::ControlKey(cell_secret(&arguments)?);
-            let response = rtdb_multi::control::call(arguments.required("at")?,
-                &rtdb_multi::control::Request::EnrollInstalledFork {
-                    parent: arguments.required("parent")?.to_owned(), child: arguments.required("child")?.to_owned(),
-                }, Duration::from_secs(35), &control).await?;
-            match response {
-                rtdb_multi::control::Response::InstalledForkEnrolled => Ok(()),
-                rtdb_multi::control::Response::Refused { code, message } =>
-                    Err(Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, code, message)),
-                _ => Err(usage("The custodian returned a different fork enrollment response".into())),
-            }
         }
         "custodian" => {
             use rtdb_multi::journal::{cell::InstalledCell, hosted::custodian};
@@ -914,32 +899,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         "unquarantine" => {
             let directory = directory(arguments.required("directory")?).await?;
             admin::unquarantine(directory.as_ref(), arguments.required("name")?).await.map(|_| ())
-        }
-        "fork" => {
-            let directory = directory(arguments.required("directory")?).await?;
-            let storage = CellStorage::parse(arguments.required("storage-root")?)?;
-            let from = arguments.required("from")?;
-            let org = if arguments.present("org") { Some(arguments.required("org")?) } else { None };
-            let task = hosted_task(&arguments)?;
-            let broker = replay_broker_client(&arguments, "")?;
-            let destination = admin::ForkDestination {
-                name: arguments.required("name")?, org, hosted_task: task.as_ref(), broker: broker.as_ref(),
-            };
-            let record = match (arguments.optional("at-block"), arguments.optional("at-time")) {
-                (None, Some(time)) => {
-                    let time = time.parse::<chrono::DateTime<chrono::Utc>>().map_err(|_| usage("--at-time must be an RFC 3339 timestamp".into()))?;
-                    admin::fork_time_into(&directory, &storage, key_service(arguments.required("keys")?).await?.as_ref(), from, destination, broker.as_ref(), rtdb_types::Timestamp(time.timestamp_micros()), 4 << 20).await?
-                }
-                (at_block, _) => match at_block {
-                Some(block) => {
-                    let block = block.parse().map_err(|_| usage("--at-block must be a block index".into()))?;
-                    admin::fork_block_into(&directory, &storage, key_service(arguments.required("keys")?).await?.as_ref(), from, destination, block).await?
-                }
-                None => admin::fork_into(&directory, &storage, key_service(arguments.required("keys")?).await?.as_ref(), from, destination, &rtdb_multi::control::ControlKey(cell_secret(&arguments)?)).await?,
-                },
-            };
-            println!("{}", serde_json::to_string_pretty(&record).expect("a record serializes"));
-            Ok(())
         }
         "bind-journal-inventory" => {
             let directory = directory(arguments.required("directory")?).await?;

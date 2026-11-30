@@ -290,15 +290,10 @@ Existing installed journals require a cutover to a freshly installed stream for 
 Certified SQL apply records the first committed erase with the broker.
 Ordinary checkpoint publication preserves that marker.
 An installed custodian automatically stages a successor when its exact rotation allocation is funded and the broker can authenticate the complete enrolled cohort.
-For an installed fork, run `custody-enroll-installed-fork` against a custody node with both installed routes and the original evidence credentials.
-The custodian opens both selected provider checkpoints and authenticates every inherited origin in the child's first allocation against the parent checkpoint.
-Both enrolled evidence keys sign the exact placement cuts and the same event inventory digest.
-Enroll the edge while both original fork checkpoints are selected and the domain is open.
-After admission closes, every enrolled installed writer signs all local erase selectors at its certified head.
-The broker waits for every signed cut, including roots with an empty local selection.
-It projects the union of the other roots' selectors through authenticated fork maps.
-Staging checks the local selectors against the exact head being rewritten and removes the projected inherited origins.
-Every enrolled installed root must report a sealed successor bound to the same selection before any root requests rotation.
+SQL-triggered erasure requires one installed root in the custody domain.
+After admission closes, its writer signs all local erase selectors at the certified head.
+The broker authenticates the signed cut and records its digest.
+Staging checks the local selectors against the exact head being rewritten and binds the sealed successor to the same selection before requesting rotation.
 Before committing erasure, RTDB checks that the signed clean-slot evidence covers a recovery hold for the same rotation request and the successor writer enrollment.
 A directory-only root needs an authenticated ordered handoff before it can participate.
 The handoff must fence the Directory writer and certify its exact recovery closure before selecting an installed route.

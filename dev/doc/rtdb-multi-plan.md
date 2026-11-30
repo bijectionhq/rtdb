@@ -26,7 +26,7 @@ Paths are relative to `rust/crates/` unless they start with another top-level di
 What runs on the `rtdb-multi` branch, stage by stage, and where it still departs from the spec.
 Update this section as work lands.
 
-`rtdb-multi` runs every cell process: `directory`, `cell-map`, `logkeeper`, `node`, `gateway`, `controller`, `reaper`, plus the administrative commands `create`, `list`, `status`, `drain`, `pin-engine`, `roll-engine`, `move`, `move-cell`, `read-width`, `unquarantine`, `decommission-logkeeper`, `fork`, `delete`, `deletion-key`, `verify-deletion`, `audit` and `audit-log`.
+`rtdb-multi` runs every cell process: `directory`, `cell-map`, `logkeeper`, `node`, `gateway`, `controller`, `reaper`, plus the administrative commands `create`, `list`, `status`, `drain`, `pin-engine`, `roll-engine`, `move`, `move-cell`, `read-width`, `unquarantine`, `decommission-logkeeper`, `delete`, `deletion-key`, `verify-deletion`, `audit` and `audit-log`.
 `crates/multi/tests/cell.rs` drives an in-process cell (or two) through tokio-postgres; `tests/chaos.rs` runs a writer against a seeded sequence of faults and audits the history afterwards; `tests/footprint.rs` measures an idle deployment.
 
 | Stage | Built | Departures and gaps |
@@ -107,13 +107,6 @@ withdrawal and an empty serving prefix. `rtdb-multi disposal --id UUID` reads
 the receipt. Gateway sessions close when they observe retirement. Object
 versions, external backups and key copies in other cells have separate
 physical custody.
-
-A deployment fork stages its reference manifest and tail before publishing
-the child. The directory checks the parent's eligible version in the same
-transaction that creates the child and its name. Once retirement has fenced
-the parent, a staged child cannot acquire a visible reference to its objects.
-A publication with an uncertain outcome leaves the staged data available for
-the directory to resolve.
 
 On the private hosted lifecycle listener, every request includes its operation.
 The optional disposal credential authorizes `schedule_disposal` and
@@ -1154,6 +1147,9 @@ Checkpoint and quorum-log opens remain sequential.
 
 ### Stage 12: encryption, lineages, forks and deletion
 
+This section records the original Classic cell design.
+The Classic deployment-fork commands have been retired. Native Multi manages deployment forks through its own administration API.
+
 **Why.**
 Deletion must be provable and forks must be cheap (spec rules `Fork`, `ForkAcrossOrganisations`, `BeginDeletion`, `TransferSharedObjects`, `EraseAndProve`).
 
@@ -1164,7 +1160,6 @@ Deletion must be provable and forks must be cheap (spec rules `Fork`, `ForkAcros
 3. Fork: a new record in the lineage with a fork checkpoint referencing the parent's objects plus one pack of the parent's tail to the fork basis; inherited reads capped at the fork basis; cross-organisation forks copied and re-encrypted.
    Fork reads retry their local copy if the reaper transfers an inherited object between the first local read and the read from its original owner.
    A reference-manifest read repeats the listing if a concurrent revision replaced the listed manifest.
-   Use `rtdb-multi fork --org ORG` to copy a checkpoint or historical fork into another organisation in the same cell.
    The destination owns its key, lineage, checkpoint objects and replica tail.
    The directory publishes the child after copying its selected checkpoint and tail and checking the source's epoch and storage generation.
 4. Deletion: fence by epoch bump, seal and drop the stream, wait `credential_ttl`, re-wrap shared objects to a surviving referrer, delete all versions, prove the prefix empty twice, destroy the key, sign the deletion record.

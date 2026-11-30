@@ -194,46 +194,6 @@ struct Work {
     expires_at_ms: Option<i64>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ForkBasis {
-    pub checkpoint: rtdb_directory::Checkpoint,
-    pub suffix_digest: [u8; 32],
-    pub transactions: u64,
-    pub event_map: [u8; 32],
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ForkEnrollment {
-    pub(super) parent: History,
-    pub(super) child: History,
-    pub preparation: rtdb_directory::ForkPreparation,
-    pub enrollment: Root,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct InstalledFork {
-    pub parent: ordered_logkeeper::ordered::Placement,
-    pub child: ordered_logkeeper::ordered::Placement,
-    pub parent_cut: [u8; 32],
-    pub child_cut: [u8; 32],
-    pub parent_manifest: [u8; 32],
-    pub child_manifest: [u8; 32],
-    pub event_map: [u8; 32],
-    pub parent_signature: Vec<u8>,
-    pub child_signature: Vec<u8>,
-}
-
-impl InstalledFork {
-    pub fn signing_bytes(&self, domain: Uuid) -> Result<Vec<u8>> {
-        statement(b"rtdb.custody/installed-fork-events/v1\0",
-            &(domain, self.parent, self.child, self.parent_cut, self.child_cut,
-                self.parent_manifest, self.child_manifest, self.event_map))
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct State {
@@ -247,10 +207,6 @@ struct State {
     selections: BTreeMap<Uuid, SourceErasure>,
     completed_sql: BTreeMap<Uuid, SqlIntent>,
     sql_intents: BTreeMap<Uuid, SqlIntent>,
-    forks: BTreeMap<Uuid, ForkEnrollment>,
-    pending_bases: BTreeMap<Uuid, ForkBasis>,
-    ancestry: BTreeMap<Uuid, (ForkEnrollment, ForkBasis)>,
-    installed_forks: BTreeMap<Uuid, InstalledFork>,
     root_preparations: BTreeMap<Uuid, RootPrepared>,
     root_drains: BTreeMap<Uuid, SignedRootDrain>,
     destruction: BTreeMap<Uuid, RootDestruction>,
@@ -271,10 +227,6 @@ impl State {
             selections: BTreeMap::new(),
             completed_sql: BTreeMap::new(),
             sql_intents: BTreeMap::new(),
-            forks: BTreeMap::new(),
-            pending_bases: BTreeMap::new(),
-            ancestry: BTreeMap::new(),
-            installed_forks: BTreeMap::new(),
             root_preparations: BTreeMap::new(),
             root_drains: BTreeMap::new(),
             destruction: BTreeMap::new(),
@@ -290,21 +242,6 @@ impl State {
         Ok(())
     }
 
-    fn can_start_sql(&self, source: Uuid) -> bool {
-        let mut reachable = BTreeSet::from([source]);
-        loop {
-            let before = reachable.len();
-            for edge in self.installed_forks.values() {
-                let (parent, child) = (edge.parent.deployment, edge.child.deployment);
-                if reachable.contains(&parent) || reachable.contains(&child) {
-                    reachable.extend([parent, child]);
-                }
-            }
-            if reachable.len() == before { break; }
-        }
-        !self.roots.is_empty() && self.roots.keys().all(|member| reachable.contains(member))
-    }
-
     fn selection(&self) -> Result<Option<[u8; 32]>> {
         if self.sql_trigger.is_some() && self.selections.len() == self.roots.len() {
             return fingerprint(b"rtdb.custody/sql-selection/v1\0", &self.selections).map(Some);
@@ -313,7 +250,7 @@ impl State {
     }
 
     fn view(&self) -> Result<View> {
-        let membership = fingerprint(b"rtdb.custody/domain-roots/v2\0", &(&self.roots, &self.ancestry, &self.installed_forks))?;
+        let membership = fingerprint(b"rtdb.custody/domain-roots/v3\0", &self.roots)?;
         let roster = self
             .duties
             .iter()
@@ -420,87 +357,6 @@ impl State {
                 }
                 self.roots.insert(*root, *enrollment);
             }
-            Action::ReserveFork { fork, genesis } => {
-                let child = fork.child.deployment;
-                if let Some(prior) = self.forks.get(&child) {
-                    if prior == fork { return Ok(()); }
-                    return Err(conflict("A different custody enrollment owns this fork"));
-                }
-                self.require_open(self.generation)?;
-                if self.roots.is_empty() && let Some(enrollment) = genesis {
-                    self.apply(&Action::Enroll {
-                        generation: self.generation, root: fork.parent.deployment, enrollment: *enrollment,
-                    })?;
-                }
-                let parent = self.roots.get(&fork.parent.deployment)
-                    .ok_or_else(|| conflict("The fork source is outside the custody membership"))?;
-                if parent.history != directory_history(fork.parent)?
-                    || fork.enrollment.history != directory_history(fork.child)?
-                    || self.roots.contains_key(&child)
-                {
-                    return Err(conflict("The fork has different custody history"));
-                }
-                self.forks.insert(child, *fork);
-            }
-            Action::RecordForkBasis { child, history, preparation, basis } => {
-                let fork = self.forks.get(child).ok_or_else(|| conflict("The fork has no custody reservation"))?;
-                if directory_history(fork.child)? != *history || fork.preparation != *preparation
-                    || basis.checkpoint.root_sha256.is_none() || basis.checkpoint.boundary < 0
-                    || basis.suffix_digest == [0; 32] || basis.event_map == [0; 32]
-                {
-                    return Err(conflict("The copied basis belongs to another fork preparation"));
-                }
-                match self.pending_bases.get(child) {
-                    Some(prior) if prior != basis => return Err(conflict("The fork already has a different basis")),
-                    Some(_) => (),
-                    None => { self.pending_bases.insert(*child, *basis); }
-                }
-            }
-            Action::FinishFork { fork, published } => {
-                let child = fork.child.deployment;
-                let Some(current) = self.forks.get(&child) else { return Ok(()); };
-                if current != fork || self.operation.is_some() {
-                    return Err(conflict("The custody enrollment changed before its directory decision"));
-                }
-                if *published {
-                    let basis = self.pending_bases.get(&child).copied()
-                        .ok_or_else(|| conflict("The published member has no authenticated inherited basis"))?;
-                    self.apply(&Action::Enroll {
-                        generation: self.generation, root: child, enrollment: fork.enrollment,
-                    })?;
-                    self.ancestry.insert(child, (*fork, basis));
-                }
-                self.pending_bases.remove(&child);
-                self.forks.remove(&child);
-            }
-            Action::EnrollInstalledFork { fork } => {
-                let parent = fork.parent.deployment;
-                let child = fork.child.deployment;
-                if let Some(prior) = self.installed_forks.get(&child) {
-                    return if prior == fork { Ok(()) } else { Err(conflict("A different ancestry owns this root")) };
-                }
-                self.require_open(self.generation)?;
-                if parent == child || self.ancestry.contains_key(&child)
-                    || [fork.parent_cut, fork.child_cut, fork.parent_manifest, fork.child_manifest, fork.event_map].contains(&[0; 32])
-                {
-                    return Err(conflict("Installed fork evidence lacks two distinct exact cuts"));
-                }
-                let mut ancestor = parent;
-                while let Some(edge) = self.installed_forks.get(&ancestor) {
-                    ancestor = edge.parent.deployment;
-                    if ancestor == child { return Err(conflict("Installed custody ancestry contains a cycle")); }
-                }
-                let bytes = fork.signing_bytes(self.domain)?;
-                for (placement, signature) in [(fork.parent, &fork.parent_signature), (fork.child, &fork.child_signature)] {
-                    let root = self.roots.get(&placement.deployment)
-                        .ok_or_else(|| conflict("The installed fork is outside custody membership"))?;
-                    if root.history != installed_history(placement)? {
-                        return Err(conflict("The installed fork recorded a different history"));
-                    }
-                    verify(root.verification_key, &bytes, signature)?;
-                }
-                self.installed_forks.insert(child, fork.clone());
-            }
             Action::RecordSql { generation, intent, signature } => {
                 if *generation != self.generation {
                     return Err(conflict("The SQL initiation belongs to a closed custody generation"));
@@ -533,10 +389,10 @@ impl State {
             Action::BeginSql { operation, intent, verification_key } => {
                 if operation.target != intent.target()? || operation.domain != self.domain
                     || self.sql_intents.get(&intent.placement.deployment) != Some(intent)
-                    || !self.can_start_sql(intent.placement.deployment) || self.roots.get(&intent.placement.deployment)
+                    || self.roots.len() != 1 || self.roots.get(&intent.placement.deployment)
                         .is_none_or(|root| root.verification_key != *verification_key)
                 {
-                    return Err(conflict("The committed SQL erase has a different source or incomplete installed ancestry"));
+                    return Err(conflict("The committed SQL erase requires its exact installed root"));
                 }
                 if self.operation == Some(*operation) && self.sql_trigger != Some(*intent) {
                     return Err(conflict("The closed operation was not initiated by this SQL marker"));
@@ -562,7 +418,6 @@ impl State {
                 }
                 self.require_open(*generation)?;
                 if self.roots.is_empty()
-                    || !self.forks.is_empty()
                     || operation.is_nil()
                     || *target == [0; 32]
                     || self.completed_operations.contains(operation)
@@ -868,14 +723,6 @@ pub enum Action {
         root: Uuid,
         enrollment: Root,
     },
-    #[serde(skip)]
-    ReserveFork { fork: ForkEnrollment, genesis: Option<Root> },
-    #[serde(skip)]
-    RecordForkBasis { child: Uuid, history: [u8; 32], preparation: rtdb_directory::ForkPreparation, basis: ForkBasis },
-    #[serde(skip)]
-    FinishFork { fork: ForkEnrollment, published: bool },
-    #[serde(skip)]
-    EnrollInstalledFork { fork: InstalledFork },
     RecordSql {
         generation: u64,
         intent: SqlIntent,
@@ -1092,54 +939,6 @@ async fn load(store: &dyn ObjectStore, domain: Uuid) -> Result<State> {
     Ok(state)
 }
 
-pub(super) async fn verify_installed_fork(store: &dyn ObjectStore, authority: Uuid, fork: &InstalledFork) -> Result<()> {
-    let mut state = load(store, authority).await?;
-    state.apply(&Action::EnrollInstalledFork { fork: fork.clone() })
-}
-
-pub(super) async fn verify_source_erasure(store: &dyn ObjectStore, source: &SourceErasure) -> Result<()> {
-    let mut state = load(store, source.operation.domain).await?;
-    state.apply(&Action::SelectSourceErasure { source: source.clone() })
-}
-
-type ForkEdge = (Uuid, [u8; 32], rtdb_replication::ForkSide);
-
-pub(super) struct ErasureProjection {
-    pub sources: Vec<(SourceErasure, Vec<ForkEdge>)>,
-    pub dependent_edges: Vec<ForkEdge>,
-}
-
-pub(super) async fn erasure_projection(
-    store: &dyn ObjectStore, operation: Operation, dependent: Uuid, history: [u8; 32],
-) -> Result<Option<ErasureProjection>> {
-    let state = load(store, operation.domain).await?;
-    state.authorize_root(operation, dependent, history)?;
-    if state.selection()?.is_none() { return Ok(None); }
-    let side = |root, child| if root == child { rtdb_replication::ForkSide::Child } else { rtdb_replication::ForkSide::Parent };
-    let incident = |root| state.ancestry.values()
-        .filter(|(fork, _)| fork.parent.deployment == root || fork.child.deployment == root)
-        .map(|(fork, basis)| (fork.child.deployment, basis.event_map, side(root, fork.child.deployment)))
-        .chain(state.installed_forks.values()
-            .filter(|fork| fork.parent.deployment == root || fork.child.deployment == root)
-            .map(|fork| (fork.child.deployment, fork.event_map, side(root, fork.child.deployment))))
-        .collect::<Vec<_>>();
-    let dependent_edges = incident(dependent);
-    let mut sources = Vec::new();
-    for (root, selected) in state.selections {
-        if root == dependent || selected.first_marker.is_none() { continue; }
-        let source_edges = incident(root);
-        if source_edges.is_empty() || dependent_edges.is_empty() {
-            return Err(conflict("The enrolled root has no authenticated inherited event inventory"));
-        }
-        sources.push((selected, source_edges));
-    }
-    Ok(Some(ErasureProjection { sources, dependent_edges }))
-}
-
-pub(super) async fn pending_forks(store: &dyn ObjectStore, domain: Uuid) -> Result<Vec<ForkEnrollment>> {
-    Ok(load(store, domain).await?.forks.into_values().collect())
-}
-
 pub(super) async fn execute(store: &dyn ObjectStore, domain: Uuid, action: Action) -> Result<View> {
     if domain.is_nil() {
         return Err(conflict("The custody domain has no identity"));
@@ -1181,118 +980,6 @@ pub(super) async fn execute(store: &dyn ObjectStore, domain: Uuid, action: Actio
 mod tests {
     use super::*;
     use ring::signature::{Ed25519KeyPair, KeyPair};
-
-    #[test]
-    fn installed_sql_selects_overlapping_markers_after_authenticating_the_cohort() {
-        let mut state = State::new(Uuid::new_v4());
-        let parent_key = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
-        let child_key = Ed25519KeyPair::from_seed_unchecked(&[8; 32]).unwrap();
-        let parent_admission = Ed25519KeyPair::from_seed_unchecked(&[10; 32]).unwrap();
-        let child_admission = Ed25519KeyPair::from_seed_unchecked(&[11; 32]).unwrap();
-        let parent = ordered_logkeeper::ordered::Placement {
-            deployment: Uuid::new_v4(), incarnation: Uuid::new_v4(), group: Uuid::new_v4(), generation: 1,
-        };
-        let child = ordered_logkeeper::ordered::Placement { deployment: Uuid::new_v4(), ..parent };
-        for (placement, key, admission) in [(parent, &parent_key, &parent_admission), (child, &child_key, &child_admission)] {
-            state.apply(&Action::Enroll {
-                generation: 1, root: placement.deployment,
-                enrollment: Root {
-                    history: installed_history(placement).unwrap(), admission_key: admission.public_key().as_ref().try_into().unwrap(),
-                    verification_key: key.public_key().as_ref().try_into().unwrap(),
-                },
-            }).unwrap();
-        }
-        assert!(!state.can_start_sql(parent.deployment));
-        let mut fork = InstalledFork {
-            parent, child, parent_cut: [3; 32], child_cut: [4; 32],
-            parent_manifest: [5; 32], child_manifest: [6; 32], event_map: [9; 32],
-            parent_signature: Vec::new(), child_signature: Vec::new(),
-        };
-        let bytes = fork.signing_bytes(state.domain).unwrap();
-        fork.parent_signature = parent_key.sign(&bytes).as_ref().to_vec();
-        assert!(state.apply(&Action::EnrollInstalledFork { fork: fork.clone() }).is_err());
-        fork.child_signature = child_key.sign(&bytes).as_ref().to_vec();
-        state.apply(&Action::EnrollInstalledFork { fork }).unwrap();
-        assert!(state.can_start_sql(parent.deployment));
-
-        let mut intents = Vec::new();
-        for (placement, key, offset) in [(parent, &parent_admission, 21), (child, &child_admission, 37)] {
-            let intent = SqlIntent {
-                placement,
-                transaction: rtdb_types::TransactionKey {
-                    tx_id: rtdb_types::TxId(offset),
-                    system_time: rtdb_types::Timestamp(offset),
-                },
-                position: rtdb_types::ReplicaPosition(offset),
-            };
-            let signature = key.sign(&intent.signing_bytes(state.domain, 1).unwrap()).as_ref().to_vec();
-            state.apply(&Action::RecordSql { generation: 1, intent, signature }).unwrap();
-            intents.push(intent);
-        }
-        let operation = Operation {
-            domain: state.domain, generation: 1, erase: Uuid::new_v4(),
-            target: intents[0].target().unwrap(),
-        };
-        state.apply(&Action::BeginSql {
-            operation, intent: intents[0], verification_key: parent_key.public_key().as_ref().try_into().unwrap(),
-        }).unwrap();
-        for (index, (intent, key)) in intents.into_iter().zip([&parent_key, &child_key]).enumerate() {
-            assert_eq!(state.selection().unwrap(), None);
-            let mut source = SourceErasure {
-                operation, placement: intent.placement, history: installed_history(intent.placement).unwrap(),
-                original_head: [20 + index as u8; 32],
-                selectors: [22 + index as u8; 32], first_marker: Some((intent.transaction, intent.position)),
-                signature: Vec::new(),
-            };
-            source.signature = key.sign(&source.signing_bytes().unwrap()).as_ref().to_vec();
-            state.apply(&Action::SelectSourceErasure { source }).unwrap();
-        }
-        assert!(state.selection().unwrap().is_some());
-        assert!(!state.view().unwrap().successors_ready);
-        assert!(state.view().unwrap().drained.is_none());
-    }
-
-    #[test]
-    fn staged_fork_fences_domain_closure_until_publication_is_resolved() {
-        let mut state = State::new(Uuid::new_v4());
-        let parent = History {
-            deployment: Uuid::new_v4(), incarnation: 1, log_epoch: 0, storage_generation: None,
-        };
-        let child = History { deployment: Uuid::new_v4(), log_epoch: 1, ..parent };
-        let root = |history| Root {
-            history: directory_history(history).unwrap(), verification_key: [17; 32], admission_key: [18; 32],
-        };
-        state.apply(&Action::Enroll {
-            generation: 1, root: parent.deployment, enrollment: root(parent),
-        }).unwrap();
-        let fork = ForkEnrollment {
-            parent, child, enrollment: root(child),
-            preparation: rtdb_directory::ForkPreparation { token: Uuid::new_v4(), generation: 0 },
-        };
-        let reserve = Action::ReserveFork { fork, genesis: None };
-        let begin = Action::Begin { generation: 1, operation: Uuid::new_v4(), target: [19; 32] };
-        state.apply(&reserve).unwrap();
-        state.apply(&reserve).unwrap();
-        assert!(state.apply(&begin).is_err());
-        state.apply(&Action::FinishFork { fork, published: false }).unwrap();
-        assert!(!state.roots.contains_key(&child.deployment));
-        state.apply(&reserve).unwrap();
-        let published = Action::FinishFork { fork, published: true };
-        assert!(state.apply(&published).is_err());
-        let basis = ForkBasis {
-            checkpoint: rtdb_directory::Checkpoint {
-                block: 3, boundary: 9, source: 4, system_time: 10, root_sha256: Some([20; 32]),
-            },
-            suffix_digest: [21; 32], transactions: 2, event_map: [22; 32],
-        };
-        state.apply(&Action::RecordForkBasis {
-            child: child.deployment, history: directory_history(child).unwrap(), preparation: fork.preparation, basis,
-        }).unwrap();
-        state.apply(&published).unwrap();
-        assert_eq!(state.ancestry.get(&child.deployment), Some(&(fork, basis)));
-        state.apply(&begin).unwrap();
-        assert_eq!(state.roots.get(&child.deployment), Some(&root(child)));
-    }
 
     #[test]
     fn first_sql_intent_requires_the_enrolled_history_and_generation() {

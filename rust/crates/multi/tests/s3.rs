@@ -268,7 +268,7 @@ async fn checkpoint_and_durable_tail_survive_loss_of_one_two_or_all_workers() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_cell_keeps_its_deployments_forks_and_deletions_in_s3() {
+async fn a_cell_keeps_its_deployments_and_deletions_in_s3() {
     let Some(storage) = storage() else { eprintln!("RTDB_S3_ENDPOINT is not set: skipped"); return };
     tokio::time::timeout(Duration::from_secs(180), exercise_cell(storage))
         .await.expect("S3 cell lifecycle stalled");
@@ -295,44 +295,12 @@ async fn exercise_cell(storage: CellStorage) {
 
     let bucket = storage.bucket(rtdb_storage::IoRegion::new()).await.unwrap();
     let parent = cell.directory.deployment_by_name("shop").await.unwrap().unwrap();
-    eprintln!("S3 phase: fork parent");
-    let child = admin::fork(&cell.directory, &cell.storage(), &cell.keys(), "shop", "shop-preview", Some(&cell.fork_broker()), &control()).await.unwrap();
-    prove_rejected_fork_disposal(&cell, &child).await;
-    let copied = rtdb_multi::reference::stores(bucket.as_ref(), &child.storage_prefix()).await.unwrap();
-    for store in &copied {
-        assert!(rtdb_multi::reference::physical_objects(bucket.as_ref(), store).await.unwrap().is_empty(), "a fork on S3 references its parent's objects rather than copying them");
-    }
-    let external = admin::fork_into(
-        &cell.directory, &cell.storage(), &cell.keys(), "shop",
-        admin::ForkDestination { name: "outside-preview", org: Some("recipient"), hosted_task: None, broker: None }, &control(),
-    ).await.unwrap();
-    let versioned = rtdb_multi::reference::stores(bucket.as_ref(), &external.storage_prefix()).await.unwrap();
-    assert_eq!(versioned.len(), 1);
-    assert!(rtdb_multi::reference::Base::load(bucket.as_ref(), &versioned[0]).await.unwrap().objects.is_empty());
-
-    eprintln!("S3 phase: read and write fork");
-    let preview = connect_eventually(&cell, "shop-preview").await;
-    assert_eq!(values(&preview, "SELECT _id FROM orders").await, ["0", "1", "2", "3", "4", "5"]);
-    preview.simple_query("INSERT INTO orders (_id, total) VALUES (50, 50)").await.unwrap();
-    drop(preview);
-    let holder = cell.holder("shop-preview").await.unwrap();
-    eprintln!("S3 phase: park fork");
-    cell.node(holder).agent.park("shop-preview").await.unwrap();
-
     eprintln!("S3 phase: delete parent");
     let deletion = prove_s3_erasure(&cell, &parent.id, true).await;
     assert!(deletion.facts.verified_empty, "the parent's current objects are gone from S3");
     assert_eq!(deletion.facts.inventory, rtdb_directory::DeletionInventory::AllVersionsAndMultipartUploads);
     let prefix = rtdb_storage::ObjectKey::new(parent.storage_prefix()).unwrap();
     assert!(bucket.list(Some(&prefix)).await.unwrap().is_empty());
-    let preview = connect_eventually(&cell, "shop-preview").await;
-    assert_eq!(values(&preview, "SELECT _id FROM orders").await, ["0", "1", "2", "3", "4", "5", "50"], "the fork outlives its parent, its shared objects copied into it first");
-    drop(preview);
-
-    let outside = connect_eventually(&cell, "outside-preview").await;
-    assert_eq!(values(&outside, "SELECT _id FROM orders").await, ["0", "1", "2", "3", "4", "5"]);
-    drop(outside);
-
     eprintln!("S3 phase: reap");
     let deployments = cell.directory.deployments().await.unwrap();
     for outcome in rtdb_multi::store::reaper_pass(bucket.as_ref(), &deployments, rtdb_directory::now_ms(), Duration::from_secs(3600)).await.unwrap() {
@@ -340,46 +308,6 @@ async fn exercise_cell(storage: CellStorage) {
     }
     eprintln!("S3 phase: stop cell");
     cell.stop().await;
-}
-
-async fn prove_rejected_fork_disposal(cell: &Cell, published: &rtdb_directory::DeploymentRecord) {
-    use rtdb_directory::{DeletionObservation, Lifecycle, ServingInventory, now_ms};
-    use rtdb_multi::keys::KeyService;
-    use rtdb_storage::{IoRegion, ObjectKey};
-
-    let directory = cell.directory.as_ref();
-    let storage = cell.storage();
-    let keys = cell.keys();
-    assert_eq!(admin::fork(&cell.directory, &storage, &keys, "shop", &published.name, Some(&cell.fork_broker()), &control()).await.unwrap_err().code, "rtdb.directory/exists");
-    let rejected = directory.deployments().await.unwrap().into_iter().find(|record| {
-        record.name == published.name && record.fork_stage.is_some()
-    }).unwrap();
-    let id = &rejected.id;
-    let bucket = storage.bucket(IoRegion::new()).await.unwrap();
-    let prefix = ObjectKey::new(rejected.storage_prefix()).unwrap();
-    assert_eq!(rejected.lifecycle, Lifecycle::Deleting);
-    assert!(!bucket.list(Some(&prefix)).await.unwrap().is_empty());
-    assert!(keys.existing_key(&rejected.key_id()).await.unwrap().is_some());
-    assert_eq!(directory.deployment_by_name(&published.name).await.unwrap().unwrap().id, published.id);
-
-    let finish = || admin::finish_disposal(directory, &storage, &keys, id, 4 << 20);
-    let replace_observation = |observation| async move {
-        let mut current = directory.deployment(id).await.unwrap().unwrap();
-        current.deletion_observation = Some(observation);
-        let version = current.version;
-        assert!(directory.replace_deployment(current, version).await.applied().is_some());
-    };
-    assert_eq!(finish().await.unwrap_err().code, "rtdb.multi/storage-lease-active");
-    replace_observation(DeletionObservation::Fenced { leases_expire_at_ms: 0 }).await;
-    assert_eq!(finish().await.unwrap_err().code, "rtdb.multi/deletion-verification-pending");
-    let age = (rtdb_s3::SCOPED_S3_WRITE_TTL + rtdb_s3::SCOPED_S3_CLOCK_ALLOWANCE).as_millis() as i64;
-    replace_observation(DeletionObservation::Empty { observed_at_ms: now_ms() - age }).await;
-    let receipt = finish().await.unwrap();
-    assert_eq!(receipt.deployment, *id);
-    assert_eq!(receipt.serving_inventory, ServingInventory::S3VersionsAndUploads);
-    assert!(bucket.list(Some(&prefix)).await.unwrap().is_empty());
-    assert_eq!(keys.existing_key(&rejected.key_id()).await.unwrap_err().code, "rtdb.multi/key-destroyed");
-    assert_eq!(directory.deployment_by_name(&published.name).await.unwrap().unwrap().id, published.id);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

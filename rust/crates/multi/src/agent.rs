@@ -2246,16 +2246,6 @@ impl Handler for NodeAgent {
                 Err(error) => Err(error),
             },
             Request::FenceClassicMigration { name, stage } => self.fence_classic_migration(&name, &stage).await,
-            Request::EnrollInstalledFork { parent, child } => async {
-                let unavailable = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/installed-fork",
-                    "The custody node needs both installed fork routes");
-                let source = self.ordered.by_name(&parent).ok_or_else(unavailable)?;
-                let destination = self.ordered.by_name(&child).ok_or_else(unavailable)?;
-                let broker = self.replay_broker().ok_or_else(unavailable)?;
-                source.enroll_installed_fork(&destination, broker, &self.keys, self.node.memory(),
-                    &self.ordered_releases, &self.ordered_release_stop).await?;
-                Ok(Response::InstalledForkEnrolled)
-            }.await,
             Request::StageSqlErasure { name, request } => self.stage_sql_erasure(&name, request).await,
             Request::PinCheckpointSuffix { name, deployment, lease, capture, basis, expires_at_ms } =>
                 self.pin_checkpoint_suffix(&name, deployment, lease, capture, basis, expires_at_ms).await,

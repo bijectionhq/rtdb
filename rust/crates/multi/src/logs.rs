@@ -4,7 +4,7 @@
 //! The source log is the holder's in-process intake: only the holder submits, the holder alone resolves, and a resolved transaction is durable once its replica record commits, so a transaction costs one quorum append.
 //! A submission the holder had not yet resolved when it stopped was never acknowledged, and its client retries it.
 
-use std::{ops::AsyncFn, sync::Arc};
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -12,13 +12,12 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
 use futures::FutureExt;
 use prost_types::Any;
-use rtdb_format::{catalog::BlockCatalog, envelope::{ReplicaBody, ReplicaEnvelope, ReplicaFrame, ReplicaPeek, ReplicaPeekBody}, keys::CURRENT_STORAGE_VERSION};
+use rtdb_format::{envelope::{ReplicaBody, ReplicaEnvelope, ReplicaFrame, ReplicaPeek, ReplicaPeekBody}, keys::CURRENT_STORAGE_VERSION};
 use rtdb_logkeeper::{QuorumLog, StreamConfig};
 use rtdb_node::{AwaitAuthority, ClosedEpochRecovery, LogAccess, LogFactory, OpenedLogs, PlacedReceiptCodec, ReplicaReadIndex};
-use rtdb_replication::{TermFence, Verdict};
 use rtdb_storage::log::{AppendReceipt, GuardedAppend, IntakeLog, Log, LogOffset, LogRange, LogRecord, LogReplayTail, LogTail, MemoryLog, ReplayHead};
 use rtdb_storage::{IoRegion, ObjectKey, ObjectStore, object_store::ReadReservation};
-use rtdb_types::{Anomaly, BlockIndex, JournalEndpoint, PLACED_ATTEMPT_OUTCOME_TABLE, PlacedAttemptScope, ReplicaPosition, Result, SourcePosition, StorageEpoch, Timestamp};
+use rtdb_types::{Anomaly, BlockIndex, JournalEndpoint, PlacedAttemptScope, ReplicaPosition, Result, SourcePosition, StorageEpoch, Timestamp};
 use tokio_util::sync::CancellationToken;
 
 use crate::cipher::Cipher;
@@ -558,67 +557,6 @@ fn source_position(payload: &[u8], epoch: StorageEpoch) -> Result<Scanned> {
     })
 }
 
-/// Materializes admitted transactions up to the requested time in the confirmed replica prefix.
-pub(crate) async fn transactions_until(
-    replica: &dyn Log, catalog: &BlockCatalog, boundary: i64, through: LogOffset, system_time: Timestamp,
-    read_payload: impl AsyncFn(i64, &[u8]) -> Result<rtdb_storage::log::ReplicaPayload>,
-) -> Result<Vec<ReplicaEnvelope>> {
-    let mut kept = Vec::new();
-    let mut fence = TermFence::from_catalog(catalog)?;
-    let mut next = boundary;
-    let gap = || Anomaly::fault("rtdb.multi/fork-replay-gap", "The retained journal did not deliver the complete fork interval");
-    if next > through.0 { return Err(gap()); }
-    if next == through.0 { return Ok(Vec::new()); }
-    let mut tail = replica.tail(LogOffset(boundary)).await?;
-    'capture: while next < through.0 {
-        for record in tail.poll(Duration::from_millis(250)).await? {
-            if next >= through.0 { break 'capture; }
-            if record.metadata.offset.0 != next + 1 { return Err(gap()); }
-            next = record.metadata.offset.0;
-            let frame = if let Some(peek) = ReplicaPeek::read(&record.payload) {
-                if fence.admit(peek.term, peek.term_sequence)?.verdict != Verdict::Apply { continue; }
-                let ReplicaPeekBody::Resolved { time, .. } = peek.body else { continue; };
-                if time.ok_or_else(gap)? > system_time.0 { break 'capture; }
-                ReplicaFrame::decode_bytes(record.payload.clone())?
-            } else {
-                let frame = ReplicaFrame::decode_bytes(record.payload.clone())?;
-                if fence.admit(frame.term, frame.term_sequence)?.verdict != Verdict::Apply { continue; }
-                frame
-            };
-            let envelope = frame.into_envelope().ok_or_else(gap)?;
-            let envelope = if matches!(envelope.message, ReplicaBody::OversizedMessage(_)) {
-                let body = read_payload(record.metadata.offset.0, &record.payload).await?;
-                envelope.unwrap_payload(body.as_ref())?
-            } else { envelope };
-            if let ReplicaBody::ResolvedTx(tx) = envelope.message {
-                tx.checked_acceptance_stage()?;
-                let time = tx.system_time_micros.ok_or_else(gap)?;
-                if time > system_time.0 { break 'capture; }
-                kept.push(ReplicaBody::ResolvedTx(tx));
-            }
-        }
-    }
-    let term = fence.claim_term()?;
-    Ok(kept.into_iter().enumerate().map(|(sequence, message)| ReplicaEnvelope { term, term_sequence: Some(rtdb_types::TermSequence(sequence as i64)), message }).collect())
-}
-
-/// Gives a fork's copied transactions ids, and source positions, in the fork's log epoch, so they come after its block's and before its own.
-pub fn renumber_into(tail: &mut [ReplicaEnvelope], epoch: StorageEpoch) -> Result<()> {
-    let attempt_table = format!("xt/{PLACED_ATTEMPT_OUTCOME_TABLE}");
-    for (offset, envelope) in tail.iter_mut().enumerate() {
-        let ReplicaBody::ResolvedTx(tx) = &mut envelope.message else { continue };
-        let position = rtdb_types::SourcePosition::from_epoch_offset(epoch, offset as i64)?.0;
-        tx.tx_id = Some(position);
-        tx.src_msg_id = Some(position);
-        tx.placed_attempt = None;
-        tx.placed_slot_terminal = None;
-        tx.placed_direct_admission = None;
-        tx.acceptance_stage = None;
-        tx.table_data.remove(&attempt_table);
-    }
-    Ok(())
-}
-
 /// Directory-managed payloads enter the journal as independently sealed publications.
 pub struct SealedLog {
     inner: Arc<dyn Log>,
@@ -886,74 +824,6 @@ mod tests {
 
         let stale = crate::deployment::TransferIntakeCut { replica_through: 7, source_through: 10 };
         assert!(include_placed_debt(Some(stale), Some(&transfer)).is_err());
-    }
-
-    #[tokio::test]
-    async fn a_fork_materializes_only_admitted_offloaded_frames() {
-        use rtdb_format::log::proto;
-        use rtdb_types::Term;
-
-        let journal = MemoryLog::new(1024);
-        let store = rtdb_storage::MemoryStore::default();
-        let catalog = BlockCatalog::from_proto(rtdb_format::block::proto::Block {
-            block_index: Some(0), term_id: Some(2), boundary_term_seq: Some(0), ..Default::default()
-        }).unwrap();
-        let transaction = ReplicaEnvelope {
-            term: Term(2), term_sequence: Some(rtdb_types::TermSequence(1)),
-            message: ReplicaBody::ResolvedTx(proto::ResolvedTx {
-                tx_id: Some(9), system_time_micros: Some(10), committed: Some(true), ..Default::default()
-            }),
-        };
-        let bytes: Bytes = transaction.encode().into();
-        let reference = transaction.offloaded(CURRENT_STORAGE_VERSION, StorageEpoch(0), BlockIndex(1), "good".into(), &bytes);
-        let path = ObjectKey::new(reference.oversized_payload(CURRENT_STORAGE_VERSION, StorageEpoch(0)).unwrap().unwrap()).unwrap();
-        let mut stale = reference.clone();
-        stale.term = Term(1);
-        let ReplicaBody::OversizedMessage(pointer) = &mut stale.message else { unreachable!() };
-        pointer.payload_id = Some("missing".into());
-        journal.enqueue(stale.encode().into(), Timestamp(9)).await.unwrap().durable().await.unwrap();
-        journal.enqueue(reference.encode().into(), Timestamp(10)).await.unwrap().durable().await.unwrap();
-        store.put(&path, bytes).await.unwrap();
-
-        let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
-        let read = async |position, frame: &[u8]| {
-            assert_eq!(position, 1);
-            let reference = rtdb_storage::log::ReplicaPayloadReference::from_frame(frame, CURRENT_STORAGE_VERSION, StorageEpoch(0))?.unwrap();
-            Ok::<_, Anomaly>(reference.read_at(&store, &memory).await?)
-        };
-        let tail = transactions_until(&journal, &catalog, -1, LogOffset(1), Timestamp(10), &read).await.unwrap();
-        assert_eq!(tail.len(), 1);
-        assert_eq!(tail[0].message, transaction.message);
-
-        store.delete(&path).await.unwrap();
-        store.put(&path, Bytes::from_static(b"replacement")).await.unwrap();
-        let error = transactions_until(&journal, &catalog, -1, LogOffset(1), Timestamp(10), &read).await.unwrap_err();
-        assert_eq!(error.code, "rtdb.storage/immutable-object-conflict");
-    }
-
-    #[tokio::test]
-    async fn arrow_byte_path_a_time_fork_waits_for_a_confirmed_but_unpublished_record() {
-        use rtdb_format::log::proto;
-        use rtdb_types::Term;
-
-        let journal = MemoryLog::new(1024);
-        let catalog = BlockCatalog::from_proto(rtdb_format::block::proto::Block {
-            block_index: Some(0), term_id: Some(2), boundary_term_seq: Some(0), ..Default::default()
-        }).unwrap();
-        let transaction = ReplicaEnvelope {
-            term: Term(2), term_sequence: Some(rtdb_types::TermSequence(1)),
-            message: ReplicaBody::ResolvedTx(proto::ResolvedTx {
-                tx_id: Some(9), system_time_micros: Some(10), committed: Some(true), ..Default::default()
-            }),
-        };
-
-        let copy = transactions_until(&journal, &catalog, -1, LogOffset(0), Timestamp(10), async |_, _| unreachable!());
-        tokio::pin!(copy);
-        assert!(futures::poll!(copy.as_mut()).is_pending());
-        journal.enqueue(transaction.encode().into(), Timestamp(10)).await.unwrap().durable().await.unwrap();
-        let copied = tokio::time::timeout(Duration::from_secs(1), copy).await.unwrap().unwrap();
-        assert_eq!(copied.len(), 1);
-        assert_eq!(copied[0].message, transaction.message);
     }
 
     #[tokio::test]

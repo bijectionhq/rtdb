@@ -1,5 +1,5 @@
 use crate::member_production::{declares_written_member, fresh_survivor_allocation};
-use crate::production::{keep_inherited_event, keep_local_event, write_survivor_trie};
+use crate::production::{keep_local_event, write_survivor_trie};
 use vstd::prelude::*;
 
 verus! {
@@ -11,19 +11,19 @@ spec fn before_marker(position: (i64, u64), marker: (i64, u64)) -> bool {
 }
 
 spec fn survivor_events(
-    in_exact_head: bool, origin_selected: bool, position: (i64, u64), marker: Option<(i64, u64)>,
+    in_exact_head: bool, position: (i64, u64), marker: Option<(i64, u64)>,
 ) -> bool {
-    in_exact_head && !origin_selected && match marker {
+    in_exact_head && match marker {
         Some(before) => !before_marker(position, before),
         None => true,
     }
 }
 
 fn selects_exactly_the_surviving_events(
-    in_exact_head: bool, origin_selected: bool, tx: i64, row: u64, marker: Option<(i64, u64)>,
+    in_exact_head: bool, tx: i64, row: u64, marker: Option<(i64, u64)>,
 ) {
-    let kept = in_exact_head && keep_inherited_event(origin_selected) && keep_local_event(tx, row, marker);
-    assert(kept == survivor_events(in_exact_head, origin_selected, (tx, row), marker));
+    let kept = in_exact_head && keep_local_event(tx, row, marker);
+    assert(kept == survivor_events(in_exact_head, (tx, row), marker));
 }
 
 spec fn survivor_members(

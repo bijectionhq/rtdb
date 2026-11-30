@@ -884,9 +884,8 @@ contract LogService {
     @invariant InstalledJournalErasureCommit
         -- An enrolled writer reports the first committed SQL erase under its exact replica position and custody history.
         -- Ordinary checkpoint selection preserves replay of that committed marker.
-        -- The broker authenticates the paired fork origins and the source cut for each dependent erasure.
-        -- Each dependent successor uses its own certified head.
-        -- The cohort provides signed readable successors before any root requests rotation.
+        -- The broker authenticates the signed source selection at the exact head of the installed root.
+        -- The root provides a signed readable successor bound to that selection before requesting rotation.
         -- The custody authority closes new serving and copy admissions and retains that fence through restart until the erasure attempt is durably resolved.
         -- The incumbent drains outstanding appends before the custodian fixes the journal head.
         -- The clean successor at that head preserves surviving history and excludes targeted history and retired key dependencies from the full recovery closure.
@@ -2555,10 +2554,6 @@ rule ReleaseReplicaReplay {
 -- A provider retry names the same publication until settlement is recorded.
 -- A local serving attempt registers its slot before provisioning and retains its region through physical publication.
 -- Local orphan withdrawal requires region drain and a loose and packed alias census under the lineage reservation.
--- A checkpoint fork references checkpoint objects and gives any replayed payload its own journal custody.
--- A shared hosted or local fork reserves custody membership against its exact directory preparation before copying.
--- Membership binds the inherited checkpoint and certified original suffix before directory publication.
--- The broker waits for directory publication or confirmed disposal of the rejected stage before closing domain membership.
 
 ------------------------------------------------------------
 -- Rules: compaction
@@ -3492,102 +3487,6 @@ rule DropDataBranch {
         BranchDropped(deployment, branch, basis)
 }
 
-------------------------------------------------------------
--- Rules: administrative deployment forks
-------------------------------------------------------------
-
-rule ForkDeployment {
-    -- ForkDeployment within an organisation creates a new deployment in the parent's lineage.
-    -- Its first manifest references the parent's objects at the fork basis, plus one pack holding the parent's tail up to that basis.
-    -- The shared key grants are in the same erasure custody domain.
-    -- Child publication checks that the parent is still eligible for forks in the writer epoch and storage generation used to prepare the child.
-    -- The child, its name and the cell-local shared-reference revision publish atomically.
-    -- A fork of a fork advances the same revision as the original lineage.
-    -- A local fork acquires a preparation in the current lineage generation before reading storage and consumes it when the child publishes.
-    -- A hosted fork holds a preparation in the current lineage generation through provider I/O.
-    -- Its child identity and physical custody are recorded before it writes objects, keys or journals.
-    -- Each provider upload is recorded on its staged child before submission.
-    -- Publication checks the exact staged child, the current preparation and a drained storage region.
-    -- An intervening retirement therefore requires fresh preparation.
-    -- Local preparation, publication and reclamation hold the same volume maintenance lock through their admitted provider work.
-    when: ForkRequested(parent, basis, org)
-
-    -- The child and its name publish at a version that still admits forks.
-    -- The writer epoch and storage generation match the staged basis.
-    requires: org = parent.org
-              and parent.lifecycle in {live, quarantined}
-
-    ensures:
-        let child = DeploymentId.created()
-        BumpLineageVersion(parent.lineage)
-        DeploymentRecord.created(
-            id: child,
-            org: org,
-            lineage: parent.lineage,
-            incarnation: 1,
-            parent: parent.id,
-            fork_basis: basis,
-            storage_root: StorageRoot.created(deployment: child, org: org, lineage: parent.lineage, incarnation: 1),
-            key_id: KeyCreated(context: child),
-            lifecycle: live,
-            checkpoint: ForkCheckpoint(parent, basis),
-            epoch: Epoch(value: 0),
-            holder: null,
-            loglets: []
-        )
-        KeyGrantIssued(to: child, on: parent.key_id)
-}
-
-rule ForkAcrossOrganisations {
-    -- A fork into another organisation creates its own lineage and key.
-    -- Its independent copy leaves the original lineage's shared-reference revision unchanged.
-    -- Its checkpoint closure and its selected tail are copied under the child's key before the directory publishes the child.
-    -- The destination root follows the required data, metadata, retained level-zero sources and recorded usable artefacts.
-    -- The copy checks the table bytes used to discover those dependencies against the root manifest when present.
-    -- Each planned member binds its logical path, length and observed provider publication.
-    -- A packed member's physical dependency names the containing pack, including an inherited pack.
-    -- This copy has independent key custody and its own erasure authority.
-    -- Publication checks the parent in the writer epoch and storage generation used to prepare the copy.
-    when: ForkRequested(parent, basis, org)
-
-    requires: org != parent.org
-              and parent.lifecycle in {live, quarantined}
-
-    ensures:
-        let child = CreateDeployment(org)
-        CopiedAndReencrypted(from: ForkCheckpoint(parent, basis), to: child)
-}
-
-rule RecoverUnpublishedHostedFork {
-    -- A staged child reserves its identity and can acquire its serving name only during publication.
-    -- A holder's definitive rejection follows the drain of its preparation I/O.
-    -- A reaper can close an abandoned stage after the source preparation has been released.
-    -- Attested task stoppage can release an abandoned preparation.
-    -- The stage version orders reaper recovery against publication.
-    -- Closing the stage closes its storage region to further publication and retains unresolved upload IDs.
-    -- The reaper verifies the physical namespace and settles each retained upload before provider inventory disposal.
-    -- An unpublished stage contributes no references to the served lineage.
-    when: HostedForkCleanupRequested(stage)
-
-    requires: DefinitiveRejectionAfterDrain(stage) or SourcePreparationReleased(stage)
-
-    ensures:
-        if Directory.cas(stage.id, stage.version, change: { lifecycle: deleting, epoch: Next(stage.epoch) }):
-            SettleStagedProviderPublications(stage)
-            if ServingPublicationsSettled(stage):
-                DisposeStagedResidence(stage)
-}
-
-rule ForkReadsAreCapped {
-    -- A fork at a past basis reads inherited objects with a system-time cap at its fork basis, until its own compaction has rewritten them into its prefix.
-    when: QueryArrived(member, query, session)
-
-    requires: session.deployment.parent != null
-
-    ensures:
-        InheritedObjectsCappedAt(session.deployment.fork_basis)
-}
-
 rule ReadTransferredForkObject {
     when: ForkObjectRead(record, object)
 
@@ -4479,7 +4378,6 @@ surface ClientAccess {
         CommitRequested(client, session, tx)
         ReadRequested(client, session, query)
         IntakeSubmitted(client, session.deployment, tx, key)
-        ForkRequested(client, session.deployment, basis, org)
         DeleteRequested(client, session.deployment)
 
     @guarantee MovesAreInvisible
