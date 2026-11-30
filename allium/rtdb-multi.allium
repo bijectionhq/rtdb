@@ -502,7 +502,7 @@ contract KernelFundedAdmission {
 
     @invariant KernelBindsTimedDispatch
         -- The Kernel records each append authorization against its original booking and stage before dispatch and before the exclusive decision cutoff.
-        -- The authorization identifies the application catalog, stream, writer epoch, position, sealed payload digest, receiver certificate digest and exclusive journal cutoff.
+        -- The authorization identifies the application journal, bound stream, writer epoch, position, sealed payload digest, receiver certificate digest and exclusive journal cutoff.
         -- Exact retries reuse the original booking and authorization, and a changed request for the same stage conflicts.
 
     @invariant TimedStoreEnrollment
@@ -510,7 +510,7 @@ contract KernelFundedAdmission {
         -- The writer binds one explicit loopback, RFC 1918 IPv4 or IPv6 unique-local address.
         -- Timed Store negotiation requires a current writer grant for an activated commissioned database under a bound journal with attestation keys.
         -- The exchange checks a fresh receiver sample and the submitted cutoffs against the installed certificate before entering the writer turn.
-        -- The Kernel verifies the offered commitment against its installed application catalog before returning the exact authorization.
+        -- The Kernel verifies the offered commitment against its installed application journal and the commissioned incarnation before returning the exact authorization.
 
     @invariant StandaloneAdmission
         -- Ordinary reads, writes, recovery and ordered clock slots remain available independently of the Kernel.
@@ -533,7 +533,7 @@ contract PublishedLineageEvidence {
         -- A database's lineage is the chain of journal segments selected by the activation authority.
         -- Each segment binds its database, predecessor binding, original stream, authenticated head, inclusive end and successor binding to the preceding publication.
         -- Logkeeper authenticates the records committed in each stream and their quorum durability bounds.
-        -- The independent control catalog authenticates the activation publication that selects which records survive.
+        -- The independent control journal authenticates the activation publication that selects which records survive.
         -- While an incarnation serves, the authority can publish its authenticated prefix as the incarnation's open floor.
         -- Every later cut of that incarnation keeps its floor.
         -- When the incarnation ends, the authority publishes the closed segment through its fence or cut.
