@@ -51,9 +51,11 @@ mod tests {
         assert!(remote.holds_archive(destination) && remote.holds_archive(repair));
         assert!(!remote.admits_archive_read(repair), "a closed repair region cannot issue provider reads");
 
-        let legacy = serde_json::json!({"state": "local", "archive": destination});
-        let legacy = serde_json::from_value::<StorageRegion>(legacy).unwrap();
-        assert!(legacy.admits_archive_read(destination));
-        assert!(!legacy.holds_archive(repair));
+        let without_repair = serde_json::json!({
+            "state": "local", "archive": destination, "tracks_ordered_index_pages": true,
+        });
+        let without_repair = serde_json::from_value::<StorageRegion>(without_repair).unwrap();
+        assert!(without_repair.admits_archive_read(destination));
+        assert!(!without_repair.holds_archive(repair));
     }
 }
