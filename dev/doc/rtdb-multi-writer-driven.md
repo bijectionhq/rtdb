@@ -105,52 +105,90 @@ The contract is aligned with Logkeeper `writer-driven/endgame-spec`, `verificati
 
 **No derived stream IDs.** A `StreamId` is `H(genesis)`, computed client-side before `create(genesis)`. RTDB keeps its own identities (incarnation UUIDs derived as today from `(authority, name, revision, operation[, cell])`, activation names, fork IDs) and maps them to streams in one place.
 
-**The root stream.** Each RTDB deployment has one root stream: server Multi, or a hosted cell. Its `StreamId` is part of the RTDB **journal binding** (`{ url, anchor, root, tls_dir }`) next to the `JournalTrustAnchor`. `rtdb multi-journal init --journal FILE` creates it once by the same record-then-create rule. It builds the genesis, writes `root` and `root_genesis` into the binding file (the record), then calls `create(root_genesis)`. Any later open re-issues that idempotent `create`. Its records are plaintext JSON (a stream ID is 32 lowercase hex digits and a genesis is hex):
+**The root stream.**
+Each RTDB deployment has one root stream.
+Its `StreamId` is part of the RTDB journal binding beside the journal trust anchor.
+`rtdb multi-journal init --journal FILE` persists the root ID and genesis before issuing idempotent `create`.
+Readers with read-only credentials open the existing root.
+A binding maps either an incarnation UUID or the pair (activation authority, database name) to a stream ID and its exact genesis.
+Readers check `stream == stream_id(genesis)`.
 
-```text
-StreamBinding { key: BindingKey, stream: StreamId }
-BindingKey = Control { authority: Uuid, name: String }      -- a database's activation control stream
-           | Incarnation { incarnation: Uuid }              -- a database incarnation: first, recovery successor or fork child
-```
-
-**Binding protocol: record-then-create** (`RootStream::bind(key)`), with the same seal and conditional append as an activation change (section 4.6):
-
-```text
-loop (ATTEMPTS):
-  (h, bindings) = replay root through head()             -- cached; followers tail it
-  bindings[key] exists -> return open(bindings[key])
-  g = Writer::genesis(fresh nonce); s = stream_id(&g)     -- computed client-side, nothing created yet
-  seal(root, e = hint + 1); sealed head != h -> continue
-  append(root, e, h+1, [StreamBinding{key, stream: s, genesis: g}])
-                                                          -- Ok -> return open(binding)
-                                                          -- Conflict | Fenced -> continue (nothing to clean up)
-open(binding): create(binding.genesis)                    -- idempotent; confirms or finishes creation
-               then use binding.stream
-```
-
-`StreamBinding { key, stream, genesis }`. The `genesis` bytes are opaque Logkeeper data, about 300 bytes. Readers check `stream == stream_id(&genesis)`.
-
-**Restart.** Nothing is pending outside the root stream. Whoever opens a binding first calls `create(binding.genesis)`, and the call is idempotent. A creator that crashed between the binding and `create` is therefore finished by the next open (binder, writer, installer or follower). There are no orphans, no reclamation timer and no local pending list.
-
-**Invariants.**
-- B1. A key is bound at most once. Readers take the first binding for a key, and a later binding for the same key is a fault (`rtdb/root-binding`).
-- B2. A binding never changes. A successor or fork gets a new incarnation key.
-- B3. Every stream RTDB writes to was reached through a binding. `Stream::id()` no longer derives anything.
-- B4. A stream exists only if its binding committed first. A losing racer recorded nothing and created nothing.
-- B5. Commissioning is unchanged: after `open`, the first writer seals `Epoch(1)` and appends `Commissioned` at LSN 1 (section 4.7).
+**Binding protocol: record then create.**
+For an unbound key, the binder proves absence at a fresh quorum head, mints a genesis, then seals the root and checks that the sealed head equals the inspected head.
+It uses the current epoch while it retains the fence and advances the epoch on a fence refusal.
+It conditionally appends the binding and its new index path together at the next LSN.
+A retry after an ambiguous append starts at a fresh head and adopts any binding already committed for the key.
+The winner can create the stream once the append commits.
+Any subsequent opener can finish the same creation with the recorded genesis, including after the binder crashes.
+A recovery successor or fork receives a new incarnation key.
 
 | Stream | Key | Writer | Trimmed |
 | --- | --- | --- | --- |
-| Root | in the journal binding | any binder, one binding at a time | **Never** (about 100 bytes per binding) |
-| Activation control | `Control { authority, name }` | any activation operator, one change at a time | **Never** |
-| Database incarnation | `Incarnation { incarnation }` | the serving node holding the lease. Before activation, the installer. | yes, under the trim rule |
-| ~~Publication history~~ | — | — | deleted: the control stream keeps its history |
+| Root | In the journal binding | Any binder, serialized by the root fence | Never |
+| Activation control | `Control { authority, name }` | Activation operator | Never |
+| Database incarnation | `Incarnation { incarnation }` | Serving node holding the lease, or installer before activation | Under the trim rule |
 
 **Failures.**
 - Two creators race: one binding wins. The loser's genesis was never recorded or created, so it discards it.
 - A creator crashes after the binding but before `create`: the next `open` creates the stream.
 - `create` returns `Deleted` for a bound stream: the incarnation was retired, which is a fault for any writer and fails closed.
 - Root-stream quorum loss: serving continues with cached bindings. Source recovery can resolve an existing binding from a keeper's certified root prefix and install under a live destination root (section 4.8). The source journal URL must name keeper UUIDs so a surviving route can be opened independently.
+
+### Cell metadata and discovery
+
+The journal or ordered control surface that commits a fact owns that fact.
+Every derived discovery view identifies its source, scope and exact applied revision.
+It may expose candidates or committed facts at that revision.
+Operations that grant serving, move ownership, claim work, or dispose of media still use their source's admission checks, comparison revisions and fences.
+For example, a root binding establishes an incarnation's stream identity, while the target journal decides whether that stream exists or is retired and the independent activation authority decides whether the incarnation may serve.
+A routing roster, a reaper due-work index and an edge feed each describe their own scope and carry the authority checks of their own consumers.
+
+- **Snapshot and catch-up.** Bind a snapshot's identity, scope, format, applied revision and content to the authoritative source, and verify these before installing it.
+  Observe a finite target revision and cap the records, bytes and elapsed time spent catching up.
+  Install the snapshot and its cursor together after verifying a complete chain to the claimed revision.
+  When the suffix exceeds the budget, acquire a newer verified snapshot or return an unavailable result.
+  A stale or unreachable snapshot can supply a verified immutable fact where the caller permits one.
+- **Point reads.** Read by the narrowest key or scope and return the observation coordinate, including for an empty result.
+  A positive immutable fact may be cached across later appends.
+  Absence and mutable decisions require an authoritative observation at the caller's requested freshness.
+  Revalidate candidates against the authority before acting on them.
+- **Targeted subscriptions.** Pair a scope snapshot at revision `r` with a resumable feed strictly after `r`, using the same authority, scope and cursor domain.
+  Deliver matching keys, replacements and removals in source order, with a watermark identifying how far the source has checked that scope.
+  A quiet subscription advances only when the source confirms progress.
+  Consumers can deduplicate by cursor and commit progress with the applied change.
+- **Gaps and resync.** Report an explicit gap if retention, overflow, epoch replacement or discontinuity prevents complete delivery after the last accepted cursor.
+  A consumer stops advancing that view, obtains a new verified snapshot or targeted authoritative read, and resumes from the resulting coordinate.
+  A gap is distinct from an empty result and never demonstrates absence, retirement or a valid grant.
+
+#### Application root bootstrap
+
+The writer-driven root commits an immutable copy-on-write binary radix index together with each binding in the same journal record.
+Forks test successive bits of a stable 256-bit hash of the binding key.
+A record stores the new path to its own binding and addresses the sibling subtrees by journal position, in-record fork and payload hash.
+The index derives from the journal and has no separate publish step or external storage dependency.
+The current JSON record format includes the predecessor hash and the index path.
+Provision a fresh root and regenerate proof material when replacing a development fixture that used the earlier root format.
+
+Worker startup samples a quorum head and verifies its record against signed history under the configured root and journal anchor.
+It checks the boundary update against the predecessor's addressed path, including absence of the inserted key, and verifies each referenced record by hash and position.
+This verifies the opened snapshot boundary and the paths the worker reads.
+The journal authenticates committed bytes, and the RTDB binders implement the index transition.
+The startup path reads the head, its predecessor and at most 256 addressed records, regardless of how many binding records the root retains.
+Each point lookup at a selected snapshot also follows at most 256 forks.
+A worker that misses in its snapshot samples a fresh quorum head and opens that snapshot directly, even if many changes arrived between reads.
+An unavailable read or a broken path fails the operation.
+The worker caches positive bindings, and a cached binding remains usable for identity discovery during replay or a root outage.
+These bounds count application binding records.
+Logkeeper still verifies its stream authority chain, whose size depends on seals and placement changes.
+
+Binding proofs retain the original binding record and its signed inclusion proof.
+Survivor recovery still verifies and replays a certified root prefix, including duplicate-key checks, to resolve an existing source binding when the live root loses quorum.
+A survivor miss carries no authority over the unknown tail.
+A tombstoned incarnation retains its binding, and `create` refuses to recreate its stream.
+Prepared followers still open only their selected application and catalogue bindings and validate the target journals and applicable activation grant.
+This slice uses point discovery and snapshot resync for the root.
+The subscription contract applies when a discovery consumer needs continuous updates.
+
 
 ## 4. Features
 

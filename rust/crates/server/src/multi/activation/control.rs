@@ -129,6 +129,13 @@ impl Minting for LocalJournal {
             )))
         })
     }
+
+    fn verify_root_record(
+        &self, _: StreamId, _: Lsn, _: [u8; 32],
+    ) -> BoxFuture<'_, rtdb_stream_journal::Result<()>> {
+        // The local journal supplies the exact committed bytes from its own file.
+        Box::pin(async { Ok(()) })
+    }
 }
 
 impl ControlJournal for LocalJournal {

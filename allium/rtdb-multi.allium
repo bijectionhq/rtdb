@@ -1325,6 +1325,21 @@ contract EpochScopedStorage {
         -- The original durable rotation time fixes the deadline across retries and writer replacement.
 }
 
+contract RootBindingDiscovery {
+    @invariant RootPublishesBindingAndIndexTogether
+        -- A binder checks absence at the root's confirmed head and commits the binding and its index path in the same conditional append under that head's seal.
+        -- Every committed binding keeps its original stream identity and record position.
+        -- Creation uses the committed genesis, and the bound journal enforces permanent deletion.
+
+    @invariant LiveRootDiscoveryUsesVerifiedSnapshots
+        -- A live worker opens the index at a quorum-confirmed head and verifies its boundary against certified journal history.
+        -- A point read verifies its addressed journal records and preserves the original binding record for proofs.
+        -- A worker may use an observed binding at a later revision.
+        -- A worker reports absence only from a fresh quorum-confirmed head.
+        -- Bootstrap and resynchronisation open the selected head directly with a bounded number of binding record reads.
+        -- Discovery leaves serving admission to the target journal and the independently commissioned activation authority.
+}
+
 contract PortableApplicationBackup {
     @invariant HostedSourceExport
         -- Hosted export resolves the commissioned incarnation through the application root stream and reads its original object allocation and generation keys.
