@@ -469,7 +469,7 @@ impl LocalBackupOptions {
     async fn export_immutable(&self, connection: DevelopmentStreamJournal, apple_sync: rtdb_storage::AppleSync) -> Result<Value> {
         let (_lock, incarnation, objects) = stopped_source(&self.data, Sha256::digest(connection.url.as_bytes()).into())?;
         let keys = Arc::new(FileKms::open(&self.data.join("keys"), || SystemClock.now().0)?);
-        let JournalBackend { journal, batch, authenticated, .. } =
+        let JournalBackend { journal, authenticated, .. } =
             connect_consensus_journal(&connection.url, &connection.credentials)?;
         let stream = StreamId(incarnation.as_u128());
         if journal.head(stream).await.map_err(|error| match error {
@@ -495,9 +495,6 @@ impl LocalBackupOptions {
         )?
             .with_immutable_journal()
             .with_manifest_budget(MemoryBudget::new(PortableBackup::MAX_BYTES));
-        if let Some(batch) = batch {
-            database = database.with_batch_appender(batch);
-        }
         if let Some(scope) = self.activation_scope {
             database = database.with_activation_scope(scope)?;
             if let Some(journal) = authenticated {

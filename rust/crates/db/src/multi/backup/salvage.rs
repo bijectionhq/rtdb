@@ -37,7 +37,7 @@ use super::{
 };
 use crate::{
     ActivationScope,
-    journal::{Entry, JournalBatchAppender, Stream, TimedOriginal, TimedOriginalProof, journal_error},
+    journal::{Entry, Stream, journal_error},
     replay::{Committed, ReplayError},
 };
 
@@ -150,7 +150,7 @@ impl SalvagedBackup {
         let retained = Arc::new(read_retained(source, keeper, cut.end()).await?);
         retained.check_leaves(archive)?;
         let mut stream = retained.stream(source);
-        stream.batch = Some(Arc::new(ArchivedTiming(Arc::clone(archive))));
+        stream.archived_timing = Some(Arc::clone(archive));
         retained.check_base(&stream, source.store).await?;
         Self::replay(source, &stream, cut).await
     }
@@ -239,20 +239,6 @@ impl SalvagedBackup {
 
     pub fn into_backup(self) -> VerifiedBackup {
         self.recovery.into_backup()
-    }
-}
-
-struct ArchivedTiming(Arc<HistoryArchive>);
-
-impl JournalBatchAppender for ArchivedTiming {
-    fn prove_timed_original(
-        &self,
-        original: TimedOriginal,
-    ) -> BoxFuture<'_, legacy_journal::Result<TimedOriginalProof>> {
-        Box::pin(async move {
-            let leaf = self.0.leaf(original.at).map_err(|_| JournalError::Corrupted)?;
-            TimedOriginalProof::from_verified_leaf(leaf, original)
-        })
     }
 }
 
@@ -569,6 +555,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::journal::{TimedOriginal, TimedOriginalProof};
     use crate::multi::{MultiDatabase, MultiOptions};
 
     const WRITER: &str = "urn:logkeeper:client:app";
@@ -1038,11 +1025,10 @@ mod tests {
         }, payload).await.unwrap();
         let archive = journal.archive(stream, original.at).await.unwrap();
         archive.verify(journal.anchor()).unwrap();
-        let timing = ArchivedTiming(Arc::new(archive));
-        assert!(timing.prove_timed_original(original).await.is_ok());
-        assert_eq!(timing.prove_timed_original(TimedOriginal { epoch: Epoch(2), ..original }).await,
+        assert!(TimedOriginalProof::from_archive(&archive, original).is_ok());
+        assert_eq!(TimedOriginalProof::from_archive(&archive, TimedOriginal { epoch: Epoch(2), ..original }),
             Err(JournalError::Corrupted));
-        assert_eq!(timing.prove_timed_original(TimedOriginal { payload_sha256: [7; 32], ..original }).await,
+        assert_eq!(TimedOriginalProof::from_archive(&archive, TimedOriginal { payload_sha256: [7; 32], ..original }),
             Err(JournalError::Corrupted));
     }
 }

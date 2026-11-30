@@ -334,15 +334,17 @@ Use the [native receiver installation](rtdb-native-runtime.adoc#funded-decision-
 
 Use the exact original database incarnation for the receiver binding and keep the receiver socket and keeper clocks on the same commissioned scale. The RTDB adapter checks the journal, original stream, epoch, LSN, sealed-payload digest, exclusive cutoff and certificate digest in the returned proof before the fold applies effects.
 
-Run the activation gate regression from `rust/` with Python 3 and OpenSSL 3 available.
+Run the signed journal regressions from `rust/`.
 
 ```bash
-RTDB_FUNDED_TEST_OPENSSL="$OPENSSL3" cargo test --locked -p rtdb-server --features multi --lib \
-  commissioned_funded_dispatch_leaves_the_live_receiver_and_journal_untouched -- --ignored
+cargo test --locked -p rtdb-server --features multi --lib \
+  signed_funding_preserves_original_evidence_and_respects_activation
+cargo test --locked -p rtdb-server --features multi --lib \
+  timed_store_orders_kernel_authorization_before_exact_effect
 ```
 
-The regression books with the installed loopback receiver and an uncommissioned Multi writer backed by Logkeeper.
-It reopens that history under an independent activation quorum and verifies that a funded consume leaves the original booking pending, the journal head fixed and the receiver's durable sample sequence unchanged.
+The first regression verifies that the signed original evidence survives replacement of the writer and that a commissioned database refuses generic funded dispatch before consulting the clock or appending to the application journal.
+The second exercises kernel authorization and the exact timed Store effect through the signed journal.
 
 Qualify the installed profile and the standalone deployment with these cases.
 

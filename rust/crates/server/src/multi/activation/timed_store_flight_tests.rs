@@ -320,7 +320,6 @@ async fn open_runtime(
     let io = IoRegion::new();
     let backends = Backends {
         journal: Arc::new(legacy_journal::ContractAsLegacy::bound((*application).clone())),
-        batch: None,
         authenticated: None,
         streams: Streams::Bound { root, history: application },
         store: Arc::new(rtdb_storage::MemoryStore::default()),
