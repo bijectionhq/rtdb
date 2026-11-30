@@ -17,7 +17,7 @@ use tokio::{
     task::JoinSet,
 };
 
-use super::super::WriterLaunch;
+use super::super::{WriterLaunch, protocol::Membership};
 use super::*;
 use crate::{
     admin,
@@ -58,6 +58,7 @@ async fn member(
     directory: Arc<dyn Directory>,
     owner: &WriterOwnerBinding,
     zone: usize,
+    launch: Option<&WriterLaunch>,
     namespaces: StorageNamespaces,
     control: ControlKey,
     stop: CancellationToken,
@@ -98,8 +99,8 @@ async fn member(
         cell: owner.cell,
         service_arn: owner.service_arn.clone(),
         owner_configuration: owner.owner_configuration,
-        slot: Uuid::new_v4(),
-        attempt: Uuid::new_v4(),
+        slot: launch.map_or_else(Uuid::new_v4, |launch| launch.slot),
+        attempt: launch.map_or_else(Uuid::new_v4, |launch| launch.attempt),
         task_arn: format!("arn:aws:ecs:europe:123456789012:task/cell/{zone:032x}"),
         zone: format!("europe-{zone}"),
     };
@@ -203,16 +204,18 @@ async fn signed_writer_owner_replays_an_exact_empty_retirement_over_unix() {
         directory.clone(),
         &owner,
         1,
+        None,
         namespaces,
         control.clone(),
         stop.clone(),
         &mut probes,
     )
     .await;
-    let (successor, _) = member(
+    let (successor, successor_lease) = member(
         directory.clone(),
         &owner,
         2,
+        None,
         namespaces,
         control.clone(),
         stop.clone(),
@@ -223,6 +226,7 @@ async fn signed_writer_owner_replays_an_exact_empty_retirement_over_unix() {
         directory.clone(),
         &owner,
         3,
+        None,
         namespaces,
         control.clone(),
         stop.clone(),
@@ -239,8 +243,8 @@ async fn signed_writer_owner_replays_an_exact_empty_retirement_over_unix() {
     let authority = Arc::new(Authority {
         owner: owner.clone(),
         records,
-        directory,
-        control,
+        directory: directory.clone(),
+        control: control.clone(),
     });
     let writer = tokio::spawn({
         let path = path.clone();
@@ -348,17 +352,97 @@ async fn signed_writer_owner_replays_an_exact_empty_retirement_over_unix() {
         removed: victim,
         desired_after: 2,
     };
-    post(&path, "authorize-retirement", &decision, 409).await;
+    let mut survivors = vec![other.clone(), successor.clone()];
+    survivors.sort_by_key(|node| node.node);
+    let check = RetirementCheck {
+        decision: decision.clone(),
+        membership: Membership {
+            revision: 3,
+            desired: 3,
+            victim_state: TaskState::Running,
+            survivors,
+        },
+    };
+    post(&path, "authorize-retirement", &decision, 400).await;
+    post(&path, "authorize-retirement", &check, 409).await;
     post(&path, "complete-retirement", &receipt, 409).await;
     assert_eq!(
         post(&path, "record-decision", &decision, 200).await,
         serde_json::to_value(&decision).unwrap()
     );
-    let mut forged = decision.clone();
-    forged.handoff.survivors.reverse();
+    let mut forged = check.clone();
+    forged.decision.handoff.survivors.reverse();
     post(&path, "authorize-retirement", &forged, 409).await;
     assert_eq!(
-        post(&path, "authorize-retirement", &decision, 200).await,
+        post(&path, "authorize-retirement", &check, 200).await,
+        json!({ "check": &check, "handoff": &decision.handoff })
+    );
+
+    let mut repair = SurvivorRepair {
+        check: check.clone(),
+        failed: successor.clone(),
+        failed_launch: WriterLaunch {
+            slot: successor.node,
+            attempt: successor.incarnation,
+        },
+        launch: WriterLaunch {
+            slot: successor.node,
+            attempt: Uuid::new_v4(),
+        },
+    };
+    repair.check.membership.revision += 1;
+    repair.check.membership.desired -= 1;
+    repair.check.membership.victim_state = TaskState::Stopping;
+    post(&path, "authorize-survivor-repair", &repair, 409).await;
+    successor_lease.retire().await.unwrap();
+    assert_eq!(
+        post(&path, "authorize-survivor-repair", &repair, 200).await,
+        serde_json::to_value(&repair).unwrap(),
+    );
+    let mut competing = repair.clone();
+    competing.launch.attempt = Uuid::new_v4();
+    post(&path, "authorize-survivor-repair", &competing, 409).await;
+    post(&path, "authorize-retirement", &check, 409).await;
+    post(&path, "complete-retirement", &receipt, 409).await;
+
+    let (replacement, _) = member(
+        directory.clone(),
+        &owner,
+        4,
+        Some(&repair.launch),
+        namespaces,
+        control.clone(),
+        stop.clone(),
+        &mut probes,
+    )
+    .await;
+    let installed = SurvivorReplacement {
+        repair: repair.clone(),
+        replacement: replacement.clone(),
+    };
+    let mut foreign = installed.clone();
+    foreign.replacement = other;
+    post(&path, "complete-survivor-repair", &foreign, 409).await;
+    assert_eq!(
+        post(&path, "complete-survivor-repair", &installed, 200).await,
+        serde_json::to_value(&installed).unwrap(),
+    );
+    post(&path, "complete-retirement", &receipt, 409).await;
+    let mut membership = installed.membership().unwrap();
+    membership.victim_state = TaskState::Stopped;
+    let current_check = RetirementCheck {
+        decision: decision.clone(),
+        membership,
+    };
+    let authorization: Authorization =
+        serde_json::from_value(post(&path, "authorize-retirement", &current_check, 200).await)
+            .unwrap();
+    assert_eq!(authorization.check, current_check);
+    assert_eq!(authorization.handoff.installed_by, replacement);
+    assert_eq!(authorization.handoff.membership_revision, 5);
+    assert_eq!(authorization.handoff.fence, decision.handoff.fence);
+    assert_eq!(
+        post(&path, "load-decision", &lookup_decision, 200).await,
         serde_json::to_value(&decision).unwrap()
     );
     assert_eq!(
@@ -378,6 +462,12 @@ async fn signed_writer_owner_replays_an_exact_empty_retirement_over_unix() {
             .unwrap(),
         Some(decision)
     );
+    current
+        .write(Record::RepairCompleted {
+            replacement: installed,
+        })
+        .await
+        .unwrap();
     current
         .write(Record::Completed {
             receipt: receipt.clone(),

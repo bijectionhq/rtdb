@@ -10,7 +10,10 @@ use uuid::Uuid;
 
 use super::{
     WriterOwnerBinding,
-    protocol::{Decision, Fence, Receipt, Selection},
+    protocol::{
+        Authorization, Decision, Fence, Membership, Receipt, RetirementCheck, Selection,
+        SurvivorRepair, SurvivorReplacement,
+    },
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -32,7 +35,9 @@ pub(super) enum Record {
     Reserved { selection: Selection },
     Fenced { fence: Fence },
     Decided { decision: Decision },
-    Delivering { operation: Uuid },
+    Delivering { authorization: Authorization },
+    RepairAuthorized { repair: SurvivorRepair },
+    RepairCompleted { replacement: SurvivorReplacement },
     Completed { receipt: Receipt },
 }
 
@@ -41,7 +46,39 @@ pub(super) struct Pending {
     pub selection: Selection,
     pub fence: Option<Fence>,
     pub decision: Option<Decision>,
-    pub delivering: bool,
+    pub membership: Option<Membership>,
+    pub authorization: Option<Authorization>,
+    pub repair: Option<SurvivorRepair>,
+}
+
+impl Pending {
+    pub fn check(&self, check: &RetirementCheck) -> Result<()> {
+        if self.decision.as_ref() != Some(&check.decision)
+            || !check.membership.valid(&self.selection)
+        {
+            return Err(refused());
+        }
+        let current = &check.membership;
+        let matches = match &self.membership {
+            Some(previous) => {
+                current.same_assignments(previous)
+                    || self.authorization.is_some() && current.suppresses(previous, &self.selection)
+            }
+            None => current.initial(&check.decision),
+        };
+        matches.then_some(()).ok_or_else(refused)
+    }
+
+    fn ready_to_complete(&self) -> bool {
+        self.repair.is_none()
+            && self
+                .authorization
+                .as_ref()
+                .zip(self.membership.as_ref())
+                .is_some_and(|(auth, membership)| {
+                    membership.same_assignments(&auth.check.membership)
+                })
+    }
 }
 
 #[derive(Clone)]
@@ -55,6 +92,7 @@ pub(super) struct State {
     commissioned: bool,
     pending: Option<Pending>,
     completed: BTreeMap<Uuid, Completed>,
+    replacements: BTreeMap<Uuid, SurvivorReplacement>,
     completed_revision: u64,
 }
 
@@ -65,6 +103,7 @@ impl Default for State {
             commissioned: false,
             pending: None,
             completed: BTreeMap::new(),
+            replacements: BTreeMap::new(),
             completed_revision: 0,
         }
     }
@@ -92,6 +131,38 @@ impl State {
             .flatten()
     }
 
+    pub fn authorize_repair(&self, repair: &SurvivorRepair) -> Result<bool> {
+        if let Some(previous) = self.replacements.get(&repair.launch.attempt) {
+            return (previous.repair == *repair)
+                .then_some(false)
+                .ok_or_else(refused);
+        }
+        let pending = self.pending(&repair.check.decision.selection)?;
+        pending.check(&repair.check)?;
+        if !repair.binds() {
+            return Err(refused());
+        }
+        if let Some(previous) = &pending.repair {
+            return (previous == repair).then_some(false).ok_or_else(refused);
+        }
+        Ok(true)
+    }
+
+    pub fn complete_repair(&self, replacement: &SurvivorReplacement) -> Result<bool> {
+        if let Some(previous) = self.replacements.get(&replacement.repair.launch.attempt) {
+            return (previous == replacement)
+                .then_some(false)
+                .ok_or_else(refused);
+        }
+        let pending = self.pending(&replacement.repair.check.decision.selection)?;
+        if pending.repair.as_ref() != Some(&replacement.repair)
+            || replacement.membership().is_none()
+        {
+            return Err(refused());
+        }
+        Ok(true)
+    }
+
     fn classify(&self, record: &Record, commission: &Commission) -> Result<bool> {
         if let Record::Commissioned {
             commission: requested,
@@ -114,7 +185,7 @@ impl State {
                     return Err(refused());
                 }
                 if !selection.valid(&commission.owner)
-                    || selection.membership_revision <= self.completed_revision
+                    || selection.membership_revision < self.completed_revision
                     || self.completed.contains_key(&selection.request.operation)
                     || self.completed.values().any(|completed| {
                         completed.receipt.reservation == selection.id
@@ -156,13 +227,16 @@ impl State {
                     None => true,
                 }
             }
-            Record::Delivering { operation } => {
-                let pending = self.pending.as_ref().ok_or_else(refused)?;
-                if pending.selection.request.operation != *operation || pending.decision.is_none() {
+            Record::Delivering { authorization } => {
+                let pending = self.pending(&authorization.check.decision.selection)?;
+                pending.check(&authorization.check)?;
+                if pending.repair.is_some() || !authorization.binds() {
                     return Err(refused());
                 }
-                !pending.delivering
+                pending.authorization.as_ref() != Some(authorization)
             }
+            Record::RepairAuthorized { repair } => self.authorize_repair(repair)?,
+            Record::RepairCompleted { replacement } => self.complete_repair(replacement)?,
             Record::Completed { receipt } => {
                 if let Some(previous) = self.completed.get(&receipt.operation) {
                     return if previous.receipt == *receipt {
@@ -172,7 +246,7 @@ impl State {
                     };
                 }
                 let pending = self.pending.as_ref().ok_or_else(refused)?;
-                if !pending.delivering || !receipt.binds(&pending.selection) {
+                if !pending.ready_to_complete() || !receipt.binds(&pending.selection) {
                     return Err(refused());
                 }
                 true
@@ -190,7 +264,9 @@ impl State {
                     selection,
                     fence: None,
                     decision: None,
-                    delivering: false,
+                    membership: None,
+                    authorization: None,
+                    repair: None,
                 });
             }
             Record::Fenced { fence } => {
@@ -202,15 +278,30 @@ impl State {
                     .expect("classified reservation")
                     .decision = Some(decision)
             }
-            Record::Delivering { .. } => {
-                self.pending
-                    .as_mut()
-                    .expect("classified decision")
-                    .delivering = true
+            Record::Delivering { authorization } => {
+                let pending = self.pending.as_mut().expect("classified decision");
+                pending.membership = Some(authorization.check.membership.clone());
+                pending.authorization = Some(authorization);
+            }
+            Record::RepairAuthorized { repair } => {
+                let pending = self.pending.as_mut().expect("classified repair");
+                pending.membership = Some(repair.check.membership.clone());
+                pending.repair = Some(repair);
+            }
+            Record::RepairCompleted { replacement } => {
+                let pending = self.pending.as_mut().expect("classified replacement");
+                pending.membership = replacement.membership();
+                pending.repair = None;
+                pending.authorization = None;
+                self.replacements
+                    .insert(replacement.repair.launch.attempt, replacement);
             }
             Record::Completed { receipt } => {
                 let pending = self.pending.take().expect("classified delivery");
-                self.completed_revision = pending.selection.membership_revision;
+                let membership = pending.membership.expect("classified delivery");
+                self.completed_revision = membership.revision.saturating_add(u64::from(
+                    membership.desired == pending.selection.desired_before,
+                ));
                 let decision = pending.decision.expect("classified decision");
                 self.completed
                     .insert(receipt.operation, Completed { decision, receipt });

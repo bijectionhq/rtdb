@@ -17,7 +17,10 @@ use crate::{
 use super::{
     EmptyWriterRequest, WriterLookup, WriterOwnerBinding,
     journal::{Commission, Record, RetirementJournal, refused},
-    protocol::{Decision, Fence, Handoff, Node, Receipt, Selection, Survivor, valid_binding},
+    protocol::{
+        Authorization, Decision, Fence, Handoff, Node, Receipt, RetirementCheck, Selection,
+        Survivor, SurvivorRepair, SurvivorReplacement, TaskState, valid_binding,
+    },
     resolve_writer_assignment, seal_unused_writer, socket,
 };
 
@@ -179,9 +182,18 @@ impl Authority {
                 serde_json::to_value(decision)
             }
             "authorize-retirement" => {
-                let decision: Decision = decode(body)?;
-                self.authorize(&decision).await?;
-                serde_json::to_value(decision)
+                let check: RetirementCheck = decode(body)?;
+                serde_json::to_value(self.authorize(check).await?)
+            }
+            "authorize-survivor-repair" => {
+                let repair: SurvivorRepair = decode(body)?;
+                self.authorize_repair(&repair).await?;
+                serde_json::to_value(repair)
+            }
+            "complete-survivor-repair" => {
+                let replacement: SurvivorReplacement = decode(body)?;
+                self.complete_repair(&replacement).await?;
+                serde_json::to_value(replacement)
             }
             "complete-retirement" => {
                 let receipt: Receipt = decode(body)?;
@@ -228,8 +240,12 @@ impl Authority {
         match assigned.admission {
             WriterAdmission::Unused if victim.may_receive_placements(now_ms()) => {
                 // Refuse an unavailable continuation before closing the original launch.
-                self.check_capacity(&selection, self.survivors(&victim).await?)
-                    .await?;
+                self.check_capacity(
+                    &selection,
+                    &selection.request.successor,
+                    self.survivors(&victim).await?,
+                )
+                .await?;
             }
             existing if existing == expected => (),
             _ => {
@@ -274,7 +290,11 @@ impl Authority {
             .await?;
         let victim = self.sealed_victim(selection).await?;
         let survivors = self
-            .check_capacity(selection, self.survivors(&victim).await?)
+            .check_capacity(
+                selection,
+                &selection.request.successor,
+                self.survivors(&victim).await?,
+            )
             .await?;
         let handoff = Handoff {
             fence: fence.clone(),
@@ -312,24 +332,108 @@ impl Authority {
             .await
     }
 
-    async fn authorize(&self, decision: &Decision) -> Result<()> {
-        let selection = &decision.selection;
+    async fn authorize(&self, check: RetirementCheck) -> Result<Authorization> {
+        let selection = &check.decision.selection;
         self.records
             .read(|state| {
-                (state.pending(selection)?.decision.as_ref() == Some(decision))
+                let pending = state.pending(selection)?;
+                pending.check(&check)?;
+                pending.repair.is_none().then_some(()).ok_or_else(refused)
+            })
+            .await?;
+        let victim = self.sealed_victim(selection).await?;
+        if check.membership.victim_state == TaskState::Stopping
+            || check.membership.victim_state == TaskState::Running && !victim.is_live(now_ms())
+        {
+            return Err(refused());
+        }
+        self.require_owned_membership(&check.membership.survivors, &victim)
+            .await?;
+        let successor = check
+            .membership
+            .successor(selection)
+            .ok_or_else(refused)?
+            .clone();
+        let mut candidates = self.survivors(&victim).await?;
+        candidates.retain(|(_, candidate)| check.membership.survivors.contains(&candidate.node));
+        let survivors = self
+            .check_capacity(selection, &successor, candidates)
+            .await?;
+        let handoff = Handoff {
+            fence: check.decision.handoff.fence.clone(),
+            installed_by: successor,
+            membership_revision: check.membership.revision,
+            survivors,
+        };
+        let authorization = Authorization { check, handoff };
+        self.records
+            .write(Record::Delivering {
+                authorization: authorization.clone(),
+            })
+            .await?;
+        let selection = &authorization.check.decision.selection;
+        self.recheck_handoff(selection, &authorization.handoff)
+            .await?;
+        self.records
+            .read(|state| {
+                let pending = state.pending(selection)?;
+                (pending.repair.is_none() && pending.authorization.as_ref() == Some(&authorization))
                     .then_some(())
                     .ok_or_else(refused)
             })
             .await?;
-        self.recheck(decision).await?;
-        self.records
-            .write(Record::Delivering {
-                operation: selection.request.operation,
-            })
+        Ok(authorization)
+    }
+
+    async fn authorize_repair(&self, repair: &SurvivorRepair) -> Result<()> {
+        if !self
+            .records
+            .read(|state| state.authorize_repair(repair))
+            .await?
+        {
+            return Ok(());
+        }
+        let victim = self.sealed_victim(&repair.check.decision.selection).await?;
+        if self.exact_member(&repair.failed).await?.is_live(now_ms())
+            || self
+                .directory
+                .member(&MemberId(repair.launch.attempt.to_string()))
+                .await?
+                .is_some()
+        {
+            return Err(refused());
+        }
+        self.require_owned_membership(&repair.check.membership.survivors, &victim)
             .await?;
-        // The signed delivery excludes a second retirement through the exact
-        // provider receipt. Independent failures remain inside the zone budget.
-        self.recheck(decision).await
+        self.records
+            .write(Record::RepairAuthorized {
+                repair: repair.clone(),
+            })
+            .await
+    }
+
+    async fn complete_repair(&self, replacement: &SurvivorReplacement) -> Result<()> {
+        if !self
+            .records
+            .read(|state| state.complete_repair(replacement))
+            .await?
+        {
+            return Ok(());
+        }
+        let victim = self
+            .sealed_victim(&replacement.repair.check.decision.selection)
+            .await?;
+        let replacement_member = self.exact_member(&replacement.replacement).await?;
+        if !same_placement_pool(&replacement_member, &victim)
+            || replacement_member.state == MemberState::Joining
+        {
+            return Err(refused());
+        }
+        self.records
+            .write(Record::RepairCompleted {
+                replacement: replacement.clone(),
+            })
+            .await
     }
 
     async fn recheck(&self, decision: &Decision) -> Result<()> {
@@ -337,18 +441,25 @@ impl Authority {
         if !decision.handoff.binds(selection) {
             return Err(refused());
         }
+        self.recheck_handoff(selection, &decision.handoff).await
+    }
+
+    async fn recheck_handoff(&self, selection: &Selection, handoff: &Handoff) -> Result<()> {
         let victim = self.sealed_victim(selection).await?;
         let candidates = self.survivors(&victim).await?;
-        let mut continuations = Vec::with_capacity(decision.handoff.survivors.len());
-        for survivor in &decision.handoff.survivors {
+        let mut continuations = Vec::with_capacity(handoff.survivors.len());
+        for survivor in &handoff.survivors {
             let member = candidates
                 .iter()
                 .find(|(_, candidate)| candidate == survivor)
                 .ok_or_else(refused)?;
             continuations.push(member.clone());
         }
-        if self.check_capacity(selection, continuations).await?.len()
-            != decision.handoff.survivors.len()
+        if self
+            .check_capacity(selection, &handoff.installed_by, continuations)
+            .await?
+            .len()
+            != handoff.survivors.len()
         {
             return Err(refused());
         }
@@ -376,6 +487,19 @@ impl Authority {
             return Err(refused());
         }
         Ok(member)
+    }
+
+    async fn require_owned_membership(
+        &self,
+        survivors: &[Node],
+        victim: &MemberRecord,
+    ) -> Result<()> {
+        for node in survivors {
+            if !same_placement_pool(&self.exact_member(node).await?, victim) {
+                return Err(refused());
+            }
+        }
+        Ok(())
     }
 
     async fn sealed_victim(&self, selection: &Selection) -> Result<MemberRecord> {
@@ -424,9 +548,7 @@ impl Authority {
                     || !member.may_receive_placements(eligible_at)
                     || matches!(assigned.admission, WriterAdmission::Sealed { .. })
                     || assignment.slot == victim_assignment.slot
-                    || member.storage_namespaces != victim.storage_namespaces
-                    || member.pool != victim.pool
-                    || member.engine_version != victim.engine_version
+                    || !same_placement_pool(&member, victim)
                     || member.availability_zone != assignment.zone
                     || assignment.validate().is_err()
                 {
@@ -444,6 +566,7 @@ impl Authority {
     async fn check_capacity(
         &self,
         selection: &Selection,
+        successor: &Node,
         candidates: Vec<(MemberRecord, Survivor)>,
     ) -> Result<Vec<Survivor>> {
         if candidates.len() >= selection.desired_before {
@@ -489,14 +612,18 @@ impl Authority {
             .collect::<std::collections::BTreeSet<_>>();
         if survivors.len() < selection.minimum_serving_nodes
             || zones.len() <= selection.tolerated_zone_losses
-            || !survivors
-                .iter()
-                .any(|survivor| survivor.node == selection.request.successor)
+            || !survivors.iter().any(|survivor| &survivor.node == successor)
         {
             return Err(refused());
         }
         Ok(survivors)
     }
+}
+
+fn same_placement_pool(member: &MemberRecord, victim: &MemberRecord) -> bool {
+    member.storage_namespaces == victim.storage_namespaces
+        && member.pool == victim.pool
+        && member.engine_version == victim.engine_version
 }
 
 fn seal(selection: &Selection) -> WriterAdmission {

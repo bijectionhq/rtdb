@@ -149,6 +149,8 @@ contract HostedMulti {
         -- A second retirement cannot start while a prior reservation or delivery remains open.
         -- The unused writer's decision requires its exact seal and a reachable commissioned successor and serving survivors in independent zones.
         -- Delivery checks the retained decision against the current seal and exact surviving assignments.
+        -- The journal authorizes a replacement only for a confirmed failed survivor and a new attempt in its exact slot.
+        -- Replacement advances the retained membership revision and requires fresh continuation before another delivery.
         -- Only the receipt for the exact authorized task and capacity change closes delivery.
         -- Generic administrative drains and engine rolls cannot retire commissioned owned writers.
 

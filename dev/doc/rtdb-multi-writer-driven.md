@@ -1103,6 +1103,10 @@ certifies empty decisions, data and duties. The authority verifies the
 successor and survivors against their committed assignment, current
 eligibility, authenticated node control, Pgwire readiness and zone policy
 before recording the decision and again before authorizing delivery.
+If a survivor fails, the journal admits one replacement attempt into its exact
+slot. Installing that assignment advances the membership revision. The next
+delivery requires current evidence for the replacement membership and the
+original victim fence.
 The standalone owner performs the exact provider action and supplies the
 receipt. A used assignment requires certified evidence for its holdings.
 
