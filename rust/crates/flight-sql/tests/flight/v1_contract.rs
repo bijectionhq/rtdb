@@ -35,9 +35,14 @@ async fn store_watch_returns_the_first_touch_and_resumes_across_disjoint_writes(
     }
 
     let range = |start, end| store::KeyRange { start: vec![start], end: Some(vec![end]) };
-    let watched = vec![range(b'a', b'b'), range(b'z', b'{')];
+    let watched = vec![range(b'a', b'c'), range(b'z', b'{'), range(b'a', b'b')];
     let mut after = positions[0];
-    for touched in [Some(positions[1]), Some(positions[3]), Some(positions[4]), None] {
+    for (touched, matched_ranges) in [
+        (Some(positions[1]), &[1][..]),
+        (Some(positions[3]), &[0, 2][..]),
+        (Some(positions[4]), &[1][..]),
+        (None, &[][..]),
+    ] {
         let request = store::WatchRequest {
             incarnation: incarnation.to_vec(), ranges: watched.clone(), after,
             wait_millis: if touched.is_some() { 0 } else { 10 }, retention: None,
@@ -47,6 +52,7 @@ async fn store_watch_returns_the_first_touch_and_resumes_across_disjoint_writes(
         assert_eq!(reply.incarnation, incarnation);
         assert_eq!(reply.touched, touched);
         assert_eq!(reply.through, touched.unwrap_or(positions[5]));
+        assert_eq!(reply.matched_ranges, matched_ranges);
         after = reply.through;
     }
     running.stop().await;

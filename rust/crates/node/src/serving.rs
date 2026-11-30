@@ -92,6 +92,7 @@ pub struct StoreWatch {
 pub struct StoreWatchResult {
     pub touched: Option<Basis>,
     pub through: Basis,
+    pub matched_ranges: Vec<usize>,
 }
 
 impl StoreWatch {
@@ -102,9 +103,11 @@ impl StoreWatch {
         if self.after > through {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead", "The requested basis has not applied"));
         }
-        let touched = watches.first_touch(&self.ranges, self.after.position())?
-            .map(|position| Basis::new(through.incarnation(), position));
-        Ok(StoreWatchResult { touched, through: touched.unwrap_or(through) })
+        let Some(touch) = watches.first_touch(&self.ranges, self.after.position())? else {
+            return Ok(StoreWatchResult { touched: None, through, matched_ranges: Vec::new() });
+        };
+        let touched = Basis::new(through.incarnation(), touch.position);
+        Ok(StoreWatchResult { touched: Some(touched), through: touched, matched_ranges: touch.matched_ranges })
     }
 }
 

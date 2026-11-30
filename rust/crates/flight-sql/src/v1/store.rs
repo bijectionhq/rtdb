@@ -707,6 +707,8 @@ impl Service {
             incarnation: incarnation.to_vec(),
             touched: result.touched.map(|basis| basis.position()),
             through: result.through.position(),
+            matched_ranges: result.matched_ranges.into_iter().map(u32::try_from)
+                .collect::<Result<_, _>>().map_err(|_| Status::internal("Store watch range ordinal overflow"))?,
             #[cfg(feature = "multi")]
             retention,
             #[cfg(not(feature = "multi"))]

@@ -1,4 +1,4 @@
-use std::ops::Bound::{Excluded, Included, Unbounded};
+use std::{cmp::Ordering, ops::Bound::{Excluded, Included, Unbounded}};
 
 use imbl::{OrdMap, OrdSet};
 use rtdb_types::{EntityId, Result, TableRef};
@@ -32,6 +32,12 @@ impl Positions {
 #[derive(Clone, Default)]
 pub struct StoreWatchIndex(OrdMap<Vec<u8>, Positions>);
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct StoreTouch {
+    pub position: u64,
+    pub matched_ranges: Vec<usize>,
+}
+
 impl StoreWatchIndex {
     pub fn record(&mut self, key: &[u8], position: u64) {
         if let Some(positions) = self.0.get_mut(key) {
@@ -56,17 +62,27 @@ impl StoreWatchIndex {
         }
     }
 
-    pub fn first_touch(&self, ranges: &[KeyRange], after: u64) -> Result<Option<u64>> {
-        for range in ranges {
-            range.check()?;
-        }
+    pub fn first_touch(&self, ranges: &[KeyRange], after: u64) -> Result<Option<StoreTouch>> {
         let mut first = None;
-        for positions in ranges.iter().flat_map(|range| self.positions_in(range)) {
-            if let Some(position) = positions.first_after(after) {
-                first = Some(first.map_or(position, |previous: u64| previous.min(position)));
-                if position == after + 1 {
+        for (ordinal, range) in ranges.iter().enumerate() {
+            range.check()?;
+            let mut in_range = None;
+            for position in self.positions_in(range).filter_map(|positions| positions.first_after(after)) {
+                in_range = Some(in_range.map_or(position, |previous: u64| previous.min(position)));
+                if position == after.saturating_add(1) {
                     break;
                 }
+            }
+            let Some(position) = in_range else { continue };
+            let touch = first.get_or_insert_with(|| StoreTouch { position, matched_ranges: Vec::new() });
+            match position.cmp(&touch.position) {
+                Ordering::Less => {
+                    touch.position = position;
+                    touch.matched_ranges.clear();
+                    touch.matched_ranges.push(ordinal);
+                }
+                Ordering::Equal => touch.matched_ranges.push(ordinal),
+                Ordering::Greater => (),
             }
         }
         Ok(first)
@@ -80,7 +96,7 @@ impl StoreWatchIndex {
 
 #[cfg(test)]
 mod tests {
-    use super::{KeyRange, StoreWatchIndex};
+    use super::{KeyRange, StoreTouch, StoreWatchIndex};
 
     #[test]
     fn store_watch_seeks_disjoint_ranges_and_returns_the_first_sparse_touch() {
@@ -103,10 +119,24 @@ mod tests {
         assert_eq!(index.positions_in(&low).count(), 1);
         assert_eq!(index.positions_in(&high).count(), 1);
         let watched = [low, high];
-        assert_eq!(index.first_touch(&watched, 0).unwrap(), Some(9_000));
-        assert_eq!(index.first_touch(&watched, 9_000).unwrap(), Some(10_000));
-        assert_eq!(index.first_touch(&watched, 10_000).unwrap(), Some(12_000));
+        assert_eq!(index.first_touch(&watched, 0).unwrap(), Some(StoreTouch { position: 9_000, matched_ranges: vec![1] }));
+        assert_eq!(index.first_touch(&watched, 9_000).unwrap(), Some(StoreTouch { position: 10_000, matched_ranges: vec![0] }));
+        assert_eq!(index.first_touch(&watched, 10_000).unwrap(), Some(StoreTouch { position: 12_000, matched_ranges: vec![1] }));
         assert_eq!(index.first_touch(&watched, 12_000).unwrap(), None);
+    }
+
+    #[test]
+    fn store_watch_reports_all_original_range_ordinals_at_the_first_commit() {
+        let mut index = StoreWatchIndex::default();
+        index.record(b"b", 8);
+        index.record(b"d", 8);
+        index.record(b"a", 9);
+        index.record(b"c", 10);
+        let range = |start: u8, end: u8| KeyRange { start: vec![start], end: Some(vec![end]) };
+        let watched = [range(b'a', b'b'), range(b'b', b'd'), range(b'b', b'd'), range(b'd', b'e')];
+        assert_eq!(index.first_touch(&watched, 7).unwrap(), Some(StoreTouch { position: 8, matched_ranges: vec![1, 2, 3] }));
+        assert_eq!(index.first_touch(&watched, 8).unwrap(), Some(StoreTouch { position: 9, matched_ranges: vec![0] }));
+        assert_eq!(index.first_touch(&watched, 9).unwrap(), Some(StoreTouch { position: 10, matched_ranges: vec![1, 2] }));
     }
 
     #[test]
@@ -118,13 +148,13 @@ mod tests {
         index.record(b"b", 9);
         let retained = index.clone();
         let range = KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) };
-        assert_eq!(index.first_touch(std::slice::from_ref(&range), 5).unwrap(), Some(8));
+        assert_eq!(index.first_touch(std::slice::from_ref(&range), 5).unwrap().map(|touch| touch.position), Some(8));
         index.forget(b"a", 5);
         index.forget(b"a", 5);
-        assert_eq!(index.first_touch(std::slice::from_ref(&range), 0).unwrap(), Some(8));
+        assert_eq!(index.first_touch(std::slice::from_ref(&range), 0).unwrap().map(|touch| touch.position), Some(8));
         index.forget(b"a", 8);
         assert_eq!(index.positions_in(&range).count(), 0);
         assert_eq!(index.first_touch(std::slice::from_ref(&range), 8).unwrap(), None);
-        assert_eq!(retained.first_touch(&[range], 0).unwrap(), Some(5));
+        assert_eq!(retained.first_touch(&[range], 0).unwrap().map(|touch| touch.position), Some(5));
     }
 }

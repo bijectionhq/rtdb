@@ -143,6 +143,8 @@
 -- Native client submissions and replica writes use this port to append.
 -- The source reader and replica reader each start prepared replay after their own persisted position.
 -- The serving driver supplies the applied cut and snapshot behind a query, the resolved receipt behind a write or status lookup, and the retained effect history behind Changes.
+-- A Store watch reports the first commit after its cursor that touched any requested range and all original range ordinals touched by that commit.
+-- A Store watch without a touch advances through the inspected prefix with an empty set of range ordinals.
 -- The default and Multi drivers establish the barriers their own logs require before they serve these results.
 -- One node holds one role per database at a time, leading or following, and one live index shared between them.
 -- A leader feeds that index from its own replica-log READ-BACK; a follower feeds it from the replica messages it reads.

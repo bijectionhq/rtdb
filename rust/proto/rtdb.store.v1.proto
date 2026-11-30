@@ -345,6 +345,9 @@ message WatchReply {
   uint64 through = 3;
   // Exact key admitted for a retained watch.
   HeldVersionKey retention = 4;
+  // Every range touched by that first version, by zero-based request ordinal.
+  // Ascending order. Empty when touched is absent.
+  repeated uint32 matched_ranges = 5;
 }
 
 // The linked Store's RankRequest encoding supplies opaque partition prefixes,
