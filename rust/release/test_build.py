@@ -83,15 +83,15 @@ class ReleaseSelectionTests(unittest.TestCase):
                 release.verify_hosted_protocol(image, compiled)
 
     def test_reader_image_attests_the_compiled_signed_journal_protocol(self):
-        labels = {"io.rtdb.recovery-reader": "signed-journal-v1"}
+        labels = {"io.rtdb.recovery-reader": "signed-journal-v2"}
         image = {"Config": {"Labels": labels}}
-        compiled = {"recovery_reader": "signed-journal-v1"}
+        compiled = {"recovery_reader": "signed-journal-v2"}
         release.verify_recovery_reader(image, compiled)
         release.verify_recovery_reader({}, {})
         for invalid in ({}, {"recovery_reader": "1"}):
             with self.assertRaises(ValueError):
                 release.verify_recovery_reader(image, invalid)
-        labels["io.rtdb.recovery-reader"] = "1"
+        labels["io.rtdb.recovery-reader"] = "signed-journal-v1"
         with self.assertRaises(ValueError):
             release.verify_recovery_reader(image, compiled)
 

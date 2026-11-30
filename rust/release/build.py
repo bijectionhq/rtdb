@@ -136,7 +136,7 @@ def verify_hosted_protocol(image, compiled):
 def verify_recovery_reader(image, compiled):
     protocol = compiled.get("recovery_reader")
     label = image.get("Config", {}).get("Labels", {}).get("io.rtdb.recovery-reader")
-    if protocol != label or protocol not in (None, "signed-journal-v1"):
+    if protocol != label or protocol not in (None, "signed-journal-v2"):
         raise ValueError("packaged recovery reader protocol differs from its executable")
 
 
@@ -297,7 +297,7 @@ def build(args):
                 if args.variant == "multi":
                     command += ["--target", "multi"]
                 if "rtdb-server/all-backends" in features:
-                    command += ["--label", "io.rtdb.recovery-reader=signed-journal-v1"]
+                    command += ["--label", "io.rtdb.recovery-reader=signed-journal-v2"]
             else:
                 variant = jvm["docker_variant"]
                 commands.run("reference-shadow-jar", [repository / "gradlew", "-p", repository, "--no-daemon", "--console=plain", "-PfullJdk", jvm["gradle_task"]])

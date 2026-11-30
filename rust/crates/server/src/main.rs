@@ -99,7 +99,7 @@ async fn run() -> Result<()> {
                 provenance: rtdb_types::compiled_build_info(),
                 standalone_protocol: rtdb_server::standalone::PROTOCOL,
                 #[cfg(all(unix, feature = "backup-object-holds"))]
-                recovery_reader: "signed-journal-v1",
+                recovery_reader: "signed-journal-v2",
             };
             serde_json::to_writer(&mut *output, &report).map_err(std::io::Error::other)?;
             writeln!(output)
