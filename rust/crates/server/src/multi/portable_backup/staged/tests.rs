@@ -181,10 +181,10 @@ async fn stage_round_trip() {
 
     let manifest = activation::operator::hex_digest(installed["manifest_sha256"].as_str().unwrap().to_owned()).unwrap();
     let signer = Ed25519KeyPair::from_pkcs8(generated.as_ref()).unwrap();
-    let verified = activation::testing::verify_hosted_installation(
-        &attestation, manifest, signer.public_key().as_ref().try_into().unwrap(),
-    ).unwrap();
-    authority.record_recovery_installation(DATABASE, operation, verified).await.unwrap();
+    let recorded = activation::operator::testing::record_hosted_installation(
+        &authority, attestation, manifest, signer.public_key().as_ref().try_into().unwrap(), destination_file,
+    ).await.unwrap();
+    assert_eq!(recorded["stage"], "pending");
 
     let inclusion = || super::super::lineage::HeldInclusion::parse(BTreeMap::from([
         ("--database".into(), DATABASE.into()),

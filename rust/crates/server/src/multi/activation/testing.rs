@@ -78,17 +78,6 @@ impl Control {
     }
 }
 
-#[cfg(all(unix, feature = "backup-object-holds"))]
-pub(in crate::multi) fn verify_hosted_installation(
-    proof: &super::operator::attestation::Attestation,
-    manifest: [u8; 32],
-    attestor: [u8; 32],
-) -> super::Result<super::VerifiedSuccessor> {
-    let (intent, _) = proof.held_key()?;
-    let cell = intent.cell.ok_or_else(super::configuration)?;
-    proof.verify(intent, manifest, &std::collections::BTreeMap::from([(cell, attestor)]))
-}
-
 /// An authenticated cut of `incarnation` through `lsn` and the anchor that
 /// commits it, shaped as a verified installation reports them. The authority
 /// checks their shape and their agreement, not a catalog's signatures.

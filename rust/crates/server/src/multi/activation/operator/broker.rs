@@ -20,7 +20,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use super::{Access, ActivationAuthority, Attestors, Destination, DestinationReader, JournalReaders, Request, Source};
+use super::{Access, ActivationAuthority, Attestors, Destination, JournalReaders, Request, Source};
 
 use super::super::{BROKER_FRAME_BYTES, ranked::Providers};
 
@@ -34,7 +34,6 @@ struct Config {
     /// The journal binding file of the control journal.
     authority_journal: PathBuf,
     operator_uids: BTreeSet<u32>,
-    destination: Option<Destination>,
     source: Option<Source>,
     #[serde(default)]
     destination_attestors: Attestors,
@@ -76,7 +75,6 @@ impl Config {
             || config.destination_journal_readers.iter().any(|(cell, reader)| {
                 !config.destination_attestors.contains_key(cell) || !reader.journal_binding.is_absolute()
             })
-            || config.destination.as_ref().is_some_and(|destination| !absolute_location(destination))
             || config.source.as_ref().is_some_and(|source| {
                 source.incarnation.is_nil() || source.cell.is_some_and(|cell| cell.is_nil())
                     || !source.journal_binding.is_absolute()
@@ -89,16 +87,9 @@ impl Config {
     }
 }
 
-fn absolute_location(location: &Destination) -> bool {
-    location.data.is_absolute()
-        && location.journal_url.starts_with(super::CONSENSUS_SCHEME)
-        && location.journal_tls_dir.is_absolute()
-}
-
 pub(super) async fn serve(
     path: &Path,
     config_path: &Path,
-    apple_sync: rtdb_storage::AppleSync,
 ) -> Result<()> {
     let config = Arc::new(Config::read(config_path)?);
     let control = crate::config::JournalFile::read(&config.authority_journal)?;
@@ -135,7 +126,7 @@ pub(super) async fn serve(
                 let authority = authority.clone();
                 let config = config.clone();
                 requests.spawn(async move {
-                    handle_peer(stream, &authority, &config, apple_sync).await;
+                    handle_peer(stream, &authority, &config).await;
                 });
             }
         }
@@ -148,7 +139,6 @@ async fn handle_peer(
     mut stream: UnixStream,
     authority: &ActivationAuthority,
     config: &Config,
-    apple_sync: rtdb_storage::AppleSync,
 ) {
     let result: Result<Value> = if stream
         .peer_cred()
@@ -159,12 +149,10 @@ async fn handle_peer(
                 request
                     .execute(
                         authority,
-                        config.destination.as_ref().map(DestinationReader::Broker),
                         config.source.as_ref(),
                         &config.destination_attestors,
                         &config.destination_journal_readers,
                         &config.ranked_providers,
-                        apple_sync,
                     )
                     .await
             }
@@ -181,9 +169,9 @@ async fn handle_peer(
     let _ = timeout(IO_TIMEOUT, write_frame(&mut stream, &result)).await;
 }
 
-pub(super) fn validate_destination(destination: &Destination) -> Result<()> {
+pub(super) fn validate_destination(destination: &Destination) -> Result<crate::config::JournalFile> {
     require_directory(&destination.data, 0o022)?;
-    require_directory(&destination.journal_tls_dir, 0o022)
+    validated_journal_binding(&destination.journal)
 }
 
 pub(super) fn validated_journal_binding(path: &Path) -> Result<crate::config::JournalFile> {
@@ -354,13 +342,7 @@ mod tests {
             let authority = authority.clone();
             let config = test_config(&authority, allowed, Attestors::new());
             let job = tokio::spawn(async move {
-                handle_peer(
-                    server,
-                    &authority,
-                    &config,
-                    rtdb_storage::AppleSync::default(),
-                )
-                .await;
+                handle_peer(server, &authority, &config).await;
             });
             // Unauthenticated connections are rejected before a request is read.
             if permitted {
@@ -422,17 +404,14 @@ mod tests {
 pub(super) async fn call_test_peer(
     authority: &ActivationAuthority,
     attestors: &Attestors,
+    journals: &JournalReaders,
     request: &Request,
 ) -> Result<Value> {
     let (mut client, server) = UnixStream::pair().unwrap();
-    let config = test_config(authority, BTreeSet::from([effective_uid()]), attestors.clone());
+    let mut config = test_config(authority, BTreeSet::from([effective_uid()]), attestors.clone());
+    config.destination_journal_readers = journals.clone();
     let (_, result) = tokio::join!(
-        handle_peer(
-            server,
-            authority,
-            &config,
-            rtdb_storage::AppleSync::default(),
-        ),
+        handle_peer(server, authority, &config),
         async {
             write_frame(&mut client, request).await?;
             read_frame::<Result<Value>>(&mut client).await?
@@ -447,7 +426,6 @@ fn test_config(authority: &ActivationAuthority, operator_uids: BTreeSet<u32>, de
         authority_id: authority.identity(),
         authority_journal: PathBuf::new(),
         operator_uids,
-        destination: None,
         source: None,
         destination_attestors,
         destination_journal_readers: JournalReaders::new(),

@@ -1,6 +1,5 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
-use rtdb_columnar::MemoryBudget;
 use rtdb_types::{Anomaly, Result};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -8,10 +7,7 @@ use uuid::Uuid;
 use self::attestation::{Attestation, Attestors, Intent};
 use super::destination::DestinationJournal;
 use super::{Access, ActivationAuthority, ActivationStatus, Binding, VerifiedSuccessor, recovery};
-use crate::{
-    config::{JournalFile, NodeConfiguration},
-    multi::{CONSENSUS_SCHEME, DEVELOPMENT_DATABASE, MultiRuntime, root_stream},
-};
+use crate::{config::JournalFile, multi::{DEVELOPMENT_DATABASE, root_stream}};
 
 pub(in crate::multi) mod attestation;
 #[cfg(unix)]
@@ -41,25 +37,23 @@ pub const HELP: &str = "Usage: rtdb multi-activation status DATABASE AUTHORITY
                  --expected-incarnation UUID --expected-revision N [--operation-id UUID]
        rtdb multi-activation seal-source DATABASE --authority-socket PATH
                  --expected-incarnation UUID --expected-revision N --operation-id UUID
-       rtdb multi-activation record-install DATABASE AUTHORITY --expected-incarnation UUID --expected-revision N --operation-id UUID
-                 [--cell-id UUID --installation-proof FILE --manifest-sha256 HEX]
+       rtdb multi-activation record-install DATABASE --authority-socket PATH --expected-incarnation UUID --expected-revision N --operation-id UUID
+                 --cell-id UUID --installation-proof FILE --manifest-sha256 HEX
        rtdb multi-activation attest xtdb --authority-id UUID --expected-incarnation UUID --expected-revision N --operation-id UUID
-                 --data DIR --journal-url URL --tls-dir DIR --immutable-streams
+                 --data DIR --journal FILE
                  --cell-id UUID --attestation-signing-key PKCS8 --manifest-sha256 HEX
-                 [--authority-journal FILE]
+                 --authority-journal FILE
        rtdb multi-activation release-recovery-key DATABASE --authority-id UUID --authority-journal FILE
                  --installation-proof FILE --key-vault DIR [--journal FILE]
        rtdb multi-activation serve --authority-socket PATH --broker-config PATH
 
 AUTHORITY is --authority-socket PATH for a local operator broker, or
---authority-id UUID with either --authority-file PATH or
---authority-journal FILE, the journal binding, for direct access. Direct
-record-install also requires --data DIR --journal-url URL --tls-dir DIR --immutable-streams.
-The broker owns its writer TLS. It can verify a signed installation proof from
-a registered destination or read its configured stopped development destination.
+--authority-id UUID --authority-journal FILE for direct access.
+The broker verifies a signed installation from a registered destination.
+
 Run attest on the stopped destination with its own protected signing key.
-Supplying activation reader credentials lets attest retain the destination generation
-for a pending durable recovery. It then reads the custody hold the installer wrote beside
+Attest retains the destination generation for a pending durable recovery. It reads
+the custody hold the installer wrote beside
 the restored checkpoint, proves it included in the destination's history, and writes
 nothing to the journal; it refuses a destination without that hold. The serving writer
 releases the hold once the authority publishes the successor. Release the key from the
@@ -67,16 +61,9 @@ original vault after settlement.
 ";
 
 #[derive(Clone, Debug)]
-enum Authority {
-    Local {
-        path: PathBuf,
-        identity: Uuid,
-    },
-    /// The control journal a binding file names.
-    Journal {
-        binding: PathBuf,
-        identity: Uuid,
-    },
+struct Authority {
+    binding: PathBuf,
+    identity: Uuid,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -171,10 +158,10 @@ struct Request {
 
 #[derive(Clone, Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg(unix)]
 struct Destination {
     data: PathBuf,
-    journal_url: String,
-    journal_tls_dir: PathBuf,
+    journal: PathBuf,
 }
 
 type JournalReaders = BTreeMap<Uuid, JournalReader>;
@@ -212,30 +199,6 @@ struct Source {
     journal_binding: PathBuf,
 }
 
-enum DestinationReader<'a> {
-    Direct(&'a Destination),
-    #[cfg(unix)]
-    Broker(&'a Destination),
-}
-
-impl DestinationReader<'_> {
-    async fn read(
-        self,
-        intent: &Intent,
-        apple_sync: rtdb_storage::AppleSync,
-    ) -> Result<rtdb_db::InstalledBackup> {
-        let destination = match self {
-            Self::Direct(destination) => destination,
-            #[cfg(unix)]
-            Self::Broker(destination) => {
-                broker::validate_destination(destination)?;
-                destination
-            }
-        };
-        read_installation(destination, intent, apple_sync).await
-    }
-}
-
 #[cfg(unix)]
 #[derive(Clone, Debug)]
 struct ProofFile {
@@ -264,7 +227,6 @@ enum Command {
     Direct {
         authority: Authority,
         request: Request,
-        destination: Option<Destination>,
     },
     #[cfg(unix)]
     CallBroker {
@@ -278,7 +240,7 @@ enum Command {
         manifest_sha256: [u8; 32],
         signing_key: PathBuf,
         destination: Destination,
-        hold_authority: Option<PathBuf>,
+        hold_authority: PathBuf,
     },
     #[cfg(unix)]
     ReleaseRecoveryKey {
@@ -301,25 +263,22 @@ impl Options {
         let operation = arguments.next().ok_or_else(arguments_error)?;
         #[cfg(unix)]
         if operation == "serve" {
-            let (mut fields, immutable_streams) = fields(arguments)?;
+            let mut fields = fields(arguments)?;
             let socket = take(&mut fields, "--authority-socket")?.into();
             let config = take(&mut fields, "--broker-config")?.into();
-            if immutable_streams || !fields.is_empty() {
+            if !fields.is_empty() {
                 return Err(arguments_error());
             }
             return Ok(Self(Command::ServeBroker { socket, config }));
         }
         let database = arguments.next().ok_or_else(arguments_error)?;
-        let (mut fields, immutable_streams) = fields(arguments)?;
+        let mut fields = fields(arguments)?;
         if operation == "verify-settlement" {
-            if immutable_streams {
-                return Err(arguments_error());
-            }
             return Ok(Self(Command::VerifySettlement(settlement::Verification::parse(database, fields)?)));
         }
         #[cfg(unix)]
         if operation == "attest" {
-            if !immutable_streams || database != DEVELOPMENT_DATABASE {
+            if database != DEVELOPMENT_DATABASE {
                 return Err(arguments_error());
             }
             let intent = Intent {
@@ -332,7 +291,7 @@ impl Options {
             let manifest_sha256 = hex_digest(take(&mut fields, "--manifest-sha256")?)?;
             let signing_key = take(&mut fields, "--attestation-signing-key")?.into();
             let destination = destination(&mut fields)?;
-            let hold_authority = fields.remove("--authority-journal").map(PathBuf::from);
+            let hold_authority = take(&mut fields, "--authority-journal")?.into();
             if !fields.is_empty() {
                 return Err(arguments_error());
             }
@@ -351,7 +310,7 @@ impl Options {
             let proof = take(&mut fields, "--installation-proof")?.into();
             let vault = take(&mut fields, "--key-vault")?.into();
             let journal_reader = fields.remove("--journal").map(PathBuf::from);
-            if immutable_streams || !fields.is_empty() { return Err(arguments_error()); }
+            if !fields.is_empty() { return Err(arguments_error()); }
             return Ok(Self(Command::ReleaseRecoveryKey { database, identity, journal, proof, vault, journal_reader }));
         }
 
@@ -359,7 +318,7 @@ impl Options {
             let predecessor = binding(&mut fields)?;
             let identity = id(take(&mut fields, "--authority-id")?)?;
             let journal = take(&mut fields, "--authority-journal")?.into();
-            if immutable_streams || !fields.is_empty() {
+            if !fields.is_empty() {
                 return Err(arguments_error());
             }
             return Ok(Self(Command::LineageProof { database, identity, journal, predecessor }));
@@ -370,7 +329,7 @@ impl Options {
             let identity = id(take(&mut fields, "--authority-id")?)?;
             let journal = take(&mut fields, "--authority-journal")?.into();
             let source = take(&mut fields, "--application-journal")?.into();
-            if immutable_streams || !fields.is_empty() {
+            if !fields.is_empty() {
                 return Err(arguments_error());
             }
             return Ok(Self(Command::LineageFloor { database, identity, journal, expected, through, source }));
@@ -442,19 +401,16 @@ impl Options {
         let mut request = Request { database, action };
         #[cfg(unix)]
         if let Some(socket) = fields.remove("--authority-socket") {
-            let proof = if let Some(path) = fields.remove("--installation-proof") {
-                if request.action.installation().is_none() {
-                    return Err(arguments_error());
-                }
+            let proof = if request.action.installation().is_some() {
                 Some(ProofFile {
-                    path: path.into(),
+                    path: take(&mut fields, "--installation-proof")?.into(),
                     cell: id(take(&mut fields, "--cell-id")?)?,
                     manifest_sha256: hex_digest(take(&mut fields, "--manifest-sha256")?)?,
                 })
             } else {
                 None
             };
-            if immutable_streams || !fields.is_empty() {
+            if !fields.is_empty() {
                 return Err(arguments_error());
             }
             return Ok(Self(Command::CallBroker {
@@ -465,29 +421,13 @@ impl Options {
         }
 
         if matches!(request.action, Action::CommissionRanked { .. } | Action::RankedOutcomes { .. }
-            | Action::Recovery { action: RecoveryAction::SealSource | RecoveryAction::RankedOutcomes { .. }, .. })
+            | Action::Recovery { action: RecoveryAction::SealSource | RecoveryAction::RankedOutcomes { .. } | RecoveryAction::RecordInstall { .. }, .. })
         {
             return Err(arguments_error());
         }
-        let identity = id(take(&mut fields, "--authority-id")?)?;
-        let authority = match (fields.remove("--authority-file"), fields.remove("--authority-journal")) {
-            (Some(path), None) => Authority::Local {
-                path: path.into(),
-                identity,
-            },
-            (None, Some(binding)) => Authority::Journal {
-                binding: binding.into(),
-                identity,
-            },
-            _ => return Err(arguments_error()),
-        };
-        let reads_installation = request.action.installation().is_some();
-        let destination = if reads_installation && immutable_streams {
-            Some(destination(&mut fields)?)
-        } else if reads_installation || immutable_streams {
-            return Err(arguments_error());
-        } else {
-            None
+        let authority = Authority {
+            identity: id(take(&mut fields, "--authority-id")?)?,
+            binding: take(&mut fields, "--authority-journal")?.into(),
         };
         if !fields.is_empty() {
             return Err(arguments_error());
@@ -495,7 +435,6 @@ impl Options {
         Ok(Self(Command::Direct {
             authority,
             request,
-            destination,
         }))
     }
 
@@ -515,42 +454,23 @@ impl Options {
                 lineage_envelope(authority.control_stream(&database).await?, proof)
             }
             Command::VerifySettlement(verification) => verification.run(),
-            Command::Direct {
-                authority,
-                request,
-                destination,
-            } => {
-                let authority = match authority {
-                    Authority::Local { path, identity } => {
-                        if !matches!(request.action, Action::Bootstrap { .. }) && !path.is_file() {
-                            return Err(super::unavailable());
-                        }
-                        ActivationAuthority::open_local(&path, identity).await?
-                    }
-                    Authority::Journal { binding, identity } => {
-                        let access = if matches!(
-                            request.action,
-                            Action::Status | Action::Candidate { .. } | Action::RecoveryStatus { .. }
-                            | Action::Recovery { action: RecoveryAction::Status, .. }
-                        ) {
-                            Access::Reader
-                        } else {
-                            Access::Operator
-                        };
-                        ActivationAuthority::connect(&JournalFile::read(&binding)?, identity, access).await?
-                    }
+            Command::Direct { authority, request } => {
+                let access = if matches!(
+                    request.action,
+                    Action::Status | Action::Candidate { .. } | Action::RecoveryStatus { .. }
+                    | Action::Recovery { action: RecoveryAction::Status, .. }
+                ) {
+                    Access::Reader
+                } else {
+                    Access::Operator
                 };
-                request
-                    .execute(
-                        &authority,
-                        destination.as_ref().map(DestinationReader::Direct),
-                        None,
-                        &Attestors::new(),
-                        &JournalReaders::new(),
-                        &super::ranked::Providers::default(),
-                        apple_sync,
-                    )
-                    .await
+                let authority = ActivationAuthority::connect(
+                    &JournalFile::read(&authority.binding)?, authority.identity, access,
+                ).await?;
+                request.execute(
+                    &authority, None, &Attestors::new(), &JournalReaders::new(),
+                    &super::ranked::Providers::default(),
+                ).await
             }
             #[cfg(unix)]
             Command::CallBroker {
@@ -575,15 +495,14 @@ impl Options {
                 destination,
                 hold_authority,
             } => {
-                broker::validate_destination(&destination)?;
+                let binding = broker::validate_destination(&destination)?;
                 let key = attestation::signing_key(&signing_key)?;
-                let authority = match hold_authority {
-                    Some(journal) => Some(ActivationAuthority::connect(
-                        &JournalFile::read(&journal)?, intent.authority_id, Access::Reader,
-                    ).await?),
-                    None => None,
-                };
-                let proof = attest_installation(&destination, intent, manifest_sha256, &key, authority.as_deref()).await?;
+                let control = JournalFile::read(&hold_authority)?;
+                if !control.anchor.independent_of(&binding.anchor) {
+                    return Err(super::configuration());
+                }
+                let authority = ActivationAuthority::connect(&control, intent.authority_id, Access::Reader).await?;
+                let proof = attest_installation(&destination, &binding, intent, manifest_sha256, &key, &authority, apple_sync).await?;
                 Ok(json!(proof))
             }
             #[cfg(unix)]
@@ -599,7 +518,7 @@ impl Options {
             }
             #[cfg(unix)]
             Command::ServeBroker { socket, config } => {
-                broker::serve(&socket, &config, apple_sync).await?;
+                broker::serve(&socket, &config).await?;
                 Ok(Value::Null)
             }
         }
@@ -610,12 +529,10 @@ impl Request {
     async fn execute(
         self,
         authority: &ActivationAuthority,
-        destination: Option<DestinationReader<'_>>,
         source: Option<&Source>,
         attestors: &Attestors,
         journals: &JournalReaders,
         ranked: &super::ranked::Providers,
-        apple_sync: rtdb_storage::AppleSync,
     ) -> Result<Value> {
         let database = self.database;
         match self.action {
@@ -721,7 +638,7 @@ impl Request {
                     RecoveryAction::SealSource => seal_source(authority, &database, operation, source).await?,
                     RecoveryAction::RecordInstall { installation } => {
                         let verified = verify_recovery_installation(
-                            authority, &database, operation, installation, destination, attestors, journals, apple_sync,
+                            authority, &database, operation, installation, attestors, journals,
                         ).await?;
                         authority.record_recovery_installation(&database, operation, verified).await?
                     }
@@ -789,10 +706,8 @@ async fn verify_recovery_installation(
     database: &str,
     operation: recovery::Operation,
     proof: Option<RemoteInstallation>,
-    destination: Option<DestinationReader<'_>>,
     attestors: &Attestors,
     journals: &JournalReaders,
-    apple_sync: rtdb_storage::AppleSync,
 ) -> Result<VerifiedSuccessor> {
     let (recovery_intent, published) = match authority.recovery_status(database, operation).await? {
         recovery::Status::Pending { intent, .. } => (intent, false),
@@ -805,39 +720,24 @@ async fn verify_recovery_installation(
         operation_id: operation.operation_id,
         cell: recovery_intent.destination_cell,
     };
-    if let Some(proof) = proof {
-        if Some(proof.cell) != intent.cell {
-            return Err(super::conflict());
-        }
-        let verified = proof.attestation.verify(&intent, proof.manifest_sha256, attestors)?;
-        if !published {
-            // A destination registered with a journal reader is held: its attestation
-            // carries the custody hold its attester read, or there is no installation.
-            match (journals.get(&proof.cell), verified.hold) {
-                (Some(reader), Some(hold)) => {
-                    let authentication = verified.signed_authentication.ok_or_else(super::conflict)?;
-                    reader.connect().await?
-                        .require_signed_installation(verified.successor, authentication.anchor, hold).await?;
-                    if reader.require_object_custody && verified.objects_sha256.is_none() {
-                        return Err(Anomaly::incorrect(
-                            "rtdb/activation-object-custody",
-                            "The registered destination requires exact provider object custody",
-                        ));
-                    }
-                }
-                (None, None) => (),
-                _ => return Err(Anomaly::incorrect(
-                    "rtdb/activation-journal-custody",
-                    "The destination must match its registered journal reader and its custody hold",
-                )),
-            }
-        }
-        return Ok(verified);
+    let proof = proof.ok_or_else(missing_installation)?;
+    if Some(proof.cell) != intent.cell {
+        return Err(super::conflict());
     }
-    let destination = destination
-        .filter(|_| database == DEVELOPMENT_DATABASE && intent.cell.is_none())
-        .ok_or_else(missing_installation)?;
-    Ok(VerifiedSuccessor::from_installation(&destination.read(&intent, apple_sync).await?))
+    let reader = journals.get(&proof.cell).ok_or_else(super::configuration)?;
+    let verified = proof.attestation.verify(&intent, proof.manifest_sha256, attestors)?;
+    let authentication = verified.signed_authentication.ok_or_else(super::conflict)?;
+    let hold = verified.hold.ok_or_else(super::conflict)?;
+    if reader.require_object_custody && verified.objects_sha256.is_none() {
+        return Err(Anomaly::incorrect(
+            "rtdb/activation-object-custody",
+            "The registered destination requires exact provider object custody",
+        ));
+    }
+    if !published {
+        reader.connect().await?.require_signed_installation(verified.successor, authentication.anchor, hold).await?;
+    }
+    Ok(verified)
 }
 
 #[cfg(unix)]
@@ -906,14 +806,9 @@ fn report(database: &str, status: ActivationStatus) -> Value {
     })
 }
 
-fn fields(mut arguments: impl Iterator<Item = String>) -> Result<(BTreeMap<String, String>, bool)> {
+fn fields(mut arguments: impl Iterator<Item = String>) -> Result<BTreeMap<String, String>> {
     let mut fields = BTreeMap::new();
-    let mut immutable_streams = false;
     while let Some(name) = arguments.next() {
-        if name == "--immutable-streams" && !immutable_streams {
-            immutable_streams = true;
-            continue;
-        }
         let value = arguments.next().ok_or_else(arguments_error)?;
         if name == "--immutable-streams"
             || !name.starts_with("--")
@@ -923,7 +818,7 @@ fn fields(mut arguments: impl Iterator<Item = String>) -> Result<(BTreeMap<Strin
             return Err(arguments_error());
         }
     }
-    Ok((fields, immutable_streams))
+    Ok(fields)
 }
 
 fn take(fields: &mut BTreeMap<String, String>, name: &str) -> Result<String> {
@@ -967,15 +862,11 @@ fn arguments_error() -> Anomaly {
     )
 }
 
+#[cfg(unix)]
 fn destination(fields: &mut BTreeMap<String, String>) -> Result<Destination> {
-    let journal_url = take(fields, "--journal-url")?;
-    if !journal_url.starts_with(CONSENSUS_SCHEME) {
-        return Err(arguments_error());
-    }
     Ok(Destination {
         data: take(fields, "--data")?.into(),
-        journal_url,
-        journal_tls_dir: take(fields, "--tls-dir")?.into(),
+        journal: take(fields, "--journal")?.into(),
     })
 }
 
@@ -992,67 +883,24 @@ pub(in crate::multi) fn hex_digest(input: String) -> Result<[u8; 32]> {
     Ok(digest)
 }
 
-async fn read_installation(
-    destination: &Destination,
-    intent: &Intent,
-    apple_sync: rtdb_storage::AppleSync,
-) -> Result<rtdb_db::InstalledBackup> {
-    let data = &destination.data;
-    if !data.join("database-id").is_file() || !data.join("journal").is_file() {
-        return Err(missing_installation());
-    }
-    let mut configuration = NodeConfiguration::from_yaml_with_environment("", &|_| None, false)?;
-    configuration.apple_sync = apple_sync;
-    let journal = crate::cli::development_stream_journal(
-        &destination.journal_url,
-        &destination.journal_tls_dir,
-        true,
-    )?;
-    let runtime = MultiRuntime::development_with_access(
-        data,
-        &mut configuration,
-        MemoryBudget::new(256 << 20),
-        Some(intent.candidate()?),
-        Some(journal),
-        None,
-        Some((intent.scope()?, rtdb_db::NewStream::Immutable)),
-    )
-    .await?;
-    let result = async {
-        let database = runtime
-            .ensure_driver(
-                DEVELOPMENT_DATABASE,
-                runtime.bootstrap[DEVELOPMENT_DATABASE],
-            )
-            .await?;
-        database
-            .installed_backup()
-            .await?
-            .ok_or_else(missing_installation)
-    }
-    .await;
-    runtime.close().await;
-    result
-}
-
 /// Signs what the stopped destination holds, and with an authority retains its key.
 #[cfg(unix)]
 async fn attest_installation(
     destination: &Destination,
+    binding: &JournalFile,
     intent: Intent,
     manifest_sha256: [u8; 32],
     key: &ring::signature::Ed25519KeyPair,
-    authority: Option<&ActivationAuthority>,
+    authority: &ActivationAuthority,
+    apple_sync: rtdb_storage::AppleSync,
 ) -> Result<Attestation> {
     use rtdb_crypt::Kms;
 
-    let mut stopped = StoppedDatabase::open(destination, intent.candidate()?, intent.scope()?)?;
+    let mut stopped = StoppedDatabase::open(destination, binding, intent.candidate()?, intent.scope()?, apple_sync).await?;
     let result = async {
-        let proof = attest_database(&mut stopped.database, intent, manifest_sha256, key, authority).await?;
-        if authority.is_some() {
-            let (_, key_hold) = proof.held_key()?;
-            stopped.keys.retain_recovery_key(key_hold).await?;
-        }
+        let proof = attest_database(&mut stopped.database, intent, manifest_sha256, key, Some(authority)).await?;
+        let (_, key_hold) = proof.held_key()?;
+        stopped.keys.retain_recovery_key(key_hold).await?;
         Ok(proof)
     }.await;
     stopped.io.close_and_wait().await;
@@ -1180,10 +1028,12 @@ struct StoppedDatabase {
 
 #[cfg(unix)]
 impl StoppedDatabase {
-    fn open(
+    async fn open(
         destination: &Destination,
+        binding: &JournalFile,
         incarnation: Uuid,
         scope: rtdb_db::ActivationScope,
+        apple_sync: rtdb_storage::AppleSync,
     ) -> Result<Self> {
         use std::{net::Ipv4Addr, sync::Arc};
 
@@ -1191,7 +1041,6 @@ impl StoppedDatabase {
         use rtdb_db::{MultiDatabase, MultiOptions};
         use rtdb_node::{Clock, SystemClock};
         use rtdb_storage::{IoRegion, LocalStore};
-        use sha2::{Digest, Sha256};
 
         use crate::multi::{CLOCK_DRIFT_MICROS, WRITER_LEASE_MICROS, io_error};
 
@@ -1209,22 +1058,17 @@ impl StoppedDatabase {
             }
             Err(error) => return Err(io_error(error)),
         }
-        let journal_marker: [u8; 32] = Sha256::digest(destination.journal_url.as_bytes()).into();
+        let journal_marker = crate::multi::development_journal_marker(binding);
         check_marker(&lock, &journal_marker)?;
         check_marker(
             &existing_marker(&data.join("database-id"))?,
             incarnation.as_bytes(),
         )?;
 
-        let connection = crate::cli::development_stream_journal(
-            &destination.journal_url,
-            &destination.journal_tls_dir,
-            true,
-        )?;
-        let journal_path = connection.url.strip_prefix(CONSENSUS_SCHEME).ok_or_else(missing_installation)?;
-        let journal_config = crate::multi::JournalConfig::read(std::path::Path::new(journal_path)).map_err(io_error)?;
-        let journal = rtdb_stream_journal::ConsensusJournal::new(&connection.credentials, &journal_config).map_err(io_error)?;
-        let journal = Arc::new(journal);
+        let (history, root) = root_stream::connect_reader_binding(binding).await?;
+        let key = root_stream::BindingKey::Incarnation { incarnation };
+        let stream = root.lookup(&key).await?.ok_or_else(missing_installation)?;
+        let journal = Arc::new(legacy_journal::ContractAsLegacy::bound((*history).clone()));
         let keys = Arc::new(FileKms::open(&data.join("keys"), || SystemClock.now().0)?);
         let objects = data.join("objects");
         if !objects.is_dir() {
@@ -1232,22 +1076,21 @@ impl StoppedDatabase {
         }
 
         let io = IoRegion::new();
-        let store = Arc::new(LocalStore::open_in(objects, io.clone())?);
+        let store = Arc::new(LocalStore::open_in(objects, io.clone())?.with_apple_sync(apple_sync));
         let database = MultiDatabase::new(
             MultiOptions {
                 database: incarnation,
-                stream: rtdb_db::legacy_stream(incarnation),
+                stream,
                 node: Ipv4Addr::LOCALHOST.into(),
                 lease_micros: WRITER_LEASE_MICROS,
                 drift_micros: CLOCK_DRIFT_MICROS,
             },
-            journal.clone(),
+            journal,
             store,
             keys.clone(),
             Arc::new(|| SystemClock.now()),
         )?
-        .with_immutable_journal()
-        .with_authenticated_journal(journal.clone(), rtdb_db::NewStream::Immutable)
+        .with_history_journal(history)
         .with_activation_scope(scope)?;
         Ok(Self { _lock: lock, keys, database, io })
     }
@@ -1386,40 +1229,15 @@ mod tests {
     }
 
     #[test]
-    fn installation_requires_exact_predecessor_and_destination() {
-        let authority = Uuid::new_v4();
-        let predecessor = Uuid::new_v4();
-        let operation = Uuid::new_v4();
-        let arguments = format!(
-            "record-install xtdb --authority-id {authority} --authority-file file --expected-incarnation {predecessor} --expected-revision 7 --operation-id {operation} --data target --journal-url logkeeper-consensus:///journal.json --tls-dir tls --immutable-streams"
-        );
-        let options = Options::parse(arguments.split_whitespace().map(str::to_owned)).unwrap();
-        assert!(matches!(options.0,
-                Command::Direct { request: Request { action: Action::Recovery {
-                    operation: recovery::Operation { predecessor: Binding { incarnation, revision: 7 }, operation_id },
-                    action: RecoveryAction::RecordInstall { installation: None },
-                }, .. }, destination: Some(_), .. }
-                if incarnation == predecessor && operation_id == operation));
-        assert!(Options::parse(arguments.split_whitespace().map(str::to_owned).take(12)).is_err());
-        // The plain publication and the grant upgrade are gone: a successor is a recovery's.
-        for removed in ["publish", "upgrade-grants"] {
-            let arguments = format!(
-                "{removed} xtdb --authority-id {authority} --authority-file file --expected-incarnation {predecessor} --expected-revision 7 --operation-id {operation}"
-            );
-            assert!(Options::parse(arguments.split_whitespace().map(str::to_owned)).is_err(), "{removed}");
-        }
-    }
-
-    #[test]
     fn the_authority_is_named_by_its_journal_binding_file() {
         let (authority, incarnation) = (Uuid::new_v4(), Uuid::new_v4());
         let status = format!(
             "recovery-status xtdb --authority-id {authority} --authority-journal /etc/rtdb/activation.json --expected-incarnation {incarnation} --expected-revision 7"
         );
         let options = Options::parse(status.split_whitespace().map(str::to_owned)).unwrap();
-        assert!(matches!(options.0, Command::Direct { authority: Authority::Journal { binding, .. }, .. }
+        assert!(matches!(options.0, Command::Direct { authority: Authority { binding, .. }, .. }
             if binding == std::path::Path::new("/etc/rtdb/activation.json")));
-        for stale in ["--authority-url logkeeper-consensus:///journal.json --authority-tls-dir tls"] {
+        for stale in ["--authority-url logkeeper-consensus:///journal.json --authority-tls-dir tls", "--authority-file /tmp/activation"] {
             let arguments = format!(
                 "recovery-status xtdb --authority-id {authority} {stale} --expected-incarnation {incarnation} --expected-revision 7"
             );
@@ -1444,10 +1262,11 @@ mod tests {
         );
         let parse =
             |arguments: &str| Options::parse(arguments.split_whitespace().map(str::to_owned));
-        assert!(matches!(
-            parse(&base).unwrap().0,
-            Command::CallBroker { .. }
-        ));
+        assert!(parse(&base).is_err());
+        let cell = Uuid::new_v4();
+        let manifest = "12".repeat(32);
+        let base = format!("{base} --cell-id {cell} --installation-proof /run/rtdb/proof.json --manifest-sha256 {manifest}");
+        assert!(matches!(parse(&base).unwrap().0, Command::CallBroker { .. }));
         assert!(parse(&format!("{base} --data arbitrary")).is_err());
         assert!(parse(&format!("{base} --tls-dir arbitrary")).is_err());
         assert!(matches!(
@@ -1507,11 +1326,9 @@ mod tests {
                     .execute(
                         &authority,
                         None,
-                        None,
                         &Attestors::new(),
                         &JournalReaders::new(),
                         &super::super::ranked::Providers::default(),
-                        rtdb_storage::AppleSync::default(),
                     )
                     .await
             }
@@ -1538,6 +1355,36 @@ pub(in crate::multi) mod testing {
     use ring::signature::{Ed25519KeyPair, KeyPair};
 
     use super::*;
+
+    #[cfg(feature = "backup-object-holds")]
+    pub(in crate::multi) async fn record_hosted_installation(
+        authority: &ActivationAuthority,
+        proof: Attestation,
+        manifest: [u8; 32],
+        attestor: [u8; 32],
+        journal_binding: PathBuf,
+    ) -> Result<Value> {
+        let (intent, _) = proof.held_key()?;
+        let cell = intent.cell.ok_or_else(super::super::configuration)?;
+        let database = intent.database.clone();
+        let operation = recovery::Operation { predecessor: intent.expected, operation_id: intent.operation_id };
+        let request = Request {
+            database,
+            action: Action::Recovery {
+                operation,
+                action: RecoveryAction::RecordInstall {
+                    installation: Some(RemoteInstallation { cell, manifest_sha256: manifest, attestation: proof }),
+                },
+            },
+        };
+        let attestors = Attestors::from([(cell, attestor)]);
+        let journals = JournalReaders::from([(cell, JournalReader {
+            journal_binding,
+            require_object_custody: true,
+            object_namespace: None,
+        })]);
+        broker::call_test_peer(authority, &attestors, &journals, &request).await
+    }
 
     pub(in crate::multi) struct Installation {
         request: Request,
@@ -1581,7 +1428,17 @@ pub(in crate::multi) mod testing {
             &self,
             authority: &ActivationAuthority,
         ) -> Result<Value> {
-            broker::call_test_peer(authority, &self.attestors, &self.request).await
+            let Action::Recovery {
+                action: RecoveryAction::RecordInstall { installation: Some(installation) }, operation,
+            } = &self.request.action else { unreachable!() };
+            let database = &self.request.database;
+            let intent = Intent {
+                authority_id: authority.identity(), database: database.clone(), expected: operation.predecessor,
+                operation_id: operation.operation_id, cell: Some(installation.cell),
+            };
+            let verified = installation.attestation.verify(&intent, installation.manifest_sha256, &self.attestors)?;
+            let status = authority.record_recovery_installation(database, *operation, verified).await?;
+            recovery_report(authority, database, status).await
         }
 
         pub(in crate::multi) async fn publish_without_proof(
@@ -1592,7 +1449,7 @@ pub(in crate::multi) mod testing {
             if let Action::Recovery { action, .. } = &mut request.action {
                 *action = RecoveryAction::Publish;
             }
-            broker::call_test_peer(authority, &Attestors::new(), &request).await
+            broker::call_test_peer(authority, &Attestors::new(), &JournalReaders::new(), &request).await
         }
     }
 }
