@@ -92,7 +92,7 @@ pub(crate) fn is_store_action(name: &str) -> bool {
 }
 
 pub(crate) fn is_store_reader_action(name: &str) -> bool {
-    matches!(name, store::READ | store::WATCH | store::CHANGED_KEYS | store::RANK)
+    matches!(name, store::READ | store::WATCH | store::CHANGED_KEYS | store::RANK | store::READ_WRITER_HANDOFF)
 }
 
 pub(crate) fn is_store_writer_action(name: &str) -> bool {

@@ -15,6 +15,7 @@ syntax = "proto3";
 //   rtdb.store.v1.StorageSizes StorageSizesRequest -> StorageSizesReply
 //   rtdb.store.v1.FenceWriter FenceWriterRequest -> FenceWriterReply
 //   rtdb.store.v1.HandoffWriter HandoffWriterRequest -> HandoffWriterReply
+//   rtdb.store.v1.ReadWriterHandoff HandoffWriterRequest -> HandoffWriterReply
 //   rtdb.store.v1.ClaimWriter ClaimWriterRequest -> ClaimWriterReply
 //   rtdb.store.v1.PurgeFloor PurgeFloorRequest -> PurgeFloorReply (Multi writer)
 //

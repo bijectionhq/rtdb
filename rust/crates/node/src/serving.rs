@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_index::{
     Snapshot,
-    branches::{BranchCut, BranchIndex, BranchView, BranchWrite, RowImage, store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, sizes::StorageSizes}},
+    branches::{BranchCut, BranchIndex, BranchView, BranchWrite, RowImage, store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, sizes::StorageSizes}},
 };
 use rtdb_index::branches::store::watch::StoreWatchIndex;
 use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, Receipt, Transact, TrustedCustodyCommand, workload};
@@ -345,6 +345,10 @@ pub trait ServingDriver: Send + Sync {
 
     async fn original_custody_receipt(&self, _key: &[u8], _basis: Basis, _cancellation: &CancellationToken) -> Result<Receipt> {
         Err(custody_release::release_unavailable())
+    }
+
+    async fn store_writer_handoff_receipt(&self, _handoff: StoreWriterHandoff, _cancellation: &CancellationToken) -> Result<Receipt> {
+        Err(Anomaly::unsupported("rtdb.store/handoff-unsupported", "This route cannot confirm a writer handoff"))
     }
 
     async fn original_writer_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {

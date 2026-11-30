@@ -36,6 +36,24 @@ impl Transact {
     }
 }
 
+impl TransactState {
+    /// Confirm the exact retained receipt while its handoff still governs the writer.
+    pub fn store_writer_handoff_receipt(&self, handoff: StoreWriterHandoff) -> Result<Receipt> {
+        let request = Transact::handoff_store_writer(self.index.head().basis.incarnation(), handoff);
+        let receipt = self.receipts.get(&Some(receipt_namespace()))
+            .and_then(|receipts| receipts.get(&request.key))
+            .ok_or_else(unknown_receipt)?;
+        if self.index.current_store_writer_handoff() != Some(handoff)
+            || self.index.store_writer_handoff_at(receipt.receipt.basis.position()) != Some(handoff)
+            || !matches!(receipt.receipt.outcome, Outcome::StoreWriterClosed { .. })
+        {
+            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.store/stale-writer",
+                "The store writer handoff is no longer current"));
+        }
+        Ok(replay(&receipt.receipt))
+    }
+}
+
 pub(super) struct WriterCommand {
     incarnation: [u8; 16],
     change: WriterChange,

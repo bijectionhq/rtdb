@@ -172,6 +172,7 @@ contract HostedMulti {
         -- A vacant decision admits no writer claim.
         -- A reserved decision admits only the named successor at the returned Store epoch.
         -- Matching retries return the original close receipt, and an operation cannot be reused for another edge.
+        -- An authenticated read confirms the exact receipt while its handoff still governs the Store writer.
 
     @invariant OrderedDurability
         -- The writer acknowledges a transaction after its effects commit to a quorum.

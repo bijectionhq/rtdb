@@ -1006,6 +1006,7 @@ A conflicting use of the operation is refused.
 A vacant handoff admits no claims.
 A reserved handoff allows only its successor assignment to claim the returned epoch.
 Subsequent logical handoffs must name the current handoff operation.
+An unscoped reader can confirm the exact current order and close receipt with `rtdb.store.v1.ReadWriterHandoff`.
 
 **Hosted serving configuration.**
 Start each node and gateway with a `--config` document that declares its signed application binding as `journal: FILE`.

@@ -78,6 +78,10 @@ impl BranchIndex {
         }
     }
 
+    pub fn current_store_writer_handoff(&self) -> Option<StoreWriterHandoff> {
+        self.store_writer_fences.values().next_back()?.handoff
+    }
+
     pub fn store_writer_handoff_at(&self, position: u64) -> Option<StoreWriterHandoff> {
         self.store_writer_fences.get(&position)?.handoff
     }

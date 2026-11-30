@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration}
 
 use rtdb_crypt::{Generation, Kms, tokens::TokenAuthority};
 use rtdb_format::journal::{Checkpoint, Manifest, ObjectId, ObjectKind, Pin, Record};
-use rtdb_index::branches::{BranchEffect, BranchIndex};
+use rtdb_index::branches::{BranchEffect, BranchIndex, store::StoreWriterHandoff};
 use rtdb_storage::ranked_admission::RankedAdmissionWriter;
 use rtdb_storage::{IoClass, IoRegion};
 use rtdb_stream_journal::{Epoch, Genesis, Journal, JournalError, Lsn, StreamId};
@@ -560,6 +560,12 @@ impl MultiDatabase {
         self.refresh().await?;
         self.require_active()?;
         self.durable_transactions().original_custody_receipt(key, basis)
+    }
+
+    pub async fn store_writer_handoff_receipt(&mut self, handoff: StoreWriterHandoff) -> Result<Receipt> {
+        self.confirm_linearizable().await?;
+        self.require_active()?;
+        self.durable_transactions().store_writer_handoff_receipt(handoff)
     }
 
     pub async fn original_writer_receipt(&mut self, key: &[u8], basis: Basis) -> Result<Receipt> {

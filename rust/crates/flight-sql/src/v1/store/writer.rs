@@ -9,6 +9,7 @@ use super::{Call, Service, error, incarnation, proto};
 
 pub(crate) const FENCE_WRITER: &str = "rtdb.store.v1.FenceWriter";
 pub(crate) const HANDOFF_WRITER: &str = "rtdb.store.v1.HandoffWriter";
+pub(crate) const READ_WRITER_HANDOFF: &str = "rtdb.store.v1.ReadWriterHandoff";
 pub(crate) const CLAIM_WRITER: &str = "rtdb.store.v1.ClaimWriter";
 pub(crate) const WRITER_FENCE_HEADER: &str = "x-rtdb-store-writer-fence";
 pub(crate) const CLOSE_RECEIPT_HEADER: &str = "x-rtdb-store-close-receipt";
@@ -56,6 +57,26 @@ fn close_reply(
     })
 }
 
+fn handoff_request(request: &proto::HandoffWriterRequest) -> Result<StoreWriterHandoff, Status> {
+    let identity = |bytes: &[u8]| {
+        <[u8; 16]>::try_from(bytes).map_err(|_| error::incorrect("A writer handoff identity has 16 bytes"))
+    };
+    Ok(StoreWriterHandoff {
+        operation: identity(&request.operation)?,
+        predecessor: request.predecessor.as_deref().map(identity).transpose()?,
+        successor: request.successor.as_deref().map(identity).transpose()?,
+    })
+}
+
+fn handoff_reply(
+    request: proto::HandoffWriterRequest, receipt: Receipt, expected: [u8; 16],
+) -> Result<Vec<u8>, Status> {
+    Ok(proto::HandoffWriterReply {
+        handoff: Some(request),
+        close: Some(close_reply(receipt, expected, None)?),
+    }.encode_to_vec())
+}
+
 impl Service {
     pub(super) async fn store_fence_writer(
         &self, call: &Call, request: proto::FenceWriterRequest,
@@ -74,23 +95,32 @@ impl Service {
         &self, call: &Call, request: proto::HandoffWriterRequest,
     ) -> Result<Vec<u8>, Status> {
         let expected = incarnation(&request.incarnation)?;
-        let identity = |bytes: &[u8]| {
-            <[u8; 16]>::try_from(bytes).map_err(|_| error::incorrect("A writer handoff identity has 16 bytes"))
-        };
-        let handoff = StoreWriterHandoff {
-            operation: identity(&request.operation)?,
-            predecessor: request.predecessor.as_deref().map(identity).transpose()?,
-            successor: request.successor.as_deref().map(identity).transpose()?,
-        };
+        let handoff = handoff_request(&request)?;
         let authority = PlacementFence::Handoff {
             operation: handoff.operation, predecessor: handoff.predecessor, successor: handoff.successor,
         };
         let receipt = self.order_store_writer(call, expected, authority,
             Transact::handoff_store_writer(expected, handoff)).await?;
-        Ok(proto::HandoffWriterReply {
-            handoff: Some(request),
-            close: Some(close_reply(receipt, expected, None)?),
-        }.encode_to_vec())
+        handoff_reply(request, receipt, expected)
+    }
+
+    pub(super) async fn store_read_writer_handoff(
+        &self, call: &Call, request: proto::HandoffWriterRequest,
+    ) -> Result<Vec<u8>, Status> {
+        if self.follower_only() || call.session.fresh_replica || !call.session.caller.verified_credential {
+            return Err(error::unsupported(READ_WRITER_HANDOFF));
+        }
+        let expected = incarnation(&request.incarnation)?;
+        let handoff = handoff_request(&request)?;
+        let (database, _, scope) = self.store_database(call, DatabaseAccess::Read, Some(&expected)).await?;
+        if scope.is_some() {
+            return Err(Status::permission_denied("A key-scoped Store credential cannot read writer handoff receipts"));
+        }
+        let driver = database.serving_driver().ok_or_else(|| error::unsupported(READ_WRITER_HANDOFF))?;
+        let receipt = driver.store_writer_handoff_receipt(handoff, &call.cancellation).await.map_err(error::anomaly)?;
+        self.check_attachment(call, &database)?;
+        call.session.caller.principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
+        handoff_reply(request, receipt, expected)
     }
 
     pub(super) async fn store_claim_writer(

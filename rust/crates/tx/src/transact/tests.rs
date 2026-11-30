@@ -105,6 +105,9 @@ fn logical_writer_handoff_orders_vacancy_and_an_exact_successor() {
         else { panic!("expected the original writer release receipt"); };
     assert_eq!(retried.basis, outcome.basis);
     assert_eq!(retried.outcome, outcome.outcome);
+    assert_eq!(state.store_writer_handoff_receipt(release).unwrap_err().code, stale);
+    assert!(matches!(state.store_writer_handoff_receipt(successor).unwrap().outcome,
+        Outcome::StoreWriterClosed { epoch: 3, previous: None, .. }));
     assert_eq!(refused(&state, &handoff(StoreWriterHandoff { successor: Some([9; 16]), ..release }), 6, 60),
         "rtdb.store/writer-handoff-operation");
 }

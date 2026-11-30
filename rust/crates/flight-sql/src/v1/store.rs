@@ -57,7 +57,7 @@ pub(crate) const WATCH: &str = "rtdb.store.v1.Watch";
 pub(crate) const CHANGED_KEYS: &str = "rtdb.store.v1.ChangedKeys";
 pub(crate) const RANK: &str = "rtdb.store.v1.Rank";
 pub(crate) use purge::{PURGE_FLOOR, PURGE_WRITER_HEADER};
-pub(crate) use writer::{CLAIM_WRITER, CLOSE_RECEIPT_HEADER, FENCE_WRITER, HANDOFF_WRITER, WRITER_FENCE_HEADER};
+pub(crate) use writer::{CLAIM_WRITER, CLOSE_RECEIPT_HEADER, FENCE_WRITER, HANDOFF_WRITER, READ_WRITER_HANDOFF, WRITER_FENCE_HEADER};
 pub(super) use sizes::STORAGE_SIZES;
 pub(crate) const HOLD_VERSION: &str = "rtdb.store.v1.HoldVersion";
 #[cfg(feature = "multi")]
@@ -69,7 +69,7 @@ pub(crate) const READ_WINDOW_HEADER: &str = "x-rtdb-store-read-window";
 #[cfg(feature = "multi")]
 pub(crate) const RANK_HOLD_HEADER: &str = "x-rtdb-store-rank-hold";
 pub(crate) const ACTIONS: &[&str] = &[
-    READ, APPEND, WATCH, CHANGED_KEYS, RANK, STORAGE_SIZES, PURGE_FLOOR, FENCE_WRITER, CLAIM_WRITER, HANDOFF_WRITER,
+    READ, APPEND, WATCH, CHANGED_KEYS, RANK, STORAGE_SIZES, PURGE_FLOOR, FENCE_WRITER, CLAIM_WRITER, HANDOFF_WRITER, READ_WRITER_HANDOFF,
     #[cfg(feature = "multi")]
     HOLD_VERSION,
 ];
@@ -253,6 +253,7 @@ impl Service {
             PURGE_FLOOR => self.store_purge_floor(call, decode(body)?).await,
             FENCE_WRITER => self.store_fence_writer(call, decode(body)?).await,
             HANDOFF_WRITER => self.store_handoff_writer(call, decode(body)?).await,
+            READ_WRITER_HANDOFF => self.store_read_writer_handoff(call, decode(body)?).await,
             CLAIM_WRITER => self.store_claim_writer(call, decode(body)?).await,
             #[cfg(feature = "multi")]
             HOLD_VERSION => self.store_hold_version(call, decode(body)?).await,
