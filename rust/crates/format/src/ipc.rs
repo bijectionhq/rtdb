@@ -2181,17 +2181,17 @@ impl RowStreamEncoder {
         for _ in 0..self.dictionaries {
             tracker.next_dict_id();
         }
-        let normalized = normalize_stream_union_slices(row)?;
+        let normalized = normalize_stream_slices(row)?;
         IpcDataGenerator::default()
             .encode(&normalized, &mut tracker, &self.options, &mut CompressionContext::default())
             .map_err(invalid)
     }
 }
 
-/// Prepares union children of sliced lists and maps for standard Arrow IPC encoding.
+/// Prepares sliced unions and empty run-end children for standard Arrow IPC encoding.
 /// The caller reserves encoding scratch while the replacement batch is live.
-pub fn normalize_stream_union_slices(batch: &RecordBatch) -> Result<Cow<'_, RecordBatch>> {
-    decoded_schema::normalize_stream_union_slices(batch)
+pub fn normalize_stream_slices(batch: &RecordBatch) -> Result<Cow<'_, RecordBatch>> {
+    decoded_schema::normalize_stream_slices(batch)
 }
 
 /// Encodes a standard Arrow stream, retaining the caller's alignment and end-marker convention.
@@ -2206,7 +2206,7 @@ pub fn write_prefixed_arrow_stream(schema: &Schema, pages: &[RecordBatch], optio
     for page in pages { decimal_schema.validate_batch(page)?; }
     let mut writer = StreamWriter::try_new_with_options(prefix.to_vec(), &decimal_schema.wire, options).map_err(invalid)?;
     for page in pages {
-        let normalized = normalize_stream_union_slices(page)?;
+        let normalized = normalize_stream_slices(page)?;
         writer.write(&normalized).map_err(invalid)?;
     }
     writer.finish().map_err(invalid)?;
@@ -2458,6 +2458,41 @@ fn read_error(error: std::io::Error) -> Anomaly {
         Ok(anomaly) => anomaly,
         Err(error) => invalid(error),
     }
+}
+
+#[test]
+fn standard_ipc_writes_empty_run_slices() {
+    use arrow_array::{Array, Int16Array, Int64Array, ListArray, ListViewArray, RunArray, cast::AsArray, types::Int16Type};
+    use arrow_buffer::OffsetBuffer;
+    use arrow_schema::Field;
+
+    let runs = RunArray::<Int16Type>::try_new(&Int16Array::from(vec![2, 4]), &Int64Array::from(vec![4, 8])).unwrap();
+    let item = Arc::new(Field::new_list_field(runs.data_type().clone(), true));
+    let view = ListViewArray::new(
+        Arc::clone(&item), vec![0, 2].into(), vec![2, 2].into(), Arc::new(runs.clone()), None,
+    );
+    let empty = RecordBatch::try_from_iter([
+        ("runs", Arc::new(runs.slice(2, 0)) as ArrayRef),
+        ("view", Arc::new(view.slice(1, 0)) as ArrayRef),
+    ]).unwrap();
+    let bytes = write_arrow_stream(empty.schema_ref(), std::slice::from_ref(&empty), IpcWriteOptions::default()).unwrap();
+    let page = ArrowStream::from_reader(bytes.as_slice(), None).unwrap().next().unwrap().unwrap();
+    assert_eq!(page, empty);
+    assert!(page.column(0).as_run::<Int16Type>().run_ends().values().is_empty());
+    assert!(page.column(1).as_list_view::<i32>().values().as_run::<Int16Type>().run_ends().values().is_empty());
+
+    let nonempty = RecordBatch::try_from_iter([("runs", Arc::new(runs.slice(1, 2)) as ArrayRef)]).unwrap();
+    assert!(matches!(normalize_stream_slices(&nonempty).unwrap(), Cow::Borrowed(_)));
+
+    let lists = ListArray::new(item, OffsetBuffer::new(vec![0, 2, 2, 4].into()), Arc::new(runs), None);
+    let nested = RecordBatch::try_from_iter([("list", Arc::new(lists.slice(1, 1)) as ArrayRef)]).unwrap();
+    let encoder = RowStreamEncoder::new(nested.schema_ref()).unwrap();
+    let mut bytes = encoder.schema_frame().to_vec();
+    bytes.extend(encoder.encode(&nested).unwrap());
+    bytes.extend([0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0]);
+    let page = ArrowStream::from_reader(bytes.as_slice(), None).unwrap().next().unwrap().unwrap();
+    assert_eq!(page, nested);
+    assert!(page.column(0).as_list::<i32>().values().as_run::<Int16Type>().run_ends().values().is_empty());
 }
 
 #[test]

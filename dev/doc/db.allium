@@ -2906,6 +2906,7 @@ surface QueryAccess {
         -- Native IPC streams and files in the JVM Arrow layout emit the selected tags and any value offsets of sliced nested unions.
         -- Sparse union children follow the same row window as their parent.
         -- The native standard Arrow stream writer and standalone row encoder preserve selected union tags and values inside sliced lists and maps.
+        -- Standard Arrow IPC writes empty run-end windows with zero physical runs, including those reached through lists and list views.
         -- JVM Arrow IPC and native IPC in the JVM layout zero unused bits at the end of each written Boolean or validity bitmap.
         -- A JVM Arrow IPC row slice keeps the run-end width and writes only reached run values, with exclusive ends rebased to the slice.
         -- Schema-bearing JVM Arrow batch loads map explicit dense union tags to their child positions, including in nested unions.

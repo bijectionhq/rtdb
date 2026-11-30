@@ -6,7 +6,7 @@ use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator,
 use arrow_schema::{DataType, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_columnar::{BufferIdentity, MemoryBudget, MemoryReservation, OwnedBatch, RetainedArray, from_field};
-use rtdb_format::ipc::normalize_stream_union_slices;
+use rtdb_format::ipc::normalize_stream_slices;
 use rtdb_tx::SqlArguments;
 use rtdb_types::{LogicalType, Value};
 use tokio::sync::OnceCell;
@@ -95,7 +95,7 @@ impl Encoder {
         let (dictionaries, data) = {
             let mut tracker = DictionaryTracker::new(false);
             for _ in 0..self.dictionary_count { tracker.next_dict_id(); }
-            let normalized = normalize_stream_union_slices(batch.borrow()).map_err(status)?;
+            let normalized = normalize_stream_slices(batch.borrow()).map_err(status)?;
             IpcDataGenerator::default()
                 .encode(&normalized, &mut tracker, &IpcWriteOptions::default(), &mut self.compression)
                 .map_err(arrow)?

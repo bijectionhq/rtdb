@@ -54,10 +54,10 @@ pub(super) fn normalize_native_stream(batch: &RecordBatch, memory: &Arc<MemoryBu
     RecordBatch::try_new_with_options(schema, columns, &options).map_err(invalid)
 }
 
-pub(super) fn normalize_stream_union_slices(batch: &RecordBatch) -> Result<Cow<'_, RecordBatch>> {
+pub(super) fn normalize_stream_slices(batch: &RecordBatch) -> Result<Cow<'_, RecordBatch>> {
     let mut columns = None;
     for (index, column) in batch.columns().iter().enumerate() {
-        if union_in_list(column.data_type(), false) {
+        if needs_stream_rebase(column.data_type(), false, column.is_empty()) {
             columns.get_or_insert_with(|| batch.columns().to_vec())[index] =
                 make_array(rebase_stream_array(column.to_data(), None)?);
         }
@@ -67,15 +67,18 @@ pub(super) fn normalize_stream_union_slices(batch: &RecordBatch) -> Result<Cow<'
     RecordBatch::try_new_with_options(batch.schema(), columns, &options).map(Cow::Owned).map_err(invalid)
 }
 
-fn union_in_list(data_type: &DataType, in_list: bool) -> bool {
+fn needs_stream_rebase(data_type: &DataType, in_list: bool, possibly_empty: bool) -> bool {
     match data_type {
-        DataType::Union(fields, _) => in_list || fields.iter().any(|(_, field)| union_in_list(field.data_type(), in_list)),
-        DataType::Struct(fields) => fields.iter().any(|field| union_in_list(field.data_type(), in_list)),
-        DataType::List(field) | DataType::LargeList(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _) =>
-            union_in_list(field.data_type(), true),
-        DataType::ListView(field) | DataType::LargeListView(field) | DataType::RunEndEncoded(_, field) =>
-            union_in_list(field.data_type(), in_list),
-        DataType::Dictionary(_, values) => union_in_list(values, false),
+        DataType::Union(fields, mode) => in_list || fields.iter().any(|(_, field)| {
+            needs_stream_rebase(field.data_type(), in_list, possibly_empty || *mode == UnionMode::Dense)
+        }),
+        DataType::Struct(fields) => fields.iter().any(|field| needs_stream_rebase(field.data_type(), in_list, possibly_empty)),
+        DataType::List(field) | DataType::LargeList(field) | DataType::Map(field, _) =>
+            needs_stream_rebase(field.data_type(), true, true),
+        DataType::FixedSizeList(field, width) => needs_stream_rebase(field.data_type(), true, possibly_empty || *width == 0),
+        DataType::ListView(field) | DataType::LargeListView(field) => needs_stream_rebase(field.data_type(), in_list, true),
+        DataType::RunEndEncoded(_, field) => possibly_empty || needs_stream_rebase(field.data_type(), in_list, false),
+        DataType::Dictionary(_, values) => needs_stream_rebase(values, false, true),
         _ => false,
     }
 }
@@ -84,6 +87,10 @@ fn rebase_stream_array(data: ArrayData, memory: Option<&Arc<MemoryBudget>>) -> R
     match data.data_type() {
         DataType::List(_) | DataType::Map(_, _) => return rebase_list::<i32>(data, memory),
         DataType::LargeList(_) => return rebase_list::<i64>(data, memory),
+        DataType::ListView(_) | DataType::LargeListView(_) if data.is_empty() => {
+            let child = rebase_stream_array(data.child_data()[0].slice(0, 0), memory)?;
+            return data.into_builder().child_data(vec![child]).build().map_err(invalid);
+        }
         DataType::FixedSizeList(_, width) => {
             let width = usize::try_from(*width).map_err(invalid)?;
             let start = super::allocation_mul(data.offset(), width)?;
