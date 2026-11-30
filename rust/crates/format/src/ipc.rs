@@ -568,14 +568,14 @@ impl PageDecoder {
         }
         let block = self.block(page)?;
         let (header, body_start) = block_message(block, &bytes)?;
-        let (normalized, has_undefined_union) = prepare_block_header(&bytes, header.clone(), body_start, &self.source_schema, false)?;
+        let normalized = prepare_block_header(&bytes, header.clone(), body_start, &self.source_schema, false)?;
         let message_bytes = normalized.as_deref().unwrap_or(&bytes[header.clone()]);
         let message = arrow_ipc::root_as_message(message_bytes).map_err(invalid)?;
         if (message.version() == self.version || self.version == arrow_ipc::MetadataVersion::V1)
             && let Some(batch) = projection.decode(&self.decoded_schema, message, &bytes.slice(body_start), Arc::ptr_eq(&self.schema, &self.decoded_schema))? {
             return Ok(batch);
         }
-        projection.select_decoded(&self.decode_prepared_header(block, bytes, header, body_start, normalized, has_undefined_union)?)
+        projection.select_decoded(&self.decode_prepared_header(block, bytes, header, body_start, normalized)?)
     }
 
     /// Admits selected decode allocations while `wire` owns the already-funded IPC bytes.
@@ -655,13 +655,13 @@ impl PageDecoder {
     fn decode_unexpanded_page(&self, page: usize, bytes: Buffer) -> Result<RecordBatch> {
         let block = self.block(page)?;
         let (header, body_start) = block_message(block, &bytes)?;
-        let (normalized, has_undefined_union) = prepare_block_header(&bytes, header.clone(), body_start, &self.source_schema, false)?;
-        self.decode_prepared_header(block, bytes, header, body_start, normalized, has_undefined_union)
+        let normalized = prepare_block_header(&bytes, header.clone(), body_start, &self.source_schema, false)?;
+        self.decode_prepared_header(block, bytes, header, body_start, normalized)
     }
 
     fn decode_prepared_header(
         &self, block: &arrow_ipc::Block, bytes: Buffer, header: Range<usize>, body_start: usize,
-        normalized: Option<Vec<u8>>, has_undefined_union: bool,
+        normalized: Option<Vec<u8>>,
     ) -> Result<RecordBatch> {
         if let Some(normalized) = normalized {
             // Normalize only the small metadata header so aligned body buffers stay zero-copy slices of `bytes`.
@@ -673,22 +673,13 @@ impl PageDecoder {
                 let record_batch = message.header_as_record_batch().ok_or_else(|| invalid("Arrow file ended before its declared page"))?;
                 let body = align_ipc_body(bytes.slice(body_start));
                 let projection = self.projection.as_ref().map(|projection| projection.input_columns.as_slice());
-                if has_undefined_union {
-                    // SAFETY: `reinstate` restores the reference's `-1` undefined cells and validates every column.
-                    let batch = unsafe {
-                        arrow_ipc::reader::read_record_batch_unchecked(
-                            &body, record_batch, Arc::clone(&self.decoded_schema), &HashMap::new(), projection, &message.version(),
-                        )
-                    }.map_err(invalid)?;
-                    return undefined::reinstate(batch);
-                }
-                let batch = arrow_ipc::reader::read_record_batch(
-                    &body, record_batch, Arc::clone(&self.decoded_schema), &HashMap::new(), projection, &message.version(),
-                ).map_err(invalid)?;
-                for column in batch.columns() {
-                    column.to_data().validate_full().map_err(invalid)?;
-                }
-                return Ok(batch);
+                // SAFETY: `reinstate` restores any of the reference's `-1` undefined cells and validates every column once.
+                let batch = unsafe {
+                    arrow_ipc::reader::read_record_batch_unchecked(
+                        &body, record_batch, Arc::clone(&self.decoded_schema), &HashMap::new(), projection, &message.version(),
+                    )
+                }.map_err(invalid)?;
+                return undefined::reinstate(batch);
             }
             let mut owned = bytes.into_vec::<u8>().unwrap_or_else(|bytes| bytes.to_vec());
             owned[header].copy_from_slice(&normalized);
@@ -772,23 +763,23 @@ fn check_block_message(message: &arrow_ipc::Message<'_>, body_length: usize, dic
 
 fn prepare_block_header(
     bytes: &[u8], header: Range<usize>, metadata_end: usize, schema: &Schema, dictionary: bool,
-) -> Result<(Option<Vec<u8>>, bool)> {
+) -> Result<Option<Vec<u8>>> {
     let message = arrow_ipc::root_as_message(&bytes[header.clone()]).map_err(invalid)?;
     check_block_message(&message, bytes.len() - metadata_end, dictionary)?;
     let body = &bytes[metadata_end..];
     validate_lz4_lengths(&message, body)?;
     let batch = message.header_as_record_batch().or_else(|| message.header_as_dictionary_batch().and_then(|dictionary| dictionary.data()));
     let needs_normalization = batch.and_then(|batch| batch.nodes()).is_some_and(|nodes| nodes.iter().any(|node| node.null_count() < 0));
-    if !needs_normalization { return Ok((None, false)); }
+    if !needs_normalization { return Ok(None); }
 
     let mut normalized = bytes[header].to_vec();
-    let has_undefined_union = nulls::normalize_inspecting_unions(&mut normalized, body, schema)?;
-    Ok((Some(normalized), has_undefined_union))
+    nulls::normalize_inspecting_unions(&mut normalized, body, schema)?;
+    Ok(Some(normalized))
 }
 
 fn prepare_block(block: &arrow_ipc::Block, bytes: Buffer, schema: &Schema, dictionary: bool) -> Result<Buffer> {
     let (header, metadata_end) = block_message(block, &bytes)?;
-    let (Some(normalized), _) = prepare_block_header(&bytes, header.clone(), metadata_end, schema, dictionary)? else {
+    let Some(normalized) = prepare_block_header(&bytes, header.clone(), metadata_end, schema, dictionary)? else {
         return Ok(bytes);
     };
     let mut owned = bytes.into_vec::<u8>().unwrap_or_else(|bytes| bytes.to_vec());
