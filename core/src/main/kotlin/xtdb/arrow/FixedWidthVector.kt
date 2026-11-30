@@ -258,10 +258,12 @@ sealed class FixedWidthVector : MonoVector() {
 
     override fun loadFromArrow(vec: ValueVector) {
         require(vec is BaseFixedWidthVector)
-        validityBuffer?.loadBuffer(vec.validityBuffer, vec.valueCount)
+        val count = vec.valueCount
+        validityBuffer?.loadBuffer(vec.validityBuffer, count)
         dataBuffer.loadBuffer(vec.dataBuffer)
+        dataBuffer.writerIndex = count.toLong() * byteWidth
 
-        valueCount = vec.valueCount
+        valueCount = count
     }
 
     final override fun clear() {
