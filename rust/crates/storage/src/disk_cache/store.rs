@@ -20,17 +20,60 @@ impl CachedStore {
     /// The cache's key for `key`: the store's namespace, then the key.
     fn key(&self, key: &ObjectKey) -> Result<ObjectKey> { ObjectKey::new(format!("{}/{key}", self.namespace)) }
 
-    async fn read(&self, key: &ObjectKey, length: Option<u64>, range: Range<u64>, reservation: ReadReservation,
-        version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<RetainedBytes> {
+    fn admit_read(&self, key: &ObjectKey, version: Option<&rtdb_types::PhysicalObjectVersion>)
+        -> Result<(ObjectKey, crate::io_region::IoAdmission)> {
         let mut cache_key = self.key(key)?;
         if let Some(version) = version { cache_key = super::versioned_key(&cache_key, version)?; }
         let scope = self.io.admit_read(self.cache.clone(), cache_key.clone())?;
-        let admission = self.cache.operations.admit()?.and(scope);
+        Ok((cache_key, self.cache.operations.admit()?.and(scope)))
+    }
+
+    async fn read(&self, key: &ObjectKey, length: Option<u64>, range: Range<u64>, reservation: ReadReservation,
+        version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<RetainedBytes> {
+        let (cache_key, admission) = self.admit_read(key, version)?;
         let size = match length {
             Some(length) => length,
             None => self.cache.size(self.remote.as_ref(), key, &cache_key).await?,
         };
         self.cache.read(&self.remote, key, &cache_key, size, range, reservation, admission, length.is_some(), version).await
+    }
+
+    fn scan_ranges(self: Arc<Self>, read: crate::object_store::ScanRead)
+        -> Result<futures::stream::BoxStream<'static, Result<RetainedBytes>>> {
+        use futures::StreamExt;
+        if self.cache.keeping.is_none() || !self.remote.supports_scan_ranges(&read.key) {
+            return Ok(futures::stream::iter(read.ranges).then(move |(range, reservation)| {
+                let store = Arc::clone(&self);
+                let key = read.key.clone();
+                let version = read.version.clone();
+                async move { store.read(&key, Some(read.length), range, reservation, version.as_ref()).await }
+            }).boxed());
+        }
+        let (key, admission) = self.admit_read(&read.key, read.version.as_ref())?;
+        for (range, reservation) in &read.ranges {
+            reservation.check_range(range)?;
+            if range.end > read.length {
+                return Err(crate::Error::InvalidRange { key: read.key.to_string(), start: range.start, end: range.end, length: read.length });
+            }
+        }
+        let object = Arc::new(super::ranges::ScanObject {
+            key, remote_key: read.key, length: read.length, version: read.version, remote: Arc::clone(&self.remote),
+            query_memory: read.query_memory,
+        });
+        let ranges = read.ranges.iter().map(|(range, _)| range.clone()).collect::<Vec<_>>();
+        let parts = self.cache.plan_ranges(&object, &ranges, &admission)?;
+        let geometry = self.cache.keeping.as_ref().expect("the cache has storage").shared.geometry;
+        let reads = read.ranges.into_iter().map(|(range, reservation)| {
+            let wanted = geometry.covering(&range);
+            let parts = parts.iter().filter(|part| part.overlaps(&wanted)).cloned().collect::<Vec<_>>();
+            (range, reservation, parts)
+        }).collect::<Vec<_>>();
+        Ok(futures::stream::iter(reads).then(move |(range, reservation, parts)| {
+            let cache = Arc::clone(&self.cache);
+            let object = Arc::clone(&object);
+            let admission = admission.clone();
+            async move { cache.read_scan_range(object, range, reservation, admission, parts).await }
+        }).boxed())
     }
 }
 
@@ -196,6 +239,11 @@ impl ObjectStore for CachedStore {
         range: Range<u64>, reservation: ReadReservation,
     ) -> Result<RetainedBytes> {
         self.read(key, Some(length), range, reservation, Some(version)).await
+    }
+    fn get_reserved_scan_ranges(self: Arc<Self>, read: crate::object_store::ScanRead)
+        -> futures::stream::BoxStream<'static, Result<RetainedBytes>> {
+        use futures::{StreamExt, TryStreamExt};
+        futures::stream::once(async move { self.scan_ranges(read) }).try_flatten().boxed()
     }
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
         let _scope = self.io.admit()?;

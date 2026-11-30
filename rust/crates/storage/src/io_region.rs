@@ -1,12 +1,13 @@
 use std::sync::Arc;
 use parking_lot::Mutex;
-use tokio_util::task::{TaskTracker, task_tracker::TaskTrackerToken};
+use tokio_util::{sync::CancellationToken, task::{TaskTracker, task_tracker::TaskTrackerToken}};
 use crate::{Error, ReadLease, Result};
 
 tokio::task_local! {
     static RETAINED_OWNER: Arc<dyn Send + Sync>;
     static READ_LEASE: Arc<ReadLease>;
     static HELD_VIEW: Arc<HeldView>;
+    static READ_CANCELLATION: CancellationToken;
 }
 
 /// The owners an execution keeps alive while it reads the physical catalogs it captured: the captured values themselves
@@ -227,6 +228,10 @@ impl IoRegion {
         Ok(operation)
     }
 
+    pub(crate) async fn cancelling_reads<F: std::future::Future>(cancellation: CancellationToken, work: F) -> F::Output {
+        READ_CANCELLATION.scope(cancellation, work).await
+    }
+
     /// Admits a provider read of the selected object, range, or prefix.
     #[cfg(feature = "remote")]
     pub async fn read_async<T, O, A, F>(
@@ -240,8 +245,14 @@ impl IoRegion {
     {
         let selection = Arc::new((owner, target));
         let view = HeldView::recovery(selection.clone());
+        let cancellation = READ_CANCELLATION.try_with(Clone::clone).ok();
         Self::reading(view, self.run_async(async move {
-            work(selection.0.clone(), selection.1.clone()).await
+            let read = work(selection.0.clone(), selection.1.clone());
+            match cancellation {
+                Some(cancellation) => cancellation.run_until_cancelled(read).await
+                    .ok_or_else(|| Error::Closed("provider read has no subscribers".into()))?,
+                None => read.await,
+            }
         })).await
     }
 

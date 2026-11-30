@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -17,7 +17,7 @@ impl std::fmt::Display for LeaseCutoff {
     }
 }
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Clone, Debug, thiserror::Error)]
 pub enum Error {
     #[error("invalid object key: {0}")]
     InvalidKey(String),
@@ -31,7 +31,7 @@ pub enum Error {
     #[error("storage task failed: Immutable object {key} has a different length from {length}")]
     ImmutableLength { key: String, length: usize },
     #[error("I/O at {path}: {source}")]
-    Io { path: PathBuf, #[source] source: std::io::Error },
+    Io { path: PathBuf, #[source] source: Arc<std::io::Error> },
     #[error("invalid local log at {path}, byte {offset}: {reason}")]
     CorruptLog { path: PathBuf, offset: u64, reason: String },
     #[error("requested log position {requested} is unavailable; first retained position is {first_retained}")]
@@ -76,7 +76,7 @@ pub enum Error {
 
 impl Error {
     pub(crate) fn io(path: impl Into<PathBuf>, source: std::io::Error) -> Self {
-        Self::Io { path: path.into(), source }
+        Self::Io { path: path.into(), source: Arc::new(source) }
     }
 }
 

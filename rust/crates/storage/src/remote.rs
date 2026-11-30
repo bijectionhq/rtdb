@@ -251,6 +251,35 @@ impl RemoteStore {
         }
         IoRegion::run_async_admitted(admission, async move { objects.copy_to(&source, &destination_objects, &key).await }).await
     }
+
+    async fn read_published_scan_range(
+        &self, key: &ObjectKey, version: Option<&str>, length: u64, range: Range<u64>, reservation: ReadReservation,
+    ) -> Result<RetainedBytes> {
+        reservation.check_range(&range)?;
+        if range.end > length {
+            return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
+        }
+        if range.is_empty() { return reservation.finish(Bytes::new()); }
+        self.io.read_async(self.objects.clone(), (key.clone(), range, version.map(str::to_owned)), move |objects, (key, range, version)| async move {
+            objects.with_read(&key, async {
+                let options = GetOptions::new().with_range(Some(range.clone())).with_version(version.clone());
+                let response = match objects.read(&key, options).await {
+                    Err(Error::PermissionDenied { .. }) if version.is_some() => {
+                        objects.read(&key, GetOptions::new().with_range(Some(range.clone()))).await?
+                    }
+                    response => response?,
+                };
+                let mismatch = || Error::Remote { key: key.to_string(), message: "provider returned a different published object range".into() };
+                if response.range != range || response.meta.size != length
+                    || version.as_ref().is_some_and(|version| response.meta.version.as_ref() != Some(version))
+                {
+                    return Err(mismatch());
+                }
+                let bytes = collect_exact_body(response, &key, reservation.length(), mismatch).await?;
+                reservation.finish(bytes)
+            }).await
+        }).await
+    }
 }
 
 #[async_trait]
@@ -439,31 +468,15 @@ impl ObjectStore for RemoteStore {
         &self, key: &ObjectKey, version: &PhysicalObjectVersion, length: u64, range: Range<u64>,
         reservation: ReadReservation,
     ) -> Result<RetainedBytes> {
-        reservation.check_range(&range)?;
-        if range.end > length {
-            return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
-        }
         if !self.s3_publication_address(key).is_some_and(|(namespace, key)| namespace == version.namespace && key == version.key) {
             return Err(Error::Remote { key: key.to_string(), message: "published object address differs from the store".into() });
         }
-        if range.is_empty() { return reservation.finish(Bytes::new()); }
-        self.io.read_async(self.objects.clone(), (key.clone(), range, version.version.clone()), move |objects, (key, range, version)| async move {
-            objects.with_read(&key, async {
-                let options = GetOptions::new().with_range(Some(range.clone())).with_version(Some(version.clone()));
-                let response = match objects.read(&key, options).await {
-                    Err(Error::PermissionDenied { .. }) => {
-                        objects.read(&key, GetOptions::new().with_range(Some(range.clone()))).await?
-                    }
-                    response => response?,
-                };
-                let mismatch = || Error::Remote { key: key.to_string(), message: "provider returned a different published object range".into() };
-                if response.range != range || response.meta.size != length || response.meta.version.as_deref() != Some(version.as_str()) {
-                    return Err(mismatch());
-                }
-                let bytes = collect_exact_body(response, &key, reservation.length(), mismatch).await?;
-                reservation.finish(bytes)
-            }).await
-        }).await
+        self.read_published_scan_range(key, Some(&version.version), length, range, reservation).await
+    }
+    async fn get_reserved_scan_range_with_length(
+        &self, key: &ObjectKey, length: u64, range: Range<u64>, reservation: ReadReservation,
+    ) -> Result<RetainedBytes> {
+        self.read_published_scan_range(key, None, length, range, reservation).await
     }
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
         self.put_with_publication(key, bytes).await.map(drop)

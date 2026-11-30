@@ -465,7 +465,7 @@ async fn retire_one(one: RetireOne<'_>) -> Result<Outcome> {
                 match fs::remove_dir_all(&prefix_path) {
                     Ok(()) => {}
                     Err(source) if source.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(source) => return Err(Error::Io { path: prefix_path.clone(), source }),
+                    Err(source) => return Err(Error::Io { path: prefix_path.clone(), source: source.into() }),
                 }
                 if let Some(parent) = prefix_path.parent() {
                     sync_up(&root, parent.to_path_buf(), apple_sync).map_err(|error| Error::Task(error.to_string()))?;

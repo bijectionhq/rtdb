@@ -80,6 +80,14 @@ pub struct ReadReservation {
     scratch: Option<(usize, Arc<rtdb_types::MemoryReservation>)>,
 }
 
+pub struct ScanRead {
+    pub key: ObjectKey,
+    pub length: u64,
+    pub version: Option<rtdb_types::PhysicalObjectVersion>,
+    pub ranges: Vec<(Range<u64>, ReadReservation)>,
+    pub query_memory: Option<Arc<rtdb_columnar::MemoryBudget>>,
+}
+
 impl ReadReservation {
     /// `retention` must hold the memory charge for `length` bytes until it is dropped.
     pub fn new<T: Send + Sync + 'static>(length: usize, retention: T) -> Self {
@@ -434,6 +442,21 @@ pub trait ObjectStore: Send + Sync {
             return Err(Error::Remote { key: key.to_string(), message: "read did not supply the published object version".into() });
         }
         reservation.finish(observed.value)
+    }
+    fn get_reserved_scan_ranges(self: Arc<Self>, read: ScanRead) -> futures::stream::BoxStream<'static, Result<RetainedBytes>>
+    where Self: 'static {
+        use futures::StreamExt;
+        futures::stream::iter(read.ranges).then(move |(range, reservation)| {
+            let key = read.key.clone();
+            let version = read.version.clone();
+            let store = Arc::clone(&self);
+            async move {
+                match version {
+                    Some(version) => store.get_reserved_versioned_scan_range(&key, &version, read.length, range, reservation).await,
+                    None => store.get_reserved_scan_range_with_length(&key, read.length, range, reservation).await,
+                }
+            }
+        }).boxed()
     }
     /// Publishes an immutable object, accepting an identical existing object as a completed retry.
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()>;
