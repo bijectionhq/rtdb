@@ -145,12 +145,15 @@ impl Abandon {
     ) -> Result<StagingSettlement> {
         let hold = order.key_hold;
         let journal = authorize_abandoned_staging(
-            &self.authority_socket, order.intent, hold, inventory.namespace().clone(),
+            &self.authority_socket, order.intent.clone(), hold, inventory.namespace().clone(),
         ).await?;
         if journal != order.destination_journal_sha256 || journal != destination.connection_sha256 {
             return Err(invalid_plan());
         }
         keys.require_recovery_vault(order.vault_identity).await?;
+        let uploads = inventory.staging_uploads(hold.authority, hold.generation.database)?;
+        staged::save_staging_order(store, &uploads, &order).await?;
+        let uploads = order.tracked_uploads.then_some(uploads);
         let closed = ClosedAcquisition { abandoned_before_acquisition: hold };
         let bytes = serde_json::to_vec(&closed).map_err(|_| invalid_plan())?;
         let written = store.put(key, Bytes::from(bytes)).await;
@@ -162,7 +165,6 @@ impl Abandon {
                 return Err(invalid_plan());
             }
         }
-        let uploads = order.tracked_uploads.then(|| inventory.staging_uploads(hold.authority, hold.generation.database)).transpose()?;
         if let Some(uploads) = &uploads {
             uploads.close().await?;
         }

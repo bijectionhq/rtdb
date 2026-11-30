@@ -46,7 +46,7 @@ impl VersionedInventory {
         Ok(StagingUploads {
             provider: self.clone(),
             control: self.object_path(&key)?.to_string(),
-            source_archive: ObjectKey::new(format!("recovery-custody/{authority}/{candidate}/source-archive"))?,
+            source_archive: StagingUploads::archive_key(authority, candidate)?,
             order: ObjectKey::new(format!("recovery-custody/{authority}/{candidate}/staging"))?,
             candidate,
         })
@@ -59,19 +59,23 @@ impl StagingUploads {
         self.put_control(path.as_ref(), ByteStream::from(bytes), None).await
     }
 
-    pub fn source_archive_key(&self) -> Result<ObjectKey> {
-        Ok(ObjectKey::new(format!("{}/backup", self.source_archive))?)
+    pub fn archive_key(authority: Uuid, candidate: Uuid) -> Result<ObjectKey> {
+        Ok(ObjectKey::new(format!("recovery-custody/{authority}/{candidate}/source-archive/backup"))?)
+    }
+
+    pub fn source_archive_key(&self) -> &ObjectKey {
+        &self.source_archive
     }
 
     /// Only one encrypted source archive can be chosen for a candidate.
     pub async fn choose_source_archive(&self, bytes: bytes::Bytes) -> Result<bool> {
-        let path = self.provider.object_path(&self.source_archive_key()?)?;
+        let path = self.provider.object_path(&self.source_archive)?;
         self.put_control(path.as_ref(), ByteStream::from(bytes), None).await
     }
 
     pub async fn retire_source_archive(&self) -> Result<()> {
-        let key = self.source_archive_key()?;
-        let path = self.provider.object_path(&key)?;
+        let key = &self.source_archive;
+        let path = self.provider.object_path(key)?;
         for _ in 0..ATTEMPTS {
             let head = self.provider.client.head_object()
                 .bucket(&self.provider.namespace.bucket).key(path.as_ref())
@@ -79,9 +83,9 @@ impl StagingUploads {
             let tag = match head {
                 Ok(head) if head.content_length() == Some(0) => {
                     let retired = head.version_id().ok_or_else(invalid)?;
-                    for version in self.provider.data_versions(&key).await? {
+                    for version in self.provider.data_versions(key).await? {
                         if version.version != retired {
-                            self.provider.retire_observed_version(&key, &version).await?;
+                            self.provider.retire_observed_version(key, &version).await?;
                         }
                     }
                     return Ok(());

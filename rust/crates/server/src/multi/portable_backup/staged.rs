@@ -29,6 +29,24 @@ struct BoundSource {
     objects: rtdb_s3::S3Config,
 }
 
+const MAX_STAGING_ORDER: usize = 4096;
+
+struct StageTarget {
+    evidence: KeyEvidence,
+    journal_sha256: [u8; 32],
+    vault_identity: Uuid,
+}
+
+impl StageTarget {
+    fn order(&self, candidate: &Candidate, backup: &VerifiedBackup, proof: Option<&[u8]>) -> Result<StagingOrder> {
+        Ok(StagingOrder {
+            intent: candidate.intent.clone(), key_hold: candidate.intent.archive_key_hold(backup, self.evidence)?,
+            destination_journal_sha256: self.journal_sha256, vault_identity: self.vault_identity,
+            tracked_uploads: true, lineage: proof.map(LineageObject::describe),
+        })
+    }
+}
+
 struct Candidate {
     incarnation: Uuid,
     cell: Uuid,
@@ -78,7 +96,39 @@ fn staging_key(authority: Uuid, candidate: Uuid) -> Result<rtdb_storage::ObjectK
 pub(super) async fn read_staging_order(
     store: &dyn ObjectStore, authority: Uuid, candidate: Uuid,
 ) -> Result<Option<StagingOrder>> {
-    super::held_objects::read_provider_record(store, &staging_key(authority, candidate)?, 4096).await
+    if let Some(order) = read_saved_order(store, authority, candidate).await? { return Ok(Some(order)); }
+    let archive = rtdb_s3::StagingUploads::archive_key(authority, candidate)?;
+    let length = match store.head_fresh(&archive).await {
+        Ok(meta) if meta.size == 0 => return Ok(None),
+        Ok(meta) if meta.size > 4 => meta.size,
+        Ok(_) => return Err(stage_source()),
+        Err(rtdb_storage::Error::MissingObject(_)) => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let prefix = store.get_range(&archive, 0..4).await?;
+    let size = order_size(&prefix)? as u64;
+    if size + 4 >= length { return Err(stage_source()); }
+    let order = store.get_range(&archive, 4..(4 + size)).await?;
+    serde_json::from_slice(&order).map(Some).map_err(|_| stage_source())
+}
+
+async fn read_saved_order(store: &dyn ObjectStore, authority: Uuid, candidate: Uuid) -> Result<Option<StagingOrder>> {
+    super::held_objects::read_provider_record(store, &staging_key(authority, candidate)?, MAX_STAGING_ORDER).await
+}
+
+pub(super) async fn save_staging_order(store: &dyn ObjectStore, uploads: &rtdb_s3::StagingUploads, order: &StagingOrder) -> Result<()> {
+    let hold = order.key_hold;
+    let candidate = hold.generation.database;
+    if let Some(observed) = read_saved_order(store, hold.authority, candidate).await? {
+        return if observed == *order { Ok(()) } else { Err(stage_source()) };
+    }
+    let encoded = serde_json::to_vec(order).map_err(|_| stage_source())?;
+    let written = uploads.choose_order(Bytes::from(encoded)).await;
+    match read_saved_order(store, hold.authority, candidate).await? {
+        Some(observed) if observed == *order => Ok(()),
+        Some(_) => Err(stage_source()),
+        None => { written?; Err(stage_closed()) }
+    }
 }
 
 impl StageReceipt {
@@ -138,14 +188,16 @@ impl Stage {
         let inventory = self.destination.objects.versioned_inventory(&root, &remotes).await?;
         inventory.require_versioned().await?;
         let keys = Arc::new(FileKms::open(&self.destination.key_vault, || SystemClock.now().0)?);
-        let destination_journal_sha256 = self.destination.journal.connection_digest()?;
-        let vault_identity = keys.enroll_recovery_vault().await?;
+        let target = StageTarget {
+            evidence, journal_sha256: self.destination.journal.connection_digest()?,
+            vault_identity: keys.enroll_recovery_vault().await?,
+        };
         let io = IoRegion::new();
         let mut writer_io = IoRegion::new();
         let installed = async {
             let store = self.destination.objects.open(&root, &remotes, Arc::clone(&io)).await?;
             let uploads = inventory.staging_uploads(authority.identity(), candidate.incarnation)?;
-            let (backup, proof) = self.select_backup(authority, &candidate, &uploads, store.as_ref()).await?;
+            let (backup, proof) = self.select_backup(authority, &candidate, &target, &uploads, store.as_ref()).await?;
             let manifest = backup.manifest_sha256();
             let source_lsn = backup.source_lsn();
             let signed_source = backup.signed_source_cut();
@@ -153,23 +205,12 @@ impl Stage {
                 return Err(stage_source());
             }
             candidate.check_cut(source_lsn, signed_source)?;
-            let hold = candidate.intent.archive_key_hold(&backup, evidence)?;
-            let mut order = StagingOrder {
-                intent: candidate.intent.clone(), key_hold: hold, destination_journal_sha256, vault_identity,
-                tracked_uploads: true, lineage: proof.as_deref().map(LineageObject::describe),
-            };
-            if let Some(prior) = read_staging_order(store.as_ref(), hold.authority, candidate.incarnation).await? {
+            let mut order = target.order(&candidate, &backup, proof.as_deref())?;
+            let hold = order.key_hold;
+            if let Some(prior) = read_saved_order(store.as_ref(), hold.authority, candidate.incarnation).await? {
                 order.tracked_uploads = prior.tracked_uploads;
-                if prior != order { return Err(stage_source()); }
-            } else {
-                let encoded = serde_json::to_vec(&order).map_err(|_| stage_source())?;
-                let written = uploads.choose_order(Bytes::from(encoded)).await;
-                match read_staging_order(store.as_ref(), hold.authority, candidate.incarnation).await? {
-                    Some(observed) if observed == order => (),
-                    Some(_) => return Err(stage_source()),
-                    None => { written?; return Err(stage_closed()); }
-                }
             }
+            save_staging_order(store.as_ref(), &uploads, &order).await?;
             Candidate::pending(authority, &self.destination.name, self.operation, source_lsn, signed_source).await?;
             super::held_objects::require_staging_open(store.as_ref(), hold).await?;
             let uploads = order.tracked_uploads.then_some(uploads);
@@ -238,7 +279,7 @@ impl Stage {
     }
 
     async fn select_backup(
-        &self, authority: &ActivationAuthority, candidate: &Candidate,
+        &self, authority: &ActivationAuthority, candidate: &Candidate, target: &StageTarget,
         uploads: &rtdb_s3::StagingUploads, store: &dyn ObjectStore,
     ) -> Result<(VerifiedBackup, Option<Bytes>)> {
         let keys = Arc::new(FileKms::open(&self.source_key_vault, || SystemClock.now().0)?);
@@ -256,13 +297,13 @@ impl Stage {
         if !authority.control_anchor().is_some_and(|control| control.independent_of(anchor)) {
             return Err(stage_source());
         }
-        let archive_key = uploads.source_archive_key()?;
-        let saved = read_staged_source(store, &archive_key).await?;
+        let archive_key = uploads.source_archive_key();
+        let saved = read_staged_source(store, archive_key).await?;
         let expected = candidate.sealed_source.or(floor);
         if expected.is_some_and(|cut| cut.journal != anchor.journal().0) { return Err(stage_source()); }
         if let (Some(bytes), Some(expected)) = (&saved, expected) {
             let application = ApplicationStream { anchor, stream: expected.stream };
-            return verify_staged_source(bytes.clone(), incarnation, application, keys, candidate, floor).await;
+            return open_staged_source(bytes.clone(), incarnation, application, keys, candidate, target, floor).await;
         }
         let (journal, stream) = if let Some(expected) = expected {
             let journal = root_stream::connect_recovery_journal(&source.journal).await?;
@@ -274,7 +315,7 @@ impl Stage {
         };
         let application = ApplicationStream { anchor: journal.anchor(), stream };
         if let Some(bytes) = saved {
-            return verify_staged_source(bytes, incarnation, application, keys, candidate, floor).await;
+            return open_staged_source(bytes, incarnation, application, keys, candidate, target, floor).await;
         }
         if candidate.loss_policy == LossPolicy::AcceptUnknownTail {
             authority.wait_recovery_grants_drained(name, self.operation).await?;
@@ -299,13 +340,17 @@ impl Stage {
         }.await;
         io.close_and_wait().await;
         let bytes = selected?;
+        let (backup, proof) = verify_staged_source(bytes.clone(), incarnation, application, keys.clone(), candidate, floor).await?;
+        let order = target.order(candidate, &backup, proof.as_deref())?;
+        drop((backup, proof));
+        let envelope = encode_staged_source(&order, bytes)?;
         Candidate::load(authority, name, self.operation).await?;
-        let write = uploads.choose_source_archive(bytes).await;
-        let bytes = match read_staged_source(store, &archive_key).await? {
+        let write = uploads.choose_source_archive(envelope).await;
+        let bytes = match read_staged_source(store, archive_key).await? {
             Some(bytes) => bytes,
             None => { write?; return Err(stage_closed()); }
         };
-        verify_staged_source(bytes, incarnation, application, keys, candidate, floor).await
+        open_staged_source(bytes, incarnation, application, keys, candidate, target, floor).await
     }
 }
 
@@ -313,12 +358,41 @@ async fn read_staged_source(store: &dyn ObjectStore, key: &rtdb_storage::ObjectK
     match store.head_fresh(key).await {
         Ok(meta) if meta.size == 0 => Err(stage_closed()),
         Ok(meta) => {
-            let size = usize::try_from(meta.size).ok().filter(|size| *size <= PortableBackup::MAX_BYTES).ok_or_else(stage_source)?;
+            let size = usize::try_from(meta.size).ok()
+                .filter(|size| *size <= PortableBackup::MAX_BYTES + MAX_STAGING_ORDER + 4).ok_or_else(stage_source)?;
             Ok(Some(store.get_fresh_exact(key, size).await?))
         }
         Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
     }
+}
+
+fn order_size(prefix: &[u8]) -> Result<usize> {
+    let size = u32::from_be_bytes(prefix.try_into().map_err(|_| stage_source())?) as usize;
+    if size == 0 || size > MAX_STAGING_ORDER { return Err(stage_source()); }
+    Ok(size)
+}
+
+fn encode_staged_source(order: &StagingOrder, backup: Bytes) -> Result<Bytes> {
+    let order = serde_json::to_vec(order).map_err(|_| stage_source())?;
+    if order.len() > MAX_STAGING_ORDER { return Err(stage_source()); }
+    let mut bytes = Vec::with_capacity(4 + order.len() + backup.len());
+    bytes.extend_from_slice(&(order.len() as u32).to_be_bytes());
+    bytes.extend_from_slice(&order);
+    bytes.extend_from_slice(&backup);
+    Ok(Bytes::from(bytes))
+}
+
+async fn open_staged_source(
+    bytes: Bytes, incarnation: Uuid, application: ApplicationStream<'_>, keys: Arc<FileKms>,
+    candidate: &Candidate, target: &StageTarget, floor: Option<SignedApplicationCut>,
+) -> Result<(VerifiedBackup, Option<Bytes>)> {
+    let size = order_size(bytes.get(..4).ok_or_else(stage_source)?)?;
+    let order: StagingOrder = serde_json::from_slice(bytes.get(4..(4 + size)).ok_or_else(stage_source)?)
+        .map_err(|_| stage_source())?;
+    let (backup, proof) = verify_staged_source(bytes.slice((4 + size)..), incarnation, application, keys, candidate, floor).await?;
+    if order != target.order(candidate, &backup, proof.as_deref())? { return Err(stage_source()); }
+    Ok((backup, proof))
 }
 
 async fn verify_staged_source(

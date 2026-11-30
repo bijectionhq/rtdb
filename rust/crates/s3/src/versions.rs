@@ -959,7 +959,7 @@ mod tests {
             .versioning_configuration(VersioningConfiguration::builder().status(BucketVersioningStatus::Enabled).build())
             .send().await.unwrap();
         let staging = inventory.staging_uploads(uuid::Uuid::new_v4(), uuid::Uuid::new_v4()).unwrap();
-        let source = staging.source_archive_key().unwrap();
+        let source = staging.source_archive_key();
         let old = Bytes::from_static(b"first exact cut");
         let retry = Bytes::from_static(b"newer different cut");
         assert!(staging.choose_order(Bytes::from_static(b"original staging order")).await.unwrap());
@@ -968,13 +968,13 @@ mod tests {
         assert!(!staging.choose_source_archive(retry.clone()).await.unwrap());
         let io = IoRegion::new();
         let store = config.open(&root, &remotes, Arc::clone(&io)).await.unwrap();
-        assert_eq!(store.get_fresh_exact(&source, old.len()).await.unwrap(), old);
-        assert_eq!(inventory.data_versions(&source).await.unwrap().len(), 1);
+        assert_eq!(store.get_fresh_exact(source, old.len()).await.unwrap(), old);
+        assert_eq!(inventory.data_versions(source).await.unwrap().len(), 1);
         staging.retire_source_archive().await.unwrap();
         staging.retire_source_archive().await.unwrap();
         assert!(!staging.choose_source_archive(retry).await.unwrap());
-        assert_eq!(store.head_fresh(&source).await.unwrap().size, 0);
-        assert_eq!(inventory.data_versions(&source).await.unwrap().len(), 1);
+        assert_eq!(store.head_fresh(source).await.unwrap().size, 0);
+        assert_eq!(inventory.data_versions(source).await.unwrap().len(), 1);
         io.close_and_wait().await;
     }
 
